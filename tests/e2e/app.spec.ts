@@ -1024,6 +1024,44 @@ test('keeps the top bar popovers on a phone screen and in a short window @smoke'
   await expect(help.getByRole('link', { name: 'User guide' })).toBeFocused()
 })
 
+// Python needs WebAssembly JSPI (pythonSupported): where the browser has it,
+// the console runs code on the open dataset; elsewhere it says why, rather
+// than failing (review 2026-11-28).
+test('runs Python on the open dataset, or says why the browser cannot @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  // One navigation: a hash-only goto straight after '/' can land before the
+  // app listens for hashchange, and then nothing opens.
+  const dataset = new URL('/h5ad-smoke.h5ad', baseURL).toString()
+  await page.goto(`/#${new URLSearchParams({ dataset }).toString()}`)
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const python = await openControls(page, 'python')
+  const supported = await page.evaluate(
+    () => typeof (WebAssembly as { Suspending?: unknown }).Suspending === 'function',
+  )
+
+  if (!supported) {
+    await expect(python.getByRole('alert')).toContainText('cannot pause Python')
+    await expect(python.getByRole('button', { name: 'Run' })).toBeDisabled()
+    return
+  }
+
+  const input = python.getByLabel('Python input')
+  await input.click()
+  await page.keyboard.type('len(cells) * 1001')
+  await page.keyboard.press('Enter')
+  // The answer is a line of its own; the log's text joins the lines.
+  await expect(
+    python.getByRole('log', { name: 'Python output' }).getByText('4004', { exact: true }),
+  ).toBeVisible({ timeout: 90_000 })
+})
+
 test('opens a shared H5AD link coloured by a metadata track @smoke @cross-browser', async ({
   baseURL,
   page,
