@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -11,7 +11,11 @@ import {
 import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { testCellsSectionModel } from '../../test/sectionModels'
 import type { CellColourModel, GeneSelectionModel } from './cellsSectionModel'
-import { GeneExpressionControls, GenePicker } from './CellsSectionBlocks'
+import {
+  CellColorControls,
+  GeneExpressionControls,
+  GenePicker,
+} from './CellsSectionBlocks'
 
 function renderScale(overrides: Partial<CellColourModel> = {}) {
   const { colour } = testCellsSectionModel({
@@ -421,5 +425,49 @@ describe('Also search', () => {
     renderPicker(genePanelLoadReady(url, options))
 
     expect(screen.queryByLabelText('Also search')).toBeNull()
+  })
+})
+
+describe('Cell color options', () => {
+  function modes(
+    fields: Parameters<typeof CellColorControls>[0]['colour']['cellFieldsWithValues'],
+    overrides: Partial<CellColourModel> = {},
+  ): string[] {
+    const { colour } = testCellsSectionModel({ colour: overrides })
+    render(
+      <CellColorControls
+        colour={{
+          ...colour,
+          ...(fields === undefined ? {} : { cellFieldsWithValues: fields }),
+        }}
+      />,
+    )
+    return within(screen.getByLabelText('Cell color'))
+      .getAllByRole('option')
+      .map((option) => option.textContent ?? '')
+  }
+
+  it('offers Transcript count and Cell area where the cells have values', () => {
+    expect(modes(new Set(['transcriptCount', 'cellArea']))).toEqual([
+      'Transcript count',
+      'Cell area',
+    ])
+  })
+
+  it('leaves out the modes whose values the cells lack, as Cell Query does', () => {
+    // An AnnData table: every transcript count is 0, and no cell has an area.
+    expect(modes(new Set(), { mode: 'annotations', hasAnnotationColors: true })).toEqual([
+      'Annotations',
+    ])
+    cleanup()
+    expect(modes(new Set(['cellArea']), { mode: 'cell-area' })).toEqual(['Cell area'])
+  })
+
+  it('keeps the mode in use listed, so the select shows it', () => {
+    expect(modes(new Set(), { mode: 'transcript-count' })).toEqual(['Transcript count'])
+  })
+
+  it('offers both until the cells are read', () => {
+    expect(modes(undefined)).toEqual(['Transcript count', 'Cell area'])
   })
 })

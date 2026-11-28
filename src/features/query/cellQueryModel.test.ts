@@ -12,6 +12,7 @@ import {
   imageColumnId,
   isConditionComplete,
   overviewCellColumns,
+  overviewFieldsWithValues,
   overviewNumberColumn,
   overviewSegmentationColumn,
   parseCellQueryLink,
@@ -29,6 +30,26 @@ const CELLS = [
 ]
 
 describe('cell query columns (plan 23-D2)', () => {
+  it('finds the number fields cells have values for, as overviewCellColumns fills them', () => {
+    const fields = ['transcriptCount', 'cellArea'] as const
+
+    expect([...overviewFieldsWithValues(CELLS, fields)].sort()).toEqual(
+      Object.keys(overviewCellColumns(CELLS).numbers).sort(),
+    )
+    expect(
+      overviewFieldsWithValues([{ transcriptCount: 0 }, { transcriptCount: 0 }], fields),
+    ).toEqual(new Set())
+    // It stops once each is found: a later cell is not read.
+    const cells = [{ transcriptCount: 3, cellArea: 5 }]
+    Object.defineProperty(cells, 1, {
+      get: () => {
+        throw new Error('read past the cells that answered')
+      },
+    })
+    Object.defineProperty(cells, 'length', { value: 2 })
+    expect(overviewFieldsWithValues(cells, fields)).toEqual(new Set(fields))
+  })
+
   it('offers the overview columns a platform fills, with their ranges', () => {
     const columns = overviewCellColumns(CELLS)
 

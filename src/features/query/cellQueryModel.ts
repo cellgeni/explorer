@@ -134,6 +134,27 @@ export function overviewCellColumns(
   return { numbers, segmentationMethods: [...methods] }
 }
 
+// The number fields some cell has a value other than 0 for, as
+// overviewCellColumns fills them, but scanning only until each is found: it
+// runs on every load (the Cell color modes), where a full pass would cost a
+// million-cell dataset a pass of its own. An AnnData table, whose counts are
+// all 0, is scanned through.
+export function overviewFieldsWithValues<
+  Field extends (typeof CELL_NUMBER_FIELDS)[number],
+>(cells: readonly OverviewCellLike[], fields: readonly Field[]): ReadonlySet<Field> {
+  const found = new Set<Field>()
+
+  for (const cell of cells) {
+    for (const field of fields) {
+      const value = cell[field]
+      if (value !== undefined && value !== 0 && Number.isFinite(value)) found.add(field)
+    }
+    if (found.size === fields.length) break
+  }
+
+  return found
+}
+
 // A number field's value for every cell, NaN where a cell has none.
 export function overviewNumberColumn(
   cells: readonly OverviewCellLike[],

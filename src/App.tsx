@@ -87,7 +87,11 @@ import { usePlotsModel } from './features/plots/usePlotsModel'
 import type { CellQueryCondition } from './features/query/cellQuery'
 import type { CellQueryPictureImage } from './features/query/CellPicture'
 import type { CellQueryImageChannel } from './features/query/cellQueryImage'
-import { formatCellQueryLink, parseCellQueryLink } from './features/query/cellQueryModel'
+import {
+  formatCellQueryLink,
+  overviewFieldsWithValues,
+  parseCellQueryLink,
+} from './features/query/cellQueryModel'
 import { useCellQueryModel } from './features/query/useCellQueryModel'
 import { CellColumnReader } from './features/query/cellColumnReader'
 import { pythonLegendSection } from './features/python/pythonLegend'
@@ -491,6 +495,12 @@ const NO_GEOMETRY_LAYERS: readonly GeometricAnnotationDatum[] = []
 const NO_PREVIEW_GENES: readonly string[] = []
 // Genes for per-gene transcript reads on platforms that do not have them.
 const NO_PER_GENE_TRANSCRIPT_GENES: readonly string[] = []
+
+// The number fields the Cell color modes need (cellFieldsWithValues).
+const CELL_COLOUR_FIELDS: readonly ('transcriptCount' | 'cellArea')[] = [
+  'transcriptCount',
+  'cellArea',
+]
 
 export function App({ dependencies }: AppProps = {}) {
   const {
@@ -5238,6 +5248,15 @@ export function App({ dependencies }: AppProps = {}) {
             },
           },
   })
+  // Cell color offers Transcript count and Cell area only for cells that have
+  // them; both until the overview is read (and for Visium HD bins).
+  const cellFieldsWithValues = useMemo(
+    () =>
+      overviewCells.length === 0
+        ? undefined
+        : overviewFieldsWithValues(overviewCells, CELL_COLOUR_FIELDS),
+    [overviewCells],
+  )
   const cellsSection = useCellsSectionModel({
     analysisHeaderCopy,
     appendDebugEvent,
@@ -5266,6 +5285,7 @@ export function App({ dependencies }: AppProps = {}) {
     genePanelState,
     hasAnnotationColors:
       annotationState.status === 'ready' && annotationState.annotations.length > 0,
+    ...(cellFieldsWithValues === undefined ? {} : { cellFieldsWithValues }),
     nucleusBoundaryControlsVisible: nucleusBoundaryControlsVisibleFor(
       platformAdapter,
       spatialDataControlState.status === 'idle'
