@@ -381,7 +381,11 @@ lets tests replace them.
   hidden in the page and is copied out in the same task each tile is drawn,
   then the scale bar, legend, axes and selections as one SVG. `pngChunks`
   adds the dpi and text chunks. The Deck loses its context as soon as the
-  screenshot ends.
+  screenshot ends. Each panel beside the main view (`LinkedSections`)
+  connects a snapshot of its own (`connectPanel`, `panelScreenshot.ts`)
+  with where it lies on the page; `screenshotScene` lays the viewers out as
+  on screen, and `drawScreenshot` draws them in turn, each with its own
+  composer and a Deck made and lost before the next viewer's.
 
 ## Default Colours
 

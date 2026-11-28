@@ -17,7 +17,7 @@ import {
 import {
   canvasMeasureText,
   screenshotOverlayPaint,
-  screenshotOverlaySvg,
+  screenshotSceneOverlaySvg,
   type MeasureText,
   type ScreenshotBackground,
   type ScreenshotInclude,
@@ -25,16 +25,21 @@ import {
   type ScreenshotOverlayPaint,
 } from './screenshotOverlay'
 import {
-  screenshotFrame,
   screenshotGrid,
   screenshotPixelSize,
   screenshotSizeLimitReason,
   screenshotTileViewState,
   screenshotUnitsPerPixel,
   type ScreenshotCellCounts,
+  type ScreenshotGrid,
   type ScreenshotScale,
   type ScreenshotSize,
 } from './screenshotPlan'
+import type {
+  ScreenshotPoint,
+  ScreenshotScene,
+  ScreenshotSceneView,
+} from './screenshotScene'
 
 // What the view holds when `Save PNG` is pressed (plan 27, step 1). Pans,
 // zooms and loads after it do not change the screenshot. It stays out of
@@ -52,6 +57,9 @@ export interface ScreenshotSnapshot {
   readonly maxConcurrentTileRequests: number
   // When the view last moved (performance.now() ms).
   readonly viewChangedAt: number
+  // Its top-left corner on the page, in CSS pixels, which places it among
+  // the panels beside it (screenshotScene).
+  readonly origin?: ScreenshotPoint
 }
 
 export interface ScreenshotOptions {
@@ -69,6 +77,8 @@ export interface ScreenshotFileInfo {
   readonly source: string | null
   // The z-stack plane shown, counted from 1; null for a single plane.
   readonly zPlane: number | null
+  // The open dataset's name, which names the main view beside panels.
+  readonly datasetName: string | null
 }
 
 export type ScreenshotStage = 'image' | 'cells' | 'writing'
@@ -90,68 +100,169 @@ export interface DrawScreenshotOptions {
   readonly now?: () => Date
 }
 
-// Draws the snapshot as a PNG, with its dpi and text chunks.
+// Draws the scene as a PNG, with its dpi and text chunks: each viewer in
+// turn, where it lies, then the marks over them all.
 export async function drawScreenshot(
-  snapshot: ScreenshotSnapshot,
+  scene: ScreenshotScene,
   options: ScreenshotOptions,
   file: ScreenshotFileInfo,
   run: DrawScreenshotOptions,
 ): Promise<Blob> {
   const { scale } = options
   const { signal } = run
-  const frame = screenshotFrame(snapshot.viewport)
-  const size = screenshotPixelSize(frame, scale)
+  const size = screenshotPixelSize(scene.frame, scale)
   const limit = screenshotSizeLimitReason(size)
   if (limit !== null) throw new Error(`The PNG would be too large: ${limit}.`)
 
   const createCanvas = run.createCanvas ?? createCanvasElement
   const paint = run.paint ?? screenshotOverlayPaint(options.background)
-  const grid = screenshotGrid(frame, scale)
-  let imageDone = 0
-  let cellsDone = 0
+  let done = 0
   let total = 1
   const report = (stage: ScreenshotStage) => {
-    run.onProgress?.({ stage, done: imageDone + cellsDone, total })
+    run.onProgress?.({ stage, done, total })
   }
-  const composer = new ScreenshotImageComposer(snapshot.image, {
-    viewState: snapshot.viewState,
-    frame,
-    scale,
-    maxConcurrentRequests: snapshot.maxConcurrentTileRequests,
-    signal,
-    onTileDrawn: () => {
-      imageDone += 1
-      report('image')
-    },
-    ...(run.loadFlatImage === undefined ? {} : { loadFlatImage: run.loadFlatImage }),
+  const views = scene.views.map((view) => {
+    const grid = screenshotGrid(view.frame, scale)
+    const composer = new ScreenshotImageComposer(view.snapshot.image, {
+      viewState: view.snapshot.viewState,
+      frame: view.frame,
+      scale,
+      maxConcurrentRequests: view.snapshot.maxConcurrentTileRequests,
+      signal,
+      onTileDrawn: () => {
+        done += 1
+        report('image')
+      },
+      ...(run.loadFlatImage === undefined ? {} : { loadFlatImage: run.loadFlatImage }),
+    })
+    return { view, grid, composer }
   })
-  const imageTotal =
-    snapshot.image.channels.length > 0
-      ? grid.tiles.reduce((count, rect) => count + composer.tileCount(rect), 0)
-      : snapshot.image.flatImage === null
-        ? 0
-        : grid.tiles.length
-  total = imageTotal + (snapshot.layers === null ? 0 : grid.tiles.length) + 1
+  total =
+    views.reduce(
+      (count, { view, grid, composer }) =>
+        count +
+        (view.snapshot.image.channels.length > 0
+          ? grid.tiles.reduce((tiles, rect) => tiles + composer.tileCount(rect), 0)
+          : view.snapshot.image.flatImage === null
+            ? 0
+            : grid.tiles.length) +
+        (view.snapshot.layers === null ? 0 : grid.tiles.length),
+      0,
+    ) + 1
 
   const canvas = createCanvas(size.width, size.height)
-  const scratch = composer.hasImage
-    ? createCanvas(grid.tileWidth * scale, grid.tileHeight * scale)
-    : null
-  let deck: ScreenshotDeckRenderer | null = null
+  let scratch: HTMLCanvasElement | null = null
 
   try {
     const context = canvas.getContext('2d')
-    const scratchContext = scratch?.getContext('2d') ?? null
-    if (context === null || (scratch !== null && scratchContext === null)) {
+    if (context === null) {
       throw new Error('This browser cannot draw a canvas this large.')
     }
 
-    if (paint.background !== null) {
-      context.fillStyle = paint.background
-      context.fillRect(0, 0, size.width, size.height)
-    }
+    fillBackground(context, scene, scale, paint)
     report('image')
 
+    for (const { view, grid, composer } of views) {
+      if (composer.hasImage) {
+        const width = grid.tileWidth * scale
+        const height = grid.tileHeight * scale
+        if (scratch === null) {
+          scratch = createCanvas(width, height)
+        } else if (scratch.width < width || scratch.height < height) {
+          scratch.width = Math.max(scratch.width, width)
+          scratch.height = Math.max(scratch.height, height)
+        }
+      }
+      await drawView(context, scratch, view, grid, composer, scale, run, () => {
+        done += 1
+        report('cells')
+      })
+    }
+
+    const svg = screenshotSceneOverlaySvg(
+      scene,
+      options.include,
+      paint,
+      run.measure ?? canvasMeasureText(),
+    )
+    if (svg !== null) {
+      await drawSvg(context, svg, scene.frame, size)
+      throwIfAborted(signal)
+    }
+
+    report('writing')
+    const png = await canvasPng(canvas)
+    throwIfAborted(signal)
+
+    return new Blob(
+      [
+        insertPngChunks(
+          png,
+          screenshotChunks(scene, options, file, (run.now ?? (() => new Date()))()),
+        ) as Uint8Array<ArrayBuffer>,
+      ],
+      { type: 'image/png' },
+    )
+  } finally {
+    for (const { composer } of views) composer.dispose()
+    canvas.width = 0
+    canvas.height = 0
+    if (scratch !== null) {
+      scratch.width = 0
+      scratch.height = 0
+    }
+  }
+}
+
+// The background under every viewer; with panels, the 1 px lines between
+// them in the border colour, as on screen. A transparent PNG leaves both
+// clear.
+function fillBackground(
+  context: CanvasRenderingContext2D,
+  scene: ScreenshotScene,
+  scale: ScreenshotScale,
+  paint: ScreenshotOverlayPaint,
+): void {
+  if (paint.background === null) return
+
+  if (scene.views.length > 1) {
+    context.fillStyle = paint.border
+    context.fillRect(0, 0, scene.frame.width * scale, scene.frame.height * scale)
+  }
+
+  context.fillStyle = paint.background
+  for (const view of scene.views) {
+    context.fillRect(
+      view.x * scale,
+      view.y * scale,
+      view.frame.width * scale,
+      view.frame.height * scale,
+    )
+  }
+}
+
+// One viewer, grid tile by grid tile: its image, then its cells. Its Deck is
+// made for it and lost before the next viewer's, so a screenshot holds one
+// WebGL context of its own at a time.
+async function drawView(
+  context: CanvasRenderingContext2D,
+  scratch: HTMLCanvasElement | null,
+  view: ScreenshotSceneView,
+  grid: ScreenshotGrid,
+  composer: ScreenshotImageComposer,
+  scale: ScreenshotScale,
+  run: DrawScreenshotOptions,
+  onCellsDrawn: () => void,
+): Promise<void> {
+  const { snapshot, frame } = view
+  const { signal } = run
+  const scratchContext = composer.hasImage ? (scratch?.getContext('2d') ?? null) : null
+  if (composer.hasImage && scratchContext === null) {
+    throw new Error('This browser cannot draw a canvas this large.')
+  }
+  let deck: ScreenshotDeckRenderer | null = null
+
+  try {
     if (snapshot.layers !== null) {
       deck = await ScreenshotDeckRenderer.create({
         layers: unpickableLayers(snapshot.layers()),
@@ -165,6 +276,9 @@ export async function drawScreenshot(
     }
 
     for (const rect of grid.tiles) {
+      const x = (view.x + rect.x) * scale
+      const y = (view.y + rect.y) * scale
+
       if (scratch !== null && scratchContext !== null) {
         await composer.drawTile(scratchContext, rect)
         context.globalAlpha = Math.max(0, Math.min(1, snapshot.image.opacity))
@@ -174,8 +288,8 @@ export async function drawScreenshot(
           0,
           rect.width * scale,
           rect.height * scale,
-          rect.x * scale,
-          rect.y * scale,
+          x,
+          y,
           rect.width * scale,
           rect.height * scale,
         )
@@ -193,66 +307,22 @@ export async function drawScreenshot(
           width: grid.tileWidth,
           height: grid.tileHeight,
         })
-        deck.drawTile(context, tileView, rect, { x: rect.x * scale, y: rect.y * scale })
-        cellsDone += 1
-        report('cells')
+        deck.drawTile(context, tileView, rect, { x, y })
+        onCellsDrawn()
         // Lets the page take input between tiles.
         await nextTask()
         throwIfAborted(signal)
       }
     }
-
-    deck?.destroy()
-    deck = null
-
-    const svg = screenshotOverlaySvg(
-      frame,
-      snapshot.overlays,
-      options.include,
-      paint,
-      run.measure ?? canvasMeasureText(),
-    )
-    if (svg !== null) {
-      await drawSvg(context, svg, frame, size)
-      throwIfAborted(signal)
-    }
-
-    report('writing')
-    const png = await canvasPng(canvas)
-    throwIfAborted(signal)
-
-    return new Blob(
-      [
-        insertPngChunks(
-          png,
-          screenshotChunks(
-            snapshot,
-            frame,
-            options,
-            file,
-            (run.now ?? (() => new Date()))(),
-          ),
-        ) as Uint8Array<ArrayBuffer>,
-      ],
-      { type: 'image/png' },
-    )
   } finally {
     deck?.destroy()
-    composer.dispose()
-    canvas.width = 0
-    canvas.height = 0
-    if (scratch !== null) {
-      scratch.width = 0
-      scratch.height = 0
-    }
   }
 }
 
 // 27-D11: pHYs from the dpi, and text chunks with the PNG specification's
 // keywords.
 export function screenshotChunks(
-  snapshot: Pick<ScreenshotSnapshot, 'viewState' | 'unitLabel'>,
-  frame: ScreenshotSize,
+  scene: ScreenshotScene,
   options: Pick<ScreenshotOptions, 'scale' | 'dpi'>,
   file: Omit<ScreenshotFileInfo, 'fileName'>,
   createdAt: Date,
@@ -261,33 +331,50 @@ export function screenshotChunks(
     pngPhysChunk(options.dpi),
     pngTextChunk('Software', file.software),
     ...(file.source === null ? [] : [pngTextChunk('Source', file.source)]),
-    pngTextChunk(
-      'Description',
-      screenshotDescription(snapshot, frame, options, file.zPlane),
-    ),
+    pngTextChunk('Description', screenshotDescription(scene, options, file.zPlane)),
     pngTextChunk('Creation Time', createdAt.toISOString()),
   ]
 }
 
-// "x 1200 to 3400 µm, y 800 to 2100 µm; 0.085 µm per pixel; 2× scale", in
-// Latin-1 so it fits a tEXt chunk.
+// "x 1200 to 3400 µm, y 800 to 2100 µm; 0.085 µm per pixel; 2× scale". With
+// panels, each viewer by its name: "Section 1: x 1200 to 3400 µm, y 800 to
+// 2100 µm, 0.085 µm per pixel; Section 2: …; 2× scale".
 export function screenshotDescription(
-  snapshot: Pick<ScreenshotSnapshot, 'viewState' | 'unitLabel'>,
-  frame: ScreenshotSize,
+  scene: Pick<ScreenshotScene, 'views'>,
   options: Pick<ScreenshotOptions, 'scale'>,
   zPlane: number | null,
+): string {
+  const parts =
+    scene.views.length === 1 && scene.views[0] !== undefined
+      ? [
+          viewExtent(scene.views[0].snapshot, scene.views[0].frame),
+          viewUnitsPerPixel(scene.views[0].snapshot, options.scale),
+        ]
+      : scene.views.map(
+          (view, index) =>
+            `${view.name ?? (index === 0 ? 'Main view' : `Panel ${index.toString()}`)}: ${viewExtent(view.snapshot, view.frame)}, ${viewUnitsPerPixel(view.snapshot, options.scale)}`,
+        )
+  parts.push(`${options.scale.toString()}× scale`)
+  if (zPlane !== null) parts.push(`z plane ${zPlane.toString()}`)
+  return parts.join('; ')
+}
+
+function viewExtent(
+  snapshot: Pick<ScreenshotSnapshot, 'viewState' | 'unitLabel'>,
+  frame: ScreenshotSize,
 ): string {
   const bbox = morphologyViewportBbox(snapshot.viewState, frame)
   const unit = snapshot.unitLabel
   const value = (number: number) =>
     number.toLocaleString('en', { maximumFractionDigits: 1, useGrouping: false })
-  const parts = [
-    `x ${value(bbox.minX)} to ${value(bbox.maxX)} ${unit}, y ${value(bbox.minY)} to ${value(bbox.maxY)} ${unit}`,
-    `${String(Number(screenshotUnitsPerPixel(snapshot.viewState.zoom, options.scale).toPrecision(3)))} ${unit} per pixel`,
-    `${options.scale.toString()}× scale`,
-  ]
-  if (zPlane !== null) parts.push(`z plane ${zPlane.toString()}`)
-  return parts.join('; ')
+  return `x ${value(bbox.minX)} to ${value(bbox.maxX)} ${unit}, y ${value(bbox.minY)} to ${value(bbox.maxY)} ${unit}`
+}
+
+function viewUnitsPerPixel(
+  snapshot: Pick<ScreenshotSnapshot, 'viewState' | 'unitLabel'>,
+  scale: ScreenshotScale,
+): string {
+  return `${String(Number(screenshotUnitsPerPixel(snapshot.viewState.zoom, scale).toPrecision(3)))} ${snapshot.unitLabel} per pixel`
 }
 
 function createCanvasElement(width: number, height: number): HTMLCanvasElement {

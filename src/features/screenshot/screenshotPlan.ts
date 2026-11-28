@@ -226,11 +226,14 @@ export function screenshotNotes({
   expressionSampled,
   transcriptsAsDensity,
   loadingLabels,
+  unscaledNames = [],
 }: {
   readonly cells: ScreenshotCellCounts | null
   readonly expressionSampled: boolean
   readonly transcriptsAsDensity: boolean
   readonly loadingLabels: readonly string[]
+  // Panels drawn without a scale bar, as their unit is not known.
+  readonly unscaledNames?: readonly string[]
 }): readonly string[] {
   const notes: string[] = []
 
@@ -258,5 +261,21 @@ export function screenshotNotes({
     )
   }
 
+  if (unscaledNames.length === 1) {
+    notes.push(
+      `${unscaledNames.join('')} has no scale bar: its unit is known once it is opened.`,
+    )
+  } else if (unscaledNames.length > 1) {
+    notes.push(
+      `${listNames(unscaledNames)} have no scale bars: their units are known once they are opened.`,
+    )
+  }
+
   return notes
+}
+
+// "A", "A and B", "A, B and C".
+function listNames(names: readonly string[]): string {
+  const last = names.at(-1) ?? ''
+  return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
 }

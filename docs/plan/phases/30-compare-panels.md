@@ -49,7 +49,9 @@ Non-goals:
   cards, nucleus boundaries and transcripts stay the main view's (plan 20).
   Cell boundaries were added later, on request (D9, M4).
 - More than three panels.
-- Screenshots of the panels. The Screenshot (plan 27) is the main view's.
+- Screenshots of the panels. The Screenshot (plan 27) was the main view's;
+  it takes the panels too since 2026-11-28
+  ([27 › Panels Beside](27-screenshot.md#panels-beside-2026-11-28)).
 
 ## Current State
 
@@ -289,4 +291,3 @@ Asked and answered 2026-11-27:
   tile store lifted into the app; tile keys include contrast and colour,
   `MorphologyCanvas.tsx:748-759`).
 - Rotation and flips in an offset, for sections lined up by hand.
-- Panels in the Screenshot.

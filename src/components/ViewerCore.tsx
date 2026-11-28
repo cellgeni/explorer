@@ -1617,8 +1617,10 @@ function ViewerSurface({
     screenshotSnapshotRef.current = () => {
       if (!viewportMeasured || !canTrackMouseCoordinates) return null
       const frame = screenshotFrame(viewport)
+      const placed = frameRef.current?.getBoundingClientRect()
 
       return {
+        ...(placed === undefined ? {} : { origin: { x: placed.left, y: placed.top } }),
         viewState,
         viewport: frame,
         image: {

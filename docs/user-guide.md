@@ -319,8 +319,15 @@ a figure. Frame the view, then pick:
   the larger size needs, and points, outlines and text grow with it, so the
   PNG looks like the screen, only sharper.
 - **Include**: the scale bar, legend and axes start from Settings; the
-  selections' outlines start on.
+  selections' outlines start on. With panels beside the view, `Names` puts
+  each viewer's name at its top.
 - **Background**: black as on screen, white, or transparent.
+
+With sections side by side, or an image shown beside itself, the PNG holds
+every viewer as the screen lays them out, each in its own channels. A panel
+gets its own scale bar where its unit is known: the open dataset's own
+panels, and sections registered to it. A section in another coordinate
+system has none until it is opened; the popover says so.
 
 The PNG draws every loaded cell, where the screen draws a sample of a large
 dataset zoomed out; the popover says so. It also says when expression is a

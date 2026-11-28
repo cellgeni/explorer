@@ -34,10 +34,12 @@ export function screenshotSoftware(
 }
 
 // 27-D11: `{dataset}-screenshot.png`, named as plot exports are, with the
-// dataset's address as ROI exports write it.
+// dataset's address as ROI exports write it, and its name for the main view
+// beside panels.
 export function screenshotFileInfo(
   datasetUrl: string,
   zPlane: number | null,
+  datasetName: string | null = null,
   software = screenshotSoftware(),
 ): ScreenshotFileInfo {
   const source = urlWithoutCredentials(datasetUrl).url
@@ -47,5 +49,6 @@ export function screenshotFileInfo(
     software,
     source: source.trim() === '' ? null : source,
     zPlane,
+    datasetName,
   }
 }

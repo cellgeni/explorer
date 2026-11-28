@@ -13,6 +13,7 @@ import { roiSelectionToScreenPath } from '../../components/viewerRoiInteraction'
 import type { RoiSelection } from '../../data/roiSelection'
 import type { OverviewViewState } from '../../rendering/deckLayerTypes'
 import type { ScreenshotSize } from './screenshotPlan'
+import type { ScreenshotScene } from './screenshotScene'
 
 // The marks over the map (plan 27, task E): the scale bar, the legend, the
 // axes and the selections, as one SVG over the frame in CSS pixels. It is
@@ -27,6 +28,9 @@ export interface ScreenshotInclude {
   readonly legend: boolean
   readonly axes: boolean
   readonly selections: boolean
+  // Each viewer's name at its top, as its header, with panels beside the
+  // main view.
+  readonly names: boolean
 }
 
 export interface ScreenshotSelectionPath {
@@ -180,6 +184,78 @@ export function screenshotOverlaySvg(
   paint: ScreenshotOverlayPaint,
   measure: MeasureText,
 ): string | null {
+  const parts = overlayMarks(frame, models, include, paint, measure)
+  if (parts.length === 0) return null
+
+  return svgDocument(frame, paint, parts)
+}
+
+// The overlay of every viewer of a scene, each cut to its frame where it
+// lies, or null when there is nothing to draw. The main view alone draws as
+// screenshotOverlaySvg does.
+export function screenshotSceneOverlaySvg(
+  scene: ScreenshotScene,
+  include: ScreenshotInclude,
+  paint: ScreenshotOverlayPaint,
+  measure: MeasureText,
+): string | null {
+  const [only] = scene.views
+  if (scene.views.length === 1 && only !== undefined && only.name === null) {
+    return screenshotOverlaySvg(
+      only.frame,
+      only.snapshot.overlays,
+      include,
+      paint,
+      measure,
+    )
+  }
+
+  const parts = scene.views.flatMap((view, index) => {
+    const marks = overlayMarks(
+      view.frame,
+      view.snapshot.overlays,
+      include,
+      paint,
+      measure,
+      `view-${index.toString()}-`,
+    )
+    if (include.names && view.name !== null) {
+      marks.push(...nameMarks(view.frame, view.name, paint, measure))
+    }
+    if (marks.length === 0) return []
+
+    // A nested svg cuts what it holds to its own box.
+    return [
+      `<svg x="${view.x}" y="${view.y}" width="${view.frame.width}" height="${view.frame.height}" viewBox="0 0 ${view.frame.width} ${view.frame.height}" overflow="hidden">`,
+      ...marks,
+      '</svg>',
+    ]
+  })
+  if (parts.length === 0) return null
+
+  return svgDocument(scene.frame, paint, parts)
+}
+
+function svgDocument(
+  frame: ScreenshotSize,
+  paint: ScreenshotOverlayPaint,
+  parts: readonly string[],
+): string {
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}" font-family="${escapeXml(paint.font)}">`,
+    ...parts,
+    '</svg>',
+  ].join('')
+}
+
+function overlayMarks(
+  frame: ScreenshotSize,
+  models: ScreenshotOverlayModels,
+  include: ScreenshotInclude,
+  paint: ScreenshotOverlayPaint,
+  measure: MeasureText,
+  idPrefix = '',
+): string[] {
   const parts: string[] = []
 
   if (include.selections) parts.push(...selectionMarks(models.selections, paint))
@@ -189,16 +265,39 @@ export function screenshotOverlaySvg(
     parts.push(...scaleBarMarks(frame, models.scaleBar, paint, measure))
   }
   if (include.legend && models.legend.length > 0) {
-    parts.push(...legendMarks(frame, models.legend, paint, measure))
+    parts.push(...legendMarks(frame, models.legend, paint, measure, idPrefix))
   }
 
-  if (parts.length === 0) return null
+  return parts
+}
+
+const NAME_HEIGHT = 22
+const NAME_PADDING = 8
+
+// A viewer's name in a pill at its top centre, as its header shows it,
+// without the header's buttons.
+function nameMarks(
+  frame: ScreenshotSize,
+  name: string,
+  paint: ScreenshotOverlayPaint,
+  measure: MeasureText,
+): string[] {
+  const nameFont = font(paint, CONTROL_FONT_SIZE, 600)
+  const maxText = Math.max(0, frame.width - 2 * NAME_PADDING - 2 * NAME_PADDING - 2)
+  const value = fitText(name, maxText, nameFont, measure)
+  const width = Math.ceil(measure(value, nameFont)) + 2 * NAME_PADDING + 2
+  const centre = frame.width / 2
+  const top = NAME_PADDING
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}" font-family="${escapeXml(paint.font)}">`,
-    ...parts,
-    '</svg>',
-  ].join('')
+    `<rect x="${round(centre - width / 2 + 0.5)}" y="${top + 0.5}" width="${width - 1}" height="${NAME_HEIGHT - 1}" rx="${NAME_HEIGHT / 2}" fill="${paint.box}" stroke="${paint.border}" stroke-width="1"/>`,
+    text(centre, top + NAME_HEIGHT / 2, value, {
+      fill: paint.text,
+      size: CONTROL_FONT_SIZE,
+      weight: 600,
+      anchor: 'middle',
+    }),
+  ]
 }
 
 function selectionMarks(
@@ -341,6 +440,7 @@ function legendMarks(
   sections: readonly ViewerLegendSection[],
   paint: ScreenshotOverlayPaint,
   measure: MeasureText,
+  idPrefix: string,
 ): string[] {
   const width = Math.max(120, Math.min(260, frame.width - 36))
   const inner = width - LEGEND_PADDING * 2
@@ -350,7 +450,7 @@ function legendMarks(
       section.kind === 'continuous'
         ? continuousLegend(
             section,
-            `legend-gradient-${index.toString()}`,
+            `${idPrefix}legend-gradient-${index.toString()}`,
             inner,
             paint,
             measure,

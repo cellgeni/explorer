@@ -13,6 +13,7 @@ import { ScreenshotButton } from './ScreenshotButton'
 import type { ScreenshotModel } from './screenshotModel'
 import type { DrawScreenshotOptions, ScreenshotSnapshot } from './screenshotRun'
 import { ScreenshotRunner, type ScreenshotRunnerOptions } from './screenshotRunner'
+import type { ScreenshotPanelSnapshot, ScreenshotScene } from './screenshotScene'
 
 function loader(bytesPerTile: number | null): ImagePyramidLoader {
   return {
@@ -58,18 +59,33 @@ function snapshot(
   }
 }
 
+function panel(
+  name: string,
+  overrides: Partial<ScreenshotPanelSnapshot> = {},
+): ScreenshotPanelSnapshot {
+  return {
+    ...snapshot({ origin: { x: 1501, y: 0 }, cells: null }),
+    name,
+    loading: false,
+    unitsUnknown: false,
+    ...overrides,
+  }
+}
+
 function model(
   view: ScreenshotSnapshot | null,
   runnerOptions: ScreenshotRunnerOptions = {},
   overrides: Partial<ScreenshotModel> = {},
+  panels: readonly ScreenshotPanelSnapshot[] = [],
 ): ScreenshotModel {
   const runner = new ScreenshotRunner({ save: vi.fn(), now: () => 0, ...runnerOptions })
   if (view !== null) runner.connect(() => view)
+  for (const shown of panels) runner.connectPanel(() => shown)
 
   return {
     runner,
     available: true,
-    include: { scaleBar: true, legend: false, axes: true, selections: true },
+    include: { scaleBar: true, legend: false, axes: true, selections: true, names: true },
     expressionSampled: false,
     transcriptsAsDensity: false,
     loadingLabels: [],
@@ -78,6 +94,7 @@ function model(
       software: 'Spatial Omics Explorer',
       source: 'https://example.test/sob23',
       zPlane: null,
+      datasetName: 'sob23',
     },
     ...overrides,
   }
@@ -207,7 +224,13 @@ describe('Screenshot (plan 27, task H)', () => {
     expect(draw.mock.calls[0]?.[1]).toEqual({
       scale: 4,
       dpi: 300,
-      include: { scaleBar: true, legend: true, axes: false, selections: true },
+      include: {
+        scaleBar: true,
+        legend: true,
+        axes: false,
+        selections: true,
+        names: true,
+      },
       background: 'white',
     })
     expect(
@@ -243,7 +266,7 @@ describe('Screenshot (plan 27, task H)', () => {
     let progress: NonNullable<DrawScreenshotOptions['onProgress']> = () => undefined
     const draw = vi.fn(
       (
-        _view: ScreenshotSnapshot,
+        _scene: ScreenshotScene,
         _options: unknown,
         _file: unknown,
         run: DrawScreenshotOptions,
@@ -280,6 +303,81 @@ describe('Screenshot (plan 27, task H)', () => {
       'The screenshot failed. A tile of DAPI could not be read: 503',
     )
     expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('takes the panels beside the view too, with their names', async () => {
+    const draw = vi.fn().mockResolvedValue(new Blob())
+    const save = vi.fn()
+    render(
+      <ScreenshotButton
+        screenshot={model(snapshot({ origin: { x: 0, y: 0 } }), { draw, save }, {}, [
+          panel('Section 2', { loading: true }),
+        ])}
+        iconOnly={false}
+      />,
+    )
+    const dialog = await open()
+
+    // Two 1,500 px viewers and the line between them, at 2×.
+    expect(
+      within(dialog).getByText(
+        '6,002 × 1,800 px · 0.25 µm per pixel · 508 × 152 mm at 300 dpi',
+      ),
+    ).toBeInTheDocument()
+    // Each viewer's image tiles.
+    expect(
+      await within(dialog).findByText('Reads 4 image tiles (4 MB).'),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/Still loading: Section 2\. The screenshot/),
+    ).toBeInTheDocument()
+    const names = within(dialog).getByRole('checkbox', { name: 'Names' })
+    expect(names).toBeChecked()
+
+    fireEvent.click(names)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save PNG' }))
+    await vi.waitFor(() => {
+      expect(save).toHaveBeenCalled()
+    })
+    expect(draw.mock.calls[0]?.[1]).toMatchObject({ include: { names: false } })
+    expect(
+      (draw.mock.calls[0]?.[0] as ScreenshotScene).views.map((view) => view.name),
+    ).toEqual(['sob23', 'Section 2'])
+  })
+
+  it('notes panels at another zoom, and those without a scale bar', async () => {
+    render(
+      <ScreenshotButton
+        screenshot={model(snapshot({ origin: { x: 0, y: 0 } }), {}, {}, [
+          panel('Section 2', {
+            viewState: { target: [0, 0, 0], zoom: 2, minZoom: -10, maxZoom: 10 },
+            unitsUnknown: true,
+          }),
+        ])}
+        iconOnly={false}
+      />,
+    )
+    const dialog = await open()
+
+    expect(
+      within(dialog).getByText(/µm per pixel in the main view ·/),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Section 2 has no scale bar: its unit is known once it is opened.',
+      ),
+    ).toBeInTheDocument()
+
+    // Without scale bars, there is nothing to say.
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Scale bar' }))
+    expect(within(dialog).queryByText(/has no scale bar/)).toBeNull()
+  })
+
+  it('offers no Names without panels', async () => {
+    render(<ScreenshotButton screenshot={model(snapshot())} iconOnly={false} />)
+    const dialog = await open()
+
+    expect(within(dialog).queryByRole('checkbox', { name: 'Names' })).toBeNull()
   })
 
   it('says when the view has not drawn yet', async () => {

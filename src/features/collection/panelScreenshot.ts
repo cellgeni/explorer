@@ -1,0 +1,139 @@
+import type { LayersList } from '@deck.gl/core'
+import type {
+  FlatMorphologyCanvasImage,
+  MorphologyCanvasChannel,
+} from '../../components/MorphologyCanvas'
+import { visibleMorphologyChannels } from '../../components/morphologyCanvasChannels'
+import {
+  scaleBarModel,
+  type ViewerDistanceUnit,
+} from '../../components/viewerMeasurements'
+import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import type { OverviewViewState } from '../../rendering/deckLayerTypes'
+import { screenshotFrame } from '../screenshot/screenshotPlan'
+import type { ScreenshotRunner } from '../screenshot/screenshotRunner'
+import type {
+  ScreenshotPanelSnapshot,
+  ScreenshotPoint,
+} from '../screenshot/screenshotScene'
+import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
+
+// A panel beside the main view in a screenshot: its image in its own
+// channels, its cells and outlines as it draws them, and its name. It has a
+// scale bar where its length unit is known: the open dataset's own panels
+// have the main view's, and a section registered to the open dataset (one
+// coordinate system) is in µm, as the main view's coordinates are. Another
+// section's unit is known only once it is opened (a SpatialData dataset can
+// have none), so it has no scale bar.
+
+// The main view's units, as its scale bar shows them.
+export interface ScreenshotUnits {
+  readonly unit: ViewerDistanceUnit
+  readonly micrometersPerPixel: number
+  // µm, or "units" without a known physical size.
+  readonly label: string
+}
+
+// What panels need to be drawn in the main view's screenshots.
+export interface LinkedSectionsScreenshot {
+  readonly runner: ScreenshotRunner
+  readonly units: ScreenshotUnits
+  // The open dataset's coordinate system; a section in it shares its units.
+  readonly coordinateSystem: string | null
+  // Image requests in flight: the budget's limit, as the main view's.
+  readonly maxConcurrentTileRequests: number
+}
+
+// The units of a panel's scale bar, or null where they are not known.
+export function panelScreenshotUnits(
+  screenshot: Pick<LinkedSectionsScreenshot, 'units' | 'coordinateSystem'>,
+  entry: Pick<DatasetCollectionEntry, 'coordinateSystem'>,
+  isOwn: boolean,
+): ScreenshotUnits | null {
+  if (isOwn) return screenshot.units
+  if (
+    screenshot.coordinateSystem === null ||
+    entry.coordinateSystem !== screenshot.coordinateSystem
+  ) {
+    return null
+  }
+
+  // Another dataset's image has pixels of its own size, so lengths are in
+  // the coordinates' unit.
+  return { ...screenshot.units, unit: 'um' }
+}
+
+// Before a panel has a view (its cells and image still loading).
+const NO_VIEW: OverviewViewState = {
+  target: [0, 0, 0],
+  zoom: 0,
+  minZoom: -10,
+  maxZoom: 10,
+}
+
+export interface PanelScreenshotInput {
+  readonly name: string
+  readonly origin: ScreenshotPoint
+  readonly viewport: { readonly width: number; readonly height: number }
+  // Null before the panel has a view.
+  readonly viewState: OverviewViewState | null
+  // The image's loader and channels while it is drawn, as MorphologyCanvas
+  // takes them.
+  readonly image: {
+    readonly loader: ImagePyramidLoader | null
+    readonly channels: readonly MorphologyCanvasChannel[]
+    readonly flatImage: FlatMorphologyCanvasImage | null
+  } | null
+  // New layers, as the panel draws them; null without cells to draw.
+  readonly layers: (() => LayersList) | null
+  readonly units: ScreenshotUnits | null
+  readonly loading: boolean
+  readonly maxConcurrentTileRequests: number
+  readonly viewChangedAt: number
+}
+
+export function panelScreenshotSnapshot(
+  input: PanelScreenshotInput,
+): ScreenshotPanelSnapshot {
+  const frame = screenshotFrame(input.viewport)
+  const viewState = input.viewState ?? NO_VIEW
+  const shown = input.viewState !== null
+  const { units, image } = input
+
+  return {
+    name: input.name,
+    loading: input.loading,
+    unitsUnknown: units === null,
+    origin: input.origin,
+    viewState,
+    viewport: frame,
+    image: {
+      channels:
+        shown && image !== null
+          ? visibleMorphologyChannels(image.loader, image.channels)
+          : [],
+      flatImage: shown ? (image?.flatImage ?? null) : null,
+      opacity: 1,
+    },
+    layers: shown ? input.layers : null,
+    overlays: {
+      scaleBar:
+        !shown || units === null
+          ? null
+          : scaleBarModel(
+              viewState,
+              frame,
+              units.unit,
+              units.micrometersPerPixel,
+              units.label,
+            ),
+      axes: null,
+      legend: [],
+      selections: [],
+    },
+    cells: null,
+    unitLabel: units?.label ?? 'units',
+    maxConcurrentTileRequests: input.maxConcurrentTileRequests,
+    viewChangedAt: input.viewChangedAt,
+  }
+}

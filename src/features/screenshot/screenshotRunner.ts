@@ -9,11 +9,17 @@ import {
   type ScreenshotProgress,
   type ScreenshotSnapshot,
 } from './screenshotRun'
+import {
+  screenshotScene,
+  type ScreenshotPanelSnapshot,
+  type ScreenshotScene,
+} from './screenshotScene'
 
 // Runs screenshots (plan 27, task G), one at a time. App makes one runner
-// and hands it to ViewerCore, which connects the snapshot of its view, and to
-// the top bar's popover, which starts, cancels and retries it. The snapshot
-// and the PNG stay in the runner's fields, out of React props.
+// and hands it to ViewerCore, which connects the snapshot of its view, to the
+// panels beside it, which connect theirs, and to the top bar's popover, which
+// starts, cancels and retries it. The snapshots and the PNG stay in the
+// runner's fields, out of React props.
 
 export type ScreenshotRunState =
   | { readonly status: 'idle' }
@@ -27,6 +33,8 @@ export type ScreenshotRunState =
   | { readonly status: 'saved'; readonly fileName: string }
 
 export type ScreenshotSource = () => ScreenshotSnapshot | null
+// A panel beside the main view; null until it has been measured.
+export type ScreenshotPanelSource = () => ScreenshotPanelSnapshot | null
 
 const IDLE: ScreenshotRunState = { status: 'idle' }
 // The view has kept still this long before its snapshot is taken (27,
@@ -48,6 +56,7 @@ export interface ScreenshotRunnerOptions {
 
 export class ScreenshotRunner {
   private source: ScreenshotSource | null = null
+  private readonly panelSources = new Set<ScreenshotPanelSource>()
   private state: ScreenshotRunState = IDLE
   private readonly listeners = new Set<() => void>()
   private controller: AbortController | null = null
@@ -67,13 +76,22 @@ export class ScreenshotRunner {
     }
   }
 
+  // A panel beside the main view, drawn with it; the returned function
+  // disconnects it.
+  connectPanel(source: ScreenshotPanelSource): () => void {
+    this.panelSources.add(source)
+    return () => {
+      this.panelSources.delete(source)
+    }
+  }
+
   get connected(): boolean {
     return this.source !== null
   }
 
-  // The view as it is now, for the popover's size line and notes.
-  preview(): ScreenshotSnapshot | null {
-    return this.source?.() ?? null
+  // Every viewer as it is now, for the popover's size line and notes.
+  preview(): ScreenshotScene | null {
+    return this.scene(null)
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -118,9 +136,9 @@ export class ScreenshotRunner {
     const current = () => this.controller === controller
 
     try {
-      const snapshot = await this.settledSnapshot(controller.signal)
+      const scene = await this.settledScene(controller.signal, request.file.datasetName)
       const blob = await (this.runnerOptions.draw ?? drawScreenshot)(
-        snapshot,
+        scene,
         request.options,
         request.file,
         {
@@ -150,17 +168,31 @@ export class ScreenshotRunner {
     }
   }
 
-  // The view once it has kept still for SCREENSHOT_SETTLE_MS.
-  private async settledSnapshot(signal: AbortSignal): Promise<ScreenshotSnapshot> {
+  // The main view and the panels beside it, laid out as on screen.
+  private scene(mainName: string | null): ScreenshotScene | null {
+    const main = this.source?.() ?? null
+    if (main === null) return null
+
+    const panels = [...this.panelSources]
+      .map((source) => source())
+      .filter((panel): panel is ScreenshotPanelSnapshot => panel !== null)
+    return screenshotScene(main, panels, mainName)
+  }
+
+  // Every viewer once all have kept still for SCREENSHOT_SETTLE_MS.
+  private async settledScene(
+    signal: AbortSignal,
+    mainName: string | null,
+  ): Promise<ScreenshotScene> {
     const now = this.runnerOptions.now ?? (() => performance.now())
     const sleep = this.runnerOptions.sleep ?? sleepMs
 
     for (;;) {
       signal.throwIfAborted()
-      const snapshot = this.source?.() ?? null
-      if (snapshot === null) throw new Error('There is no view to save.')
-      const wait = SCREENSHOT_SETTLE_MS - (now() - snapshot.viewChangedAt)
-      if (wait <= 0) return snapshot
+      const scene = this.scene(mainName)
+      if (scene === null) throw new Error('There is no view to save.')
+      const wait = SCREENSHOT_SETTLE_MS - (now() - scene.viewChangedAt)
+      if (wait <= 0) return scene
       await sleep(wait)
     }
   }
