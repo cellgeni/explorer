@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createH5Bytes,
   writeFeatureBarcodeMatrix,
@@ -6,13 +6,18 @@ import {
   writeTinyFeatureSlice,
   type LargeFeatureBarcodeMatrix,
 } from '../test/h5Fixtures'
-import { createH5FileHandler, type H5FileHandlerOptions } from './h5FileCore'
+import {
+  createH5FileHandler,
+  H5_WHOLE_FILE_MAX_BYTES,
+  type H5FileHandlerOptions,
+} from './h5FileCore'
 import {
   H5_RANGE_UNSUPPORTED_ERROR,
   type H5FileWorkerRequest,
   type H5FileWorkerResponse,
 } from './h5FileMessages'
 import { unpackGexResult } from './h5MatrixCellsPayload'
+import { clearHostResponses } from '../data/hostResponses'
 
 type RequestWithoutId = H5FileWorkerRequest extends infer Request
   ? Request extends H5FileWorkerRequest
@@ -753,6 +758,235 @@ describe('createH5FileHandler', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  describe('a file downloaded whole is bounded', () => {
+    const MIB = 1024 * 1024
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      clearHostResponses()
+    })
+
+    // A body that sends `chunkBytes` at a time without end, counting what was
+    // pulled, so a reader that does not stop reads for ever.
+    function endlessBody(chunkBytes: number) {
+      const state = { pulled: 0, cancelled: false }
+      const chunk = new Uint8Array(chunkBytes)
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            state.pulled += chunkBytes
+            controller.enqueue(chunk)
+          },
+          cancel() {
+            state.cancelled = true
+          },
+        },
+        { highWaterMark: 0 },
+      )
+
+      return { state, stream }
+    }
+
+    // A host that sends the whole file for every request, whatever Range says,
+    // and refuses HEAD.
+    function stubWholeFileHost(reply: () => Response) {
+      const requests: { readonly method: string; readonly range: string | null }[] = []
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+          requests.push({
+            method: init?.method ?? 'GET',
+            range: new Headers(init?.headers).get('range'),
+          })
+
+          return init?.method === 'HEAD' ? new Response(null, { status: 403 }) : reply()
+        }),
+      )
+
+      return requests
+    }
+
+    const failure = (reply: Reply) => (reply.response.ok ? undefined : reply.response)
+
+    it('uses the H5AD whole-file limit', () => {
+      expect(H5_WHOLE_FILE_MAX_BYTES).toBe(300 * MIB)
+    })
+
+    it('refuses a file that a host ignoring Range declares over the limit, reading none of it', async () => {
+      const body = endlessBody(MIB)
+      const requests = stubWholeFileHost(
+        () =>
+          new Response(body.stream, {
+            status: 200,
+            headers: { 'content-length': String(400 * MIB) },
+          }),
+      )
+
+      const reply = await createHarness(memoryRangeReads(new Uint8Array(1)).options).send(
+        {
+          op: 'open',
+          source: rangeSource,
+          tree: false,
+        },
+      )
+
+      expect(failure(reply)).toMatchObject({
+        ok: false,
+        errorName: 'H5WholeFileTooLargeError',
+        error: expect.stringMatching(
+          /^m\.h5 ignored a range request \(HTTP 200\), so it cannot be read in parts, and it is 400 MB, over the 300 MB that can be downloaded whole\./,
+        ) as string,
+      })
+      expect(body.state).toEqual({ pulled: 0, cancelled: true })
+      expect(requests).toHaveLength(1)
+    })
+
+    it('stops downloading a body of no declared length when it passes the limit', async () => {
+      const body = endlessBody(8 * MIB)
+      stubWholeFileHost(() => new Response(body.stream, { status: 200 }))
+
+      const reply = await createHarness(memoryRangeReads(new Uint8Array(1)).options).send(
+        {
+          op: 'open',
+          source: rangeSource,
+          tree: false,
+        },
+      )
+
+      expect(failure(reply)).toMatchObject({
+        errorName: 'H5WholeFileTooLargeError',
+        error: expect.stringContaining('it is larger than the 300 MB') as string,
+      })
+      expect(body.state.cancelled).toBe(true)
+      // Past the limit by one chunk, not further.
+      expect(body.state.pulled).toBe(304 * MIB)
+    })
+
+    it('refuses a file of unknown size over the limit, whose whole download it needs', async () => {
+      const body = endlessBody(MIB)
+      let requested = 0
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === 'HEAD') {
+            return new Response(null, { status: 403 })
+          }
+
+          requested += 1
+
+          // The range read is answered, without Content-Range; the second read,
+          // for the whole file, is not.
+          return requested === 1
+            ? new Response(new Uint8Array(MIB), { status: 206 })
+            : new Response(body.stream, {
+                status: 200,
+                headers: { 'content-length': String(500 * MIB) },
+              })
+        }),
+      )
+
+      const reply = await createHarness(memoryRangeReads(new Uint8Array(1)).options).send(
+        {
+          op: 'open',
+          source: rangeSource,
+          tree: false,
+        },
+      )
+
+      expect(failure(reply)).toMatchObject({
+        errorName: 'H5WholeFileTooLargeError',
+        error: expect.stringMatching(
+          /^m\.h5 did not give its size, so it cannot/,
+        ) as string,
+      })
+      expect(body.state).toEqual({ pulled: 0, cancelled: true })
+    })
+
+    it('refuses a file over the limit where there is no range read at all', async () => {
+      const body = endlessBody(MIB)
+      stubWholeFileHost(
+        () =>
+          new Response(body.stream, {
+            status: 200,
+            headers: { 'content-length': String(400 * MIB) },
+          }),
+      )
+
+      const reply = await createHarness().send({
+        op: 'open',
+        source: rangeSource,
+        tree: false,
+      })
+
+      expect(failure(reply)).toMatchObject({ errorName: 'H5WholeFileTooLargeError' })
+      expect(body.state).toEqual({ pulled: 0, cancelled: true })
+    })
+
+    it('still opens a file under the limit that a host sends whole', async () => {
+      const { bytes, matrix } = await createLargeMatrixFile()
+      stubRangeServer(bytes, { answersRange: false })
+      const harness = createHarness(memoryRangeReads(bytes).options)
+      await harness.send({ op: 'open', source: rangeSource, tree: false })
+      const id = matrix.barcodes[3] ?? ''
+      const cells = cellsOf(await harness.send({ op: 'matrix-cells', elementIds: [id] }))
+
+      expect(cells.get(id)).toEqual(matrix.cell(3))
+    })
+
+    it('asks a host that refuses HEAD to scripts for the size with a one-byte GET', async () => {
+      const { bytes } = await createLargeMatrixFile()
+      const requests: { readonly method: string; readonly range: string | null }[] = []
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+          const method = init?.method ?? 'GET'
+          const range = new Headers(init?.headers).get('range')
+          requests.push({ method, range })
+
+          // A GET-only CORS bucket: HEAD fails as a network error, and
+          // Content-Range is the one thing the page can read of a range.
+          if (method === 'HEAD') {
+            throw new TypeError('Failed to fetch')
+          }
+
+          const match = /^bytes=(\d+)-(\d+)$/.exec(range ?? '')
+          const start = Number(match?.[1])
+          const end = Math.min(Number(match?.[2]) + 1, bytes.byteLength)
+
+          // Without Content-Range on the first 1 MiB; with it on the probe.
+          return new Response(bytes.slice(start, end), {
+            status: 206,
+            headers:
+              end - start === 1
+                ? { 'content-range': `bytes 0-0/${bytes.byteLength}` }
+                : {},
+          })
+        }),
+      )
+      const harness = createHarness({
+        createRangeRead: () => (start, end) => bytes.slice(start, end),
+      })
+
+      const reply = await harness.send({
+        op: 'open',
+        source: { ...rangeSource, url: 'https://get-only.example.test/m.h5' },
+        tree: false,
+      })
+
+      expect(reply.response).toMatchObject({
+        ok: true,
+        op: 'open',
+        range: { size: bytes.byteLength },
+      })
+      expect(requests).toEqual([
+        { method: 'GET', range: 'bytes=0-1048575' },
+        { method: 'HEAD', range: null },
+        { method: 'GET', range: 'bytes=0-0' },
+      ])
+    })
   })
 
   it('opens bytes without copying them', async () => {
