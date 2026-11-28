@@ -411,12 +411,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
       platform: 'spatialdata',
       units: loader?.units ?? DEFAULT_SPATIALDATA_UNITS,
       extent: unionBboxes(extents),
-      capabilities: {
-        transcripts: false,
-        cellBoundaries: boundaries !== null,
-        pyramidImage: loader !== null,
-        multiChannel: (loader?.channels.length ?? 0) > 1,
-      },
+      capabilities: { cellBoundaries: boundaries !== null },
       ...(boundaries === null && nuclei === undefined
         ? {}
         : {

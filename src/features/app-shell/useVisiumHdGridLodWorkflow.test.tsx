@@ -352,10 +352,7 @@ function visiumMeta(grid: SpatialGrid): DatasetMeta {
       maxY: micrometers(100),
     },
     capabilities: {
-      transcripts: false,
       cellBoundaries: false,
-      pyramidImage: false,
-      multiChannel: false,
     },
     grids: [grid],
   }

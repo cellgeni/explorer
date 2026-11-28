@@ -866,7 +866,6 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
           : (imageLoader?.units ?? DEFAULT_H5AD_UNITS),
       extent: cache.extent,
       capabilities: {
-        transcripts: false,
         // A label column that gives no cells is reported when boundaries
         // load, so it is not mistaken for a table without labels. Polygons
         // are matched to cells once read, when boundaries first load.
@@ -877,8 +876,6 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
               (await this.labelCellsFor(cache).then(
                 ({ byLabel, error }) => byLabel.size > 0 || error !== undefined,
               )))),
-        pyramidImage: imageLoader !== null,
-        multiChannel: (imageLoader?.channels.length ?? 0) > 1,
       },
     }
   }

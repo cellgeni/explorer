@@ -115,12 +115,7 @@ describe('XeniumDataset', () => {
         minY: micrometers(2),
         maxY: micrometers(30),
       },
-      capabilities: {
-        transcripts: true,
-        cellBoundaries: true,
-        pyramidImage: true,
-        multiChannel: false,
-      },
+      capabilities: { cellBoundaries: true },
     })
   })
 

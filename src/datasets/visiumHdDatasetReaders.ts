@@ -380,12 +380,7 @@ export class VisiumHdDatasetReaderController {
       platform: 'visium-hd',
       units: unitsFromScalefactors(overview.scalefactors),
       extent: overviewExtent(overview),
-      capabilities: {
-        transcripts: false,
-        cellBoundaries: this.cellSegmentationPath() !== undefined,
-        pyramidImage: false,
-        multiChannel: false,
-      },
+      capabilities: { cellBoundaries: this.cellSegmentationPath() !== undefined },
       grids: [overview.grid],
       ...(segmentations.length === 0 ? {} : { segmentations }),
     }

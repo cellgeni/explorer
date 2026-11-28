@@ -234,7 +234,7 @@ All implementations satisfy `SpatialDataset` (`src/datasets/spatialDataset.ts`):
 
 | Method                 | Purpose                                                                               |
 | ---------------------- | ------------------------------------------------------------------------------------- |
-| `meta()`               | Platform, `UnitsDescriptor`, extent, capability flags, channels, grids, segmentations |
+| `meta()`               | Platform, `UnitsDescriptor`, extent, an outlines flag, channels, grids, segmentations |
 | `elements(bbox)`       | Spatial elements (polygons, circles, grid cells) in a bounding box                    |
 | `matrix(ids)`          | All-gene expression for element IDs                                                   |
 | `annotations(options)` | Annotation sets                                                                       |

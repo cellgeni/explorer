@@ -226,12 +226,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
       platform: 'atera',
       units: ateraUnits(experiment),
       extent: tableMeta.extent,
-      capabilities: {
-        transcripts: true,
-        cellBoundaries: true,
-        pyramidImage: (await this.morphologyUrl()) !== null,
-        multiChannel: true,
-      },
+      capabilities: { cellBoundaries: true },
       segmentations: [
         {
           id: 'cell',

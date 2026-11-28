@@ -38,8 +38,8 @@ store root. `createSpatialDataset` builds an `ImageOnlyDataset`
 ## ImageOnlyDataset
 
 - `meta()`: platform `image`; units from the loader; extent from `0` to image
-  width/height × µm/px; capabilities `pyramidImage: true`,
-  `multiChannel` when there is more than one channel.
+  width/height × µm/px; capabilities `cellBoundaries: false` (an imported
+  segmentation draws its own outlines); the channels are listed in `channels`.
 - `image()` returns `{ kind: 'pyramid', loader }`.
 - `elements()`, `matrix()`, and `annotations()` return nothing.
 

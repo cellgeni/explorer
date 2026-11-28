@@ -110,7 +110,7 @@ describe('MerscopeDataset', () => {
     expect(meta).toMatchObject({
       platform: 'merscope',
       units: { dataUnit: 'micrometer', micrometersPerPixel: 1 },
-      capabilities: { transcripts: false, cellBoundaries: true, pyramidImage: false },
+      capabilities: { cellBoundaries: true },
       segmentations: [{ id: 'cell', kind: 'cell', path: 'cell_boundaries.parquet' }],
     })
     expect(meta.extent).toMatchObject({ minX: 1010, minY: 2010, maxX: 1030, maxY: 2030 })
@@ -309,7 +309,6 @@ describe('MerscopeDataset', () => {
       }) as typeof fetch,
     })
 
-    expect((await merscope.meta()).capabilities.pyramidImage).toBe(true)
     const options = await merscope.imageOptions()
     // PolyT is in the manifest but has no pyramid in the zip.
     expect(options).toMatchObject({
@@ -347,7 +346,6 @@ describe('MerscopeDataset', () => {
   it('has no image without a .vzg', async () => {
     const merscope = dataset()
 
-    expect((await merscope.meta()).capabilities.pyramidImage).toBe(false)
     expect(await merscope.imageOptions()).toBeNull()
     expect(await merscope.image()).toBeNull()
   })

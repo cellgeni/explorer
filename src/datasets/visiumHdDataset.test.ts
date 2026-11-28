@@ -452,12 +452,7 @@ describe('Visium HD dataset readers', () => {
 
     expect(meta).toMatchObject({
       platform: 'visium-hd',
-      capabilities: {
-        transcripts: false,
-        cellBoundaries: false,
-        pyramidImage: false,
-        multiChannel: false,
-      },
+      capabilities: { cellBoundaries: false },
     })
     expect(meta.units.micrometersPerPixel).toBe(micrometers(0.5))
     expect(meta.grids?.[0]?.id).toBe('visium-hd-square-016um')

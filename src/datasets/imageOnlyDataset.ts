@@ -45,12 +45,7 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
         minY: micrometers(0),
         maxY: micrometers(heightMicrometers),
       },
-      capabilities: {
-        transcripts: false,
-        cellBoundaries: false,
-        pyramidImage: true,
-        multiChannel: loader.channels.length > 1,
-      },
+      capabilities: { cellBoundaries: false },
       channels: loader.channels.map((channel) => ({
         id: channel.id,
         index: channel.index,

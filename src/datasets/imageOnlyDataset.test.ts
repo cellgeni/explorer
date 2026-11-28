@@ -88,12 +88,7 @@ describe('ImageOnlyDataset', () => {
         minY: 0,
         maxY: 100,
       },
-      capabilities: {
-        transcripts: false,
-        cellBoundaries: false,
-        pyramidImage: true,
-        multiChannel: true,
-      },
+      capabilities: { cellBoundaries: false },
       channels: [
         {
           id: 'Channel:0',

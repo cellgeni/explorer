@@ -26,10 +26,7 @@ describe('dataset boundary loader', () => {
         },
         extent: bbox,
         capabilities: {
-          transcripts: true,
           cellBoundaries: true,
-          pyramidImage: true,
-          multiChannel: false,
         },
       })),
       elements: vi.fn(async () => ({ elements })),
@@ -68,10 +65,7 @@ describe('dataset boundary loader', () => {
         },
         extent: bbox,
         capabilities: {
-          transcripts: false,
           cellBoundaries: false,
-          pyramidImage: false,
-          multiChannel: false,
         },
       })),
       elements: vi.fn(async () => ({ elements: [] })),
@@ -108,10 +102,7 @@ describe('dataset boundary loader', () => {
         },
         extent: bbox,
         capabilities: {
-          transcripts: false,
           cellBoundaries: true,
-          pyramidImage: false,
-          multiChannel: false,
         },
       })),
       elements: vi.fn(async () => ({ elements })),

@@ -616,12 +616,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
         ),
       },
       extent,
-      capabilities: {
-        transcripts: true,
-        cellBoundaries: true,
-        pyramidImage: true,
-        multiChannel: false,
-      },
+      capabilities: { cellBoundaries: true },
       segmentations: this.segmentations(),
     }
   }

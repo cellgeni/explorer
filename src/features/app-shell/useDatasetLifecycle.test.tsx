@@ -1523,10 +1523,7 @@ describe('useDatasetLifecycle', () => {
             maxY: micrometers(1),
           },
           capabilities: {
-            transcripts: false,
             cellBoundaries: true,
-            pyramidImage: false,
-            multiChannel: false,
           },
         })),
         visiumSummary: vi.fn(async () => summary),
@@ -2089,10 +2086,7 @@ describe('useDatasetLifecycle', () => {
         maxY: micrometers(16),
       },
       capabilities: {
-        transcripts: false,
         cellBoundaries: false,
-        pyramidImage: false,
-        multiChannel: false,
       },
       grids: [grid],
     }
@@ -2318,10 +2312,7 @@ describe('useDatasetLifecycle', () => {
           maxY: micrometers(16),
         },
         capabilities: {
-          transcripts: false,
           cellBoundaries: false,
-          pyramidImage: false,
-          multiChannel: false,
         },
         grids: [grid],
       })),

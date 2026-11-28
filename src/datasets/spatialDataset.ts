@@ -140,11 +140,11 @@ export interface DatasetMeta {
   readonly platform: Platform
   readonly units: UnitsDescriptor
   readonly extent: BBox
+  // What the app offers is decided by the platform's adapter
+  // (appPlatformAdapterFor); the one thing a dataset says for itself is
+  // whether it has cell outlines to read.
   readonly capabilities: {
-    readonly transcripts: boolean
     readonly cellBoundaries: boolean
-    readonly pyramidImage: boolean
-    readonly multiChannel: boolean
   }
   readonly channels?: readonly ChannelInfo[]
   readonly grids?: readonly SpatialGrid[]

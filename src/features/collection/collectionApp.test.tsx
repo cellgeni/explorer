@@ -1564,10 +1564,7 @@ describe('App with an image beside itself', () => {
           maxY: micrometers(40),
         },
         capabilities: {
-          transcripts: false,
           cellBoundaries: false,
-          pyramidImage: true,
-          multiChannel: true,
         },
         channels: loader.channels,
       })),

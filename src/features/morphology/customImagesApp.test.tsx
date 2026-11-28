@@ -73,10 +73,7 @@ function imageDataset() {
         maxY: micrometers(40),
       },
       capabilities: {
-        transcripts: false,
         cellBoundaries: false,
-        pyramidImage: true,
-        multiChannel: true,
       },
       channels: loader.channels,
     })),

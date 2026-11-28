@@ -208,7 +208,8 @@ Rules:
 - The renderer picks the layer from the geometry `elements()` returns, not from
   the platform.
 - The image component branches on `ImageSource.kind`.
-- `transcripts` is optional. Gate transcript UI on `capabilities.transcripts`.
+- `transcripts` is optional. Gate transcript UI on `capabilities.transcripts`
+  (amended: on the platform adapter's `transcripts`; see Capabilities below).
 - `coords.ts` reads `meta().units`. No platform conditionals elsewhere.
 
 Amendments made in later phases:
@@ -269,6 +270,17 @@ Amendments made in later phases:
   capabilities and segmentations. On the demo dataset both give 0.2125.
   Code that starts reading Xenium `meta().units` should settle on one source
   first.
+- **Capabilities are the platform adapter's (review 2026-11-28).** The rule
+  above, "Gate transcript UI on `capabilities.transcripts`", was never how the
+  UI gated: `appPlatformAdapterFor` decides what each platform offers
+  (`AppPlatformCapabilities`), and the image's own axes (z planes, time
+  points, positions, 3D) come from the opened image. Every reader wrote
+  `transcripts`, `pyramidImage` and `multiChannel`, and nothing read them, so
+  they were wrong in places (Xenium said one channel, Visium no image) and the
+  readers no longer write them. The one flag read is `cellBoundaries`, which
+  every platform's outline read checks. A feature a platform offers only for
+  some of its datasets should be decided from what the dataset holds (its
+  `segmentations`, a table, an image), not by adding a flag here.
 
 ## 4.7 Transcript Source
 
