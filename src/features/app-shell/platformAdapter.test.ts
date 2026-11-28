@@ -104,12 +104,24 @@ const boundaryCell: CellBoundaryDatum = {
 describe('platformAdapter', () => {
   it('selects the active app platform from ready dataset state', () => {
     const idleVisium = appPlatformAdapterFor({ status: 'idle' }, 'visium-hd')
+    const loadingImage = appPlatformAdapterFor(
+      { status: 'loading', url: 'https://example.test/slide.ome.tif' },
+      'image',
+    )
+    const loadingUncommitted = appPlatformAdapterFor(
+      { status: 'loading', url: 'https://example.test/a.h5ad' },
+      null,
+    )
     const xenium = appPlatformAdapterFor(readyLoadState, 'xenium')
     const visiumHd = appPlatformAdapterFor(readyLoadState, 'visium-hd')
     const h5ad = appPlatformAdapterFor(readyLoadState, 'h5ad')
     const image = appPlatformAdapterFor(readyLoadState, 'image')
 
     expect(idleVisium.kind).toBe('xenium')
+    // A committed load uses its platform's adapter before it is ready, so
+    // sections do not appear and then vanish.
+    expect(loadingImage.kind).toBe('image')
+    expect(loadingUncommitted.kind).toBe('xenium')
     expect(xenium.kind).toBe('xenium')
     expect(visiumHd.kind).toBe('visium-hd')
     expect(h5ad.kind).toBe('h5ad')
