@@ -5,7 +5,7 @@ Browser-based explorer for hosted spatial-omics and image data. The app loads
 HD Space Ranger output folders, Vizgen MERSCOPE region folders, AnnData
 `.h5ad` files and AnnData Zarr stores (including Visium AnnData with
 `uns/spatial`), SpatialData Zarr stores, and image-only
-OME-TIFF/TIFF/QPTIFF/SVS/NDPI/OME-Zarr URLs from object storage, and dataset
+OME-TIFF/TIFF/QPTIFF/SVS/NDPI/ND2/OME-Zarr URLs from object storage, and dataset
 collections that list several of them to browse together.
 It renders spatial cells, spots, bins, image pyramids, morphology channels, expression
 overlays, transcript density/exact overlays, segmentations imported onto an
@@ -174,7 +174,8 @@ Enter a source in the `Dataset or image URL` field:
   table annotating a shapes or labels element, and optionally image elements;
   or the same store zipped as one `.zarr.zip` file.
 - Image-only: direct OME-TIFF, TIFF, QPTIFF, SVS (Aperio H&E), NDPI
-  (Hamamatsu), or OME-Zarr URL. NDPI files over 4 GB are not read.
+  (Hamamatsu), ND2 (Nikon), or OME-Zarr URL. NDPI files over 4 GB, and ND2
+  files with compressed frames, are not read.
 - Icechunk: a `.icechunk` repository URL holding AnnData, SpatialData (images,
   labels, and tables), or an OME-Zarr image.
 

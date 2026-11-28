@@ -2,8 +2,8 @@
 
 This page covers two things:
 
-- The **image-only** modality: a direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, or
-  OME-Zarr URL loaded without any omics tables.
+- The **image-only** modality: a direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI,
+  ND2, or OME-Zarr URL loaded without any omics tables.
 - The shared **image pyramid pipeline** used by every platform for morphology
   images (Xenium), SpatialData images, and custom image layers.
 
@@ -19,6 +19,7 @@ URL shape before any Xenium probe:
 | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, or `/.zattrs`, or names a group inside a `.zarr` store (`isOmeZarrImageUrl`) | `HEAD` on the root's `zarr.json` and/or `.zattrs`                            | SpatialData if the root has `spatialdata_attrs`, else image (`imageKind: 'ome-zarr'`) |
 | Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi` (query/hash allowed)                | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
+| Ends in `.nd2` (query/hash allowed)                                                                                           | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
 | Any other folder URL                                                                                                          | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
 | Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                     | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
 | Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                       | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
@@ -32,7 +33,7 @@ as its own OME-Zarr image; the enclosing store is not read.
 `omeZarrImageRootUrl` strips a trailing `/zarr.json` or `/.zattrs` to find the
 store root. `createSpatialDataset` builds an `ImageOnlyDataset`
 (`src/datasets/imageOnlyDataset.ts`). NDPI files open in the TIFF loader's
-[NDPI](#ndpi) reader.
+[NDPI](#ndpi) reader, and ND2 files in their own [ND2](#nd2) reader.
 
 ## ImageOnlyDataset
 
@@ -531,6 +532,89 @@ transform.
   (`onSharedRead`), so the scheduler starts another request instead of
   holding a slot until the run arrives.
 
+## ND2
+
+Nikon NIS-Elements writes ND2. `openImagePyramid` sends `.nd2` URLs to
+`openNd2Image` (`src/nd2/nd2Loader.ts`; the container in `nd2Format.ts`, the
+metadata encoding in `nd2Variant.ts`). The layout follows the open-source
+`nd2` Python reader:
+
+- **Container.** A sequence of chunks, each a 16-byte header (magic
+  `0x0ABECEDA`, name length, data length), its name, and its data. The last
+  40 bytes are a signature and the offset of the chunk map, which lists every
+  chunk's name and offset. The map's second number per chunk is not a size:
+  some writers store the offset there again (6 of the 13 files below), so
+  reads are bounded by the next chunk's offset and the chunk's own header.
+- **Frames.** Each frame, one time point, stage position, and z plane with
+  every channel, is an `ImageDataSeq|N!` chunk: an 8-byte timestamp, then the
+  pixels row by row with the channels interleaved, rows padded to
+  `uiWidthBytes`. NIS-Elements pads the chunk name so that pixels start 4,096
+  bytes into the chunk; the reader takes the padding from the first frame's
+  header. Other chunks sit between frames, so frame offsets come from the map.
+- **Metadata.** Version 3 files store it in the binary "CLx Lite variant"
+  encoding: `ImageAttributesLV!` (size, components, bits in memory and
+  significant bits, compression), `ImageMetadataLV!` (the experiment's
+  loops), and `ImageMetadataSeqLV|0!` (channel names and colours, pixel size).
+  Frames are numbered with the innermost loop fastest.
+
+Opening reads the first 4 KiB (the version) with a `HEAD` alongside for the
+size (the BioImage Archive and Zenodo hide `Content-Range` from scripts), then
+the last 1 MiB (the chunk map, and often the metadata), then any metadata
+chunk outside those reads and the first frame's header. That is 3 to 6 range
+requests and about 1.2 MB; nothing in the file is read whole.
+
+Each frame is one level, shown in 512-pixel tiles cut from bands of whole
+rows of about 8 MiB (the byte-range cache's entry limit), split evenly over
+the frame. A band is read once for every channel: each channel is its own
+loader (`#c=N`, as OME-Zarr channels are), and the loaders share the bands
+(256 MiB of them) and the parsed file. Tiles are uncompressed TIFF tiles of
+the channel's samples, decoded in the tile decode workers; the loader sets
+`tilesFromSharedReads`, as the NDPI reader does.
+
+- **Channels.** Names and colours from the picture metadata (the colour is
+  stored as ABGR). The contrast range is the significant bits (0 to 16,383
+  for 14-bit data in 16-bit samples). A channel of three components, from an
+  RGB camera, is one RGB channel. A file without picture metadata shows each
+  component as a channel.
+- **Time points and z planes.** A time loop (or a multi-period one) is the
+  image's time series, with its period as the time step; a z loop is a
+  z-stack with its step as the plane spacing, opening on the middle plane.
+  Other planes come from `atPlane`, without requests. An acquisition stopped
+  early shows the time points it reached; frames it did not store are blank.
+- **Stage positions.** The loader shows one position, the first unless the
+  URL names another with `#p=N` (from 0); a notice says how many there are.
+  Positions are not placed at their stage coordinates.
+- **URL selections.** `#c=`, `#t=`, `#z=`, and `#p=` select a channel, time
+  point, z plane, and position, each from 0. A manifest's `files.image` can
+  carry them to open on a plane, as the gallery example does.
+- **Pixel size.** `dCalibration`, when the image is calibrated; otherwise
+  1 µm per pixel, with a notice.
+
+Not read yet, each with a message: frames stored compressed (lossless zlib
+or lossy), version 2 files (XML metadata), version 1.0 files (JPEG 2000),
+and 32-bit samples. Large stitched images are one frame with no reduced
+levels, so a zoomed-out view reads the whole frame, as for a
+[stripped TIFF](#stripped-tiffs) without them. There is no 3D view for ND2
+z-stacks.
+
+Checked against BioImage Archive
+[S-BIAD3015](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD3015)
+(CC BY 4.0): 13 time-lapses of E. coli in microfluidic chambers, 4.6 to
+40 GB, all version 3 and uncompressed: 1,392 × 1,040 frames of three
+interleaved 16-bit channels (14 significant bits; PhC, m-Cherry, YFP),
+0.0645 µm per pixel, 21 to 186 time points by 25 positions. In headless
+Chromium with the GPU at 1,400 × 900, from a cold cache (2026-11-28):
+
+| View                                                    | Time to the whole frame | Requests | Bytes   |
+| ------------------------------------------------------- | ----------------------- | -------- | ------- |
+| `1-SR_1_9_6hPre-C_MC1.nd2` (4.6 GB), first frame        | 4.0 s                   | 9        | 9.9 MB  |
+| `2-SR_…_IPTG_TS_MC1.nd2` (23 GB), `#p=9&t=99`           | 5.3 s                   | 8        | 10.0 MB |
+| Next time point from the `Time point` slider, same file | 4.1 s                   | 2        | 8.7 MB  |
+
+The frame offsets the app requested were checked against a standalone
+reader of the chunk map (not the app's code), and its first frame against
+that reader's render of the same frame.
+
 ## OME-Zarr
 
 `openOmeZarrImage` (`src/zarr/omeZarrLoader.ts`):
@@ -750,6 +834,7 @@ fails, tiles are decoded and sampled on the main thread.
 | Auto-contrast              | 0.5 / 99.8 percentiles, 250,000 samples from ≤ 64 tiles, 32 bins                                       | `morphologyContrast.ts`                                          |
 | Stripped levels            | 256 px tiles; 8 MiB / 1,024-row bands; 256 MiB of bands; strips ≤ 256 MiB decoded                      | `strips.ts`                                                      |
 | NDPI                       | 512 px tiles; 2 MiB bands; ~2,048 px blocks; 64 MiB of bands; DC level over 2,048 px                   | `ndpi.ts`, `loader.ts`                                           |
+| ND2                        | 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands; 4 open files; 1 MiB end read              | `nd2Loader.ts`                                                   |
 | IndexedDB byte-range cache | 256 MiB, 20,000 entries, 8 MiB per entry                                                               | `persistentByteRangeCache.ts`                                    |
 
 ## Source Files
@@ -763,6 +848,7 @@ fails, tiles are decoded and sampled on the main thread.
 | `src/tiff/loader.ts`, `omeMetadata.ts`, `qptiff.ts`, `svs.ts`, `zchunkStore.ts`, `tileCache.ts`, `chunkKeys.ts` | TIFF, QPTIFF, and SVS loading                                          |
 | `src/tiff/ndpi.ts`                                                                                              | NDPI layout, restart-interval bands and blocks, tiles cut from them    |
 | `src/tiff/strips.ts`                                                                                            | Stripped levels: bands, reads, and tiles cut from them                 |
+| `src/nd2/nd2Loader.ts`, `nd2Format.ts`, `nd2Variant.ts`, `nd2Url.ts`                                            | ND2 opening, chunk map and metadata, frame bands and tiles             |
 | `src/codecs/tiffTile.ts`, `tiffStrips.ts`, `jpeg.ts`, `jpeg2000.ts`                                             | Tile and strip decoding                                                |
 | `src/workers/tileDecode.worker.ts`, `tileDecodePool.ts`, `tileDecodeMessages.ts`, `tileSamplesCore.ts`          | Decode workers                                                         |
 | `src/zarr/omeZarrLoader.ts`, `zarrStores.ts`                                                                    | OME-Zarr loading                                                       |
@@ -784,8 +870,8 @@ fails, tiles are decoded and sampled on the main thread.
   and tile size, and for a complete tile list. A stale sidecar with the same
   sizes, or a root sidecar for the focus images picked up by a same-sized
   `morphology.ome.tif`, fetches the wrong bytes.
-- Only `t = 0` of OME-TIFFs is shown. OME-Zarr time points play in 2D only
-  ([Phase 28](../plan/phases/28-time-points.md)). Label TIFFs and polygon
+- Only `t = 0` of OME-TIFFs is shown. OME-Zarr and ND2 time points play in
+  2D only ([Phase 28](../plan/phases/28-time-points.md)). Label TIFFs and polygon
   segmentations are the same at every plane.
 - Custom image layers open a z-stack at its middle plane but have no `Z plane`
   control.

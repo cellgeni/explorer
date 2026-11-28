@@ -323,7 +323,7 @@ probed as usual.
 | `h5ad`        | `image`        | Optional. An image to show under the cells. See [AnnData With An Image](#anndata-with-an-image)                                                                                                                |
 | `h5ad`        | `labels`       | Optional. A segmentation drawn as cell boundaries: a label mask covering `image` (OME-Zarr, TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](./dataset-collections.md#labels). Needs `image`            |
 | `spatialdata` | `store`        | Required. The Zarr store root                                                                                                                                                                                  |
-| `image`       | `image`        | Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, or OME-Zarr; the type is taken from the path                                                                                                                      |
+| `image`       | `image`        | Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr; the type is taken from the path. An ND2 path can end in `#p=N&t=N` to open on a stage position and time point                                   |
 | `image`       | `zchunkstore`  | Optional. [`.zchunkstore` sidecar](./zchunkstore.md) for a TIFF `image`, and for its channel files. Replaces the lookup next to the TIFF. Rejected for an OME-Zarr `image`                                     |
 | `image`       | `segmentation` | Optional. A segmentation drawn as outlines over the image: a label mask (TIFF, OME-Zarr) or polygons (GeoJSON, WKT, Parquet). See [Imported Segmentations](./image-only-and-geojson.md#imported-segmentations) |
 

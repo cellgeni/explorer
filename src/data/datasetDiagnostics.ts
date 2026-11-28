@@ -2014,10 +2014,11 @@ const IMAGE_KIND_LABELS = {
   qptiff: 'QPTIFF image',
   svs: 'SVS slide',
   ndpi: 'NDPI slide',
+  nd2: 'ND2 image',
   'ome-zarr': 'OME-Zarr image',
 } as const
 
-// An image-only dataset: a TIFF is read by byte ranges, as its tiles are; an
+// An image-only dataset: a TIFF or ND2 is read by byte ranges, as its tiles are; an
 // OME-Zarr image's multiscale metadata is read as the viewer opens it.
 async function checkImage(
   detection: Extract<SpatialDatasetDetection, { readonly platform: 'image' }>,

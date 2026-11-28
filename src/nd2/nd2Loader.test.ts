@@ -1,0 +1,400 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { decodeTiffTilePixels } from '../codecs/tiffTile'
+import type { ImagePyramidLoader } from '../data/imagePyramid'
+import { clearOpenNd2Files, isNd2Url, ND2_TILE_SIZE, openNd2Image } from './nd2Loader'
+import {
+  buildNd2File,
+  defaultNd2Sample,
+  nd2RangeFetcher,
+  type TestNd2Options,
+} from '../test/nd2Fixtures'
+
+const URL = 'https://example.test/runs/ecoli.nd2'
+// Three channels at 21 time points 5 minutes apart and 4 stage positions, as
+// the BioImage Archive's S-BIAD3015 time-lapses are laid out.
+const TIME_LAPSE: TestNd2Options = {
+  width: 40,
+  height: 30,
+  components: 3,
+  significantBits: 14,
+  loops: [
+    { kind: 'time', count: 3, periodMs: 300_000 },
+    { kind: 'position', count: 4 },
+  ],
+  channels: [
+    { name: 'PhC', color: 0xffffff },
+    { name: 'm-Cherry', color: 0x0000ff },
+    { name: 'YFP', color: 0x00ff8d },
+  ],
+  micrometersPerPixel: 0.0645,
+}
+
+beforeEach(() => {
+  clearOpenNd2Files()
+})
+
+describe('isNd2Url', () => {
+  it('recognizes ND2 file names, with a query or hash', () => {
+    expect(isNd2Url('https://example.test/a/run.nd2')).toBe(true)
+    expect(isNd2Url('https://example.test/a/RUN.ND2?token=1')).toBe(true)
+    expect(isNd2Url('https://example.test/a/run.nd2#c=1&t=2')).toBe(true)
+    expect(isNd2Url('https://example.test/a/run.nd2.json')).toBe(false)
+  })
+})
+
+describe('openNd2Image', () => {
+  it('reads the image, its channels and time points from the metadata alone', async () => {
+    const { fetcher, requests } = nd2RangeFetcher(buildNd2File(TIME_LAPSE))
+    const onFallback = vi.fn()
+    const loader = await openNd2Image(URL, undefined, onFallback, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(loader.imageWidth).toBe(40)
+    expect(loader.imageHeight).toBe(30)
+    expect(loader.numLevels).toBe(1)
+    expect(loader.units.micrometersPerPixel).toBe(0.0645)
+    expect(loader.channels).toEqual([
+      {
+        id: 'Channel:0',
+        index: 0,
+        name: 'PhC',
+        color: [255, 255, 255],
+        contrast: { min: 0, max: 16_383 },
+      },
+      {
+        id: 'Channel:1',
+        index: 1,
+        name: 'm-Cherry',
+        color: [255, 0, 0],
+        contrast: { min: 0, max: 16_383 },
+        sourceUrl: `${URL}#c=1`,
+      },
+      {
+        id: 'Channel:2',
+        index: 2,
+        name: 'YFP',
+        color: [141, 255, 0],
+        contrast: { min: 0, max: 16_383 },
+        sourceUrl: `${URL}#c=2`,
+      },
+    ])
+    expect(loader.timeSeries).toEqual({
+      sizeT: 3,
+      defaultTimePoint: 0,
+      timeStep: { value: 5, unit: 'min' },
+    })
+    expect(loader.zStack).toBeUndefined()
+    expect(onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'The file holds 4 stage positions; the viewer shows position 1.',
+      }),
+    )
+    // The start and the end, which holds the whole small file, with a HEAD
+    // for the size alongside the first read.
+    expect(requests).toHaveLength(3)
+    expect(requests).toContain('HEAD')
+  })
+
+  it('cuts each channel out of the frame, sharing the band read between channels', async () => {
+    const { fetcher, requests } = nd2RangeFetcher(buildNd2File(TIME_LAPSE))
+    const options = { fetcher, byteRangeCache: null }
+    const phase = await openNd2Image(URL, undefined, undefined, options)
+    const mCherry = await openNd2Image(`${URL}#c=1`, undefined, undefined, options)
+    const opened = requests.length
+
+    const [phaseTile, mCherryTile] = await Promise.all([
+      phase.fetchTileBytes(0, 0, 0),
+      mCherry.fetchTileBytes(0, 0, 0),
+    ])
+
+    expect(requests.length - opened).toBe(1)
+    expect(tileSamples(phaseTile, 16)).toEqual(expectedTile(40, 30, 0, 0))
+    expect(tileSamples(mCherryTile, 16)).toEqual(expectedTile(40, 30, 0, 1))
+  })
+
+  it('decodes its tiles as uncompressed 16-bit TIFF tiles', async () => {
+    const { fetcher } = nd2RangeFetcher(buildNd2File(TIME_LAPSE))
+    const loader = await openNd2Image(`${URL}#c=2`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const decoded = await decodeTiffTilePixels(
+      await loader.fetchTileBytes(0, 0, 0),
+      loader.tileDecodeOptions(),
+    )
+
+    expect(decoded.width).toBe(ND2_TILE_SIZE)
+    expect(Array.from(decoded.pixels as Uint16Array)).toEqual(expectedTile(40, 30, 0, 2))
+  })
+
+  it('reads other time points and stage positions', async () => {
+    const { fetcher } = nd2RangeFetcher(buildNd2File(TIME_LAPSE))
+    const options = { fetcher, byteRangeCache: null }
+    const atPosition = await openNd2Image(`${URL}#p=2`, undefined, undefined, options)
+    const later = atPosition.atPlane({ t: 2 })
+
+    expect(later.url).toBe(`${URL}#p=2&t=2`)
+    expect(later.timeSeries?.defaultTimePoint).toBe(2)
+    expect(atPosition.atPlane({ t: 2 })).toBe(later)
+    expect(later.atPlane({ t: 0 })).toBe(atPosition)
+    // Frames are stored time point by time point, positions within each.
+    expect(tileSamples(await atPosition.fetchTileBytes(0, 0, 0), 16)).toEqual(
+      expectedTile(40, 30, 2, 0),
+    )
+    expect(tileSamples(await later.fetchTileBytes(0, 0, 0), 16)).toEqual(
+      expectedTile(40, 30, 2 * 4 + 2, 0),
+    )
+  })
+
+  it('reads z-stacks, opening on the middle plane', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        width: 8,
+        height: 8,
+        components: 1,
+        loops: [{ kind: 'z', count: 5, stepMicrometers: 0.3 }],
+        channels: [{ name: 'DAPI', color: 0xff0000 }],
+        micrometersPerPixel: 0.1,
+      }),
+    )
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(loader.zStack).toEqual({
+      sizeZ: 5,
+      micrometersPerPlane: 0.3,
+      defaultZPlane: 2,
+    })
+    expect(loader.channels[0]?.zPlanes).toHaveLength(5)
+    expect(tileSamples(await loader.fetchTileBytes(0, 0, 0), 16)).toEqual(
+      expectedTile(8, 8, 2, 0),
+    )
+    expect(
+      tileSamples(await loader.atPlane({ z: 4 }).fetchTileBytes(0, 0, 0), 16),
+    ).toEqual(expectedTile(8, 8, 4, 0))
+  })
+
+  it('cuts edge tiles from padded rows, whatever the frame name padding', async () => {
+    const width = ND2_TILE_SIZE + 9
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        width,
+        height: 6,
+        components: 2,
+        rowPadding: 6,
+        frameNameLength: 40,
+        channels: [
+          { name: 'A', color: 0xffffff },
+          { name: 'B', color: 0xffffff },
+        ],
+      }),
+    )
+    const loader = await openNd2Image(`${URL}#c=1`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const edge = tileSamples(await loader.fetchTileBytes(0, 1, 0), 16)
+
+    expect((loader as ImagePyramidLoader).tilesForLevel(0)).toEqual([
+      { col: 0, row: 0 },
+      { col: 1, row: 0 },
+    ])
+    expect(edge.slice(0, 9)).toEqual(
+      Array.from({ length: 9 }, (_value, x) =>
+        defaultNd2Sample(0, ND2_TILE_SIZE + x, 0, 1),
+      ),
+    )
+    expect(edge[9]).toBe(0)
+    expect(edge[ND2_TILE_SIZE * 5 + 8]).toBe(defaultNd2Sample(0, width - 1, 5, 1))
+  })
+
+  it('shows an RGB camera image as one RGB channel', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        width: 4,
+        height: 2,
+        components: 3,
+        bitsPerComponent: 8,
+        channels: [{ name: 'Brightfield', color: 0xffffff }],
+        sample: (_frame, x, y, component) => x * 10 + y * 100 + component,
+      }),
+    )
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const tile = await loader.fetchTileBytes(0, 0, 0)
+
+    expect(loader.channels).toEqual([
+      expect.objectContaining({
+        name: 'Brightfield',
+        color: [255, 255, 255],
+        samplesPerPixel: 3,
+        alphaFromIntensity: false,
+        contrast: { min: 0, max: 255 },
+      }),
+    ])
+    expect(loader.tileDecodeOptions()).toMatchObject({
+      samplesPerPixel: 3,
+      bitsPerSample: [8, 8, 8],
+      photometric: 2,
+    })
+    expect(Array.from(tile.subarray(0, 6))).toEqual([0, 1, 2, 10, 11, 12])
+    expect(Array.from(tile.subarray(ND2_TILE_SIZE * 3, ND2_TILE_SIZE * 3 + 3))).toEqual([
+      100, 101, 102,
+    ])
+  })
+
+  it('reads the size from a HEAD when the host hides Content-Range', async () => {
+    const { fetcher, requests } = nd2RangeFetcher(buildNd2File(TIME_LAPSE), {
+      exposeContentRange: false,
+    })
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(requests).toContain('HEAD')
+    expect(tileSamples(await loader.fetchTileBytes(0, 0, 0), 16)).toEqual(
+      expectedTile(40, 30, 0, 0),
+    )
+  })
+
+  it('reads metadata chunks outside the end of a large file with requests of their own', async () => {
+    const file = buildNd2File({
+      width: ND2_TILE_SIZE,
+      height: ND2_TILE_SIZE,
+      components: 1,
+      loops: [{ kind: 'time', count: 4, periodMs: 1500 }],
+      channels: [{ name: 'GFP', color: 0x00ff00 }],
+      micrometersPerPixel: 0.2,
+      metadataAfterFrame: 0,
+    })
+    const { fetcher, requests } = nd2RangeFetcher(file)
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(file.byteLength).toBeGreaterThan(2 * 1024 * 1024)
+    // HEAD, the start (with the first frame's header) and the end, then the
+    // three metadata chunks between the first frame and the second.
+    expect(requests).toHaveLength(6)
+    expect(loader.timeSeries?.timeStep).toEqual({ value: 1.5, unit: 's' })
+    expect(loader.channels[0]?.name).toBe('GFP')
+  })
+
+  it('shows the time points an acquisition stopped early reached, blank where frames are missing', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        ...TIME_LAPSE,
+        loops: [
+          { kind: 'time', count: 10, periodMs: 300_000 },
+          { kind: 'position', count: 4 },
+        ],
+        frames: 9,
+      }),
+    )
+    const loader = await openNd2Image(`${URL}#p=1`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const last = loader.atPlane({ t: 2 })
+
+    expect(loader.timeSeries?.sizeT).toBe(3)
+    expect(
+      tileSamples(await last.fetchTileBytes(0, 0, 0), 16).every((value) => value === 0),
+    ).toBe(true)
+  })
+
+  it('assumes 1 µm per pixel for an uncalibrated image, and says so', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        width: 4,
+        height: 4,
+        components: 1,
+        channels: [{ name: 'A', color: 0 }],
+      }),
+    )
+    const onFallback = vi.fn()
+    const loader = await openNd2Image(URL, undefined, onFallback, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(loader.units.micrometersPerPixel).toBe(1)
+    expect(onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message:
+          'The file does not give a pixel size, so the scale bar assumes 1 µm per pixel.',
+      }),
+    )
+  })
+
+  it('names one channel per component when the file lists none', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({ width: 4, height: 4, components: 2, withoutPictureMetadata: true }),
+    )
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(loader.channels.map((channel) => channel.name)).toEqual([
+      'Channel 1',
+      'Channel 2',
+    ])
+  })
+
+  it.each([
+    [
+      'compressed frames',
+      { compression: 0 as const },
+      'stores its frames compressed (lossless)',
+    ],
+    ['32-bit samples', { bitsPerComponent: 32 }, '32-bit samples cannot be shown'],
+    ['version 2 XML metadata', { xmlMetadata: true }, 'format 2, XML metadata'],
+  ])('refuses %s with a message', async (_label, options, message) => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        width: 4,
+        height: 4,
+        components: 1,
+        channels: [{ name: 'A', color: 0 }],
+        ...options,
+      }),
+    )
+
+    await expect(
+      openNd2Image(URL, undefined, undefined, { fetcher, byteRangeCache: null }),
+    ).rejects.toThrow(message)
+  })
+})
+
+function tileSamples(tile: Uint8Array, bits: 8 | 16): number[] {
+  return bits === 8
+    ? Array.from(tile)
+    : Array.from(new Uint16Array(tile.buffer, tile.byteOffset, tile.byteLength / 2))
+}
+
+// A whole tile of one channel's samples, zero outside the image.
+function expectedTile(
+  width: number,
+  height: number,
+  frame: number,
+  component: number,
+): number[] {
+  const samples: number[] = []
+
+  for (let y = 0; y < ND2_TILE_SIZE; y += 1) {
+    for (let x = 0; x < ND2_TILE_SIZE; x += 1) {
+      samples.push(x < width && y < height ? defaultNd2Sample(frame, x, y, component) : 0)
+    }
+  }
+
+  return samples
+}
