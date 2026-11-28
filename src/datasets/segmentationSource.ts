@@ -1,6 +1,8 @@
 // A segmentation imported onto an image: a label mask (TIFF or OME-Zarr) or
 // polygon outlines (GeoJSON, WKT text, Parquet), from a URL or a picked file.
 
+import { DatasetAddressError, isWebAddress } from './datasetDetectionError'
+
 export const SEGMENTATION_FORMATS = [
   'label-tiff',
   'label-zarr',
@@ -102,12 +104,15 @@ function segmentationFormatFromPath(value: string): SegmentationFormat | null {
 }
 
 // A segmentation named by a link (`segmentation=`, `segmentationFormat=`,
-// `segmentationUnits=`); null when its format is unknown.
+// `segmentationUnits=`); null when its address is not a web address (see
+// segmentationLinkRefusal) or its format is unknown.
 export function segmentationSourceFromLink(link: {
   readonly url: string
   readonly format?: string | undefined
   readonly units?: string | undefined
 }): SegmentationSource | null {
+  if (!isWebAddress(link.url.trim())) return null
+
   const format =
     link.format !== undefined && isSegmentationFormat(link.format)
       ? link.format
@@ -120,6 +125,17 @@ export function segmentationSourceFromLink(link: {
         format,
         coordinates: link.units === 'micrometers' ? 'micrometers' : 'pixels',
       }
+}
+
+// Why a link's segmentation is not read, when its address is not a web address
+// (the message a dataset's address gets): a link reads it from the web, or a
+// path on this site, so data: and blob: addresses, and any other scheme, are
+// refused. Null for an address that is read. Long addresses are cut.
+export function segmentationLinkRefusal(link: { readonly url: string }): string | null {
+  if (isWebAddress(link.url.trim())) return null
+
+  const shown = link.url.length > 100 ? `${link.url.slice(0, 100)}…` : link.url
+  return `Segmentation skipped: ${new DatasetAddressError(shown).message}`
 }
 
 // What a link writes for a segmentation: the format only when the name does

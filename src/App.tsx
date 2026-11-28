@@ -61,6 +61,7 @@ import {
 import type { SegmentationPlacement } from './datasets/importedSegmentation'
 import {
   segmentationLinkFor,
+  segmentationLinkRefusal,
   segmentationSourceFromLink,
 } from './datasets/segmentationSource'
 import { manifestSegmentationSource } from './datasets/datasetManifest'
@@ -4152,7 +4153,8 @@ export function App({ dependencies }: AppProps = {}) {
       loadImportedSegmentation(source)
     } else if (linkApplies) {
       appendDebugEvent(
-        `Segmentation skipped: the format of ${link.url} cannot be told from its name.`,
+        segmentationLinkRefusal(link) ??
+          `Segmentation skipped: the format of ${link.url} cannot be told from its name.`,
         { coalesceKey: 'segmentation' },
       )
     }

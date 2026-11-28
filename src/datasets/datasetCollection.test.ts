@@ -532,6 +532,49 @@ describe('fetchDatasetCollection', () => {
     )
   })
 
+  it('reads only a web address or a path on this site', async () => {
+    const fetchImpl = vi.fn(async () => Response.json(valid))
+
+    for (const url of [
+      `data:application/json,${JSON.stringify(valid)}`,
+      'blob:https://explorer.example/6f2c',
+      'javascript:alert(1)',
+      'file:///tmp/collection.json',
+      'collection.json',
+    ]) {
+      const refused = fetchDatasetCollection(url, { fetchImpl })
+
+      await expect(refused, url).rejects.toBeInstanceOf(DatasetCollectionError)
+      await expect(refused, url).rejects.toThrow(
+        /it is not a web address: it does not start with https:\/\/ or http:\/\//,
+      )
+    }
+
+    // The message does not repeat what a data: address holds.
+    await expect(
+      fetchDatasetCollection(`data:application/json,${'x'.repeat(5000)}/tail`, {
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/^Collection: it is not a web address/)
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    for (const url of [COLLECTION_URL, 'http://example.test/collection.json']) {
+      await expect(fetchDatasetCollection(url, { fetchImpl }), url).resolves.toBeDefined()
+    }
+
+    // A path on this site is read too, as it was; its entries cannot be
+    // resolved against it, which the parse says, not this check.
+    fetchImpl.mockClear()
+    for (const url of ['/collections/collection.json', './collection.json']) {
+      const read = await fetchDatasetCollection(url, { fetchImpl }).catch(
+        (error: unknown) => error,
+      )
+
+      expect(String(read), url).not.toMatch(/not a web address/)
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
   it('explains HTTP errors, unreadable files and invalid JSON', async () => {
     await expect(
       fetchDatasetCollection(COLLECTION_URL, {

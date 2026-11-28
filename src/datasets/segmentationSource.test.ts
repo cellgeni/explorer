@@ -4,6 +4,7 @@ import {
   segmentationFormatFromFileName,
   segmentationFormatFromName,
   segmentationLinkFor,
+  segmentationLinkRefusal,
   segmentationSourceFromLink,
   segmentationSourceName,
 } from './segmentationSource'
@@ -87,6 +88,43 @@ describe('segmentation links', () => {
       segmentationSourceFromLink({ url: 'https://x/a.wkt', units: 'micrometers' }),
     ).toEqual({ url: 'https://x/a.wkt', format: 'wkt', coordinates: 'micrometers' })
     expect(segmentationSourceFromLink({ url: 'https://x/get', format: 'svg' })).toBeNull()
+  })
+
+  it('reads the segmentation of a link from the web or a path on this site only', () => {
+    for (const url of [
+      'data:application/json,{"type":"FeatureCollection","features":[]}',
+      'blob:https://explorer.example/6f2c',
+      'javascript:alert(1)',
+      'file:///tmp/cells.geojson',
+      'ftp://x/cells.geojson',
+      'cells.geojson',
+    ]) {
+      expect(segmentationSourceFromLink({ url, format: 'geojson' }), url).toBeNull()
+      expect(segmentationLinkRefusal({ url }), url).toMatch(
+        /^Segmentation skipped: ".*" is not a web address: it does not start with https:\/\/ or http:\/\//,
+      )
+    }
+
+    for (const url of [
+      'https://x/cells.geojson',
+      'http://x/cells.geojson',
+      '/masks/cells.geojson',
+      './cells.geojson',
+      '../masks/cells.geojson',
+    ]) {
+      expect(segmentationSourceFromLink({ url })).toEqual({
+        url,
+        format: 'geojson',
+        coordinates: 'pixels',
+      })
+      expect(segmentationLinkRefusal({ url }), url).toBeNull()
+    }
+  })
+
+  it('cuts a long refused address in its message', () => {
+    const url = `data:text/plain,${'x'.repeat(5000)}`
+
+    expect(segmentationLinkRefusal({ url })?.length).toBeLessThan(400)
   })
 
   it('names a source by its last path part', () => {
