@@ -361,3 +361,36 @@ estimate (`cell_area` against segmentation area, the Visium 100 µm spot pitch,
 or Visium HD `square_NNNum` bin names). If none applies, the factor is 1 and the
 scale bar, measurements, and coordinate readout say "units" instead of µm.
 H5AD `obsm` values are used directly as micrometres.
+
+## 4.12 Access Credentials In Addresses (Review 2026-11-28)
+
+Datasets can be opened from presigned (signed) addresses. The app keeps the
+credentials out of everything it writes for later or for others, and keeps
+reading with them in the tab that opened them.
+
+- **Links and history.** `formatShareableState` writes every address
+  (dataset, collection, compare panels, annotations, custom images, imported
+  segmentation) without its credentials (`urlWithoutCredentials`): the whole
+  query when one parameter signs or authorises the request, since a
+  presigned URL's other parameters are part of its signature, and any user
+  name and password. Copy Link says when a link leaves them out.
+- **The open tab.** `shareableUrl` remembers each signed address by the
+  address the link shows, in memory and in `sessionStorage`, and
+  `parseShareableState` reads it back (`accessUrl`), so a reload, Back or
+  Forward in the same tab keeps reading. `sessionStorage` is per tab and
+  cleared with it (a browser may restore it with a restored tab). Another
+  tab, or anyone given the link, opens the address without credentials and
+  sees the host's access error.
+- **Persistent cache.** The IndexedDB byte-range cache keeps no ranges of an
+  address with credentials (`persistsRangesOf`): the record key would hold
+  them, and the bytes belong to that access. Stripping the signature from the
+  key instead would serve one access's bytes to another. Those sources keep
+  their readers' in-memory caches only. Cache version 4 deleted the version 3
+  ranges that held credentials and kept the others.
+- **Addresses with a user name or password** (`https://user:pass@host/`) are
+  refused before any request: `fetch` will not send them.
+- **Not covered.** The parameter list (`CREDENTIAL_PARAMETER`) cannot know
+  every host's secret parameter names; a host-specific token under an
+  unlisted name stays in links. Nested addresses are checked two levels
+  deep. Chromium's own HTTP cache keeps responses by full URL as for any
+  page. Credentials sent in headers are not supported.
