@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodeTiffTilePixels } from '../codecs/tiffTile'
 import type { ImagePyramidLoader } from '../data/imagePyramid'
@@ -243,6 +244,52 @@ describe('openNd2Image', () => {
     expect(tileSamples(laterRight, 16)[0]).toBe(defaultNd2Sample(1, ND2_TILE_SIZE, 0, 1))
   })
 
+  it('refuses a compressed frame that inflates past the size the image attributes give', async () => {
+    const file = buildNd2File({
+      width: 40,
+      height: 30,
+      components: 1,
+      compression: 0,
+      loops: [{ kind: 'time', count: 2, periodMs: 1000 }],
+      channels: [{ name: 'A', color: 0xffffff }],
+    })
+    const { fetcher: honest } = nd2RangeFetcher(file)
+    const frameBytes = 40 * 30 * 2
+    // Frame reads return the whole chunk; its zlib stream is replaced by one
+    // that inflates to ten times the frame, which is far smaller to send.
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await honest(input, init)
+      const bytes = new Uint8Array(await response.clone().arrayBuffer())
+      const view = new DataView(bytes.buffer)
+
+      if (
+        init?.method === 'HEAD' ||
+        bytes.byteLength < 200 ||
+        view.getUint32(0, true) !== 0x0abeceda ||
+        !new TextDecoder().decode(bytes.subarray(16, 40)).startsWith('ImageDataSeq|')
+      ) {
+        return response
+      }
+
+      const dataStart = 16 + view.getUint32(4, true)
+      const bomb = new Uint8Array(deflateSync(new Uint8Array(frameBytes * 10)))
+      const patched = new Uint8Array(bytes.byteLength)
+
+      patched.set(bytes.subarray(0, dataStart + 8))
+      patched.set(bomb, dataStart + 8)
+      new DataView(patched.buffer).setBigUint64(8, BigInt(8 + bomb.byteLength), true)
+      return new Response(patched, { status: 206, headers: response.headers })
+    }) as typeof fetch
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    await expect(loader.fetchTileBytes(0, 0, 0)).rejects.toThrow(
+      `The ND2 frame 0 inflates to more than the ${frameBytes} bytes the image attributes give (30 rows of 80).`,
+    )
+  })
+
   it('reads frames whose chunk names are not padded', async () => {
     const { fetcher } = nd2RangeFetcher(
       buildNd2File({
@@ -394,6 +441,109 @@ describe('openNd2Image', () => {
     expect(tileSamples(await loader.fetchTileBytes(0, 0, 0), 16)).toEqual(
       expectedTile(40, 30, 0, 0),
     )
+  })
+
+  it('refuses a host that ignores Range, cancelling the file it sends', async () => {
+    let pulled = 0
+    let cancelled = false
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled += 1_000_000
+          controller.enqueue(new Uint8Array(1_000_000))
+        },
+        cancel() {
+          cancelled = true
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const { fetcher: honest } = nd2RangeFetcher(buildNd2File(TIME_LAPSE))
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'HEAD'
+        ? honest(input, init)
+        : new Response(stream, { status: 200 })) as typeof fetch
+
+    await expect(
+      openNd2Image(URL, undefined, undefined, { fetcher, byteRangeCache: null }),
+    ).rejects.toThrow('the host ignored the range request')
+    expect(cancelled).toBe(true)
+    expect(pulled).toBe(0)
+  })
+
+  describe('a range reply that is not the bytes asked for', () => {
+    // Answers the second range read, the end of the file, with `change`.
+    function changedSecondRead(
+      file: Uint8Array,
+      change: (response: Response, bytes: Uint8Array<ArrayBuffer>) => Response,
+    ) {
+      const { fetcher: honest, requests } = nd2RangeFetcher(file)
+      let ranged = 0
+      const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await honest(input, init)
+
+        if (init?.method === 'HEAD') {
+          return response
+        }
+
+        ranged += 1
+        return ranged === 2
+          ? change(response, new Uint8Array(await response.arrayBuffer()))
+          : response
+      }) as typeof fetch
+
+      return { fetcher, requests }
+    }
+
+    const open = (fetcher: typeof fetch) =>
+      openNd2Image(URL, undefined, undefined, { fetcher, byteRangeCache: null })
+
+    it('is refused when its Content-Range names other bytes', async () => {
+      const file = buildNd2File(TIME_LAPSE)
+      const { fetcher } = changedSecondRead(
+        file,
+        (_response, bytes) =>
+          new Response(bytes, {
+            status: 206,
+            headers: {
+              'Content-Range': `bytes 7-${6 + bytes.byteLength}/${file.byteLength}`,
+            },
+          }),
+      )
+
+      await expect(open(fetcher)).rejects.toThrow(/failed http request .*ecoli\.nd2, /)
+    })
+
+    it('is refused when its body ends short and no header says how long it should be', async () => {
+      const { fetcher } = changedSecondRead(
+        buildNd2File(TIME_LAPSE),
+        (_response, bytes) =>
+          new Response(bytes.slice(0, bytes.byteLength - 1), { status: 206 }),
+      )
+
+      await expect(open(fetcher)).rejects.toThrow(/bytes returned for bytes \d+-\d+/)
+    })
+
+    it('is read on from where it ended when its Content-Range says how long it should be', async () => {
+      const file = buildNd2File(TIME_LAPSE)
+      const { fetcher, requests } = changedSecondRead(
+        file,
+        (response, bytes) =>
+          new Response(bytes.slice(0, bytes.byteLength - 1), {
+            status: 206,
+            headers: response.headers,
+          }),
+      )
+      const loader = await open(fetcher)
+
+      expect(tileSamples(await loader.fetchTileBytes(0, 0, 0), 16)).toEqual(
+        expectedTile(40, 30, 0, 0),
+      )
+      // The end of the file, and again from where its reply stopped.
+      expect(
+        requests.filter((range) => range.endsWith(`-${file.byteLength - 1}`)),
+      ).toHaveLength(2)
+    })
   })
 
   it('reads metadata chunks outside the end of a large file with requests of their own', async () => {

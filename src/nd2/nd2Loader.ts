@@ -19,7 +19,7 @@ import {
 import { releaseWithDatasets } from '../data/datasetResources'
 import { notifyFallback, type FallbackNotifier } from '../data/fallbackNotice'
 import { retryingFetch } from '../data/fetchRetry'
-import { fetchHead } from '../data/hostResponses'
+import { fetchHead, readRangeReply } from '../data/hostResponses'
 import {
   DEFAULT_CHANNEL_COLORS,
   type ImagePyramidChannelInfo,
@@ -59,7 +59,7 @@ import {
   type Nd2Loop,
   type Nd2PictureMetadata,
 } from './nd2Format'
-import { inflateNd2Zlib } from './nd2Variant'
+import { inflateNd2Zlib, Nd2InflateLimitError } from './nd2Variant'
 
 export const ND2_TILE_SIZE = 512
 export const ND2_FRAME_CACHE_NAMESPACE = 'nd2-frame'
@@ -514,9 +514,20 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
       throw new Error(`The ND2 frame ${frame.toString()} is cut short.`)
     }
 
+    // The frame's rows, padded as the image attributes say, are the most it
+    // can come to; a stream that goes past them is not the frame they describe.
+    const frameBytes = attributes.height * attributes.widthBytes
     const pixels = await inflateNd2Zlib(
       bytes.subarray(header.dataStart + ND2_FRAME_TIMESTAMP_BYTES, dataEnd),
-    )
+      frameBytes,
+    ).catch((error: unknown) => {
+      throw error instanceof Nd2InflateLimitError
+        ? new Error(
+            `The ND2 frame ${frame.toString()} inflates to more than the ${frameBytes.toString()} bytes the image attributes give (${attributes.height.toString()} rows of ${attributes.widthBytes.toString()}).`,
+            { cause: error },
+          )
+        : error
+    })
     // Rows are padded as uncompressed frames' are; the last row's padding
     // may be left out.
     const expected =
@@ -701,7 +712,7 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
     },
     () => undefined,
   )
-  const head = await fetchRange(fetcher, sourceUrl, 0, HEAD_READ_BYTES)
+  const head = await fetchRange(fetcher, sourceUrl, 0, HEAD_READ_BYTES, undefined, true)
   const version = readNd2FileVersion(head.bytes)
 
   if (version.major < 2) {
@@ -962,13 +973,15 @@ interface RangeRead {
   readonly validator?: string
 }
 
-// Bytes [start, end) of the file.
+// Bytes [start, end) of the file. `mayEndEarly` is for the first read, made
+// before the file's size is known.
 async function fetchRange(
   fetcher: typeof fetch,
   url: string,
   start: number,
   end: number,
   signal?: AbortSignal,
+  mayEndEarly = false,
 ): Promise<RangeRead> {
   // Chromium's HTTP cache lets one Range request to a URL through at a time;
   // frames are kept in the byte-range cache instead.
@@ -977,21 +990,20 @@ async function fetchRange(
     cache: 'no-store',
     ...(signal === undefined ? {} : { signal }),
   })
-
-  if (response.status !== 206) {
-    void response.body?.cancel().catch(() => undefined)
-    throw new Error(
-      `Expected HTTP 206 for an ND2 Range request, received ${response.status.toString()}.`,
-    )
-  }
-
+  // Only the headers are read here, so the file's size and validator are
+  // taken before the body is.
   const total = Number(
     /\/(\d+)\s*$/.exec(response.headers.get('Content-Range') ?? '')?.[1],
   )
   const validator = responseValidator(response.headers)
 
   return {
-    bytes: new Uint8Array(await response.arrayBuffer()),
+    bytes: await readRangeReply(response, {
+      url,
+      start,
+      end,
+      ...(mayEndEarly ? { mayEndEarly } : {}),
+    }),
     ...(Number.isSafeInteger(total) && total > 0 ? { total } : {}),
     ...(validator === undefined ? {} : { validator }),
   }
