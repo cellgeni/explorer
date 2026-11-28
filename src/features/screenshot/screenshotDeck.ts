@@ -1,4 +1,11 @@
-import type { DeckProps, LayersList, OrthographicView } from '@deck.gl/core'
+import type {
+  DeckProps,
+  LayersList,
+  OrbitView,
+  OrbitViewState,
+  OrthographicView,
+  View,
+} from '@deck.gl/core'
 import { ReleasingDeck } from '../../components/releasingDeck'
 import { spatialOverviewView } from '../../rendering/deckLayers'
 import type {
@@ -57,7 +64,9 @@ export class ScreenshotDeckError extends Error {
   }
 }
 
-export type ScreenshotDeckProps = DeckProps<OrthographicView>
+export type ScreenshotDeckProps = DeckProps<OrthographicView | OrbitView>
+// The 2D view's camera, or a 3D view's.
+export type ScreenshotDeckViewState = OverviewViewState | OrbitViewState
 
 // What the renderer needs of a Deck; tests give a fake.
 export interface ScreenshotDeck {
@@ -75,7 +84,9 @@ export interface ScreenshotDeckOptions {
   readonly tileWidth: number
   readonly tileHeight: number
   readonly scale: ScreenshotScale
-  readonly viewState: OverviewViewState
+  readonly viewState: ScreenshotDeckViewState
+  // The view of the first tile; the 2D view's by default.
+  readonly view?: View
   readonly signal: AbortSignal
   readonly createDeck?: CreateScreenshotDeck
 }
@@ -113,7 +124,8 @@ export class ScreenshotDeckRenderer {
     document.body.append(host)
 
     const createDeck =
-      options.createDeck ?? ((props) => new ReleasingDeck<OrthographicView>(props))
+      options.createDeck ??
+      ((props) => new ReleasingDeck<OrthographicView | OrbitView>(props))
     let loaded!: () => void
     let failed!: (error: Error) => void
     const ready = new Promise<void>((resolve, reject) => {
@@ -132,7 +144,7 @@ export class ScreenshotDeckRenderer {
         width: options.tileWidth,
         height: options.tileHeight,
         useDevicePixels: options.scale,
-        views: spatialOverviewView,
+        views: (options.view ?? spatialOverviewView) as OrthographicView | OrbitView,
         viewState: options.viewState,
         controller: false,
         layers: options.layers,
@@ -166,19 +178,25 @@ export class ScreenshotDeckRenderer {
   }
 
   // Draws the view of one tile and copies its top-left `width` × `height`
-  // CSS pixels to (x, y) of the target, in the target's pixels.
+  // CSS pixels to (x, y) of the target, in the target's pixels. A 3D view's
+  // tile comes with a view of its own (orbitTileView).
   drawTile(
     target: CanvasRenderingContext2D,
-    viewState: OverviewViewState,
+    viewState: ScreenshotDeckViewState,
     source: { readonly width: number; readonly height: number },
     destination: { readonly x: number; readonly y: number },
+    view?: View,
   ): void {
     const deck = this.deck
     const canvas = deck?.getCanvas() ?? null
     if (deck === null || canvas === null)
       throw new ScreenshotDeckError('The cells could not be drawn.')
 
-    deck.setProps({ viewState })
+    deck.setProps(
+      view === undefined
+        ? { viewState }
+        : { viewState, views: view as OrthographicView | OrbitView },
+    )
     deck.redraw('screenshot')
     this.throwIfLost()
 

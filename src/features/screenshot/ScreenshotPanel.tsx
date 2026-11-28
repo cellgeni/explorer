@@ -19,7 +19,7 @@ import {
   type ScreenshotScale,
 } from './screenshotPlan'
 import { screenshotProgressText } from './screenshotRunner'
-import { sceneMainView, type ScreenshotScene } from './screenshotScene'
+import { isOrbitSnapshot, sceneMainView, type ScreenshotScene } from './screenshotScene'
 
 const BACKGROUNDS: readonly {
   readonly value: ScreenshotBackground
@@ -87,23 +87,39 @@ export function ScreenshotPanel({
   }
 
   const { frame } = preview
-  const main = sceneMainView(preview).snapshot
+  const shownMain = sceneMainView(preview).snapshot
+  // The 2D main view; null under a 3D view, which has no one pixel size.
+  const main = isOrbitSnapshot(shownMain) ? null : shownMain
   const withPanels = preview.views.length > 1
+  const anyMap = preview.views.some(({ snapshot }) => !isOrbitSnapshot(snapshot))
   const size = screenshotPixelSize(frame, scale)
   const running = state.status === 'running'
+  // A 3D view's marks are its legend: the scale bar is the 2D viewers', the
+  // axes and selections the 2D main view's.
+  const includeOptions = [
+    ...INCLUDE.filter(
+      (option) =>
+        option.key === 'legend' || (option.key === 'scaleBar' ? anyMap : main !== null),
+    ),
+    ...(withPanels ? [NAMES_OPTION] : []),
+  ]
   const notes = screenshotNotes({
-    cells: main.cells,
-    expressionSampled: screenshot.expressionSampled,
-    transcriptsAsDensity: screenshot.transcriptsAsDensity,
+    // The expression and transcripts notes are of the 2D main view.
+    cells: main?.cells ?? null,
+    expressionSampled: main !== null && screenshot.expressionSampled,
+    transcriptsAsDensity: main !== null && screenshot.transcriptsAsDensity,
     loadingLabels: [...screenshot.loadingLabels, ...preview.loadingNames],
     unscaledNames: include.scaleBar ? preview.unscaledNames : [],
   })
   // Panels at another zoom, or in another unit, have pixels of another size.
-  const otherPixelSize = preview.views.some(
-    ({ snapshot }) =>
-      snapshot.viewState.zoom !== main.viewState.zoom ||
-      snapshot.unitLabel !== main.unitLabel,
-  )
+  const otherPixelSize =
+    main !== null &&
+    preview.views.some(
+      ({ snapshot }) =>
+        !isOrbitSnapshot(snapshot) &&
+        (snapshot.viewState.zoom !== main.viewState.zoom ||
+          snapshot.unitLabel !== main.unitLabel),
+    )
   const needsAsk = read.bytes !== null && read.bytes > SCREENSHOT_ASK_BYTES
   const save = () => {
     if (needsAsk && !askingToRead) {
@@ -142,9 +158,17 @@ export function ScreenshotPanel({
         />
       </div>
       <p className="shell-screenshot-size">
-        {`${size.width.toLocaleString()} × ${size.height.toLocaleString()} px · ${formatUnitsPerPixel(
-          screenshotUnitsPerPixel(main.viewState.zoom, scale),
-        )} ${main.unitLabel} per pixel${otherPixelSize ? ' in the main view' : ''} · ${screenshotPrintSize(size, dpi)}`}
+        {[
+          `${size.width.toLocaleString()} × ${size.height.toLocaleString()} px`,
+          ...(main === null
+            ? []
+            : [
+                `${formatUnitsPerPixel(screenshotUnitsPerPixel(main.viewState.zoom, scale))} ${
+                  main.unitLabel
+                } per pixel${otherPixelSize ? ' in the main view' : ''}`,
+              ]),
+          screenshotPrintSize(size, dpi),
+        ].join(' · ')}
       </p>
       <NumberField
         title="Dots per inch, written into the PNG; the pixels stay the same"
@@ -161,7 +185,7 @@ export function ScreenshotPanel({
       />
       <fieldset className="shell-screenshot-include" disabled={running}>
         <legend className="ui-field-label">Include</legend>
-        {(withPanels ? [...INCLUDE, NAMES_OPTION] : INCLUDE).map((option) => (
+        {includeOptions.map((option) => (
           <Checkbox
             key={option.key}
             title={option.title}
@@ -362,6 +386,8 @@ function useImageReadEstimate(
 // Each channel's read in each viewer.
 function imageReads(preview: ScreenshotScene | null, scale: ScreenshotScale) {
   return (preview?.views ?? []).flatMap(({ snapshot, frame }) => {
+    // A 3D view draws the volume it has read.
+    if (isOrbitSnapshot(snapshot)) return []
     const grid = screenshotGrid(frame, scale)
     return snapshot.image.channels.map((channel) => ({
       loader: channel.loader,

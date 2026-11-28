@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { VolumeViewer } from '../../components/VolumeViewer'
 import type { MorphologyImage } from '../../data/morphologyImage'
+import type { ScreenshotRunner } from '../screenshot/screenshotRunner'
 import type { MorphologyChannelSetting } from './morphologyChannels'
 import { morphologyImageFrame, type ShownMorphologyFrame } from './morphologyFrame'
 import { useMorphologyVolumeWorkflow } from './useMorphologyVolumeWorkflow'
@@ -12,11 +13,14 @@ export function MorphologyVolumeView({
   image,
   settings,
   shownFrame,
+  screenshot = null,
   onClose,
 }: {
   readonly image: MorphologyImage | null
   readonly settings: readonly MorphologyChannelSetting[]
   readonly shownFrame: ShownMorphologyFrame
+  // Takes screenshots of the views (plan 27).
+  readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }) {
   const volume = useMorphologyVolumeWorkflow({ image, settings })
@@ -36,6 +40,7 @@ export function MorphologyVolumeView({
       enabledChannelCount={volume.enabledChannelCount}
       progress={volume.progress}
       error={volume.error}
+      screenshot={screenshot}
       onClose={onClose}
     />
   )

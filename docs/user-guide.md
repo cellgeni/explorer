@@ -329,6 +329,12 @@ gets its own scale bar where its unit is known: the open dataset's own
 panels, and sections registered to it. A section in another coordinate
 system has none until it is opened; the popover says so.
 
+The 3D views are saved as shown too: the z-stack or the cells in 3D in the
+main view's place, and the section stack as the whole PNG, from the same
+angle at the larger size. A 3D view has no scale bar or axes, as a
+perspective has no one scale; the cells and the stack in 3D get a legend of
+their colours.
+
 The PNG draws every loaded cell, where the screen draws a sample of a large
 dataset zoomed out; the popover says so. It also says when expression is a
 sample at this zoom or transcripts are density squares: set

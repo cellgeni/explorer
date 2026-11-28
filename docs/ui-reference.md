@@ -364,10 +364,10 @@ limit back, and a field left empty keeps it.
 ### Screenshot
 
 `Screenshot` (`ScreenshotButton`, `src/features/screenshot/`, plan 27) saves
-the main 2D view as a PNG for a figure, with the panels beside it when
-there are any (sections side by side, or the image `Show beside` itself).
-It is off until a dataset is open, and says so when the view has not drawn
-yet. Its popover:
+the spatial view as a PNG for a figure: the main 2D view, with the panels
+beside it when there are any (sections side by side, or the image
+`Show beside` itself), or the 3D view shown over it. It is off until a
+dataset is open, and says so when the view has not drawn yet. Its popover:
 
 | Control      | Type                                   | Default                                                      | Notes                                                                                                   |
 | ------------ | -------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
@@ -422,12 +422,27 @@ view's ("in the main view" when a panel is at another zoom); the read line
 counts every viewer's tiles; a panel still loading is named in the notes.
 The views are taken once every viewer has kept still for 200 ms.
 
+A 3D view is drawn in the PNG where it is shown: the z-stack in 3D and the
+cells in 3D in the main view's place (beside any panels), the section stack
+as the whole PNG. It is drawn again off screen at the PNG's scale, through
+the same camera, in tiles of one projection for large sizes. A perspective
+has no one scale, so a 3D view has no scale bar, axes or selections, and the
+popover offers only the marks its viewers can draw (`Scale bar` with a 2D
+viewer, `Axes` and `Selections` with the 2D main view). The 3D cells and the
+section stack have a legend of their colouring as their settings show it:
+the genes' scale (to each section's percentile, `p99`, or the typed top),
+the metadata track's range, or the annotation set's classes across the
+sections. Under a 3D view the size line has no µm per pixel and the 2D
+view's notes are left out.
+
 The file is `{dataset}-screenshot.png`, named as plot exports are. It records
 its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release and
 commit), `Source` (the dataset address without a presigned URL's
 signature), `Description` (the view's x and y ranges, µm per pixel, the
 scale and, for a z-stack, the plane; with panels, each viewer's ranges and
-µm per pixel after its name) and `Creation Time` (UTC, ISO 8601).
+µm per pixel after its name; for a 3D view, what it shows, such as "3D
+section stack, 7 sections, z 0 to 30 µm, depth ×1") and `Creation Time`
+(UTC, ISO 8601).
 
 ## Layer Panel
 

@@ -11,15 +11,16 @@ import {
 } from './screenshotRun'
 import {
   screenshotScene,
+  type ScreenshotOrbitSnapshot,
   type ScreenshotPanelSnapshot,
   type ScreenshotScene,
 } from './screenshotScene'
 
 // Runs screenshots (plan 27, task G), one at a time. App makes one runner
 // and hands it to ViewerCore, which connects the snapshot of its view, to the
-// panels beside it, which connect theirs, and to the top bar's popover, which
-// starts, cancels and retries it. The snapshots and the PNG stay in the
-// runner's fields, out of React props.
+// panels beside it and the 3D views over it, which connect theirs, and to the
+// top bar's popover, which starts, cancels and retries it. The snapshots and
+// the PNG stay in the runner's fields, out of React props.
 
 export type ScreenshotRunState =
   | { readonly status: 'idle' }
@@ -35,6 +36,8 @@ export type ScreenshotRunState =
 export type ScreenshotSource = () => ScreenshotSnapshot | null
 // A panel beside the main view; null until it has been measured.
 export type ScreenshotPanelSource = () => ScreenshotPanelSnapshot | null
+// A 3D view over the main view, or over every viewer; null until measured.
+export type ScreenshotCoverSource = () => ScreenshotOrbitSnapshot | null
 
 const IDLE: ScreenshotRunState = { status: 'idle' }
 // The view has kept still this long before its snapshot is taken (27,
@@ -57,6 +60,7 @@ export interface ScreenshotRunnerOptions {
 export class ScreenshotRunner {
   private source: ScreenshotSource | null = null
   private readonly panelSources = new Set<ScreenshotPanelSource>()
+  private readonly coverSources = new Set<ScreenshotCoverSource>()
   private state: ScreenshotRunState = IDLE
   private readonly listeners = new Set<() => void>()
   private controller: AbortController | null = null
@@ -82,6 +86,15 @@ export class ScreenshotRunner {
     this.panelSources.add(source)
     return () => {
       this.panelSources.delete(source)
+    }
+  }
+
+  // A 3D view over the main view or every viewer, drawn in their place; the
+  // returned function disconnects it.
+  connectCover(source: ScreenshotCoverSource): () => void {
+    this.coverSources.add(source)
+    return () => {
+      this.coverSources.delete(source)
     }
   }
 
@@ -168,11 +181,17 @@ export class ScreenshotRunner {
     }
   }
 
-  // The main view and the panels beside it, laid out as on screen.
+  // The main view, or the 3D view over it, and the panels beside it, laid
+  // out as on screen; or the 3D view over them all.
   private scene(mainName: string | null): ScreenshotScene | null {
-    const main = this.source?.() ?? null
-    if (main === null) return null
+    const covers = [...this.coverSources]
+      .map((source) => source())
+      .filter((cover): cover is ScreenshotOrbitSnapshot => cover !== null)
+    const whole = covers.find((cover) => cover.covers === 'all')
+    if (whole !== undefined) return screenshotScene(whole, [], null)
 
+    const main = covers[0] ?? this.source?.() ?? null
+    if (main === null) return null
     const panels = [...this.panelSources]
       .map((source) => source())
       .filter((panel): panel is ScreenshotPanelSnapshot => panel !== null)

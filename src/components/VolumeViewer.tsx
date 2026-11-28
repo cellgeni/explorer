@@ -1,6 +1,14 @@
 import { OrbitView, type OrbitViewState } from '@deck.gl/core'
 import { DeckGL } from '@deck.gl/react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ImagePyramidVolumeLevel } from '../data/imagePyramid'
 import { volumeExtent } from '../data/imageVolume'
 import {
@@ -16,9 +24,14 @@ import { ReleasingDeck } from './releasingDeck'
 import { Button, FitIcon, IconButton, Segmented, Slider } from './ui'
 import { fittedVolumeViewState, volumeStatus } from './volumeViewerModel'
 import { VolumeViewerHint } from './VolumeViewerHint'
+import type {
+  ScreenshotCoverSource,
+  ScreenshotRunner,
+} from '../features/screenshot/screenshotRunner'
 
 // The z-stack drawn in 3D (plan: 3D view), over the 2D view, which stays
-// mounted underneath so leaving 3D returns to the same place.
+// mounted underneath so leaving 3D returns to the same place. A screenshot
+// draws it in the 2D view's place.
 
 export interface VolumeViewerProps {
   // The level read, or null when no level fits.
@@ -29,6 +42,8 @@ export interface VolumeViewerProps {
   readonly enabledChannelCount: number
   readonly progress: { readonly planesRead: number; readonly planesTotal: number } | null
   readonly error: string | null
+  // Takes screenshots of the views (plan 27): the 3D view connects its own.
+  readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }
 
@@ -57,6 +72,7 @@ export function VolumeViewer({
   enabledChannelCount,
   progress,
   error,
+  screenshot = null,
   onClose,
 }: VolumeViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -80,12 +96,17 @@ export function VolumeViewer({
     () => (level === null ? null : volumeExtent(level, depthScale)),
     [depthScale, level],
   )
-  const shownViewState =
-    viewState ?? fittedVolumeViewState(extent ?? [1, 1, 1], size ?? DEFAULT_SIZE)
+  // The same object while nothing moves, so a screenshot knows when it last
+  // moved.
+  const shownViewState = useMemo(
+    () => viewState ?? fittedVolumeViewState(extent ?? [1, 1, 1], size ?? DEFAULT_SIZE),
+    [extent, size, viewState],
+  )
   const lookAlong = (name: OrbitAxisName) => {
     setViewState(viewAlongAxis(shownViewState, name))
   }
-  const layers = useMemo(
+  // New layers each call: the screen's, and a screenshot's own.
+  const createLayers = useCallback(
     () =>
       extent === null || channels.length === 0
         ? []
@@ -100,6 +121,7 @@ export function VolumeViewer({
           ],
     [channels, densityPercent, extent, renderMode],
   )
+  const layers = useMemo(() => createLayers(), [createLayers])
 
   useEffect(() => {
     const element = containerRef.current
@@ -127,6 +149,48 @@ export function VolumeViewer({
     enabledChannelCount,
     progress,
   })
+  // Screenshots draw the volume as it is when one is taken. The runner never
+  // changes, so connecting it redraws nothing.
+  const viewChangedAtRef = useRef(0)
+  useEffect(() => {
+    viewChangedAtRef.current = performance.now()
+  }, [shownViewState])
+  const screenshotSourceRef = useRef<ScreenshotCoverSource>(() => null)
+  useLayoutEffect(() => {
+    screenshotSourceRef.current = () => {
+      const element = canvasHostRef.current
+      if (element === null) return null
+      const placed = element.getBoundingClientRect()
+      if (placed.width <= 0 || placed.height <= 0) return null
+      const mode = RENDER_MODE_OPTIONS.find((option) => option.value === renderMode)
+
+      return {
+        orbit: { view: VOLUME_VIEW, viewState: shownViewState },
+        viewport: { width: placed.width, height: placed.height },
+        origin: { x: placed.left, y: placed.top },
+        layers: createLayers,
+        overlays: { scaleBar: null, axes: null, legend: [], selections: [] },
+        label: '3D view',
+        description: [
+          '3D view of the z-stack',
+          ...(level === null
+            ? []
+            : [
+                `${level.width.toString()} × ${level.height.toString()} × ${level.depth.toString()} voxels (level ${(level.level + 1).toString()})`,
+              ]),
+          (mode?.label ?? renderMode).toLowerCase(),
+          `depth ${formatDepthScale(depthScale)}`,
+        ].join(', '),
+        loading: progress !== null && progress.planesRead < progress.planesTotal,
+        covers: 'main',
+        viewChangedAt: viewChangedAtRef.current,
+      }
+    }
+  })
+  useEffect(
+    () => screenshot?.connectCover(() => screenshotSourceRef.current()),
+    [screenshot],
+  )
 
   return (
     <section className="volume-viewer" aria-label="3D view" ref={containerRef}>

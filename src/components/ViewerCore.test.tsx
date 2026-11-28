@@ -3270,7 +3270,8 @@ describe('ViewerCore', () => {
       expect(runner.preview()).not.toBeNull()
     })
     const renderCountBefore = deckGlMock.renderCount
-    const snapshot = runner.preview()?.views[0]?.snapshot
+    const shown = runner.preview()?.views[0]?.snapshot
+    const snapshot = shown === undefined || 'orbit' in shown ? undefined : shown
 
     expect(snapshot?.viewport).toEqual({ width: 200, height: 100 })
     // Where it lies, which places panels beside it.

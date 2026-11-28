@@ -8,6 +8,7 @@ import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewSt
 import { LinkedSections, type LinkedSectionsColoring } from './LinkedSections'
 import { LINKED } from './linkedSectionsModel'
 import { SectionStackViewer } from './SectionStackViewer'
+import { ScreenshotRunner } from '../screenshot/screenshotRunner'
 
 interface DeckProps {
   readonly views?: { readonly id?: string }
@@ -273,6 +274,105 @@ describe('SectionStackViewer', () => {
     await act(async () => {})
 
     expect(document.activeElement).toBe(opener)
+  })
+})
+
+describe('SectionStackViewer screenshots (plan 27)', () => {
+  const placed = () =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 300,
+      right: 400,
+      bottom: 300,
+      toJSON: () => ({}),
+    } as DOMRect)
+
+  it('takes the cells in 3D in the main view’s place, with their legend', () => {
+    const rect = placed()
+    const runner = new ScreenshotRunner()
+    const cells = cellsAt(
+      [
+        [0, 0],
+        [100, 50],
+      ],
+      [0, 10],
+    )
+    const track = { id: 'age', label: 'Age', min: 2, max: 9 }
+
+    try {
+      render(
+        <SectionStackViewer
+          mode="cells"
+          sections={[{ entry: SECTION, z: 0 }]}
+          store={fakeStore({
+            [SECTION.url]: {
+              cells,
+              values: { values: Float64Array.from([2, 9]), count: 2, min: 2, max: 9 },
+            },
+          })}
+          coloring={{ ...COLORING, metadata: track }}
+          cellPointScale={1}
+          hoverTooltips
+          screenshot={runner}
+          onClose={vi.fn()}
+        />,
+      )
+      const shown = runner.preview()?.views[0]?.snapshot
+      const view = shown !== undefined && 'orbit' in shown ? shown : null
+
+      expect(view).toMatchObject({
+        label: '3D cells',
+        covers: 'main',
+        description: expect.stringMatching(/^3D cells, 2 cells, z 0 to 10 µm, depth ×/),
+      })
+      expect(view?.orbit.view.id).toBe('section-stack')
+      expect(view?.overlays.legend).toEqual([
+        expect.objectContaining({ kind: 'continuous', title: 'Age', min: '2', max: '9' }),
+      ])
+      expect(view?.layers().length).toBeGreaterThan(0)
+    } finally {
+      rect.mockRestore()
+    }
+  })
+
+  it('takes the section stack over every viewer', () => {
+    const rect = placed()
+    const runner = new ScreenshotRunner()
+    const second = entryFor('s2')
+
+    try {
+      render(
+        <SectionStackViewer
+          sections={[
+            { entry: SECTION, z: 0 },
+            { entry: second, z: 10 },
+          ]}
+          store={fakeStore({
+            [SECTION.url]: { cells: cellsAt([[0, 0]], [0]) },
+            [second.url]: { cells: cellsAt([[5, 5]], [0]) },
+          })}
+          coloring={COLORING}
+          cellPointScale={1}
+          hoverTooltips
+          screenshot={runner}
+          onClose={vi.fn()}
+        />,
+      )
+
+      expect(runner.preview()?.views[0]?.snapshot).toMatchObject({
+        label: '3D section stack',
+        covers: 'all',
+        description: expect.stringMatching(
+          /^3D section stack, 2 sections, z 0 to 10 µm, depth ×/,
+        ),
+      })
+    } finally {
+      rect.mockRestore()
+    }
   })
 })
 

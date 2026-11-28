@@ -6109,6 +6109,7 @@ export function App({ dependencies }: AppProps = {}) {
               image={morphologyImage}
               settings={morphologyChannelSettings}
               shownFrame={shownVolumeFrame}
+              screenshot={screenshotRunner}
               onClose={() => {
                 setVolumeViewOpen(false)
               }}
@@ -6124,6 +6125,7 @@ export function App({ dependencies }: AppProps = {}) {
               cellPointScale={cellPointScale}
               hoverTooltips={showHoverTooltips}
               python={cellViewPython}
+              screenshot={screenshotRunner}
               onClose={() => {
                 setCellViewOpen(false)
               }}
@@ -6178,6 +6180,7 @@ export function App({ dependencies }: AppProps = {}) {
           coloring={sectionColoring}
           cellPointScale={cellPointScale}
           hoverTooltips={showHoverTooltips}
+          screenshot={screenshotRunner}
           onClose={() => {
             setSectionStackCollectionUrl(null)
           }}

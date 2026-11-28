@@ -13,7 +13,11 @@ import { ScreenshotButton } from './ScreenshotButton'
 import type { ScreenshotModel } from './screenshotModel'
 import type { DrawScreenshotOptions, ScreenshotSnapshot } from './screenshotRun'
 import { ScreenshotRunner, type ScreenshotRunnerOptions } from './screenshotRunner'
-import type { ScreenshotPanelSnapshot, ScreenshotScene } from './screenshotScene'
+import type {
+  ScreenshotOrbitSnapshot,
+  ScreenshotPanelSnapshot,
+  ScreenshotScene,
+} from './screenshotScene'
 
 function loader(bytesPerTile: number | null): ImagePyramidLoader {
   return {
@@ -69,6 +73,24 @@ function panel(
     loading: false,
     unitsUnknown: false,
     ...overrides,
+  }
+}
+
+function volume(loading = false): ScreenshotOrbitSnapshot {
+  return {
+    orbit: {
+      view: { id: 'volume' } as unknown as ScreenshotOrbitSnapshot['orbit']['view'],
+      viewState: { target: [0, 0, 0], zoom: 0 },
+    },
+    viewport: { width: 1500, height: 900 },
+    origin: { x: 0, y: 0 },
+    layers: () => [],
+    overlays: { scaleBar: null, axes: null, legend: [], selections: [] },
+    label: '3D view',
+    description: '3D view of the z-stack',
+    loading,
+    covers: 'main',
+    viewChangedAt: -1000,
   }
 }
 
@@ -371,6 +393,50 @@ describe('Screenshot (plan 27, task H)', () => {
     // Without scale bars, there is nothing to say.
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Scale bar' }))
     expect(within(dialog).queryByText(/has no scale bar/)).toBeNull()
+  })
+
+  it('takes a 3D view in place of the main view, with its legend only', async () => {
+    const runnerModel = model(snapshot(), {}, { expressionSampled: true })
+    runnerModel.runner.connectCover(() => volume(true))
+    render(<ScreenshotButton screenshot={runnerModel} iconOnly={false} />)
+    const dialog = await open()
+
+    // A perspective has no one pixel size, nor a scale bar or axes.
+    expect(
+      within(dialog).getByText('3,000 × 1,800 px · 254 × 152 mm at 300 dpi'),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog)
+        .getAllByRole('checkbox')
+        .map(
+          (box) => box.getAttribute('aria-label') ?? box.closest('label')?.textContent,
+        ),
+    ).toEqual(['Legend'])
+    // The 3D view draws the volume it has read; the 2D view's notes go.
+    expect(within(dialog).queryByText(/Reads \d+ image tile/)).toBeNull()
+    expect(within(dialog).queryByText(/Draws all/)).toBeNull()
+    expect(within(dialog).queryByText(/Expression is a sample/)).toBeNull()
+    expect(within(dialog).getByText(/Still loading: 3D view\./)).toBeInTheDocument()
+  })
+
+  it('keeps the panels’ scale bars and names beside a 3D view', async () => {
+    const runnerModel = model(snapshot({ origin: { x: 0, y: 0 } }), {}, {}, [
+      panel('Section 2'),
+    ])
+    runnerModel.runner.connectCover(() => volume())
+    render(<ScreenshotButton screenshot={runnerModel} iconOnly={false} />)
+    const dialog = await open()
+
+    expect(
+      within(dialog).getByRole('checkbox', { name: 'Scale bar' }),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('checkbox', { name: 'Names' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('checkbox', { name: 'Axes' })).toBeNull()
+    expect(within(dialog).queryByRole('checkbox', { name: 'Selections' })).toBeNull()
+    // The panel's image tiles alone.
+    expect(
+      await within(dialog).findByText('Reads 2 image tiles (2 MB).'),
+    ).toBeInTheDocument()
   })
 
   it('offers no Names without panels', async () => {

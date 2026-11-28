@@ -1508,6 +1508,166 @@ test('gives back the WebGL context of each closed 3D volume view @smoke', async 
   expect((await webglContexts()).lostOnPage).toBe(0)
 })
 
+// Plan 27 with the 3D views: the z-stack in 3D drawn again off screen by a
+// Deck of its own, its volume loaded into it again, matches the screen.
+test('saves a screenshot of the 3D view that matches the screen @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  const webglContexts = await trackWebglContexts(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await routeZStackOmeZarr(page)
+  const link = new URLSearchParams({
+    dataset: new URL('/z-stack.ome.zarr', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Image · 1 channel' }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const image = await openControls(page, 'image')
+  await image
+    .getByRole('group', { name: 'Image view' })
+    .getByRole('button', { name: '3D' })
+    .click()
+  const volume = page.getByRole('region', { name: '3D view' })
+  await expect(volume.locator('canvas')).toHaveCount(1)
+  // Read whole: its size alone.
+  await expect(volume.locator('.viewport-message')).toHaveText('16 × 16 × 4 voxels')
+  // The view keeps still, with the volume drawn.
+  await page.waitForTimeout(1_000)
+  const frame = page.getByRole('img', { name: '3D view canvas area' })
+  const box = await frame.boundingBox()
+  if (box === null) throw new Error('The 3D view has no box.')
+  const screen = await frame.screenshot()
+  const live = (await webglContexts()).live
+
+  await page.getByRole('button', { name: 'Screenshot' }).click()
+  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  // A perspective has no one pixel size, scale bar or axes.
+  await expect(dialog.getByText(/ px · \d+ × \d+ mm at 300 dpi$/)).toBeVisible()
+  await expect(dialog.getByRole('checkbox')).toHaveCount(1)
+  const downloading = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Save PNG' }).click()
+  const png = await readFile(await (await downloading).path())
+  await expect.poll(async () => (await webglContexts()).live).toBe(live)
+  expect((await webglContexts()).lostOnPage).toBe(0)
+
+  const chunks = pngChunks(png)
+  expect([chunks[0]?.data.readUInt32BE(0), chunks[0]?.data.readUInt32BE(4)]).toEqual([
+    Math.round(box.width) * 2,
+    Math.round(box.height) * 2,
+  ])
+  const description = chunks
+    .filter((chunk) => chunk.type === 'tEXt')
+    .map((chunk) => chunk.data.toString('latin1'))
+    .find((text) => text.startsWith('Description\0'))
+  expect(description).toBe(
+    'Description\u00003D view of the z-stack, 16 × 16 × 4 voxels (level 1), max intensity, depth ×1; 2× scale',
+  )
+  const difference = await pngScreenDifference(page, png, screen, 0.25)
+  expect(difference.mean).toBeLessThan(6)
+})
+
+// Plan 27 with the section stack: drawn at 8× in tiles of 512 px, each the
+// whole frame's camera moved onto the Deck's canvas, it matches the screen.
+test('saves a tiled screenshot of the 3D section stack that matches the screen @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1000, height: 760 })
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad(3))
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+  const stack = page.getByRole('region', { name: '3D section stack' })
+  await expect(stack.locator('canvas')).toHaveCount(1)
+  await expect(stack.locator('.viewport-message')).toHaveCount(0)
+  await page.waitForTimeout(1_000)
+  const frame = page.getByRole('img', { name: '3D section stack canvas area' })
+  const box = await frame.boundingBox()
+  if (box === null) throw new Error('The stack has no box.')
+  const screen = await frame.screenshot()
+
+  await page.getByRole('button', { name: 'Screenshot' }).click()
+  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  await dialog.getByRole('button', { name: '8×' }).click()
+  await dialog.getByRole('checkbox', { name: 'Legend' }).uncheck()
+  const downloading = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Save PNG' }).click()
+  const png = await readFile(await (await downloading).path())
+
+  const chunks = pngChunks(png)
+  expect([chunks[0]?.data.readUInt32BE(0), chunks[0]?.data.readUInt32BE(4)]).toEqual([
+    Math.round(box.width) * 8,
+    Math.round(box.height) * 8,
+  ])
+  // Over the whole frame but its controls' corners: the tiles' edges at
+  // 512 px cross it.
+  const difference = await pngScreenDifference(page, png, screen, 0.15)
+  expect(difference.mean).toBeLessThan(6)
+})
+
+// The mean and largest difference of each colour between the PNG, scaled to
+// the screenshot's size, and the screenshot, over the middle of the frame
+// with `margin` of each side left out.
+async function pngScreenDifference(
+  page: Page,
+  png: Buffer,
+  screen: Buffer,
+  margin: number,
+): Promise<{ readonly mean: number; readonly largest: number }> {
+  return page.evaluate(
+    async ({ pngBase64, screenBase64, margin }) => {
+      const decode = (base64: string) =>
+        createImageBitmap(
+          new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))]),
+        )
+      const [saved, shown] = await Promise.all([decode(pngBase64), decode(screenBase64)])
+      const pixels = (image: ImageBitmap) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = shown.width
+        canvas.height = shown.height
+        const context = canvas.getContext('2d')
+        if (context === null) throw new Error('No 2D canvas.')
+        context.imageSmoothingQuality = 'high'
+        context.drawImage(image, 0, 0, shown.width, shown.height)
+        return context.getImageData(
+          Math.floor(shown.width * margin),
+          Math.floor(shown.height * margin),
+          Math.floor(shown.width * (1 - 2 * margin)),
+          Math.floor(shown.height * (1 - 2 * margin)),
+        ).data
+      }
+      const [a, b] = [pixels(saved), pixels(shown)]
+      let total = 0
+      let largest = 0
+      for (let index = 0; index < a.length; index += 4) {
+        for (let channel = 0; channel < 3; channel += 1) {
+          const delta = Math.abs((a[index + channel] ?? 0) - (b[index + channel] ?? 0))
+          total += delta
+          largest = Math.max(largest, delta)
+        }
+      }
+      return { mean: total / ((a.length / 4) * 3), largest }
+    },
+    {
+      pngBase64: png.toString('base64'),
+      screenBase64: screen.toString('base64'),
+      margin,
+    },
+  )
+}
+
 // Serves src/test/fixtures/<folder>/<name> (see make_fixtures.py and the
 // other scripts there) at /<name>, with byte ranges, suffix ranges and HEAD
 // as a bucket answers them: sharded Zarr v3 arrays read their index from the
