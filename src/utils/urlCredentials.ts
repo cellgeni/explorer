@@ -1,10 +1,17 @@
 // Query parameters that sign or authorise a request: S3 and Google Cloud
 // presigned URLs, CloudFront and Azure SAS signatures, bearer tokens and API
-// keys. A list of names cannot recognise every secret a host might accept,
-// so links and stored addresses also drop user names and passwords, and
-// addresses nested in another address's query.
+// keys (`key` is Dataverse's and Google APIs'). A list of names cannot
+// recognise every secret a host might accept, so links and stored addresses
+// also drop user names and passwords, and redact addresses nested in another
+// address's query.
 const CREDENTIAL_PARAMETER =
-  /^(?:x-amz-|x-goog-)|^(?:signature|sig|token|access_token|id_token|refresh_token|awsaccessid|awsaccesskeyid|googleaccessid|key-pair-id|api_key|apikey|x-api-key|password|secret|client_secret|jwt)$/i
+  /^(?:x-amz-|x-goog-)|^(?:signature|sig|token|access_token|id_token|refresh_token|awsaccessid|awsaccesskeyid|googleaccessid|key-pair-id|key|api_key|apikey|x-api-key|password|secret|client_secret|jwt)$/i
+
+// Parameters that are part of a signature but grant nothing alone: a
+// CloudFront or Google expiry and policy, and an Azure SAS token's fields.
+// Dropped with the credential they belong to, and only then.
+const SIGNING_PARAMETER =
+  /^(?:expires|policy|sv|ss|srt|sp|se|st|spr|sr|si|sip|skoid|sktid|skt|ske|sks|skv|sdd|ses|rscc|rscd|rsce|rscl|rsct)$/i
 
 // Resolves an address on this site (`/data/run.h5ad`, `./run.h5ad`), which
 // the app accepts, so its query can be read.
@@ -13,11 +20,13 @@ const RELATIVE_BASE = 'https://relative.invalid/'
 // How deep an address in another's query (a proxy's `?url=`) is checked.
 const NESTED_DEPTH = 2
 
-// The address without what would grant access to it: its query string when
-// the query carries a credential, since a presigned URL's other parameters
-// are part of its signature (EXP-026), and any user name and password.
-// `signed` says something was removed. An address on this site stays
-// relative.
+// The address without what would grant access to it: the query parameters
+// that sign or authorise it, with their signing companions, and any user
+// name and password. Other parameters, such as the one naming the file
+// (`?file=a.h5ad&token=…`), stay, so two signed addresses keep apart in
+// links and in this tab's remembered access. An address nested in the query
+// is redacted the same way. `signed` says something was removed. An address
+// on this site stays relative.
 export function urlWithoutCredentials(address: string): {
   readonly url: string
   readonly signed: boolean
@@ -37,24 +46,45 @@ export function urlWithoutCredentials(address: string): {
   }
 
   const userinfo = !relative && (url.username !== '' || url.password !== '')
-  const signedQuery = queryHasCredentials(url.searchParams, NESTED_DEPTH)
+  const search = searchWithoutCredentials(url.searchParams, NESTED_DEPTH)
 
-  if (!userinfo && !signedQuery) {
+  if (!userinfo && search === null) {
     return { url: address, signed: false }
   }
 
   if (relative) {
-    return { url: address.replace(/\?[^#]*/, ''), signed: true }
+    return {
+      url: search === null ? address : address.replace(/\?[^#]*/, search),
+      signed: true,
+    }
   }
 
   url.username = ''
   url.password = ''
 
-  if (signedQuery) {
-    url.search = ''
+  if (search !== null) {
+    url.search = search
   }
 
   return { url: url.toString(), signed: true }
+}
+
+// An address on its own, or addresses in a message.
+const ADDRESS = /^(?:https?:\/\/|\.{0,2}\/)\S*$/i
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>`]+/gi
+
+// A message, such as a log line or an error, with every address in it
+// without its credentials (EXP-026, EXP-198). Other text is unchanged.
+export function textWithoutCredentials(text: string): string {
+  if (ADDRESS.test(text)) {
+    return urlWithoutCredentials(text).url
+  }
+
+  return text.replace(URL_IN_TEXT, (match) => {
+    // Sentence punctuation after an address in a message is not part of it.
+    const [, address = match, after = ''] = /^(.*?)([.,;:)]*)$/.exec(match) ?? []
+    return `${urlWithoutCredentials(address).url}${after}`
+  })
 }
 
 export function hasUrlCredentials(address: string): boolean {
@@ -72,28 +102,57 @@ export function hasUrlUserinfo(address: string): boolean {
   }
 }
 
-function queryHasCredentials(params: URLSearchParams, depth: number): boolean {
+// The query (`?…`, or '' when nothing is left) without its credentials, or
+// null when it has none.
+function searchWithoutCredentials(params: URLSearchParams, depth: number): string | null {
+  const kept = new URLSearchParams()
+  let credential = false
+  let nested = false
+
   for (const [key, value] of params) {
-    if (CREDENTIAL_PARAMETER.test(key)) return true
-    if (depth > 0 && nestedAddressHasCredentials(value, depth - 1)) return true
+    if (CREDENTIAL_PARAMETER.test(key)) {
+      credential = true
+      continue
+    }
+
+    const redacted = depth > 0 ? nestedAddressWithoutCredentials(value, depth - 1) : null
+    nested ||= redacted !== null
+    kept.append(key, redacted ?? value)
   }
 
-  return false
+  if (!credential && !nested) return null
+
+  if (credential) {
+    for (const key of [...kept.keys()]) {
+      if (SIGNING_PARAMETER.test(key)) kept.delete(key)
+    }
+  }
+
+  const query = kept.toString()
+  return query === '' ? '' : `?${query}`
 }
 
-function nestedAddressHasCredentials(value: string, depth: number): boolean {
-  if (!/^https?:\/\//i.test(value)) return false
+// A nested address without its credentials, or null when it has none.
+function nestedAddressWithoutCredentials(value: string, depth: number): string | null {
+  if (!/^https?:\/\//i.test(value)) return null
+
+  let url: URL
 
   try {
-    const url = new URL(value)
-    return (
-      url.username !== '' ||
-      url.password !== '' ||
-      queryHasCredentials(url.searchParams, depth)
-    )
+    url = new URL(value)
   } catch {
-    return false
+    return null
   }
+
+  const userinfo = url.username !== '' || url.password !== ''
+  const search = searchWithoutCredentials(url.searchParams, depth)
+
+  if (!userinfo && search === null) return null
+
+  url.username = ''
+  url.password = ''
+  if (search !== null) url.search = search
+  return url.toString()
 }
 
 // Signed addresses this tab opened, by the address links show for them, so

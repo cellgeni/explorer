@@ -57,19 +57,59 @@ describe('urlWithoutCredentials', () => {
     expect(hasUrlUserinfo('/data/run.h5ad')).toBe(false)
   })
 
-  it('drops a query that carries a signed address of its own', () => {
+  it('redacts a signed address in the query, keeping the rest', () => {
     const inner =
       'https://bucket.example.invalid/run.h5ad?X-Amz-Signature=fake&X-Amz-Credential=fake'
     expect(
       urlWithoutCredentials(
-        `https://proxy.example.invalid/get?url=${encodeURIComponent(inner)}`,
+        `https://proxy.example.invalid/get?url=${encodeURIComponent(inner)}&v=1`,
       ),
-    ).toEqual({ url: 'https://proxy.example.invalid/get', signed: true })
+    ).toEqual({
+      url: `https://proxy.example.invalid/get?url=${encodeURIComponent('https://bucket.example.invalid/run.h5ad')}&v=1`,
+      signed: true,
+    })
     expect(
       urlWithoutCredentials(
         `https://proxy.example.invalid/get?url=${encodeURIComponent('https://example.invalid/run.h5ad?v=1')}`,
       ).signed,
     ).toBe(false)
+  })
+
+  it('keeps the parameters that name the file, so two signed files stay apart', () => {
+    expect(
+      urlWithoutCredentials('https://h.example.invalid/get?file=A.h5ad&token=tA'),
+    ).toEqual({ url: 'https://h.example.invalid/get?file=A.h5ad', signed: true })
+    expect(
+      urlWithoutCredentials(
+        'https://dataverse.example.invalid/api/access/datafile/:persistentId?persistentId=doi:10.1/X&key=k',
+      ),
+    ).toEqual({
+      url: 'https://dataverse.example.invalid/api/access/datafile/:persistentId?persistentId=doi%3A10.1%2FX',
+      signed: true,
+    })
+  })
+
+  it('drops the fields of a signature with it, and only then', () => {
+    // Azure SAS.
+    expect(
+      urlWithoutCredentials(
+        'https://acct.blob.example.invalid/c/run.h5ad?sv=2022-11-02&ss=b&srt=o&sp=r&se=2026-12-01T00:00:00Z&st=2026-11-28&spr=https&sig=fake&part=1',
+      ),
+    ).toEqual({
+      url: 'https://acct.blob.example.invalid/c/run.h5ad?part=1',
+      signed: true,
+    })
+    // CloudFront.
+    expect(
+      urlWithoutCredentials(
+        'https://d1.example.invalid/run.h5ad?Expires=1&Policy=p&Signature=s&Key-Pair-Id=k',
+      ),
+    ).toEqual({ url: 'https://d1.example.invalid/run.h5ad', signed: true })
+    // The same names on an address that signs nothing are left alone.
+    expect(urlWithoutCredentials('https://example.invalid/run?sp=1&expires=2')).toEqual({
+      url: 'https://example.invalid/run?sp=1&expires=2',
+      signed: false,
+    })
   })
 
   it('recognises API keys and other bearer parameters, whatever their case', () => {
@@ -110,6 +150,16 @@ describe('access URLs kept for the tab (S1)', () => {
       'https://example.invalid/public.h5ad',
     )
     expect(hasRememberedAccess('https://example.invalid/public.h5ad')).toBe(false)
+  })
+
+  it('remembers two signed files of one host apart', () => {
+    const a = 'https://h.example.invalid/get?file=A.h5ad&token=tA'
+    const b = 'https://h.example.invalid/get?file=B.h5ad&token=tB'
+
+    expect(shareableUrl(a)).toBe('https://h.example.invalid/get?file=A.h5ad')
+    expect(shareableUrl(b)).toBe('https://h.example.invalid/get?file=B.h5ad')
+    expect(accessUrl('https://h.example.invalid/get?file=A.h5ad')).toBe(a)
+    expect(accessUrl('https://h.example.invalid/get?file=B.h5ad')).toBe(b)
   })
 
   it('keeps them across a reload in session storage, not across tabs', () => {

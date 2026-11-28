@@ -3,7 +3,7 @@ import {
   type DatasetDiagnosticsReport,
 } from '../../data/datasetDiagnostics'
 import type { GeneExpressionBatchTiming } from '../../datasets/spatialDataset'
-import { urlWithoutCredentials } from '../../utils/urlCredentials'
+import { textWithoutCredentials, urlWithoutCredentials } from '../../utils/urlCredentials'
 
 interface DatasetLoadDiagnosticState {
   readonly status: string
@@ -198,7 +198,7 @@ export function createDiagnosticsDump(
 // (EXP-026, EXP-198).
 function withoutCredentials(value: unknown): unknown {
   if (typeof value === 'string') {
-    return stringWithoutCredentials(value)
+    return textWithoutCredentials(value)
   }
 
   if (Array.isArray(value)) {
@@ -216,21 +216,6 @@ function withoutCredentials(value: unknown): unknown {
   }
 
   return value
-}
-
-const ADDRESS = /^(?:https?:\/\/|\.{0,2}\/)\S*$/i
-const URL_IN_TEXT = /https?:\/\/[^\s"'<>`]+/gi
-
-function stringWithoutCredentials(text: string): string {
-  if (ADDRESS.test(text)) {
-    return urlWithoutCredentials(text).url
-  }
-
-  return text.replace(URL_IN_TEXT, (match) => {
-    // Sentence punctuation after an address in a message is not part of it.
-    const [, address = match, after = ''] = /^(.*?)([.,;:)]*)$/.exec(match) ?? []
-    return `${urlWithoutCredentials(address).url}${after}`
-  })
 }
 
 // The page's own address, and the dataset or image addresses its hash
