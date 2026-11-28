@@ -107,10 +107,10 @@ describe('readParquetRows', () => {
         // A network read takes a macrotask, so a reader that asks again for
         // ever lets the test time out.
         await new Promise((resolve) => setTimeout(resolve, 1))
-        return new Response(new Uint8Array(0), {
-          status: 206,
-          headers: { 'Content-Range': `bytes ${start}-${start}/${bytes.byteLength}` },
-        })
+        // No Content-Range or Content-Length, as from a host that hides them:
+        // a reply that promised a byte and sent none would be cut off, and
+        // is tried again (fetchWithRetry).
+        return new Response(new Uint8Array(0), { status: 206 })
       }
 
       answered.add(start)

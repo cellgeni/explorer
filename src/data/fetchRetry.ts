@@ -14,7 +14,13 @@ import { hidesErrorResponses, noteReadableResponse } from './hostResponses'
 //   answer or error goes to the caller, as a plain fetch's would.
 // - A body that stops part way resumes after the bytes already read: the rest
 //   of the range for a range read, otherwise the same request with the bytes
-//   read skipped.
+//   read skipped. A 206 body that ends short of the length its headers give
+//   (Content-Length, else Content-Range) stopped part way too, though it ended
+//   cleanly: it resumes, and a body that still ends short on the last attempt
+//   fails. A 200 is not measured this way, since its Content-Length may count
+//   a compressed body. The length a request asked for is no measure either: a
+//   range past the end of a file is answered short, and the readers of
+//   ranges (readRangeReply) hold a reply to the exact length they asked for.
 // - A 4xx, the caller's abort, and requests other than GET and HEAD are not
 //   tried again. Nor is a failed fetch on a host that hides its error
 //   responses from the page (`hidesErrorResponses`): there it most likely
@@ -56,6 +62,17 @@ export class FetchTimeoutError extends Error {
       options,
     )
     this.name = 'TimeoutError'
+  }
+}
+
+// A 206 body that ended before the bytes its headers promised. A TypeError, as
+// a body cut off by the network is, so that it is tried again as one.
+export class TruncatedBodyError extends TypeError {
+  constructor(url: string, received: number, expected: number) {
+    super(
+      `The reply from ${url} ended after ${received.toLocaleString()} of ${expected.toLocaleString()} bytes.`,
+    )
+    this.name = 'TruncatedBodyError'
   }
 }
 
@@ -332,11 +349,15 @@ class RetryingRequest {
   #watched(first: Answer, firstBody: ReadableStream<Uint8Array<ArrayBuffer>>): Response {
     const headers = this.#init.headers ?? this.#request?.headers
     const range = first.response.status === 206 ? byteRange(headers) : undefined
+    // The bytes the body must come to, over the first reply and any resumes.
+    const expected =
+      first.response.status === 206 ? promisedBodyBytes(first.response) : undefined
     const validators = validatorsOf(first.response)
     let answer = first
     let reader = firstBody.getReader()
     let received = 0
     let skip = 0
+    let resumed = false
     let failure: unknown
     const timer = new IdleTimer(this.#idleTimeoutMs, this.#origin, () => {
       answer.controller.abort(new FetchTimeoutError(this.#url, this.#idleTimeoutMs))
@@ -374,6 +395,7 @@ class RetryingRequest {
 
       reader = response.body.getReader()
       skip = range === undefined ? received : 0
+      resumed = true
     }
 
     const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
@@ -395,6 +417,16 @@ class RetryingRequest {
 
               timer.stop()
               if (result.done) {
+                // A body that ends short of what its headers promised is
+                // one cut off, and is resumed as one.
+                if (expected !== undefined && received < expected) {
+                  await resume(
+                    new TruncatedBodyError(this.#url, received, expected),
+                    false,
+                  )
+                  continue
+                }
+
                 finish()
                 stream.close()
                 return
@@ -409,6 +441,25 @@ class RetryingRequest {
 
                 skip -= skipped
                 chunk = chunk.subarray(skipped)
+              }
+
+              // A resumed body longer than the range left is read no further.
+              if (
+                resumed &&
+                expected !== undefined &&
+                received + chunk.byteLength > expected
+              ) {
+                chunk = chunk.subarray(0, expected - received)
+                received += chunk.byteLength
+
+                if (chunk.byteLength > 0) {
+                  stream.enqueue(chunk)
+                }
+
+                reader.cancel().catch(() => undefined)
+                finish()
+                stream.close()
+                return
               }
 
               if (chunk.byteLength > 0) {
@@ -723,6 +774,30 @@ function sameValidators(left: Validators, right: Validators): boolean {
       right.lastModified === null ||
       left.lastModified === right.lastModified)
   )
+}
+
+// How many bytes the body of a 206 reply comes to, from its Content-Length,
+// else from its Content-Range when the host lets the page read it; undefined
+// when neither says. Content-Length does not count for a compressed body.
+function promisedBodyBytes(response: Response): number | undefined {
+  const encoding = response.headers.get('Content-Encoding')?.trim().toLowerCase()
+  const contentLength = response.headers.get('Content-Length')
+
+  if (
+    contentLength !== null &&
+    /^\d+$/.test(contentLength.trim()) &&
+    (encoding === undefined || encoding === '' || encoding === 'identity')
+  ) {
+    return Number(contentLength)
+  }
+
+  const contentRange = /^bytes (\d+)-(\d+)\//i.exec(
+    response.headers.get('Content-Range')?.trim() ?? '',
+  )
+
+  return contentRange === null
+    ? undefined
+    : Number(contentRange[2]) - Number(contentRange[1]) + 1
 }
 
 // By name alone: a DOMException from another realm (jsdom's, in tests) is not
