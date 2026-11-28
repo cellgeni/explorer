@@ -221,6 +221,8 @@ export interface CreateSpatialDatasetOptions extends DetectSpatialDatasetOptions
   readonly detection?: SpatialDatasetDetection
   // The SpatialData view to open, in place of the one set for the URL.
   readonly spatialDataSelection?: SpatialDataSelection
+  // For a preview: see CachedSpatialDatasetOptions.boundedRead.
+  readonly boundedRead?: boolean
 }
 
 export interface CachedSpatialDatasetOptions {
@@ -230,6 +232,13 @@ export interface CachedSpatialDatasetOptions {
   // is set for the URL once it replaces the dataset on screen (EXP-002).
   readonly spatialDataSelection?: SpatialDataSelection
   readonly visiumView?: AnnDataVisiumView
+  // Opens a plain .h5ad file for a preview (collectionPreviewData.ts): its
+  // /X is sliced per request by range rather than read whole at load, so
+  // opening it reads only what a preview needs. Kept apart in the cache from
+  // the dataset the main view opens, which keeps its worker-held /X. For
+  // other datasets it changes nothing, so callers set it only for a plain
+  // .h5ad file.
+  readonly boundedRead?: boolean
   // The caller's cancel. Opening the dataset stops once every caller has
   // cancelled.
   readonly signal?: AbortSignal
@@ -2003,6 +2012,12 @@ export async function createSpatialDataset(
       ...(detection.section === undefined
         ? {}
         : { section: sectionSource(detection.section, options) }),
+      // A file read by range slices /X per request from 0 bytes up.
+      ...(options.boundedRead === true &&
+      detection.source === undefined &&
+      detection.section === undefined
+        ? { rangeMatrixMaxBytes: 0 }
+        : {}),
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.onH5adLoadProgress === undefined
         ? {}
@@ -2161,6 +2176,7 @@ export function cachedSpatialDataset(
     normalizedBaseUrl,
     spatialDataSelection,
     collectionImageFor(normalizedBaseUrl),
+    options.boundedRead === true,
   )
   const dataset = spatialDatasetCache.get(
     cacheKey,
@@ -2171,6 +2187,7 @@ export function cachedSpatialDataset(
           ? {}
           : { onH5adLoadProgress: options.onH5adLoadProgress }),
         ...(options.detection === undefined ? {} : { detection: options.detection }),
+        ...(options.boundedRead === true ? { boundedRead: true } : {}),
         spatialDataSelection,
         signal,
       }),
@@ -2568,6 +2585,7 @@ function spatialDatasetCacheKey(
   baseUrl: string,
   spatialDataSelection: SpatialDataSelection | undefined,
   image: DatasetImageAttachment | undefined,
+  boundedRead = false,
 ): string {
-  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}`
+  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}${boundedRead ? '\nboundedRead' : ''}`
 }

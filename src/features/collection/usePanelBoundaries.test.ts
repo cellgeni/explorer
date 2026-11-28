@@ -172,4 +172,57 @@ describe('usePanelBoundaries', () => {
     })
     expect(panelLoaders.loadBoundaryElements).not.toHaveBeenCalled()
   })
+
+  it('reads the outlines at the plane its image shows, and again when it changes', async () => {
+    const { loaders: panelLoaders } = loaders()
+    const { result, rerender } = renderHook(
+      ({ plane }: { plane: { z: number } | undefined }) =>
+        usePanelBoundaries({
+          url: URL,
+          enabled: true,
+          loaders: panelLoaders,
+          positions: POSITIONS,
+          view: VIEW,
+          size: SIZE,
+          cellLimit: 50_000,
+          plane,
+        }),
+      { initialProps: { plane: { z: 15 } as { z: number } | undefined } },
+    )
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready')
+    })
+    expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(1)
+    expect(panelLoaders.loadBoundaryElements).toHaveBeenLastCalledWith(
+      URL,
+      bbox(-75, 75, -37.5, 37.5),
+      expect.objectContaining({ plane: { z: 15 } }),
+    )
+
+    // The same plane made again reads nothing more.
+    rerender({ plane: { z: 15 } })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(1)
+
+    // Another plane reads the view again, though the area read covers it.
+    rerender({ plane: { z: 16 } })
+    await waitFor(() => {
+      expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(2)
+    })
+    expect(panelLoaders.loadBoundaryElements).toHaveBeenLastCalledWith(
+      URL,
+      bbox(-75, 75, -37.5, 37.5),
+      expect.objectContaining({ plane: { z: 16 } }),
+    )
+
+    // An image without planes, or none shown, asks for none.
+    rerender({ plane: undefined })
+    await waitFor(() => {
+      expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(3)
+    })
+    expect(
+      (panelLoaders.loadBoundaryElements.mock.lastCall as unknown[] | undefined)?.[2],
+    ).not.toHaveProperty('plane')
+  })
 })

@@ -13,9 +13,13 @@ import type {
   SpatialDatasetDetector,
   SpatialDatasetLoader,
 } from '../app-shell/appDependencies'
-import { trueSizePointsFor } from '../app-shell/platformAdapter'
-import { throwIfAborted } from '../../utils/abort'
+import { platformAdapterForPlatform } from '../app-shell/platformAdapter'
+import { isAbortError, throwIfAborted } from '../../utils/abort'
 import type { Annotation } from '../../data/annotation'
+import { datasetFileUrl } from '../../data/datasetFiles'
+import { assertHttpRangeSupport } from '../../data/rangeSupport'
+import type { GeneValuesReadEstimate } from '../../data/geneValues'
+import { formatReadSize, plotReadDecision } from '../plots/plotsPanelModel'
 
 // What a collection preview reads: every cell's position once per dataset,
 // and the selected genes' scores per gene selection, the classes of the
@@ -55,6 +59,11 @@ export interface PreviewCells {
   // Points keep their physical size at every zoom, as the main view draws
   // the dataset's platform (Visium spots; AppPlatformAdapter.trueSizePoints).
   readonly trueSize?: boolean
+  // The size scale at the full view of the dataset's platform, as the main
+  // view draws it (AppPlatformAdapter.pointSizeFullViewScale), so a panel
+  // sizes its points by their own platform, not the open dataset's. Absent
+  // for 1, which Xenium and most platforms have.
+  readonly pointSizeFullViewScale?: number
 }
 
 // Radii in µm, as the main view sizes cells from their areas: one for every
@@ -187,10 +196,14 @@ export interface PreviewSource {
 export type PreviewUnavailable =
   | { readonly reason: 'no-cells' }
   | { readonly reason: 'too-large'; readonly byteLength: number }
+  // A large file whose host ignores Range requests, and says no size.
+  | { readonly reason: 'no-range' }
 
-// A plain .h5ad up to 64 MiB is downloaded whole; a larger one is read by
-// range, at a cost that depends on its layout. A preview leaves a large one to
-// be opened.
+// A file a preview reads whole, such as a plain .h5ad up to 64 MiB, a
+// MERSCOPE CSV or a Visium matrix, is read only up to this size; a larger one
+// is left to be opened. A plain .h5ad over it is read by range instead, its
+// /X sliced per request (CachedSpatialDatasetOptions.boundedRead), where its
+// host answers Range requests.
 export const PREVIEW_MAX_WHOLE_FILE_BYTES = 64 * 1024 * 1024
 
 export class PreviewUnavailableError extends Error {
@@ -204,9 +217,26 @@ export class PreviewUnavailableError extends Error {
 }
 
 export function previewUnavailableMessage(unavailable: PreviewUnavailable): string {
-  return unavailable.reason === 'no-cells'
-    ? 'No cells to preview'
-    : `${formatMegabytes(unavailable.byteLength)} file, read when opened`
+  switch (unavailable.reason) {
+    case 'no-cells':
+      return 'No cells to preview'
+    case 'too-large':
+      return `${formatMegabytes(unavailable.byteLength)} file, read when opened`
+    case 'no-range':
+      return 'Large file whose host does not answer range requests, read when opened'
+  }
+}
+
+// The cells of a dataset are previewed, but not the colours its genes would
+// give them: reading them would take more of its matrix than a preview reads.
+export class PreviewScoresUnavailableError extends Error {
+  readonly bytes: number
+
+  constructor(bytes: number) {
+    super(`Genes: ${formatReadSize(bytes)} to read, read when opened`)
+    this.name = 'PreviewScoresUnavailableError'
+    this.bytes = bytes
+  }
 }
 
 // Opens a dataset for previews. Xenium reads through the loaders the main
@@ -223,9 +253,10 @@ export async function openPreviewSource(
     ...(signal === undefined ? {} : { signal }),
   })
   throwIfAborted(signal)
-  if (options.open !== true) {
-    await rejectLargeWholeFile(detection, loaders.fetchImpl ?? fetch, signal)
-  }
+  const plan: PreviewReadPlan =
+    options.open === true
+      ? WHOLE_READS
+      : await planWholeFileReads(detection, loaders.fetchImpl, signal)
 
   if (detection.platform === 'image' || detection.platform === 'visium-hd') {
     throw new PreviewUnavailableError({ reason: 'no-cells' })
@@ -266,7 +297,7 @@ export async function openPreviewSource(
     }
   }
 
-  const opened = await previewDataset(url, loaders)
+  const opened = await previewDataset(url, loaders, signal, plan)
   throwIfAborted(signal)
 
   if (!hasMethod(opened, 'overview') || !hasMethod(opened, 'geneExpression')) {
@@ -278,35 +309,40 @@ export async function openPreviewSource(
     hasMethod(opened, 'metadataTracks') && hasMethod(opened, 'metadataTrackValues')
   // Each read asks for the dataset again rather than keeping it, so a dataset
   // the cache has disposed is opened again (see datasetCache.ts).
-  const dataset = () => previewDataset(url, loaders)
+  const dataset = (datasetSignal?: AbortSignal) =>
+    previewDataset(url, loaders, datasetSignal, plan)
 
   return {
     cells: async (cellSignal) => {
-      const opened = await dataset()
-      const [overview, trueSize] = await Promise.all([
-        opened.overview(),
-        drawsTrueSize(opened),
+      const opened = await dataset(cellSignal)
+      const [overview, points] = await Promise.all([
+        opened.overview(cellSignal === undefined ? {} : { signal: cellSignal }),
+        pointStyleOf(opened),
       ])
-      return previewCells(overview, cellSignal, trueSize)
+      return previewCells(overview, cellSignal, points)
     },
-    scores: async (cells, genes, scoreMode, scoreSignal) =>
-      previewScores(
+    scores: async (cells, genes, scoreMode, scoreSignal) => {
+      const opened = await dataset(scoreSignal)
+      // A matrix sliced per request may take far more than a preview reads
+      // for one gene (a CSR /X, every value), so that is checked first.
+      if (plan.boundedRead) await requireAffordableGeneRead(opened, genes, scoreSignal)
+
+      return previewScores(
         cells,
-        await (
-          await dataset()
-        ).geneExpression(boundsBbox(cells.bounds), genes, {
+        await opened.geneExpression(boundsBbox(cells.bounds), genes, {
           ...(scoreSignal === undefined ? {} : { signal: scoreSignal }),
         }),
         scoreMode,
         scoreSignal,
-      ),
+      )
+    },
     // A dataset without annotations draws its cells without classes.
     classes: async (cells, groupId, classSignal) =>
       previewClasses(
         cells,
         hasAnnotations
           ? await (
-              await dataset()
+              await dataset(classSignal)
             ).annotations({
               groupId,
               ...(classSignal === undefined ? {} : { signal: classSignal }),
@@ -318,7 +354,9 @@ export async function openPreviewSource(
     values: async (cells, trackId, valueSignal) =>
       previewValues(
         cells,
-        hasTracks ? await trackValues(await dataset(), trackId, valueSignal) : [],
+        hasTracks
+          ? await trackValues(await dataset(valueSignal), trackId, valueSignal)
+          : [],
         valueSignal,
       ),
   }
@@ -327,7 +365,11 @@ export async function openPreviewSource(
 // The reads a preview makes of a dataset other than Xenium; openPreviewSource
 // checks they are there.
 interface PreviewDataset {
-  overview(): Promise<readonly CellOverviewPoint[]>
+  overview(options?: {
+    readonly signal?: AbortSignal
+  }): Promise<readonly CellOverviewPoint[]>
+  // Present on the AnnData datasets, whose matrix may be sliced per request.
+  estimateGeneValuesRead?(genes: readonly string[]): Promise<GeneValuesReadEstimate>
   geneExpression(
     bbox: BBox,
     genes: readonly string[],
@@ -337,7 +379,9 @@ interface PreviewDataset {
     readonly groupId?: string
     readonly signal?: AbortSignal
   }): Promise<readonly Annotation<string>[]>
-  metadataTracks(): Promise<readonly { readonly id: string }[]>
+  metadataTracks(options?: {
+    readonly signal?: AbortSignal
+  }): Promise<readonly { readonly id: string }[]>
   metadataTrackValues(
     trackId: string,
     options: { readonly signal?: AbortSignal },
@@ -352,31 +396,69 @@ async function trackValues(
   trackId: string,
   signal: AbortSignal | undefined,
 ): Promise<readonly PreviewCellValue[]> {
-  const tracks = await dataset.metadataTracks()
+  const tracks = await dataset.metadataTracks(signal === undefined ? {} : { signal })
   throwIfAborted(signal)
   if (!tracks.some((track) => track.id === trackId)) return []
 
   return dataset.metadataTrackValues(trackId, signal === undefined ? {} : { signal })
 }
 
-// Whether the main view would draw the dataset's points at their physical
-// size; a dataset that does not say its platform is drawn as Xenium is.
-async function drawsTrueSize(dataset: PreviewDataset): Promise<boolean> {
+// How the main view would draw the dataset's points: at their physical size
+// or not, and at what scale at the full view. A dataset that does not say its
+// platform is drawn as Xenium is.
+interface PointStyle {
+  readonly trueSize: boolean
+  readonly fullViewScale: number
+}
+
+const XENIUM_POINT_STYLE: PointStyle = { trueSize: false, fullViewScale: 1 }
+
+async function pointStyleOf(dataset: PreviewDataset): Promise<PointStyle> {
   const meta = await dataset.meta?.()
-  return meta === undefined ? false : trueSizePointsFor(meta.platform)
+  if (meta === undefined) return XENIUM_POINT_STYLE
+
+  const adapter = platformAdapterForPlatform(meta.platform)
+  return {
+    trueSize: adapter.trueSizePoints,
+    fullViewScale: adapter.pointSizeFullViewScale,
+  }
 }
 
 async function previewDataset(
   url: string,
   loaders: CollectionPreviewLoaders,
+  signal: AbortSignal | undefined,
+  plan: PreviewReadPlan,
 ): Promise<PreviewDataset> {
-  return (await loaders.getSpatialDataset(url)) as unknown as PreviewDataset
+  // A plain .h5ad over the whole-read size is opened as a preview needs it, in
+  // a cache entry of its own (see CachedSpatialDatasetOptions.boundedRead).
+  return (await loaders.getSpatialDataset(url, {
+    ...(signal === undefined ? {} : { signal }),
+    ...(plan.boundedRead ? { boundedRead: true, detection: plan.detection } : {}),
+  })) as unknown as PreviewDataset
+}
+
+// Throws PreviewScoresUnavailableError for a read of the genes over the
+// Plots panel's budget (plotReadDecision), which a preview cannot ask about.
+async function requireAffordableGeneRead(
+  dataset: PreviewDataset,
+  genes: readonly string[],
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (dataset.estimateGeneValuesRead === undefined) return
+
+  const estimate = await dataset.estimateGeneValuesRead(genes)
+  throwIfAborted(signal)
+
+  if (estimate.kind === 'read' && plotReadDecision(estimate.bytes, 0) !== 'read') {
+    throw new PreviewScoresUnavailableError(estimate.bytes)
+  }
 }
 
 function previewCells(
   cells: readonly CellOverviewPoint[],
   signal: AbortSignal | undefined,
-  trueSize = false,
+  points: PointStyle = XENIUM_POINT_STYLE,
 ): PreviewCells {
   throwIfAborted(signal)
 
@@ -409,7 +491,10 @@ function previewCells(
     bounds,
     ...(depths === null ? {} : { depths }),
     ...(radius === undefined ? {} : { radius }),
-    ...(trueSize ? { trueSize } : {}),
+    ...(points.trueSize ? { trueSize: true } : {}),
+    ...(points.fullViewScale === 1
+      ? {}
+      : { pointSizeFullViewScale: points.fullViewScale }),
   }
 }
 
@@ -624,21 +709,105 @@ export function previewValues(
   return { values: byCell, count, min, max }
 }
 
-async function rejectLargeWholeFile(
+// How a dataset's files are read for a preview.
+type PreviewReadPlan =
+  | { readonly boundedRead: false }
+  // A plain .h5ad over PREVIEW_MAX_WHOLE_FILE_BYTES, or of unknown size,
+  // whose host answers Range requests.
+  | { readonly boundedRead: true; readonly detection: SpatialDatasetDetection }
+
+const WHOLE_READS: PreviewReadPlan = { boundedRead: false }
+
+// A preview never downloads a large file whole for a thumbnail. A plain
+// .h5ad is read whole up to PREVIEW_MAX_WHOLE_FILE_BYTES; a larger one, or
+// one of unknown size, is read by range, which its host must answer, or the
+// preview is refused. A MERSCOPE CSV or a Visium matrix has no read by range,
+// so one over the size is refused. A Zarr or Icechunk store is read by chunk,
+// and a section is read with its file's other sections, in one read.
+async function planWholeFileReads(
   detection: SpatialDatasetDetection,
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
   signal: AbortSignal | undefined,
-): Promise<void> {
-  // A section is read with its file's other sections, in one read.
+): Promise<PreviewReadPlan> {
+  const head = fetchImpl ?? fetch
+
+  if (detection.platform === 'merscope') {
+    const { baseUrl, files } = detection
+    await rejectLargeFiles(
+      [files.cellByGene, files.cellMetadata].map((path) => datasetFileUrl(baseUrl, path)),
+      head,
+      signal,
+    )
+    return WHOLE_READS
+  }
+
+  if (detection.platform === 'visium') {
+    const { baseUrl, files } = detection
+    await rejectLargeFiles([datasetFileUrl(baseUrl, files.filteredMatrix)], head, signal)
+    return WHOLE_READS
+  }
+
   if (
     detection.platform !== 'h5ad' ||
     detection.source !== undefined ||
     detection.section !== undefined
   ) {
-    return
+    return WHOLE_READS
   }
 
-  const response = await fetchImpl(detection.h5adUrl, {
+  const byteLength = await declaredByteLength(detection.h5adUrl, head, signal)
+
+  if (byteLength !== null && byteLength <= PREVIEW_MAX_WHOLE_FILE_BYTES) {
+    return WHOLE_READS
+  }
+
+  try {
+    await assertHttpRangeSupport(detection.h5adUrl, {
+      label: 'H5AD file',
+      ...(fetchImpl === undefined ? {} : { fetcher: fetchImpl }),
+      ...(signal === undefined ? {} : { signal }),
+    })
+  } catch (error) {
+    if (isAbortError(error) || !isRangeUnsupportedError(error)) throw error
+
+    // Opening it would download it whole.
+    throw new PreviewUnavailableError(
+      byteLength === null ? { reason: 'no-range' } : { reason: 'too-large', byteLength },
+    )
+  }
+
+  return { boundedRead: true, detection }
+}
+
+// Whether the Range probe found the host does not honour Range (rather than
+// the file missing or unreadable, which assertHttpRangeSupport words otherwise).
+function isRangeUnsupportedError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('cannot be range-read')
+}
+
+// Refuses when a file the dataset reads whole is over the size.
+async function rejectLargeFiles(
+  urls: readonly string[],
+  fetchImpl: typeof fetch,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  for (const url of urls) {
+    const byteLength = await declaredByteLength(url, fetchImpl, signal)
+
+    if (byteLength !== null && byteLength > PREVIEW_MAX_WHOLE_FILE_BYTES) {
+      throw new PreviewUnavailableError({ reason: 'too-large', byteLength })
+    }
+  }
+}
+
+// The file's Content-Length from a HEAD request, or null when the host does
+// not say.
+async function declaredByteLength(
+  url: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal | undefined,
+): Promise<number | null> {
+  const response = await fetchImpl(url, {
     method: 'HEAD',
     ...(signal === undefined ? {} : { signal }),
   }).catch((error: unknown) => {
@@ -647,9 +816,7 @@ async function rejectLargeWholeFile(
   })
   const byteLength = Number(response?.headers.get('content-length') ?? Number.NaN)
 
-  if (Number.isFinite(byteLength) && byteLength > PREVIEW_MAX_WHOLE_FILE_BYTES) {
-    throw new PreviewUnavailableError({ reason: 'too-large', byteLength })
-  }
+  return Number.isFinite(byteLength) ? byteLength : null
 }
 
 function hasMethod(value: unknown, name: string): value is Record<string, unknown> {

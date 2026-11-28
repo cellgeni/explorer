@@ -1,8 +1,10 @@
 import type { GeneExpressionScoreMode } from '../../rendering/deckLayerTypes'
 import { colorsForAnnotations } from '../annotations/annotationModel'
+import { waitForSharedLoad, type SharedLoad } from '../../utils/sharedLoad'
 import {
   openPreviewSource,
   previewValues,
+  PreviewScoresUnavailableError,
   PreviewUnavailableError,
   type CollectionPreviewLoaders,
   type PreviewCells,
@@ -32,6 +34,9 @@ export interface PreviewEntry {
   readonly loading: boolean
   // Why there is no preview, such as an image without cells.
   readonly unavailable: string | null
+  // Why the cells are drawn without the colours the request asks for, such as
+  // genes whose read is too large.
+  readonly note: string | null
   readonly error: string | null
 }
 
@@ -66,7 +71,16 @@ const EMPTY_ENTRY: PreviewEntry = {
   values: null,
   loading: false,
   unavailable: null,
+  note: null,
   error: null,
+}
+
+// What aborts a dataset's read. `all` ends everything: hiding the preview or
+// stopping the store. `request` ends what the request chose (scores, classes,
+// values), as a new request does; the opening and the cell positions go on.
+interface PreviewRun {
+  readonly all: AbortController
+  readonly request: AbortController
 }
 
 export class CollectionPreviewStore {
@@ -76,19 +90,18 @@ export class CollectionPreviewStore {
   private readonly backgroundConcurrency: number
   // The datasets are open in the main view: see openPreviewSource.
   private readonly open: boolean
-  private readonly sources = new Map<string, Promise<PreviewSource>>()
+  private readonly sources = new Map<string, SharedLoad<PreviewSource>>()
   private readonly cells = new Map<string, PreviewCells>()
   private readonly unavailable = new Map<string, string>()
+  private readonly notes = new Map<string, string>()
   private readonly errors = new Map<string, string>()
-  private readonly running = new Map<string, AbortController>()
+  private readonly running = new Map<string, PreviewRun>()
   private readonly visible = new Set<string>()
   // Shown side by side with the main view, so read whether in the bar or not.
   private linked: readonly string[] = []
   // Previews out of view are read too, after those in view.
   private readAll = false
   private readonly listeners = new Set<() => void>()
-  // Cell positions do not depend on the genes, so only stopping stops them.
-  private lifetime = new AbortController()
   // Scores for the genes and score mode in scoresKey, and classes of the set
   // classesGroupId: kept while a request asks for neither.
   private scores = new Map<string, PreviewScores>()
@@ -216,10 +229,11 @@ export class CollectionPreviewStore {
       this.scoresKey = scoresKey
     }
     this.errors.clear()
+    this.notes.clear()
 
     // Reads for the old selection stop; each dataset's next read starts when its
     // current one ends, so a positions read is never repeated.
-    for (const controller of this.running.values()) controller.abort()
+    for (const { request } of this.running.values()) request.abort()
 
     this.changed()
     this.pump()
@@ -251,6 +265,10 @@ export class CollectionPreviewStore {
       this.pump()
     } else {
       this.visible.delete(url)
+      // A read nobody waits for stops; it starts again if the preview comes
+      // back into view. A preview still shown beside the main view, or read
+      // with the rest, goes on.
+      if (!this.shown(url) && !this.readAll) this.running.get(url)?.all.abort()
     }
   }
 
@@ -285,16 +303,14 @@ export class CollectionPreviewStore {
     if (!this.stopped) return
 
     this.stopped = false
-    this.lifetime = new AbortController()
     this.pump()
   }
 
   // Stops every read. What was read is kept for a later start().
   stop(): void {
     this.stopped = true
-    this.lifetime.abort()
 
-    for (const controller of this.running.values()) controller.abort()
+    for (const { all } of this.running.values()) all.abort()
 
     this.running.clear()
     this.changed()
@@ -307,7 +323,7 @@ export class CollectionPreviewStore {
     if (valuesTrackIdOf(this.request) !== null) {
       return !this.values.has(url) && this.givenValues(url) === undefined
     }
-    return this.request.genes.length > 0 && !this.scores.has(url)
+    return this.request.genes.length > 0 && !this.scores.has(url) && !this.notes.has(url)
   }
 
   // The open dataset's values of the requested track, which the main view
@@ -348,20 +364,22 @@ export class CollectionPreviewStore {
   }
 
   private async run(url: string): Promise<void> {
-    const controller = new AbortController()
-    const { signal } = controller
+    const all = new AbortController()
+    const requestController = new AbortController()
+    all.signal.addEventListener('abort', () => requestController.abort(), { once: true })
+    const { signal } = requestController
     // The datasets read stay open until the reads end, however many others
     // are opened meanwhile.
     const release = this.loaders.retainDataset?.(url)
-    this.running.set(url, controller)
+    this.running.set(url, { all, request: requestController })
     this.changed()
 
     try {
-      const source = await this.source(url)
+      const source = await this.source(url, all.signal)
       let cells = this.cells.get(url)
 
       if (cells === undefined) {
-        cells = await source.cells(this.lifetime.signal)
+        cells = await source.cells(all.signal)
         this.cells.set(url, cells)
         this.changed()
       }
@@ -392,17 +410,19 @@ export class CollectionPreviewStore {
         if (!signal.aborted) this.scores.set(url, scores)
       }
     } catch (error) {
-      if (this.stopped || signal.aborted) return
+      if (this.stopped || signal.aborted || all.signal.aborted) return
 
       if (error instanceof PreviewUnavailableError) {
         this.unavailable.set(url, error.message)
+      } else if (error instanceof PreviewScoresUnavailableError) {
+        this.notes.set(url, error.message)
       } else {
         this.errors.set(url, error instanceof Error ? error.message : String(error))
       }
     } finally {
       release?.()
 
-      if (this.running.get(url) === controller) {
+      if (this.running.get(url)?.all === all) {
         this.running.delete(url)
         this.changed()
         this.pump()
@@ -410,20 +430,17 @@ export class CollectionPreviewStore {
     }
   }
 
-  // Opening a dataset is shared by the reads that follow. A dataset that
-  // cannot be previewed is not tried again; other failures are.
-  private source(url: string): Promise<PreviewSource> {
-    const existing = this.sources.get(url)
-    if (existing !== undefined) return existing
-
-    const opening = openPreviewSource(url, this.loaders, undefined, {
-      open: this.open,
-    }).catch((error: unknown) => {
-      if (!(error instanceof PreviewUnavailableError)) this.sources.delete(url)
-      throw error
-    })
-    this.sources.set(url, opening)
-    return opening
+  // Opening a dataset is shared by the reads that follow, and ends if the read
+  // waiting for it does. A dataset that cannot be previewed is not tried
+  // again; other failures are.
+  private source(url: string, signal: AbortSignal): Promise<PreviewSource> {
+    return waitForSharedLoad(
+      this.sources,
+      url,
+      (loadSignal) =>
+        openPreviewSource(url, this.loaders, loadSignal, { open: this.open }),
+      signal,
+    )
   }
 
   private changed(): void {
@@ -451,6 +468,7 @@ export class CollectionPreviewStore {
         // The main view still reading the values it gives counts as loading.
         loading: this.running.has(url) || (given === null && cells !== null),
         unavailable: this.unavailable.get(url) ?? null,
+        note: showsScores ? (this.notes.get(url) ?? null) : null,
         error: this.errors.get(url) ?? null,
       }
       entries.set(url, sameEntry(previous, next) ? previous : next)
@@ -514,6 +532,7 @@ function sameEntry(first: PreviewEntry, second: PreviewEntry): boolean {
     first.values === second.values &&
     first.loading === second.loading &&
     first.unavailable === second.unavailable &&
+    first.note === second.note &&
     first.error === second.error
   )
 }

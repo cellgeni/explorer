@@ -6183,7 +6183,7 @@ export function App({ dependencies }: AppProps = {}) {
             openUrl={loadedDatasetUrl}
             coloring={sectionColoring}
             cellPointScale={cellPointScale}
-            pointSizeFullViewScale={platformAdapter.pointSizeFullViewScale}
+            imageOpacity={imageLayerOpacity}
             hoverTooltips={showHoverTooltips}
             onOpen={handleSelectCollectionEntry}
             onClose={(panel) => {

@@ -640,4 +640,141 @@ describe('CollectionPreviewStore', () => {
     await flush()
     expect(store.entry(A).cells).not.toBe(null)
   })
+
+  describe('aborting reads', () => {
+    // Detection that never answers, noting the signal it was given.
+    function stalledDetection() {
+      const signals = new Map<string, AbortSignal[]>()
+      const loaders: CollectionPreviewLoaders = {
+        ...fakeDatasets().loaders,
+        detectSpatialDataset: vi.fn(
+          (baseUrl: string, options?: { readonly signal?: AbortSignal }) => {
+            const list = signals.get(baseUrl) ?? []
+            if (options?.signal !== undefined) list.push(options.signal)
+            signals.set(baseUrl, list)
+            return new Promise(() => undefined)
+          },
+        ) as unknown as CollectionPreviewLoaders['detectSpatialDataset'],
+      }
+
+      return { loaders, signals }
+    }
+
+    it('aborts the detection of a preview when the store stops', async () => {
+      const { loaders, signals } = stalledDetection()
+      store = new CollectionPreviewStore(URLS, loaders)
+      store.start()
+      store.setVisible(A, true)
+      await flush()
+
+      expect(signals.get(A)?.map((signal) => signal.aborted)).toEqual([false])
+      store.stop()
+      await flush()
+      expect(signals.get(A)?.map((signal) => signal.aborted)).toEqual([true])
+    })
+
+    it('aborts the read of a preview that leaves the view, and reads it again on return', async () => {
+      const { loaders, signals } = stalledDetection()
+      store = new CollectionPreviewStore(URLS, loaders)
+      store.start()
+      store.setVisible(A, true)
+      await flush()
+
+      store.setVisible(A, false)
+      await flush()
+      expect(signals.get(A)?.[0]?.aborted).toBe(true)
+      expect(store.entry(A)).toMatchObject({ loading: false, error: null })
+
+      store.setVisible(A, true)
+      await flush()
+      expect(signals.get(A)?.map((signal) => signal.aborted)).toEqual([true, false])
+    })
+
+    it('keeps reading a preview shown beside the main view, or read with the rest', async () => {
+      const { loaders, signals } = stalledDetection()
+      store = new CollectionPreviewStore(URLS, loaders)
+      store.start()
+      store.setLinked([A])
+      store.setVisible(A, true)
+      store.setReadAll(true)
+      store.setVisible(B, true)
+      await flush()
+
+      store.setVisible(A, false)
+      store.setVisible(B, false)
+      await flush()
+      expect(signals.get(A)?.map((signal) => signal.aborted)).toEqual([false])
+      // Read with the rest, though out of view.
+      expect(signals.get(B)?.map((signal) => signal.aborted)).toEqual([false])
+    })
+
+    it('does not abort the cells read when the request changes', async () => {
+      const fake = fakeDatasets()
+      store = new CollectionPreviewStore([A], fake.loaders)
+      store.start()
+      store.setVisible(A, true)
+      await flush()
+
+      store.setRequest({ genes: ['Aqp4'], scoreMode: 'sum', annotationGroupId: null })
+      await flush()
+      fake.finishOverview(A)
+      await flush()
+      expect(fake.overviewCalls).toEqual([A])
+      expect(store.entry(A).cells).not.toBe(null)
+    })
+  })
+
+  it('draws the cells, with a note, when the genes of a large file cost too much', async () => {
+    const fake = fakeDatasets()
+    const dataset = (await fake.loaders.getSpatialDataset(A)) as unknown as Record<
+      string,
+      unknown
+    >
+    const loaders: CollectionPreviewLoaders = {
+      ...fake.loaders,
+      detectSpatialDataset: vi.fn(async (baseUrl: string) => ({
+        platform: 'h5ad' as const,
+        baseUrl,
+        h5adUrl: baseUrl,
+        checked: [],
+      })) as unknown as CollectionPreviewLoaders['detectSpatialDataset'],
+      fetchImpl: vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === 'HEAD'
+          ? new Response(null, {
+              headers: { 'content-length': String(200 * 1024 * 1024) },
+            })
+          : new Response(null, { status: 206 }),
+      ) as unknown as typeof fetch,
+      getSpatialDataset: vi.fn(async () => ({
+        ...dataset,
+        estimateGeneValuesRead: async () => ({ kind: 'read', bytes: 90 * 1024 * 1024 }),
+      })) as unknown as CollectionPreviewLoaders['getSpatialDataset'],
+    }
+    store = new CollectionPreviewStore([A], loaders)
+    store.start()
+    store.setVisible(A, true)
+    store.setRequest({ genes: ['Aqp4'], scoreMode: 'sum', annotationGroupId: null })
+    await flush()
+    fake.finishOverview(A)
+    await flush()
+
+    expect(store.entry(A)).toMatchObject({
+      scores: null,
+      note: 'Genes: 90 MiB to read, read when opened',
+      error: null,
+      loading: false,
+    })
+    expect(store.entry(A).cells).not.toBe(null)
+    expect(fake.expressions).toEqual([])
+
+    // It is not read again, and a request for classes leaves the note.
+    store.setVisible(A, false)
+    store.setVisible(A, true)
+    await flush()
+    expect(store.entry(A).note).not.toBe(null)
+    store.setRequest({ genes: [], scoreMode: 'sum', annotationGroupId: 'analysis:type' })
+    await flush()
+    expect(store.entry(A)).toMatchObject({ note: null, error: null })
+    expect(store.entry(A).classes).not.toBe(null)
+  })
 })

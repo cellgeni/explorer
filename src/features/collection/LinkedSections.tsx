@@ -51,6 +51,7 @@ import {
   DEFAULT_CELL_FILL_OPACITY,
 } from '../../rendering/layerOpacity'
 import { fitExtentViewState } from '../../rendering/overviewViewState'
+import { morphologyImagePlane } from '../morphology/morphologyFrame'
 import { formatGeneScaleValue } from '../genes/geneControlsModel'
 import { MorphologyChannelControls } from '../morphology/MorphologyChannelControls'
 import { normalizeChannelContrast } from '../morphology/morphologyChannels'
@@ -135,7 +136,11 @@ interface LinkedSectionsProps {
   readonly channel: LinkedViewChannel
   readonly coloring: LinkedSectionsColoring
   readonly cellPointScale: number
-  readonly pointSizeFullViewScale: number
+  // No longer read: a panel sizes its points by its own dataset's platform
+  // (PreviewCells.pointSizeFullViewScale).
+  readonly pointSizeFullViewScale?: number
+  // The main view's Image opacity (0 to 1), which a panel's image takes too.
+  readonly imageOpacity?: number
   // Settings › Hover tooltips.
   readonly hoverTooltips: boolean
   // The open dataset, whose own panels (its image beside, plan 30-D8) have
@@ -201,7 +206,7 @@ export function LinkedSections({
   channel,
   coloring,
   cellPointScale,
-  pointSizeFullViewScale,
+  imageOpacity = 1,
   hoverTooltips,
   onOpen,
   onClose,
@@ -259,7 +264,7 @@ export function LinkedSections({
             coloring={shownColoring}
             classColors={classColors}
             cellPointScale={cellPointScale}
-            pointSizeFullViewScale={pointSizeFullViewScale}
+            imageOpacity={imageOpacity}
             hoverTooltips={hoverTooltips}
             onOpen={onOpen}
             onClose={onClose}
@@ -335,7 +340,7 @@ interface LinkedSectionPanelProps {
   readonly coloring: LinkedSectionsColoring
   readonly classColors: Readonly<Record<string, string>>
   readonly cellPointScale: number
-  readonly pointSizeFullViewScale: number
+  readonly imageOpacity: number
   readonly hoverTooltips: boolean
   readonly onOpen: (entry: DatasetCollectionEntry) => void
   readonly onClose: (panel: ResolvedPanel) => void
@@ -371,7 +376,7 @@ function LinkedSectionPanel({
   coloring,
   classColors,
   cellPointScale,
-  pointSizeFullViewScale,
+  imageOpacity,
   hoverTooltips,
   onOpen,
   onClose,
@@ -436,10 +441,29 @@ function LinkedSectionPanel({
           ...(imageChannel.info.alphaFromIntensity === undefined
             ? {}
             : { alphaFromIntensity: imageChannel.info.alphaFromIntensity }),
+          // The main view's Image opacity, as it gives its own channels.
+          opacity: imageOpacity,
         }
       }),
-    [panelImage.settings, pyramid],
+    [imageOpacity, panelImage.settings, pyramid],
   )
+  // A flat image (Visium) has no channels to carry it, so the canvas does.
+  const canvasOpacity = canvasChannels.length === 0 ? imageOpacity : 1
+  // A tile that could not be read, which the main view reports as an image
+  // error; here the panel says so, until another image is shown.
+  const imageKey = pyramid?.image.url ?? flat?.url ?? null
+  const [tileError, setTileError] = useState<{
+    readonly image: string | null
+    readonly message: string
+  } | null>(null)
+  const handleTileError = useCallback(
+    (error: Error) => {
+      setTileError({ image: imageKey, message: error.message })
+    },
+    [imageKey],
+  )
+  const shownTileError =
+    tileError !== null && tileError.image === imageKey ? tileError.message : null
   // The address keeps the channels a panel shows.
   const shownChannelsKey =
     pyramid === null
@@ -507,20 +531,33 @@ function LinkedSectionPanel({
     [percentile, scores],
   )
   const { min: scaleMin, max: scaleMax } = geneScaleBounds(scaleRange, ownTop)
-  // Visium spots keep their size at every zoom, as in the main view.
+  // Visium spots keep their size at every zoom, as in the main view, and
+  // points are sized by the section's own platform, as the main view sizes
+  // them when it opens the section.
   const radiusMaxPixels =
     cells?.trueSize === true
       ? UNCAPPED_RADIUS_PIXELS
       : overviewCellRadiusMaxPixels(
           (viewState?.zoom ?? fittedZoom) - fittedZoom,
-          pointSizeFullViewScale,
+          cells?.pointSizeFullViewScale ?? 1,
         )
   const showsCells = imageMode !== 'only'
   // Outlines are read while they can be drawn: over the cells.
   const boundariesShown = boundaries && boundaryLoaders !== null && !noCells && showsCells
+  // Outlines that follow the image's z plane and time point are read at the
+  // plane the panel's image shows, as the main view reads its own.
+  const boundaryPlane = useMemo(
+    () =>
+      pyramid === null ||
+      (pyramid.image.zStack === undefined && pyramid.image.timeSeries === undefined)
+        ? undefined
+        : morphologyImagePlane(pyramid.image),
+    [pyramid],
+  )
   const boundaryState = usePanelBoundaries({
     url: entry.url,
     enabled: boundariesShown,
+    plane: boundaryPlane,
     loaders: boundaryLoaders ?? NO_BOUNDARY_LOADERS,
     positions: cells?.positions ?? null,
     view:
@@ -693,13 +730,17 @@ function LinkedSectionPanel({
         : panelImage.status === 'none'
           ? `${preview?.unavailable ?? 'No cells'}, and no image`
           : null
+  const tileErrorStatus =
+    shownTileError === null ? null : 'Some of the image could not be read'
   const status = noCells
-    ? imageStatus
+    ? (imageStatus ?? tileErrorStatus)
     : preview === null
       ? 'Loading…'
       : (preview.unavailable ??
         (preview.error === null ? null : 'Could not be read') ??
-        (cells === null ? 'Loading…' : null))
+        (cells === null ? 'Loading…' : null) ??
+        preview.note ??
+        tileErrorStatus)
   const imageTitle =
     panelImage.status === 'none'
       ? `${label} has no image. Click to stop showing it`
@@ -753,6 +794,7 @@ function LinkedSectionPanel({
                 loader: pyramid?.image.loader ?? null,
                 channels: canvasChannels,
                 flatImage: flat,
+                opacity: canvasOpacity,
               }
             : null,
         layers: createLayers,
@@ -784,8 +826,10 @@ function LinkedSectionPanel({
           loader={pyramid?.image.loader ?? null}
           channels={canvasChannels}
           flatImage={flat}
+          opacity={canvasOpacity}
           viewState={viewState}
           tileCacheMaxTiles={PANEL_TILE_CACHE_MAX_TILES}
+          onTileError={handleTileError}
         />
       )}
       {viewState === null || (cells === null && panelImage.status !== 'ready') ? null : (
@@ -925,7 +969,10 @@ function LinkedSectionPanel({
         />
       </div>
       {status === null ? null : (
-        <p className="linked-section-status" title={preview?.error ?? undefined}>
+        <p
+          className="linked-section-status"
+          title={preview?.error ?? shownTileError ?? undefined}
+        >
           {status}
         </p>
       )}

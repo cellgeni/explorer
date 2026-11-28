@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LinkedViewState } from '../../components/linkedView'
+import {
+  imagePlaneFromKey,
+  imagePlaneKey,
+  type ImagePyramidPlane,
+} from '../../data/imagePyramid'
 import type { SpatialElement } from '../../datasets/spatialDataset'
 import {
   boundaryRequestCovers,
@@ -20,7 +25,9 @@ import {
 // Once the panel's view has rested, as the main view's report does, they are
 // read for the view and a margin around it, when fewer cells than the
 // Boundary limit are in view; the outlines drawn stay until the next ones
-// come. A margin that holds too many is read again without it.
+// come. A margin that holds too many is read again without it. Outlines that
+// follow the image's z plane and time point are read at the plane the panel's
+// image shows, and again when it changes.
 
 export type PanelBoundaryStatus =
   // Off, or not read yet.
@@ -71,6 +78,7 @@ export function usePanelBoundaries({
   view,
   size,
   cellLimit,
+  plane,
 }: {
   readonly url: string
   readonly enabled: boolean
@@ -82,6 +90,9 @@ export function usePanelBoundaries({
   readonly view: LinkedViewState | null
   readonly size: PanelSize | null
   readonly cellLimit: number
+  // The plane of the panel's image, for outlines that follow it; undefined for
+  // an image without z planes or time points, or none shown.
+  readonly plane?: ImagePyramidPlane | undefined
 }): PanelBoundaryState {
   const [support, setSupport] = useState<Support | null>(null)
   // The URL `support` was read for without an error, so it is not read again.
@@ -92,6 +103,8 @@ export function usePanelBoundaries({
   } | null>(null)
   const areaRef = useRef<{
     readonly url: string
+    // The plane the area was read at.
+    readonly plane: string
     readonly area: BoundaryRequestArea
   } | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
@@ -129,6 +142,8 @@ export function usePanelBoundaries({
   }, [enabled, loaders, url])
 
   const has = enabled && support?.url === url && support.error === null && support.has
+  // The plane as text, so a plane object made again does not read again.
+  const planeKey = plane === undefined ? '' : imagePlaneKey(plane)
   const viewX = view?.target[0]
   const viewY = view?.target[1]
   const viewZoom = view?.zoom
@@ -165,11 +180,18 @@ export function usePanelBoundaries({
         return
       }
 
-      const area = areaRef.current?.url === url ? areaRef.current.area : null
+      const area =
+        areaRef.current?.url === url && areaRef.current.plane === planeKey
+          ? areaRef.current.area
+          : null
       if (padded && boundaryRequestCovers(area, candidate)) return
 
       const bbox = padded ? paddedBoundaryBbox(candidate, { cellLimit }) : candidate.bbox
-      areaRef.current = { url, area: { bbox, zoom: candidate.viewState.zoom } }
+      areaRef.current = {
+        url,
+        plane: planeKey,
+        area: { bbox, zoom: candidate.viewState.zoom },
+      }
       controllerRef.current?.abort()
       const controller = new AbortController()
       controllerRef.current = controller
@@ -184,7 +206,11 @@ export function usePanelBoundaries({
       }))
 
       loaders
-        .loadBoundaryElements(url, bbox, { signal: controller.signal, cellLimit })
+        .loadBoundaryElements(url, bbox, {
+          signal: controller.signal,
+          cellLimit,
+          ...(planeKey === '' ? {} : { plane: imagePlaneFromKey(planeKey) }),
+        })
         .then((batch) => {
           if (controller.signal.aborted) return
 
@@ -254,7 +280,19 @@ export function usePanelBoundaries({
     return () => {
       clearTimeout(timer)
     }
-  }, [cellLimit, has, height, loaders, positions, url, viewX, viewY, viewZoom, width])
+  }, [
+    cellLimit,
+    has,
+    height,
+    loaders,
+    planeKey,
+    positions,
+    url,
+    viewX,
+    viewY,
+    viewZoom,
+    width,
+  ])
 
   if (!enabled) return IDLE
   if (support?.url !== url) return CHECKING
