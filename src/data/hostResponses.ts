@@ -274,6 +274,39 @@ export async function checkRangeReply(
   return { body: response.body, maximum, exact, url, asked }
 }
 
+// The error for a reply that is not the range `start` to `end` (inclusive; open
+// ended when undefined) of a request, judged by its status and Content-Range
+// start alone, or undefined when it may be. For readers that read the body
+// themselves (hyparquet): a 2xx other than 206 is a host that ignored Range,
+// and a 206 whose readable Content-Range starts elsewhere is other bytes. An
+// error status is left to the reader, which reports it in its own words.
+export function rangeReplyHeadError(
+  url: string,
+  response: Response,
+  range: { readonly start: number; readonly end: number | undefined },
+): RangeReplyError | undefined {
+  const asked = `bytes ${range.start}-${range.end ?? ''}`
+
+  if (response.status !== 206) {
+    return response.ok
+      ? new RangeReplyError(
+          url,
+          `the host ignored the range request (HTTP ${response.status} for ${asked})`,
+        )
+      : undefined
+  }
+
+  const contentRange = response.headers.get('Content-Range')
+  const match =
+    contentRange === null
+      ? null
+      : /^bytes (\d+)-\d+\/(\d+|\*)$/i.exec(contentRange.trim())
+
+  return match !== null && Number(match[1]) !== range.start
+    ? new RangeReplyError(url, `Content-Range ${contentRange} does not match ${asked}`)
+    : undefined
+}
+
 // The bytes of a reply to a range request that checkRangeReply accepts: read
 // only up to the range asked for, so a reply longer than that is cancelled
 // rather than downloaded, and exactly that long unless the range may end
