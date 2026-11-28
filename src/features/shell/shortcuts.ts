@@ -1,4 +1,5 @@
 import type { ActiveTool } from '../app-shell/activeToolModel'
+import { getSingleKeyShortcuts } from './singleKeyShortcuts'
 
 // Keyboard shortcuts (plan 15.2-B). The key handlers and the
 // Help list (15.3-B) both read this table, so they cannot disagree.
@@ -9,6 +10,9 @@ export interface Shortcut {
   readonly action: string
   // `Canvas`: keys the spatial view takes while it has focus.
   readonly group: 'Tools' | 'View' | 'Canvas'
+  // A single character key that acts anywhere but in a text field, which
+  // Settings can turn off (singleKeyShortcuts.ts).
+  readonly singleKey?: boolean
 }
 
 export const TOOL_LABELS: Readonly<Record<ActiveTool, string>> = {
@@ -50,6 +54,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     keys: [TOOL_SHORTCUT_KEYS[tool]],
     action: `${TOOL_LABELS[tool]} tool`,
     group: 'Tools',
+    singleKey: true,
   })),
   { keys: ['Esc'], action: 'Back to Pan, or clear the selection', group: 'Tools' },
   // ViewerCore handles these while the canvas has focus (viewerNavigation.ts).
@@ -68,9 +73,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Canvas',
   },
   // F works anywhere, like the tool letters (useToolShortcuts).
-  { keys: [FIT_KEY], action: 'Fit the data to the view', group: 'View' },
-  { keys: [LAYER_PANEL_KEY], action: 'Hide or show the layer panel', group: 'View' },
-  { keys: [HELP_KEY], action: 'Show or hide this help', group: 'View' },
+  { keys: [FIT_KEY], action: 'Fit the data to the view', group: 'View', singleKey: true },
+  {
+    keys: [LAYER_PANEL_KEY],
+    action: 'Hide or show the layer panel',
+    group: 'View',
+    singleKey: true,
+  },
+  { keys: [HELP_KEY], action: 'Show or hide this help', group: 'View', singleKey: true },
 ]
 
 export interface ShortcutKeyEvent {
@@ -91,8 +101,13 @@ export function shortcutLetter(event: ShortcutKeyEvent): string | null {
   return /^Key([A-Z])$/.exec(event.code ?? '')?.[1] ?? null
 }
 
+// The four tests below, for the keys in the table marked `singleKey`, match
+// nothing while Settings has the single-key shortcuts off (WCAG 2.1.4), so a
+// handler needs no check of its own and the key keeps its usual effect.
+
 // The tool a key press picks, or null. Modifier keys are left to the browser.
 export function toolForShortcutKey(event: ShortcutKeyEvent): ActiveTool | null {
+  if (!getSingleKeyShortcuts()) return null
   if (event.altKey || event.ctrlKey || event.metaKey) return null
 
   const letter = shortcutLetter(event)
@@ -104,17 +119,30 @@ export function toolForShortcutKey(event: ShortcutKeyEvent): ActiveTool | null {
 // only Ctrl alone and Cmd leave it to the browser.
 export function isLayerPanelKey(event: ShortcutKeyEvent): boolean {
   return (
-    event.key === LAYER_PANEL_KEY && !event.metaKey && !(event.ctrlKey && !event.altKey)
+    getSingleKeyShortcuts() &&
+    event.key === LAYER_PANEL_KEY &&
+    !event.metaKey &&
+    !(event.ctrlKey && !event.altKey)
   )
 }
 
 // '?' needs Shift on most layouts, so only Ctrl, Alt and Cmd rule it out.
 export function isHelpKey(event: ShortcutKeyEvent): boolean {
-  return event.key === HELP_KEY && !event.altKey && !event.ctrlKey && !event.metaKey
+  return (
+    getSingleKeyShortcuts() &&
+    event.key === HELP_KEY &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey
+  )
 }
 
 export function isFitKey(event: ShortcutKeyEvent): boolean {
   return (
-    shortcutLetter(event) === FIT_KEY && !event.altKey && !event.ctrlKey && !event.metaKey
+    getSingleKeyShortcuts() &&
+    shortcutLetter(event) === FIT_KEY &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey
   )
 }

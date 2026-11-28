@@ -21,7 +21,9 @@ import type { PlotsModel } from '../plots/usePlotsModel'
 import type { CellQueryModel } from '../query/useCellQueryModel'
 import { DEFAULT_SHELL_PANELS, type ShellPanelState } from './shellLinkModel'
 import { ShellLayout } from './ShellLayout'
+import { setSingleKeyShortcuts, setSingleKeyShortcutsStorage } from './singleKeyShortcuts'
 import { NARROW_SCREEN_QUERY } from './useNarrowScreen'
+import { memoryStorage } from '../../test/memoryStorage'
 
 function stubScreenWidth(narrow: boolean) {
   vi.stubGlobal(
@@ -158,6 +160,7 @@ function shell(children: ReactNode, cards: CardStackModel = NO_CARDS) {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  setSingleKeyShortcutsStorage()
 })
 
 describe('ShellLayout', () => {
@@ -186,6 +189,39 @@ describe('ShellLayout', () => {
     fireEvent.keyDown(document.body, { key: '\\' })
     expect(handle).toHaveAttribute('aria-expanded', 'true')
     expect(within(sheet).getByRole('button', { name: /^Cells/ })).toBeVisible()
+  })
+
+  it('ignores \\ while Settings has single-key shortcuts off', () => {
+    stubScreenWidth(true)
+    setSingleKeyShortcutsStorage(memoryStorage())
+    renderShell()
+    const handle = within(
+      screen.getByRole('complementary', { name: 'Layers' }),
+    ).getByRole('button', { name: /^Layers/ })
+
+    act(() => {
+      setSingleKeyShortcuts(false)
+    })
+    fireEvent.keyDown(document.body, { key: '\\' })
+    expect(handle).toHaveAttribute('aria-expanded', 'false')
+
+    act(() => {
+      setSingleKeyShortcuts(true)
+    })
+    fireEvent.keyDown(document.body, { key: '\\' })
+    expect(handle).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('names \\ in the layer toggle only while single-key shortcuts are on', () => {
+    stubScreenWidth(false)
+    setSingleKeyShortcutsStorage(memoryStorage())
+    renderShell()
+
+    expect(screen.getByTitle('Hide layers (\\)')).toBeInTheDocument()
+    act(() => {
+      setSingleKeyShortcuts(false)
+    })
+    expect(screen.getByTitle('Hide layers')).toBeInTheDocument()
   })
 
   it('keeps a gene search when the window crosses 860 px (15.5-B)', () => {

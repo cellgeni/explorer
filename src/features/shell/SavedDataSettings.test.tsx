@@ -6,7 +6,7 @@ import {
   screen,
   within,
 } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { memoryStorage } from '../../test/memoryStorage'
 import {
   addPythonHistory,
@@ -19,6 +19,11 @@ import {
   useRecentDatasets,
 } from '../start/recentDatasets'
 import { SavedDataSettings } from './SavedDataSettings'
+import {
+  setSingleKeyShortcuts,
+  setSingleKeyShortcutsStorage,
+  useSingleKeyShortcuts,
+} from './singleKeyShortcuts'
 import { SAVED_DATA_CLEARED_MESSAGE, type SavedDataTargets } from './savedDataModel'
 
 function setup() {
@@ -33,6 +38,10 @@ function setup() {
 }
 
 describe('SavedDataSettings', () => {
+  afterEach(() => {
+    setSingleKeyShortcutsStorage()
+  })
+
   it('asks before it deletes, and Cancel keeps everything', () => {
     const { local, clearByteRanges } = setup()
 
@@ -86,6 +95,31 @@ describe('SavedDataSettings', () => {
     })
 
     expect(result.current.recent).toEqual([])
+  })
+
+  it('keeps the single-key shortcuts off through a clear, and says so', async () => {
+    const local = memoryStorage()
+    setSingleKeyShortcutsStorage(local)
+    const { result } = renderHook(() => useSingleKeyShortcuts())
+    act(() => {
+      setSingleKeyShortcuts(false)
+    })
+    render(
+      <SavedDataSettings
+        targets={{ local, session: null, clearByteRanges: () => Promise.resolve() }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Saved Data' }))
+    expect(
+      screen.getByText(/single-key shortcut switches stay as they are/),
+    ).toBeVisible()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+      await Promise.resolve()
+    })
+
+    expect(result.current).toBe(false)
   })
 
   it('stops keeping the Python history, and forgets it, when turned off', () => {

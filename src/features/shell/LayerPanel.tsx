@@ -58,6 +58,7 @@ import type {
   LayerSectionHeader,
   LayerSectionId,
 } from './layerPanelModel'
+import { useSingleKeyShortcuts } from './singleKeyShortcuts'
 import { defaultExpandedSections } from './shellLinkModel'
 
 interface LayerPanelProps {
@@ -109,6 +110,8 @@ export function LayerPanel({
   reveal = null,
 }: LayerPanelProps) {
   const bodyId = useId()
+  // The tooltip names \ only while single-key shortcuts are on (Settings).
+  const panelKey = useSingleKeyShortcuts() ? ' (\\)' : ''
   const panelRef = useRef<HTMLElement>(null)
   const pendingRevealRef = useRef<LayerReveal | null>(null)
   // Until the user opens or closes a section, Cells is open, or Image where
@@ -213,7 +216,7 @@ export function LayerPanel({
         <header className="shell-layer-panel-header">
           {collapsed ? null : <h2>Layers</h2>}
           <IconButton
-            title={collapsed ? 'Show layers (\\)' : 'Hide layers (\\)'}
+            title={collapsed ? `Show layers${panelKey}` : `Hide layers${panelKey}`}
             icon={<ChevronRightIcon />}
             aria-expanded={!collapsed}
             aria-controls={bodyId}

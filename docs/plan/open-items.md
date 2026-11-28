@@ -78,9 +78,10 @@ Decided after the
 [code review](phases/feature-fix-pass.md#code-review-2026-11-19-to-2026-11-24)
 (2026-11-24):
 
-- [ ] A Settings switch that turns the single-key shortcuts off (the tool
+- [x] A Settings switch that turns the single-key shortcuts off (the tool
       letters, `F`, `\` and `?`), on by default and remembered in the
-      browser. They work anywhere but in a text field and cannot be turned
+      browser (2026-11-28: Settings › `Single-key shortcuts`, kept through
+      `Clear Saved Data`). They work anywhere but in a text field and cannot be turned
       off, remapped or limited to the focused view, as WCAG 2.1.4 asks; 10x
       Explorer's shortcuts work the same way. The review left this as a lead for a
       decision.

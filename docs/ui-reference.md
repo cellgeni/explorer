@@ -297,6 +297,18 @@ layout types another script (Cyrillic, Greek) or an input method has the key,
 the letter at that place on a US keyboard (`event.code`). `\` also works typed
 with AltGr (German, French, Spanish, Nordic layouts) or Option on a Mac.
 
+Settings › `Single-key shortcuts` turns these keys off, for people whose speech
+input or assistive technology sends letters as commands (WCAG 2.1.4,
+Character Key Shortcuts). It is on by default and remembered in this browser
+(`explorer.singleKeyShortcuts` in `localStorage`, `singleKeyShortcuts.ts`).
+While it is off the key tests in `shortcuts.ts` match nothing, so the keys keep
+their usual effect, the tool buttons stop advertising a key
+(`aria-keyshortcuts`, and the letter in their tooltip and in the narrow tool
+menu), and Help says that they are off. Keys with Ctrl or Cmd (`Cmd+Z` undo),
+`Esc`, and the keys the focused view takes (arrows, `+`, `-`, `Home`, `Enter`)
+are not single-key shortcuts and keep working. `Clear Saved Data` keeps the
+choice.
+
 Help's guides are the [User guide](user-guide.md), "What can I open?"
 ([Loading data](user-guide.md#loading-data)),
 [Host your own data](host-your-own-data.md) and this page, each opening in a
@@ -357,6 +369,7 @@ shown tooltip does only that, and the tool stays.
 | `Mouse coordinates`       | Segmented µm / px | µm                                         | Also sets the scale-bar unit                                                        |
 | `Boundary limit`          | Number            | 1–100,000; 2,500 (compact) or 50,000       | Most visible cells before boundary polygons are deferred. Disabled for Visium HD    |
 | `Show debug info`         | Switch            | Off, or on with `?debug=1` (or `#debug=1`) | Shows the zoom number, and the deck.gl layer and budget lines in Diagnostics (D6)   |
+| `Single-key shortcuts`    | Switch            | On                                         | The tool letters, `F`, `\` and `?`; see [Top Bar](#top-bar)                         |
 | `Keep Python history`     | Switch            | On                                         | Whether the [Python console](#python-panel) keeps its inputs for the next visit     |
 | `Clear Saved Data`        | Button            |                                            | Asks `Clear` or `Cancel`; deletes what the viewer saved in this browser             |
 
@@ -368,10 +381,11 @@ limit back, and a field left empty keeps it.
 Data` first asks (`Clear` or `Cancel`), then deletes the recent datasets, the
 Python input history and the height of its input, the choice of `Read every
 preview` for collections, the cached examples list, the signed addresses the
-tab remembers, and the IndexedDB cache of file ranges, and says so in a status
-line. It deletes these keys one by one and never clears all of `localStorage`,
-which other pages on `cellgeni.github.io` share. The choice to stop keeping the
-Python history stays.
+tab remembers, and the IndexedDB cache of file ranges, puts `Single-key
+shortcuts` back on, and says so in a status line. It deletes these keys one by
+one and never clears all of `localStorage`, which other pages on
+`cellgeni.github.io` share. The choice to stop keeping the Python history
+stays.
 
 ### Screenshot
 

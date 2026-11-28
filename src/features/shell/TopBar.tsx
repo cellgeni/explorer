@@ -58,6 +58,7 @@ import {
   type BuildRelease,
 } from './docLinks'
 import { isHelpKey, SHORTCUTS } from './shortcuts'
+import { setSingleKeyShortcuts, useSingleKeyShortcuts } from './singleKeyShortcuts'
 import type {
   DatasetSummary,
   MagicLensToolModel,
@@ -213,10 +214,25 @@ export function TopBar({
             checked={model.debugMode}
             onChange={model.onDebugModeChange}
           />
+          <SingleKeyShortcutsSwitch />
           <SavedDataSettings />
         </Popover>
       </div>
     </header>
+  )
+}
+
+// Settings' switch for the single-key shortcuts (WCAG 2.1.4).
+function SingleKeyShortcutsSwitch() {
+  const on = useSingleKeyShortcuts()
+
+  return (
+    <Switch
+      title="Letters, F, \ and ? act anywhere but in a text field: the tool letters, Fit to view, hide or show the layers, and Help. Turn off if they clash with speech input or assistive technology"
+      label="Single-key shortcuts"
+      checked={on}
+      onChange={setSingleKeyShortcuts}
+    />
   )
 }
 
@@ -340,6 +356,8 @@ function SummaryChip({ summary }: { readonly summary: DatasetSummary }) {
 // One tab stop, on the active tool; arrows, Home and End move between the
 // tools, as the ARIA toolbar pattern has it (15.5-D).
 export function ToolGroup({ tools }: { readonly tools: ToolGroupModel }) {
+  const singleKeys = useSingleKeyShortcuts()
+
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const buttons = [
       ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button.shell-tool'),
@@ -379,7 +397,11 @@ export function ToolGroup({ tools }: { readonly tools: ToolGroupModel }) {
               ? option.label
               : `${option.label}: ${option.reason}`
           }
-          detail={<Kbd title={`${option.label} shortcut`}>{option.shortcut}</Kbd>}
+          detail={
+            singleKeys ? (
+              <Kbd title={`${option.label} shortcut`}>{option.shortcut}</Kbd>
+            ) : undefined
+          }
         >
           <button
             type="button"
@@ -387,7 +409,7 @@ export function ToolGroup({ tools }: { readonly tools: ToolGroupModel }) {
             aria-label={option.label}
             aria-pressed={tools.active === option.tool}
             aria-disabled={option.disabled}
-            aria-keyshortcuts={option.shortcut}
+            aria-keyshortcuts={singleKeys ? option.shortcut : undefined}
             tabIndex={tools.active === option.tool ? 0 : -1}
             onClick={() => {
               tools.onSelect(option.tool)
@@ -431,6 +453,7 @@ function MagicLensOptions({ lens }: { readonly lens: MagicLensToolModel }) {
 // tool, and picking one closes the menu.
 export function ToolMenu({ tools }: { readonly tools: ToolGroupModel }) {
   const [open, setOpen] = useState(false)
+  const singleKeys = useSingleKeyShortcuts()
   const active = tools.options.find((option) => option.tool === tools.active)
 
   return (
@@ -462,7 +485,7 @@ export function ToolMenu({ tools }: { readonly tools: ToolGroupModel }) {
             }
             aria-pressed={tools.active === option.tool}
             aria-disabled={option.disabled}
-            aria-keyshortcuts={option.shortcut}
+            aria-keyshortcuts={singleKeys ? option.shortcut : undefined}
             onClick={() => {
               tools.onSelect(option.tool)
               if (!option.disabled) setOpen(false)
@@ -473,7 +496,9 @@ export function ToolMenu({ tools }: { readonly tools: ToolGroupModel }) {
             {option.reason === undefined ? null : (
               <small className="shell-tool-menu-reason">{option.reason}</small>
             )}
-            <Kbd title={`${option.label} shortcut`}>{option.shortcut}</Kbd>
+            {singleKeys ? (
+              <Kbd title={`${option.label} shortcut`}>{option.shortcut}</Kbd>
+            ) : null}
           </button>
         ))}
       </div>
@@ -682,8 +707,16 @@ const SHORTCUT_GROUPS = [
 ] as const
 
 function ShortcutList() {
+  const singleKeys = useSingleKeyShortcuts()
+
   return (
     <div className="shell-shortcuts">
+      {singleKeys ? null : (
+        <p className="shell-shortcuts-note">
+          Single-key shortcuts are off in Settings: the tool letters, F, \ and ? do
+          nothing.
+        </p>
+      )}
       {SHORTCUT_GROUPS.map(({ group, heading, note }) => (
         <section key={group} aria-label={`${heading} shortcuts`}>
           <h2>{heading}</h2>

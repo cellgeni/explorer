@@ -298,9 +298,13 @@ arrow keys to move between them. Closing a card, a menu or the Embedding panel
 puts focus back where you were.
 
 `?` (or the Help button in the top bar) lists every keyboard shortcut and links
-to these guides. A small ⓘ beside some controls, such as `Expression detail`,
-`Combine genes`, `Min QV` and `Boundary limit`, explains the term when you
-point at it, tab to it or tap it.
+to these guides. The tool letters, `F`, `\` and `?` work anywhere but in a text
+field; if they clash with speech input or assistive technology, turn off
+Settings › `Single-key shortcuts` (the choice is kept in this browser, through
+`Clear Saved Data` too). Shortcuts with Ctrl or Cmd, `Esc`,
+and the keys of the focused view are not affected. A small ⓘ beside some
+controls, such as `Expression detail`, `Combine genes`, `Min QV` and
+`Boundary limit`, explains the term when you point at it, tab to it or tap it.
 
 The URL hash updates with the current dataset URL, viewport, selected genes,
 the selection shown in the card, open panels, tool, cell card, hidden layers,

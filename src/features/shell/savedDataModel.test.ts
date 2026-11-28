@@ -38,12 +38,19 @@ import {
   SAVED_DATA_CLEARED_MESSAGE,
   type SavedDataTargets,
 } from './savedDataModel'
+import {
+  getSingleKeyShortcuts,
+  setSingleKeyShortcuts,
+  setSingleKeyShortcutsStorage,
+  SINGLE_KEY_SHORTCUTS_KEY,
+} from './singleKeyShortcuts'
 
 const SIGNED = 'https://bucket.example.invalid/run.h5ad?X-Amz-Signature=fake-signature'
 
 afterEach(() => {
   setAccessUrlStorage(() => null)
   forgetAccessUrls()
+  setSingleKeyShortcutsStorage()
 })
 
 // Every store the app writes, filled, beside keys that belong to other pages
@@ -134,6 +141,18 @@ describe('Clear Saved Data', () => {
     expect(session.length).toBe(1)
     expect(clear).not.toHaveBeenCalled()
     expect(sessionClear).not.toHaveBeenCalled()
+  })
+
+  it('keeps the choice to turn the single-key shortcuts off', async () => {
+    const { targets, local } = await filledTargets()
+    setSingleKeyShortcutsStorage(local)
+    setSingleKeyShortcuts(false)
+
+    await clearSavedData(targets)
+
+    expect(getSingleKeyShortcuts()).toBe(false)
+    expect(local.getItem(SINGLE_KEY_SHORTCUTS_KEY)).toBe('false')
+    expect(local.getItem('other-project.theme')).toBe('dark')
   })
 
   it('keeps the choice to stop keeping Python history', async () => {

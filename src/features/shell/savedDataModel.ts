@@ -29,7 +29,11 @@ export const SAVED_DATA_CLEARED_MESSAGE = 'Saved data cleared.'
 
 // What is deleted, for the confirmation and its tooltip.
 export const SAVED_DATA_SUMMARY =
-  'Recent datasets, the Python input history, cached file ranges, signed addresses this tab remembers, the examples list, and the Python input height and the collection reading choice.'
+  'Recent datasets, the Python input history, cached file ranges, signed addresses this tab remembers, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
+
+// The switches that stop the app keeping history or acting on single keys
+// are kept: clearing must not quietly store history again, or give a speech
+// input user back the shortcuts they turned off.
 
 // Deletes the saved data and says what happened. Each part is tried even if
 // another fails; the message names the parts that could not be deleted.

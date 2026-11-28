@@ -16,6 +16,7 @@ import type { LinkedViewChannel } from './linkedView'
 import { MorphologyCanvas } from './MorphologyCanvas'
 import { visibleMorphologyChannels } from './morphologyCanvasChannels'
 import { screenshotLayerOptions } from '../features/screenshot/screenshotDeck'
+import { useSingleKeyShortcuts } from '../features/shell/singleKeyShortcuts'
 import { screenshotSelectionPaths } from '../features/screenshot/screenshotOverlay'
 import {
   SCREENSHOT_DEFAULT_TILE_REQUESTS,
@@ -792,6 +793,8 @@ function ViewerSurface({
         : initialViewState,
     )
   }, [effectiveResetKey, initialViewState])
+  // The tooltip names F only while single-key shortcuts are on (Settings).
+  const fitKey = useSingleKeyShortcuts() ? ' (F)' : ''
   const fitView = useCallback(() => {
     setViewState((currentViewState) =>
       equivalentViewState(currentViewState, fittedViewState)
@@ -2666,7 +2669,11 @@ function ViewerSurface({
               zoomBy(ZOOM_STEP)
             }}
           />
-          <IconButton title="Fit to view (F)" icon={<FitIcon />} onClick={fitView} />
+          <IconButton
+            title={`Fit to view${fitKey}`}
+            icon={<FitIcon />}
+            onClick={fitView}
+          />
         </div>
       ) : null}
       {activeToolHint === null ? null : (
