@@ -53,7 +53,7 @@ jobs:
             npx vite build --base ./
       - run: npx playwright install --with-deps chromium
       # Smoke-tests the same dist/ that gets zipped.
-      - run: npx playwright test --grep @smoke
+      - run: npx playwright test --grep @smoke --project chromium
       - name: Package
         run: |
           name="explorer-$TAG"

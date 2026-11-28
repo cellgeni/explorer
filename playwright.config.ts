@@ -20,5 +20,19 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    // The essential reading, navigation, selection and link flows, tagged
+    // @cross-browser, in Firefox and WebKit too (review 2026-11-28). Install
+    // them with `npx playwright install firefox webkit`, or pass
+    // `--project chromium`.
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'] },
+      grep: /@cross-browser/,
+    },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'] },
+      grep: /@cross-browser/,
+    },
   ],
 })

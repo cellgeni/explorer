@@ -94,11 +94,39 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx vite build
-      - run: npx playwright test --grep @smoke
+      - run: npx playwright test --grep @smoke --project chromium
       - uses: actions/upload-artifact@v7
         if: ${{ failure() }}
         with:
           name: playwright-report-smoke
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  # The @cross-browser flows in Firefox and WebKit. Not required until it has
+  # passed on this runner: locally (macOS) Playwright's Firefox crashed its
+  # content process in WebGL on other smoke tests, so only flows that pass in
+  # both browsers are tagged (review 2026-11-28).
+  e2e-cross-browser:
+    name: E2E cross-browser (Firefox, WebKit, offline; not required)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps firefox webkit
+      - run: npx vite build
+      - run: npx playwright test --project firefox --project webkit
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: playwright-report-cross-browser
           path: |
             playwright-report/
             test-results/
