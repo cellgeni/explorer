@@ -332,12 +332,12 @@ Dependencies (the `h5wasm` preload, the unused `deck.gl` package and the
 dev tool advisories are closed; see
 [Optimization Pass](phases/optimization-pass.md#closed-open-items)):
 
-- [ ] hyparquet stays at 1.26.0 for `patches/hyparquet+1.26.0.patch` while
-      1.33.2 is out (2026-11-24); `hyparquet-compressors` 1.1.1 and `zarrita`
-      0.7.3 carry patches too since 2026-11-21 (#284, #274). There is no
-      Dependabot, so updates are made by hand.
-      Since 2026-11-16 `audit.yml` flags advisories; the dev tools' 21 (8
-      high) had built up unseen before then.
+- [ ] `hyparquet` 1.33.2 and `zarrita` 0.7.6 carry patches
+      (`patches/`, checked 2026-11-28: each adds a bound or skips an empty
+      read), so each update means porting them. There is no Dependabot, so
+      updates are made by hand. Since 2026-11-16 `audit.yml` flags
+      advisories (high and above fail it again since 2026-11-28); the dev
+      tools' 21 (8 high) had built up unseen before then.
 
 Correctness and robustness:
 
@@ -374,6 +374,48 @@ Code structure:
       passed through `App.tsx` as the dataset form's submit handler).
       Turning on `no-floating-promises` and `no-misused-promises` would keep
       it that way.
+
+## Found By The 2026-11-28 Review
+
+The [review and hardening pass](phases/review-hardening-pass.md#remaining)
+at `e79cfade` fixed most of what it found; these stay open.
+
+- [ ] The Nucleus boundaries checkbox shows for Xenium, Atera and Visium HD
+      whatever the data holds, and an absent source draws nothing with no
+      notice (C4). A field on the control state, kept through Visium HD's
+      bin and level changes, would hide it or say why.
+- [ ] CI token scopes (V12): `release.yml` gives `contents: write` to the
+      whole job, `npm ci` and the tests included; `pages.yml` gives
+      `pages: write` and `id-token: write` to the build job. Split the
+      upload into its own job, move the Pages scopes to `deploy` (check
+      whether `configure-pages` needs `pages: read`), and pin third-party
+      actions such as `astral-sh/setup-uv` by commit. Not changed blind: a
+      workflow that cannot run here could break the deploy.
+- [ ] A Content Security Policy is documented for self-hosting
+      ([deploy-to-s3.md](../deploy-to-s3.md)) but not enforced: Pages sends
+      no headers, and a `<meta>` policy has not been tried with the DuckDB
+      and Pyodide workers (S6, V11).
+- [ ] The app shares `cellgeni.github.io` with every cellgeni project page,
+      which can read its storage (S8). Its own origin (a custom domain)
+      would end that; signed addresses are already kept out of persistent
+      storage.
+- [ ] Xenium's ROI warm-up reads `cells.parquet` a second time through
+      DuckDB, 46 serial requests and 45 MB after the overview worker read
+      it, before its gene sample starts (R4 lead 1). Selecting the cells in
+      view from the overview points would remove the reads if it gives the
+      same cells in the same order.
+- [ ] One avoidable round each: H5AD's two HEADs (detection, then the size
+      check), Visium HD's `tissue_positions.parquet` HEAD after detection's
+      (R4 leads 3 and 5).
+- [ ] EBI answers HEAD for the BIA S-BIAD3559 100 GB zipped OME-Zarr with
+      `Content-Length: 4096` and another ETag, where a ranged GET shows its
+      68.5 GB, so the zip reader, which takes the size from HEAD, would
+      call it "not a zip" (V13). Its size could come from a ranged read's
+      `Content-Range` total when HEAD's is smaller than the directory it
+      must hold.
+- [ ] Firefox crashes in WebGL on macOS in 9 of the 34 smoke tests (also
+      with software WebGL); untried on Linux, so CI's cross-browser job is
+      not required until it passes there.
 
 ## Not Pursued
 
