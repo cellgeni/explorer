@@ -467,9 +467,21 @@ read or imported.
   remembers the choice. `Previews` (the picture icon) turns them off and
   lists names only, which reads none.
 - **No preview.** Image-only and Visium HD datasets show "No cells to
-  preview". A plain `.h5ad` whose reported size is over 64 MiB shows its size
-  instead: such a file is read by range, at a cost that depends on how it is
-  laid out, so it is left to be opened, which reads it as usual.
+  preview". A preview never downloads a large file whole. A MERSCOPE
+  `cell_by_gene.csv` or `cell_metadata.csv`, or a standard Visium matrix,
+  that is over 64 MiB shows its size instead ("{size} MiB file, read when
+  opened"): those files are only read whole.
+- **Large `.h5ad` files.** A plain `.h5ad` over 64 MiB, or of unknown size,
+  is previewed by range, as the main view reads it, but with its `X` sliced
+  per request rather than read whole, in a dataset of its own that the main
+  view does not share. Its cell positions, classes and metadata tracks need
+  only its `obs`, `var` and `obsm`, so they draw whatever its size. Its gene
+  colours are read only where the genes' matrix reads are within the Plots
+  panel's budget (32 MiB): a CSC `X` stores each gene apart, so a gene is one
+  slice, but a CSR `X` reads all of it for any gene, and a preview of one
+  over the budget shows "Genes: {size} MiB to read, read when opened" under
+  its cells. Where the host does not answer Range requests the file would be
+  downloaded whole, so the preview shows its size instead.
 
 How much a preview reads depends on how each dataset stores its expression
 matrix. A matrix chunked by gene, such as an AnnData Zarr `X` written in
@@ -540,8 +552,9 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
 860 px they stack.
 
 - **Panels.** A panel draws the section's cells from its
-  [preview](#previews) data: every cell as a point 10 µm across, coloured as
-  the main view colours cells: by the selected genes on the `Gene scale`
+  [preview](#previews) data: every cell as a point the size of its area (10 µm
+  across without one), sized by the section's own platform as the main view
+  would size it, coloured as the main view colours cells: by the selected genes on the `Gene scale`
   (each section up to its own percentile, or a typed top shared by all), by
   the annotation set's classes, with hidden classes faded, or by a metadata
   track's values, over the range the previews share, with cells without a
@@ -569,8 +582,10 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   cells are in view; a section without boundaries says so instead. The
   panel keeps its dataset open while they are on, so a polygon file read
   whole is read once. Hiding the panel's cells (`Cells` in its channels
-  popover) hides its outlines too. Outlines follow no z plane or time
-  point: a label image's first is read.
+  popover) hides its outlines too. Outlines are read at the plane the
+  panel's image shows, as the main view reads its own (without the image,
+  or for an image without planes, a label image's first); a panel has no
+  `Z plane` or `Time point` control of its own.
 - **The open dataset beside itself.** The Image section's `Show beside`
   opens the open dataset's own image in a panel, linked, with channels of
   its own, to compare channel sets of one image. It takes the image the
@@ -594,10 +609,12 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   panel at the main view's centre and zoom; an unlinked panel has `Fit` in
   its place. Offsets move and zoom; they do not rotate.
 - **What is read.** A panel reads what a preview reads, whether the bar shows
-  previews or not, before the previews in view. Images, Visium HD and large
-  plain `.h5ad` files have no preview, so their panels say why instead. A
+  previews or not, before the previews in view. Images and Visium HD have no
+  preview, and neither has a MERSCOPE or Visium section over 64 MiB, so their
+  panels say why instead (a section without cells shows its image). A
   panel's image is read only while it is shown, tile by tile as the main
-  view's is, with a smaller cache of decoded tiles.
+  view's is, with a smaller cache of decoded tiles. A tile that could not be
+  read is named at the panel's foot.
 - **Opening another section.** Choosing a panel's section swaps it with the
   open one, each viewer keeping what it shows. Choosing another section of
   the coordinate system in the bar keeps the view and the panels. Another
@@ -724,8 +741,8 @@ link opens the same collection.
   section shows those relative depths.
 - **One read.** The table is read once, by its own dataset, and each
   section is a view of its rows: switching sections, their previews and the
-  stack read nothing more. The 64 MiB limit on [previews](#previews) of plain
-  `.h5ad` files does not apply to them. EF6 skin's 116 MB `.h5ad` (14
+  stack read nothing more. The checks on [previews](#previews) of a plain
+  `.h5ad` file do not apply to them. EF6 skin's 116 MB `.h5ad` (14
   sections, 201,789 cells, from Sanger's bucket) listed its sections 12 s
   after the link opened, and switching sections took 0.3 s.
 
@@ -815,18 +832,22 @@ message naming the entry.
 
 - Panels beside the open dataset show their cells, image and cell
   boundaries only: no nucleus boundaries or transcripts, and no
-  side-by-side embedding views. A panel's outlines are read at the image's
-  first z plane and time point. Sections
+  side-by-side embedding views. A panel's image is at the plane its file
+  opens at (the one its metadata names, else the middle one), with no
+  control for another and nothing about it in the link. Sections
   that are not registered are lined up by hand, by moving and zooming only.
-- Panels draw every cell at one size, 10 µm across, so Visium spots are
-  smaller than in the main view. So does the 3D stack.
+- Panels colour cells by genes, annotation classes or metadata tracks, not
+  by transcript count, cell area or Python layers, and the genes' scores
+  come from `X`: a panel cannot read an H5AD layer.
+- Panels and the 3D stack draw each cell as large as its area, as the main
+  view does. A panel does not shrink the points of a crowded dataset at the
+  full view, as the main view does.
 - The 3D stack shows cells only: no images, boundaries or transcripts, and
   sections are placed only by depth, so registration (rotation, warping)
   must be done before the coordinates are written.
 - Class colours are kept while you switch datasets, not written into the
   address: a link restores the set, its hidden classes and whether it is
   hidden, with the dataset's own colours.
-- Previews do not show metadata colouring.
 - Previews are listed in the collection's order; they cannot be sorted by
   expression yet.
 - A collection cannot be opened from `Load Dataset`. Its card in the start

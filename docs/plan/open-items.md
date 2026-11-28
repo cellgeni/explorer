@@ -70,7 +70,9 @@ Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run (202
       clears the card, the legend and the minimap at once: `ShellLayout`
       raises a toast clear of the legend and the minimap only. Found
       2026-11-12. Partly done: under 860 px toasts rise above a docked card's
-      sheet (#408, 2026-11-24).
+      sheet (#408, 2026-11-24); from 2026-11-28, where a toast is raised over
+      the canvas the card stack stops above it (it scrolls, down to 240 px),
+      by a unit test only, not checked in a browser.
 
 Decided after the
 [code review](phases/feature-fix-pass.md#code-review-2026-11-19-to-2026-11-24)
@@ -98,11 +100,11 @@ Added 2026-11-26:
 
 Features:
 
-- [ ] `t` selection for OME-Zarr, and a `Z plane` control for custom image
-      layers (OME-TIFF and OME-Zarr dataset images have one). The 3D view
-      does not show OME-TIFF z-stacks or custom layers, nor cells and
-      transcripts in 3D, does not know the GPU's real 3D texture limit, and
-      is not kept in the link (see
+- [ ] A `Z plane` control for custom image layers (OME-TIFF and OME-Zarr
+      dataset images have one, and OME-Zarr a `Time point` control since
+      Phase 28 M1, 2026-11-25). The 3D view does not show OME-TIFF z-stacks
+      or custom layers, nor cells and transcripts in 3D, does not know the
+      GPU's real 3D texture limit, and is not kept in the link (see
       [Phase 9](phases/09-ome-zarr.md)). Time points, Play and labels that
       follow the image's plane are in [Phase 28](phases/28-time-points.md)
       (PR 431, 2026-11-25). Its M4 has not been implemented: the screenshot
@@ -110,17 +112,23 @@ Features:
       SpatialData `t` fixture, end-to-end, axe and nightly live tests
       ([M4 Status](phases/28-time-points.md#m4-status-2026-11-25)). Only the
       3D view at a time point and two gallery examples were built.
-- [ ] H5AD: `/layers/*` and `/raw/X`, and richer schema diagnostics. Only
-      `/X` is read. Worker-backed lazy Range reads are done (2026-11-17): a
-      plain `.h5ad` over 64 MiB is read by range in the H5 worker, walking
-      only the groups the viewer reads, and one over 300 MiB opens without a
-      companion, which is read only when the file cannot be read by range
-      ([Phase 7](phases/07-h5ad.md#range-reads-2026-11-17)).
+- [ ] H5AD: `/layers/*` and `/raw/X` as a source for the main view's gene
+      colours, Plots and previews, and richer schema diagnostics. Only the
+      Python console reads them, with `cells.gene(…, layer=…)` (Phase 29);
+      everything else reads `/X`. Worker-backed lazy Range reads are done
+      (2026-11-17): a plain `.h5ad` over 64 MiB is read by range in the H5
+      worker, walking only the groups the viewer reads, and one over 300 MiB
+      opens without a companion, which is read only when the file cannot be
+      read by range ([Phase 7](phases/07-h5ad.md#range-reads-2026-11-17)).
       Diagnostics check that the file answers Range requests (a warning, not
       a failure, for a file of up to 300 MiB, which is downloaded whole; #370,
       2026-11-23), or, for an Icechunk repository or an AnnData Zarr store,
       read the first `/X` chunk; they do not check that the walk stays small.
-      Collection previews still refuse a plain `.h5ad` over 64 MiB.
+      Since 2026-11-28 a collection preview reads a plain `.h5ad` over 64 MiB
+      by range too, with its `/X` sliced per request, and draws its cells,
+      classes and tracks; its gene colours are read only where one read of
+      the genes is within the Plots panel's budget
+      ([Phase 20](phases/20-dataset-collections.md#large-h5ad-previews-2026-11-28)).
 - [ ] AnnData Zarr: zipped stores, stores written before anndata 0.8 (no
       root `encoding-type`) at a URL that does not end in `.zarr`, and an
       abort signal for `matrix()` (see
@@ -157,22 +165,22 @@ Features:
       in links, an embedding beside the view, `labels` without an `image`,
       and the transformations of an image group inside a SpatialData store.
       Side-by-side panels show cells, their image and cell boundaries only
-      (no nucleus boundaries, transcripts or tools; outlines at the first z
-      plane), and Visium HD and image-only datasets cannot be panels (see
+      (no nucleus boundaries, transcripts or tools, and no control for a z
+      plane, time point or position, none of them in the link); a Visium HD
+      or image-only section shows its image alone, with no cells (see
       [Phase 20](phases/20-dataset-collections.md#known-gaps) and
       [Phase 30](phases/30-compare-panels.md)).
 - [ ] 3D section stack: cells only (no section images, boundaries or
       transcripts), placed by depth only (no per-section transform or
       SpatialData transformations), not measured on large stacks, no section
-      range or click to open, camera not in the link, every cell drawn 10 µm
-      across, and no E2E test of what it draws, since smoke tests open the
-      stack, the 3D cell view and a table split into sections only to check
-      WebGL contexts and axe (see
+      range or click to open, camera not in the link, and no E2E test of what
+      it draws, since smoke tests open the stack, the 3D cell view and a
+      table split into sections only to check WebGL contexts and axe (see
       [Phase 24](phases/24-section-stack.md#known-gaps)). The 3D view of one
       dataset's cells takes z only from a third obsm `spatial` column (see the
       [follow-up](phases/24-section-stack.md#follow-up-2026-11-20-cells-placed-in-3d-in-one-dataset)).
-      A table's sections split by one obs column, and not a Visium table's
-      (see [Sections Of One Table](phases/24-section-stack.md#follow-up-2026-11-20-sections-of-one-table)).
+      A table's sections split by one obs column, or a Visium table's by its
+      library (see [Sections Of One Table](phases/24-section-stack.md#follow-up-2026-11-20-sections-of-one-table)).
 - [ ] Imported segmentations: outlines take no part in ROI selections, the
       Selection card or Cell Query, so there is no table to count or export;
       GeoJSON class names and colours (QuPath's `classification`) are not

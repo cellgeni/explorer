@@ -85,6 +85,44 @@ Measured in the browser:
 - GBM-space: GFAP maxima match the portal for the 11 sections compared; the
   atlas opens in about 25–30 s.
 
+## Large H5AD Previews (2026-11-28)
+
+A preview refused a plain `.h5ad` over 64 MiB (`PREVIEW_MAX_WHOLE_FILE_BYTES`)
+because opening one as the main view does reads its `/X` whole into the H5
+file worker, whatever the file's size up to 300 MiB. A preview needs only
+`obs`, `var` and `obsm` for cells, classes and tracks, and one gene's column
+for colours, so it now opens the file as `cachedSpatialDataset` with
+`boundedRead: true`: `AnnDataH5adDataset` gets `rangeMatrixMaxBytes: 0`, so
+`/X` is sliced per request by range (`csr-lazy`, `csc-lazy` or `dense-h5`),
+in a cache entry of its own that the main view does not share.
+
+- `planWholeFileReads` (`collectionPreviewData.ts`) asks the host for the
+  file's size, and for a file over 64 MiB, or of unknown size, probes Range
+  support (`assertHttpRangeSupport`). A host that ignores Range gets "{size}
+  MiB file, read when opened" ("Large file whose host does not answer range
+  requests, read when opened" where it says no size): the file would be
+  downloaded whole. A plain `.h5ad` up to 64 MiB is still downloaded whole,
+  in the main view's cache entry.
+- Gene colours read `/X`, which for a CSR matrix means all of it for any
+  gene. `estimateGeneValuesRead` says what a read costs before it starts, and
+  `plotReadDecision` holds it to the Plots panel's budget (32 MiB): over it,
+  the cells draw and the preview says "Genes: {size} MiB to read, read when
+  opened" (`PreviewEntry.note`). A CSC `/X` is one slice per gene.
+- MERSCOPE CSVs and standard Visium matrices have no read by range, so a
+  preview refuses one over 64 MiB with the size, where it had read up to the
+  main view's 300 MiB for a thumbnail.
+- A preview's read ends when it is no longer wanted: `stop()` aborts its
+  detection, size check and reads, and a preview out of view, not beside the
+  main view and not read with the rest, is aborted and read again on return.
+- Measured in a unit test (`collectionPreviewH5adRange.test.ts`) on a 66 MiB
+  `.h5ad` with the groups after a 64 MiB padding dataset: a preview's cells,
+  classes and one gene made the requests HEAD, `GET Range: bytes=0-0`, HEAD,
+  `GET Range: bytes=0-1048575`, and one range read of 10 KiB at the file's
+  end, 1.0 MiB of 66 MiB (1.5%), none without a Range header. A real
+  worker would read a few more ranges for a larger file's object headers
+  (about 15 to 25 round trips, as the main view's walk takes); no real file
+  over 64 MiB was timed.
+
 ## Known Gaps
 
 - [ ] Collections cannot be opened from `Load Dataset`. Since 2026-11-19
@@ -97,10 +135,13 @@ Measured in the browser:
 - [ ] No embedding docked next to the spatial view.
 - [ ] `labels` needs an `image` to be placed on, and an image group inside a
       SpatialData store is read without the store's transformations.
-- [ ] Side-by-side panels show cells only: no image, boundaries, transcripts
-      or tools. Every cell is drawn 10 µm across, so Visium spots are smaller
-      than in the main view, and Visium HD and image-only datasets have no
-      preview, so they cannot be panels.
+- [ ] Side-by-side panels show cells, their image and cell boundaries only
+      (Phase 30): no nucleus boundaries, transcripts or tools, and no
+      control for a z plane, time point or position. Visium HD and
+      image-only datasets have no preview, so a panel of one shows its image
+      alone. (Panels drew every cell 10 µm across until 2026-11-27; they
+      size each by its area, by its platform's full-view scale since
+      2026-11-28.)
 - [ ] Side by side has unit and App tests but no E2E test of what the
       panels draw (a smoke test opens them only to check that their WebGL
       contexts are given back, #203), and has been checked in the browser
