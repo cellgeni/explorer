@@ -1,0 +1,59 @@
+import { clearPersistentByteRangeCache } from '../../data/persistentByteRangeCache'
+import { forgetAccessUrls } from '../../utils/urlCredentials'
+import { clearReadAllCollectionPreviews } from '../collection/collectionModel'
+import { clearPythonHistory } from '../python/pythonHistory'
+import { clearPromptHeight } from '../python/pythonPromptHeight'
+import { clearAllCachedExamples, sessionStorageOrNull } from '../start/examplesIndex'
+import { clearRecentDatasets, localStorageOrNull } from '../start/recentDatasets'
+
+// Clear Saved Data (Settings): what this app keeps in the browser, deleted
+// key by key. Never `localStorage.clear()`: on GitHub Pages the origin is
+// shared with other project pages, whose data is not ours to delete.
+
+export interface SavedDataTargets {
+  readonly local: Storage | null
+  readonly session: Storage | null
+  // Deletes the IndexedDB range cache.
+  readonly clearByteRanges: () => Promise<void>
+}
+
+export function savedDataTargets(): SavedDataTargets {
+  return {
+    local: localStorageOrNull(),
+    session: sessionStorageOrNull(),
+    clearByteRanges: () => clearPersistentByteRangeCache(),
+  }
+}
+
+export const SAVED_DATA_CLEARED_MESSAGE = 'Saved data cleared.'
+
+// What is deleted, for the confirmation and its tooltip.
+export const SAVED_DATA_SUMMARY =
+  'Recent datasets, the Python input history, cached file ranges, signed addresses this tab remembers, the examples list, and the Python input height and the collection reading choice.'
+
+// Deletes the saved data and says what happened. Each part is tried even if
+// another fails; the message names the parts that could not be deleted.
+export async function clearSavedData(
+  targets: SavedDataTargets = savedDataTargets(),
+): Promise<string> {
+  const failed: string[] = []
+
+  clearRecentDatasets(targets.local)
+  clearPythonHistory(targets.local)
+  clearPromptHeight(targets.local)
+  clearReadAllCollectionPreviews(targets.local)
+  clearAllCachedExamples(targets.session)
+  forgetAccessUrls()
+
+  try {
+    await targets.clearByteRanges()
+  } catch (error) {
+    failed.push(
+      `the cached file ranges (${error instanceof Error ? error.message : String(error)})`,
+    )
+  }
+
+  return failed.length === 0
+    ? SAVED_DATA_CLEARED_MESSAGE
+    : `Saved data cleared, except ${failed.join(' and ')}.`
+}

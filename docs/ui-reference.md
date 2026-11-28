@@ -357,9 +357,21 @@ shown tooltip does only that, and the tool stays.
 | `Mouse coordinates`       | Segmented µm / px | µm                                         | Also sets the scale-bar unit                                                        |
 | `Boundary limit`          | Number            | 1–100,000; 2,500 (compact) or 50,000       | Most visible cells before boundary polygons are deferred. Disabled for Visium HD    |
 | `Show debug info`         | Switch            | Off, or on with `?debug=1` (or `#debug=1`) | Shows the zoom number, and the deck.gl layer and budget lines in Diagnostics (D6)   |
+| `Keep Python history`     | Switch            | On                                         | Whether the [Python console](#python-panel) keeps its inputs for the next visit     |
+| `Clear Saved Data`        | Button            |                                            | Asks `Clear` or `Cancel`; deletes what the viewer saved in this browser             |
 
 `Boundary limit` applies on Enter or when the field is left. Escape puts the
 limit back, and a field left empty keeps it.
+
+`Keep Python history` off deletes the saved inputs and keeps none; `Up` and
+`Down` in the console still walk the inputs of the current page. `Clear Saved
+Data` first asks (`Clear` or `Cancel`), then deletes the recent datasets, the
+Python input history and the height of its input, the choice of `Read every
+preview` for collections, the cached examples list, the signed addresses the
+tab remembers, and the IndexedDB cache of file ranges, and says so in a status
+line. It deletes these keys one by one and never clears all of `localStorage`,
+which other pages on `cellgeni.github.io` share. The choice to stop keeping the
+Python history stays.
 
 ### Screenshot
 

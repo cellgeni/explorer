@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { memoryStorage } from '../../test/memoryStorage'
 import {
+  clearRecentDatasets,
   MAX_RECENT_DATASETS,
   readRecentDatasets,
   recentDatasetEntry,
@@ -247,5 +248,51 @@ describe('recent datasets', () => {
       result.current.add(dataset(2))
     })
     expect(result.current.recent.map((entry) => entry.name)).toEqual(['run-2', 'run-1'])
+  })
+
+  it('deletes only its own key, and empties the lists that are showing', () => {
+    const storage = memoryStorage()
+    storage.setItem('other-project.recent', '["kept"]')
+    const first = renderHook(() => useRecentDatasets(storage))
+    const second = renderHook(() => useRecentDatasets(storage))
+    act(() => {
+      first.result.current.add(dataset(1))
+    })
+    act(() => {
+      second.result.current.add(dataset(2))
+    })
+    expect(readRecentDatasets(storage)).toHaveLength(2)
+
+    act(() => {
+      clearRecentDatasets(storage)
+    })
+
+    expect(storage.getItem(RECENT_DATASETS_KEY)).toBeNull()
+    expect(storage.getItem('other-project.recent')).toBe('["kept"]')
+    expect(first.result.current.recent).toEqual([])
+    expect(second.result.current.recent).toEqual([])
+
+    act(() => {
+      first.result.current.add(dataset(3))
+    })
+    expect(readRecentDatasets(storage).map((entry) => entry.name)).toEqual(['run-3'])
+  })
+
+  it('clears the page list when there is no storage, and survives refusing storage', () => {
+    const { result } = renderHook(() => useRecentDatasets(null))
+    act(() => {
+      result.current.add(dataset(1))
+    })
+    expect(result.current.recent).toHaveLength(1)
+
+    const refusing = memoryStorage()
+    refusing.removeItem = () => {
+      throw new DOMException('Denied', 'SecurityError')
+    }
+    act(() => {
+      clearRecentDatasets(refusing)
+    })
+
+    expect(result.current.recent).toEqual([])
   })
 })

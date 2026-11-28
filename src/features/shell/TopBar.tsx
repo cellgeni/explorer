@@ -49,6 +49,7 @@ import {
 import type { ViewSettingsModel } from '../sections/viewSettingsModel'
 import type { DatasetLibraryModel } from '../start/datasetLibraryModel'
 import { ExampleGallery, RecentDatasetList } from '../start/StartScreen'
+import { SavedDataSettings } from './SavedDataSettings'
 import {
   buildCommit,
   buildRelease,
@@ -212,6 +213,7 @@ export function TopBar({
             checked={model.debugMode}
             onChange={model.onDebugModeChange}
           />
+          <SavedDataSettings />
         </Popover>
       </div>
     </header>

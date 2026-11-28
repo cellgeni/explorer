@@ -285,6 +285,20 @@ describe('TopBar', () => {
     expect(model.onDebugModeChange).toHaveBeenCalledWith(true)
   })
 
+  it('offers Clear Saved Data and the Python history choice in Settings', () => {
+    renderTopBar()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const panel = screen.getByRole('dialog', { name: 'Settings' })
+
+    expect(
+      within(panel).getByRole('button', { name: 'Clear Saved Data' }),
+    ).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('switch', { name: 'Keep Python history' }),
+    ).toBeInTheDocument()
+  })
+
   it('lists the shortcuts in Help', () => {
     renderTopBar()
 

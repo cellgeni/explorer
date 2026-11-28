@@ -1,9 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { memoryStorage } from '../../test/memoryStorage'
 import {
   addPythonHistory,
+  clearPythonHistory,
+  KEEP_PYTHON_HISTORY_KEY,
+  onPythonHistoryCleared,
+  readKeepPythonHistory,
   readPythonHistory,
   stepPythonHistory,
+  writeKeepPythonHistory,
   type PythonHistoryStorage,
 } from './pythonHistory'
 
@@ -51,5 +56,67 @@ describe('the Python console history', () => {
     const draft = stepPythonHistory(history, forward!.cursor, 'b', 1)
     expect(draft?.text).toBe('draft')
     expect(stepPythonHistory(history, draft!.cursor, 'draft', 1)).toBeNull()
+  })
+
+  it('keeps the history unless the choice not to is saved', () => {
+    const storage = memoryStorage()
+    expect(readKeepPythonHistory(storage)).toBe(true)
+    expect(readKeepPythonHistory(null)).toBe(true)
+
+    writeKeepPythonHistory(false, storage)
+    expect(storage.getItem(KEEP_PYTHON_HISTORY_KEY)).toBe('false')
+    expect(readKeepPythonHistory(storage)).toBe(false)
+
+    // Inputs still walk back for the page, but nothing is stored.
+    expect(addPythonHistory([], 'x = 1', storage)).toEqual(['x = 1'])
+    expect(storage.getItem('explorer.python.history')).toBeNull()
+
+    writeKeepPythonHistory(true, storage)
+    expect(readKeepPythonHistory(storage)).toBe(true)
+    addPythonHistory([], 'x = 2', storage)
+    expect(readPythonHistory(storage)).toEqual(['x = 2'])
+  })
+
+  it('reads no stored history while keeping is off', () => {
+    const storage = memoryStorage()
+    storage.setItem('explorer.python.history', '["old"]')
+    writeKeepPythonHistory(false, storage)
+
+    expect(readPythonHistory(storage)).toEqual([])
+  })
+
+  it('deletes only its own key and tells the consoles that hold it', () => {
+    const storage = memoryStorage()
+    addPythonHistory([], 'cells.x', storage)
+    storage.setItem('other-project.history', 'kept')
+    const cleared = vi.fn()
+    const stop = onPythonHistoryCleared(cleared)
+
+    clearPythonHistory(storage)
+
+    expect(cleared).toHaveBeenCalledTimes(1)
+    expect(readPythonHistory(storage)).toEqual([])
+    expect(storage.getItem('explorer.python.history')).toBeNull()
+    expect(storage.getItem('other-project.history')).toBe('kept')
+
+    stop()
+    clearPythonHistory(storage)
+    expect(cleared).toHaveBeenCalledTimes(1)
+  })
+
+  it('survives storage that refuses to delete or to say', () => {
+    const refusing = {
+      getItem: () => {
+        throw new Error('SecurityError')
+      },
+      removeItem: () => {
+        throw new Error('SecurityError')
+      },
+    }
+
+    expect(readKeepPythonHistory(refusing)).toBe(true)
+    expect(() => {
+      clearPythonHistory(refusing)
+    }).not.toThrow()
   })
 })

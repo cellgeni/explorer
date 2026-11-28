@@ -159,6 +159,21 @@ export function localStorageOrNull(): Storage | null {
   }
 }
 
+// Told when the stored list is deleted, so the lists on screen empty too.
+const clearedListeners = new Set<() => void>()
+
+// Deletes the list from storage, for Clear Saved Data.
+export function clearRecentDatasets(
+  storage: Pick<Storage, 'removeItem'> | null = localStorageOrNull(),
+): void {
+  try {
+    storage?.removeItem(RECENT_DATASETS_KEY)
+  } catch {
+    // Nothing to clear.
+  }
+  for (const listener of clearedListeners) listener()
+}
+
 export interface RecentDatasetsStore {
   readonly recent: readonly RecentDataset[]
   readonly add: (dataset: RecentDataset) => void
@@ -175,6 +190,19 @@ export function useRecentDatasets(
 
   useEffect(() => {
     tidyStoredRecentDatasets(store)
+  }, [store])
+
+  useEffect(() => {
+    function cleared() {
+      const stored = readRecentDatasets(store)
+      recentRef.current = stored
+      setRecent(stored)
+    }
+
+    clearedListeners.add(cleared)
+    return () => {
+      clearedListeners.delete(cleared)
+    }
   }, [store])
 
   // `change` returns null when there is nothing to change.

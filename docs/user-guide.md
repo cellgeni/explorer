@@ -216,8 +216,9 @@ screen says so, offers `Retry`, and still offers the Xenium demo dataset.
 
 The last eight datasets you opened are listed under Recent, in this browser
 only, each with the reader it was opened with if you chose one. Remove one
-with its ×. If the first dataset cannot be opened, the start
-screen comes back with the reason above the form.
+with its ×, or delete them all, with the other things the viewer saves in this
+browser, from Settings › `Clear Saved Data`. If the first dataset cannot be
+opened, the start screen comes back with the reason above the form.
 
 ### Collections
 

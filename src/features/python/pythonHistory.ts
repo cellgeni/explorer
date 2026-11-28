@@ -1,8 +1,11 @@
 // The Python console's inputs, newest last, kept in localStorage across
 // visits (plan 29-D11). Storage can be missing or refuse a write, as in a
-// private window; the history then lasts as long as the page.
+// private window; the history then lasts as long as the page. Settings can
+// turn the keeping off, and Clear Saved Data empties it.
 
 const KEY = 'explorer.python.history'
+// 'false' once the viewer chose not to keep the history; kept by default.
+export const KEEP_PYTHON_HISTORY_KEY = 'explorer.python.keepHistory'
 const MAX_ENTRIES = 200
 
 export interface PythonHistoryStorage {
@@ -10,7 +13,7 @@ export interface PythonHistoryStorage {
   setItem(key: string, value: string): void
 }
 
-function defaultStorage(): PythonHistoryStorage | null {
+function defaultStorage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
   } catch {
@@ -18,10 +21,56 @@ function defaultStorage(): PythonHistoryStorage | null {
   }
 }
 
+// Whether the inputs are kept for later visits: unless the viewer turned it
+// off.
+export function readKeepPythonHistory(
+  storage: Pick<Storage, 'getItem'> | null = defaultStorage(),
+): boolean {
+  try {
+    return storage?.getItem(KEEP_PYTHON_HISTORY_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+export function writeKeepPythonHistory(
+  keep: boolean,
+  storage: Pick<Storage, 'setItem'> | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem(KEEP_PYTHON_HISTORY_KEY, keep ? 'true' : 'false')
+  } catch {
+    // The choice lasts as long as the page.
+  }
+}
+
+// Told when the stored history is deleted, so a console that holds it in
+// memory forgets it too, instead of writing it back with its next input.
+const clearedListeners = new Set<() => void>()
+
+export function onPythonHistoryCleared(listener: () => void): () => void {
+  clearedListeners.add(listener)
+  return () => {
+    clearedListeners.delete(listener)
+  }
+}
+
+export function clearPythonHistory(
+  storage: Pick<Storage, 'removeItem'> | null = defaultStorage(),
+): void {
+  try {
+    storage?.removeItem(KEY)
+  } catch {
+    // Nothing to clear.
+  }
+  for (const listener of clearedListeners) listener()
+}
+
 export function readPythonHistory(
   storage: PythonHistoryStorage | null = defaultStorage(),
 ): readonly string[] {
   try {
+    if (!readKeepPythonHistory(storage)) return []
     const parsed: unknown = JSON.parse(storage?.getItem(KEY) ?? '[]')
     return Array.isArray(parsed)
       ? parsed
@@ -42,7 +91,7 @@ export function addPythonHistory(
   if (input.trim() === '' || history.at(-1) === input) return history
   const next = [...history, input].slice(-MAX_ENTRIES)
   try {
-    storage?.setItem(KEY, JSON.stringify(next))
+    if (readKeepPythonHistory(storage)) storage?.setItem(KEY, JSON.stringify(next))
   } catch {
     // Kept for the page only.
   }
