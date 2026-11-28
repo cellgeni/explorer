@@ -837,7 +837,7 @@ describe('createH5FileHandler', () => {
         ok: false,
         errorName: 'H5WholeFileTooLargeError',
         error: expect.stringMatching(
-          /^m\.h5 ignored a range request \(HTTP 200\), so it cannot be read in parts, and it is 400 MB, over the 300 MB that can be downloaded whole\./,
+          /^m\.h5 cannot be read in parts: the host did not answer range requests \(HTTP 200\)\. It would have to be downloaded whole, and at 400 MiB it is over the 300 MiB limit for that\. Host it where range requests are answered and its size is readable\.$/,
         ) as string,
       })
       expect(body.state).toEqual({ pulled: 0, cancelled: true })
@@ -858,7 +858,9 @@ describe('createH5FileHandler', () => {
 
       expect(failure(reply)).toMatchObject({
         errorName: 'H5WholeFileTooLargeError',
-        error: expect.stringContaining('it is larger than the 300 MB') as string,
+        error: expect.stringContaining(
+          'and it is larger than the 300 MiB limit',
+        ) as string,
       })
       expect(body.state.cancelled).toBe(true)
       // Past the limit by one chunk, not further.
@@ -899,7 +901,7 @@ describe('createH5FileHandler', () => {
       expect(failure(reply)).toMatchObject({
         errorName: 'H5WholeFileTooLargeError',
         error: expect.stringMatching(
-          /^m\.h5 did not give its size, so it cannot/,
+          /^m\.h5 cannot be read in parts: the host did not give its size\. It would have to be downloaded whole, and at 500 MiB/,
         ) as string,
       })
       expect(body.state).toEqual({ pulled: 0, cancelled: true })

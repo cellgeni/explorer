@@ -254,7 +254,7 @@ describe('zip archives', () => {
       })
 
       await expect(listing(bytes, requests)).rejects.toThrow(
-        /central directory of 67,108,865 bytes/,
+        `central directory of ${(ZIP_MAX_DIRECTORY_BYTES + 1).toLocaleString()} bytes`,
       )
       // Only the tail was read.
       expect(requests.filter((request) => request.range !== null)).toHaveLength(1)
@@ -275,6 +275,58 @@ describe('zip archives', () => {
 
       await expect(listing(bytes)).rejects.toThrow(/lists 5,000 entries/)
     })
+
+    it('does not refuse a directory for its size below what the largest known zipped stores need', async () => {
+      // The S-BIAD3559 100 GB OME-Zarr zip: 338,926 entries in 37 MiB, which
+      // doubles with each doubling of the image.
+      expect(ZIP_MAX_DIRECTORY_BYTES).toBeGreaterThan(2 * 38_857_184)
+
+      const bytes = patchedEnd(small(), (view, end) => {
+        // 100 MiB, over the 64 MiB the limit was: refused for running past
+        // the end of this small file, not for its size.
+        view.setUint32(end + 12, 100 * 1024 * 1024, true)
+      })
+
+      await expect(listing(bytes)).rejects.toThrow(/runs past the end of the file/)
+    })
+
+    it('names the kind of fault in its errors, for the load error classifier', async () => {
+      const tooLarge = patchedEnd(small(), (view, end) => {
+        view.setUint32(end + 12, ZIP_MAX_DIRECTORY_BYTES + 1, true)
+      })
+      const pastEnd = patchedEnd(small(), (view, end) => {
+        view.setUint32(end + 16, view.getUint32(end + 16, true) + 1_000_000, true)
+      })
+      const tooManyEntries = patchedEnd(small(), (view, end) => {
+        view.setUint16(end + 10, 5_000, true)
+      })
+      const entryPastEnd = patchedEntry(small(), (view, at) => {
+        view.setUint32(at + 20, 0x7ffffff0, true)
+        view.setUint32(at + 24, 0x7ffffff0, true)
+      })
+      const storedMismatch = patchedEntry(small(), (view, at) => {
+        view.setUint32(at + 24, 11, true)
+      })
+      const deflateRatio = patchedEntry(small(), (view, at) => {
+        view.setUint16(at + 10, 8, true)
+        view.setUint32(at + 20, 1, true)
+        view.setUint32(at + 24, 10_000, true)
+      })
+
+      await expect(listing(tooLarge)).rejects.toMatchObject({ kind: 'too-large' })
+      for (const damaged of [
+        pastEnd,
+        tooManyEntries,
+        entryPastEnd,
+        storedMismatch,
+        deflateRatio,
+      ]) {
+        await expect(listing(damaged)).rejects.toMatchObject({
+          name: 'ZipArchiveError',
+          kind: 'damaged',
+        })
+      }
+    })
   })
 
   describe('the size of an entry is checked before its output is allocated', () => {
@@ -288,6 +340,9 @@ describe('zip archives', () => {
       await expect(
         readZipEntry(URL, { ...entry, size: 2 * 1024 ** 3 }, { fetcher }),
       ).rejects.toThrow(/2,147,483,648 bytes, over the 1,073,741,824 this read allows/)
+      await expect(
+        readZipEntry(URL, { ...entry, size: 2 * 1024 ** 3 }, { fetcher }),
+      ).rejects.toMatchObject({ kind: 'too-large' })
       await expect(
         readZipEntry(URL, entry, { fetcher, maxBytes: entry.size - 1 }),
       ).rejects.toThrow(ZipArchiveError)
@@ -353,6 +408,44 @@ describe('zip archives', () => {
       await expect(
         readZipEntry(URL, listed.entries.get('stored.bin')!, { fetcher }),
       ).rejects.toThrow('does not match')
+    })
+
+    it('keeps the reply error behind the archive error, whose kind is not set', async () => {
+      const fetcher = changed(
+        async (response) =>
+          new Response(await response.arrayBuffer(), {
+            status: 206,
+            headers: { 'Content-Range': 'bytes 0-9/100000' },
+          }),
+      )
+      const error = await readZipDirectory(URL, { fetcher }).catch(
+        (cause: unknown) => cause,
+      )
+
+      expect(error).toBeInstanceOf(ZipArchiveError)
+      expect((error as ZipArchiveError).kind).toBeUndefined()
+      expect((error as ZipArchiveError).cause).toMatchObject({ name: 'RangeReplyError' })
+    })
+
+    it('reads a small archive a host sends whole for a range covering all of it', async () => {
+      const small = zipArchive([{ name: 'a.bin', data: new Uint8Array(10).fill(4) }])
+      const whole = (async () =>
+        new Response(small.slice(), {
+          status: 200,
+          headers: { 'Content-Length': String(small.length) },
+        })) as unknown as typeof fetch
+      const headed = (async (input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === 'HEAD'
+          ? new Response(null, {
+              status: 200,
+              headers: { 'Content-Length': String(small.length) },
+            })
+          : whole(input, init)) as typeof fetch
+      const listed = await readZipDirectory(URL, { fetcher: headed })
+
+      await expect(
+        readZipEntry(URL, listed.entries.get('a.bin')!, { fetcher: headed }),
+      ).resolves.toEqual(new Uint8Array(10).fill(4))
     })
 
     it('cancels the whole archive a host that ignores Range sends', async () => {

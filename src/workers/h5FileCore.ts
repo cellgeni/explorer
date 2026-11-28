@@ -76,17 +76,23 @@ const MAX_KEPT_MATRIX_BARCODES = 2_000_000
 // its host ignores Range requests or hides its size, or because there is no
 // synchronous range read here. The H5AD whole-file limit
 // (src/datasets/h5adFormat.ts), so that a file refused from a plain download
-// is refused here too.
+// is refused here too. It bounds a download of unknown size, whatever the file
+// is: the Xenium matrix, feature_slice.h5, an H5AD, or a file opened with
+// Browse File.
 export const H5_WHOLE_FILE_MAX_BYTES = H5AD_MAX_FILE_BYTES
 
+// Thrown when a file that cannot be read by range would have to be downloaded
+// whole, and is over H5_WHOLE_FILE_MAX_BYTES. `label` is the file's own name
+// for the reader (`cell_feature_matrix.h5`, `H5AD file`, the address Browse
+// File was given), and `why` the host's part in it.
 export class H5WholeFileTooLargeError extends Error {
   constructor(label: string, why: string, byteLength: number | undefined) {
     super(
-      `${label} ${why}, so it cannot be read in parts, and ${
+      `${label} cannot be read in parts: ${why}. It would have to be downloaded whole, and ${
         byteLength === undefined
           ? 'it is larger than'
-          : `it is ${formatMegabytes(byteLength)}, over`
-      } the ${formatMegabytes(H5_WHOLE_FILE_MAX_BYTES)} that can be downloaded whole. Host it where range requests are answered and its size is readable.`,
+          : `at ${formatMebibytes(byteLength)} it is over`
+      } the ${formatMebibytes(H5_WHOLE_FILE_MAX_BYTES)} limit for that. Host it where range requests are answered and its size is readable.`,
     )
     this.name = 'H5WholeFileTooLargeError'
   }
@@ -475,7 +481,7 @@ async function openSource(
     }
 
     return openH5File(
-      await fetchWholeFile(source, 'cannot be read by range in this context'),
+      await fetchWholeFile(source, 'range requests are not available for this read'),
     )
   }
 
@@ -561,8 +567,8 @@ async function readWholeBody(
   return bytes
 }
 
-function formatMegabytes(byteLength: number): string {
-  return `${Math.round(byteLength / (1024 * 1024)).toLocaleString()} MB`
+function formatMebibytes(byteLength: number): string {
+  return `${Math.round(byteLength / (1024 * 1024)).toLocaleString()} MiB`
 }
 
 // The first request reads the start of the file, where HDF5 keeps its
@@ -592,7 +598,7 @@ async function openUrlByRange(
       await readWholeBody(
         source,
         response,
-        `ignored a range request (HTTP ${response.status})`,
+        `the host did not answer range requests (HTTP ${response.status})`,
       ),
     )
   }
@@ -608,7 +614,7 @@ async function openUrlByRange(
       throw rangeUnsupportedError(`${source.label} did not give its size.`)
     }
 
-    return openH5File(await fetchWholeFile(source, 'did not give its size'))
+    return openH5File(await fetchWholeFile(source, 'the host did not give its size'))
   }
 
   if (head.byteLength >= size) {

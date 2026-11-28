@@ -38,10 +38,27 @@ export interface ZipReadOptions {
   readonly signal?: AbortSignal
 }
 
+// What kind of fault an archive has, for the load error classifier
+// (loadErrorModel.ts): `too-large` is a directory or an entry over the size
+// this reader accepts, `damaged` is an archive whose directory says what cannot
+// be true of the file. Neither is set for the other errors, such as a host
+// that did not answer.
+export type ZipArchiveErrorKind = 'too-large' | 'damaged'
+
 export class ZipArchiveError extends Error {
-  constructor(url: string, message: string) {
-    super(`${zipName(url)}: ${message}`)
+  readonly kind: ZipArchiveErrorKind | undefined
+
+  constructor(
+    url: string,
+    message: string,
+    options: { readonly kind?: ZipArchiveErrorKind; readonly cause?: unknown } = {},
+  ) {
+    super(
+      `${zipName(url)}: ${message}`,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    )
     this.name = 'ZipArchiveError'
+    this.kind = options.kind
   }
 }
 
@@ -67,11 +84,16 @@ export const ZIP_METHOD_DEFLATED = 8
 
 // The central directory is read whole, so its size is bounded before it is
 // requested. An entry takes 46 bytes plus its name and extra field, about 100
-// to 150 in practice: a MERSCOPE `.vzg` lists a few hundred, and an Atera run
-// folder zipped whole a few thousand. 64 MiB holds some 500,000 entries,
-// which no dataset folder approaches, and is small enough that a damaged or
-// hostile end record cannot make the reader download a whole archive.
-export const ZIP_MAX_DIRECTORY_BYTES = 64 * 1024 * 1024
+// to 150 in practice. Measured 2026-11-28 from the end records of the
+// largest zipped stores known: a MERSCOPE `.vzg` lists a few hundred entries,
+// an Atera run folder zipped whole 23, the 460-plex SpatialData zip 1,739, a
+// STHELAR slide up to 65,496 (7.4 MiB), and the BioImage Archive S-BIAD3559
+// synthetic OME-Zarr zips 5,412 entries at 1 GB, 173,898 (18.9 MiB) at 35 GB
+// and 338,926 (37.1 MiB, 115 bytes each) at 69 GB, which doubles with each
+// doubling of the image. 256 MiB holds some 2,000,000 entries, and is small
+// enough that a damaged or hostile end record cannot make the reader download
+// a whole archive; the directory must also lie inside the file.
+export const ZIP_MAX_DIRECTORY_BYTES = 256 * 1024 * 1024
 // The most one entry may inflate to when `readZipEntry` is not given a limit,
 // checked before its output is allocated. MERSCOPE `.vzg` pyramids, the
 // largest entries read, are a few hundred MB; 1 GiB leaves several times that
@@ -146,7 +168,9 @@ export async function readZipDirectory(
     const zip64Offset = readUint64(tailView, locator + 8)
 
     if (zip64Offset + ZIP64_EOCD_SIZE > byteLength) {
-      throw new ZipArchiveError(url, 'has a damaged ZIP64 end of central directory.')
+      throw new ZipArchiveError(url, 'has a damaged ZIP64 end of central directory.', {
+        kind: 'damaged',
+      })
     }
 
     const record =
@@ -165,7 +189,9 @@ export async function readZipDirectory(
     const recordView = view(record)
 
     if (recordView.getUint32(0, true) !== ZIP64_EOCD_SIGNATURE) {
-      throw new ZipArchiveError(url, 'has a damaged ZIP64 end of central directory.')
+      throw new ZipArchiveError(url, 'has a damaged ZIP64 end of central directory.', {
+        kind: 'damaged',
+      })
     }
 
     entryCount = readUint64(recordView, 32)
@@ -179,6 +205,7 @@ export async function readZipDirectory(
     throw new ZipArchiveError(
       url,
       `has a central directory of ${directorySize.toLocaleString()} bytes, over the ${ZIP_MAX_DIRECTORY_BYTES.toLocaleString()} this reader accepts.`,
+      { kind: 'too-large' },
     )
   }
 
@@ -186,6 +213,7 @@ export async function readZipDirectory(
     throw new ZipArchiveError(
       url,
       'has a central directory that runs past the end of the file.',
+      { kind: 'damaged' },
     )
   }
 
@@ -193,6 +221,7 @@ export async function readZipDirectory(
     throw new ZipArchiveError(
       url,
       `lists ${entryCount.toLocaleString()} entries in a central directory of only ${directorySize.toLocaleString()} bytes.`,
+      { kind: 'damaged' },
     )
   }
 
@@ -238,7 +267,9 @@ export function parseCentralDirectory(
       offset + 46 > directory.length ||
       directoryView.getUint32(offset, true) !== CENTRAL_HEADER_SIGNATURE
     ) {
-      throw new ZipArchiveError(url, `central directory entry ${index} is damaged.`)
+      throw new ZipArchiveError(url, `central directory entry ${index} is damaged.`, {
+        kind: 'damaged',
+      })
     }
 
     const flags = directoryView.getUint16(offset + 8, true)
@@ -316,6 +347,7 @@ function assertEntryWithinArchive(
     throw new ZipArchiveError(
       url,
       `${name} ends past the end of the file, so the archive is damaged or cut short.`,
+      { kind: 'damaged' },
     )
   }
 
@@ -327,6 +359,7 @@ function assertEntryWithinArchive(
     throw new ZipArchiveError(
       url,
       `${name} is stored but its size (${size.toLocaleString()}) differs from its compressed size (${compressedSize.toLocaleString()}).`,
+      { kind: 'damaged' },
     )
   }
 
@@ -337,6 +370,7 @@ function assertEntryWithinArchive(
     throw new ZipArchiveError(
       url,
       `${name} is ${size.toLocaleString()} bytes from ${compressedSize.toLocaleString()} deflated, more than deflate can produce.`,
+      { kind: 'damaged' },
     )
   }
 }
@@ -372,6 +406,7 @@ export async function readZipEntry(
     throw new ZipArchiveError(
       url,
       `${entry.name} is ${entry.size.toLocaleString()} bytes, over the ${maxBytes.toLocaleString()} this read allows.`,
+      { kind: 'too-large' },
     )
   }
 
@@ -582,7 +617,7 @@ async function readRange(
 // the cause: a host without ranges, an error status, or a cut-short body.
 function zipRangeError(url: string, error: unknown): unknown {
   return error instanceof RangeReplyError
-    ? new ZipArchiveError(url, error.message)
+    ? new ZipArchiveError(url, error.message, { cause: error })
     : error
 }
 
