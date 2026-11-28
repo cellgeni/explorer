@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,6 +37,11 @@ import type { LinkedSectionsColoring } from './LinkedSections'
 import { sectionOverlay } from './linkedSectionLayers'
 import { useFocusHandOff } from './useFocusHandOff'
 import { stackPythonLayers, type StackPythonSource } from './stackPythonLayers'
+import { stackLegendSections } from './stackScreenshot'
+import type {
+  ScreenshotCoverSource,
+  ScreenshotRunner,
+} from '../screenshot/screenshotRunner'
 import {
   SECTION_STACK_VIEW,
   sectionStackLayers,
@@ -60,7 +66,8 @@ import {
 // its collection preview, at its depth, coloured as the main view colours
 // cells. Closing it returns to the views underneath, which stay mounted.
 // With mode 'cells', the one section is the open dataset, whose cells have
-// their own depths (a third spatial coordinate).
+// their own depths (a third spatial coordinate). A screenshot draws it in
+// place of what it covers: the main view (cells) or every viewer (sections).
 
 interface SectionStackViewerProps {
   // Shallowest first.
@@ -74,6 +81,8 @@ interface SectionStackViewerProps {
   // The Python console's layers, for the open dataset's cells (mode
   // 'cells'); null or left out when it has drawn none.
   readonly python?: StackPythonSource | null
+  // Takes screenshots of the views (plan 27): the stack connects its own.
+  readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }
 
@@ -97,6 +106,7 @@ export function SectionStackViewer({
   cellPointScale,
   hoverTooltips,
   python = null,
+  screenshot = null,
   onClose,
 }: SectionStackViewerProps) {
   const containerRef = useRef<HTMLElement>(null)
@@ -187,14 +197,13 @@ export function SectionStackViewer({
       }),
     [colorings, depthScale, frame, previews, python, sections],
   )
+  const stackOptions = useMemo(
+    () => ({ colorScale, radiusScale: cellPointScale, showContext }),
+    [cellPointScale, colorScale, showContext],
+  )
   const stack = useMemo(
-    () =>
-      sectionStackLayers(inputs, {
-        colorScale,
-        radiusScale: cellPointScale,
-        showContext,
-      }),
-    [cellPointScale, colorScale, inputs, showContext],
+    () => sectionStackLayers(inputs, stackOptions),
+    [inputs, stackOptions],
   )
   const extent = useMemo(
     (): [number, number, number] =>
@@ -282,6 +291,59 @@ export function SectionStackViewer({
   const first = sections[0]?.z ?? 0
   const last = sections.at(-1)?.z ?? 0
   const cells = previews[0]?.cells ?? null
+  // Screenshots draw the stack as it is when one is taken, with a legend of
+  // its colouring. The runner never changes, so connecting it redraws
+  // nothing.
+  const viewChangedAtRef = useRef(0)
+  useEffect(() => {
+    viewChangedAtRef.current = performance.now()
+  }, [shownViewState])
+  const screenshotSourceRef = useRef<ScreenshotCoverSource>(() => null)
+  useLayoutEffect(() => {
+    screenshotSourceRef.current = () => {
+      const element = canvasHostRef.current
+      if (element === null) return null
+      const placed = element.getBoundingClientRect()
+      if (placed.width <= 0 || placed.height <= 0) return null
+      const depth = `depth ${formatDepthScale(depthScale)}`
+
+      return {
+        orbit: { view: SECTION_STACK_VIEW, viewState: shownViewState },
+        viewport: { width: placed.width, height: placed.height },
+        origin: { x: placed.left, y: placed.top },
+        layers: () => [...sectionStackLayers(inputs, stackOptions).layers],
+        overlays: {
+          scaleBar: null,
+          axes: null,
+          selections: [],
+          legend: stackLegendSections({
+            cellsMode,
+            genes,
+            colorScale,
+            scaleRange,
+            metadata,
+            annotations,
+            classColors,
+            previews,
+            pythonDrawn,
+          }),
+        },
+        label: cellsMode ? '3D cells' : '3D section stack',
+        description: cellsMode
+          ? cells?.depths === undefined
+            ? `3D cells, ${depth}`
+            : `3D cells, ${cells.cellIds.length.toLocaleString('en')} cells, z ${formatDepth(cells.depths.min)} to ${formatDepth(cells.depths.max)} µm, ${depth}`
+          : `3D section stack, ${sections.length.toLocaleString('en')} sections, z ${formatDepth(first)} to ${formatDepth(last)} µm, ${depth}`,
+        loading: status.reading !== null,
+        covers: cellsMode ? 'main' : 'all',
+        viewChangedAt: viewChangedAtRef.current,
+      }
+    }
+  })
+  useEffect(
+    () => screenshot?.connectCover(() => screenshotSourceRef.current()),
+    [screenshot],
+  )
 
   return (
     <section

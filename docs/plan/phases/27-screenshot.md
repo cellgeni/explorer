@@ -80,8 +80,9 @@ Non-goals:
 - The section stack (`SectionStackViewer.tsx:276`) and the 3D views
   (`VolumeViewer.tsx:138`). Each has its own deck.gl canvas. The
   screenshot is of the main 2D view. Collection sections side by side, and
-  the image beside itself, were added on 2026-11-28: see
-  [Panels Beside](#panels-beside-2026-11-28).
+  the image beside itself, were added on 2026-11-28 (see
+  [Panels Beside](#panels-beside-2026-11-28)), then the 3D views and the
+  section stack (see [3D Views](#3d-views-2026-11-28)).
 - Loading more than the view holds. The screenshot draws the cells,
   expression and transcripts the canvas has loaded. It does not switch
   expression to `All cells` or transcripts to `Exact`; it says when the
@@ -216,6 +217,53 @@ from the [Later](#later) item.
   section beside; a smoke test that saves the image beside itself with a
   channel off in the panel and reads each viewer's colours and the line
   between them back from the PNG.
+
+## 3D Views (2026-11-28)
+
+Requested after [Panels Beside](#panels-beside-2026-11-28): the 3D views and
+the section stack in the screenshot too. Built the same day.
+
+- **What each covers.** The z-stack in 3D (`VolumeViewer`) and the cells in
+  3D (`SectionStackViewer`, mode `cells`) cover the main view on screen, so
+  they take its place in the PNG, beside any panels. The section stack
+  covers every viewer, so it is the PNG alone. Each connects a snapshot
+  with `ScreenshotRunner.connectCover`: its deck.gl `View` and orbit view
+  state, its frame and place, a function that builds its layers again, its
+  legend, and what it covers.
+- **Drawn again off screen.** A 3D view is drawn as the 2D view is, by a
+  Deck of its own at the PNG's density (`useDevicePixels: N`) that is lost
+  when it is done; the volume's textures are loaded into it again from the
+  channels' data. No image tiles are read.
+- **Tiles of one camera.** A perspective cannot be cut into tiles by moving
+  its target, as the 2D view's tiles are. Each tile draws the whole frame's
+  camera instead, its view moved onto the Deck's canvas: the `View` cloned
+  with `x` and `y` at minus the tile's corner and the frame's width and
+  height (`orbitTileView`). WebGL draws a viewport past its drawing buffer's
+  edge, so each tile holds its piece of one projection. The volume's
+  per-pixel jitter is the only thing that differs between tiles.
+- **Marks.** A perspective has no one scale, so a 3D view has no scale bar
+  or axes, and no selections. The 3D cells and the stack have a legend of
+  their colouring, as their settings show it (`stackLegendSections`): the
+  genes' scale up to each section's percentile (`p99`) or the typed top,
+  the metadata track's range, or the annotation set's classes across the
+  sections with their cells counted. The z-stack has none, as the 2D view
+  lists no channels. The popover offers only what the PNG's viewers can
+  draw: `Scale bar` with a 2D viewer in it, `Axes` and `Selections` with
+  the 2D main view, `Legend` always.
+- **The popover.** Under a 3D view the size line gives no µm per pixel, the
+  read line counts the 2D panels' tiles only, and the 2D view's notes
+  (expression samples, transcript squares, cells sampled) are left out. A 3D
+  view still reading its data is named in `Still loading`.
+- **The file.** `Description` says what the 3D view shows: "3D view of the
+  z-stack, 16 × 16 × 4 voxels (level 1), max intensity, depth ×1", "3D
+  cells, 2,000 cells, z 0 to 30 µm, depth ×2" or "3D section stack, 7
+  sections, z 0 to 30 µm, depth ×1"; the 2D plane is left out.
+- **Tests.** Unit tests of the tiles' views, the scene, the runner's
+  covers, the popover, the stack's legend and each viewer's snapshot; smoke
+  tests that save the z-stack in 3D at 2× and the section stack at 8× (in
+  tiles of 512 px across its frame) and compare each, scaled down, with the
+  screen (mean difference 1.6 of 255 for both). Checked by eye: the 8×
+  stack's tile edges cross cells without a seam.
 
 ## Current State
 
@@ -602,8 +650,6 @@ Answered by the user on 2026-11-24 and folded into the decisions.
 - The legend as its own SVG beside the PNG, to edit in Illustrator.
 - `Copy` to the clipboard.
 - A crop frame with a set aspect, or a size in mm.
-- The section stack and the 3D views. (Sections side by side and the image
-  beside itself: [Panels Beside](#panels-beside-2026-11-28).)
 - Vector SVG of small views (outlines and points under a limit), with the
   image embedded.
 - A keyboard shortcut.

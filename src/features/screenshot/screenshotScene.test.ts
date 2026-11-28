@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ScreenshotSnapshot } from './screenshotRun'
-import { screenshotScene, type ScreenshotPanelSnapshot } from './screenshotScene'
+import { OrbitView } from '@deck.gl/core'
+import {
+  orbitTileView,
+  screenshotScene,
+  type ScreenshotOrbitSnapshot,
+  type ScreenshotPanelSnapshot,
+} from './screenshotScene'
 
 function snapshot(overrides: Partial<ScreenshotSnapshot> = {}): ScreenshotSnapshot {
   return {
@@ -93,5 +99,50 @@ describe('screenshot scenes', () => {
     expect(scene.unscaledNames).toEqual(['C'])
     expect(scene.viewChangedAt).toBe(40)
     expect(scene.views[0]?.name).toBeNull()
+  })
+
+  it('puts a 3D view in the main view’s place, and names it while it loads', () => {
+    const volume: ScreenshotOrbitSnapshot = {
+      orbit: {
+        view: new OrbitView({ id: 'volume' }),
+        viewState: { target: [0, 0, 0], zoom: 0 },
+      },
+      viewport: { width: 499.33, height: 899.5 },
+      origin: { x: 0, y: 0 },
+      layers: () => [],
+      overlays: { scaleBar: null, axes: null, legend: [], selections: [] },
+      label: '3D view',
+      description: '3D view of the z-stack',
+      loading: true,
+      covers: 'main',
+      viewChangedAt: 9,
+    }
+
+    expect(screenshotScene(volume, [], null)).toMatchObject({
+      frame: { width: 499, height: 900 },
+      views: [{ snapshot: volume, name: null }],
+      loadingNames: ['3D view'],
+    })
+    expect(
+      screenshotScene(volume, [panel('B', 500.33, 0)], 'A').views.map(
+        (view) => view.name,
+      ),
+    ).toEqual(['A', 'B'])
+  })
+
+  it('cuts a 3D view into tiles by moving the whole frame’s camera', () => {
+    const view = new OrbitView({ id: 'volume', orbitAxis: 'Y', fovy: 50 })
+    const tile = orbitTileView(view, { width: 3000, height: 1800 }, { x: 2048, y: 1024 })
+
+    expect(tile).toBeInstanceOf(OrbitView)
+    expect(tile.id).toBe('volume')
+    expect(tile.props).toMatchObject({
+      orbitAxis: 'Y',
+      fovy: 50,
+      x: -2048,
+      y: -1024,
+      width: 3000,
+      height: 1800,
+    })
   })
 })

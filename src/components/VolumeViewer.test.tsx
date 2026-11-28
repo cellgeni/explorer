@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ImagePyramidVolumeLevel } from '../data/imagePyramid'
 import { volumeTextureData } from '../data/imageVolume'
 import type { VolumeLayer, VolumeLayerChannel } from '../rendering/volumeLayer'
+import { ScreenshotRunner } from '../features/screenshot/screenshotRunner'
 import { VolumeViewer, type VolumeViewerProps } from './VolumeViewer'
 import { fittedVolumeViewState, volumeStatus } from './volumeViewerModel'
 
@@ -285,5 +286,46 @@ describe('fittedVolumeViewState', () => {
     expect(fittedVolumeViewState([300, 400, 1200], { width: 650, height: 900 })).toEqual(
       expect.objectContaining({ target: [0, 0, 0], zoom: Math.log2(0.45) }),
     )
+  })
+
+  it('connects a screenshot of the volume in the main view’s place (plan 27)', () => {
+    const placed = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({
+        x: 10,
+        y: 20,
+        left: 10,
+        top: 20,
+        width: 300,
+        height: 200,
+        right: 310,
+        bottom: 220,
+        toJSON: () => ({}),
+      } as DOMRect)
+    const runner = new ScreenshotRunner()
+
+    try {
+      renderViewer({ screenshot: runner })
+      const shown = runner.preview()?.views[0]?.snapshot
+      const volume = shown !== undefined && 'orbit' in shown ? shown : null
+
+      expect(volume).toMatchObject({
+        viewport: { width: 300, height: 200 },
+        origin: { x: 10, y: 20 },
+        label: '3D view',
+        description:
+          '3D view of the z-stack, 256 × 128 × 64 voxels (level 2), max intensity, depth ×1',
+        covers: 'main',
+        loading: false,
+      })
+      expect(volume?.orbit.view.id).toBe('volume')
+      expect(volume?.orbit.viewState).toBe(deckGlMock.props.viewState)
+      // Layers of its own, which its Deck loads the volume into again.
+      const [layer] = volume?.layers() ?? []
+      expect(layer).toBeInstanceOf(volumeLayer().constructor)
+      expect(layer).not.toBe(volumeLayer())
+    } finally {
+      placed.mockRestore()
+    }
   })
 })

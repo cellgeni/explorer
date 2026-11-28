@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ScreenshotImageError } from './screenshotImage'
 import type { ScreenshotInclude } from './screenshotOverlay'
 import type { ScreenshotSnapshot } from './screenshotRun'
-import type { ScreenshotPanelSnapshot } from './screenshotScene'
+import type { ScreenshotOrbitSnapshot, ScreenshotPanelSnapshot } from './screenshotScene'
 import {
   SCREENSHOT_SETTLE_MS,
   ScreenshotRunner,
@@ -49,6 +49,24 @@ function panel(name: string, x: number, viewChangedAt = -1000): ScreenshotPanelS
     name,
     loading: false,
     unitsUnknown: false,
+  }
+}
+
+function cover(covers: 'main' | 'all', label: string): ScreenshotOrbitSnapshot {
+  return {
+    orbit: {
+      view: { id: label } as unknown as ScreenshotOrbitSnapshot['orbit']['view'],
+      viewState: { target: [0, 0, 0], zoom: 0 },
+    },
+    viewport: { width: 100, height: 100 },
+    origin: { x: 0, y: 0 },
+    layers: () => [],
+    overlays: { scaleBar: null, axes: null, legend: [], selections: [] },
+    label,
+    description: label,
+    loading: false,
+    covers,
+    viewChangedAt: -1000,
   }
 }
 
@@ -127,6 +145,28 @@ describe('screenshot runner (plan 27, task G)', () => {
 
     disconnect()
     expect(runner.preview()?.views).toHaveLength(2)
+  })
+
+  it('draws a 3D view in the main view’s place, or alone over every viewer', () => {
+    const runner = new ScreenshotRunner({ now: () => 0 })
+    const main = snapshot()
+    runner.connect(() => main)
+    runner.connectPanel(() => panel('Section 2', 101))
+    const cells = cover('main', '3D cells')
+    const disconnectCells = runner.connectCover(() => cells)
+
+    expect(runner.preview()?.views.map((view) => view.snapshot)).toEqual([
+      cells,
+      expect.objectContaining({ name: 'Section 2' }),
+    ])
+
+    const stack = cover('all', '3D section stack')
+    const disconnectStack = runner.connectCover(() => stack)
+    expect(runner.preview()?.views.map((view) => view.snapshot)).toEqual([stack])
+
+    disconnectStack()
+    disconnectCells()
+    expect(runner.preview()?.views[0]?.snapshot).toBe(main)
   })
 
   it('waits for every panel to keep still too', async () => {

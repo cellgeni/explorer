@@ -11,7 +11,12 @@ import {
   type ScreenshotSnapshot,
 } from './screenshotRun'
 import type { ScreenshotDeckProps } from './screenshotDeck'
-import { screenshotScene, type ScreenshotPanelSnapshot } from './screenshotScene'
+import { OrbitView } from '@deck.gl/core'
+import {
+  screenshotScene,
+  type ScreenshotOrbitSnapshot,
+  type ScreenshotPanelSnapshot,
+} from './screenshotScene'
 
 const ONE_PIXEL_PNG = Uint8Array.from(
   atob(
@@ -168,6 +173,55 @@ function panel(
     loading: false,
     unitsUnknown: false,
     ...overrides,
+  }
+}
+
+// The z-stack in 3D, over the main view.
+function orbit(
+  overrides: Partial<ScreenshotOrbitSnapshot> = {},
+): ScreenshotOrbitSnapshot {
+  return {
+    orbit: {
+      view: new OrbitView({ id: 'volume', orbitAxis: 'Y', fovy: 50 }),
+      viewState: { target: [0, 0, 0], zoom: 1, rotationX: 30, rotationOrbit: 20 },
+    },
+    viewport: { width: 200, height: 100 },
+    origin: { x: 0, y: 0 },
+    layers: () => [],
+    overlays: { scaleBar: null, axes: null, legend: [], selections: [] },
+    label: '3D view',
+    description: '3D view of the z-stack, max intensity, depth ×1',
+    loading: false,
+    covers: 'main',
+    viewChangedAt: 0,
+    ...overrides,
+  }
+}
+
+// A Deck that records where each tile's view lies on its canvas.
+function orbitDeck(log: string[]) {
+  return (props: ScreenshotDeckProps) => {
+    const views = (value: unknown) => {
+      const { x, y, width, height } = (value as OrbitView).props
+      log.push(`views ${String(x)},${String(y)},${String(width)},${String(height)}`)
+    }
+    views(props.views)
+    queueMicrotask(() => {
+      props.onLoad?.()
+    })
+    return {
+      setProps: (next: Partial<ScreenshotDeckProps>) => {
+        if (next.views !== undefined) views(next.views)
+      },
+      redraw: () => {
+        log.push('deck redraw')
+      },
+      getCanvas: () =>
+        ({ name: 'deck', getContext: () => null }) as unknown as HTMLCanvasElement,
+      finalize: () => {
+        log.push('deck finalize')
+      },
+    }
   }
 }
 
@@ -391,6 +445,51 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
       ),
     ).toBe(
       'Main: x 0 to 200 µm, y 0 to 100 µm, 0.5 µm per pixel; Beside: x 50 to 150 µm, y 25 to 75 µm, 0.25 µm per pixel; 2× scale; z plane 3',
+    )
+  })
+
+  it('draws a 3D view in tiles of one camera, each moved onto the canvas', async () => {
+    const { log, createCanvas } = fakeCanvases()
+
+    await drawScreenshot(
+      screenshotScene(orbit({ viewport: { width: 3000, height: 100 } }), [], null),
+      { scale: 2, dpi: 300, include: NONE, background: 'canvas' },
+      file,
+      {
+        signal: new AbortController().signal,
+        createCanvas,
+        createDeck: orbitDeck(log),
+        paint: screenshotOverlayPaint('canvas', null),
+      },
+    )
+
+    // Tiles of 2,048 CSS px at 2×: the whole frame's view, moved left by
+    // each tile's x. No image is read: the Deck draws the volume.
+    expect(log).toEqual([
+      'png fill #000',
+      'views 0,0,3000,100',
+      'views 0,0,3000,100',
+      'deck redraw',
+      'png draw deck at 0,0,4096,200 alpha 1',
+      'views -2048,0,3000,100',
+      'deck redraw',
+      'png draw deck at 4096,0,1904,200 alpha 1',
+      'deck finalize',
+    ])
+  })
+
+  it('describes a 3D view by what it shows, without the 2D plane', () => {
+    expect(
+      screenshotDescription(screenshotScene(orbit(), [], null), { scale: 2 }, 3),
+    ).toBe('3D view of the z-stack, max intensity, depth ×1; 2× scale')
+    expect(
+      screenshotDescription(
+        screenshotScene(orbit(), [panel({ origin: { x: 201, y: 0 } })], 'Main'),
+        { scale: 2 },
+        null,
+      ),
+    ).toBe(
+      'Main: 3D view of the z-stack, max intensity, depth ×1; Beside: x 0 to 200 µm, y 0 to 100 µm, 0.5 µm per pixel; 2× scale',
     )
   })
 

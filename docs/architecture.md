@@ -385,7 +385,11 @@ lets tests replace them.
   connects a snapshot of its own (`connectPanel`, `panelScreenshot.ts`)
   with where it lies on the page; `screenshotScene` lays the viewers out as
   on screen, and `drawScreenshot` draws them in turn, each with its own
-  composer and a Deck made and lost before the next viewer's.
+  composer and a Deck made and lost before the next viewer's. The 3D views
+  (`VolumeViewer`, `SectionStackViewer`) connect theirs with `connectCover`,
+  taking the main view's place or, the section stack, the whole PNG; their
+  Deck draws each tile through the whole frame's camera moved onto its
+  canvas (`orbitTileView`), as a perspective cannot be tiled by its target.
 
 ## Default Colours
 

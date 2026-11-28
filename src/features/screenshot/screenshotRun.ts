@@ -35,10 +35,13 @@ import {
   type ScreenshotScale,
   type ScreenshotSize,
 } from './screenshotPlan'
-import type {
-  ScreenshotPoint,
-  ScreenshotScene,
-  ScreenshotSceneView,
+import {
+  isOrbitSnapshot,
+  orbitTileView,
+  type ScreenshotOrbitSnapshot,
+  type ScreenshotPoint,
+  type ScreenshotScene,
+  type ScreenshotSceneView,
 } from './screenshotScene'
 
 // What the view holds when `Save PNG` is pressed (plan 27, step 1). Pans,
@@ -123,32 +126,41 @@ export async function drawScreenshot(
   }
   const views = scene.views.map((view) => {
     const grid = screenshotGrid(view.frame, scale)
-    const composer = new ScreenshotImageComposer(view.snapshot.image, {
-      viewState: view.snapshot.viewState,
-      frame: view.frame,
-      scale,
-      maxConcurrentRequests: view.snapshot.maxConcurrentTileRequests,
-      signal,
-      onTileDrawn: () => {
-        done += 1
-        report('image')
-      },
-      ...(run.loadFlatImage === undefined ? {} : { loadFlatImage: run.loadFlatImage }),
-    })
+    const { snapshot } = view
+    // A 3D view's Deck draws all of it, its volume included.
+    const composer = isOrbitSnapshot(snapshot)
+      ? null
+      : new ScreenshotImageComposer(snapshot.image, {
+          viewState: snapshot.viewState,
+          frame: view.frame,
+          scale,
+          maxConcurrentRequests: snapshot.maxConcurrentTileRequests,
+          signal,
+          onTileDrawn: () => {
+            done += 1
+            report('image')
+          },
+          ...(run.loadFlatImage === undefined
+            ? {}
+            : { loadFlatImage: run.loadFlatImage }),
+        })
     return { view, grid, composer }
   })
   total =
-    views.reduce(
-      (count, { view, grid, composer }) =>
+    views.reduce((count, { view: { snapshot }, grid, composer }) => {
+      const cellTiles = snapshot.layers === null ? 0 : grid.tiles.length
+      if (isOrbitSnapshot(snapshot) || composer === null) return count + cellTiles
+
+      return (
         count +
-        (view.snapshot.image.channels.length > 0
+        cellTiles +
+        (snapshot.image.channels.length > 0
           ? grid.tiles.reduce((tiles, rect) => tiles + composer.tileCount(rect), 0)
-          : view.snapshot.image.flatImage === null
+          : snapshot.image.flatImage === null
             ? 0
-            : grid.tiles.length) +
-        (view.snapshot.layers === null ? 0 : grid.tiles.length),
-      0,
-    ) + 1
+            : grid.tiles.length)
+      )
+    }, 0) + 1
 
   const canvas = createCanvas(size.width, size.height)
   let scratch: HTMLCanvasElement | null = null
@@ -163,6 +175,16 @@ export async function drawScreenshot(
     report('image')
 
     for (const { view, grid, composer } of views) {
+      const cellsDrawn = () => {
+        done += 1
+        report('cells')
+      }
+      if (composer === null) {
+        if (isOrbitSnapshot(view.snapshot)) {
+          await drawOrbitView(context, view, view.snapshot, grid, scale, run, cellsDrawn)
+        }
+        continue
+      }
       if (composer.hasImage) {
         const width = grid.tileWidth * scale
         const height = grid.tileHeight * scale
@@ -173,10 +195,7 @@ export async function drawScreenshot(
           scratch.height = Math.max(scratch.height, height)
         }
       }
-      await drawView(context, scratch, view, grid, composer, scale, run, () => {
-        done += 1
-        report('cells')
-      })
+      await drawView(context, scratch, view, grid, composer, scale, run, cellsDrawn)
     }
 
     const svg = screenshotSceneOverlaySvg(
@@ -204,7 +223,7 @@ export async function drawScreenshot(
       { type: 'image/png' },
     )
   } finally {
-    for (const { composer } of views) composer.dispose()
+    for (const { composer } of views) composer?.dispose()
     canvas.width = 0
     canvas.height = 0
     if (scratch !== null) {
@@ -255,6 +274,7 @@ async function drawView(
   onCellsDrawn: () => void,
 ): Promise<void> {
   const { snapshot, frame } = view
+  if (isOrbitSnapshot(snapshot)) return
   const { signal } = run
   const scratchContext = composer.hasImage ? (scratch?.getContext('2d') ?? null) : null
   if (composer.hasImage && scratchContext === null) {
@@ -319,6 +339,52 @@ async function drawView(
   }
 }
 
+// A 3D view, tile by tile: each tile the whole frame's camera, moved so the
+// tile lies on the Deck's canvas. Its Deck is made for it and lost before the
+// next viewer's.
+async function drawOrbitView(
+  context: CanvasRenderingContext2D,
+  view: ScreenshotSceneView,
+  snapshot: ScreenshotOrbitSnapshot,
+  grid: ScreenshotGrid,
+  scale: ScreenshotScale,
+  run: DrawScreenshotOptions,
+  onTileDrawn: () => void,
+): Promise<void> {
+  const { signal } = run
+  const { view: orbitView, viewState } = snapshot.orbit
+  const first = grid.tiles[0]
+  if (first === undefined) return
+  const deck = await ScreenshotDeckRenderer.create({
+    layers: unpickableLayers(snapshot.layers()),
+    tileWidth: grid.tileWidth,
+    tileHeight: grid.tileHeight,
+    scale,
+    viewState,
+    view: orbitTileView(orbitView, view.frame, first),
+    signal,
+    ...(run.createDeck === undefined ? {} : { createDeck: run.createDeck }),
+  })
+
+  try {
+    for (const rect of grid.tiles) {
+      deck.drawTile(
+        context,
+        viewState,
+        rect,
+        { x: (view.x + rect.x) * scale, y: (view.y + rect.y) * scale },
+        orbitTileView(orbitView, view.frame, rect),
+      )
+      onTileDrawn()
+      // Lets the page take input between tiles.
+      await nextTask()
+      throwIfAborted(signal)
+    }
+  } finally {
+    deck.destroy()
+  }
+}
+
 // 27-D11: pHYs from the dpi, and text chunks with the PNG specification's
 // keywords.
 export function screenshotChunks(
@@ -344,19 +410,31 @@ export function screenshotDescription(
   options: Pick<ScreenshotOptions, 'scale'>,
   zPlane: number | null,
 ): string {
+  const only = scene.views.length === 1 ? scene.views[0] : undefined
   const parts =
-    scene.views.length === 1 && scene.views[0] !== undefined
-      ? [
-          viewExtent(scene.views[0].snapshot, scene.views[0].frame),
-          viewUnitsPerPixel(scene.views[0].snapshot, options.scale),
-        ]
+    only !== undefined
+      ? [viewDescription(only, options.scale, '; ')]
       : scene.views.map(
           (view, index) =>
-            `${view.name ?? (index === 0 ? 'Main view' : `Panel ${index.toString()}`)}: ${viewExtent(view.snapshot, view.frame)}, ${viewUnitsPerPixel(view.snapshot, options.scale)}`,
+            `${view.name ?? (index === 0 ? 'Main view' : `Panel ${index.toString()}`)}: ${viewDescription(view, options.scale, ', ')}`,
         )
   parts.push(`${options.scale.toString()}× scale`)
-  if (zPlane !== null) parts.push(`z plane ${zPlane.toString()}`)
+  // The plane is the 2D view's; a 3D view shows every plane.
+  const main = scene.views[0]
+  if (zPlane !== null && main !== undefined && !isOrbitSnapshot(main.snapshot)) {
+    parts.push(`z plane ${zPlane.toString()}`)
+  }
   return parts.join('; ')
+}
+
+// A 2D view's ranges and pixel size, or what a 3D view shows.
+function viewDescription(
+  { snapshot, frame }: ScreenshotSceneView,
+  scale: ScreenshotScale,
+  separator: string,
+): string {
+  if (isOrbitSnapshot(snapshot)) return snapshot.description
+  return `${viewExtent(snapshot, frame)}${separator}${viewUnitsPerPixel(snapshot, scale)}`
 }
 
 function viewExtent(
