@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent,
   type RefObject,
 } from 'react'
 import type { LinkedViewChannel, LinkedViewState } from '../../components/linkedView'
@@ -33,6 +34,7 @@ import {
 } from '../../components/ui'
 import { placedImageExtent } from '../../data/imagePyramid'
 import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
+import { viewStateFromKeyboardEvent } from '../../components/viewerNavigation'
 import { PointerTooltip } from '../../components/PointerTooltip'
 import { ReleasingDeck } from '../../components/releasingDeck'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
@@ -646,11 +648,10 @@ function LinkedSectionPanel({
     ],
   )
   const layers = useMemo(() => createLayers?.() ?? [], [createLayers])
-  const handleViewStateChange = useCallback(
-    ({ viewState: next }: ViewStateChangeParameters) => {
-      const { target, zoom } = next as { target?: readonly number[]; zoom?: number }
-      if (target === undefined || zoom === undefined) return
-
+  // A view the panel is moved to, by the pointer or the keyboard: a linked
+  // panel tells the main view and the others, an unlinked one keeps it.
+  const showView = useCallback(
+    (target: readonly number[], zoom: number) => {
       const view: LinkedViewState = { target: [target[0] ?? 0, target[1] ?? 0], zoom }
 
       if (link.linked) {
@@ -660,6 +661,32 @@ function LinkedSectionPanel({
       }
     },
     [channel, link, source],
+  )
+  const handleViewStateChange = useCallback(
+    ({ viewState: next }: ViewStateChangeParameters) => {
+      const { target, zoom } = next as { target?: readonly number[]; zoom?: number }
+      if (target === undefined || zoom === undefined) return
+
+      showView(target, zoom)
+    },
+    [showView],
+  )
+  // The panel's view is a Tab stop, as the main view's canvas is: arrow keys
+  // pan, plus and minus zoom, Home fits the section. A key the view does not
+  // use goes on unhandled, and so does one pressed inside it (deck.gl's own
+  // root, once clicked, moves the view itself).
+  const keyboardHelpId = useId()
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.target !== event.currentTarget || viewState === null) return
+
+      const next = viewStateFromKeyboardEvent(event, viewState, fittedView ?? viewState)
+      if (next === null) return
+
+      event.preventDefault()
+      showView(next.target, next.zoom)
+    },
+    [fittedView, showView, viewState],
   )
   // The address takes an unlinked panel's view once it rests.
   const ownView = own.link === link ? own.view : null
@@ -821,30 +848,47 @@ function LinkedSectionPanel({
         setHover(null)
       }}
     >
-      {panelImage.status !== 'ready' || viewState === null ? null : (
-        <MorphologyCanvas
-          loader={pyramid?.image.loader ?? null}
-          channels={canvasChannels}
-          flatImage={flat}
-          opacity={canvasOpacity}
-          viewState={viewState}
-          tileCacheMaxTiles={PANEL_TILE_CACHE_MAX_TILES}
-          onTileError={handleTileError}
-        />
-      )}
       {viewState === null || (cells === null && panelImage.status !== 'ready') ? null : (
-        <div className="deckgl-host" aria-hidden="true">
-          <MemoDeckGL
-            Deck={ReleasingDeck}
-            views={LINKED_SECTION_VIEW}
-            viewState={viewState}
-            onViewStateChange={handleViewStateChange}
-            onHover={handleHover}
-            pickingRadius={PICKING_RADIUS_PIXELS}
-            controller
-            layers={layers}
-            onLoad={removeDeckFromTabOrder}
-          />
+        <div
+          className="linked-section-view"
+          role="img"
+          aria-label={`${label} view`}
+          aria-describedby={keyboardHelpId}
+          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - Home"
+          tabIndex={0}
+          onKeyDown={handleKeyDown}
+        >
+          <p id={keyboardHelpId} className="visually-hidden">
+            Use arrow keys to pan {label}, plus or minus to zoom, and Home to fit it to
+            the panel.
+            {link.linked
+              ? ' The main view and the other linked panels move with it.'
+              : ''}
+          </p>
+          {panelImage.status !== 'ready' ? null : (
+            <MorphologyCanvas
+              loader={pyramid?.image.loader ?? null}
+              channels={canvasChannels}
+              flatImage={flat}
+              opacity={canvasOpacity}
+              viewState={viewState}
+              tileCacheMaxTiles={PANEL_TILE_CACHE_MAX_TILES}
+              onTileError={handleTileError}
+            />
+          )}
+          <div className="deckgl-host" aria-hidden="true">
+            <MemoDeckGL
+              Deck={ReleasingDeck}
+              views={LINKED_SECTION_VIEW}
+              viewState={viewState}
+              onViewStateChange={handleViewStateChange}
+              onHover={handleHover}
+              pickingRadius={PICKING_RADIUS_PIXELS}
+              controller
+              layers={layers}
+              onLoad={removeDeckFromTabOrder}
+            />
+          </div>
         </div>
       )}
       <div className="viewer-tile-header">

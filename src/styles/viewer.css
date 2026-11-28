@@ -112,6 +112,24 @@
   transform: translateX(-50%);
 }
 
+/* A panel's view (its image and cells) is a Tab stop, as the main view's
+   canvas is: arrow keys pan it, plus and minus zoom, Home fits. It fills the
+   panel and adds no layer of its own, so what is drawn keeps its order; the
+   ring is the panel's, drawn over everything inside it. */
+.linked-section-view {
+  position: absolute;
+  inset: 0;
+}
+
+.linked-section-view:focus-visible {
+  outline: none;
+}
+
+.linked-section:has(> .linked-section-view:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
 .linked-section[data-loading]::after {
   position: absolute;
   z-index: var(--z-canvas-overlay);

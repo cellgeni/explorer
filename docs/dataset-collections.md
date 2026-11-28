@@ -607,7 +607,11 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   offset from the main view: line two sections up by hand, link them, and
   they move together. `Reset the offset` (the target button) puts a linked
   panel at the main view's centre and zoom; an unlinked panel has `Fit` in
-  its place. Offsets move and zoom; they do not rotate.
+  its place. Offsets move and zoom; they do not rotate. A panel's view is a
+  Tab stop of its own (named "{label} view"): with it focused, the arrow
+  keys pan it (Shift for larger steps), `+` and `-` zoom and `Home` fits the
+  section, moving the main view and the other linked panels too when it is
+  linked, and only itself when it is not.
 - **What is read.** A panel reads what a preview reads, whether the bar shows
   previews or not, before the previews in view. Images and Visium HD have no
   preview, and neither has a MERSCOPE or Visium section over 64 MiB, so their

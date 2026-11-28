@@ -2432,6 +2432,13 @@ test("has no accessibility violations in an image's channel controls @smoke", as
   await expect(panel.getByRole('dialog', { name: /^Image of / })).toBeVisible()
   await collectAxeFindings(page, 'image beside, channels popover', findings)
 
+  // The panel's view is a Tab stop, with the keyboard focus ring on it.
+  await page.keyboard.press('Escape')
+  const view = panel.getByRole('img', { name: /, beside view$/ })
+  await view.focus()
+  await expect(view).toBeFocused()
+  await collectAxeFindings(page, 'image beside, panel view focused', findings)
+
   expectAxeFindingsMatchBaseline(findings)
 })
 

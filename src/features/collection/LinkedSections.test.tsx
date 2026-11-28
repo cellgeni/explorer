@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { LinkedViewChannel } from '../../components/linkedView'
 import type { MorphologyCanvasProps } from '../../components/MorphologyCanvas'
@@ -8,11 +8,12 @@ import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import { previewBounds, type PreviewCells } from './collectionPreviewData'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import { LinkedSections, type LinkedSectionsColoring } from './LinkedSections'
-import { LINKED } from './linkedSectionsModel'
+import { LINKED, type PanelLink } from './linkedSectionsModel'
 import type { PanelImage } from './panelImage'
 import type { PanelImageLoaders } from './usePanelImage'
 
 interface DeckProps {
+  readonly viewState?: { readonly target: readonly number[]; readonly zoom: number }
   readonly layers?: readonly {
     readonly id: string
     readonly props: { readonly radiusMaxPixels?: number }
@@ -215,5 +216,197 @@ describe('a panel beside the main view', () => {
 
     const status = screen.getByText('Some of the image could not be read')
     expect(status).toHaveAttribute('title', 'Tile 3/4 returned HTTP 403')
+  })
+})
+
+describe('a panel from the keyboard', () => {
+  async function renderView(
+    link: PanelLink,
+    options: { readonly cells?: PreviewCells | null; readonly main?: boolean } = {},
+  ) {
+    rendered.decks.length = 0
+    const channel = new LinkedViewChannel()
+    if (options.main !== false) {
+      channel.publish({ target: [100, 50], zoom: 2 }, 'main')
+    }
+    const onViewReport = vi.fn()
+
+    render(
+      <LinkedSections
+        panels={[{ entry: SECTION, panel: { url: SECTION.url, link } }]}
+        store={fakeStore(SECTION.url, {
+          cells: options.cells === null ? null : (options.cells ?? cellsAt()),
+          ...(options.cells === null ? { unavailable: 'No cells to preview' } : {}),
+        })}
+        channel={channel}
+        coloring={COLORING}
+        cellPointScale={1}
+        hoverTooltips
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onLinkChange={vi.fn()}
+        onViewReport={onViewReport}
+      />,
+    )
+    await act(async () => {})
+
+    return {
+      channel,
+      onViewReport,
+      view: () => screen.getByRole('img', { name: 's2 view' }),
+    }
+  }
+
+  const shownView = () => {
+    const view = rendered.decks.at(-1)?.viewState
+    return view === undefined
+      ? null
+      : { target: [view.target[0], view.target[1]], zoom: view.zoom }
+  }
+  // fireEvent says whether the key was left alone: false once it is handled.
+  const press = (element: Element, key: string, init: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(element, { key, ...init })
+
+  it('is a named Tab stop with a help line, the deck staying out of the way', async () => {
+    const { view } = await renderView(LINKED)
+
+    expect(view()).toHaveAttribute('tabindex', '0')
+    expect(view()).toHaveAttribute(
+      'aria-keyshortcuts',
+      'ArrowUp ArrowDown ArrowLeft ArrowRight + - Home',
+    )
+    expect(view()).toHaveAccessibleDescription(
+      'Use arrow keys to pan s2, plus or minus to zoom, and Home to fit it to the panel. The main view and the other linked panels move with it.',
+    )
+    expect(screen.getByTestId('deckgl').closest('[aria-hidden="true"]')).not.toBeNull()
+  })
+
+  it('says nothing of the other viewers when unlinked', async () => {
+    const { view } = await renderView({
+      linked: false,
+      view: { target: [0, 0], zoom: 1 },
+    })
+
+    expect(view()).toHaveAccessibleDescription(
+      'Use arrow keys to pan s2, plus or minus to zoom, and Home to fit it to the panel.',
+    )
+  })
+
+  it('has no Tab stop where there is nothing to show', async () => {
+    await renderView(LINKED, { cells: null })
+
+    expect(screen.queryByRole('img', { name: 's2 view' })).toBeNull()
+  })
+
+  it('moves the main view and the others when linked', async () => {
+    const { channel, view } = await renderView(LINKED)
+    expect(shownView()).toEqual({ target: [100, 50], zoom: 2 })
+
+    // A step is 64 px, 256 with Shift, at the panel's zoom.
+    expect(press(view(), 'ArrowRight')).toBe(false)
+    expect(channel.getView()).toEqual({ target: [116, 50], zoom: 2 })
+    expect(shownView()).toEqual({ target: [116, 50], zoom: 2 })
+
+    press(view(), 'ArrowUp', { shiftKey: true })
+    expect(channel.getView()).toEqual({ target: [116, 114], zoom: 2 })
+
+    press(view(), 'ArrowLeft')
+    press(view(), 'ArrowDown')
+    expect(channel.getView()).toEqual({ target: [100, 98], zoom: 2 })
+
+    press(view(), '+')
+    expect(channel.getView()).toMatchObject({ zoom: 3 })
+    press(view(), '-')
+    press(view(), '-')
+    expect(channel.getView()).toMatchObject({ zoom: 1 })
+  })
+
+  it('keeps its offset from the main view as it moves it', async () => {
+    const { channel, view } = await renderView({
+      linked: true,
+      offset: { x: 30, y: -10, zoom: 1 },
+    })
+    // The panel shows the main view's centre at its offset.
+    expect(shownView()).toEqual({ target: [130, 40], zoom: 3 })
+
+    press(view(), 'ArrowRight')
+    // 64 px at zoom 3, and the main view 30 and 10 behind the panel's.
+    expect(channel.getView()).toEqual({ target: [108, 50], zoom: 2 })
+    expect(shownView()).toEqual({ target: [138, 40], zoom: 3 })
+  })
+
+  it('moves only itself when unlinked, and tells the address once it rests', async () => {
+    vi.useFakeTimers()
+    try {
+      const link: PanelLink = { linked: false, view: { target: [0, 0], zoom: 1 } }
+      const { channel, onViewReport, view } = await renderView(link)
+      expect(shownView()).toEqual({ target: [0, 0], zoom: 1 })
+
+      press(view(), 'ArrowLeft')
+      press(view(), 'ArrowDown')
+      press(view(), '=')
+      expect(shownView()).toEqual({ target: [-32, -32], zoom: 2 })
+      // Nothing reached the main view.
+      expect(channel.getView()).toEqual({ target: [100, 50], zoom: 2 })
+
+      await act(async () => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(onViewReport).toHaveBeenCalledTimes(1)
+      expect(onViewReport).toHaveBeenCalledWith(link, { target: [-32, -32], zoom: 2 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('fits the section on Home, as the Fit button does', async () => {
+    const link: PanelLink = { linked: false, view: { target: [500, 500], zoom: 1 } }
+    const { view } = await renderView(link)
+    expect(shownView()).toEqual({ target: [500, 500], zoom: 1 })
+
+    expect(press(view(), 'Home')).toBe(false)
+    // Two cells from (0, 0) to (10, 10): centred, deck y being the data's
+    // negated.
+    expect(shownView()?.target).toEqual([5, -5])
+    expect(shownView()?.zoom).toBeGreaterThan(1)
+  })
+
+  it('moves the linked views to the fitted view on Home', async () => {
+    const { channel, view } = await renderView(LINKED)
+
+    press(view(), 'Home')
+    expect(channel.getView()?.target).toEqual([5, -5])
+  })
+
+  it('leaves every other key to the page', async () => {
+    const { channel, view } = await renderView(LINKED)
+    const before = channel.getView()
+
+    for (const [key, init] of [
+      ['Escape', {}],
+      ['Tab', {}],
+      ['Enter', {}],
+      ['p', {}],
+      ['R', {}],
+      ['f', {}],
+      ['\\', {}],
+      ['?', {}],
+      ['ArrowLeft', { ctrlKey: true }],
+      ['ArrowRight', { metaKey: true }],
+      ['-', { altKey: true }],
+    ] as const) {
+      expect(press(view(), key, init), key).toBe(true)
+    }
+
+    expect(channel.getView()).toBe(before)
+  })
+
+  it('leaves the keys pressed inside it to deck.gl', async () => {
+    const { channel } = await renderView(LINKED)
+    const before = channel.getView()
+
+    // deck.gl's own root, once clicked, has focus and moves the view itself.
+    expect(press(screen.getByTestId('deckgl'), 'ArrowRight')).toBe(true)
+    expect(channel.getView()).toBe(before)
   })
 })
