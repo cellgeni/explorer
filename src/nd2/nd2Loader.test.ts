@@ -40,6 +40,17 @@ describe('isNd2Url', () => {
     expect(isNd2Url('https://example.test/a/run.nd2#c=1&t=2')).toBe(true)
     expect(isNd2Url('https://example.test/a/run.nd2.json')).toBe(false)
   })
+
+  it("recognizes Zenodo's file URLs, which end in /content", () => {
+    expect(
+      isNd2Url('https://zenodo.org/api/records/5775647/files/wt-60x.nd2/content'),
+    ).toBe(true)
+    expect(isNd2Url('https://zenodo.org/api/records/1/files/a.nd2/content#p=2')).toBe(
+      true,
+    )
+    expect(isNd2Url('https://zenodo.org/api/records/1/files/a.tif/content')).toBe(false)
+    expect(isNd2Url('https://example.test/a.nd2/contents')).toBe(false)
+  })
 })
 
 describe('openNd2Image', () => {
@@ -86,11 +97,12 @@ describe('openNd2Image', () => {
       timeStep: { value: 5, unit: 'min' },
     })
     expect(loader.zStack).toBeUndefined()
-    expect(onFallback).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: 'The file holds 4 stage positions; the viewer shows position 1.',
-      }),
-    )
+    expect(loader.positions).toEqual({
+      sizeP: 4,
+      defaultPosition: 0,
+      names: ['Point 0', 'Point 1', 'Point 2', 'Point 3'],
+    })
+    expect(onFallback).not.toHaveBeenCalled()
     // The start and the end, which holds the whole small file, with a HEAD
     // for the size alongside the first read.
     expect(requests).toHaveLength(3)
@@ -145,6 +157,126 @@ describe('openNd2Image', () => {
     )
     expect(tileSamples(await later.fetchTileBytes(0, 0, 0), 16)).toEqual(
       expectedTile(40, 30, 2 * 4 + 2, 0),
+    )
+
+    const elsewhere = later.atPlane({ p: 3 })
+
+    expect(elsewhere.url).toBe(`${URL}#p=3&t=2`)
+    expect(elsewhere.positions?.defaultPosition).toBe(3)
+    expect(atPosition.atPlane({ p: 3, t: 2 })).toBe(elsewhere)
+    expect(tileSamples(await elsewhere.fetchTileBytes(0, 0, 0), 16)).toEqual(
+      expectedTile(40, 30, 2 * 4 + 3, 0),
+    )
+  })
+
+  it('opens version 2 files, whose metadata is XML', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        ...TIME_LAPSE,
+        loops: [
+          { kind: 'time', count: 3, periodMs: 300_000 },
+          { kind: 'position', count: 3, valid: [true, false, true] },
+        ],
+        xmlMetadata: true,
+        version: 'Ver2.1',
+      }),
+    )
+    const loader = await openNd2Image(`${URL}#c=1&p=1`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(loader.channels.map((channel) => channel.name)).toEqual([
+      'PhC',
+      'm-Cherry',
+      'YFP',
+    ])
+    expect(loader.units.micrometersPerPixel).toBe(0.0645)
+    expect(loader.timeSeries?.sizeT).toBe(3)
+    expect(loader.positions).toEqual({
+      sizeP: 2,
+      defaultPosition: 1,
+      names: ['Point 0', 'Point 2'],
+    })
+    expect(
+      tileSamples(await loader.atPlane({ t: 1 }).fetchTileBytes(0, 0, 0), 16),
+    ).toEqual(expectedTile(40, 30, 1 * 2 + 1, 1))
+  })
+
+  it('inflates a compressed frame once for every tile and channel', async () => {
+    const width = ND2_TILE_SIZE + 20
+    const { fetcher, requests } = nd2RangeFetcher(
+      buildNd2File({
+        width,
+        height: 3,
+        components: 2,
+        rowPadding: 4,
+        compression: 0,
+        loops: [{ kind: 'time', count: 2, periodMs: 1000 }],
+        channels: [
+          { name: 'A', color: 0xffffff },
+          { name: 'B', color: 0xffffff },
+        ],
+      }),
+    )
+    const options = { fetcher, byteRangeCache: null }
+    const first = await openNd2Image(URL, undefined, undefined, options)
+    const second = await openNd2Image(`${URL}#c=1`, undefined, undefined, options)
+    const opened = requests.length
+    const later = second.atPlane({ t: 1 })
+    const [left, right, laterRight] = await Promise.all([
+      first.fetchTileBytes(0, 0, 0),
+      second.fetchTileBytes(0, 1, 0),
+      later.fetchTileBytes(0, 1, 0),
+    ])
+
+    // One read for each frame, the whole chunk.
+    expect(requests.length - opened).toBe(2)
+    expect(tileSamples(left, 16).slice(0, 3)).toEqual([
+      defaultNd2Sample(0, 0, 0, 0),
+      defaultNd2Sample(0, 1, 0, 0),
+      defaultNd2Sample(0, 2, 0, 0),
+    ])
+    expect(tileSamples(right, 16)[ND2_TILE_SIZE * 2 + 19]).toBe(
+      defaultNd2Sample(0, width - 1, 2, 1),
+    )
+    expect(tileSamples(laterRight, 16)[0]).toBe(defaultNd2Sample(1, ND2_TILE_SIZE, 0, 1))
+  })
+
+  it('reads frames whose chunk names are not padded', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        width: 5,
+        height: 4,
+        components: 1,
+        loops: [{ kind: 'time', count: 12, periodMs: 1000 }],
+        channels: [{ name: 'Mono', color: 0xffffff }],
+        frameNameLength: 0,
+      }),
+    )
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    for (const t of [0, 9, 10, 11]) {
+      expect(
+        tileSamples(await loader.atPlane({ t }).fetchTileBytes(0, 0, 0), 16),
+      ).toEqual(expectedTile(5, 4, t, 0))
+    }
+  })
+
+  it('opens files at Zenodo /content URLs', async () => {
+    const zenodo = 'https://zenodo.org/api/records/1/files/run.nd2/content'
+    const { fetcher } = nd2RangeFetcher(buildNd2File(TIME_LAPSE))
+    const loader = await openNd2Image(`${zenodo}#p=3`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(loader.channels[1]?.sourceUrl).toBe(`${zenodo}#p=3&c=1`)
+    expect(tileSamples(await loader.fetchTileBytes(0, 0, 0), 16)).toEqual(
+      expectedTile(40, 30, 3, 0),
     )
   })
 
@@ -352,12 +484,11 @@ describe('openNd2Image', () => {
 
   it.each([
     [
-      'compressed frames',
-      { compression: 0 as const },
-      'stores its frames compressed (lossless)',
+      'frames with lossy compression',
+      { compression: 1 as const },
+      'stores its frames with lossy compression',
     ],
     ['32-bit samples', { bitsPerComponent: 32 }, '32-bit samples cannot be shown'],
-    ['version 2 XML metadata', { xmlMetadata: true }, 'format 2, XML metadata'],
   ])('refuses %s with a message', async (_label, options, message) => {
     const { fetcher } = nd2RangeFetcher(
       buildNd2File({

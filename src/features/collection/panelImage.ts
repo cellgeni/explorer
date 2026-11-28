@@ -109,6 +109,9 @@ export async function loadPanelImage(
     ...(defaults.morphologyTimePoint === undefined
       ? {}
       : { timePoint: defaults.morphologyTimePoint }),
+    ...(defaults.morphologyPosition === undefined
+      ? {}
+      : { position: defaults.morphologyPosition }),
   }
   const selection = defaults.morphologyEnabledChannelIds
   const channelDefaults = mergeMorphologyChannelDefaults(

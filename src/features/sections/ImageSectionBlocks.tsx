@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { Button, Segmented, SideBySideIcon } from '../../components/ui'
 import { opacityToPercent } from '../../rendering/layerOpacity'
 import { MorphologyChannelControls } from '../morphology/MorphologyChannelControls'
+import { MorphologyPositionControl } from '../morphology/MorphologyPositionControl'
 import { MorphologyTimePointControl } from '../morphology/MorphologyTimePointControl'
 import { MorphologyZPlaneControl } from '../morphology/MorphologyZPlaneControl'
 import { useMorphologyFrameShown } from '../morphology/morphologyFrame'
@@ -31,6 +32,23 @@ export function ImageOpacityControl({ image }: { readonly image: ImageSectionMod
         }}
       />
     </div>
+  )
+}
+
+export function ImagePositionControl({ image }: { readonly image: ImageSectionModel }) {
+  const frameShown = useMorphologyFrameShown(image.shownFrame, image.frame)
+
+  if (image.positions === undefined) {
+    return null
+  }
+
+  return (
+    <MorphologyPositionControl
+      positions={image.positions}
+      requestedPosition={image.requestedPosition}
+      frameShown={frameShown}
+      onPositionChange={image.onPositionChange}
+    />
   )
 }
 

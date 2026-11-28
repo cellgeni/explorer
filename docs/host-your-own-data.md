@@ -527,8 +527,8 @@ OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 `SubIFDs`. Stripped TIFFs open too, but they are read in bands of whole rows,
 and without a pyramid every band is read to show the whole image. QPTIFF,
 SVS, NDPI, and ND2 files can be hosted unchanged, except NDPI files over 4 GB
-and ND2 files saved with compression, which need converting to pyramidal
-OME-TIFF. OME-Zarr sources must expose
+and ND2 files saved with lossy compression (or with lossless compression and
+frames over 128 MB), which need converting to pyramidal OME-TIFF. OME-Zarr sources must expose
 OME multiscales metadata. See
 [Image-only and GeoJSON](./image-only-and-geojson.md#supported-image-urls).
 

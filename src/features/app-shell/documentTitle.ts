@@ -2,8 +2,13 @@ import { parseAnnDataSectionUrl } from '../../datasets/annDataSections'
 
 const APP_NAME = 'Spatial Omics Explorer'
 // Last path segments that say nothing about the dataset, so the folder above
-// names it instead.
-const GENERIC_SEGMENTS = new Set(['outs', 'explorer.json', 'experiment.xenium'])
+// names it instead; Zenodo's file URLs end in `content` after the file name.
+const GENERIC_SEGMENTS = new Set([
+  'outs',
+  'explorer.json',
+  'experiment.xenium',
+  'content',
+])
 
 // A short name for the loaded dataset: the manifest's name, or the last
 // meaningful part of its URL, or its host.

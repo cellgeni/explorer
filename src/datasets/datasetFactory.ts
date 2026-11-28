@@ -33,6 +33,7 @@ import { parseAnnDataSectionUrl, type AnnDataSectionRef } from './annDataSection
 import { icechunkCompanionFileUrl, isIcechunkUrl } from '../zarr/icechunkUrl'
 import { omeZarrImageRootUrl } from '../zarr/omeZarrLoader'
 import { isOmeZarrImageUrl } from '../zarr/omeZarrUrl'
+import { urlFileName } from '../data/urlFileName'
 import { isNd2Url } from '../nd2/nd2Url'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
@@ -2479,7 +2480,7 @@ export function isImageOnlyUrl(url: string): boolean {
 
 // A single image file: a TIFF (or a variant of it) or an ND2.
 function isImageFileUrl(url: string): boolean {
-  return /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi|nd2)(?:$|[?#])/i.test(url)
+  return /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi)(?:$|[?#])/i.test(url) || isNd2Url(url)
 }
 
 function imageFileKind(url: string): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' {
@@ -2528,8 +2529,7 @@ async function probeZarrMetadata(
 }
 
 function imagePathLabel(url: string): string {
-  const pathname = new URL(url).pathname
-  return pathname.split('/').filter(Boolean).at(-1) ?? 'image'
+  return urlFileName(url)
 }
 
 function segmentedOutputPathsFromProbes(

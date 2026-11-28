@@ -175,7 +175,7 @@ Enter a source in the `Dataset or image URL` field:
   or the same store zipped as one `.zarr.zip` file.
 - Image-only: direct OME-TIFF, TIFF, QPTIFF, SVS (Aperio H&E), NDPI
   (Hamamatsu), ND2 (Nikon), or OME-Zarr URL. NDPI files over 4 GB, and ND2
-  files with compressed frames, are not read.
+  files with lossy compression, are not read.
 - Icechunk: a `.icechunk` repository URL holding AnnData, SpatialData (images,
   labels, and tables), or an OME-Zarr image.
 

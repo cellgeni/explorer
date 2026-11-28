@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type {
   MorphologyImageChannel,
+  MorphologyImagePositions,
   MorphologyImageTimeSeries,
   MorphologyImageZStack,
 } from '../../data/morphologyImage'
@@ -16,8 +17,9 @@ import type { ShownMorphologyFrame } from '../morphology/morphologyFrame'
 import type { TimePointPlaybackControls } from '../morphology/MorphologyTimePointControl'
 import type { TimePointPlayback } from '../morphology/useTimePointPlayback'
 
-// The dataset image: opacity, z plane, time point, channels and custom image
-// layers (plan 15.2-A). Opacities are 0–1; the controls show percent.
+// The dataset image: opacity, stage position, z plane, time point, channels
+// and custom image layers (plan 15.2-A). Opacities are 0–1; the controls show
+// percent.
 export interface ImageSectionModel {
   readonly opacity: number
   readonly onOpacityPercentChange: (percent: number) => void
@@ -29,6 +31,9 @@ export interface ImageSectionModel {
   readonly onTimePointChange: (timePoint: number) => void
   // Play, Speed and Loop; null in the 3D view (plan 28-D11).
   readonly playback: TimePointPlaybackControls | null
+  readonly positions: MorphologyImagePositions | undefined
+  readonly requestedPosition: number | null
+  readonly onPositionChange: (position: number) => void
   // The image's plane, and the plane the canvas shows (28-D6).
   readonly frame: MorphologyCanvasFrame | undefined
   readonly shownFrame: ShownMorphologyFrame
@@ -93,6 +98,9 @@ export interface ImageSectionModelInput {
   readonly morphologyTimeSeries: MorphologyImageTimeSeries | undefined
   readonly requestedMorphologyTimePoint: number | null
   readonly selectMorphologyTimePoint: (timePoint: number) => void
+  readonly morphologyPositions: MorphologyImagePositions | undefined
+  readonly requestedMorphologyPosition: number | null
+  readonly selectMorphologyPosition: (position: number) => void
   readonly morphologyFrame: MorphologyCanvasFrame | undefined
   readonly shownMorphologyFrame: ShownMorphologyFrame
   readonly timePointPlayback: TimePointPlayback
@@ -131,6 +139,9 @@ export function useImageSectionModel({
   morphologyTimeSeries,
   requestedMorphologyTimePoint,
   selectMorphologyTimePoint,
+  morphologyPositions,
+  requestedMorphologyPosition,
+  selectMorphologyPosition,
   morphologyFrame,
   shownMorphologyFrame,
   timePointPlayback,
@@ -184,6 +195,9 @@ export function useImageSectionModel({
             appendDebugEvent(loop ? 'Time points: loop' : 'Time points: no loop')
           },
         },
+    positions: morphologyPositions,
+    requestedPosition: requestedMorphologyPosition,
+    onPositionChange: selectMorphologyPosition,
     frame: morphologyFrame,
     shownFrame: shownMorphologyFrame,
     volumeView: volumeViewAvailable

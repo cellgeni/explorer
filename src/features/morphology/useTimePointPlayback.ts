@@ -72,10 +72,12 @@ export function useTimePointPlayback({
   const timePoint = timeSeries?.timePoint
   const sizeT = timeSeries?.sizeT
   const zPlane = image?.zStack?.zPlane
+  const position = image?.positions?.position
   const frameImage = image?.url
   const framePlane = imagePlaneKey({
     ...(zPlane === undefined ? {} : { z: zPlane }),
     ...(timePoint === undefined ? {} : { t: timePoint }),
+    ...(position === undefined ? {} : { p: position }),
   })
 
   useEffect(() => {
@@ -184,11 +186,15 @@ export function useTimePointPlayback({
         break
       }
 
-      planes.push({ ...(zPlane === undefined ? {} : { z: zPlane }), t })
+      planes.push({
+        ...(zPlane === undefined ? {} : { z: zPlane }),
+        t,
+        ...(position === undefined ? {} : { p: position }),
+      })
     }
 
     return planes
-  }, [loop, playing, prefetchCount, sizeT, timePoint, zPlane])
+  }, [loop, playing, position, prefetchCount, sizeT, timePoint, zPlane])
 
   return {
     playing,

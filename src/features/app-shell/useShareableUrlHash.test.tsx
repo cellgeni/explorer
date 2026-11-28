@@ -65,6 +65,7 @@ function ShareableUrlHashProbe({
       morphologyChannelColors: undefined,
       morphologyZPlane: 6,
       morphologyTimePoint: undefined,
+      morphologyPosition: undefined,
       imageView: undefined,
       cellView: undefined,
       observationColorMode: 'transcript-count',

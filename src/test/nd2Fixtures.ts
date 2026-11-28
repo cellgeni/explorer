@@ -1,7 +1,8 @@
-// Synthetic ND2 files (version 3, uncompressed frames) for tests, written
-// as NIS-Elements lays them out: the file signature chunk, the frames, the
-// metadata chunks in the CLx Lite variant encoding, and the chunk map at the
-// end. See src/nd2/nd2Format.ts.
+// Synthetic ND2 files for tests, written as NIS-Elements lays them out: the
+// file signature chunk, the frames (uncompressed, or zlib-compressed), the
+// metadata chunks in the CLx Lite variant encoding of version 3 or the XML
+// of version 2, and the chunk map at the end. See src/nd2/nd2Format.ts.
+import { deflateSync } from 'node:zlib'
 
 export type LiteItem =
   | { readonly name: string; readonly type: 'bool'; readonly value: boolean }
@@ -119,7 +120,9 @@ export interface TestNd2Options {
   readonly metadataAfterFrame?: number
   // Leaves out the picture metadata (channel names and colours).
   readonly withoutPictureMetadata?: boolean
-  // Writes `ImageAttributes!` (version 2's XML chunk name) instead.
+  // Writes the metadata chunks in version 2's XML, under its chunk names
+  // (`ImageAttributes!`), with stage positions listed coordinate by
+  // coordinate as version 2 files list them.
   readonly xmlMetadata?: boolean
   readonly version?: string
 }
@@ -161,12 +164,36 @@ export function buildNd2File(options: TestNd2Options): Uint8Array {
   add('ND2 FILE SIGNATURE CHUNK NAME01!', signature)
 
   const metadata = () => {
-    const suffix = options.xmlMetadata === true ? '!' : 'LV!'
-    add(`ImageAttributes${suffix}`, attributesChunk(options, widthBytes, frameCount))
-    add(`ImageMetadata${suffix}`, encodeLiteItems([experimentLevel(loops)]))
+    const xml = options.xmlMetadata === true
+    const attributes = attributesItems(options, widthBytes, frameCount)
+    const experiment = experimentItems(loops, xml)
+    const picture = pictureItems(options, xml)
+
+    if (xml) {
+      add('ImageAttributes!', encodeXmlVariant('CLxListVariant', attributes))
+      add('ImageMetadata!', encodeXmlVariant('RLxExperiment', experiment))
+
+      if (options.withoutPictureMetadata !== true) {
+        add('ImageMetadataSeq|0!', encodeXmlVariant('RLxPictureMetadata', picture))
+      }
+
+      return
+    }
+
+    add(
+      'ImageAttributesLV!',
+      encodeLiteItems([{ name: 'SLxImageAttributes', type: 'level', items: attributes }]),
+    )
+    add(
+      'ImageMetadataLV!',
+      encodeLiteItems([{ name: 'SLxExperiment', type: 'level', items: experiment }]),
+    )
 
     if (options.withoutPictureMetadata !== true) {
-      add(`ImageMetadataSeq${suffix.replace('!', '|0!')}`, pictureChunk(options))
+      add(
+        'ImageMetadataSeqLV|0!',
+        encodeLiteItems([{ name: 'SLxPictureMetadata', type: 'level', items: picture }]),
+      )
     }
   }
 
@@ -198,7 +225,13 @@ export function buildNd2File(options: TestNd2Options): Uint8Array {
       }
     }
 
-    add(`ImageDataSeq|${frame.toString()}!`, pixels, options.frameNameLength ?? 4072)
+    // A compressed frame is its timestamp, then its pixels as one zlib stream.
+    const data =
+      options.compression === 0
+        ? concat([pixels.subarray(0, 8), new Uint8Array(deflateSync(pixels.subarray(8)))])
+        : pixels
+
+    add(`ImageDataSeq|${frame.toString()}!`, data, options.frameNameLength ?? 4072)
 
     if (frame === metadataAfter) {
       metadata()
@@ -222,45 +255,37 @@ export function buildNd2File(options: TestNd2Options): Uint8Array {
   return concat(parts)
 }
 
-function attributesChunk(
+function attributesItems(
   options: TestNd2Options,
   widthBytes: number,
   frameCount: number,
-): Uint8Array {
+): LiteItem[] {
   const bits = options.bitsPerComponent ?? 16
 
-  return encodeLiteItems([
-    {
-      name: 'SLxImageAttributes',
-      type: 'level',
-      items: [
-        { name: 'uiWidth', type: 'u32', value: options.width },
-        { name: 'uiWidthBytes', type: 'u32', value: widthBytes },
-        { name: 'uiHeight', type: 'u32', value: options.height },
-        { name: 'uiComp', type: 'u32', value: options.components },
-        { name: 'uiBpcInMemory', type: 'u32', value: bits },
-        { name: 'uiBpcSignificant', type: 'u32', value: options.significantBits ?? bits },
-        { name: 'uiSequenceCount', type: 'u32', value: frameCount },
-        { name: 'uiTileWidth', type: 'u32', value: options.width },
-        { name: 'uiTileHeight', type: 'u32', value: options.height },
-        { name: 'eCompression', type: 'u32', value: options.compression ?? 2 },
-        { name: 'dCompressionParam', type: 'f64', value: -1 },
-        { name: 'ePixelType', type: 'u32', value: 1 },
-        { name: 'uiVirtualComponents', type: 'u32', value: options.components },
-      ],
-    },
-  ])
+  return [
+    { name: 'uiWidth', type: 'u32', value: options.width },
+    { name: 'uiWidthBytes', type: 'u32', value: widthBytes },
+    { name: 'uiHeight', type: 'u32', value: options.height },
+    { name: 'uiComp', type: 'u32', value: options.components },
+    { name: 'uiBpcInMemory', type: 'u32', value: bits },
+    { name: 'uiBpcSignificant', type: 'u32', value: options.significantBits ?? bits },
+    { name: 'uiSequenceCount', type: 'u32', value: frameCount },
+    { name: 'uiTileWidth', type: 'u32', value: options.width },
+    { name: 'uiTileHeight', type: 'u32', value: options.height },
+    { name: 'eCompression', type: 'u32', value: options.compression ?? 2 },
+    { name: 'dCompressionParam', type: 'f64', value: -1 },
+    { name: 'ePixelType', type: 'u32', value: 1 },
+    { name: 'uiVirtualComponents', type: 'u32', value: options.components },
+  ]
 }
 
 const LOOP_TYPES = { time: 1, position: 2, z: 4, spectral: 6, 'ne-time': 8 } as const
 
 // Each loop's next level holds its inner loop, twice, as NIS-Elements writes
-// one entry per item of the outer loop's first steps.
-function experimentLevel(loops: readonly TestNd2Loop[]): LiteItem {
-  return { name: 'SLxExperiment', type: 'level', items: experimentItems(loops) }
-}
-
-function experimentItems(loops: readonly TestNd2Loop[]): LiteItem[] {
+// one entry per item of the outer loop's first steps. Version 2 files wrap a
+// loop's parameters in a list of one, and list stage positions coordinate by
+// coordinate.
+function experimentItems(loops: readonly TestNd2Loop[], xml = false): LiteItem[] {
   const [loop, ...inner] = loops
 
   if (loop === undefined) {
@@ -294,6 +319,27 @@ function experimentItems(loops: readonly TestNd2Loop[]): LiteItem[] {
         value: (loop.stepMicrometers ?? 0) * (loop.count - 1),
       },
     )
+  } else if (loop.kind === 'position' && xml) {
+    const list = (name: string, value: (index: number) => LiteItem) => ({
+      name,
+      type: 'level' as const,
+      items: Array.from({ length: loop.count }, (_value, index) => value(index)),
+    })
+    const item = (index: number) => `item_${index.toString().padStart(5, '0')}`
+
+    parameters.push(
+      list('dPosX', (index) => ({ name: item(index), type: 'f64', value: 100 + index })),
+      list('dPosY', (index) => ({
+        name: item(index),
+        type: 'f64',
+        value: -200 - index * 90,
+      })),
+      list('pPosName', (index) => ({
+        name: item(index),
+        type: 'string',
+        value: `Point ${index.toString()}`,
+      })),
+    )
   } else if (loop.kind === 'position') {
     parameters.push({
       name: 'Points',
@@ -317,10 +363,25 @@ function experimentItems(loops: readonly TestNd2Loop[]): LiteItem[] {
 
   const items: LiteItem[] = [
     { name: 'eType', type: 'u32', value: LOOP_TYPES[loop.kind] },
-    { name: 'uLoopPars', type: 'level', items: parameters },
+    {
+      name: 'uLoopPars',
+      type: 'level',
+      items: xml ? [{ name: '', type: 'level', items: parameters }] : parameters,
+    },
   ]
 
-  if (loop.kind === 'position') {
+  if (loop.kind === 'position' && xml) {
+    // Version 2 files leave the list empty when every position is valid.
+    items.push({
+      name: 'pItemValid',
+      type: 'level',
+      items: (loop.valid ?? []).map((valid, index) => ({
+        name: `_${index.toString().padStart(2, '0')}`,
+        type: 'bool' as const,
+        value: valid,
+      })),
+    })
+  } else if (loop.kind === 'position') {
     const valid = loop.valid ?? Array.from({ length: loop.count }, () => true)
     items.push({
       name: 'pItemValid',
@@ -330,51 +391,94 @@ function experimentItems(loops: readonly TestNd2Loop[]): LiteItem[] {
   }
 
   if (inner.length > 0) {
-    const entry: LiteItem = { name: '', type: 'level', items: experimentItems(inner) }
+    const entry: LiteItem = {
+      name: '',
+      type: 'level',
+      items: experimentItems(inner, xml),
+    }
     items.push({ name: 'ppNextLevelEx', type: 'level', items: [entry, entry] })
   }
 
   return items
 }
 
-function pictureChunk(options: TestNd2Options): Uint8Array {
+// Version 2 files list channels in `sPlane` rather than `sPlaneNew`.
+function pictureItems(options: TestNd2Options, xml = false): LiteItem[] {
   const channels = options.channels ?? []
   const calibration = options.micrometersPerPixel
 
-  return encodeLiteItems([
+  return [
+    { name: 'dCalibration', type: 'f64', value: calibration ?? 0 },
+    { name: 'bCalibrated', type: 'bool', value: calibration !== undefined },
     {
-      name: 'SLxPictureMetadata',
+      name: 'sPicturePlanes',
       type: 'level',
       items: [
-        { name: 'dCalibration', type: 'f64', value: calibration ?? 0 },
-        { name: 'bCalibrated', type: 'bool', value: calibration !== undefined },
+        { name: 'uiCount', type: 'u32', value: channels.length },
         {
-          name: 'sPicturePlanes',
+          name: xml ? 'sPlane' : 'sPlaneNew',
           type: 'level',
-          items: [
-            { name: 'uiCount', type: 'u32', value: channels.length },
-            {
-              name: 'sPlaneNew',
-              type: 'level',
-              items: channels.map((channel, index) => ({
-                name: `a${index.toString()}`,
-                type: 'level' as const,
-                items: [
-                  { name: 'sDescription', type: 'string' as const, value: channel.name },
-                  { name: 'uiColor', type: 'u32' as const, value: channel.color },
-                  {
-                    name: 'uiCompCount',
-                    type: 'u32' as const,
-                    value: options.components / channels.length,
-                  },
-                ],
-              })),
-            },
-          ],
+          items: channels.map((channel, index) => ({
+            name: `a${index.toString()}`,
+            type: 'level' as const,
+            items: [
+              { name: 'sDescription', type: 'string' as const, value: channel.name },
+              { name: 'uiColor', type: 'u32' as const, value: channel.color },
+              {
+                name: 'uiCompCount',
+                type: 'u32' as const,
+                value: options.components / channels.length,
+              },
+            ],
+          })),
         },
       ],
     },
-  ])
+  ]
+}
+
+const XML_RUNTYPES = {
+  bool: 'bool',
+  i32: 'lx_int32',
+  u32: 'lx_uint32',
+  u64: 'lx_uint64',
+  f64: 'double',
+  string: 'CLxStringW',
+  bytes: 'CLxByteArray',
+} as const
+
+// A version 2 metadata chunk: the items under one unnamed element of
+// `runtype`, as NIS-Elements writes them.
+export function encodeXmlVariant(
+  runtype: string,
+  items: readonly LiteItem[],
+): Uint8Array {
+  return new TextEncoder().encode(
+    `<?xml version="1.0" encoding="UTF-8"?><variant version="1.0"><no_name runtype="${runtype}">${items.map(xmlElement).join('')}</no_name></variant>`,
+  )
+}
+
+function xmlElement(item: LiteItem): string {
+  const name = item.name === '' ? 'no_name' : item.name
+
+  switch (item.type) {
+    case 'level':
+      return `<${name} runtype="CLxListVariant">${item.items.map(xmlElement).join('')}</${name}>`
+    case 'compressed':
+      throw new Error('Version 2 metadata is not compressed.')
+    case 'bytes':
+      return `<${name} runtype="CLxByteArray" value="${btoa(String.fromCharCode(...item.value))}"/>`
+    default:
+      return `<${name} runtype="${XML_RUNTYPES[item.type]}" value="${escapeXml(String(item.value))}"/>`
+  }
+}
+
+function escapeXml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
 }
 
 function chunkBytes(name: string, data: Uint8Array, nameLength: number): Uint8Array {
