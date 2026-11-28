@@ -444,6 +444,19 @@ describe('shareableState', () => {
     expect(parseShareableState('#t=2.5').morphologyTimePoint).toBeUndefined()
   })
 
+  it('round-trips the stage position and ignores invalid ones', () => {
+    const hash = formatShareableState({ morphologyTimePoint: 99, morphologyPosition: 9 })
+
+    expect(hash).toContain('p=9')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      morphologyTimePoint: 99,
+      morphologyPosition: 9,
+    })
+    expect(parseShareableState('#p=-1').morphologyPosition).toBeUndefined()
+    expect(parseShareableState('#p=x').morphologyPosition).toBeUndefined()
+  })
+
   it('keeps a compact key for rounded view state comparisons', () => {
     const state = viewStateToShareable({
       target: [1.12349, 2.56789, 0],

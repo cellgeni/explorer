@@ -71,6 +71,15 @@ describe('layer section summaries', () => {
         true,
       ),
     ).toBe('t 23 of 40')
+    expect(
+      imageSummary(
+        testImageSectionModel({
+          positions: { sizeP: 25, position: 9 },
+          timeSeries: { sizeT: 107, timePoint: 99 },
+        }),
+        true,
+      ),
+    ).toBe('position 10 of 25 · t 100 of 107')
   })
 
   it('says what colours the cells', () => {

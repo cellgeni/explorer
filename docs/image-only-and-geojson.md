@@ -51,16 +51,20 @@ NDPI saved under a `.tif` name is recognized from its NDPI tags. Files over
 `bfconvert`, or `bioformats2raw` and `raw2ometiff`). The macro image and
 other focal planes are not shown. See [NDPI](./modalities/image.md#ndpi).
 
-ND2 files from NIS-Elements (format version 3) open as they were saved, with
-their channel names, colours, and pixel size, and with `Time point` and
-`Z plane` controls for time-lapses and z-stacks. A file of several stage
-positions shows one: the first, or the one `#p=N` at the end of the URL
-names, counted from 0 (`#t=N` and `#z=N` open on a time point or plane the
-same way). Frames are read in bands of whole rows, with no pyramid, so a
-large stitched image is read whole to show it whole. Files whose frames are
-stored compressed, and files from NIS-Elements versions that wrote format 2
-(XML metadata), are not read yet; convert them to OME-TIFF, for example with
-`bfconvert`. See [ND2](./modalities/image.md#nd2).
+ND2 files from NIS-Elements (format versions 2 and 3) open as they were
+saved, with their channel names, colours, and pixel size, and with
+`Time point` and `Z plane` controls for time-lapses and z-stacks. A file of
+several stage positions shows one at a time: `Position` in the Image section
+lists them, by the names the file gives where it gives them, and the share
+link keeps the one shown. `#p=N` at the end of the URL opens on another,
+counted from 0 (`#t=N` and `#z=N` open on a time point or plane the same
+way). Zenodo's file URLs, which end in `/content`, open too. Frames are read
+in bands of whole rows, with no pyramid, so a large stitched image is read
+whole to show it whole. Frames saved with lossless compression are read and
+inflated whole, up to 128 MB a frame. Frames saved with lossy compression,
+larger compressed frames, 32-bit images, and the original JPEG 2000 ND2
+files are not read; convert them to OME-TIFF, for example with `bfconvert`.
+See [ND2](./modalities/image.md#nd2).
 
 QPTIFF files are read as they come from the scanner: the pyramid levels stored
 as top-level IFDs are used, each channel is named by its biomarker and drawn in

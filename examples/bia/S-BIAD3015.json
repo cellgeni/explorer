@@ -3,7 +3,7 @@
   "version": 1,
   "platform": "image",
   "name": "E. coli in microfluidic chambers, IPTG time-lapse (ND2)",
-  "description": "Phase-contrast and fluorescence time-lapse of two E. coli strains sharing microfluidic monolayer chambers with 1 mM IPTG, an IPTG-inducible YFP reporter and a constitutive mCherry reference: 107 time points 5 minutes apart at 25 chambers, read directly from a 23 GB Nikon ND2 file. It opens on the tenth chamber at its 100th time point; fluorescence was imaged every third time point (every 15 minutes), so Play under Time point shows mCherry and YFP on those only.",
+  "description": "Phase-contrast and fluorescence time-lapse of two E. coli strains sharing microfluidic monolayer chambers with 1 mM IPTG, an IPTG-inducible YFP reporter and a constitutive mCherry reference: 107 time points 5 minutes apart at 25 chambers, read directly from a 23 GB Nikon ND2 file. It opens on the tenth chamber at its 100th time point, and Position in the Image section shows the others; fluorescence was imaged every third time point (every 15 minutes), so Play under Time point shows mCherry and YFP on those only.",
   "source": {
     "repository": "BioImage Archive",
     "accession": "S-BIAD3015",

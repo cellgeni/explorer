@@ -74,6 +74,13 @@ export function imageSummary(image: ImageSectionModel, imageAvailable: boolean):
     parts.push(`${enabled.toLocaleString()} of ${channelCount.toLocaleString()} channels`)
   }
 
+  if (image.positions !== undefined) {
+    const position = image.requestedPosition ?? image.positions.position
+    parts.push(
+      `position ${(position + 1).toLocaleString()} of ${image.positions.sizeP.toLocaleString()}`,
+    )
+  }
+
   if (image.zStack !== undefined) {
     const plane = image.requestedZPlane ?? image.zStack.zPlane
     parts.push(

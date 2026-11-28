@@ -18,13 +18,14 @@ import {
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { isListedAsMissing } from './folderListing'
 import { likelyMissingFileError } from './hostResponses'
-import type {
-  ImagePyramidChannelInfo,
-  ImagePyramidLoader,
-  ImagePyramidOpener,
-  ImagePyramidPlane,
-  ImagePyramidTiffPlaneRef,
-  OpenImagePyramidOptions,
+import {
+  imagePlaneKey,
+  type ImagePyramidChannelInfo,
+  type ImagePyramidLoader,
+  type ImagePyramidOpener,
+  type ImagePyramidPlane,
+  type ImagePyramidTiffPlaneRef,
+  type OpenImagePyramidOptions,
 } from './imagePyramid'
 import { isAbortError } from '../utils/abort'
 
@@ -38,8 +39,12 @@ export interface MorphologyImage {
   // Set for a time series (plan 28): `channelLoaders` read
   // `timeSeries.timePoint`.
   readonly timeSeries?: MorphologyImageTimeSeries
-  // The same image with its channels at another z plane or time point; an
-  // axis left out keeps this image's. Set when the image has either.
+  // Set for an image taken at several stage positions (plan 31):
+  // `channelLoaders` read `positions.position`.
+  readonly positions?: MorphologyImagePositions
+  // The same image with its channels at another z plane, time point or stage
+  // position; an axis left out keeps this image's. Set when the image has
+  // any.
   readonly openPlane?: (
     plane: ImagePyramidPlane,
     signal?: AbortSignal,
@@ -58,6 +63,13 @@ export interface MorphologyImageTimeSeries {
   readonly timeStep?: { readonly value: number; readonly unit: string }
 }
 
+export interface MorphologyImagePositions {
+  readonly sizeP: number
+  readonly position: number
+  // Each position's name, where the image gives one.
+  readonly names?: readonly (string | undefined)[]
+}
+
 export interface MorphologyImageChannel {
   readonly info: ImagePyramidChannelInfo
   readonly loader: ImagePyramidLoader
@@ -74,6 +86,8 @@ export interface LoadMorphologyImageOptions {
   readonly zPlane?: number
   // Time point to open a time series at; the image's default by default.
   readonly timePoint?: number
+  // Stage position to open the image at; the image's default by default.
+  readonly position?: number
   // The `.zchunkstore` sidecar; the dataset manifest's by default. Null skips
   // the manifest's, for an image it does not cover.
   readonly zchunkStoreUrl?: string | null
@@ -85,6 +99,7 @@ export interface LoadCustomMorphologyLayerOptions {
   readonly signal?: AbortSignal
   readonly zPlane?: number
   readonly timePoint?: number
+  readonly position?: number
 }
 
 // Planes whose channel loaders an image keeps, so stepping back to a recent
@@ -157,6 +172,7 @@ export async function loadMorphologyImage(
       ...(zchunkStoreUrl === undefined ? {} : { zchunkStoreUrl }),
       ...(options.zPlane === undefined ? {} : { zPlane: options.zPlane }),
       ...(options.timePoint === undefined ? {} : { timePoint: options.timePoint }),
+      ...(options.position === undefined ? {} : { position: options.position }),
     })
   }
 
@@ -249,6 +265,7 @@ export async function loadCustomMorphologyLayer(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.zPlane === undefined ? {} : { zPlane: options.zPlane }),
     ...(options.timePoint === undefined ? {} : { timePoint: options.timePoint }),
+    ...(options.position === undefined ? {} : { position: options.position }),
   }
 
   try {
@@ -318,6 +335,7 @@ export async function morphologyImageFromPyramidLoader(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.zPlane === undefined ? {} : { zPlane: options.zPlane }),
     ...(options.timePoint === undefined ? {} : { timePoint: options.timePoint }),
+    ...(options.position === undefined ? {} : { position: options.position }),
   })
 }
 
@@ -341,6 +359,10 @@ export function clampMorphologyTimePoint(timePoint: number, sizeT: number): numb
   }
 
   return Math.min(Math.max(0, Math.round(timePoint)), Math.max(0, sizeT - 1))
+}
+
+export function clampMorphologyPosition(position: number, sizeP: number): number {
+  return clampMorphologyTimePoint(position, sizeP)
 }
 
 export function normalizeCustomMorphologyLayerUrl(imageUrl: string): string {
@@ -391,6 +413,7 @@ interface LoadMorphologyImageFromUrlOptions {
   readonly signal?: AbortSignal
   readonly zPlane?: number
   readonly timePoint?: number
+  readonly position?: number
 }
 
 async function loadMorphologyImageFromUrl(
@@ -410,6 +433,7 @@ async function loadMorphologyImageFromUrl(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.zPlane === undefined ? {} : { zPlane: options.zPlane }),
     ...(options.timePoint === undefined ? {} : { timePoint: options.timePoint }),
+    ...(options.position === undefined ? {} : { position: options.position }),
   })
 }
 
@@ -422,6 +446,7 @@ interface LoadMorphologyChannelLoadersOptions {
   readonly zchunkStoreUrl?: string
   readonly zPlane?: number
   readonly timePoint?: number
+  readonly position?: number
 }
 
 async function createMorphologyImage(
@@ -435,8 +460,15 @@ async function createMorphologyImage(
     loader.timeSeries !== undefined && loader.timeSeries.sizeT > 1
       ? loader.timeSeries
       : undefined
+  const positions =
+    loader.positions !== undefined && loader.positions.sizeP > 1
+      ? loader.positions
+      : undefined
 
-  if ((zStack === undefined && timeSeries === undefined) || channels.length === 0) {
+  if (
+    (zStack === undefined && timeSeries === undefined && positions === undefined) ||
+    channels.length === 0
+  ) {
     return {
       url,
       loader,
@@ -462,6 +494,7 @@ async function createMorphologyImage(
   const loadPlane = async (
     z: number | undefined,
     t: number | undefined,
+    p: number | undefined,
     signal: AbortSignal | undefined,
   ): Promise<readonly MorphologyImageChannel[]> => {
     const signalOption = signal === undefined ? {} : { signal }
@@ -478,7 +511,11 @@ async function createMorphologyImage(
       ...loaderOptions,
       ...signalOption,
     })
-    const plane = { ...(z === undefined ? {} : { z }), ...(t === undefined ? {} : { t }) }
+    const plane = {
+      ...(z === undefined ? {} : { z }),
+      ...(t === undefined ? {} : { t }),
+      ...(p === undefined ? {} : { p }),
+    }
 
     return rootChannelLoaders.map((channel) => ({
       info: channel.info,
@@ -490,6 +527,7 @@ async function createMorphologyImage(
   const openPlane = async (
     requestedZPlane: number | undefined,
     requestedTimePoint: number | undefined,
+    requestedPosition: number | undefined,
     signal?: AbortSignal,
   ): Promise<MorphologyImage> => {
     const zPlane =
@@ -508,9 +546,21 @@ async function createMorphologyImage(
             requestedTimePoint ?? timeSeries.defaultTimePoint,
             timeSeries.sizeT,
           )
-    const key = `${zPlane?.toString() ?? ''}:${timePoint?.toString() ?? ''}`
+    const position =
+      positions === undefined
+        ? undefined
+        : clampMorphologyPosition(
+            requestedPosition ?? positions.defaultPosition,
+            positions.sizeP,
+          )
+    const key = imagePlaneKey({
+      ...(zPlane === undefined ? {} : { z: zPlane }),
+      ...(timePoint === undefined ? {} : { t: timePoint }),
+      ...(position === undefined ? {} : { p: position }),
+    })
     const channelLoaders =
-      planeChannelLoaders.get(key) ?? (await loadPlane(zPlane, timePoint, signal))
+      planeChannelLoaders.get(key) ??
+      (await loadPlane(zPlane, timePoint, position, signal))
 
     planeChannelLoaders.delete(key)
     planeChannelLoaders.set(key, channelLoaders)
@@ -550,12 +600,26 @@ async function createMorphologyImage(
                 : { timeStep: timeSeries.timeStep }),
             },
           }),
+      ...(positions === undefined || position === undefined
+        ? {}
+        : {
+            positions: {
+              sizeP: positions.sizeP,
+              position,
+              ...(positions.names === undefined ? {} : { names: positions.names }),
+            },
+          }),
       openPlane: (plane, planeSignal) =>
-        openPlane(plane.z ?? zPlane, plane.t ?? timePoint, planeSignal),
+        openPlane(
+          plane.z ?? zPlane,
+          plane.t ?? timePoint,
+          plane.p ?? position,
+          planeSignal,
+        ),
     }
   }
 
-  return openPlane(options.zPlane, options.timePoint, options.signal)
+  return openPlane(options.zPlane, options.timePoint, options.position, options.signal)
 }
 
 async function loadMorphologyChannelLoaders(

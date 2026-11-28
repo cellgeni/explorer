@@ -4,24 +4,30 @@ import { imagePlaneKey, type ImagePyramidPlane } from '../../data/imagePyramid'
 import type { MorphologyImage } from '../../data/morphologyImage'
 
 // The dataset image's plane as the canvas names it (plan 28-D6), for an image
-// with z planes or time points.
+// with z planes, time points or stage positions.
 export function morphologyImageFrame(
-  image: Pick<MorphologyImage, 'url' | 'zStack' | 'timeSeries'> | null,
+  image: Pick<MorphologyImage, 'url' | 'zStack' | 'timeSeries' | 'positions'> | null,
 ): MorphologyCanvasFrame | undefined {
-  if (image === null || (image.zStack === undefined && image.timeSeries === undefined)) {
+  if (
+    image === null ||
+    (image.zStack === undefined &&
+      image.timeSeries === undefined &&
+      image.positions === undefined)
+  ) {
     return undefined
   }
 
   return { image: image.url, plane: imagePlaneKey(morphologyImagePlane(image)) }
 }
 
-// The image's z plane and time point, for an image with either.
+// The image's z plane, time point and stage position, for an image with any.
 export function morphologyImagePlane(
-  image: Pick<MorphologyImage, 'zStack' | 'timeSeries'>,
+  image: Pick<MorphologyImage, 'zStack' | 'timeSeries' | 'positions'>,
 ): ImagePyramidPlane {
   return {
     ...(image.zStack === undefined ? {} : { z: image.zStack.zPlane }),
     ...(image.timeSeries === undefined ? {} : { t: image.timeSeries.timePoint }),
+    ...(image.positions === undefined ? {} : { p: image.positions.position }),
   }
 }
 

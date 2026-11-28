@@ -361,6 +361,10 @@ switching to 3D or taking a screenshot stops it. The next time points load
 while one is shown, and played ones stay in memory, so a second loop replays
 without reading them again. A new z plane or time point replaces the old one
 whole once it has loaded, or tile by tile after 2 s on a slow connection.
+For an ND2 taken at several stage positions (a multipoint time-lapse, for
+example), `Position` picks the field of view shown, by the names the file
+gives the positions where it names them; it keeps the time point and z
+plane, and the share link keeps the position.
 Label outlines with z planes or time points (SpatialData labels, AnnData
 labels, an imported OME-Zarr mask) follow the image, and a new plane is shown
 once its outlines have loaded too; cells and tables stay the same at every

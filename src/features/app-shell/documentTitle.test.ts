@@ -42,6 +42,15 @@ describe('document title', () => {
     expect(datasetDisplayName(null, undefined)).toBeNull()
   })
 
+  it("names a Zenodo file by its name rather than the URL's /content", () => {
+    expect(
+      datasetDisplayName(
+        'https://zenodo.org/api/records/5775647/files/safranine%20wt-60x.nd2/content',
+        undefined,
+      ),
+    ).toBe('safranine wt-60x.nd2')
+  })
+
   it('names a dataset served from the root of a host by the host', () => {
     // As `npx http-server <folder>` serves it (docs/host-your-own-data.md).
     expect(datasetDisplayName('http://127.0.0.1:8080/', undefined)).toBe('127.0.0.1:8080')

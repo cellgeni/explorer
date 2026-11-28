@@ -1,10 +1,11 @@
-// Nikon ND2 images (version 3 files, frames stored uncompressed), read over
-// HTTP Range requests. Opening reads the file's start, its end (the chunk
-// map) and three metadata chunks. Each frame holds every channel, row by row,
-// with no pyramid, so the loader shows one level, in tiles cut from bands of
-// rows that the loaders of every channel share: a band is read once for all
-// of them, as a stripped TIFF's bands are (see src/tiff/strips.ts). The
-// layout is in nd2Format.ts.
+// Nikon ND2 images (version 2 and 3 files), read over HTTP Range requests.
+// Opening reads the file's start, its end (the chunk map) and three metadata
+// chunks. Each frame holds every channel, row by row, with no pyramid, so the
+// loader shows one level, in tiles cut from bands of rows that the loaders of
+// every channel share: a band is read once for all of them, as a stripped
+// TIFF's bands are (see src/tiff/strips.ts). A compressed frame is one zlib
+// stream, read and inflated whole, then shared the same way. The layout is
+// in nd2Format.ts.
 import { TIFF_COMPRESSION_NONE, type TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import {
   imagePixels,
@@ -24,6 +25,7 @@ import {
   type ImagePyramidChannelInfo,
   type ImagePyramidLoader,
   type ImagePyramidPlane,
+  type ImagePyramidPositions,
   type ImagePyramidTimeSeries,
   type ImagePyramidZStack,
 } from '../data/imagePyramid'
@@ -38,18 +40,17 @@ import { StripBandCache } from '../tiff/strips'
 import { abortable } from '../utils/abortable'
 import { isNd2Url } from './nd2Url'
 import {
-  ND2_ATTRIBUTES_CHUNK,
   ND2_CHUNK_HEADER_BYTES,
-  ND2_EXPERIMENT_CHUNK,
   ND2_FRAME_TIMESTAMP_BYTES,
-  ND2_PICTURE_METADATA_CHUNK,
+  decodeNd2Metadata,
   nd2Attributes,
   nd2ExperimentLoops,
   nd2FrameChunkOffsets,
+  nd2FrameDataStarts,
   nd2LoopCount,
+  nd2MetadataChunkNames,
   nd2PictureMetadata,
   nd2SequenceIndex,
-  nd2UnsupportedChunksMessage,
   readNd2ChunkHeader,
   readNd2ChunkMap,
   readNd2ChunkMapOffset,
@@ -58,7 +59,7 @@ import {
   type Nd2Loop,
   type Nd2PictureMetadata,
 } from './nd2Format'
-import { decodeNd2LiteVariant } from './nd2Variant'
+import { inflateNd2Zlib } from './nd2Variant'
 
 export const ND2_TILE_SIZE = 512
 export const ND2_FRAME_CACHE_NAMESPACE = 'nd2-frame'
@@ -74,6 +75,12 @@ const MAX_METADATA_CHUNK_BYTES = 64 * 1024 * 1024
 const BAND_TARGET_BYTES = 8 * 1024 * 1024
 // Bands kept in memory, for every open ND2 file together.
 const BAND_CACHE_BYTES = 256 * 1024 * 1024
+// A compressed frame is inflated whole and kept as one band, so it must fit
+// in the band cache with room for others.
+const MAX_COMPRESSED_FRAME_BYTES = BAND_CACHE_BYTES / 2
+// The first frame's header and as much of its name as tells whether the
+// names are padded.
+const FRAME_HEADER_READ_BYTES = ND2_CHUNK_HEADER_BYTES + 32
 const OPEN_FILE_LIMIT = 4
 // Loaders derived for other planes, kept by the loader they come from.
 const CACHED_PLANE_LOADERS = 8
@@ -114,8 +121,16 @@ interface Nd2File {
   readonly picture: Nd2PictureMetadata
   readonly channelCount: number
   readonly componentsPerChannel: number
-  // Where each frame's pixels start, by sequence index.
-  readonly framePixelOffsets: ReadonlyMap<number, number>
+  // Each frame's chunk, by sequence index.
+  readonly frames: ReadonlyMap<number, Nd2FrameChunk>
+}
+
+interface Nd2FrameChunk {
+  readonly offset: number
+  // Where the next chunk starts.
+  readonly end: number
+  // From the start of the chunk to its data: the timestamp, then the pixels.
+  readonly dataStart: number
 }
 
 export async function openNd2Image(
@@ -129,19 +144,6 @@ export async function openNd2Image(
     options.fetcher === undefined ? {} : { fetcher: options.fetcher },
   )
   const file = await abortable(openNd2File(selection.sourceUrl, fetcher), signal)
-  const sizeP = nd2LoopCount(file.loops, 'position')
-
-  if (sizeP > 1) {
-    const position = clampIndex(selection.p ?? 0, sizeP)
-
-    notifyFallback(onFallback, {
-      source: 'ND2 image',
-      message: `The file holds ${sizeP.toString()} stage positions; the viewer shows position ${(position + 1).toString()}.`,
-      action: `To see another, add #p=N to the image URL, with N from 0 to ${(sizeP - 1).toString()}.`,
-      coalesceKey: `nd2-positions:${selection.sourceUrl}`,
-    })
-  }
-
   if (file.picture.micrometersPerPixel === undefined) {
     notifyFallback(onFallback, {
       source: 'ND2 image',
@@ -182,6 +184,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
   readonly channels: readonly ImagePyramidChannelInfo[]
   readonly zStack?: ImagePyramidZStack
   readonly timeSeries?: ImagePyramidTimeSeries
+  readonly positions?: ImagePyramidPositions
   // Tiles are cut from bands of rows read once for many tiles.
   readonly tilesFromSharedReads = true
   private readonly options: Nd2LoaderOptions
@@ -201,6 +204,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     const { attributes } = file
     const sizeT = nd2LoopCount(file.loops, 'time')
     const sizeZ = nd2LoopCount(file.loops, 'z')
+    const sizeP = nd2LoopCount(file.loops, 'position')
 
     this.options = options
     this.root = root ?? this
@@ -209,7 +213,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     this.channelIndex = clampIndex(selection.channel ?? 0, file.channelCount)
     this.t = clampIndex(selection.t ?? 0, sizeT)
     this.z = clampIndex(selection.z ?? middlePlane(sizeZ), sizeZ)
-    this.p = clampIndex(selection.p ?? 0, nd2LoopCount(file.loops, 'position'))
+    this.p = clampIndex(selection.p ?? 0, sizeP)
     this.imageWidth = imagePixels(attributes.width)
     this.imageHeight = imagePixels(attributes.height)
     this.units = {
@@ -241,6 +245,17 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
         ...(timeStep === undefined ? {} : { timeStep }),
       }
     }
+
+    if (sizeP > 1) {
+      const positions = file.loops.find((loop) => loop.kind === 'position')?.positions
+      const names = positions?.map((position) => position.name)
+
+      this.positions = {
+        sizeP,
+        defaultPosition: this.p,
+        ...(names?.some((name) => name !== undefined) === true ? { names } : {}),
+      }
+    }
   }
 
   // Planes are derived from the loader that was opened, so its own plane maps
@@ -249,17 +264,23 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     const root = this.root
 
     if (root !== this) {
-      return root.atPlane({ z: plane.z ?? this.z, t: plane.t ?? this.t })
+      return root.atPlane({
+        z: plane.z ?? this.z,
+        t: plane.t ?? this.t,
+        p: plane.p ?? this.p,
+      })
     }
 
-    const t = clampIndex(plane.t ?? this.t, nd2LoopCount(this.file.loops, 'time'))
-    const z = clampIndex(plane.z ?? this.z, nd2LoopCount(this.file.loops, 'z'))
+    const { loops } = this.file
+    const t = clampIndex(plane.t ?? this.t, nd2LoopCount(loops, 'time'))
+    const z = clampIndex(plane.z ?? this.z, nd2LoopCount(loops, 'z'))
+    const p = clampIndex(plane.p ?? this.p, nd2LoopCount(loops, 'position'))
 
-    if (t === this.t && z === this.z) {
+    if (t === this.t && z === this.z && p === this.p) {
       return this
     }
 
-    const key = `${z.toString()}:${t.toString()}`
+    const key = `${z.toString()}:${t.toString()}:${p.toString()}`
     const known = this.planeLoaders.get(key)
 
     if (known !== undefined) {
@@ -271,9 +292,10 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     const url = withHashParameters(this.url, {
       ...(this.timeSeries === undefined ? {} : { t }),
       ...(this.zStack === undefined ? {} : { z }),
+      ...(this.positions === undefined ? {} : { p }),
     })
     const loader = new Nd2ImagePyramidLoader(
-      { ...this.options, url, selection: { ...this.options.selection, t, z } },
+      { ...this.options, url, selection: { ...this.options.selection, t, z, p } },
       root,
     )
 
@@ -399,27 +421,30 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
       height: size.height,
     }
     const frame = nd2SequenceIndex(file.loops, { t: this.t, p: this.p, z: this.z })
-    const pixelOffset = file.framePixelOffsets.get(frame)
+    const chunk = file.frames.get(frame)
     const channelPixelBytes =
       file.componentsPerChannel * (file.attributes.bitsPerComponent / 8)
     const tile = new Uint8Array(this.tileWidth * this.tileHeight * channelPixelBytes)
 
     // A frame the acquisition did not reach is blank.
-    if (pixelOffset === undefined) {
+    if (chunk === undefined) {
       return tile
     }
 
-    const layout = nd2BandLayout(file.attributes)
-    const bands = await Promise.all(
-      bandsForRows(layout, window.top, window.top + window.height).map(async (band) => ({
-        top: band * layout.bandRows,
-        bytes: await frameBands.get(
-          `${file.sourceUrl}|${file.version}|${frame.toString()}:${band.toString()}`,
-          (bandSignal) => this.readBand(pixelOffset, layout, band, bandSignal),
-          signal,
-        ),
-      })),
-    )
+    const bandKey = `${file.sourceUrl}|${file.version}|${frame.toString()}`
+    const bands =
+      file.attributes.compression === 'lossless'
+        ? [
+            {
+              top: 0,
+              bytes: await frameBands.get(
+                `${bandKey}:inflated`,
+                (frameSignal) => this.readCompressedFrame(frame, chunk, frameSignal),
+                signal,
+              ),
+            },
+          ]
+        : await this.readBands(bandKey, chunk, window, signal)
 
     cutChannelTile({
       bands,
@@ -435,6 +460,27 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     return tile
   }
 
+  private readBands(
+    bandKey: string,
+    chunk: Nd2FrameChunk,
+    window: { readonly top: number; readonly height: number },
+    signal: AbortSignal | undefined,
+  ): Promise<{ readonly top: number; readonly bytes: Uint8Array }[]> {
+    const layout = nd2BandLayout(this.file.attributes)
+    const pixelOffset = chunk.offset + chunk.dataStart + ND2_FRAME_TIMESTAMP_BYTES
+
+    return Promise.all(
+      bandsForRows(layout, window.top, window.top + window.height).map(async (band) => ({
+        top: band * layout.bandRows,
+        bytes: await frameBands.get(
+          `${bandKey}:${band.toString()}`,
+          (bandSignal) => this.readBand(pixelOffset, layout, band, bandSignal),
+          signal,
+        ),
+      })),
+    )
+  }
+
   private readBand(
     pixelOffset: number,
     layout: Nd2BandLayout,
@@ -444,8 +490,53 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     const { file } = this
     const top = band * layout.bandRows
     const bottom = Math.min(file.attributes.height, top + layout.bandRows)
-    const start = pixelOffset + top * file.attributes.widthBytes
-    const end = pixelOffset + bottom * file.attributes.widthBytes
+
+    return this.readCached(
+      pixelOffset + top * file.attributes.widthBytes,
+      pixelOffset + bottom * file.attributes.widthBytes,
+      signal,
+    )
+  }
+
+  // The whole chunk is read, since only its header gives the stream's
+  // length, and the stream after the timestamp is inflated.
+  private async readCompressedFrame(
+    frame: number,
+    chunk: Nd2FrameChunk,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    const { attributes } = this.file
+    const bytes = await this.readCached(chunk.offset, chunk.end, signal)
+    const header = readNd2ChunkHeader(bytes)
+    const dataEnd = header.dataStart + header.dataLength
+
+    if (dataEnd > bytes.byteLength) {
+      throw new Error(`The ND2 frame ${frame.toString()} is cut short.`)
+    }
+
+    const pixels = await inflateNd2Zlib(
+      bytes.subarray(header.dataStart + ND2_FRAME_TIMESTAMP_BYTES, dataEnd),
+    )
+    // Rows are padded as uncompressed frames' are; the last row's padding
+    // may be left out.
+    const expected =
+      (attributes.height - 1) * attributes.widthBytes + nd2RowPixelBytes(attributes)
+
+    if (pixels.byteLength < expected) {
+      throw new Error(
+        `The ND2 frame ${frame.toString()} inflates to ${pixels.byteLength.toString()} bytes; the image attributes give ${expected.toString()}.`,
+      )
+    }
+
+    return pixels
+  }
+
+  private readCached(
+    start: number,
+    end: number,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    const { file } = this
 
     return fetchByteRangeWithCache({
       cache: this.options.byteRangeCache,
@@ -635,19 +726,17 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
   // The map's last entry is the signature and offset at the end of the file.
   const mapChunk = await readChunk(fetcher, sourceUrl, known, mapOffset, byteLength)
   const chunks = readNd2ChunkMap(mapChunk.data)
-  const unsupported = nd2UnsupportedChunksMessage(chunks)
+  const metadataNames = nd2MetadataChunkNames(chunks)
 
-  if (unsupported !== null) {
-    throw new Error(unsupported)
+  if (metadataNames === null) {
+    throw new Error('The ND2 file has no image attributes chunk.')
   }
 
   const chunkEnds = chunkEndOffsets(chunks, mapOffset)
   const frameChunks = nd2FrameChunkOffsets(chunks)
-  // Every frame chunk's name is padded to the same length, so the first
-  // frame's header places the pixels of all of them.
-  const firstFrameOffset = frameChunks.get(0) ?? frameChunks.values().next().value
+  const [firstFrame] = [...frameChunks].sort(([a], [b]) => a - b)
 
-  if (firstFrameOffset === undefined) {
+  if (firstFrame === undefined) {
     throw new Error('The ND2 file has no image frames.')
   }
 
@@ -665,19 +754,23 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
       offset,
       chunkEnds.get(offset) ?? mapOffset,
     )
-    return decodeNd2LiteVariant(chunk.data)
+    return decodeNd2Metadata(chunk.data)
   }
+  const [firstFrameIndex, firstFrameOffset] = firstFrame
   const [attributesRecord, experimentRecord, pictureRecord, frameHeader] =
     await Promise.all([
-      metadataChunk(ND2_ATTRIBUTES_CHUNK),
-      metadataChunk(ND2_EXPERIMENT_CHUNK),
-      metadataChunk(ND2_PICTURE_METADATA_CHUNK),
+      metadataChunk(metadataNames.attributes),
+      metadataChunk(metadataNames.experiment),
+      metadataChunk(metadataNames.picture),
       readBytes(
         fetcher,
         sourceUrl,
         known,
         firstFrameOffset,
-        firstFrameOffset + ND2_CHUNK_HEADER_BYTES,
+        Math.min(
+          chunkEnds.get(firstFrameOffset) ?? mapOffset,
+          firstFrameOffset + FRAME_HEADER_READ_BYTES,
+        ),
       ).then(readNd2ChunkHeader),
     ])
 
@@ -705,19 +798,23 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
     )
   }
 
-  const pixelStart = frameHeader.dataStart + ND2_FRAME_TIMESTAMP_BYTES
-
   if (
+    attributes.compression === 'none' &&
     frameHeader.dataLength <
-    ND2_FRAME_TIMESTAMP_BYTES + attributes.height * attributes.widthBytes
+      ND2_FRAME_TIMESTAMP_BYTES + attributes.height * attributes.widthBytes
   ) {
     throw new Error('The ND2 frames are smaller than the image attributes say.')
   }
 
-  const framePixelOffsets = new Map<number, number>()
+  const dataStart = nd2FrameDataStarts(firstFrameIndex, frameHeader)
+  const frames = new Map<number, Nd2FrameChunk>()
 
   for (const [index, offset] of frameChunks) {
-    framePixelOffsets.set(index, offset + pixelStart)
+    frames.set(index, {
+      offset,
+      end: chunkEnds.get(offset) ?? mapOffset,
+      dataStart: dataStart(index),
+    })
   }
 
   return {
@@ -734,14 +831,14 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
     picture,
     channelCount,
     componentsPerChannel,
-    framePixelOffsets,
+    frames,
   }
 }
 
 function assertReadableFrames(attributes: Nd2Attributes): void {
-  if (attributes.compression !== 'none') {
+  if (attributes.compression === 'lossy') {
     throw new Error(
-      `This ND2 file stores its frames compressed (${attributes.compression}), which the viewer cannot read yet. Re-save it without compression in NIS-Elements or convert it to OME-TIFF.`,
+      'This ND2 file stores its frames with lossy compression, which the viewer cannot read. Re-save it without compression, or with lossless compression, in NIS-Elements, or convert it to OME-TIFF.',
     )
   }
 
@@ -751,12 +848,26 @@ function assertReadableFrames(attributes: Nd2Attributes): void {
     )
   }
 
-  if (
-    attributes.widthBytes <
-    (attributes.width * attributes.componentCount * attributes.bitsPerComponent) / 8
-  ) {
+  if (attributes.widthBytes < nd2RowPixelBytes(attributes)) {
     throw new Error('The ND2 rows are shorter than the image width.')
   }
+
+  const frameBytes = attributes.height * attributes.widthBytes
+
+  if (attributes.compression === 'lossless' && frameBytes > MAX_COMPRESSED_FRAME_BYTES) {
+    throw new Error(
+      `This ND2 file's frames are compressed and ${megabytes(frameBytes)} each; the viewer inflates compressed frames whole, up to ${megabytes(MAX_COMPRESSED_FRAME_BYTES)}. Re-save it without compression in NIS-Elements, or convert it to OME-TIFF.`,
+    )
+  }
+}
+
+// A row's pixels, without padding.
+function nd2RowPixelBytes(attributes: Nd2Attributes): number {
+  return (attributes.width * attributes.componentCount * attributes.bitsPerComponent) / 8
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / 1e6).toLocaleString()} MB`
 }
 
 // An acquisition stopped early stores fewer frames than its loops describe:

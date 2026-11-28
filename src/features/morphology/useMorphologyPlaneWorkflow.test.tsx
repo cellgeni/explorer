@@ -143,6 +143,35 @@ describe('useMorphologyPlaneWorkflow', () => {
     expect(api.requestedTimePoint).toBeNull()
   })
 
+  it('opens another stage position at the same z plane and time point', async () => {
+    const { openPlane, requests } = renderProbe()
+    const atPosition = (position: number): MorphologyImage => ({
+      ...stackImage(2, openPlane, 1),
+      positions: { sizeP: 4, position },
+    })
+
+    // The image with positions, at time point 1.
+    act(() => {
+      api.selectMorphologyTimePoint(1)
+    })
+    await act(async () => {
+      requests[0]?.resolve(atPosition(0))
+    })
+    act(() => {
+      api.selectMorphologyPosition(3)
+    })
+
+    expect(api.requestedPosition).toBe(3)
+    expect(requests[1]?.plane).toEqual({ z: 2, t: 1, p: 3 })
+
+    await act(async () => {
+      requests[1]?.resolve(atPosition(3))
+    })
+
+    expect(image?.positions?.position).toBe(3)
+    expect(api.requestedPosition).toBeNull()
+  })
+
   it('keeps a z plane still opening when a time point is asked for', async () => {
     const { requests } = renderProbe()
 

@@ -1493,6 +1493,9 @@ export function useDatasetLifecycle({
           ...(restoreState.morphologyTimePoint === undefined
             ? {}
             : { timePoint: restoreState.morphologyTimePoint }),
+          ...(restoreState.morphologyPosition === undefined
+            ? {}
+            : { position: restoreState.morphologyPosition }),
         }
         const restoredImageView = parseImageView(restoreState.imageView)
 

@@ -2212,6 +2212,11 @@ export function App({ dependencies }: AppProps = {}) {
     (morphologyImage === null && linkImageOpening
       ? initialShareableState.morphologyZPlane
       : undefined)
+  const shareableMorphologyPosition =
+    morphologyImage?.positions?.position ??
+    (morphologyImage === null && linkImageOpening
+      ? initialShareableState.morphologyPosition
+      : undefined)
   const magicLensIsCursorActive =
     magicLensScope === 'cursor' && magicLensActive && magicLensLoadEnabled
   const magicLensCanScan =
@@ -2838,8 +2843,10 @@ export function App({ dependencies }: AppProps = {}) {
   const {
     requestedZPlane: requestedMorphologyZPlane,
     requestedTimePoint: requestedMorphologyTimePoint,
+    requestedPosition: requestedMorphologyPosition,
     selectMorphologyZPlane,
     selectMorphologyTimePoint,
+    selectMorphologyPosition,
   } = useMorphologyPlaneWorkflow({
     callbacks: { appendDebugEvent },
     data: { morphologyImage },
@@ -4689,6 +4696,7 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyChannelColors: shareableMorphologyChannelColors,
       morphologyZPlane: shareableMorphologyZPlane,
       morphologyTimePoint: shareableMorphologyTimePoint,
+      morphologyPosition: shareableMorphologyPosition,
       imageView: shareableImageView,
       cellView: shareableCellView,
       observationColorMode,
@@ -4875,6 +4883,7 @@ export function App({ dependencies }: AppProps = {}) {
             channelCount: morphologyImage?.channelLoaders.length ?? 0,
             zPlaneCount: morphologyImage?.zStack?.sizeZ ?? 1,
             timePointCount: morphologyImage?.timeSeries?.sizeT ?? 1,
+            positionCount: morphologyImage?.positions?.sizeP ?? 1,
             imageLoading: morphologyState.status === 'loading',
             hasFlatImage: flatMorphologyImage !== null,
             imageSize: datasetImageSize(
@@ -5202,6 +5211,9 @@ export function App({ dependencies }: AppProps = {}) {
     morphologyTimeSeries: morphologyImage?.timeSeries,
     requestedMorphologyTimePoint,
     selectMorphologyTimePoint,
+    morphologyPositions: morphologyImage?.positions,
+    requestedMorphologyPosition,
+    selectMorphologyPosition,
     morphologyFrame,
     shownMorphologyFrame: volumeViewShown ? shownVolumeFrame : shownMorphologyFrame,
     timePointPlayback,

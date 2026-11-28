@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ND2_LITE_METADATA_CHUNKS,
+  ND2_XML_METADATA_CHUNKS,
+  decodeNd2Metadata,
   nd2Attributes,
   nd2ExperimentLoops,
   nd2FrameChunkOffsets,
+  nd2FrameDataStarts,
+  nd2MetadataChunkNames,
   nd2PictureMetadata,
   nd2SequenceIndex,
-  nd2UnsupportedChunksMessage,
   readNd2ChunkHeader,
   readNd2ChunkMap,
   readNd2ChunkMapOffset,
   readNd2FileVersion,
+  type Nd2MetadataChunkNames,
 } from './nd2Format'
 import { decodeNd2LiteVariant } from './nd2Variant'
-import { buildNd2File, encodeLiteItems } from '../test/nd2Fixtures'
+import { buildNd2File, encodeLiteItems, encodeXmlVariant } from '../test/nd2Fixtures'
 
 describe('ND2 container', () => {
   const file = buildNd2File({
@@ -63,13 +68,44 @@ describe('ND2 container', () => {
     }
 
     expect([...nd2FrameChunkOffsets(chunks).keys()]).toEqual([0, 1])
-    expect(nd2UnsupportedChunksMessage(chunks)).toBeNull()
+    expect(nd2MetadataChunkNames(chunks)).toBe(ND2_LITE_METADATA_CHUNKS)
   })
 
-  it('names version 2 XML metadata as unsupported', () => {
-    expect(nd2UnsupportedChunksMessage(new Map([['ImageAttributes!', 100]]))).toContain(
-      'format 2, XML metadata',
+  it('reads the Lite variant chunks where a file has them, and the XML ones otherwise', () => {
+    expect(
+      nd2MetadataChunkNames(
+        new Map([
+          ['ImageAttributes!', 100],
+          ['ImageAttributesLV!', 200],
+        ]),
+      ),
+    ).toBe(ND2_LITE_METADATA_CHUNKS)
+    expect(nd2MetadataChunkNames(new Map([['ImageAttributes!', 100]]))).toBe(
+      ND2_XML_METADATA_CHUNKS,
     )
+    expect(nd2MetadataChunkNames(new Map([['ImageDataSeq|0!', 100]]))).toBeNull()
+  })
+
+  it('places the data of padded frame chunks at one offset', () => {
+    const header = readNd2ChunkHeader(
+      file.subarray(nd2FrameChunkOffsets(chunkMap(file)).get(0)),
+    )
+    const dataStart = nd2FrameDataStarts(0, header)
+
+    expect(header.dataStart).toBe(16 + 4072)
+    expect([0, 9, 10, 12_345].map(dataStart)).toEqual([4088, 4088, 4088, 4088])
+  })
+
+  it('places the data of unpadded frame chunks after each name', () => {
+    const header = {
+      name: 'ImageDataSeq|3!',
+      dataStart: 16 + 'ImageDataSeq|3!'.length,
+      dataLength: 0,
+    }
+    const terminated = { ...header, dataStart: header.dataStart + 1 }
+
+    expect([0, 9, 10, 100].map(nd2FrameDataStarts(3, header))).toEqual([31, 31, 32, 33])
+    expect([0, 10].map(nd2FrameDataStarts(3, terminated))).toEqual([32, 33])
   })
 
   it('refuses a chunk without the ND2 magic', () => {
@@ -123,7 +159,7 @@ describe('ND2 metadata', () => {
       ],
       frames: 1,
     })
-    const record = await metadataRecord(file, 'ImageMetadataLV!')
+    const record = await metadataRecord(file, 'experiment')
     const loops = nd2ExperimentLoops(record)
 
     expect(loops.map(({ kind, count }) => ({ kind, count }))).toEqual([
@@ -149,7 +185,7 @@ describe('ND2 metadata', () => {
       frames: 1,
     })
 
-    expect(nd2ExperimentLoops(await metadataRecord(file, 'ImageMetadataLV!'))).toEqual([
+    expect(nd2ExperimentLoops(await metadataRecord(file, 'experiment'))).toEqual([
       { kind: 'time', count: 10, periodMs: 60_000 },
     ])
   })
@@ -168,9 +204,7 @@ describe('ND2 metadata', () => {
       frames: 1,
     })
 
-    expect(
-      nd2PictureMetadata(await metadataRecord(file, 'ImageMetadataSeqLV|0!')),
-    ).toEqual({
+    expect(nd2PictureMetadata(await metadataRecord(file, 'picture'))).toEqual({
       channels: [
         { name: 'PhC', color: [255, 255, 255] },
         { name: 'm-Cherry', color: [255, 0, 0] },
@@ -190,9 +224,106 @@ describe('ND2 metadata', () => {
     })
 
     expect(
-      nd2PictureMetadata(await metadataRecord(file, 'ImageMetadataSeqLV|0!'))
-        .micrometersPerPixel,
+      nd2PictureMetadata(await metadataRecord(file, 'picture')).micrometersPerPixel,
     ).toBeUndefined()
+  })
+
+  it('reads version 2 XML metadata as it reads the Lite variant', async () => {
+    const options = {
+      width: 3,
+      height: 2,
+      components: 2,
+      loops: [
+        { kind: 'ne-time', count: 6, periodMs: 5_000 },
+        { kind: 'position', count: 3, valid: [true, false, true] },
+        { kind: 'z', count: 4, stepMicrometers: 0.5 },
+      ],
+      channels: [
+        { name: 'Jonas_GFP', color: 0x00ff00 },
+        { name: 'DIC <a&b>', color: 0xffffff },
+      ],
+      micrometersPerPixel: 0.107,
+      frames: 1,
+    } as const
+    const lite = buildNd2File(options)
+    const xml = buildNd2File({ ...options, xmlMetadata: true, version: 'Ver2.1' })
+
+    expect(nd2MetadataChunkNames(chunkMap(xml))).toBe(ND2_XML_METADATA_CHUNKS)
+    expect(nd2Attributes(await metadataRecord(xml, 'attributes'))).toEqual(
+      nd2Attributes(await metadataRecord(lite, 'attributes')),
+    )
+    expect(nd2ExperimentLoops(await metadataRecord(xml, 'experiment'))).toEqual(
+      nd2ExperimentLoops(await metadataRecord(lite, 'experiment')),
+    )
+    expect(nd2PictureMetadata(await metadataRecord(xml, 'picture'))).toEqual({
+      channels: [
+        { name: 'Jonas_GFP', color: [0, 255, 0] },
+        { name: 'DIC <a&b>', color: [255, 255, 255] },
+      ],
+      micrometersPerPixel: 0.107,
+    })
+  })
+
+  it('keeps every position when the valid flags are an empty list', async () => {
+    const file = buildNd2File({
+      width: 1,
+      height: 1,
+      components: 1,
+      loops: [{ kind: 'position', count: 2 }],
+      frames: 1,
+      xmlMetadata: true,
+    })
+
+    expect(nd2ExperimentLoops(await metadataRecord(file, 'experiment'))).toEqual([
+      {
+        kind: 'position',
+        count: 2,
+        positions: [
+          { x: 100, y: -200, name: 'Point 0' },
+          { x: 101, y: -290, name: 'Point 1' },
+        ],
+      },
+    ])
+  })
+
+  it('places positions relative to the loop reference point', async () => {
+    const record = await decodeNd2Metadata(
+      encodeXmlVariant('RLxExperiment', [
+        { name: 'eType', type: 'u32', value: 2 },
+        {
+          name: 'uLoopPars',
+          type: 'level',
+          items: [
+            {
+              name: '',
+              type: 'level',
+              items: [
+                { name: 'uiCount', type: 'u32', value: 1 },
+                { name: 'bRelativeXY', type: 'bool', value: true },
+                { name: 'dReferenceX', type: 'f64', value: 1000 },
+                { name: 'dReferenceY', type: 'f64', value: -50 },
+                {
+                  name: 'Points',
+                  type: 'level',
+                  items: [
+                    {
+                      name: '',
+                      type: 'level',
+                      items: [
+                        { name: 'dPosX', type: 'f64', value: 5 },
+                        { name: 'dPosY', type: 'f64', value: 7 },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    )
+
+    expect(nd2ExperimentLoops(record)[0]?.positions).toEqual([{ x: 1005, y: -43 }])
   })
 
   it('numbers frames with the innermost loop fastest', () => {
@@ -210,19 +341,26 @@ describe('ND2 metadata', () => {
   })
 })
 
-async function metadataRecord(file: Uint8Array, name: string) {
+function chunkMap(file: Uint8Array): ReadonlyMap<string, number> {
   const mapOffset = readNd2ChunkMapOffset(file.subarray(file.byteLength - 40))
   const mapHeader = readNd2ChunkHeader(file.subarray(mapOffset))
-  const chunks = readNd2ChunkMap(
+
+  return readNd2ChunkMap(
     file.subarray(
       mapOffset + mapHeader.dataStart,
       mapOffset + mapHeader.dataStart + mapHeader.dataLength,
     ),
   )
+}
+
+// One of the file's metadata records, in whichever encoding it has.
+async function metadataRecord(file: Uint8Array, kind: keyof Nd2MetadataChunkNames) {
+  const chunks = chunkMap(file)
+  const name = nd2MetadataChunkNames(chunks)?.[kind] ?? ''
   const offset = chunks.get(name) ?? Number.NaN
   const header = readNd2ChunkHeader(file.subarray(offset))
 
-  return decodeNd2LiteVariant(
+  return decodeNd2Metadata(
     file.subarray(
       offset + header.dataStart,
       offset + header.dataStart + header.dataLength,

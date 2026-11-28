@@ -244,6 +244,15 @@ describe('datasetFacts', () => {
       datasetFacts({ ...xenium, channelCount: 3, zPlaneCount: 31, timePointCount: 40 })[3]
         ?.value,
     ).toBe('3 channels · 31 z planes · 40 time points')
+    expect(
+      datasetFacts({
+        ...xenium,
+        channelCount: 3,
+        zPlaneCount: 1,
+        timePointCount: 107,
+        positionCount: 25,
+      })[3]?.value,
+    ).toBe('3 channels · 107 time points · 25 stage positions')
   })
 
   it('says the image is loading until its channels are known', () => {

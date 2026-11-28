@@ -108,6 +108,7 @@ interface ShareableLayerHashOptions {
   readonly morphologyChannelColors: ShareableState['morphologyChannelColors']
   readonly morphologyZPlane: number | undefined
   readonly morphologyTimePoint: number | undefined
+  readonly morphologyPosition: number | undefined
   readonly imageView: string | undefined
   readonly cellView: string | undefined
   readonly measurementUnit: string
@@ -310,6 +311,7 @@ export function useShareableUrlHash({
     morphologyChannelColors,
     morphologyZPlane,
     morphologyTimePoint,
+    morphologyPosition,
     imageView,
     cellView,
     observationColorMode,
@@ -496,6 +498,7 @@ export function useShareableUrlHash({
           ...(morphologyChannelColors === undefined ? {} : { morphologyChannelColors }),
           ...(morphologyZPlane === undefined ? {} : { morphologyZPlane }),
           ...(morphologyTimePoint === undefined ? {} : { morphologyTimePoint }),
+          ...(morphologyPosition === undefined ? {} : { morphologyPosition }),
           ...(imageView === undefined ? {} : { imageView }),
           ...(cellView === undefined ? {} : { cellView }),
           transcriptOverlay: showTranscriptOverlay,
@@ -605,6 +608,7 @@ export function useShareableUrlHash({
     morphologyChannelColors,
     morphologyZPlane,
     morphologyTimePoint,
+    morphologyPosition,
     imageView,
     cellView,
     linkOpening,

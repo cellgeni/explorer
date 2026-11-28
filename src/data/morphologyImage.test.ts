@@ -18,6 +18,8 @@ import {
 import { clearOpenTiffFiles, openTiff, type TiffPyramidLoader } from '../tiff/loader'
 import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechunkFixtures'
 import { buildTiff } from '../test/tiffFixtures'
+import { openNd2Image } from '../nd2/nd2Loader'
+import { buildNd2File, nd2RangeFetcher } from '../test/nd2Fixtures'
 
 describe('morphology image loader', () => {
   it('opens an image in an Icechunk repository as OME-Zarr', async () => {
@@ -727,6 +729,53 @@ describe('morphology image loader', () => {
     expect(middleAgain?.channelLoaders).toBe(image.channelLoaders)
     await expect(image.openPlane?.({ z: 99 })).resolves.toMatchObject({
       zStack: { zPlane: 2 },
+    })
+  })
+
+  it('opens an ND2 image at another stage position, keeping its time point', async () => {
+    const imageUrl = 'https://example.test/runs/ecoli.nd2'
+    const { fetcher, requests } = nd2RangeFetcher(
+      buildNd2File({
+        width: 4,
+        height: 3,
+        components: 2,
+        loops: [
+          { kind: 'time', count: 3, periodMs: 60_000 },
+          { kind: 'position', count: 4 },
+        ],
+        channels: [
+          { name: 'PhC', color: 0xffffff },
+          { name: 'YFP', color: 0x00ff00 },
+        ],
+      }),
+    )
+    const openImage = (url: string) =>
+      openNd2Image(url, undefined, undefined, { fetcher, byteRangeCache: null })
+    const image = await morphologyImageFromPyramidLoader(
+      imageUrl,
+      await openImage(imageUrl),
+      { openImage, timePoint: 2, position: 1 },
+    )
+
+    expect(image.positions).toEqual({
+      sizeP: 4,
+      position: 1,
+      names: ['Point 0', 'Point 1', 'Point 2', 'Point 3'],
+    })
+    expect(image.timeSeries?.timePoint).toBe(2)
+
+    const opened = requests.length
+    const elsewhere = await image.openPlane?.({ p: 3 })
+
+    expect(requests).toHaveLength(opened)
+    expect(elsewhere?.positions?.position).toBe(3)
+    expect(elsewhere?.timeSeries?.timePoint).toBe(2)
+    expect(elsewhere?.channelLoaders.map((channel) => channel.loader.url)).toEqual([
+      `${imageUrl}#t=2&p=3`,
+      `${imageUrl}#c=1&t=2&p=3`,
+    ])
+    await expect(elsewhere?.openPlane?.({ p: 99 })).resolves.toMatchObject({
+      positions: { position: 3 },
     })
   })
 

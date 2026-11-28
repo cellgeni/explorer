@@ -4,8 +4,11 @@
 // of the chunk map, which lists every chunk's name and offset. Each frame (one
 // time point, stage position and z plane, with every channel) is an
 // `ImageDataSeq|N!` chunk whose data is an 8-byte timestamp and the pixels,
-// row by row, channels interleaved.
+// row by row, channels interleaved; or, compressed, the timestamp and the
+// pixels as one zlib stream. Version 3 files write their metadata in the
+// Lite variant encoding (nd2Variant.ts), version 2 files in XML (nd2Xml.ts).
 import {
+  decodeNd2LiteVariant,
   isNd2Record,
   nd2Entries,
   nd2Number,
@@ -14,6 +17,7 @@ import {
   type Nd2Record,
   type Nd2Value,
 } from './nd2Variant'
+import { decodeNd2XmlVariant, isNd2XmlMetadata } from './nd2Xml'
 
 export const ND2_CHUNK_MAGIC = 0x0abeceda
 // The first four bytes of a JPEG 2000 signature box: version 1.0 files.
@@ -26,11 +30,27 @@ export const ND2_TAIL_BYTES = 40
 // Before a frame's pixels, after the chunk's name.
 export const ND2_FRAME_TIMESTAMP_BYTES = 8
 
-export const ND2_ATTRIBUTES_CHUNK = 'ImageAttributesLV!'
-export const ND2_EXPERIMENT_CHUNK = 'ImageMetadataLV!'
-export const ND2_PICTURE_METADATA_CHUNK = 'ImageMetadataSeqLV|0!'
-const ND2_XML_ATTRIBUTES_CHUNK = 'ImageAttributes!'
 const ND2_FRAME_CHUNK_PREFIX = 'ImageDataSeq|'
+
+// The chunks that hold the image attributes, the experiment's loops, and the
+// channels and pixel size.
+export interface Nd2MetadataChunkNames {
+  readonly attributes: string
+  readonly experiment: string
+  readonly picture: string
+}
+
+export const ND2_LITE_METADATA_CHUNKS: Nd2MetadataChunkNames = {
+  attributes: 'ImageAttributesLV!',
+  experiment: 'ImageMetadataLV!',
+  picture: 'ImageMetadataSeqLV|0!',
+}
+
+export const ND2_XML_METADATA_CHUNKS: Nd2MetadataChunkNames = {
+  attributes: 'ImageAttributes!',
+  experiment: 'ImageMetadata!',
+  picture: 'ImageMetadataSeq|0!',
+}
 
 const ascii = new TextDecoder('latin1')
 
@@ -165,18 +185,50 @@ export function nd2FrameChunkOffsets(
   return frames
 }
 
-// Why a file's metadata cannot be read, before its chunks are, from the
-// chunk names alone: null when it has the version 3 chunks.
-export function nd2UnsupportedChunksMessage(
+// The metadata chunks the file has: the Lite variant ones of version 3, or
+// else the XML ones of version 2 (which some version 3 files keep as well);
+// null without an attributes chunk.
+export function nd2MetadataChunkNames(
   chunks: ReadonlyMap<string, number>,
-): string | null {
-  if (chunks.has(ND2_ATTRIBUTES_CHUNK)) {
-    return null
+): Nd2MetadataChunkNames | null {
+  for (const names of [ND2_LITE_METADATA_CHUNKS, ND2_XML_METADATA_CHUNKS]) {
+    if (chunks.has(names.attributes)) {
+      return names
+    }
   }
 
-  return chunks.has(ND2_XML_ATTRIBUTES_CHUNK)
-    ? 'This ND2 file was written by an older NIS-Elements (format 2, XML metadata), which the viewer cannot read yet. Re-save it in a current NIS-Elements or convert it to OME-TIFF.'
-    : 'The ND2 file has no image attributes chunk.'
+  return null
+}
+
+// A metadata chunk's data in either encoding.
+export async function decodeNd2Metadata(bytes: Uint8Array): Promise<Nd2Record> {
+  return isNd2XmlMetadata(bytes)
+    ? decodeNd2XmlVariant(bytes)
+    : decodeNd2LiteVariant(bytes)
+}
+
+// Where each frame chunk's data starts, from the start of the chunk, given
+// the header of one frame. Most writers pad every frame's name to one
+// length (4,072 bytes, so the pixels start 4 KiB into the chunk); some write
+// each name as it is, so the data starts later in frames with longer numbers.
+export function nd2FrameDataStarts(
+  index: number,
+  header: Nd2ChunkHeader,
+): (frame: number) => number {
+  const nameLength = header.dataStart - ND2_CHUNK_HEADER_BYTES
+  const name = frameChunkName(index)
+
+  if (header.name !== name || nameLength > name.length + 1) {
+    return () => header.dataStart
+  }
+
+  const terminator = nameLength - name.length
+
+  return (frame) => ND2_CHUNK_HEADER_BYTES + frameChunkName(frame).length + terminator
+}
+
+function frameChunkName(frame: number): string {
+  return `${ND2_FRAME_CHUNK_PREFIX}${frame.toString()}!`
 }
 
 export type Nd2Compression = 'lossless' | 'lossy' | 'none'
@@ -354,38 +406,65 @@ function optionalPeriod(period: number | undefined): { readonly periodMs?: numbe
 }
 
 // The positions the experiment visited: those flagged valid, when the loop
-// lists which are.
+// lists which are. Older files list each coordinate's values apart
+// (`dPosX`, `dPosY`, `pPosName`) rather than one entry per point.
 function stagePositions(
   parameters: Nd2Record,
   valid: Nd2Value | undefined,
 ): readonly Nd2StagePosition[] {
+  const relative = parameters.bRelativeXY === true
+  const referenceX = relative ? (nd2Number(parameters.dReferenceX) ?? 0) : 0
+  const referenceY = relative ? (nd2Number(parameters.dReferenceY) ?? 0) : 0
   const points = nd2Entries(parameters.Points).filter(isNd2Record)
   const flags = validFlags(valid)
-  const positions = points.map((point) => {
-    const name = nd2String(point.dPosName) ?? nd2String(point.pPosName)
+  const positions = (points.length > 0 ? points : separatePoints(parameters)).map(
+    (point) => {
+      const name = nd2String(point.dPosName) || nd2String(point.pPosName)
 
-    return {
-      x: nd2Number(point.dPosX) ?? 0,
-      y: nd2Number(point.dPosY) ?? 0,
-      ...(name === undefined || name === '' ? {} : { name }),
-    }
-  })
+      return {
+        x: referenceX + (nd2Number(point.dPosX) ?? 0),
+        y: referenceY + (nd2Number(point.dPosY) ?? 0),
+        ...(name === undefined || name === '' ? {} : { name }),
+      }
+    },
+  )
 
   return flags === undefined
     ? positions
     : positions.filter((_point, index) => flags[index])
 }
 
+// Points from coordinates listed apart; without them, as many unplaced
+// points as the loop counts.
+function separatePoints(parameters: Nd2Record): readonly Nd2Record[] {
+  const xs = nd2Entries(parameters.dPosX)
+  const ys = nd2Entries(parameters.dPosY)
+  const names = nd2Entries(parameters.pPosName)
+  const count = xs.length > 0 ? xs.length : (nd2Number(parameters.uiCount) ?? 0)
+
+  return Array.from({ length: count }, (_value, index) => {
+    const x = xs[index]
+    const y = ys[index]
+    const name = names[index]
+
+    return {
+      ...(x === undefined ? {} : { dPosX: x }),
+      ...(y === undefined ? {} : { dPosY: y }),
+      ...(name === undefined ? {} : { pPosName: name }),
+    }
+  })
+}
+
+// One flag per position; none when the list is missing or empty.
 function validFlags(value: Nd2Value | undefined): readonly boolean[] | undefined {
-  if (value instanceof Uint8Array) {
-    return Array.from(value, (flag) => flag !== 0)
-  }
+  const flags =
+    value instanceof Uint8Array
+      ? Array.from(value, (flag) => flag !== 0)
+      : Array.isArray(value) || isNd2Record(value)
+        ? nd2Entries(value).map((flag) => flag === true || flag === 1)
+        : []
 
-  if (Array.isArray(value)) {
-    return (value as readonly Nd2Value[]).map((flag) => flag === true || flag === 1)
-  }
-
-  return undefined
+  return flags.length === 0 ? undefined : flags
 }
 
 export interface Nd2ChannelMetadata {

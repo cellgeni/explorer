@@ -489,6 +489,7 @@ describe('spatial dataset detection', () => {
     ['QPTIFF', 'https://example.test/images/Scan1.er.qptiff'],
     ['SVS', 'https://example.test/images/CMU-1.svs'],
     ['ND2', 'https://example.test/images/ecoli_MC1.nd2'],
+    ['Zenodo ND2', 'https://zenodo.org/api/records/1/files/safranine.nd2/content'],
   ])(
     'detects a direct %s image URL without directory-style probes',
     async (_name, url) => {
@@ -512,6 +513,7 @@ describe('spatial dataset detection', () => {
     ['qptiff', 'https://example.test/images/Scan1.er.qptiff'],
     ['svs', 'https://example.test/images/CMU-1.svs'],
     ['nd2', 'https://example.test/images/ecoli_MC1.nd2#p=3'],
+    ['nd2', 'https://zenodo.org/api/records/1/files/run.nd2/content'],
   ])('labels a %s URL with its image kind', async (imageKind, url) => {
     const fetcher = fetcherForOkPaths([new URL(url).pathname])
 
@@ -531,6 +533,12 @@ describe('spatial dataset detection', () => {
     expect(isImageOnlyUrl('https://example.test/sample.svs')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.nd2')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.nd2#c=1')).toBe(true)
+    expect(isImageOnlyUrl('https://zenodo.org/api/records/1/files/a.nd2/content')).toBe(
+      true,
+    )
+    expect(isImageOnlyUrl('https://zenodo.org/api/records/1/files/a.csv/content')).toBe(
+      false,
+    )
     expect(isImageOnlyUrl('https://example.test/sample.ome.zarr')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.zarr?token=1')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample/zarr.json')).toBe(true)

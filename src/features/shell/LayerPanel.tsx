@@ -32,6 +32,7 @@ import {
   ImageBesideControl,
   ImageChannelControls,
   ImageOpacityControl,
+  ImagePositionControl,
   ImageTimePointControl,
   ImageVolumeViewControl,
   ImageZPlaneControl,
@@ -349,6 +350,7 @@ function ImageSection({
     <>
       <div className="layer-opacity-controls">
         <ImageOpacityControl image={image} />
+        <ImagePositionControl image={image} />
         <ImageZPlaneControl image={image} />
         <ImageTimePointControl image={image} />
         <ImageVolumeViewControl image={image} />

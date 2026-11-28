@@ -137,6 +137,9 @@ export interface ShareableState {
   readonly morphologyZPlane?: number
   // Zero-based time point of a time series dataset image (plan 28): `t=`.
   readonly morphologyTimePoint?: number
+  // Zero-based stage position of a dataset image taken at several (plan
+  // 31): `p=`.
+  readonly morphologyPosition?: number
   // `3d` when an OME-Zarr z-stack is shown in the 3D view: `imageView=`.
   readonly imageView?: string
   // `3d` when cells placed in 3D (a third spatial coordinate) are shown in
@@ -250,6 +253,7 @@ export function parseShareableState(hash: string): ShareableState {
   const morphologyChannelColors = parseChannelColors(params.get('channelColors'))
   const morphologyZPlane = parseNonNegativeInteger(params.get('z'))
   const morphologyTimePoint = parseNonNegativeInteger(params.get('t'))
+  const morphologyPosition = parseNonNegativeInteger(params.get('p'))
   const imageView = readString(params, 'imageView')
   const cellView = readString(params, 'cellView')
   const transcriptOverlay = parseBoolean(params.get('tx'))
@@ -508,6 +512,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (morphologyTimePoint !== undefined) {
     state.morphologyTimePoint = morphologyTimePoint
+  }
+
+  if (morphologyPosition !== undefined) {
+    state.morphologyPosition = morphologyPosition
   }
 
   if (imageView !== undefined) {
@@ -842,6 +850,13 @@ export function formatShareableState(state: ShareableState): string {
     Number.isFinite(state.morphologyTimePoint)
   ) {
     params.set('t', Math.max(0, Math.floor(state.morphologyTimePoint)).toString())
+  }
+
+  if (
+    state.morphologyPosition !== undefined &&
+    Number.isFinite(state.morphologyPosition)
+  ) {
+    params.set('p', Math.max(0, Math.floor(state.morphologyPosition)).toString())
   }
 
   setOptionalString(params, 'imageView', state.imageView)

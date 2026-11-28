@@ -32,17 +32,18 @@ const utf16 = new TextDecoder('utf-16le')
 // keeps every value, in order, as an array.
 export async function decodeNd2LiteVariant(bytes: Uint8Array): Promise<Nd2Record> {
   const items = await readItems(bytes, Number.POSITIVE_INFINITY)
-  return toRecord(items)
+  return nd2ItemsRecord(items)
 }
 
-interface Item {
+// A named value of a level, before levels become records or lists.
+export interface Nd2Item {
   readonly name: string
   readonly value: Nd2Value
 }
 
-async function readItems(bytes: Uint8Array, count: number): Promise<Item[]> {
+async function readItems(bytes: Uint8Array, count: number): Promise<Nd2Item[]> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const items: Item[] = []
+  const items: Nd2Item[] = []
   let position = 0
 
   while (items.length < count && position + 2 <= bytes.byteLength) {
@@ -52,7 +53,7 @@ async function readItems(bytes: Uint8Array, count: number): Promise<Item[]> {
     position += 2
 
     if (type === TYPE_COMPRESSED) {
-      const inflated = await inflateZlib(bytes.subarray(position + 10))
+      const inflated = await inflateNd2Zlib(bytes.subarray(position + 10))
       items.push(...(await readItems(inflated, Number.POSITIVE_INFINITY)))
       return items
     }
@@ -115,7 +116,7 @@ async function readItems(bytes: Uint8Array, count: number): Promise<Item[]> {
         const inner = await readItems(bytes.subarray(position, start + length), itemCount)
         // The offsets table that follows the level's items.
         position = start + length + itemCount * 8
-        items.push({ name: itemName, value: levelValue(inner) })
+        items.push({ name: itemName, value: nd2LevelValue(inner) })
         break
       }
       default:
@@ -139,7 +140,7 @@ async function byteArrayValue(raw: Uint8Array): Promise<Nd2Value> {
       (type >= TYPE_BOOL && type <= TYPE_LEVEL && nameLength >= 2))
   ) {
     try {
-      const record = toRecord(await readItems(raw, Number.POSITIVE_INFINITY))
+      const record = nd2ItemsRecord(await readItems(raw, Number.POSITIVE_INFINITY))
 
       if (Object.keys(record).length > 0) {
         return record
@@ -153,15 +154,15 @@ async function byteArrayValue(raw: Uint8Array): Promise<Nd2Value> {
 }
 
 // A level whose items have no names is a list.
-function levelValue(items: readonly Item[]): Nd2Value {
+export function nd2LevelValue(items: readonly Nd2Item[]): Nd2Value {
   if (items.length > 0 && items.every((item) => item.name === '')) {
     return items.map((item) => item.value)
   }
 
-  return toRecord(items)
+  return nd2ItemsRecord(items)
 }
 
-function toRecord(items: readonly Item[]): Nd2Record {
+export function nd2ItemsRecord(items: readonly Nd2Item[]): Nd2Record {
   const record: Record<string, Nd2Value> = {}
   const lists = new Map<string, Nd2Value[]>()
 
@@ -182,7 +183,8 @@ function toRecord(items: readonly Item[]): Nd2Record {
   return record
 }
 
-async function inflateZlib(bytes: Uint8Array): Promise<Uint8Array> {
+// Inflates a zlib stream, which must end where `bytes` do.
+export async function inflateNd2Zlib(bytes: Uint8Array): Promise<Uint8Array> {
   const body = new Response(bytes.slice()).body
 
   if (body === null) {
