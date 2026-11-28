@@ -77,10 +77,11 @@ Non-goals:
 
 - Vector output (SVG, PDF) of the map. A million cell outlines is not a
   file anyone can edit. See [Later](#later).
-- Collection sections side by side (`LinkedSections.tsx:268`), the
-  section stack (`SectionStackViewer.tsx:276`) and the 3D views
+- The section stack (`SectionStackViewer.tsx:276`) and the 3D views
   (`VolumeViewer.tsx:138`). Each has its own deck.gl canvas. The
-  screenshot is of the main 2D view.
+  screenshot is of the main 2D view. Collection sections side by side, and
+  the image beside itself, were added on 2026-11-28: see
+  [Panels Beside](#panels-beside-2026-11-28).
 - Loading more than the view holds. The screenshot draws the cells,
   expression and transcripts the canvas has loaded. It does not switch
   expression to `All cells` or transcripts to `Exact`; it says when the
@@ -172,6 +173,49 @@ All of D1 to D12, with these differences from the plan:
 - **End-to-end** (task I): the offline smoke test uses a 64² TIFF with one
   imported outline rather than an AnnData manifest. It compares the PNG,
   halved, with a screenshot of the frame: the mean difference was 0.09 of 255. The axe test opens the popover.
+
+## Panels Beside (2026-11-28)
+
+Requested: the screenshot to hold every dataset shown, with sections side by
+side and with the image beside itself (plan 30's panels). Built the same day,
+from the [Later](#later) item.
+
+- **Every viewer, as laid out on screen.** ViewerCore's snapshot and each
+  panel's (`LinkedSections`, `panelScreenshot.ts`, connected with
+  `ScreenshotRunner.connectPanel`) carry where they lie on the page.
+  `screenshotScene` moves them so the first row and column start at 0 and
+  rounds each to whole CSS pixels, keeping each viewer's own frame: columns,
+  2 by 2, or stacked under 860 px, as the screen has them. The 1 px lines
+  between viewers are drawn in the border colour (clear on Transparent).
+- **Each viewer drawn as the main view is.** `drawScreenshot` draws the
+  viewers in turn: a `ScreenshotImageComposer` per viewer (a panel's image
+  in its own channels, or its flat image), then its cells and outlines
+  through a Deck made for it and lost before the next viewer's, so a
+  screenshot still holds one WebGL context of its own at a time. A panel's
+  layers are built again by `linkedSectionLayers` from what it draws; it
+  samples nothing, so there is no render cap to lift.
+- **Marks.** The legend, axes and selections stay the main view's. A new
+  `Names` option, shown only with panels and on to start, draws each
+  viewer's name at its top centre as its header shows it. A panel has a
+  scale bar where its unit is known: the open dataset's own panels in the
+  main view's unit (µm or px), a section registered to it (one
+  `coordinateSystem`) in µm, as another image's pixels have a size of their
+  own. A section in another coordinate system has none: its unit is known
+  only once it is opened (a SpatialData dataset can have none), and the
+  popover says so rather than guess.
+- **The popover.** The size and the limit are the whole PNG's; µm per pixel
+  is the main view's, with "in the main view" when a panel is at another
+  zoom or unit. The read line counts every viewer's tiles. Panels still
+  loading are named in `Still loading`.
+- **Settling** waits until every viewer has kept still for 200 ms.
+- **The file.** `Description` names each viewer, with its x and y ranges
+  and µm per pixel: "Section 1: x … µm, y … µm, 0.25 µm per pixel; Section
+  2: …; 2× scale". The main view alone writes it as before.
+- **Tests.** Unit tests of the scene, the drawing order, the overlay, the
+  runner, the popover and the panel snapshot; an App test with a registered
+  section beside; a smoke test that saves the image beside itself with a
+  channel off in the panel and reads each viewer's colours and the line
+  between them back from the PNG.
 
 ## Current State
 
@@ -558,7 +602,8 @@ Answered by the user on 2026-11-24 and folded into the decisions.
 - The legend as its own SVG beside the PNG, to edit in Illustrator.
 - `Copy` to the clipboard.
 - A crop frame with a set aspect, or a size in mm.
-- Collection sections side by side, the section stack and the 3D views.
+- The section stack and the 3D views. (Sections side by side and the image
+  beside itself: [Panels Beside](#panels-beside-2026-11-28).)
 - Vector SVG of small views (outlines and points under a limit), with the
   image embedded.
 - A keyboard shortcut.

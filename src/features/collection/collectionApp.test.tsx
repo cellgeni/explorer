@@ -1044,6 +1044,62 @@ describe('App with a dataset collection', () => {
       expect((await hashAfterWrite()).has('compareLink')).toBe(false)
     })
 
+    it('takes the sections beside in a screenshot, where they lie (plan 27)', async () => {
+      // The main view 400 px wide, and the panel 1 px to its right.
+      const placed = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const x = this.closest('.linked-section') === null ? 0 : 401
+          return {
+            x,
+            y: 0,
+            left: x,
+            top: 0,
+            width: 400,
+            height: 300,
+            right: x + 400,
+            bottom: 300,
+            toJSON: () => ({}),
+          } as DOMRect
+        })
+      // A zoom offset: the panel is twice as close.
+      window.history.replaceState(
+        null,
+        '',
+        `/#xv=2&collection=${encodeURIComponent(REGISTERED.url)}&dataset=${encodeURIComponent(SECTION_1)}&compare=${encodeURIComponent(SECTION_2)}&compareLink=1%2C0%2C0%2C1`,
+      )
+
+      try {
+        render(
+          <TestApp
+            loadCollection={async () => REGISTERED}
+            detectSpatialDataset={detectSpatialDataset}
+            getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+          />,
+        )
+        await screen.findByRole('region', { name: 'Section 2' })
+        await waitFor(() => {
+          expect(deckView.linkedLayerIds?.length).toBeGreaterThan(0)
+        })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Screenshot' }))
+        const dialog = screen.getByRole('dialog', {
+          name: 'Save the spatial view as a high-resolution PNG',
+        })
+        // Both viewers and the line between them, at 2×.
+        expect(
+          await within(dialog).findByText(
+            /^1,602 × 600 px · [\d.]+ µm per pixel in the main view · /,
+          ),
+        ).toBeInTheDocument()
+        expect(within(dialog).getByRole('checkbox', { name: 'Names' })).toBeChecked()
+        // Registered to the open section, it shares its scale.
+        expect(within(dialog).queryByText(/has no scale bar/)).toBeNull()
+      } finally {
+        placed.mockRestore()
+      }
+    })
+
     it('opens a link’s panels with their links and offsets', async () => {
       window.history.replaceState(
         null,

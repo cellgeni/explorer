@@ -11,6 +11,7 @@ import {
   type ScreenshotSnapshot,
 } from './screenshotRun'
 import type { ScreenshotDeckProps } from './screenshotDeck'
+import { screenshotScene, type ScreenshotPanelSnapshot } from './screenshotScene'
 
 const ONE_PIXEL_PNG = Uint8Array.from(
   atob(
@@ -23,6 +24,7 @@ const NONE: ScreenshotInclude = {
   legend: false,
   axes: false,
   selections: false,
+  names: false,
 }
 const viewState: OverviewViewState = {
   target: [100, -50, 0],
@@ -150,6 +152,28 @@ const file = {
   software: 'Spatial Omics Explorer v1.0.0',
   source: 'https://example.test/run.h5ad',
   zPlane: 3,
+  datasetName: 'Run',
+}
+
+// A panel beside the view, 1 px to its right, with cells and no image.
+function panel(
+  overrides: Partial<ScreenshotPanelSnapshot> = {},
+): ScreenshotPanelSnapshot {
+  return {
+    ...snapshot({
+      origin: { x: 241, y: 60 },
+      image: { channels: [], flatImage: null, opacity: 1 },
+    }),
+    name: 'Beside',
+    loading: false,
+    unitsUnknown: false,
+    ...overrides,
+  }
+}
+
+// The view alone.
+function only(view: ScreenshotSnapshot = snapshot()) {
+  return screenshotScene(view, [], null)
 }
 
 describe('drawing a screenshot (plan 27, steps 2–6)', () => {
@@ -157,7 +181,7 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
     const { log, createCanvas } = fakeCanvases()
 
     await drawScreenshot(
-      snapshot(),
+      only(),
       { scale: 2, dpi: 300, include: NONE, background: 'white' },
       file,
       {
@@ -182,7 +206,7 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
     const { log, createCanvas } = fakeCanvases()
 
     const blob = await drawScreenshot(
-      snapshot(),
+      only(),
       { scale: 2, dpi: 600, include: NONE, background: 'transparent' },
       file,
       {
@@ -220,7 +244,7 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
     const progress: ScreenshotProgress[] = []
 
     await drawScreenshot(
-      snapshot(),
+      only(),
       { scale: 1, dpi: 300, include: NONE, background: 'canvas' },
       file,
       {
@@ -248,7 +272,7 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
     const { log, createCanvas } = fakeCanvases()
 
     await drawScreenshot(
-      snapshot({ layers: null }),
+      only(snapshot({ layers: null })),
       { scale: 1, dpi: 300, include: NONE, background: 'canvas' },
       file,
       {
@@ -267,7 +291,7 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
 
     await expect(
       drawScreenshot(
-        snapshot({ viewport: { width: 4000, height: 3000 } }),
+        only(snapshot({ viewport: { width: 4000, height: 3000 } })),
         { scale: 8, dpi: 300, include: NONE, background: 'canvas' },
         file,
         { signal: new AbortController().signal, createCanvas },
@@ -280,7 +304,7 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
     const controller = new AbortController()
 
     const drawing = drawScreenshot(
-      snapshot(),
+      only(),
       { scale: 1, dpi: 300, include: NONE, background: 'canvas' },
       file,
       {
@@ -299,14 +323,87 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
     expect(canvases.every((canvas) => canvas.width === 0)).toBe(true)
   })
 
+  it('draws each panel where it lies beside the main view, with lines between', async () => {
+    const { log, createCanvas } = fakeCanvases()
+    const sizes: string[] = []
+
+    await drawScreenshot(
+      screenshotScene(snapshot({ origin: { x: 40, y: 60 } }), [panel()], 'Main'),
+      { scale: 2, dpi: 300, include: NONE, background: 'canvas' },
+      file,
+      {
+        signal: new AbortController().signal,
+        createCanvas: (width, height) => {
+          sizes.push(`${width.toString()} × ${height.toString()}`)
+          return createCanvas(width, height)
+        },
+        createDeck: fakeDeck(log),
+        paint: screenshotOverlayPaint('canvas', null),
+      },
+    )
+
+    // 200 px, the 1 px line, then the panel's 200 px, at 2×.
+    expect(sizes[0]).toBe('802 × 200')
+    expect(log).toEqual([
+      'png fill #3a3934',
+      'png fill #000',
+      'png fill #000',
+      'scratch draw tile at 0,0,200,200 alpha 1',
+      'png draw scratch at 0,0,400,200 alpha 0.5',
+      'deck redraw',
+      'png draw deck at 0,0,400,200 alpha 1',
+      'deck finalize',
+      // The panel's own Deck, made once the main view's has gone.
+      'deck redraw',
+      'png draw deck at 402,0,400,200 alpha 1',
+      'deck finalize',
+    ])
+  })
+
+  it('leaves the lines between viewers clear on Transparent', async () => {
+    const { log, createCanvas } = fakeCanvases()
+
+    await drawScreenshot(
+      screenshotScene(snapshot({ origin: { x: 0, y: 0 } }), [panel()], 'Main'),
+      { scale: 1, dpi: 300, include: NONE, background: 'transparent' },
+      file,
+      {
+        signal: new AbortController().signal,
+        createCanvas,
+        createDeck: fakeDeck(log),
+        paint: screenshotOverlayPaint('transparent', null),
+      },
+    )
+
+    expect(log.some((line) => line.includes('fill'))).toBe(false)
+  })
+
+  it('names each viewer in the description, with its own extent', () => {
+    expect(
+      screenshotDescription(
+        screenshotScene(
+          snapshot({ origin: { x: 0, y: 0 } }),
+          [panel({ viewState: { ...viewState, zoom: 1 } })],
+          'Main',
+        ),
+        { scale: 2 },
+        3,
+      ),
+    ).toBe(
+      'Main: x 0 to 200 µm, y 0 to 100 µm, 0.5 µm per pixel; Beside: x 50 to 150 µm, y 25 to 75 µm, 0.25 µm per pixel; 2× scale; z plane 3',
+    )
+  })
+
   it('describes the view without its locale’s separators', () => {
     expect(
       screenshotDescription(
-        {
-          viewState: { ...viewState, target: [12_345.67, -2_000, 0], zoom: -2 },
-          unitLabel: 'units',
-        },
-        { width: 1000, height: 400 },
+        only(
+          snapshot({
+            viewState: { ...viewState, target: [12_345.67, -2_000, 0], zoom: -2 },
+            viewport: { width: 1000, height: 400 },
+            unitLabel: 'units',
+          }),
+        ),
         { scale: 4 },
         null,
       ),

@@ -10,7 +10,6 @@ import {
   SCREENSHOT_ASK_BYTES,
   SCREENSHOT_SCALES,
   screenshotChannelRead,
-  screenshotFrame,
   screenshotGrid,
   screenshotNotes,
   screenshotPixelSize,
@@ -19,8 +18,8 @@ import {
   screenshotUnitsPerPixel,
   type ScreenshotScale,
 } from './screenshotPlan'
-import type { ScreenshotSnapshot } from './screenshotRun'
 import { screenshotProgressText } from './screenshotRunner'
+import { sceneMainView, type ScreenshotScene } from './screenshotScene'
 
 const BACKGROUNDS: readonly {
   readonly value: ScreenshotBackground
@@ -54,6 +53,12 @@ const INCLUDE: readonly {
     title: 'Draw the outlines of the saved and active selections',
   },
 ]
+// With panels beside the main view.
+const NAMES_OPTION = {
+  key: 'names',
+  label: 'Names',
+  title: 'Draw each viewer’s name at its top, as its header shows it',
+} as const
 // The Screenshot popover's form (ScreenshotButton.tsx), mounted while the
 // popover is open, so the view is read when it opens.
 export function ScreenshotPanel({
@@ -81,15 +86,24 @@ export function ScreenshotPanel({
     )
   }
 
-  const frame = screenshotFrame(preview.viewport)
+  const { frame } = preview
+  const main = sceneMainView(preview).snapshot
+  const withPanels = preview.views.length > 1
   const size = screenshotPixelSize(frame, scale)
   const running = state.status === 'running'
   const notes = screenshotNotes({
-    cells: preview.cells,
+    cells: main.cells,
     expressionSampled: screenshot.expressionSampled,
     transcriptsAsDensity: screenshot.transcriptsAsDensity,
-    loadingLabels: screenshot.loadingLabels,
+    loadingLabels: [...screenshot.loadingLabels, ...preview.loadingNames],
+    unscaledNames: include.scaleBar ? preview.unscaledNames : [],
   })
+  // Panels at another zoom, or in another unit, have pixels of another size.
+  const otherPixelSize = preview.views.some(
+    ({ snapshot }) =>
+      snapshot.viewState.zoom !== main.viewState.zoom ||
+      snapshot.unitLabel !== main.unitLabel,
+  )
   const needsAsk = read.bytes !== null && read.bytes > SCREENSHOT_ASK_BYTES
   const save = () => {
     if (needsAsk && !askingToRead) {
@@ -129,8 +143,8 @@ export function ScreenshotPanel({
       </div>
       <p className="shell-screenshot-size">
         {`${size.width.toLocaleString()} × ${size.height.toLocaleString()} px · ${formatUnitsPerPixel(
-          screenshotUnitsPerPixel(preview.viewState.zoom, scale),
-        )} ${preview.unitLabel} per pixel · ${screenshotPrintSize(size, dpi)}`}
+          screenshotUnitsPerPixel(main.viewState.zoom, scale),
+        )} ${main.unitLabel} per pixel${otherPixelSize ? ' in the main view' : ''} · ${screenshotPrintSize(size, dpi)}`}
       </p>
       <NumberField
         title="Dots per inch, written into the PNG; the pixels stay the same"
@@ -147,7 +161,7 @@ export function ScreenshotPanel({
       />
       <fieldset className="shell-screenshot-include" disabled={running}>
         <legend className="ui-field-label">Include</legend>
-        {INCLUDE.map((option) => (
+        {(withPanels ? [...INCLUDE, NAMES_OPTION] : INCLUDE).map((option) => (
           <Checkbox
             key={option.key}
             title={option.title}
@@ -280,8 +294,7 @@ function ScreenshotStatus({
 }
 
 // D3: 2× to start, or the largest scale under the size limit below it.
-function largestScaleWithin(preview: ScreenshotSnapshot): ScreenshotScale {
-  const frame = screenshotFrame(preview.viewport)
+function largestScaleWithin({ frame }: ScreenshotScene): ScreenshotScale {
   const fits = SCREENSHOT_SCALES.filter(
     (scale) =>
       scale <= DEFAULT_SCREENSHOT_SCALE &&
@@ -297,30 +310,16 @@ interface ImageReadEstimate {
   readonly bytes: number | null
 }
 
-// D4: the tiles the screenshot reads at a scale, and their size from the
-// TIFF tile index where there is one.
+// D4: the tiles the screenshot reads at a scale, over every viewer, and
+// their size from the TIFF tile index where there is one.
 function useImageReadEstimate(
-  preview: ScreenshotSnapshot | null,
+  preview: ScreenshotScene | null,
   scale: ScreenshotScale,
 ): ImageReadEstimate {
-  const channels = preview?.image.channels ?? []
-  const reads =
-    preview === null
-      ? []
-      : channels.map((channel) => {
-          const frame = screenshotFrame(preview.viewport)
-          return {
-            loader: channel.loader,
-            read: screenshotChannelRead(
-              channel.loader,
-              preview.viewState,
-              frame,
-              screenshotGrid(frame, scale),
-              scale,
-            ),
-          }
-        })
-  const tiles = reads.reduce((count, { read }) => count + read.reads, 0)
+  const tiles = imageReads(preview, scale).reduce(
+    (count, { read }) => count + read.reads,
+    0,
+  )
   const [bytes, setBytes] = useState<{
     readonly scale: ScreenshotScale
     readonly bytes: number | null
@@ -329,26 +328,13 @@ function useImageReadEstimate(
   useEffect(() => {
     if (preview === null) return
     const controller = new AbortController()
-    const frame = screenshotFrame(preview.viewport)
-    const grid = screenshotGrid(frame, scale)
 
     void Promise.all(
-      preview.image.channels.map((channel) => {
-        const read = screenshotChannelRead(
-          channel.loader,
-          preview.viewState,
-          frame,
-          grid,
-          scale,
-        )
-        return (
-          channel.loader.tileReadBytes?.(
-            read.level,
-            read.frameTiles,
-            controller.signal,
-          ) ?? Promise.resolve(null)
-        )
-      }),
+      imageReads(preview, scale).map(
+        ({ loader, read }) =>
+          loader.tileReadBytes?.(read.level, read.frameTiles, controller.signal) ??
+          Promise.resolve(null),
+      ),
     ).then(
       (sizes) => {
         if (controller.signal.aborted) return
@@ -371,4 +357,15 @@ function useImageReadEstimate(
   }, [preview, scale])
 
   return { tiles, bytes: bytes?.scale === scale ? bytes.bytes : null }
+}
+
+// Each channel's read in each viewer.
+function imageReads(preview: ScreenshotScene | null, scale: ScreenshotScale) {
+  return (preview?.views ?? []).flatMap(({ snapshot, frame }) => {
+    const grid = screenshotGrid(frame, scale)
+    return snapshot.image.channels.map((channel) => ({
+      loader: channel.loader,
+      read: screenshotChannelRead(channel.loader, snapshot.viewState, frame, grid, scale),
+    }))
+  })
 }

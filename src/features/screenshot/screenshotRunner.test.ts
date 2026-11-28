@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ScreenshotImageError } from './screenshotImage'
 import type { ScreenshotInclude } from './screenshotOverlay'
 import type { ScreenshotSnapshot } from './screenshotRun'
+import type { ScreenshotPanelSnapshot } from './screenshotScene'
 import {
   SCREENSHOT_SETTLE_MS,
   ScreenshotRunner,
@@ -15,6 +16,7 @@ const include: ScreenshotInclude = {
   legend: true,
   axes: false,
   selections: true,
+  names: true,
 }
 const options = { scale: 2 as const, dpi: 300, include, background: 'canvas' as const }
 const file = {
@@ -22,10 +24,12 @@ const file = {
   software: 'Spatial Omics Explorer',
   source: null,
   zPlane: null,
+  datasetName: 'Section 1',
 }
 
 function snapshot(viewChangedAt = -1000): ScreenshotSnapshot {
   return {
+    origin: { x: 0, y: 0 },
     viewState: { target: [0, 0, 0], zoom: 0, minZoom: -10, maxZoom: 10 },
     viewport: { width: 100, height: 100 },
     image: { channels: [], flatImage: null, opacity: 1 },
@@ -35,6 +39,16 @@ function snapshot(viewChangedAt = -1000): ScreenshotSnapshot {
     unitLabel: 'µm',
     maxConcurrentTileRequests: 4,
     viewChangedAt,
+  }
+}
+
+function panel(name: string, x: number, viewChangedAt = -1000): ScreenshotPanelSnapshot {
+  return {
+    ...snapshot(viewChangedAt),
+    origin: { x, y: 0 },
+    name,
+    loading: false,
+    unitsUnknown: false,
   }
 }
 
@@ -74,9 +88,70 @@ describe('screenshot runner (plan 27, task G)', () => {
       })
     })
 
-    expect(draw).toHaveBeenCalledWith(view, options, file, expect.anything())
+    expect(draw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        frame: { width: 100, height: 100 },
+        views: [{ snapshot: view, name: null, x: 0, y: 0, frame: view.viewport }],
+      }),
+      options,
+      file,
+      expect.anything(),
+    )
     expect(save).toHaveBeenCalledWith('run-screenshot.png', blob)
     expect(seen[0]).toEqual({ status: 'running', progress: null })
+  })
+
+  it('draws the panels beside the view, named, until they disconnect', async () => {
+    const draw = vi.fn().mockResolvedValue(new Blob())
+    const runner = new ScreenshotRunner({ draw, save: vi.fn(), now: () => 0 })
+    runner.connect(() => snapshot())
+    // Connected out of order: the scene reads left to right.
+    runner.connectPanel(() => panel('Section 3', 202))
+    const disconnect = runner.connectPanel(() => panel('Section 2', 101))
+    runner.connectPanel(() => null)
+
+    expect(runner.preview()?.views.map((view) => [view.name, view.x])).toEqual([
+      [null, 0],
+      ['Section 2', 101],
+      ['Section 3', 202],
+    ])
+
+    runner.start(options, file)
+    await vi.waitFor(() => {
+      expect(draw).toHaveBeenCalledOnce()
+    })
+    expect(draw.mock.calls[0]?.[0]).toMatchObject({
+      frame: { width: 302, height: 100 },
+      views: [{ name: 'Section 1' }, { name: 'Section 2' }, { name: 'Section 3' }],
+    })
+
+    disconnect()
+    expect(runner.preview()?.views).toHaveLength(2)
+  })
+
+  it('waits for every panel to keep still too', async () => {
+    let now = 300
+    const sleeps: number[] = []
+    const draw = vi.fn().mockResolvedValue(new Blob())
+    const runner = new ScreenshotRunner({
+      draw,
+      save: vi.fn(),
+      now: () => now,
+      sleep: (ms) => {
+        sleeps.push(ms)
+        now += ms
+        return Promise.resolve()
+      },
+    })
+    runner.connect(() => snapshot(0))
+    runner.connectPanel(() => panel('Unlinked', 101, 250))
+
+    runner.start(options, file)
+    await vi.waitFor(() => {
+      expect(draw).toHaveBeenCalled()
+    })
+
+    expect(sleeps).toEqual([SCREENSHOT_SETTLE_MS - 50])
   })
 
   it('takes one at a time (D12)', async () => {

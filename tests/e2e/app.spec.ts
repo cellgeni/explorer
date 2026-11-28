@@ -2503,6 +2503,130 @@ test('shows an OME-Zarr image beside itself, with channels and a link of its own
   await expect.poll(() => linkValue(page, 'compareLink')).toBeNull()
 })
 
+// Plan 27 with plan 30's panels: the screenshot holds the image beside
+// itself too, where it lies, in the panel's own channels.
+test('saves a screenshot of the image beside itself, each viewer in its own channels @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await routeRangeFiles(
+    page,
+    '/beside-screenshot',
+    omeZarr2dFiles('a.ome.zarr', [
+      { label: 'nuclei', color: 'FF0000' },
+      { label: 'membrane', color: '00FF00' },
+    ]),
+  )
+  const image = new URL('/beside-screenshot/a.ome.zarr', baseURL).toString()
+  await page.goto(`/#dataset=${encodeURIComponent(image)}`)
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Image · 2 channels' }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  // The panel shows nuclei alone; the main view both channels.
+  const section = await openControls(page, 'image')
+  await section.getByRole('button', { name: 'Show beside' }).click()
+  const panel = page.getByRole('region', { name: /, beside$/ })
+  await panel.getByRole('button', { name: /^Channels of / }).click()
+  await panel
+    .getByRole('dialog', { name: /^Image of / })
+    .getByRole('checkbox', { name: 'membrane' })
+    .uncheck()
+  await page.keyboard.press('Escape')
+  await expect
+    .poll(async () => {
+      const [red = 0, green = -1] = await meanCanvasColour(
+        panel.locator('canvas.morphology-canvas'),
+      )
+      return red > 20 && green === 0
+    })
+    .toBe(true)
+  // The views keep still.
+  await page.waitForTimeout(1_000)
+  const main = await page
+    .locator('.viewer-main-tile')
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  const beside = await panel.boundingBox()
+  if (main === null || beside === null) throw new Error('A viewer has no box.')
+
+  await page.getByRole('button', { name: 'Screenshot' }).click()
+  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  await dialog.getByRole('button', { name: '1×' }).click()
+  for (const mark of ['Scale bar', 'Legend', 'Axes', 'Selections', 'Names']) {
+    await dialog.getByRole('checkbox', { name: mark }).uncheck()
+  }
+  const downloading = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Save PNG' }).click()
+  const png = await readFile(await (await downloading).path())
+
+  // The main view, the 1 px line, then the panel.
+  const panelX = Math.round(beside.x - main.x)
+  const chunks = pngChunks(png)
+  expect([chunks[0]?.data.readUInt32BE(0), chunks[0]?.data.readUInt32BE(4)]).toEqual([
+    panelX + Math.round(beside.width),
+    Math.round(main.height),
+  ])
+  const description = chunks
+    .filter((chunk) => chunk.type === 'tEXt')
+    .map((chunk) => chunk.data.toString('latin1'))
+    .find((text) => text.startsWith('Description\0'))
+  expect(description).toMatch(/, beside: x .* per pixel; 1× scale$/)
+
+  // Each viewer's middle in its own channels: red and green in the main
+  // view, red alone in the panel.
+  const colours = await page.evaluate(
+    async ({ pngBase64, split }) => {
+      const bitmap = await createImageBitmap(
+        new Blob([Uint8Array.from(atob(pngBase64), (char) => char.charCodeAt(0))]),
+      )
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const context = canvas.getContext('2d')
+      if (context === null) throw new Error('No 2D canvas.')
+      context.drawImage(bitmap, 0, 0)
+      const mean = (x: number, width: number) => {
+        const { data } = context.getImageData(
+          Math.floor(x + width * 0.4),
+          Math.floor(bitmap.height * 0.4),
+          Math.floor(width * 0.2),
+          Math.floor(bitmap.height * 0.2),
+        )
+        const sums = [0, 0, 0]
+        for (let index = 0; index < data.length; index += 4) {
+          sums[0] += data[index] ?? 0
+          sums[1] += data[index + 1] ?? 0
+          sums[2] += data[index + 2] ?? 0
+        }
+        return sums.map((sum) => sum / (data.length / 4))
+      }
+      return {
+        main: mean(0, split - 1),
+        panel: mean(split, bitmap.width - split),
+        line: [
+          ...context.getImageData(split - 1, Math.floor(bitmap.height / 2), 1, 1).data,
+        ],
+      }
+    },
+    { pngBase64: png.toString('base64'), split: panelX },
+  )
+  const [mainRed = 0, mainGreen = 0] = colours.main
+  const [panelRed = 0, panelGreen = -1] = colours.panel
+  expect({ mainRed: mainRed > 20, mainGreen: mainGreen > 20 }).toEqual({
+    mainRed: true,
+    mainGreen: true,
+  })
+  expect({ panelRed: panelRed > 20, panelGreen }).toEqual({
+    panelRed: true,
+    panelGreen: 0,
+  })
+  // The line between them in the border colour, as on screen.
+  expect(colours.line.slice(0, 3)).toEqual([0x3a, 0x39, 0x34])
+})
+
 test('shows a collection section’s image beside the open one without opening it @smoke', async ({
   baseURL,
   page,

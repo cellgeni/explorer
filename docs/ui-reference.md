@@ -364,8 +364,10 @@ limit back, and a field left empty keeps it.
 ### Screenshot
 
 `Screenshot` (`ScreenshotButton`, `src/features/screenshot/`, plan 27) saves
-the main 2D view as a PNG for a figure. It is off until a dataset is open,
-and says so when the view has not drawn yet. Its popover:
+the main 2D view as a PNG for a figure, with the panels beside it when
+there are any (sections side by side, or the image `Show beside` itself).
+It is off until a dataset is open, and says so when the view has not drawn
+yet. Its popover:
 
 | Control      | Type                                   | Default                                                      | Notes                                                                                                   |
 | ------------ | -------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
@@ -373,6 +375,7 @@ and says so when the view has not drawn yet. Its popover:
 | Size line    | Text                                   |                                                              | "3,000 × 1,800 px · 0.25 µm per pixel · 254 × 152 mm at 300 dpi"                                        |
 | `DPI`        | Number, 30–2400                        | 300                                                          | Written into the PNG; changes only the mm figure, not the pixels                                        |
 | `Include`    | Checkboxes                             | `Scale bar`, `Legend`, `Axes` from Settings; `Selections` on | The scale bar bottom right, the legend bottom left, the rulers, and the saved and active selections     |
+| `Names`      | Checkbox, with panels beside           | On                                                           | Each viewer's name at its top centre, as its header shows it, without the header's buttons              |
 | `Background` | Segmented Canvas / White / Transparent | Canvas                                                       | On White the scale bar's and legend's boxes turn white with dark text                                   |
 | Read line    | Text                                   |                                                              | "Reads 480 image tiles (96 MB)": the tiles at the PNG's scale, and their size where the TIFF index says |
 | Notes        | List                                   |                                                              | What the view holds that the PNG shows differently, or still loads; see below                           |
@@ -405,11 +408,26 @@ resized or read):
   crosshair, the readouts, tool hints, a shape or measurement being drawn,
   the minimap and the zoom buttons are left out.
 
+With panels beside the main view, the PNG holds every viewer where it lies
+on screen (side by side, 2 by 2, or stacked on a narrow screen), with the
+1 px lines between them in the border colour (clear on Transparent). Each
+panel is drawn as the main view is, from what it shows: its image at the
+PNG's density in its own channels, its cells and outlines, and its name.
+The legend, axes and selections stay the main view's. A panel has a scale
+bar of its own where its unit is known: the open dataset's own panels in
+the main view's unit, a section registered to it in µm. A section in
+another coordinate system has none, and a note says its unit is known once
+it is opened. The size line is the whole PNG's, its µm per pixel the main
+view's ("in the main view" when a panel is at another zoom); the read line
+counts every viewer's tiles; a panel still loading is named in the notes.
+The views are taken once every viewer has kept still for 200 ms.
+
 The file is `{dataset}-screenshot.png`, named as plot exports are. It records
 its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release and
 commit), `Source` (the dataset address without a presigned URL's
 signature), `Description` (the view's x and y ranges, µm per pixel, the
-scale and, for a z-stack, the plane) and `Creation Time` (UTC, ISO 8601).
+scale and, for a z-stack, the plane; with panels, each viewer's ranges and
+µm per pixel after its name) and `Creation Time` (UTC, ISO 8601).
 
 ## Layer Panel
 

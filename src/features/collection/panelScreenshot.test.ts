@@ -1,0 +1,91 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import {
+  panelScreenshotSnapshot,
+  panelScreenshotUnits,
+  type PanelScreenshotInput,
+  type ScreenshotUnits,
+} from './panelScreenshot'
+
+const units: ScreenshotUnits = { unit: 'px', micrometersPerPixel: 0.5, label: 'µm' }
+const screenshot = { units, coordinateSystem: 'serial' }
+const loader = { url: 'https://example.test/b.ome.zarr' } as ImagePyramidLoader
+
+function input(overrides: Partial<PanelScreenshotInput> = {}): PanelScreenshotInput {
+  return {
+    name: 'Section 2',
+    origin: { x: 640.5, y: 48 },
+    viewport: { width: 639.5, height: 800 },
+    viewState: { target: [100, -50, 0], zoom: 1, minZoom: -10, maxZoom: 10 },
+    image: {
+      loader,
+      channels: [
+        { id: 'dapi', loader, enabled: true, color: [0, 0, 255] },
+        { id: 'cd3', loader, enabled: false, color: [255, 0, 0] },
+      ],
+      flatImage: null,
+    },
+    layers: vi.fn(() => []),
+    units: { ...units, unit: 'um' },
+    loading: false,
+    maxConcurrentTileRequests: 4,
+    viewChangedAt: 7,
+    ...overrides,
+  }
+}
+
+describe('panels in a screenshot', () => {
+  it('gives the open dataset’s own panels the main view’s units', () => {
+    expect(panelScreenshotUnits(screenshot, {}, true)).toBe(units)
+  })
+
+  it('measures a registered section in µm, its image pixels being its own', () => {
+    expect(
+      panelScreenshotUnits(screenshot, { coordinateSystem: 'serial' }, false),
+    ).toEqual({ unit: 'um', micrometersPerPixel: 0.5, label: 'µm' })
+  })
+
+  it('knows no unit for a section in another coordinate system, or none', () => {
+    expect(panelScreenshotUnits(screenshot, { coordinateSystem: 'other' }, false)).toBe(
+      null,
+    )
+    expect(panelScreenshotUnits(screenshot, {}, false)).toBe(null)
+    expect(panelScreenshotUnits({ units, coordinateSystem: null }, {}, false)).toBeNull()
+  })
+
+  it('draws the panel’s shown channels, its cells and a scale bar', () => {
+    const snapshot = panelScreenshotSnapshot(input())
+
+    expect(snapshot).toMatchObject({
+      name: 'Section 2',
+      origin: { x: 640.5, y: 48 },
+      viewport: { width: 640, height: 800 },
+      unitsUnknown: false,
+      unitLabel: 'µm',
+      cells: null,
+      viewChangedAt: 7,
+    })
+    expect(snapshot.image.channels.map((channel) => channel.id)).toEqual(['dapi'])
+    expect(snapshot.layers).not.toBeNull()
+    expect(snapshot.overlays.scaleBar?.label).toMatch(/ µm$/)
+    expect(snapshot.overlays).toMatchObject({ axes: null, legend: [], selections: [] })
+  })
+
+  it('has no scale bar where its unit is not known', () => {
+    const snapshot = panelScreenshotSnapshot(input({ units: null }))
+
+    expect(snapshot.overlays.scaleBar).toBeNull()
+    expect(snapshot.unitsUnknown).toBe(true)
+    expect(snapshot.unitLabel).toBe('units')
+  })
+
+  it('draws nothing but its place before it has a view', () => {
+    const snapshot = panelScreenshotSnapshot(input({ viewState: null, loading: true }))
+
+    expect(snapshot.image).toEqual({ channels: [], flatImage: null, opacity: 1 })
+    expect(snapshot.layers).toBeNull()
+    expect(snapshot.overlays.scaleBar).toBeNull()
+    expect(snapshot.loading).toBe(true)
+    expect(snapshot.viewport).toEqual({ width: 640, height: 800 })
+  })
+})

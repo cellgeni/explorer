@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -91,6 +92,12 @@ import {
   type ShownPanel,
 } from './linkedSectionsModel'
 import type { PanelBoundaryLoaders, PanelSize } from './panelBoundaries'
+import {
+  panelScreenshotSnapshot,
+  panelScreenshotUnits,
+  type LinkedSectionsScreenshot,
+} from './panelScreenshot'
+import type { ScreenshotPanelSource } from '../screenshot/screenshotRunner'
 import { useCollectionPreviewUpdates } from './useCollectionPreviews'
 import { useFocusHandOff } from './useFocusHandOff'
 import { usePanelBoundaries, type PanelBoundaryState } from './usePanelBoundaries'
@@ -108,7 +115,8 @@ import {
 // as the main view colours them: by the selected genes, on the Gene scale, by
 // the annotation set's classes, or by a metadata track. Each panel's image
 // channels are its own. A panel draws its section's cell boundaries when
-// asked (plan 30-D9), read for its own view by the main view's rules.
+// asked (plan 30-D9), read for its own view by the main view's rules. Each
+// panel is drawn in the main view's screenshots, where it lies beside it.
 
 export interface LinkedSectionsColoring {
   // The genes cells are coloured by; none draws the cells only.
@@ -158,6 +166,9 @@ interface LinkedSectionsProps {
   readonly boundaryCellLimit?: number
   readonly cellFillOpacity?: number
   readonly cellBoundaryOpacity?: number
+  // Draws the panels in the main view's screenshots; without it, they are
+  // left out.
+  readonly screenshot?: LinkedSectionsScreenshot | null
 }
 
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
@@ -204,6 +215,7 @@ export function LinkedSections({
   cellFillOpacity = DEFAULT_CELL_FILL_OPACITY,
   cellBoundaryOpacity = DEFAULT_CELL_BOUNDARY_OPACITY,
   openUrl = null,
+  screenshot = null,
 }: LinkedSectionsProps) {
   useCollectionPreviewUpdates(store)
   const classColors =
@@ -260,6 +272,7 @@ export function LinkedSections({
             boundaryCellLimit={boundaryCellLimit}
             cellFillOpacity={cellFillOpacity}
             cellBoundaryOpacity={cellBoundaryOpacity}
+            screenshot={screenshot}
           />
         )
       })}
@@ -335,6 +348,7 @@ interface LinkedSectionPanelProps {
   readonly boundaryCellLimit: number
   readonly cellFillOpacity: number
   readonly cellBoundaryOpacity: number
+  readonly screenshot: LinkedSectionsScreenshot | null
 }
 
 interface PanelHover {
@@ -370,6 +384,7 @@ function LinkedSectionPanel({
   boundaryCellLimit,
   cellFillOpacity,
   cellBoundaryOpacity,
+  screenshot,
 }: LinkedSectionPanelProps) {
   const source = useId()
   const panelRef = useRef<HTMLElement>(null)
@@ -563,22 +578,24 @@ function LinkedSectionPanel({
       scoreIndexById,
     ],
   )
-  const layers = useMemo(
+  // New layers as the panel draws them, or null without cells to draw.
+  const createLayers = useMemo(
     () =>
       cells === null || !showsCells
-        ? []
-        : linkedSectionLayers(
-            cells,
-            overlay,
-            {
-              colorScale,
-              scaleMin,
-              scaleMax,
-              radiusScale: cellPointScale,
-              radiusMaxPixels,
-            },
-            outlineLayers,
-          ),
+        ? null
+        : () =>
+            linkedSectionLayers(
+              cells,
+              overlay,
+              {
+                colorScale,
+                scaleMin,
+                scaleMax,
+                radiusScale: cellPointScale,
+                radiusMaxPixels,
+              },
+              outlineLayers,
+            ),
     [
       cellPointScale,
       cells,
@@ -591,6 +608,7 @@ function LinkedSectionPanel({
       showsCells,
     ],
   )
+  const layers = useMemo(() => createLayers?.() ?? [], [createLayers])
   const handleViewStateChange = useCallback(
     ({ viewState: next }: ViewStateChangeParameters) => {
       const { target, zoom } = next as { target?: readonly number[]; zoom?: number }
@@ -704,19 +722,59 @@ function LinkedSectionPanel({
         ? `max ${formatGeneScaleValue(scores.maxScore)}`
         : `top ${formatGeneScaleValue(ownTop)}`
       : null
+  const loading =
+    preview?.loading === true ||
+    panelImage.status === 'loading' ||
+    (boundariesShown &&
+      (boundaryState.status === 'checking' || boundaryState.status === 'loading'))
+  // Screenshots (plan 27) draw the panel where it lies beside the main view,
+  // from what it shows when one is taken. The runner never changes, so
+  // connecting it redraws nothing.
+  const viewChangedAtRef = useRef(0)
+  useEffect(() => {
+    viewChangedAtRef.current = performance.now()
+  }, [viewState])
+  const screenshotSourceRef = useRef<ScreenshotPanelSource>(() => null)
+  useLayoutEffect(() => {
+    screenshotSourceRef.current = () => {
+      const element = panelRef.current
+      if (screenshot === null || element === null) return null
+      const placed = element.getBoundingClientRect()
+      if (placed.width <= 0 || placed.height <= 0) return null
+
+      return panelScreenshotSnapshot({
+        name: label,
+        origin: { x: placed.left, y: placed.top },
+        viewport: { width: placed.width, height: placed.height },
+        viewState,
+        image:
+          panelImage.status === 'ready'
+            ? {
+                loader: pyramid?.image.loader ?? null,
+                channels: canvasChannels,
+                flatImage: flat,
+              }
+            : null,
+        layers: createLayers,
+        units: panelScreenshotUnits(screenshot, entry, isOwn),
+        loading,
+        maxConcurrentTileRequests: screenshot.maxConcurrentTileRequests,
+        viewChangedAt: viewChangedAtRef.current,
+      })
+    }
+  })
+  const screenshotRunner = screenshot?.runner ?? null
+  useEffect(
+    () => screenshotRunner?.connectPanel(() => screenshotSourceRef.current()),
+    [screenshotRunner],
+  )
 
   return (
     <section
       ref={panelRef}
       className="viewer-tile linked-section"
       aria-label={label}
-      data-loading={
-        preview?.loading === true ||
-        panelImage.status === 'loading' ||
-        (boundariesShown &&
-          (boundaryState.status === 'checking' || boundaryState.status === 'loading')) ||
-        undefined
-      }
+      data-loading={loading || undefined}
       onPointerLeave={() => {
         setHover(null)
       }}

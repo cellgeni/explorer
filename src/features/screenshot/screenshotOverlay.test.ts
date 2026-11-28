@@ -8,10 +8,13 @@ import {
   fitText,
   screenshotOverlayPaint,
   screenshotOverlaySvg,
+  screenshotSceneOverlaySvg,
   screenshotSelectionPaths,
   type ScreenshotInclude,
   type ScreenshotOverlayModels,
 } from './screenshotOverlay'
+import type { ScreenshotSnapshot } from './screenshotRun'
+import type { ScreenshotScene } from './screenshotScene'
 
 const frame = { width: 800, height: 600 }
 const ALL: ScreenshotInclude = {
@@ -19,12 +22,14 @@ const ALL: ScreenshotInclude = {
   legend: true,
   axes: true,
   selections: true,
+  names: true,
 }
 const NONE: ScreenshotInclude = {
   scaleBar: false,
   legend: false,
   axes: false,
   selections: false,
+  names: false,
 }
 const paint = screenshotOverlayPaint('canvas', null)
 const measure = estimateTextWidth
@@ -238,5 +243,75 @@ describe('screenshot overlays (plan 27, task E)', () => {
       ['#f0c84b', false],
     ])
     expect(paths[0]?.d).toBe('M 10.00 10.00 L 20.00 10.00 L 20.00 20.00 L 10.00 20.00 Z')
+  })
+
+  it('draws each viewer’s marks where it lies, cut to it, with its name', () => {
+    const view = (overlays: ScreenshotOverlayModels) =>
+      ({ overlays }) as unknown as ScreenshotSnapshot
+    const scene: ScreenshotScene = {
+      frame: { width: 801, height: 300 },
+      views: [
+        {
+          snapshot: view(models),
+          name: 'Main <A>',
+          x: 0,
+          y: 0,
+          frame: { width: 400, height: 300 },
+        },
+        {
+          snapshot: view({
+            scaleBar: { label: '20 µm', widthPixels: 60 },
+            axes: null,
+            legend: [],
+            selections: [],
+          }),
+          name: 'Beside',
+          x: 401,
+          y: 0,
+          frame: { width: 400, height: 300 },
+        },
+      ],
+      loadingNames: [],
+      unscaledNames: [],
+      viewChangedAt: 0,
+    }
+    const svg = screenshotSceneOverlaySvg(scene, ALL, paint, measure) ?? ''
+
+    expect(svg).toMatch(/^<svg [^>]*width="801" height="300"/)
+    expect(svg).toContain(
+      '<svg x="0" y="0" width="400" height="300" viewBox="0 0 400 300" overflow="hidden">',
+    )
+    expect(svg).toContain(
+      '<svg x="401" y="0" width="400" height="300" viewBox="0 0 400 300" overflow="hidden">',
+    )
+    expect(svg).toContain('>Main &lt;A&gt;</text>')
+    expect(svg).toContain('>Beside</text>')
+    expect(svg).toContain('>50 µm</text>')
+    expect(svg).toContain('>20 µm</text>')
+    // Gradient IDs stay apart between viewers.
+    expect(svg).toContain('id="view-0-legend-gradient-0"')
+
+    const unnamed = screenshotSceneOverlaySvg(
+      scene,
+      { ...ALL, names: false },
+      paint,
+      measure,
+    )
+    expect(unnamed).not.toContain('>Beside</text>')
+  })
+
+  it('draws the main view alone as before, without a name', () => {
+    const snapshot = { overlays: models } as unknown as ScreenshotSnapshot
+    const scene: ScreenshotScene = {
+      frame,
+      views: [{ snapshot, name: null, x: 0, y: 0, frame }],
+      loadingNames: [],
+      unscaledNames: [],
+      viewChangedAt: 0,
+    }
+
+    expect(screenshotSceneOverlaySvg(scene, ALL, paint, measure)).toBe(
+      screenshotOverlaySvg(frame, models, ALL, paint, measure),
+    )
   })
 })

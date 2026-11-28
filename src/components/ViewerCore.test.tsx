@@ -3270,9 +3270,11 @@ describe('ViewerCore', () => {
       expect(runner.preview()).not.toBeNull()
     })
     const renderCountBefore = deckGlMock.renderCount
-    const snapshot = runner.preview()
+    const snapshot = runner.preview()?.views[0]?.snapshot
 
     expect(snapshot?.viewport).toEqual({ width: 200, height: 100 })
+    // Where it lies, which places panels beside it.
+    expect(snapshot?.origin).toEqual({ x: rect.left, y: rect.top })
     expect(snapshot?.cells).toEqual({ inView: 4, onScreen: 1 })
     // Include starts from Settings, so the snapshot keeps what Settings hides.
     expect(snapshot?.overlays.legend).toEqual(legendSections)

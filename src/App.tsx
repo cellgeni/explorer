@@ -146,6 +146,7 @@ import {
   MainSectionHeader,
   type LinkedSectionsColoring,
 } from './features/collection/LinkedSections'
+import type { LinkedSectionsScreenshot } from './features/collection/panelScreenshot'
 import { SectionStackViewer } from './features/collection/SectionStackViewer'
 import { sectionSplitLink } from './features/collection/sectionSplitModel'
 import { useSectionColumns } from './features/collection/useSectionColumns'
@@ -178,6 +179,7 @@ import {
   useOpenDatasetPreviewStore,
 } from './features/collection/useCollectionPreviews'
 import { LinkedViewChannel, type LinkedViewState } from './components/linkedView'
+import { DEFAULT_MICROMETERS_PER_PIXEL } from './components/viewerMeasurements'
 import type {
   InitialViewStateOverride,
   ViewerImageFrame,
@@ -5451,6 +5453,7 @@ export function App({ dependencies }: AppProps = {}) {
               legend: showLegend,
               axes: showAxes,
               selections: true,
+              names: true,
             },
             expressionSampled:
               geneExpressionState.status === 'ready' &&
@@ -5465,10 +5468,12 @@ export function App({ dependencies }: AppProps = {}) {
               morphologyImage?.zStack === undefined
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
+              loadedDatasetName,
             ),
           },
     [
       geneExpressionState,
+      loadedDatasetName,
       loadedDatasetUrl,
       loadingTasks,
       morphologyImage,
@@ -5905,6 +5910,28 @@ export function App({ dependencies }: AppProps = {}) {
       : linkViewApplies
         ? initialShareableState.viewState
         : undefined
+  // The panels beside the main view are drawn in its screenshots, with
+  // scale bars where they share its units.
+  const panelScreenshot = useMemo(
+    (): LinkedSectionsScreenshot => ({
+      runner: screenshotRunner,
+      units: {
+        unit: coordinateUnit,
+        micrometersPerPixel: viewerMicrometersPerPixel ?? DEFAULT_MICROMETERS_PER_PIXEL,
+        label: dataUnitLabel,
+      },
+      coordinateSystem: collectionEntry?.coordinateSystem ?? null,
+      maxConcurrentTileRequests: performanceBudget.maxConcurrentTileRequests,
+    }),
+    [
+      collectionEntry?.coordinateSystem,
+      coordinateUnit,
+      dataUnitLabel,
+      performanceBudget.maxConcurrentTileRequests,
+      screenshotRunner,
+      viewerMicrometersPerPixel,
+    ],
+  )
   const viewerTileCount = 1 + linkedSections.length
   // What covers the 2D view leaves it out of the Tab order and of reach
   // (EXP-317): the start screen, the section stack and the expanded
@@ -6139,6 +6166,7 @@ export function App({ dependencies }: AppProps = {}) {
             boundaryCellLimit={boundaryCellLimit}
             cellFillOpacity={cellFillOpacity}
             cellBoundaryOpacity={cellBoundaryOpacity}
+            screenshot={panelScreenshot}
           />
         )}
       </div>
