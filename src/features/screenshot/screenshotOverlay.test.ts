@@ -140,6 +140,30 @@ describe('screenshot overlays (plan 27, task E)', () => {
     expect(svg).not.toContain('<deep>')
   })
 
+  it('writes a label with characters XML forbids as markup an SVG parser reads', () => {
+    const forbidden: ViewerLegendSection = {
+      kind: 'categories',
+      id: 'clusters',
+      title: 'Clusters\u0002',
+      items: [{ id: 'a', label: 'A\u0001B', color: '#ff0000', count: 3, visible: true }],
+      moreCount: 0,
+    }
+    const svg =
+      screenshotOverlaySvg(
+        frame,
+        { ...models, legend: [forbidden] },
+        ALL,
+        paint,
+        measure,
+      ) ?? ''
+    const document = new DOMParser().parseFromString(svg, 'image/svg+xml')
+
+    expect(document.querySelector('parsererror')).toBeNull()
+    expect(svg).toContain('>A\uFFFDB</text>')
+    expect(svg).toContain('>Clusters\uFFFD</text>')
+    expect(document.querySelectorAll('text').length).toBeGreaterThan(2)
+  })
+
   it('dashes saved selections and fills the active one', () => {
     const svg =
       screenshotOverlaySvg(

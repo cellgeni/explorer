@@ -12,6 +12,7 @@ import type { ViewerSelectionOutline } from '../../components/viewerCoreTypes'
 import { roiSelectionToScreenPath } from '../../components/viewerRoiInteraction'
 import type { RoiSelection } from '../../data/roiSelection'
 import type { OverviewViewState } from '../../rendering/deckLayerTypes'
+import { escapeXml } from '../plots/svgMarkup'
 import type { ScreenshotSize } from './screenshotPlan'
 import type { ScreenshotScene } from './screenshotScene'
 
@@ -734,12 +735,4 @@ function splitTopLevel(value: string): string[] {
 
 function round(value: number): string {
   return Number(value.toFixed(2)).toString()
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
 }

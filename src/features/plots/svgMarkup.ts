@@ -65,7 +65,9 @@ function xmlCharacters(text: string): string {
   return result
 }
 
-function escapeXml(text: string): string {
+// Text or an attribute value as it is written between tags or in quotes. Also
+// used by the screenshot's overlay, whose labels come from the same files.
+export function escapeXml(text: string): string {
   return xmlCharacters(text)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
