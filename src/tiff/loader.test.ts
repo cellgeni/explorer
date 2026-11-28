@@ -834,6 +834,51 @@ describe('TiffPyramidLoader', () => {
     )
   })
 
+  // The other files a multi-file OME-TIFF names are opened as soon as its
+  // OME-XML is read, but only those of the image's own origin.
+  describe('opens the other files its OME-XML names', () => {
+    const IMAGE = 'https://example.test/run/images/stain_0001.ome.tif'
+    const opened = async (otherFile: string) => {
+      mockTiff({
+        width: 300,
+        height: 200,
+        tileWidth: 100,
+        tileHeight: 100,
+        imageDescription: twoFileOmeXml.replace('stain_0000.ome.tif', otherFile),
+      })
+      stubZchunkStoreFetch(null, {
+        sidecarUrl: 'https://example.test/run/images/.zchunkstore',
+      })
+
+      await openTiff(IMAGE)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      return mockedFromCustomClient.mock.calls.length
+    }
+
+    it.each([
+      ['a relative name', 'stain_0000.ome.tif'],
+      [
+        'an absolute name on the same origin',
+        'https://example.test/run/stain_0000.ome.tif',
+      ],
+    ])('opens %s', async (_label, otherFile) => {
+      // This file, and the other.
+      await expect(opened(otherFile)).resolves.toBe(2)
+    })
+
+    it.each([
+      ['another host', 'https://evil.example/stain_0000.ome.tif'],
+      ['a private address', 'http://192.168.0.1/cgi-bin/stain_0000.ome.tif'],
+      ['a data: address', 'data:application/octet-stream;base64,AAAA'],
+      ['a blob: address', 'blob:https://example.test/6f2c1e'],
+      ['a file: address', 'file:///etc/passwd'],
+    ])('does not open %s', async (_label, otherFile) => {
+      // Only this file.
+      await expect(opened(otherFile)).resolves.toBe(1)
+    })
+  })
+
   // The OME-XML names the file as written; the URL percent-encodes it
   // (EXP-331).
   it('finds the channel of a multi-file OME-TIFF whose name has a space', async () => {

@@ -815,6 +815,91 @@ describe('morphology image loader', () => {
     ])
   })
 
+  describe('companion files the OME-XML names', () => {
+    const imageUrl = 'https://example.test/run/stain_0001.ome.tif'
+    const channel = (index: number, fileName: string) => ({
+      id: `Channel:${index.toString()}`,
+      index,
+      name: `Channel ${index.toString()}`,
+      color: [88, 144, 255] as const,
+      contrast: { min: 0, max: 65_535 },
+      fileName,
+    })
+    const loaderFor = (url: string, channels: readonly ReturnType<typeof channel>[]) =>
+      ({ url, channels }) as unknown as TiffPyramidLoader
+    const open = async (fileNames: readonly string[]) => {
+      const channels = fileNames.map((fileName, index) => channel(index, fileName))
+      const openImage = vi.fn(async (url: string) => loaderFor(url, channels))
+      const image = await morphologyImageFromPyramidLoader(
+        imageUrl,
+        loaderFor(imageUrl, channels),
+        { openImage },
+      )
+
+      return { image, openImage }
+    }
+
+    it('opens a name beside the image, and one on its own origin', async () => {
+      const { image, openImage } = await open([
+        'stain_0000.ome.tif',
+        'https://example.test/other/stain_0002.ome.tif',
+      ])
+
+      expect(image.channelLoaders.map((entry) => entry.loader.url)).toEqual([
+        'https://example.test/run/stain_0000.ome.tif',
+        'https://example.test/other/stain_0002.ome.tif',
+      ])
+      expect(openImage).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      ['another host', 'https://evil.example/p.ome.tif'],
+      ['a private address', 'http://192.168.0.1/cgi-bin/reboot'],
+      ['a data: address', 'data:application/octet-stream;base64,AAAA'],
+      ['a blob: address', 'blob:https://example.test/6f2c1e'],
+      ['a file: address', 'file:///etc/passwd'],
+    ])('does not read %s', async (_label, fileName) => {
+      const openImage = vi.fn()
+
+      await expect(
+        morphologyImageFromPyramidLoader(
+          imageUrl,
+          loaderFor(imageUrl, [channel(0, 'stain_0000.ome.tif'), channel(1, fileName)]),
+          { openImage },
+        ),
+      ).rejects.toThrow(
+        /which is not read: a companion file must be an http\(s\) address/,
+      )
+      // Nothing was opened for the refused name, and the open failed as a
+      // channel file that cannot be read does.
+      expect(openImage.mock.calls.map(([url]) => String(url))).not.toContain(fileName)
+    })
+
+    it('does not read a plane in a file another host holds', async () => {
+      const planes = (fileName: string) => [
+        { ifdIndex: 0, fileName },
+        { ifdIndex: 1, fileName },
+      ]
+      const channels = [
+        {
+          ...channel(0, 'stack_c0.ome.tif'),
+          zPlanes: planes('https://evil.example/stack_c0.ome.tif'),
+        },
+      ]
+      const loader = {
+        url: imageUrl,
+        channels,
+        zStack: { sizeZ: 2 },
+      } as unknown as TiffPyramidLoader
+      const openImage = vi.fn(async () => loader)
+
+      await expect(
+        morphologyImageFromPyramidLoader(imageUrl, loader, { openImage, zPlane: 1 }),
+      ).rejects.toThrow('names "https://evil.example/stack_c0.ome.tif"')
+      expect(openImage).not.toHaveBeenCalled()
+    })
+  })
+
   it('leaves 2D images without a z-stack', async () => {
     const channel = {
       id: 'Channel:0',

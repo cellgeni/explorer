@@ -100,6 +100,7 @@ import type {
   NdpiLevelRead,
   NdpiLevelSource,
 } from './ndpi'
+import { omeCompanionUrl } from './omeCompanion'
 import type { OmeTiffZStack, TiffChannelInfo } from './omeMetadata'
 import type {
   ImagePyramidAssociatedImage,
@@ -1980,13 +1981,16 @@ function openOtherChannelFiles(
   zchunkStoreUrl: string | undefined,
 ): void {
   const fileName = decodedFileName(sourceUrl)
+  // A file the OME-XML names beyond the image's own host is not opened here;
+  // its channel's open says so (requireOmeCompanionUrl).
   const otherUrls = [
     ...new Set(
-      channels.flatMap((channel) =>
-        channel.fileName === undefined || channel.fileName === fileName
-          ? []
-          : [new URL(channel.fileName, sourceUrl).toString()],
-      ),
+      channels.flatMap((channel) => {
+        if (channel.fileName === undefined || channel.fileName === fileName) return []
+
+        const url = omeCompanionUrl(sourceUrl, channel.fileName)
+        return url === null ? [] : [url]
+      }),
     ),
   ]
 
