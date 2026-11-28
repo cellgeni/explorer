@@ -1,0 +1,233 @@
+// Nikon's "CLx Lite variant": the binary key-value encoding of the metadata
+// chunks of ND2 files from version 3.0 (ImageAttributesLV!, ImageMetadataLV!,
+// ImageMetadataSeqLV|0!). Each item is a type byte, the name's length in
+// UTF-16 code units (its terminator included), the name, and the value. A
+// level holds a number of items followed by a table of their offsets. The
+// layout follows the open-source `nd2` Python reader (BSD-3-Clause).
+
+export type Nd2Value =
+  boolean | number | string | Uint8Array | Nd2Record | readonly Nd2Value[]
+
+export interface Nd2Record {
+  readonly [name: string]: Nd2Value
+}
+
+const TYPE_BOOL = 1
+const TYPE_INT32 = 2
+const TYPE_UINT32 = 3
+const TYPE_INT64 = 4
+const TYPE_UINT64 = 5
+const TYPE_DOUBLE = 6
+const TYPE_VOID_POINTER = 7
+const TYPE_STRING = 8
+const TYPE_BYTE_ARRAY = 9
+const TYPE_LEVEL = 11
+// 'L': the rest of the stream, after 10 more bytes, is zlib-compressed.
+const TYPE_COMPRESSED = 76
+
+const utf16 = new TextDecoder('utf-16le')
+
+// Decodes a Lite variant chunk's data into records. Items with empty names,
+// such as a level's list entries, come back as arrays; a name that repeats
+// keeps every value, in order, as an array.
+export async function decodeNd2LiteVariant(bytes: Uint8Array): Promise<Nd2Record> {
+  const items = await readItems(bytes, Number.POSITIVE_INFINITY)
+  return toRecord(items)
+}
+
+interface Item {
+  readonly name: string
+  readonly value: Nd2Value
+}
+
+async function readItems(bytes: Uint8Array, count: number): Promise<Item[]> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const items: Item[] = []
+  let position = 0
+
+  while (items.length < count && position + 2 <= bytes.byteLength) {
+    const start = position
+    const type = view.getUint8(position)
+    const nameLength = view.getUint8(position + 1)
+    position += 2
+
+    if (type === TYPE_COMPRESSED) {
+      const inflated = await inflateZlib(bytes.subarray(position + 10))
+      items.push(...(await readItems(inflated, Number.POSITIVE_INFINITY)))
+      return items
+    }
+
+    const name = utf16.decode(bytes.subarray(position, position + nameLength * 2))
+    position += nameLength * 2
+    // The name's terminator.
+    const itemName = name.endsWith('\0') ? name.slice(0, -1) : name
+
+    switch (type) {
+      case TYPE_BOOL:
+        items.push({ name: itemName, value: view.getUint8(position) !== 0 })
+        position += 1
+        break
+      case TYPE_INT32:
+        items.push({ name: itemName, value: view.getInt32(position, true) })
+        position += 4
+        break
+      case TYPE_UINT32:
+        items.push({ name: itemName, value: view.getUint32(position, true) })
+        position += 4
+        break
+      case TYPE_INT64:
+        items.push({ name: itemName, value: Number(view.getBigInt64(position, true)) })
+        position += 8
+        break
+      case TYPE_UINT64:
+      case TYPE_VOID_POINTER:
+        items.push({ name: itemName, value: Number(view.getBigUint64(position, true)) })
+        position += 8
+        break
+      case TYPE_DOUBLE:
+        items.push({ name: itemName, value: view.getFloat64(position, true) })
+        position += 8
+        break
+      case TYPE_STRING: {
+        let end = position
+
+        while (end + 1 < bytes.byteLength && view.getUint16(end, true) !== 0) {
+          end += 2
+        }
+
+        items.push({ name: itemName, value: utf16.decode(bytes.subarray(position, end)) })
+        position = end + 2
+        break
+      }
+      case TYPE_BYTE_ARRAY: {
+        const length = Number(view.getBigUint64(position, true))
+        position += 8
+        const raw = bytes.slice(position, position + length)
+        position += length
+        items.push({ name: itemName, value: await byteArrayValue(raw) })
+        break
+      }
+      case TYPE_LEVEL: {
+        const itemCount = view.getUint32(position, true)
+        // From the start of the item.
+        const length = Number(view.getBigUint64(position + 4, true))
+        position += 12
+        const inner = await readItems(bytes.subarray(position, start + length), itemCount)
+        // The offsets table that follows the level's items.
+        position = start + length + itemCount * 8
+        items.push({ name: itemName, value: levelValue(inner) })
+        break
+      }
+      default:
+        throw new Error(`Unknown ND2 metadata item type ${type.toString()}.`)
+    }
+  }
+
+  return items
+}
+
+// Byte arrays sometimes hold Lite variant data of their own. A plain array,
+// such as a list of valid flags (`pItemValid`), has a short name length in
+// its second byte and stays as bytes.
+async function byteArrayValue(raw: Uint8Array): Promise<Nd2Value> {
+  const type = raw[0] ?? 0
+  const nameLength = raw[1] ?? 0
+
+  if (
+    raw.byteLength >= 4 &&
+    (type === TYPE_COMPRESSED ||
+      (type >= TYPE_BOOL && type <= TYPE_LEVEL && nameLength >= 2))
+  ) {
+    try {
+      const record = toRecord(await readItems(raw, Number.POSITIVE_INFINITY))
+
+      if (Object.keys(record).length > 0) {
+        return record
+      }
+    } catch {
+      // Not Lite variant data after all.
+    }
+  }
+
+  return raw
+}
+
+// A level whose items have no names is a list.
+function levelValue(items: readonly Item[]): Nd2Value {
+  if (items.length > 0 && items.every((item) => item.name === '')) {
+    return items.map((item) => item.value)
+  }
+
+  return toRecord(items)
+}
+
+function toRecord(items: readonly Item[]): Nd2Record {
+  const record: Record<string, Nd2Value> = {}
+  const lists = new Map<string, Nd2Value[]>()
+
+  for (const { name, value } of items) {
+    const list = lists.get(name)
+
+    if (list !== undefined) {
+      list.push(value)
+    } else if (name === '' || Object.hasOwn(record, name)) {
+      const values = name === '' ? [value] : [record[name] as Nd2Value, value]
+      lists.set(name, values)
+      record[name] = values
+    } else {
+      record[name] = value
+    }
+  }
+
+  return record
+}
+
+async function inflateZlib(bytes: Uint8Array): Promise<Uint8Array> {
+  const body = new Response(bytes.slice()).body
+
+  if (body === null) {
+    return new Uint8Array()
+  }
+
+  return new Uint8Array(
+    await new Response(
+      body.pipeThrough(new DecompressionStream('deflate')),
+    ).arrayBuffer(),
+  )
+}
+
+// A record's field, when it is a record.
+export function nd2RecordField(
+  value: Nd2Value | undefined,
+  name: string,
+): Nd2Record | undefined {
+  const field = isNd2Record(value) ? value[name] : undefined
+  return isNd2Record(field) ? field : undefined
+}
+
+export function isNd2Record(value: Nd2Value | undefined): value is Nd2Record {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof Uint8Array)
+  )
+}
+
+// A level's entries: the items of a list, or the values of a record (whose
+// keys name its entries, such as `a0`, `a1`).
+export function nd2Entries(value: Nd2Value | undefined): readonly Nd2Value[] {
+  if (Array.isArray(value)) {
+    return value as readonly Nd2Value[]
+  }
+
+  return isNd2Record(value) ? Object.values(value) : []
+}
+
+export function nd2Number(value: Nd2Value | undefined): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+export function nd2String(value: Nd2Value | undefined): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}

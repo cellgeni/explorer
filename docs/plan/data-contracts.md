@@ -147,6 +147,11 @@ matrices.
   (`src/tiff/strips.ts`); NDPI levels in bands of whole JPEG MCU rows,
   decoded in blocks of restart intervals (`src/tiff/ndpi.ts`). NDPI files
   over 4 GB are refused.
+- Direct `.nd2` URLs (Nikon NIS-Elements, format version 3, frames stored
+  uncompressed, 8- or 16-bit samples) are read by their own loader
+  (`src/nd2/nd2Loader.ts`, Phase 31): one level, tiles cut from bands of
+  whole rows, a loader per channel, time and z loops as planes, one stage
+  position at a time (`#p=N`). Pixel size from `dCalibration` (default 1).
 - µm/px comes from OME-XML `PhysicalSizeX` (default 0.2125). `Channel@Color` is
   a signed 32-bit RGBA integer with red in the high byte (`3e1a8d5`).
 - Extent is image dimensions × microns per pixel.

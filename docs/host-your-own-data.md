@@ -526,8 +526,9 @@ Enter a direct image URL in `Dataset or image URL`. Supported URL forms are:
 OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 `SubIFDs`. Stripped TIFFs open too, but they are read in bands of whole rows,
 and without a pyramid every band is read to show the whole image. QPTIFF,
-SVS, and NDPI files can be hosted unchanged, except NDPI files over 4 GB,
-which need converting to pyramidal OME-TIFF. OME-Zarr sources must expose
+SVS, NDPI, and ND2 files can be hosted unchanged, except NDPI files over 4 GB
+and ND2 files saved with compression, which need converting to pyramidal
+OME-TIFF. OME-Zarr sources must expose
 OME multiscales metadata. See
 [Image-only and GeoJSON](./image-only-and-geojson.md#supported-image-urls).
 
@@ -538,7 +539,7 @@ and GeoJSON shape annotation import/export available.
 ## Quick Validation
 
 Use the app's `Diagnose Dataset` button against the hosted source before sharing
-the link. For an image-only dataset it reads a TIFF, QPTIFF, SVS or NDPI file
+the link. For an image-only dataset it reads a TIFF, QPTIFF, SVS, NDPI or ND2 file
 by a one-byte Range request, as its tiles are read, and an OME-Zarr image's
 multiscale metadata. For command-line validation, run a one-byte Range check against a key
 large file. This example checks Xenium `cells.parquet`; substitute a Visium HD

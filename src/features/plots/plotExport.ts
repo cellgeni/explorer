@@ -147,7 +147,7 @@ export function plotFileName(
 // The extensions of the data the app opens, which a dataset's name drops;
 // any other dot, as in `atlas.v1`, is part of the name.
 const DATA_EXTENSIONS =
-  /(\.(?:h5ad|h5|hdf5|zarr|sdata|icechunk|zip|gz|tar|tgz|json|csv|tsv|parquet|ome|tiff?|qptiff|svs|ndpi|vzg))+$/i
+  /(\.(?:h5ad|h5|hdf5|zarr|sdata|icechunk|zip|gz|tar|tgz|json|csv|tsv|parquet|ome|tiff?|qptiff|svs|ndpi|nd2|vzg))+$/i
 
 // The URL's last path segment, decoded, without its data extensions.
 function datasetStem(url: string): string {

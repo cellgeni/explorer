@@ -488,6 +488,7 @@ describe('spatial dataset detection', () => {
     ['NDPI', 'https://example.test/images/sample.ndpi'],
     ['QPTIFF', 'https://example.test/images/Scan1.er.qptiff'],
     ['SVS', 'https://example.test/images/CMU-1.svs'],
+    ['ND2', 'https://example.test/images/ecoli_MC1.nd2'],
   ])(
     'detects a direct %s image URL without directory-style probes',
     async (_name, url) => {
@@ -510,6 +511,7 @@ describe('spatial dataset detection', () => {
   it.each([
     ['qptiff', 'https://example.test/images/Scan1.er.qptiff'],
     ['svs', 'https://example.test/images/CMU-1.svs'],
+    ['nd2', 'https://example.test/images/ecoli_MC1.nd2#p=3'],
   ])('labels a %s URL with its image kind', async (imageKind, url) => {
     const fetcher = fetcherForOkPaths([new URL(url).pathname])
 
@@ -527,6 +529,8 @@ describe('spatial dataset detection', () => {
     expect(isImageOnlyUrl('https://example.test/sample.ndpi')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.qptiff')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.svs')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/sample.nd2')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/sample.nd2#c=1')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.ome.zarr')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.zarr?token=1')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample/zarr.json')).toBe(true)

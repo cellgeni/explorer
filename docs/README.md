@@ -50,7 +50,7 @@
   | MERSCOPE    | Vizgen MERSCOPE region folder                                                | `cell_by_gene.csv` and `cell_metadata.csv`                                                              | [merscope.md](./modalities/merscope.md)       |
   | H5AD        | `.h5ad` file URL, AnnData Zarr store, or Icechunk repository holding AnnData | `.h5ad` suffix; `encoding-type: anndata` in the store's root metadata; AnnData at the repository's root | [h5ad.md](./modalities/h5ad.md)               |
   | SpatialData | Zarr store root                                                              | `spatialdata_attrs` in root metadata                                                                    | [spatialdata.md](./modalities/spatialdata.md) |
-  | Image       | OME-TIFF, TIFF, QPTIFF, SVS, NDPI, or OME-Zarr URL                           | URL suffix or Zarr metadata                                                                             | [image.md](./modalities/image.md)             |
+  | Image       | OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr URL                      | URL suffix or Zarr metadata                                                                             | [image.md](./modalities/image.md)             |
 
   Any of these can instead be described by a
   [dataset manifest](./dataset-manifest.md), which names the platform and

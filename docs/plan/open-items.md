@@ -206,6 +206,10 @@ Features:
       decoder (see [Phase 19](phases/19-ndpi.md#known-gaps)). Also: a level
       whose restart intervals do not divide its MCU rows fails when its tiles
       load rather than at open, and no fluorescence NDPI has been tried.
+- [ ] ND2: compressed frames, version 2 (XML) files, a stage position
+      picker, URLs without an `.nd2` suffix (M2); reduced levels for large
+      stitched images, binary layers and ROIs, the 3D view (M3). See
+      [Phase 31](phases/31-nd2.md#next-milestones).
 - [ ] The Zarr transcript estimate counts every transcript in a tile, so it
       ignores `Min QV` and `Gene-only calls` (87.5% of a sampled demo tile
       passes the defaults) and assumes even density within each 250 µm tile.

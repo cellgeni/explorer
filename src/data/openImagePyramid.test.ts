@@ -4,10 +4,17 @@ import { openOmeZarrImage } from '../zarr/omeZarrLoader'
 import { openTiff } from '../tiff/loader'
 import type { OmeZarrImagePyramidLoader } from '../zarr/omeZarrLoader'
 import type { TiffPyramidLoader } from '../tiff/loader'
+import { openNd2Image } from '../nd2/nd2Loader'
+import type { Nd2ImagePyramidLoader } from '../nd2/nd2Loader'
 
 vi.mock('../zarr/omeZarrLoader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../zarr/omeZarrLoader')>()),
   openOmeZarrImage: vi.fn(),
+}))
+
+vi.mock('../nd2/nd2Loader', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../nd2/nd2Loader')>()),
+  openNd2Image: vi.fn(),
 }))
 
 vi.mock('../tiff/loader', async (importOriginal) => ({
@@ -50,5 +57,19 @@ describe('openImagePyramid', () => {
         message: expect.stringContaining('the image is OME-Zarr') as unknown,
       }),
     )
+  })
+
+  it('opens ND2 files with the ND2 reader, channel and plane selections included', async () => {
+    const onFallback = vi.fn()
+    vi.mocked(openNd2Image).mockResolvedValue({} as Nd2ImagePyramidLoader)
+
+    await openImagePyramid('https://example.test/run.nd2#c=1&t=4', undefined, onFallback)
+
+    expect(openNd2Image).toHaveBeenCalledWith(
+      'https://example.test/run.nd2#c=1&t=4',
+      undefined,
+      onFallback,
+    )
+    expect(openTiff).not.toHaveBeenCalled()
   })
 })

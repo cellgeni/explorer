@@ -33,6 +33,7 @@ import { parseAnnDataSectionUrl, type AnnDataSectionRef } from './annDataSection
 import { icechunkCompanionFileUrl, isIcechunkUrl } from '../zarr/icechunkUrl'
 import { omeZarrImageRootUrl } from '../zarr/omeZarrLoader'
 import { isOmeZarrImageUrl } from '../zarr/omeZarrUrl'
+import { isNd2Url } from '../nd2/nd2Url'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
 import { isSvsUrl } from '../tiff/svs'
@@ -126,7 +127,7 @@ export type SpatialDatasetDetection =
       readonly platform: 'image'
       readonly baseUrl: string
       readonly imageUrl: string
-      readonly imageKind?: 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'ome-zarr'
+      readonly imageKind?: 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'ome-zarr'
       readonly manifest?: DatasetManifest
       readonly checked: readonly DatasetProbeResult[]
     }
@@ -520,7 +521,7 @@ async function detectSpatialDatasetLayout(
           platform: 'image',
           baseUrl: normalizedBaseUrl,
           imageUrl: normalizedBaseUrl,
-          imageKind: tiffImageKind(normalizedBaseUrl),
+          imageKind: imageFileKind(normalizedBaseUrl),
           checked,
         }
       : {
@@ -783,7 +784,7 @@ async function detectFileWithReader(
       : unknown
   }
 
-  if (!isTiffOrNdpiUrl(url)) {
+  if (!isImageFileUrl(url)) {
     const group = await zarrMetadata(['zarr.json', '.zattrs'])
 
     if (group !== undefined) {
@@ -804,7 +805,7 @@ async function detectFileWithReader(
         platform: 'image',
         baseUrl: url,
         imageUrl: url,
-        imageKind: tiffImageKind(url),
+        imageKind: imageFileKind(url),
         checked,
       }
     : unknown
@@ -1236,7 +1237,7 @@ async function detectFromManifest(
       imageKind:
         isOmeZarrImageUrl(imageUrl) || isIcechunkUrl(imageUrl) || isZarrZipUrl(imageUrl)
           ? 'ome-zarr'
-          : tiffImageKind(imageUrl),
+          : imageFileKind(imageUrl),
       manifest,
       checked,
     }
@@ -2473,14 +2474,19 @@ function isH5adUrl(url: string): boolean {
 }
 
 export function isImageOnlyUrl(url: string): boolean {
-  return isTiffOrNdpiUrl(url) || isZarrImageOnlyUrl(url)
+  return isImageFileUrl(url) || isZarrImageOnlyUrl(url)
 }
 
-function isTiffOrNdpiUrl(url: string): boolean {
-  return /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi)(?:$|[?#])/i.test(url)
+// A single image file: a TIFF (or a variant of it) or an ND2.
+function isImageFileUrl(url: string): boolean {
+  return /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi|nd2)(?:$|[?#])/i.test(url)
 }
 
-function tiffImageKind(url: string): 'tiff' | 'qptiff' | 'svs' | 'ndpi' {
+function imageFileKind(url: string): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' {
+  if (isNd2Url(url)) {
+    return 'nd2'
+  }
+
   if (isQptiffUrl(url)) {
     return 'qptiff'
   }

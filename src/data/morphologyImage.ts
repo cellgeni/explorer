@@ -1,3 +1,4 @@
+import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
 import { openTiff, tiffImageSelectionUrl } from '../tiff/loader'
 import {
   omeZarrImageRootUrl,
@@ -655,6 +656,10 @@ export async function openImagePyramid(
     }
 
     return openOmeZarrImage(url, signal)
+  }
+
+  if (isNd2Url(url)) {
+    return openNd2Image(url, signal, onFallback)
   }
 
   return openTiff(url, signal, onFallback, options)
