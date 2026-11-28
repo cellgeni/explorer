@@ -2012,11 +2012,12 @@ export async function createSpatialDataset(
       ...(detection.section === undefined
         ? {}
         : { section: sectionSource(detection.section, options) }),
-      // A file read by range slices /X per request from 0 bytes up.
+      // A file read by range slices /X per request from 0 bytes up, and is
+      // never downloaded whole.
       ...(options.boundedRead === true &&
       detection.source === undefined &&
       detection.section === undefined
-        ? { rangeMatrixMaxBytes: 0 }
+        ? { rangeMatrixMaxBytes: 0, rangeOnly: true }
         : {}),
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.onH5adLoadProgress === undefined

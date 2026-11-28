@@ -92,9 +92,9 @@ interface Request {
   readonly range: string | null
 }
 
-// A host that answers HEAD with the file's size and Range requests with 206,
-// and notes every request.
-function stubHost(options: { readonly answersRange: boolean }): Request[] {
+// A host that answers HEAD with the file's size and Range requests with 206
+// ('probe': only the one-byte Range probe), and notes every request.
+function stubHost(options: { readonly answersRange: boolean | 'probe' }): Request[] {
   const requests: Request[] = []
 
   vi.stubGlobal(
@@ -112,7 +112,11 @@ function stubHost(options: { readonly answersRange: boolean }): Request[] {
 
       const match = /^bytes=(\d+)-(\d+)$/.exec(range ?? '')
 
-      if (match === null || !options.answersRange) {
+      if (
+        match === null ||
+        options.answersRange === false ||
+        (options.answersRange === 'probe' && range !== 'bytes=0-0')
+      ) {
         return new Response(host.bytes.slice())
       }
 
@@ -225,4 +229,21 @@ describe('a preview of a plain .h5ad over the size read whole', () => {
       requests.filter(({ method, range }) => method === 'GET' && range !== 'bytes=0-0'),
     ).toEqual([])
   })
+
+  it('is refused, not downloaded whole, when only the Range probe is answered', async () => {
+    const requests = stubHost({ answersRange: 'probe' })
+    const url = 'https://example.test/probe-only.h5ad'
+    const source = await openPreviewSource(url, previewLoaders(url))
+
+    // The file worker's first range read gets the whole file (200), so the
+    // file cannot be read by range; the preview then stops rather than
+    // download it.
+    const refusal = source.cells()
+    await expect(refusal).rejects.toBeInstanceOf(PreviewUnavailableError)
+    await expect(refusal).rejects.toThrow(/host does not answer range requests/)
+    expect(
+      requests.filter(({ method, range }) => method === 'GET' && range === null),
+    ).toEqual([])
+    dropDatasets(url)
+  }, 60_000)
 })

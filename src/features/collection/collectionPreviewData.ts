@@ -1,6 +1,7 @@
 import { micrometers, type BBox } from '../../data/coords'
 import type { CellOverviewPoint } from '../../data/hyparquetCells'
 import type { SpatialDatasetDetection } from '../../datasets/datasetFactory'
+import { H5adRangeOnlyError } from '../../datasets/h5adFormat'
 import type { GeneExpressionBatch, Platform } from '../../datasets/spatialDataset'
 import { cellAreaToRadiusMicrometers } from '../../rendering/deckLayerColors'
 import { geneExpressionScores } from '../../rendering/geneExpressionRenderer'
@@ -318,7 +319,14 @@ export async function openPreviewSource(
       const [overview, points] = await Promise.all([
         opened.overview(cellSignal === undefined ? {} : { signal: cellSignal }),
         pointStyleOf(opened),
-      ])
+      ]).catch((error: unknown) => {
+        // The host passed the Range probe but would not serve the file's
+        // reads by range: opening it would download it whole.
+        if (error instanceof H5adRangeOnlyError) {
+          throw new PreviewUnavailableError({ reason: 'no-range' })
+        }
+        throw error
+      })
       return previewCells(overview, cellSignal, points)
     },
     scores: async (cells, genes, scoreMode, scoreSignal) => {
