@@ -250,7 +250,8 @@ export function cacheFooterByteRanges<T extends AsyncByteSource>(
 
 // The bytes of a range, read only if the host answers 206 with the range asked
 // for (readRangeReply): a host that ignores Range sends the whole file, which
-// is cancelled rather than read to the end.
+// is cancelled rather than read to the end, unless it is no larger than the
+// range, from the file's start, and so is the range.
 async function fetchUncachedRange(
   url: string,
   fetcher: typeof fetch,

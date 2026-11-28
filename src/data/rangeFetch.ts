@@ -12,9 +12,13 @@ import { rangeReplyHeadError } from './hostResponses'
 // large file downloaded into memory by the first data page: a 2xx other than
 // 206 is refused with its body cancelled, in the wording of a range reply
 // that is not the range (RangeReplyError), and so is a 206 whose Content-Range,
-// where the host lets the page read it, starts elsewhere. Error statuses are
-// left to hyparquet. Requests without a Range header are passed on as they
-// are.
+// where the host lets the page read it, starts elsewhere. A 200 is let
+// through when the range starts at 0 and the reply's Content-Length shows the
+// whole file is no larger than the range, as it is for a small file
+// (hyparquet asks for one in a single range from byte 0), whether the host
+// ignores Range or sends a file in full when the range covers it. Error
+// statuses are left to hyparquet. Requests without a Range header are passed
+// on as they are.
 export function rangeReadsWithoutHttpCache(fetcher: typeof fetch): typeof fetch {
   return async (input, init) => {
     const headers = new Headers(

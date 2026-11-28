@@ -90,6 +90,55 @@ describe('rangeReadsWithoutHttpCache', () => {
     expect(body.state).toEqual({ pulled: 0, cancelled: true })
   })
 
+  it('takes a 200 for a range from byte 0 when its Content-Length is no more than the range', async () => {
+    const reply = new Response(new Uint8Array(1_000), {
+      status: 200,
+      headers: { 'Content-Length': '1000' },
+    })
+    const fetchRange = rangeReadsWithoutHttpCache(async () => reply)
+
+    const response = await fetchRange(URL, { headers: { Range: 'bytes=0-999' } })
+
+    expect(response).toBe(reply)
+    expect((await response.arrayBuffer()).byteLength).toBe(1_000)
+  })
+
+  it('refuses a 200 for a range from byte 0 whose Content-Length is larger, or is not given', async () => {
+    for (const headers of [{ 'Content-Length': '5000' }, {}]) {
+      const body = endlessBody()
+      const fetchRange = rangeReadsWithoutHttpCache(
+        async () => new Response(body.stream, { status: 200, headers }),
+      )
+
+      await expect(
+        fetchRange(URL, { headers: { Range: 'bytes=0-999' } }),
+      ).rejects.toThrow(
+        `failed http request ${URL}, the host ignored the range request (HTTP 200 for bytes 0-999)`,
+      )
+      expect(body.state).toEqual({ pulled: 0, cancelled: true })
+    }
+  })
+
+  it('reads a small file in one range through hyparquet from a host that answers 200 to it', async () => {
+    const { asyncBufferFromUrl } = await import('hyparquet')
+    const file = Uint8Array.from({ length: 1000 }, (_, index) => index % 251)
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+
+      return new Response(request.method === 'HEAD' ? null : file, {
+        status: 200,
+        headers: { 'Content-Length': '1000' },
+      })
+    }) as typeof fetch
+    const buffer = await asyncBufferFromUrl({
+      url: URL,
+      fetch: rangeReadsWithoutHttpCache(fetcher),
+    })
+
+    expect(new Uint8Array(await buffer.slice(0, 1000))).toEqual(file)
+    expect(new Uint8Array(await buffer.slice(100, 110))).toEqual(file.slice(100, 110))
+  })
+
   it('refuses a 200 to a Range request made as a Request, and to an open-ended range', async () => {
     for (const range of ['bytes=10-19', 'bytes=10-']) {
       const body = endlessBody()

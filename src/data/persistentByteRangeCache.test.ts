@@ -309,6 +309,77 @@ describe('persistent byte range cache', () => {
       expect(cache.keys()).toEqual([])
     })
 
+    describe('a host that answers 200 to a range from byte 0', () => {
+      const smallLength = 1_000
+      const small: AsyncByteSource = {
+        byteLength: smallLength,
+        slice: async () => new ArrayBuffer(0),
+      }
+      const smallFooter = (fetcher: typeof fetch, cache = new MemoryByteRangeCache()) =>
+        cacheFooterByteRanges(small, { cache, url, fetcher })
+
+      it('is taken as the file when its Content-Length is no more than the range', async () => {
+        const cache = new MemoryByteRangeCache()
+        const file = smallFooter(
+          async () =>
+            new Response(new Uint8Array(smallLength).fill(9), {
+              status: 200,
+              headers: { 'Content-Length': String(smallLength) },
+            }),
+          cache,
+        )
+
+        const bytes = await file.slice(0, smallLength)
+
+        expect(bytes.byteLength).toBe(smallLength)
+        expect(new Uint8Array(bytes)[smallLength - 1]).toBe(9)
+        expect(cache.keys()).toHaveLength(1)
+      })
+
+      it('is refused when its Content-Length is larger, and cancelled unread, caching nothing', async () => {
+        let pulled = 0
+        let cancelled = false
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulled += 1_000_000
+              controller.enqueue(new Uint8Array(1_000_000))
+            },
+            cancel() {
+              cancelled = true
+            },
+          },
+          { highWaterMark: 0 },
+        )
+        const cache = new MemoryByteRangeCache()
+        const file = smallFooter(
+          async () =>
+            new Response(stream, { status: 200, headers: { 'Content-Length': '5000' } }),
+          cache,
+        )
+
+        await expect(file.slice(0, smallLength)).rejects.toThrow(
+          `failed http request ${url}, the host ignored the range request (HTTP 200 for bytes 0-${smallLength - 1})`,
+        )
+        expect(cancelled).toBe(true)
+        expect(pulled).toBe(0)
+        expect(cache.keys()).toEqual([])
+      })
+
+      it('is refused without a Content-Length, caching nothing', async () => {
+        const cache = new MemoryByteRangeCache()
+        const file = smallFooter(
+          async () => new Response(new Uint8Array(smallLength), { status: 200 }),
+          cache,
+        )
+
+        await expect(file.slice(0, smallLength)).rejects.toThrow(
+          'the host ignored the range request',
+        )
+        expect(cache.keys()).toEqual([])
+      })
+    })
+
     it('refuses a range whose Content-Range names other bytes, of the right length', async () => {
       const cache = new MemoryByteRangeCache()
       const file = footer(

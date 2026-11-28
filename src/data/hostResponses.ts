@@ -190,11 +190,48 @@ export interface CheckedRangeReply {
   readonly asked: string
 }
 
+// The size of the whole file a host sent for a range request that reaches from
+// the file's start, or undefined. A host may answer 200 with the file when the
+// range covers all of it, and one that ignores Range does the same: the file
+// is the range when its Content-Length, which CORS always exposes, is no more
+// than the range asked for, so a reader of a small file (a Parquet file under
+// its footer size is asked for in one range from byte 0) gets its bytes
+// without the host's help. A 200 whose Content-Length is larger, absent, or
+// of an encoded body (which it may count compressed) is a whole file of
+// unknown size, which is not downloaded for a part of it. `end` is exclusive;
+// undefined for a range with no end.
+function wholeFileForRange(
+  response: Response,
+  start: number,
+  end: number | undefined,
+): number | undefined {
+  if (response.status !== 200 || start !== 0 || end === undefined) {
+    return undefined
+  }
+
+  const encoding = response.headers.get('Content-Encoding')?.trim().toLowerCase()
+  const contentLength = response.headers.get('Content-Length')?.trim()
+
+  if (
+    (encoding !== undefined && encoding !== '' && encoding !== 'identity') ||
+    contentLength === undefined ||
+    !/^\d+$/.test(contentLength)
+  ) {
+    return undefined
+  }
+
+  const size = Number(contentLength)
+
+  return Number.isSafeInteger(size) && size <= end ? size : undefined
+}
+
 // Checks the status and headers of a reply to a range request, before any of
 // its body is read, and returns its body; it cancels the body and throws
 // RangeReplyError when the reply is not the range asked for:
 // - HTTP 206 is required. A host that ignores Range answers 200 with the
-//   whole file; any other status is an error.
+//   whole file, which is taken only where the range reaches from the file's
+//   start and covers all of it (wholeFileForRange); any other status is an
+//   error.
 // - Content-Range must name the bytes asked for, where the host lets the page
 //   read it (many hide it; the checks below do not need it). Its total must
 //   be the file's size when that is known.
@@ -213,6 +250,22 @@ export async function checkRangeReply(
   }
 
   if (response.status !== 206) {
+    const whole = wholeFileForRange(response, start, end)
+
+    if (whole !== undefined) {
+      if (expected.fileByteLength !== undefined && whole !== expected.fileByteLength) {
+        return refuse(
+          `the host sent a whole file of ${whole} bytes for ${asked}, not the ${expected.fileByteLength} of the file`,
+        )
+      }
+
+      if (response.body === null) {
+        return refuse(`no body returned for ${asked}`)
+      }
+
+      return { body: response.body, maximum: whole, exact: true, url, asked }
+    }
+
     return refuse(
       response.status === 200
         ? `the host ignored the range request (HTTP 200 for ${asked})`
@@ -278,8 +331,10 @@ export async function checkRangeReply(
 // ended when undefined) of a request, judged by its status and Content-Range
 // start alone, or undefined when it may be. For readers that read the body
 // themselves (hyparquet): a 2xx other than 206 is a host that ignored Range,
-// and a 206 whose readable Content-Range starts elsewhere is other bytes. An
-// error status is left to the reader, which reports it in its own words.
+// unless it is a 200 whose Content-Length shows the file is no larger than a
+// range from its start (wholeFileForRange), and a 206 whose readable
+// Content-Range starts elsewhere is other bytes. An error status is left to
+// the reader, which reports it in its own words.
 export function rangeReplyHeadError(
   url: string,
   response: Response,
@@ -288,7 +343,12 @@ export function rangeReplyHeadError(
   const asked = `bytes ${range.start}-${range.end ?? ''}`
 
   if (response.status !== 206) {
-    return response.ok
+    return response.ok &&
+      wholeFileForRange(
+        response,
+        range.start,
+        range.end === undefined ? undefined : range.end + 1,
+      ) === undefined
       ? new RangeReplyError(
           url,
           `the host ignored the range request (HTTP ${response.status} for ${asked})`,

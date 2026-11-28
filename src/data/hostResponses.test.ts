@@ -7,6 +7,7 @@ import {
   likelyMissingFileError,
   noteReadableResponse,
   RangeReplyError,
+  rangeReplyHeadError,
   readRangeReply,
 } from './hostResponses'
 
@@ -287,6 +288,84 @@ describe('replies to range requests', () => {
     )
     expect(body.state.cancelled).toBe(true)
     expect(body.state.pulled).toBe(0)
+  })
+
+  describe('a whole file sent for a range from its start', () => {
+    const whole = (length: number, headers: Record<string, string> = {}) =>
+      new Response(new Uint8Array(length).fill(5), {
+        status: 200,
+        headers: { 'Content-Length': String(length), ...headers },
+      })
+    const fromStart = { url: URL_OF_FILE, start: 0, end: 1_000 }
+
+    it('is the range when its Content-Length is no more than the range asked for', async () => {
+      const bytes = await readRangeReply(whole(1_000), fromStart)
+
+      expect(bytes.byteLength).toBe(1_000)
+      expect(bytes[999]).toBe(5)
+      // A file shorter than the range, as a host that clamps at the end sends.
+      await expect(readRangeReply(whole(400), fromStart)).resolves.toHaveProperty(
+        'byteLength',
+        400,
+      )
+      await expect(
+        readRangeReply(whole(1_000), { ...fromStart, fileByteLength: 1_000 }),
+      ).resolves.toHaveProperty('byteLength', 1_000)
+    })
+
+    it('is refused when it is larger than the range, whose body is cancelled unread', async () => {
+      const body = countedBody(100_000_000, 1_000_000)
+
+      await expect(
+        readRangeReply(
+          new Response(body.stream, {
+            status: 200,
+            headers: { 'Content-Length': '5000' },
+          }),
+          fromStart,
+        ),
+      ).rejects.toThrow('the host ignored the range request (HTTP 200 for bytes 0-999)')
+      expect(body.state).toEqual({ pulled: 0, cancelled: true })
+    })
+
+    it('is refused without a readable Content-Length, or with an encoded body', async () => {
+      for (const reply of [
+        new Response(new Uint8Array(10), { status: 200 }),
+        whole(10, { 'Content-Length': 'abc' }),
+        whole(10, { 'Content-Encoding': 'gzip' }),
+      ]) {
+        await expect(readRangeReply(reply, fromStart)).rejects.toThrow(
+          'the host ignored the range request',
+        )
+      }
+    })
+
+    it('is refused for a range that does not start at the beginning of the file', async () => {
+      await expect(
+        readRangeReply(whole(10), { url: URL_OF_FILE, start: 5, end: 1_000 }),
+      ).rejects.toThrow('the host ignored the range request (HTTP 200 for bytes 5-999)')
+    })
+
+    it('is refused when the file is not the size the reader knows', async () => {
+      await expect(
+        readRangeReply(whole(500), { ...fromStart, fileByteLength: 1_000 }),
+      ).rejects.toThrow(
+        'whole file of 500 bytes for bytes 0-999, not the 1000 of the file',
+      )
+    })
+
+    it('is taken by a reader that reads the body itself on the same terms', () => {
+      const headError = (response: Response, start: number, end: number | undefined) =>
+        rangeReplyHeadError(URL_OF_FILE, response, { start, end })
+
+      expect(headError(whole(1_000), 0, 999)).toBeUndefined()
+      expect(headError(whole(5_000), 0, 999)).toBeInstanceOf(RangeReplyError)
+      expect(headError(new Response(null, { status: 200 }), 0, 999)).toBeInstanceOf(
+        RangeReplyError,
+      )
+      expect(headError(whole(1_000), 0, undefined)).toBeInstanceOf(RangeReplyError)
+      expect(headError(whole(10), 5, 999)).toBeInstanceOf(RangeReplyError)
+    })
   })
 
   it('names the status of any other reply, a 416 among them', async () => {
