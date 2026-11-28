@@ -2,30 +2,25 @@ import { micrometers, type BBox, type DataPoint } from '../data/coords'
 import { datasetFileUrl } from '../data/datasetFiles'
 import { createGeojsonFeatureStream } from '../data/geojsonFeatureStream'
 import { fetchHead } from '../data/hostResponses'
-import type {
-  SegmentationInfo,
-  SpatialElement,
-  SpatialElementMetadata,
-} from './spatialDataset'
+import type { SpatialElement, SpatialElementMetadata } from './spatialDataset'
 import {
   VisiumHdSegmentationIndexBuilder,
   type VisiumHdSegmentationIndex,
 } from './visiumHdSegmentationIndex'
+import {
+  filterVisiumHdSegmentationElementsByBbox,
+  type VisiumHdSegmentationKind,
+} from './visiumHdSegmentationModel'
 import { annotationPaletteColor } from '../rendering/annotationPalette'
 import { throwIfAborted } from '../utils/abort'
 
-export interface VisiumHdSegmentedOutputPaths {
-  readonly scalefactorsPath?: string
-  readonly filteredFeatureCellMatrixH5Path?: string
-  readonly rawFeatureCellMatrixH5Path?: string
-  readonly cellSegmentationsGeojsonPath?: string
-  readonly nucleusSegmentationsGeojsonPath?: string
-  readonly nucleusInstanceMaskTiffPath?: string
-  readonly graphclustAnnotatedCellSegmentationsGeojsonPath?: string
-  readonly graphclustAnnotatedNucleusSegmentationsGeojsonPath?: string
-}
-
-export type VisiumHdSegmentationKind = 'cell' | 'nucleus'
+// Kept in the light model module, which the dataset reads without this one.
+export {
+  filterVisiumHdSegmentationElementsByBbox,
+  visiumHdSegmentationInfos,
+  type VisiumHdSegmentationKind,
+  type VisiumHdSegmentedOutputPaths,
+} from './visiumHdSegmentationModel'
 
 export interface VisiumHdSegmentationScalefactors {
   readonly micronsPerPixel: number
@@ -180,56 +175,6 @@ const ANNOTATION_LINE_COLOR_PROPERTY_KEYS = [
   'Color',
   'colour',
 ] as const
-
-export function visiumHdSegmentationInfos(
-  paths: VisiumHdSegmentedOutputPaths | undefined,
-): readonly SegmentationInfo[] {
-  if (paths === undefined) {
-    return []
-  }
-
-  const segmentations: SegmentationInfo[] = []
-
-  appendSegmentationInfo(segmentations, {
-    id: 'visium-hd-cell-segmentations',
-    kind: 'cell',
-    label: 'Cell segmentations',
-    sourceKind: 'geojson',
-    path: paths.cellSegmentationsGeojsonPath,
-  })
-  appendSegmentationInfo(segmentations, {
-    id: 'visium-hd-nucleus-segmentations',
-    kind: 'nucleus',
-    label: 'Nucleus segmentations',
-    sourceKind: 'geojson',
-    path: paths.nucleusSegmentationsGeojsonPath,
-  })
-  appendSegmentationInfo(segmentations, {
-    id: 'visium-hd-graphclust-cell-segmentations',
-    kind: 'cell',
-    label: 'Graphclust cell segmentations',
-    sourceKind: 'geojson',
-    path: paths.graphclustAnnotatedCellSegmentationsGeojsonPath,
-    annotated: true,
-  })
-  appendSegmentationInfo(segmentations, {
-    id: 'visium-hd-graphclust-nucleus-segmentations',
-    kind: 'nucleus',
-    label: 'Graphclust nucleus segmentations',
-    sourceKind: 'geojson',
-    path: paths.graphclustAnnotatedNucleusSegmentationsGeojsonPath,
-    annotated: true,
-  })
-  appendSegmentationInfo(segmentations, {
-    id: 'visium-hd-nucleus-instance-mask',
-    kind: 'nucleus',
-    label: 'Nucleus instance mask',
-    sourceKind: 'tiff',
-    path: paths.nucleusInstanceMaskTiffPath,
-  })
-
-  return segmentations
-}
 
 export async function readVisiumHdSegmentationElements(
   baseUrl: string,
@@ -502,13 +447,6 @@ export function normalizeVisiumHdGeojsonCellId(value: unknown): string | null {
   }
 
   return trimmed
-}
-
-export function filterVisiumHdSegmentationElementsByBbox(
-  elements: readonly SpatialElement[],
-  bbox: BBox,
-): readonly SpatialElement[] {
-  return elements.filter((element) => elementIntersectsBbox(element, bbox))
 }
 
 async function readVisiumHdNucleusInstanceMaskRasterFromTiff(
@@ -1125,24 +1063,6 @@ function readGeojsonPosition(
   }
 }
 
-function appendSegmentationInfo(
-  segmentations: SegmentationInfo[],
-  info: Omit<SegmentationInfo, 'path'> & { readonly path: string | undefined },
-): void {
-  if (info.path === undefined) {
-    return
-  }
-
-  segmentations.push({
-    id: info.id,
-    kind: info.kind,
-    label: info.label,
-    sourceKind: info.sourceKind,
-    path: info.path,
-    ...(info.annotated === undefined ? {} : { annotated: info.annotated }),
-  })
-}
-
 function readSegmentationFeatureId(
   feature: Record<string, unknown>,
   featureIndex: number,
@@ -1332,57 +1252,6 @@ function readFirstProperty(
   }
 
   return undefined
-}
-
-function elementIntersectsBbox(element: SpatialElement, bbox: BBox): boolean {
-  if (element.geometry.kind !== 'polygon') {
-    return false
-  }
-
-  for (const ring of element.geometry.rings) {
-    for (const point of ring) {
-      if (
-        point.x >= bbox.minX &&
-        point.x <= bbox.maxX &&
-        point.y >= bbox.minY &&
-        point.y <= bbox.maxY
-      ) {
-        return true
-      }
-    }
-  }
-
-  return polygonBboxIntersectsBbox(element.geometry.rings, bbox)
-}
-
-function polygonBboxIntersectsBbox(
-  rings: readonly (readonly DataPoint[])[],
-  bbox: BBox,
-): boolean {
-  let minX = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-
-  for (const ring of rings) {
-    for (const point of ring) {
-      minX = Math.min(minX, point.x)
-      maxX = Math.max(maxX, point.x)
-      minY = Math.min(minY, point.y)
-      maxY = Math.max(maxY, point.y)
-    }
-  }
-
-  if (
-    !Number.isFinite(minX) ||
-    !Number.isFinite(maxX) ||
-    !Number.isFinite(minY) ||
-    !Number.isFinite(maxY)
-  ) {
-    return false
-  }
-
-  return maxX >= bbox.minX && minX <= bbox.maxX && maxY >= bbox.minY && minY <= bbox.maxY
 }
 
 function expectGeojsonPolygon(value: unknown, featureIndex: number): GeojsonPolygon {
