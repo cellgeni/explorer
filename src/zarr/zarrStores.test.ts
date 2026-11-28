@@ -144,14 +144,19 @@ describe('Zarr stores', () => {
       const request = input as Request
       const range = request.headers.get('Range')
       sent.push(`${request.method} ${range ?? ''}`.trim())
-      const headers = { ETag: host.etag, 'Content-Length': String(shard.length) }
-
       if (request.method === 'HEAD') {
-        return new Response(null, { headers })
+        return new Response(null, {
+          headers: { ETag: host.etag, 'Content-Length': String(shard.length) },
+        })
       }
 
       const [start, last] = (range ?? '').replace('bytes=', '').split('-').map(Number)
-      return new Response(shard.slice(start, (last ?? 0) + 1), { status: 206, headers })
+      const body = shard.slice(start, (last ?? 0) + 1)
+      // A range reply's Content-Length is the range's.
+      return new Response(body, {
+        status: 206,
+        headers: { ETag: host.etag, 'Content-Length': String(body.length) },
+      })
     }) as unknown as typeof fetch
     const records = new Map<string, ArrayBuffer>()
     const rangeCache: PersistentByteRangeCache = {
@@ -184,6 +189,39 @@ describe('Zarr stores', () => {
     host.etag = '"b"'
     await expect(load()).resolves.toEqual(first)
     expect(sent.splice(0)).toEqual(['HEAD', 'GET bytes=48-63', 'GET bytes=8-11'])
+  })
+
+  it('refuses a shard range that is cut short or names other bytes, and caches neither', async () => {
+    const shard = Uint8Array.from({ length: 64 }, (_, index) => index)
+    const replies = [
+      // The body ends short, with no Content-Range to say so.
+      () => new Response(shard.slice(8, 10), { status: 206 }),
+      // The right length, from other bytes.
+      () =>
+        new Response(shard.slice(0, 4), {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-3/64' },
+        }),
+    ]
+
+    for (const reply of replies) {
+      const write = vi.fn(async () => {})
+      const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+        (input as Request).method === 'HEAD'
+          ? new Response(null, { headers: { 'Content-Length': '64' } })
+          : reply(),
+      ) as unknown as typeof fetch
+      const store = createZarrFetchStore('https://example.test/data/store.zarr/', {
+        fetcher,
+        rangeCache: { read: async () => null, write },
+      })
+
+      await store.getRange('/0/c/0/0', { suffixLength: 16 }).catch(() => undefined)
+      await expect(store.getRange('/0/c/0/0', { offset: 8, length: 4 })).rejects.toThrow(
+        /failed http request https:\/\/example\.test\/data\/store\.zarr\/0\/c\/0\/0, /,
+      )
+      expect(write).not.toHaveBeenCalled()
+    }
   })
 
   it('passes a range reply that is not 206 through, and caches no range without a HEAD', async () => {

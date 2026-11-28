@@ -273,6 +273,95 @@ describe('persistent byte range cache', () => {
     expect(slice.mock.calls).toEqual([[0, 100]])
   })
 
+  describe('footer ranges fetched by the cache itself', () => {
+    const url = 'https://example.test/cells.parquet'
+    const byteLength = 40 * 1024 * 1024
+    const source: AsyncByteSource = {
+      byteLength,
+      slice: async () => new ArrayBuffer(0),
+    }
+    const footer = (fetcher: typeof fetch, cache = new MemoryByteRangeCache()) =>
+      cacheFooterByteRanges(source, { cache, url, fetcher })
+
+    it('cancels the whole file a host that ignores Range sends, and caches nothing', async () => {
+      let pulled = 0
+      let cancelled = false
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulled += 1_000_000
+            controller.enqueue(new Uint8Array(1_000_000))
+          },
+          cancel() {
+            cancelled = true
+          },
+        },
+        { highWaterMark: 0 },
+      )
+      const cache = new MemoryByteRangeCache()
+      const file = footer(async () => new Response(stream, { status: 200 }), cache)
+
+      await expect(file.slice(byteLength - 1_000, byteLength)).rejects.toThrow(
+        `failed http request ${url}, the host ignored the range request (HTTP 200 for bytes ${byteLength - 1_000}-${byteLength - 1})`,
+      )
+      expect(cancelled).toBe(true)
+      expect(pulled).toBe(0)
+      expect(cache.keys()).toEqual([])
+    })
+
+    it('refuses a range whose Content-Range names other bytes, of the right length', async () => {
+      const cache = new MemoryByteRangeCache()
+      const file = footer(
+        async () =>
+          new Response(new Uint8Array(1_000), {
+            status: 206,
+            headers: { 'Content-Range': `bytes 0-999/${byteLength}` },
+          }),
+        cache,
+      )
+
+      await expect(file.slice(byteLength - 1_000, byteLength)).rejects.toThrow(
+        'does not match',
+      )
+      expect(cache.keys()).toEqual([])
+    })
+
+    it('refuses an error status and a body that ends short, caching neither', async () => {
+      const cache = new MemoryByteRangeCache()
+
+      await expect(
+        footer(
+          async () =>
+            new Response(null, { status: 416, statusText: 'Range Not Satisfiable' }),
+          cache,
+        ).slice(byteLength - 1_000, byteLength),
+      ).rejects.toThrow('status: 416')
+      await expect(
+        footer(
+          async () => new Response(new Uint8Array(400), { status: 206 }),
+          cache,
+        ).slice(byteLength - 1_000, byteLength),
+      ).rejects.toThrow('400 bytes returned')
+      expect(cache.keys()).toEqual([])
+    })
+
+    it('takes a range that reaches past the end of the file as the bytes up to it', async () => {
+      const file = footer(
+        async () =>
+          new Response(new Uint8Array(1_000), {
+            status: 206,
+            headers: {
+              'Content-Range': `bytes ${byteLength - 1_000}-${byteLength - 1}/${byteLength}`,
+            },
+          }),
+      )
+
+      await expect(
+        file.slice(byteLength - 1_000, byteLength + 5_000),
+      ).resolves.toHaveProperty('byteLength', 1_000)
+    })
+  })
+
   it('misses footer ranges cached from a file of another size or validator', async () => {
     const cache = new MemoryByteRangeCache()
     const footer = async (byteLength: number, validator: string, value: number) => {

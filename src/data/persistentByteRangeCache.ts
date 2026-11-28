@@ -1,5 +1,6 @@
 import { throwIfAborted } from '../utils/abort'
 import { fetchWithRetry } from './fetchRetry'
+import { readRangeReply } from './hostResponses'
 import { hasUrlCredentials } from '../utils/urlCredentials'
 export const DEFAULT_BYTE_RANGE_CACHE_NAME = 'cellgeni-byte-range-cache'
 // Version 4 (S2) keeps no ranges of addresses that carry credentials and
@@ -237,6 +238,7 @@ export function cacheFooterByteRanges<T extends AsyncByteSource>(
                 options.fetcher,
                 start,
                 end,
+                file.byteLength,
                 options.signal,
               ),
       })
@@ -246,11 +248,15 @@ export function cacheFooterByteRanges<T extends AsyncByteSource>(
   } as T
 }
 
+// The bytes of a range, read only if the host answers 206 with the range asked
+// for (readRangeReply): a host that ignores Range sends the whole file, which
+// is cancelled rather than read to the end.
 async function fetchUncachedRange(
   url: string,
   fetcher: typeof fetch,
   start: number,
   end: number,
+  fileByteLength: number,
   signal: AbortSignal | undefined,
 ): Promise<Uint8Array> {
   const response = await fetcher(url, {
@@ -259,12 +265,7 @@ async function fetchUncachedRange(
     ...(signal === undefined ? {} : { signal }),
   })
 
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined)
-    throw new Error(`fetch with range failed ${response.status}`)
-  }
-
-  return new Uint8Array(await response.arrayBuffer())
+  return readRangeReply(response, { url, start, end, fileByteLength })
 }
 
 // Ranges of a signed address, or one with a user name or password, are not

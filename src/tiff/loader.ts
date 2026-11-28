@@ -110,6 +110,7 @@ import type {
 import type { QptiffIfdSummary } from './qptiff'
 import { isAbortError } from '../utils/abort'
 import { retryingFetch } from '../data/fetchRetry'
+import { readRangeReply } from '../data/hostResponses'
 import { releaseWithDatasets } from '../data/datasetResources'
 
 export interface TiffChunk {
@@ -2841,13 +2842,9 @@ export class TiffPyramidLoader {
 
     const response = await this.fetcher(this.sourceUrl, requestInit)
 
-    if (response.status !== 206) {
-      throw new Error(
-        `Expected HTTP 206 for TIFF Range request, received ${response.status}.`,
-      )
-    }
-
-    return new Uint8Array(await response.arrayBuffer())
+    // Anything but 206 is refused with its body cancelled, so a host that
+    // ignores Range does not send the whole file to a page that throws it away.
+    return readRangeReply(response, { url: this.sourceUrl, start, end })
   }
 
   // A tile read ahead with a neighbour is taken from memory, and a tile
