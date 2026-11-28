@@ -55,7 +55,11 @@ function fixtureFetcher(
 
     if (range !== null) {
       const start = Number(range[1])
-      const end = range[2] === undefined ? bytes.byteLength : Number(range[2]) + 1
+      // A host answers up to the end of the file, and says so in its headers.
+      const end = Math.min(
+        range[2] === undefined ? bytes.byteLength : Number(range[2]) + 1,
+        bytes.byteLength,
+      )
       return new Response(bytes.slice(start, end), {
         status: 206,
         headers: {

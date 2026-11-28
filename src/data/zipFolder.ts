@@ -6,6 +6,7 @@ import {
   type ZipEntry,
 } from './zipArchive'
 import { fetchWithRetry } from './fetchRetry'
+import { boundedRangeBody, checkRangeReply } from './hostResponses'
 import { registerMemoryReporter } from './memoryTelemetry'
 
 // A dataset folder shipped as one zip, such as an Atera run's `outs` folder
@@ -429,7 +430,13 @@ async function readZipRange(
   )
 
   if (response.status === 206 && response.body !== null) {
-    return response.body
+    // The reply must be the bytes asked for, as far as the host lets the page
+    // see, and its body fails, rather than ends, if it runs past them or stops
+    // short: a reader of a file in the zip would otherwise take a cut-short
+    // read for the whole of it.
+    return boundedRangeBody(
+      await checkRangeReply(response, { url: folder.url, start, end: end + 1 }),
+    )
   }
 
   await response.body?.cancel().catch(() => undefined)
