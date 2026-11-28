@@ -338,6 +338,69 @@ describe('ShellLayout', () => {
     expect(canvas?.style.getPropertyValue('--toast-bottom')).toBe('308px')
   })
 
+  it('stops the card stack above toasts raised over the canvas', () => {
+    // As above, with a card open: 1024 px, a 664 px canvas, a 60 px toast.
+    const boxes: Record<string, Partial<DOMRect>> = {
+      'shell-canvas': {
+        top: 48,
+        bottom: 768,
+        left: 0,
+        right: 664,
+        width: 664,
+        height: 720,
+      },
+      'viewport-notification-stack': { top: 400, left: 12, right: 432, height: 356 },
+      'viewer-legend': { left: 12, right: 272 },
+      'loading-indicator': { left: 12, right: 432 },
+      'viewer-minimap': { top: 500, left: 480, right: 652, height: 168 },
+      'viewer-toasts': { height: 60 },
+      'shell-card-stack': { top: 60, bottom: 388, left: 12, right: 372, height: 328 },
+    }
+    const { resize } = stubLayout(boxes)
+    stubScreenWidth(false)
+    const { container, rerender } = render(
+      shell(
+        <>
+          <div className="viewport-notification-stack">
+            <div className="viewer-legend" />
+            <div className="loading-indicator" />
+          </div>
+          <div className="viewer-minimap" />
+          <div className="viewer-toasts" />
+        </>,
+        LENS_CARD,
+      ),
+    )
+    const canvas = container.querySelector<HTMLElement>('.shell-canvas')
+    const cards = container.querySelector<HTMLElement>('.shell-card-stack')
+
+    // The toast is raised to 380 px above the canvas's bottom and is 60 px
+    // tall: the cards end 12 px under its top, 720 - 12 - 440 - 12 = 256 px.
+    expect(canvas?.style.getPropertyValue('--toast-bottom')).toBe('380px')
+    expect(cards?.style.maxHeight).toBe('256px')
+
+    // Never shorter than the cards' least height, which scrolls.
+    boxes['viewer-toasts'] = { height: 200 }
+    resize()
+    expect(cards?.style.maxHeight).toBe('240px')
+
+    // Without toasts nothing limits the cards but the stylesheet.
+    boxes['viewer-toasts'] = { height: 0 }
+    resize()
+    expect(cards?.style.maxHeight).toBe('')
+
+    // Nor where the gap holds a toast between the corners.
+    boxes['viewer-toasts'] = { height: 60 }
+    boxes['viewer-minimap'] = { top: 500, left: 560, right: 652, height: 168 }
+    boxes['viewport-notification-stack'] = { top: 400, left: 12, right: 232, height: 356 }
+    boxes['viewer-legend'] = { left: 12, right: 232 }
+    boxes['loading-indicator'] = { left: 12, right: 232 }
+    resize()
+    expect(canvas).not.toHaveAttribute('data-toast-raised')
+    expect(cards?.style.maxHeight).toBe('')
+    rerender(shell(<div>canvas</div>))
+  })
+
   it('keeps toasts between the corners when the gap holds them (15.5-E)', () => {
     stubLayout({
       'shell-canvas': {
