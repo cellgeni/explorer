@@ -536,6 +536,67 @@ describe('IndexedDB byte range cache', () => {
     db.close()
   })
 
+  it('keeps no ranges of a signed address or one with a password (S2)', async () => {
+    const indexedDB = new FakeIDBFactory()
+    const cache = indexedDbCache(indexedDB)
+    const signed = {
+      ...rangeKey(0),
+      url: 'https://bucket.example.invalid/data.zarr.zip?X-Amz-Signature=fake&X-Amz-Credential=fake',
+    }
+    const userinfo = {
+      ...rangeKey(0),
+      url: 'https://user:fake-password@example.invalid/data.zarr.zip',
+    }
+
+    await cache.write(signed, filledBytes(5))
+    await cache.write(userinfo, filledBytes(6))
+    await cache.write(rangeKey(0), filledBytes(7))
+
+    await expect(cache.read(signed)).resolves.toBeNull()
+    await expect(cache.read(userinfo)).resolves.toBeNull()
+    await expect(readValues(cache, rangeKey(0))).resolves.toEqual([7, 7, 7, 7])
+    const stored = await storedState(indexedDB)
+    expect(stored.byteIds).toEqual([rangeId(0)])
+    expect(JSON.stringify(stored)).not.toMatch(/fake/)
+
+    const fetchRange = vi.fn(async () => filledBytes(5))
+    await fetchByteRangeWithCache({ cache, ...signed, fetchRange })
+    await fetchByteRangeWithCache({ cache, ...signed, fetchRange })
+    expect(fetchRange).toHaveBeenCalledTimes(2)
+  })
+
+  it('deletes only version 3 ranges of addresses with credentials when it upgrades', async () => {
+    const indexedDB = new FakeIDBFactory()
+    const signedKey = {
+      ...rangeKey(4),
+      url: 'https://bucket.example.invalid/run.zip?sig=fake&se=2030',
+    }
+    const version3 = await openDatabase(indexedDB, 3, (db) => {
+      const bytes = db.createObjectStore('range-bytes', { keyPath: 'id' })
+      const entries = db.createObjectStore('range-entries', { keyPath: 'id' })
+      entries.createIndex('lastAccessed', 'lastAccessed')
+      for (const [key, value] of [
+        [rangeKey(0), 1],
+        [signedKey, 2],
+      ] as const) {
+        const id = byteRangeCacheRecordId(key)
+        bytes.put({ id, bytes: filledBytes(value).buffer })
+        entries.put({ id, byteLength: 4, lastAccessed: value })
+      }
+      db.createObjectStore('range-totals').put({ entries: 2, bytes: 8 }, 'totals')
+    })
+    version3.close()
+
+    const cache = indexedDbCache(indexedDB)
+
+    await expect(readValues(cache, rangeKey(0))).resolves.toEqual([1, 1, 1, 1])
+    await expect(storedState(indexedDB)).resolves.toEqual({
+      byteIds: [rangeId(0)],
+      entryIds: [rangeId(0)],
+      totals: { entries: 1, bytes: 4 },
+    })
+  })
+
   it('fetches without the cache while an older version blocks the upgrade', async () => {
     const indexedDB = new FakeIDBFactory()
     const version1 = await openVersion1Database(indexedDB)
