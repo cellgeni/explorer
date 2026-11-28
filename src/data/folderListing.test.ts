@@ -85,6 +85,15 @@ describe('folder index pages', () => {
     ).toBeNull()
   })
 
+  it('reads a page of unclosed tags in one pass', () => {
+    // 80,000 `<a ` with no `>` took 12 s when each match scanned to the end.
+    const page = `<title>Index of /run-1</title>${'<a '.repeat(80_000)}<a href="cells.parquet">c</a>`
+    const started = performance.now()
+
+    expect(parseFolderListing(page, FOLDER)).not.toBeNull()
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
   it('reads the index page at the folder URL with a trailing slash', async () => {
     const fetcher = vi.fn(async () => new Response(APACHE_INDEX, { status: 200 }))
 
