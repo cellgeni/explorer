@@ -6,6 +6,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   byteRangeCacheRecordId,
+  clearPersistentByteRangeCache,
   byteRangeFileVersion,
   cacheFooterByteRanges,
   createIndexedDbByteRangeCache,
@@ -595,6 +596,18 @@ describe('IndexedDB byte range cache', () => {
       entryIds: [rangeId(0)],
       totals: { entries: 1, bytes: 4 },
     })
+  })
+
+  it('deletes every range on Clear Saved Data, and opens afresh after', async () => {
+    const indexedDB = new FakeIDBFactory()
+    const cache = indexedDbCache(indexedDB)
+    await cache.write(rangeKey(0), filledBytes(7))
+
+    await clearPersistentByteRangeCache(indexedDB)
+
+    const reopened = indexedDbCache(indexedDB)
+    await expect(reopened.read(rangeKey(0))).resolves.toBeNull()
+    await expect(cache.read(rangeKey(0))).rejects.toThrow()
   })
 
   it('fetches without the cache while an older version blocks the upgrade', async () => {

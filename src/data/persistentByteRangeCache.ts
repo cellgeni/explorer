@@ -117,6 +117,34 @@ export function defaultPersistentByteRangeCache(): PersistentByteRangeCache | nu
   return defaultCache
 }
 
+// Deletes every cached range, for Clear Saved Data. This page's connection
+// closes for it (onversionchange); readers holding the old cache then read
+// from the network, and the next default cache opens a new database. A tab of
+// an older build blocks the deletion until it closes, which is not waited for.
+export async function clearPersistentByteRangeCache(
+  indexedDb: IDBFactory | undefined = globalThis.indexedDB,
+  databaseName = DEFAULT_BYTE_RANGE_CACHE_NAME,
+): Promise<void> {
+  defaultCache = undefined
+
+  if (indexedDb === undefined) {
+    return
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDb.deleteDatabase(databaseName)
+    request.onsuccess = () => {
+      resolve()
+    }
+    request.onblocked = () => {
+      resolve()
+    }
+    request.onerror = () => {
+      reject(request.error ?? new Error(`Unable to delete ${databaseName}.`))
+    }
+  })
+}
+
 export function createIndexedDbByteRangeCache(
   options: IndexedDbByteRangeCacheOptions = {},
 ): PersistentByteRangeCache | null {
