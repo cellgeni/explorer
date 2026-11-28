@@ -382,10 +382,19 @@ reading with them in the tab that opened them.
 
 - **Links and history.** `formatShareableState` writes every address
   (dataset, collection, compare panels, annotations, custom images, imported
-  segmentation) without its credentials (`urlWithoutCredentials`): the whole
-  query when one parameter signs or authorises the request, since a
-  presigned URL's other parameters are part of its signature, and any user
-  name and password. Copy Link says when a link leaves them out.
+  segmentation) without its credentials (`urlWithoutCredentials`): the
+  parameters that sign or authorise the request, with the signing fields
+  that mean nothing alone (an expiry, a policy, an Azure SAS token's fields,
+  `SIGNING_PARAMETER`), and any user name and password. Other parameters
+  stay, so `?file=a.h5ad&token=…` and `?file=b.h5ad&token=…` keep apart in
+  links and in the tab's remembered access; dropping the whole query had
+  made them one (found in the pass's own review). An address nested in the
+  query is redacted in place. Copy Link says when a link leaves them out.
+- **On screen.** The activity log and load errors show addresses without
+  their credentials (`textWithoutCredentials`), as the Diagnostics dump
+  does. A same-origin link the app makes for itself (Open N Sections, a
+  slide image's Open) shows the address without them too; Open keeps an
+  opener so the new tab starts with this tab's remembered access.
 - **The open tab.** `shareableUrl` remembers each signed address by the
   address the link shows, in memory and in `sessionStorage`, and
   `parseShareableState` reads it back (`accessUrl`), so a reload, Back or
@@ -403,6 +412,9 @@ reading with them in the tab that opened them.
   refused before any request: `fetch` will not send them.
 - **Not covered.** The parameter list (`CREDENTIAL_PARAMETER`) cannot know
   every host's secret parameter names; a host-specific token under an
-  unlisted name stays in links. Nested addresses are checked two levels
+  unlisted name stays in links, and since only listed parameters are
+  dropped, so does an unlisted one beside a listed one. `key` is listed (a
+  Dataverse and Google API key), so a `key` that names an object is dropped
+  from links and its ranges are not cached. Nested addresses are checked two levels
   deep. Chromium's own HTTP cache keeps responses by full URL as for any
   page. Credentials sent in headers are not supported.

@@ -449,10 +449,9 @@ export function useDatasetInfoModel({
       onCopyLink: async () => {
         try {
           const link = shareUrl()
-          const hashStart = link.indexOf('#')
-          const withoutAccess = linkLeavesOutAccess(
-            hashStart === -1 ? new URL(link).search : link.slice(hashStart),
-          )
+          // An address may be in the query (`?collection=`) as well as the hash.
+          const { search, hash } = new URL(link)
+          const withoutAccess = linkLeavesOutAccess(search) || linkLeavesOutAccess(hash)
           await navigator.clipboard.writeText(link)
           appendDebugEvent(
             withoutAccess ? 'Link copied without access credentials' : 'Link copied',
