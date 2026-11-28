@@ -133,6 +133,8 @@ interface FakeReply {
   readonly status?: number
   readonly body?: ArrayBuffer | null
   readonly error?: Error
+  // The reply's Content-Range, which CORS hides on some hosts.
+  readonly contentRange?: string
 }
 
 // A synchronous XMLHttpRequest stand-in that answers from a list of replies.
@@ -155,6 +157,11 @@ function fakeRequests(replies: FakeReply[]) {
       },
       setRequestHeader(name: string, value: string) {
         headers[name] = value
+      },
+      getResponseHeader(name: string) {
+        return name.toLowerCase() === 'content-range'
+          ? (reply.contentRange ?? null)
+          : null
       },
       send() {
         sent.push({ method, async, headers })
@@ -204,6 +211,52 @@ describe('createXhrRangeRead', () => {
     )
     expect(() => read(0, 3)).toThrow('m.h5 returned HTTP 403 for bytes 0-2.')
     expect(() => read(0, 3)).toThrow('m.h5 returned 2 bytes for bytes 0-2 (3 expected).')
+  })
+
+  it('reads a range whose Content-Range names it, and one whose Content-Range is hidden', () => {
+    const { createRequest } = fakeRequests([
+      { status: 206, body: new ArrayBuffer(3), contentRange: 'bytes 10-12/5000' },
+      { status: 206, body: new ArrayBuffer(3), contentRange: 'bytes 10-12/*' },
+      { status: 206, body: new ArrayBuffer(3) },
+    ])
+    const read = createXhrRangeRead('https://example.test/m.h5', 'm.h5', {
+      createRequest,
+    })
+
+    expect(read(10, 13)).toHaveLength(3)
+    expect(read(10, 13)).toHaveLength(3)
+    // Hidden, a body from another offset cannot be seen; the length is checked.
+    expect(read(10, 13)).toHaveLength(3)
+  })
+
+  it('refuses a range whose Content-Range names other bytes, of the right length', () => {
+    const { createRequest } = fakeRequests([
+      { status: 206, body: new ArrayBuffer(3), contentRange: 'bytes 0-2/5000' },
+      { status: 206, body: new ArrayBuffer(3), contentRange: 'bytes 10-20/5000' },
+      { status: 206, body: new ArrayBuffer(3), contentRange: 'pieces 10-12' },
+    ])
+    const read = createXhrRangeRead('https://example.test/m.h5', 'm.h5', {
+      createRequest,
+    })
+
+    expect(() => read(10, 13)).toThrow(
+      'm.h5 returned Content-Range bytes 0-2/5000 for bytes 10-12.',
+    )
+    expect(() => read(10, 13)).toThrow('Content-Range bytes 10-20/5000')
+    expect(() => read(10, 13)).toThrow('Content-Range pieces 10-12')
+  })
+
+  it('does not try a mismatched range again, which would not change the answer', () => {
+    const { sent, createRequest } = fakeRequests([
+      { status: 206, body: new ArrayBuffer(3), contentRange: 'bytes 0-2/5000' },
+      { status: 206, body: new ArrayBuffer(3), contentRange: 'bytes 10-12/5000' },
+    ])
+    const read = createXhrRangeRead('https://example.test/m.h5', 'm.h5', {
+      createRequest,
+    })
+
+    expect(() => read(10, 13)).toThrow('Content-Range')
+    expect(sent).toHaveLength(1)
   })
 
   it('retries a dropped connection and gives up after the last attempt', () => {

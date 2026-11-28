@@ -143,6 +143,11 @@ export function createXhrRangeRead(
         continue
       }
 
+      // A synchronous request cannot be stopped once sent, so a host that
+      // ignores Range is found out only after its whole file has been
+      // downloaded. That is rare here: openUrlByRange's first request, a
+      // range read answered with 206, has shown the host honours Range before
+      // any of these are made.
       if (request.status === 200) {
         throw new Error(`${label} ignored a range request (HTTP 200 for ${range}).`)
       }
@@ -164,12 +169,31 @@ export function createXhrRangeRead(
         )
       }
 
+      // Content-Range is read where CORS lets the page see it: it must name
+      // the bytes asked for. Where it is hidden, a body of the right length
+      // from another offset cannot be told from the right one.
+      const contentRange = request.getResponseHeader('Content-Range')
+
+      if (contentRange !== null && !namesRange(contentRange, start, end)) {
+        throw new Error(
+          `${label} returned Content-Range ${contentRange.trim()} for ${range}.`,
+        )
+      }
+
       return new Uint8Array(body)
     }
 
     const reason = failure instanceof Error ? failure.message : String(failure)
     throw new Error(`${label} ${range} failed after ${attempts} attempts: ${reason}`)
   }
+}
+
+// Whether a Content-Range header (`bytes 0-1023/4096`) names the bytes `start`
+// to `end` (exclusive).
+function namesRange(header: string, start: number, end: number): boolean {
+  const match = /^bytes (\d+)-(\d+)\/(?:\d+|\*)$/i.exec(header.trim())
+
+  return match !== null && Number(match[1]) === start && Number(match[2]) === end - 1
 }
 
 // The total size in a Content-Range header (`bytes 0-1023/4096`), or null
