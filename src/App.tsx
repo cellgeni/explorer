@@ -5065,7 +5065,11 @@ export function App({ dependencies }: AppProps = {}) {
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
     openTrack: collectionOpenTrack,
-    paused: isLoading,
+    // Previews start no reads while the open dataset loads or colours by a
+    // gene, so they do not queue ahead of it on the host's six connections
+    // (review 2026-11-28: gene colour 11.8 → 11.3 s at 150 ms beside four
+    // 1.4M-cell previews). Reads already running go on.
+    paused: isLoading || geneExpressionState.status === 'loading',
   })
   // How the sections beside the open dataset, and those stacked in 3D, colour
   // their cells: as the main view does.
