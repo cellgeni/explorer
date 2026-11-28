@@ -28,10 +28,12 @@ production behaves like the setup that was tested:
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: require-corp`
 
-The current build does not depend on cross-origin isolation (nothing uses
-`SharedArrayBuffer`, and DuckDB-WASM uses its non-threaded bundles), so the app
-still works without these headers. Sending them keeps production identical to
-the dev and preview servers and keeps the option open for threaded WASM later.
+The current build does not depend on cross-origin isolation (DuckDB-WASM uses
+its non-threaded bundles, and the only `SharedArrayBuffer` is the one that lets
+the Python console's `Stop` interrupt Python instead of restarting it), so the
+app still works without these headers. Sending them keeps production identical
+to the dev and preview servers and keeps the option open for threaded WASM
+later.
 
 AWS S3 static website hosting alone cannot attach those arbitrary response
 headers. Some S3-compatible gateways can add headers directly, but the edge
@@ -196,6 +198,8 @@ Create or update the CDN or HTTPS reverse proxy with:
 - Response headers policy:
   - `Cross-Origin-Opener-Policy: same-origin`
   - `Cross-Origin-Embedder-Policy: require-corp`
+  - `Content-Security-Policy`, as in
+    [Content Security Policy](#content-security-policy) (recommended)
 - Cache policy: respect origin `Cache-Control` headers.
 - Optional custom error responses: map `403` and `404` to `/index.html` with
   status `200` if you later add non-hash client routes. The current app uses
@@ -220,6 +224,97 @@ immutable caching.
 If your S3-compatible edge service does not have CloudFront-style invalidations,
 purge `/` and `/index.html` with that service's cache-purge mechanism, or keep
 the no-cache `Cache-Control` headers above so clients revalidate them.
+
+## Content Security Policy
+
+A Content Security Policy (CSP) tells the browser which scripts, workers, images
+and connections the page may use, so that a script injected into the page cannot
+run and cannot load more code. The viewer needs no inline scripts, no code from
+a CDN and no `<iframe>`, and its own code has no HTML sinks (`innerHTML`,
+`eval` of data), so a strict policy is possible. The one that follows was tested
+with Chromium (Playwright 1.65.1, 28 November 2026) against the built app: the
+34 `@smoke` end-to-end tests, a DuckDB-WASM start that loads its `httpfs`,
+`parquet` and `spatial` extensions and runs a spatial query, and a Pyodide start
+that imports NumPy and answers a `cells` query. All ran with no violation
+reports, with and without the cross-origin isolation headers. Firefox and Safari
+were not tested.
+
+Send it as a response header on every file of the app (the pages and the
+scripts), not only on `index.html`, because a worker's policy comes from the
+response that served its script:
+
+```text
+Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: https: http://localhost:* http://127.0.0.1:*; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+```
+
+On CloudFront, put it in the response headers policy as a custom
+`Content-Security-Policy` header with _Override origin_ on. With nginx, use
+`add_header Content-Security-Policy "…" always;`. Try it with
+`Content-Security-Policy-Report-Only` first and watch the browser console, as
+datasets and platforms the tests did not cover may need more.
+
+| Directive                          | What it is for                                                                                                                                                                                                                                                                            |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default-src 'none'`               | Everything not listed below is refused (fonts, media, frames, manifests): the viewer uses system fonts and loads none.                                                                                                                                                                    |
+| `script-src 'self'`                | Only the app's own bundles run: no inline scripts, no CDN. Pyodide and its NumPy wheel are served from the same origin (`pyodide/`), not a CDN.                                                                                                                                           |
+| `'wasm-unsafe-eval'`               | WebAssembly compiles: h5wasm (inlined in its chunk), DuckDB-WASM, OpenJPEG and Pyodide. It does not allow `eval`.                                                                                                                                                                         |
+| `'unsafe-eval'`                    | Needed by the Blosc, LZ4 and Zstandard Zarr codecs (`numcodecs`, built with Emscripten's embind, which makes functions with `new Function`), on the main thread and in the Zarr decode workers. Without it those chunks do not decode (see below). It is the weakest directive here.      |
+| `worker-src 'self'`                | The app's workers and DuckDB's are files under `assets/` on the same origin. No `blob:` workers are made.                                                                                                                                                                                 |
+| `style-src 'self' 'unsafe-inline'` | The Python console's editor (CodeMirror) adds `<style>` elements when it starts. React's inline styles are set through the style object, which the policy allows. Without `'unsafe-inline'` the editor loses its own styles.                                                              |
+| `img-src … blob: https:`           | Screenshots, plot exports and some H5AD images are shown from `blob:` URLs, and a flat image dataset is an `<img>` from the address typed. `http://localhost:*` and `http://127.0.0.1:*` are for [data served from your computer](./host-your-own-data.md#serve-data-from-your-computer). |
+| `connect-src 'self' https: …`      | Datasets are read from any address the user enters, so any `https:` host must be reachable, including `raw.githubusercontent.com` (the examples list) and `extensions.duckdb.org` (DuckDB's extensions, below).                                                                           |
+| `object-src`, `base-uri`           | No plug-ins, and no `<base>` tag can redirect relative addresses.                                                                                                                                                                                                                         |
+| `form-action 'self'`               | The viewer's forms never submit anywhere else.                                                                                                                                                                                                                                            |
+| `frame-ancestors 'none'`           | No other site can frame the viewer (clickjacking). Header only.                                                                                                                                                                                                                           |
+
+Drop `localhost` and `127.0.0.1` where nobody serves data from a computer. A
+deployment that reads only a few known hosts can replace `https:` in
+`connect-src` and `img-src` with them, plus `https://extensions.duckdb.org` and
+the host of its examples list (`VITE_EXAMPLES_INDEX_URL`), and so also limits
+where a script could send what it reads.
+
+What went wrong without each part, in the same tests:
+
+- Without `'unsafe-eval'`, two smoke tests failed: AnnData in an Icechunk
+  repository, and SpatialData cells measured under image channels, which read
+  Zstandard-compressed Zarr chunks (Blosc and LZ4 are built the same way).
+  Datasets with gzip or zlib chunks do not need it. Removing the need means
+  replacing those codecs with ones that do not build functions at run time.
+- With `style-src 'self'` alone, the Python console's editor was refused its
+  `<style>` elements (`style-src-elem`); one smoke test of the collection bar,
+  which adds a `<style>` tag itself to force a font, also failed.
+- With `img-src` lacking `blob:`, `blob:` image URLs were refused (three
+  reports in the smoke run).
+- `data:` URLs and `blob:` in `connect-src` were not needed.
+
+**GitHub Pages cannot send headers.** A `<meta http-equiv="Content-Security-Policy">`
+tag in `index.html` carries every directive above except `frame-ancestors`
+(and `report-uri`, `sandbox`), and the same 34 smoke tests pass with it. But a
+meta policy applies to the page only: workers do not inherit it, so the Zarr
+decode workers, DuckDB and Python run without a policy, and framing cannot be
+stopped. The repository's `index.html` has no such tag. A header at an edge
+layer, as above, is the complete form.
+
+**What a CSP here does not protect.**
+
+- Reads and uploads. `connect-src` has to allow any `https:` host, so a script
+  that did run could still send what it reads to any host. The policy limits
+  what can run, not where data can go.
+- Code the user runs. The Python console runs the user's code in a same-origin
+  worker with network access; see
+  [Trust and Saved Data](./python-api.md#trust-and-saved-data).
+- Shared origins. A policy on this app does not stop another page on the same
+  origin, such as other project pages on `cellgeni.github.io`, from reading what
+  the viewer saves; see
+  [Shared Origins On github.io](./host-your-own-data.md#shared-origins-on-githubio).
+- Code the viewer loads at run time. DuckDB-WASM downloads its `httpfs`, `parquet`
+  and `spatial` extensions from `https://extensions.duckdb.org/` on first use,
+  signed by DuckDB (unsigned ones are refused), and they are not in
+  `package-lock.json`; `connect-src` has to allow that host. Pyodide and NumPy
+  are not fetched at run time from a CDN: the build copies them into `pyodide/`
+  after checking the NumPy wheel's SHA-256 against Pyodide's lock file, and the
+  browser checks that hash again when Python starts (a wheel changed by one byte
+  stopped Python from starting).
 
 ## Dataset Bucket Requirements
 
@@ -277,6 +372,13 @@ Expected response headers include:
 ```text
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
+Content-Security-Policy: default-src 'none'; …
+```
+
+Check the policy reaches the scripts too, which the workers read it from:
+
+```sh
+curl -sI https://viewer.example.org/assets/app-<hash>.js | grep -i content-security-policy
 ```
 
 Check a required dataset file:
