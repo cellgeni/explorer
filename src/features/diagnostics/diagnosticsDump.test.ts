@@ -160,6 +160,21 @@ describe('createDiagnosticsDump', () => {
     })
   })
 
+  it('leaves user names and passwords out of the dump (S3)', () => {
+    const address = 'https://user:fake-password@example.invalid/run.h5ad'
+    const dump = createDiagnosticsDump({
+      ...DUMP_OPTIONS,
+      datasetUrl: address,
+      activeErrors: [{ title: 'Error', message: `Could not read ${address}.` }],
+    })
+
+    expect(JSON.stringify(dump)).not.toMatch(/fake-password|user:/)
+    expect(dump).toMatchObject({
+      datasetUrl: 'https://example.invalid/run.h5ad',
+      activeErrors: [{ message: 'Could not read https://example.invalid/run.h5ad.' }],
+    })
+  })
+
   it('keeps every value of a repeated parameter when one is signed', () => {
     const signed = 'https://bucket.s3.amazonaws.com/he.ome.tif?X-Amz-Signature=c0ffee'
     const hash = new URLSearchParams([

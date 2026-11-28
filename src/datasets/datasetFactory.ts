@@ -19,6 +19,7 @@ import {
 import { readZipDirectory, ZIP_METHOD_STORED } from '../data/zipArchive'
 import { registerZipFolder, zipFolderFor, zipFolderRoot } from '../data/zipFolder'
 import {
+  DatasetAddressCredentialsError,
   DatasetAddressError,
   DatasetDetectionError,
   DatasetReaderError,
@@ -84,6 +85,7 @@ import type {
 } from './h5adDataset'
 import type { SpatialDataSelection } from './spatialDataDataset'
 import { FetchTimeoutError, fetchWithRetry } from '../data/fetchRetry'
+import { hasUrlUserinfo } from '../utils/urlCredentials'
 
 export type AnySpatialDataset = SpatialDataset<CellId> | SpatialDataset<SpatialElementId>
 
@@ -364,6 +366,10 @@ export async function detectSpatialDataset(
   // requested from this page's host, or fail as a network error.
   if (!isWebAddress(baseUrl)) {
     throw new DatasetAddressError(baseUrl)
+  }
+
+  if (hasUrlUserinfo(baseUrl)) {
+    throw new DatasetAddressCredentialsError(baseUrl)
   }
 
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl)

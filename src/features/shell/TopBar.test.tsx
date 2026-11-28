@@ -308,6 +308,25 @@ describe('TopBar', () => {
     expect(screen.getByText('Link copied')).toBeInTheDocument()
   })
 
+  it('says when the link leaves out access credentials (S1)', async () => {
+    const info = testDatasetInfoModel({
+      share: {
+        canCopyLink: true,
+        onCopyLink: vi.fn(async () => 'copied-without-access' as const),
+      },
+    })
+    renderTopBar({ info })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+      await Promise.resolve()
+    })
+
+    expect(
+      screen.getByText('Link copied without access keys; others need their own access'),
+    ).toBeInTheDocument()
+  })
+
   describe('a second Share', () => {
     afterEach(() => {
       vi.useRealTimers()

@@ -4,6 +4,7 @@ import { DuckDbExtensionLoadError } from '../../data/duckdb'
 import { FetchTimeoutError } from '../../data/fetchRetry'
 import { FileNotListedError } from '../../data/folderListing'
 import {
+  DatasetAddressCredentialsError,
   DatasetAddressError,
   datasetDetectionError,
 } from '../../datasets/datasetDetectionError'
@@ -550,6 +551,22 @@ describe('loadErrorModel', () => {
     expect(error).toMatchObject({ code: 'not-found', title: 'Not a web address' })
     expect(error.message).toContain('"data.example.org/run-1"')
     expect(error.action).toContain('https://')
+  })
+
+  it('asks for an address without a user name or password (S3)', () => {
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      new DatasetAddressCredentialsError(
+        'https://user:fake-password@example.invalid/a.h5ad',
+      ),
+    )
+
+    expect(error).toMatchObject({
+      code: 'access-denied',
+      title: 'Address has a password',
+    })
+    expect(error.message).toContain('https://example.invalid/a.h5ad')
+    expect(JSON.stringify(error)).not.toMatch(/fake-password/)
   })
 
   it('explains failed plain-http reads from an HTTPS page instead of blaming CORS', async () => {

@@ -145,6 +145,21 @@ export function createStructuredLoadError(
     )
   }
 
+  // DatasetAddressCredentialsError: nothing was requested either (S3).
+  if (error instanceof Error && error.name === 'DatasetAddressCredentialsError') {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'access-denied',
+        title: 'Address has a password',
+        message,
+        action:
+          'Remove the user name and password from the address. Use a public address, or a presigned (signed) address from the host, instead.',
+      },
+      detail,
+    )
+  }
+
   // Before the network advice: the browser reports a missing chunk as a
   // failed fetch, but the dataset is not at fault.
   if (isStaleChunkError(error)) {

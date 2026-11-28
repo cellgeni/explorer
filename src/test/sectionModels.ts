@@ -225,7 +225,7 @@ export function testDatasetInfoModel(
     },
     share: {
       canCopyLink: false,
-      onCopyLink: vi.fn(async () => true),
+      onCopyLink: vi.fn(async () => 'copied' as const),
       ...overrides.share,
     },
     about: overrides.about ?? null,

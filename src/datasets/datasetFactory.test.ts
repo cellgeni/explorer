@@ -327,6 +327,20 @@ describe('spatial dataset detection', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it('requests nothing for an address with a user name or password (S3)', async () => {
+    const fetcher = fetcherForOkPaths([])
+    const rejection = detectSpatialDataset(
+      'https://user:fake-password@example.invalid/run.h5ad',
+      { fetcher },
+    )
+
+    await expect(rejection).rejects.toMatchObject({
+      name: 'DatasetAddressCredentialsError',
+    })
+    await expect(rejection).rejects.not.toThrow(/fake-password/)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
   it("reads an .h5ad at a path on the viewer's own host", async () => {
     const fetcher = vi.fn(async () => new Response(null, { status: 200 }))
 

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { ShareLinkModel } from './datasetInfoModel'
+import type { CopyLinkResult, ShareLinkModel } from './datasetInfoModel'
 
 const COPY_STATUS_MS = 2500
 
-export type CopyLinkStatus = 'idle' | 'copied' | 'failed'
+export type CopyLinkStatus = 'idle' | CopyLinkResult
 
 interface CopyLinkState {
   readonly status: CopyLinkStatus
@@ -35,13 +35,15 @@ export function useCopyLinkStatus(share: ShareLinkModel) {
     message:
       status === 'copied'
         ? 'Link copied'
-        : status === 'failed'
-          ? 'Could not copy; copy the address bar instead'
-          : '',
+        : status === 'copied-without-access'
+          ? 'Link copied without access keys; others need their own access'
+          : status === 'failed'
+            ? 'Could not copy; copy the address bar instead'
+            : '',
     copy: () => {
-      void share.onCopyLink().then((copied) => {
+      void share.onCopyLink().then((result) => {
         setState((current) => ({
-          status: copied ? 'copied' : 'failed',
+          status: result,
           copies: current.copies + 1,
         }))
       })

@@ -140,12 +140,12 @@ describe('useDatasetInfoModel', () => {
     const { result } = renderHook(() => useDatasetInfoModel(options))
 
     expect(result.current.share.canCopyLink).toBe(true)
-    await expect(result.current.share.onCopyLink()).resolves.toBe(true)
+    await expect(result.current.share.onCopyLink()).resolves.toBe('copied')
     expect(writeText).toHaveBeenCalledWith('https://example.test/#dataset=a')
     expect(options.appendDebugEvent).toHaveBeenCalledWith('Link copied')
 
     writeText.mockRejectedValueOnce(new Error('denied'))
-    await expect(result.current.share.onCopyLink()).resolves.toBe(false)
+    await expect(result.current.share.onCopyLink()).resolves.toBe('failed')
   })
 
   // Last here, since the failure lasts for the rest of the test file.
