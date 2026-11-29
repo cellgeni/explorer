@@ -21,6 +21,7 @@ import { OrbitAxes } from './OrbitAxes'
 import { viewAlongAxis, type OrbitAxisName } from './orbitAxesModel'
 import { handleOrbitKey, orbitCanvasProps } from './orbitKeyboard'
 import { ReleasingDeck } from './releasingDeck'
+import { noWebgl2Notice, useDeckWebgl2 } from './useDeckDeviceLoss'
 import { Button, FitIcon, IconButton, Segmented, Slider } from './ui'
 import { fittedVolumeViewState, volumeStatus } from './volumeViewerModel'
 import { VolumeViewerHint } from './VolumeViewerHint'
@@ -91,6 +92,7 @@ export function VolumeViewer({
   const handleDeckLoad = useCallback(() => {
     removeDeckFromTabOrder(canvasHostRef.current)
   }, [])
+  const webgl2 = useDeckWebgl2()
   const depthScale = 2 ** depthScaleLog2
   const extent = useMemo(
     () => (level === null ? null : volumeExtent(level, depthScale)),
@@ -218,6 +220,8 @@ export function VolumeViewer({
           controller
           layers={layers}
           onLoad={handleDeckLoad}
+          onDeviceInitialized={webgl2.onDeviceInitialized}
+          onError={webgl2.onError}
         />
       </div>
       <OrbitAxes
@@ -280,6 +284,11 @@ export function VolumeViewer({
             {error}
           </p>
         )}
+        {webgl2.unavailable ? (
+          <p className="viewport-message viewport-message-error" role="status">
+            {noWebgl2Notice('The volume')}
+          </p>
+        ) : null}
       </div>
       <VolumeViewerHint keysId={keysId} />
     </section>

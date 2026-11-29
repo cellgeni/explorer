@@ -634,10 +634,8 @@ test('loads a dataset under the Content Security Policy of the build @smoke @cro
   ).toEqual([])
 })
 
-test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cross-browser', async ({
-  page,
-}) => {
-  // As Firefox on a machine without a GPU, or with hardware acceleration off.
+// As Firefox on a machine without a GPU, or with hardware acceleration off.
+async function refuseWebgl2(page: Page) {
   await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
@@ -647,6 +645,12 @@ test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cros
       },
     })
   })
+}
+
+test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cross-browser', async ({
+  page,
+}) => {
+  await refuseWebgl2(page)
   await routeTinyH5adFixture(page)
   await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
 
@@ -1769,6 +1773,70 @@ test('gives back the WebGL context of each closed 3D volume view @smoke', async 
     await expect.poll(async () => (await webglContexts()).live).toBe(1)
   }
   expect((await webglContexts()).lostOnPage).toBe(0)
+})
+
+test('says why the 3D views and side-by-side sections are not drawn without WebGL 2 @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+
+  await refuseWebgl2(page)
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  await routeZStackOmeZarr(page)
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+  await expect(
+    page.locator('.linked-section').getByText(/^The cells cannot be drawn/),
+  ).toBeVisible()
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+  await expect(
+    page
+      .getByRole('region', { name: '3D section stack' })
+      .getByText(/^The stack cannot be drawn/),
+  ).toBeVisible()
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+
+  const cells = await openControls(page, 'cell-appearance')
+  await cells
+    .getByRole('group', { name: 'Cell view' })
+    .getByRole('button', { name: '3D' })
+    .click()
+  await expect(
+    page
+      .getByRole('region', { name: '3D cells' })
+      .getByText(/^The cells cannot be drawn/),
+  ).toBeVisible()
+
+  // A new page load: a link in the hash alone keeps this page.
+  await page.goto(
+    `/?${new URLSearchParams({ dataset: new URL('/z-stack.ome.zarr', baseURL).toString() }).toString()}`,
+  )
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Image · 1 channel' }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const image = await openControls(page, 'image')
+  await image
+    .getByRole('group', { name: 'Image view' })
+    .getByRole('button', { name: '3D' })
+    .click()
+  await expect(
+    page
+      .getByRole('region', { name: '3D view' })
+      .getByText(/^The volume cannot be drawn/),
+  ).toBeVisible()
 })
 
 // Plan 27 with the 3D views: the z-stack in 3D drawn again off screen by a

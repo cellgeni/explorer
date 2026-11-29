@@ -392,9 +392,6 @@ at `e79cfade` fixed most of what it found; these stay open.
 - [ ] Visium HD's other 41 HEADs probe the layouts in 5 rounds before its
       tiers (R4 lead 5's first half; its repeated positions HEAD went on
       2026-11-29).
-- [ ] The 3D view, compare panels and section stack say nothing when their
-      Deck gets no WebGL 2 context; the main view says so since 2026-11-29
-      (V14), and they open only after it.
 - [ ] WebKit refuses `zarrDecode.worker` under `vite preview`'s
       cross-origin isolation headers ("Cannot load … due to access control
       checks"), with or without the CSP (2026-11-29); its codecs then

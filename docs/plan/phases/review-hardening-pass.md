@@ -382,9 +382,8 @@ were not rerun.
 Open items are listed in
 [open-items.md](../open-items.md#found-by-the-2026-11-28-review): V12, the
 CSP's uncovered workers and framing (S6, V11), the shared origin (S8),
-R4 lead 1's kept read and
-lead 5's layout probes, the other Decks without a WebGL 2 notice, WebKit's
-refused decode worker, and Firefox on Linux. Recorded limitations, with no item:
+R4 lead 1's kept read and lead 5's layout probes, WebKit's refused decode
+worker, and Firefox's WebGL crash on macOS. Recorded limitations, with no item:
 
 - The credential parameter list cannot know every host's names (decision
   4.12).
@@ -398,3 +397,11 @@ refused decode worker, and Firefox on Linux. Recorded limitations, with no item:
   reader is given one today.
 - The browser checks of the toast clearance and the panel keyboard were by
   axe and unit tests, not by hand.
+
+## Closed Open Items
+
+- [x] The 3D view, the section stack (with its 3D cells) and the compare
+      panels say why they draw nothing when the browser gives their Deck no
+      WebGL 2 context, as the main view does since V14 (2026-11-29). They
+      share its check (`useDeckWebgl2`); a panel's image, a 2D canvas, still
+      shows. An e2e test refuses `webgl2` and opens each.

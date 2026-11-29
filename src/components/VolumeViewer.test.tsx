@@ -13,6 +13,8 @@ interface DeckGlMockProps {
   readonly viewState?: OrbitViewState
   readonly onViewStateChange?: (change: { readonly viewState: OrbitViewState }) => void
   readonly onLoad?: () => void
+  readonly onDeviceInitialized?: () => void
+  readonly onError?: (error: Error) => void
 }
 
 const deckGlMock = vi.hoisted(() => ({
@@ -228,6 +230,41 @@ describe('VolumeViewer', () => {
     expect(
       within(view).getByText('Could not read DAPI in 3D: 403 Forbidden'),
     ).toBeTruthy()
+  })
+
+  it('says why the volume is not drawn when the browser gives no WebGL 2', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    try {
+      const { view } = renderViewer()
+
+      act(() => {
+        deckGlMock.props.onError?.(new Error('Failed to create WebGL context'))
+      })
+
+      expect(within(view).getByText(/^The volume cannot be drawn/)).toHaveTextContent(
+        'The volume cannot be drawn: this browser gave the page no WebGL 2.',
+      )
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it('leaves errors after the WebGL context was made to the console', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    try {
+      const { view } = renderViewer()
+
+      act(() => {
+        deckGlMock.props.onDeviceInitialized?.()
+        deckGlMock.props.onError?.(new Error('Picking failed'))
+      })
+
+      expect(within(view).queryByText(/cannot be drawn/)).toBeNull()
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 })
 

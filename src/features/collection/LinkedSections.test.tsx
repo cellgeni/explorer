@@ -18,6 +18,7 @@ interface DeckProps {
     readonly id: string
     readonly props: { readonly radiusMaxPixels?: number }
   }[]
+  readonly onError?: (error: Error) => void
 }
 
 // deck.gl has no WebGL, and the image canvas no 2D context, in jsdom: each
@@ -216,6 +217,29 @@ describe('a panel beside the main view', () => {
 
     const status = screen.getByText('Some of the image could not be read')
     expect(status).toHaveAttribute('title', 'Tile 3/4 returned HTTP 403')
+  })
+})
+
+describe('a panel in a browser without WebGL 2', () => {
+  it('says its cells cannot be drawn, its image still showing', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    try {
+      await renderPanel({ image: PYRAMID })
+
+      act(() => {
+        rendered.decks.at(-1)?.onError?.(new Error('Failed to create WebGL context'))
+      })
+
+      expect(
+        screen.getByText(
+          'The cells cannot be drawn: this browser gave the page no WebGL 2. Turn on hardware acceleration, or try another browser.',
+        ),
+      ).toBeInTheDocument()
+      expect(canvases()).not.toHaveLength(0)
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 })
 

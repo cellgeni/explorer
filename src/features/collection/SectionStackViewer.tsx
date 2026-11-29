@@ -20,6 +20,7 @@ import { OrbitAxes } from '../../components/OrbitAxes'
 import { viewAlongAxis, type OrbitAxisName } from '../../components/orbitAxesModel'
 import { handleOrbitKey, orbitCanvasProps } from '../../components/orbitKeyboard'
 import { VolumeViewerHint } from '../../components/VolumeViewerHint'
+import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
 import { metadataScaleGradient } from '../../rendering/cellStyling'
 import { geneExpressionScaleGradient } from '../../rendering/deckLayerColors'
 import { metadataValueText } from '../annotations/annotationModel'
@@ -142,6 +143,7 @@ export function SectionStackViewer({
   const handleDeckLoad = useCallback(() => {
     removeDeckFromTabOrder(canvasHostRef.current)
   }, [])
+  const webgl2 = useDeckWebgl2()
   const [size, setSize] = useState<{
     readonly width: number
     readonly height: number
@@ -468,6 +470,8 @@ export function SectionStackViewer({
           controller
           layers={stack.layers as Layer[]}
           onLoad={handleDeckLoad}
+          onDeviceInitialized={webgl2.onDeviceInitialized}
+          onError={webgl2.onError}
         />
       </div>
       <OrbitAxes
@@ -639,6 +643,11 @@ export function SectionStackViewer({
             {status.uncolored}
           </p>
         )}
+        {webgl2.unavailable ? (
+          <p className="viewport-message viewport-message-error" role="status">
+            {noWebgl2Notice(cellsMode ? 'The cells' : 'The stack')}
+          </p>
+        ) : null}
       </div>
       {hover === null || !hoverTooltips ? null : (
         <PointerTooltip x={hover.x} y={hover.y} className="linked-section-tooltip">
