@@ -147,6 +147,44 @@ The [examples](../examples/README.md) use `source` for every dataset.
 
 ## Files
 
+### Files A Dataset Lacks
+
+Give an optional file as `null` to declare that the dataset does not have
+it. The viewer then does not look for it at its standard name, so a host
+that answers a missing file slowly, or with 403 as S3 does, is not asked,
+and what the file would hold is not offered:
+
+```json
+{
+  "version": 1,
+  "platform": "xenium",
+  "files": { "nucleusBoundaries": null, "morphologyZchunkstore": null }
+}
+```
+
+| Platform    | Keys that can be `null`                                                                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `xenium`    | `experiment`, `cellBoundaries`, `nucleusBoundaries`, `transcripts`, `transcriptsZarr`, `cellFeatureMatrixH5`, `analysis`, `genePanel`, `morphology`, `morphologyZchunkstore`, `umap`, `tsne` |
+| `atera`     | `experiment`, `transcripts`, `binnedTranscripts`, `morphology`, `morphologyZchunkstore`, `morphology3d`                                                                                      |
+| `visium`    | `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`                                                                                                                               |
+| `visium-hd` | `segmentedOutputs`: no segmented outputs, as `{}` gives                                                                                                                                      |
+| `merscope`  | `cellBoundaries`, `vzg`                                                                                                                                                                      |
+
+- The files a dataset cannot open without, such as Xenium's `cells`, cannot
+  be `null`, and neither can Xenium's `genePanel` and `transcriptsZarr`
+  together: the gene list is read from one of them. Either stops the load.
+- A Xenium run without `experiment` uses XOA's pixel size, 0.2125 µm, and
+  has no image unless the manifest names `morphology`. Without
+  `nucleusBoundaries` the `Nucleus boundaries` control is hidden; without
+  `cellBoundaries` no outlines are read or drawn; without `analysis` there
+  are no annotation sets; without `genePanel` the gene names come from
+  `transcripts.zarr.zip`, with no notice. An Atera run without `experiment`
+  reads the standard names.
+- `morphologyZchunkstore: null` stops the lookups next to each TIFF and in
+  its folders under the manifest's root.
+- Diagnose Dataset reports each one as passing, "Declared absent in the
+  dataset manifest, so not looked for", without a request.
+
 ### Xenium
 
 All entries are optional. Leave one out to use the standard name.
@@ -387,19 +425,20 @@ Segmentation section keeps it removed until the dataset is opened again. See
 
 ## Options
 
-| Platform      | Key                       | Value                                                                                                                                                       |
-| ------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `visium-hd`   | `binSize`                 | `2`, `8`, or `16`: the bin size shown first. Must be one of `bins` when `bins` is set                                                                       |
-| `spatialdata` | `table`                   | Table element name, without `tables/`                                                                                                                       |
-| `spatialdata` | `coordinateSystem`        | Coordinate system to show                                                                                                                                   |
-| `spatialdata` | `image`                   | Image element name, without `images/`                                                                                                                       |
-| `spatialdata` | `micrometersPerUnit`      | µm per coordinate unit, used instead of what the store declares; shown as the `µm per unit` value                                                           |
-| `h5ad`        | `coordinates`             | `micrometers` (default) or `image-pixels`: what the cell coordinates are in. Needs `files.image`                                                            |
-| `h5ad`        | `labelsFormat`            | `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format of `files.labels` when its name does not tell it, which is otherwise read as OME-Zarr |
-| `h5ad`        | `labelsCoordinates`       | `micrometers` or `image-pixels`: what the polygon coordinates of `files.labels` are in. Defaults to `options.coordinates`. Needs `files.labels`             |
-| `h5ad`        | `labelColumn`             | The obs column holding each cell's label value, or its polygon's ID. Needs `files.labels`                                                                   |
-| `image`       | `segmentationFormat`      | `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format of `files.segmentation` when its name does not tell it                                |
-| `image`       | `segmentationCoordinates` | `pixels` (default) or `micrometers`: what the segmentation's polygon coordinates are in. Needs `files.segmentation`                                         |
+| Platform      | Key                       | Value                                                                                                                                                                                                                                                                                                                          |
+| ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `visium-hd`   | `binSize`                 | `2`, `8`, or `16`: the bin size shown first. Must be one of `bins` when `bins` is set                                                                                                                                                                                                                                          |
+| `spatialdata` | `table`                   | Table element name, without `tables/`                                                                                                                                                                                                                                                                                          |
+| `spatialdata` | `coordinateSystem`        | Coordinate system to show                                                                                                                                                                                                                                                                                                      |
+| `spatialdata` | `image`                   | Image element name, without `images/`                                                                                                                                                                                                                                                                                          |
+| `spatialdata` | `micrometersPerUnit`      | µm per coordinate unit, used instead of what the store declares; shown as the `µm per unit` value                                                                                                                                                                                                                              |
+| `h5ad`        | `coordinateKey`           | The obsm key holding the cells' coordinates, such as `spatial_aligned`, in place of the first of `X_spatial`, `spatial`, `X_umap`, `umap`, `X_tsne`, `X_tSNE`, `tsne` and `X_pca` the table has. Any matrix with two or more columns; a third column places cells in 3D, as `spatial`'s does. A table without it does not load |
+| `h5ad`        | `coordinates`             | `micrometers` (default) or `image-pixels`: what the cell coordinates are in. Needs `files.image`                                                                                                                                                                                                                               |
+| `h5ad`        | `labelsFormat`            | `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format of `files.labels` when its name does not tell it, which is otherwise read as OME-Zarr                                                                                                                                                                    |
+| `h5ad`        | `labelsCoordinates`       | `micrometers` or `image-pixels`: what the polygon coordinates of `files.labels` are in. Defaults to `options.coordinates`. Needs `files.labels`                                                                                                                                                                                |
+| `h5ad`        | `labelColumn`             | The obs column holding each cell's label value, or its polygon's ID. Needs `files.labels`                                                                                                                                                                                                                                      |
+| `image`       | `segmentationFormat`      | `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format of `files.segmentation` when its name does not tell it                                                                                                                                                                                                   |
+| `image`       | `segmentationCoordinates` | `pixels` (default) or `micrometers`: what the segmentation's polygon coordinates are in. Needs `files.segmentation`                                                                                                                                                                                                            |
 
 The SpatialData options are the starting view; the View options controls in
 the info drawer start from them. Changing the table clears the coordinate
@@ -432,6 +471,8 @@ Display settings applied each time the dataset loads.
 | `imageView`           | Image `View`                      | `2d` / `3d`: `3d` opens an OME-Zarr z-stack in the 3D view                           |
 | `cellView`            | Cells `View`                      | `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view                            |
 | `customImages`        | Custom image layers               | `[{ "url": path, "opacity": 0–1 }]`; see [Custom Image Layers](#custom-image-layers) |
+| `annotationSet`       | `Annotation set`                  | The set's name or ID, as the list shows it, such as `"leiden"`; loaded on open       |
+| `view`                | The camera                        | `{ "center": [x, y], "zoom": z }`, from a link's `view=`; see below                  |
 
 How defaults combine with other settings:
 
@@ -475,6 +516,18 @@ How defaults combine with other settings:
   from `"p1"` to `"p100"` (the highest score); links write it the same way,
   `geneRange=,p95`.
 - `colorCellsBy: "annotations"` takes effect once annotations are loaded.
+- `annotationSet` loads that set once the dataset lists its sets, as
+  choosing it and pressing `Load Annotations` would. Without `genes` or
+  `colorCellsBy` it colours cells by the set. A name is matched to the set's
+  ID first, then to its label, ignoring case. One that matches no set adds a
+  notice under Fallbacks and leaves the list on None.
+- `view` opens the dataset with that camera instead of fitting it to the
+  window. It comes from a link's `view=` value, which negates y: `center`
+  is its first number and its second with the sign flipped, so y runs down
+  as in the data, and `zoom` is its fourth, the deck.gl zoom (0 is one data
+  unit per screen pixel, each step doubles it). Open the dataset, frame it
+  and copy those numbers from the link. A link with a view, or a section
+  stack carrying its camera, wins over it.
 - `genes` without `colorCellsBy` colours cells by gene expression. With
   `colorCellsBy` set to another mode, the genes are selected (for transcripts,
   or to switch to later) but cells use that mode. A share link that picks
@@ -601,10 +654,6 @@ the parser accept the same fields and values.
 
 ## Known Limitations
 
-- There is no way to declare a file absent. Optional files the manifest does
-  not name are still probed at their standard names.
-- The H5AD coordinate key, the annotation set to select and the initial
-  camera cannot be set yet.
 - Image type comes from the path: an OME-Zarr image needs `.zarr` in its own
   name or in the name of the store it sits in (`sample.zarr/images/he`), or
   is a zipped store ending in `.zip`.

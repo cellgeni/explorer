@@ -226,6 +226,12 @@
           "options": {
             "type": "object",
             "properties": {
+              "coordinateKey": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "The obsm key holding each cell's coordinates, such as `spatial_aligned`, in place of the first of `X_spatial`, `spatial`, `X_umap`, `umap`, `X_tsne`, `X_tSNE`, `tsne` and `X_pca` the table has. A third column places cells in 3D, as `spatial`'s does."
+              },
               "coordinates": {
                 "enum": ["micrometers", "image-pixels"],
                 "default": "micrometers",
@@ -385,6 +391,16 @@
       "pattern": "^(?=[\\s\\S]*\\S)(?![A-Za-z][A-Za-z0-9+.-]*:)|^[Hh][Tt][Tt][Pp][Ss]?://",
       "description": "A path relative to the manifest folder (or `root`), or an http(s) URL."
     },
+    "absentablePath": {
+      "anyOf": [
+        { "$ref": "#/$defs/path" },
+        {
+          "type": "null",
+          "description": "Absent: the viewer neither looks for the file at its standard name nor offers what it holds."
+        }
+      ],
+      "description": "A path, or null for a file the dataset does not have."
+    },
     "source": {
       "type": "object",
       "description": "Where the data comes from, shown in the info drawer's About section.",
@@ -426,68 +442,76 @@
       "description": "Xenium files that are not at their standard XOA names. Omitted files use the standard name.",
       "properties": {
         "experiment": {
-          "$ref": "#/$defs/path",
-          "description": "Default experiment.xenium. Optional with a manifest: it supplies the pixel size and, when `morphology` is not set, the morphology image paths."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default experiment.xenium. Optional with a manifest: it supplies the pixel size and, when `morphology` is not set, the morphology image paths. null: absent, so not looked for."
         },
         "cells": { "$ref": "#/$defs/path", "description": "Default cells.parquet." },
         "cellBoundaries": {
-          "$ref": "#/$defs/path",
-          "description": "Default cell_boundaries.parquet."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default cell_boundaries.parquet. null: absent, so not looked for."
         },
         "nucleusBoundaries": {
-          "$ref": "#/$defs/path",
-          "description": "Default nucleus_boundaries.parquet."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default nucleus_boundaries.parquet. null: absent, so not looked for."
         },
         "transcripts": {
-          "$ref": "#/$defs/path",
-          "description": "Default transcripts.parquet."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default transcripts.parquet. null: absent, so not looked for."
         },
         "transcriptsZarr": {
-          "$ref": "#/$defs/path",
-          "description": "Default transcripts.zarr.zip."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default transcripts.zarr.zip. null: absent, so not looked for."
         },
         "cellFeatureMatrix": {
           "$ref": "#/$defs/path",
           "description": "Default cell_feature_matrix.zarr.zip."
         },
         "cellFeatureMatrixH5": {
-          "$ref": "#/$defs/path",
-          "description": "Default cell_feature_matrix.h5."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default cell_feature_matrix.h5. null: absent, so not looked for."
         },
         "analysis": {
-          "$ref": "#/$defs/path",
-          "description": "Default analysis.zarr.zip."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default analysis.zarr.zip. null: absent, so not looked for."
         },
         "genePanel": {
-          "$ref": "#/$defs/path",
-          "description": "Default gene_panel.json."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default gene_panel.json. null: absent, so not looked for."
         },
         "morphology": {
-          "$ref": "#/$defs/path",
-          "description": "Morphology image. Default: the image listed in experiment.xenium."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Morphology image. Default: the image listed in experiment.xenium. null: absent, so not looked for."
         },
         "morphologyZchunkstore": {
-          "$ref": "#/$defs/path",
-          "description": "`.zchunkstore` tile-offset sidecar for the morphology image. Replaces the default lookup next to the TIFF (`<file>.zchunkstore`, then the folder and dataset root)."
+          "$ref": "#/$defs/absentablePath",
+          "description": "`.zchunkstore` tile-offset sidecar for the morphology image. Replaces the default lookup next to the TIFF (`<file>.zchunkstore`, then the folder and dataset root). null: absent, so not looked for."
         },
         "umap": {
-          "$ref": "#/$defs/path",
-          "description": "UMAP projection CSV. Default: searched under analysis/umap/."
+          "$ref": "#/$defs/absentablePath",
+          "description": "UMAP projection CSV. Default: searched under analysis/umap/. null: absent, so not looked for."
         },
         "tsne": {
-          "$ref": "#/$defs/path",
-          "description": "t-SNE projection CSV. Default: searched under analysis/tsne/."
+          "$ref": "#/$defs/absentablePath",
+          "description": "t-SNE projection CSV. Default: searched under analysis/tsne/. null: absent, so not looked for."
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "not": {
+        "$comment": "The gene list is read from one of them.",
+        "required": ["genePanel", "transcriptsZarr"],
+        "properties": {
+          "genePanel": { "type": "null" },
+          "transcriptsZarr": { "type": "null" }
+        }
+      }
     },
     "ateraFiles": {
       "type": "object",
       "description": "Atera files that are not at their standard names. Omitted files use the path in experiment.spatial, then the standard name.",
       "properties": {
         "experiment": {
-          "$ref": "#/$defs/path",
-          "description": "Default experiment.spatial. Supplies the pixel size, the morphology image path, and the other file paths."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default experiment.spatial. Supplies the pixel size, the morphology image path, and the other file paths. null: absent, so not looked for."
         },
         "cells": { "$ref": "#/$defs/path", "description": "Default cells.zarr.zip." },
         "cellFeatureMatrix": {
@@ -499,24 +523,24 @@
           "description": "Default csc_cell_feature_matrix.zarr.zip (AnnData Zarr, CSC)."
         },
         "transcripts": {
-          "$ref": "#/$defs/path",
-          "description": "Default transcripts.zarr.zip."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default transcripts.zarr.zip. null: absent, so not looked for."
         },
         "binnedTranscripts": {
-          "$ref": "#/$defs/path",
-          "description": "Default binned_transcripts.zarr.zip."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default binned_transcripts.zarr.zip. null: absent, so not looked for."
         },
         "morphology": {
-          "$ref": "#/$defs/path",
-          "description": "Morphology image. Default: the morphology_2d image listed in experiment.spatial."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Morphology image. Default: the morphology_2d image listed in experiment.spatial. null: absent, so not looked for."
         },
         "morphologyZchunkstore": {
-          "$ref": "#/$defs/path",
-          "description": "`.zchunkstore` tile-offset sidecar covering every morphology_2d channel file. Replaces the default lookup next to each TIFF (`<file>.zchunkstore`)."
+          "$ref": "#/$defs/absentablePath",
+          "description": "`.zchunkstore` tile-offset sidecar covering every morphology_2d channel file. Replaces the default lookup next to each TIFF (`<file>.zchunkstore`). null: absent, so not looked for."
         },
         "morphology3d": {
-          "$ref": "#/$defs/path",
-          "description": "3D DAPI stack, offered instead of the morphology image. Default: the morphology_3d image listed in experiment.spatial."
+          "$ref": "#/$defs/absentablePath",
+          "description": "3D DAPI stack, offered instead of the morphology image. Default: the morphology_3d image listed in experiment.spatial. null: absent, so not looked for."
         }
       },
       "additionalProperties": false
@@ -534,12 +558,12 @@
           "description": "Cell metadata CSV with center_x and center_y in micrometres, gzip allowed. Default cell_metadata.csv. Read whole, up to 300 MiB."
         },
         "cellBoundaries": {
-          "$ref": "#/$defs/path",
-          "description": "Cell boundary GeoParquet with EntityID and ZIndex columns, gzip allowed. Default cell_boundaries.parquet; vpt writes <method>_micron_space.parquet. Read whole."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Cell boundary GeoParquet with EntityID and ZIndex columns, gzip allowed. Default cell_boundaries.parquet; vpt writes <method>_micron_space.parquet. Read whole. null: absent, so not looked for."
         },
         "vzg": {
-          "$ref": "#/$defs/path",
-          "description": "The MERSCOPE Vizualizer .vzg zip, whose image pyramids are shown one stain and z plane at a time. Default: the one .vzg the folder's index page lists. Needs byte-range support."
+          "$ref": "#/$defs/absentablePath",
+          "description": "The MERSCOPE Vizualizer .vzg zip, whose image pyramids are shown one stain and z plane at a time. Default: the one .vzg the folder's index page lists. Needs byte-range support. null: absent, so not looked for."
         }
       },
       "additionalProperties": false
@@ -569,28 +593,28 @@
           "description": "Feature list of a MEX filteredMatrix (id, name, type columns), gzip allowed. Default: the matrix's name with matrix.mtx changed to features.tsv, then genes.tsv."
         },
         "hiresImage": {
-          "$ref": "#/$defs/path",
-          "description": "Default spatial/tissue_hires_image.png. Any image format the browser can show."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default spatial/tissue_hires_image.png. Any image format the browser can show. null: absent, so not looked for."
         },
         "lowresImage": {
-          "$ref": "#/$defs/path",
-          "description": "Default spatial/tissue_lowres_image.png."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default spatial/tissue_lowres_image.png. null: absent, so not looked for."
         },
         "clusters": {
-          "$ref": "#/$defs/path",
-          "description": "Barcode,Cluster CSV. Default: analysis/clustering/gene_expression_graphclust/clusters.csv, then analysis/clustering/graphclust/clusters.csv."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Barcode,Cluster CSV. Default: analysis/clustering/gene_expression_graphclust/clusters.csv, then analysis/clustering/graphclust/clusters.csv. null: absent, so not looked for."
         },
         "umap": {
-          "$ref": "#/$defs/path",
-          "description": "UMAP projection CSV. Default: searched under analysis/umap/."
+          "$ref": "#/$defs/absentablePath",
+          "description": "UMAP projection CSV. Default: searched under analysis/umap/. null: absent, so not looked for."
         },
         "tsne": {
-          "$ref": "#/$defs/path",
-          "description": "t-SNE projection CSV. Default: searched under analysis/tsne/."
+          "$ref": "#/$defs/absentablePath",
+          "description": "t-SNE projection CSV. Default: searched under analysis/tsne/. null: absent, so not looked for."
         },
         "pca": {
-          "$ref": "#/$defs/path",
-          "description": "PCA projection CSV; the first two components are shown. Default: searched under analysis/pca/."
+          "$ref": "#/$defs/absentablePath",
+          "description": "PCA projection CSV; the first two components are shown. Default: searched under analysis/pca/. null: absent, so not looked for."
         }
       },
       "additionalProperties": false
@@ -654,8 +678,8 @@
           "description": "Default barcode_mappings.parquet."
         },
         "segmentedOutputs": {
-          "type": "object",
-          "description": "Segmented outputs. When set, only the files listed here are used. Default: the standard segmented_outputs/ files that exist.",
+          "type": ["object", "null"],
+          "description": "Segmented outputs. When set, only the files listed here are used. Default: the standard segmented_outputs/ files that exist. null: none, so none are looked for.",
           "properties": {
             "scalefactors": { "$ref": "#/$defs/path" },
             "filteredMatrix": { "$ref": "#/$defs/path" },
@@ -812,6 +836,27 @@
             { "type": "string", "pattern": "^\\s*(?:2d|3d)\\s*$" }
           ],
           "description": "The Cells section's View: 3d shows cells placed in 3D (a third column of AnnData obsm spatial) in the 3D view."
+        },
+        "annotationSet": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "The annotation set to load and select: its ID, as a link's groups= writes it (such as analysis:gene_expression_graphclust), or its name as the Annotations section lists it (any case). With neither colorCellsBy nor genes, cells are coloured by it."
+        },
+        "view": {
+          "type": "object",
+          "description": "The camera the dataset opens at, unless a link for it names one: the point at the centre of the view, in the dataset's coordinates (micrometres for most platforms, y down), and the zoom, as a link's view= has it (each step of 1 doubles the scale; 0 is one screen pixel per unit).",
+          "properties": {
+            "center": {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "zoom": { "type": "number" }
+          },
+          "required": ["center", "zoom"],
+          "additionalProperties": false
         },
         "customImages": {
           "type": "array",

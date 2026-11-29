@@ -158,7 +158,7 @@ read" or say nothing.
 | Standard Visium spots (`VisiumDataset`, `circle`) | Done 2026-11-10                   | [visium.md](../modalities/visium.md): Space Ranger folders and `.h5ad` with `uns/spatial` as platform `visium`  |
 | Visium HD annotations from `analysis/`            | Not recorded                      | "`annotations()` rejects"; the adapter turns annotations off                                                    |
 | Xenium `nucleus_boundaries.parquet` overlay       | Done 2026-11-13                   | [xenium.md](../modalities/xenium.md#nucleus-boundaries): read through DuckDB like cell outlines                 |
-| `metrics_summary.csv` QC display (papaparse)      | No outcome                        | "Not read". **Code:** papaparse is not a dependency                                                             |
+| `metrics_summary.csv` QC display (papaparse)      | Done 2026-11-29                   | Run metrics in the info drawer; parsed with the shared CSV parser, not papaparse                                |
 | Z-stack plane selector                            | Done 2026-11-09                   | `Layers` → `Z plane` for OME-TIFF z-stacks; OME-Zarr z-stacks too (2026-11-14), opening on `defaultZ`           |
 | H5AD `/layers/*`, `/raw/X`                        | Open                              | "`/uns`, `/layers`, `/raw`, `/varm`, and `/obsp` are not read" (consistent)                                     |
 | Transcript estimate from native Zarr counts       | Done 2026-11-12                   | [xenium.md](../modalities/xenium.md): level-0 tile counts in the viewport; the overview sum only without a Zarr |

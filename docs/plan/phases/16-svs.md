@@ -140,9 +140,13 @@ see Known Gaps.
 ## Known Gaps
 
 - [ ] An Aperio FL scan's `.afi` file is not read, so its channels open one
-      file at a time. Zenodo's CORS-enabled `/api/records/…/content` URLs do
-      not end in a name the app detects, so the files above open only through
-      a manifest or a mirror.
+      file at a time.
+- [x] Zenodo's CORS-enabled `/api/records/…/content` URLs (2026-11-29).
+      Detection and the TIFF loader accept `/content` after a `.tif`,
+      `.qptiff`, `.svs` or `.ndpi` name, as they did for ND2 since #503; the
+      loader names the file by the segment before it, and a multi-file
+      OME-TIFF's other files are read at their own `…/files/<name>/content`.
+      `Papadeno_L34_MS1_Tumor3_DAPI.tif` opened from Zenodo in about 2 s.
 - [x] A pyramidal OME-TIFF opens in about 24 rounds of sequential range
       requests (IFD, SubIFDs, tag arrays) before its first tile: 11 s at 300
       ms per request for the Xenium file above. Closed by the optimization

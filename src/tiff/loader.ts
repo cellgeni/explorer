@@ -66,7 +66,9 @@ import {
   ndpiBlockWindow,
   ndpiDcWindow,
   ndpiLayout,
+  NdpiHeaderIncompleteError,
   ndpiLevelGeometry,
+  ndpiRestartLayout,
   ndpiTileBytes,
   ndpiTileDecodeMetadata,
 } from './ndpi'
@@ -100,7 +102,7 @@ import type {
   NdpiLevelRead,
   NdpiLevelSource,
 } from './ndpi'
-import { omeCompanionUrl } from './omeCompanion'
+import { omeCompanionUrl, zenodoFilePath } from './omeCompanion'
 import type { OmeTiffZStack, TiffChannelInfo } from './omeMetadata'
 import type {
   ImagePyramidAssociatedImage,
@@ -1363,6 +1365,17 @@ async function readNdpiLevel(
     streamLength !== undefined
   ) {
     let intervalStarts: Promise<ArrayLike<number>> | undefined
+    const streamStart = await readNdpiStreamStart(tiff, streamOffset, streamLength)
+    const layoutError = ndpiRestartLayoutError({
+      width: summary.width,
+      height: summary.height,
+      samplesPerPixel,
+      header: streamStart,
+    })
+
+    if (layoutError !== null) {
+      return { error: layoutError }
+    }
 
     return {
       ...base,
@@ -1376,6 +1389,7 @@ async function readNdpiLevel(
           : { photometric: decodeMetadata.photometric }),
         streamOffset,
         streamLength,
+        streamStart,
         // Read when the level's first tile is fetched; a failed read is
         // retried by the next one.
         intervalStarts: () => {
@@ -1410,6 +1424,35 @@ async function readNdpiLevel(
     }
   } catch (cause) {
     return { error: cause instanceof Error ? cause.message : String(cause) }
+  }
+}
+
+// A level's first bytes, usually all of its JPEG header, read at open.
+async function readNdpiStreamStart(
+  tiff: GeoTIFF,
+  streamOffset: number,
+  streamLength: number,
+): Promise<Uint8Array> {
+  const [bytes] = await tiff.source.fetch([
+    { offset: streamOffset, length: Math.min(streamLength, NDPI_HEADER_READ_BYTES) },
+  ])
+
+  return new Uint8Array(bytes ?? new ArrayBuffer(0))
+}
+
+// Why a level's restart intervals cannot be read, from its header, so that
+// the open leaves it out (or fails for the full-resolution level) rather
+// than its tiles failing. A header longer than the bytes read is checked
+// when the level's first tile is.
+function ndpiRestartLayoutError(
+  options: Parameters<typeof ndpiRestartLayout>[0],
+): string | null {
+  try {
+    ndpiRestartLayout(options)
+    return null
+  } catch (cause) {
+    if (cause instanceof NdpiHeaderIncompleteError) return null
+    return cause instanceof Error ? cause.message : String(cause)
   }
 }
 
@@ -1968,7 +2011,7 @@ async function readSubIfdDirectories(
 }
 
 function isOmeTiffUrl(url: string): boolean {
-  return /\.ome\.tiff?$/i.test(new URL(url).pathname)
+  return /\.ome\.tiff?(?:\/content)?$/i.test(new URL(url).pathname)
 }
 
 // The other files of a multi-file OME-TIFF are opened as soon as this one's
@@ -2025,9 +2068,11 @@ function channelIndexForUrl(url: string, channels: readonly TiffChannelInfo[]): 
 }
 
 // The file's name as OME-XML writes it: "stain 0001.ome.tif" for
-// …/stain%200001.ome.tif (EXP-331).
+// …/stain%200001.ome.tif (EXP-331), and for Zenodo's
+// …/files/stain%200001.ome.tif/content.
 function decodedFileName(url: string): string | undefined {
-  const segment = new URL(url).pathname.split('/').at(-1)
+  const segments = new URL(url).pathname.split('/')
+  const segment = zenodoFilePath(url) === null ? segments.at(-1) : segments.at(-2)
   if (segment === undefined) return undefined
   try {
     return decodeURIComponent(segment)
@@ -2694,7 +2739,8 @@ export class TiffPyramidLoader {
     const guess = Math.min(source.streamLength, NDPI_HEADER_READ_BYTES)
     const [intervalStarts, guessed] = await Promise.all([
       source.intervalStarts(),
-      this.readFileRange(source.streamOffset, source.streamOffset + guess),
+      source.streamStart ??
+        this.readFileRange(source.streamOffset, source.streamOffset + guess),
     ])
     const headerLength = Math.min(source.streamLength, intervalStarts[0] ?? 0)
     const header =

@@ -1,5 +1,6 @@
 import { log, type DeckProps, type LayersList } from '@deck.gl/core'
 import { useCallback, useRef, useState } from 'react'
+import { noteGpuMax3dTextureSize } from '../data/imageVolume'
 
 type DeckDevice = Parameters<NonNullable<DeckProps['onDeviceInitialized']>>[0]
 
@@ -34,6 +35,8 @@ export function useDeckDeviceLoss(): DeckDeviceLoss {
   const onDeviceInitialized = useCallback(
     (device: DeckDevice) => {
       markDeviceInitialized()
+      // For the 3D view's choice of level, before its own context exists.
+      noteGpuMax3dTextureSize(device.limits.maxTextureDimension3D)
       void device.lost.then(() => {
         // ReleasingDeck loses the context of a view that has left the page.
         const canvas = device.canvasContext?.canvas

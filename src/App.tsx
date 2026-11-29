@@ -155,7 +155,14 @@ import type { LinkedSectionsScreenshot } from './features/collection/panelScreen
 import { SectionStackViewer } from './features/collection/SectionStackViewer'
 import { sectionSplitLink } from './features/collection/sectionSplitModel'
 import { useSectionColumns } from './features/collection/useSectionColumns'
-import { stackSections, type StackSection } from './features/collection/sectionStackModel'
+import {
+  OPENING_STACK_VIEW,
+  stackSections,
+  stackViewFromLink,
+  stackViewLink,
+  type StackSection,
+  type StackView,
+} from './features/collection/sectionStackModel'
 import {
   compareBoundariesForLink,
   compareChannelsForLink,
@@ -184,6 +191,7 @@ import {
   useOpenDatasetPreviewStore,
 } from './features/collection/useCollectionPreviews'
 import { LinkedViewChannel, type LinkedViewState } from './components/linkedView'
+import type { ManifestOpening } from './features/dataset/datasetManifestModel'
 import { DEFAULT_MICROMETERS_PER_PIXEL } from './components/viewerMeasurements'
 import type {
   InitialViewStateOverride,
@@ -349,6 +357,7 @@ import {
   compactHiddenAnnotationIds,
   filterAnnotationsByVisibleClasses,
   filterAnnotationsByVisibleSets,
+  annotationGroupIdNamed,
   linkAnnotationGroupId,
   placedAnnotationCellCount,
   type AnnotationState,
@@ -593,6 +602,23 @@ export function App({ dependencies }: AppProps = {}) {
       ? (initialShareableState.collectionUrl ?? null)
       : null,
   )
+  // The stack's camera, Depth and sections shown, which the link keeps: the
+  // link's, for the stack of its dataset's coordinate system, until a stack
+  // reports its own. Kept while the stack is closed, so it opens again as
+  // it was.
+  const [sectionStackView, setSectionStackView] = useState<{
+    // The coordinate system it belongs to; null for the link's.
+    readonly stack: string | null
+    readonly linkDatasetUrl: string | null
+    readonly view: StackView
+  }>(() => ({
+    stack: null,
+    linkDatasetUrl: initialShareableState.datasetUrl ?? null,
+    view:
+      initialShareableState.sectionView === '3d'
+        ? stackViewFromLink(initialShareableState)
+        : OPENING_STACK_VIEW,
+  }))
   // The view kept when a registered section opens in place of another, for
   // that opening only.
   const [carriedView, setCarriedView] = useState<{
@@ -966,10 +992,34 @@ export function App({ dependencies }: AppProps = {}) {
   const [customImagesToOpen, setCustomImagesToOpen] = useState<CustomImagesToOpen | null>(
     null,
   )
+  // The camera and annotation set the loading dataset's manifest opens it
+  // with, where a link for it names neither (set when its load commits).
+  const [manifestOpening, setManifestOpening] = useState<ManifestOpening | null>(null)
   const initialShouldLoadMorphologyRef = useRef(shouldLoadMorphology)
   const isLoading =
     loadState.status === 'loading' || pendingDatasetLoadState.status === 'loading'
   const loadedDatasetUrl = loadState.status === 'ready' ? loadState.url : null
+  // The manifest's annotation set loads as a link's does, once its dataset
+  // lists its sets.
+  const handleManifestOpening = useCallback(
+    (opening: ManifestOpening | null) => {
+      setManifestOpening(opening)
+
+      if (opening?.annotationSet !== undefined) {
+        pendingAnnotationGroupsRef.current = {
+          datasetUrl: opening.datasetUrl,
+          openUrl: loadedDatasetUrl,
+          groupIds: [opening.annotationSet],
+          hiddenAnnotationIds: undefined,
+          shownAnnotationIds: undefined,
+          hiddenAnnotationSetIds: undefined,
+          switchColorMode: false,
+          byName: true,
+        }
+      }
+    },
+    [loadedDatasetUrl],
+  )
   // The dataset shown, and one being opened in its place, stay open however
   // many others the collection previews open.
   const shownDatasetUrl = loadState.status === 'idle' ? null : loadState.url
@@ -1180,6 +1230,22 @@ export function App({ dependencies }: AppProps = {}) {
   const sectionStackOpen =
     sectionStackCollectionUrl !== null && sectionStackCollectionUrl === openCollectionUrl
   const sectionStackShown = sectionStackOpen && stackedSections.length > 0
+  const stackKey = stackedSections[0]?.entry.coordinateSystem ?? null
+  const stackView =
+    stackKey !== null &&
+    (sectionStackView.stack ??
+      (readyCollection === null
+        ? undefined
+        : collectionEntryFor(readyCollection, sectionStackView.linkDatasetUrl)
+            ?.coordinateSystem)) === stackKey
+      ? sectionStackView.view
+      : OPENING_STACK_VIEW
+  const handleStackViewChange = useCallback(
+    (view: StackView) => {
+      setSectionStackView((current) => ({ ...current, stack: stackKey, view }))
+    },
+    [stackKey],
+  )
   // Until the collection is read and its dataset open, the link's
   // sectionView= stays as it was, like compare=.
   const linkSectionView =
@@ -1541,7 +1607,9 @@ export function App({ dependencies }: AppProps = {}) {
       transcriptDensityColorScale,
       transcriptGeneColor: transcriptGenes.featureColor,
       transcriptGeneGroup: transcriptGenes.featureGroup,
+      transcriptGeneOnly,
       transcriptLayerState,
+      transcriptMinQv,
       transcriptPointColorMode,
     },
   })
@@ -3639,7 +3707,19 @@ export function App({ dependencies }: AppProps = {}) {
     }
 
     pendingAnnotationGroupsRef.current = null
-    const groupId = linkAnnotationGroupId(pending.groupIds, annotationGroupState.groups)
+    const groupId =
+      pending.byName === true
+        ? annotationGroupIdNamed(pending.groupIds, annotationGroupState.groups)
+        : linkAnnotationGroupId(pending.groupIds, annotationGroupState.groups)
+
+    if (groupId === undefined && pending.byName === true) {
+      appendFallbackNotice({
+        source: 'Dataset overview',
+        message: `The dataset manifest's defaults.annotationSet "${pending.groupIds[0] ?? ''}" matches no annotation set, so none is selected.`,
+        action: "Use an annotation set's name or ID as the Annotation set list shows it.",
+        coalesceKey: `manifest-default:${pending.datasetUrl}:annotationSet`,
+      })
+    }
 
     if (groupId !== undefined) {
       setSelectedAnnotationGroupId(groupId)
@@ -3662,6 +3742,7 @@ export function App({ dependencies }: AppProps = {}) {
     }
   }, [
     annotationGroupState,
+    appendFallbackNotice,
     loadAnnotationGroup,
     loadedDatasetUrl,
     setSelectedAnnotationGroupId,
@@ -4280,6 +4361,7 @@ export function App({ dependencies }: AppProps = {}) {
       setDatasetAbout,
       setDatasetManifestDefaults,
       setCustomImagesToOpen,
+      setManifestOpening: handleManifestOpening,
       setAutoContrastChannelIds,
       setBoundaryElements,
       setBoundaryState,
@@ -4674,6 +4756,16 @@ export function App({ dependencies }: AppProps = {}) {
             collectionView: collectionViewForLink(collectionView),
             collectionPreviewSize: collectionPreviewSizeForLink(collectionPreviewSize),
             sectionView: linkSectionView,
+            // Until the stack is shown, the link's view, as sectionView=.
+            ...(linkSectionView === undefined
+              ? {}
+              : sectionStackShown
+                ? stackViewLink(stackView)
+                : {
+                    sectionCamera: initialShareableState.sectionCamera,
+                    sectionDepth: initialShareableState.sectionDepth,
+                    sectionRange: initialShareableState.sectionRange,
+                  }),
           }),
       // The panels beside the main view: sections of the collection, or the
       // open dataset's image again, with or without one.
@@ -5170,14 +5262,19 @@ export function App({ dependencies }: AppProps = {}) {
   // section registered to the open one keeps the view; another section of the
   // collection keeps the sections shown beside it; opening one of those swaps
   // it with the open dataset.
-  const handleSelectCollectionEntry = (entry: DatasetCollectionEntry) => {
-    const { panels, view } = panelsAfterOpening(
+  // With `centred`, the dataset opens in 2D on that view, as from the stack.
+  const handleSelectCollectionEntry = (
+    entry: DatasetCollectionEntry,
+    centred: LinkedViewState | null = null,
+  ) => {
+    const { panels, view: keptView } = panelsAfterOpening(
       readyCollection,
       loadedDatasetUrl,
       currentPanels,
       entry.url,
       linkedViewChannel.getView(),
     )
+    const view = centred ?? keptView
 
     pendingCollectionLayoutRef.current = {
       url: entry.url,
@@ -5191,7 +5288,8 @@ export function App({ dependencies }: AppProps = {}) {
       panels,
       // A section of another stack keeps the 3D view; any other dataset
       // opens in 2D.
-      closesStack: stackSections(readyCollection, entry.url).length === 0,
+      closesStack:
+        centred !== null || stackSections(readyCollection, entry.url).length === 0,
     }
     handleOpenCollectionDataset(
       entry.url,
@@ -5206,6 +5304,28 @@ export function App({ dependencies }: AppProps = {}) {
         cellMetadataTrackId: selectedCellMetadataTrack?.id ?? null,
       }),
     )
+  }
+  // A section clicked in the stack opens in the 2D view, centred where it
+  // was clicked at the main view's zoom. The open one is centred in place.
+  const handleOpenStackSection = (
+    section: StackSection,
+    point: readonly [number, number],
+  ) => {
+    const zoom = linkedViewChannel.getView()?.zoom
+    const centred: LinkedViewState | null =
+      zoom === undefined ? null : { target: [point[0], -point[1]], zoom }
+
+    if (
+      loadedDatasetUrl !== null &&
+      sameDatasetUrl(section.entry.url, loadedDatasetUrl)
+    ) {
+      setSectionStackCollectionUrl(null)
+      if (centred !== null) linkedViewChannel.publish(centred, 'section-stack')
+      return
+    }
+
+    if (centred === null) setSectionStackCollectionUrl(null)
+    handleSelectCollectionEntry(section.entry, centred)
   }
   const datasetLibrary = useMemo(
     (): DatasetLibraryModel => ({
@@ -5958,7 +6078,7 @@ export function App({ dependencies }: AppProps = {}) {
   })
 
   // The view to open the loaded dataset with: one carried from the registered
-  // section it replaced, else the link's.
+  // section it replaced, else the link's, else its manifest's.
   const viewerInitialView =
     carriedView !== null &&
     loadState.status !== 'idle' &&
@@ -5966,7 +6086,9 @@ export function App({ dependencies }: AppProps = {}) {
       ? carriedView.view
       : linkViewApplies
         ? initialShareableState.viewState
-        : undefined
+        : loadState.status !== 'idle' && loadState.url === manifestOpening?.datasetUrl
+          ? manifestOpening.view
+          : undefined
   // The panels beside the main view are drawn in its screenshots, with
   // scale bars where they share its units.
   const panelScreenshot = useMemo(
@@ -6238,6 +6360,9 @@ export function App({ dependencies }: AppProps = {}) {
           cellPointScale={cellPointScale}
           hoverTooltips={showHoverTooltips}
           screenshot={screenshotRunner}
+          initialView={stackView}
+          onViewChange={handleStackViewChange}
+          onOpenSection={handleOpenStackSection}
           onClose={() => {
             setSectionStackCollectionUrl(null)
           }}
@@ -6567,6 +6692,8 @@ interface PendingAnnotationGroups {
   readonly shownAnnotationIds: readonly string[] | undefined
   readonly hiddenAnnotationSetIds: readonly string[] | undefined
   readonly switchColorMode: boolean
+  // A dataset manifest's set, named by its ID or its label.
+  readonly byName?: boolean
 }
 
 function pendingAnnotationGroupsFor(

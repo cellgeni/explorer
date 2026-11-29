@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { asAnyCellId, asCellId } from '../../data/cellid'
 import { parseCustomAnnotations } from '../../data/customAnnotations'
 import {
+  annotationGroupIdNamed,
   IDLE_ANNOTATION_GROUP_STATE,
   IDLE_ANNOTATION_STATE,
   annotationGroupLoadFailed,
@@ -492,5 +493,23 @@ describe('importedFileIdName', () => {
     imported.set('my-labels-csv-2', 'my_labels.csv')
     expect(importedFileIdName('my_labels.csv', imported)).toBe('my_labels.csv 2')
     expect(importedFileIdName('MY-LABELS.csv', imported)).toBe('MY-LABELS.csv 3')
+  })
+})
+
+describe('annotationGroupIdNamed', () => {
+  const groups = [
+    {
+      id: 'h5ad:cell_type',
+      label: 'Cell type',
+      groupingName: 'cell_type',
+      groupCount: 9,
+    },
+    { id: 'h5ad:leiden', label: 'leiden', groupingName: 'leiden', groupCount: 12 },
+  ]
+
+  it('finds a set by its ID or, ignoring case, its label', () => {
+    expect(annotationGroupIdNamed(['h5ad:leiden'], groups)).toBe('h5ad:leiden')
+    expect(annotationGroupIdNamed([' cell TYPE '], groups)).toBe('h5ad:cell_type')
+    expect(annotationGroupIdNamed(['clusters'], groups)).toBeUndefined()
   })
 })

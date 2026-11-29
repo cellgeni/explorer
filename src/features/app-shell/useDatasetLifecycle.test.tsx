@@ -1307,6 +1307,64 @@ describe('useDatasetLifecycle', () => {
     )
   })
 
+  it('opens at a manifest’s view with its annotation set, where the link names neither', async () => {
+    const datasetUrl = 'https://example.test/xenium'
+    const detectSpatialDataset = vi.fn(async () => ({
+      platform: 'xenium' as const,
+      baseUrl: datasetUrl,
+      manifest: {
+        platform: 'xenium' as const,
+        url: `${datasetUrl}/explorer.json`,
+        rootUrl: datasetUrl,
+        files: {},
+        defaults: {
+          annotationSet: 'Graph-based',
+          view: { center: [1200, 850], zoom: -1.5 } as const,
+        },
+      },
+      checked: [],
+    }))
+    const openWith = async (
+      link: NonNullable<LifecycleOptions['initialState']['initialShareableState']>,
+    ) => {
+      const setLoadState = vi.fn()
+      const setManifestOpening = vi.fn()
+      const view = render(
+        <Probe
+          refs={createLifecycleRefs()}
+          detectSpatialDataset={detectSpatialDataset}
+          extraSetters={{ setManifestOpening }}
+          initialShareableState={{ datasetUrl, ...link }}
+          setLoadState={setLoadState}
+        />,
+      )
+      await waitFor(() => {
+        expect(setLoadState).toHaveBeenCalledWith(
+          expect.objectContaining({ status: 'ready', url: datasetUrl }),
+        )
+      })
+      view.unmount()
+      return setManifestOpening.mock.lastCall?.[0]
+    }
+
+    expect(await openWith({})).toEqual({
+      datasetUrl,
+      view: { target: [1200, -850, 0], zoom: -1.5 },
+      annotationSet: 'Graph-based',
+    })
+    // The link's view and set win.
+    expect(await openWith({ viewState: { target: [0, 0, 0], zoom: 2 } })).toEqual({
+      datasetUrl,
+      annotationSet: 'Graph-based',
+    })
+    expect(
+      await openWith({
+        viewState: { target: [0, 0, 0], zoom: 2 },
+        annotationGroupIds: ['analysis:kmeans'],
+      }),
+    ).toBeNull()
+  })
+
   it('keeps a link’s colour mode over the gene expression a manifest’s genes open in', async () => {
     const refs = createLifecycleRefs()
     const datasetUrl = 'https://example.test/xenium'

@@ -1,4 +1,5 @@
 import { imagePixels, micrometers } from '../data/coords'
+import { zchunkStoreDeclaredAbsent } from '../data/datasetFiles'
 import { isListedAsMissing } from '../data/folderListing'
 import { abortable } from '../utils/abortable'
 import { tiffChunkKey } from './chunkKeys'
@@ -110,8 +111,9 @@ function isXeniumFocusFile(tiffUrl: string): boolean {
   return new URL(tiffUrl).pathname.includes('/morphology_focus/')
 }
 
-// Derived locations the dataset folder's listing rules out are not
-// requested; a sidecar the manifest names always is.
+// Derived locations the dataset folder's listing rules out, or its manifest
+// (which declares there is no sidecar), are not requested; a sidecar the
+// manifest names always is.
 function zchunkStoreLookupUrls(
   tiffUrl: string,
   options: Pick<LoadZchunkStoreOptions, 'zchunkStoreUrl' | 'multiFile'>,
@@ -119,7 +121,7 @@ function zchunkStoreLookupUrls(
   return options.zchunkStoreUrl === undefined
     ? zchunkStoreCandidateUrls(tiffUrl, {
         multiFile: options.multiFile === true,
-      }).filter((url) => !isListedAsMissing(url))
+      }).filter((url) => !isListedAsMissing(url) && !zchunkStoreDeclaredAbsent(url))
     : [options.zchunkStoreUrl]
 }
 

@@ -13,7 +13,13 @@ import { ScreenshotRunner } from '../screenshot/screenshotRunner'
 interface DeckProps {
   readonly views?: { readonly id?: string }
   readonly onHover?: (info: unknown) => void
-  readonly viewState?: { readonly rotationX?: number; readonly rotationOrbit?: number }
+  readonly onClick?: (info: unknown) => void
+  readonly viewState?: {
+    readonly target?: readonly number[]
+    readonly zoom?: number
+    readonly rotationX?: number
+    readonly rotationOrbit?: number
+  }
   readonly onViewStateChange?: (change: { readonly viewState: unknown }) => void
   readonly layers?: readonly { readonly id: string }[]
   readonly onError?: (error: Error) => void
@@ -298,6 +304,131 @@ describe('SectionStackViewer', () => {
     await act(async () => {})
 
     expect(document.activeElement).toBe(opener)
+  })
+})
+
+describe('SectionStackViewer section range, link and opening', () => {
+  const sections = [0, 10, 20].map((z, index) => ({ entry: entryFor(`s${index}`), z }))
+  const store = fakeStore(
+    Object.fromEntries(
+      sections.map((section, index) => [
+        section.entry.url,
+        {
+          cells: cellsAt(
+            [
+              [index * 10, 0],
+              [index * 10 + 5, 40],
+            ],
+            [0, 0],
+          ),
+        },
+      ]),
+    ),
+  )
+  const shown = () =>
+    deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)?.props
+
+  function Stack(props: Partial<Parameters<typeof SectionStackViewer>[0]>) {
+    return (
+      <SectionStackViewer
+        sections={sections}
+        store={store}
+        coloring={COLORING}
+        cellPointScale={1}
+        hoverTooltips
+        onClose={vi.fn()}
+        {...props}
+      />
+    )
+  }
+
+  it('shows a range of sections, and tells the link once it rests', () => {
+    vi.useFakeTimers()
+    try {
+      deck.renders.length = 0
+      const onViewChange = vi.fn()
+      render(<Stack onViewChange={onViewChange} />)
+
+      expect(screen.getByText('3 sections, z 0 to 20 µm')).toBeInTheDocument()
+      fireEvent.change(screen.getByRole('slider', { name: 'First section' }), {
+        target: { value: '2' },
+      })
+
+      expect(shown()?.layers?.map(({ id }) => id)).toEqual([
+        'section-stack-1-cells',
+        'section-stack-2-cells',
+      ])
+      expect(screen.getByText('Sections 2–3 of 3, z 10 to 20 µm')).toBeInTheDocument()
+      // The last moves with the first past it.
+      fireEvent.change(screen.getByRole('slider', { name: 'First section' }), {
+        target: { value: '3' },
+      })
+      expect(screen.getByRole('slider', { name: 'Last section' })).toHaveValue('3')
+      expect(onViewChange).not.toHaveBeenCalled()
+
+      act(() => {
+        vi.advanceTimersByTime(180)
+      })
+      expect(onViewChange).toHaveBeenCalledTimes(1)
+      expect(onViewChange).toHaveBeenLastCalledWith({
+        camera: null,
+        depthScaleLog2: null,
+        range: { minZ: 20, maxZ: 20 },
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('opens at the camera, Depth and range it is given', () => {
+    deck.renders.length = 0
+    const onViewChange = vi.fn()
+    render(
+      <Stack
+        initialView={{
+          camera: { target: [1, 2, 3], zoom: -2, rotationX: 10, rotationOrbit: 20 },
+          depthScaleLog2: 2,
+          range: { minZ: 0, maxZ: 10 },
+        }}
+        onViewChange={onViewChange}
+      />,
+    )
+
+    expect(shown()?.viewState).toEqual({
+      target: [1, 2, 3],
+      zoom: -2,
+      rotationX: 10,
+      rotationOrbit: 20,
+    })
+    expect(screen.getByRole('slider', { name: 'Depth' })).toHaveAttribute(
+      'aria-valuetext',
+      '×4',
+    )
+    expect(shown()?.layers?.map(({ id }) => id)).toEqual([
+      'section-stack-0-cells',
+      'section-stack-1-cells',
+    ])
+  })
+
+  it('opens the section clicked at the point clicked', () => {
+    deck.renders.length = 0
+    const onOpenSection = vi.fn()
+    render(<Stack onOpenSection={onOpenSection} />)
+    const layers = shown()?.layers ?? []
+
+    act(() => {
+      shown()?.onClick?.({ layer: layers[2], index: 1, x: 0, y: 0 })
+    })
+    expect(onOpenSection).toHaveBeenCalledWith(sections[2], [25, 40])
+    expect(
+      screen.getByRole('img', { name: '3D section stack canvas area' }).parentElement,
+    ).toHaveTextContent('Click a section to open it')
+
+    // Without a handler, or over nothing, a click opens nothing.
+    act(() => {
+      shown()?.onClick?.({ layer: null, index: -1, x: 0, y: 0 })
+    })
+    expect(onOpenSection).toHaveBeenCalledTimes(1)
   })
 })
 

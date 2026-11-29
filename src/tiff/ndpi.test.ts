@@ -43,6 +43,15 @@ describe('NDPI detection', () => {
     expect(isNdpiUrl('https://example.test/slides/kidney.ndpi.json')).toBe(false)
     expect(isNdpiUrl('https://example.test/slides/kidney.tif')).toBe(false)
   })
+
+  it("recognizes Zenodo's file URLs, which end in /content", () => {
+    expect(isNdpiUrl('https://zenodo.org/api/records/1/files/CMU-1.ndpi/content')).toBe(
+      true,
+    )
+    expect(isNdpiUrl('https://zenodo.org/api/records/1/files/CMU-1.svs/content')).toBe(
+      false,
+    )
+  })
 })
 
 describe('ndpiLayout', () => {
@@ -407,11 +416,12 @@ describe('openTiff with an NDPI', () => {
     const opened = fetcher.mock.calls.length
 
     await loader.fetchTileBytes(0, 0, 0)
-    // The JPEG header and the one band; the McuStarts tag came with the IFD.
-    expect(fetcher.mock.calls.length - opened).toBe(2)
+    // The one band: the JPEG header was read at open, and the McuStarts tag
+    // came with the IFD.
+    expect(fetcher.mock.calls.length - opened).toBe(1)
 
     await loader.fetchTileBytes(0, 0, 0)
-    expect(fetcher.mock.calls.length - opened).toBe(2)
+    expect(fetcher.mock.calls.length - opened).toBe(1)
   })
 
   it('opens an NDPI saved under another name, and one IFD on its own', async () => {
@@ -462,6 +472,39 @@ describe('openTiff with an NDPI', () => {
     )
     await expect(openTiff(firstUrl)).rejects.toThrow(
       "The NDPI's full-resolution image cannot be read: TIFF level 0 is stored in compressed strips",
+    )
+  })
+
+  // Its JPEG header is read at open, so a level whose restart intervals
+  // cannot be cut into blocks is known before any tile is read.
+  it('checks each level’s restart intervals at open', async () => {
+    const everyThreeMcus = (stream: Uint8Array) => {
+      const changed = stream.slice()
+      changed[driOffset(changed) + 5] = 3
+      return changed
+    }
+    const url = 'https://example.test/slides/bad-intervals.ndpi'
+    stubRangeFetch(
+      url,
+      ndpiFixtureFile({
+        levelStream: (name, stream) =>
+          name === 'level1' ? everyThreeMcus(stream) : stream,
+      }),
+    )
+
+    // Left out, as a level that cannot be read is.
+    expect((await openTiff(url)).numLevels).toBe(2)
+
+    const firstUrl = 'https://example.test/slides/bad-first-intervals.ndpi'
+    stubRangeFetch(
+      firstUrl,
+      ndpiFixtureFile({
+        levelStream: (name, stream) =>
+          name === 'level0' ? everyThreeMcus(stream) : stream,
+      }),
+    )
+    await expect(openTiff(firstUrl)).rejects.toThrow(
+      "The NDPI's full-resolution image cannot be read: The NDPI level's restart intervals of 3 MCUs do not divide its rows",
     )
   })
 

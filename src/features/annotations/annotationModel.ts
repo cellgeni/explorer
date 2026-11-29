@@ -562,6 +562,23 @@ export function linkAnnotationGroupId(
   )
 }
 
+// The first set named by its ID or, ignoring case, its label: a dataset
+// manifest's `annotationSet` may name either.
+export function annotationGroupIdNamed(
+  names: readonly string[],
+  groups: readonly AnnotationGroupOption[],
+): string | undefined {
+  for (const name of names) {
+    const wanted = name.trim().toLowerCase()
+    const group =
+      groups.find((candidate) => candidate.id === name) ??
+      groups.find((candidate) => candidate.label.trim().toLowerCase() === wanted)
+    if (group !== undefined) return group.id
+  }
+
+  return undefined
+}
+
 // A metadata track's range, as "503-12,346": three significant digits below
 // 1,000, whole numbers above, grouped, and never in exponent notation (which
 // toPrecision(3) gave from 1,000 up: "1.23e+4").

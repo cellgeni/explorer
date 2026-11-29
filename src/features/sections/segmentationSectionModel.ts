@@ -9,6 +9,7 @@ import {
   type SegmentationSource,
 } from '../../datasets/segmentationSource'
 import { shouldLoadBoundaryPolygons } from '../../rendering/boundaryViewport'
+import { localFolderFromFiles } from '../../zarr/localFolderStore'
 import type { OverviewViewState } from '../../rendering/deckLayers'
 import { percentToOpacity } from '../../rendering/layerOpacity'
 import type { AppendDebugEvent } from '../app-shell/appRuntimeModel'
@@ -35,6 +36,8 @@ export interface SegmentationSectionModel {
   // Each returns an error to show, or null once the load has started.
   readonly onLoadUrl: (url: string, options: SegmentationImportOptions) => string | null
   readonly onLoadFile: (file: File, options: SegmentationImportOptions) => string | null
+  // A picked folder's files, for an OME-Zarr label image.
+  readonly onLoadFolder: (files: ArrayLike<File>) => string | null
   readonly onRemove: () => void
 }
 
@@ -159,6 +162,25 @@ export function useSegmentationSectionModel({
     view,
     onLoadUrl: (url, options) => load(url.trim(), undefined, options),
     onLoadFile: (file, options) => load(file.name, file, options),
+    onLoadFolder: (files) => {
+      const folder = localFolderFromFiles(files)
+
+      if (folder === null) {
+        return 'Choose the folder of an OME-Zarr label image.'
+      }
+
+      if (!folder.files.has('.zattrs') && !folder.files.has('zarr.json')) {
+        return `${folder.name} is not a Zarr group: it has no .zattrs or zarr.json. Choose the label image's own folder.`
+      }
+
+      controller.load({
+        url: folder.name,
+        folder,
+        format: 'label-zarr',
+        coordinates: 'pixels',
+      })
+      return null
+    },
     onRemove: () => {
       controller.clear()
       appendDebugEvent('Segmentation removed', { coalesceKey: 'segmentation' })

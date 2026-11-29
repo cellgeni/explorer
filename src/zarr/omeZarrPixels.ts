@@ -56,19 +56,23 @@ export function numericPixelsToRgba(
   }
 }
 
+// The 2nd to 98th percentile of a sample of the tile. NaN and infinite
+// pixels (a float image's masked regions) are left out: NaN would make the
+// sort's order undefined and the window NaN, drawing the whole tile black.
 function percentileWindow(pixels: ImagePyramidPixelArray): {
   readonly lo: number
   readonly hi: number
 } {
-  if (pixels.length === 0) {
-    return { lo: 0, hi: 1 }
-  }
-
   const step = Math.max(1, Math.floor(pixels.length / 10_000))
   const sample: number[] = []
 
   for (let index = 0; index < pixels.length; index += step) {
-    sample.push(pixels[index] ?? 0)
+    const pixel = pixels[index] ?? 0
+    if (Number.isFinite(pixel)) sample.push(pixel)
+  }
+
+  if (sample.length === 0) {
+    return { lo: 0, hi: 1 }
   }
 
   sample.sort((a, b) => a - b)
