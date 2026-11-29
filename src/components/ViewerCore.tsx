@@ -2504,6 +2504,7 @@ function ViewerSurface({
               key={deckGeneration}
               Deck={ReleasingDeck}
               onDeviceInitialized={deviceLoss.onDeviceInitialized}
+              onError={deviceLoss.onError}
               views={spatialOverviewView}
               viewState={viewState}
               onViewStateChange={handleViewStateChange}
@@ -2717,7 +2718,7 @@ function ViewerSurface({
             )}
             {deviceLoss.notice === null ? null : (
               <div
-                className={`viewport-message ${deviceLoss.notice === 'stopped' ? 'viewport-message-error' : 'viewport-message-notice'}`}
+                className={`viewport-message ${deviceLoss.notice === 'redrawn' ? 'viewport-message-notice' : 'viewport-message-error'}`}
               >
                 <p role="status">{DEVICE_LOSS_NOTICES[deviceLoss.notice]}</p>
                 <IconButton
@@ -2739,6 +2740,8 @@ const DEVICE_LOSS_NOTICES = {
     'Drawing was interrupted (the GPU was reset, or too many tabs are using it), so the view was drawn again.',
   stopped:
     'Drawing keeps being interrupted (the GPU was reset, or too many tabs are using it). Reload the page to draw the cells again.',
+  unavailable:
+    'The cells cannot be drawn: this browser gave the page no WebGL 2. Turn on hardware acceleration, or try another browser.',
 } as const
 
 // What the active tool does, shown at the top of the canvas so it is clear a

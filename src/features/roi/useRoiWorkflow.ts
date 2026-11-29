@@ -4,7 +4,8 @@ import type {
   ViewerMagicLensDetail,
   ViewerViewportDetail,
 } from '../../components/ViewerCore'
-import { roiCellsStoppedAtLimit } from '../../data/roiCells'
+import type { BBox } from '../../data/coords'
+import { roiCellsStoppedAtLimit, type RoiCells } from '../../data/roiCells'
 import { RoiGeneStatsH5FallbackSkippedError } from '../../data/roiGeneStats'
 import type { FallbackNotifier } from '../../data/fallbackNotice'
 import type { RoiSelection } from '../../data/roiSelection'
@@ -111,6 +112,9 @@ interface UseRoiWorkflowLoaders {
   readonly loadRoiCells: RoiCellsLoader
   readonly loadRoiGeneStats: RoiGeneStatsLoader
   readonly loadRoiTranscripts: RoiTranscriptsLoader
+  // The warm-up's cells in view taken from the overview already in memory,
+  // as loadRoiCells would read them, or null to read them with loadRoiCells.
+  readonly overviewRoiCells?: (bbox: BBox, limit: number) => RoiCells | null
 }
 
 interface UseRoiWorkflowRefs {
@@ -181,7 +185,7 @@ export function useRoiWorkflow({
     referenceCells = NO_REFERENCE_CELLS,
   },
   data: { loadState, roiState },
-  loaders: { loadRoiCells, loadRoiGeneStats, loadRoiTranscripts },
+  loaders: { loadRoiCells, loadRoiGeneStats, loadRoiTranscripts, overviewRoiCells },
   refs: {
     magicLensAbortRef,
     magicLensDebounceRef,
@@ -282,6 +286,9 @@ export function useRoiWorkflow({
       })
       const selection = { kind: 'box' as const, bbox: detail.bbox }
       const warmupStartedAt = readTimestamp()
+      // The cells read that the gene sample did not wait for, which the
+      // request keeps cancellable until it ends.
+      let cellsRead: Promise<void> | null = null
 
       void (async () => {
         try {
@@ -289,17 +296,38 @@ export function useRoiWorkflow({
           appendDebugEvent(
             `ROI warmup cells started: ${detail.visibleCellCount.toLocaleString()} visible, limit ${ROI_GENE_VIEWPORT_PREWARM_CELL_LIMIT.toLocaleString()}`,
           )
-          const cells = await loadRoiCells(readyDatasetUrl, selection, {
+          const fromOverview =
+            overviewRoiCells?.(detail.bbox, ROI_GENE_VIEWPORT_PREWARM_CELL_LIMIT) ?? null
+          const read = loadRoiCells(readyDatasetUrl, selection, {
             signal: request.signal,
             limit: ROI_GENE_VIEWPORT_PREWARM_CELL_LIMIT,
           })
+
+          // With the overview's cells the gene sample starts at once, and the
+          // read goes on beside it (R4 lead 1): it fills DuckDB's file cache,
+          // from which a first selection's cells came in 0.4 s rather than
+          // 6.6 s (1.4M Xenium cells at 150 ms a request).
+          if (fromOverview !== null) {
+            cellsRead = read.then(
+              () => {
+                if (request.isCurrent()) {
+                  appendDebugEvent(
+                    `ROI warmup cells read for selections in ${formatElapsed(cellsStartedAt)}`,
+                  )
+                }
+              },
+              () => undefined,
+            )
+          }
+
+          const cells = fromOverview ?? (await read)
 
           if (!request.isCurrent() || request.signal.aborted) {
             return
           }
 
           appendDebugEvent(
-            `ROI warmup cells ready: ${cells.length.toLocaleString()} in ${formatElapsed(cellsStartedAt)}`,
+            `ROI warmup cells ready: ${cells.length.toLocaleString()}${fromOverview === null ? '' : ' from the overview'} in ${formatElapsed(cellsStartedAt)}`,
           )
 
           if (cells.length === 0) {
@@ -404,7 +432,13 @@ export function useRoiWorkflow({
           )
           setRoiGeneViewportWarmupState(roiGeneViewportWarmupFailed(warmupKey))
         } finally {
-          request.complete()
+          if (cellsRead === null) {
+            request.complete()
+          } else {
+            void cellsRead.finally(() => {
+              request.complete()
+            })
+          }
         }
       })()
     }, ROI_GENE_VIEWPORT_PREWARM_DEBOUNCE_MS)
@@ -416,6 +450,7 @@ export function useRoiWorkflow({
     loadRoiCells,
     loadRoiGeneStats,
     loadState,
+    overviewRoiCells,
     referenceCells,
     roiGeneViewportWarmupAbortRef,
     roiGeneViewportWarmupKeyRef,

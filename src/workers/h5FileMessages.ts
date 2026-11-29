@@ -71,6 +71,9 @@ export type H5FileSource =
       readonly url: string
       readonly label: string
       readonly rangeOnly?: boolean
+      // The file's size, when the caller has it, for a host whose range
+      // replies hide Content-Range.
+      readonly byteLength?: number
     }
 
 // The error name of a `rangeOnly` open the server's replies cannot serve: it

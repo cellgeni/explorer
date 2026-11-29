@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import type { UserConfig } from 'vite'
 import viteConfig, {
   buildCommitMeta,
+  CONTENT_SECURITY_POLICY,
+  contentSecurityPolicyMeta,
   crossOriginIsolationHeaders,
   dependencyChunkGroups,
 } from '../../vite.config'
@@ -93,5 +95,50 @@ describe('buildCommitMeta', () => {
       { tag: 'meta', attrs: { name: 'build-commit', content: sha }, injectTo: 'head' },
     ])
     expect(tags(buildCommitMeta(undefined, 'v0.1.0'))).toEqual([])
+  })
+})
+
+describe('contentSecurityPolicyMeta', () => {
+  it('puts the policy at the top of a built page only', () => {
+    const plugin = contentSecurityPolicyMeta()
+
+    expect(plugin.apply).toBe('build')
+    expect((plugin.transformIndexHtml as () => unknown)()).toEqual([
+      {
+        tag: 'meta',
+        attrs: {
+          'http-equiv': 'Content-Security-Policy',
+          content: CONTENT_SECURITY_POLICY,
+        },
+        injectTo: 'head-prepend',
+      },
+    ])
+    expect(
+      assertStaticUserConfig(viteConfig).plugins?.some(
+        (entry) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          'name' in entry &&
+          entry.name === 'content-security-policy-meta',
+      ),
+    ).toBe(true)
+  })
+
+  it('refuses inline scripts and code from other origins, and carries no header-only directive', () => {
+    const directives = new Map(
+      CONTENT_SECURITY_POLICY.split('; ').map((directive) => {
+        const [name = '', ...values] = directive.split(' ')
+        return [name, values]
+      }),
+    )
+
+    expect(directives.get('default-src')).toEqual(["'none'"])
+    expect(directives.get('script-src')).toEqual([
+      "'self'",
+      "'wasm-unsafe-eval'",
+      "'unsafe-eval'",
+    ])
+    expect(directives.get('worker-src')).toEqual(["'self'"])
+    expect(directives.has('frame-ancestors')).toBe(false)
   })
 })

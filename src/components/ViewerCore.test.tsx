@@ -54,6 +54,7 @@ const deckGlMock = vi.hoisted(() => ({
   viewState: undefined as OverviewViewState | undefined,
   renderCount: 0,
   onDeviceInitialized: undefined as ((device: unknown) => void) | undefined,
+  onError: undefined as ((error: Error) => void) | undefined,
 }))
 
 vi.mock('@deck.gl/react', () => ({
@@ -65,8 +66,10 @@ vi.mock('@deck.gl/react', () => ({
     onViewStateChange,
     viewState,
     onDeviceInitialized,
+    onError,
   }: {
     readonly onDeviceInitialized?: (device: unknown) => void
+    readonly onError?: (error: Error) => void
     readonly layers?: readonly unknown[]
     readonly onHover?: MockDeckHover | null
     readonly onClick?: MockDeckClick
@@ -76,6 +79,7 @@ vi.mock('@deck.gl/react', () => ({
   }) => {
     deckGlMock.renderCount += 1
     deckGlMock.onDeviceInitialized = onDeviceInitialized
+    deckGlMock.onError = onError
     deckGlMock.onHover = onHover
     deckGlMock.onClick = onClick
     deckGlMock.eventRecognizerOptions = eventRecognizerOptions
@@ -170,6 +174,7 @@ afterEach(() => {
   deckGlMock.viewState = undefined
   deckGlMock.renderCount = 0
   deckGlMock.onDeviceInitialized = undefined
+  deckGlMock.onError = undefined
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -781,6 +786,44 @@ describe('ViewerCore', () => {
       )
     } finally {
       canvas.remove()
+    }
+  })
+
+  it('says why the cells are not drawn when the browser gives no WebGL 2 (V14)', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    render(<ViewerCore cells={[overviewCellDatum()]} />)
+
+    try {
+      act(() => {
+        deckGlMock.onError?.(
+          new Error('Failed to create WebGL context: WebGL2 is currently disabled.'),
+        )
+      })
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'The cells cannot be drawn: this browser gave the page no WebGL 2.',
+      )
+      expect(screen.getByRole('status').parentElement).toHaveClass(
+        'viewport-message-error',
+      )
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it('leaves errors after the WebGL context was made to the console', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    render(<ViewerCore cells={[overviewCellDatum()]} />)
+
+    try {
+      act(() => {
+        deckGlMock.onDeviceInitialized?.({ lost: new Promise(() => undefined) })
+        deckGlMock.onError?.(new Error('Picking failed'))
+      })
+
+      expect(screen.queryByText(/cannot be drawn/)).toBeNull()
+    } finally {
+      consoleError.mockRestore()
     }
   })
 

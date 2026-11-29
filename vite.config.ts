@@ -79,6 +79,46 @@ export function buildCommitMeta(
 // A release tag as Git allows it here: v0.1.0, 2026.11, …
 const RELEASE_TAG = /^[\w.+-]{1,64}$/
 
+// The Content Security Policy every build carries in a <meta> tag, for hosts
+// that cannot send headers, such as GitHub Pages (review 2026-11-28, S6). It
+// is the header in docs/deploy-to-s3.md less `frame-ancestors`, which a meta
+// tag cannot carry, and with plain `http:` data hosts allowed for a viewer
+// served over http on an internal network; an https page cannot reach them
+// anyway, bar localhost. It governs the page, not its workers. A header sent
+// as well can only narrow it.
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'none'",
+  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
+  "worker-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' blob: https: http:",
+  "connect-src 'self' https: http:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ')
+
+// Builds only: Vite's development client needs an inline script and a
+// websocket.
+export function contentSecurityPolicyMeta(): Plugin {
+  return {
+    name: 'content-security-policy-meta',
+    apply: 'build',
+    transformIndexHtml() {
+      return [
+        {
+          tag: 'meta',
+          attrs: {
+            'http-equiv': 'Content-Security-Policy',
+            content: CONTENT_SECURITY_POLICY,
+          },
+          injectTo: 'head-prepend',
+        },
+      ]
+    },
+  }
+}
+
 export default defineConfig({
   assetsInclude: ['**/*.wasm'],
   build: {
@@ -95,7 +135,7 @@ export default defineConfig({
     // The decode-only OpenJPEG glue is CommonJS; its .wasm is a separate asset.
     include: ['@cornerstonejs/codec-openjpeg/decodewasmjs'],
   },
-  plugins: [react(), buildCommitMeta(), pyodideRuntime()],
+  plugins: [react(), buildCommitMeta(), contentSecurityPolicyMeta(), pyodideRuntime()],
   preview: {
     headers: crossOriginIsolationHeaders,
   },

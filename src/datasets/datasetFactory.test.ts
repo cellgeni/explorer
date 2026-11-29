@@ -157,6 +157,33 @@ describe('spatial dataset detection', () => {
     })
   })
 
+  it("keeps each Visium HD tier's positions size from detection's HEAD (R4 lead 5)", async () => {
+    const answer = fetcherForOkPaths([
+      '/visium/binned_outputs/square_008um/spatial/tissue_positions.parquet',
+      '/visium/binned_outputs/square_008um/spatial/scalefactors_json.json',
+      '/visium/binned_outputs/square_008um/filtered_feature_bc_matrix.h5',
+    ])
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await answer(input, init)
+      return response.ok
+        ? new Response(null, { headers: { 'Content-Length': '4321', ETag: '"tp-8"' } })
+        : response
+    }) as unknown as typeof fetch
+
+    const detection = await detectSpatialDataset('https://example.test/visium/', {
+      fetcher,
+    })
+
+    if (detection.platform !== 'visium-hd') {
+      throw new Error('Expected Visium HD detection.')
+    }
+    expect(detection.bins).toHaveLength(1)
+    expect(detection.bins[0]?.tissuePositionsHead).toEqual({
+      byteLength: 4321,
+      validator: '"tp-8"',
+    })
+  })
+
   it('probes every Visium HD bin size and the segmented outputs in one round', async () => {
     const answer = fetcherForOkPaths([
       '/visium/binned_outputs/square_002um/filtered_feature_bc_matrix/barcodes.tsv.gz',
@@ -492,6 +519,25 @@ describe('spatial dataset detection', () => {
       'https://example.test/spatial/sample.h5ad',
       expect.objectContaining({ method: 'HEAD' }),
     )
+  })
+
+  it("keeps a direct H5AD file's size from detection's HEAD for its read (R4 lead 3)", async () => {
+    const url = 'https://example.test/spatial/sized.h5ad'
+    const fetcher = vi.fn(
+      async () => new Response(null, { headers: { 'Content-Length': '123456' } }),
+    ) as unknown as typeof fetch
+
+    const detection = await detectSpatialDataset(url, { fetcher })
+
+    expect(detection).toMatchObject({ platform: 'h5ad', byteLength: 123456 })
+    try {
+      const dataset = await cachedSpatialDataset(url, { detection })
+      expect(
+        (dataset as unknown as { options: { byteLength?: number } }).options.byteLength,
+      ).toBe(123456)
+    } finally {
+      dropDatasets(url)
+    }
   })
 
   it.each([

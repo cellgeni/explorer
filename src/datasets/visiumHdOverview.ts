@@ -28,7 +28,11 @@ import type {
   SpatialElementId,
 } from './spatialDataset'
 import type { VisiumHdSquareBarcodeColumns } from './visiumHdBarcodes'
-import type { VisiumHdBinDescriptor, VisiumHdBinSizeMicrometers } from './visiumHdDataset'
+import type {
+  VisiumHdBinDescriptor,
+  VisiumHdBinSizeMicrometers,
+  VisiumHdFileHead,
+} from './visiumHdDataset'
 
 export interface VisiumHdScalefactors {
   readonly micronsPerPixel: number
@@ -79,6 +83,8 @@ export interface ReadVisiumHdTissuePositionsOptions {
   readonly url?: string
   readonly file?: AsyncBuffer
   readonly limit?: number
+  // `url`'s size and validator from detection's HEAD: no HEAD is sent.
+  readonly head?: VisiumHdFileHead
   readonly fetcher?: typeof fetch
   readonly compressors?: Compressors
   readonly loadCompressors?: () => Promise<Compressors>
@@ -154,6 +160,9 @@ export async function readVisiumHdBinnedOverview(
   const [positions, scalefactors, basis] = await Promise.all([
     (options.tissuePositionsReader ?? readVisiumHdTissuePositions)({
       url: tissuePositionsUrl,
+      ...(options.bin.tissuePositionsHead === undefined
+        ? {}
+        : { head: options.bin.tissuePositionsHead }),
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.readObjects === undefined ? {} : { readObjects: options.readObjects }),
       ...(options.loadCompressors === undefined
@@ -797,9 +806,11 @@ async function visiumHdFileFromUrl(
   }
 
   const fetcher = fetchKeepingValidator(options.fetcher)
+  // hyparquet sends a HEAD for the size unless it is given one.
   const file = await asyncBufferFromUrl({
     url: options.url,
     fetch: rangeReadsWithoutHttpCache(fetcher.fetch),
+    ...(options.head === undefined ? {} : { byteLength: options.head.byteLength }),
     ...(options.signal === undefined ? {} : { requestInit: { signal: options.signal } }),
   })
   const byteRangeCache =
@@ -810,7 +821,7 @@ async function visiumHdFileFromUrl(
   return cacheFooterByteRanges(file, {
     cache: byteRangeCache,
     url: options.url,
-    validator: fetcher.validator(),
+    validator: options.head === undefined ? fetcher.validator() : options.head.validator,
     fetcher: fetcher.fetch,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   }) as AsyncBuffer

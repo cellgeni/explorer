@@ -7,9 +7,10 @@ import type {
   VisiumHdBarcodeMapping,
   VisiumHdBarcodeMappingRangesReader,
 } from './visiumHdBarcodeMappings'
-import type {
-  ReadVisiumHdFilteredMatrixBarcodesOptions,
-  VisiumHdSquareBarcodeColumns,
+import {
+  visiumHdFilteredMatrixBarcodesUrl,
+  type ReadVisiumHdFilteredMatrixBarcodesOptions,
+  type VisiumHdSquareBarcodeColumns,
 } from './visiumHdBarcodes'
 import type { VisiumHdBinDescriptor } from './visiumHdDataset'
 import type {
@@ -76,6 +77,7 @@ export function visiumHdTablesWorkerReaders(
           type: 'positions',
           url: options.url,
           ...(options.limit === undefined ? {} : { limit: options.limit }),
+          ...(options.head === undefined ? {} : { head: options.head }),
         },
         options.signal,
         readHere,
@@ -109,12 +111,13 @@ export function visiumHdTablesWorkerReaders(
         return readHere()
       }
 
+      // Resolved here, where the dataset's manifest is registered.
       return readInWorker<VisiumHdSquareBarcodeColumns>(
         workerFactory(),
         {
           type: 'filtered-barcodes',
-          baseUrl,
-          bin,
+          url: visiumHdFilteredMatrixBarcodesUrl(baseUrl, bin),
+          binSizeMicrometers: bin.binSizeMicrometers,
           ...(options.maxBarcodeCount === undefined
             ? {}
             : { maxBarcodeCount: options.maxBarcodeCount }),

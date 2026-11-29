@@ -125,12 +125,13 @@ in a cache entry of its own that the main view does not share.
 
 ## Known Gaps
 
-- [ ] Collections cannot be opened from `Load Dataset`. Since 2026-11-19
-      the gallery lists collections in `examples/` (a `collectionUrl`
-      instead of a `manifestUrl` in `index.json`, which older viewers
-      skip), but a card is a `collection=` link that reloads the viewer.
-- [ ] No previews by metadata column, and no sorting of previews by
-      expression.
+- [ ] Collections do not open in place. Since 2026-11-19 the gallery lists
+      collections in `examples/` (a `collectionUrl` instead of a
+      `manifestUrl` in `index.json`, which older viewers skip), and since
+      #482 (2026-11-27) so does a collection given to `Load Dataset` or as
+      `dataset=`, or a folder whose `explorer.json` is one; each reloads
+      the viewer as a `collection=` link.
+- [ ] No sorting of previews by expression.
 - [ ] Class colours are not written into links.
 - [ ] No embedding docked next to the spatial view.
 - [ ] `labels` needs an `image` to be placed on, and an image group inside a
@@ -142,13 +143,18 @@ in a cache entry of its own that the main view does not share.
       alone. (Panels drew every cell 10 µm across until 2026-11-27; they
       size each by its area, by its platform's full-view scale since
       2026-11-28.)
-- [ ] Side by side has unit and App tests but no E2E test of what the
-      panels draw (a smoke test opens them only to check that their WebGL
-      contexts are given back, #203), and has been checked in the browser
-      only on SPCOX sections marked as one coordinate system, which are not
-      truly registered.
+- [ ] Side by side's E2E smoke tests check the drawn pixels of panel images
+      only, on local two-channel OME-Zarr fixtures (Phase 30 B6, #490), not
+      the cells or boundaries a panel draws, and side by side has been
+      checked in the browser only on SPCOX sections marked as one coordinate
+      system, which are not truly registered.
 
 ## Closed Open Items
+
+From the Known Gaps above:
+
+- [x] Previews by a metadata column: the 3D views, panels and previews
+      colour by a metadata track (#438, 2026-11-25).
 
 Found by the [2026-11-16 review](../open-items.md#found-by-the-2026-11-16-review):
 

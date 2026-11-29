@@ -156,6 +156,9 @@ export interface AnnDataH5adDatasetOptions {
   // `url` is a Zarr store holding AnnData, as `adata.write_zarr` writes it,
   // instead of an .h5ad file.
   readonly zarr?: boolean
+  // The .h5ad file's size, when detection's HEAD gave it, so that the read
+  // does not send another.
+  readonly byteLength?: number
   // Visium tissue images hosted as files next to the table. They replace
   // `uns/spatial/<library>/images`.
   readonly visiumImageUrls?: Readonly<Partial<Record<VisiumImageKind, string>>>
@@ -2036,6 +2039,9 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
                   ? {}
                   : { rangeMatrixMaxBytes: this.rangeMatrixMaxBytes }),
                 ...(this.rangeOnly ? { rangeOnly: true } : {}),
+                ...(this.options.byteLength === undefined
+                  ? {}
+                  : { byteLength: this.options.byteLength }),
                 ...(this.onProgress === undefined ? {} : { onProgress: this.onProgress }),
                 signal,
               })
@@ -2635,6 +2641,8 @@ interface ReadH5adOptions {
   readonly rangeMatrixMaxBytes?: number
   // See H5adDatasetOptions.rangeOnly.
   readonly rangeOnly?: boolean
+  // The file's size, already known: no HEAD is sent for it.
+  readonly byteLength?: number
   readonly onProgress?: H5adLoadProgressReporter
   // Cancels the read: its requests, and the H5 file worker reading the file.
   readonly signal?: AbortSignal
@@ -2648,11 +2656,8 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
   const { onProgress, signal } = options
   const fetcher =
     signal === undefined ? options.fetcher : fetcherWithSignal(options.fetcher, signal)
-  reportH5adProgress(onProgress, 'H5AD size check started')
-  const headResponse = await fetchH5adHead(url, fetcher).catch(() => null)
-  throwIfAborted(signal)
   const declaredByteLength =
-    headResponse?.ok === true ? readContentLength(headResponse.headers) : null
+    options.byteLength ?? (await readH5adSize(url, fetcher, onProgress, signal))
   const overSizeLimit =
     declaredByteLength !== null && declaredByteLength > H5AD_MAX_FILE_BYTES
 
@@ -2672,7 +2677,7 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
         ? 'H5AD size check unavailable; reading by range'
         : `H5AD file is ${formatByteCount(declaredByteLength)}; reading by range`,
     )
-    const cache = await readH5adByRange(url, options)
+    const cache = await readH5adByRange(url, options, declaredByteLength)
 
     if (cache !== null) {
       return cache
@@ -2781,6 +2786,7 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
 async function readH5adByRange(
   url: string,
   options: ReadH5adOptions,
+  byteLength: number | null,
 ): Promise<H5adCache | null> {
   const { onProgress, signal } = options
   let file: H5WorkerFile
@@ -2790,6 +2796,7 @@ async function readH5adByRange(
       tree: true,
       treePaths: H5AD_TREE_PATHS,
       rangeOnly: true,
+      ...(byteLength === null ? {} : { byteLength }),
       ...(options.workerFactory === undefined
         ? {}
         : { workerFactory: options.workerFactory }),
@@ -4617,6 +4624,19 @@ async function readObservationTrack(
 function startedRead<T>(read: Promise<T>): Promise<T> {
   read.catch(() => undefined)
   return read
+}
+
+// The file's size from a HEAD, or null when the host gives none.
+async function readH5adSize(
+  url: string,
+  fetcher: typeof fetch,
+  onProgress: H5adLoadProgressReporter | undefined,
+  signal: AbortSignal | undefined,
+): Promise<number | null> {
+  reportH5adProgress(onProgress, 'H5AD size check started')
+  const headResponse = await fetchH5adHead(url, fetcher).catch(() => null)
+  throwIfAborted(signal)
+  return headResponse?.ok === true ? readContentLength(headResponse.headers) : null
 }
 
 // The file's size, its whole bytes, and its reference file are read through

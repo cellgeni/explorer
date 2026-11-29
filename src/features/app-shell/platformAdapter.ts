@@ -395,14 +395,20 @@ export function trueSizePointsFor(platform: Platform): boolean {
 }
 
 // Whether the Cells section offers the `Nucleus boundaries` checkbox. A
-// SpatialData store offers it only when it has a nucleus shapes element.
+// SpatialData store offers it only when it has a nucleus shapes element, and
+// another dataset unless its metadata lists no nucleus segmentation
+// (`nucleusSegmentation` false, useNucleusSegmentation), as for a Visium HD
+// run without segmented outputs (C4).
 export function nucleusBoundaryControlsVisibleFor(
   adapter: AppPlatformAdapter,
   spatialDataNuclei: string | undefined,
+  nucleusSegmentation: boolean | undefined,
 ): boolean {
   return (
     adapter.capabilities.nucleusBoundaries &&
-    (adapter.kind !== 'spatialdata' || spatialDataNuclei !== undefined)
+    (adapter.kind === 'spatialdata'
+      ? spatialDataNuclei !== undefined
+      : nucleusSegmentation !== false)
   )
 }
 

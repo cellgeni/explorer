@@ -152,8 +152,9 @@ Known gaps:
 - [x] The cells of one file cannot be opened a section at a time, nor shown
       side by side: the file is not split into a collection. Closed by the
       next follow-up (#202, 2026-11-20).
-- [ ] Other `Cell color` modes (transcript count, cell area, metadata) draw
-      every cell grey, as in the stack.
+- [ ] Other `Cell color` modes (transcript count, cell area) draw every cell
+      grey, as in the stack. `Metadata` colours both since #438
+      (2026-11-25).
 - [ ] No E2E test of what the 3D cell view draws. Smoke tests open it only
       to check that its WebGL context is given back (#203) and that axe finds
       nothing (#235).

@@ -192,9 +192,9 @@ From a run of `npm test` and the repository:
   smoke tests before it attaches the app zip; `pages.yml` deploys GitHub
   Pages. `audit.yml` runs `npm audit` from the lockfile on every PR, push to
   `main` and at 06:00 UTC on weekdays: `--omit=dev` fails on any advisory,
-  and the full audit on critical ones (on high ones too before 2026-11-17;
-  see Open). It is outside `ci.yml` so that a new advisory cannot stop
-  `pages.yml` deploying `main`.
+  and the full audit on high and critical ones (only critical ones from
+  2026-11-17 to 2026-11-28). It is outside `ci.yml` so that a new advisory
+  cannot stop `pages.yml` deploying `main`.
 - The eight review tasks run live with `scripts/review-tasks.mjs` (15.5-E),
   by hand against the dev server, not in CI.
 - Recount on 2026-11-24 (`24f0fd2`): 396 Vitest files with 3,835 tests;

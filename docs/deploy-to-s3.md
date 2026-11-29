@@ -287,13 +287,22 @@ What went wrong without each part, in the same tests:
   reports in the smoke run).
 - `data:` URLs and `blob:` in `connect-src` were not needed.
 
-**GitHub Pages cannot send headers.** A `<meta http-equiv="Content-Security-Policy">`
-tag in `index.html` carries every directive above except `frame-ancestors`
-(and `report-uri`, `sandbox`), and the same 34 smoke tests pass with it. But a
-meta policy applies to the page only: workers do not inherit it, so the Zarr
-decode workers, DuckDB and Python run without a policy, and framing cannot be
-stopped. The repository's `index.html` has no such tag. A header at an edge
-layer, as above, is the complete form.
+**Every build carries a meta policy.** GitHub Pages cannot send headers, so
+the build puts a `<meta http-equiv="Content-Security-Policy">` tag at the top
+of `index.html` (`contentSecurityPolicyMeta` in `vite.config.ts`; the
+development server has none, as Vite's client needs an inline script and a
+websocket). It is the header above without `frame-ancestors`, which a meta tag
+cannot carry, and with `http:` in place of the two local hosts in `img-src` and
+`connect-src`, so a viewer served over plain http on an internal network can
+still read http hosts; an https page cannot reach them anyway, bar the local
+ones. The end-to-end tests run against the build, so all of them run under it:
+on 29 November 2026 the whole Chromium suite and the `@cross-browser` set in
+Firefox and WebKit passed (bar one `@live` test that fails the same way without
+the policy), with no violation reported in a test that listens for them, and a
+DuckDB query ran in all three. But a meta policy applies to the page only:
+workers do not inherit it, so the Zarr decode workers, DuckDB and Python run
+without a policy, and framing cannot be stopped. A header at an edge layer, as
+above, is the complete form; sent as well, it can only narrow the meta policy.
 
 **What a CSP here does not protect.**
 

@@ -1676,6 +1676,42 @@ describe('App', () => {
     }
   })
 
+  it('offers no Nucleus boundaries for a Visium HD run without a nucleus segmentation (C4)', async () => {
+    const visiumUrl = 'https://example.test/visium-hd-bins-only'
+    window.history.replaceState(null, '', `/#dataset=${encodeURIComponent(visiumUrl)}`)
+    const viewport = installAppViewportFixture()
+    const overview = visiumOverviewFixture()
+    const detectSpatialDataset = createVisiumHdDetectorMock(
+      visiumHdDetectionFixture({ baseUrl: visiumUrl }),
+    )
+    const visiumDataset = createVisiumHdDatasetMock({
+      overview,
+      meta: visiumHdMetaFixture(overview),
+    })
+    const getSpatialDataset = createSpatialDatasetLoaderMock(visiumDataset)
+
+    try {
+      render(
+        <TestApp
+          detectSpatialDataset={detectSpatialDataset}
+          getSpatialDataset={getSpatialDataset}
+        />,
+      )
+      openControls('open-dataset')
+      fireEvent.click(screen.getByRole('button', { name: 'Load Dataset' }))
+
+      openControls('diagnostics')
+      await screen.findAllByText(/Visium HD ready/)
+      openControls('cell-appearance')
+      expect(screen.getByLabelText('Cell boundaries')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(screen.queryByLabelText('Nucleus boundaries')).toBeNull()
+      })
+    } finally {
+      viewport.restore()
+    }
+  })
+
   it('loads Visium HD segmented boundaries through the active spatial dataset', async () => {
     const visiumUrl = 'https://example.test/visium-hd'
     window.history.replaceState(null, '', `/#dataset=${encodeURIComponent(visiumUrl)}`)
@@ -7780,7 +7816,7 @@ ${cd16Negative},CD16- NK cells`,
         () => {
           expect(loadRoiGeneStats).toHaveBeenCalledWith(
             DEMO_DATASET_URL,
-            roiCells,
+            expect.any(Array),
             expect.objectContaining({
               cellLimit: 32,
               sampleStrategy: 'head',
@@ -7790,6 +7826,17 @@ ${cd16Negative},CD16- NK cells`,
         },
         { timeout: 2_000 },
       )
+      // The sample's cells come from the overview, in its order, with its
+      // index as the matrix row, not from the read beside it (R4 lead 1).
+      const sampled = loadRoiGeneStats.mock.calls[0]?.[1] ?? []
+      const rows = sampled.map((cell) => cell.cellFeatureMatrixRow)
+      expect(sampled.length).toBeGreaterThan(0)
+      expect(rows).toEqual(
+        sampled.map((cell) =>
+          overviewCells.findIndex((overviewCell) => overviewCell.cellId === cell.id),
+        ),
+      )
+      expect(rows).toEqual([...rows].sort((left = 0, right = 0) => left - right))
     } finally {
       viewport.restore()
     }
