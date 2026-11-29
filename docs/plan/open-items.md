@@ -106,8 +106,7 @@ Features:
       ND2 dataset images have one, and OME-Zarr and ND2 a `Time point`
       control, OME-Zarr's since Phase 28 M1, 2026-11-25). The 3D view does
       not show OME-TIFF z-stacks or custom layers, nor cells and transcripts
-      with the volume, does not know the GPU's real 3D texture limit, and
-      does not keep its camera in the link (see
+      with the volume, and does not keep its camera in the link (see
       [Phase 9](phases/09-ome-zarr.md)). The link keeps the view itself
       (`imageView=3d`), and cells placed in 3D have a 3D view of their own
       (`cellView=3d`, Phase 24). Time points, Play and labels that
@@ -200,13 +199,13 @@ Features:
       [Phase 25](phases/25-imported-segmentations.md#known-gaps)).
 - [ ] Store and file browser: non-Zarr files in consolidated stores read over
       HTTP, and SpatialData points as one table rather than part by part;
-      also min and max for binary columns, Rows for writers that store a
-      column chunk as one page (fastparquet; since #387, 2026-11-24, Rows
-      reads 40 columns at a time, so such a chunk is read whole for each of
-      the first 40), the drawer covering the open-dataset form in a narrow
-      window, HDF5 browsed only from the dataset field (not from a store's
-      tree, a zip or a local file), and HDF5 plugin filters (LZF, Blosc,
-      bitshuffle, Zstandard) with no decoder (see
+      also Rows for writers that store a column chunk as one page
+      (fastparquet; since #387, 2026-11-24, Rows reads 40 columns at a time,
+      so such a chunk is read whole for each of the first 40), the drawer
+      covering the open-dataset form in a narrow window, HDF5 browsed only
+      from the dataset field (not from a store's tree, a zip or a local
+      file), and HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) with
+      no decoder (see
       [Phase 21](phases/21-structure-browser.md#known-gaps)). Partly done:
       Browse File is offered for a SpatialData shapes element's
       `shapes.parquet` that a consolidated store does not list
@@ -221,9 +220,8 @@ Features:
       NDPI URLs without a `.ndpi` suffix (a manifest image under 4 GB is
       recognised by its format tag), a `Z plane` control for other focal
       planes, the macro image, and decoding blocks with the browser's JPEG
-      decoder (see [Phase 19](phases/19-ndpi.md#known-gaps)). Also: a level
-      whose restart intervals do not divide its MCU rows fails when its tiles
-      load rather than at open, and no fluorescence NDPI has been tried.
+      decoder (see [Phase 19](phases/19-ndpi.md#known-gaps)). Also: no
+      fluorescence NDPI has been tried.
 - [ ] ND2: reduced levels for large stitched images (and compressed frames
       over 128 MB), binary layers and ROIs, the 3D view, positions placed at
       their stage coordinates (M3). See

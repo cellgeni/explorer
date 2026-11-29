@@ -372,9 +372,13 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   the one before. A level with McuStarts is read by block. One without, such
   as the 2,128 × 1,176 smallest level of the Sanger slide, is read whole as
   a [stripped level](#stripped-tiffs). A level that can be read neither way
-  is left out, unless it is the first.
-- **Bands.** A level's McuStarts tag and JPEG header (660 bytes) are read
-  with its first tile. MCU rows lie back to back in the file, so a band of
+  is left out, unless it is the first. The first 4 KiB of each level read by
+  block, usually its whole JPEG header (660 bytes), are read at open, and a
+  level whose header is not sequential 8-bit JPEG with restart intervals
+  that divide its MCU rows is left out the same way; on the Sanger slide
+  these lie in the blocks the IFD walk reads.
+- **Bands.** A level's McuStarts tag is read with its first tile, and
+  checked against its size. MCU rows lie back to back in the file, so a band of
   whole rows is one `Range` request. Bands start at the tile height (512 px)
   and halve until they average 2 MiB or less: 16 MCU rows (128 px) at full
   resolution, 1.5 to 2.5 MB of JPEG. Bands are kept in memory (64 MiB) while
@@ -742,8 +746,10 @@ An OME-Zarr z-stack opened as the dataset image can be shown in 3D: `View` ›
 
 - **Level.** `volumeLevels()` lists each level's size and voxel size.
   `chooseVolumeLevel` (`src/data/imageVolume.ts`) takes the finest level
-  whose sides are at most 2,048 voxels (the 3D texture size of desktop GPUs)
-  and whose enabled channels together hold at most 64 Mi voxels. The SciVis
+  whose sides fit the GPU's 3D texture size (`MAX_3D_TEXTURE_SIZE`, which
+  the main view's WebGL context gives when it is made; 2,048, what desktop
+  GPUs take, until then) and whose enabled channels together hold at most
+  64 Mi voxels. The SciVis
   `engine.ome.zarr` (256 × 256 × 128) is read at full resolution; S-BIAD493
   (8,781 × 2,253 × 41, 3 channels) at level 4 of 7, 1,097 × 281 × 41.
 - **Reading.** `loadVolume` reads the loader's channel at every plane of the
@@ -946,6 +952,4 @@ fails, tiles are decoded and sampled on the main thread.
   is shown, without a `Z plane` control, and the macro image and map only
   through `#ifd=N`. Full-resolution views read whole MCU rows, many times
   the bytes of the intervals in view. Blocks decode in JavaScript (`geotiff`),
-  not with the browser's JPEG decoder that SVS tiles use. A level whose
-  restart intervals do not divide its MCU rows fails when its tiles load,
-  not at open.
+  not with the browser's JPEG decoder that SVS tiles use.

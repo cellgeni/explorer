@@ -155,6 +155,12 @@ could be made per level from the number of intervals per row.
 - [ ] Blocks decode with `geotiff`'s JavaScript decoder (about 40 ms for a
       3,584 × 128 block in Node); the browser's decoder, which SVS tiles use,
       would be faster.
-- [ ] A level whose restart intervals do not divide its MCU rows fails when
-      its tiles load rather than at open. No such file has been seen.
+- [x] A level whose restart intervals do not divide its MCU rows failed
+      when its tiles loaded rather than at open (no such file has been
+      seen). Since 2026-11-29 the open reads each level's first 4 KiB,
+      usually its whole JPEG header, and checks its components, restart
+      interval and MCU rows, so such a level is left out, or fails the open
+      when it is the first. The bytes serve the first tile's read; on the
+      Sanger slide they lie in the 64 KiB blocks the IFD walk reads, and it
+      still opens in 11 requests.
 - [ ] Fluorescence NDPI has not been tried.
