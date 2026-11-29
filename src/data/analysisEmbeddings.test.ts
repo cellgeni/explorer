@@ -41,6 +41,20 @@ describe('analysis embeddings', () => {
     ).toEqual([{ id: 'cell,1', x: -1, y: 2.5 }])
   })
 
+  // A quote inside an unquoted field had opened one, joining the rest of the
+  // file into the field.
+  it('reads a quote inside an unquoted ID as written', () => {
+    expect(
+      parseAnalysisEmbeddingCsv(
+        'Barcode,UMAP-1,UMAP-2\ncell"1,1,2\ncell-2,3,4\n',
+        'umap',
+      ),
+    ).toEqual([
+      { id: 'cell"1', x: 1, y: 2 },
+      { id: 'cell-2', x: 3, y: 4 },
+    ])
+  })
+
   it('notifies when projection CSV headers fall back to positional columns', () => {
     const onFallback = vi.fn()
 

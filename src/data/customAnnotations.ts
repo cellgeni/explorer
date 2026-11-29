@@ -1,6 +1,6 @@
 import { asAnyCellId } from './cellid'
 import type { CellId } from './cellid'
-import { withoutCsvFormulaGuard } from '../utils/csv'
+import { parseCsvRows, withoutCsvFormulaGuard } from '../utils/csv'
 import type { Annotation } from './annotation'
 
 export interface ContinuousCellMetadataValue {
@@ -283,7 +283,7 @@ function parseCsvAnnotations(
   fileName: string,
   idName: string,
 ): CustomAnnotationImport {
-  const rows = parseCsvRows(text, csvDelimiter(text))
+  const rows = parseCsvImportRows(text, csvDelimiter(text))
   const header = rows[0]
 
   if (header === undefined) {
@@ -584,62 +584,13 @@ function csvDelimiter(text: string): string {
   )
 }
 
-// RFC 4180: a `"` opens a quoted field only at its start, so `5" slide` is
-// read as written. Drops the `'` our CSV exports put before a field a
-// spreadsheet would run as a formula (`formatCsv`), so an exported file
-// imports as it was.
-function parseCsvRows(text: string, delimiter = ','): readonly (readonly string[])[] {
-  const rows: string[][] = []
-  let row: string[] = []
-  let field = ''
-  let inQuotes = false
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]
-    const nextChar = text[index + 1]
-
-    if (inQuotes) {
-      if (char === '"' && nextChar === '"') {
-        field += '"'
-        index += 1
-      } else if (char === '"') {
-        inQuotes = false
-      } else {
-        field += char
-      }
-      continue
-    }
-
-    if (char === '"' && field.length === 0) {
-      inQuotes = true
-      continue
-    }
-
-    if (char === delimiter) {
-      row.push(withoutCsvFormulaGuard(field))
-      field = ''
-      continue
-    }
-
-    if (char === '\n' || char === '\r') {
-      if (char === '\r' && nextChar === '\n') {
-        index += 1
-      }
-
-      row.push(withoutCsvFormulaGuard(field))
-      rows.push(row)
-      row = []
-      field = ''
-      continue
-    }
-
-    field += char
-  }
-
-  row.push(withoutCsvFormulaGuard(field))
-  rows.push(row)
-
-  return rows.filter((candidate) => candidate.some((value) => value.trim().length > 0))
+// Drops the `'` our CSV exports put before a field a spreadsheet would run as
+// a formula (`formatCsv`), so an exported file imports as it was.
+function parseCsvImportRows(
+  text: string,
+  delimiter: string,
+): readonly (readonly string[])[] {
+  return parseCsvRows(text, delimiter).map((row) => row.map(withoutCsvFormulaGuard))
 }
 
 function annotationEntriesFromGroupedCells(
