@@ -34,7 +34,8 @@ planned in advance.
 - [x] Incomplete stores are reported: chunks read as fill values are tracked,
       missing string chunks fail fast, `403` chunk errors are typed, optional
       obs columns that cannot be read are skipped, and Diagnose Dataset sends a
-      `HEAD` for each table chunk (the first 2,000; every chunk in a zip since
+      `HEAD` for each table chunk (2,000 spread over the arrays over HTTP
+      since 2026-11-29, the first 2,000 before; every chunk in a zip since
       2026-11-17) and checks one image chunk.
 - [x] Panning performance: label tracing and OME-Zarr decoding in workers,
       outlines cached per label and simplified, and padded boundary requests
@@ -102,13 +103,21 @@ matter on real stores.
 - [ ] Polygons keep only the outer ring of their largest part: holes and the
       other parts of a MultiPolygon are dropped. Fine for cells, wrong for
       tissue or region annotations.
-- [ ] Over HTTP, diagnostics send a `HEAD` for the first 2,000 table chunks
-      (`SPATIALDATA_MAX_CHECKED_CHUNKS`) and check only the first chunk of
+- [ ] Over HTTP, diagnostics send a `HEAD` for at most 2,000 table chunks
+      (`SPATIALDATA_MAX_CHECKED_CHUNKS`), so beyond that a missing chunk
+      between two probed ones can pass, and they check only the first chunk of
       the coarsest level of the image and of each labels region. Zipped
       stores have every chunk checked since 2026-11-17.
 
 ## Closed Open Items
 
+- [x] HTTP diagnostics of a table with more than 2,000 chunks (2026-11-29)
+      had probed the first 2,000, string arrays first, so an upload cut off
+      in a later array passed. `sampleTableChunks` now probes every array's
+      first and last chunk, then the string arrays' other chunks, then the
+      rest spread at even steps over the numeric arrays' chunks, in
+      proportion to their counts. The message says how many were sampled.
+      The Icechunk path samples its 200 the same way.
 - [x] The image no longer waits for the cell shapes (2026-11-18). On the
       460-plex zip the image opened only after the cells, for three reasons:
       the lifecycle loaded it after the overview; the units it is scaled by

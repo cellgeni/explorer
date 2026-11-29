@@ -10,6 +10,7 @@ import {
   storeWithSignal,
   ZarrChunkUnavailableError,
   zarrChunkKeys,
+  zarrChunkKeysAt,
 } from './zarrStores'
 
 describe('Zarr stores', () => {
@@ -515,6 +516,12 @@ describe('Zarr stores', () => {
         { limit: 1 },
       ),
     ).toEqual(['c/0/0'])
+  })
+
+  it('names the chunks at given places, leaving out those outside the array', () => {
+    expect(
+      zarrChunkKeysAt(v2Array('<f4', [5, 3], [2, 2]), [5, 0, 3, 6, -1, 1.5]),
+    ).toEqual(['2.1', '0.0', '1.1'])
   })
 })
 

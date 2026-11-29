@@ -145,8 +145,8 @@ Features:
       Lens, and viewport-scoped shape reads; also labels drawn as a raster
       rather than traced outlines, nucleus labels,
       polygons with holes or several parts (only the outer ring of the
-      largest part is kept), and HTTP diagnostics beyond the first 2,000
-      table chunks (string arrays first since #369, 2026-11-23) and the
+      largest part is kept), and HTTP diagnostics that probe at most 2,000
+      table chunks (spread over every array since 2026-11-29) and only the
       first chunk of the coarsest level (see
       [Phase 10](phases/10-spatialdata.md#known-gaps)). Partly done: the info
       drawer picks one table and one image at a time (a Visium HD store opens
