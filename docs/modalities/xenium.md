@@ -54,8 +54,9 @@ from waiting behind another (see
 | Morphology OME-TIFF from `experiment.xenium` or the dataset manifest               | Optional                        | `loadMorphologyImage` (`src/data/morphologyImage.ts`) → `openTiff`                                  | `geotiff` + range tile reads                          | OME-XML, SubIFD pyramid, tiles                                                                                                                                       | Image layer, channels, viewer µm/px                                              |
 | `.zchunkstore` sidecar                                                             | Optional                        | `loadZchunkStorePyramidOptions` (`src/tiff/zchunkStore.ts`)                                         | fetch + JSON                                          | Precomputed tile offsets                                                                                                                                             | Faster TIFF open                                                                 |
 
-Not read: `analysis/clustering/*` CSVs, `metrics_summary.csv`,
-`cells.zarr.zip`, and `aux_outputs/`.
+`metrics_summary.csv` is shown under Run metrics in the info drawer, read
+when opened ([Run Metrics](../ui-reference.md#run-metrics)). Not read:
+`analysis/clustering/*` CSVs, `cells.zarr.zip`, and `aux_outputs/`.
 
 XOA does not write `.zchunkstore` sidecars, and none is needed. One can save a
 few requests when opening the focus images; see

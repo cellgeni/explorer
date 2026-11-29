@@ -223,7 +223,10 @@ Features:
 
 Original-brief items with no outcome:
 
-- [ ] `metrics_summary.csv` QC display (not read; papaparse not adopted).
+- [x] `metrics_summary.csv` QC display (not read; papaparse not adopted).
+      Done 2026-11-29: the info drawer's Run metrics reads it for Xenium,
+      Visium HD and Space Ranger Visium when opened
+      ([Run Metrics](../ui-reference.md#run-metrics)).
 - [ ] Memory ceiling with eviction telemetry beyond tile caches. Partly done:
       budgets scale with device memory, and the tile LRU (with eviction
       telemetry), the OME-Zarr chunk cache and the IndexedDB cache each evict
@@ -341,8 +344,9 @@ dev tool advisories are closed; see
 Correctness and robustness: the two optional Atera reads are closed; see
 [Phase 12](phases/12-atera.md#closed-open-items).
 
-Code structure (the promise lint rules are closed; see
-[Engineering](engineering.md#closed-open-items)):
+Code structure (the promise lint rules and the two `parseCsvRows` are
+closed; see [Engineering](engineering.md#closed-open-items) and
+[Optimization Pass](phases/optimization-pass.md#closed-open-items)):
 
 - [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is one async function of
       about 1,600 lines (1,350 on 2026-11-16) with a branch per platform.
@@ -351,7 +355,6 @@ Code structure (the promise lint rules are closed; see
       hold parts that could stand alone: matrix reading, the NDPI, QPTIFF
       and SVS pyramids, detection, and the SpatialData and Visium HD
       runners.
-- [ ] `parseCsvRows` is defined twice.
 
 ## Found By The 2026-11-28 Review
 
