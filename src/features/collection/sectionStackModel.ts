@@ -134,6 +134,158 @@ export function sectionModelMatrix(
   )
 }
 
+// The stack's camera, its Depth and the sections it shows, which the link
+// keeps with sectionCamera=, sectionDepth= and sectionRange=.
+export interface StackCamera {
+  // In the stack, centred on its frame, at its stretched depth.
+  readonly target: readonly [number, number, number]
+  readonly zoom: number
+  readonly rotationX: number
+  readonly rotationOrbit: number
+}
+
+// The depths of the shallowest and deepest section shown.
+export interface StackDepthRange {
+  readonly minZ: number
+  readonly maxZ: number
+}
+
+export interface StackView {
+  // Null for the view the stack opens with, fitted to the window.
+  readonly camera: StackCamera | null
+  // Null for the stretch the stack opens with.
+  readonly depthScaleLog2: number | null
+  // Null while every section is shown.
+  readonly range: StackDepthRange | null
+}
+
+export interface StackViewLink {
+  readonly sectionCamera?: string
+  readonly sectionDepth?: string
+  readonly sectionRange?: string
+}
+
+export const OPENING_STACK_VIEW: StackView = {
+  camera: null,
+  depthScaleLog2: null,
+  range: null,
+}
+
+// The Depth control's step, in powers of two.
+export const STACK_DEPTH_SCALE_STEP_LOG2 = 0.25
+
+// A link's camera (target x, y, z, zoom, rotation about x, orbit), Depth (×
+// the true spacing) and range (the shallowest and deepest depths shown).
+// Values that cannot be read are left out.
+export function stackViewFromLink(link: StackViewLink): StackView {
+  const camera = linkNumbers(link.sectionCamera, 6)
+  const depth = linkNumbers(link.sectionDepth, 1)?.[0]
+  const range = linkNumbers(link.sectionRange, 2)
+
+  return {
+    camera:
+      camera === null
+        ? null
+        : {
+            target: [camera[0] ?? 0, camera[1] ?? 0, camera[2] ?? 0],
+            zoom: camera[3] ?? 0,
+            rotationX: camera[4] ?? 0,
+            rotationOrbit: camera[5] ?? 0,
+          },
+    depthScaleLog2:
+      depth === undefined || !(depth > 0)
+        ? null
+        : Math.min(
+            MAX_STACK_DEPTH_SCALE_LOG2,
+            Math.max(
+              MIN_STACK_DEPTH_SCALE_LOG2,
+              Math.round(Math.log2(depth) / STACK_DEPTH_SCALE_STEP_LOG2) *
+                STACK_DEPTH_SCALE_STEP_LOG2,
+            ),
+          ),
+    range:
+      range === null
+        ? null
+        : {
+            minZ: Math.min(range[0] ?? 0, range[1] ?? 0),
+            maxZ: Math.max(range[0] ?? 0, range[1] ?? 0),
+          },
+  }
+}
+
+export function stackViewLink(view: StackView): StackViewLink {
+  const { camera, depthScaleLog2, range } = view
+
+  return {
+    ...(camera === null
+      ? {}
+      : {
+          sectionCamera: [
+            ...camera.target.map((value) => linkNumber(value, 1)),
+            linkNumber(camera.zoom, 3),
+            linkNumber(camera.rotationX, 1),
+            linkNumber(camera.rotationOrbit, 1),
+          ].join(','),
+        }),
+    ...(depthScaleLog2 === null
+      ? {}
+      : { sectionDepth: linkNumber(2 ** depthScaleLog2, 4) }),
+    ...(range === null
+      ? {}
+      : { sectionRange: `${linkNumber(range.minZ, 3)},${linkNumber(range.maxZ, 3)}` }),
+  }
+}
+
+// The first and last section shown, as indices into the stack: those within
+// the range, or every section when it has none or holds none of them.
+export function shownSections(
+  sections: readonly StackSection[],
+  range: StackDepthRange | null,
+): { readonly first: number; readonly last: number } {
+  const whole = { first: 0, last: Math.max(0, sections.length - 1) }
+  if (range === null) return whole
+
+  const inside = (z: number) =>
+    z >= range.minZ - DEPTH_EPSILON && z <= range.maxZ + DEPTH_EPSILON
+  const first = sections.findIndex((section) => inside(section.z))
+  const last = sections.findLastIndex((section) => inside(section.z))
+
+  return first < 0 || last < 0 ? whole : { first, last }
+}
+
+// The range that shows sections first to last, or null for all of them.
+export function sectionDepthRange(
+  sections: readonly StackSection[],
+  first: number,
+  last: number,
+): StackDepthRange | null {
+  const shallow = sections[Math.min(first, last)]
+  const deep = sections[Math.max(first, last)]
+  if (shallow === undefined || deep === undefined) return null
+
+  return shallow === sections[0] && deep === sections.at(-1)
+    ? null
+    : { minZ: shallow.z, maxZ: deep.z }
+}
+
+// Depths written to the link are rounded to 0.001 µm.
+const DEPTH_EPSILON = 0.0005
+
+function linkNumbers(value: string | undefined, count: number): number[] | null {
+  if (value === undefined) return null
+
+  const numbers = value
+    .split(',')
+    .map((part) => (part.trim() === '' ? NaN : Number(part)))
+  return numbers.length === count && numbers.every(Number.isFinite) ? numbers : null
+}
+
+function linkNumber(value: number, digits: number): string {
+  const rounded = Number(value.toFixed(digits))
+  // -0.04 rounds to -0, which would be written "-0".
+  return (rounded === 0 ? 0 : rounded).toString()
+}
+
 // What the stack says under it: sections still being read, those it cannot
 // show, and those it shows without the colours that could not be read, by
 // name.
