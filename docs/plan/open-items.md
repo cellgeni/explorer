@@ -305,11 +305,10 @@ Open items that only their phase files listed, indexed on 2026-11-16. The
 phase files hold the details; gaps that belong with an item above were added
 to it.
 
-- [ ] GeoJSON: the `visible` property is not imported, and shapes are not
-      saved in the shareable URL
+- [ ] GeoJSON: shapes are not saved in the shareable URL
       ([Phase 8](phases/08-image-only-geojson.md#known-gaps)). Partly done: a
       feature's `id` is kept as its object ID and exported again (#288,
-      2026-11-22).
+      2026-11-22), and `visible` is imported and exported (2026-11-29).
 - [ ] QPTIFF: the stripped smallest pyramid level is not shown, and a QPTIFF
       added over Xenium as a custom image layer is placed by its pixel size
       only, not registered ([Phase 13](phases/13-qptiff.md#known-gaps)).

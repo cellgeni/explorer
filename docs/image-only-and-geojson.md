@@ -150,13 +150,16 @@ The importer reads these optional properties:
   type names in the feature `id` (`PathDetectionObject`, …) are read too.
 - `coordinate_unit` or `coordinateUnit` set to `pixel`, `pixels`, `px`,
   `micrometer`, `micrometers`, or `um` (case-insensitive).
+- `visible`: `false` imports the shape hidden, as its visibility control
+  would leave it. Export writes it for every shape, so a hidden shape stays
+  hidden when the file is imported again.
 
 The feature's `id`, such as QuPath's UUID, or else an `id` property, is kept
 as the shape's identity; a shape without one, or drawn in the viewer, gets a
 new UUID. Other properties, such as QuPath's `measurements`, `metadata` and
-`isLocked`, are kept and written back on export. `visible` is not imported,
-and QuPath's `plane` and `isEllipse` geometry members are not kept, so a
-shape on another z plane shows on every plane.
+`isLocked`, are kept and written back on export. QuPath's `plane` and
+`isEllipse` geometry members are not kept, so a shape on another z plane
+shows on every plane.
 
 ### Shape Coordinates
 
