@@ -11,6 +11,7 @@ import {
   sectionStackLayers,
   stackPick,
   stackPickDepth,
+  stackPickPosition,
   stackPickText,
   type SectionStackLayerOptions,
   type StackSectionInput,
@@ -259,6 +260,9 @@ describe('sectionStackLayers', () => {
     )
     const pickedScore = stackPick(pick('section-stack-0-scored', 0), scored.targets)
     expect(stackPickDepth(pickedScore!, scoredInput)).toBe(12)
+    // Where each was picked, in its dataset's coordinates.
+    expect(stackPickPosition(picked!, section({ cells: DEEP_CELLS }))).toEqual([10, 20])
+    expect(stackPickPosition(pickedScore!, scoredInput)).toEqual([30, 5])
 
     // Shown and hidden classes alike.
     const classes = sectionStackLayers(

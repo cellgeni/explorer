@@ -433,10 +433,13 @@ function FieldDetails({
           </>
         )}
       </dl>
-      {typeof column?.min === 'string' || typeof column?.max === 'string' ? (
+      {typeof column?.min === 'string' ||
+      typeof column?.max === 'string' ||
+      column?.min instanceof Uint8Array ||
+      column?.max instanceof Uint8Array ? (
         <p className="store-structure-empty">
           The minimum and maximum come from each row group’s statistics, which some
-          writers shorten for long text.
+          writers shorten for long text and binary values.
         </p>
       ) : null}
     </section>

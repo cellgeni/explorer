@@ -1045,7 +1045,7 @@ AAACAGAGCGACTCCT-1,Stroma`,
     )
 
     act(() => {
-      api.loadAnnotationGroup('cluster-a', { hiddenAnnotationIds: ['b', 'gone'] })
+      void api.loadAnnotationGroup('cluster-a', { hiddenAnnotationIds: ['b', 'gone'] })
     })
     await act(async () => {
       await Promise.resolve()
@@ -1073,7 +1073,7 @@ AAACAGAGCGACTCCT-1,Stroma`,
     )
 
     act(() => {
-      api.loadAnnotationGroup('analysis:leiden', {
+      void api.loadAnnotationGroup('analysis:leiden', {
         shownAnnotationIds: ['analysis:leiden:2'],
       })
     })

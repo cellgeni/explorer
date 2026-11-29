@@ -41,7 +41,7 @@ export interface QptiffLayout {
 }
 
 export function isQptiffUrl(url: string): boolean {
-  return /\.qptiff?(?:$|[?#])/i.test(url)
+  return /\.qptiff?(?:\/content)?(?:$|[?#])/i.test(url)
 }
 
 export function isQptiffDescription(description: string | undefined): boolean {

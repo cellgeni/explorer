@@ -45,6 +45,12 @@ describe('transcript estimate from transcripts.zarr.zip grid counts', () => {
     )
   })
 
+  it('scales the count by the share the transcript filters keep', () => {
+    expect(
+      estimateTranscriptZarrViewportCount(LEVEL_0, bbox(0, 0, 250, 250), 0.875),
+    ).toBe(875)
+  })
+
   it('counts nothing in a view with no tiles', () => {
     expect(estimateTranscriptZarrViewportCount(LEVEL_0, bbox(600, 600, 900, 900))).toBe(0)
     expect(estimateTranscriptZarrViewportCount(LEVEL_0, bbox(100, 100, 100, 200))).toBe(0)

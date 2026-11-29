@@ -251,6 +251,78 @@ describe('openImportedSegmentation', () => {
         },
         PLACEMENT,
       ),
-    ).rejects.toThrow('opened from its URL')
+    ).rejects.toThrow('opened from its URL or as a folder')
+  })
+
+  it('opens only an OME-Zarr label image as a folder', async () => {
+    const folder = { name: 'cells', files: new Map<string, File>() }
+
+    await expect(
+      openImportedSegmentation(
+        { url: 'cells', folder, format: 'label-tiff', coordinates: 'pixels' },
+        PLACEMENT,
+      ),
+    ).rejects.toThrow('opened as a file, not a folder')
+    await expect(
+      openImportedSegmentation(
+        { url: 'cells', folder, format: 'geojson', coordinates: 'pixels' },
+        PLACEMENT,
+        { readVector: readVectorSegmentation },
+      ),
+    ).rejects.toThrow('Only an OME-Zarr label image is opened as a folder')
+  })
+
+  it('draws each GeoJSON class in its colour, or a palette colour, and counts it', async () => {
+    const polygon = (x: number) => ({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, 0],
+          [x + 2, 0],
+          [x + 2, 2],
+          [x, 2],
+          [x, 0],
+        ],
+      ],
+    })
+    const geojson = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: polygon(0),
+          properties: { classification: { name: 'Tumor', color: [200, 0, 0] } },
+        },
+        { type: 'Feature', geometry: polygon(3), properties: {} },
+        {
+          type: 'Feature',
+          geometry: polygon(6),
+          properties: { classification: { name: 'Immune cells' } },
+        },
+      ],
+    })
+    const segmentation = await openImportedSegmentation(
+      {
+        url: 'cells.geojson',
+        file: new Blob([geojson]),
+        format: 'geojson',
+        coordinates: 'pixels',
+      },
+      PLACEMENT,
+      { readVector: readVectorSegmentation },
+    )
+
+    expect(segmentation.classes).toEqual([
+      { name: 'Tumor', color: '#c80000', count: 1 },
+      { name: 'Immune cells', color: expect.stringMatching(/^#[0-9a-f]{6}$/), count: 1 },
+    ])
+    const { elements } = await segmentation.outlines(bbox(0, 0, 4, 4))
+    expect(elements.map((element) => element.metadata?.segmentation?.annotation)).toEqual(
+      [
+        { label: 'Tumor', color: '#c80000' },
+        undefined,
+        { label: 'Immune cells', color: segmentation.classes?.[1]?.color },
+      ],
+    )
   })
 })

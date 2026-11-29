@@ -97,6 +97,9 @@ interface ViewerLayerTranscriptOptions {
   // Its transcripts.zarr.zip grid counts, when read, give the visible
   // transcript estimate.
   readonly transcriptCapabilityState: TranscriptCapabilityState<StructuredLoadError>
+  // The filters exact points use, which the estimate counts by.
+  readonly transcriptMinQv: number
+  readonly transcriptGeneOnly: boolean
   readonly transcriptLayerState: TranscriptLayerState<StructuredLoadError>
   readonly transcriptPointColorMode: TranscriptPointColorMode
   readonly transcriptDensityColorScale: TranscriptDensityColorScale
@@ -163,7 +166,9 @@ export function useViewerLayerData({
     transcriptDensityColorScale,
     transcriptGeneColor,
     transcriptGeneGroup,
+    transcriptGeneOnly,
     transcriptLayerState,
+    transcriptMinQv,
     transcriptPointColorMode,
   } = transcripts
   const {
@@ -370,8 +375,15 @@ export function useViewerLayerData({
             transcriptCapabilityState,
             overviewCells,
             currentViewportBbox,
+            { minQv: transcriptMinQv, geneOnly: transcriptGeneOnly },
           ),
-    [currentViewportBbox, overviewCells, transcriptCapabilityState],
+    [
+      currentViewportBbox,
+      overviewCells,
+      transcriptCapabilityState,
+      transcriptGeneOnly,
+      transcriptMinQv,
+    ],
   )
   const morphologyCanvasChannels = useMemo<readonly MorphologyCanvasChannel[]>(
     () =>
