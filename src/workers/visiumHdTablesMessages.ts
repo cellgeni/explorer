@@ -1,7 +1,7 @@
 import type { VisiumHdBarcodeMapping } from '../datasets/visiumHdBarcodeMappings'
 import type { VisiumHdBarcodeMappingRangesRequest } from '../datasets/visiumHdBarcodeMappings'
 import type { VisiumHdSquareBarcodeColumns } from '../datasets/visiumHdBarcodes'
-import type { VisiumHdBinDescriptor } from '../datasets/visiumHdDataset'
+import type { VisiumHdBinSizeMicrometers } from '../datasets/visiumHdDataset'
 import type { VisiumHdTissuePositions } from '../datasets/visiumHdOverview'
 
 // A Visium HD tables worker reads one table and exits: a tier's tissue
@@ -16,8 +16,8 @@ export type VisiumHdTablesWorkerRequest =
     }
   | {
       readonly type: 'filtered-barcodes'
-      readonly baseUrl: string
-      readonly bin: VisiumHdBinDescriptor
+      readonly url: string
+      readonly binSizeMicrometers: VisiumHdBinSizeMicrometers
       readonly maxBarcodeCount?: number
     }
 

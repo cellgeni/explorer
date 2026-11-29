@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setDatasetManifest } from '../data/datasetFiles'
 import { visiumHdTablesHandler } from '../workers/visiumHdTablesCore'
 import type {
   VisiumHdTablesWorkerRequest,
   VisiumHdTablesWorkerResponse,
 } from '../workers/visiumHdTablesMessages'
 import { readVisiumHdBarcodeMappings } from './visiumHdBarcodeMappings'
+import { parseDatasetManifest } from './datasetManifest'
 import { readVisiumHdTissuePositions } from './visiumHdOverview'
 import {
   visiumHdTablesWorkerReaders,
@@ -20,6 +22,8 @@ import type { VisiumHdBinDescriptor } from './visiumHdDataset'
 // would, against the fixtures in src/test/fixtures/visium-hd/.
 
 const BASE_URL = 'https://example.test/visium'
+const MANIFEST_URL = 'https://manifest.test/visium-hd-2um-only.json'
+const BARCODES_URL = `${BASE_URL}/binned_outputs/square_002um/filtered_feature_bc_matrix/barcodes.tsv.gz`
 const POSITIONS_URL = `${BASE_URL}/binned_outputs/square_016um/spatial/tissue_positions.parquet`
 const BIN2: VisiumHdBinDescriptor = {
   binSizeMicrometers: 2,
@@ -46,6 +50,7 @@ const FILES: Record<string, Uint8Array> = {
 }
 
 afterEach(() => {
+  setDatasetManifest(MANIFEST_URL, undefined)
   vi.unstubAllGlobals()
 })
 
@@ -150,12 +155,48 @@ describe('visiumHdTablesWorkerReaders (O16)', () => {
     ).filteredMatrixBarcodes(BASE_URL, BIN2, { maxBarcodeCount: 10 })
 
     expect(worker.requests).toEqual([
-      { type: 'filtered-barcodes', baseUrl: BASE_URL, bin: BIN2, maxBarcodeCount: 10 },
+      {
+        type: 'filtered-barcodes',
+        url: BARCODES_URL,
+        binSizeMicrometers: 2,
+        maxBarcodeCount: 10,
+      },
     ])
     expect(barcodes.ids).toEqual(BARCODES)
     expect(Array.from(barcodes.rows)).toEqual([0, 0, 4])
     expect(Array.from(barcodes.cols)).toEqual([0, 1, 7])
     expect(worker.transferred).toHaveLength(2)
+  })
+
+  // A worker has none of the manifests detection registered, so the barcodes
+  // are resolved against the manifest's root here and the worker is sent
+  // their URL. Resolved in the worker, the manifest URL was taken for a folder.
+  it("sends the worker the 2 µm barcodes' URL under a manifest's root", async () => {
+    const fetcher = vi.fn(fixtureFetch())
+    vi.stubGlobal('fetch', fetcher)
+    setDatasetManifest(
+      MANIFEST_URL,
+      parseDatasetManifest(
+        {
+          version: 1,
+          platform: 'visium-hd',
+          root: BASE_URL,
+          files: { bins: [{ size: 2, path: BIN2.outputPath }] },
+        },
+        MANIFEST_URL,
+      ),
+    )
+    const worker = new FakeWorker()
+
+    const barcodes = await visiumHdTablesWorkerReaders(
+      () => worker,
+    ).filteredMatrixBarcodes(MANIFEST_URL, BIN2, {})
+
+    expect(worker.requests).toEqual([
+      { type: 'filtered-barcodes', url: BARCODES_URL, binSizeMicrometers: 2 },
+    ])
+    expect(fetcher.mock.calls.map(([input]) => String(input))).toEqual([BARCODES_URL])
+    expect(barcodes.ids).toEqual(BARCODES)
   })
 
   it('rejects with the error the worker reports, keeping its name', async () => {

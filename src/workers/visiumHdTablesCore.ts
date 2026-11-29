@@ -1,5 +1,5 @@
 import { readVisiumHdBarcodeMappingRangesFromSource } from '../datasets/visiumHdBarcodeMappings'
-import { readVisiumHdFilteredMatrixBarcodes } from '../datasets/visiumHdBarcodes'
+import { readVisiumHdFilteredMatrixBarcodesAt } from '../datasets/visiumHdBarcodes'
 import { readVisiumHdTissuePositions } from '../datasets/visiumHdOverview'
 import type {
   VisiumHdTablesWorkerRequest,
@@ -65,9 +65,9 @@ async function readTable(
         [],
       ]
     case 'filtered-barcodes': {
-      const barcodes = await readVisiumHdFilteredMatrixBarcodes(
-        request.baseUrl,
-        request.bin,
+      const barcodes = await readVisiumHdFilteredMatrixBarcodesAt(
+        request.url,
+        request.binSizeMicrometers,
         request.maxBarcodeCount === undefined
           ? {}
           : { maxBarcodeCount: request.maxBarcodeCount },
