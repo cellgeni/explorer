@@ -155,7 +155,14 @@ import type { LinkedSectionsScreenshot } from './features/collection/panelScreen
 import { SectionStackViewer } from './features/collection/SectionStackViewer'
 import { sectionSplitLink } from './features/collection/sectionSplitModel'
 import { useSectionColumns } from './features/collection/useSectionColumns'
-import { stackSections, type StackSection } from './features/collection/sectionStackModel'
+import {
+  OPENING_STACK_VIEW,
+  stackSections,
+  stackViewFromLink,
+  stackViewLink,
+  type StackSection,
+  type StackView,
+} from './features/collection/sectionStackModel'
 import {
   compareBoundariesForLink,
   compareChannelsForLink,
@@ -593,6 +600,23 @@ export function App({ dependencies }: AppProps = {}) {
       ? (initialShareableState.collectionUrl ?? null)
       : null,
   )
+  // The stack's camera, Depth and sections shown, which the link keeps: the
+  // link's, for the stack of its dataset's coordinate system, until a stack
+  // reports its own. Kept while the stack is closed, so it opens again as
+  // it was.
+  const [sectionStackView, setSectionStackView] = useState<{
+    // The coordinate system it belongs to; null for the link's.
+    readonly stack: string | null
+    readonly linkDatasetUrl: string | null
+    readonly view: StackView
+  }>(() => ({
+    stack: null,
+    linkDatasetUrl: initialShareableState.datasetUrl ?? null,
+    view:
+      initialShareableState.sectionView === '3d'
+        ? stackViewFromLink(initialShareableState)
+        : OPENING_STACK_VIEW,
+  }))
   // The view kept when a registered section opens in place of another, for
   // that opening only.
   const [carriedView, setCarriedView] = useState<{
@@ -1180,6 +1204,22 @@ export function App({ dependencies }: AppProps = {}) {
   const sectionStackOpen =
     sectionStackCollectionUrl !== null && sectionStackCollectionUrl === openCollectionUrl
   const sectionStackShown = sectionStackOpen && stackedSections.length > 0
+  const stackKey = stackedSections[0]?.entry.coordinateSystem ?? null
+  const stackView =
+    stackKey !== null &&
+    (sectionStackView.stack ??
+      (readyCollection === null
+        ? undefined
+        : collectionEntryFor(readyCollection, sectionStackView.linkDatasetUrl)
+            ?.coordinateSystem)) === stackKey
+      ? sectionStackView.view
+      : OPENING_STACK_VIEW
+  const handleStackViewChange = useCallback(
+    (view: StackView) => {
+      setSectionStackView((current) => ({ ...current, stack: stackKey, view }))
+    },
+    [stackKey],
+  )
   // Until the collection is read and its dataset open, the link's
   // sectionView= stays as it was, like compare=.
   const linkSectionView =
@@ -4674,6 +4714,16 @@ export function App({ dependencies }: AppProps = {}) {
             collectionView: collectionViewForLink(collectionView),
             collectionPreviewSize: collectionPreviewSizeForLink(collectionPreviewSize),
             sectionView: linkSectionView,
+            // Until the stack is shown, the link's view, as sectionView=.
+            ...(linkSectionView === undefined
+              ? {}
+              : sectionStackShown
+                ? stackViewLink(stackView)
+                : {
+                    sectionCamera: initialShareableState.sectionCamera,
+                    sectionDepth: initialShareableState.sectionDepth,
+                    sectionRange: initialShareableState.sectionRange,
+                  }),
           }),
       // The panels beside the main view: sections of the collection, or the
       // open dataset's image again, with or without one.
@@ -5170,14 +5220,19 @@ export function App({ dependencies }: AppProps = {}) {
   // section registered to the open one keeps the view; another section of the
   // collection keeps the sections shown beside it; opening one of those swaps
   // it with the open dataset.
-  const handleSelectCollectionEntry = (entry: DatasetCollectionEntry) => {
-    const { panels, view } = panelsAfterOpening(
+  // With `centred`, the dataset opens in 2D on that view, as from the stack.
+  const handleSelectCollectionEntry = (
+    entry: DatasetCollectionEntry,
+    centred: LinkedViewState | null = null,
+  ) => {
+    const { panels, view: keptView } = panelsAfterOpening(
       readyCollection,
       loadedDatasetUrl,
       currentPanels,
       entry.url,
       linkedViewChannel.getView(),
     )
+    const view = centred ?? keptView
 
     pendingCollectionLayoutRef.current = {
       url: entry.url,
@@ -5191,7 +5246,8 @@ export function App({ dependencies }: AppProps = {}) {
       panels,
       // A section of another stack keeps the 3D view; any other dataset
       // opens in 2D.
-      closesStack: stackSections(readyCollection, entry.url).length === 0,
+      closesStack:
+        centred !== null || stackSections(readyCollection, entry.url).length === 0,
     }
     handleOpenCollectionDataset(
       entry.url,
@@ -5206,6 +5262,28 @@ export function App({ dependencies }: AppProps = {}) {
         cellMetadataTrackId: selectedCellMetadataTrack?.id ?? null,
       }),
     )
+  }
+  // A section clicked in the stack opens in the 2D view, centred where it
+  // was clicked at the main view's zoom. The open one is centred in place.
+  const handleOpenStackSection = (
+    section: StackSection,
+    point: readonly [number, number],
+  ) => {
+    const zoom = linkedViewChannel.getView()?.zoom
+    const centred: LinkedViewState | null =
+      zoom === undefined ? null : { target: [point[0], -point[1]], zoom }
+
+    if (
+      loadedDatasetUrl !== null &&
+      sameDatasetUrl(section.entry.url, loadedDatasetUrl)
+    ) {
+      setSectionStackCollectionUrl(null)
+      if (centred !== null) linkedViewChannel.publish(centred, 'section-stack')
+      return
+    }
+
+    if (centred === null) setSectionStackCollectionUrl(null)
+    handleSelectCollectionEntry(section.entry, centred)
   }
   const datasetLibrary = useMemo(
     (): DatasetLibraryModel => ({
@@ -6238,6 +6316,9 @@ export function App({ dependencies }: AppProps = {}) {
           cellPointScale={cellPointScale}
           hoverTooltips={showHoverTooltips}
           screenshot={screenshotRunner}
+          initialView={stackView}
+          onViewChange={handleStackViewChange}
+          onOpenSection={handleOpenStackSection}
           onClose={() => {
             setSectionStackCollectionUrl(null)
           }}

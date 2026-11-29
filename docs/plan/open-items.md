@@ -179,11 +179,10 @@ Features:
       [Phase 30](phases/30-compare-panels.md)).
 - [ ] 3D section stack: cells only (no section images, boundaries or
       transcripts), placed by depth only (no per-section transform or
-      SpatialData transformations), not measured on large stacks, no section
-      range or click to open, camera not in the link, and no E2E test of what
-      it draws: smoke tests open the stack, the 3D cell view and a table
-      split into sections to check WebGL contexts and axe, and compare a
-      screenshot of the stack with the screen (#501), which a blank stack
+      SpatialData transformations), not measured on large stacks, and no E2E
+      test of what it draws: smoke tests open the stack, the 3D cell view and
+      a table split into sections to check WebGL contexts and axe, and compare
+      a screenshot of the stack with the screen (#501), which a blank stack
       would pass too (see
       [Phase 24](phases/24-section-stack.md#known-gaps)). The 3D view of one
       dataset's cells takes z only from a third obsm `spatial` column (see the
