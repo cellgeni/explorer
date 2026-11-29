@@ -355,6 +355,18 @@ lets tests replace them.
   `OrthographicView`, picking, hover tooltips, keyboard navigation, ROI
   drawing, measurement, and the Magic Lens overlay. Layer factories are in
   `src/rendering/deckLayers.ts`.
+- Cell and nucleus outlines are packed into one buffer of closed rings per
+  set (`createCellBoundaryLayerGeometry`, `src/rendering/cellBoundaryRenderer.ts`)
+  and drawn as paths, fills and pickable hit areas that share it. A set of
+  250,000 vertices or more is drawn simplified while `Simplify outlines` is
+  on (`useOutlineDetail`, `src/components/useOutlineDetail.ts`): the
+  `outlineDetail.worker.ts` session runs Douglas–Peucker on each ring to
+  within half a CSS pixel at the view's half zoom level
+  (`src/rendering/outlineDetail.ts`) and cuts the fills' triangles. The
+  simplified rings keep the outlines' IDs, so colours, styles and picks are
+  those of the set; the outlines drawn before stay until the worker answers,
+  and each set keeps its last four levels. Compare panels do the same at
+  their own zoom; screenshots simplify on the main thread for their scale.
 - `MorphologyCanvas` draws image tiles on a 2D canvas underneath deck.gl.
   Its decoded tiles, their requests and a flat image live in a
   `MorphologyTileStore` (`src/rendering/morphologyTileStore.ts`): one per
@@ -679,6 +691,7 @@ which zarrita's `ZipFileStore` reads without one.
 | `vectorSegmentation.worker.ts`        | `readVectorSegmentationInWorker`        | An image's imported GeoJSON, WKT or Parquet segmentation, by URL or picked file: parse it into shape columns (one per read)                                             |
 | `plotStats.worker.ts`                 | `createPlotStatsSession`                | The Plots panel's numbers: one dataset's rows, the plotted groups and up to 128 MiB of gene values (one per dataset)                                                    |
 | `cellQuery.worker.ts`                 | `createCellQuerySession`                | The Cell Query panel's columns by cell, its matching, sorting and the table's values (one per dataset)                                                                  |
+| `outlineDetail.worker.ts`             | `createOutlineDetailSession`            | Large outline sets simplified for the zoom: each set's rings, copied in once, simplified and cut into triangles per half zoom level (one per page)                      |
 | `python.worker.ts`                    | `PythonSession`                         | The Python console: Pyodide and NumPy from the build's `pyodide/` folder, running inputs one at a time; Python's reads block on the main thread's replies (one per tab) |
 
 ### Decode Workers
@@ -961,8 +974,8 @@ from `navigator.hardwareConcurrency` and `navigator.deviceMemory`:
 | Profile    | When                  | Overview cells | Boundary limit | Tile requests | Tile cache | Telemetry events |
 | ---------- | --------------------- | -------------- | -------------- | ------------- | ---------- | ---------------- |
 | `compact`  | ≤ 4 cores or ≤ 4 GB   | 75,000         | 2,500          | 2             | 72         | 80               |
-| `balanced` | Otherwise             | 150,000        | 50,000         | 4             | 120        | 120              |
-| `expanded` | ≥ 8 cores and ≥ 12 GB | 250,000        | 50,000         | 6             | 180        | 160              |
+| `balanced` | Otherwise             | 150,000        | 100,000        | 4             | 120        | 120              |
+| `expanded` | ≥ 8 cores and ≥ 12 GB | 250,000        | 100,000        | 6             | 180        | 160              |
 
 Diagnostics in the info drawer shows the active profile with debug info on.
 

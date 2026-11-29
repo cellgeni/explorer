@@ -38,9 +38,16 @@ import { viewStateFromKeyboardEvent } from '../../components/viewerNavigation'
 import { PointerTooltip } from '../../components/PointerTooltip'
 import { ReleasingDeck } from '../../components/releasingDeck'
 import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
+import {
+  outlineGeometryForPixels,
+  useOutlineDetail,
+} from '../../components/useOutlineDetail'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import { BOUNDARY_VIEWPORT_CELL_LIMIT } from '../../rendering/boundaryViewport'
-import { CELL_BOUNDARY_HIT_AREA_LAYER_ID } from '../../rendering/cellBoundaryRenderer'
+import {
+  CELL_BOUNDARY_HIT_AREA_LAYER_ID,
+  EMPTY_CELL_BOUNDARY_LAYER_GEOMETRY,
+} from '../../rendering/cellBoundaryRenderer'
 import {
   overviewCellRadiusMaxPixels,
   UNCAPPED_RADIUS_PIXELS,
@@ -174,6 +181,9 @@ interface LinkedSectionsProps {
   readonly boundaryCellLimit?: number
   readonly cellFillOpacity?: number
   readonly cellBoundaryOpacity?: number
+  // The main view's Simplify outlines: large outline sets drawn simplified
+  // to the panel's zoom.
+  readonly simplifyOutlines?: boolean
   // Draws the panels in the main view's screenshots; without it, they are
   // left out.
   readonly screenshot?: LinkedSectionsScreenshot | null
@@ -222,6 +232,7 @@ export function LinkedSections({
   boundaryCellLimit = BOUNDARY_VIEWPORT_CELL_LIMIT,
   cellFillOpacity = DEFAULT_CELL_FILL_OPACITY,
   cellBoundaryOpacity = DEFAULT_CELL_BOUNDARY_OPACITY,
+  simplifyOutlines = true,
   openUrl = null,
   screenshot = null,
 }: LinkedSectionsProps) {
@@ -280,6 +291,7 @@ export function LinkedSections({
             boundaryCellLimit={boundaryCellLimit}
             cellFillOpacity={cellFillOpacity}
             cellBoundaryOpacity={cellBoundaryOpacity}
+            simplifyOutlines={simplifyOutlines}
             screenshot={screenshot}
           />
         )
@@ -356,6 +368,7 @@ interface LinkedSectionPanelProps {
   readonly boundaryCellLimit: number
   readonly cellFillOpacity: number
   readonly cellBoundaryOpacity: number
+  readonly simplifyOutlines: boolean
   readonly screenshot: LinkedSectionsScreenshot | null
 }
 
@@ -392,6 +405,7 @@ function LinkedSectionPanel({
   boundaryCellLimit,
   cellFillOpacity,
   cellBoundaryOpacity,
+  simplifyOutlines,
   screenshot,
 }: LinkedSectionPanelProps) {
   const source = useId()
@@ -598,12 +612,21 @@ function LinkedSectionPanel({
           }),
     [colorScale, outlines, overlay, scaleMax, scaleMin, scoreIndexById],
   )
+  // Large sets drawn simplified to the panel's zoom, as the main view's.
+  const outlineZoom = viewState?.zoom ?? fittedZoom
+  const readOutlineGeometry = outlines?.geometry ?? EMPTY_CELL_BOUNDARY_LAYER_GEOMETRY
+  const outlineGeometry = useOutlineDetail(
+    readOutlineGeometry,
+    outlineZoom,
+    simplifyOutlines,
+  )
   const outlineLayers = useMemo(
     (): LinkedSectionOutlineLayers | null =>
       outlines === null || outlineStyle === null
         ? null
         : {
             outlines,
+            geometry: outlineGeometry,
             scoreIndexById,
             style: outlineStyle,
             filled: overlay !== null,
@@ -613,18 +636,20 @@ function LinkedSectionPanel({
     [
       cellBoundaryOpacity,
       cellFillOpacity,
+      outlineGeometry,
       outlineStyle,
       outlines,
       overlay,
       scoreIndexById,
     ],
   )
-  // New layers as the panel draws them, or null without cells to draw.
+  // New layers as the panel draws them, or null without cells to draw. A
+  // screenshot passes its scale, for outlines simplified to its pixels.
   const createLayers = useMemo(
     () =>
       cells === null || !showsCells
         ? null
-        : () =>
+        : (scale?: number) =>
             linkedSectionLayers(
               cells,
               overlay,
@@ -635,15 +660,27 @@ function LinkedSectionPanel({
                 radiusScale: cellPointScale,
                 radiusMaxPixels,
               },
-              outlineLayers,
+              outlineLayers === null || scale === undefined
+                ? outlineLayers
+                : {
+                    ...outlineLayers,
+                    geometry: outlineGeometryForPixels(
+                      readOutlineGeometry,
+                      outlineLayers.geometry,
+                      outlineZoom,
+                      scale,
+                    ),
+                  },
             ),
     [
       cellPointScale,
       cells,
       colorScale,
       outlineLayers,
+      outlineZoom,
       overlay,
       radiusMaxPixels,
+      readOutlineGeometry,
       scaleMax,
       scaleMin,
       showsCells,

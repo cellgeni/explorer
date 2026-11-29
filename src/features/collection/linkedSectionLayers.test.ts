@@ -272,6 +272,7 @@ describe('panel outlines (plan 30-D9)', () => {
 
     const layers = linkedSectionLayers(section, null, OPTIONS, {
       outlines,
+      geometry: outlines.geometry,
       scoreIndexById: new Map(),
       style: linkedSectionOutlineStyle(outlines, null, new Map(), OPTIONS),
       filled: false,
@@ -312,6 +313,7 @@ describe('panel outlines (plan 30-D9)', () => {
 
     const layers = linkedSectionLayers(section, null, OPTIONS, {
       outlines,
+      geometry: outlines.geometry,
       scoreIndexById: new Map(),
       style: linkedSectionOutlineStyle(outlines, null, new Map(), OPTIONS),
       filled: false,
@@ -369,6 +371,7 @@ describe('panel outlines (plan 30-D9)', () => {
     // Scored outlined cells lose their score points too.
     const outlineLayers: LinkedSectionOutlineLayers = {
       outlines,
+      geometry: outlines.geometry,
       scoreIndexById,
       style: byScore,
       filled: true,

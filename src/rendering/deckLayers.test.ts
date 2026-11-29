@@ -33,6 +33,10 @@ import {
   geneExpressionRadiusMaxPixels,
   overviewCellRadiusMaxPixels,
 } from './cellPointRenderer'
+import {
+  cellBoundaryLayerGeometryWithRings,
+  simplifyCellBoundaryLayerGeometry,
+} from './cellBoundaryRenderer'
 import { geneExpressionColor } from './deckLayerColors'
 import { geneExpressionScores, nonFiniteScoreCount } from './geneExpressionRenderer'
 import type { CellBoundaryDatum, OverviewCellDatum } from './deckLayers'
@@ -596,13 +600,14 @@ describe('deck layer factory', () => {
       },
     ]
 
-    expect(createOverviewLayers(fixtureCells, [], { nucleusBoundaries })).toHaveLength(2)
+    // Nucleus fills and outlines, then cell points.
+    expect(createOverviewLayers(fixtureCells, [], { nucleusBoundaries })).toHaveLength(3)
     expect(
       createOverviewLayers(fixtureCells, [], { nucleusBoundaries, cellsVisible: false }),
     ).toEqual([])
   })
 
-  it('adds a pickable nucleus segmentation polygon layer', () => {
+  it('adds pickable nucleus fills and outlines from packed rings', () => {
     const nucleusBoundaries: readonly CellBoundaryDatum[] = [
       {
         id: 'nucleus-1',
@@ -620,34 +625,98 @@ describe('deck layer factory', () => {
       nucleusBoundaryOpacity: 0.5,
     })
 
-    expect(layers).toHaveLength(2)
-    expect(layers[0]).toBeInstanceOf(PolygonLayer)
-    expect(layers[1]).toBeInstanceOf(ScatterplotLayer)
+    expect(layers).toHaveLength(3)
+    expect(layers[0]).toBeInstanceOf(SolidPolygonLayer)
+    expect(layers[1]).toBeInstanceOf(PathLayer)
+    expect(layers[2]).toBeInstanceOf(ScatterplotLayer)
 
-    const nucleusLayer = layers[0]
+    const [fillLayer, pathLayer] = layers
 
-    if (!(nucleusLayer instanceof PolygonLayer)) {
-      throw new Error('Expected first overview layer to be a PolygonLayer.')
+    if (!(fillLayer instanceof SolidPolygonLayer) || !(pathLayer instanceof PathLayer)) {
+      throw new Error('Expected nucleus fills, then outlines.')
     }
 
-    expect(nucleusLayer.id).toBe('nucleus-segmentation-polygons')
-    expect(nucleusLayer.props.pickable).toBe(true)
-    expect(nucleusLayer.props.stroked).toBe(true)
-    expect(nucleusLayer.props.filled).toBe(true)
-    expect(nucleusLayer.props.lineWidthUnits).toBe('pixels')
-    expect(nucleusLayer.props.lineWidthMinPixels).toBe(1.35)
-    expect(nucleusLayer.props.getLineWidth).toBe(1.35)
-    expect(nucleusLayer.props.data).toEqual(nucleusBoundaries)
+    expect(fillLayer.id).toBe('nucleus-segmentation-polygons')
+    expect(fillLayer.props.pickable).toBe(true)
+    expect(fillLayer.props._normalize).toBe(false)
+    expect(pathLayer.id).toBe('nucleus-segmentation-paths')
+    expect(pathLayer.props.pickable).toBe(false)
+    expect(pathLayer.props.widthUnits).toBe('pixels')
+    expect(pathLayer.props.widthMinPixels).toBe(1.35)
+    expect(pathLayer.props.getWidth).toBe(1.35)
 
-    const getFillColor = nucleusLayer.props.getFillColor as (
-      boundary: CellBoundaryDatum,
-    ) => readonly number[]
-    const getLineColor = nucleusLayer.props.getLineColor as (
-      boundary: CellBoundaryDatum,
-    ) => readonly number[]
+    // One closed ring of four vertices, coloured at half opacity.
+    const fillData = getBoundaryFillData(fillLayer)
+    const pathData = getBoundaryPathData(pathLayer)
 
-    expect(getFillColor(nucleusBoundaries[0]!)).toEqual([63, 118, 190, 19])
-    expect(getLineColor(nucleusBoundaries[0]!)).toEqual([128, 188, 255, 85])
+    expect(fillData.attributes.getPolygon.value).toBe(pathData.attributes.getPath.value)
+    expect(Array.from(fillData.attributes.indices.value)).toHaveLength(3)
+    expect(Array.from(fillData.attributes.getFillColor.value.slice(0, 4))).toEqual([
+      63, 118, 190, 19,
+    ])
+    expect(Array.from(pathData.attributes.getColor.value.slice(12, 16))).toEqual([
+      128, 188, 255, 85,
+    ])
+
+    // A pick is the nucleus at its index.
+    const info = fillLayer.getPickingInfo({
+      info: { index: 0 } as PickingInfo,
+      mode: 'hover',
+      sourceLayer: fillLayer,
+    } as GetPickingInfoParams)
+
+    expect(info.object).toBe(nucleusBoundaries[0])
+  })
+
+  it('draws outlines from simplified rings with the outlines own IDs, colours and picks', () => {
+    const boundaries: readonly CellBoundaryDatum[] = Array.from(
+      { length: 2 },
+      (_, index) => ({
+        id: `cell-${index.toString()}`,
+        polygon: Array.from({ length: 24 }, (_, corner): [number, number, number] => {
+          const angle = (corner / 24) * Math.PI * 2
+          return [index * 30 + 10 * Math.cos(angle), 10 * Math.sin(angle), 0]
+        }),
+        fillColor: [32, 102, 83, 34],
+        lineColor: [246, 242, 232, 210],
+      }),
+    )
+    const read = createCellBoundaryLayerGeometry(boundaries)
+    const simplified = simplifyCellBoundaryLayerGeometry(read, 1)
+    const layers = createOverviewLayers([], boundaries, {
+      cellBoundaryGeometry: simplified,
+      cellBoundaryPickable: true,
+      cellBoundaryFillEnabled: true,
+    })
+    const byId = (id: string) =>
+      layers.find((layer) => (layer as { readonly id?: string } | null)?.id === id)
+    const path = byId('cell-boundary-paths') as PathLayer
+    const hit = byId('cell-boundary-hit-areas') as SolidPolygonLayer
+
+    expect(simplified.boundaries).toBe(read.boundaries)
+    expect(simplified.boundaryCellIds).toBe(read.boundaryCellIds)
+    expect(getBoundaryPathData(path).startIndices[2]).toBeLessThan(
+      read.pathLayerData.startIndices[2]!,
+    )
+    // The rings' own triangles: n corners make n - 2.
+    const corners = simplified.pathLayerData.startIndices[1]! - 1
+    expect(
+      getBoundaryFillData(hit).attributes.indices.value.length,
+    ).toBeGreaterThanOrEqual((corners - 2) * 3)
+    expect(
+      hit.getPickingInfo({
+        info: { index: 1 } as PickingInfo,
+        mode: 'hover',
+        sourceLayer: hit,
+      } as GetPickingInfoParams).object,
+    ).toBe(boundaries[1])
+    expect(() =>
+      cellBoundaryLayerGeometryWithRings(read, {
+        positions: new Float32Array(0),
+        startIndices: new Uint32Array(1),
+        indices: new Uint32Array(0),
+      }),
+    ).toThrow('Simplified outlines do not match')
   })
 
   it('applies separate cell fill and boundary opacity to points and boundaries', () => {

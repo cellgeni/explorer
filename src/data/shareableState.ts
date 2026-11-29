@@ -119,6 +119,8 @@ export interface ShareableState {
   readonly measurementUnit?: string
   readonly shouldLoadMorphology?: boolean
   readonly boundaryCellLimit?: number
+  // False draws every vertex of large outline sets: `simplifyOutlines=0`.
+  readonly simplifyOutlines?: boolean
   readonly imageOpacity?: number
   readonly cellFillOpacity?: number
   // Multiplier on the size cells are drawn at when shown as points.
@@ -245,6 +247,7 @@ export function parseShareableState(hash: string): ShareableState {
   const measurementUnit = readString(params, 'measureUnit')
   const shouldLoadMorphology = parseBoolean(params.get('morphology'))
   const boundaryCellLimit = parsePositiveInteger(params.get('boundaryLimit'))
+  const simplifyOutlines = parseBoolean(params.get('simplifyOutlines'))
   const imageOpacity = parseUnitNumber(params.get('imgOpacity'))
   const cellFillOpacity = parseUnitNumber(params.get('cellFill'))
   const cellPointScale = parsePositiveNumber(params.get('cellSize'))
@@ -470,6 +473,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (boundaryCellLimit !== undefined) {
     state.boundaryCellLimit = boundaryCellLimit
+  }
+
+  if (simplifyOutlines !== undefined) {
+    state.simplifyOutlines = simplifyOutlines
   }
 
   if (imageOpacity !== undefined) {
@@ -795,6 +802,10 @@ export function formatShareableState(state: ShareableState): string {
       'boundaryLimit',
       Math.max(1, Math.floor(state.boundaryCellLimit)).toString(),
     )
+  }
+
+  if (state.simplifyOutlines !== undefined) {
+    params.set('simplifyOutlines', state.simplifyOutlines ? '1' : '0')
   }
 
   if (state.imageOpacity !== undefined && Number.isFinite(state.imageOpacity)) {

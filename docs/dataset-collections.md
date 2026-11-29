@@ -309,7 +309,7 @@ micrometres while the cells are in image pixels:
   suggesting the other units.
 
 - **Drawing.** `Cell boundaries` starts on, and outlines load for the view as
-  for Xenium: once fewer than the Boundary limit's cells (50,000 by default)
+  for Xenium: once fewer than the Boundary limit's cells (100,000 by default)
   are in view. A [panel](#side-by-side) beside the main view draws them too
   when its boundaries button is on. A mask is read from the finest pyramid level whose pixels in
   view fit 16 million, and traced in the decode workers. A
@@ -578,14 +578,17 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   the main view does. They are drawn as there: in each cell's colour,
   filled while cells are coloured, in place of the cell's point, with the
   main view's `Cell fill` and `Boundary` opacities, and hovering one names
-  its cell. Zoomed out further, a note at the panel's foot says how many
-  cells are in view; a section without boundaries says so instead. The
-  panel keeps its dataset open while they are on, so a polygon file read
-  whole is read once. Hiding the panel's cells (`Cells` in its channels
-  popover) hides its outlines too. Outlines are read at the plane the
-  panel's image shows, as the main view reads its own (without the image,
-  or for an image without planes, a label image's first); a panel has no
-  `Z plane` or `Time point` control of its own.
+  its cell. A pan that brings the limit's cells or more into view keeps the
+  outlines drawn, and cells it brings in show as points until a view under
+  the limit reads theirs. Zoomed out further, the outlines go and a note at
+  the panel's foot says how many cells are in view; a section without
+  boundaries says so instead. The panel keeps its dataset open while they
+  are on, so a polygon file read whole is read once. Hiding the panel's
+  cells (`Cells` in its channels popover) hides its outlines too. Outlines
+  are read at the plane the panel's image shows, as the main view reads
+  its own (without the image, or for an image without planes, a label
+  image's first); a panel has no `Z plane` or `Time point` control of its
+  own.
 - **The open dataset beside itself.** The Image section's `Show beside`
   opens the open dataset's own image in a panel, linked, with channels of
   its own, to compare channel sets of one image. It takes the image the

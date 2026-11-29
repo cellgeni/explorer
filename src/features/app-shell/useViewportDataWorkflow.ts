@@ -315,7 +315,9 @@ export function useViewportDataWorkflow({
         }
 
         for (const layer of boundaryLayers) {
-          clearBoundaryLayer(layer)
+          if (!keepsOutlinesOverLimit(layer, boundaryDetail, loadState.url)) {
+            clearBoundaryLayer(layer)
+          }
         }
       } else {
         for (const layer of boundaryLayers) {
@@ -723,7 +725,48 @@ const BOUNDARY_LAYER_COPY: Record<
 
 const loadNoBoundaryElements: BoundaryElementsLoader = async () => ({ elements: [] })
 
-// Outside the boundary limit no layer keeps outlines.
+// A read is for one view of one plane.
+function boundaryLayerRequestKey(
+  layer: BoundaryLayer,
+  baseUrl: string,
+  bbox: BBox,
+): string {
+  return layer.plane === undefined
+    ? boundaryViewportKey(baseUrl, bbox)
+    : `${boundaryViewportKey(baseUrl, bbox)}@${imagePlaneKey(layer.plane)}`
+}
+
+// The layer's last read, while it is still for this dataset and plane.
+function currentBoundaryArea(
+  layer: BoundaryLayer,
+  baseUrl: string,
+): BoundaryRequestAreaWithKey | null {
+  const lastArea = layer.areaRef.current
+
+  return lastArea !== null &&
+    lastArea.key === layer.requests.boundaryViewportKeyRef.current &&
+    lastArea.key === boundaryLayerRequestKey(layer, baseUrl, lastArea.bbox)
+    ? lastArea
+    : null
+}
+
+// Over the boundary limit, a view at the zoom its outlines were read at, or
+// closer, keeps them and any read in flight, which the limit bounds too; only
+// zooming out clears them. Clearing on any view over the limit dropped every
+// cell and nucleus outline from a view near the limit as soon as a pan
+// brought a few more cells into it, until a later view read them again
+// (2026-11-29).
+function keepsOutlinesOverLimit(
+  layer: BoundaryLayer,
+  detail: ViewerViewportDetail,
+  baseUrl: string,
+): boolean {
+  const area = currentBoundaryArea(layer, baseUrl)
+
+  return area !== null && area.failed !== true && detail.viewState.zoom >= area.zoom
+}
+
+// Zoomed out past the boundary limit, no layer keeps outlines.
 function clearBoundaryLayer(layer: BoundaryLayer): void {
   invalidateLatestRequest(layer.requests)
   layer.requests.boundaryViewportKeyRef.current = null
@@ -760,27 +803,15 @@ function requestBoundaryLayer(
   const { appendDebugEvent, baseUrl, boundaryCellLimit, recordTelemetry } = context
   const { boundaryViewportKeyRef } = layer.requests
   const copy = BOUNDARY_LAYER_COPY[layer.kind]
-  // A read is for one view of one plane.
-  const requestKeyFor = (bbox: BBox) =>
-    layer.plane === undefined
-      ? boundaryViewportKey(baseUrl, bbox)
-      : `${boundaryViewportKey(baseUrl, bbox)}@${imagePlaneKey(layer.plane)}`
-  const lastArea = layer.areaRef.current
-  const currentArea =
-    lastArea !== null &&
-    lastArea.key === boundaryViewportKeyRef.current &&
-    lastArea.key === requestKeyFor(lastArea.bbox)
-      ? lastArea
-      : null
 
-  if (boundaryRequestCovers(currentArea, detail)) {
+  if (boundaryRequestCovers(currentBoundaryArea(layer, baseUrl), detail)) {
     return
   }
 
   const requestBbox = padded
     ? paddedBoundaryBbox(detail, { cellLimit: boundaryCellLimit })
     : detail.bbox
-  const requestKey = requestKeyFor(requestBbox)
+  const requestKey = boundaryLayerRequestKey(layer, baseUrl, requestBbox)
   const requestArea: BoundaryRequestAreaWithKey = {
     key: requestKey,
     bbox: requestBbox,

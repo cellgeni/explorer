@@ -46,12 +46,14 @@ function input(overrides: Partial<DatasetInfoModelInput> = {}): DatasetInfoModel
       telemetryEventLimit: 120,
     },
     setBoundaryCellLimit: vi.fn(),
+    setSimplifyOutlines: vi.fn(),
     setDatasetUrl: vi.fn(),
     setDatasetReader: vi.fn(),
     setDebugLog: vi.fn(),
     setShouldLoadMorphology: vi.fn(),
     shareUrl: () => 'https://example.test/#dataset=a',
     shouldLoadMorphology: true,
+    simplifyOutlines: true,
     spatialDataControlState: { status: 'idle' },
     visiumControlState: { status: 'idle' },
     visiumHdControlState: { status: 'idle' },
@@ -74,14 +76,19 @@ describe('useDatasetInfoModel', () => {
 
     result.current.open.onDatasetUrlChange('https://example.test/next')
     result.current.open.onShouldLoadMorphologyChange(false)
-    result.current.open.onBoundaryCellLimitChange(100_001)
+    result.current.open.onBoundaryCellLimitChange(250_001)
+    result.current.open.onSimplifyOutlinesChange(false)
 
     expect(options.setDatasetUrl).toHaveBeenCalledWith('https://example.test/next')
     expect(options.setShouldLoadMorphology).toHaveBeenCalledWith(false)
     expect(options.appendDebugEvent).toHaveBeenCalledWith('Morphology image disabled')
-    expect(options.setBoundaryCellLimit).toHaveBeenCalledWith(100_000)
-    expect(options.appendDebugEvent).toHaveBeenCalledWith('Boundary limit: 100,000', {
+    expect(options.setBoundaryCellLimit).toHaveBeenCalledWith(250_000)
+    expect(options.appendDebugEvent).toHaveBeenCalledWith('Boundary limit: 250,000', {
       coalesceKey: 'boundary-limit',
+    })
+    expect(options.setSimplifyOutlines).toHaveBeenCalledWith(false)
+    expect(options.appendDebugEvent).toHaveBeenCalledWith('Simplify outlines off', {
+      coalesceKey: 'simplify-outlines',
     })
     expect(result.current.open.morphologyLabel).toBe('Morphology image')
     expect(result.current.open.boundaryLimitDisabled).toBe(false)

@@ -30,7 +30,10 @@ const COMPACT_BUDGET: PerformanceBudget = {
 const BALANCED_BUDGET: PerformanceBudget = {
   profile: 'balanced',
   overviewRenderCellLimit: 150_000,
-  boundaryCellLimit: 50_000,
+  // Outlines drawn simplified pan at 24 ms a frame at 100,000 on the Xenium
+  // demo (40 ms with nuclei), quicker than every vertex at 50,000 (40 and
+  // 77 ms; Outlines Simplified For The Zoom, optimization-pass.md).
+  boundaryCellLimit: 100_000,
   maxConcurrentTileRequests: 4,
   tileCacheMaxTiles: 120,
   timePointPrefetch: 2,
@@ -40,7 +43,7 @@ const BALANCED_BUDGET: PerformanceBudget = {
 const EXPANDED_BUDGET: PerformanceBudget = {
   profile: 'expanded',
   overviewRenderCellLimit: 250_000,
-  boundaryCellLimit: 50_000,
+  boundaryCellLimit: 100_000,
   maxConcurrentTileRequests: 6,
   tileCacheMaxTiles: 180,
   timePointPrefetch: 3,

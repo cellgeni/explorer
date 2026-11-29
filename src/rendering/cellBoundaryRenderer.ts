@@ -5,8 +5,7 @@ import type {
   PickingInfo,
   Position,
 } from '@deck.gl/core'
-import { PathLayer, PolygonLayer, SolidPolygonLayer } from '@deck.gl/layers'
-import { earcut } from '@math.gl/polygon'
+import { PathLayer, SolidPolygonLayer } from '@deck.gl/layers'
 import type { SpatialElement } from '../datasets/spatialDataset'
 import { annotationPaletteColor, normalizeAnnotationColor } from './annotationPalette'
 import {
@@ -31,6 +30,11 @@ import type {
   OverviewCellDatum,
 } from './deckLayerTypes'
 import { DEFAULT_LAYER_OPACITY, normalizeLayerOpacity } from './layerOpacity'
+import {
+  ringTriangleIndices,
+  simplifiedOutlineRings,
+  type OutlineRingsWithTriangles,
+} from './outlineDetail'
 
 const EMPTY_CELL_BOUNDARY_PATH_GEOMETRY: CellBoundaryPathGeometryData = {
   length: 0,
@@ -195,41 +199,119 @@ class CellBoundaryHitAreaLayer extends SolidPolygonLayer<
 }
 
 export const NUCLEUS_BOUNDARY_LAYER_ID = 'nucleus-segmentation-polygons'
+export const NUCLEUS_BOUNDARY_PATH_LAYER_ID = 'nucleus-segmentation-paths'
 
 // Nuclei can be hovered and picked; a click selects the nucleus's cell.
-// Outlines are as wide as cell outlines; their colour tells them apart.
+// Outlines are as wide as cell outlines; their colour tells them apart. They
+// are drawn from packed rings, as cells' are, so they can be simplified the
+// same way: the fills pick, by index, and the outlines draw over them.
 export function createNucleusBoundaryLayers(
-  boundaries: readonly CellBoundaryDatum[],
+  geometry: CellBoundaryLayerGeometry,
   opacity: number | undefined,
 ): LayersList {
-  if (boundaries.length === 0) {
+  if (geometry.pathLayerData.length === 0) {
     return []
   }
 
   const nucleusBoundaryOpacity = normalizeLayerOpacity(opacity ?? DEFAULT_LAYER_OPACITY)
+  const data = nucleusBoundaryLayerData(geometry, nucleusBoundaryOpacity)
 
   return [
-    new PolygonLayer<CellBoundaryDatum>({
+    new CellBoundaryHitAreaLayer({
       id: NUCLEUS_BOUNDARY_LAYER_ID,
-      data: boundaries,
+      data: data.fill,
+      dataComparator: hasSameCellBoundaryLayerGeometry,
+      cells: geometry.boundaries,
       pickable: true,
-      stroked: true,
       filled: true,
+      extruded: false,
+      _normalize: false,
       opacity: 1,
-      lineWidthUnits: 'pixels',
-      lineWidthMinPixels: CELL_BOUNDARY_LINE_WIDTH_PIXELS,
-      getPolygon: (boundary) => boundary.polygon,
-      getFillColor: (boundary) =>
-        colorWithOpacity(boundary.fillColor, nucleusBoundaryOpacity),
-      getLineColor: (boundary) =>
-        colorWithOpacity(boundary.lineColor, nucleusBoundaryOpacity),
-      getLineWidth: CELL_BOUNDARY_LINE_WIDTH_PIXELS,
+      getPolygon: () => [],
+      getFillColor: DEFAULT_CELL_BOUNDARY_FILL_COLOR,
       updateTriggers: {
         getFillColor: [nucleusBoundaryOpacity],
-        getLineColor: [nucleusBoundaryOpacity],
+      },
+    }),
+    new PathLayer<unknown>({
+      id: NUCLEUS_BOUNDARY_PATH_LAYER_ID,
+      data: data.path,
+      dataComparator: hasSameCellBoundaryLayerGeometry,
+      pickable: false,
+      _pathType: 'open',
+      opacity: 1,
+      widthUnits: 'pixels',
+      widthMinPixels: CELL_BOUNDARY_LINE_WIDTH_PIXELS,
+      getPath: () => [],
+      getColor: DEFAULT_CELL_BOUNDARY_LINE_COLOR,
+      getWidth: CELL_BOUNDARY_LINE_WIDTH_PIXELS,
+      updateTriggers: {
+        getColor: [nucleusBoundaryOpacity],
       },
     }),
   ]
+}
+
+const nucleusBoundaryLayerDataCache = new WeakMap<
+  CellBoundaryLayerGeometry,
+  {
+    readonly opacity: number
+    readonly fill: CellBoundaryFillLayerData
+    readonly path: CellBoundaryPathLayerData
+  }
+>()
+
+// Each nucleus in its own colours at the layer's opacity.
+function nucleusBoundaryLayerData(
+  geometry: CellBoundaryLayerGeometry,
+  opacity: number,
+): {
+  readonly fill: CellBoundaryFillLayerData
+  readonly path: CellBoundaryPathLayerData
+} {
+  const cached = nucleusBoundaryLayerDataCache.get(geometry)
+
+  if (cached?.opacity === opacity) {
+    return cached
+  }
+
+  const fillColors = cellBoundaryColorBuffer(
+    geometry,
+    (boundary) => boundary.fillColor,
+    EMPTY_CELL_BOUNDARY_LAYER_STYLE.fillColorByCellId,
+    opacity,
+  )
+  const lineColors = cellBoundaryColorBuffer(
+    geometry,
+    (boundary) => boundary.lineColor,
+    EMPTY_CELL_BOUNDARY_LAYER_STYLE.lineColorByCellId,
+    opacity,
+  )
+  const data = {
+    opacity,
+    fill: {
+      length: geometry.fillLayerData.length,
+      startIndices: geometry.fillLayerData.startIndices,
+      geometryKey: geometry.fillLayerData,
+      attributes: {
+        ...geometry.fillLayerData.attributes,
+        indices: cellBoundaryFillIndices(geometry),
+        getFillColor: { value: fillColors, size: 4 },
+      },
+    },
+    path: {
+      length: geometry.pathLayerData.length,
+      startIndices: geometry.pathLayerData.startIndices,
+      geometryKey: geometry.pathLayerData,
+      attributes: {
+        ...geometry.pathLayerData.attributes,
+        getColor: { value: lineColors, size: 4 },
+      },
+    },
+  }
+
+  nucleusBoundaryLayerDataCache.set(geometry, data)
+  return data
 }
 
 // The paths, fills and hit areas share one set of rings, built when the
@@ -266,6 +348,74 @@ export function createCellBoundaryLayerGeometry(
   }
 }
 
+// The vertices a set of outlines draws.
+export function cellBoundaryVertexCount(geometry: CellBoundaryLayerGeometry): number {
+  const { startIndices } = geometry.pathLayerData
+  return startIndices[startIndices.length - 1] ?? 0
+}
+
+// The same outlines drawn from other rings, one per outline in the same
+// order: simplified ones (outlineDetail.ts). They keep the outlines' IDs, so
+// their colours, styles and picks are those of the outlines; the triangles
+// come with the rings.
+export function cellBoundaryLayerGeometryWithRings(
+  geometry: CellBoundaryLayerGeometry,
+  rings: OutlineRingsWithTriangles,
+): CellBoundaryLayerGeometry {
+  if (rings.startIndices.length !== geometry.pathLayerData.startIndices.length) {
+    throw new Error('Simplified outlines do not match the outlines drawn.')
+  }
+
+  const positions = { value: rings.positions, size: 3 }
+  const simplified: CellBoundaryLayerGeometry = {
+    pathLayerData: {
+      length: geometry.pathLayerData.length,
+      startIndices: rings.startIndices,
+      attributes: { getPath: positions },
+    },
+    fillLayerData: {
+      length: geometry.fillLayerData.length,
+      startIndices: rings.startIndices,
+      attributes: { getPolygon: positions },
+    },
+    boundaries: geometry.boundaries,
+    boundaryCellIds: geometry.boundaryCellIds,
+  }
+
+  cellBoundaryLayerDataCacheForGeometry(simplified).fillIndices = {
+    value: rings.indices,
+    size: 1,
+  }
+  return simplified
+}
+
+// The outlines simplified on this thread, for a screenshot or where there is
+// no worker.
+export function simplifyCellBoundaryLayerGeometry(
+  geometry: CellBoundaryLayerGeometry,
+  tolerance: number,
+): CellBoundaryLayerGeometry {
+  if (geometry.pathLayerData.length === 0) {
+    return geometry
+  }
+
+  return cellBoundaryLayerGeometryWithRings(
+    geometry,
+    simplifiedOutlineRings(cellBoundaryRings(geometry), tolerance),
+  )
+}
+
+// The closed rings an outline set draws.
+export function cellBoundaryRings(geometry: CellBoundaryLayerGeometry): {
+  readonly positions: Float32Array
+  readonly startIndices: Uint32Array
+} {
+  return {
+    positions: geometry.pathLayerData.attributes.getPath.value as Float32Array,
+    startIndices: geometry.pathLayerData.startIndices,
+  }
+}
+
 export interface CellBoundaryStyleSource {
   // The colour of an outlined cell's point (its observation colour, then gene
   // expression), which fills the outline. Left out, outlines keep their own.
@@ -284,7 +434,7 @@ const HIDDEN_BOUNDARY_COLOR: Color = [0, 0, 0, 0]
 // same however many cells express a gene or which part of the slide is in
 // view.
 export function createCellBoundaryLayerStyle(
-  geometry: CellBoundaryLayerGeometry,
+  geometry: Pick<CellBoundaryLayerGeometry, 'boundaryCellIds'>,
   source: CellBoundaryStyleSource,
 ): CellBoundaryLayerStyle {
   const { cellColor, expressionByElementId, cellOverride } = source
@@ -649,39 +799,14 @@ function cellBoundaryFillIndices(
 ): CellBoundaryFillIndices {
   const cache = cellBoundaryLayerDataCacheForGeometry(geometry)
 
-  if (cache.fillIndices !== undefined) {
-    return cache.fillIndices
+  cache.fillIndices ??= {
+    value: ringTriangleIndices({
+      positions: geometry.fillLayerData.attributes.getPolygon.value as Float32Array,
+      startIndices: geometry.fillLayerData.startIndices,
+    }),
+    size: 1,
   }
 
-  const { startIndices } = geometry.fillLayerData
-  const positions = geometry.fillLayerData.attributes.getPolygon.value as Float32Array
-  const ringTriangles: number[][] = []
-  let indexCount = 0
-
-  for (let ring = 0; ring < geometry.fillLayerData.length; ring += 1) {
-    const triangles = earcut(
-      positions.subarray(startIndices[ring]! * 3, startIndices[ring + 1]! * 3),
-      undefined,
-      3,
-    )
-
-    ringTriangles.push(triangles)
-    indexCount += triangles.length
-  }
-
-  const indices = new Uint32Array(indexCount)
-  let offset = 0
-
-  ringTriangles.forEach((triangles, ring) => {
-    const start = startIndices[ring]!
-
-    for (const index of triangles) {
-      indices[offset] = start + index
-      offset += 1
-    }
-  })
-
-  cache.fillIndices = { value: indices, size: 1 }
   return cache.fillIndices
 }
 

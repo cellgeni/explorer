@@ -126,6 +126,106 @@ describe('usePanelBoundaries', () => {
     expect(panelLoaders.loadBoundaryElements).not.toHaveBeenCalled()
   })
 
+  // A panel just under the limit lost every outline as soon as a pan brought
+  // a few more cells into it (2026-11-29).
+  describe('near the limit', () => {
+    // Zoomed out past cell scale, so the limit of 4 applies: 400 × 200 µm,
+    // with three cells at the origin's view and a fourth 250 µm to its right.
+    const NEAR_LIMIT = new Float32Array([0, 0, 10, 20, 30, 40, 250, 0, 5000, 5000])
+    const NEAR: LinkedViewState = { target: [0, 0], zoom: -1 }
+    // The same zoom, x -100 to 300: four cells, at the limit.
+    const PANNED: LinkedViewState = { target: [100, 0], zoom: -1 }
+
+    function render(panelLoaders: PanelBoundaryLoaders) {
+      return renderHook(
+        ({ view, plane }: { view: LinkedViewState; plane: { z: number } }) =>
+          usePanelBoundaries({
+            url: URL,
+            enabled: true,
+            loaders: panelLoaders,
+            positions: NEAR_LIMIT,
+            view,
+            size: SIZE,
+            cellLimit: 4,
+            plane,
+          }),
+        { initialProps: { view: NEAR, plane: { z: 15 } } },
+      )
+    }
+
+    it('keeps the outlines on a pan over the limit, and clears them zoomed out', async () => {
+      const { loaders: panelLoaders } = loaders()
+      const { result, rerender } = render(panelLoaders)
+
+      await waitFor(() => {
+        expect(result.current.status).toBe('ready')
+      })
+      expect(result.current.visibleCellCount).toBe(3)
+
+      rerender({ view: PANNED, plane: { z: 15 } })
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      expect(result.current.status).toBe('ready')
+      expect(result.current.elements).toEqual([ELEMENT])
+      expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(1)
+
+      // Back under the limit, outside the area read, they are read again.
+      rerender({ view: { target: [400, 0], zoom: -1 }, plane: { z: 15 } })
+      await waitFor(() => {
+        expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(2)
+      })
+      await waitFor(() => {
+        expect(result.current.status).toBe('ready')
+      })
+
+      // Zooming out over the limit still clears them: x -300 to 500.
+      rerender({ view: { target: [100, 0], zoom: -2 }, plane: { z: 15 } })
+      await waitFor(() => {
+        expect(result.current.status).toBe('zoom')
+      })
+      expect(result.current.elements).toEqual([])
+      expect(result.current.visibleCellCount).toBe(4)
+      expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps a read in flight on a pan over the limit, and clears at another plane', async () => {
+      let resolveBatch: (batch: ElementBatch) => void = () => undefined
+      const { loaders: panelLoaders } = loaders()
+      panelLoaders.loadBoundaryElements.mockImplementation(
+        () =>
+          new Promise<ElementBatch>((resolve) => {
+            resolveBatch = resolve
+          }),
+      )
+      const { result, rerender } = render(panelLoaders)
+
+      await waitFor(() => {
+        expect(result.current.status).toBe('loading')
+      })
+      const call = panelLoaders.loadBoundaryElements.mock.lastCall as
+        unknown[] | undefined
+      const signal = (call?.[2] as { signal: AbortSignal }).signal
+
+      rerender({ view: PANNED, plane: { z: 15 } })
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      expect(signal.aborted).toBe(false)
+      expect(result.current.status).toBe('loading')
+
+      resolveBatch({ elements: [ELEMENT] })
+      await waitFor(() => {
+        expect(result.current.status).toBe('ready')
+      })
+      expect(result.current.elements).toEqual([ELEMENT])
+
+      // Outlines read at another plane are not this one's.
+      rerender({ view: PANNED, plane: { z: 16 } })
+      await waitFor(() => {
+        expect(result.current.status).toBe('zoom')
+      })
+      expect(result.current.elements).toEqual([])
+      expect(panelLoaders.loadBoundaryElements).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('reads the view alone when its margin holds too many outlines', async () => {
     const { loaders: panelLoaders } = loaders({
       batches: [{ elements: [], overLimit: {} }, { elements: [ELEMENT] }],

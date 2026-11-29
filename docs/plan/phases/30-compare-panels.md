@@ -291,3 +291,34 @@ Asked and answered 2026-11-27:
   tile store lifted into the app; tile keys include contrast and colour,
   `MorphologyCanvas.tsx:748-759`).
 - Rotation and flips in an offset, for sections lined up by hand.
+
+## Closed Open Items
+
+- [x] A pan over the boundary limit keeps a panel's outlines (2026-11-29).
+      The main view had stopped clearing its outlines on such a pan
+      ([17 › Closed Open Items](17-xenium-nucleus-boundaries.md#closed-open-items));
+      panels still did. Whenever a rested panel view held as many cells as
+      the Boundary limit or more, `usePanelBoundaries` aborted the read in
+      flight, forgot the area read and set the `zoom` state with no
+      outlines, so a panel just under the limit drew only points after a
+      short pan, with the "Zoom in for cell boundaries" note, until a view
+      under the limit read outlines again. On the Xenium demo beside itself
+      (`compareLink=1`, `compareBoundaries=1`, `boundaryLimit=23000`,
+      `view=1303,-1920,0,-1`, a 1024 × 768 window), the 332 × 720 px panel
+      holds 22,682 cells and reads 30,161 outlines; dragging the main view
+      102 px up brought 26,561 cells into the panel, and it dropped every
+      outline. **DECISION:** the main view's rule (D9). Over the limit, a
+      view at the zoom the panel's outlines were read at, or closer, keeps
+      them and any read in flight, and reads nothing new; zooming out past
+      the limit, another plane or dataset, or a failed read still clears
+      them. While it keeps them the panel's state stays as it was, `ready`,
+      or `loading` with the panel busy until the read ends, so its foot
+      shows no note, as the main view shows none (it only logs
+      `Boundaries deferred`). Cells the pan brought into view are drawn as
+      points until a view under the limit reads their outlines. With the
+      fix the same drag kept all 30,161 outlines with no note, and zooming
+      out to 62,594 cells in view cleared them, with the note (Playwright
+      with GPU WebGL, against the dev server). Test:
+      `usePanelBoundaries.test.ts` (near the limit: keeps the outlines on a
+      pan over it, reads again back under it, clears on zoom-out; keeps a
+      read in flight, clears at another plane).

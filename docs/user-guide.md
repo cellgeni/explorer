@@ -197,6 +197,13 @@ as `Tissue image`. Disable it before loading when you only want cells, bins, or
 overlays. Use `Boundary limit` (under Advanced, or in Settings) to control when
 true Xenium cell polygons are requested for the current viewport.
 
+Many outlines in view are drawn simplified: while zoomed out, a large set of
+cell or nucleus outlines (250,000 vertices or more, about 10,000 Xenium cells)
+is drawn with fewer vertices, so it pans and zooms smoothly. Each outline stays
+within half a screen pixel of the one read, and zooming in draws more of its
+vertices. `Simplify outlines`, beside `Boundary limit`, turns this off to draw
+every vertex; screenshots are simplified for their own pixel size.
+
 The app detects the source platform before loading. Platform-specific controls
 appear only when the active source supports them. For example, image-only
 sources have no Cells or Transcripts section, Magic Lens or cell cards, while

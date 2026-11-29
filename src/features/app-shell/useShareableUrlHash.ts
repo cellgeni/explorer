@@ -97,6 +97,8 @@ interface ShareableLayerHashOptions {
   // The device's own Boundary limit (its performance budget). The link leaves
   // the limit out at this value, so each reader keeps their device's.
   readonly deviceBoundaryCellLimit: number
+  // Written only when off, its default being on.
+  readonly simplifyOutlines: boolean
   readonly coordinateUnit: string
   readonly imageOpacity: number
   readonly cellFillOpacity: number
@@ -309,6 +311,7 @@ export function useShareableUrlHash({
   const {
     boundaryCellLimit,
     deviceBoundaryCellLimit,
+    simplifyOutlines,
     cellMetadataTrackId,
     cellBoundaryOpacity,
     cellFillOpacity,
@@ -492,6 +495,7 @@ export function useShareableUrlHash({
           measurementUnit,
           shouldLoadMorphology,
           ...(boundaryCellLimit === deviceBoundaryCellLimit ? {} : { boundaryCellLimit }),
+          ...(simplifyOutlines ? {} : { simplifyOutlines }),
           imageOpacity,
           cellFillOpacity,
           cellPointScale,
@@ -592,6 +596,7 @@ export function useShareableUrlHash({
     sectionRange,
     boundaryCellLimit,
     deviceBoundaryCellLimit,
+    simplifyOutlines,
     cellMetadataTrackId,
     coordinateUnit,
     customImageOpacities,

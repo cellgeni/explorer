@@ -80,6 +80,8 @@ export interface LinkedSectionOutlines {
 // How the outlines are drawn.
 export interface LinkedSectionOutlineLayers {
   readonly outlines: LinkedSectionOutlines
+  // The outlines' rings as drawn: simplified when zoomed out.
+  readonly geometry: CellBoundaryLayerGeometry
   // Each outlined cell's index in the scores, by its ID.
   readonly scoreIndexById: ReadonlyMap<string, number>
   readonly style: CellBoundaryLayerStyle
@@ -186,7 +188,7 @@ export function linkedSectionLayers(
     outlineLayers === null
       ? []
       : (createCellBoundaryLayers({
-          geometry: outlineLayers.outlines.geometry,
+          geometry: outlineLayers.geometry,
           style: outlineLayers.style,
           fillEnabled: outlineLayers.filled,
           cellFillOpacity: outlineLayers.fillOpacity,

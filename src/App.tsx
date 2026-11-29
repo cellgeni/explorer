@@ -745,7 +745,9 @@ export function App({ dependencies }: AppProps = {}) {
       measurementResetKey,
       measurementUnit,
       observationColorMode,
+      simplifyOutlines,
       setBoundaryCellLimit,
+      setSimplifyOutlines,
       setCellBoundaryOpacity,
       setCellFillOpacity,
       setCellPointScale,
@@ -4804,6 +4806,7 @@ export function App({ dependencies }: AppProps = {}) {
     layers: {
       boundaryCellLimit,
       deviceBoundaryCellLimit: performanceBudget.boundaryCellLimit,
+      simplifyOutlines,
       cellBoundaryOpacity,
       cellFillOpacity,
       cellPointScale,
@@ -5034,12 +5037,14 @@ export function App({ dependencies }: AppProps = {}) {
     isVisiumHdDataset,
     performanceBudget,
     setBoundaryCellLimit,
+    setSimplifyOutlines,
     setDatasetUrl,
     setDatasetReader,
     setDebugLog,
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
     shouldLoadMorphology,
+    simplifyOutlines,
     spatialDataControlState,
     visiumControlState,
     visiumHdControlState,
@@ -6152,6 +6157,7 @@ export function App({ dependencies }: AppProps = {}) {
               geneExpressionOverlayEnabled={geneExpressionOverlayEnabled}
               boundaries={visibleBoundaryLayerData}
               nucleusBoundaries={visibleNucleusBoundaryLayerData}
+              simplifyOutlines={simplifyOutlines}
               cellBoundaryHoverEnabled={platformAdapter.cellBoundaryHoverEnabled(
                 showCellBoundaries,
               )}
@@ -6347,6 +6353,7 @@ export function App({ dependencies }: AppProps = {}) {
             boundaryCellLimit={boundaryCellLimit}
             cellFillOpacity={cellFillOpacity}
             cellBoundaryOpacity={cellBoundaryOpacity}
+            simplifyOutlines={simplifyOutlines}
             screenshot={panelScreenshot}
           />
         )}

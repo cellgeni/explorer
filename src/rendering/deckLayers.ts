@@ -63,6 +63,7 @@ export type {
 } from './deckLayerTypes'
 export {
   NUCLEUS_BOUNDARY_LAYER_ID,
+  NUCLEUS_BOUNDARY_PATH_LAYER_ID,
   boundaryElementsToLayerData,
   createCellBoundaryLayerGeometry,
   createCellBoundaryLayerStyle,
@@ -200,7 +201,11 @@ export function createOverviewLayers(
     options.gridCellOpacity === undefined
       ? undefined
       : normalizeLayerOpacity(options.gridCellOpacity)
-  const nucleusBoundaries = options.nucleusBoundaries ?? []
+  const nucleusBoundaryGeometry =
+    options.nucleusBoundaryGeometry ??
+    ((options.nucleusBoundaries?.length ?? 0) > 0
+      ? createCellBoundaryLayerGeometry(options.nucleusBoundaries ?? [])
+      : EMPTY_CELL_BOUNDARY_LAYER_GEOMETRY)
   const transcriptPoints = options.transcriptPoints ?? []
   const visibleGeneExpressionOverlayCells = cellsWithoutBoundaries(
     geneExpressionOverlayElements,
@@ -240,7 +245,10 @@ export function createOverviewLayers(
       }),
     )
     layers.push(
-      ...createNucleusBoundaryLayers(nucleusBoundaries, options.nucleusBoundaryOpacity),
+      ...createNucleusBoundaryLayers(
+        nucleusBoundaryGeometry,
+        options.nucleusBoundaryOpacity,
+      ),
     )
     layers.push(
       createCellPointLayer(pointCells, {

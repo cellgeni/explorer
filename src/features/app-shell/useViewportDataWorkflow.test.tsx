@@ -1293,5 +1293,71 @@ describe('useViewportDataWorkflow', () => {
       expect(snapshot.boundaryState).toEqual({ status: 'idle' })
       expect(snapshot.nucleusBoundaryState).toEqual({ status: 'idle' })
     })
+
+    // A view just under the limit lost every outline as soon as a pan brought
+    // a few more cells into it (2026-11-29).
+    it('keeps both layers when a pan at the same zoom goes over the boundary limit', async () => {
+      const props = {
+        loadBoundaryElements: vi.fn(async () => ({ elements: [cellElement] })),
+        loadGeneExpression: vi.fn(async () => batch),
+        loadNucleusBoundaryElements: vi.fn(async () => ({ elements: [nucleusElement] })),
+        onReady: captureSnapshot,
+        selectedGenes: [],
+      }
+      // Zoomed out past cell scale, so the limit of 10 applies.
+      const nearLimit: ViewerViewportDetail = {
+        ...detail,
+        visibleCellCount: 9,
+        viewState: { ...detail.viewState, zoom: -1 },
+      }
+      const panned: ViewerViewportDetail = {
+        ...nearLimit,
+        bbox: { ...bbox, minX: micrometers(400), maxX: micrometers(500) },
+        visibleCellCount: 12,
+        viewState: { ...nearLimit.viewState, target: [450, 50, 0] },
+      }
+      render(<Probe {...props} />)
+      act(() => {
+        api.handleViewportChange(nearLimit)
+      })
+      await flushRequests()
+      act(() => {
+        api.handleViewportChange(panned)
+      })
+      await flushRequests()
+
+      expect(snapshot.debugMessages).toContain(
+        'Boundaries deferred: 12 visible cells exceed the 10 boundary limit. Zoom in or raise Boundary limit to load true polygons.',
+      )
+      expect(props.loadBoundaryElements).toHaveBeenCalledTimes(1)
+      expect(props.loadNucleusBoundaryElements).toHaveBeenCalledTimes(1)
+      expect(snapshot.boundaryElements).toEqual([cellElement])
+      expect(snapshot.nucleusBoundaryElements).toEqual([nucleusElement])
+      expect(snapshot.boundaryState.status).toBe('ready')
+      expect(snapshot.nucleusBoundaryState.status).toBe('ready')
+
+      // Back under the limit, outside the area read, both are read again.
+      act(() => {
+        api.handleViewportChange({ ...panned, visibleCellCount: 8 })
+      })
+      await flushRequests()
+
+      expect(props.loadBoundaryElements).toHaveBeenCalledTimes(2)
+      expect(props.loadNucleusBoundaryElements).toHaveBeenCalledTimes(2)
+
+      // Zooming out over the limit still clears them.
+      act(() => {
+        api.handleViewportChange({
+          ...panned,
+          viewState: { ...panned.viewState, zoom: -1.5 },
+        })
+      })
+      await flushRequests()
+
+      expect(snapshot.boundaryElements).toEqual([])
+      expect(snapshot.nucleusBoundaryElements).toEqual([])
+      expect(snapshot.boundaryState).toEqual({ status: 'idle' })
+      expect(snapshot.nucleusBoundaryState).toEqual({ status: 'idle' })
+    })
   })
 })

@@ -188,10 +188,15 @@ export interface OverviewLayerOptions {
   // Multiplier on cell point radii and their screen-pixel limits.
   readonly cellPointScale?: number
   readonly nucleusBoundaries?: readonly CellBoundaryDatum[]
+  // The nuclei's rings as drawn (simplified when zoomed out); built from
+  // nucleusBoundaries when left out.
+  readonly nucleusBoundaryGeometry?: CellBoundaryLayerGeometry
   readonly nucleusBoundaryOpacity?: number
   // The bins drawn, packed (gridCellRenderer.ts).
   readonly gridCells?: GridCellPacking | null
   readonly gridCellOpacity?: number
+  // The outlines' rings as drawn (simplified when zoomed out); built from
+  // the boundaries when left out.
   readonly cellBoundaryGeometry?: CellBoundaryLayerGeometry
   readonly cellBoundaryStyle?: CellBoundaryLayerStyle
   readonly geneExpressionActive?: boolean

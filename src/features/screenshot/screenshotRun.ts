@@ -51,8 +51,9 @@ export interface ScreenshotSnapshot {
   readonly viewState: OverviewViewState
   readonly viewport: CssViewportSize
   readonly image: ScreenshotImageSource
-  // New layers with every loaded cell; null where the view draws no layers.
-  readonly layers: (() => LayersList) | null
+  // New layers with every loaded cell, for pixels `scale` times a CSS
+  // pixel's density; null where the view draws no layers.
+  readonly layers: ((scale: ScreenshotScale) => LayersList) | null
   readonly overlays: ScreenshotOverlayModels
   readonly cells: ScreenshotCellCounts | null
   // The data's unit: µm, or "units" without a known physical size.
@@ -285,7 +286,7 @@ async function drawView(
   try {
     if (snapshot.layers !== null) {
       deck = await ScreenshotDeckRenderer.create({
-        layers: unpickableLayers(snapshot.layers()),
+        layers: unpickableLayers(snapshot.layers(scale)),
         tileWidth: grid.tileWidth,
         tileHeight: grid.tileHeight,
         scale,

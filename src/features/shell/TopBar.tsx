@@ -32,7 +32,11 @@ import {
 import { withMicrometers } from '../../data/units'
 import { ScreenshotButton } from '../screenshot/ScreenshotButton'
 import { isTextEntryTarget, type ActiveTool } from '../app-shell/activeToolModel'
-import { BoundaryLimitField, OpenDatasetForm } from '../sections/DatasetInfoBlocks'
+import {
+  BoundaryLimitField,
+  OpenDatasetForm,
+  SimplifyOutlinesSwitch,
+} from '../sections/DatasetInfoBlocks'
 import type { DatasetReader } from '../../datasets/datasetReader'
 import type { DatasetInfoModel, OpenDatasetModel } from '../sections/datasetInfoModel'
 import { useCopyLinkStatus } from '../sections/useCopyLinkStatus'
@@ -208,6 +212,7 @@ export function TopBar({
           <AxesToggle settings={settings} />
           <CoordinateUnitControl settings={settings} />
           <BoundaryLimitField open={info.open} />
+          <SimplifyOutlinesSwitch open={info.open} />
           <Switch
             title="Show the deck.gl layer stack, budget and zoom level"
             label="Show debug info"

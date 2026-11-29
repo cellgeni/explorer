@@ -312,15 +312,33 @@ Amendments made in later phases:
 - Range-read through DuckDB. Order vertices by `file_row_number`. Fetch
   vertices with at least a 150 µm margin around the viewport, and expand the
   candidate centroid window by 75 µm so partly visible edge cells are kept.
-- Do not add a client-side simplified-boundary mode (fewer than 5 points). It
-  would still fetch every vertex. Revisit only if a precomputed simplified
-  geometry pyramid is added.
+- **Original — Superseded (2026-11-29):** do not add a client-side
+  simplified-boundary mode (fewer than 5 points). It would still fetch every
+  vertex. Revisit only if a precomputed simplified geometry pyramid is added.
+- **Simplified outlines (2026-11-29).** Every vertex is still read, but the
+  cost that grows with the outlines drawn is drawing them: on the demo the
+  bytes a view reads barely grow from 5,000 cells (about 19 MB of
+  `cell_boundaries.parquet`) to 100,000 (about 28 MB), while each frame of a
+  pan grows with the vertices. Cell and nucleus outline sets of 250,000
+  vertices or more are drawn simplified while zoomed out: Douglas–Peucker on
+  each ring to within half a CSS pixel at the view's half zoom level, with a
+  triangle kept at least, in a worker (`outlineDetail.worker.ts`), the
+  outlines drawn before staying until it answers. Simplified rings keep the
+  outlines' IDs, colours and picks. Compare panels simplify at their own zoom
+  and screenshots for their scale. `Simplify outlines` (Advanced and
+  Settings, `simplifyOutlines=0`) draws every vertex. See
+  [Outlines Simplified For The Zoom](phases/optimization-pass.md#outlines-simplified-for-the-zoom-2026-11-29).
 - Do not draw centroid-generated pseudo-boundaries. The hexagon layer was
   removed.
 - **Current load rule (2026-11).** Boundaries load when zoom is −0.25 or closer,
   or when fewer visible cells than `Boundary limit` are in view. The limit is
-  1–100,000, defaulting to 2,500 on compact devices and 50,000 otherwise.
-  Requests are keyed by the bounding box rounded to 50 µm.
+  1–250,000, defaulting to 2,500 on compact devices and 100,000 otherwise
+  (1–100,000 and 50,000 until outlines were simplified, 2026-11-29: 250,000
+  panned at 52 ms a frame on the demo, 100 ms with nuclei, so it is the
+  ceiling, not the default). Requests are keyed by the bounding box rounded to
+  50 µm. Over the limit, a pan keeps the outlines already read and requests
+  none; zooming out past it clears them (2026-11-29, see
+  [Phase 17](phases/17-xenium-nucleus-boundaries.md#closed-open-items)).
 - **Xenium nuclei (Phase 17).** `nucleus_boundaries.parquet` is read the same
   way and under the same rule, split by `cell_id` and `label_id`. The cell
   query is skipped while `Cell boundaries` is off.

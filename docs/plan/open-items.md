@@ -404,8 +404,10 @@ at `e79cfade` fixed most of what it found; these stay open.
 
 ## Not Pursued
 
-Recorded as such: transcript LOD options A, D, and E;
-client-side simplified boundaries; centroid pseudo-boundaries; JPEG XR; jsfive
-until needed; cell-major matrix sidecars; papaparse; a QPTIFF's stripped
-smallest level, whose interleaved strips cost more requests than they save
-in bytes ([Phase 13](phases/13-qptiff.md#known-gaps)).
+Recorded as such: transcript LOD options A, D, and E; centroid
+pseudo-boundaries; JPEG XR; jsfive until needed; cell-major matrix sidecars;
+papaparse; a QPTIFF's stripped smallest level, whose interleaved strips cost
+more requests than they save in bytes
+([Phase 13](phases/13-qptiff.md#known-gaps)). Client-side simplified
+boundaries were on this list until 2026-11-29, when outlines began to be
+simplified for the zoom ([decision 4.9](decisions.md#49-cell-boundaries)).

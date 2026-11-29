@@ -17,18 +17,18 @@ describe('detectPerformanceBudget', () => {
     expect(lowCoreBudget.boundaryCellLimit).toBe(2_500)
   })
 
-  it('uses a 50,000 boundary limit for balanced devices', () => {
+  it('uses a 100,000 boundary limit for balanced devices', () => {
     const budget = detectPerformanceBudget({})
 
     expect(budget.profile).toBe('balanced')
-    expect(budget.boundaryCellLimit).toBe(50_000)
+    expect(budget.boundaryCellLimit).toBe(100_000)
   })
 
   it('uses expanded limits for high-memory multi-core devices', () => {
     const budget = detectPerformanceBudget({ hardwareConcurrency: 10, deviceMemory: 16 })
 
     expect(budget.profile).toBe('expanded')
-    expect(budget.boundaryCellLimit).toBe(50_000)
+    expect(budget.boundaryCellLimit).toBe(100_000)
     expect(budget.maxConcurrentTileRequests).toBeGreaterThan(4)
   })
 })

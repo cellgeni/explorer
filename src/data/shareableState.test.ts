@@ -142,6 +142,7 @@ describe('shareableState', () => {
       measurementUnit: 'um',
       shouldLoadMorphology: true,
       boundaryCellLimit: 2500,
+      simplifyOutlines: false,
       imageOpacity: 0.45,
       cellFillOpacity: 0.7,
       cellPointScale: 1.5,
@@ -191,6 +192,8 @@ describe('shareableState', () => {
     expect(state.measurementUnit).toBe('um')
     expect(state.shouldLoadMorphology).toBe(true)
     expect(state.boundaryCellLimit).toBe(2500)
+    expect(state.simplifyOutlines).toBe(false)
+    expect(hash).toContain('simplifyOutlines=0')
     expect(state.imageOpacity).toBe(0.45)
     expect(state.cellFillOpacity).toBe(0.7)
     expect(state.cellPointScale).toBe(1.5)
