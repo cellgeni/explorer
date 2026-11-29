@@ -210,8 +210,9 @@ Xenium demo and against BioImage Archive S-BIAD1426, an XOA 1.7.1 run whose
       in each of the 29 frames, simplified or with `simplifyOutlines=0`.
       Test: `useViewportDataWorkflow.test.tsx` (keeps
       both layers on a pan over the limit, reads again back under it, clears
-      on zoom-out). Compare panels (`usePanelBoundaries.ts`) still clear
-      their outlines over the limit.
+      on zoom-out). Compare panels (`usePanelBoundaries.ts`) take the same
+      rule the same day
+      ([30 › Closed Open Items](30-compare-panels.md#closed-open-items)).
 
 Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
 

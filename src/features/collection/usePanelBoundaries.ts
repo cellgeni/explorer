@@ -25,7 +25,8 @@ import {
 // Once the panel's view has rested, as the main view's report does, they are
 // read for the view and a margin around it, when fewer cells than the
 // Boundary limit are in view; the outlines drawn stay until the next ones
-// come. A margin that holds too many is read again without it. Outlines that
+// come, and through a pan over the limit, until the view zooms out past it.
+// A margin that holds too many is read again without it. Outlines that
 // follow the image's z plane and time point are read at the plane the panel's
 // image shows, and again when it changes.
 
@@ -164,7 +165,21 @@ export function usePanelBoundaries({
     }
 
     const readFor = (candidate: BoundaryViewportCandidate, padded: boolean): void => {
+      // The last read, while it is still for this dataset and plane.
+      const area =
+        areaRef.current?.url === url && areaRef.current.plane === planeKey
+          ? areaRef.current.area
+          : null
+
       if (!shouldLoadBoundaryPolygons(candidate, { cellLimit })) {
+        // Over the limit, a view at the zoom its outlines were read at, or
+        // closer, keeps them and any read in flight, which the limit bounds
+        // too; only zooming out clears them, as in the main view. Clearing on
+        // any view over the limit dropped every outline of a panel near the
+        // limit as soon as a pan brought a few more cells into it
+        // (2026-11-29).
+        if (area !== null && candidate.viewState.zoom >= area.zoom) return
+
         controllerRef.current?.abort()
         controllerRef.current = null
         areaRef.current = null
@@ -180,10 +195,6 @@ export function usePanelBoundaries({
         return
       }
 
-      const area =
-        areaRef.current?.url === url && areaRef.current.plane === planeKey
-          ? areaRef.current.area
-          : null
       if (padded && boundaryRequestCovers(area, candidate)) return
 
       const bbox = padded ? paddedBoundaryBbox(candidate, { cellLimit }) : candidate.bbox

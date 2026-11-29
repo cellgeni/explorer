@@ -250,7 +250,8 @@ preview, or "Could not be read"; over its cells, "Genes: {size} MiB to read,
 read when opened" for a large `.h5ad`, and "Some of the image could not be
 read" (the error as its tooltip) when a tile of its image failed. With its boundaries on, a box at the
 panel's foot (`.linked-section-note`) says "Zoom in for cell boundaries:
-{n} cells in view, over the Boundary limit of {limit}", "{label} has no
+{n} cells in view, over the Boundary limit of {limit}" (zoomed out; a pan
+over the limit keeps the outlines drawn and shows none), "{label} has no
 cell boundaries" or "The cell boundaries could not be read". Hovering a
 cell or its outline shows a small label with its ID and class, or the gene
 and score. Closing a panel, or opening its section,
