@@ -12,8 +12,19 @@ export const DEFAULT_MAX_3D_TEXTURE_SIZE = 2048
 // Channels the 3D view draws at once, one texture each.
 export const MAX_VOLUME_CHANNELS = 6
 
+// The GPU's own 3D texture size, once the main view's WebGL context gives
+// it, which it does before the 3D view can open.
+let gpuMax3dTextureSize: number | null = null
+
+export function noteGpuMax3dTextureSize(size: number | undefined): void {
+  if (size !== undefined && Number.isInteger(size) && size > 0) {
+    gpuMax3dTextureSize = size
+  }
+}
+
 // The finest level whose channels fit the voxel budget and the GPU's 3D
-// texture size, or null when even the coarsest does not.
+// texture size (DEFAULT_MAX_3D_TEXTURE_SIZE until the GPU gives its own), or
+// null when even the coarsest does not.
 export function chooseVolumeLevel(
   levels: readonly ImagePyramidVolumeLevel[],
   options: {
@@ -23,7 +34,8 @@ export function chooseVolumeLevel(
   },
 ): ImagePyramidVolumeLevel | null {
   const voxelBudget = options.voxelBudget ?? VOLUME_VOXEL_BUDGET
-  const maxTextureSize = options.maxTextureSize ?? DEFAULT_MAX_3D_TEXTURE_SIZE
+  const maxTextureSize =
+    options.maxTextureSize ?? gpuMax3dTextureSize ?? DEFAULT_MAX_3D_TEXTURE_SIZE
   const channelCount = Math.max(1, options.channelCount)
   const finestFirst = [...levels].sort(
     (left, right) => volumeVoxels(right) - volumeVoxels(left),
