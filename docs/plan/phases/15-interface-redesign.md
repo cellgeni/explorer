@@ -1801,6 +1801,16 @@ Found by the [15.5-E](#155-close-out) re-run (2026-11-12):
       gap still overlaps. Since 2026-11-12, where the gap is under 304 px
       (280 plus 12 each side) the canvas gets `data-toast-raised` and toasts
       centre on it above both corners (`--toast-bottom`), never off the top.
+- [x] A raised toast could cover an open card: at 1024 px with the layer
+      panel open the canvas is 664 px wide and the card stack 360 px, so no
+      position clears the card, the legend and the minimap at once. Under
+      860 px toasts rise above a docked card's sheet (#408, 2026-11-24);
+      since 2026-11-28, where a toast is raised over the canvas, the card
+      stack stops above it and scrolls, down to 240 px. Checked in a browser
+      on 2026-11-29 by an e2e test (Chromium, Firefox and WebKit): at
+      1024 × 640 with the Gad1 legend showing, the toast for a deleted box
+      is raised and the Cell card's stack ends above it and scrolls; without
+      the limit the card runs 71 px under the toast.
 - [x] Links do not carry hidden classes, so a shared view shows them again.
       Since 2026-11-12 `hiddenClasses=<id>,<id>` carries them (`%` and `,`
       inside an ID are escaped); they are applied once the link's set or
