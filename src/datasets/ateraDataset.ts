@@ -704,7 +704,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // Matrix obs gives positions, counts, and areas. Nucleus counts and
-  // segmentation methods come from cells.zarr.zip when it can be read.
+  // segmentation methods come from cells.zarr.zip when it opens.
   private async readOverview(signal: AbortSignal): Promise<AteraOverview> {
     const { table } = await this.table()
     const [tablePoints, cellIds, transcriptCounts, cellAreas, cellDetails] =
@@ -713,12 +713,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
         table.cellIds({ signal }),
         table.numericObsColumn('transcript_counts', { signal }),
         table.numericObsColumn('cell_area', { signal }),
-        this.cellDetails().catch((error: unknown) => {
-          this.onProgress?.(
-            `Atera cell details unavailable: ${error instanceof Error ? error.message : String(error)}`,
-          )
-          return null
-        }),
+        this.cellDetails(),
       ])
     const rowById = new Map<string, number>()
 
@@ -936,21 +931,37 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // Per-row nucleus count (cell_summary column 7) and cell segmentation
-  // method (polygon_sets/1/method), each one small chunk read.
+  // method (polygon_sets/1/method), each one small chunk read, or null when
+  // cells.zarr.zip does not open (a run needs it only for boundaries, which
+  // report their own failure). Each is empty when the zip has no such array;
+  // a zip lists every entry, so any other failure is a failed read, which
+  // fails the overview and is made again on the next request.
   private async cellDetails(): Promise<{
     readonly nucleusCounts: readonly number[]
     readonly segmentationMethods: readonly (string | undefined)[]
-  }> {
-    const cells = await this.cellsStore()
+  } | null> {
+    const cells = await this.cellsStore().catch((error: unknown) => {
+      this.onProgress?.(
+        `Atera cell details unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      return null
+    })
+
+    if (cells === null) {
+      return null
+    }
+
     const root = zarr.root(cells.store)
-    const summary = await zarr.open.v2(root.resolve('cell_summary'), { kind: 'array' })
-    const columns = summary.attrs.column_names
+    const [summary, methodArray] = await Promise.all([
+      zarr.open.v2(root.resolve('cell_summary'), { kind: 'array' }).catch(nullIfNotFound),
+      zarr.open
+        .v2(root.resolve('polygon_sets/1/method'), { kind: 'array' })
+        .catch(nullIfNotFound),
+    ])
+    const columns = summary?.attrs.column_names
     const nucleusColumn = Array.isArray(columns) ? columns.indexOf('nucleus_count') : -1
-    const methodArray = await zarr.open
-      .v2(root.resolve('polygon_sets/1/method'), { kind: 'array' })
-      .catch(() => null)
     const [nucleusCounts, methods] = await Promise.all([
-      nucleusColumn < 0
+      summary === null || nucleusColumn < 0
         ? Promise.resolve<readonly number[]>([])
         : zarr.get(summary, [null, nucleusColumn]).then(numbersFromChunk),
       methodArray === null
@@ -1161,6 +1172,15 @@ async function readCategoricalColumn(
   )
 
   return codes.map((code) => (code < 0 ? null : (labels[code] ?? null)))
+}
+
+// Null for a node the store does not have; other failures are thrown.
+function nullIfNotFound(error: unknown): null {
+  if (zarr.isZarritaError(error, 'NotFoundError')) {
+    return null
+  }
+
+  throw error
 }
 
 // A polygon set's grid, or null when the run has no such set. Other failures
