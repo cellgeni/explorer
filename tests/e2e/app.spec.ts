@@ -476,6 +476,66 @@ test('offers the demo when the examples cannot be loaded @smoke @cross-browser',
   ).toHaveAttribute('href', `/?dataset=${encodeURIComponent(XENIUM_DEMO_URL)}`)
 })
 
+// Beside the address form where the canvas has room for both, else under it.
+test('keeps the start screen address form clear of the Store structure drawer @smoke @cross-browser', async ({
+  page,
+}) => {
+  await page.route('**/store-structure-smoke/**', (route) =>
+    route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  )
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/store-structure-smoke/sample.zarr', page.url()).href)
+  await start.getByRole('button', { name: 'Browse Store' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Store structure' })
+  await expect(drawer).toBeVisible()
+
+  for (const [width, beside] of [
+    [1280, true],
+    [900, false],
+    [700, true],
+    [390, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    // Retried while the shell switches to or from its narrow layout.
+    await expect(async () => {
+      // The form's field and buttons take the presses at their centres.
+      const covered = await start.evaluate((screen) =>
+        [
+          ...screen.querySelectorAll<HTMLElement>(
+            '.dataset-form input, .dataset-form button',
+          ),
+        ]
+          .filter((control) => control.offsetParent !== null)
+          .filter((control) => {
+            const box = control.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            )
+            return hit === null || !control.contains(hit)
+          })
+          .map((control) => control.getAttribute('aria-label') ?? control.textContent),
+      )
+      expect(covered, `${width} px`).toEqual([])
+      const screenBox = await start.boundingBox()
+      const drawerBox = await drawer.boundingBox()
+      if (screenBox === null || drawerBox === null) throw new Error('No layout')
+      if (beside) {
+        expect(screenBox.x + screenBox.width, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.x,
+        )
+      } else {
+        expect(screenBox.y + screenBox.height, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.y,
+        )
+      }
+    }).toPass({ timeout: 10_000 })
+  }
+})
+
 test('skips the start screen for a link that names a dataset @smoke @cross-browser', async ({
   page,
 }) => {

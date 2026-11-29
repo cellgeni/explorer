@@ -52,6 +52,16 @@ and [`docs/ui-reference.md`](../../ui-reference.md) (Store Structure Drawer).
       a 100 × 20 block from the origin, at once when it costs 4 MB or less;
       variable-length strings are read by hyperslab without h5wasm 0.10's
       whole-dataspace reclaim, which aborts its module after a slice.
+- [x] **Clear of the open-dataset form** (2026-11-29). On the start screen
+      the drawer had covered the address form, `Load Dataset` and
+      `Browse Store` in any window under about 1,500 px. It now narrows to
+      the room beside the form's 380 px, down to 280 px, and the start screen
+      keeps to its left. Where the canvas is under 660 px wide (a window
+      under 1,020 px beside the layer panel, or a narrow window under
+      660 px), the start screen keeps the top, up to 320 px or half the
+      canvas, and the drawer takes the rest. With a dataset open, a narrow
+      window from 660 px also puts the drawer beside the info drawer
+      (`store-structure.css`).
 
 Measured live:
 
@@ -76,8 +86,9 @@ Measured live:
       every `BYTE_ARRAY` statistic as UTF-8.
 - [ ] Writers that store each column chunk as one page (fastparquet) cost a
       whole row group for Rows.
-- [ ] In a narrow window the drawer covers the open-dataset form until it is
-      closed.
+- [ ] On a canvas under 660 px the info drawer is as wide as the canvas or
+      nearly, so the drawer covers its open-dataset form until one is closed
+      or pressed to the front.
 - [ ] HDF5 files are browsed from the dataset field only: not from a store's
       tree, inside a zip (Xenium and Atera outs), or as a local file.
 - [ ] HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) have no

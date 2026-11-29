@@ -203,8 +203,9 @@ Features:
       also min and max for binary columns, Rows for writers that store a
       column chunk as one page (fastparquet; since #387, 2026-11-24, Rows
       reads 40 columns at a time, so such a chunk is read whole for each of
-      the first 40), the drawer covering the open-dataset form in a narrow
-      window, HDF5 browsed only from the dataset field (not from a store's
+      the first 40), the drawer covering the info drawer's open-dataset form
+      on a canvas under 660 px (clear of the start screen's since
+      2026-11-29), HDF5 browsed only from the dataset field (not from a store's
       tree, a zip or a local file), and HDF5 plugin filters (LZF, Blosc,
       bitshuffle, Zstandard) with no decoder (see
       [Phase 21](phases/21-structure-browser.md#known-gaps)). Partly done:

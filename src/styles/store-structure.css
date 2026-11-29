@@ -33,6 +33,61 @@
   width: min(560px, max(280px, 100% - 380px));
 }
 
+/* A narrow window from 660 px has room for both too, the canvas taking its
+   whole width. */
+@media (min-width: 660px) {
+  .shell-body.is-narrow .has-info-drawer .store-structure-drawer {
+    width: min(560px, max(280px, 100% - 380px));
+  }
+}
+
+/* On the start screen the drawer sits beside the address form in the same
+   way, and the screen keeps to the drawer's left. */
+.shell-canvas:has(.start-screen) .store-structure-drawer {
+  width: min(560px, max(280px, 100% - 380px));
+}
+
+.shell-canvas:has(.store-structure-drawer:not([hidden])) .start-screen {
+  right: min(560px, max(280px, 100% - 380px));
+}
+
+/* A canvas under 660 px (a window under 1020 px beside the layer panel, or
+   under 660 px) has no room for both side by side, so the screen keeps the
+   top, where the form is, and the drawer takes the rest. */
+@media (max-width: 1019.98px) {
+  .shell-body:not(.is-narrow, .is-panel-collapsed)
+    .shell-canvas:has(.store-structure-drawer:not([hidden]))
+    .start-screen {
+    right: 0;
+    bottom: max(50%, 100% - 320px);
+  }
+
+  .shell-body:not(.is-narrow, .is-panel-collapsed)
+    .shell-canvas:has(.start-screen)
+    .store-structure-drawer {
+    top: min(50%, 320px);
+    width: 100%;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 659.98px) {
+  .shell-body.is-narrow
+    .shell-canvas:has(.store-structure-drawer:not([hidden]))
+    .start-screen {
+    right: 0;
+    bottom: max(50%, 100% - 320px);
+  }
+
+  .shell-body.is-narrow .shell-canvas:has(.start-screen) .store-structure-drawer {
+    top: min(50%, 320px);
+    width: 100%;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
 /* The tree takes the room the header and details leave. The body still
    scrolls (ui.css) where the drawer is too short for the header, the tree's
    least height and the details. */
