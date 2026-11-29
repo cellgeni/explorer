@@ -380,10 +380,11 @@ Code structure:
 The [review and hardening pass](phases/review-hardening-pass.md#remaining)
 at `e79cfade` fixed most of what it found; these stay open.
 
-- [ ] The Nucleus boundaries checkbox shows for Xenium, Atera and Visium HD
-      whatever the data holds, and an absent source draws nothing with no
-      notice (C4). A field on the control state, kept through Visium HD's
-      bin and level changes, would hide it or say why.
+- [ ] Xenium and Atera list a nucleus segmentation whatever the data holds,
+      so their Nucleus boundaries checkbox stays (C4 hid it for Visium HD
+      runs without one on 2026-11-29). A missing Xenium
+      `nucleus_boundaries.parquet` reports an error; an Atera `cells.zarr`
+      without the nucleus polygon set draws nothing with no notice.
 - [ ] CI token scopes (V12): `release.yml` gives `contents: write` to the
       whole job, `npm ci` and the tests included; `pages.yml` gives
       `pages: write` and `id-token: write` to the build job. Split the
@@ -391,33 +392,37 @@ at `e79cfade` fixed most of what it found; these stay open.
       whether `configure-pages` needs `pages: read`), and pin third-party
       actions such as `astral-sh/setup-uv` by commit. Not changed blind: a
       workflow that cannot run here could break the deploy.
-- [ ] A Content Security Policy is documented for self-hosting
-      ([deploy-to-s3.md](../deploy-to-s3.md)) but not enforced: Pages sends
-      no headers, and a `<meta>` policy has not been tried with the DuckDB
-      and Pyodide workers (S6, V11).
+- [ ] Every build carries a `<meta>` Content Security Policy since
+      2026-11-29 (S6, V11), but a meta policy governs the page only: the
+      workers (Zarr decode, DuckDB, Python) run without one and framing
+      cannot be stopped. The header in
+      [deploy-to-s3.md](../deploy-to-s3.md#content-security-policy) is the
+      complete form, for hosts that can send it.
 - [ ] The app shares `cellgeni.github.io` with every cellgeni project page,
       which can read its storage (S8). Its own origin (a custom domain)
       would end that; signed addresses are already kept out of persistent
       storage.
-- [ ] Xenium's ROI warm-up reads `cells.parquet` a second time through
-      DuckDB, 46 serial requests and 45 MB after the overview worker read
-      it, before its gene sample starts (R4 lead 1). Selecting the cells in
-      view from the overview points would remove the reads if it gives the
-      same cells in the same order.
-- [ ] One avoidable round each: H5AD's two HEADs (detection, then the size
-      check), Visium HD's `tissue_positions.parquet` HEAD after detection's
-      (R4 leads 3 and 5).
-- [ ] EBI answers HEAD for the BIA S-BIAD3559 100 GB zipped OME-Zarr with
-      `Content-Length: 4096` and another ETag, where a ranged GET shows its
-      68.5 GB, so the zip reader, which takes the size from HEAD, would
-      call it "not a zip" (V13). Its size could come from a ranged read's
-      `Content-Range` total when HEAD's is smaller than the directory it
-      must hold.
-- [ ] Without WebGL 2 the view is blank with no word why (V14): Firefox
-      blocks WebGL 2 on a machine with no GPU, and the main Deck in
-      `ViewerCore.tsx` has no `onError`, so "Failed to create WebGL context"
-      reaches only the console. The screenshot already says so in its
-      dialog.
+- [ ] Xenium's ROI warm-up still reads `cells.parquet` through DuckDB (46
+      requests, 45 MB for 1.4M cells), now beside its gene sample, which
+      takes the cells in view from the overview since 2026-11-29 (R4 lead
+      1). The read fills DuckDB's file cache: without it a first box
+      selection took 6.6 s, not 0.4 s, at 150 ms a request. Box selections
+      could come from the overview too; lasso ones would still need DuckDB
+      or a point-in-polygon test matching its own.
+- [ ] Visium HD's other 41 HEADs probe the layouts in 5 rounds before its
+      tiers (R4 lead 5's first half; its repeated positions HEAD went on
+      2026-11-29).
+- [ ] The 3D view, compare panels and section stack say nothing when their
+      Deck gets no WebGL 2 context; the main view says so since 2026-11-29
+      (V14), and they open only after it.
+- [ ] The `@live` test of a manifest naming only Visium HD's 2 µm tier fails
+      on `main` too: the 2 µm barcodes are asked for relative to the
+      manifest's address, not its `root` ("Failed to fetch"; checked
+      2026-11-29).
+- [ ] WebKit refuses `zarrDecode.worker` under `vite preview`'s
+      cross-origin isolation headers ("Cannot load … due to access control
+      checks"), with or without the CSP (2026-11-29); its codecs then
+      decode on the main thread (`workerZarrCodecs.ts`).
 - [ ] Firefox crashes in WebGL on macOS in 9 of the 34 smoke tests (also
       with software WebGL). On CI's Linux runner it does not crash; CI's
       cross-browser job stays not required until it has passed there for a
