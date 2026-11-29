@@ -1541,7 +1541,9 @@ export function App({ dependencies }: AppProps = {}) {
       transcriptDensityColorScale,
       transcriptGeneColor: transcriptGenes.featureColor,
       transcriptGeneGroup: transcriptGenes.featureGroup,
+      transcriptGeneOnly,
       transcriptLayerState,
+      transcriptMinQv,
       transcriptPointColorMode,
     },
   })

@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { group, matrixArray, storedZip, type ZarrEntries } from '../test/ateraFixtures'
 import { micrometers } from './coords'
-import { loadTranscriptZarrViewport } from './transcriptZarr'
+import {
+  loadTranscriptZarrGridCounts,
+  loadTranscriptZarrViewport,
+  transcriptZarrPassShare,
+} from './transcriptZarr'
 
 // Exact points from level-0 tiles of an in-memory transcripts.zarr.zip,
 // served with HTTP ranges.
@@ -62,6 +66,47 @@ function transcriptZarrWithValid(): Uint8Array {
   ])
   tile('quality_score', '<f4', [[40], [40]])
   tile('valid', '|u1', [[1], [0]])
+
+  return storedZip(entries)
+}
+
+// 12,000 transcripts in tile 0,0 whose QVs run 10, 20, 30, 40 and whose
+// every third row calls no gene (the unknown gene index), so at Min QV 20
+// gene-only calls keep half of them.
+function transcriptZarrWithQvs(): Uint8Array {
+  const rows = 12_000
+  const entries: ZarrEntries = new Map()
+  group(entries, '', { gene_names: ['GENEA'], codeword_gene_names: [], fov_names: [] })
+  group(entries, 'grids', {
+    grid_keys: [['0,0']],
+    grid_number_objects: [[rows]],
+    grid_size: [GRID_SIZE],
+  })
+  group(entries, 'grids/0', {})
+  group(entries, 'grids/0/0,0', {})
+  const index = Array.from({ length: rows }, (_unused, row) => row)
+  const tile = (name: string, dtype: '<f4' | '<u2' | '<u4', values: number[][]) =>
+    matrixArray(entries, `grids/0/0,0/${name}`, dtype, values, { chunkRows: rows })
+  tile(
+    'location',
+    '<f4',
+    index.map((row) => [10 + (row % 200), 10 + Math.floor(row / 200), 1]),
+  )
+  tile(
+    'gene_identity',
+    '<u2',
+    index.map((row) => [row % 3 === 0 ? 65_535 : 0]),
+  )
+  tile(
+    'id',
+    '<u4',
+    index.map((row) => [row + 1, 0]),
+  )
+  tile(
+    'quality_score',
+    '<f4',
+    index.map((row) => [10 * ((row % 4) + 1)]),
+  )
 
   return storedZip(entries)
 }
@@ -142,6 +187,33 @@ describe('exact transcripts from transcripts.zarr.zip', () => {
     expect(onProgress.mock.calls.map(([fraction]) => fraction)).toEqual([
       0.25, 0.5, 0.75, 1,
     ])
+  })
+
+  // The estimate scales the tile counts by the share the filters keep, from
+  // the tiles exact reads have scanned whole.
+  it('learns the share of transcripts the filters keep from the tiles it reads', async () => {
+    const view = {
+      minX: micrometers(0),
+      minY: micrometers(0),
+      maxX: micrometers(GRID_SIZE - 1),
+      maxY: micrometers(GRID_SIZE - 1),
+    }
+    const url = serve(transcriptZarrWithQvs())
+    const level = await loadTranscriptZarrGridCounts(url)
+    if (level === null) throw new Error('No level-0 counts')
+
+    expect(transcriptZarrPassShare(level, { minQv: 20, geneOnly: true })).toBeNull()
+
+    // A tile cut short by the point limit is not tallied.
+    await loadTranscriptZarrViewport(url, view, { minQv: 20, pointLimit: 10 })
+    expect(transcriptZarrPassShare(level, { minQv: 20, geneOnly: true })).toBeNull()
+
+    const result = await loadTranscriptZarrViewport(url, view, { minQv: 20 })
+
+    expect(result.points).toHaveLength(6_000)
+    expect(transcriptZarrPassShare(level, { minQv: 20, geneOnly: true })).toBe(0.5)
+    expect(transcriptZarrPassShare(level, { minQv: 30, geneOnly: false })).toBe(0.5)
+    expect(transcriptZarrPassShare(level, { minQv: 0, geneOnly: false })).toBe(1)
   })
 
   it('fails, rather than show invalid transcripts, when valid cannot be read', async () => {

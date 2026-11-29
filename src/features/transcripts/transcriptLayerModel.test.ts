@@ -51,6 +51,9 @@ import {
   transcriptStatusCopy,
 } from './transcriptLayerModel'
 
+// The transcript filters' defaults.
+const DEFAULT_FILTERS = { minQv: 20, geneOnly: true }
+
 const point: TranscriptPoint = {
   id: 'tx-1',
   cellId: asCellId('aaaaaaaa-1'),
@@ -597,6 +600,7 @@ describe('transcriptLayerModel', () => {
           ready({ nativeZarrGridCounts: gridCounts(400) }),
           cells,
           bbox,
+          DEFAULT_FILTERS,
         ),
       ).toBe(100)
     })
@@ -609,7 +613,9 @@ describe('transcriptLayerModel', () => {
         ready({ nativeZarrGridCountsError: 'no counts' }),
         ready({ rawParquet: false, geneRanges: true }),
       ]) {
-        expect(estimateVisibleTranscripts(capabilityState, cells, bbox)).toBe(10)
+        expect(
+          estimateVisibleTranscripts(capabilityState, cells, bbox, DEFAULT_FILTERS),
+        ).toBe(10)
       }
     })
 
@@ -623,6 +629,7 @@ describe('transcriptLayerModel', () => {
               capabilityState,
               cells,
               bbox,
+              DEFAULT_FILTERS,
             ),
             exactLimit: 100_000,
             hasRawParquet: true,
