@@ -62,10 +62,12 @@ const MAX_SOURCE_PIXEL_SCREEN_SIZE = 1.5
 // decoded slabs small. Eight read a 1,937-plane sharded level from EBI in
 // 2.3 s, four in 3.2 s.
 const VOLUME_SLAB_CONCURRENCY = 8
-// zarrita shares a shard's pending index read among the reads that need it,
-// under the signal of the read that started it, so cancelling a 2D tile read
-// can abort a volume read, and cancelling a volume read can abort a tile read.
-// Such a read is made again, this many times.
+// zarrita 0.7.6 and earlier shared a shard's pending index read among the
+// reads that needed it, under the signal of the read that started it, so
+// cancelling a 2D tile read could abort a volume read, and cancelling a volume
+// read could abort a tile read. Such a read is made again, this many times.
+// Since 0.7.7 the shared read is cancelled only once every read waiting on it
+// has been, so these retries no longer fire.
 const FOREIGN_ABORT_RETRIES = 3
 // Planes a root loader keeps its derived loaders for, so a plane asked for
 // again (by the shown image, a prefetch, or the replay of a played time point)
