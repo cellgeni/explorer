@@ -223,7 +223,8 @@ function parseFeature(
     objectId,
     label,
     color,
-    visible: true,
+    // Hidden only when the file says so; any other value shows the shape.
+    visible: properties.visible !== false,
     geometry,
     ...(classification === undefined ? {} : { classification }),
     ...(Object.keys(otherProperties).length === 0 ? {} : { properties: otherProperties }),
@@ -356,7 +357,8 @@ export interface GeometricAnnotationsExportOptions {
 
 // A FeatureCollection QuPath reads as annotations (the feature `id` is the
 // object's UUID; `name`, `classification` and `color` as QuPath writes them)
-// and the importer reads back, with `coordinate_unit` saying the units.
+// and the importer reads back, with `visible` keeping a hidden shape hidden
+// and `coordinate_unit` saying the units.
 export function geometricAnnotationsToGeoJson(
   features: readonly GeometricAnnotationFeature[],
   options: GeometricAnnotationsExportOptions,
@@ -392,6 +394,7 @@ export function geometricAnnotationsToGeoJson(
           ...(feature.classification?.color === feature.color
             ? {}
             : { color: hexToRgb(feature.color) }),
+          visible: feature.visible,
           coordinate_unit: options.coordinateUnit,
         },
       })),
