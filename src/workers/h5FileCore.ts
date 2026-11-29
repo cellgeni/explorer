@@ -606,6 +606,7 @@ async function openUrlByRange(
   const head = new Uint8Array(await response.arrayBuffer())
   const size =
     contentRangeSize(response.headers.get('content-range')) ??
+    source.byteLength ??
     (await headContentLength(source.url))
 
   // HDF5 needs the file's size, so a file of unknown size is read whole.

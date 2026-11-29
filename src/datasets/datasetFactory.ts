@@ -16,6 +16,7 @@ import {
   likelyMissingFileError,
   noteReadableResponse,
 } from '../data/hostResponses'
+import { responseValidator } from '../data/persistentByteRangeCache'
 import { readZipDirectory, ZIP_METHOD_STORED } from '../data/zipArchive'
 import { registerZipFolder, zipFolderFor, zipFolderRoot } from '../data/zipFolder'
 import {
@@ -109,6 +110,9 @@ export type SpatialDatasetDetection =
       // an Icechunk repository, with `source: 'zarr'` a Zarr store.
       readonly h5adUrl: string
       readonly source?: 'icechunk' | 'zarr'
+      // The .h5ad file's size from detection's HEAD, so that reading it need
+      // not ask again.
+      readonly byteLength?: number
       // One section of the file (see annDataSections.ts): `baseUrl` is the
       // section's URL, and the file's dataset, opened from `fileUrl`, reads it.
       readonly section?: {
@@ -201,8 +205,10 @@ export interface DatasetProbeResult {
   readonly ok: boolean
   readonly status?: number
   readonly error?: string
-  // The HEAD response's Content-Length, when asked for and present.
+  // The HEAD response's Content-Length, when asked for and present, and its
+  // ETag or Last-Modified with it.
   readonly byteLength?: number
+  readonly validator?: string
 }
 
 export interface DetectSpatialDatasetOptions {
@@ -463,6 +469,7 @@ async function detectSpatialDatasetLayout(
       normalizedBaseUrl,
       'dataset.h5ad',
       options,
+      { byteLength: true },
     )
     checked.push(h5adProbe)
 
@@ -471,6 +478,9 @@ async function detectSpatialDatasetLayout(
           platform: 'h5ad',
           baseUrl: normalizedBaseUrl,
           h5adUrl: normalizedBaseUrl,
+          ...(h5adProbe.byteLength === undefined
+            ? {}
+            : { byteLength: h5adProbe.byteLength }),
           checked,
         }
       : {
@@ -1753,7 +1763,9 @@ async function detectVisiumHdFromManifest(
         })
         const probes = await Promise.all(
           visiumHdRequiredBinPaths(descriptor).map((path) =>
-            probeDirectDatasetUrl(resolveManifestPath(rootUrl, path), path, options),
+            probeDirectDatasetUrl(resolveManifestPath(rootUrl, path), path, options, {
+              byteLength: path === descriptor.tissuePositionsPath,
+            }),
           ),
         )
         checked.push(...probes)
@@ -1766,7 +1778,7 @@ async function detectVisiumHdFromManifest(
           )
         }
 
-        return descriptor
+        return withTissuePositionsHead(descriptor, probes)
       }),
     )
     bins.sort((left, right) => left.binSizeMicrometers - right.binSizeMicrometers)
@@ -1822,10 +1834,12 @@ async function probeVisiumHdBins(
       const descriptor = visiumHdBinDescriptor(bin.size, bin.outputPath)
       const probes = await Promise.all(
         visiumHdRequiredBinPaths(descriptor).map((path) =>
-          probeDatasetPath(rootUrl, path, options),
+          probeDatasetPath(rootUrl, path, options, {
+            byteLength: path === descriptor.tissuePositionsPath,
+          }),
         ),
       )
-      return { descriptor, probes }
+      return { descriptor: withTissuePositionsHead(descriptor, probes), probes }
     }),
   )
 
@@ -1853,6 +1867,26 @@ async function probeVisiumHdOutputs(
   ])
   checked.push(...bins.probes, ...segmented.probes)
   return { bins: bins.bins, segmentedOutputs: segmented.outputs }
+}
+
+// The bin with its positions file's size and validator from detection's HEAD,
+// so that reading the file need not send another (R4 lead 5). The 2 µm tier's
+// positions are not probed.
+function withTissuePositionsHead(
+  descriptor: VisiumHdBinDescriptor,
+  probes: readonly DatasetProbeResult[],
+): VisiumHdBinDescriptor {
+  const probe = probes.find(({ path }) => path === descriptor.tissuePositionsPath)
+
+  return probe?.byteLength === undefined
+    ? descriptor
+    : {
+        ...descriptor,
+        tissuePositionsHead: {
+          byteLength: probe.byteLength,
+          ...(probe.validator === undefined ? {} : { validator: probe.validator }),
+        },
+      }
 }
 
 function visiumHdBinDescriptor(
@@ -2009,6 +2043,7 @@ export async function createSpatialDataset(
           }),
       ...(detection.source === 'icechunk' ? { icechunk: true } : {}),
       ...(detection.source === 'zarr' ? { zarr: true } : {}),
+      ...(detection.byteLength === undefined ? {} : { byteLength: detection.byteLength }),
       ...(detection.section === undefined
         ? {}
         : { section: sectionSource(detection.section, options) }),
@@ -2212,9 +2247,10 @@ async function probeDatasetPath(
   baseUrl: string,
   path: string,
   options: DetectSpatialDatasetOptions,
+  record: { readonly byteLength?: boolean } = {},
 ): Promise<DatasetProbeResult> {
   const url = joinUrl(baseUrl, path)
-  return probeDirectDatasetUrl(url, path, options)
+  return probeDirectDatasetUrl(url, path, options, record)
 }
 
 async function probeDirectDatasetUrl(
@@ -2239,6 +2275,7 @@ async function probeDirectDatasetUrl(
     )
     noteReadableResponse(url, response.status)
     const byteLength = Number(response.headers.get('Content-Length') ?? Number.NaN)
+    const validator = responseValidator(response.headers)
 
     return {
       path,
@@ -2246,7 +2283,7 @@ async function probeDirectDatasetUrl(
       ok: response.ok,
       status: response.status,
       ...(withByteLength && response.ok && Number.isFinite(byteLength) && byteLength > 0
-        ? { byteLength }
+        ? { byteLength, ...(validator === undefined ? {} : { validator }) }
         : {}),
     }
   } catch (cause) {

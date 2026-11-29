@@ -51,6 +51,9 @@ export interface OpenH5WorkerFileFromUrlOptions extends OpenH5WorkerFileOptions 
   // Fail with an error named `H5_RANGE_UNSUPPORTED_ERROR`, rather than read the
   // file whole, when the server does not answer range requests.
   readonly rangeOnly?: boolean
+  // The file's size from a HEAD already sent, for a host that hides
+  // Content-Range from scripts, so the worker need not send another.
+  readonly byteLength?: number
 }
 
 export interface H5WorkerFileReadOptions {
@@ -194,6 +197,7 @@ export function openH5WorkerFileFromUrl(
       url,
       label,
       ...(options.rangeOnly === true ? { rangeOnly: true } : {}),
+      ...(options.byteLength === undefined ? {} : { byteLength: options.byteLength }),
     },
     options,
   )

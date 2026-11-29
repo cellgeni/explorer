@@ -2686,6 +2686,38 @@ describe('AnnDataH5adDataset read by range', () => {
     ])
   })
 
+  it('sends no HEAD for a file whose size detection gave (R4 lead 3)', async () => {
+    const bytes = await createTinyH5ad('csr')
+    const host = stubH5adRangeHost(bytes)
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/tiny.h5ad',
+      byteLength: bytes.byteLength,
+      h5WorkerFactory: host.h5WorkerFactory,
+    })
+
+    await expect(dataset.cellIds()).resolves.toEqual(allCells)
+    expect(host.requests.map(({ method, range }) => [method, range])).toEqual([
+      ['GET', null],
+    ])
+  })
+
+  it('reads by range with the size given where the host hides Content-Range', async () => {
+    const bytes = await createTinyH5ad('csr')
+    const host = stubH5adRangeHost(bytes, { hidesContentRange: true })
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/tiny.h5ad',
+      byteLength: bytes.byteLength,
+      rangeOnly: true,
+      h5WorkerFactory: host.h5WorkerFactory,
+    })
+
+    await expect(dataset.cellIds()).resolves.toEqual(allCells)
+    // Neither the read nor the worker asks for the size again.
+    expect(host.requests.map(({ method, range }) => [method, range])).toEqual([
+      ['GET', 'bytes=0-1048575'],
+    ])
+  })
+
   it('downloads the file whole when its host ignores range requests', async () => {
     const host = stubH5adRangeHost(await createTinyH5ad('csr'), { answersRange: false })
     const progress: string[] = []
@@ -2770,6 +2802,8 @@ interface H5adRangeHostOptions {
   // HEAD's Content-Length; none by default, as when a HEAD fails.
   readonly headByteLength?: number
   readonly answersRange?: boolean
+  // Range replies without a Content-Range scripts can read, as EBI's.
+  readonly hidesContentRange?: boolean
 }
 
 // Serves `bytes` at any .h5ad URL through a stubbed global fetch (other paths,
@@ -2813,7 +2847,10 @@ function stubH5adRangeHost(bytes: Uint8Array, options: H5adRangeHostOptions = {}
       const end = Math.min(Number(match[2]) + 1, bytes.byteLength)
       return new Response(bytes.slice(start, end), {
         status: 206,
-        headers: { 'content-range': `bytes ${start}-${end - 1}/${bytes.byteLength}` },
+        headers:
+          options.hidesContentRange === true
+            ? {}
+            : { 'content-range': `bytes ${start}-${end - 1}/${bytes.byteLength}` },
       })
     }),
   )

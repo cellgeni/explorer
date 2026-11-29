@@ -43,6 +43,7 @@ async function readTable(
       const positions = await readVisiumHdTissuePositions({
         url: request.url,
         ...(request.limit === undefined ? {} : { limit: request.limit }),
+        ...(request.head === undefined ? {} : { head: request.head }),
       })
 
       return [

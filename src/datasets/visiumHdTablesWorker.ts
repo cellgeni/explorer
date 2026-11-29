@@ -76,6 +76,7 @@ export function visiumHdTablesWorkerReaders(
           type: 'positions',
           url: options.url,
           ...(options.limit === undefined ? {} : { limit: options.limit }),
+          ...(options.head === undefined ? {} : { head: options.head }),
         },
         options.signal,
         readHere,

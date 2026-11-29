@@ -81,6 +81,29 @@ function fixtureFetch(): typeof fetch {
 }
 
 describe('visiumHdTablesWorkerReaders (O16)', () => {
+  it("reads tissue positions with detection's size, sending no HEAD (R4 lead 5)", async () => {
+    const methods: string[] = []
+    const serve = fixtureFetch()
+    vi.stubGlobal('fetch', (async (input: RequestInfo | URL, init?: RequestInit) => {
+      methods.push((input instanceof Request ? input.method : init?.method) ?? 'GET')
+      return serve(input, init)
+    }) as typeof fetch)
+    const worker = new FakeWorker()
+    const bytes =
+      FILES['/visium/binned_outputs/square_016um/spatial/tissue_positions.parquet']
+    const head = { byteLength: bytes?.byteLength ?? 0, validator: '"positions-1"' }
+
+    const positions = await visiumHdTablesWorkerReaders(() => worker).tissuePositions({
+      url: POSITIONS_URL,
+      head,
+    })
+
+    expect(worker.requests).toEqual([{ type: 'positions', url: POSITIONS_URL, head }])
+    expect(positions.ids).toHaveLength(30)
+    expect(methods.length).toBeGreaterThan(0)
+    expect(methods).not.toContain('HEAD')
+  })
+
   it('reads tissue positions in the worker and transfers their arrays', async () => {
     vi.stubGlobal('fetch', fixtureFetch())
     const worker = new FakeWorker()

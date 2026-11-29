@@ -67,6 +67,15 @@ export interface VisiumHdBinDescriptor {
   readonly tissuePositionsPath: string
   readonly scalefactorsPath: string
   readonly filteredMatrixH5Path: string
+  // tissuePositionsPath's size and validator from detection's HEAD.
+  readonly tissuePositionsHead?: VisiumHdFileHead
+}
+
+// A file's size and ETag or Last-Modified from a HEAD already sent, so that a
+// reader need not send another.
+export interface VisiumHdFileHead {
+  readonly byteLength: number
+  readonly validator?: string
 }
 
 export interface VisiumHdDatasetOptions {
