@@ -31,9 +31,10 @@ G, Play) followed, also the same day: [Spike Results](#spike-results-2026-11-25)
 and [M2 Results](#m2-results-2026-11-25). M3 (tasks H and I, labels at a
 plane) came next: [M3 Results](#m3-results-2026-11-25).
 
-**M4 (tasks J to L) has not been implemented.** Two parts were built ahead
+**M4 (tasks J to L) has not been implemented.** Three parts were done ahead
 of it, in PR 431: the 3D view at the chosen time point (part of
-J) and two gallery examples (part of L). The rest is listed in
+J), the docs (task K, written with M1 to M3) and two gallery examples (part
+of L). The rest is listed in
 [M4 Status](#m4-status-2026-11-25).
 
 The plan rests on a code map made on 2026-11-25 at `d52cc1c`. It is cited
@@ -294,8 +295,9 @@ same day; the others stand as proposed.
     `Pause time points`. The slider is labelled `Time point`, with
     `aria-valuetext`.
   - No live region announces each time point.
-  - No single-key shortcut; one waits on the shortcut decision in
-    [Open Items](../open-items.md).
+  - No single-key shortcut. The shortcut decision kept single-key
+    shortcuts, with a Settings switch that turns them off (2026-11-28), so
+    Play could have one; none has been added.
   - Reduced motion changes nothing: Play is started by the user and steps
     without tweening.
   - Play and pause icons are added to `icons.tsx`.
@@ -431,7 +433,8 @@ new time point until the outlines read at its plane have come (D9).
       and `Play` hidden in 3D (D11), done; the PNG Description, and Play
       stopped by a screenshot (D14); Cell Query image columns keyed by
       `{ z, t }` and paused during Play (D14).
-- [ ] **K. Docs.** (S) [Docs To Update](#docs-to-update).
+- [x] **K. Docs.** (S) [Docs To Update](#docs-to-update). Written with M1
+      to M3 in PR 431 (2026-11-25).
 - [ ] **L. End-to-end tests and the example.** (M)
   - The SpatialData fixture store, written with spatialdata 0.9.0 and a
     `t` axis added with zarr-python, and its generator script beside
@@ -619,7 +622,7 @@ Tasks H and I, on the plan's branch.
 
 ## M4 Status (2026-11-25)
 
-M4 has not been implemented. Two parts were built ahead of it; the rest is
+M4 has not been implemented. Three parts were done ahead of it; the rest is
 open.
 
 - **Not implemented:**
@@ -627,10 +630,11 @@ open.
     Cell Query's image columns paused during Play (D14). Play already stops
     for a screenshot (M2), and Cell Query's image columns are keyed by the
     time point (M1);
-  - task K: the docs pass over [Docs To Update](#docs-to-update);
   - task L: the SpatialData fixture with a `t` axis and its generator, the
     Playwright end-to-end test, the axe test with the control shown, and the
     nightly `@live` test that plays five time points.
+- **Docs** (task K): the pages in [Docs To Update](#docs-to-update)
+  describe time points, Play and labels at a plane, written with M1 to M3.
 - **Gallery examples** (part of task L): `examples/idr/idr0052-mitosis.json`
   and `examples/idr/idr0051-tailbud.json`; see [Data](#data).
 - **3D at a time point** (part of task J, D11):

@@ -71,13 +71,18 @@ no longer breaks loading, and so a dataset can say how it should be shown.
       chosen kind and a Zarr group whatever its root says. A load that fails
       with a chosen reader says so, and how to go back to detection. See
       [Choosing A Reader](../../user-guide.md#choosing-a-reader).
+- [x] `defaults.channelSettings` gives image channels a colour and a
+      contrast window, by channel name or ID; a collection's
+      `collection.json` takes it too, and a link keeps only the colours
+      changed from it (`channelColors=`; #498, 2026-11-27). See
+      [the manifest reference](../../dataset-manifest.md).
 
 ## Known Gaps
 
 - [ ] Files cannot be declared absent, so optional standard names are still
       probed.
 - [ ] Not configurable yet: H5AD coordinate key, annotation set to select,
-      channel colours and contrast, initial camera.
+      initial camera. (Channel colours and contrast are, since #498.)
 - [x] No E2E test; the hosted fixtures are folders without manifests. Found
       closed on 2026-11-16: the smoke test that opens a gallery example
       answers its manifest with one naming the tiny H5AD fixture

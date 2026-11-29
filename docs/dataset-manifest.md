@@ -603,8 +603,8 @@ the parser accept the same fields and values.
 
 - There is no way to declare a file absent. Optional files the manifest does
   not name are still probed at their standard names.
-- The H5AD coordinate key, the annotation set to select, channel colours and
-  contrast windows, and the initial camera cannot be set yet.
+- The H5AD coordinate key, the annotation set to select and the initial
+  camera cannot be set yet.
 - Image type comes from the path: an OME-Zarr image needs `.zarr` in its own
   name or in the name of the store it sits in (`sample.zarr/images/he`), or
   is a zipped store ending in `.zip`.

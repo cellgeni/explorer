@@ -854,7 +854,7 @@ message naming the entry.
   hidden, with the dataset's own colours.
 - Previews are listed in the collection's order; they cannot be sorted by
   expression yet.
-- A collection cannot be opened from `Load Dataset`. Its card in the start
-  screen's examples is a `collection=` link, which reloads the viewer
-  rather than opening it in place.
+- A collection does not open in place. Given to `Load Dataset`, or picked
+  from the start screen's examples, it reloads the viewer as a
+  `collection=` link.
 - Labels need an image to be placed on.

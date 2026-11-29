@@ -24,6 +24,12 @@ which; wording the code no longer matched was corrected, and gaps that only
 the phase files listed were added to their items. One item was added: the
 review's single-key shortcut lead, as decided on 2026-11-24.
 
+On 2026-11-29 every item was checked again, against the code at `40e30637`.
+Two had closed: the restored audit level and the single-key shortcut switch,
+now under their files' closed items. Parts of six had closed without a note;
+their notes now say which, and numbers and wording the code no longer
+matched were corrected.
+
 This page lists open work only. When an item closes, it moves under Closed Open
 Items in the phase or track file it belongs to. The items closed before the
 plan was split (2026-11-13) moved there then.
@@ -36,7 +42,9 @@ Sequencing:
       rendering cost, without behaviour changes. Planned 2026-11-25 as 22
       tasks in six milestones
       ([Plan](phases/optimization-pass.md#plan-2026-11-25)), which lists the
-      items on this page that each task takes.
+      items on this page that each task takes. All 22 (O1 to O22) were
+      built by 2026-11-27, in #433 to #489; the memory ceiling O20 proposed
+      (under Original-brief items) waits for a decision.
 
 Other gaps found in the review:
 
@@ -46,11 +54,15 @@ Other gaps found in the review:
       mappings, which have workers of their own
       ([Visium HD Tables Read In A Worker](phases/optimization-pass.md#visium-hd-tables-read-in-a-worker-2026-11-27)),
       and the fetching and assembly in zarrita reads. The
-      AnnData table code also runs there, for both H5AD backends. Since O15
-      (2026-11-27) its passes are cheaper: on the 598,222-cell 460-plex zip a
-      load spends 0.33–0.38 s on making the cell IDs unique, counting string
-      columns' values and number columns, against 1.3 s, and the CSR scan for
-      a gene 0.22–0.26 s, against 0.69–0.70 s
+      AnnData table code also runs there, for both H5AD backends, except a
+      CSR `.h5ad`'s gene scan, which runs in the H5 worker since O17
+      (2026-11-27,
+      [A CSR Matrix Kept In The H5 Worker](phases/optimization-pass.md#a-csr-matrix-kept-in-the-h5-worker-2026-11-27)).
+      Since O15 (2026-11-27) its passes are cheaper: on the 598,222-cell
+      460-plex zip, whose table is AnnData Zarr, a load spends 0.33–0.38 s
+      on making the cell IDs unique, counting string columns' values and
+      number columns, against 1.3 s, and the CSR scan for a gene
+      0.22–0.26 s, against 0.69–0.70 s
       ([AnnData Tables Read In Place](phases/optimization-pass.md#anndata-tables-read-in-place-2026-11-27)).
       The moves so far, with their measurements, are under
       [Worker Moves](phases/optimization-pass.md#worker-moves-2026-11-13).
@@ -60,31 +72,20 @@ Other gaps found in the review:
       (2026-11-27) a worker parses them
       ([CSV Files Parsed In A Worker](phases/optimization-pass.md#csv-files-parsed-in-a-worker-2026-11-27)).
 - [ ] Dataset manifest: declare files absent; set the H5AD coordinate key,
-      annotation set, channel colours and contrast, and initial camera (see
-      [Phase 11](phases/11-dataset-manifest.md)).
+      annotation set and initial camera (see
+      [Phase 11](phases/11-dataset-manifest.md)). Channel colours and
+      contrast can be set since #498 (2026-11-27).
 
 Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run (2026-11-12):
 
 - [ ] A raised toast can cover an open card: at 1024 px with the layer panel
       open the canvas is 664 px wide and the card stack 360 px, so no position
       clears the card, the legend and the minimap at once: `ShellLayout`
-      raises a toast clear of the legend and the minimap only. Found
+      raised a toast clear of the legend and the minimap only. Found
       2026-11-12. Partly done: under 860 px toasts rise above a docked card's
       sheet (#408, 2026-11-24); from 2026-11-28, where a toast is raised over
       the canvas the card stack stops above it (it scrolls, down to 240 px),
       by a unit test only, not checked in a browser.
-
-Decided after the
-[code review](phases/feature-fix-pass.md#code-review-2026-11-19-to-2026-11-24)
-(2026-11-24):
-
-- [x] A Settings switch that turns the single-key shortcuts off (the tool
-      letters, `F`, `\` and `?`), on by default and remembered in the
-      browser (2026-11-28: Settings › `Single-key shortcuts`, kept through
-      `Clear Saved Data`). They work anywhere but in a text field and cannot be turned
-      off, remapped or limited to the focused view, as WCAG 2.1.4 asks; 10x
-      Explorer's shortcuts work the same way. The review left this as a lead for a
-      decision.
 
 Added 2026-11-26:
 
@@ -101,18 +102,21 @@ Added 2026-11-26:
 
 Features:
 
-- [ ] A `Z plane` control for custom image layers (OME-TIFF and OME-Zarr
-      dataset images have one, and OME-Zarr a `Time point` control since
-      Phase 28 M1, 2026-11-25). The 3D view does not show OME-TIFF z-stacks
-      or custom layers, nor cells and transcripts in 3D, does not know the
-      GPU's real 3D texture limit, and is not kept in the link (see
-      [Phase 9](phases/09-ome-zarr.md)). Time points, Play and labels that
+- [ ] A `Z plane` control for custom image layers (OME-TIFF, OME-Zarr and
+      ND2 dataset images have one, and OME-Zarr and ND2 a `Time point`
+      control, OME-Zarr's since Phase 28 M1, 2026-11-25). The 3D view does
+      not show OME-TIFF z-stacks or custom layers, nor cells and transcripts
+      with the volume, does not know the GPU's real 3D texture limit, and
+      does not keep its camera in the link (see
+      [Phase 9](phases/09-ome-zarr.md)). The link keeps the view itself
+      (`imageView=3d`), and cells placed in 3D have a 3D view of their own
+      (`cellView=3d`, Phase 24). Time points, Play and labels that
       follow the image's plane are in [Phase 28](phases/28-time-points.md)
       (PR 431, 2026-11-25). Its M4 has not been implemented: the screenshot
-      PNG's time point, Cell Query paused during Play, the docs pass, the
-      SpatialData `t` fixture, end-to-end, axe and nightly live tests
+      PNG's time point, Cell Query paused during Play, the SpatialData `t`
+      fixture, end-to-end, axe and nightly live tests
       ([M4 Status](phases/28-time-points.md#m4-status-2026-11-25)). Only the
-      3D view at a time point and two gallery examples were built.
+      3D view at a time point, the docs and two gallery examples were done.
 - [ ] H5AD: `/layers/*` and `/raw/X` as a source for the main view's gene
       colours, Plots and previews, and richer schema diagnostics. Only the
       Python console reads them, with `cells.gene(…, layer=…)` (Phase 29);
@@ -160,11 +164,13 @@ Features:
       waits for the region shapes; it could open at 1 µm per unit and be
       rescaled. The cells wait for the region shapes even when
       `obsm/spatial` could place them.
-- [ ] Collections: open them from `Load Dataset` (the start-screen gallery
-      lists them since 2026-11-19, as a `collection=` link that reloads the
-      viewer), previews by metadata and sorted by expression, class colours
-      in links, an embedding beside the view, `labels` without an `image`,
-      and the transformations of an image group inside a SpatialData store.
+- [ ] Collections: open them in place (a start-screen gallery card since
+      2026-11-19, and a collection given to `Load Dataset` since #482,
+      2026-11-27, reload the viewer as a `collection=` link), previews
+      sorted by expression (they colour by a metadata track since #438,
+      2026-11-25), class colours in links, an embedding beside the view,
+      `labels` without an `image`, and the transformations of an image group
+      inside a SpatialData store.
       Side-by-side panels show cells, their image and cell boundaries only
       (no nucleus boundaries, transcripts or tools, and no control for a z
       plane, time point or position, none of them in the link); a Visium HD
@@ -175,8 +181,10 @@ Features:
       transcripts), placed by depth only (no per-section transform or
       SpatialData transformations), not measured on large stacks, no section
       range or click to open, camera not in the link, and no E2E test of what
-      it draws, since smoke tests open the stack, the 3D cell view and a
-      table split into sections only to check WebGL contexts and axe (see
+      it draws: smoke tests open the stack, the 3D cell view and a table
+      split into sections to check WebGL contexts and axe, and compare a
+      screenshot of the stack with the screen (#501), which a blank stack
+      would pass too (see
       [Phase 24](phases/24-section-stack.md#known-gaps)). The 3D view of one
       dataset's cells takes z only from a third obsm `spatial` column (see the
       [follow-up](phases/24-section-stack.md#follow-up-2026-11-20-cells-placed-in-3d-in-one-dataset)).
@@ -205,7 +213,8 @@ Features:
       (`parquetFileOf` in `storeStructureModel.ts`).
 - [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
       per listed file (each file opens on its own now). Also: Zenodo's
-      `/api/records/…/content` URLs are not detected (see
+      `/api/records/…/content` URLs are detected for ND2 only (#503), not
+      for SVS, TIFF or NDPI (see
       [Phase 16](phases/16-svs.md#known-gaps)).
 - [ ] NDPI: files over 4 GB (64-bit offsets; test files and what support
       needs in [Phase 19](phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb)),
@@ -249,27 +258,33 @@ Testing:
       coverage job failed on #409 and #411, and the required job on #412 and
       #420, from a flaky `MorphologyCanvas` tile-retry test (added in #405,
       fixed in #426: an early timer now waits for the cache's retry time)
-      and `App.test.tsx` timeouts.
+      and `App.test.tsx` timeouts. Since then it has not failed: it passed in
+      all 156 completed CI runs from 2026-11-25 to 2026-11-29.
 - [ ] E2E for SpatialData, OME-Zarr, and image-only sources. Partly done: the
       nightly examples test loads an OME-Zarr, a QPTIFF, and a SpatialData
       store (Zarr v2 with circle shapes). Smoke tests load a Zarr v3
       SpatialData store with an image, circles and a sharded table (#197), an
       OME-Zarr z-stack in the 3D view (#203), and OME-TIFF images and a plain
-      TIFF with a label mask (#193, #205, #234, #255); a live test loads a
-      zipped SpatialData store (STHELAR, #162). Icechunk and
-      labels-annotated SpatialData stores are tested by hand.
-- [ ] E2E for features that shipped without it: `compare=` and the
-      collection grid, Browse Store and Browse File, SVS, NDPI, GeoJSON
-      import and export, and load errors. Every test runs in desktop
-      Chromium. The axe walk does not reach side-by-side panels or the
-      structure drawer. The Xenium, Visium HD and STHELAR live tests and the
+      TIFF with a label mask (#193, #205, #234, #255), AnnData from an
+      Icechunk repository (2026-11-10) and a 2D OME-Zarr image beside itself
+      (#490); a live test loads a zipped SpatialData store (STHELAR, #162).
+      Icechunk images and SpatialData stores have Vitest integration tests
+      only, and labels-annotated SpatialData stores are tested by hand.
+- [ ] E2E for features that shipped without it: the collection grid,
+      Browse Store and Browse File, SVS, NDPI, GeoJSON import and export,
+      and load errors. The axe walk does not reach the structure drawer. The
+      Xenium, Visium HD and STHELAR live tests and the
       nightly examples fail rather than skip when their storage is down.
       Details in [Testing And CI](engineering.md#open). Found 2026-11-16.
       Partly done: smoke tests open collections (the bar, previews, Expand,
       side by side and Stack in 3D) and a plain TIFF (#193, #203, #206, #218,
       #235, #407); smoke tests run at 390 × 844, 320 × 640, 844 × 390 and
-      320 × 180 as well as the desktop size (#206, #234, #406, #407); and the
-      axe walk reaches the collection bar and the 3D views (#206, #235).
+      320 × 180 as well as the desktop size (#206, #234, #406, #407); the
+      axe walk reaches the collection bar and the 3D views (#206, #235) and
+      the side-by-side panels (#490); smoke tests open `compare=` links on
+      local OME-Zarr fixtures (#490, #500); and 18 `@cross-browser` flows run
+      in Firefox and WebKit too, in a CI job that is not required (R5,
+      2026-11-28).
 - [ ] Unit coverage gaps in rendering and workers: `gridBinLayer.ts`, the
       chunk cache in `zarrDecode.worker.ts`, `visiumHdOverview.ts`,
       `omeZarrPixels.ts`, and S3 listing pagination in `zarrFolderLister.ts`
@@ -285,12 +300,6 @@ Testing:
       previews. Without a URL, CI could upload each PR's build as an
       artifact.
 - [ ] The golden fixture bundle (a committed, Xenium-shaped one).
-- [ ] Restore `--audit-level=high` for the dev tools' audit in `audit.yml`
-      once `picomatch` fixes
-      [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
-      (high, ReDoS, every release up to 4.0.7, which was still the latest on
-      2026-11-24). Since 2026-11-17 it fails only on critical advisories (see
-      [Testing And CI](engineering.md#open)).
 
 ## Known Gaps From The Phase Files
 
@@ -304,8 +313,8 @@ to it.
       feature's `id` is kept as its object ID and exported again (#288,
       2026-11-22).
 - [ ] QPTIFF: the stripped smallest pyramid level is not shown, and a QPTIFF
-      cannot be placed over Xenium
-      ([Phase 13](phases/13-qptiff.md#known-gaps)).
+      added over Xenium as a custom image layer is placed by its pixel size
+      only, not registered ([Phase 13](phases/13-qptiff.md#known-gaps)).
 - [ ] Standard Visium: `spaceranger aggr` output is not detected, the
       full-resolution microscope image is not shown, and k-means clusterings
       and `spatial_enrichment.csv` are not read
@@ -341,30 +350,23 @@ dev tool advisories are closed; see
 
 Correctness and robustness:
 
-- [ ] Optional reads treat any failure as "absent", although a zip's central
-      directory lists every entry, so S3's 403 for missing keys does not
-      apply. A failed read of a transcript zip's density metadata leaves
-      the dataset with no density until reload (`loadDensityGeneMetadata` in
-      `transcriptZarr.ts`, cached with the store's metadata); a tile whose
-      `valid` array fails to open counts every transcript as valid
-      (`openOptionalZarrArray`); Atera's nucleus polygon grid and
-      segmentation method turn any failure into "absent" too
-      (`ateraDataset.ts`). Catching only zarrita's `NotFoundError`, as
-      `ateraDataset.ts` already does for feature types, would keep transient
-      failures visible. Partly done: the transcript density metadata and a
-      tile's optional arrays (#336, 2026-11-22) and Atera's nucleus polygon
-      grid (#297, 2026-11-22) count only a missing node as absent, and are
-      read again after any other failure. Atera's segmentation method
-      (`polygon_sets/1/method`) still turns any failure into "absent", and a
-      failed read of its cell details (`cellDetails()`) is noted in the
-      activity log but then treated as absent for the session.
+- [ ] Two optional Atera reads treat any failure as "absent", although a
+      zip's central directory lists every entry, so S3's 403 for missing
+      keys does not apply: the segmentation method (`polygon_sets/1/method`
+      in `ateraDataset.ts`), and the cell details (`cellDetails()`), whose
+      failed read is noted in the activity log but then treated as absent
+      for the session. Catching only zarrita's `NotFoundError` would keep
+      transient failures visible, as it does for Atera's feature types and,
+      since 2026-11-22, for its nucleus polygon grid (#297), the transcript
+      density metadata and a tile's optional arrays (#336), which are read
+      again after any other failure.
 
 Code structure:
 
 - [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is one async function of
-      about 1,480 lines (1,350 on 2026-11-16) with a branch per platform.
-      `h5adDataset.ts` (5,470 lines, from 4,229), `tiff/loader.ts` (3,395),
-      `datasetFactory.ts` (2,350) and `datasetDiagnostics.ts` (2,320) each
+      about 1,600 lines (1,350 on 2026-11-16) with a branch per platform.
+      `h5adDataset.ts` (6,590 lines, from 4,229), `tiff/loader.ts` (3,520),
+      `datasetFactory.ts` (2,630) and `datasetDiagnostics.ts` (2,320) each
       hold parts that could stand alone: matrix reading, the NDPI, QPTIFF
       and SVS pyramids, detection, and the SpatialData and Visium HD
       runners.
@@ -420,7 +422,8 @@ at `e79cfade` fixed most of what it found; these stay open.
       checks"), with or without the CSP (2026-11-29); its codecs then
       decode on the main thread (`workerZarrCodecs.ts`).
 - [ ] Firefox crashes in WebGL on macOS in 9 of the 34 smoke tests (also
-      with software WebGL). On CI's Linux runner it does not crash; CI's
+      with software WebGL). On CI's Linux runner it does not crash (the job
+      has passed on every run since 2026-11-29 01:45 UTC); CI's
       cross-browser job stays not required until it has passed there for a
       while.
 

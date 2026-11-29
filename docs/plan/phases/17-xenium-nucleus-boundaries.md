@@ -119,8 +119,9 @@ hyparquet:
 
 ## Known Gaps
 
-- [ ] With both outline types on and cold, the nuclei are drawn about 6 s
-      after the cells on the demo, because one DuckDB instance runs both
+- [ ] With both outline types on and cold, the nuclei are drawn about 7 s
+      after the cells on the demo (6 s when found), because one DuckDB
+      instance runs both
       queries in turn. A second instance for nuclei would run them side by
       side, at the cost of another DuckDB worker and file cache. Tried in
       the optimization pass's O12 (2026-11-26) and not adopted: the cells

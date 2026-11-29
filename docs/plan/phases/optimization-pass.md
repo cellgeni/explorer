@@ -2,7 +2,8 @@
 
 - [ ] Tune interaction performance, memory pressure, fetch/decode concurrency,
       and rendering cost without changing product behaviour. Planned
-      2026-11-25: [Plan](#plan-2026-11-25).
+      2026-11-25: [Plan](#plan-2026-11-25). All 22 tasks were built by
+      2026-11-27; the memory ceiling O20 proposed waits for a decision.
 
 Work recorded so far: vendor chunk groups (React, deck.gl, DuckDB-WASM, spatial
 I/O, codecs) cut the entry chunk from about 1.26 MB to about 427 kB; heavy

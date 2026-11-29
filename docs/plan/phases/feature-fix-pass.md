@@ -89,3 +89,15 @@ transcript and bin cards or the Transcripts section; no screen reader was
 used; and only Chromium was run. Each pass also listed
 leads, suspicions with no trigger shown; only the single-key shortcut lead
 became an [open item](../open-items.md).
+
+### Closed Open Items
+
+- [x] A Settings switch that turns the single-key shortcuts off (the tool
+      letters, `F`, `\` and `?`), on by default and remembered in the
+      browser: Settings › `Single-key shortcuts`, kept through
+      `Clear Saved Data` (`70e86f05`, 2026-11-28; C6 in the
+      [review and hardening pass](review-hardening-pass.md)). They had
+      worked anywhere but in a text field and could not be turned off,
+      remapped or limited to the focused view, as WCAG 2.1.4 asks; 10x
+      Explorer's work the same way. The review left this as a lead, decided
+      on 2026-11-24.

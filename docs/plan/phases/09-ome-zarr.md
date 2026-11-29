@@ -43,8 +43,10 @@ Known gaps:
       2026-11-25 `Time point` and `Play time points` choose and play time
       points ([Phase 28](28-time-points.md), PR 431).
 - [ ] The 3D view: OME-TIFF z-stacks and custom layers, cells and transcripts
-      in 3D, the GPU's real 3D texture limit, and keeping the view in the
-      share link.
+      drawn with the volume, the GPU's real 3D texture limit, and its camera
+      in the share link. The link keeps the view itself as `imageView=3d`
+      (2026-11-18), and cells placed in 3D have a 3D view of their own,
+      `cellView=3d` (Phase 24, 2026-11-20).
 - [ ] Custom image layers (OME-TIFF and OME-Zarr) have no `Z plane`
       control.
 - [x] No IndexedDB caching of OME-Zarr chunks. Closed by the optimization
