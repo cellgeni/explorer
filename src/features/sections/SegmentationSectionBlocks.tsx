@@ -56,6 +56,7 @@ function SegmentationImportForm({
 }) {
   const urlInputId = useId()
   const fileInputId = useId()
+  const folderInputId = useId()
   const [url, setUrl] = useState('')
   const [format, setFormat] = useState<SegmentationFormat | ''>('')
   const [coordinates, setCoordinates] = useState<SegmentationCoordinates>('pixels')
@@ -153,10 +154,37 @@ function SegmentationImportForm({
               }}
             />
           </span>
+          <span className="file-action">
+            <label
+              className="secondary-file-action"
+              htmlFor={folderInputId}
+              title="Open an OME-Zarr label image's folder"
+            >
+              Open Folder
+            </label>
+            <input
+              id={folderInputId}
+              className="visually-hidden-file"
+              type="file"
+              // A folder picker in every browser; React has no prop for it.
+              {...{ webkitdirectory: '' }}
+              disabled={loading}
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? [])
+                event.currentTarget.value = ''
+
+                if (files.length > 0) {
+                  setInputError(segmentation.onLoadFolder(files))
+                }
+              }}
+            />
+          </span>
         </div>
         <small className="segmentation-hint">
           A label mask (TIFF or OME-Zarr, 0 is background) or polygons (GeoJSON, WKT or
-          CSV with a WKT column, Parquet). Outlines only, without a cell table.
+          CSV with a WKT column, Parquet). Outlines only, without a cell table; GeoJSON
+          classes are drawn in their colours. Open Folder reads an OME-Zarr label image
+          from disk.
         </small>
       </form>
       {loading ? (

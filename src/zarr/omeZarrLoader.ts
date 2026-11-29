@@ -386,15 +386,18 @@ async function openZippedImageStore(
 // The multiscale group of an OME-Zarr store, the first series of a
 // bioformats2raw store, for readers other than the image loader such as label
 // tracing. `path` is the group's path in `store`, '' at its root.
+// With `store`, from that store (a picked folder) in place of `url`'s.
 export async function openOmeZarrMultiscaleGroup(
   url: string,
-  options: Pick<OpenOmeZarrImageOptions, 'fetcher' | 'signal'> = {},
+  options: Pick<OpenOmeZarrImageOptions, 'fetcher' | 'signal'> & {
+    readonly store?: zarr.AsyncReadable
+  } = {},
 ): Promise<{
   readonly store: zarr.AsyncReadable
   readonly path: string
   readonly attrs: Readonly<Record<string, unknown>>
 }> {
-  const store = await openImageStore(omeZarrImageRootUrl(url), options)
+  const store = options.store ?? (await openImageStore(omeZarrImageRootUrl(url), options))
   const rootGroup = await zarr.open(zarr.root(store), {
     kind: 'group',
     ...(options.signal === undefined ? {} : { signal: options.signal }),

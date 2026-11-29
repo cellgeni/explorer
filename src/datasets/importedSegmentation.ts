@@ -102,6 +102,10 @@ export async function openImportedSegmentation(
     return openLabelSegmentation(source, placement, options)
   }
 
+  if (source.folder !== undefined) {
+    throw new Error('Only an OME-Zarr label image is opened as a folder.')
+  }
+
   const readVector =
     options.readVector ??
     (await import('./vectorSegmentationWorker')).readVectorSegmentationInWorker
@@ -133,6 +137,10 @@ async function openLabelSegmentation(
   let reader: LabelOutlines
 
   if (source.format === 'label-tiff') {
+    if (source.folder !== undefined) {
+      throw new Error('A label TIFF is opened as a file, not a folder.')
+    }
+
     const { openTiffLabelLoader, tiffLabelOutlineReader } = await import('./tiffLabels')
     const loader = await openTiffLabelLoader(tiffLabelUrl(source), {
       ...signalOptions,
@@ -146,12 +154,18 @@ async function openLabelSegmentation(
     )
   } else {
     if (source.file !== undefined) {
-      throw new Error('A Zarr label image is opened from its URL, not as a file.')
+      throw new Error(
+        'A Zarr label image is opened from its URL or as a folder, not as a file.',
+      )
     }
 
     const { openOmeZarrLabels, SpatialDataLabelsReader } =
       await import('./spatialDataLabels')
-    const opened = await openOmeZarrLabels(source.url, signalOptions)
+    const { localFolderStore } = await import('../zarr/localFolderStore')
+    const opened = await openOmeZarrLabels(source.url, {
+      ...signalOptions,
+      ...(source.folder === undefined ? {} : { store: localFolderStore(source.folder) }),
+    })
     const base = opened.levels[0]
 
     if (base === undefined) {

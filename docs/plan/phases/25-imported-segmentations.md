@@ -88,5 +88,9 @@ CSV, 226 MB).
       with their counts; the outline colour is for outlines without a class.
 - [ ] Cellpose's stripped masks decode whole rows across the slide for each
       view; the docs recommend a tiled pyramid.
-- [ ] A Zarr label image cannot be picked as a local folder.
+- [x] A Zarr label image picked as a local folder (2026-11-29):
+      `Open Folder` (an `<input webkitdirectory>`, in every browser) gives
+      the folder's files, read as zarrita asks for them by `localFolderStore`
+      (`src/zarr/localFolderStore.ts`), whole or by range. The folder must be
+      the label image's own, holding `.zattrs` or `zarr.json`.
 - [ ] Other platforms (a Xenium re-segmentation, say) cannot import one.

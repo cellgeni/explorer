@@ -251,7 +251,25 @@ describe('openImportedSegmentation', () => {
         },
         PLACEMENT,
       ),
-    ).rejects.toThrow('opened from its URL')
+    ).rejects.toThrow('opened from its URL or as a folder')
+  })
+
+  it('opens only an OME-Zarr label image as a folder', async () => {
+    const folder = { name: 'cells', files: new Map<string, File>() }
+
+    await expect(
+      openImportedSegmentation(
+        { url: 'cells', folder, format: 'label-tiff', coordinates: 'pixels' },
+        PLACEMENT,
+      ),
+    ).rejects.toThrow('opened as a file, not a folder')
+    await expect(
+      openImportedSegmentation(
+        { url: 'cells', folder, format: 'geojson', coordinates: 'pixels' },
+        PLACEMENT,
+        { readVector: readVectorSegmentation },
+      ),
+    ).rejects.toThrow('Only an OME-Zarr label image is opened as a folder')
   })
 
   it('draws each GeoJSON class in its colour, or a palette colour, and counts it', async () => {

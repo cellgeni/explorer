@@ -579,12 +579,13 @@ a segmentation imported onto the image and drawn as outlines, without a cell
 table. See [Imported Segmentations](./image-only-and-geojson.md#imported-segmentations).
 With none imported, the section is the import form:
 
-| Control                     | Type                                                                     | Default       | Notes                                                                           |
-| --------------------------- | ------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------- |
-| `Segmentation URL` + `Load` | URL form                                                                 |               | An http(s) URL                                                                  |
-| `Format`                    | Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT, Parquet | From the name | Needed when the name has no recognised extension                                |
-| `Coordinates`               | Select: Image pixels, Micrometres                                        | Image pixels  | Polygon formats; disabled for a label format, which is placed over the image    |
-| `Open File`                 | File picker                                                              |               | A local file, read in place; not kept in the link. An OME-Zarr mask needs a URL |
+| Control                     | Type                                                                     | Default       | Notes                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `Segmentation URL` + `Load` | URL form                                                                 |               | An http(s) URL                                                                                                |
+| `Format`                    | Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT, Parquet | From the name | Needed when the name has no recognised extension                                                              |
+| `Coordinates`               | Select: Image pixels, Micrometres                                        | Image pixels  | Polygon formats; disabled for a label format, which is placed over the image                                  |
+| `Open File`                 | File picker                                                              |               | A local file, read in place; not kept in the link. An OME-Zarr mask is opened as a folder                     |
+| `Open Folder`               | Folder picker                                                            |               | An OME-Zarr label image's own folder (with its `.zattrs` or `zarr.json`), read in place; not kept in the link |
 
 While a file is read the form shows how many outlines it has so far; a file
 that cannot be read shows why under the form. Once imported, the section
