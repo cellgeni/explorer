@@ -1,5 +1,8 @@
 import { micrometers, type BBox } from '../../data/coords'
-import { estimateTranscriptZarrViewportCount } from '../../data/transcriptZarr'
+import {
+  estimateTranscriptZarrViewportCount,
+  transcriptZarrPassShare,
+} from '../../data/transcriptZarr'
 import type {
   TranscriptAggregateBin,
   TranscriptAggregateResult,
@@ -554,13 +557,16 @@ export function normalizeTranscriptPointSize(value: number): number {
 
 // The transcripts in view, which Auto and the point budget compare with the
 // budget. With transcripts.zarr.zip grid counts, read in the capability check,
-// it counts every transcript in the level-0 tiles in view, which is what a
-// Xenium exact read scans. Without them, and until the check ends, it sums the
+// it counts the transcripts in the level-0 tiles in view, which is what a
+// Xenium exact read scans, times the share of them `Min QV` and `Gene-only
+// calls` keep once exact reads have scanned enough tiles to say (every one
+// until then). Without them, and until the check ends, it sums the
 // transcript counts of the cells in view (cells.parquet on Xenium).
 export function estimateVisibleTranscripts<ErrorType extends TranscriptLoadErrorSummary>(
   capabilityState: TranscriptCapabilityState<ErrorType>,
   cells: readonly OverviewCellDatum[],
   bbox: BBox,
+  filters: { readonly minQv: number; readonly geneOnly: boolean },
 ): number {
   const gridCounts =
     capabilityState.status === 'ready'
@@ -569,7 +575,11 @@ export function estimateVisibleTranscripts<ErrorType extends TranscriptLoadError
 
   return gridCounts === undefined
     ? estimateVisibleTranscriptsFromCells(cells, bbox)
-    : estimateTranscriptZarrViewportCount(gridCounts, bbox)
+    : estimateTranscriptZarrViewportCount(
+        gridCounts,
+        bbox,
+        transcriptZarrPassShare(gridCounts, filters) ?? 1,
+      )
 }
 
 export function estimateVisibleTranscriptsFromCells(

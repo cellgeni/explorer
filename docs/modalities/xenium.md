@@ -140,6 +140,12 @@ way. `cells.parquet` centroids are DOUBLE and are compared as they are.
 
 ### Nucleus Boundaries
 
+The Cells section offers `Nucleus boundaries` only when the file is there:
+`meta()` sends one `HEAD` for it beside its extent query, and leaves the
+nucleus segmentation out when the folder's listing omits the file or the
+host answers 404 or 403 (S3's answer for a missing key). Any other answer, or
+none, keeps it, and drawing it names the failure.
+
 `Nucleus boundaries` reads `nucleus_boundaries.parquet` under the same load
 rule, bbox, and vertex margin as cell outlines, through
 `XeniumDataset.segmentationElements('nucleus', bbox)` and
@@ -261,7 +267,11 @@ section is open (`loadDatasetTranscriptCapabilities`,
 `transcripts.zarr.zip` metadata, the visible transcript estimate sums the
 level-0 tile counts (`grid_number_objects`) in the viewport, weighting edge
 tiles by the share of their area in view (`estimateTranscriptZarrViewportCount`).
-It counts every transcript, whatever `Min QV` and `Gene-only calls` say.
+Each exact read also tallies the rows of the whole tiles it scans by QV and
+whether they call a gene (`transcriptZarrPassShare`). Once 10,000 rows are
+tallied, the estimate is scaled by the share that `Min QV` and `Gene-only
+calls` keep; before that it counts every transcript. Within a tile it still
+assumes even density.
 Without a Zarr, or before its metadata loads, it is the sum of overview
 `transcript_counts` in the viewport. `planTranscriptLod` then chooses density
 or exact points.

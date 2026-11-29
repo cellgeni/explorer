@@ -38,7 +38,7 @@ export interface SvsIfdSummary {
 }
 
 export function isSvsUrl(url: string): boolean {
-  return /\.svs(?:$|[?#])/i.test(url)
+  return /\.svs(?:\/content)?(?:$|[?#])/i.test(url)
 }
 
 export function isSvsDescription(description: string | undefined): boolean {

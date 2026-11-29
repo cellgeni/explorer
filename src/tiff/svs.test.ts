@@ -26,6 +26,12 @@ describe('SVS detection', () => {
   it('recognizes SVS file names', () => {
     expect(isSvsUrl('https://example.test/slides/CMU-1.svs')).toBe(true)
     expect(isSvsUrl('https://example.test/slides/CMU-1.SVS?token=1')).toBe(true)
+    expect(isSvsUrl('https://zenodo.org/api/records/1/files/CMU-1.svs/content')).toBe(
+      true,
+    )
+    expect(isSvsUrl('https://zenodo.org/api/records/1/files/CMU-1.svs/contents')).toBe(
+      false,
+    )
     expect(isSvsUrl('https://example.test/slides/CMU-1.svs.json')).toBe(false)
     expect(isSvsUrl('https://example.test/slides/CMU-1.tif')).toBe(false)
   })

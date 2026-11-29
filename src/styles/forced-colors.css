@@ -15,6 +15,7 @@
   .viewer-legend-swatch,
   .viewer-legend-gradient,
   .annotation-color-swatch,
+  .segmentation-class-swatch,
   .annotation-size-bar,
   .plots-heatmap-swatch,
   .plots-heatmap-bar,
@@ -27,7 +28,8 @@
   }
 
   .viewer-legend-swatch,
-  .annotation-color-swatch {
+  .annotation-color-swatch,
+  .segmentation-class-swatch {
     border-color: CanvasText;
   }
 
