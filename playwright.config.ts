@@ -26,7 +26,13 @@ export default defineConfig({
     // `--project chromium`.
     {
       name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
+      use: {
+        ...devices['Desktop Firefox'],
+        // Firefox blocks WebGL 2, which deck.gl needs, on a machine with no
+        // GPU such as a CI runner: the view and the screenshot drew
+        // nothing. This lets it use software GL (Mesa) instead.
+        launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+      },
       grep: /@cross-browser/,
     },
     {

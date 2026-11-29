@@ -121,6 +121,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps firefox webkit
+      # Software GL (llvmpipe) for Firefox's WebGL on this GPU-less runner.
+      - run: sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1
       - run: npx vite build
       - run: npx playwright test --project firefox --project webkit
       - uses: actions/upload-artifact@v7
