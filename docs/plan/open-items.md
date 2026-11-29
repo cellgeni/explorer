@@ -76,16 +76,10 @@ Other gaps found in the review:
       [Phase 11](phases/11-dataset-manifest.md)). Channel colours and
       contrast can be set since #498 (2026-11-27).
 
-Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run (2026-11-12):
-
-- [ ] A raised toast can cover an open card: at 1024 px with the layer panel
-      open the canvas is 664 px wide and the card stack 360 px, so no position
-      clears the card, the legend and the minimap at once: `ShellLayout`
-      raised a toast clear of the legend and the minimap only. Found
-      2026-11-12. Partly done: under 860 px toasts rise above a docked card's
-      sheet (#408, 2026-11-24); from 2026-11-28, where a toast is raised over
-      the canvas the card stack stops above it (it scrolls, down to 240 px),
-      by a unit test only, not checked in a browser.
+Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run
+(2026-11-12): all closed, the last (a raised toast over an open card) on
+2026-11-29; see
+[Phase 15](phases/15-interface-redesign.md#closed-open-items).
 
 Added 2026-11-26:
 
