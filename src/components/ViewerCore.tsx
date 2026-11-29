@@ -32,7 +32,7 @@ import { ViewerSelectionOverlay } from './ViewerSelectionOverlay'
 import { ViewerMinimap } from './ViewerMinimap'
 import { ViewerAxes } from './ViewerAxes'
 import { viewerAxesModel } from './viewerAxesModel'
-import { cloneLayers, useDeckDeviceLoss } from './useDeckDeviceLoss'
+import { cloneLayers, noWebgl2Notice, useDeckDeviceLoss } from './useDeckDeviceLoss'
 import { outlineGeometryForPixels, useOutlineDetail } from './useOutlineDetail'
 import {
   minimapDrawsImage,
@@ -2782,8 +2782,7 @@ const DEVICE_LOSS_NOTICES = {
     'Drawing was interrupted (the GPU was reset, or too many tabs are using it), so the view was drawn again.',
   stopped:
     'Drawing keeps being interrupted (the GPU was reset, or too many tabs are using it). Reload the page to draw the cells again.',
-  unavailable:
-    'The cells cannot be drawn: this browser gave the page no WebGL 2. Turn on hardware acceleration, or try another browser.',
+  unavailable: noWebgl2Notice('The cells'),
 } as const
 
 // What the active tool does, shown at the top of the canvas so it is clear a

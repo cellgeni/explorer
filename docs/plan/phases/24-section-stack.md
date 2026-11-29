@@ -52,7 +52,8 @@ Current behaviour is documented in
       the 3D view; any other dataset opens in 2D. The stacked sections are
       read as the side-by-side panels are, whether the bar shows them or not.
 - [x] `sectionView=3d` in the link; a link's stack opens once the collection
-      and its dataset are read. The camera is not kept.
+      and its dataset are read. The camera was not kept until 2026-11-29
+      (see [Known Gaps](#known-gaps)).
 - [x] `sectionOverlay` (`linkedSectionLayers.ts`), shared by the panels and
       the stack.
 
@@ -76,9 +77,23 @@ hovering names the section and the Aqp4 score.
       collection is not read, and images rotated by it are not shown.
 - [ ] Not measured on large stacks (millions of cells). Each section is one
       or two point layers, and picking renders the solid ones on hover.
-- [ ] No way to show a range of sections (to see inside the stack), or to
-      open a section by clicking it.
-- [ ] The 3D camera is not kept in the link.
+- [x] A range of sections, and a section opened by clicking it
+      (2026-11-29). `First section` and `Last section` hide the sections
+      outside them; the frame and camera stay the whole stack's, so the stack
+      does not move. **DECISION:** a click on a cell opens its section in
+      2D, centred on the cell at the main view's zoom (the open section is
+      only centred, through the linked-view channel), since opening it under
+      the stack, as the bar does, would show no change.
+- [x] The camera, `Depth` and range in the link (2026-11-29):
+      `sectionCamera=` (target x, y, z, zoom, rotation about x, orbit),
+      `sectionDepth=` (× the true spacing) and `sectionRange=` (the first and
+      last shown section's depths, so added sections do not shift it),
+      written 180 ms after the stack rests, as the panels' views are. The
+      link's values apply to the stack of its dataset's coordinate system.
+      App keeps the stack's last view while it is closed, so `Stack in 3D`
+      reopens it as it was. Checked on the LYNX liver collection: a reloaded
+      link reopened sections 3–7 at the same camera, and a click opened
+      section 08 centred on the cell.
 - [x] Every cell was drawn 10 µm across, so Visium spots were smaller than in
       the main view, as in the side-by-side panels. Since 2026-11-27 (`89d683e6`)
       each is a ball the size of its area (10 µm across without one).

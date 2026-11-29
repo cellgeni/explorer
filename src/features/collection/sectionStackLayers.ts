@@ -258,6 +258,24 @@ export function stackPick(
     : { section: target.section, kind: target.kind, index }
 }
 
+// A picked point's x and y in its dataset's coordinates, as its preview
+// holds them.
+export function stackPickPosition(
+  pick: StackPick,
+  section: StackSectionInput,
+): readonly [number, number] | null {
+  const positions =
+    pick.kind === 'cell'
+      ? section.cells.positions
+      : section.overlay?.kind === 'scores'
+        ? section.overlay.scores.positions
+        : undefined
+  const x = positions?.[pick.index * 2]
+  const y = positions?.[pick.index * 2 + 1]
+
+  return x === undefined || y === undefined ? null : [x, y]
+}
+
 // A picked point's own depth, for cells placed in 3D; null for cells in the
 // plane of their section.
 export function stackPickDepth(

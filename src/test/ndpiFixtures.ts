@@ -88,6 +88,8 @@ export interface NdpiFixtureOptions {
   readonly withoutMcuStarts?: readonly NdpiFixtureJpeg[]
   // Leaves out the smallest level, so the smallest has restart markers.
   readonly withoutLevel2?: boolean
+  // A level's JPEG stream as written, its McuStarts read from the original.
+  readonly levelStream?: (name: NdpiFixtureJpeg, stream: Uint8Array) => Uint8Array
 }
 
 // A NanoZoomer-style NDPI: three levels, each one JPEG strip, then the
@@ -124,7 +126,7 @@ export function ndpiFixtureFile(options: NdpiFixtureOptions = {}): Uint8Array {
       compression: 7,
       photometric: 6,
       value: () => 0,
-      tileBytes: () => [...stream],
+      tileBytes: () => [...(options.levelStream?.(name, stream) ?? stream)],
       extraTags: [
         ...tags.filter(([tag]) => !extra.some(([extraTag]) => extraTag === tag)),
         ...extra,

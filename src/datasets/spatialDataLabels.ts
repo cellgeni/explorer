@@ -857,18 +857,20 @@ function sameTraces(
 // A label image in its own OME-Zarr store (or the first series of a
 // bioformats2raw store), such as the segmentation WebAtlas publishes next to a
 // section's AnnData. Outlines come back in its level-0 pixels.
+// With `store`, read from that store (a picked folder) in place of `url`.
 export async function openOmeZarrLabels(
   url: string,
   options: {
     readonly signal?: AbortSignal
     readonly tracer?: SpatialDataLabelTracer
+    readonly store?: zarr.AsyncReadable
   } = {},
 ): Promise<SpatialDataLabelsReader> {
   const { openOmeZarrMultiscaleGroup } = await import('../zarr/omeZarrLoader')
-  const group = await openOmeZarrMultiscaleGroup(
-    url,
-    options.signal === undefined ? {} : { signal: options.signal },
-  )
+  const group = await openOmeZarrMultiscaleGroup(url, {
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.store === undefined ? {} : { store: options.store }),
+  })
 
   return SpatialDataLabelsReader.open(
     group.store,

@@ -1,5 +1,8 @@
 import type { FlatMorphologyCanvasImage } from '../../components/MorphologyCanvas'
-import { collectionChannelSettingsFor } from '../../data/datasetFiles'
+import {
+  collectionChannelSettingsFor,
+  xeniumMorphologyAbsent,
+} from '../../data/datasetFiles'
 import {
   morphologyImageFromPyramidLoader,
   type MorphologyImage,
@@ -127,6 +130,8 @@ export async function loadPanelImage(
   signal?.throwIfAborted()
 
   if (detection.platform === 'xenium') {
+    if (xeniumMorphologyAbsent(detection.baseUrl)) return null
+
     const image = await loaders.loadMorphologyImage(url, { ...signalOption, ...plane })
 
     return pyramid(

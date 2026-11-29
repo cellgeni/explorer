@@ -146,6 +146,9 @@ describe('parquet structure model', () => {
       '2024-01-02T00:00:00.000Z',
     )
     expect(formatStatValue(false)).toBe('false')
+    expect(formatStatValue(Uint8Array.of(1, 3, 0, 0, 0, 1, 0, 0, 0, 5))).toBe(
+      '10 bytes: 0x0103000000010000…',
+    )
     expect(compressionLabel(1_000, 3_000)).toBe('1 KB (3 KB uncompressed, 3×)')
     expect(compressionLabel(1_000, 1_050)).toBe('1 KB (1.05 KB uncompressed)')
     expect(compressionLabel(5_100, 52_800_000)).toBe(

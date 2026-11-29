@@ -189,8 +189,8 @@ Optional but supported Xenium files include:
   which save a few requests when opening them. XOA does not write them and
   they are not needed; see [TIFF tile-offset sidecars](./zchunkstore.md)
 
-Not read: `analysis/clustering/*` CSVs, `metrics_summary.csv`, and
-`cells.zarr.zip`.
+`metrics_summary.csv` is optional: the info drawer's Run metrics shows it.
+Not read: `analysis/clustering/*` CSVs and `cells.zarr.zip`.
 
 Expect Range validation for optional workflows too, including
 `transcripts.parquet`, `transcripts.zarr.zip`, `cell_feature_matrix.zarr.zip`,
@@ -531,12 +531,13 @@ Incomplete uploads: Zarr reads a missing chunk as the array fill value, so a
 partly uploaded store can load with empty columns. The app logs table chunks
 read that way, fails with `Store objects missing or unreadable` when a string
 array or a required array cannot be read, and skips optional `obs` columns
-whose chunks return `403`. `Diagnose Dataset` checks the first 2,000 table
-chunks, string arrays first (the first 200, read through the repository, for
-an Icechunk store), one chunk of the image and of each labels region in the view the app
-loads, and the `shapes.parquet` files drawn as cells or nuclei. In a zipped
-store it checks every table, image, and labels chunk against the zip's
-directory.
+whose chunks return `403`. `Diagnose Dataset` checks up to 2,000 table chunks:
+all of them in a smaller table; in a larger one each array's first and last,
+then string arrays, then the rest spread evenly (200, read through the
+repository, for an Icechunk store), one chunk of the image and of each labels
+region in the view the app loads, and the `shapes.parquet` files drawn as
+cells or nuclei. In a zipped store it checks every table, image, and labels
+chunk against the zip's directory.
 
 ## Host Your Own Image-Only Data
 

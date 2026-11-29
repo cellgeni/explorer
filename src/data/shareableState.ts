@@ -51,6 +51,12 @@ export interface ShareableState {
   // `3d` when the collection's serial sections are stacked in 3D:
   // `sectionView=`.
   readonly sectionView?: string
+  // The stack's camera (`sectionCamera=`: target x, y, z, zoom, rotation
+  // about x, orbit), Depth (`sectionDepth=`, × the true spacing) and the
+  // depths of the shallowest and deepest section shown (`sectionRange=`).
+  readonly sectionCamera?: string
+  readonly sectionDepth?: string
+  readonly sectionRange?: string
   readonly datasetUrl?: string
   // The reader chosen for the dataset in place of detection, such as `h5ad`:
   // `reader=`, written only with `dataset=`.
@@ -202,6 +208,9 @@ export function parseShareableState(hash: string): ShareableState {
     .getAll('compareBoundaries')
     .map((value) => value.trim() === '1')
   const sectionView = readString(params, 'sectionView')
+  const sectionCamera = readString(params, 'sectionCamera')
+  const sectionDepth = readString(params, 'sectionDepth')
+  const sectionRange = readString(params, 'sectionRange')
   const datasetUrl = readAddress(params, 'dataset')
   const datasetReader = readString(params, 'reader')
   const annotationUrl = readAddress(params, 'annotationUrl')
@@ -321,6 +330,18 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (sectionView !== undefined) {
     state.sectionView = sectionView
+  }
+
+  if (sectionCamera !== undefined) {
+    state.sectionCamera = sectionCamera
+  }
+
+  if (sectionDepth !== undefined) {
+    state.sectionDepth = sectionDepth
+  }
+
+  if (sectionRange !== undefined) {
+    state.sectionRange = sectionRange
   }
 
   if (datasetUrl !== undefined) {
@@ -690,6 +711,9 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'sectionView', state.sectionView)
+  setOptionalString(params, 'sectionCamera', state.sectionCamera)
+  setOptionalString(params, 'sectionDepth', state.sectionDepth)
+  setOptionalString(params, 'sectionRange', state.sectionRange)
 
   if (state.datasetUrl !== undefined && state.datasetUrl.trim() !== '') {
     params.set('dataset', shareableUrl(state.datasetUrl.trim()))

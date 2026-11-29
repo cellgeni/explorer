@@ -6,6 +6,8 @@ import {
   summarizeRoiGeneExpression,
 } from './roiGeneStats'
 import { intToCellId } from './cellid'
+import { setDatasetManifest } from './datasetFiles'
+import { parseDatasetManifest } from '../datasets/datasetManifest'
 import { micrometers } from './coords'
 import type { GexResult } from './gex'
 import type { DatasetCell } from '../datasets/spatialDataset'
@@ -234,6 +236,60 @@ describe('ROI gene stats', () => {
         coalesceKey: 'roi-genes-h5:https://example.test/xenium',
       }),
     )
+  })
+
+  it('neither reads nor announces an H5 matrix the manifest declares absent', async () => {
+    const baseUrl = 'https://example.test/xenium-no-h5'
+    setDatasetManifest(
+      baseUrl,
+      parseDatasetManifest(
+        { version: 1, platform: 'xenium', files: { cellFeatureMatrixH5: null } },
+        `${baseUrl}/explorer.json`,
+      ),
+    )
+    const cellId = intToCellId(1, 1)
+    const dataset = {
+      matrix: vi.fn(async () => {
+        throw new Error('cell_features/csc/indptr not found')
+      }),
+    }
+    const validateRangeSupport = vi.fn(async () => undefined)
+    const readH5Matrix = vi.fn(async (): Promise<GexResult> => {
+      throw new Error('should not be read')
+    })
+    const onFallback = vi.fn()
+
+    try {
+      await expect(
+        loadDatasetRoiGeneStats(
+          baseUrl,
+          [{ id: cellId, position: { x: micrometers(1), y: micrometers(2) } }],
+          { getDataset: () => dataset, onFallback, validateRangeSupport, readH5Matrix },
+        ),
+      ).rejects.toThrow('ROI gene stats need native CSC arrays')
+      expect(readH5Matrix).not.toHaveBeenCalled()
+      expect(onFallback).not.toHaveBeenCalled()
+
+      // As a range read, the H5 is skipped as one that fails its probe.
+      await expect(
+        loadDatasetRoiGeneStats(
+          baseUrl,
+          [{ id: cellId, position: { x: micrometers(1), y: micrometers(2) } }],
+          {
+            getDataset: () => dataset,
+            h5Fallback: 'range-read',
+            validateRangeSupport,
+            readH5Matrix,
+          },
+        ),
+      ).rejects.toBeInstanceOf(RoiGeneStatsH5FallbackSkippedError)
+      expect(validateRangeSupport).not.toHaveBeenCalledWith(
+        `${baseUrl}/cell_feature_matrix.h5`,
+        expect.anything(),
+      )
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
   })
 
   it('falls back to H5 matrix stats when the Zarr matrix layout is unavailable', async () => {

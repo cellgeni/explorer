@@ -19,6 +19,10 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.nd2` (Nikon NIS-Elements), see below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
+A Zenodo file URL, which ends in `/content` after the file name
+(`https://zenodo.org/api/records/<id>/files/<name>/content`), opens as the
+file it names: a TIFF, QPTIFF, SVS, NDPI or ND2.
+
 A Zarr root whose attributes contain `spatialdata_attrs` loads as
 [SpatialData](./modalities/spatialdata.md) instead of as an image.
 
@@ -58,12 +62,12 @@ several stage positions shows one at a time: `Position` in the Image section
 lists them, by the names the file gives where it gives them, and the share
 link keeps the one shown. `#p=N` at the end of the URL opens on another,
 counted from 0 (`#t=N` and `#z=N` open on a time point or plane the same
-way). Zenodo's file URLs, which end in `/content`, open too. Frames are read
-in bands of whole rows, with no pyramid, so a large stitched image is read
-whole to show it whole. Frames saved with lossless compression are read and
-inflated whole, up to 128 MB a frame. Frames saved with lossy compression,
-larger compressed frames, 32-bit images, and the original JPEG 2000 ND2
-files are not read; convert them to OME-TIFF, for example with `bfconvert`.
+way). Frames are read in bands of whole rows, with no pyramid, so a large
+stitched image is read whole to show it whole. Frames saved with lossless
+compression are read and inflated whole, up to 128 MB a frame. Frames saved
+with lossy compression, larger compressed frames, 32-bit images, and the
+original JPEG 2000 ND2 files are not read; convert them to OME-TIFF, for
+example with `bfconvert`.
 See [ND2](./modalities/image.md#nd2).
 
 QPTIFF files are read as they come from the scanner: the pyramid levels stored
@@ -146,13 +150,16 @@ The importer reads these optional properties:
   type names in the feature `id` (`PathDetectionObject`, …) are read too.
 - `coordinate_unit` or `coordinateUnit` set to `pixel`, `pixels`, `px`,
   `micrometer`, `micrometers`, or `um` (case-insensitive).
+- `visible`: `false` imports the shape hidden, as its visibility control
+  would leave it. Export writes it for every shape, so a hidden shape stays
+  hidden when the file is imported again.
 
 The feature's `id`, such as QuPath's UUID, or else an `id` property, is kept
 as the shape's identity; a shape without one, or drawn in the viewer, gets a
 new UUID. Other properties, such as QuPath's `measurements`, `metadata` and
-`isLocked`, are kept and written back on export. `visible` is not imported,
-and QuPath's `plane` and `isEllipse` geometry members are not kept, so a
-shape on another z plane shows on every plane.
+`isLocked`, are kept and written back on export. QuPath's `plane` and
+`isEllipse` geometry members are not kept, so a shape on another z plane
+shows on every plane.
 
 ### Shape Coordinates
 
@@ -174,21 +181,23 @@ open the image the viewer shows in QuPath, so both use its pixels.
 
 The layer panel's Segmentation section imports a cell segmentation onto the
 image and draws it as outlines, such as Cellpose masks over an NDPI slide.
-Enter its URL and `Load`, or `Open File` for a local file. It is outlines
-only: there is no cell table, so the outlines do not colour by genes or
-classes, and ROI, the Cell card and Cell Query do not count them. One
+Enter its URL and `Load`, `Open File` for a local file, or `Open Folder`
+for an OME-Zarr label image on disk. It is outlines only: there is no cell
+table, so the outlines do not colour by genes, and ROI, the Cell card and
+Cell Query do not count them. A GeoJSON's classes colour its outlines (see
+[Drawing](#drawing)). One
 segmentation is open at a time, and opening another dataset drops it.
 To outline an AnnData table's cells with the same files, so that each
 outline is one of its cells, name them as the table's
 [`labels`](./dataset-collections.md#labels) in a collection or H5AD manifest.
 
-| Format         | Names                                       | What is read                                                                                                                                                                                                                                                                                                              |
-| -------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Label TIFF     | `.tif`, `.tiff`, `.ome.tif`                 | An integer mask, 0 background, one label per cell: 8-, 16- or 32-bit, unsigned (Cellpose's `_cp_masks.tif`, which is 32-bit over 65,535 cells) or signed, or 32-bit float holding whole numbers. Tiled or stripped; uncompressed, LZW or Deflate, with or without a predictor. Pyramid levels as `SubIFDs`, as for images |
-| Label OME-Zarr | `.zarr`, `zarr.json`, `.zattrs`             | An OME-Zarr label image, including a `bioformats2raw` store, read as an [AnnData `labels`](./dataset-collections.md#labels) image is. From a URL only. With `z` or `t` axes it follows the image's z plane and time point                                                                                                 |
-| GeoJSON        | `.geojson`, `.json`, gzipped too            | A FeatureCollection, or a bare array of features as QuPath exports them, read as it downloads, one feature at a time. Polygon and MultiPolygon features; others are skipped. Other JSON, such as newline-delimited features, is refused once its first object closes                                                      |
-| WKT            | `.wkt`, `.csv`, `.tsv`, `.txt`, gzipped too | One WKT `POLYGON` or `MULTIPOLYGON` a line, or a comma, tab or semicolon table: the geometry column is named (`geometry`, `wkt`, `polygon`, `boundary`, `outline`, …) or is the first whose values are WKT. WKT left unquoted in a CSV is read too. 2D to 4D, and EWKT `SRID=n;`                                          |
-| Parquet        | `.parquet`, `.geoparquet`, `.pq`            | GeoParquet WKB (its `primary_column`), a `geometry` or `wkt` column of WKB or WKT, or one row per vertex (`cell_id` with `vertex_x` and `vertex_y`, or `x` and `y`) as Xenium's `cell_boundaries.parquet`, a cell's rows together                                                                                         |
+| Format         | Names                                       | What is read                                                                                                                                                                                                                                                                                                                     |
+| -------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Label TIFF     | `.tif`, `.tiff`, `.ome.tif`                 | An integer mask, 0 background, one label per cell: 8-, 16- or 32-bit, unsigned (Cellpose's `_cp_masks.tif`, which is 32-bit over 65,535 cells) or signed, or 32-bit float holding whole numbers. Tiled or stripped; uncompressed, LZW or Deflate, with or without a predictor. Pyramid levels as `SubIFDs`, as for images        |
+| Label OME-Zarr | `.zarr`, `zarr.json`, `.zattrs`             | An OME-Zarr label image, including a `bioformats2raw` store, read as an [AnnData `labels`](./dataset-collections.md#labels) image is. From a URL, or a folder picked with `Open Folder` (the label image's own folder, holding its `.zattrs` or `zarr.json`). With `z` or `t` axes it follows the image's z plane and time point |
+| GeoJSON        | `.geojson`, `.json`, gzipped too            | A FeatureCollection, or a bare array of features as QuPath exports them, read as it downloads, one feature at a time. Polygon and MultiPolygon features; others are skipped. Other JSON, such as newline-delimited features, is refused once its first object closes                                                             |
+| WKT            | `.wkt`, `.csv`, `.tsv`, `.txt`, gzipped too | One WKT `POLYGON` or `MULTIPOLYGON` a line, or a comma, tab or semicolon table: the geometry column is named (`geometry`, `wkt`, `polygon`, `boundary`, `outline`, …) or is the first whose values are WKT. WKT left unquoted in a CSV is read too. 2D to 4D, and EWKT `SRID=n;`                                                 |
+| Parquet        | `.parquet`, `.geoparquet`, `.pq`            | GeoParquet WKB (its `primary_column`), a `geometry` or `wkt` column of WKB or WKT, or one row per vertex (`cell_id` with `vertex_x` and `vertex_y`, or `x` and `y`) as Xenium's `cell_boundaries.parquet`, a cell's rows together                                                                                                |
 
 Choose `Format` when the name has no such extension, as for a signed
 download link. Only outer rings are kept: holes are dropped, and a
@@ -238,8 +247,14 @@ outlines`. How many cells a view holds is known only once it is traced;
   after the first trace, the density traced estimates it, and a trace with
   more labels than the limit draws none.
 
-The outline colour and opacity are the section's own. A link keeps the
-segmentation's URL (`segmentation=`), not a picked file. A
+The outline colour and opacity are the section's own. A GeoJSON feature's
+QuPath `classification` (`{ "name": "Tumor", "color": [200, 0, 0] }`, a
+derived class's `names`, QuPath 0.2's `colorRGB`, or a bare name) draws its
+outline in the class's colour, or a palette colour for a class without one;
+the section lists the classes with their colours and outline counts, and
+hovering an outline names its class. Outlines without a class keep the
+outline colour. A link keeps the segmentation's URL (`segmentation=`), not
+a picked file or folder. A
 [dataset manifest](./dataset-manifest.md#h5ad-spatialdata-and-image) can
 name one for an image with `files.segmentation`.
 

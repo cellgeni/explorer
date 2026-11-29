@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { manifestDefaultsToShareableState } from '../features/dataset/datasetManifestModel'
 import {
+  ATERA_MANIFEST_ABSENT_FILES,
   DATASET_MANIFEST_DEFAULT_KEYS,
   DATASET_MANIFEST_PLATFORMS,
   DATASET_MANIFEST_SOURCE_KEYS,
@@ -12,9 +13,12 @@ import {
   H5AD_MANIFEST_FILES,
   H5AD_MANIFEST_OPTIONS,
   IMAGE_MANIFEST_FILES,
+  MERSCOPE_MANIFEST_ABSENT_FILES,
   VISIUM_HD_MANIFEST_BIN_SIZES,
   VISIUM_HD_MANIFEST_FILE_DEFAULTS,
   VISIUM_HD_MANIFEST_SEGMENTED_OUTPUTS,
+  VISIUM_MANIFEST_ABSENT_FILES,
+  XENIUM_MANIFEST_ABSENT_FILES,
   XENIUM_MANIFEST_FILE_DEFAULTS,
   XENIUM_MANIFEST_OPTIONAL_FILES,
   parseDatasetManifest,
@@ -35,6 +39,7 @@ const schema = JSON.parse(
 ) as SchemaNode
 
 interface SchemaNode {
+  readonly $ref?: string
   readonly properties?: Readonly<Record<string, SchemaNode>>
   readonly items?: SchemaNode
   readonly enum?: readonly unknown[]
@@ -120,6 +125,21 @@ describe('dataset manifest JSON Schema', () => {
     expect(
       definition('visiumHdFiles')?.properties?.bins?.items?.properties?.size?.enum,
     ).toEqual([...VISIUM_HD_MANIFEST_BIN_SIZES])
+  })
+
+  it('allows null for the files the parser lets a manifest declare absent', () => {
+    const absentable = (name: string) =>
+      Object.entries(definition(name)?.properties ?? {})
+        .filter(([, node]) => node.$ref === '#/$defs/absentablePath')
+        .map(([key]) => key)
+        .sort()
+
+    expect(absentable('xeniumFiles')).toEqual([...XENIUM_MANIFEST_ABSENT_FILES].sort())
+    expect(absentable('ateraFiles')).toEqual([...ATERA_MANIFEST_ABSENT_FILES].sort())
+    expect(absentable('visiumFiles')).toEqual([...VISIUM_MANIFEST_ABSENT_FILES].sort())
+    expect(absentable('merscopeFiles')).toEqual(
+      [...MERSCOPE_MANIFEST_ABSENT_FILES].sort(),
+    )
   })
 
   it('lists the defaults the parser accepts, with values the controls offer', () => {

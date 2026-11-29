@@ -21,6 +21,8 @@ import type {
 interface MockViewState {
   readonly target?: readonly number[]
   readonly zoom?: number
+  readonly rotationX?: number
+  readonly rotationOrbit?: number
 }
 type MockViewStateChange = (info: { readonly viewState: MockViewState }) => void
 type MockHover = (info: {
@@ -40,8 +42,12 @@ const deckView = vi.hoisted(() => ({
   onLinkedHover: undefined as MockHover | null | undefined,
   // The layer IDs of a section beside.
   linkedLayerIds: undefined as readonly string[] | undefined,
-  // The layer IDs of the sections stacked in 3D.
+  // The layer IDs of the sections stacked in 3D, and their camera.
   stackLayerIds: undefined as readonly string[] | undefined,
+  stackLayers: undefined as readonly { readonly id: string }[] | undefined,
+  stack: undefined as MockViewState | undefined,
+  onStackChange: undefined as MockViewStateChange | undefined,
+  onStackClick: undefined as ((info: unknown) => void) | undefined,
 }))
 
 vi.mock('@deck.gl/react', () => ({
@@ -51,15 +57,21 @@ vi.mock('@deck.gl/react', () => ({
     layers,
     onViewStateChange,
     onHover,
+    onClick,
   }: {
     readonly viewState?: MockViewState
     readonly views?: { readonly id?: string }
     readonly layers?: readonly { readonly id: string }[]
     readonly onViewStateChange?: MockViewStateChange
     readonly onHover?: MockHover | null
+    readonly onClick?: (info: unknown) => void
   }) => {
     if (views?.id === 'section-stack') {
       deckView.stackLayerIds = layers?.map((layer) => layer.id)
+      deckView.stackLayers = layers
+      deckView.stack = viewState
+      deckView.onStackChange = onViewStateChange
+      deckView.onStackClick = onClick
     } else if (views?.id === 'linked-section') {
       deckView.linked = viewState
       deckView.onLinkedChange = onViewStateChange
@@ -945,6 +957,100 @@ describe('App with a dataset collection', () => {
         'true',
       )
       expect((await hashAfterWrite()).get('sectionView')).toBe('3d')
+    })
+
+    it('keeps the stack’s camera, Depth and range in the link, and opens a clicked section there', async () => {
+      const stacked = parseDatasetCollection(
+        {
+          version: 1,
+          datasets: [
+            { dataset: 's1.h5ad', name: 'Section 1', coordinateSystem: 'cord', z: 0 },
+            { dataset: 's2.h5ad', name: 'Section 2', coordinateSystem: 'cord', z: 10 },
+            { dataset: 's3.h5ad', name: 'Section 3', coordinateSystem: 'cord', z: 20 },
+          ],
+        },
+        'https://example.test/cord/collection.json',
+      )
+      window.history.replaceState(
+        null,
+        '',
+        `/#xv=2&collection=${encodeURIComponent(stacked.url)}&dataset=${encodeURIComponent(SECTION_1)}&sectionView=3d&sectionCamera=1%2C2%2C3%2C-2%2C10%2C20&sectionDepth=4&sectionRange=10%2C20`,
+      )
+
+      render(
+        <TestApp
+          loadCollection={async () => stacked}
+          detectSpatialDataset={detectSpatialDataset}
+          getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+        />,
+      )
+
+      const stack = await screen.findByRole('region', { name: '3D section stack' })
+      expect(deckView.stack).toEqual({
+        target: [1, 2, 3],
+        zoom: -2,
+        rotationX: 10,
+        rotationOrbit: 20,
+      })
+      await waitFor(() => {
+        expect(deckView.stackLayerIds).toEqual([
+          'section-stack-1-cells',
+          'section-stack-2-cells',
+        ])
+      })
+      expect(
+        within(stack).getByText('Sections 2–3 of 3, z 10 to 20 µm'),
+      ).toBeInTheDocument()
+      let hash = await hashAfterWrite()
+      expect(hash.get('sectionCamera')).toBe('1,2,3,-2,10,20')
+      expect(hash.get('sectionDepth')).toBe('4')
+      expect(hash.get('sectionRange')).toBe('10,20')
+
+      // Turned, then shown whole.
+      act(() => {
+        deckView.onStackChange?.({ viewState: { ...deckView.stack, rotationOrbit: 90 } })
+      })
+      fireEvent.change(within(stack).getByRole('slider', { name: 'First section' }), {
+        target: { value: '1' },
+      })
+      // Reported once it rests, then written.
+      await hashAfterWrite()
+      hash = await hashAfterWrite()
+      expect(hash.get('sectionCamera')).toBe('1,2,3,-2,10,90')
+      expect(hash.has('sectionRange')).toBe(false)
+
+      // A click on the third section's second cell opens it in 2D, centred
+      // on the cell at the main view's zoom.
+      const zoom = deckView.current?.zoom
+      act(() => {
+        deckView.onStackClick?.({
+          layer: deckView.stackLayers?.find(({ id }) => id === 'section-stack-2-cells'),
+          index: 1,
+          x: 0,
+          y: 0,
+        })
+      })
+      const bar = screen.getByRole('navigation', { name: 'Collection' })
+      await waitFor(() => {
+        expect(within(bar).getByRole('button', { name: 'Section 3' })).toHaveAttribute(
+          'aria-current',
+          'true',
+        )
+      })
+      expect(
+        screen.queryByRole('region', { name: '3D section stack' }),
+      ).not.toBeInTheDocument()
+      await waitFor(() => {
+        expect(deckView.current).toMatchObject({ target: [10, -10, 0], zoom })
+      })
+      hash = await hashAfterWrite()
+      expect(hash.has('sectionView')).toBe(false)
+      expect(hash.has('sectionCamera')).toBe(false)
+
+      // The stack opens again as it was left.
+      fireEvent.click(within(bar).getByRole('button', { name: 'Stack in 3D' }))
+      await screen.findByRole('region', { name: '3D section stack' })
+      expect(deckView.stack?.rotationOrbit).toBe(90)
     })
 
     it("opens the link's sections side by side at its view, and closes one", async () => {

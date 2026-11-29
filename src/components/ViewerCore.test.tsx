@@ -1,5 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  chooseVolumeLevel,
+  DEFAULT_MAX_3D_TEXTURE_SIZE,
+  noteGpuMax3dTextureSize,
+} from '../data/imageVolume'
 import { LinkedViewChannel } from './linkedView'
 import { ScreenshotRunner } from '../features/screenshot/screenshotRunner'
 import { ViewerCore, type ViewerViewportDetail } from './ViewerCore'
@@ -811,13 +816,36 @@ describe('ViewerCore', () => {
     }
   })
 
+  it('gives the 3D view the GPU’s 3D texture size from its WebGL context', () => {
+    const levels = [
+      { level: 0, width: 3000, height: 3000, depth: 4, voxelSize: { x: 1, y: 1 } },
+    ]
+    render(<ViewerCore cells={[overviewCellDatum()]} />)
+
+    try {
+      expect(chooseVolumeLevel(levels, { channelCount: 1 })).toBeNull()
+      act(() => {
+        deckGlMock.onDeviceInitialized?.({
+          lost: new Promise(() => undefined),
+          limits: { maxTextureDimension3D: 4096 },
+        })
+      })
+      expect(chooseVolumeLevel(levels, { channelCount: 1 })?.level).toBe(0)
+    } finally {
+      noteGpuMax3dTextureSize(DEFAULT_MAX_3D_TEXTURE_SIZE)
+    }
+  })
+
   it('leaves errors after the WebGL context was made to the console', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     render(<ViewerCore cells={[overviewCellDatum()]} />)
 
     try {
       act(() => {
-        deckGlMock.onDeviceInitialized?.({ lost: new Promise(() => undefined) })
+        deckGlMock.onDeviceInitialized?.({
+          lost: new Promise(() => undefined),
+          limits: { maxTextureDimension3D: 2048 },
+        })
         deckGlMock.onError?.(new Error('Picking failed'))
       })
 
@@ -3401,6 +3429,7 @@ function lostDevice(canvas: HTMLCanvasElement) {
   return {
     lost: Promise.resolve({ reason: 'destroyed', message: 'Context lost.' }),
     canvasContext: { canvas },
+    limits: { maxTextureDimension3D: 2048 },
   }
 }
 

@@ -112,10 +112,10 @@ a request for its size and one for its last 512 KB:
   GeoParquet geometry columns and pandas index columns are marked.
 - The selected column's details: physical type and annotation, repetition,
   compression and encodings, compressed and uncompressed size, values, nulls,
-  the least and greatest values from the row groups' statistics (left out for
-  binary columns such as WKB geometry), whether it has a dictionary, a page
-  index or a bloom filter, and for a GeoParquet column its geometry types,
-  CRS and bounding box.
+  the least and greatest values from the row groups' statistics (the first
+  bytes, in hex, for binary columns such as WKB geometry), whether it has a
+  dictionary, a page index or a bloom filter, and for a GeoParquet column its
+  geometry types, CRS and bounding box.
 - For the file itself: its row groups with their rows and sizes, and its
   key-value metadata, with JSON shown as JSON.
 

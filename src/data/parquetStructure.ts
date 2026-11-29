@@ -23,8 +23,8 @@ export interface ParquetFileRef {
   readonly zipPath?: string
 }
 
-// Statistics shown as they are; binary values are left out.
-export type ParquetStatValue = number | bigint | string | boolean | Date
+// Statistics shown as they are; binary values as their bytes.
+export type ParquetStatValue = number | bigint | string | boolean | Date | Uint8Array
 
 export interface ParquetColumnSummary {
   // Position among the leaf columns, as in each row group's column chunks.
@@ -39,7 +39,7 @@ export interface ParquetColumnSummary {
   // Summed over the row groups, when every row group gives it.
   readonly nullCount?: number
   // The least and greatest values in the row groups' statistics, when every
-  // row group gives them and they are not binary.
+  // row group gives them.
   readonly min?: ParquetStatValue
   readonly max?: ParquetStatValue
   readonly dictionary: boolean
@@ -149,7 +149,10 @@ export async function readParquetStructure(
     // GeoParquet columns are left as the file declares them; the `geo`
     // metadata says which they are.
     metadata = await abortable(
-      parquetMetadataAsync(file, { geoparquet: false }),
+      parquetMetadataAsync(file, {
+        geoparquet: false,
+        parsers: { stringFromBytes: keepStatisticBytes },
+      }),
       options.signal,
     )
   } catch (error) {
@@ -171,6 +174,13 @@ export async function readParquetStructure(
 
 // The leading magic, the footer's length and the trailing magic.
 const MIN_PARQUET_BYTES = 12
+
+// hyparquet decodes every BYTE_ARRAY statistic with this parser, binary
+// columns' as well as text ones', and UTF-8 loses bytes; only the column's
+// type says which it is, so the bytes are kept and statBounds decodes text.
+// The parser reads statistics only: rows are decoded with their own.
+const keepStatisticBytes = (bytes: Uint8Array): string => bytes as unknown as string
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true })
 
 // hyparquet's errors for a file whose last bytes are not a Parquet footer.
 const NOT_PARQUET_MESSAGE =
@@ -475,8 +485,13 @@ function statBounds(
   // Unsigned columns sort unsigned, which the legacy fields did not.
   const legacy = NUMERIC_TYPES.has(element.type ?? '') && !isUnsignedColumn(element)
   const shown = (value: Statistics['min']): ParquetStatValue | null => {
-    if (value === undefined || value instanceof Uint8Array) return null
+    if (value === undefined) return null
+    if (value instanceof Uint8Array) {
+      if (isTextColumn(element)) return UTF8.decode(value)
+      return isPlainBinaryColumn(element) ? value : null
+    }
     if (typeof value === 'number' && Number.isNaN(value)) return null
+    // A binary statistic read as UTF-8, which loses bytes.
     if (typeof value === 'string' && !isTextColumn(element)) return null
 
     // hyparquet reads unsigned statistics as unsigned and scales DECIMAL
@@ -495,6 +510,15 @@ function statBounds(
     shown(statistics.min_value ?? (legacy ? statistics.min : undefined)),
     shown(statistics.max_value ?? (legacy ? statistics.max : undefined)),
   ]
+}
+
+// Bytes with no other meaning, whose statistics sort byte by byte, unsigned.
+function isPlainBinaryColumn(element: SchemaElement): boolean {
+  return (
+    (element.type === 'BYTE_ARRAY' || element.type === 'FIXED_LEN_BYTE_ARRAY') &&
+    element.logical_type === undefined &&
+    element.converted_type === undefined
+  )
 }
 
 function isUnsignedColumn(element: SchemaElement): boolean {
@@ -553,6 +577,10 @@ function compareStats(a: ParquetStatValue, b: ParquetStatValue): number | null {
     return Math.sign(a.getTime() - b.getTime())
   }
 
+  if (a instanceof Uint8Array && b instanceof Uint8Array) {
+    return compareBytes(a, b)
+  }
+
   const numeric = (value: ParquetStatValue) =>
     typeof value === 'number' || typeof value === 'bigint'
 
@@ -565,6 +593,17 @@ function compareStats(a: ParquetStatValue, b: ParquetStatValue): number | null {
   }
 
   return null
+}
+
+function compareBytes(a: Uint8Array, b: Uint8Array): number {
+  const length = Math.min(a.length, b.length)
+
+  for (let index = 0; index < length; index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0)
+    if (difference !== 0) return Math.sign(difference)
+  }
+
+  return Math.sign(a.length - b.length)
 }
 
 function parseJsonContainer(value: string): unknown {

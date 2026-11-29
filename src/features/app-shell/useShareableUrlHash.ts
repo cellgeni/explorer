@@ -48,8 +48,13 @@ interface ShareableDatasetHashOptions {
   readonly compareChannels?: readonly (readonly string[] | null)[] | undefined
   // Whether each draws its cell boundaries (compareBoundaries=).
   readonly compareBoundaries?: readonly boolean[] | undefined
-  // `3d` while its serial sections are stacked in 3D (sectionView=).
+  // `3d` while its serial sections are stacked in 3D (sectionView=), and
+  // the stack's camera, Depth and sections shown (sectionCamera=,
+  // sectionDepth=, sectionRange=).
   readonly sectionView?: string | undefined
+  readonly sectionCamera?: string | undefined
+  readonly sectionDepth?: string | undefined
+  readonly sectionRange?: string | undefined
   readonly datasetUrl: string
   // The reader chosen for it in place of detection (reader=).
   readonly datasetReader?: string | undefined
@@ -262,6 +267,9 @@ export function useShareableUrlHash({
     hiddenAnnotationIds,
     hiddenAnnotationSetIds,
     sectionView,
+    sectionCamera,
+    sectionDepth,
+    sectionRange,
     shownAnnotationIds,
   } = dataset
   const segmentationUrl = dataset.segmentation?.url
@@ -448,6 +456,9 @@ export function useShareableUrlHash({
                 compareBoundaries: JSON.parse(compareBoundariesKey) as readonly boolean[],
               }),
           ...(sectionView === undefined ? {} : { sectionView }),
+          ...(sectionCamera === undefined ? {} : { sectionCamera }),
+          ...(sectionDepth === undefined ? {} : { sectionDepth }),
+          ...(sectionRange === undefined ? {} : { sectionRange }),
           datasetUrl,
           ...(datasetReader === undefined ? {} : { datasetReader }),
           annotationUrl,
@@ -580,6 +591,9 @@ export function useShareableUrlHash({
     compareChannelsKey,
     compareBoundariesKey,
     sectionView,
+    sectionCamera,
+    sectionDepth,
+    sectionRange,
     boundaryCellLimit,
     deviceBoundaryCellLimit,
     simplifyOutlines,

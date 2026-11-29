@@ -370,8 +370,9 @@ Amendments made in later phases:
 - Non-range chunk reads go through a 256 MiB LRU per SpatialData store. Decoded
   OME-Zarr chunks share a separate 256 MiB cache.
 - Absent chunks read as fill values, so an interrupted upload loads silently with
-  empty data. Diagnostics therefore send a `HEAD` for each table chunk (the
-  first 2,000 over HTTP), and missing string chunks fail fast.
+  empty data. Diagnostics therefore send a `HEAD` for each table chunk (at
+  most 2,000 over HTTP, spread over the arrays), and missing string chunks
+  fail fast.
 - **Zipped SpatialData (2026-11-13).** A `.zip` URL is read through zarrita's
   `ZipFileStore` over the cached range reader (`src/zarr/zarrZipStore.ts`).
   The central directory is read once and shared by detection, the dataset,

@@ -40,7 +40,7 @@ export function createZarrFolderLister(
 ): ZarrFolderLister {
   const root = new URL(rootUrl)
   const rootPath = root.pathname.replace(/\/+$/, '')
-  const rootKey = decodeURIComponent(rootPath.replace(/^\/+/, ''))
+  const rootKey = decodePath(rootPath.replace(/^\/+/, ''))
   const [bucket = '', ...bucketKey] = rootKey.split('/')
   const fetchFn = fetcher ?? globalThis.fetch.bind(globalThis)
   const s3Endpoints: readonly S3Endpoint[] = [
@@ -216,16 +216,28 @@ const XML_ENTITIES: Readonly<Record<string, string>> = {
   apos: "'",
 }
 
+// A reference past U+10FFFF is left as written: String.fromCodePoint would
+// throw outside the listing's catch.
 function decodeXmlText(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
-    if (name.startsWith('#x') || name.startsWith('#X')) {
-      return String.fromCodePoint(Number.parseInt(name.slice(2), 16))
-    }
-
     if (name.startsWith('#')) {
-      return String.fromCodePoint(Number.parseInt(name.slice(1), 10))
+      const codePoint =
+        name.startsWith('#x') || name.startsWith('#X')
+          ? Number.parseInt(name.slice(2), 16)
+          : Number.parseInt(name.slice(1), 10)
+      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
     }
 
     return XML_ENTITIES[name.toLowerCase()] ?? entity
   })
+}
+
+// A store address with a stray `%`, such as `100%.zarr`, keeps its path as
+// written rather than throwing; the store's own reads accept it.
+function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
 }

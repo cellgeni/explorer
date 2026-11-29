@@ -1,8 +1,14 @@
-import { datasetFileUrl, datasetManifestFor, xeniumManifestFileFor } from './datasetFiles'
+import {
+  datasetFileAbsent,
+  datasetFileUrl,
+  datasetManifestFor,
+  xeniumManifestFileFor,
+} from './datasetFiles'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { isListedAsMissing } from './folderListing'
 import { likelyMissingFileError, noteReadableResponse } from './hostResponses'
 import { throwIfAborted } from '../utils/abort'
+import { parseCsvRows } from '../utils/csv'
 
 export type AnalysisEmbeddingKind = string
 export type AnalysisEmbeddingElementLabel = 'cells' | 'bins' | 'spots'
@@ -223,9 +229,7 @@ export function parseAnalysisEmbeddingColumns(
   csv: string,
   kind: AnalysisEmbeddingKind,
 ): AnalysisEmbeddingColumns {
-  const rows = parseCsvRows(csv).filter((row) =>
-    row.some((value) => value.trim().length > 0),
-  )
+  const rows = parseCsvRows(csv)
 
   if (rows.length < 2) {
     return {
@@ -363,8 +367,18 @@ export function visiumHdEmbeddingCandidates(
 }
 
 // A projection named in the dataset manifest replaces the searched paths for
-// that kind.
+// that kind, and one it declares absent drops them.
 function xeniumEmbeddingCandidates(
+  baseUrl: string,
+): readonly SearchedEmbeddingCandidate[] {
+  return searchedXeniumEmbeddingCandidates(baseUrl).filter(
+    (candidate) =>
+      (candidate.kind !== 'umap' && candidate.kind !== 'tsne') ||
+      !datasetFileAbsent(baseUrl, candidate.kind),
+  )
+}
+
+function searchedXeniumEmbeddingCandidates(
   baseUrl: string,
 ): readonly SearchedEmbeddingCandidate[] {
   const overrides = (['umap', 'tsne'] as const).flatMap((kind) => {
@@ -535,50 +549,4 @@ function titleCaseEmbeddingWord(word: string): string {
   }
 
   return `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`
-}
-
-function parseCsvRows(csv: string): readonly (readonly string[])[] {
-  const rows: string[][] = []
-  let row: string[] = []
-  let field = ''
-  let inQuotes = false
-
-  for (let index = 0; index < csv.length; index += 1) {
-    const character = csv[index]
-
-    if (character === '"') {
-      if (inQuotes && csv[index + 1] === '"') {
-        field += '"'
-        index += 1
-      } else {
-        inQuotes = !inQuotes
-      }
-      continue
-    }
-
-    if (character === ',' && !inQuotes) {
-      row.push(field)
-      field = ''
-      continue
-    }
-
-    if ((character === '\n' || character === '\r') && !inQuotes) {
-      if (character === '\r' && csv[index + 1] === '\n') {
-        index += 1
-      }
-
-      row.push(field)
-      rows.push(row)
-      row = []
-      field = ''
-      continue
-    }
-
-    field += character ?? ''
-  }
-
-  row.push(field)
-  rows.push(row)
-
-  return rows
 }

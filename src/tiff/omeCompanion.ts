@@ -7,11 +7,20 @@
 // having named it.
 
 // Where `fileName` lies beside `imageUrl`: the name resolved against it, as
-// ever, so a relative name drops the image's query and hash. Null for a name
-// that resolves to another origin or to anything but http(s).
+// ever, so a relative name drops the image's query and hash. Beside a Zenodo
+// file's `…/files/<name>/content` lies `…/files/<other>/content`. Null for a
+// name that resolves to another origin or to anything but http(s).
 export function omeCompanionUrl(imageUrl: string, fileName: string): string | null {
   try {
-    const resolved = new URL(fileName, imageUrl)
+    const zenodoPath = zenodoFilePath(imageUrl)
+    const resolved =
+      zenodoPath === null
+        ? new URL(fileName, imageUrl)
+        : new URL(fileName, new URL(zenodoPath, imageUrl))
+
+    if (zenodoPath !== null) {
+      resolved.pathname = `${resolved.pathname}/content`
+    }
 
     return (resolved.protocol === 'https:' || resolved.protocol === 'http:') &&
       resolved.origin === new URL(imageUrl).origin
@@ -44,9 +53,25 @@ export function requireOmeCompanionUrl(imageUrl: string, fileName: string): stri
 
 function imageFileName(imageUrl: string): string {
   try {
-    return new URL(imageUrl).pathname.split('/').filter(Boolean).at(-1) ?? imageUrl
+    const segments = new URL(imageUrl).pathname.split('/').filter(Boolean)
+    return (
+      (zenodoFilePath(imageUrl) === null ? segments.at(-1) : segments.at(-2)) ?? imageUrl
+    )
   } catch {
     return imageUrl
+  }
+}
+
+// A Zenodo file's address is `…/files/<name>/content`: the path to the file
+// without `/content`, or null for any other address.
+export function zenodoFilePath(url: string): string | null {
+  try {
+    const { pathname } = new URL(url)
+    return /\/files\/[^/]+\/content$/.test(pathname)
+      ? pathname.slice(0, -'/content'.length)
+      : null
+  } catch {
+    return null
   }
 }
 

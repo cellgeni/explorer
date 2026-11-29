@@ -682,6 +682,10 @@ the button again, returns to them.
   are flat at their true spacing, so the stack opens stretched along z by a
   power of two, to about a quarter as deep as it is wide. `Depth` shows the
   stretch (×1 is the true spacing) and changes it from ×¼ to ×128.
+- **Sections shown.** `First section` and `Last section` hide the sections
+  above and below them, to see inside the stack; each slider names the
+  section's place and depth, and moving one past the other takes it along.
+  The stack and its camera stay where they are.
 - **Moving.** Drag to rotate, Shift-drag to pan, scroll to zoom; the
   fit button returns to the first view. The axes at the top right turn with
   the stack to show which way x (red), y (green) and z (blue) increase;
@@ -698,7 +702,10 @@ the button again, returns to them.
 - **Opening another section.** The bar stays under the stack. Choosing
   another section of the stack keeps it, and so does a section of another
   stacked coordinate system, which then shows its own stack. Any other dataset
-  opens in 2D.
+  opens in 2D. Clicking a cell in the stack opens its section in 2D instead,
+  centred on that cell at the main view's zoom; on the open section it only
+  centres the view. `Stack in 3D` brings the stack back as it was left, with
+  its camera, `Depth` and sections shown.
 
 ## Sections Of One Table
 
@@ -795,7 +802,10 @@ unlinked, then its offset or its own view as x, y and zoom), a
 `only` alone) with its shown channels as `compareChannels=` (`-` for none),
 a `compareBoundaries=` each when any panel draws its cell boundaries (`1`
 for those that do), and `sectionView=3d` while the sections
-are stacked in 3D (not the 3D camera). It keeps the bar's `Expand`
+are stacked in 3D, with the stack's camera as `sectionCamera=` once it is
+moved, its `Depth` as `sectionDepth=` once it is changed, and the depths of
+the first and last section shown as `sectionRange=` while not all are. It
+keeps the bar's `Expand`
 grid as `collectionView=grid`, with its `Size` as `collectionPreviewSize=`,
 and `Previews` off as `collectionView=names`, so the bar opens the same way. Opening a dataset that is not
 in the collection, from the dataset menu or `Load Dataset`, closes the

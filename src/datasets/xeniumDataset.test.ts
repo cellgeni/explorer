@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { intToCellId } from '../data/cellid'
 import { micrometers } from '../data/coords'
 import { geneExpressionScores } from '../rendering/geneExpressionRenderer'
+import { setDatasetManifest } from '../data/datasetFiles'
+import { parseDatasetManifest } from './datasetManifest'
 import { XeniumDataset } from './xeniumDataset'
 import type {
   ArrowTableLike,
@@ -274,6 +276,65 @@ describe('XeniumDataset', () => {
       ],
     })
   })
+
+  it('lists neither outline set a manifest declares absent, nor reads experiment.xenium', async () => {
+    const conn = new FakeConnection([[{ minX: 1, maxX: 20, minY: 2, maxY: 30 }]])
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{}'))
+    setDatasetManifest(
+      'https://example.test/xenium/',
+      parseDatasetManifest(
+        {
+          version: 1,
+          platform: 'xenium',
+          files: { experiment: null, cellBoundaries: null, nucleusBoundaries: null },
+        },
+        'https://example.test/xenium/explorer.json',
+      ),
+    )
+
+    try {
+      await expect(makeDataset(conn, { fetcher }).meta()).resolves.toMatchObject({
+        capabilities: { cellBoundaries: false },
+        segmentations: [],
+        // XOA's pixel size.
+        units: { micrometersPerPixel: 0.2125 },
+      })
+      expect(fetcher).not.toHaveBeenCalled()
+    } finally {
+      setDatasetManifest('https://example.test/xenium/', undefined)
+    }
+  })
+
+  // A 403 is S3's answer for a missing key; no answer at all keeps them, and
+  // drawing them says why.
+  it.each([
+    [200, ['cell', 'nucleus']],
+    [404, ['cell']],
+    [403, ['cell']],
+    ['no answer', ['cell', 'nucleus']],
+  ] as const)(
+    'lists nucleus outlines by a HEAD for their file (%s)',
+    async (answer, kinds) => {
+      const conn = new FakeConnection([[{ minX: 1, maxX: 20, minY: 2, maxY: 30 }]])
+      const heads: string[] = []
+      const dataset = makeDataset(conn, {
+        fetcher: async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method !== 'HEAD') {
+            return new Response(JSON.stringify({ pixel_size: 0.5 }))
+          }
+
+          heads.push(String(input))
+          if (answer === 'no answer') throw new TypeError('Failed to fetch')
+          return new Response(null, { status: answer })
+        },
+      })
+
+      const meta = await dataset.meta()
+
+      expect(meta.segmentations?.map((segmentation) => segmentation.kind)).toEqual(kinds)
+      expect(heads).toEqual(['https://example.test/xenium/nucleus_boundaries.parquet'])
+    },
+  )
 
   it('splits nucleus vertices by cell and label and numbers extra nuclei', async () => {
     const conn = new FakeConnection([

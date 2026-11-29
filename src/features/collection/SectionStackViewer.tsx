@@ -20,6 +20,7 @@ import { OrbitAxes } from '../../components/OrbitAxes'
 import { viewAlongAxis, type OrbitAxisName } from '../../components/orbitAxesModel'
 import { handleOrbitKey, orbitCanvasProps } from '../../components/orbitKeyboard'
 import { VolumeViewerHint } from '../../components/VolumeViewerHint'
+import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
 import { metadataScaleGradient } from '../../rendering/cellStyling'
 import { geneExpressionScaleGradient } from '../../rendering/deckLayerColors'
 import { metadataValueText } from '../annotations/annotationModel'
@@ -47,6 +48,7 @@ import {
   sectionStackLayers,
   stackPick,
   stackPickDepth,
+  stackPickPosition,
   stackPickText,
   type StackSectionInput,
 } from './sectionStackLayers'
@@ -54,12 +56,20 @@ import {
   cellViewStatus,
   MAX_STACK_DEPTH_SCALE_LOG2,
   MIN_STACK_DEPTH_SCALE_LOG2,
+  OPENING_STACK_VIEW,
   openingStackDepthScaleLog2,
+  sectionDepthRange,
   sectionModelMatrix,
+  shownSections,
+  STACK_DEPTH_SCALE_STEP_LOG2,
   stackDepths,
   stackFrame,
   stackStatus,
+  stackViewLink,
+  type StackCamera,
+  type StackDepthRange,
   type StackSection,
+  type StackView,
 } from './sectionStackModel'
 
 // Serial sections stacked in 3D, over the views: each section's cells from
@@ -83,6 +93,16 @@ interface SectionStackViewerProps {
   readonly python?: StackPythonSource | null
   // Takes screenshots of the views (plan 27): the stack connects its own.
   readonly screenshot?: ScreenshotRunner | null
+  // The camera, Depth and sections shown that it opens with.
+  readonly initialView?: StackView
+  // Each change to them once it rests, for the link.
+  readonly onViewChange?: (view: StackView) => void
+  // Opens the section clicked, at the point clicked in its dataset's
+  // coordinates (mode 'sections').
+  readonly onOpenSection?: (
+    section: StackSection,
+    point: readonly [number, number],
+  ) => void
   readonly onClose: () => void
 }
 
@@ -97,6 +117,9 @@ const DEFAULT_SIZE = { width: 800, height: 600 }
 const NO_GENES: readonly string[] = []
 const NO_CLASS_COLORS: Readonly<Record<string, string>> = {}
 const PICKING_RADIUS_PIXELS = 6
+// The link takes the view once it has rested this long, as the panels'.
+const VIEW_REPORT_DELAY_MS = 180
+const OPEN_HINTS = ['Click a section to open it']
 
 export function SectionStackViewer({
   sections,
@@ -107,6 +130,9 @@ export function SectionStackViewer({
   hoverTooltips,
   python = null,
   screenshot = null,
+  initialView = OPENING_STACK_VIEW,
+  onViewChange,
+  onOpenSection,
   onClose,
 }: SectionStackViewerProps) {
   const containerRef = useRef<HTMLElement>(null)
@@ -117,14 +143,21 @@ export function SectionStackViewer({
   const handleDeckLoad = useCallback(() => {
     removeDeckFromTabOrder(canvasHostRef.current)
   }, [])
+  const webgl2 = useDeckWebgl2()
   const [size, setSize] = useState<{
     readonly width: number
     readonly height: number
   } | null>(null)
   // Null until the Depth control is moved: the stretch the stack opens with.
-  const [depthScaleLog2, setDepthScaleLog2] = useState<number | null>(null)
+  const [depthScaleLog2, setDepthScaleLog2] = useState<number | null>(
+    initialView.depthScaleLog2,
+  )
   const [showContext, setShowContext] = useState(true)
-  const [viewState, setViewState] = useState<OrbitViewState | null>(null)
+  const [viewState, setViewState] = useState<OrbitViewState | null>(() =>
+    initialView.camera === null ? null : orbitViewStateOf(initialView.camera),
+  )
+  // The depths of the sections shown, null for all of them.
+  const [range, setRange] = useState<StackDepthRange | null>(initialView.range)
   const keysId = useId()
   const [hover, setHover] = useState<StackHover | null>(null)
   const readPreviews = useMemo(() => previewsReader(sections, store), [sections, store])
@@ -149,6 +182,15 @@ export function SectionStackViewer({
   const percentile = geneScalePercentile(scaleRange)
   const sharedScale = typeof scaleRange.max === 'number'
   const cellsMode = mode === 'cells'
+  // Those outside the range are not drawn; the frame and camera stay the
+  // whole stack's, so the stack does not move.
+  const { first: firstShown, last: lastShown } = cellsMode
+    ? { first: 0, last: sections.length - 1 }
+    : shownSections(sections, range)
+  const shownRange = useMemo(
+    () => (cellsMode ? null : sectionDepthRange(sections, firstShown, lastShown)),
+    [cellsMode, firstShown, lastShown, sections],
+  )
   const frame = useMemo(
     () =>
       stackFrame(
@@ -183,7 +225,13 @@ export function SectionStackViewer({
       sections.map((section, index) => {
         const preview = previews[index] ?? null
         const sectionColoring = colorings[index]
-        if (preview?.cells == null || frame === null || sectionColoring === undefined) {
+        if (
+          preview?.cells == null ||
+          frame === null ||
+          sectionColoring === undefined ||
+          index < firstShown ||
+          index > lastShown
+        ) {
           return null
         }
 
@@ -195,7 +243,7 @@ export function SectionStackViewer({
           python: python === null ? null : stackPythonLayers(python, preview.cells),
         }
       }),
-    [colorings, depthScale, frame, previews, python, sections],
+    [colorings, depthScale, firstShown, frame, lastShown, previews, python, sections],
   )
   const stackOptions = useMemo(
     () => ({ colorScale, radiusScale: cellPointScale, showContext }),
@@ -265,6 +313,41 @@ export function SectionStackViewer({
     },
     [],
   )
+  const handleClick = useCallback(
+    (info: PickingInfo) => {
+      const pick = stackPick(info, stack.targets)
+      const section = pick === null ? undefined : sections[pick.section]
+      const input = pick === null ? null : (inputs[pick.section] ?? null)
+      const point =
+        pick === null || input === null ? null : stackPickPosition(pick, input)
+
+      if (section !== undefined && point !== null) onOpenSection?.(section, point)
+    },
+    [inputs, onOpenSection, sections, stack.targets],
+  )
+  const opensSections = !cellsMode && onOpenSection !== undefined
+  // The view the link keeps, once it rests and only when it changes.
+  const camera = useMemo(
+    () => (viewState === null ? null : stackCameraOf(viewState)),
+    [viewState],
+  )
+  const reportedViewRef = useRef(JSON.stringify(stackViewLink(initialView)))
+  useEffect(() => {
+    if (onViewChange === undefined) return
+
+    const view: StackView = { camera, depthScaleLog2, range: shownRange }
+    const key = JSON.stringify(stackViewLink(view))
+    if (key === reportedViewRef.current) return
+
+    const timer = setTimeout(() => {
+      reportedViewRef.current = key
+      onViewChange(view)
+    }, VIEW_REPORT_DELAY_MS)
+
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [camera, depthScaleLog2, onViewChange, shownRange])
 
   useEffect(() => {
     const element = containerRef.current
@@ -288,8 +371,13 @@ export function SectionStackViewer({
   const status = cellsMode
     ? cellViewStatus(previews[0] ?? null, colored)
     : stackStatus(sections, previews, colored)
-  const first = sections[0]?.z ?? 0
-  const last = sections.at(-1)?.z ?? 0
+  const first = sections[firstShown]?.z ?? 0
+  const last = sections[lastShown]?.z ?? 0
+  const shownCount = lastShown - firstShown + 1
+  const sectionsText =
+    shownCount === sections.length
+      ? `${sections.length.toLocaleString()} sections`
+      : `Sections ${(firstShown + 1).toLocaleString()}–${(lastShown + 1).toLocaleString()} of ${sections.length.toLocaleString()}`
   const cells = previews[0]?.cells ?? null
   // Screenshots draw the stack as it is when one is taken, with a legend of
   // its colouring. The runner never changes, so connecting it redraws
@@ -333,7 +421,7 @@ export function SectionStackViewer({
           ? cells?.depths === undefined
             ? `3D cells, ${depth}`
             : `3D cells, ${cells.cellIds.length.toLocaleString('en')} cells, z ${formatDepth(cells.depths.min)} to ${formatDepth(cells.depths.max)} µm, ${depth}`
-          : `3D section stack, ${sections.length.toLocaleString('en')} sections, z ${formatDepth(first)} to ${formatDepth(last)} µm, ${depth}`,
+          : `3D section stack, ${sectionsText.toLowerCase()}, z ${formatDepth(first)} to ${formatDepth(last)} µm, ${depth}`,
         loading: status.reading !== null,
         covers: cellsMode ? 'main' : 'all',
         viewChangedAt: viewChangedAtRef.current,
@@ -377,10 +465,13 @@ export function SectionStackViewer({
           viewState={shownViewState}
           onViewStateChange={handleViewStateChange}
           onHover={handleHover}
+          {...(opensSections ? { onClick: handleClick } : {})}
           pickingRadius={PICKING_RADIUS_PIXELS}
           controller
           layers={stack.layers as Layer[]}
           onLoad={handleDeckLoad}
+          onDeviceInitialized={webgl2.onDeviceInitialized}
+          onError={webgl2.onError}
         />
       </div>
       <OrbitAxes
@@ -402,9 +493,38 @@ export function SectionStackViewer({
           )
         ) : (
           <p className="section-stack-summary">
-            {sections.length.toLocaleString()} sections, z {formatDepth(first)} to{' '}
-            {formatDepth(last)} µm
+            {sectionsText}, z {formatDepth(first)} to {formatDepth(last)} µm
           </p>
+        )}
+        {cellsMode ? null : (
+          <>
+            <Slider
+              title="The shallowest section shown; hide those above it to see inside the stack"
+              label="First section"
+              min={1}
+              max={sections.length}
+              value={firstShown + 1}
+              formatValue={(value) => sectionSliderText(sections, value - 1)}
+              onChange={(value) => {
+                setRange(
+                  sectionDepthRange(sections, value - 1, Math.max(value - 1, lastShown)),
+                )
+              }}
+            />
+            <Slider
+              title="The deepest section shown; hide those below it to see inside the stack"
+              label="Last section"
+              min={1}
+              max={sections.length}
+              value={lastShown + 1}
+              formatValue={(value) => sectionSliderText(sections, value - 1)}
+              onChange={(value) => {
+                setRange(
+                  sectionDepthRange(sections, Math.min(value - 1, firstShown), value - 1),
+                )
+              }}
+            />
+          </>
         )}
         <Slider
           title={
@@ -415,7 +535,7 @@ export function SectionStackViewer({
           label="Depth"
           min={MIN_STACK_DEPTH_SCALE_LOG2}
           max={MAX_STACK_DEPTH_SCALE_LOG2}
-          step={0.25}
+          step={STACK_DEPTH_SCALE_STEP_LOG2}
           value={shownDepthScaleLog2}
           formatValue={(value) => formatDepthScale(2 ** value)}
           onChange={setDepthScaleLog2}
@@ -523,13 +643,21 @@ export function SectionStackViewer({
             {status.uncolored}
           </p>
         )}
+        {webgl2.unavailable ? (
+          <p className="viewport-message viewport-message-error" role="status">
+            {noWebgl2Notice(cellsMode ? 'The cells' : 'The stack')}
+          </p>
+        ) : null}
       </div>
       {hover === null || !hoverTooltips ? null : (
         <PointerTooltip x={hover.x} y={hover.y} className="linked-section-tooltip">
           {hover.text}
         </PointerTooltip>
       )}
-      <VolumeViewerHint keysId={keysId} />
+      <VolumeViewerHint
+        keysId={keysId}
+        {...(opensSections ? { pointerHints: OPEN_HINTS } : {})}
+      />
     </section>
   )
 }
@@ -571,6 +699,35 @@ function ownTop(scores: PreviewScores, percentile: number): number {
   const top = geneScoreSpread(scores.scores, percentile).top
   byPercentile.set(percentile, top)
   return top
+}
+
+// The camera the link keeps, from deck.gl's view state.
+function stackCameraOf(viewState: OrbitViewState): StackCamera {
+  const [x = 0, y = 0, z = 0] = viewState.target ?? []
+
+  return {
+    target: [x, y, z],
+    zoom: typeof viewState.zoom === 'number' ? viewState.zoom : 0,
+    rotationX: viewState.rotationX ?? 0,
+    rotationOrbit: viewState.rotationOrbit ?? 0,
+  }
+}
+
+function orbitViewStateOf(camera: StackCamera): OrbitViewState {
+  return {
+    target: [...camera.target],
+    zoom: camera.zoom,
+    rotationX: camera.rotationX,
+    rotationOrbit: camera.rotationOrbit,
+  }
+}
+
+// A section's place in the stack and its depth, for the range sliders.
+function sectionSliderText(sections: readonly StackSection[], index: number): string {
+  const section = sections[index]
+  return section === undefined
+    ? ''
+    : `${(index + 1).toLocaleString()} · z ${formatDepth(section.z)} µm`
 }
 
 // Up to three names, then how many more.

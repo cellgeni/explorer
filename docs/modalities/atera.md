@@ -149,6 +149,11 @@ about 4 s from a cold cache.
 
 ### Cell And Nucleus Boundaries
 
+The Cells section offers `Nucleus boundaries` only when the directory of
+`cells.zarr.zip` lists `gridded_polygon_sets/0`. The zip is opened once for
+that and for the polygons, so the check costs no request; a zip that does
+not open keeps the checkbox, and drawing it names the failure.
+
 `gridded_polygon_sets/1` (cells) and `/0` (nuclei) tile every polygon by
 centroid into squares of `grid_size` µm (500) at level 0, doubling per level
 (five levels). Every level holds every polygon; coarser levels have fewer

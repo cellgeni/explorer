@@ -199,11 +199,13 @@ export function testDatasetInfoModel(
     readonly diagnostics?: Partial<DatasetDiagnosticsModel>
     readonly facts?: DatasetInfoModel['facts']
     readonly slideImages?: DatasetInfoModel['slideImages']
+    readonly runMetrics?: DatasetInfoModel['runMetrics']
   } = {},
 ): DatasetInfoModel {
   return {
     facts: overrides.facts ?? [],
     slideImages: overrides.slideImages ?? null,
+    runMetrics: overrides.runMetrics ?? null,
     open: {
       datasetUrl: '',
       onDatasetUrlChange: vi.fn(),

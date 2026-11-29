@@ -25,6 +25,7 @@ import {
   collectionCustomImagesFor,
   collectionImageFor,
   datasetImageFor,
+  xeniumMorphologyAbsent,
 } from '../../data/datasetFiles'
 import type { GeneExpressionDetailMode } from '../../data/geneExpressionLod'
 import {
@@ -39,6 +40,8 @@ import {
   datasetManifestAbout,
   manifestDefaultsNotShared,
   manifestDefaultsToShareableState,
+  manifestOpening,
+  type ManifestOpening,
   imageDatasetChannelIds,
   resolveMorphologyChannelSelection,
   type DatasetManifestAbout,
@@ -487,6 +490,9 @@ interface UseDatasetLifecycleSetters {
   // The custom image layers the dataset opens with: a link's, else its
   // manifest's.
   readonly setCustomImagesToOpen?: Setter<CustomImagesToOpen | null>
+  // The camera and annotation set the dataset's manifest opens it with,
+  // where a link for it names neither.
+  readonly setManifestOpening?: (opening: ManifestOpening | null) => void
   readonly setAutoContrastChannelIds: Setter<readonly string[]>
   readonly setBoundaryElements: Setter<readonly SpatialElement[]>
   readonly setNucleusBoundaryElements?: Setter<readonly SpatialElement[]>
@@ -597,7 +603,7 @@ interface UseDatasetLifecycleResult {
   // dataset on screen is dropped and that dataset stays; a load with nothing
   // on screen goes back to no dataset.
   readonly cancelDatasetLoad: () => void
-  readonly handleDatasetSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>
+  readonly handleDatasetSubmit: (event: FormEvent<HTMLFormElement>) => void
   // The reader the dataset on screen was opened with, or null when it was
   // detected: the link's reader=.
   readonly openDatasetReader: DatasetReader | null
@@ -691,6 +697,7 @@ export function useDatasetLifecycle({
     setDatasetAbout,
     setDatasetManifestDefaults,
     setCustomImagesToOpen,
+    setManifestOpening,
     setAutoContrastChannelIds,
     setBoundaryElements,
     setNucleusBoundaryElements,
@@ -1254,6 +1261,7 @@ export function useDatasetLifecycle({
           setDatasetAbout?.(null)
           setDatasetManifestDefaults?.({})
           setCustomImagesToOpen?.(null)
+          setManifestOpening?.(null)
           setVisiumHdControlState(IDLE_VISIUM_HD_CONTROL_STATE)
           setSpatialDataControlState(IDLE_SPATIALDATA_CONTROL_STATE)
           setVisiumControlState(IDLE_VISIUM_CONTROL_STATE)
@@ -1525,6 +1533,7 @@ export function useDatasetLifecycle({
           )
           whenCommitted(() => {
             applyManifestDefaults(notShared)
+            setManifestOpening?.(manifestOpening(requestedUrl, notShared))
           })
         }
 
@@ -2499,13 +2508,16 @@ export function useDatasetLifecycle({
           return
         }
 
+        // A run whose manifest declares it has no image shows none.
         loadMorphologyInBackground(
-          () =>
-            loadMorphologyImage(requestedUrl, {
-              signal,
-              onFallback: notifyFallbackWhenCommitted,
-              ...restoredPlane,
-            }),
+          async () =>
+            xeniumMorphologyAbsent(requestedUrl)
+              ? null
+              : loadMorphologyImage(requestedUrl, {
+                  signal,
+                  onFallback: notifyFallbackWhenCommitted,
+                  ...restoredPlane,
+                }),
           channelOptions,
         )
       } catch (error) {
@@ -2628,7 +2640,9 @@ export function useDatasetLifecycle({
     appendDebugEvent(`Cancelled loading ${shortDatasetLabel(latest.url)}`)
   }
 
-  async function handleDatasetSubmit(event: FormEvent<HTMLFormElement>) {
+  // A form's submit handler returns nothing; the load reports its own
+  // failures, as for the other callers.
+  function handleDatasetSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const formData = new FormData(event.currentTarget)
@@ -2637,7 +2651,7 @@ export function useDatasetLifecycle({
     const reader = parseDatasetReader(formData.get('datasetReader'))
 
     if (typeof datasetUrl === 'string') {
-      await startDatasetLoad(datasetUrl, loadImage, undefined, reader)
+      void startDatasetLoad(datasetUrl, loadImage, undefined, reader)
     }
   }
 

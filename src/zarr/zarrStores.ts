@@ -538,19 +538,42 @@ export function zarrChunkKeys(
   const keys: string[] = []
 
   for (let flat = 0; flat < limit; flat += 1) {
-    const coords: number[] = []
-    let rest = flat
-
-    for (let axis = counts.length - 1; axis >= 0; axis -= 1) {
-      const count = counts[axis] ?? 1
-      coords.unshift(rest % count)
-      rest = Math.floor(rest / count)
-    }
-
-    keys.push(zarrChunkKey(metadata, coords))
+    keys.push(zarrChunkKey(metadata, chunkCoords(counts, flat)))
   }
 
   return keys
+}
+
+// Keys of the chunks at these places in that order (row-major, as
+// `zarrChunkKeys` lists them); places outside the array are left out.
+export function zarrChunkKeysAt(
+  metadata: Record<string, unknown>,
+  places: readonly number[],
+): readonly string[] {
+  const counts = chunkCounts(metadata)
+
+  if (counts === null) {
+    return []
+  }
+
+  const total = counts.reduce((product, count) => product * count, 1)
+
+  return places
+    .filter((flat) => Number.isInteger(flat) && flat >= 0 && flat < total)
+    .map((flat) => zarrChunkKey(metadata, chunkCoords(counts, flat)))
+}
+
+function chunkCoords(counts: readonly number[], flat: number): number[] {
+  const coords: number[] = []
+  let rest = flat
+
+  for (let axis = counts.length - 1; axis >= 0; axis -= 1) {
+    const count = counts[axis] ?? 1
+    coords.unshift(rest % count)
+    rest = Math.floor(rest / count)
+  }
+
+  return coords
 }
 
 // How many chunks an array has, from its shape and chunk shape.

@@ -476,6 +476,66 @@ test('offers the demo when the examples cannot be loaded @smoke @cross-browser',
   ).toHaveAttribute('href', `/?dataset=${encodeURIComponent(XENIUM_DEMO_URL)}`)
 })
 
+// Beside the address form where the canvas has room for both, else under it.
+test('keeps the start screen address form clear of the Store structure drawer @smoke @cross-browser', async ({
+  page,
+}) => {
+  await page.route('**/store-structure-smoke/**', (route) =>
+    route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  )
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/store-structure-smoke/sample.zarr', page.url()).href)
+  await start.getByRole('button', { name: 'Browse Store' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Store structure' })
+  await expect(drawer).toBeVisible()
+
+  for (const [width, beside] of [
+    [1280, true],
+    [900, false],
+    [700, true],
+    [390, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    // Retried while the shell switches to or from its narrow layout.
+    await expect(async () => {
+      // The form's field and buttons take the presses at their centres.
+      const covered = await start.evaluate((screen) =>
+        [
+          ...screen.querySelectorAll<HTMLElement>(
+            '.dataset-form input, .dataset-form button',
+          ),
+        ]
+          .filter((control) => control.offsetParent !== null)
+          .filter((control) => {
+            const box = control.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            )
+            return hit === null || !control.contains(hit)
+          })
+          .map((control) => control.getAttribute('aria-label') ?? control.textContent),
+      )
+      expect(covered, `${width} px`).toEqual([])
+      const screenBox = await start.boundingBox()
+      const drawerBox = await drawer.boundingBox()
+      if (screenBox === null || drawerBox === null) throw new Error('No layout')
+      if (beside) {
+        expect(screenBox.x + screenBox.width, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.x,
+        )
+      } else {
+        expect(screenBox.y + screenBox.height, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.y,
+        )
+      }
+    }).toPass({ timeout: 10_000 })
+  }
+})
+
 test('skips the start screen for a link that names a dataset @smoke @cross-browser', async ({
   page,
 }) => {
@@ -483,6 +543,69 @@ test('skips the start screen for a link that names a dataset @smoke @cross-brows
   await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
 
   await expect(page.getByRole('region', { name: 'Open a dataset' })).toHaveCount(0)
+})
+
+test('opens a manifest at its view with its annotation set', async ({ page }) => {
+  await routeTinyH5adFixture(page)
+  await page.route('**/defaults-manifest.json', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'h5ad-smoke.h5ad' },
+        defaults: { annotationSet: 'cluster', view: { center: [2, 8], zoom: 3 } },
+      }),
+    }),
+  )
+  await page.goto('/')
+  const manifestUrl = new URL('/defaults-manifest.json', page.url()).href
+  await page.goto(`/?dataset=${encodeURIComponent(manifestUrl)}`)
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const annotationsPanel = await openControls(page, 'clusters')
+  const loaded = annotationsPanel.getByRole('region', { name: 'cluster labels' })
+  await expect(loaded).toContainText('A', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(loaded).toContainText('B')
+  const genesPanel = await openControls(page, 'color-by')
+  await expect(genesPanel.getByLabel('Cell color')).toHaveValue('annotations')
+
+  // The link carries both, so a reload keeps them; the view is deck
+  // coordinates, y negated.
+  await expect.poll(() => linkValue(page, 'view')).toBe('2,-8,0,3')
+  await expect.poll(() => linkValue(page, 'groups')).toMatch(/cluster/)
+})
+
+test("notes a manifest's annotation set that matches none", async ({ page }) => {
+  await routeTinyH5adFixture(page)
+  await page.route('**/defaults-manifest.json', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'h5ad-smoke.h5ad' },
+        defaults: { annotationSet: 'leiden' },
+      }),
+    }),
+  )
+  await page.goto('/')
+  const manifestUrl = new URL('/defaults-manifest.json', page.url()).href
+  await page.goto(`/?dataset=${encodeURIComponent(manifestUrl)}`)
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const info = await openControls(page, 'dataset-info')
+  await expect(info).toContainText(
+    'defaults.annotationSet "leiden" matches no annotation set',
+  )
+  const annotationsPanel = await openControls(page, 'clusters')
+  await expect(annotationsPanel.getByLabel('Annotation set')).toHaveValue('none')
 })
 
 test('loads a dataset under the Content Security Policy of the build @smoke @cross-browser', async ({
@@ -511,10 +634,8 @@ test('loads a dataset under the Content Security Policy of the build @smoke @cro
   ).toEqual([])
 })
 
-test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cross-browser', async ({
-  page,
-}) => {
-  // As Firefox on a machine without a GPU, or with hardware acceleration off.
+// As Firefox on a machine without a GPU, or with hardware acceleration off.
+async function refuseWebgl2(page: Page) {
   await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
@@ -524,6 +645,12 @@ test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cros
       },
     })
   })
+}
+
+test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cross-browser', async ({
+  page,
+}) => {
+  await refuseWebgl2(page)
   await routeTinyH5adFixture(page)
   await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
 
@@ -768,6 +895,59 @@ async function tabTo(page: Page, target: Locator, limit = 150): Promise<void> {
   }
   throw new Error(`Tab never reached ${target.toString()}`)
 }
+
+// At 1024 px with the Layers panel open the canvas is 664 px wide, so a
+// toast cannot sit between the legend and the minimap: it rises above both,
+// where it would cover an open card. The card stack stops above it instead,
+// and scrolls (15.5-E).
+test('keeps an open card clear of a raised toast at 1024 px @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1024, height: 640 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad#genes=Gad1&card=cell%3Acell-b')
+  const cellCard = page.getByRole('region', { name: 'Cell', exact: true })
+  await expect(cellCard).toContainText('n_genes', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(page.getByRole('region', { name: 'Legend' })).toContainText('Gad1')
+
+  // A box selected and deleted: "Deleted ROI 1", with an undo.
+  await page.getByRole('button', { name: 'Box selection' }).click()
+  const canvasBox = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvasBox === null) throw new Error('No canvas')
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.6, canvasBox.y + 60)
+  await page.mouse.down()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.7, canvasBox.y + 140, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  const roiCard = page.getByRole('region', { name: 'ROI 1' })
+  await roiCard.getByRole('button', { name: 'Delete', exact: true }).click()
+  const toast = page.locator('.undo-toast')
+  await expect(toast).toContainText('Deleted ROI 1')
+  await expect(cellCard).toBeVisible()
+
+  await expect(page.locator('.shell-canvas')).toHaveAttribute('data-toast-raised')
+  const stack = page.locator('.shell-card-stack')
+  await expect
+    .poll(async () => {
+      const [stackBox, toastBox] = await Promise.all([
+        stack.boundingBox(),
+        toast.boundingBox(),
+      ])
+      return stackBox === null || toastBox === null
+        ? null
+        : toastBox.y - (stackBox.y + stackBox.height)
+    })
+    .toBeGreaterThanOrEqual(0)
+  // The card is taller than the room left above the toast, so the stack
+  // scrolls.
+  expect(
+    await stack.evaluate((element) => element.scrollHeight > element.clientHeight),
+  ).toBe(true)
+})
 
 // Review tasks 1-5 (plan 15.5-D) with the keyboard alone: open a
 // dataset, colour cells by a gene, show clusters and hide one, open a cell,
@@ -1593,6 +1773,70 @@ test('gives back the WebGL context of each closed 3D volume view @smoke', async 
     await expect.poll(async () => (await webglContexts()).live).toBe(1)
   }
   expect((await webglContexts()).lostOnPage).toBe(0)
+})
+
+test('says why the 3D views and side-by-side sections are not drawn without WebGL 2 @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+
+  await refuseWebgl2(page)
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  await routeZStackOmeZarr(page)
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+  await expect(
+    page.locator('.linked-section').getByText(/^The cells cannot be drawn/),
+  ).toBeVisible()
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+  await expect(
+    page
+      .getByRole('region', { name: '3D section stack' })
+      .getByText(/^The stack cannot be drawn/),
+  ).toBeVisible()
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+
+  const cells = await openControls(page, 'cell-appearance')
+  await cells
+    .getByRole('group', { name: 'Cell view' })
+    .getByRole('button', { name: '3D' })
+    .click()
+  await expect(
+    page
+      .getByRole('region', { name: '3D cells' })
+      .getByText(/^The cells cannot be drawn/),
+  ).toBeVisible()
+
+  // A new page load: a link in the hash alone keeps this page.
+  await page.goto(
+    `/?${new URLSearchParams({ dataset: new URL('/z-stack.ome.zarr', baseURL).toString() }).toString()}`,
+  )
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Image · 1 channel' }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const image = await openControls(page, 'image')
+  await image
+    .getByRole('group', { name: 'Image view' })
+    .getByRole('button', { name: '3D' })
+    .click()
+  await expect(
+    page
+      .getByRole('region', { name: '3D view' })
+      .getByText(/^The volume cannot be drawn/),
+  ).toBeVisible()
 })
 
 // Plan 27 with the 3D views: the z-stack in 3D drawn again off screen by a

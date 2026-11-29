@@ -316,6 +316,7 @@ describe('geometricAnnotationModel', () => {
       objectType: 'annotation',
       name: 'Shape A',
       color: [31, 119, 180],
+      visible: true,
       coordinate_unit: 'micrometer',
     })
     expect(exported?.geometry.coordinates[0]).toEqual([
@@ -324,6 +325,49 @@ describe('geometricAnnotationModel', () => {
       [4, 4],
       [0, 0],
     ])
+  })
+
+  it('keeps a hidden shape hidden through export and import', () => {
+    const options = {
+      defaultCoordinateUnit: 'micrometer' as const,
+      pixelFrame: scaledImagePixelFrame(0.5),
+    }
+    const shape = (properties: Readonly<Record<string, unknown>>) => ({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: square(0, 0, 2) },
+      properties,
+    })
+    const { annotations } = parseGeometricAnnotationsGeoJson(
+      JSON.stringify([
+        shape({ name: 'Hidden', visible: false }),
+        shape({ name: 'Shown', visible: true }),
+        shape({ name: 'Unsaid' }),
+        shape({ name: 'Not a boolean', visible: 'no' }),
+      ]),
+      options,
+    )
+
+    expect(annotations.map(({ label, visible }) => [label, visible])).toEqual([
+      ['Hidden', false],
+      ['Shown', true],
+      ['Unsaid', true],
+      ['Not a boolean', true],
+    ])
+    // Read, so not kept among the other properties.
+    expect(annotations[0]?.properties).toBeUndefined()
+
+    const exported = geometricAnnotationsToGeoJson(annotations, {
+      coordinateUnit: 'micrometer',
+      pixelFrame: options.pixelFrame,
+    })
+    expect(
+      exportedFeatures(exported).map((feature) => feature.properties.visible),
+    ).toEqual([false, true, true, true])
+    expect(
+      parseGeometricAnnotationsGeoJson(exported, options).annotations.map(
+        ({ visible }) => visible,
+      ),
+    ).toEqual([false, true, true, true])
   })
 
   it('reads QuPath annotations: class, colour, UUID and other properties', () => {
@@ -538,6 +582,7 @@ describe('geometricAnnotationModel', () => {
       objectType: 'annotation',
       name: 'Tumor',
       classification: { name: 'Tumor', color: [200, 0, 0] },
+      visible: true,
       coordinate_unit: 'pixel',
     })
   })

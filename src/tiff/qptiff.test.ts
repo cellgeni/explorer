@@ -23,6 +23,9 @@ describe('QPTIFF detection', () => {
     expect(isQptiffUrl('https://example.test/scan.QPTIF#ifd=3')).toBe(true)
     expect(isQptiffUrl('https://example.test/scan.ome.tiff')).toBe(false)
     expect(isQptiffUrl('https://example.test/scan.qptiff/metadata.json')).toBe(false)
+    expect(
+      isQptiffUrl('https://zenodo.org/api/records/1/files/scan.qptiff/content'),
+    ).toBe(true)
   })
 
   it('recognizes PerkinElmer image descriptions', () => {

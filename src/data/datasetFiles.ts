@@ -1,11 +1,13 @@
 import {
   DATASET_FILE_DEFAULTS,
   isAbsoluteUrl,
+  manifestFileAbsent,
   manifestImageAttachment,
   manifestZchunkStoreUrl,
   resolveManifestPath,
   type DatasetFileRole,
   type DatasetImageAttachment,
+  type DatasetManifestAbsentFile,
   type DatasetManifest,
   type DatasetManifestChannelSetting,
   type DatasetManifestCustomImage,
@@ -140,6 +142,35 @@ export function datasetFileUrlFor(baseUrl: string, role: DatasetFileRole): strin
   )
 }
 
+// Whether the dataset's manifest declares the file absent (null), so it is
+// neither looked for nor offered.
+export function datasetFileAbsent(
+  baseUrl: string,
+  key: DatasetManifestAbsentFile | DatasetFileRole,
+): boolean {
+  return manifestFileAbsent(datasetManifestFor(baseUrl), key)
+}
+
+// Whether a `.zchunkstore` sidecar at `url` lies in a dataset whose manifest
+// declares it has none, so the locations derived from a TIFF's URL are not
+// asked for.
+export function zchunkStoreDeclaredAbsent(url: string): boolean {
+  for (const manifest of datasetManifests.values()) {
+    // The root without the query a host may grant it by.
+    const root = manifest?.rootUrl.replace(/[?#].*$/, '').replace(/\/*$/, '/')
+
+    if (
+      root !== undefined &&
+      url.startsWith(root) &&
+      manifestFileAbsent(manifest ?? undefined, 'morphologyZchunkstore')
+    ) {
+      return true
+    }
+  }
+
+  return false
+}
+
 // Name to show for a standard dataset file in messages: the manifest path when
 // the manifest relocates it, else the standard name.
 export function datasetFileLabelFor(baseUrl: string, role: DatasetFileRole): string {
@@ -154,6 +185,17 @@ export function xeniumManifestFileFor(
 ): DatasetManifestFile | undefined {
   const manifest = datasetManifestFor(baseUrl)
   return manifest?.platform === 'xenium' ? manifest.files[key] : undefined
+}
+
+// Whether a Xenium run has no morphology image, as its manifest declares:
+// the image is absent, or experiment.xenium (which names it) is and the
+// manifest names no image instead.
+export function xeniumMorphologyAbsent(baseUrl: string): boolean {
+  return (
+    datasetFileAbsent(baseUrl, 'morphology') ||
+    (datasetFileAbsent(baseUrl, 'experiment') &&
+      xeniumManifestFileFor(baseUrl, 'morphology') === undefined)
+  )
 }
 
 // `.zchunkstore` sidecar for the dataset's TIFF image, when the manifest
