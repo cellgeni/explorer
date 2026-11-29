@@ -157,7 +157,7 @@ describe('morphology tile store (plan 23-D11)', () => {
 
     expect(store.flatImage('https://example.test/hires.png')).toBe(first)
 
-    store.flatImage('https://example.test/other.png')
+    void store.flatImage('https://example.test/other.png')
     expect(store.flatImage('https://example.test/hires.png')).not.toBe(first)
   })
 

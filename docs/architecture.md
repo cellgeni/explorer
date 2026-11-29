@@ -70,10 +70,11 @@ Xenium dataset (`datasetTranscripts.ts`, `datasetCellTranscripts.ts`,
 as no reader imports a loader.
 
 Unit tests sit next to their modules as `*.test.ts(x)` and run with Vitest.
-On every pull request, CI (`.github/workflows/ci.yml`) runs Prettier, ESLint,
-the typecheck, `npm test` and the build, and in a job of their own the
-`@smoke` E2E tests, which answer data requests from fixtures with `page.route`
-and need no network. `npm run test:coverage` adds V8 coverage over `src/` with
+On every pull request, CI (`.github/workflows/ci.yml`) runs Prettier, ESLint
+(with type information, for floating and misused promises), the typecheck,
+`npm test` and the build, and in a job of their own the `@smoke` E2E tests,
+which answer data requests from fixtures with `page.route` and need no
+network. `npm run test:coverage` adds V8 coverage over `src/` with
 minimum thresholds; CI runs it too and uploads the report, in a job that is
 allowed to fail. The full Playwright suite, which adds the `@live` tests on
 hosted datasets and every example in `examples/`, runs on a weekday schedule

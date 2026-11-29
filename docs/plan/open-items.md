@@ -351,7 +351,8 @@ dev tool advisories are closed; see
 Correctness and robustness: the two optional Atera reads are closed; see
 [Phase 12](phases/12-atera.md#closed-open-items).
 
-Code structure:
+Code structure (the promise lint rules are closed; see
+[Engineering](engineering.md#closed-open-items)):
 
 - [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is one async function of
       about 1,600 lines (1,350 on 2026-11-16) with a branch per platform.
@@ -361,11 +362,6 @@ Code structure:
       and SVS pyramids, detection, and the SpatialData and Visium HD
       runners.
 - [ ] `parseCsvRows` is defined twice.
-- [ ] A type-aware ESLint pass found no floating promises and one misused one
-      (`handleDatasetSubmit` in `useDatasetLifecycle.ts`, an async function
-      passed through `App.tsx` as the dataset form's submit handler).
-      Turning on `no-floating-promises` and `no-misused-promises` would keep
-      it that way.
 
 ## Found By The 2026-11-28 Review
 
