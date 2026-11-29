@@ -638,11 +638,14 @@ describe('platformAdapter', () => {
     const cellsOnly = datasetFor([{ kind: 'cell' }])
 
     expect(adapter.capabilities.nucleusBoundaries).toBe(true)
-    expect(nucleusBoundaryControlsVisibleFor(adapter, 'nucleus_boundaries')).toBe(true)
-    expect(nucleusBoundaryControlsVisibleFor(adapter, undefined)).toBe(false)
+    expect(
+      nucleusBoundaryControlsVisibleFor(adapter, 'nucleus_boundaries', undefined),
+    ).toBe(true)
+    expect(nucleusBoundaryControlsVisibleFor(adapter, undefined, true)).toBe(false)
     expect(
       nucleusBoundaryControlsVisibleFor(
         appPlatformAdapterFor(readyLoadState, 'xenium'),
+        undefined,
         undefined,
       ),
     ).toBe(true)
@@ -650,8 +653,24 @@ describe('platformAdapter', () => {
       nucleusBoundaryControlsVisibleFor(
         appPlatformAdapterFor(readyLoadState, 'h5ad'),
         'nucleus_boundaries',
+        true,
       ),
     ).toBe(false)
+    // A Visium HD run whose metadata lists no nucleus segmentation (C4).
+    expect(
+      nucleusBoundaryControlsVisibleFor(
+        appPlatformAdapterFor(readyLoadState, 'visium-hd'),
+        undefined,
+        false,
+      ),
+    ).toBe(false)
+    expect(
+      nucleusBoundaryControlsVisibleFor(
+        appPlatformAdapterFor(readyLoadState, 'visium-hd'),
+        undefined,
+        true,
+      ),
+    ).toBe(true)
     // Nuclei alone load without the cell shapes.
     expect(adapter.cellBoundaryLoadingEnabled(false)).toBe(false)
     expect(adapter.cellBoundaryLoadingEnabled(true)).toBe(true)

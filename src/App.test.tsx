@@ -1676,6 +1676,42 @@ describe('App', () => {
     }
   })
 
+  it('offers no Nucleus boundaries for a Visium HD run without a nucleus segmentation (C4)', async () => {
+    const visiumUrl = 'https://example.test/visium-hd-bins-only'
+    window.history.replaceState(null, '', `/#dataset=${encodeURIComponent(visiumUrl)}`)
+    const viewport = installAppViewportFixture()
+    const overview = visiumOverviewFixture()
+    const detectSpatialDataset = createVisiumHdDetectorMock(
+      visiumHdDetectionFixture({ baseUrl: visiumUrl }),
+    )
+    const visiumDataset = createVisiumHdDatasetMock({
+      overview,
+      meta: visiumHdMetaFixture(overview),
+    })
+    const getSpatialDataset = createSpatialDatasetLoaderMock(visiumDataset)
+
+    try {
+      render(
+        <TestApp
+          detectSpatialDataset={detectSpatialDataset}
+          getSpatialDataset={getSpatialDataset}
+        />,
+      )
+      openControls('open-dataset')
+      fireEvent.click(screen.getByRole('button', { name: 'Load Dataset' }))
+
+      openControls('diagnostics')
+      await screen.findAllByText(/Visium HD ready/)
+      openControls('cell-appearance')
+      expect(screen.getByLabelText('Cell boundaries')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(screen.queryByLabelText('Nucleus boundaries')).toBeNull()
+      })
+    } finally {
+      viewport.restore()
+    }
+  })
+
   it('loads Visium HD segmented boundaries through the active spatial dataset', async () => {
     const visiumUrl = 'https://example.test/visium-hd'
     window.history.replaceState(null, '', `/#dataset=${encodeURIComponent(visiumUrl)}`)
