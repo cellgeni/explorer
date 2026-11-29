@@ -273,12 +273,15 @@ Testing:
       local OME-Zarr fixtures (#490, #500); and 18 `@cross-browser` flows run
       in Firefox and WebKit too, in a CI job that is not required (R5,
       2026-11-28).
-- [ ] Unit coverage gaps in rendering and workers: `gridBinLayer.ts`, the
+- [x] Unit coverage gaps in rendering and workers: `gridBinLayer.ts`, the
       chunk cache in `zarrDecode.worker.ts`, `visiumHdOverview.ts`,
       `omeZarrPixels.ts`, and S3 listing pagination in `zarrFolderLister.ts`
       (see [Testing And CI](engineering.md#open)). Found 2026-11-16. Partly
       done: `viewerPicking.ts` is now reached through the `ViewerCore` tests
-      (82% of lines on 2026-11-24, from 28%).
+      (82% of lines on 2026-11-24, from 28%). Done 2026-11-29: all five at
+      100% of lines; the tests found and fixed NaN pixels blanking an
+      OME-Zarr tile's automatic window, two S3 listing crashes, and
+      Visium HD scale factors of 0 or below.
 - [ ] Deploy previews for pull requests. `pages.yml` deploys only pushes to
       `main`. Checked 2026-11-12: Pages deployed from Actions serves one site
       with no per-PR paths, so a preview URL needs the Pages source switched
