@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { SegmentationSource } from '../../datasets/segmentationSource'
 import { SegmentationPanel } from './SegmentationSectionBlocks'
@@ -16,6 +16,7 @@ function reading(source: SegmentationSource): SegmentationSectionModel {
     view: { kind: 'none' },
     onLoadUrl: vi.fn(() => null),
     onLoadFile: vi.fn(() => null),
+    onLoadFolder: vi.fn(() => null),
     onRemove: vi.fn(),
   }
 }
@@ -51,5 +52,66 @@ describe('SegmentationPanel', () => {
     )
 
     expect(screen.getByRole('status')).toHaveTextContent('Reading masks?v2.tif...')
+  })
+
+  it('hands a picked folder to the model, and shows why it was refused', () => {
+    const model = {
+      ...reading({ url: 'x', format: 'geojson', coordinates: 'pixels' }),
+      state: { status: 'idle' as const },
+      onLoadFolder: vi.fn(() => 'Choose the folder of an OME-Zarr label image.'),
+    }
+    const { container } = render(<SegmentationPanel segmentation={model} />)
+    const input = container.querySelector<HTMLInputElement>('input[webkitdirectory]')
+    if (input === null) throw new Error('Expected a folder input')
+    const files = [new File(['{}'], '.zattrs')]
+
+    expect(screen.getByText('Open Folder')).toBeInTheDocument()
+    fireEvent.change(input, { target: { files } })
+
+    expect(model.onLoadFolder).toHaveBeenCalledWith(files)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Choose the folder of an OME-Zarr label image.',
+    )
+  })
+
+  it("lists a GeoJSON's classes with their colours and counts", () => {
+    const source = {
+      url: 'cells.geojson',
+      format: 'geojson',
+      coordinates: 'pixels',
+    } as const
+    render(
+      <SegmentationPanel
+        segmentation={{
+          ...reading(source),
+          state: {
+            status: 'ready',
+            source,
+            segmentation: {
+              source,
+              name: 'cells.geojson',
+              shapeCount: 1_501,
+              classes: [
+                { name: 'Tumor', color: '#c80000', count: 1_500 },
+                { name: 'Stroma', color: '#00aa00', count: 1 },
+              ],
+              estimateCount: () => 0,
+              outlines: async () => ({ elements: [] }),
+            },
+          },
+        }}
+      />,
+    )
+    const list = screen.getByRole('list', { name: 'Segmentation classes' })
+
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Tumor1,500', 'Stroma1'])
+    expect(screen.getByLabelText('Outline colour')).toHaveAttribute(
+      'title',
+      'Outline colour of the outlines without a class',
+    )
   })
 })

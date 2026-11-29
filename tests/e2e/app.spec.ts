@@ -829,6 +829,59 @@ async function tabTo(page: Page, target: Locator, limit = 150): Promise<void> {
   throw new Error(`Tab never reached ${target.toString()}`)
 }
 
+// At 1024 px with the Layers panel open the canvas is 664 px wide, so a
+// toast cannot sit between the legend and the minimap: it rises above both,
+// where it would cover an open card. The card stack stops above it instead,
+// and scrolls (15.5-E).
+test('keeps an open card clear of a raised toast at 1024 px @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1024, height: 640 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad#genes=Gad1&card=cell%3Acell-b')
+  const cellCard = page.getByRole('region', { name: 'Cell', exact: true })
+  await expect(cellCard).toContainText('n_genes', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(page.getByRole('region', { name: 'Legend' })).toContainText('Gad1')
+
+  // A box selected and deleted: "Deleted ROI 1", with an undo.
+  await page.getByRole('button', { name: 'Box selection' }).click()
+  const canvasBox = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvasBox === null) throw new Error('No canvas')
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.6, canvasBox.y + 60)
+  await page.mouse.down()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.7, canvasBox.y + 140, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  const roiCard = page.getByRole('region', { name: 'ROI 1' })
+  await roiCard.getByRole('button', { name: 'Delete', exact: true }).click()
+  const toast = page.locator('.undo-toast')
+  await expect(toast).toContainText('Deleted ROI 1')
+  await expect(cellCard).toBeVisible()
+
+  await expect(page.locator('.shell-canvas')).toHaveAttribute('data-toast-raised')
+  const stack = page.locator('.shell-card-stack')
+  await expect
+    .poll(async () => {
+      const [stackBox, toastBox] = await Promise.all([
+        stack.boundingBox(),
+        toast.boundingBox(),
+      ])
+      return stackBox === null || toastBox === null
+        ? null
+        : toastBox.y - (stackBox.y + stackBox.height)
+    })
+    .toBeGreaterThanOrEqual(0)
+  // The card is taller than the room left above the toast, so the stack
+  // scrolls.
+  expect(
+    await stack.evaluate((element) => element.scrollHeight > element.clientHeight),
+  ).toBe(true)
+})
+
 // Review tasks 1-5 (plan 15.5-D) with the keyboard alone: open a
 // dataset, colour cells by a gene, show clusters and hide one, open a cell,
 // and select a region and read its genes.

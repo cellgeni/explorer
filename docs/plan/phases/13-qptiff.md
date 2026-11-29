@@ -40,7 +40,18 @@ post-Xenium skin scan in BioImage Archive `S-BIAD3788`
 
 ## Known Gaps
 
-- [ ] The stripped smallest pyramid level is not shown.
+- [x] The stripped smallest pyramid level is not shown. **Not pursued**
+      (2026-11-29): Akoya interleaves its strips with other data, so reading
+      it costs more requests than the tiled level above saves in bytes. On
+      the tonsil scan above (S-BIAD2491) the stripped level is 600 × 1,462,
+      92 strips of 16 rows per channel (1.1 MB for DAPI); the strip reader,
+      which joins strips up to 4 KiB apart, reads them in 56 requests,
+      where the tiled 1,200 × 2,925 level above takes about 6 for 5.4 MB.
+      Joining across 64 KiB gaps gives 33 requests and 1.6 MB, across 1 MiB
+      9 requests and 8.4 MB. Built and measured in the browser against EBI
+      (GPU Chromium, two runs each): the first view read 4.4–4.8 MB in 344
+      requests rather than 17.7 MB in 48, and settled after 6.1–10.7 s
+      rather than 4.1–6.1 s. The level stays out.
 - [x] Auto-contrast reads the coarsest level's tiles one at a time: about
       15 s per channel against EBI. Closed by the optimization pass's O10
       (2026-11-26): see

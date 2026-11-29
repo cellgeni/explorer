@@ -82,8 +82,12 @@ Measured live:
       the details point at `shapes.parquet` and `points.parquet` instead.
 - [ ] SpatialData points are a folder of Parquet parts, browsed one part at a
       time.
-- [ ] Min and max are left out for binary columns, because hyparquet decodes
-      every `BYTE_ARRAY` statistic as UTF-8.
+- [x] Min and max were left out for binary columns, because hyparquet
+      decodes every `BYTE_ARRAY` statistic as UTF-8. Since 2026-11-29 the
+      footer is read with a parser that keeps a statistic's bytes: text
+      columns are decoded as before, and plain binary columns show their
+      size and first 8 bytes in hex, compared byte by byte, unsigned, as
+      Parquet orders them.
 - [ ] Writers that store each column chunk as one page (fastparquet) cost a
       whole row group for Rows.
 - [ ] On a canvas under 660 px the info drawer is as wide as the canvas or

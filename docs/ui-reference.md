@@ -192,8 +192,8 @@ the canvas, a `nav` named "Collection":
   accent border.
 - `Close Collection` (×) removes the bar, `collection=`,
   `collectionView=`, `collectionPreviewSize=`, `compare=`, `compareLink=`,
-  `compareImage=`, `compareChannels=`, `compareBoundaries=` and
-  `sectionView=` from the address;
+  `compareImage=`, `compareChannels=`, `compareBoundaries=`, `sectionView=`,
+  `sectionCamera=`, `sectionDepth=` and `sectionRange=` from the address;
   the open dataset stays.
 - While the collection is read: "Reading the collection…". If it cannot be
   read: "The collection could not be opened." with the reason
@@ -579,12 +579,13 @@ a segmentation imported onto the image and drawn as outlines, without a cell
 table. See [Imported Segmentations](./image-only-and-geojson.md#imported-segmentations).
 With none imported, the section is the import form:
 
-| Control                     | Type                                                                     | Default       | Notes                                                                           |
-| --------------------------- | ------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------- |
-| `Segmentation URL` + `Load` | URL form                                                                 |               | An http(s) URL                                                                  |
-| `Format`                    | Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT, Parquet | From the name | Needed when the name has no recognised extension                                |
-| `Coordinates`               | Select: Image pixels, Micrometres                                        | Image pixels  | Polygon formats; disabled for a label format, which is placed over the image    |
-| `Open File`                 | File picker                                                              |               | A local file, read in place; not kept in the link. An OME-Zarr mask needs a URL |
+| Control                     | Type                                                                     | Default       | Notes                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `Segmentation URL` + `Load` | URL form                                                                 |               | An http(s) URL                                                                                                |
+| `Format`                    | Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT, Parquet | From the name | Needed when the name has no recognised extension                                                              |
+| `Coordinates`               | Select: Image pixels, Micrometres                                        | Image pixels  | Polygon formats; disabled for a label format, which is placed over the image                                  |
+| `Open File`                 | File picker                                                              |               | A local file, read in place; not kept in the link. An OME-Zarr mask is opened as a folder                     |
+| `Open Folder`               | Folder picker                                                            |               | An OME-Zarr label image's own folder (with its `.zattrs` or `zarr.json`), read in place; not kept in the link |
 
 While a file is read the form shows how many outlines it has so far; a file
 that cannot be read shows why under the form. Once imported, the section
@@ -594,7 +595,8 @@ shows:
 | ----------------- | ---------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Segmentation row  | File name; format and size or count; `x` |         | `x` removes it, back to the form                                                                                                                    |
 | Placement notice  | Text                                     |         | When polygons reach beyond the image or crowd its top-left corner (wrong units), or a mask is not the image's shape                                 |
-| Outline colour    | Colour picker                            | Green   | Not in the link                                                                                                                                     |
+| Classes           | List: colour, name, outline count        |         | A GeoJSON's QuPath classes; their outlines are drawn in these colours                                                                               |
+| Outline colour    | Colour picker                            | Green   | Outlines without a class; not in the link                                                                                                           |
 | `Outline opacity` | Slider 0–100%, step 5                    | 100%    | Not in the link                                                                                                                                     |
 | View line         | Text                                     |         | "2,576 outlines drawn.", "Zoom in to draw outlines: 81,900 in view, over the boundary limit of 50,000.", or "Zoom in to trace the mask's outlines." |
 
@@ -1808,9 +1810,25 @@ resized to. Windows already open, moved or not, stay where they are.
 | Dataset              | Platform, exact counts (cells, spots or bins; genes), the dataset's own image without custom layers ("4 channels · 15 z planes", "Tissue image", "Loading…", "None"), image size, pixel size in µm/px, address |
 | Slide images         | For an SVS image: the label, the macro (the whole glass slide), and the thumbnail; see [Slide Images](#slide-images)                                                                                           |
 | About                | The manifest's name, description, source, licence and citation, when it has them                                                                                                                               |
+| Run metrics          | For a Xenium run, a Visium HD run, or Visium opened from Space Ranger's outputs: `QC metrics`, the run's `metrics_summary.csv`; see [Run Metrics](#run-metrics)                                                |
 | View options         | The Visium summary and library, and the SpatialData coordinate system, image and scale, on those platforms                                                                                                     |
 | Open another dataset | The open-dataset form, with `Boundary limit` under Advanced                                                                                                                                                    |
 | Diagnostics          | `Diagnose Dataset`, the download, the report, "Data access notes (n)", load issues and the activity log; the layer stack lines in debug mode                                                                   |
+
+### Run Metrics
+
+For a Xenium run, a Visium HD run, or Visium opened from Space Ranger's
+outputs, the info drawer's Run metrics section has a `QC metrics`
+disclosure (`src/features/sections/RunMetrics.tsx`). Opening it reads the
+run's `metrics_summary.csv` once, from the run folder (or a manifest's
+`root`), so a run without one costs no request until then
+(`src/data/runMetrics.ts`). It lists each metric under the name the file
+gives it (XOA writes snake_case, Space Ranger words) and leaves blank values
+out. Plain numbers are grouped and shown to two decimals, or to four
+significant figures below 1; the full value is the tooltip. A 403 or 404
+reads as "This run has no metrics_summary.csv."; other failures show the
+HTTP status. Atera writes `metrics_summary_*.csv` under a name of its own,
+which is not read.
 
 ### Slide Images
 
@@ -2206,6 +2224,9 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `collectionPreviewSize`                                                                                   | The width of each preview in the collection grid, in CSS px, from its `Size` slider: 100 to 600. Left out at 150. Written only with `collection`                                                                                                                                                                                                                                       |
 | `compare`                                                                                                 | A section shown [side by side](#sections-side-by-side) with the open dataset, by its URL as in `dataset`; repeatable, in the panels' order. Once the collection is read and its dataset open, only the first three other sections in the open dataset's `coordinateSystem` stay. Written only with `collection`                                                                        |
 | `sectionView`                                                                                             | `3d` while the collection's serial sections are stacked in 3D (the collection bar's `Stack in 3D`; see [3D Stack](dataset-collections.md#3d-stack))                                                                                                                                                                                                                                    |
+| `sectionCamera`                                                                                           | The stack's camera once it is moved: target x, y and z, zoom, rotation about x and orbit. Written only with `sectionView=3d`                                                                                                                                                                                                                                                           |
+| `sectionDepth`                                                                                            | The stack's `Depth`, × the true spacing, once it is changed. Written only with `sectionView=3d`                                                                                                                                                                                                                                                                                        |
+| `sectionRange`                                                                                            | The depths, in µm, of the first and last section the stack shows (`First section`, `Last section`) while not all are. Written only with `sectionView=3d`                                                                                                                                                                                                                               |
 | `dataset`                                                                                                 | The loaded dataset's URL (loaded automatically). Typing in the address box does not change it until that dataset loads                                                                                                                                                                                                                                                                 |
 | `reader`                                                                                                  | The reader the loaded dataset was opened with in place of detection (the address field's cog): `xenium`, `atera`, `visium`, `visium-hd`, `merscope`, `h5ad`, `spatialdata` or `image`. Written only with `dataset`, and left out when the dataset was detected; any other value detects                                                                                                |
 | `annotationUrl`                                                                                           | The URL of labels imported by URL into the open dataset, while they are shown; imported automatically into the link's dataset (with `groups`, after the set loads, whose labels it adds to), keeping the link's `cellColor`                                                                                                                                                            |

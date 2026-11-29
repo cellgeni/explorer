@@ -597,7 +597,7 @@ interface UseDatasetLifecycleResult {
   // dataset on screen is dropped and that dataset stays; a load with nothing
   // on screen goes back to no dataset.
   readonly cancelDatasetLoad: () => void
-  readonly handleDatasetSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>
+  readonly handleDatasetSubmit: (event: FormEvent<HTMLFormElement>) => void
   // The reader the dataset on screen was opened with, or null when it was
   // detected: the link's reader=.
   readonly openDatasetReader: DatasetReader | null
@@ -2628,7 +2628,9 @@ export function useDatasetLifecycle({
     appendDebugEvent(`Cancelled loading ${shortDatasetLabel(latest.url)}`)
   }
 
-  async function handleDatasetSubmit(event: FormEvent<HTMLFormElement>) {
+  // A form's submit handler returns nothing; the load reports its own
+  // failures, as for the other callers.
+  function handleDatasetSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const formData = new FormData(event.currentTarget)
@@ -2637,7 +2639,7 @@ export function useDatasetLifecycle({
     const reader = parseDatasetReader(formData.get('datasetReader'))
 
     if (typeof datasetUrl === 'string') {
-      await startDatasetLoad(datasetUrl, loadImage, undefined, reader)
+      void startDatasetLoad(datasetUrl, loadImage, undefined, reader)
     }
   }
 

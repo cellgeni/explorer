@@ -78,9 +78,19 @@ CSV, 226 MB).
 - [ ] No test on a real Cellpose run over a hosted NDPI.
 - [ ] Outlines do not take part in ROI selections, the Selection card or Cell
       Query; there is no table to count or export.
-- [ ] GeoJSON class names and colours (QuPath's `classification`) are not
-      read; every outline takes the section's colour.
+- [x] GeoJSON class names and colours (QuPath's `classification`)
+      (2026-11-29). The worker keeps each feature's class by name
+      (`ClassTable` in `vectorSegmentation.ts`, the parser shared with the
+      shapes import in `src/data/qupathClassification.ts`), and each outline
+      carries it as the segmentation annotation Visium HD's use, so the
+      boundary renderer draws it in the class's colour (a palette colour
+      without one) and the hover names it. The section lists the classes
+      with their counts; the outline colour is for outlines without a class.
 - [ ] Cellpose's stripped masks decode whole rows across the slide for each
       view; the docs recommend a tiled pyramid.
-- [ ] A Zarr label image cannot be picked as a local folder.
+- [x] A Zarr label image picked as a local folder (2026-11-29):
+      `Open Folder` (an `<input webkitdirectory>`, in every browser) gives
+      the folder's files, read as zarrita asks for them by `localFolderStore`
+      (`src/zarr/localFolderStore.ts`), whole or by range. The folder must be
+      the label image's own, holding `.zattrs` or `zarr.json`.
 - [ ] Other platforms (a Xenium re-segmentation, say) cannot import one.

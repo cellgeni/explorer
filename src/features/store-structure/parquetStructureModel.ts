@@ -338,6 +338,10 @@ export function formatStatValue(value: ParquetStatValue): string {
     return Number.isNaN(value.getTime()) ? String(value) : value.toISOString()
   }
 
+  if (value instanceof Uint8Array) {
+    return bytesSummary(value)
+  }
+
   switch (typeof value) {
     case 'number':
       return formatNumber(value)

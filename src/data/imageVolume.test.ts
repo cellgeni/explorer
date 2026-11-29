@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { ImagePyramidVolumeLevel } from './imagePyramid'
 import {
   chooseVolumeLevel,
+  DEFAULT_MAX_3D_TEXTURE_SIZE,
   float16Bits,
+  noteGpuMax3dTextureSize,
   volumeExtent,
   volumeTextureData,
 } from './imageVolume'
@@ -56,6 +58,20 @@ describe('chooseVolumeLevel', () => {
 
   it('returns null when no level fits', () => {
     expect(chooseVolumeLevel([level(0, 4096, 4096, 10)], { channelCount: 1 })).toBeNull()
+  })
+
+  it('keeps to the 3D texture size the GPU gives, once it has given one', () => {
+    try {
+      noteGpuMax3dTextureSize(4096)
+      expect(chooseVolumeLevel(STACK_LEVELS, { channelCount: 1 })?.level).toBe(2)
+      noteGpuMax3dTextureSize(1024)
+      expect(chooseVolumeLevel(STACK_LEVELS, { channelCount: 1 })).toBeNull()
+      // Not a size: the last one stands.
+      noteGpuMax3dTextureSize(Number.NaN)
+      expect(chooseVolumeLevel(STACK_LEVELS, { channelCount: 1 })).toBeNull()
+    } finally {
+      noteGpuMax3dTextureSize(DEFAULT_MAX_3D_TEXTURE_SIZE)
+    }
   })
 })
 
