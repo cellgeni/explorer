@@ -1,5 +1,5 @@
 import { cachedXeniumDataset } from './xeniumDatasetCache'
-import { datasetFileUrlFor } from './datasetFiles'
+import { datasetFileAbsent, datasetFileUrlFor } from './datasetFiles'
 import { readAnalysisZarrAnnotationGroupOptions } from './analysisAnnotations'
 import type {
   Annotation,
@@ -20,6 +20,12 @@ export async function loadDatasetAnnotationGroups(
   options: LoadDatasetAnnotationGroupsOptions = {},
 ): Promise<readonly AnnotationGroupOption[]> {
   throwIfAborted(options.signal)
+
+  // A run without analysis.zarr.zip, as its manifest declares, has no sets.
+  if (datasetFileAbsent(baseUrl, 'analysis')) {
+    return []
+  }
+
   const groups = await readAnalysisZarrAnnotationGroupOptions(
     datasetFileUrlFor(baseUrl, 'analysis'),
   )

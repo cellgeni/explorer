@@ -4,10 +4,12 @@ import {
   visiumHdEmbeddingCandidates,
 } from './analysisEmbeddings'
 import {
+  datasetFileAbsent,
   datasetFileLabelFor,
   datasetFileUrl,
   datasetFileUrlFor,
   xeniumManifestFileFor,
+  xeniumMorphologyAbsent,
 } from './datasetFiles'
 import { fetchHead, likelyMissingFileError, noteReadableResponse } from './hostResponses'
 import { morphologyImagePathsFromExperiment } from './morphologyImage'
@@ -21,8 +23,10 @@ import type { Platform } from '../datasets/spatialDataset'
 import { datasetDetectionError } from '../datasets/datasetDetectionError'
 import {
   DatasetManifestError,
+  manifestFileAbsent,
   type DatasetFileRole,
   type DatasetManifest,
+  type DatasetManifestAbsentFile,
 } from '../datasets/datasetManifest'
 import type { VisiumHdSegmentedOutputPaths } from '../datasets/visiumHdSegmentationModel'
 import {
@@ -383,16 +387,22 @@ export async function runDatasetDiagnostics(
   }
 
   for (const file of XENIUM_OPTIONAL_RANGE_FILES) {
-    checks.push(await checkRangeFile(baseUrl, roleFile(baseUrl, file), false, options))
+    checks.push(
+      datasetFileAbsent(baseUrl, file.role)
+        ? declaredAbsentCheck(roleFile(baseUrl, file))
+        : await checkRangeFile(baseUrl, roleFile(baseUrl, file), false, options),
+    )
   }
 
   checks.push(
-    await checkReadableFile(
-      baseUrl,
-      roleFile(baseUrl, XENIUM_GENE_PANEL_FILE),
-      false,
-      options,
-    ),
+    datasetFileAbsent(baseUrl, XENIUM_GENE_PANEL_FILE.role)
+      ? declaredAbsentCheck(roleFile(baseUrl, XENIUM_GENE_PANEL_FILE))
+      : await checkReadableFile(
+          baseUrl,
+          roleFile(baseUrl, XENIUM_GENE_PANEL_FILE),
+          false,
+          options,
+        ),
   )
   checks.push(...(await checkXeniumEmbeddings(baseUrl, options)))
   checks.push(await checkXeniumMorphologyImage(baseUrl, experiment.json, options))
@@ -456,6 +466,18 @@ async function checkManifest(
   options: DatasetDiagnosticsOptions,
 ): Promise<{ readonly check: DatasetDiagnosticCheck; readonly json: unknown }> {
   const url = datasetFileUrlFor(baseUrl, 'experiment')
+
+  if (datasetFileAbsent(baseUrl, 'experiment')) {
+    return {
+      check: declaredAbsentCheck({
+        id: 'experiment-manifest',
+        label: 'Experiment manifest',
+        path: url,
+      }),
+      json: undefined,
+    }
+  }
+
   const startedAt = Date.now()
   const check = (status: DatasetDiagnosticStatus, message: string) =>
     diagnosticCheck({
@@ -504,6 +526,14 @@ async function checkXeniumEmbeddings(
   const checks: DatasetDiagnosticCheck[] = []
 
   for (const kind of ['umap', 'tsne'] as const) {
+    const id = `${kind}-projection`
+    const label = `${analysisEmbeddingLabel(kind)} projection`
+
+    if (datasetFileAbsent(baseUrl, kind)) {
+      checks.push(declaredAbsentCheck({ id, label, path: baseUrl }))
+      continue
+    }
+
     const named = xeniumManifestFileFor(baseUrl, kind)
     const paths =
       named === undefined
@@ -513,13 +543,7 @@ async function checkXeniumEmbeddings(
         : [named.url]
 
     checks.push(
-      await checkFirstFile(
-        baseUrl,
-        { id: `${kind}-projection`, label: `${analysisEmbeddingLabel(kind)} projection` },
-        paths,
-        options,
-        checkHeadFile,
-      ),
+      await checkFirstFile(baseUrl, { id, label }, paths, options, checkHeadFile),
     )
   }
 
@@ -583,6 +607,10 @@ async function checkXeniumMorphologyImage(
   const label = 'Morphology image'
   const startedAt = Date.now()
   const named = xeniumManifestFileFor(baseUrl, 'morphology')
+
+  if (xeniumMorphologyAbsent(baseUrl)) {
+    return declaredAbsentCheck({ id, label, path: baseUrl })
+  }
   const candidates =
     named !== undefined
       ? [named.url]
@@ -684,83 +712,40 @@ async function runAteraDiagnostics(
       experiment?.files[role] ?? ATERA_FILE_DEFAULTS[role],
     )
   const experimentUrl = fileUrl('experiment', null)
-  const startedAt = Date.now()
-  let experiment: AteraExperiment | null = null
   const checks: DatasetDiagnosticCheck[] = []
-
-  try {
-    const response = await getForCheck(experimentUrl, 'Experiment manifest', options)
-
-    // With a dataset manifest the run's files are named there, and the
-    // reader reads a missing experiment.spatial as one that names none.
-    if (
-      detection.manifest !== undefined &&
-      (response.status === 404 || response.status === 403)
-    ) {
-      discardBody(response)
-      checks.push(
-        diagnosticCheck({
+  const absent = (key: DatasetManifestAbsentFile) =>
+    manifestFileAbsent(detection.manifest, key)
+  // Read as one that names no files where the manifest declares it absent,
+  // as the reader does.
+  const experimentCheck = absent('experiment')
+    ? {
+        check: declaredAbsentCheck({
           id: 'experiment-manifest',
           label: 'Experiment manifest',
-          url: experimentUrl,
-          required: false,
-          status: 'warning',
-          message: `HTTP ${response.status}; the dataset manifest names the run's files`,
-          startedAt,
+          path: experimentUrl,
         }),
-      )
-    } else {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+        experiment: null,
       }
-
-      experiment = parseAteraExperiment(await response.json())
-      checks.push(
-        diagnosticCheck({
-          id: 'experiment-manifest',
-          label: 'Experiment manifest',
-          url: experimentUrl,
-          required: true,
-          status: 'pass',
-          message:
-            [
-              experiment.panelName,
-              experiment.cellCount === undefined
-                ? undefined
-                : `${experiment.cellCount.toLocaleString()} cells`,
-              experiment.micrometersPerPixel === undefined
-                ? undefined
-                : `${experiment.micrometersPerPixel} µm/px`,
-            ]
-              .filter((part) => part !== undefined)
-              .join('; ') || 'Readable',
-          startedAt,
-        }),
-      )
-    }
-  } catch (cause) {
-    checks.push(
-      diagnosticCheck({
-        id: 'experiment-manifest',
-        label: 'Experiment manifest',
-        url: experimentUrl,
-        required: true,
-        status: 'fail',
-        message: errorMessage(cause),
-        startedAt,
-      }),
-    )
-  }
+    : await checkAteraExperiment(experimentUrl, detection.manifest !== undefined, options)
+  const { experiment } = experimentCheck
+  checks.push(experimentCheck.check)
 
   for (const file of ATERA_RANGE_FILES) {
     checks.push(
-      await checkDirectRangeFile(
-        fileUrl(file.role, experiment),
-        file.role,
-        file.label,
-        file.required,
-        options,
-      ),
+      (file.role === 'transcripts' || file.role === 'binnedTranscripts') &&
+        absent(file.role)
+        ? declaredAbsentCheck({
+            id: file.role,
+            label: file.label,
+            path: fileUrl(file.role, experiment),
+          })
+        : await checkDirectRangeFile(
+            fileUrl(file.role, experiment),
+            file.role,
+            file.label,
+            file.required,
+            options,
+          ),
     )
   }
 
@@ -770,7 +755,15 @@ async function runAteraDiagnostics(
       ? undefined
       : datasetFileUrl(detection.baseUrl, experiment.morphologyPath))
 
-  if (morphologyUrl !== undefined) {
+  if (manifestFiles.morphology === undefined && absent('morphology')) {
+    checks.push(
+      declaredAbsentCheck({
+        id: 'morphology',
+        label: 'Morphology image',
+        path: detection.baseUrl,
+      }),
+    )
+  } else if (morphologyUrl !== undefined) {
     checks.push(
       await checkDirectRangeFile(
         morphologyUrl,
@@ -783,6 +776,82 @@ async function runAteraDiagnostics(
   }
 
   return checks
+}
+
+// experiment.spatial, and the run it describes when it can be read.
+async function checkAteraExperiment(
+  experimentUrl: string,
+  hasDatasetManifest: boolean,
+  options: DatasetDiagnosticsOptions,
+): Promise<{
+  readonly check: DatasetDiagnosticCheck
+  readonly experiment: AteraExperiment | null
+}> {
+  const startedAt = Date.now()
+
+  try {
+    const response = await getForCheck(experimentUrl, 'Experiment manifest', options)
+
+    // With a dataset manifest the run's files are named there, and the
+    // reader reads a missing experiment.spatial as one that names none.
+    if (hasDatasetManifest && (response.status === 404 || response.status === 403)) {
+      discardBody(response)
+      return {
+        check: diagnosticCheck({
+          id: 'experiment-manifest',
+          label: 'Experiment manifest',
+          url: experimentUrl,
+          required: false,
+          status: 'warning',
+          message: `HTTP ${response.status}; the dataset manifest names the run's files`,
+          startedAt,
+        }),
+        experiment: null,
+      }
+    }
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`)
+    }
+
+    const experiment = parseAteraExperiment(await response.json())
+    return {
+      check: diagnosticCheck({
+        id: 'experiment-manifest',
+        label: 'Experiment manifest',
+        url: experimentUrl,
+        required: true,
+        status: 'pass',
+        message:
+          [
+            experiment.panelName,
+            experiment.cellCount === undefined
+              ? undefined
+              : `${experiment.cellCount.toLocaleString()} cells`,
+            experiment.micrometersPerPixel === undefined
+              ? undefined
+              : `${experiment.micrometersPerPixel} µm/px`,
+          ]
+            .filter((part) => part !== undefined)
+            .join('; ') || 'Readable',
+        startedAt,
+      }),
+      experiment,
+    }
+  } catch (cause) {
+    return {
+      check: diagnosticCheck({
+        id: 'experiment-manifest',
+        label: 'Experiment manifest',
+        url: experimentUrl,
+        required: true,
+        status: 'fail',
+        message: errorMessage(cause),
+        startedAt,
+      }),
+      experiment: null,
+    }
+  }
 }
 
 async function runSpatialDataDiagnostics(
@@ -1413,46 +1482,56 @@ async function runVisiumDiagnostics(
       id: 'visium-tissue-hires',
       label: 'Visium high-res tissue image',
       path: files.hiresImage,
+      role: 'hiresImage',
     },
     {
       id: 'visium-tissue-lowres',
       label: 'Visium low-res tissue image',
       path: files.lowresImage,
+      role: 'lowresImage',
     },
-  ]
+  ] as const
+
+  const absent = (key: DatasetManifestAbsentFile) =>
+    manifestFileAbsent(detection.manifest, key)
 
   for (const image of images) {
     checks.push(
-      image.path === undefined
-        ? diagnosticCheck({
-            id: image.id,
-            label: image.label,
-            url: baseUrl,
-            required: false,
-            status: 'warning',
-            message: 'Not found',
-            startedAt: Date.now(),
-          })
-        : await checkHeadFile(baseUrl, { ...image, path: image.path }, false, options),
+      image.path === undefined && absent(image.role)
+        ? declaredAbsentCheck({ ...image, path: baseUrl })
+        : image.path === undefined
+          ? diagnosticCheck({
+              id: image.id,
+              label: image.label,
+              url: baseUrl,
+              required: false,
+              status: 'warning',
+              message: 'Not found',
+              startedAt: Date.now(),
+            })
+          : await checkHeadFile(baseUrl, { ...image, path: image.path }, false, options),
     )
   }
 
   // The viewer reads the first candidate that answers (readAnalysisFiles).
   for (const key of ['clusters', 'umap'] as const) {
     const named = files.analysis?.[key]
+    const file = {
+      id: `visium-${key}`,
+      label:
+        key === 'clusters' ? 'Visium graph-based clusters' : 'Visium UMAP projection',
+    }
 
     checks.push(
-      await checkFirstFile(
-        baseUrl,
-        {
-          id: `visium-${key}`,
-          label:
-            key === 'clusters' ? 'Visium graph-based clusters' : 'Visium UMAP projection',
-        },
-        named === undefined ? VISIUM_ANALYSIS_FILE_CANDIDATES[key] : [named],
-        options,
-        checkReadableFile,
-      ),
+      absent(key)
+        ? declaredAbsentCheck({ ...file, path: baseUrl })
+        : await checkFirstFile(
+            baseUrl,
+            file,
+            named === undefined ? VISIUM_ANALYSIS_FILE_CANDIDATES[key] : [named],
+            options,
+            checkReadableFile,
+          ),
     )
   }
 
@@ -1469,6 +1548,8 @@ async function runMerscopeDiagnostics(
   options: DatasetDiagnosticsOptions,
 ): Promise<readonly DatasetDiagnosticCheck[]> {
   const { baseUrl, files } = detection
+  const absent = (key: DatasetManifestAbsentFile) =>
+    manifestFileAbsent(detection.manifest, key)
   const [cellByGene, cellMetadata, cellBoundaries, vzg, ...unread] = await Promise.all([
     checkHeadFile(
       baseUrl,
@@ -1492,47 +1573,59 @@ async function runMerscopeDiagnostics(
       options,
       MERSCOPE_CSV_MAX_BYTES,
     ),
-    files.cellBoundaries === undefined
-      ? Promise.resolve(
-          diagnosticCheck({
-            id: 'merscope-cell-boundaries',
-            label: 'MERSCOPE cell boundaries',
-            url: baseUrl,
-            required: false,
-            status: 'warning',
-            message: 'Not found',
-            startedAt: Date.now(),
-          }),
-        )
-      : checkHeadFile(
-          baseUrl,
-          {
-            id: 'merscope-cell-boundaries',
-            label: 'MERSCOPE cell boundaries',
-            path: files.cellBoundaries,
-          },
-          false,
-          options,
-        ),
-    files.vzg === undefined
-      ? Promise.resolve(
-          diagnosticCheck({
-            id: 'merscope-vzg',
-            label: 'MERSCOPE .vzg images',
-            url: baseUrl,
-            required: false,
-            status: 'warning',
-            message: 'Not found; name it in the manifest (files.vzg) to show images',
-            startedAt: Date.now(),
-          }),
-        )
-      : checkDirectRangeFile(
-          datasetFileUrl(baseUrl, files.vzg),
-          'merscope-vzg',
-          'MERSCOPE .vzg images',
-          false,
-          options,
-        ),
+    files.cellBoundaries === undefined && absent('cellBoundaries')
+      ? declaredAbsentCheck({
+          id: 'merscope-cell-boundaries',
+          label: 'MERSCOPE cell boundaries',
+          path: baseUrl,
+        })
+      : files.cellBoundaries === undefined
+        ? Promise.resolve(
+            diagnosticCheck({
+              id: 'merscope-cell-boundaries',
+              label: 'MERSCOPE cell boundaries',
+              url: baseUrl,
+              required: false,
+              status: 'warning',
+              message: 'Not found',
+              startedAt: Date.now(),
+            }),
+          )
+        : checkHeadFile(
+            baseUrl,
+            {
+              id: 'merscope-cell-boundaries',
+              label: 'MERSCOPE cell boundaries',
+              path: files.cellBoundaries,
+            },
+            false,
+            options,
+          ),
+    files.vzg === undefined && absent('vzg')
+      ? declaredAbsentCheck({
+          id: 'merscope-vzg',
+          label: 'MERSCOPE .vzg images',
+          path: baseUrl,
+        })
+      : files.vzg === undefined
+        ? Promise.resolve(
+            diagnosticCheck({
+              id: 'merscope-vzg',
+              label: 'MERSCOPE .vzg images',
+              url: baseUrl,
+              required: false,
+              status: 'warning',
+              message: 'Not found; name it in the manifest (files.vzg) to show images',
+              startedAt: Date.now(),
+            }),
+          )
+        : checkDirectRangeFile(
+            datasetFileUrl(baseUrl, files.vzg),
+            'merscope-vzg',
+            'MERSCOPE .vzg images',
+            false,
+            options,
+          ),
     ...[
       {
         id: 'merscope-transcripts',
@@ -2293,6 +2386,24 @@ async function checkZarrAnnData(
       startedAt,
     })
   }
+}
+
+// A file the dataset manifest declares absent passes without a request: the
+// viewer neither looks for it nor expects it.
+function declaredAbsentCheck(file: {
+  readonly id: string
+  readonly label: string
+  readonly path: string
+}): DatasetDiagnosticCheck {
+  return diagnosticCheck({
+    id: file.id,
+    label: file.label,
+    url: file.path,
+    required: false,
+    status: 'pass',
+    message: 'Declared absent in the dataset manifest, so not looked for',
+    startedAt: Date.now(),
+  })
 }
 
 function diagnosticCheck(options: {

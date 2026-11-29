@@ -3,6 +3,7 @@ import {
   DatasetManifestError,
   isDatasetManifestUrl,
   looksLikeDatasetManifest,
+  manifestFileAbsent,
   manifestImageAttachment,
   manifestSegmentationSource,
   manifestZchunkStoreUrl,
@@ -393,6 +394,25 @@ describe('parseDatasetManifest', () => {
     )
   })
 
+  it('names the obsm key that holds an H5AD table’s coordinates', () => {
+    expect(
+      parse({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'a.h5ad' },
+        options: { coordinateKey: 'spatial_aligned' },
+      }),
+    ).toHaveProperty('options', { coordinateKey: 'spatial_aligned' })
+    expect(
+      parseError({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'a.h5ad' },
+        options: { coordinateKey: ' ' },
+      }),
+    ).toBe('explorer.json: "options.coordinateKey" must be a non-empty string.')
+  })
+
   it('accepts a manifest without files for platforms with standard names', () => {
     expect(parse({ version: 1, platform: 'xenium' })).toMatchObject({
       platform: 'xenium',
@@ -425,6 +445,55 @@ describe('parseDatasetManifest', () => {
     expect(parseError({ version: 1, platform: 'xenium', colour: 'red' })).toContain(
       'unknown field "colour"',
     )
+  })
+
+  it('declares optional files absent with null', () => {
+    const xenium = parse({
+      version: 1,
+      platform: 'xenium',
+      files: { nucleusBoundaries: null, morphologyZchunkstore: null, cells: 'c.parquet' },
+    })
+    expect(xenium).toMatchObject({
+      files: { cells: { path: 'c.parquet' } },
+      absent: ['nucleusBoundaries', 'morphologyZchunkstore'],
+    })
+    expect(xenium.platform === 'xenium' && 'nucleusBoundaries' in xenium.files).toBe(
+      false,
+    )
+    expect(manifestFileAbsent(xenium, 'nucleusBoundaries')).toBe(true)
+    expect(manifestFileAbsent(xenium, 'cellBoundaries')).toBe(false)
+
+    expect(
+      parse({ version: 1, platform: 'atera', files: { morphology3d: null } }),
+    ).toMatchObject({ absent: ['morphology3d'] })
+    expect(
+      parse({ version: 1, platform: 'visium', files: { lowresImage: null, pca: null } }),
+    ).toMatchObject({ absent: ['lowresImage', 'pca'] })
+    expect(
+      parse({ version: 1, platform: 'merscope', files: { vzg: null } }),
+    ).toMatchObject({ absent: ['vzg'] })
+    // Nothing declared, nothing recorded.
+    expect(parse({ version: 1, platform: 'xenium' })).not.toHaveProperty('absent')
+    // No segmented outputs: none are looked for, as with an empty object.
+    expect(
+      parse({ version: 1, platform: 'visium-hd', files: { segmentedOutputs: null } }),
+    ).toMatchObject({ segmentedOutputs: {} })
+  })
+
+  it('keeps null off the files a dataset needs', () => {
+    expect(parseError({ version: 1, platform: 'xenium', files: { cells: null } })).toBe(
+      'explorer.json: "files.cells" cannot be null: platform "xenium" needs it. Leave it out to use the standard name.',
+    )
+    expect(
+      parseError({ version: 1, platform: 'visium', files: { scalefactors: null } }),
+    ).toContain('"files.scalefactors" cannot be null')
+    expect(
+      parseError({
+        version: 1,
+        platform: 'xenium',
+        files: { genePanel: null, transcriptsZarr: null },
+      }),
+    ).toContain('"files.genePanel" and "files.transcriptsZarr" cannot both be null')
   })
 
   it('names a newer version before its unknown fields (EXP-215)', () => {
@@ -638,9 +707,13 @@ describe('parseDatasetManifest', () => {
           geneRange: [null, 40],
           imageView: '3d',
           cellView: '3d',
+          annotationSet: 'Cell type',
+          view: { center: [1200, 850.5], zoom: -1.5 },
         },
       }).defaults,
     ).toEqual({
+      annotationSet: 'Cell type',
+      view: { center: [1200, 850.5], zoom: -1.5 },
       genes: ['EPCAM', 'PTPRC'],
       colorCellsBy: 'cell-area',
       cellBoundaries: false,
@@ -670,6 +743,18 @@ describe('parseDatasetManifest', () => {
     )
     expect(defaults({ imageView: true })).toContain(
       '"defaults.imageView" must be a non-empty string',
+    )
+    expect(defaults({ view: [0, 0, 1] })).toContain(
+      '"defaults.view" must be an object with "center" and "zoom"',
+    )
+    expect(defaults({ view: { center: [0], zoom: 1 } })).toContain(
+      '"defaults.view.center" must be [x, y], two finite numbers',
+    )
+    expect(defaults({ view: { center: [0, 0] } })).toContain(
+      '"defaults.view.zoom" must be a finite number',
+    )
+    expect(defaults({ view: { center: [0, 0], zoom: 1, rotation: 0 } })).toContain(
+      'unknown field "defaults.view.rotation"',
     )
     for (const geneRange of [
       [10, 2],

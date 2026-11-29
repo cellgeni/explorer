@@ -442,6 +442,40 @@ describe('AnnDataH5adDataset', () => {
     ).toEqual([undefined, undefined, undefined, undefined])
   })
 
+  // A manifest's options.coordinateKey names the matrix in place of the
+  // standard keys, and its third column is a depth.
+  it('places cells by the obsm key a manifest names', async () => {
+    const bytes = await createTinyH5ad('dense', {
+      coordinateKey: 'spatial',
+      extraObsm: {
+        spatial_aligned: [100, 0, 5, 110, 0, 10, 100, 10, 15, 110, 10, 20],
+      },
+    })
+    const open = (coordinateKey?: string) =>
+      new AnnDataH5adDataset({
+        url: 'https://example.test/aligned.h5ad',
+        fetcher: h5adFetcher(bytes),
+        ...(coordinateKey === undefined ? {} : { coordinateKey }),
+      }).overview()
+
+    expect(
+      (await open('spatial_aligned')).map((point) => [
+        point.position.x,
+        point.position.y,
+        point.z,
+      ]),
+    ).toEqual([
+      [100, 0, 5],
+      [110, 0, 10],
+      [100, 10, 15],
+      [110, 10, 20],
+    ])
+    expect((await open()).map((point) => point.position.x)).toEqual([0, 10, 0, 10])
+    await expect(open('spatial_registered')).rejects.toThrow(
+      'H5AD file has no 2D coordinate matrix at /obsm/spatial_registered, which the dataset manifest names as options.coordinateKey.',
+    )
+  })
+
   it('scales a third spatial column with image-pixel coordinates', async () => {
     const bytes = await createTinyH5ad('dense', {
       coordinates: [0, 0, 0, 10, 0, 40, 0, 10, 80, 10, 10, 120],

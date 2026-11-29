@@ -1,4 +1,4 @@
-import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
+import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { isGeneFeature } from './geneFeatures'
 import { loadTranscriptZarrGenePanel as loadTranscriptZarrGenePanelFromZip } from './transcriptZarr'
@@ -24,6 +24,16 @@ export async function loadGenePanel(
 ): Promise<readonly string[]> {
   const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
   const url = datasetFileUrlFor(baseUrl, 'genePanel')
+
+  // Without gene_panel.json, as the manifest declares, the names come from
+  // the transcripts, with no notice: nothing failed.
+  if (datasetFileAbsent(baseUrl, 'genePanel')) {
+    return loadGenePanelFromTranscriptZarr(
+      baseUrl,
+      new Error('the dataset manifest declares it absent'),
+      options,
+    )
+  }
 
   try {
     const response =

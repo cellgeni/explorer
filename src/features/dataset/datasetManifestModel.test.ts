@@ -5,6 +5,7 @@ import {
   datasetManifestAbout,
   manifestDefaultsNotShared,
   manifestDefaultsToShareableState,
+  manifestOpening,
   imageDatasetChannelIds,
   resolveMorphologyChannelSelection,
 } from './datasetManifestModel'
@@ -70,6 +71,31 @@ describe('manifestDefaultsToShareableState', () => {
     expect(manifestDefaultsToShareableState({ genes: [] }).state).toEqual({
       selectedGenes: [],
     })
+  })
+
+  it('opens at the view and with the annotation set it names, coloured by the set', () => {
+    const { state } = manifestDefaultsToShareableState({
+      annotationSet: 'Cell type',
+      view: { center: [1200, 850], zoom: -1.5 },
+    })
+
+    // The 2D view's target, y negated, as a link's view= has it.
+    expect(state).toEqual({
+      observationColorMode: 'annotations',
+      annotationGroupIds: ['Cell type'],
+      viewState: { target: [1200, -850, 0], zoom: -1.5 },
+    })
+    expect(manifestOpening('https://example.test/run/', state)).toEqual({
+      datasetUrl: 'https://example.test/run/',
+      view: { target: [1200, -850, 0], zoom: -1.5 },
+      annotationSet: 'Cell type',
+    })
+    expect(manifestOpening('https://example.test/run/', {})).toBeNull()
+    // Genes keep their own colouring.
+    expect(
+      manifestDefaultsToShareableState({ annotationSet: 'Cell type', genes: ['EPCAM'] })
+        .state.observationColorMode,
+    ).toBe('gene-expression')
   })
 
   it('drops values the controls do not offer', () => {

@@ -50,6 +50,7 @@ import {
   type AteraPolygonGrid,
   type AteraPolygonGridTile,
 } from './ateraFormat'
+import type { ATERA_MANIFEST_ABSENT_FILES } from './datasetManifest'
 import {
   AteraTranscripts,
   type AteraTranscriptAggregateOptions,
@@ -88,6 +89,8 @@ export interface AteraDatasetOptions {
   readonly baseUrl: string
   // Absolute URLs from a dataset manifest; they win over experiment.spatial.
   readonly files?: Readonly<Partial<Record<AteraManifestFileKey, string>>>
+  // Files the manifest declares absent, which are neither read nor offered.
+  readonly absent?: readonly (typeof ATERA_MANIFEST_ABSENT_FILES)[number][]
   readonly fetcher?: typeof fetch
   readonly onProgress?: H5adLoadProgressReporter
   // Opens a zipped Zarr store and lists its entries; replaced in tests.
@@ -171,6 +174,7 @@ const POLYGON_SET_INDEX: Readonly<Record<AteraSegmentationKind, number>> = {
 export class AteraDataset implements SpatialDataset<SpatialElementId> {
   readonly baseUrl: string
   private readonly files: Readonly<Partial<Record<AteraManifestFileKey, string>>>
+  private readonly absent: ReadonlySet<string>
   private readonly fetcher: typeof fetch
   private readonly onProgress: H5adLoadProgressReporter | undefined
   private readonly openZipStore: (url: string) => Promise<AteraZipStore>
@@ -192,6 +196,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   constructor(options: AteraDatasetOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.files = options.files ?? {}
+    this.absent = new Set(options.absent)
     this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
     this.onProgress = options.onProgress
     this.openZipStore = options.openZipStore ?? cachedZipFileStoreWithEntries
@@ -603,6 +608,10 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
       return manifestImage
     }
 
+    if (this.absent.has('morphology')) {
+      return null
+    }
+
     const { morphologyPath } = await this.experiment()
     return morphologyPath === undefined ? null : this.resolve(morphologyPath)
   }
@@ -614,6 +623,10 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
 
     if (manifestImage !== undefined) {
       return manifestImage
+    }
+
+    if (this.absent.has('morphology3d')) {
+      return null
     }
 
     const { morphology3dPath } = await this.experiment()
@@ -645,6 +658,10 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   }
 
   private async readExperiment(): Promise<AteraExperiment> {
+    if (this.absent.has('experiment')) {
+      return { files: {} }
+    }
+
     const url = await this.fileUrl('experiment')
     const response = await this.fetcher(url)
 
@@ -1088,15 +1105,20 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   }
 
   private transcriptsReader(): AteraTranscripts {
+    // A file the manifest declares absent fails to open without a request.
+    const locate = async (role: 'binnedTranscripts' | 'transcripts') => {
+      if (this.absent.has(role)) {
+        throw new Error(
+          `The dataset manifest declares ${ATERA_FILE_DEFAULTS[role]} absent.`,
+        )
+      }
+
+      return { url: await this.fileUrl(role), label: await this.fileLabel(role) }
+    }
+
     this.transcriptReader ??= new AteraTranscripts({
-      binned: async () => ({
-        url: await this.fileUrl('binnedTranscripts'),
-        label: await this.fileLabel('binnedTranscripts'),
-      }),
-      transcripts: async () => ({
-        url: await this.fileUrl('transcripts'),
-        label: await this.fileLabel('transcripts'),
-      }),
+      binned: () => locate('binnedTranscripts'),
+      transcripts: () => locate('transcripts'),
       openZipStore: this.openZipStore,
     })
 

@@ -1,5 +1,5 @@
 import { aggregateGex, gexFromCellFeatureMatrixH5 } from './gex'
-import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
+import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import { assertHttpRangeSupport } from './rangeSupport'
 import { cachedXeniumDataset } from './xeniumDatasetCache'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
@@ -202,18 +202,26 @@ async function loadRoiGeneStatsMatrix(
     }
 
     matrixError = error
-    notifyFallback(options.onFallback, {
-      source: 'ROI genes',
-      message:
-        'ROI gene stats could not use the native Zarr cell-feature matrix, so the app switched to cell_feature_matrix.h5.',
-      action:
-        'ROI gene summaries can continue, but the H5 compatibility path may be slower.',
-      detail: error instanceof Error ? error.message : String(error),
-      coalesceKey: `roi-genes-h5:${baseUrl}`,
-    })
+
+    // No switch to an H5 the manifest declares absent.
+    if (!datasetFileAbsent(baseUrl, 'cellFeatureMatrixH5')) {
+      notifyFallback(options.onFallback, {
+        source: 'ROI genes',
+        message:
+          'ROI gene stats could not use the native Zarr cell-feature matrix, so the app switched to cell_feature_matrix.h5.',
+        action:
+          'ROI gene summaries can continue, but the H5 compatibility path may be slower.',
+        detail: error instanceof Error ? error.message : String(error),
+        coalesceKey: `roi-genes-h5:${baseUrl}`,
+      })
+    }
   }
 
   try {
+    if (datasetFileAbsent(baseUrl, 'cellFeatureMatrixH5')) {
+      throw declaredAbsentError(baseUrl, 'cellFeatureMatrixH5')
+    }
+
     return await options.readH5Matrix(
       datasetFileUrlFor(baseUrl, 'cellFeatureMatrixH5'),
       cellIds,
@@ -224,7 +232,11 @@ async function loadRoiGeneStatsMatrix(
       throw error
     }
 
-    if (!options.allowTranscriptFallback || dataset.transcriptsForCellIds === undefined) {
+    if (
+      !options.allowTranscriptFallback ||
+      dataset.transcriptsForCellIds === undefined ||
+      datasetFileAbsent(baseUrl, 'transcripts')
+    ) {
       throw unsupportedRoiGeneStatsError(matrixError, error)
     }
 
@@ -259,6 +271,10 @@ async function assertH5RangeRead(
   },
 ): Promise<void> {
   try {
+    if (datasetFileAbsent(baseUrl, 'cellFeatureMatrixH5')) {
+      throw declaredAbsentError(baseUrl, 'cellFeatureMatrixH5')
+    }
+
     await options.validateRangeSupport(
       datasetFileUrlFor(baseUrl, 'cellFeatureMatrixH5'),
       {
@@ -349,4 +365,11 @@ function unsupportedRoiGeneStatsError(zarrCause: unknown, h5Cause: unknown): Err
   })
   error.name = 'UnsupportedRoiGeneStatsMatrixError'
   return error
+}
+
+// A file the dataset manifest declares absent, which is not asked for.
+function declaredAbsentError(baseUrl: string, role: 'cellFeatureMatrixH5'): Error {
+  return new Error(
+    `The dataset manifest declares ${datasetFileLabelFor(baseUrl, role)} absent.`,
+  )
 }

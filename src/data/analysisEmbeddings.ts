@@ -1,4 +1,9 @@
-import { datasetFileUrl, datasetManifestFor, xeniumManifestFileFor } from './datasetFiles'
+import {
+  datasetFileAbsent,
+  datasetFileUrl,
+  datasetManifestFor,
+  xeniumManifestFileFor,
+} from './datasetFiles'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { isListedAsMissing } from './folderListing'
 import { likelyMissingFileError, noteReadableResponse } from './hostResponses'
@@ -362,8 +367,18 @@ export function visiumHdEmbeddingCandidates(
 }
 
 // A projection named in the dataset manifest replaces the searched paths for
-// that kind.
+// that kind, and one it declares absent drops them.
 function xeniumEmbeddingCandidates(
+  baseUrl: string,
+): readonly SearchedEmbeddingCandidate[] {
+  return searchedXeniumEmbeddingCandidates(baseUrl).filter(
+    (candidate) =>
+      (candidate.kind !== 'umap' && candidate.kind !== 'tsne') ||
+      !datasetFileAbsent(baseUrl, candidate.kind),
+  )
+}
+
+function searchedXeniumEmbeddingCandidates(
   baseUrl: string,
 ): readonly SearchedEmbeddingCandidate[] {
   const overrides = (['umap', 'tsne'] as const).flatMap((kind) => {

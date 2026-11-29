@@ -191,6 +191,7 @@ import {
   useOpenDatasetPreviewStore,
 } from './features/collection/useCollectionPreviews'
 import { LinkedViewChannel, type LinkedViewState } from './components/linkedView'
+import type { ManifestOpening } from './features/dataset/datasetManifestModel'
 import { DEFAULT_MICROMETERS_PER_PIXEL } from './components/viewerMeasurements'
 import type {
   InitialViewStateOverride,
@@ -356,6 +357,7 @@ import {
   compactHiddenAnnotationIds,
   filterAnnotationsByVisibleClasses,
   filterAnnotationsByVisibleSets,
+  annotationGroupIdNamed,
   linkAnnotationGroupId,
   placedAnnotationCellCount,
   type AnnotationState,
@@ -990,10 +992,34 @@ export function App({ dependencies }: AppProps = {}) {
   const [customImagesToOpen, setCustomImagesToOpen] = useState<CustomImagesToOpen | null>(
     null,
   )
+  // The camera and annotation set the loading dataset's manifest opens it
+  // with, where a link for it names neither (set when its load commits).
+  const [manifestOpening, setManifestOpening] = useState<ManifestOpening | null>(null)
   const initialShouldLoadMorphologyRef = useRef(shouldLoadMorphology)
   const isLoading =
     loadState.status === 'loading' || pendingDatasetLoadState.status === 'loading'
   const loadedDatasetUrl = loadState.status === 'ready' ? loadState.url : null
+  // The manifest's annotation set loads as a link's does, once its dataset
+  // lists its sets.
+  const handleManifestOpening = useCallback(
+    (opening: ManifestOpening | null) => {
+      setManifestOpening(opening)
+
+      if (opening?.annotationSet !== undefined) {
+        pendingAnnotationGroupsRef.current = {
+          datasetUrl: opening.datasetUrl,
+          openUrl: loadedDatasetUrl,
+          groupIds: [opening.annotationSet],
+          hiddenAnnotationIds: undefined,
+          shownAnnotationIds: undefined,
+          hiddenAnnotationSetIds: undefined,
+          switchColorMode: false,
+          byName: true,
+        }
+      }
+    },
+    [loadedDatasetUrl],
+  )
   // The dataset shown, and one being opened in its place, stay open however
   // many others the collection previews open.
   const shownDatasetUrl = loadState.status === 'idle' ? null : loadState.url
@@ -3681,7 +3707,19 @@ export function App({ dependencies }: AppProps = {}) {
     }
 
     pendingAnnotationGroupsRef.current = null
-    const groupId = linkAnnotationGroupId(pending.groupIds, annotationGroupState.groups)
+    const groupId =
+      pending.byName === true
+        ? annotationGroupIdNamed(pending.groupIds, annotationGroupState.groups)
+        : linkAnnotationGroupId(pending.groupIds, annotationGroupState.groups)
+
+    if (groupId === undefined && pending.byName === true) {
+      appendFallbackNotice({
+        source: 'Dataset overview',
+        message: `The dataset manifest's defaults.annotationSet "${pending.groupIds[0] ?? ''}" matches no annotation set, so none is selected.`,
+        action: "Use an annotation set's name or ID as the Annotation set list shows it.",
+        coalesceKey: `manifest-default:${pending.datasetUrl}:annotationSet`,
+      })
+    }
 
     if (groupId !== undefined) {
       setSelectedAnnotationGroupId(groupId)
@@ -3704,6 +3742,7 @@ export function App({ dependencies }: AppProps = {}) {
     }
   }, [
     annotationGroupState,
+    appendFallbackNotice,
     loadAnnotationGroup,
     loadedDatasetUrl,
     setSelectedAnnotationGroupId,
@@ -4322,6 +4361,7 @@ export function App({ dependencies }: AppProps = {}) {
       setDatasetAbout,
       setDatasetManifestDefaults,
       setCustomImagesToOpen,
+      setManifestOpening: handleManifestOpening,
       setAutoContrastChannelIds,
       setBoundaryElements,
       setBoundaryState,
@@ -6038,7 +6078,7 @@ export function App({ dependencies }: AppProps = {}) {
   })
 
   // The view to open the loaded dataset with: one carried from the registered
-  // section it replaced, else the link's.
+  // section it replaced, else the link's, else its manifest's.
   const viewerInitialView =
     carriedView !== null &&
     loadState.status !== 'idle' &&
@@ -6046,7 +6086,9 @@ export function App({ dependencies }: AppProps = {}) {
       ? carriedView.view
       : linkViewApplies
         ? initialShareableState.viewState
-        : undefined
+        : loadState.status !== 'idle' && loadState.url === manifestOpening?.datasetUrl
+          ? manifestOpening.view
+          : undefined
   // The panels beside the main view are drawn in its screenshots, with
   // scale bars where they share its units.
   const panelScreenshot = useMemo(
@@ -6650,6 +6692,8 @@ interface PendingAnnotationGroups {
   readonly shownAnnotationIds: readonly string[] | undefined
   readonly hiddenAnnotationSetIds: readonly string[] | undefined
   readonly switchColorMode: boolean
+  // A dataset manifest's set, named by its ID or its label.
+  readonly byName?: boolean
 }
 
 function pendingAnnotationGroupsFor(

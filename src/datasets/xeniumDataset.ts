@@ -1,5 +1,10 @@
 import { micrometers } from '../data/coords'
-import { datasetFileLabelFor, datasetFileUrlFor } from '../data/datasetFiles'
+import {
+  datasetFileAbsent,
+  datasetFileLabelFor,
+  datasetFileUrlFor,
+  xeniumMorphologyAbsent,
+} from '../data/datasetFiles'
 import { isListedAsMissing } from '../data/folderListing'
 import { fetchHead } from '../data/hostResponses'
 import { assertHttpRangeSupport } from '../data/rangeSupport'
@@ -569,6 +574,10 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
   }
 
   async image(): Promise<ImageSource | null> {
+    if (xeniumMorphologyAbsent(this.baseUrl)) {
+      return null
+    }
+
     const { loadMorphologyImage } = await import('../data/morphologyImage')
     const image = await loadMorphologyImage(this.baseUrl, {
       fetcher: this.fetcher,
@@ -604,8 +613,11 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
 
   private async loadMeta(): Promise<DatasetMeta> {
     const conn = await this.conn()
+    // Without experiment.xenium the pixel size is XOA's.
     const [experiment, extent, nuclei] = await Promise.all([
-      readXeniumExperimentMetadata(this.fetcher, this.urlFor('experiment')),
+      datasetFileAbsent(this.baseUrl, 'experiment')
+        ? ({} as { readonly pixelSizeMicrometers?: number })
+        : readXeniumExperimentMetadata(this.fetcher, this.urlFor('experiment')),
       readXeniumExtent(conn, this.urlFor('cells')),
       this.hasNucleusBoundaries(),
     ])
@@ -619,13 +631,16 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
         ),
       },
       extent,
-      capabilities: { cellBoundaries: true },
+      capabilities: {
+        cellBoundaries: !datasetFileAbsent(this.baseUrl, 'cellBoundaries'),
+      },
       segmentations: this.segmentations(nuclei),
     }
   }
 
+  // Less the cell boundaries the manifest declares absent.
   private segmentations(nuclei: boolean): readonly SegmentationInfo[] {
-    return [
+    const segmentations: readonly SegmentationInfo[] = [
       {
         id: 'cell',
         kind: 'cell',
@@ -645,16 +660,20 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
           ]
         : []),
     ]
+
+    return datasetFileAbsent(this.baseUrl, 'cellBoundaries')
+      ? segmentations.filter((segmentation) => segmentation.kind !== 'cell')
+      : segmentations
   }
 
-  // Whether nucleus_boundaries.parquet is there: not when the folder's
-  // listing leaves it out, or a HEAD for it is answered 404 or 403 (S3's
-  // answer for a missing key). Any other answer, or none, keeps it listed,
-  // and drawing it says why.
+  // Whether nucleus_boundaries.parquet is there: not when the manifest
+  // declares it absent, the folder's listing leaves it out, or a HEAD for it
+  // is answered 404 or 403 (S3's answer for a missing key). Any other answer,
+  // or none, keeps it listed, and drawing it says why.
   private async hasNucleusBoundaries(): Promise<boolean> {
     const url = this.urlFor('nucleusBoundaries')
 
-    if (isListedAsMissing(url)) {
+    if (datasetFileAbsent(this.baseUrl, 'nucleusBoundaries') || isListedAsMissing(url)) {
       return false
     }
 
