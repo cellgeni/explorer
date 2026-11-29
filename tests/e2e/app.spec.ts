@@ -485,6 +485,27 @@ test('skips the start screen for a link that names a dataset @smoke @cross-brows
   await expect(page.getByRole('region', { name: 'Open a dataset' })).toHaveCount(0)
 })
 
+test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cross-browser', async ({
+  page,
+}) => {
+  // As Firefox on a machine without a GPU, or with hardware acceleration off.
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value(this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+        return type === 'webgl2' ? null : Reflect.apply(getContext, this, [type, ...rest])
+      },
+    })
+  })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+
+  await expect(
+    page.getByRole('status').filter({ hasText: 'The cells cannot be drawn' }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+})
+
 test('has no accessibility violations beyond the axe baseline @smoke', async ({
   page,
 }) => {

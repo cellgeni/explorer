@@ -1,5 +1,5 @@
-import type { DeckProps, LayersList } from '@deck.gl/core'
-import { useCallback, useState } from 'react'
+import { log, type DeckProps, type LayersList } from '@deck.gl/core'
+import { useCallback, useRef, useState } from 'react'
 
 type DeckDevice = Parameters<NonNullable<DeckProps['onDeviceInitialized']>>[0]
 
@@ -12,19 +12,23 @@ type DeckDevice = Parameters<NonNullable<DeckProps['onDeviceInitialized']>>[0]
 // another view's.
 const MAX_REDRAWS = 3
 
-export type DeckDeviceLossNotice = 'redrawn' | 'stopped'
+export type DeckDeviceLossNotice = 'redrawn' | 'stopped' | 'unavailable'
 
 export interface DeckDeviceLoss {
   readonly generation: number
   readonly notice: DeckDeviceLossNotice | null
   readonly onDeviceInitialized: (device: DeckDevice) => void
+  readonly onError: (error: Error) => void
   readonly dismissNotice: () => void
 }
 
 export function useDeckDeviceLoss(): DeckDeviceLoss {
   const [losses, setLosses] = useState(0)
+  const [unavailable, setUnavailable] = useState(false)
   const [noticeShown, setNoticeShown] = useState(false)
+  const deviceInitialized = useRef(false)
   const onDeviceInitialized = useCallback((device: DeckDevice) => {
+    deviceInitialized.current = true
     void device.lost.then(() => {
       // ReleasingDeck loses the context of a view that has left the page.
       const canvas = device.canvasContext?.canvas
@@ -33,14 +37,32 @@ export function useDeckDeviceLoss(): DeckDeviceLoss {
       setNoticeShown(true)
     })
   }, [])
+  const onError = useCallback((error: Error) => {
+    // What deck.gl does when given no onError.
+    log.error(error.message, error.cause)()
+    // An error before any device means the browser gave no WebGL 2 context
+    // (Firefox on a machine without a GPU, or hardware acceleration turned
+    // off), and the view would stay blank with the reason in the console
+    // only (V14).
+    if (deviceInitialized.current) return
+    setUnavailable(true)
+    setNoticeShown(true)
+  }, [])
   const dismissNotice = useCallback(() => {
     setNoticeShown(false)
   }, [])
 
   return {
     generation: Math.min(losses, MAX_REDRAWS),
-    notice: !noticeShown ? null : losses > MAX_REDRAWS ? 'stopped' : 'redrawn',
+    notice: !noticeShown
+      ? null
+      : unavailable
+        ? 'unavailable'
+        : losses > MAX_REDRAWS
+          ? 'stopped'
+          : 'redrawn',
     onDeviceInitialized,
+    onError,
     dismissNotice,
   }
 }
