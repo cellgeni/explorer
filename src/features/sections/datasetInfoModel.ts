@@ -40,6 +40,8 @@ import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import { micrometersPerPixelY, type UnitsDescriptor } from '../../data/coords'
 import { linkLeavesOutAccess } from '../../data/shareableState'
 import type { SlideImagesSource } from './slideImagesModel'
+import { datasetFileUrl } from '../../data/datasetFiles'
+import { RUN_METRICS_FILE, loadRunMetrics, type RunMetrics } from '../../data/runMetrics'
 
 // The dataset itself: opening one, sharing it, what it is, its view options
 // and diagnostics (plan 15.2-A): the info drawer, the dataset
@@ -53,6 +55,8 @@ export interface DatasetInfoModel {
   readonly open: OpenDatasetModel
   readonly share: ShareLinkModel
   readonly about: DatasetManifestAbout | null
+  // The run's QC metrics file, for a run folder that writes one.
+  readonly runMetrics: RunMetricsSource | null
   readonly viewOptions: DatasetViewOptionsModel
   readonly diagnostics: DatasetDiagnosticsModel
 }
@@ -463,6 +467,7 @@ export function useDatasetInfoModel({
       },
     },
     about: datasetAbout,
+    runMetrics: runMetricsSource(datasetFactsInput, visiumControlState),
     viewOptions: {
       visiumHd: {
         state: visiumHdControlState,
@@ -530,6 +535,32 @@ export function withZarrCodecWorkerNotice(
         { id: 0, timestamp: failure.timestamp, ...zarrCodecWorkerNotice(failure) },
         ...notices,
       ]
+}
+
+export interface RunMetricsSource {
+  readonly url: string
+  readonly load: (signal: AbortSignal) => Promise<RunMetrics | null>
+}
+
+// Xenium and Visium HD datasets are run folders; a Visium dataset is one when
+// it was opened from Space Ranger's outputs rather than an AnnData file.
+export function runMetricsSource(
+  input: Pick<DatasetFactsInput, 'platform' | 'url'> | null,
+  visium: VisiumControlState,
+): RunMetricsSource | null {
+  const runFolder =
+    input?.platform === 'xenium' ||
+    input?.platform === 'visium-hd' ||
+    (input?.platform === 'visium' &&
+      visium.status !== 'idle' &&
+      visium.source === 'space-ranger')
+
+  if (input === null || !runFolder) {
+    return null
+  }
+
+  const url = datasetFileUrl(input.url, RUN_METRICS_FILE)
+  return { url, load: (signal) => loadRunMetrics(url, { signal }) }
 }
 
 function slideImagesSource(loader: ImagePyramidLoader | null): SlideImagesSource | null {

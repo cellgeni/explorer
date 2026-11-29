@@ -76,16 +76,10 @@ Other gaps found in the review:
       [Phase 11](phases/11-dataset-manifest.md)). Channel colours and
       contrast can be set since #498 (2026-11-27).
 
-Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run (2026-11-12):
-
-- [ ] A raised toast can cover an open card: at 1024 px with the layer panel
-      open the canvas is 664 px wide and the card stack 360 px, so no position
-      clears the card, the legend and the minimap at once: `ShellLayout`
-      raised a toast clear of the legend and the minimap only. Found
-      2026-11-12. Partly done: under 860 px toasts rise above a docked card's
-      sheet (#408, 2026-11-24); from 2026-11-28, where a toast is raised over
-      the canvas the card stack stops above it (it scrolls, down to 240 px),
-      by a unit test only, not checked in a browser.
+Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run
+(2026-11-12): all closed, the last (a raised toast over an open card) on
+2026-11-29; see
+[Phase 15](phases/15-interface-redesign.md#closed-open-items).
 
 Added 2026-11-26:
 
@@ -106,8 +100,7 @@ Features:
       ND2 dataset images have one, and OME-Zarr and ND2 a `Time point`
       control, OME-Zarr's since Phase 28 M1, 2026-11-25). The 3D view does
       not show OME-TIFF z-stacks or custom layers, nor cells and transcripts
-      with the volume, does not know the GPU's real 3D texture limit, and
-      does not keep its camera in the link (see
+      with the volume, and does not keep its camera in the link (see
       [Phase 9](phases/09-ome-zarr.md)). The link keeps the view itself
       (`imageView=3d`), and cells placed in 3D have a 3D view of their own
       (`cellView=3d`, Phase 24). Time points, Play and labels that
@@ -179,11 +172,10 @@ Features:
       [Phase 30](phases/30-compare-panels.md)).
 - [ ] 3D section stack: cells only (no section images, boundaries or
       transcripts), placed by depth only (no per-section transform or
-      SpatialData transformations), not measured on large stacks, no section
-      range or click to open, camera not in the link, and no E2E test of what
-      it draws: smoke tests open the stack, the 3D cell view and a table
-      split into sections to check WebGL contexts and axe, and compare a
-      screenshot of the stack with the screen (#501), which a blank stack
+      SpatialData transformations), not measured on large stacks, and no E2E
+      test of what it draws: smoke tests open the stack, the 3D cell view and
+      a table split into sections to check WebGL contexts and axe, and compare
+      a screenshot of the stack with the screen (#501), which a blank stack
       would pass too (see
       [Phase 24](phases/24-section-stack.md#known-gaps)). The 3D view of one
       dataset's cells takes z only from a third obsm `spatial` column (see the
@@ -192,50 +184,49 @@ Features:
       library (see [Sections Of One Table](phases/24-section-stack.md#follow-up-2026-11-20-sections-of-one-table)).
 - [ ] Imported segmentations: outlines take no part in ROI selections, the
       Selection card or Cell Query, so there is no table to count or export;
-      GeoJSON class names and colours (QuPath's `classification`) are not
-      read; Cellpose's stripped masks decode whole rows across the slide for
-      each view; a Zarr label image cannot be picked as a local folder; other
-      platforms cannot import one; and no test has used a real Cellpose run
-      over a hosted NDPI (see
+      Cellpose's stripped masks decode whole rows across the slide for each
+      view; other platforms cannot import one; and no test has used a real
+      Cellpose run over a hosted NDPI (GeoJSON classes and a picked Zarr
+      folder since 2026-11-29; see
       [Phase 25](phases/25-imported-segmentations.md#known-gaps)).
 - [ ] Store and file browser: non-Zarr files in consolidated stores read over
       HTTP, and SpatialData points as one table rather than part by part;
-      also min and max for binary columns, Rows for writers that store a
-      column chunk as one page (fastparquet; since #387, 2026-11-24, Rows
-      reads 40 columns at a time, so such a chunk is read whole for each of
-      the first 40), the drawer covering the open-dataset form in a narrow
-      window, HDF5 browsed only from the dataset field (not from a store's
-      tree, a zip or a local file), and HDF5 plugin filters (LZF, Blosc,
-      bitshuffle, Zstandard) with no decoder (see
+      also Rows for writers that store a column chunk as one page
+      (fastparquet; since #387, 2026-11-24, Rows reads 40 columns at a time,
+      so such a chunk is read whole for each of the first 40), the drawer
+      covering the open-dataset form in a narrow window, HDF5 browsed only
+      from the dataset field (not from a store's tree, a zip or a local
+      file), and HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) with
+      no decoder (see
       [Phase 21](phases/21-structure-browser.md#known-gaps)). Partly done:
       Browse File is offered for a SpatialData shapes element's
       `shapes.parquet` that a consolidated store does not list
       (`parquetFileOf` in `storeStructureModel.ts`).
 - [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
-      per listed file (each file opens on its own now). Also: Zenodo's
-      `/api/records/…/content` URLs are detected for ND2 only (#503), not
-      for SVS, TIFF or NDPI (see
+      per listed file (each file opens on its own now; see
       [Phase 16](phases/16-svs.md#known-gaps)).
 - [ ] NDPI: files over 4 GB (64-bit offsets; test files and what support
       needs in [Phase 19](phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb)),
       NDPI URLs without a `.ndpi` suffix (a manifest image under 4 GB is
       recognised by its format tag), a `Z plane` control for other focal
       planes, the macro image, and decoding blocks with the browser's JPEG
-      decoder (see [Phase 19](phases/19-ndpi.md#known-gaps)). Also: a level
-      whose restart intervals do not divide its MCU rows fails when its tiles
-      load rather than at open, and no fluorescence NDPI has been tried.
+      decoder (see [Phase 19](phases/19-ndpi.md#known-gaps)). Also: no
+      fluorescence NDPI has been tried.
 - [ ] ND2: reduced levels for large stitched images (and compressed frames
       over 128 MB), binary layers and ROIs, the 3D view, positions placed at
       their stage coordinates (M3). See
       [Phase 31](phases/31-nd2.md#next-milestones).
-- [ ] The Zarr transcript estimate counts every transcript in a tile, so it
-      ignores `Min QV` and `Gene-only calls` (87.5% of a sampled demo tile
-      passes the defaults) and assumes even density within each 250 µm tile.
+- [ ] The Zarr transcript estimate assumes even density within each 250 µm
+      tile, and counts every transcript until exact reads have scanned 10,000
+      rows (see [Phase 5.1](phases/05.1-transcripts.md#closed-open-items)).
 - [ ] Codeword-level density (needs a dataset with `/density/codeword`).
 
 Original-brief items with no outcome:
 
-- [ ] `metrics_summary.csv` QC display (not read; papaparse not adopted).
+- [x] `metrics_summary.csv` QC display (not read; papaparse not adopted).
+      Done 2026-11-29: the info drawer's Run metrics reads it for Xenium,
+      Visium HD and Space Ranger Visium when opened
+      ([Run Metrics](../ui-reference.md#run-metrics)).
 - [ ] Memory ceiling with eviction telemetry beyond tile caches. Partly done:
       budgets scale with device memory, and the tile LRU (with eviction
       telemetry), the OME-Zarr chunk cache and the IndexedDB cache each evict
@@ -285,12 +276,15 @@ Testing:
       local OME-Zarr fixtures (#490, #500); and 18 `@cross-browser` flows run
       in Firefox and WebKit too, in a CI job that is not required (R5,
       2026-11-28).
-- [ ] Unit coverage gaps in rendering and workers: `gridBinLayer.ts`, the
+- [x] Unit coverage gaps in rendering and workers: `gridBinLayer.ts`, the
       chunk cache in `zarrDecode.worker.ts`, `visiumHdOverview.ts`,
       `omeZarrPixels.ts`, and S3 listing pagination in `zarrFolderLister.ts`
       (see [Testing And CI](engineering.md#open)). Found 2026-11-16. Partly
       done: `viewerPicking.ts` is now reached through the `ViewerCore` tests
-      (82% of lines on 2026-11-24, from 28%).
+      (82% of lines on 2026-11-24, from 28%). Done 2026-11-29: all five at
+      100% of lines; the tests found and fixed NaN pixels blanking an
+      OME-Zarr tile's automatic window, two S3 listing crashes, and
+      Visium HD scale factors of 0 or below.
 - [ ] Deploy previews for pull requests. `pages.yml` deploys only pushes to
       `main`. Checked 2026-11-12: Pages deployed from Actions serves one site
       with no per-PR paths, so a preview URL needs the Pages source switched
@@ -307,11 +301,10 @@ Open items that only their phase files listed, indexed on 2026-11-16. The
 phase files hold the details; gaps that belong with an item above were added
 to it.
 
-- [ ] GeoJSON: the `visible` property is not imported, and shapes are not
-      saved in the shareable URL
+- [ ] GeoJSON: shapes are not saved in the shareable URL
       ([Phase 8](phases/08-image-only-geojson.md#known-gaps)). Partly done: a
       feature's `id` is kept as its object ID and exported again (#288,
-      2026-11-22).
+      2026-11-22), and `visible` is imported and exported (2026-11-29).
 - [ ] QPTIFF: a QPTIFF added over Xenium as a custom image layer is placed
       by its pixel size only, not registered
       ([Phase 13](phases/13-qptiff.md#known-gaps)).
@@ -348,20 +341,12 @@ dev tool advisories are closed; see
       advisories (high and above fail it again since 2026-11-28); the dev
       tools' 21 (8 high) had built up unseen before then.
 
-Correctness and robustness:
+Correctness and robustness: the two optional Atera reads are closed; see
+[Phase 12](phases/12-atera.md#closed-open-items).
 
-- [ ] Two optional Atera reads treat any failure as "absent", although a
-      zip's central directory lists every entry, so S3's 403 for missing
-      keys does not apply: the segmentation method (`polygon_sets/1/method`
-      in `ateraDataset.ts`), and the cell details (`cellDetails()`), whose
-      failed read is noted in the activity log but then treated as absent
-      for the session. Catching only zarrita's `NotFoundError` would keep
-      transient failures visible, as it does for Atera's feature types and,
-      since 2026-11-22, for its nucleus polygon grid (#297), the transcript
-      density metadata and a tile's optional arrays (#336), which are read
-      again after any other failure.
-
-Code structure:
+Code structure (the promise lint rules and the two `parseCsvRows` are
+closed; see [Engineering](engineering.md#closed-open-items) and
+[Optimization Pass](phases/optimization-pass.md#closed-open-items)):
 
 - [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is one async function of
       about 1,600 lines (1,350 on 2026-11-16) with a branch per platform.
@@ -370,23 +355,12 @@ Code structure:
       hold parts that could stand alone: matrix reading, the NDPI, QPTIFF
       and SVS pyramids, detection, and the SpatialData and Visium HD
       runners.
-- [ ] `parseCsvRows` is defined twice.
-- [ ] A type-aware ESLint pass found no floating promises and one misused one
-      (`handleDatasetSubmit` in `useDatasetLifecycle.ts`, an async function
-      passed through `App.tsx` as the dataset form's submit handler).
-      Turning on `no-floating-promises` and `no-misused-promises` would keep
-      it that way.
 
 ## Found By The 2026-11-28 Review
 
 The [review and hardening pass](phases/review-hardening-pass.md#remaining)
 at `e79cfade` fixed most of what it found; these stay open.
 
-- [ ] Xenium and Atera list a nucleus segmentation whatever the data holds,
-      so their Nucleus boundaries checkbox stays (C4 hid it for Visium HD
-      runs without one on 2026-11-29). A missing Xenium
-      `nucleus_boundaries.parquet` reports an error; an Atera `cells.zarr`
-      without the nucleus polygon set draws nothing with no notice.
 - [ ] CI token scopes (V12): `release.yml` gives `contents: write` to the
       whole job, `npm ci` and the tests included; `pages.yml` gives
       `pages: write` and `id-token: write` to the build job. Split the

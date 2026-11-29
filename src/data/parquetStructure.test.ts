@@ -88,7 +88,7 @@ describe('readParquetStructure', () => {
     expect(structure.compressedBytes).toBe(compressed)
   })
 
-  it('parses JSON key-value metadata and hides binary statistics', async () => {
+  it('parses JSON key-value metadata and reads binary statistics as bytes', async () => {
     const structure = await readParquetStructure(
       { url: `${ORIGIN}/sample.zarr/shapes/cells/shapes.parquet` },
       { fetcher: rangeFetcher(spatialDataShapesFixtureBytes('cell_boundaries.parquet')) },
@@ -96,11 +96,20 @@ describe('readParquetStructure', () => {
     const geo = structure.keyValueMetadata.find((entry) => entry.key === 'geo')
 
     expect(geo?.json).toMatchObject({ version: '1.1.0', primary_column: 'geometry' })
-    // WKB, so its statistics are bytes, not text.
+    // WKB, so its statistics are bytes, not text, compared unsigned: the
+    // least a little-endian polygon (type 3), the greatest one with z (ISO
+    // type 1003, 0xEB 0x03, which UTF-8 would have made a replacement
+    // character).
     const geometry = column(structure.root, 'geometry')
     expect(geometry).toMatchObject({ dictionary: true, codecs: ['SNAPPY'] })
-    expect(geometry).not.toHaveProperty('min')
-    expect(geometry).not.toHaveProperty('max')
+    expect(geometry?.min).toBeInstanceOf(Uint8Array)
+    expect(geometry?.max).toBeInstanceOf(Uint8Array)
+    expect(Array.from((geometry?.min as Uint8Array).subarray(0, 5))).toEqual([
+      1, 3, 0, 0, 0,
+    ])
+    expect(Array.from((geometry?.max as Uint8Array).subarray(0, 5))).toEqual([
+      1, 235, 3, 0, 0,
+    ])
     expect(column(structure.root, '__index_level_0__')).toMatchObject({
       min: 'aaaa-1',
       max: 'aaad-1',

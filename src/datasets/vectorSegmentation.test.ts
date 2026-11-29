@@ -8,13 +8,14 @@ import { shapeRing, type SpatialDataShapes } from './spatialDataShapes'
 import {
   readVectorSegmentation,
   type VectorSegmentationFormat,
+  type VectorSegmentationShapes,
 } from './vectorSegmentation'
 
 function read(
   format: VectorSegmentationFormat,
   content: BlobPart,
   micrometersPerUnit = 1,
-): Promise<SpatialDataShapes> {
+): Promise<VectorSegmentationShapes> {
   return readVectorSegmentation({
     file: { kind: 'file', file: new Blob([content]) },
     format,
@@ -77,6 +78,46 @@ describe('readVectorSegmentation', () => {
     expect(shapes.ids).toEqual(['7', 'uuid-2', '3'])
     expect(rings(shapes)[0]).toEqual([0, 0, 5, 0, 5, 5, 0, 5, 0, 0])
     expect(rings(shapes)[1]?.slice(0, 2)).toEqual([20, 0])
+  })
+
+  // QuPath writes { name, color } and older files { name, colorRGB }; a
+  // derived class names its parts.
+  it("keeps each GeoJSON feature's QuPath class, by name, with its first colour", async () => {
+    const feature = (x: number, classification?: unknown) => ({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [square(x, 0, 2)] },
+      properties: classification === undefined ? {} : { classification },
+    })
+    const geojson = JSON.stringify([
+      feature(0, { name: 'Tumor', color: [200, 0, 0] }),
+      feature(4),
+      // Too few vertices: left out, with its class.
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [0, 0],
+              [1, 1],
+            ],
+          ],
+        },
+        properties: { classification: { name: 'Dropped' } },
+      },
+      feature(8, { names: ['Tumor', 'Positive'], colorRGB: -16744448 }),
+      feature(12, 'Tumor'),
+      feature(16, { name: 'Stroma' }),
+    ])
+    const shapes = await read('geojson', geojson)
+
+    expect(shapes.ids).toHaveLength(5)
+    expect(shapes.classes?.names).toEqual(['Tumor', 'Tumor: Positive', 'Stroma'])
+    expect(shapes.classes?.colors).toEqual(['#c80000', '#008000', null])
+    expect([...(shapes.classes?.classOf ?? [])]).toEqual([0, -1, 1, 0, 2])
+
+    // Other files, and GeoJSON without classes, have none.
+    expect((await read('geojson', JSON.stringify([feature(0)]))).classes).toBeUndefined()
   })
 
   it('reads one WKT polygon a line, numbering them from 0', async () => {

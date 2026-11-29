@@ -254,16 +254,17 @@ export function parseVisiumHdFeatureRows(text: string): readonly string[] {
 }
 
 export function parseVisiumHdScalefactors(value: unknown): VisiumHdScalefactors {
-  if (value === null || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Expected Visium HD scalefactors JSON to be an object.')
   }
 
   const source = value as Record<string, unknown>
 
+  // A zero or negative scale would collapse or mirror the grid.
   return {
-    micronsPerPixel: readJsonNumber(source, 'microns_per_pixel'),
-    tissueHiresScale: readJsonNumber(source, 'tissue_hires_scalef'),
-    tissueLowresScale: readJsonNumber(source, 'tissue_lowres_scalef'),
+    micronsPerPixel: readPositiveJsonNumber(source, 'microns_per_pixel'),
+    tissueHiresScale: readPositiveJsonNumber(source, 'tissue_hires_scalef'),
+    tissueLowresScale: readPositiveJsonNumber(source, 'tissue_lowres_scalef'),
     ...readOptionalJsonNumber(source, 'bin_size_um', 'binSizeMicrometers'),
     ...readOptionalJsonNumber(source, 'spot_diameter_fullres', 'spotDiameterFullres'),
     ...readOptionalJsonNumber(
@@ -339,7 +340,13 @@ export async function readVisiumHdTissuePositions(
 export function parseVisiumHdTissuePositionColumns(
   columns: Readonly<Record<string, ArrayLike<unknown>>>,
 ): VisiumHdTissuePositions {
-  const barcodes = columns.barcode ?? []
+  // Parquet reads leave a missing column out without an error.
+  const barcodes = columns.barcode
+
+  if (barcodes === undefined) {
+    throw new Error('Expected tissue_positions.parquet to have a barcode column.')
+  }
+
   const rowCount = barcodes.length
   const column = (key: string): ArrayLike<unknown> => columns[key] ?? { length: 0 }
   const inTissueValues = column('in_tissue')
@@ -855,14 +862,14 @@ async function loadDefaultCompressors(): Promise<Compressors> {
   return compressors
 }
 
-function readJsonNumber(source: Record<string, unknown>, key: string): number {
+function readPositiveJsonNumber(source: Record<string, unknown>, key: string): number {
   const value = source[key]
 
-  if (typeof value === 'number' && Number.isFinite(value)) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
     return value
   }
 
-  throw new Error(`Expected Visium HD scalefactors ${key} to be a finite number.`)
+  throw new Error(`Expected Visium HD scalefactors ${key} to be a positive number.`)
 }
 
 function readOptionalJsonNumber<

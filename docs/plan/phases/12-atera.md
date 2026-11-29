@@ -121,6 +121,17 @@ run on the Sanger bucket. See [Atera](../../modalities/atera.md).
       reloads the dataset with `aimg=3d`, as the MERSCOPE stain choice does;
       the stack gets the existing `Z plane` control. A manifest's 2D sidecar
       is not applied to it. The switch showed plane 8 of 15 in 1.7 s.
+- [x] The cell details' reads inside `cells.zarr.zip` fail rather than
+      pass as absent (2026-11-29; found by the 2026-11-16 review). Nucleus
+      counts (`cell_summary`) and segmentation methods
+      (`polygon_sets/1/method`) are each left out only on zarrita's
+      `NotFoundError`, as the feature types, nucleus polygon grid and tile
+      arrays already were: a zip lists every entry, so S3's 403 for a
+      missing key does not arise. Any other failure fails the overview,
+      which is read again on the next request, where before it left the
+      details out for the session. A `cells.zarr.zip` that does not open
+      still leaves them out with a line in the activity log, as the file is
+      needed only for boundaries, which report their own failure.
 
 ## Zipped Runs
 

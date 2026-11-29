@@ -206,12 +206,14 @@ export async function loadTranscriptZarrViewport(
   )
   const points: TranscriptPoint[] = []
   let hitPointLimit = false
+  const exactLevel = transcriptZarrExactGridLevel(metadata.gridLevels)
 
   for (const [tileIndex, tileKey] of tileKeys.entries()) {
     throwIfAborted(options.signal)
 
     const arrays = await loadTranscriptTileArrays(metadata.root, tileKey, !geneOnly)
     options.onProgress?.((tileIndex + 1) / tileKeys.length)
+    const tileTally = emptyQvTally(arrays.rowCount)
 
     for (let row = 0; row < arrays.rowCount; row += 1) {
       const valid = arrays.valid === undefined ? 1 : readMatrixValue(arrays.valid, row, 0)
@@ -221,6 +223,13 @@ export async function loadTranscriptZarrViewport(
       }
 
       const qv = readMatrixValue(arrays.qualityScore, row, 0)
+      const geneIndex = readMatrixValue(arrays.geneIdentity, row, 0)
+      const isGene =
+        Number.isInteger(geneIndex) &&
+        geneIndex >= 0 &&
+        geneIndex !== UNKNOWN_GENE_INDEX &&
+        geneIndex < metadata.geneNames.length
+      addToQvTally(tileTally, qv, isGene)
 
       if (qv < minQv) {
         continue
@@ -232,13 +241,6 @@ export async function loadTranscriptZarrViewport(
       if (x < bbox.minX || x > bbox.maxX || y < bbox.minY || y > bbox.maxY) {
         continue
       }
-
-      const geneIndex = readMatrixValue(arrays.geneIdentity, row, 0)
-      const isGene =
-        Number.isInteger(geneIndex) &&
-        geneIndex >= 0 &&
-        geneIndex !== UNKNOWN_GENE_INDEX &&
-        geneIndex < metadata.geneNames.length
 
       if (geneOnly && !isGene) {
         continue
@@ -286,8 +288,13 @@ export async function loadTranscriptZarrViewport(
       }
     }
 
+    // A tile's rows can be stored by gene, so only a whole tile is tallied.
     if (hitPointLimit) {
       break
+    }
+
+    if (exactLevel !== null) {
+      mergeQvTally(exactLevel, tileTally)
     }
   }
 
@@ -548,13 +555,83 @@ export function transcriptZarrExactGridLevel(
   return levels.find((level) => level.level === TRANSCRIPT_ZARR_EXACT_LEVEL) ?? null
 }
 
+// The rows exact reads have scanned in whole tiles, by whole QV (the last
+// bin holding 63 and above) and whether they call a gene, kept with the
+// level-0 counts they share a store with. The estimate takes from them the
+// share of a tile's transcripts that `Min QV` and `Gene-only calls` keep,
+// with no read of its own.
+interface TranscriptQvTally {
+  rows: number
+  readonly gene: Float64Array
+  readonly other: Float64Array
+}
+
+const QV_TALLY_BINS = 64
+// Fewer rows than this leave the estimate counting every transcript.
+const QV_TALLY_MIN_ROWS = 10_000
+const qvTallies = new WeakMap<TranscriptGridLevelMetadata, TranscriptQvTally>()
+
+function emptyQvTally(rows: number): TranscriptQvTally {
+  return {
+    rows,
+    gene: new Float64Array(QV_TALLY_BINS),
+    other: new Float64Array(QV_TALLY_BINS),
+  }
+}
+
+// A QV that is not a number passes any Min QV in the exact read, so it goes
+// in the last bin, which every Min QV keeps.
+function addToQvTally(tally: TranscriptQvTally, qv: number, isGene: boolean): void {
+  const bin = Number.isNaN(qv)
+    ? QV_TALLY_BINS - 1
+    : Math.min(QV_TALLY_BINS - 1, Math.max(0, Math.floor(qv)))
+  const bins = isGene ? tally.gene : tally.other
+  bins[bin] = (bins[bin] ?? 0) + 1
+}
+
+function mergeQvTally(level: TranscriptGridLevelMetadata, tile: TranscriptQvTally): void {
+  const tally = qvTallies.get(level) ?? emptyQvTally(0)
+  tally.rows += tile.rows
+
+  for (let bin = 0; bin < QV_TALLY_BINS; bin += 1) {
+    tally.gene[bin] = (tally.gene[bin] ?? 0) + (tile.gene[bin] ?? 0)
+    tally.other[bin] = (tally.other[bin] ?? 0) + (tile.other[bin] ?? 0)
+  }
+
+  qvTallies.set(level, tally)
+}
+
+// The share of a tile's transcripts an exact read keeps at these filters,
+// from the tiles exact reads have scanned, or null before enough have been.
+export function transcriptZarrPassShare(
+  level: TranscriptGridLevelMetadata,
+  filters: { readonly minQv: number; readonly geneOnly: boolean },
+): number | null {
+  const tally = qvTallies.get(level)
+
+  if (tally === undefined || tally.rows < QV_TALLY_MIN_ROWS) {
+    return null
+  }
+
+  const first = Math.min(QV_TALLY_BINS, Math.max(0, Math.ceil(filters.minQv)))
+  let kept = 0
+
+  for (let bin = first; bin < QV_TALLY_BINS; bin += 1) {
+    kept += (tally.gene[bin] ?? 0) + (filters.geneOnly ? 0 : (tally.other[bin] ?? 0))
+  }
+
+  return kept / tally.rows
+}
+
 // The transcripts in a view from per-tile counts: each tile's count times the
 // share of its area inside the view, so edge tiles count as if their
-// transcripts were spread evenly. Tiles and the view are both in µm
-// (spatial_units is micron), as in the exact and density/gene reads.
+// transcripts were spread evenly, times `passShare`, the share the filters
+// keep. Tiles and the view are both in µm (spatial_units is micron), as in
+// the exact and density/gene reads.
 export function estimateTranscriptZarrViewportCount(
   level: TranscriptGridLevelMetadata,
   bbox: BBox,
+  passShare = 1,
 ): number {
   const size = level.tileSizeMicrometers
   let total = 0
@@ -577,7 +654,7 @@ export function estimateTranscriptZarrViewportCount(
     }
   }
 
-  return Math.round(total)
+  return Math.round(total * passShare)
 }
 
 function countVisibleGridKeys(level: TranscriptGridLevelMetadata, bbox: BBox): number {

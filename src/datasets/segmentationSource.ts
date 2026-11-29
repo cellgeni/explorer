@@ -1,6 +1,8 @@
 // A segmentation imported onto an image: a label mask (TIFF or OME-Zarr) or
-// polygon outlines (GeoJSON, WKT text, Parquet), from a URL or a picked file.
+// polygon outlines (GeoJSON, WKT text, Parquet), from a URL, a picked file or
+// (an OME-Zarr mask) a picked folder.
 
+import type { LocalFolder } from '../zarr/localFolderStore'
 import { DatasetAddressError, isWebAddress } from './datasetDetectionError'
 
 export const SEGMENTATION_FORMATS = [
@@ -22,10 +24,12 @@ export function isSegmentationFormat(value: string): value is SegmentationFormat
 export type SegmentationCoordinates = 'pixels' | 'micrometers'
 
 export interface SegmentationSource {
-  // The file's URL, or a picked file's name.
+  // The file's URL, or a picked file's or folder's name.
   readonly url: string
   // A picked file, read in place of `url`.
   readonly file?: Blob
+  // A picked folder holding an OME-Zarr label image, read in place of `url`.
+  readonly folder?: LocalFolder
   readonly format: SegmentationFormat
   readonly coordinates: SegmentationCoordinates
 }
@@ -140,7 +144,7 @@ export function segmentationLinkRefusal(link: { readonly url: string }): string 
 
 // What a link writes for a segmentation: the format only when the name does
 // not tell it, and the units only for polygons in micrometres. Undefined for
-// a picked file, which a link cannot name.
+// a picked file or folder, which a link cannot name.
 export function segmentationLinkFor(source: SegmentationSource | null):
   | {
       readonly url: string
@@ -148,7 +152,7 @@ export function segmentationLinkFor(source: SegmentationSource | null):
       readonly units?: string
     }
   | undefined {
-  if (source === null || source.file !== undefined) {
+  if (source === null || isPickedSegmentation(source)) {
     return undefined
   }
 
@@ -163,11 +167,15 @@ export function segmentationLinkFor(source: SegmentationSource | null):
   }
 }
 
-// The last part of a URL or path, for display.
-// A picked file's name as it is; the last part of a URL, decoded, without its
-// query (which can hold a signature).
+// Read from disk rather than from its URL.
+export function isPickedSegmentation(source: SegmentationSource): boolean {
+  return source.file !== undefined || source.folder !== undefined
+}
+
+// A picked file's or folder's name as it is; the last part of a URL, decoded,
+// without its query (which can hold a signature).
 export function segmentationDisplayName(source: SegmentationSource): string {
-  return source.file === undefined ? segmentationSourceName(source.url) : source.url
+  return isPickedSegmentation(source) ? source.url : segmentationSourceName(source.url)
 }
 
 export function segmentationSourceName(url: string): string {

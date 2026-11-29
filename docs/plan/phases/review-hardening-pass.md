@@ -382,7 +382,7 @@ were not rerun.
 Open items are listed in
 [open-items.md](../open-items.md#found-by-the-2026-11-28-review): V12, the
 CSP's uncovered workers and framing (S6, V11), the shared origin (S8),
-Xenium and Atera's nucleus listing (after C4), R4 lead 1's kept read and
+R4 lead 1's kept read and
 lead 5's layout probes, the other Decks without a WebGL 2 notice, WebKit's
 refused decode worker, and Firefox on Linux. Recorded limitations, with no item:
 

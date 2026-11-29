@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as zarr from 'zarrita'
 import type { ZarrDecodePool } from '../workers/zarrDecodePool'
+import { localFolderFromFiles, localFolderStore } from '../zarr/localFolderStore'
 import { traceLabelEdges } from './spatialDataLabelTrace'
 import {
   createWorkerLabelTracer,
@@ -215,6 +216,27 @@ describe('SpatialDataLabelsReader', () => {
         [1, 0, 2, 0, 2],
         [2, 3, 4, 0, 2],
       ])
+
+      // The same store picked as a folder from disk reads nothing over HTTP.
+      const fetched = vi.mocked(fetch).mock.calls.length
+      const folder = localFolderFromFiles(
+        [...files].map(([path, bytes]) => {
+          const file = new File([bytes.slice()], path.slice(path.lastIndexOf('/') + 1))
+          Object.defineProperty(file, 'webkitRelativePath', { value: path.slice(1) })
+          return file
+        }),
+      )
+      if (folder === null) throw new Error('Expected a folder')
+      const picked = await openOmeZarrLabels(folder.name, {
+        store: localFolderStore(folder),
+        tracer: traceLabelChunkOnMainThread,
+      })
+      const pickedOutlines = await picked.outlines(
+        { minX: 0, minY: 0, maxX: 4, maxY: 2 },
+        { maxPixels: 100 },
+      )
+      expect(pickedOutlines.map(({ label }) => label).sort()).toEqual([1, 2])
+      expect(vi.mocked(fetch).mock.calls.length).toBe(fetched)
     } finally {
       vi.unstubAllGlobals()
     }

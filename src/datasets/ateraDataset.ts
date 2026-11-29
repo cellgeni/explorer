@@ -182,6 +182,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   private genesPromise: Promise<AteraGenes> | null = null
   private cscPromise: Promise<AteraCscMatrix> | null = null
   private cellsPromise: Promise<AteraCellsStore> | null = null
+  private cellsZipPromise: Promise<AteraZipStore> | null = null
   private nucleusGridPromise: Promise<AteraPolygonGrid | null> | null = null
   private imagePromise: Promise<ImagePyramidLoader | null> | null = null
   private transcriptReader: AteraTranscripts | null = null
@@ -211,6 +212,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
     this.genesPromise = null
     this.cscPromise = null
     this.cellsPromise = null
+    this.cellsZipPromise = null
     this.nucleusGridPromise = null
     this.imagePromise = null
     this.transcriptReader = null
@@ -235,14 +237,31 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
           sourceKind: 'zarr',
           path: await this.fileLabel('cells'),
         },
-        {
-          id: 'nucleus',
-          kind: 'nucleus',
-          label: 'Nucleus boundaries',
-          sourceKind: 'zarr',
-          path: await this.fileLabel('cells'),
-        },
+        ...((await this.hasNucleusPolygons())
+          ? [
+              {
+                id: 'nucleus',
+                kind: 'nucleus',
+                label: 'Nucleus boundaries',
+                sourceKind: 'zarr',
+                path: await this.fileLabel('cells'),
+              } as const,
+            ]
+          : []),
       ],
+    }
+  }
+
+  // Whether cells.zarr.zip holds the nucleus polygon set, from the entries its
+  // directory lists. A zip that does not open keeps the set listed: drawing
+  // it says why.
+  private async hasNucleusPolygons(): Promise<boolean> {
+    try {
+      const { entryNames } = await this.cellsZip()
+      const prefix = `gridded_polygon_sets/${POLYGON_SET_INDEX.nucleus}/`
+      return entryNames.some((name) => name.replace(/^\//, '').startsWith(prefix))
+    } catch {
+      return true
     }
   }
 
@@ -704,7 +723,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // Matrix obs gives positions, counts, and areas. Nucleus counts and
-  // segmentation methods come from cells.zarr.zip when it can be read.
+  // segmentation methods come from cells.zarr.zip when it opens.
   private async readOverview(signal: AbortSignal): Promise<AteraOverview> {
     const { table } = await this.table()
     const [tablePoints, cellIds, transcriptCounts, cellAreas, cellDetails] =
@@ -713,12 +732,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
         table.cellIds({ signal }),
         table.numericObsColumn('transcript_counts', { signal }),
         table.numericObsColumn('cell_area', { signal }),
-        this.cellDetails().catch((error: unknown) => {
-          this.onProgress?.(
-            `Atera cell details unavailable: ${error instanceof Error ? error.message : String(error)}`,
-          )
-          return null
-        }),
+        this.cellDetails(),
       ])
     const rowById = new Map<string, number>()
 
@@ -888,10 +902,24 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
     return this.cellsPromise
   }
 
+  // cells.zarr.zip opened once, for its entries and its polygons.
+  private cellsZip(): Promise<AteraZipStore> {
+    if (this.cellsZipPromise === null) {
+      const promise = this.fileUrl('cells').then((url) => this.openZipStore(url))
+      this.cellsZipPromise = promise
+      promise.catch(() => {
+        if (this.cellsZipPromise === promise) {
+          this.cellsZipPromise = null
+        }
+      })
+    }
+
+    return this.cellsZipPromise
+  }
+
   private async readCells(): Promise<AteraCellsStore> {
-    const url = await this.fileUrl('cells')
     const label = await this.fileLabel('cells')
-    const { store } = await this.openZipStore(url)
+    const { store } = await this.cellsZip()
     const root = zarr.root(store)
     const [rootGroup, bboxesArray] = await Promise.all([
       zarr.open.v2(root, { kind: 'group' }),
@@ -936,21 +964,37 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // Per-row nucleus count (cell_summary column 7) and cell segmentation
-  // method (polygon_sets/1/method), each one small chunk read.
+  // method (polygon_sets/1/method), each one small chunk read, or null when
+  // cells.zarr.zip does not open (a run needs it only for boundaries, which
+  // report their own failure). Each is empty when the zip has no such array;
+  // a zip lists every entry, so any other failure is a failed read, which
+  // fails the overview and is made again on the next request.
   private async cellDetails(): Promise<{
     readonly nucleusCounts: readonly number[]
     readonly segmentationMethods: readonly (string | undefined)[]
-  }> {
-    const cells = await this.cellsStore()
+  } | null> {
+    const cells = await this.cellsStore().catch((error: unknown) => {
+      this.onProgress?.(
+        `Atera cell details unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      return null
+    })
+
+    if (cells === null) {
+      return null
+    }
+
     const root = zarr.root(cells.store)
-    const summary = await zarr.open.v2(root.resolve('cell_summary'), { kind: 'array' })
-    const columns = summary.attrs.column_names
+    const [summary, methodArray] = await Promise.all([
+      zarr.open.v2(root.resolve('cell_summary'), { kind: 'array' }).catch(nullIfNotFound),
+      zarr.open
+        .v2(root.resolve('polygon_sets/1/method'), { kind: 'array' })
+        .catch(nullIfNotFound),
+    ])
+    const columns = summary?.attrs.column_names
     const nucleusColumn = Array.isArray(columns) ? columns.indexOf('nucleus_count') : -1
-    const methodArray = await zarr.open
-      .v2(root.resolve('polygon_sets/1/method'), { kind: 'array' })
-      .catch(() => null)
     const [nucleusCounts, methods] = await Promise.all([
-      nucleusColumn < 0
+      summary === null || nucleusColumn < 0
         ? Promise.resolve<readonly number[]>([])
         : zarr.get(summary, [null, nucleusColumn]).then(numbersFromChunk),
       methodArray === null
@@ -1161,6 +1205,15 @@ async function readCategoricalColumn(
   )
 
   return codes.map((code) => (code < 0 ? null : (labels[code] ?? null)))
+}
+
+// Null for a node the store does not have; other failures are thrown.
+function nullIfNotFound(error: unknown): null {
+  if (zarr.isZarritaError(error, 'NotFoundError')) {
+    return null
+  }
+
+  throw error
 }
 
 // A polygon set's grid, or null when the run has no such set. Other failures

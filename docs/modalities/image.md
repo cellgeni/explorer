@@ -15,14 +15,14 @@ For usage of image-only sources and GeoJSON shapes see
 `detectSpatialDataset` (`src/datasets/datasetFactory.ts`) recognizes images by
 URL shape before any Xenium probe:
 
-| URL pattern                                                                                                                   | Check                                                                        | Result                                                                                |
-| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, or `/.zattrs`, or names a group inside a `.zarr` store (`isOmeZarrImageUrl`) | `HEAD` on the root's `zarr.json` and/or `.zattrs`                            | SpatialData if the root has `spatialdata_attrs`, else image (`imageKind: 'ome-zarr'`) |
-| Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi` (query/hash allowed)                | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
-| Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)                                                               | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
-| Any other folder URL                                                                                                          | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
-| Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                     | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
-| Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                       | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
+| URL pattern                                                                                                                                             | Check                                                                        | Result                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, or `/.zattrs`, or names a group inside a `.zarr` store (`isOmeZarrImageUrl`)                           | `HEAD` on the root's `zarr.json` and/or `.zattrs`                            | SpatialData if the root has `spatialdata_attrs`, else image (`imageKind: 'ome-zarr'`) |
+| Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi`, or one of these and `/content` (Zenodo) (query/hash allowed) | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
+| Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)                                                                                         | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
+| Any other folder URL                                                                                                                                    | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
+| Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                                               | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
+| Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                                                 | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
 
 A group inside a store is a path below a folder named `.zarr` whose last part
 has no dot, such as a SpatialData store's `sample.zarr/images/he` or a
@@ -344,9 +344,9 @@ Checked against:
 | Zenodo [10.5281/zenodo.841835](https://zenodo.org/records/841835) `Papadeno_L34_MS1_Tumor3_DAPI.tif` and `…_Alexa Fluor 568.tif` (858 MB each) | Aperio ScanScope FL (ImageScope export) | Uncompressed 16-bit, one channel, 256 px      | 18,417 × 21,256 and two levels; 0.463 µm   |
 
 All but `JP2K-33003-1.svs` were opened in the app (the BioImage Archive ones
-directly from EBI, the Zenodo ones through a local mirror, since Zenodo's
-CORS-enabled `/api/records/…/content` URLs do not end in a file name the app
-detects); for `JP2K-33003-1.svs`, tiles decoded by the app were compared with
+directly from EBI, the Zenodo ones first through a local mirror, and since
+2026-11-29 from their `/api/records/…/content` URLs, the DAPI file in about
+2 s); for `JP2K-33003-1.svs`, tiles decoded by the app were compared with
 tifffile (`imagecodecs`) decodes. The slide images of CMU-1-Small-Region, the
 BioImage Archive Aperio slide, and the Zenodo channel files were drawn in the
 app.
@@ -375,9 +375,13 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   the one before. A level with McuStarts is read by block. One without, such
   as the 2,128 × 1,176 smallest level of the Sanger slide, is read whole as
   a [stripped level](#stripped-tiffs). A level that can be read neither way
-  is left out, unless it is the first.
-- **Bands.** A level's McuStarts tag and JPEG header (660 bytes) are read
-  with its first tile. MCU rows lie back to back in the file, so a band of
+  is left out, unless it is the first. The first 4 KiB of each level read by
+  block, usually its whole JPEG header (660 bytes), are read at open, and a
+  level whose header is not sequential 8-bit JPEG with restart intervals
+  that divide its MCU rows is left out the same way; on the Sanger slide
+  these lie in the blocks the IFD walk reads.
+- **Bands.** A level's McuStarts tag is read with its first tile, and
+  checked against its size. MCU rows lie back to back in the file, so a band of
   whole rows is one `Range` request. Bands start at the tile height (512 px)
   and halve until they average 2 MiB or less: 16 MCU rows (128 px) at full
   resolution, 1.5 to 2.5 MB of JPEG. Bands are kept in memory (64 MiB) while
@@ -745,8 +749,10 @@ An OME-Zarr z-stack opened as the dataset image can be shown in 3D: `View` ›
 
 - **Level.** `volumeLevels()` lists each level's size and voxel size.
   `chooseVolumeLevel` (`src/data/imageVolume.ts`) takes the finest level
-  whose sides are at most 2,048 voxels (the 3D texture size of desktop GPUs)
-  and whose enabled channels together hold at most 64 Mi voxels. The SciVis
+  whose sides fit the GPU's 3D texture size (`MAX_3D_TEXTURE_SIZE`, which
+  the main view's WebGL context gives when it is made; 2,048, what desktop
+  GPUs take, until then) and whose enabled channels together hold at most
+  64 Mi voxels. The SciVis
   `engine.ome.zarr` (256 × 256 × 128) is read at full resolution; S-BIAD493
   (8,781 × 2,253 × 41, 3 channels) at level 4 of 7, 1,097 × 281 × 41.
 - **Reading.** `loadVolume` reads the loader's channel at every plane of the
@@ -943,12 +949,10 @@ fails, tiles are decoded and sampled on the main thread.
   been seen.
 - NDPI: files over 4 GB are not read, and on hosts that hide
   `Content-Range` (Zenodo) they fail with a parse error rather than the
-  over-4-GB message. An NDPI URL without a `.ndpi` suffix (Zenodo's
-  CORS-enabled `/files/<name>/content` form) is not detected as an image.
+  over-4-GB message. An NDPI URL without a `.ndpi` suffix (or `.ndpi/content`
+  on Zenodo) is not detected as an image.
   Only the focal plane nearest the focus
   is shown, without a `Z plane` control, and the macro image and map only
   through `#ifd=N`. Full-resolution views read whole MCU rows, many times
   the bytes of the intervals in view. Blocks decode in JavaScript (`geotiff`),
-  not with the browser's JPEG decoder that SVS tiles use. A level whose
-  restart intervals do not divide its MCU rows fails when its tiles load,
-  not at open.
+  not with the browser's JPEG decoder that SVS tiles use.

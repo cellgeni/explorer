@@ -83,6 +83,9 @@ export interface NdpiLevelSource {
   // The McuStarts tag: where each restart interval's entropy-coded data
   // starts, from the start of the stream.
   readonly intervalStarts: () => Promise<ArrayLike<number>>
+  // The stream's first bytes, read at open to check its restart layout:
+  // usually all of its JPEG header.
+  readonly streamStart?: Uint8Array
 }
 
 // How a pyramid level reads an NDPI stream: as stored, or at an eighth of
@@ -150,7 +153,7 @@ export interface NdpiBlockJpeg {
 }
 
 export function isNdpiUrl(url: string): boolean {
-  return /\.ndpi(?:$|[?#])/i.test(url)
+  return /\.ndpi(?:\/content)?(?:$|[?#])/i.test(url)
 }
 
 // The IFDs of the pyramid, full resolution first: the levels of the focal
@@ -242,7 +245,58 @@ export function parseNdpiJpegHeader(bytes: Uint8Array): NdpiJpegHeader {
     position = segmentEnd
   }
 
-  throw new Error("The NDPI level's JPEG header ends before its scan starts.")
+  throw new NdpiHeaderIncompleteError()
+}
+
+// Too few of a level's first bytes were read to reach the end of its header.
+export class NdpiHeaderIncompleteError extends Error {
+  constructor() {
+    super("The NDPI level's JPEG header ends before its scan starts.")
+    this.name = 'NdpiHeaderIncompleteError'
+  }
+}
+
+export interface NdpiRestartLayout {
+  readonly header: NdpiJpegHeader
+  readonly mcuRows: number
+  readonly intervalsPerRow: number
+}
+
+// How a level's restart intervals lie along its MCU rows, from its size and
+// JPEG header alone, so that the open can check it before any tile is read.
+export function ndpiRestartLayout(options: {
+  readonly width: number
+  readonly height: number
+  readonly samplesPerPixel: number
+  // At least the level's JPEG header.
+  readonly header: Uint8Array
+}): NdpiRestartLayout {
+  const { height, samplesPerPixel, width } = options
+  const header = parseNdpiJpegHeader(options.header)
+
+  if (header.components !== samplesPerPixel) {
+    throw new Error(
+      `The NDPI level's JPEG has ${header.components} components; the TIFF says ${samplesPerPixel} samples per pixel.`,
+    )
+  }
+
+  if (header.restartInterval === 0) {
+    throw new Error('The NDPI level lists restart intervals but its JPEG has none.')
+  }
+
+  const mcusPerRow = Math.ceil(width / header.mcuWidth)
+
+  if (mcusPerRow % header.restartInterval !== 0) {
+    throw new Error(
+      `The NDPI level's restart intervals of ${header.restartInterval} MCUs do not divide its rows of ${mcusPerRow} MCUs.`,
+    )
+  }
+
+  return {
+    header,
+    mcuRows: Math.ceil(height / header.mcuHeight),
+    intervalsPerRow: mcusPerRow / header.restartInterval,
+  }
 }
 
 // The restart-interval layout of a level and how it is read, checked
@@ -258,34 +312,17 @@ export function ndpiLevelGeometry(options: {
   readonly plan?: Partial<NdpiPlanOptions>
 }): NdpiLevelGeometry {
   const { height, intervalStarts, samplesPerPixel, streamLength, width } = options
-  const parsed = parseNdpiJpegHeader(options.header)
-
-  if (parsed.components !== samplesPerPixel) {
-    throw new Error(
-      `The NDPI level's JPEG has ${parsed.components} components; the TIFF says ${samplesPerPixel} samples per pixel.`,
-    )
-  }
-
-  if (parsed.restartInterval === 0) {
-    throw new Error('The NDPI level lists restart intervals but its JPEG has none.')
-  }
+  const {
+    header: parsed,
+    mcuRows,
+    intervalsPerRow,
+  } = ndpiRestartLayout({ width, height, samplesPerPixel, header: options.header })
 
   if (intervalStarts[0] !== parsed.length) {
     throw new Error(
       `The NDPI level's first restart interval starts at byte ${String(intervalStarts[0])}, not where its JPEG scan starts (${parsed.length}).`,
     )
   }
-
-  const mcusPerRow = Math.ceil(width / parsed.mcuWidth)
-  const mcuRows = Math.ceil(height / parsed.mcuHeight)
-
-  if (mcusPerRow % parsed.restartInterval !== 0) {
-    throw new Error(
-      `The NDPI level's restart intervals of ${parsed.restartInterval} MCUs do not divide its rows of ${mcusPerRow} MCUs.`,
-    )
-  }
-
-  const intervalsPerRow = mcusPerRow / parsed.restartInterval
 
   if (intervalStarts.length !== intervalsPerRow * mcuRows) {
     throw new Error(
