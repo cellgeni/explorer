@@ -413,9 +413,15 @@ at `e79cfade` fixed most of what it found; these stay open.
       call it "not a zip" (V13). Its size could come from a ranged read's
       `Content-Range` total when HEAD's is smaller than the directory it
       must hold.
+- [ ] Without WebGL 2 the view is blank with no word why (V14): Firefox
+      blocks WebGL 2 on a machine with no GPU, and the main Deck in
+      `ViewerCore.tsx` has no `onError`, so "Failed to create WebGL context"
+      reaches only the console. The screenshot already says so in its
+      dialog.
 - [ ] Firefox crashes in WebGL on macOS in 9 of the 34 smoke tests (also
-      with software WebGL); untried on Linux, so CI's cross-browser job is
-      not required until it passes there.
+      with software WebGL). On CI's Linux runner it does not crash; CI's
+      cross-browser job stays not required until it has passed there for a
+      while.
 
 ## Not Pursued
 
