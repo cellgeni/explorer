@@ -341,7 +341,7 @@ Dependencies (the `h5wasm` preload, the unused `deck.gl` package and the
 dev tool advisories are closed; see
 [Optimization Pass](phases/optimization-pass.md#closed-open-items)):
 
-- [ ] `hyparquet` 1.33.2 and `zarrita` 0.7.6 carry patches
+- [ ] `hyparquet` 1.33.2 and `zarrita` 0.7.7 carry patches
       (`patches/`, checked 2026-11-28: each adds a bound or skips an empty
       read), so each update means porting them. There is no Dependabot, so
       updates are made by hand. Since 2026-11-16 `audit.yml` flags

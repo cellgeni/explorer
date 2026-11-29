@@ -62,11 +62,6 @@ const MAX_SOURCE_PIXEL_SCREEN_SIZE = 1.5
 // decoded slabs small. Eight read a 1,937-plane sharded level from EBI in
 // 2.3 s, four in 3.2 s.
 const VOLUME_SLAB_CONCURRENCY = 8
-// zarrita shares a shard's pending index read among the reads that need it,
-// under the signal of the read that started it, so cancelling a 2D tile read
-// can abort a volume read, and cancelling a volume read can abort a tile read.
-// Such a read is made again, this many times.
-const FOREIGN_ABORT_RETRIES = 3
 // Planes a root loader keeps its derived loaders for, so a plane asked for
 // again (by the shown image, a prefetch, or the replay of a played time point)
 // gets the same loader, and its tile requests are not restarted.
@@ -720,7 +715,7 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
       return fromChunk
     }
 
-    const chunk = await getRetryingForeignAborts(meta.array, selection.projection, signal)
+    const chunk = await getSelection(meta.array, selection.projection, signal)
 
     if (typeof chunk === 'number' || typeof chunk === 'bigint') {
       throw new Error('OME-Zarr tile selection unexpectedly returned a scalar.')
@@ -809,7 +804,7 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
       const slab =
         wholeShards?.covers(projection) === true
           ? await wholeShards.get(projection, signal)
-          : await getRetryingForeignAborts(meta.array, projection, signal)
+          : await getSelection(meta.array, projection, signal)
       throwIfAborted(signal)
 
       if (failed) {
@@ -1995,7 +1990,7 @@ function decodedChunk(
   }
 
   const entry: DecodedChunkEntry = {
-    promise: getChunkRetryingForeignAborts(array, coords),
+    promise: array.getChunk([...coords]),
     bytes: 0,
   }
   decodedChunks.set(key, entry)
@@ -2042,46 +2037,15 @@ function chunkByteLength(chunk: zarr.Chunk<DataType>): number {
       : 0
 }
 
-// A selection, such as a slab of a volume or a tile that straddles chunks; an
-// abort that is not `signal`'s reads it again.
-async function getRetryingForeignAborts(
+// A selection, such as a slab of a volume or a tile that straddles chunks.
+// Reads of a shard share its index read, which zarrita cancels only once every
+// read waiting on it has been cancelled.
+function getSelection(
   array: ZarrArray<DataType, zarr.Readable>,
   projection: (zarr.Slice | number)[],
   signal: AbortSignal | undefined,
 ) {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await zarr.get(array, projection, signal === undefined ? {} : { signal })
-    } catch (error) {
-      if (signal?.aborted === true || !isForeignAbortToRetry(error, attempt)) {
-        throw error
-      }
-    }
-  }
-}
-
-// A chunk read for the shared decoded-chunk cache. It has no signal of its
-// own, so any abort is another read's.
-async function getChunkRetryingForeignAborts(
-  array: ZarrArray<DataType, zarr.Readable>,
-  coords: readonly number[],
-): Promise<zarr.Chunk<DataType>> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await array.getChunk([...coords])
-    } catch (error) {
-      if (!isForeignAbortToRetry(error, attempt)) {
-        throw error
-      }
-    }
-  }
-}
-
-function isForeignAbortToRetry(error: unknown, attempt: number): boolean {
-  return (
-    (error as { readonly name?: unknown } | null)?.name === 'AbortError' &&
-    attempt < FOREIGN_ABORT_RETRIES
-  )
+  return zarr.get(array, projection, signal === undefined ? {} : { signal })
 }
 
 // Store errors and aborts are final; worker failures fall back to the main

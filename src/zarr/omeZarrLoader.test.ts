@@ -1335,30 +1335,6 @@ describe('OME-Zarr image loader', () => {
     ).toBe(true)
   })
 
-  it("reads a slab again when another read's abort reaches it", async () => {
-    const rootUrl = 'https://example.test/images/stack.ome.zarr'
-    const files = fetcherForFiles(zStackOmeZarrFiles('/images/stack.ome.zarr'))
-    let failed = false
-    // The first read of plane 1 fails with the abort of a read it shared,
-    // as zarrita's shard index reads are shared.
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      if (!failed && requestUrl(input).pathname.endsWith('/0/1.1.0.0')) {
-        failed = true
-        throw new DOMException('signal is aborted without reason', 'AbortError')
-      }
-
-      return files(input)
-    }) as unknown as typeof fetch
-    const loader = await openOmeZarrImageWithOptions(`${rootUrl}#c=1`, { fetcher })
-
-    const volume = await loader.loadVolume(0)
-
-    expect(failed).toBe(true)
-    expect(Array.from(volume.data)).toEqual([
-      11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13,
-    ])
-  })
-
   it('stops a volume read when its own signal aborts', async () => {
     const loader = await openOmeZarrImageWithOptions(
       'https://example.test/images/stack.ome.zarr#c=1',
@@ -1429,29 +1405,62 @@ describe('OME-Zarr image loader', () => {
     expect(progressAfterFailure).toBe(0)
   })
 
-  it("reads a 2D tile's chunk again when another read's abort reaches it", async () => {
-    const rootUrl = 'https://example.test/images/tile-abort.ome.zarr'
-    const files = fetcherForFiles(zStackOmeZarrFiles('/images/tile-abort.ome.zarr'))
-    let failed = false
-    // The first read of the tile's chunk fails with the abort of a 3D read it
-    // shared, as zarrita's shard index reads are shared.
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      if (!failed && requestUrl(input).pathname.endsWith('/0/1.1.0.0')) {
-        failed = true
-        throw new DOMException('signal is aborted without reason', 'AbortError')
-      }
-
-      return files(input)
-    }) as unknown as typeof fetch
+  // zarrita 0.7.6 and earlier read a shard's index under the signal of the
+  // first read that wanted it, so cancelling that read failed the other reads
+  // of that shard.
+  it('leaves a volume read running when an earlier read of its shards is cancelled', async () => {
+    const rootUrl = 'https://example.test/images/shared-index-volume.ome.zarr'
+    const files = shardedZStackFiles(rootUrl, 2)
+    const index = holdShardIndexRead(
+      byteRangeFetcher(files),
+      files,
+      `${rootUrl}/0/c/0/0/0/0`,
+    )
     const loader = await openOmeZarrImageWithOptions(`${rootUrl}#c=1`, {
-      fetcher,
+      fetcher: index.fetcher,
       decodePool: null,
     })
+    const cancelled = new AbortController()
 
-    await expect(loader.loadTilePixels(0, 0, 0)).resolves.toMatchObject({
-      pixels: new Uint8Array([12, 12, 12, 12]),
+    const first = loader.loadVolume(0, cancelled.signal)
+    await index.requested
+    const second = loader.loadVolume(0, new AbortController().signal)
+    await nextTasks()
+    cancelled.abort()
+    index.release()
+
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    expect(Array.from((await second).data)).toEqual(shardedZStackVoxels(1, [2, 3]))
+    expect(index.reads).toBe(1)
+  })
+
+  it("leaves a tile's chunk read running when a volume read of its shard is cancelled", async () => {
+    const rootUrl = 'https://example.test/images/shared-index-tile.ome.zarr'
+    const files = shardedZStackFiles(rootUrl, 2)
+    const index = holdShardIndexRead(
+      byteRangeFetcher(files),
+      files,
+      `${rootUrl}/0/c/0/0/0/0`,
+    )
+    const loader = await openOmeZarrImageWithOptions(`${rootUrl}#c=1&z=0`, {
+      fetcher: index.fetcher,
+      decodePool: null,
     })
-    expect(failed).toBe(true)
+    const cancelled = new AbortController()
+
+    const volume = loader.loadVolume(0, cancelled.signal)
+    await index.requested
+    // Read for the shared decoded-chunk cache, with no signal.
+    const tile = loader.loadTilePixels(0, 0, 0)
+    await nextTasks()
+    cancelled.abort()
+    index.release()
+
+    await expect(volume).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(tile).resolves.toMatchObject({
+      pixels: new Uint8Array([100, 101, 104, 105]),
+    })
+    expect(index.reads).toBe(1)
   })
 
   it('leaves the plane spacing unknown when only x and y have units', async () => {
@@ -1818,6 +1827,65 @@ function shardRequests(rootUrl: string, requests: readonly ByteRangeRequest[]) {
         .trim(),
     )
     .sort()
+}
+
+// Holds the first read of a shard's index, the range that ends the shard,
+// until released, failing it as fetch does if its request is aborted, and
+// counts the index reads.
+function holdShardIndexRead(
+  fetcher: typeof fetch,
+  files: ReadonlyMap<string, Uint8Array>,
+  shardUrl: string,
+) {
+  const lastByte = (files.get(shardUrl)?.byteLength ?? 0) - 1
+  const indexRange = new RegExp(`^bytes=\\d+-${lastByte.toString()}$`)
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let markRequested = () => {}
+  const requested = new Promise<void>((resolve) => {
+    markRequested = resolve
+  })
+  const held = {
+    reads: 0,
+    requested,
+    release: () => {
+      release()
+    },
+    fetcher: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+
+      if (
+        request.url === shardUrl &&
+        request.method === 'GET' &&
+        indexRange.test(request.headers.get('Range') ?? '')
+      ) {
+        held.reads += 1
+
+        if (held.reads === 1) {
+          markRequested()
+          await new Promise<void>((resolve, reject) => {
+            request.signal.addEventListener('abort', () => {
+              reject(new DOMException('This operation was aborted', 'AbortError'))
+            })
+            void released.then(resolve)
+          })
+        }
+      }
+
+      return fetcher(request)
+    }) as typeof fetch,
+  }
+
+  return held
+}
+
+// Lets reads already started reach the requests they wait on.
+async function nextTasks(): Promise<void> {
+  for (let task = 0; task < 5; task += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
 }
 
 function v2ArrayMetadata(
