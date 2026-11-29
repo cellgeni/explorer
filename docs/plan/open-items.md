@@ -426,12 +426,6 @@ at `e79cfade` fixed most of what it found; these stay open.
       has passed on every run since 2026-11-29 01:45 UTC); CI's
       cross-browser job stays not required until it has passed there for a
       while.
-- [ ] Outlines stop drawing when a drag starts with every vertex drawn at
-      100,000 cells and nuclei on the Xenium demo (found 2026-11-29): after
-      the drag's first frame only the cell points draw, and the outlines stay
-      gone until the next outline request. No context is lost and nothing is
-      logged; 50,000 and 250,000 do not do it, nor outlines simplified. See
-      [Outlines Simplified For The Zoom](phases/optimization-pass.md#outlines-simplified-for-the-zoom-2026-11-29).
 
 ## Not Pursued
 

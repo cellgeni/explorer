@@ -181,6 +181,37 @@ Xenium demo and against BioImage Archive S-BIAD1426, an XOA 1.7.1 run whose
       `Binder Error` instead of retrying. Each query now retries on the
       setting it was made with. After the fix, 6,208 nuclei in view were
       drawn with no error.
+- [x] A pan over the boundary limit keeps the outlines (2026-11-29). On
+      the demo at `view=6000,-9500,0,-1.272` with `boundaryLimit=100000`
+      and `nucleusBounds=1`, the view holds 99,989 cells, 11 under the
+      limit, and 111,833 cell and 111,858 nucleus outlines load. Dragging
+      it left drew every outline layer for the first frames, then only the
+      cell points until a later view read outlines again. deck.gl dropped
+      nothing: the outline layers had left the layer list. Once the view
+      held 100,000 cells or more (115,162 at the drag's end), the viewport
+      workflow logged `Boundaries deferred` and cleared both layers' outlines
+      and states, as it did for any view over the limit. Without nuclei, and
+      with outlines simplified for the zoom, they went the same way. The
+      view is reported 180 ms after it stops changing, so a drag clears
+      them when it ends over the limit, or mid-drag when a frame stalls that
+      long; the drags there and back in
+      [Outlines Simplified For The Zoom](optimization-pass.md#outlines-simplified-for-the-zoom-2026-11-29)
+      ended under it, so only main's slow frames at 100,000 cells with
+      nuclei showed it. **DECISION:** over the limit, a view
+      at the zoom its outlines were read at, or closer, keeps them and any
+      read in flight, since the limit already bounds that read; it requests
+      nothing new. Zooming out past the limit, a changed plane or dataset, or
+      a failed read still clears them (`keepsOutlinesOverLimit` in
+      `useViewportDataWorkflow.ts`). Cells brought into view by the pan are
+      drawn as points until a view under the limit reads their outlines.
+      Production builds with GPU WebGL (Playwright, Metal), dragging 240 px
+      left: main drew only the points from the drag's 12th frame, and the
+      simplified outlines from the 15th; with the fix, all five layers drew
+      in each of the 29 frames, simplified or with `simplifyOutlines=0`.
+      Test: `useViewportDataWorkflow.test.tsx` (keeps
+      both layers on a pan over the limit, reads again back under it, clears
+      on zoom-out). Compare panels (`usePanelBoundaries.ts`) still clear
+      their outlines over the limit.
 
 Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
 

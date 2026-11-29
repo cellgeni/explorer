@@ -336,7 +336,9 @@ Amendments made in later phases:
   (1–100,000 and 50,000 until outlines were simplified, 2026-11-29: 250,000
   panned at 52 ms a frame on the demo, 100 ms with nuclei, so it is the
   ceiling, not the default). Requests are keyed by the bounding box rounded to
-  50 µm.
+  50 µm. Over the limit, a pan keeps the outlines already read and requests
+  none; zooming out past it clears them (2026-11-29, see
+  [Phase 17](phases/17-xenium-nucleus-boundaries.md#closed-open-items)).
 - **Xenium nuclei (Phase 17).** `nucleus_boundaries.parquet` is read the same
   way and under the same rule, split by `cell_id` and `label_id`. The cell
   query is skipped while `Cell boundaries` is off.

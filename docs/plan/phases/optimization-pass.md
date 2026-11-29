@@ -2264,15 +2264,17 @@ longest main-thread task from the outlines being ready to them being drawn.
   50,000 default, with or without nuclei. At 250,000 it still takes 52 ms a
   frame, 102 with nuclei, so 250,000 is the ceiling a user can choose, not
   the default.
-- **Main at 100,000 + nuclei** drops its outlines when a drag starts: after
-  the first frame of the drag only the cell points draw (1,414,155 × 4
-  vertices a frame), and the outlines stay gone after it until the next
-  outline request. It happens with `Simplify outlines` off too, with a limit
-  of 110,000, and from an empty patch of the view; not at 50,000 or 250,000,
-  nor without nuclei, nor with outlines simplified. No context is lost and
-  nothing is logged. Those runs' pan and zoom frames time the points alone,
-  so they are left out above; the cause is open
-  ([Open Items](../open-items.md)).
+- **Main at 100,000 + nuclei** dropped its outlines when a drag started:
+  after the first frame of the drag only the cell points drew (1,414,155 ×
+  4 vertices a frame), and the outlines stayed gone until the next outline
+  request. Those runs' pan and zoom frames time the points alone, so they
+  are left out above. The view holds 99,989 cells, 11 under the limit, and
+  a frame that slow let the view be reported mid-drag, over the limit,
+  which cleared both outline sets (`Boundaries deferred` in the Log); the
+  faster builds were reported only once the drag was back under it. A pan
+  over the limit now keeps the outlines read
+  ([Phase 17](17-xenium-nucleus-boundaries.md#closed-open-items),
+  2026-11-29).
 - **What is left.** A CPU profile of the branch at 250,000 cells, from the
   request to the outlines drawn: turning DuckDB's rows into outline objects
   (`parseBoundaryRingRow`, before the Log's ready line) 434 ms; the first
