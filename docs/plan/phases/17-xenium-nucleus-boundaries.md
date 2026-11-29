@@ -134,6 +134,18 @@ hyparquet:
 
 ## Closed Open Items
 
+- [x] Xenium and Atera list a nucleus segmentation only when the data has
+      one (2026-11-29; found by the
+      [review and hardening pass](review-hardening-pass.md), after its C4
+      hid the checkbox for Visium HD runs without one). Xenium's `meta()`
+      sends a `HEAD` for `nucleus_boundaries.parquet` beside its extent
+      query and leaves nuclei out on a listing that omits the file or a 404
+      or 403; any other answer keeps them. Atera's reads the nucleus set
+      from `cells.zarr.zip`'s directory, opened once for it and the
+      polygons. Before, a missing Xenium file reported an error when ticked
+      and an Atera zip without the set drew nothing. The Xenium demo and the
+      Atera breast cancer zip keep the checkbox (one `HEAD` and no request).
+
 Closed 2026-11-17, checked in headless Chromium (Metal WebGL) against the
 Xenium demo and against BioImage Archive S-BIAD1426, an XOA 1.7.1 run whose
 `nucleus_boundaries.parquet` has no `label_id`. See

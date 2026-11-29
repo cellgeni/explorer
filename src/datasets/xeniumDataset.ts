@@ -1,5 +1,7 @@
 import { micrometers } from '../data/coords'
 import { datasetFileLabelFor, datasetFileUrlFor } from '../data/datasetFiles'
+import { isListedAsMissing } from '../data/folderListing'
+import { fetchHead } from '../data/hostResponses'
 import { assertHttpRangeSupport } from '../data/rangeSupport'
 import {
   normalizeRoiSelection,
@@ -602,9 +604,10 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
 
   private async loadMeta(): Promise<DatasetMeta> {
     const conn = await this.conn()
-    const [experiment, extent] = await Promise.all([
+    const [experiment, extent, nuclei] = await Promise.all([
       readXeniumExperimentMetadata(this.fetcher, this.urlFor('experiment')),
       readXeniumExtent(conn, this.urlFor('cells')),
+      this.hasNucleusBoundaries(),
     ])
 
     return {
@@ -617,11 +620,11 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
       },
       extent,
       capabilities: { cellBoundaries: true },
-      segmentations: this.segmentations(),
+      segmentations: this.segmentations(nuclei),
     }
   }
 
-  private segmentations(): readonly SegmentationInfo[] {
+  private segmentations(nuclei: boolean): readonly SegmentationInfo[] {
     return [
       {
         id: 'cell',
@@ -630,14 +633,37 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
         sourceKind: 'parquet',
         path: datasetFileLabelFor(this.baseUrl, 'cellBoundaries'),
       },
-      {
-        id: 'nucleus',
-        kind: 'nucleus',
-        label: 'Nucleus boundaries',
-        sourceKind: 'parquet',
-        path: datasetFileLabelFor(this.baseUrl, 'nucleusBoundaries'),
-      },
+      ...(nuclei
+        ? [
+            {
+              id: 'nucleus',
+              kind: 'nucleus',
+              label: 'Nucleus boundaries',
+              sourceKind: 'parquet',
+              path: datasetFileLabelFor(this.baseUrl, 'nucleusBoundaries'),
+            } as const,
+          ]
+        : []),
     ]
+  }
+
+  // Whether nucleus_boundaries.parquet is there: not when the folder's
+  // listing leaves it out, or a HEAD for it is answered 404 or 403 (S3's
+  // answer for a missing key). Any other answer, or none, keeps it listed,
+  // and drawing it says why.
+  private async hasNucleusBoundaries(): Promise<boolean> {
+    const url = this.urlFor('nucleusBoundaries')
+
+    if (isListedAsMissing(url)) {
+      return false
+    }
+
+    try {
+      const response = await fetchHead(this.fetcher, url)
+      return response.status !== 404 && response.status !== 403
+    } catch {
+      return true
+    }
   }
 
   private async conn(): Promise<XeniumDuckDbConnection> {

@@ -496,6 +496,51 @@ describe('AteraDataset', () => {
     await expect(dataset.morphology3dUrl()).resolves.toBeNull()
   })
 
+  it('lists a nucleus segmentation only when cells.zarr.zip holds one', async () => {
+    const kinds = async (dataset: AteraDataset) =>
+      (await dataset.meta()).segmentations?.map((segmentation) => segmentation.kind)
+    const withoutNuclei = createDataset()
+    const open = withoutNuclei.openZipStore.getMockImplementation()
+    withoutNuclei.openZipStore.mockImplementation(async (url: string) => {
+      const zip = await open!(url)
+      return url.endsWith('/cells.zarr.zip')
+        ? {
+            ...zip,
+            entryNames: zip.entryNames.filter(
+              (name) => !name.startsWith('gridded_polygon_sets/0/'),
+            ),
+          }
+        : zip
+    })
+    const unreadable = createDataset()
+    const openReadable = unreadable.openZipStore.getMockImplementation()
+    unreadable.openZipStore.mockImplementation(async (url: string) => {
+      if (url.endsWith('/cells.zarr.zip')) throw new TypeError('Failed to fetch')
+      return openReadable!(url)
+    })
+
+    await expect(kinds(withoutNuclei.dataset)).resolves.toEqual(['cell'])
+    // Drawing them says why.
+    await expect(kinds(unreadable.dataset)).resolves.toEqual(['cell', 'nucleus'])
+  })
+
+  it('opens cells.zarr.zip once for its entries and its polygons', async () => {
+    const { dataset, openZipStore } = createDataset()
+    const box: BBox = {
+      minX: micrometers(0),
+      minY: micrometers(0),
+      maxX: micrometers(40),
+      maxY: micrometers(40),
+    }
+
+    await dataset.meta()
+    await dataset.segmentationElements('cell', box)
+
+    expect(
+      openZipStore.mock.calls.filter(([url]) => url.endsWith('/cells.zarr.zip')),
+    ).toHaveLength(1)
+  })
+
   it('locates the 3D DAPI stack from experiment.spatial', async () => {
     const { dataset } = createDataset({
       experiment: {

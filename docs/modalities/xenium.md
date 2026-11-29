@@ -139,6 +139,12 @@ way. `cells.parquet` centroids are DOUBLE and are compared as they are.
 
 ### Nucleus Boundaries
 
+The Cells section offers `Nucleus boundaries` only when the file is there:
+`meta()` sends one `HEAD` for it beside its extent query, and leaves the
+nucleus segmentation out when the folder's listing omits the file or the
+host answers 404 or 403 (S3's answer for a missing key). Any other answer, or
+none, keeps it, and drawing it names the failure.
+
 `Nucleus boundaries` reads `nucleus_boundaries.parquet` under the same load
 rule, bbox, and vertex margin as cell outlines, through
 `XeniumDataset.segmentationElements('nucleus', bbox)` and
