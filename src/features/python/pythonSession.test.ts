@@ -69,6 +69,20 @@ describe('PythonSession', () => {
     vi.useRealTimers()
   })
 
+  it('sends no code of its own: start-up, dataset changes and Stop post none (S5)', async () => {
+    const { session, workers } = setup()
+    session.start()
+    const worker = workers[0]!
+    worker.emit({ type: 'ready', pythonVersion: '3.14.2' })
+    session.datasetChanged()
+    session.note('opened.py (1 line) is in the input: press Enter or Run to run it.')
+    session.stop()
+    session.clearLog()
+    await flush()
+
+    expect(worker.sent.map((entry) => entry.message.type)).toEqual(['start', 'dataset'])
+  })
+
   it('says the browser cannot run Python without JSPI, and starts nothing', () => {
     const { session, workers } = setup(undefined, { supported: false })
     session.start()

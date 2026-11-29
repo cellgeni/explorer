@@ -7,6 +7,7 @@ import {
   type ShareablePanelLink,
   type ShareableState,
   type ShareableViewState,
+  withShareableAddresses,
 } from '../../data/shareableState'
 import { readShareableStateFromLocation } from './appShellModel'
 import { withoutShareableDefaults } from './shareableDefaults'
@@ -641,9 +642,10 @@ export function useShareableUrlHash({
   ])
 
   return useCallback(() => {
-    const { origin, pathname, search, href } = window.location
+    const { origin, pathname, search, hash } = window.location
+    // The opening link's addresses leave out their credentials too (S1).
     return hashRef.current === null
-      ? href
+      ? `${origin}${pathname}${withShareableAddresses(search)}${withShareableAddresses(hash)}`
       : `${origin}${pathname}${searchWithoutLinkState(search)}${hashRef.current}`
   }, [])
 }

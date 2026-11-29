@@ -656,13 +656,14 @@ function CollectionPreview({
       ? null
       : (entry.unavailable ??
         (entry.error === null ? null : 'Preview failed') ??
-        (entry.loading && cells === null ? 'Loading…' : null))
+        (entry.loading && cells === null ? 'Loading…' : null) ??
+        entry.note)
 
   return (
     <span
       className="collection-bar-preview"
       data-loading={entry?.loading === true || undefined}
-      title={entry?.error ?? undefined}
+      title={entry?.error ?? entry?.note ?? undefined}
     >
       <canvas ref={canvasRef} aria-hidden="true" />
       {status === null ? null : (

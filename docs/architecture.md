@@ -234,7 +234,7 @@ All implementations satisfy `SpatialDataset` (`src/datasets/spatialDataset.ts`):
 
 | Method                 | Purpose                                                                               |
 | ---------------------- | ------------------------------------------------------------------------------------- |
-| `meta()`               | Platform, `UnitsDescriptor`, extent, capability flags, channels, grids, segmentations |
+| `meta()`               | Platform, `UnitsDescriptor`, extent, an outlines flag, channels, grids, segmentations |
 | `elements(bbox)`       | Spatial elements (polygons, circles, grid cells) in a bounding box                    |
 | `matrix(ids)`          | All-gene expression for element IDs                                                   |
 | `annotations(options)` | Annotation sets                                                                       |
@@ -305,8 +305,10 @@ a committed load's results are dropped once another commits
 ### 4. Feature Gating
 
 `appPlatformAdapterFor` (`src/features/app-shell/platformAdapter.ts`) returns
-an `AppPlatformAdapter` for the loaded platform. Until a dataset is ready it
-returns the Xenium adapter. The adapter decides:
+an `AppPlatformAdapter` for the loaded platform. Until a load commits it
+returns the Xenium adapter; from the commit, while the load finishes, it
+returns the committed platform's, so sections do not appear and then vanish.
+The adapter decides:
 
 - `capabilities`: cells (none for a plain image), the Magic Lens,
   annotations, geometric annotations, transcripts, the cell transcript z

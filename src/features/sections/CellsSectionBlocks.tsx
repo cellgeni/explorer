@@ -651,12 +651,30 @@ export function ExpressionDetailControl({
   )
 }
 
+// Which of the overview's number fields some cell has a value for
+// (overviewFieldsWithValues), which sets the modes that colour them offered:
+// Transcript count and Cell area where some cell has one, as Cell Query
+// offers those columns. Without it, as before the overview is read, both are
+// offered.
+export interface CellColourColumns {
+  readonly cellFieldsWithValues?: ReadonlySet<'transcriptCount' | 'cellArea'>
+}
+
 // What colours the cells, and the metadata track when that is the choice.
-export function CellColorControls({ colour }: { readonly colour: CellColourModel }) {
+export function CellColorControls({
+  colour,
+}: {
+  readonly colour: CellColourModel & CellColourColumns
+}) {
   const modeInputId = useId()
   const trackInputId = useId()
   const activeMetadataTrackId =
     colour.selectedMetadataTrackId ?? colour.metadataTracks[0]?.id ?? ''
+  // The mode in use stays listed, so the select always shows it.
+  const offers = (field: 'transcriptCount' | 'cellArea', mode: typeof colour.mode) =>
+    colour.cellFieldsWithValues === undefined ||
+    colour.cellFieldsWithValues.has(field) ||
+    colour.mode === mode
 
   return (
     <>
@@ -678,8 +696,12 @@ export function CellColorControls({ colour }: { readonly colour: CellColourModel
         {colour.selectedGeneCount > 0 || colour.mode === 'gene-expression' ? (
           <option value="gene-expression">Gene expression</option>
         ) : null}
-        <option value="transcript-count">Transcript count</option>
-        <option value="cell-area">Cell area</option>
+        {offers('transcriptCount', 'transcript-count') ? (
+          <option value="transcript-count">Transcript count</option>
+        ) : null}
+        {offers('cellArea', 'cell-area') ? (
+          <option value="cell-area">Cell area</option>
+        ) : null}
         {colour.hasAnnotationColors ? (
           <option value="annotations">Annotations</option>
         ) : null}

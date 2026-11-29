@@ -98,6 +98,17 @@ export function writeReadAllCollectionPreviews(
   }
 }
 
+// Forgets the choice, for Clear Saved Data.
+export function clearReadAllCollectionPreviews(
+  storage: Pick<Storage, 'removeItem'> | null = defaultStorage(),
+): void {
+  try {
+    storage?.removeItem(COLLECTION_PREVIEW_READING_KEY)
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 // How a collection dataset opens: the state its load restores, like a shared
 // link's. Version 2, so the colour mode is taken as written.
 export interface CollectionDatasetOpening {

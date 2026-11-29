@@ -166,8 +166,13 @@ metadata, and the snapshot serves the same purpose.
 | `/obsm` | Yes      | 2D matrices with `n_obs` rows and at least 2 columns |
 | `/X`    | Yes      | Dense dataset, or a CSR/CSC sparse group             |
 
-`/layers`, `/raw`, `/varm`, and `/obsp` are not read. `/uns` is read only for
-`uns/spatial` ([Standard Visium](./visium.md#h5ad-layout-read)).
+`/varm` and `/obsp` are not read, and the tree walk leaves `/layers` and
+`/raw` alone at load. `/layers/<name>` and `/raw/X` (with `/raw/var`'s genes)
+are opened when the Python console asks for one, with
+`cells.gene("…", layer="…")`; the gene colours, Plots and collection previews
+read `/X` only. A file read through a kerchunk reference has neither, as the
+reference skips them. `/uns` is read only for `uns/spatial`
+([Standard Visium](./visium.md#h5ad-layout-read)).
 
 ### Index And Gene Names
 
@@ -368,7 +373,7 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
 - **Drawing.** After the cells are drawn, the lifecycle loads `image()` as a
   pyramid in the background: channels, contrast, opacity
   and the minimap work as for any image, and `meta()` reports the image's
-  units, `pyramidImage` and `multiChannel`.
+  units.
 - **Labels.** With `labels`, `labelCellsFor` maps label values to cells, once
   per placed table: from `labelColumn`; else the SpatialData instance key
   (`readSpatialDataInstanceKey`: the root's `instance_key` attribute, else

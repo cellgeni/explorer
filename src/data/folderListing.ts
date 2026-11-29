@@ -31,7 +31,9 @@ export class FileNotListedError extends Error {
 }
 
 const INDEX_PAGE_TITLE = /<title[^>]*>\s*(?:index of|directory listing for)\b/i
-const HREF_ATTRIBUTE = /<a\s[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+// An attempt stops at the next tag, so a page of `<a ` with no `>` (a hostile
+// host's) is scanned once rather than once per tag.
+const HREF_ATTRIBUTE = /<a\s[^<>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
 const MAX_INDEX_PAGE_BYTES = 8 * 1024 * 1024
 
 const folderListings = new Map<string, FolderListing>()

@@ -368,11 +368,16 @@ const PLATFORM_ADAPTERS: Readonly<Record<Platform, AppPlatformAdapter>> = {
   image: IMAGE_PLATFORM_ADAPTER,
 }
 
+// The committed dataset's platform decides from its commit on, while its
+// load finishes too: the Xenium adapter in between offered Transcripts and
+// Cells sections for an image or an H5AD file that vanished once it was ready.
+// A failed or cancelled load clears the platform (clearUnreadyDataset).
 export function appPlatformAdapterFor(
   loadState: DatasetLoadState,
   datasetPlatform: Platform | null,
 ): AppPlatformAdapter {
-  return loadState.status === 'ready' && datasetPlatform !== null
+  return datasetPlatform !== null &&
+    (loadState.status === 'ready' || loadState.status === 'loading')
     ? PLATFORM_ADAPTERS[datasetPlatform]
     : XENIUM_PLATFORM_ADAPTER
 }

@@ -256,6 +256,22 @@ export function clearCachedExamples(
   }
 }
 
+// Every address's copy, for Clear Saved Data.
+export function clearAllCachedExamples(
+  storage: Pick<Storage, 'key' | 'length' | 'removeItem'> | null,
+): void {
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < (storage?.length ?? 0); index += 1) {
+      const key = storage?.key(index)
+      if (key?.startsWith(CACHE_KEY_PREFIX)) keys.push(key)
+    }
+    for (const key of keys) storage?.removeItem(key)
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 // window.sessionStorage, or null where reading it throws.
 export function sessionStorageOrNull(): Storage | null {
   try {

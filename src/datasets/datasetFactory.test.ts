@@ -327,6 +327,20 @@ describe('spatial dataset detection', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it('requests nothing for an address with a user name or password (S3)', async () => {
+    const fetcher = fetcherForOkPaths([])
+    const rejection = detectSpatialDataset(
+      'https://user:fake-password@example.invalid/run.h5ad',
+      { fetcher },
+    )
+
+    await expect(rejection).rejects.toMatchObject({
+      name: 'DatasetAddressCredentialsError',
+    })
+    await expect(rejection).rejects.not.toThrow(/fake-password/)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
   it("reads an .h5ad at a path on the viewer's own host", async () => {
     const fetcher = vi.fn(async () => new Response(null, { status: 200 }))
 
@@ -840,6 +854,50 @@ describe('spatial dataset detection', () => {
       setVisiumView(url, undefined)
       dropDatasets(url)
       vi.unstubAllGlobals()
+    }
+  })
+
+  it("opens a plain .h5ad for a preview with /X sliced per request, apart from the main view's", async () => {
+    const url = 'https://example.test/spatial/preview.h5ad'
+    const detection = {
+      platform: 'h5ad' as const,
+      baseUrl: url,
+      h5adUrl: url,
+      checked: [],
+    }
+    const sliced = (dataset: unknown) =>
+      (dataset as { rangeMatrixMaxBytes?: number }).rangeMatrixMaxBytes
+
+    try {
+      const main = await cachedSpatialDataset(url, { detection })
+      const preview = await cachedSpatialDataset(url, { detection, boundedRead: true })
+
+      expect(main).toBeInstanceOf(AnnDataH5adDataset)
+      expect(preview).toBeInstanceOf(AnnDataH5adDataset)
+      expect(preview).not.toBe(main)
+      expect(sliced(main)).toBeUndefined()
+      expect(sliced(preview)).toBe(0)
+      // Each is kept for its own readers.
+      await expect(cachedSpatialDataset(url, { detection })).resolves.toBe(main)
+      await expect(
+        cachedSpatialDataset(`${url}/`, { detection, boundedRead: true }),
+      ).resolves.toBe(preview)
+
+      // A store read by chunk has no /X to slice, and a section is read with
+      // its file's: neither takes the option.
+      const zarr = await cachedSpatialDataset('https://example.test/spatial/a.zarr', {
+        detection: {
+          ...detection,
+          h5adUrl: 'https://example.test/spatial/a.zarr',
+          baseUrl: 'https://example.test/spatial/a.zarr',
+          source: 'zarr',
+        },
+        boundedRead: true,
+      })
+      expect(sliced(zarr)).toBeUndefined()
+    } finally {
+      dropDatasets(url)
+      dropDatasets('https://example.test/spatial/a.zarr')
     }
   })
 

@@ -151,6 +151,318 @@ async function fetchFirstByteAsHead(
   })
 }
 
+// The range a reader asked for: `start` inclusive, `end` exclusive.
+export interface RangeReplyExpectation {
+  readonly url: string
+  readonly start: number
+  readonly end: number
+  // The file's size, when the reader knows it from an earlier reply: a range
+  // reaching past it is answered up to the end of the file.
+  readonly fileByteLength?: number
+  // For a file whose size is not known yet: the range may reach past its end,
+  // so a reply that stops short of the range is taken as the end of the file.
+  readonly mayEndEarly?: boolean
+}
+
+// A reply to a range request that is not the bytes asked for. The message
+// names the URL and the range, in the wording the load error classifier reads:
+// "ignored the range request" for a host that sent a whole file, and
+// "status: <code>" for an error status.
+export class RangeReplyError extends Error {
+  // The message without the URL, for readers that add their own.
+  readonly reason: string
+
+  constructor(url: string, reason: string) {
+    super(`failed http request ${url}, ${reason}`)
+    this.name = 'RangeReplyError'
+    this.reason = reason
+  }
+}
+
+export interface CheckedRangeReply {
+  readonly body: ReadableStream<Uint8Array<ArrayBuffer>>
+  // The most bytes the body may hold, and whether it must hold exactly that
+  // many (it need not when the range may end early).
+  readonly maximum: number
+  readonly exact: boolean
+  readonly url: string
+  // `bytes <first>-<last>`, for messages.
+  readonly asked: string
+}
+
+// The size of the whole file a host sent for a range request that reaches from
+// the file's start, or undefined. A host may answer 200 with the file when the
+// range covers all of it, and one that ignores Range does the same: the file
+// is the range when its Content-Length, which CORS always exposes, is no more
+// than the range asked for, so a reader of a small file (a Parquet file under
+// its footer size is asked for in one range from byte 0) gets its bytes
+// without the host's help. A 200 whose Content-Length is larger, absent, or
+// of an encoded body (which it may count compressed) is a whole file of
+// unknown size, which is not downloaded for a part of it. `end` is exclusive;
+// undefined for a range with no end.
+function wholeFileForRange(
+  response: Response,
+  start: number,
+  end: number | undefined,
+): number | undefined {
+  if (response.status !== 200 || start !== 0 || end === undefined) {
+    return undefined
+  }
+
+  const encoding = response.headers.get('Content-Encoding')?.trim().toLowerCase()
+  const contentLength = response.headers.get('Content-Length')?.trim()
+
+  if (
+    (encoding !== undefined && encoding !== '' && encoding !== 'identity') ||
+    contentLength === undefined ||
+    !/^\d+$/.test(contentLength)
+  ) {
+    return undefined
+  }
+
+  const size = Number(contentLength)
+
+  return Number.isSafeInteger(size) && size <= end ? size : undefined
+}
+
+// Checks the status and headers of a reply to a range request, before any of
+// its body is read, and returns its body; it cancels the body and throws
+// RangeReplyError when the reply is not the range asked for:
+// - HTTP 206 is required. A host that ignores Range answers 200 with the
+//   whole file, which is taken only where the range reaches from the file's
+//   start and covers all of it (wholeFileForRange); any other status is an
+//   error.
+// - Content-Range must name the bytes asked for, where the host lets the page
+//   read it (many hide it; the checks below do not need it). Its total must
+//   be the file's size when that is known.
+// - Content-Length, which CORS always exposes, must be the length asked for.
+// A host that hides Content-Range and sends a body of the right length from
+// the wrong offset cannot be told from a good reply.
+export async function checkRangeReply(
+  response: Response,
+  expected: RangeReplyExpectation,
+): Promise<CheckedRangeReply> {
+  const { url, start, end } = expected
+  const asked = `bytes ${start}-${end - 1}`
+  const refuse = async (reason: string): Promise<never> => {
+    await response.body?.cancel().catch(() => undefined)
+    throw new RangeReplyError(url, reason)
+  }
+
+  if (response.status !== 206) {
+    const whole = wholeFileForRange(response, start, end)
+
+    if (whole !== undefined) {
+      if (expected.fileByteLength !== undefined && whole !== expected.fileByteLength) {
+        return refuse(
+          `the host sent a whole file of ${whole} bytes for ${asked}, not the ${expected.fileByteLength} of the file`,
+        )
+      }
+
+      if (response.body === null) {
+        return refuse(`no body returned for ${asked}`)
+      }
+
+      return { body: response.body, maximum: whole, exact: true, url, asked }
+    }
+
+    return refuse(
+      response.status === 200
+        ? `the host ignored the range request (HTTP 200 for ${asked})`
+        : `status: ${response.status} for ${asked}: ${response.statusText}`,
+    )
+  }
+
+  let limit =
+    expected.fileByteLength === undefined ? end : Math.min(end, expected.fileByteLength)
+  let exact = expected.mayEndEarly !== true
+  const contentRange = response.headers.get('Content-Range')
+
+  if (contentRange !== null) {
+    const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange.trim())
+
+    if (match === null || Number(match[1]) !== start) {
+      return refuse(`Content-Range ${contentRange} does not match ${asked}`)
+    }
+
+    const total = match[3] === '*' ? undefined : Number(match[3])
+
+    if (total !== undefined) {
+      if (expected.fileByteLength !== undefined && total !== expected.fileByteLength) {
+        return refuse(
+          `Content-Range ${contentRange} is for a file of ${total} bytes, not ${expected.fileByteLength}`,
+        )
+      }
+
+      limit = Math.min(limit, total)
+      // The host says where the file ends, so the reply must reach there.
+      exact = true
+    }
+
+    const last = Number(match[2])
+
+    if (exact ? last !== limit - 1 : last > limit - 1) {
+      return refuse(`Content-Range ${contentRange} does not match ${asked}`)
+    }
+
+    if (!exact) {
+      limit = last + 1
+    }
+  }
+
+  const maximum = Math.max(0, limit - start)
+  const contentLength = response.headers.get('Content-Length')
+
+  if (
+    contentLength !== null &&
+    (exact ? Number(contentLength) !== maximum : !(Number(contentLength) <= maximum))
+  ) {
+    return refuse(`${contentLength} bytes returned for ${asked} (${maximum} expected)`)
+  }
+
+  if (response.body === null) {
+    return refuse(`no body returned for ${asked}`)
+  }
+
+  return { body: response.body, maximum, exact, url, asked }
+}
+
+// The error for a reply that is not the range `start` to `end` (inclusive; open
+// ended when undefined) of a request, judged by its status and Content-Range
+// start alone, or undefined when it may be. For readers that read the body
+// themselves (hyparquet): a 2xx other than 206 is a host that ignored Range,
+// unless it is a 200 whose Content-Length shows the file is no larger than a
+// range from its start (wholeFileForRange), and a 206 whose readable
+// Content-Range starts elsewhere is other bytes. An error status is left to
+// the reader, which reports it in its own words.
+export function rangeReplyHeadError(
+  url: string,
+  response: Response,
+  range: { readonly start: number; readonly end: number | undefined },
+): RangeReplyError | undefined {
+  const asked = `bytes ${range.start}-${range.end ?? ''}`
+
+  if (response.status !== 206) {
+    return response.ok &&
+      wholeFileForRange(
+        response,
+        range.start,
+        range.end === undefined ? undefined : range.end + 1,
+      ) === undefined
+      ? new RangeReplyError(
+          url,
+          `the host ignored the range request (HTTP ${response.status} for ${asked})`,
+        )
+      : undefined
+  }
+
+  const contentRange = response.headers.get('Content-Range')
+  const match =
+    contentRange === null
+      ? null
+      : /^bytes (\d+)-\d+\/(\d+|\*)$/i.exec(contentRange.trim())
+
+  return match !== null && Number(match[1]) !== range.start
+    ? new RangeReplyError(url, `Content-Range ${contentRange} does not match ${asked}`)
+    : undefined
+}
+
+// The bytes of a reply to a range request that checkRangeReply accepts: read
+// only up to the range asked for, so a reply longer than that is cancelled
+// rather than downloaded, and exactly that long unless the range may end
+// early.
+export async function readRangeReply(
+  response: Response,
+  expected: RangeReplyExpectation,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { body, maximum, exact, url, asked } = await checkRangeReply(response, expected)
+  const reader = body.getReader()
+  // A length the host declared sizes the result; otherwise the chunks are
+  // joined at the end, so a range asked for by a file's own metadata (a tile's
+  // byte count) does not size an allocation before its bytes arrive.
+  const contentLength = response.headers.get('Content-Length')
+  const output =
+    contentLength === null ? undefined : new Uint8Array(Number(contentLength))
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  let received = 0
+
+  for (;;) {
+    const { done, value } = await reader.read()
+
+    if (done) {
+      break
+    }
+
+    if (received + value.byteLength > maximum) {
+      await reader.cancel().catch(() => undefined)
+      throw new RangeReplyError(url, `more than ${maximum} bytes returned for ${asked}`)
+    }
+
+    if (output === undefined) {
+      chunks.push(value)
+    } else {
+      output.set(value, received)
+    }
+
+    received += value.byteLength
+  }
+
+  if (exact && received !== maximum) {
+    throw new RangeReplyError(
+      url,
+      `${received} bytes returned for ${asked} (${maximum} expected)`,
+    )
+  }
+
+  if (output !== undefined) {
+    return received === output.byteLength ? output : output.slice(0, received)
+  }
+
+  const joined = new Uint8Array(received)
+  let offset = 0
+
+  for (const chunk of chunks) {
+    joined.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  return joined
+}
+
+// The body of a checked reply for a reader that streams it: it fails when it
+// runs past the range asked for, or ends short of it.
+export function boundedRangeBody(
+  reply: CheckedRangeReply,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+  const { maximum, exact, url, asked } = reply
+  let received = 0
+
+  return reply.body.pipeThrough(
+    new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform(chunk, controller) {
+        received += chunk.byteLength
+
+        if (received > maximum) {
+          throw new RangeReplyError(
+            url,
+            `more than ${maximum} bytes returned for ${asked}`,
+          )
+        }
+
+        controller.enqueue(chunk)
+      },
+      flush() {
+        if (exact && received !== maximum) {
+          throw new RangeReplyError(
+            url,
+            `${received} bytes returned for ${asked} (${maximum} expected)`,
+          )
+        }
+      },
+    }),
+  )
+}
+
 export function clearHostResponses(): void {
   originResponses.clear()
   originHeadSupport.clear()

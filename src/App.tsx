@@ -61,6 +61,7 @@ import {
 import type { SegmentationPlacement } from './datasets/importedSegmentation'
 import {
   segmentationLinkFor,
+  segmentationLinkRefusal,
   segmentationSourceFromLink,
 } from './datasets/segmentationSource'
 import { manifestSegmentationSource } from './datasets/datasetManifest'
@@ -87,7 +88,11 @@ import { usePlotsModel } from './features/plots/usePlotsModel'
 import type { CellQueryCondition } from './features/query/cellQuery'
 import type { CellQueryPictureImage } from './features/query/CellPicture'
 import type { CellQueryImageChannel } from './features/query/cellQueryImage'
-import { formatCellQueryLink, parseCellQueryLink } from './features/query/cellQueryModel'
+import {
+  formatCellQueryLink,
+  overviewFieldsWithValues,
+  parseCellQueryLink,
+} from './features/query/cellQueryModel'
 import { useCellQueryModel } from './features/query/useCellQueryModel'
 import { CellColumnReader } from './features/query/cellColumnReader'
 import { pythonLegendSection } from './features/python/pythonLegend'
@@ -491,6 +496,12 @@ const NO_GEOMETRY_LAYERS: readonly GeometricAnnotationDatum[] = []
 const NO_PREVIEW_GENES: readonly string[] = []
 // Genes for per-gene transcript reads on platforms that do not have them.
 const NO_PER_GENE_TRANSCRIPT_GENES: readonly string[] = []
+
+// The number fields the Cell color modes need (cellFieldsWithValues).
+const CELL_COLOUR_FIELDS: readonly ('transcriptCount' | 'cellArea')[] = [
+  'transcriptCount',
+  'cellArea',
+]
 
 export function App({ dependencies }: AppProps = {}) {
   const {
@@ -4142,7 +4153,8 @@ export function App({ dependencies }: AppProps = {}) {
       loadImportedSegmentation(source)
     } else if (linkApplies) {
       appendDebugEvent(
-        `Segmentation skipped: the format of ${link.url} cannot be told from its name.`,
+        segmentationLinkRefusal(link) ??
+          `Segmentation skipped: the format of ${link.url} cannot be told from its name.`,
         { coalesceKey: 'segmentation' },
       )
     }
@@ -5055,7 +5067,11 @@ export function App({ dependencies }: AppProps = {}) {
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
     openTrack: collectionOpenTrack,
-    paused: isLoading,
+    // Previews start no reads while the open dataset loads or colours by a
+    // gene, so they do not queue ahead of it on the host's six connections
+    // (review 2026-11-28: gene colour 11.8 → 11.3 s at 150 ms beside four
+    // 1.4M-cell previews). Reads already running go on.
+    paused: isLoading || geneExpressionState.status === 'loading',
   })
   // How the sections beside the open dataset, and those stacked in 3D, colour
   // their cells: as the main view does.
@@ -5238,6 +5254,15 @@ export function App({ dependencies }: AppProps = {}) {
             },
           },
   })
+  // Cell color offers Transcript count and Cell area only for cells that have
+  // them; both until the overview is read (and for Visium HD bins).
+  const cellFieldsWithValues = useMemo(
+    () =>
+      overviewCells.length === 0
+        ? undefined
+        : overviewFieldsWithValues(overviewCells, CELL_COLOUR_FIELDS),
+    [overviewCells],
+  )
   const cellsSection = useCellsSectionModel({
     analysisHeaderCopy,
     appendDebugEvent,
@@ -5266,6 +5291,7 @@ export function App({ dependencies }: AppProps = {}) {
     genePanelState,
     hasAnnotationColors:
       annotationState.status === 'ready' && annotationState.annotations.length > 0,
+    ...(cellFieldsWithValues === undefined ? {} : { cellFieldsWithValues }),
     nucleusBoundaryControlsVisible: nucleusBoundaryControlsVisibleFor(
       platformAdapter,
       spatialDataControlState.status === 'idle'
@@ -6163,7 +6189,7 @@ export function App({ dependencies }: AppProps = {}) {
             openUrl={loadedDatasetUrl}
             coloring={sectionColoring}
             cellPointScale={cellPointScale}
-            pointSizeFullViewScale={platformAdapter.pointSizeFullViewScale}
+            imageOpacity={imageLayerOpacity}
             hoverTooltips={showHoverTooltips}
             onOpen={handleSelectCollectionEntry}
             onClose={(panel) => {

@@ -9,7 +9,12 @@ import {
 } from 'react'
 import { Button } from '../../components/ui'
 import { PYTHON_API_URL } from '../shell/docLinks'
-import { addPythonHistory, readPythonHistory, stepPythonHistory } from './pythonHistory'
+import {
+  addPythonHistory,
+  onPythonHistoryCleared,
+  readPythonHistory,
+  stepPythonHistory,
+} from './pythonHistory'
 import { createPythonPrompt, type PythonPrompt } from './pythonPrompt'
 import { CODE_FILE_ACCEPT, readCodeFile } from './pythonCodeFile'
 import { formatPickedPoint, type PythonConsoleModel } from './pythonConsoleModel'
@@ -63,6 +68,14 @@ export function PythonConsole({ model }: { readonly model: PythonConsoleModel })
   const prompt = useRef<PythonPrompt | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const historyRef = useRef<HistoryState | null>(null)
+  // Clear Saved Data, or turning the history off, empties it here too.
+  useEffect(
+    () =>
+      onPythonHistoryCleared(() => {
+        historyRef.current = null
+      }),
+    [],
+  )
   const [promptReady, setPromptReady] = useState(false)
   const consoleRef = useRef<HTMLDivElement>(null)
   // Null: the input and the output share the height evenly.

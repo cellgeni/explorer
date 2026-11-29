@@ -35,7 +35,7 @@ export async function openRemoteTiff(
   url: string,
   options: RemoteSourceOptions & BlockedSourceOptions,
 ): Promise<GeoTIFF> {
-  const client = new VersionedFetchClient(url)
+  const client = new VersionedFetchClient(url, options.allowFullFile === true)
   const tiff = await fromCustomClient(client, options)
 
   remoteTiffVersions.set(tiff, client.version ?? '')
@@ -72,7 +72,11 @@ class VersionedFetchClient implements BaseClient {
   private readonly windows: ReadAheadWindow[] = []
   private inFlight = 0
 
-  constructor(readonly url: string) {}
+  // `allowFullFile` is geotiff's option to take a whole file for a range.
+  constructor(
+    readonly url: string,
+    private readonly allowFullFile: boolean,
+  ) {}
 
   async request(options: RequestInit = {}): Promise<BaseResponse> {
     const range = requestedRange(options.headers)
@@ -200,6 +204,28 @@ class VersionedFetchClient implements BaseClient {
           contentRangeTotal(response.headers),
           responseValidator(response.headers),
         )
+      }
+
+      if (
+        !this.allowFullFile &&
+        response.status !== 206 &&
+        new Headers(init.headers).has('Range')
+      ) {
+        // geotiff throws on any other reply to a range request without
+        // reading its body ("Server responded with full file" for a 200), so
+        // a host that ignores Range would otherwise be left sending the
+        // whole file. Its body is cancelled, and geotiff is given the status
+        // and headers alone.
+        void response.body?.cancel().catch(() => undefined)
+        release()
+        return {
+          response: new Response(null, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          }),
+          release,
+        }
       }
 
       return { response, release }

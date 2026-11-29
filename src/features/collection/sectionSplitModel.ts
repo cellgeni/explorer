@@ -7,6 +7,7 @@ import {
 import { MAX_COLLECTION_DATASETS } from '../../datasets/datasetCollection'
 import type { Platform } from '../../datasets/spatialDataset'
 import { collectionLinkHref } from '../start/datasetLibraryModel'
+import { shareableUrl } from '../../utils/urlCredentials'
 
 // The link that opens an AnnData table's sections as a collection, one
 // dataset per value of an obs column named like a section column (`section`,
@@ -52,7 +53,11 @@ export function sectionSplitLink({
   return split === undefined
     ? null
     : {
-        href: collectionLinkHref(annDataSectionUrl(datasetUrl, split.column), pathname),
+        // Without a signature, which this tab remembers (S1).
+        href: collectionLinkHref(
+          shareableUrl(annDataSectionUrl(datasetUrl, split.column)),
+          pathname,
+        ),
         column: split.column,
         sectionCount: split.sectionCount,
       }

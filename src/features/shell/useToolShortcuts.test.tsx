@@ -1,6 +1,7 @@
-import { fireEvent, render } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ActiveTool } from '../app-shell/activeToolModel'
+import { setSingleKeyShortcuts, setSingleKeyShortcutsStorage } from './singleKeyShortcuts'
 import { useToolShortcuts } from './useToolShortcuts'
 
 function Probe({
@@ -17,6 +18,10 @@ function Probe({
 }
 
 describe('useToolShortcuts', () => {
+  afterEach(() => {
+    setSingleKeyShortcutsStorage()
+  })
+
   it('picks tools from their letters', () => {
     const onSelect = vi.fn()
     render(<Probe enabled onSelect={onSelect} />)
@@ -58,5 +63,34 @@ describe('useToolShortcuts', () => {
     fireEvent.keyDown(document.body, { key: 'p' })
 
     expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('leaves the letters and F alone while Settings has single-key shortcuts off', () => {
+    setSingleKeyShortcutsStorage(null)
+    const onSelect = vi.fn()
+    const onFit = vi.fn()
+    render(<Probe enabled onSelect={onSelect} onFit={onFit} />)
+
+    act(() => {
+      setSingleKeyShortcuts(false)
+    })
+    const letters = ['p', 'R', 'l', 'm', 'o', 'f'].map((key) =>
+      fireEvent.keyDown(document.body, { key }),
+    )
+
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(onFit).not.toHaveBeenCalled()
+    // Not taken, so the key keeps its usual effect.
+    expect(letters).toEqual([true, true, true, true, true, true])
+
+    // On again, and they work without reloading the page.
+    act(() => {
+      setSingleKeyShortcuts(true)
+    })
+    fireEvent.keyDown(document.body, { key: 'l' })
+    fireEvent.keyDown(document.body, { key: 'f' })
+
+    expect(onSelect.mock.calls).toEqual([['lasso']])
+    expect(onFit).toHaveBeenCalledTimes(1)
   })
 })

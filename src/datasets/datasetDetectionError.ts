@@ -1,4 +1,5 @@
 import type { DatasetProbeResult } from './datasetFactory'
+import { urlWithoutCredentials } from '../utils/urlCredentials'
 
 // Why detection found no dataset it can read (plan 15.1-E). Probes that show
 // a file is absent rule it out: a 404, a 403 as buckets that deny listing send
@@ -75,6 +76,19 @@ export class DatasetAddressError extends Error {
       `"${address}" is not a web address: it does not start with https:// or http://, or with / for a path on this site.`,
     )
     this.name = DATASET_ADDRESS_ERROR_NAME
+  }
+}
+
+export const DATASET_ADDRESS_CREDENTIALS_ERROR_NAME = 'DatasetAddressCredentialsError'
+
+// An address with a user name or password (`https://user:pass@host/`), which
+// browsers refuse to fetch (S3). The message leaves them out.
+export class DatasetAddressCredentialsError extends Error {
+  constructor(address: string) {
+    super(
+      `${urlWithoutCredentials(address).url} is given with a user name or password, which browsers do not send with data requests.`,
+    )
+    this.name = DATASET_ADDRESS_CREDENTIALS_ERROR_NAME
   }
 }
 

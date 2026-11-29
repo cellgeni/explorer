@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  clearAllCachedExamples,
   clearCachedExamples,
   DEFAULT_EXAMPLES_INDEX_URL,
   examplesIndexUrl,
@@ -241,6 +242,26 @@ describe('the session cache', () => {
 
     clearCachedExamples(storage, DEFAULT_EXAMPLES_INDEX_URL)
     expect(readCachedExamples(storage, DEFAULT_EXAMPLES_INDEX_URL)).toBeNull()
+  })
+
+  it("clears every address's copy and no other key", () => {
+    const storage = memoryStorage()
+    const examples = parseExamplesIndex({ version: 1, examples: [SKIN] })
+    writeCachedExamples(storage, DEFAULT_EXAMPLES_INDEX_URL, examples)
+    writeCachedExamples(storage, 'https://example.test/index.json', examples)
+    storage.setItem('explorer.accessUrls', '[]')
+    storage.setItem('other-project.examples', 'kept')
+
+    clearAllCachedExamples(storage)
+
+    expect(readCachedExamples(storage, DEFAULT_EXAMPLES_INDEX_URL)).toBeNull()
+    expect(readCachedExamples(storage, 'https://example.test/index.json')).toBeNull()
+    expect(storage.length).toBe(2)
+    expect(storage.getItem('explorer.accessUrls')).toBe('[]')
+    expect(storage.getItem('other-project.examples')).toBe('kept')
+    expect(() => {
+      clearAllCachedExamples(null)
+    }).not.toThrow()
   })
 
   it('treats missing, refusing or corrupt storage as no cache', () => {

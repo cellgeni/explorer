@@ -1,7 +1,11 @@
 import { throwIfAborted } from '../utils/abort'
 import { fetchWithRetry } from './fetchRetry'
+import { readRangeReply } from './hostResponses'
+import { hasUrlCredentials } from '../utils/urlCredentials'
 export const DEFAULT_BYTE_RANGE_CACHE_NAME = 'cellgeni-byte-range-cache'
-export const DEFAULT_BYTE_RANGE_CACHE_VERSION = 3
+// Version 4 (S2) keeps no ranges of addresses that carry credentials and
+// deletes those version 3 kept; other ranges stay.
+export const DEFAULT_BYTE_RANGE_CACHE_VERSION = 4
 export const DEFAULT_BYTE_RANGE_CACHE_MAX_BYTES = 256 * 1024 * 1024
 export const DEFAULT_BYTE_RANGE_CACHE_MAX_ENTRIES = 20_000
 export const DEFAULT_BYTE_RANGE_CACHE_MAX_ENTRY_BYTES = 8 * 1024 * 1024
@@ -114,6 +118,34 @@ export function defaultPersistentByteRangeCache(): PersistentByteRangeCache | nu
   return defaultCache
 }
 
+// Deletes every cached range, for Clear Saved Data. This page's connection
+// closes for it (onversionchange); readers holding the old cache then read
+// from the network, and the next default cache opens a new database. A tab of
+// an older build blocks the deletion until it closes, which is not waited for.
+export async function clearPersistentByteRangeCache(
+  indexedDb: IDBFactory | undefined = globalThis.indexedDB,
+  databaseName = DEFAULT_BYTE_RANGE_CACHE_NAME,
+): Promise<void> {
+  defaultCache = undefined
+
+  if (indexedDb === undefined) {
+    return
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDb.deleteDatabase(databaseName)
+    request.onsuccess = () => {
+      resolve()
+    }
+    request.onblocked = () => {
+      resolve()
+    }
+    request.onerror = () => {
+      reject(request.error ?? new Error(`Unable to delete ${databaseName}.`))
+    }
+  })
+}
+
 export function createIndexedDbByteRangeCache(
   options: IndexedDbByteRangeCacheOptions = {},
 ): PersistentByteRangeCache | null {
@@ -206,6 +238,7 @@ export function cacheFooterByteRanges<T extends AsyncByteSource>(
                 options.fetcher,
                 start,
                 end,
+                file.byteLength,
                 options.signal,
               ),
       })
@@ -215,11 +248,16 @@ export function cacheFooterByteRanges<T extends AsyncByteSource>(
   } as T
 }
 
+// The bytes of a range, read only if the host answers 206 with the range asked
+// for (readRangeReply): a host that ignores Range sends the whole file, which
+// is cancelled rather than read to the end, unless it is no larger than the
+// range, from the file's start, and so is the range.
 async function fetchUncachedRange(
   url: string,
   fetcher: typeof fetch,
   start: number,
   end: number,
+  fileByteLength: number,
   signal: AbortSignal | undefined,
 ): Promise<Uint8Array> {
   const response = await fetcher(url, {
@@ -228,12 +266,16 @@ async function fetchUncachedRange(
     ...(signal === undefined ? {} : { signal }),
   })
 
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined)
-    throw new Error(`fetch with range failed ${response.status}`)
-  }
+  return readRangeReply(response, { url, start, end, fileByteLength })
+}
 
-  return new Uint8Array(await response.arrayBuffer())
+// Ranges of a signed address, or one with a user name or password, are not
+// kept in IndexedDB (S2): the key would hold the credentials, and the bytes
+// are ones that only the credentials' holder may read. Their readers keep
+// their own in-memory caches. Stripping the signature from the key instead
+// would serve one access's bytes to another.
+export function persistsRangesOf(url: string): boolean {
+  return !hasUrlCredentials(url)
 }
 
 export function byteRangeCacheRecordId(key: ByteRangeCacheKey): string {
@@ -317,6 +359,10 @@ class IndexedDbByteRangeCache implements PersistentByteRangeCache {
   }
 
   async read(key: ByteRangeCacheKey): Promise<ArrayBuffer | null> {
+    if (!persistsRangesOf(key.url)) {
+      return null
+    }
+
     const db = await this.dbPromise
     const id = byteRangeCacheRecordId(key)
     const transaction = db.transaction(BYTES_STORE_NAME, 'readonly')
@@ -338,7 +384,11 @@ class IndexedDbByteRangeCache implements PersistentByteRangeCache {
   async write(key: ByteRangeCacheKey, bytes: Uint8Array | ArrayBuffer): Promise<void> {
     const byteLength = bytes.byteLength
 
-    if (byteLength <= 0 || byteLength > this.maxEntryBytes) {
+    if (
+      byteLength <= 0 ||
+      byteLength > this.maxEntryBytes ||
+      !persistsRangesOf(key.url)
+    ) {
       return
     }
 
@@ -481,8 +531,20 @@ async function openByteRangeDatabase(
     const request = indexedDb.open(databaseName, version)
     let blocked = false
 
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result
+      const upgrade = request.transaction
+
+      // Version 3 had the same stores; only its ranges of addresses with
+      // credentials are deleted.
+      if (
+        event.oldVersion === 3 &&
+        upgrade !== null &&
+        BYTE_RANGE_STORE_NAMES.every((name) => db.objectStoreNames.contains(name))
+      ) {
+        deleteRangesWithCredentials(upgrade)
+        return
+      }
 
       // Older versions' ranges are dropped, not migrated. Version 1 kept each
       // range's size and last access next to its bytes in one `byte-ranges`
@@ -524,6 +586,50 @@ async function openByteRangeDatabase(
       reject(request.error ?? new Error(`Unable to open ${databaseName}.`))
     }
   })
+}
+
+// Deletes the ranges whose key holds an address with credentials, in the
+// upgrade's transaction, and takes them off the totals.
+function deleteRangesWithCredentials(transaction: IDBTransaction): void {
+  const bytesStore = transaction.objectStore(BYTES_STORE_NAME)
+  const totalsStore = transaction.objectStore(TOTALS_STORE_NAME)
+  const cursorRequest = transaction.objectStore(ENTRIES_STORE_NAME).openCursor()
+  let entries = 0
+  let bytes = 0
+
+  cursorRequest.onsuccess = () => {
+    const cursor = cursorRequest.result
+
+    if (cursor === null) {
+      if (entries === 0) return
+
+      const totalsRequest = totalsStore.get(TOTALS_KEY)
+      totalsRequest.onsuccess = () => {
+        const totals = totalsRequest.result as ByteRangeTotals | undefined
+        totalsStore.put(
+          {
+            entries: Math.max(0, (totals?.entries ?? 0) - entries),
+            bytes: Math.max(0, (totals?.bytes ?? 0) - bytes),
+          },
+          TOTALS_KEY,
+        )
+      }
+      return
+    }
+
+    const entry = cursor.value as ByteRangeEntryRecord
+    // The record id is namespace, URL, version, start and end, one per line.
+    const url = entry.id.split('\n')[1] ?? ''
+
+    if (!persistsRangesOf(url)) {
+      bytesStore.delete(entry.id)
+      cursor.delete()
+      entries += 1
+      bytes += entry.byteLength
+    }
+
+    cursor.continue()
+  }
 }
 
 async function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {

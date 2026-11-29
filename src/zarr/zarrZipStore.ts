@@ -111,35 +111,39 @@ async function readZippedZarrStore(
 ): Promise<ZippedZarrStore> {
   let root = ''
   const files = new Map<string, ZipFileInfo>()
-  const store = new ZipFileStore(
-    new CachedHttpRangeReader(url, defaultPersistentByteRangeCache(), fetcher),
-    {
-      transformEntries: (entries) => {
-        // Some Windows tools, such as PowerShell 5.1's Compress-Archive, write
-        // backslashes between folders.
-        const named = Object.entries(entries).map(
-          ([name, entry]) => [name.replaceAll('\\', '/'), entry] as const,
-        )
-        root = zarrRootInZip(
-          url,
-          named.map(([name]) => name),
-        )
-        const rooted: typeof entries = {}
+  const reader = new CachedHttpRangeReader(
+    url,
+    defaultPersistentByteRangeCache(),
+    fetcher,
+  )
+  const store = new ZipFileStore(reader, {
+    transformEntries: (entries) => {
+      // An entry's header is read together with its data.
+      reader.noteEntries(entries)
+      // Some Windows tools, such as PowerShell 5.1's Compress-Archive, write
+      // backslashes between folders.
+      const named = Object.entries(entries).map(
+        ([name, entry]) => [name.replaceAll('\\', '/'), entry] as const,
+      )
+      root = zarrRootInZip(
+        url,
+        named.map(([name]) => name),
+      )
+      const rooted: typeof entries = {}
 
-        for (const [name, entry] of named) {
-          if (entry.isDirectory || !name.startsWith(root) || name === root) {
-            continue
-          }
-
-          const path = name.slice(root.length)
-          rooted[path] = entry
-          files.set(path, { size: entry.size, compressed: entry.compressionMethod !== 0 })
+      for (const [name, entry] of named) {
+        if (entry.isDirectory || !name.startsWith(root) || name === root) {
+          continue
         }
 
-        return rooted
-      },
+        const path = name.slice(root.length)
+        rooted[path] = entry
+        files.set(path, { size: entry.size, compressed: entry.compressionMethod !== 0 })
+      }
+
+      return rooted
     },
-  )
+  })
 
   // Any lookup waits for the central directory.
   await store.has('/zarr.json')

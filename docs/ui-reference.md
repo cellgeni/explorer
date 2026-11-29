@@ -149,8 +149,16 @@ the canvas, a `nav` named "Collection":
   or all share the Gene scale's range when its top is a score. When it is annotations, the cells of each class in its
   colour, and cells of hidden classes a faint grey. A line runs along its foot while it is read. Instead of a
   preview: "Loading…", "No cells to preview" (images, Visium HD), "{size}
-  MiB file, read when opened" (a plain `.h5ad` over 64 MiB), or "Preview
-  failed" with the reason as its tooltip.
+  MiB file, read when opened" (a MERSCOPE CSV or a Visium matrix over 64 MiB,
+  which are only read whole, or a plain `.h5ad` over 64 MiB on a host that
+  ignores Range requests; "Large file whose host does not answer range
+  requests, read when opened" where it also gives no size), or "Preview
+  failed" with the reason as its tooltip. A plain `.h5ad` over 64 MiB is
+  previewed by range, with its `X` sliced per request, so its cells, classes
+  and metadata track draw whatever its size; where reading the selected
+  genes would take more than the Plots panel's 32 MiB budget (a CSR `X` reads
+  all of it for any gene) the cells draw with "Genes: {size} MiB to read,
+  read when opened" under them.
 - `Expand` (arrows out, `aria-expanded`), next to "Collection", lays the
   previews out as a grid over the canvas, with the heading and buttons
   along the top; the layer panel stays beside it. Each group is a box with
@@ -210,7 +218,9 @@ Previews are read by `CollectionPreviewStore`
 and 240 px beyond (sideways in the bar, up and down in the grid), found with
 an `IntersectionObserver`, four datasets at a time, then, with `Read every
 preview` pressed, the rest, two at a time (`setReadAll`), none while the main
-view loads. `openPreviewSource`
+view loads a dataset or the open dataset's genes load for its colours. A read
+stops when its preview leaves the view (unless it is beside the main view or
+read with the rest) and when the store stops. `openPreviewSource`
 (`collectionPreviewData.ts`) reads positions, scores and classes with the
 main view's loaders, and `rasterizePreview` (`collectionPreviewRaster.ts`) draws them.
 
@@ -236,7 +246,9 @@ why none are drawn: the section has none, or they could not be read),
 `Link {label} to the main view` (a chain,
 `aria-pressed`; a broken chain unlinked), `Reset the offset of {label}` (target; disabled with no offset)
 while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×). Instead of cells: "Loading…", the reason it has no
-preview, or "Could not be read". With its boundaries on, a box at the
+preview, or "Could not be read"; over its cells, "Genes: {size} MiB to read,
+read when opened" for a large `.h5ad`, and "Some of the image could not be
+read" (the error as its tooltip) when a tile of its image failed. With its boundaries on, a box at the
 panel's foot (`.linked-section-note`) says "Zoom in for cell boundaries:
 {n} cells in view, over the Boundary limit of {limit}", "{label} has no
 cell boundaries" or "The cell boundaries could not be read". Hovering a
@@ -244,6 +256,18 @@ cell or its outline shows a small label with its ID and class, or the gene
 and score. Closing a panel, or opening its section,
 hands keyboard focus back to the control that showed it, or else to the
 canvas.
+
+Each panel draws its cells as points the size of their area, capped as the
+main view caps those of the section's own platform (an AnnData or SpatialData
+table's at half the full-view cap, a Visium spot at its true size). Its image
+takes the main view's `Dataset image opacity`, and its outlines are read at
+the plane its image shows. Its view (an `img` named "{label} view", inside
+the panel) is a Tab stop with a ring round the panel: with it focused the
+arrow keys pan (Shift for larger steps), `+` and `-` zoom and `Home` fits the
+section. A linked panel moves the main view and the other linked panels with
+it, an unlinked one only itself. A key it does not use, such as Escape or a
+tool letter, goes on to the page, and one pressed after clicking the canvas
+is deck.gl's own.
 
 The main view and the linked panels share one camera through
 `LinkedViewChannel` (`src/components/linkedView.ts`): each publishes its view
@@ -296,6 +320,18 @@ leave keys with Ctrl, Alt or Cmd alone (`useToolShortcuts`; `\` in
 layout types another script (Cyrillic, Greek) or an input method has the key,
 the letter at that place on a US keyboard (`event.code`). `\` also works typed
 with AltGr (German, French, Spanish, Nordic layouts) or Option on a Mac.
+
+Settings › `Single-key shortcuts` turns these keys off, for people whose speech
+input or assistive technology sends letters as commands (WCAG 2.1.4,
+Character Key Shortcuts). It is on by default and remembered in this browser
+(`explorer.singleKeyShortcuts` in `localStorage`, `singleKeyShortcuts.ts`).
+While it is off the key tests in `shortcuts.ts` match nothing, so the keys keep
+their usual effect, the tool buttons stop advertising a key
+(`aria-keyshortcuts`, and the letter in their tooltip and in the narrow tool
+menu), and Help says that they are off. Keys with Ctrl or Cmd (`Cmd+Z` undo),
+`Esc`, and the keys the focused view takes (arrows, `+`, `-`, `Home`, `Enter`)
+are not single-key shortcuts and keep working. `Clear Saved Data` keeps the
+choice.
 
 Help's guides are the [User guide](user-guide.md), "What can I open?"
 ([Loading data](user-guide.md#loading-data)),
@@ -357,9 +393,23 @@ shown tooltip does only that, and the tool stays.
 | `Mouse coordinates`       | Segmented µm / px | µm                                         | Also sets the scale-bar unit                                                        |
 | `Boundary limit`          | Number            | 1–100,000; 2,500 (compact) or 50,000       | Most visible cells before boundary polygons are deferred. Disabled for Visium HD    |
 | `Show debug info`         | Switch            | Off, or on with `?debug=1` (or `#debug=1`) | Shows the zoom number, and the deck.gl layer and budget lines in Diagnostics (D6)   |
+| `Single-key shortcuts`    | Switch            | On                                         | The tool letters, `F`, `\` and `?`; see [Top Bar](#top-bar)                         |
+| `Keep Python history`     | Switch            | On                                         | Whether the [Python console](#python-panel) keeps its inputs for the next visit     |
+| `Clear Saved Data`        | Button            |                                            | Asks `Clear` or `Cancel`; deletes what the viewer saved in this browser             |
 
 `Boundary limit` applies on Enter or when the field is left. Escape puts the
 limit back, and a field left empty keeps it.
+
+`Keep Python history` off deletes the saved inputs and keeps none; `Up` and
+`Down` in the console still walk the inputs of the current page. `Clear Saved
+Data` first asks (`Clear` or `Cancel`), then deletes the recent datasets, the
+Python input history and the height of its input, the choice of `Read every
+preview` for collections, the cached examples list, the signed addresses the
+tab remembers, and the IndexedDB cache of file ranges, puts `Single-key
+shortcuts` back on, and says so in a status line. It deletes these keys one by
+one and never clears all of `localStorage`, which other pages on
+`cellgeni.github.io` share. The choice to stop keeping the Python history
+stays.
 
 ### Screenshot
 
@@ -571,10 +621,10 @@ Titled Spots on Visium and Bins on Visium HD. Its parts, top to bottom:
 
 **Colour by**
 
-| Control          | Type   | Values / default                                                        | Notes                                                                                                                                                                                                                                                         |
-| ---------------- | ------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Cell color`     | Select | Gene expression, **Transcript count**, Cell area, Annotations, Metadata | Gene expression colours cells by the selected genes, and is offered once a gene is picked; the other modes ignore them. Annotations appears once annotations are loaded; Metadata once a metadata track is loaded (H5AD/SpatialData numeric obs, or imported) |
-| `Metadata track` | Select | "{label} ({min}-{max})"                                                 | When `Cell color` is Metadata. H5AD/SpatialData tracks read their values on first selection; a failed read is logged in the activity log and tried again when the track, or Metadata, is chosen again                                                         |
+| Control          | Type   | Values / default                                                        | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------- | ------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Cell color`     | Select | Gene expression, **Transcript count**, Cell area, Annotations, Metadata | Gene expression colours cells by the selected genes, and is offered once a gene is picked; the other modes ignore them. Annotations appears once annotations are loaded; Metadata once a metadata track is loaded (H5AD/SpatialData numeric obs, or imported). Transcript count and Cell area are listed only when some cell has a value for them (an AnnData table's cells have a transcript count of 0 and no area); the mode in use stays listed, and both are listed until the overview is read and for Visium HD bins |
+| `Metadata track` | Select | "{label} ({min}-{max})"                                                 | When `Cell color` is Metadata. H5AD/SpatialData tracks read their values on first selection; a failed read is logged in the activity log and tried again when the track, or Metadata, is chosen again                                                                                                                                                                                                                                                                                                                      |
 
 **Genes**
 
@@ -2096,7 +2146,7 @@ From the capabilities in `src/features/app-shell/platformAdapter.ts`:
 | Plots panel                                    | ✓                       | ✓                                           | ✓             | —                 | ✓                | ✓                | ✓ (with a table) | —                |
 | Cell Query panel                               | ✓                       | ✓                                           | Spots         | —                 | ✓                | ✓                | ✓                | —                |
 | Python panel                                   | ✓                       | ✓                                           | Spots         | —                 | ✓                | ✓                | ✓                | —                |
-| Python `cells.gene(…, layer=)`                 | —                       | —                                           | —             | —                 | —                | ✓                | ✓ (with a table) | —                |
+| Python `cells.gene(…, layer=)`                 | —                       | —                                           | ✓ (an .h5ad)  | —                 | —                | ✓                | ✓ (with a table) | —                |
 | Bin size control                               | —                       | —                                           | —             | ✓                 | —                | —                | —                | —                |
 | SpatialData view options                       | —                       | —                                           | —             | —                 | —                | —                | ✓                | —                |
 | Visium image, library, and off-tissue controls | —                       | —                                           | ✓             | —                 | —                | —                | —                | —                |

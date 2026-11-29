@@ -205,11 +205,7 @@ describe('SpatialDataDataset', () => {
     )
     expect(meta).toMatchObject({
       platform: 'spatialdata',
-      capabilities: {
-        cellBoundaries: true,
-        pyramidImage: true,
-        transcripts: false,
-      },
+      capabilities: { cellBoundaries: true },
       extent: { minX: 1, minY: 1, maxX: 70, maxY: 60 },
     })
 
@@ -268,7 +264,7 @@ describe('SpatialDataDataset', () => {
     })
 
     await expect(dataset.meta()).resolves.toMatchObject({
-      capabilities: { cellBoundaries: true, pyramidImage: false },
+      capabilities: { cellBoundaries: true },
       extent: { minX: 1, minY: 1, maxX: 5, maxY: 1 },
     })
     const elements = await dataset.elements({

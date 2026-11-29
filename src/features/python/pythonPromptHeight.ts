@@ -13,7 +13,7 @@ export const PROMPT_ROOM_LEFT = 120
 // One arrow key press.
 export const PROMPT_HEIGHT_STEP = 24
 
-function defaultStorage(): PythonHistoryStorage | null {
+function defaultStorage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
   } catch {
@@ -46,5 +46,16 @@ export function writePromptHeight(
     storage?.setItem(KEY, height === null ? '' : String(height))
   } catch {
     // The height lasts as long as the page.
+  }
+}
+
+// Forgets the dragged height, for Clear Saved Data.
+export function clearPromptHeight(
+  storage: Pick<Storage, 'removeItem'> | null = defaultStorage(),
+): void {
+  try {
+    storage?.removeItem(KEY)
+  } catch {
+    // Nothing to clear.
   }
 }

@@ -1,6 +1,7 @@
 import { firstUrlIn, insecureRequestAction } from './insecureRequest'
 import { isWorkerStartError } from '../../workers/workerStartError'
 import { APP_UPDATED_ACTION, isStaleChunkError } from './staleChunk'
+import { textWithoutCredentials } from '../../utils/urlCredentials'
 
 export type LoadErrorCode =
   | 'network'
@@ -110,8 +111,12 @@ export function createStructuredLoadError(
   error: unknown,
   context: LoadErrorContext = {},
 ): StructuredLoadError {
-  const message = readErrorMessage(error)
+  // What is shown, and what is classified: the message without the credentials
+  // of any address in it (a signature, a token), which shows on screen. The
+  // wording is the error's own, and the scheme and host stay.
+  const message = textWithoutCredentials(readErrorMessage(error))
   const normalizedMessage = message.toLowerCase()
+  const names = errorNames(error)
   const detail = readErrorDetail(error)
   const fetchFailureStatus = readFetchFailureStatus(normalizedMessage)
   // 403, 404 and 5xx mean the file was never served, however it was read.
@@ -140,6 +145,21 @@ export function createStructuredLoadError(
         message,
         action:
           'Enter the full address, starting with https:// (or http:// for a server on this computer).',
+      },
+      detail,
+    )
+  }
+
+  // DatasetAddressCredentialsError: nothing was requested either (S3).
+  if (error instanceof Error && error.name === 'DatasetAddressCredentialsError') {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'access-denied',
+        title: 'Address has a password',
+        message,
+        action:
+          'Remove the user name and password from the address. Use a public address, or a presigned (signed) address from the host, instead.',
       },
       detail,
     )
@@ -359,6 +379,71 @@ export function createStructuredLoadError(
     )
   }
 
+  // Thrown by a read of an H5AD file that may only be by range
+  // (src/datasets/h5adFormat.ts): the host does not answer ranges, and the
+  // file is not downloaded whole for it.
+  if (names.includes('H5adRangeOnlyError')) {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'range-not-supported',
+        title: 'The file cannot be read in parts',
+        message,
+        action:
+          'This file is large and its host does not answer range requests, so it is not downloaded whole here. Host it where range requests are answered, or open it on its own.',
+      },
+      detail,
+    )
+  }
+
+  // Thrown in an H5 file worker (src/workers/h5FileCore.ts) for a file that
+  // cannot be read by range and is over the limit for a whole download.
+  if (names.includes('H5WholeFileTooLargeError')) {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'size-limit',
+        title: 'File too large to download whole',
+        message,
+        action:
+          'The host did not answer range requests or give the size of the file, so it would have to be downloaded whole, which is over the limit. Host it where range requests are answered and its size is readable.',
+      },
+      detail,
+    )
+  }
+
+  // Thrown for a zip whose directory or entry is over what the reader accepts,
+  // or says what cannot be true of the file (src/data/zipArchive.ts).
+  const zipKind = zipArchiveErrorKind(error)
+
+  if (zipKind === 'too-large') {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'size-limit',
+        title: 'Zip directory or entry too large',
+        message,
+        action:
+          'The zip lists more files than this reader accepts, or one file in it is larger than a read allows. Unzip it and host the folder, or split the data over several zips.',
+      },
+      detail,
+    )
+  }
+
+  if (zipKind === 'damaged') {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'decode',
+        title: 'Zip archive damaged or cut short',
+        message,
+        action:
+          'The zip directory says what cannot be true of the file. Check that the upload finished and that nothing on the way changed the file, then upload it again.',
+      },
+      detail,
+    )
+  }
+
   if (error instanceof Error && error.name === 'LikelyMissingFileError') {
     return withOptionalDetail(
       {
@@ -439,6 +524,40 @@ export function createStructuredLoadError(
           normalizedMessage.includes('before an http response')
             ? insecureAction
             : 'Configure the host to return HTTP 206 for Range requests.',
+      },
+      detail,
+    )
+  }
+
+  // A reply to a range request that was not the range asked for: a 206 whose
+  // Content-Range names other bytes, or whose body is of another length
+  // (src/data/hostResponses.ts; a zip keeps it as the cause of its own error).
+  // Its error statuses were classified above, and by status below.
+  if (names.includes('RangeReplyError') && fetchFailureStatus === undefined) {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'range-not-supported',
+        title: 'Range reply is not the range asked for',
+        message,
+        action:
+          'The host, or a proxy or CDN in front of it, answered a Range request with other bytes than the range asked for, or with a body of another length. Check that it answers ranges exactly, then load again.',
+      },
+      detail,
+    )
+  }
+
+  // A 206 body that ended before the length its headers gave, again after the
+  // read was tried again (src/data/fetchRetry.ts).
+  if (names.includes('TruncatedBodyError')) {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'network',
+        title: 'Reply ended early',
+        message,
+        action:
+          'The connection or the host ended a reply before it was complete, and did so again when the read was tried again. Check the network connection and the host, then load again.',
       },
       detail,
     )
@@ -695,6 +814,32 @@ export function createStructuredLoadError(
     },
     detail,
   )
+}
+
+// The names of an error and of the errors behind it (`cause`), so that an error
+// a reader wraps keeps the class that explains it.
+function errorNames(error: unknown): readonly string[] {
+  const names: string[] = []
+  let current: unknown = error
+
+  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+    names.push(current.name)
+    current = current.cause
+  }
+
+  return names
+}
+
+// ZipArchiveError's kind of fault (src/data/zipArchive.ts), matched by name to
+// keep this module free of data-layer imports.
+function zipArchiveErrorKind(error: unknown): 'too-large' | 'damaged' | undefined {
+  if (!(error instanceof Error) || error.name !== 'ZipArchiveError') {
+    return undefined
+  }
+
+  const { kind } = error as { readonly kind?: unknown }
+
+  return kind === 'too-large' || kind === 'damaged' ? kind : undefined
 }
 
 function isTypeErrorLike(error: unknown): boolean {
@@ -1047,7 +1192,7 @@ function datasetDetectionLoadError(
         : probe.status !== undefined
           ? `HTTP ${probe.status}`
           : (probe.error ?? 'no response')
-      return `${probe.path}: ${outcome}`
+      return textWithoutCredentials(`${probe.path}: ${outcome}`)
     })
     .join('; ')
   const more = unlisted > 0 ? `; and ${unlisted.toLocaleString()} more` : ''

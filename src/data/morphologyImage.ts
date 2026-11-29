@@ -1,5 +1,6 @@
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
 import { openTiff, tiffImageSelectionUrl } from '../tiff/loader'
+import { requireOmeCompanionUrl } from '../tiff/omeCompanion'
 import {
   omeZarrImageRootUrl,
   omeZarrPlaneSelectionUrl,
@@ -756,7 +757,7 @@ function morphologyChannelImageUrl(
   }
 
   if (channel.fileName !== undefined) {
-    const channelUrl = new URL(channel.fileName, imageUrl).toString()
+    const channelUrl = requireOmeCompanionUrl(imageUrl, channel.fileName)
 
     if (
       channel.ifdIndex !== undefined &&
@@ -778,7 +779,9 @@ function morphologyChannelImageUrl(
 
 function tiffPlaneImageUrl(imageUrl: string, plane: ImagePyramidTiffPlaneRef): string {
   const fileUrl =
-    plane.fileName === undefined ? imageUrl : new URL(plane.fileName, imageUrl).toString()
+    plane.fileName === undefined
+      ? imageUrl
+      : requireOmeCompanionUrl(imageUrl, plane.fileName)
 
   if (!urlsReferToSameImage(fileUrl, imageUrl)) {
     return plane.ifdIndex > 0 ? tiffImageSelectionUrl(fileUrl, plane.ifdIndex) : fileUrl

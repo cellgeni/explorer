@@ -1,3 +1,4 @@
+import { textWithoutCredentials } from '../../utils/urlCredentials'
 import type { FallbackNotice } from '../../data/fallbackNotice'
 
 const DEBUG_LOG_LIMIT = 32
@@ -442,7 +443,9 @@ export function createDebugLogEntry(
   return {
     id,
     timestamp: readTimestamp(),
-    message,
+    // The log is on screen: a signed address in a message, such as a retry
+    // or an error naming its file, is shown without its signature (S1).
+    message: textWithoutCredentials(message),
     ...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
   }
 }

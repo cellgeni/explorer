@@ -259,12 +259,11 @@ From a run of `npm test` and the repository:
 - [x] CI pipeline: `ci.yml` gates every PR (see the inventory).
 - [x] Dependency audit: `audit.yml` runs `npm audit` on every PR and each
       weekday (2026-11-16; see the inventory).
-- [ ] Restore `--audit-level=high` for the dev tools' audit in `audit.yml`.
-      Since 2026-11-17 it fails only on critical advisories, because
-      `picomatch` advisory GHSA-fc5q-39xc-vjpf (high) covers every release up
-      to 4.0.7 and has no fix. It reaches only Vite, Vitest,
-      typescript-eslint and `patch-package`. 4.0.7 was still the latest
-      release on 2026-11-24.
+- [x] Restore `--audit-level=high` for the dev tools' audit in `audit.yml`
+      (2026-11-28). From 2026-11-17 it failed only on critical advisories,
+      because `picomatch` advisory GHSA-fc5q-39xc-vjpf (high) covered every
+      release up to 4.0.7; the advisory was withdrawn on 2026-11-18, and
+      `npm audit` reported 0 vulnerabilities on 2026-11-28.
 - [ ] Deploy previews for pull requests. `pages.yml` deploys only pushes to
       `main`. See [Open Items](open-items.md) for what a preview would need.
 - [ ] A committed Xenium-shaped golden fixture bundle. Unit tests build their

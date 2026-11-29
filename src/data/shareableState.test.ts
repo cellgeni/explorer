@@ -1,13 +1,78 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { forgetAccessUrls } from '../utils/urlCredentials'
 import {
   formatShareableState,
+  linkLeavesOutAccess,
   parseShareableState,
+  withShareableAddresses,
   shareableViewStateKey,
   viewStateToShareable,
 } from './shareableState'
 import { micrometers } from './coords'
 
 describe('shareableState', () => {
+  afterEach(() => {
+    forgetAccessUrls()
+  })
+
+  it('writes every address without its credentials and reads it back with them in this tab (S1)', () => {
+    const secret = 'X-Amz-Signature=fake-signature&X-Amz-Credential=fake'
+    const state = {
+      collectionUrl: `https://example.invalid/collection.json?${secret}`,
+      compareUrls: [
+        'https://example.invalid/public.h5ad',
+        `https://example.invalid/b.h5ad?sig=fake-signature`,
+      ],
+      datasetUrl: `https://example.invalid/run.h5ad?${secret}`,
+      annotationUrl: 'https://user:fake-password@example.invalid/cells.csv',
+      customImageUrls: [`https://example.invalid/image.tif?token=fake-signature`],
+      segmentationUrl: `https://example.invalid/masks.tif?${secret}`,
+    }
+    const hash = formatShareableState(state)
+
+    expect(hash).not.toMatch(/fake/)
+    expect(hash).toContain(
+      `dataset=${encodeURIComponent('https://example.invalid/run.h5ad')}`,
+    )
+    expect(parseShareableState(hash)).toMatchObject(state)
+    expect(linkLeavesOutAccess(hash)).toBe(true)
+
+    // A link opened in another tab, or after Clear Data, has no credentials.
+    forgetAccessUrls()
+    expect(parseShareableState(hash)).toMatchObject({
+      datasetUrl: 'https://example.invalid/run.h5ad',
+      compareUrls: [
+        'https://example.invalid/public.h5ad',
+        'https://example.invalid/b.h5ad',
+      ],
+      annotationUrl: 'https://example.invalid/cells.csv',
+    })
+    expect(linkLeavesOutAccess(hash)).toBe(false)
+  })
+
+  it('leaves public addresses as they are', () => {
+    const state = {
+      datasetUrl: 'https://example.invalid/run.h5ad?version=2',
+      compareUrls: ['/data/local.zarr'],
+    }
+    const hash = formatShareableState(state)
+
+    expect(parseShareableState(hash)).toMatchObject(state)
+    expect(linkLeavesOutAccess(hash)).toBe(false)
+    expect(withShareableAddresses(hash)).toBe(hash)
+  })
+
+  it("takes the credentials out of an opening link's addresses only", () => {
+    const raw = `#xv=2&dataset=${encodeURIComponent('https://example.invalid/a.h5ad?sig=fake')}&genes=Sig`
+
+    expect(withShareableAddresses(raw)).toBe(
+      `#xv=2&dataset=${encodeURIComponent('https://example.invalid/a.h5ad')}&genes=Sig`,
+    )
+    expect(withShareableAddresses('?dataset=https://example.invalid/a.h5ad')).toBe(
+      '?dataset=https://example.invalid/a.h5ad',
+    )
+  })
+
   it('round-trips an imported segmentation', () => {
     const hash = formatShareableState({
       datasetUrl: 'https://example.test/slide.ndpi',

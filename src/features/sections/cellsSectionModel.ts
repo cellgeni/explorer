@@ -94,6 +94,9 @@ export interface CellColourModel {
   readonly mode: ObservationColorMode
   readonly onModeChange: (mode: ObservationColorMode) => void
   readonly hasAnnotationColors: boolean
+  // Which of these the overview's cells have values for; Transcript count and
+  // Cell area are offered where they do (CellColorControls).
+  readonly cellFieldsWithValues?: ReadonlySet<'transcriptCount' | 'cellArea'>
   readonly metadataTracks: readonly ContinuousCellMetadataTrack[]
   readonly selectedMetadataTrackId: string | null
   readonly onMetadataTrackChange: (trackId: string) => void
@@ -143,6 +146,7 @@ export interface CellsSectionModelInput {
   readonly geneOptions: readonly string[]
   readonly genePanelState: GenePanelState<StructuredLoadError>
   readonly hasAnnotationColors: boolean
+  readonly cellFieldsWithValues?: ReadonlySet<'transcriptCount' | 'cellArea'>
   readonly nucleusBoundaryControlsVisible: boolean
   readonly observationColorMode: ObservationColorMode
   readonly rememberGeneExpressionScaleMax: (
@@ -205,6 +209,7 @@ export function useCellsSectionModel({
   geneOptions,
   genePanelState,
   hasAnnotationColors,
+  cellFieldsWithValues,
   nucleusBoundaryControlsVisible,
   observationColorMode,
   rememberGeneExpressionScaleMax,
@@ -339,6 +344,7 @@ export function useCellsSectionModel({
       mode: observationColorMode,
       onModeChange: handleObservationColorModeChange,
       hasAnnotationColors,
+      ...(cellFieldsWithValues === undefined ? {} : { cellFieldsWithValues }),
       metadataTracks: cellMetadataTracks,
       selectedMetadataTrackId: selectedCellMetadataTrackId,
       onMetadataTrackChange: setSelectedCellMetadataTrackId,

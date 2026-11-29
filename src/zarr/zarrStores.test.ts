@@ -144,14 +144,19 @@ describe('Zarr stores', () => {
       const request = input as Request
       const range = request.headers.get('Range')
       sent.push(`${request.method} ${range ?? ''}`.trim())
-      const headers = { ETag: host.etag, 'Content-Length': String(shard.length) }
-
       if (request.method === 'HEAD') {
-        return new Response(null, { headers })
+        return new Response(null, {
+          headers: { ETag: host.etag, 'Content-Length': String(shard.length) },
+        })
       }
 
       const [start, last] = (range ?? '').replace('bytes=', '').split('-').map(Number)
-      return new Response(shard.slice(start, (last ?? 0) + 1), { status: 206, headers })
+      const body = shard.slice(start, (last ?? 0) + 1)
+      // A range reply's Content-Length is the range's.
+      return new Response(body, {
+        status: 206,
+        headers: { ETag: host.etag, 'Content-Length': String(body.length) },
+      })
     }) as unknown as typeof fetch
     const records = new Map<string, ArrayBuffer>()
     const rangeCache: PersistentByteRangeCache = {
@@ -184,6 +189,219 @@ describe('Zarr stores', () => {
     host.etag = '"b"'
     await expect(load()).resolves.toEqual(first)
     expect(sent.splice(0)).toEqual(['HEAD', 'GET bytes=48-63', 'GET bytes=8-11'])
+  })
+
+  it('refuses a shard range that is cut short or names other bytes, and caches neither', async () => {
+    const shard = Uint8Array.from({ length: 64 }, (_, index) => index)
+    const replies = [
+      // The body ends short, with no Content-Range to say so.
+      () => new Response(shard.slice(8, 10), { status: 206 }),
+      // The right length, from other bytes.
+      () =>
+        new Response(shard.slice(0, 4), {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-3/64' },
+        }),
+    ]
+
+    for (const reply of replies) {
+      const write = vi.fn(async () => {})
+      const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+        (input as Request).method === 'HEAD'
+          ? new Response(null, { headers: { 'Content-Length': '64' } })
+          : reply(),
+      ) as unknown as typeof fetch
+      const store = createZarrFetchStore('https://example.test/data/store.zarr/', {
+        fetcher,
+        rangeCache: { read: async () => null, write },
+      })
+
+      await store.getRange('/0/c/0/0', { suffixLength: 16 }).catch(() => undefined)
+      await expect(store.getRange('/0/c/0/0', { offset: 8, length: 4 })).rejects.toThrow(
+        /failed http request https:\/\/example\.test\/data\/store\.zarr\/0\/c\/0\/0, /,
+      )
+      expect(write).not.toHaveBeenCalled()
+    }
+  })
+
+  describe('a shard range two readers ask for together', () => {
+    const KEY = '/0/c/0/0'
+    const STORE_URL = 'https://example.test/data/store.zarr/'
+    const shard = Uint8Array.from({ length: 64 }, (_, index) => index)
+
+    // A host that answers the shard's HEAD and index read at once and holds
+    // the inner chunk's reply until `release` is called.
+    function heldHost(chunkStatus = 206) {
+      const gets: Request[] = []
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+        const request = input as Request
+
+        if (request.method === 'HEAD') {
+          return new Response(null, { headers: { 'Content-Length': '64' } })
+        }
+
+        gets.push(request)
+
+        if (request.headers.get('Range') === 'bytes=48-63') {
+          return new Response(shard.slice(48), {
+            status: 206,
+            headers: { 'Content-Length': '16' },
+          })
+        }
+
+        await held
+        return chunkStatus === 206
+          ? new Response(shard.slice(8, 12), {
+              status: 206,
+              headers: { 'Content-Length': '4' },
+            })
+          : new Response(null, { status: chunkStatus })
+      }) as unknown as typeof fetch
+      const records = new Map<string, ArrayBuffer>()
+      const rangeCache: PersistentByteRangeCache = {
+        read: async (key) => records.get(byteRangeCacheRecordId(key)) ?? null,
+        write: async (key, bytes) => {
+          records.set(byteRangeCacheRecordId(key), new Uint8Array(bytes).slice().buffer)
+        },
+      }
+
+      return { fetcher, gets, release, records, rangeCache }
+    }
+
+    async function openShard(host: ReturnType<typeof heldHost>) {
+      const store = createZarrFetchStore(STORE_URL, {
+        fetcher: host.fetcher,
+        rangeCache: host.rangeCache,
+      })
+
+      // The shard's HEAD and index, which give its version.
+      await store.getRange(KEY, { suffixLength: 16 })
+      host.gets.length = 0
+      return store
+    }
+
+    it('is read once, and each reader gets bytes of its own', async () => {
+      const host = heldHost()
+      const store = await openShard(host)
+      const first = store.getRange(KEY, { offset: 8, length: 4 })
+      const second = store.getRange(KEY, { offset: 8, length: 4 })
+
+      host.release()
+      const [one, two] = await Promise.all([first, second])
+
+      expect(host.gets.map((request) => request.headers.get('Range'))).toEqual([
+        'bytes=8-11',
+      ])
+      expect(Array.from(one ?? [])).toEqual([8, 9, 10, 11])
+      expect(Array.from(two ?? [])).toEqual([8, 9, 10, 11])
+      // zarrita's codecs change a chunk's bytes in place.
+      one?.fill(0)
+      expect(Array.from(two ?? [])).toEqual([8, 9, 10, 11])
+    })
+
+    it('is read from the cache by a reader that asks after it ended, not shared again', async () => {
+      const host = heldHost()
+      const store = await openShard(host)
+      const first = store.getRange(KEY, { offset: 8, length: 4 })
+
+      host.release()
+      await first
+      await vi.waitFor(() => expect(host.records.size).toBeGreaterThanOrEqual(2))
+      await store.getRange(KEY, { offset: 8, length: 4 })
+
+      expect(host.gets).toHaveLength(1)
+    })
+
+    it('goes on for a reader when the other one aborts, and stops when both have', async () => {
+      const host = heldHost()
+      const store = await openShard(host)
+      const first = new AbortController()
+      const second = new AbortController()
+      const kept = store.getRange(KEY, { offset: 8, length: 4 }, { signal: first.signal })
+      const dropped = store.getRange(
+        KEY,
+        { offset: 8, length: 4 },
+        { signal: second.signal },
+      )
+      const droppedFailure = dropped.catch((error: unknown) => error)
+
+      second.abort()
+      await expect(droppedFailure).resolves.toMatchObject({ name: 'AbortError' })
+      host.release()
+      expect(Array.from((await kept) ?? [])).toEqual([8, 9, 10, 11])
+      expect(host.gets).toHaveLength(1)
+
+      const all = heldHost()
+      const other = await openShard(all)
+      const a = new AbortController()
+      const b = new AbortController()
+      const readers = [
+        other.getRange(KEY, { offset: 8, length: 4 }, { signal: a.signal }),
+        other.getRange(KEY, { offset: 8, length: 4 }, { signal: b.signal }),
+      ].map((read) => read.catch((error: unknown) => error))
+
+      a.abort()
+      b.abort()
+      await expect(Promise.all(readers)).resolves.toMatchObject([
+        { name: 'AbortError' },
+        { name: 'AbortError' },
+      ])
+      expect(all.gets).toHaveLength(1)
+      expect(all.gets[0]?.signal.aborted).toBe(true)
+    })
+
+    it('gives every reader the status of a reply that was not the range', async () => {
+      const host = heldHost(404)
+      const store = await openShard(host)
+      const first = store.getRange(KEY, { offset: 8, length: 4 })
+      const second = store.getRange(KEY, { offset: 8, length: 4 })
+
+      host.release()
+
+      await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
+      expect(host.gets).toHaveLength(1)
+    })
+
+    it('is shared by readers of a store with no range cache too', async () => {
+      const host = heldHost()
+      const store = createZarrFetchStore(STORE_URL, { fetcher: host.fetcher })
+      const first = store.getRange(KEY, { offset: 8, length: 4 })
+      const second = store.getRange(KEY, { offset: 8, length: 4 })
+
+      host.release()
+      const [one, two] = await Promise.all([first, second])
+
+      expect(host.gets.map((request) => request.headers.get('Range'))).toEqual([
+        'bytes=8-11',
+      ])
+      expect(Array.from(one ?? [])).toEqual([8, 9, 10, 11])
+      expect(Array.from(two ?? [])).toEqual([8, 9, 10, 11])
+
+      // Once it has ended a read is not shared: a later reader asks again.
+      const later = await store.getRange(KEY, { offset: 8, length: 4 })
+
+      expect(Array.from(later ?? [])).toEqual([8, 9, 10, 11])
+      expect(host.gets).toHaveLength(2)
+    })
+
+    it('is read separately for another range of the shard', async () => {
+      const host = heldHost()
+      const store = await openShard(host)
+      const first = store.getRange(KEY, { offset: 8, length: 4 })
+      const second = store.getRange(KEY, { offset: 0, length: 8 })
+
+      host.release()
+      await Promise.allSettled([first, second])
+
+      expect(host.gets.map((request) => request.headers.get('Range')).sort()).toEqual([
+        'bytes=0-7',
+        'bytes=8-11',
+      ])
+    })
   })
 
   it('passes a range reply that is not 206 through, and caches no range without a HEAD', async () => {

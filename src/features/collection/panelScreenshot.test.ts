@@ -71,6 +71,28 @@ describe('panels in a screenshot', () => {
     expect(snapshot.overlays).toMatchObject({ axes: null, legend: [], selections: [] })
   })
 
+  it('draws a flat image at the opacity the panel does', () => {
+    const flat = {
+      url: 'https://example.test/t.png',
+      scaleFactor: 1,
+      micrometersPerPixel: 1,
+    }
+    const image = (opacity?: number) =>
+      panelScreenshotSnapshot(
+        input({
+          image: {
+            loader: null,
+            channels: [],
+            flatImage: flat,
+            ...(opacity === undefined ? {} : { opacity }),
+          },
+        }),
+      ).image.opacity
+
+    expect(image(0.4)).toBe(0.4)
+    expect(image()).toBe(1)
+  })
+
   it('has no scale bar where its unit is not known', () => {
     const snapshot = panelScreenshotSnapshot(input({ units: null }))
 

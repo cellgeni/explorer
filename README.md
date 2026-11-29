@@ -79,6 +79,15 @@ npm run test:e2e -- --grep @smoke
 tests: they load hosted datasets and every example in `examples/`, so they
 need the network and take much longer.
 
+The tests tagged `@cross-browser`, the essential reading, navigation,
+selection and link flows, also run in Firefox and WebKit. Install those
+browsers to run them, or pass `--project chromium` to leave them out:
+
+```sh
+npx playwright install firefox webkit
+npm run test:e2e -- --project firefox --project webkit
+```
+
 One smoke test runs the axe accessibility rules (WCAG 2.2 A and AA) on the
 layer sections, the info drawer, the dataset menu, Help, Settings and the
 Embedding panel, empty and with a fixture loaded. Known violations are

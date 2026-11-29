@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../../data/coords'
+import { forgetAccessUrls } from '../../utils/urlCredentials'
 import { readShareableStateFromLocation } from './appShellModel'
 import { useShareableUrlHash } from './useShareableUrlHash'
 
@@ -128,6 +129,56 @@ describe('useShareableUrlHash', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    forgetAccessUrls()
+  })
+
+  it('keeps a signed address out of the address bar and history, and reads it back (S1)', () => {
+    const signed = 'https://bucket.example.invalid/run.h5ad?X-Amz-Signature=fake-sig'
+    const onHistoryDatasetChange = vi.fn()
+    const latest: { shareUrl?: () => string } = {}
+    render(
+      <ShareableUrlHashProbe
+        datasetUrl={signed}
+        onHistoryDatasetChange={onHistoryDatasetChange}
+        onShareUrl={(next) => {
+          latest.shareUrl = next
+        }}
+      />,
+    )
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.href).not.toContain('fake-sig')
+    expect(latest.shareUrl?.()).not.toContain('fake-sig')
+    expect(window.location.hash).toContain(
+      `dataset=${encodeURIComponent('https://bucket.example.invalid/run.h5ad')}`,
+    )
+    // A reload or Back to this entry reads the dataset with its signature,
+    // and is not taken for another dataset.
+    expect(readShareableStateFromLocation().datasetUrl).toBe(signed)
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(onHistoryDatasetChange).not.toHaveBeenCalled()
+  })
+
+  it('copies an opening link without its credentials', () => {
+    const link = `#xv=2&dataset=${encodeURIComponent('https://example.invalid/a.h5ad?sig=fake-sig')}`
+    window.history.replaceState(null, '', `/${link}`)
+    const latest: { shareUrl?: () => string } = {}
+    render(
+      <ShareableUrlHashProbe
+        linkOpening
+        onShareUrl={(next) => {
+          latest.shareUrl = next
+        }}
+      />,
+    )
+
+    expect(latest.shareUrl?.()).toBe(
+      `${window.location.origin}/#xv=2&dataset=${encodeURIComponent('https://example.invalid/a.h5ad')}`,
+    )
   })
 
   it('debounces shareable control state into the location hash', () => {

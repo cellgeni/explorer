@@ -171,3 +171,36 @@ keeps them: within a moment in Python code, `time.sleep` and NumPy calls,
 and as soon as the app answers when Python is waiting on it (a gene read,
 say). Code that does not return to Python for 1.5 s, such as one very long
 NumPy call, gets a new Python instead.
+
+## Trust and Saved Data
+
+**Code runs only when you run it.** Opening a link, a dataset, a manifest or a
+collection never runs Python: the console starts Python when its window opens,
+which loads the runtime and NumPy but no input, and an input runs only when you
+press `Enter` or `Run`. Code from a file is put in the input first, and data from
+a dataset (class names, gene names, values) reaches Python as values, never as
+code.
+
+**What you run is trusted code, and the console is not a sandbox.** Your code
+runs in a Web Worker on the same origin as the app. It can read the cells,
+columns and genes of the open dataset through the `explorer` module (not the
+dataset's address), and it can make network requests (`pyodide.http.pyfetch` or
+`js.fetch`) to any address the browser allows, as the app does for datasets. It
+can also use what the origin keeps for workers, such as IndexedDB, where the
+app caches file ranges. A worker has no `localStorage` or `sessionStorage`, so
+the saved settings and the signed addresses a tab remembers are out of its
+reach, and the app answers only the requests its Python protocol defines. None
+of this makes it safe to run code from a source you do not trust: run code you
+wrote or have read, as you would in a Python terminal. Memory and time are not
+limited beyond the browser's, and `Stop` ends a run that does not return.
+
+**Saved data.** The console keeps the last 200 inputs in this browser (the `Up`
+and `Down` keys walk them), and the height you drag the input to. Settings has
+two controls for them:
+
+- **Keep Python history** is on by default. Turning it off deletes the saved
+  inputs and keeps none; `Up` and `Down` still walk the inputs of the current
+  page.
+- **Clear Saved Data** deletes them with the rest of what the app saved here, such
+  as recent datasets and the cached file ranges. It asks first, and leaves other
+  sites' data alone.

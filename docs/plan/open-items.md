@@ -70,15 +70,18 @@ Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run (202
       clears the card, the legend and the minimap at once: `ShellLayout`
       raises a toast clear of the legend and the minimap only. Found
       2026-11-12. Partly done: under 860 px toasts rise above a docked card's
-      sheet (#408, 2026-11-24).
+      sheet (#408, 2026-11-24); from 2026-11-28, where a toast is raised over
+      the canvas the card stack stops above it (it scrolls, down to 240 px),
+      by a unit test only, not checked in a browser.
 
 Decided after the
 [code review](phases/feature-fix-pass.md#code-review-2026-11-19-to-2026-11-24)
 (2026-11-24):
 
-- [ ] A Settings switch that turns the single-key shortcuts off (the tool
+- [x] A Settings switch that turns the single-key shortcuts off (the tool
       letters, `F`, `\` and `?`), on by default and remembered in the
-      browser. They work anywhere but in a text field and cannot be turned
+      browser (2026-11-28: Settings › `Single-key shortcuts`, kept through
+      `Clear Saved Data`). They work anywhere but in a text field and cannot be turned
       off, remapped or limited to the focused view, as WCAG 2.1.4 asks; 10x
       Explorer's shortcuts work the same way. The review left this as a lead for a
       decision.
@@ -98,11 +101,11 @@ Added 2026-11-26:
 
 Features:
 
-- [ ] `t` selection for OME-Zarr, and a `Z plane` control for custom image
-      layers (OME-TIFF and OME-Zarr dataset images have one). The 3D view
-      does not show OME-TIFF z-stacks or custom layers, nor cells and
-      transcripts in 3D, does not know the GPU's real 3D texture limit, and
-      is not kept in the link (see
+- [ ] A `Z plane` control for custom image layers (OME-TIFF and OME-Zarr
+      dataset images have one, and OME-Zarr a `Time point` control since
+      Phase 28 M1, 2026-11-25). The 3D view does not show OME-TIFF z-stacks
+      or custom layers, nor cells and transcripts in 3D, does not know the
+      GPU's real 3D texture limit, and is not kept in the link (see
       [Phase 9](phases/09-ome-zarr.md)). Time points, Play and labels that
       follow the image's plane are in [Phase 28](phases/28-time-points.md)
       (PR 431, 2026-11-25). Its M4 has not been implemented: the screenshot
@@ -110,17 +113,23 @@ Features:
       SpatialData `t` fixture, end-to-end, axe and nightly live tests
       ([M4 Status](phases/28-time-points.md#m4-status-2026-11-25)). Only the
       3D view at a time point and two gallery examples were built.
-- [ ] H5AD: `/layers/*` and `/raw/X`, and richer schema diagnostics. Only
-      `/X` is read. Worker-backed lazy Range reads are done (2026-11-17): a
-      plain `.h5ad` over 64 MiB is read by range in the H5 worker, walking
-      only the groups the viewer reads, and one over 300 MiB opens without a
-      companion, which is read only when the file cannot be read by range
-      ([Phase 7](phases/07-h5ad.md#range-reads-2026-11-17)).
+- [ ] H5AD: `/layers/*` and `/raw/X` as a source for the main view's gene
+      colours, Plots and previews, and richer schema diagnostics. Only the
+      Python console reads them, with `cells.gene(…, layer=…)` (Phase 29);
+      everything else reads `/X`. Worker-backed lazy Range reads are done
+      (2026-11-17): a plain `.h5ad` over 64 MiB is read by range in the H5
+      worker, walking only the groups the viewer reads, and one over 300 MiB
+      opens without a companion, which is read only when the file cannot be
+      read by range ([Phase 7](phases/07-h5ad.md#range-reads-2026-11-17)).
       Diagnostics check that the file answers Range requests (a warning, not
       a failure, for a file of up to 300 MiB, which is downloaded whole; #370,
       2026-11-23), or, for an Icechunk repository or an AnnData Zarr store,
       read the first `/X` chunk; they do not check that the walk stays small.
-      Collection previews still refuse a plain `.h5ad` over 64 MiB.
+      Since 2026-11-28 a collection preview reads a plain `.h5ad` over 64 MiB
+      by range too, with its `/X` sliced per request, and draws its cells,
+      classes and tracks; its gene colours are read only where one read of
+      the genes is within the Plots panel's budget
+      ([Phase 20](phases/20-dataset-collections.md#large-h5ad-previews-2026-11-28)).
 - [ ] AnnData Zarr: zipped stores, stores written before anndata 0.8 (no
       root `encoding-type`) at a URL that does not end in `.zarr`, and an
       abort signal for `matrix()` (see
@@ -157,22 +166,22 @@ Features:
       in links, an embedding beside the view, `labels` without an `image`,
       and the transformations of an image group inside a SpatialData store.
       Side-by-side panels show cells, their image and cell boundaries only
-      (no nucleus boundaries, transcripts or tools; outlines at the first z
-      plane), and Visium HD and image-only datasets cannot be panels (see
+      (no nucleus boundaries, transcripts or tools, and no control for a z
+      plane, time point or position, none of them in the link); a Visium HD
+      or image-only section shows its image alone, with no cells (see
       [Phase 20](phases/20-dataset-collections.md#known-gaps) and
       [Phase 30](phases/30-compare-panels.md)).
 - [ ] 3D section stack: cells only (no section images, boundaries or
       transcripts), placed by depth only (no per-section transform or
       SpatialData transformations), not measured on large stacks, no section
-      range or click to open, camera not in the link, every cell drawn 10 µm
-      across, and no E2E test of what it draws, since smoke tests open the
-      stack, the 3D cell view and a table split into sections only to check
-      WebGL contexts and axe (see
+      range or click to open, camera not in the link, and no E2E test of what
+      it draws, since smoke tests open the stack, the 3D cell view and a
+      table split into sections only to check WebGL contexts and axe (see
       [Phase 24](phases/24-section-stack.md#known-gaps)). The 3D view of one
       dataset's cells takes z only from a third obsm `spatial` column (see the
       [follow-up](phases/24-section-stack.md#follow-up-2026-11-20-cells-placed-in-3d-in-one-dataset)).
-      A table's sections split by one obs column, and not a Visium table's
-      (see [Sections Of One Table](phases/24-section-stack.md#follow-up-2026-11-20-sections-of-one-table)).
+      A table's sections split by one obs column, or a Visium table's by its
+      library (see [Sections Of One Table](phases/24-section-stack.md#follow-up-2026-11-20-sections-of-one-table)).
 - [ ] Imported segmentations: outlines take no part in ROI selections, the
       Selection card or Cell Query, so there is no table to count or export;
       GeoJSON class names and colours (QuPath's `classification`) are not
@@ -323,12 +332,12 @@ Dependencies (the `h5wasm` preload, the unused `deck.gl` package and the
 dev tool advisories are closed; see
 [Optimization Pass](phases/optimization-pass.md#closed-open-items)):
 
-- [ ] hyparquet stays at 1.26.0 for `patches/hyparquet+1.26.0.patch` while
-      1.33.2 is out (2026-11-24); `hyparquet-compressors` 1.1.1 and `zarrita`
-      0.7.3 carry patches too since 2026-11-21 (#284, #274). There is no
-      Dependabot, so updates are made by hand.
-      Since 2026-11-16 `audit.yml` flags advisories; the dev tools' 21 (8
-      high) had built up unseen before then.
+- [ ] `hyparquet` 1.33.2 and `zarrita` 0.7.6 carry patches
+      (`patches/`, checked 2026-11-28: each adds a bound or skips an empty
+      read), so each update means porting them. There is no Dependabot, so
+      updates are made by hand. Since 2026-11-16 `audit.yml` flags
+      advisories (high and above fail it again since 2026-11-28); the dev
+      tools' 21 (8 high) had built up unseen before then.
 
 Correctness and robustness:
 
@@ -365,6 +374,54 @@ Code structure:
       passed through `App.tsx` as the dataset form's submit handler).
       Turning on `no-floating-promises` and `no-misused-promises` would keep
       it that way.
+
+## Found By The 2026-11-28 Review
+
+The [review and hardening pass](phases/review-hardening-pass.md#remaining)
+at `e79cfade` fixed most of what it found; these stay open.
+
+- [ ] The Nucleus boundaries checkbox shows for Xenium, Atera and Visium HD
+      whatever the data holds, and an absent source draws nothing with no
+      notice (C4). A field on the control state, kept through Visium HD's
+      bin and level changes, would hide it or say why.
+- [ ] CI token scopes (V12): `release.yml` gives `contents: write` to the
+      whole job, `npm ci` and the tests included; `pages.yml` gives
+      `pages: write` and `id-token: write` to the build job. Split the
+      upload into its own job, move the Pages scopes to `deploy` (check
+      whether `configure-pages` needs `pages: read`), and pin third-party
+      actions such as `astral-sh/setup-uv` by commit. Not changed blind: a
+      workflow that cannot run here could break the deploy.
+- [ ] A Content Security Policy is documented for self-hosting
+      ([deploy-to-s3.md](../deploy-to-s3.md)) but not enforced: Pages sends
+      no headers, and a `<meta>` policy has not been tried with the DuckDB
+      and Pyodide workers (S6, V11).
+- [ ] The app shares `cellgeni.github.io` with every cellgeni project page,
+      which can read its storage (S8). Its own origin (a custom domain)
+      would end that; signed addresses are already kept out of persistent
+      storage.
+- [ ] Xenium's ROI warm-up reads `cells.parquet` a second time through
+      DuckDB, 46 serial requests and 45 MB after the overview worker read
+      it, before its gene sample starts (R4 lead 1). Selecting the cells in
+      view from the overview points would remove the reads if it gives the
+      same cells in the same order.
+- [ ] One avoidable round each: H5AD's two HEADs (detection, then the size
+      check), Visium HD's `tissue_positions.parquet` HEAD after detection's
+      (R4 leads 3 and 5).
+- [ ] EBI answers HEAD for the BIA S-BIAD3559 100 GB zipped OME-Zarr with
+      `Content-Length: 4096` and another ETag, where a ranged GET shows its
+      68.5 GB, so the zip reader, which takes the size from HEAD, would
+      call it "not a zip" (V13). Its size could come from a ranged read's
+      `Content-Range` total when HEAD's is smaller than the directory it
+      must hold.
+- [ ] Without WebGL 2 the view is blank with no word why (V14): Firefox
+      blocks WebGL 2 on a machine with no GPU, and the main Deck in
+      `ViewerCore.tsx` has no `onError`, so "Failed to create WebGL context"
+      reaches only the console. The screenshot already says so in its
+      dialog.
+- [ ] Firefox crashes in WebGL on macOS in 9 of the 34 smoke tests (also
+      with software WebGL). On CI's Linux runner it does not crash; CI's
+      cross-browser job stays not required until it has passed there for a
+      while.
 
 ## Not Pursued
 

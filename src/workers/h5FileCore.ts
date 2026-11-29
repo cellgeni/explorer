@@ -35,6 +35,8 @@ import {
   type H5TreeNode,
 } from './h5FileMessages'
 import { fetchWithRetry } from '../data/fetchRetry'
+import { fetchHead } from '../data/hostResponses'
+import { H5AD_MAX_FILE_BYTES } from '../datasets/h5adFormat'
 import { CsrRowSums, sumCsrRows, type CsrArrays } from '../data/csrRowSums'
 import { geneValuesFromCsr } from '../data/geneValues'
 import { isNumericTypedArray, type NumericTypedArray } from '../data/numericArray'
@@ -69,6 +71,32 @@ export interface H5FileHandlerOptions {
 // again for each request, as the per-request workers before did, rather than
 // kept for the session; the Xenium demo's 1.4 million are kept.
 const MAX_KEPT_MATRIX_BARCODES = 2_000_000
+
+// The most a file may be when it is downloaded whole into the worker: because
+// its host ignores Range requests or hides its size, or because there is no
+// synchronous range read here. The H5AD whole-file limit
+// (src/datasets/h5adFormat.ts), so that a file refused from a plain download
+// is refused here too. It bounds a download of unknown size, whatever the file
+// is: the Xenium matrix, feature_slice.h5, an H5AD, or a file opened with
+// Browse File.
+export const H5_WHOLE_FILE_MAX_BYTES = H5AD_MAX_FILE_BYTES
+
+// Thrown when a file that cannot be read by range would have to be downloaded
+// whole, and is over H5_WHOLE_FILE_MAX_BYTES. `label` is the file's own name
+// for the reader (`cell_feature_matrix.h5`, `H5AD file`, the address Browse
+// File was given), and `why` the host's part in it.
+export class H5WholeFileTooLargeError extends Error {
+  constructor(label: string, why: string, byteLength: number | undefined) {
+    super(
+      `${label} cannot be read in parts: ${why}. It would have to be downloaded whole, and ${
+        byteLength === undefined
+          ? 'it is larger than'
+          : `at ${formatMebibytes(byteLength)} it is over`
+      } the ${formatMebibytes(H5_WHOLE_FILE_MAX_BYTES)} limit for that. Host it where range requests are answered and its size is readable.`,
+    )
+    this.name = 'H5WholeFileTooLargeError'
+  }
+}
 
 interface OpenH5File {
   readonly h5wasm: H5wasm
@@ -452,7 +480,9 @@ async function openSource(
       throw rangeUnsupportedError(`${source.label} cannot be read by range here.`)
     }
 
-    return openH5File(await fetchWholeFile(source))
+    return openH5File(
+      await fetchWholeFile(source, 'range requests are not available for this read'),
+    )
   }
 
   return openUrlByRange(source, options.createRangeRead)
@@ -464,14 +494,81 @@ function rangeUnsupportedError(message: string): Error {
   return error
 }
 
-async function fetchWholeFile(source: UrlSource): Promise<Uint8Array> {
+// Downloads the file whole, up to H5_WHOLE_FILE_MAX_BYTES. `why` says why it
+// cannot be read by range, for the error that refuses a larger one.
+async function fetchWholeFile(source: UrlSource, why: string): Promise<Uint8Array> {
   const response = await fetchWithRetry(source.url)
 
   if (!response.ok) {
     throw new Error(`${source.label} returned HTTP ${response.status}.`)
   }
 
-  return new Uint8Array(await response.arrayBuffer())
+  return readWholeBody(source, response, why)
+}
+
+// The body of a reply that is the whole file, read through a count so that a
+// file over the limit stops being downloaded when it passes it, or at once
+// when its Content-Length (which may count a compressed body, and so is only
+// ever a lower bound) says it will.
+async function readWholeBody(
+  source: UrlSource,
+  response: Response,
+  why: string,
+): Promise<Uint8Array> {
+  const header = response.headers.get('content-length')
+  const declared = header === null ? Number.NaN : Number(header)
+  // Cancels through the reader once the body is locked to one.
+  const tooLarge = async (
+    byteLength: number | undefined,
+    reader?: ReadableStreamDefaultReader<Uint8Array>,
+  ): Promise<never> => {
+    await (reader ?? response.body)?.cancel().catch(() => undefined)
+    throw new H5WholeFileTooLargeError(source.label, why, byteLength)
+  }
+
+  if (Number.isFinite(declared) && declared > H5_WHOLE_FILE_MAX_BYTES) {
+    return tooLarge(declared)
+  }
+
+  if (response.body === null) {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+
+    return bytes.byteLength > H5_WHOLE_FILE_MAX_BYTES ? tooLarge(bytes.byteLength) : bytes
+  }
+
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let received = 0
+
+  for (;;) {
+    const { done, value } = await reader.read()
+
+    if (done) {
+      break
+    }
+
+    received += value.byteLength
+
+    if (received > H5_WHOLE_FILE_MAX_BYTES) {
+      return tooLarge(Number.isFinite(declared) ? declared : undefined, reader)
+    }
+
+    chunks.push(value)
+  }
+
+  const bytes = new Uint8Array(received)
+  let offset = 0
+
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  return bytes
+}
+
+function formatMebibytes(byteLength: number): string {
+  return `${Math.round(byteLength / (1024 * 1024)).toLocaleString()} MiB`
 }
 
 // The first request reads the start of the file, where HDF5 keeps its
@@ -497,7 +594,13 @@ async function openUrlByRange(
       )
     }
 
-    return openH5File(new Uint8Array(await response.arrayBuffer()))
+    return openH5File(
+      await readWholeBody(
+        source,
+        response,
+        `the host did not answer range requests (HTTP ${response.status})`,
+      ),
+    )
   }
 
   const head = new Uint8Array(await response.arrayBuffer())
@@ -511,7 +614,7 @@ async function openUrlByRange(
       throw rangeUnsupportedError(`${source.label} did not give its size.`)
     }
 
-    return openH5File(await fetchWholeFile(source))
+    return openH5File(await fetchWholeFile(source, 'the host did not give its size'))
   }
 
   if (head.byteLength >= size) {
@@ -534,10 +637,12 @@ async function openUrlByRange(
   return openFileSystemEntry(h5wasm, fs, fileName, range)
 }
 
-// Content-Length is readable under CORS where Content-Range often is not.
+// Content-Length is readable under CORS where Content-Range often is not. A
+// host that refuses HEAD to scripts is asked for the first byte instead
+// (fetchHead).
 async function headContentLength(url: string): Promise<number | null> {
   try {
-    const response = await fetch(url, { method: 'HEAD' })
+    const response = await fetchHead((input, init) => fetch(input, init), url)
     const size = Number(response.headers.get('content-length') ?? Number.NaN)
 
     return response.ok && Number.isSafeInteger(size) && size > 0 ? size : null

@@ -317,6 +317,66 @@ describe('zip folders', () => {
     )
   })
 
+  describe("when the zip's replies are not the ranges asked for", () => {
+    // Registers the zip with a host that answers every range with `reply`.
+    async function register(
+      reply: (bytes: Uint8Array<ArrayBuffer>, start: number, end: number) => Response,
+    ) {
+      const zip = archive(false)
+      const directory = await readZipDirectory(ZIP, {
+        fetcher: byteRangeFetcher(new Map([[ZIP, zip]])),
+      })
+      const host = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const match = /^bytes=(\d+)-(\d+)$/.exec(
+          new Headers(init?.headers).get('Range') ?? '',
+        )
+        const start = Number(match?.[1])
+        const end = Math.min(Number(match?.[2]), zip.length - 1)
+
+        return reply(Uint8Array.from(zip.slice(start, end + 1)), start, end)
+      }) as typeof fetch
+
+      registerZipFolder({ url: ZIP, root: 'outs/', directory }, host)
+    }
+
+    const read = (path: string, range: string) =>
+      withZipFolders(vi.fn())(`${ZIP}/${path}`, { headers: { Range: range } })
+
+    it('fails the body of a range that ends short, rather than ending it', async () => {
+      // The 30-byte local header read is whole; the data's is cut short.
+      await register(
+        (bytes) =>
+          new Response(bytes.length === 100 ? bytes.slice(0, 97) : bytes, {
+            status: 206,
+          }),
+      )
+
+      const response = await read('morphology 2d/image.tif', 'bytes=0-99')
+
+      await expect(response.arrayBuffer()).rejects.toThrow()
+    })
+
+    it('refuses a Content-Range that names other bytes before reading the body', async () => {
+      await register(
+        (bytes) =>
+          new Response(bytes, {
+            status: 206,
+            headers: { 'Content-Range': 'bytes 0-1/1' },
+          }),
+      )
+
+      await expect(read('morphology 2d/image.tif', 'bytes=0-99')).rejects.toThrow()
+    })
+
+    it('reads a range the host answers exactly', async () => {
+      await register((bytes) => new Response(bytes, { status: 206 }))
+
+      const response = await read('morphology 2d/image.tif', 'bytes=10-19')
+
+      expect(await bytes(response)).toEqual(image.slice(10, 20))
+    })
+  })
+
   it('finds the shallowest folder holding a file, ignoring macOS folders', () => {
     expect(
       zipFolderRoot(

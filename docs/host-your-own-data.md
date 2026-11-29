@@ -51,6 +51,31 @@ with that query after it: `…/run-1?token=abc` reads
 URL signs a single object, so it opens a single file (an `.h5ad`, an image or a
 zip), not a folder.
 
+## Shared Origins On github.io
+
+Browsers keep `localStorage`, `sessionStorage`, IndexedDB and cookies per
+origin, not per path. The hosted viewer at <https://cellgeni.github.io/explorer/>
+shares the origin `https://cellgeni.github.io` with every other project page
+under `cellgeni.github.io`. Any script on one of those pages can read what the
+viewer keeps there, and the viewer can read what they keep:
+
+- **What the viewer keeps.** Recent datasets (addresses with signatures and
+  passwords left out), the Python console's input history, display choices, the
+  IndexedDB cache of file ranges, and, in `sessionStorage` for the open tab, the
+  signed addresses it opened ([Access Credentials In
+  Addresses](./plan/decisions.md#412-access-credentials-in-addresses-review-2026-11-28)).
+- **What follows.** Do not open datasets with signed addresses, or store
+  anything else that is sensitive, from an origin that other pages share. A page
+  on the same origin can also open the viewer in a window and script it. For
+  private data, serve the viewer from an origin of its own: a custom domain for
+  GitHub Pages, or a bucket and CDN as in
+  [Deploy The React App To S3-Compatible Object Storage](./deploy-to-s3.md),
+  ideally with the [Content Security Policy](./deploy-to-s3.md#content-security-policy)
+  there.
+- **Clearing.** Settings > Clear Saved Data deletes the viewer's own keys and
+  cache, one by one. It never clears all of `localStorage`, so other pages'
+  data on the origin is left alone.
+
 ## Serve Data From Your Computer
 
 A small file server such as rclone or `npx http-server` can serve data from your

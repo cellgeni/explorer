@@ -1,3 +1,4 @@
+import { readRangeReply } from '../data/hostResponses'
 import {
   byteRangeFileVersion,
   fetchByteRangeWithCache,
@@ -62,7 +63,13 @@ export class ZarrRangeCache {
             throw new Error(`HTTP ${response.status} for a range of ${request.url}`)
           }
 
-          return new Uint8Array(await response.arrayBuffer())
+          // A 206 that is not the range asked for, or is cut short, is an
+          // error rather than bytes for zarrita, and is not cached.
+          return readRangeReply(response, {
+            url: request.url,
+            start: bounds.start,
+            end: bounds.end,
+          })
         },
       })
 

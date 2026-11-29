@@ -4,7 +4,8 @@ import { isFitKey, toolForShortcutKey } from './shortcuts'
 
 // Picks a tool from its letter anywhere on the page except while typing
 // (plan 15.2-B). Disabled tools ignore their key. F fits the
-// view (15.2-E).
+// view (15.2-E). Settings can turn both off (WCAG 2.1.4): the key tests in
+// shortcuts.ts then match nothing.
 export function useToolShortcuts(
   enabled: boolean,
   onSelectTool: (tool: ActiveTool) => void,

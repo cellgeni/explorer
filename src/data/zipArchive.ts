@@ -7,7 +7,12 @@
 // entries of up to a few hundred MB. A deflate stream cannot be read from the
 // middle, so an entry is always read whole.
 
-import { fetchHead } from './hostResponses'
+import {
+  checkRangeReply,
+  fetchHead,
+  RangeReplyError,
+  readRangeReply,
+} from './hostResponses'
 import { fetchWithRetry } from './fetchRetry'
 import { responseValidator } from './persistentByteRangeCache'
 
@@ -33,10 +38,27 @@ export interface ZipReadOptions {
   readonly signal?: AbortSignal
 }
 
+// What kind of fault an archive has, for the load error classifier
+// (loadErrorModel.ts): `too-large` is a directory or an entry over the size
+// this reader accepts, `damaged` is an archive whose directory says what cannot
+// be true of the file. Neither is set for the other errors, such as a host
+// that did not answer.
+export type ZipArchiveErrorKind = 'too-large' | 'damaged'
+
 export class ZipArchiveError extends Error {
-  constructor(url: string, message: string) {
-    super(`${zipName(url)}: ${message}`)
+  readonly kind: ZipArchiveErrorKind | undefined
+
+  constructor(
+    url: string,
+    message: string,
+    options: { readonly kind?: ZipArchiveErrorKind; readonly cause?: unknown } = {},
+  ) {
+    super(
+      `${zipName(url)}: ${message}`,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    )
     this.name = 'ZipArchiveError'
+    this.kind = options.kind
   }
 }
 
@@ -45,6 +67,8 @@ const EOCD_SIZE = 22
 const ZIP64_LOCATOR_SIGNATURE = 0x07064b50
 const ZIP64_LOCATOR_SIZE = 20
 const ZIP64_EOCD_SIGNATURE = 0x06064b50
+// The fixed part of the ZIP64 end record, which holds the counts and offsets.
+const ZIP64_EOCD_SIZE = 56
 const CENTRAL_HEADER_SIGNATURE = 0x02014b50
 const LOCAL_HEADER_SIGNATURE = 0x04034b50
 const LOCAL_HEADER_SIZE = 30
@@ -57,6 +81,33 @@ const LOCAL_EXTRA_ALLOWANCE = 1024
 
 export const ZIP_METHOD_STORED = 0
 export const ZIP_METHOD_DEFLATED = 8
+
+// The central directory is read whole, so its size is bounded before it is
+// requested. An entry takes 46 bytes plus its name and extra field, about 100
+// to 150 in practice. Measured 2026-11-28 from the end records of the
+// largest zipped stores known: a MERSCOPE `.vzg` lists a few hundred entries,
+// an Atera run folder zipped whole 23, the 460-plex SpatialData zip 1,739, a
+// STHELAR slide up to 65,496 (7.4 MiB), and the BioImage Archive S-BIAD3559
+// synthetic OME-Zarr zips 5,412 entries at 1 GB, 173,898 (18.9 MiB) at 35 GB
+// and 338,926 (37.1 MiB, 115 bytes each) at 69 GB, which doubles with each
+// doubling of the image. 256 MiB holds some 2,000,000 entries, and is small
+// enough that a damaged or hostile end record cannot make the reader download
+// a whole archive; the directory must also lie inside the file.
+export const ZIP_MAX_DIRECTORY_BYTES = 256 * 1024 * 1024
+// The most one entry may inflate to when `readZipEntry` is not given a limit,
+// checked before its output is allocated. MERSCOPE `.vzg` pyramids, the
+// largest entries read, are a few hundred MB; 1 GiB leaves several times that
+// of room and stays well inside what a tab or worker can allocate in one
+// array.
+export const ZIP_MAX_ENTRY_BYTES = 1024 * 1024 * 1024
+// A deflate stream cannot inflate to more than 1032 times its length (a
+// 258-byte match coded in two bits), plus a few bytes for its block headers.
+const DEFLATE_MAX_RATIO = 1032
+const DEFLATE_RATIO_SLACK_BYTES = 256
+const CENTRAL_HEADER_FIXED_BYTES = 46
+// General purpose flag bit 0: the entry is encrypted, so a stored entry's
+// compressed size also counts its encryption header.
+const ZIP_FLAG_ENCRYPTED = 0x1
 
 // Lists the archive's entries. Needs the size from HEAD, because hosts such
 // as EBI hide Content-Range from scripts.
@@ -115,19 +166,63 @@ export async function readZipDirectory(
 
   if (locator >= 0 && tailView.getUint32(locator, true) === ZIP64_LOCATOR_SIGNATURE) {
     const zip64Offset = readUint64(tailView, locator + 8)
+
+    if (zip64Offset + ZIP64_EOCD_SIZE > byteLength) {
+      throw new ZipArchiveError(url, 'has a damaged ZIP64 end of central directory.', {
+        kind: 'damaged',
+      })
+    }
+
     const record =
       zip64Offset >= tailStart
-        ? tail.subarray(zip64Offset - tailStart, zip64Offset - tailStart + 56)
-        : await readRange(url, zip64Offset, zip64Offset + 56, fetcher, options.signal)
+        ? tail.subarray(
+            zip64Offset - tailStart,
+            zip64Offset - tailStart + ZIP64_EOCD_SIZE,
+          )
+        : await readRange(
+            url,
+            zip64Offset,
+            zip64Offset + ZIP64_EOCD_SIZE,
+            fetcher,
+            options.signal,
+          )
     const recordView = view(record)
 
     if (recordView.getUint32(0, true) !== ZIP64_EOCD_SIGNATURE) {
-      throw new ZipArchiveError(url, 'has a damaged ZIP64 end of central directory.')
+      throw new ZipArchiveError(url, 'has a damaged ZIP64 end of central directory.', {
+        kind: 'damaged',
+      })
     }
 
     entryCount = readUint64(recordView, 32)
     directorySize = readUint64(recordView, 40)
     directoryOffset = readUint64(recordView, 48)
+  }
+
+  // The end record is read from the file, so its numbers are checked before
+  // they size a request.
+  if (directorySize > ZIP_MAX_DIRECTORY_BYTES) {
+    throw new ZipArchiveError(
+      url,
+      `has a central directory of ${directorySize.toLocaleString()} bytes, over the ${ZIP_MAX_DIRECTORY_BYTES.toLocaleString()} this reader accepts.`,
+      { kind: 'too-large' },
+    )
+  }
+
+  if (directoryOffset + directorySize > byteLength) {
+    throw new ZipArchiveError(
+      url,
+      'has a central directory that runs past the end of the file.',
+      { kind: 'damaged' },
+    )
+  }
+
+  if (entryCount * CENTRAL_HEADER_FIXED_BYTES > directorySize) {
+    throw new ZipArchiveError(
+      url,
+      `lists ${entryCount.toLocaleString()} entries in a central directory of only ${directorySize.toLocaleString()} bytes.`,
+      { kind: 'damaged' },
+    )
   }
 
   const directory =
@@ -150,14 +245,17 @@ export async function readZipDirectory(
     url,
     byteLength,
     ...(validator === undefined ? {} : { validator }),
-    entries: parseCentralDirectory(url, directory, entryCount),
+    entries: parseCentralDirectory(url, directory, entryCount, byteLength),
   }
 }
 
+// `byteLength` is the archive's size: an entry that starts or ends past it, or
+// whose sizes cannot go together, makes the directory damaged.
 export function parseCentralDirectory(
   url: string,
   directory: Uint8Array,
   entryCount: number,
+  byteLength: number,
 ): Map<string, ZipEntry> {
   const directoryView = view(directory)
   const decoder = new TextDecoder()
@@ -169,9 +267,12 @@ export function parseCentralDirectory(
       offset + 46 > directory.length ||
       directoryView.getUint32(offset, true) !== CENTRAL_HEADER_SIGNATURE
     ) {
-      throw new ZipArchiveError(url, `central directory entry ${index} is damaged.`)
+      throw new ZipArchiveError(url, `central directory entry ${index} is damaged.`, {
+        kind: 'damaged',
+      })
     }
 
+    const flags = directoryView.getUint16(offset + 8, true)
     const method = directoryView.getUint16(offset + 10, true)
     let compressedSize = directoryView.getUint32(offset + 20, true)
     let size = directoryView.getUint32(offset + 24, true)
@@ -215,6 +316,13 @@ export function parseCentralDirectory(
     }
 
     if (!name.endsWith('/')) {
+      assertEntryWithinArchive(
+        url,
+        { name, method, compressedSize, size, localHeaderOffset },
+        nameLength,
+        flags,
+        byteLength,
+      )
       entries.set(name, { name, method, compressedSize, size, localHeaderOffset })
     }
 
@@ -224,7 +332,53 @@ export function parseCentralDirectory(
   return entries
 }
 
+// Throws when what the directory says about an entry cannot be true of the
+// archive, so that nothing is requested or allocated from it.
+function assertEntryWithinArchive(
+  url: string,
+  entry: ZipEntry,
+  nameLength: number,
+  flags: number,
+  byteLength: number,
+): void {
+  const { name, method, compressedSize, size, localHeaderOffset } = entry
+
+  if (localHeaderOffset + LOCAL_HEADER_SIZE + nameLength + compressedSize > byteLength) {
+    throw new ZipArchiveError(
+      url,
+      `${name} ends past the end of the file, so the archive is damaged or cut short.`,
+      { kind: 'damaged' },
+    )
+  }
+
+  if (
+    method === ZIP_METHOD_STORED &&
+    (flags & ZIP_FLAG_ENCRYPTED) === 0 &&
+    size !== compressedSize
+  ) {
+    throw new ZipArchiveError(
+      url,
+      `${name} is stored but its size (${size.toLocaleString()}) differs from its compressed size (${compressedSize.toLocaleString()}).`,
+      { kind: 'damaged' },
+    )
+  }
+
+  if (
+    method === ZIP_METHOD_DEFLATED &&
+    size > DEFLATE_MAX_RATIO * compressedSize + DEFLATE_RATIO_SLACK_BYTES
+  ) {
+    throw new ZipArchiveError(
+      url,
+      `${name} is ${size.toLocaleString()} bytes from ${compressedSize.toLocaleString()} deflated, more than deflate can produce.`,
+      { kind: 'damaged' },
+    )
+  }
+}
+
 export interface ReadZipEntryOptions extends ZipReadOptions {
+  // The most the entry may inflate to, checked before its output is
+  // allocated. ZIP_MAX_ENTRY_BYTES when not given.
+  readonly maxBytes?: number
   // Compressed bytes received so far, and the entry's compressed size.
   readonly onProgress?: (received: number, total: number) => void
 }
@@ -246,6 +400,16 @@ export async function readZipEntry(
     throw new ZipArchiveError(url, 'this browser cannot inflate zip entries.')
   }
 
+  const maxBytes = options.maxBytes ?? ZIP_MAX_ENTRY_BYTES
+
+  if (entry.size > maxBytes) {
+    throw new ZipArchiveError(
+      url,
+      `${entry.name} is ${entry.size.toLocaleString()} bytes, over the ${maxBytes.toLocaleString()} this read allows.`,
+      { kind: 'too-large' },
+    )
+  }
+
   const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
   const requestRange = async (
     start: number,
@@ -261,17 +425,16 @@ export async function readZipEntry(
       { fetcher },
     )
 
-    if (response.status !== 206 || response.body === null) {
-      await response.body?.cancel()
-      throw new ZipArchiveError(
-        url,
-        response.ok
-          ? 'the host does not answer byte-range requests.'
-          : `${entry.name} returned HTTP ${response.status}.`,
-      )
+    // Only the headers are checked: the range reaches past the entry's data,
+    // and past the end of a small archive, so its body is read as far as the
+    // entry needs and then cancelled.
+    try {
+      return (
+        await checkRangeReply(response, { url, start, end: stop, mayEndEarly: true })
+      ).body
+    } catch (error) {
+      throw zipRangeError(url, error)
     }
-
-    return response.body
   }
   const end =
     entry.localHeaderOffset +
@@ -443,23 +606,19 @@ async function readRange(
     { fetcher },
   )
 
-  if (response.status !== 206) {
-    await response.body?.cancel()
-    throw new ZipArchiveError(
-      url,
-      response.ok
-        ? 'the host does not answer byte-range requests.'
-        : `bytes ${start}-${end - 1} returned HTTP ${response.status}.`,
-    )
+  try {
+    return await readRangeReply(response, { url, start, end })
+  } catch (error) {
+    throw zipRangeError(url, error)
   }
+}
 
-  const bytes = new Uint8Array(await response.arrayBuffer())
-
-  if (bytes.length !== end - start) {
-    throw new ZipArchiveError(url, `bytes ${start}-${end - 1} came back short.`)
-  }
-
-  return bytes
+// A reply that is not the range asked for is the archive's error, whatever
+// the cause: a host without ranges, an error status, or a cut-short body.
+function zipRangeError(url: string, error: unknown): unknown {
+  return error instanceof RangeReplyError
+    ? new ZipArchiveError(url, error.message, { cause: error })
+    : error
 }
 
 function readUint64(data: DataView, offset: number): number {

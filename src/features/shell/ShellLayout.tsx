@@ -495,11 +495,15 @@ export function ShellLayout({
 // A toast is at least 280 px wide, with 12 px clear on each side (shell.css).
 const TOAST_MIN_WIDTH = 280
 const TOAST_MARGIN = 12
+// The card stack is 12 px below the canvas's top (shell.css), and at least
+// this tall, scrolling where it outgrows the room (shell.css max-height).
+const CARD_STACK_MIN_HEIGHT = 240
 
 // The cards stop above the legend and loading list at the bottom left, so a
 // tall card never covers them; the card stack scrolls instead. Toasts centre
 // between that stack and the minimap at the bottom right (15.5-E), or rise
-// above both where the gap is too narrow for a toast. Under 860 px an open
+// above both where the gap is too narrow for a toast, and the card stack then
+// stops above them rather than run under a toast. Under 860 px an open
 // card docks at the bottom as a sheet, and the zoom buttons, scale bar and
 // legend rise above it. The sizes go to CSS as custom properties on the
 // canvas, without a render.
@@ -543,17 +547,42 @@ function useCanvasCornerSizes(
         !narrow &&
         bounds.width - leftWidth - rightWidth < TOAST_MIN_WIDTH + 2 * TOAST_MARGIN
       canvas.toggleAttribute('data-toast-raised', raised)
+      // Where the raised toasts' top edge is above the canvas's bottom, when
+      // there are toasts; the cards stop under it (below).
+      let toastsTop: number | null = null
       if (raised) {
         const clear =
           Math.max(
             left === undefined ? 0 : bounds.bottom - left.top,
             right === undefined ? 0 : bounds.bottom - right.top,
           ) + TOAST_MARGIN
-        const highest =
-          bounds.height - (toasts?.getBoundingClientRect().height ?? 0) - TOAST_MARGIN
-        canvas.style.setProperty('--toast-bottom', pixels(Math.min(clear, highest)))
+        const toastHeight = toasts?.getBoundingClientRect().height ?? 0
+        const highest = bounds.height - toastHeight - TOAST_MARGIN
+        const toastBottom = Math.min(clear, highest)
+        canvas.style.setProperty('--toast-bottom', pixels(toastBottom))
+        if (toastHeight > 0) toastsTop = Math.max(16, toastBottom) + toastHeight
       } else {
         canvas.style.removeProperty('--toast-bottom')
+      }
+
+      // A toast raised over the canvas would cover an open card: at 1024 px
+      // with the layer panel open the canvas is 664 px wide and the cards
+      // 360 px, so no place clears them, the legend and the minimap at once.
+      // The cards, which scroll, are the ones that give way.
+      if (cards instanceof HTMLElement) {
+        if (toastsTop === null || narrow) {
+          cards.style.removeProperty('max-height')
+        } else {
+          cards.style.setProperty(
+            'max-height',
+            pixels(
+              Math.max(
+                CARD_STACK_MIN_HEIGHT,
+                bounds.height - TOAST_MARGIN - toastsTop - TOAST_MARGIN,
+              ),
+            ),
+          )
+        }
       }
     }
     const resize = new ResizeObserver(update)
@@ -583,6 +612,8 @@ function useCanvasCornerSizes(
     return () => {
       resize.disconnect()
       mutation.disconnect()
+      // The card stack outlives this effect when the screen width changes.
+      if (cards instanceof HTMLElement) cards.style.removeProperty('max-height')
     }
   }, [canvasRef, narrow])
 }

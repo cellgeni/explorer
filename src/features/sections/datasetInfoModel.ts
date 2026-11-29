@@ -38,6 +38,7 @@ import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { PLATFORM_NAMES, type AppPlatformKind } from '../app-shell/platformAdapter'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import { micrometersPerPixelY, type UnitsDescriptor } from '../../data/coords'
+import { linkLeavesOutAccess } from '../../data/shareableState'
 import type { SlideImagesSource } from './slideImagesModel'
 
 // The dataset itself: opening one, sharing it, what it is, its view options
@@ -245,11 +246,16 @@ export interface OpenDatasetModel {
   readonly onBrowseStructure: (url: string) => void
 }
 
+// `copied-without-access` when the link leaves out credentials this tab
+// reads one of its addresses with (S1): it opens nothing for others without
+// their own access.
+export type CopyLinkResult = 'copied' | 'copied-without-access' | 'failed'
+
 export interface ShareLinkModel {
   // A dataset is loaded, so the link opens it.
   readonly canCopyLink: boolean
-  // Resolves false when the clipboard refused.
-  readonly onCopyLink: () => Promise<boolean>
+  // Resolves `failed` when the clipboard refused.
+  readonly onCopyLink: () => Promise<CopyLinkResult>
 }
 
 // Platform view choices. Visium HD bin size is in the Bins
@@ -442,11 +448,17 @@ export function useDatasetInfoModel({
       canCopyLink: isDatasetLoaded,
       onCopyLink: async () => {
         try {
-          await navigator.clipboard.writeText(shareUrl())
-          appendDebugEvent('Link copied')
-          return true
+          const link = shareUrl()
+          // An address may be in the query (`?collection=`) as well as the hash.
+          const { search, hash } = new URL(link)
+          const withoutAccess = linkLeavesOutAccess(search) || linkLeavesOutAccess(hash)
+          await navigator.clipboard.writeText(link)
+          appendDebugEvent(
+            withoutAccess ? 'Link copied without access credentials' : 'Link copied',
+          )
+          return withoutAccess ? 'copied-without-access' : 'copied'
         } catch {
-          return false
+          return 'failed'
         }
       },
     },

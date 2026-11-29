@@ -79,8 +79,9 @@ hovering names the section and the Aqp4 score.
 - [ ] No way to show a range of sections (to see inside the stack), or to
       open a section by clicking it.
 - [ ] The 3D camera is not kept in the link.
-- [ ] Every cell is drawn 10 µm across, so Visium spots are smaller than in
-      the main view, as in the side-by-side panels.
+- [x] Every cell was drawn 10 µm across, so Visium spots were smaller than in
+      the main view, as in the side-by-side panels. Since 2026-11-27 (`89d683e6`)
+      each is a ball the size of its area (10 µm across without one).
 - [ ] No E2E test of what the stack draws. Smoke tests open it only to check
       that its WebGL context is given back (#203) and that axe finds nothing
       (#235).
@@ -186,7 +187,8 @@ can be stepped through, shown side by side and stacked like a collection's.
   `Open N Sections` link, shown for an AnnData table opened whole whose
   annotation sets include a column named like a section column.
 - **DECISION:** Visium tables are not split: their sections are libraries,
-  which the `Library` select already chooses.
+  which the `Library` select already chooses. (Reversed: since `e2ecd575` a
+  Visium table splits by its library column, `sectionSplitModel.ts`.)
 
 Delivered:
 
@@ -218,8 +220,9 @@ Known gaps:
 
 - [ ] One column per split, and a value matched as text (a number as
       JavaScript prints it); no section from two columns together.
-- [ ] Visium tables are not split, and a split collection's sections cannot
-      be shown beside another file's.
+- [x] Visium tables are split by library since `e2ecd575`
+      (`sectionSplitModel.ts`).
+- [ ] A split collection's sections cannot be shown beside another file's.
 - [ ] Each section copies its rows' coordinates and obs columns, about one
       table's worth across all its sections; `embeddings()` reads the
       table's whole obsm matrix for each section.

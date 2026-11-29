@@ -5,7 +5,8 @@ import {
   icechunkFixtureFetcher,
   type IcechunkFixtureRequest,
 } from '../test/icechunkFixtures'
-import { openIcechunkRepository } from './icechunkStore'
+import { createAsyncLimiter } from '../utils/asyncLimiter'
+import { FetcherStorage, openIcechunkRepository } from './icechunkStore'
 import { icechunkCompanionFileUrl, isIcechunkUrl } from './icechunkUrl'
 
 const TINY_X_DATA = [1, 5, 2, 3, 4, 6, 1, 7, 8, 2, 3, 1]
@@ -200,6 +201,144 @@ describe('openIcechunkRepository', () => {
     }
 
     expect(manifestRequests()).toHaveLength(2)
+  })
+})
+
+describe('FetcherStorage ranged reads', () => {
+  const BASE = 'https://example.test/repo.icechunk'
+  const OBJECT = Uint8Array.from({ length: 100 }, (_, index) => index)
+  const read = (
+    reply: (request: Request) => Response | Promise<Response>,
+    range = { start: 10, end: 20 },
+  ) => {
+    const requests: Request[] = []
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      requests.push(request)
+      return reply(request)
+    }) as typeof fetch
+    const storage = new FetcherStorage(BASE, fetcher, createAsyncLimiter(6))
+
+    return { requests, result: () => storage.getObject('chunks/ABC', range) }
+  }
+  // A body of 1 MB chunks without end, and whether it was read or cancelled.
+  const endlessBody = () => {
+    const state = { pulled: 0, cancelled: false }
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          state.pulled += 1_000_000
+          controller.enqueue(new Uint8Array(1_000_000))
+        },
+        cancel() {
+          state.cancelled = true
+        },
+      },
+      { highWaterMark: 0 },
+    )
+
+    return { state, stream }
+  }
+
+  it('reads the range of a 206, with or without a Content-Range that names it', async () => {
+    for (const headers of [{}, { 'Content-Range': 'bytes 10-19/100' }]) {
+      const { requests, result } = read(
+        () => new Response(OBJECT.slice(10, 20), { status: 206, headers }),
+      )
+
+      await expect(result()).resolves.toEqual(OBJECT.slice(10, 20))
+      expect(requests[0]?.headers.get('Range')).toBe('bytes=10-19')
+    }
+  })
+
+  it('refuses a 206 whose Content-Range names other bytes, of the right length', async () => {
+    const { result } = read(
+      () =>
+        new Response(OBJECT.slice(0, 10), {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-9/100' },
+        }),
+    )
+
+    await expect(result()).rejects.toThrow(
+      `failed http request ${BASE}/chunks/ABC, Content-Range bytes 0-9/100 does not match bytes 10-19`,
+    )
+  })
+
+  it('refuses a 206 that ends short or runs on', async () => {
+    for (const body of [OBJECT.slice(10, 17), OBJECT.slice(10, 40)]) {
+      const { result } = read(() => new Response(body, { status: 206 }))
+
+      await expect(result()).rejects.toThrow(/bytes returned for bytes 10-19/)
+    }
+  })
+
+  it('cuts a small whole object a host without Range sends to the range', async () => {
+    const { result } = read(() => new Response(OBJECT.slice(), { status: 200 }))
+
+    await expect(result()).resolves.toEqual(OBJECT.slice(10, 20))
+  })
+
+  it('takes a whole object that is exactly the range, as a host without Range sends', async () => {
+    const whole = OBJECT.slice(0, 20)
+    const { result } = read(() => new Response(whole.slice(), { status: 200 }), {
+      start: 0,
+      end: 20,
+    })
+
+    await expect(result()).resolves.toEqual(whole)
+  })
+
+  it('refuses a whole object that does not reach the end of the range', async () => {
+    const { result } = read(() => new Response(OBJECT.slice(0, 15), { status: 200 }))
+
+    await expect(result()).rejects.toThrow(
+      'the host ignored the range request (HTTP 200 for bytes 10-19) and its whole object of 15 bytes does not reach the range',
+    )
+  })
+
+  it('refuses a whole object over 8 MiB by its Content-Length, reading none of it', async () => {
+    const body = endlessBody()
+    const { result } = read(
+      () =>
+        new Response(body.stream, {
+          status: 200,
+          headers: { 'Content-Length': String(50 * 1024 * 1024) },
+        }),
+    )
+
+    await expect(result()).rejects.toThrow(
+      'the host ignored the range request (HTTP 200 for bytes 10-19) and sent a file over 8,388,608 bytes',
+    )
+    expect(body.state).toEqual({ pulled: 0, cancelled: true })
+  })
+
+  it('stops reading a whole object of no declared length when it passes 8 MiB', async () => {
+    const body = endlessBody()
+    const { result } = read(() => new Response(body.stream, { status: 200 }))
+
+    await expect(result()).rejects.toThrow('sent a file over 8,388,608 bytes')
+    expect(body.state.cancelled).toBe(true)
+    expect(body.state.pulled).toBe(9_000_000)
+  })
+
+  it('names the status of an error reply', async () => {
+    const { result } = read(() => new Response(null, { status: 503 }))
+
+    await expect(result()).rejects.toThrow(`HTTP 503 for ${BASE}/chunks/ABC`)
+  })
+
+  it('reads a whole object without a range as it did, and counts each read once', async () => {
+    const requests: Request[] = []
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(input instanceof Request ? input : new Request(input, init))
+      return new Response(OBJECT.slice(), { status: 200 })
+    }) as typeof fetch
+    const storage = new FetcherStorage(BASE, fetcher, createAsyncLimiter(6))
+
+    await expect(storage.getObject('snapshots/ABC')).resolves.toEqual(OBJECT)
+    expect(requests[0]?.headers.get('Range')).toBeNull()
+    expect(storage.readCount).toBe(1)
   })
 })
 

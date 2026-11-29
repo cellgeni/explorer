@@ -1,5 +1,6 @@
 import { micrometers, type BBox, type DataPoint } from './coords'
 import type { RoiSelection } from './roiSelection'
+import { accessUrl, hasRememberedAccess, shareableUrl } from '../utils/urlCredentials'
 
 // Version 2 (15.1-L) leaves default values out, so a missing field means its
 // default; version 1 wrote every field. The parser reads both.
@@ -188,10 +189,10 @@ export function parseShareableState(hash: string): ShareableState {
   const params = new URLSearchParams(rawHash)
   const state: MutableShareableState = {}
   const linkVersion = parsePositiveInteger(params.get('xv'))
-  const collectionUrl = readString(params, 'collection')
+  const collectionUrl = readAddress(params, 'collection')
   const collectionView = readString(params, 'collectionView')
   const collectionPreviewSize = parsePositiveInteger(params.get('collectionPreviewSize'))
-  const compareUrls = readStrings(params, 'compare')
+  const compareUrls = readStrings(params, 'compare')?.map(withAccess)
   const compareLinks = params.getAll('compareLink').map(parsePanelLink)
   const compareImages = params.getAll('compareImage').map(parsePanelImage)
   const compareChannels = params.getAll('compareChannels').map(parsePanelChannels)
@@ -199,15 +200,15 @@ export function parseShareableState(hash: string): ShareableState {
     .getAll('compareBoundaries')
     .map((value) => value.trim() === '1')
   const sectionView = readString(params, 'sectionView')
-  const datasetUrl = readString(params, 'dataset')
+  const datasetUrl = readAddress(params, 'dataset')
   const datasetReader = readString(params, 'reader')
-  const annotationUrl = readString(params, 'annotationUrl')
+  const annotationUrl = readAddress(params, 'annotationUrl')
   const annotationGroupIds = readEscapedCsv(params, 'groups')
   const customImageUrls = params.has('customImageUrl')
-    ? (readStrings(params, 'customImageUrl') ?? [])
+    ? (readStrings(params, 'customImageUrl')?.map(withAccess) ?? [])
     : undefined
   const customImageOpacities = readUnitNumbers(params, 'customImageOpacity')
-  const segmentationUrl = readString(params, 'segmentation')
+  const segmentationUrl = readAddress(params, 'segmentation')
   const segmentationFormat = readString(params, 'segmentationFormat')
   const segmentationUnits = readString(params, 'segmentationUnits')
   // An empty genes= clears a dataset manifest's genes.
@@ -623,7 +624,7 @@ export function formatShareableState(state: ShareableState): string {
   params.set('xv', HASH_VERSION)
 
   if (state.collectionUrl !== undefined && state.collectionUrl.trim() !== '') {
-    params.set('collection', state.collectionUrl.trim())
+    params.set('collection', shareableUrl(state.collectionUrl.trim()))
   }
 
   setOptionalString(params, 'collectionView', state.collectionView)
@@ -640,7 +641,7 @@ export function formatShareableState(state: ShareableState): string {
 
   if (state.compareUrls !== undefined) {
     for (const compareUrl of state.compareUrls) {
-      setOptionalString(params, 'compare', compareUrl, 'append')
+      setOptionalString(params, 'compare', linkAddress(compareUrl), 'append')
     }
   }
 
@@ -684,11 +685,11 @@ export function formatShareableState(state: ShareableState): string {
   setOptionalString(params, 'sectionView', state.sectionView)
 
   if (state.datasetUrl !== undefined && state.datasetUrl.trim() !== '') {
-    params.set('dataset', state.datasetUrl.trim())
+    params.set('dataset', shareableUrl(state.datasetUrl.trim()))
     setOptionalString(params, 'reader', state.datasetReader)
   }
 
-  setOptionalString(params, 'annotationUrl', state.annotationUrl)
+  setOptionalString(params, 'annotationUrl', linkAddress(state.annotationUrl))
 
   if (state.annotationGroupIds !== undefined && state.annotationGroupIds.length > 0) {
     params.set('groups', state.annotationGroupIds.map(escapeCsvEntry).join(','))
@@ -696,7 +697,7 @@ export function formatShareableState(state: ShareableState): string {
 
   if (state.customImageUrls !== undefined) {
     for (const customImageUrl of state.customImageUrls) {
-      setOptionalString(params, 'customImageUrl', customImageUrl, 'append')
+      setOptionalString(params, 'customImageUrl', linkAddress(customImageUrl), 'append')
     }
 
     if (state.customImageUrls.length === 0) {
@@ -713,7 +714,7 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   if (state.segmentationUrl !== undefined && state.segmentationUrl.trim() !== '') {
-    params.set('segmentation', state.segmentationUrl.trim())
+    params.set('segmentation', shareableUrl(state.segmentationUrl.trim()))
     setOptionalString(params, 'segmentationFormat', state.segmentationFormat)
     setOptionalString(params, 'segmentationUnits', state.segmentationUnits)
   }
@@ -965,6 +966,67 @@ export function shareableViewStateKey(viewState: ShareableViewState | undefined)
   }
 
   return `${viewState.target.join(':')}:${viewState.zoom}`
+}
+
+// The parameters that hold addresses. A link holds them without credentials
+// (formatShareableState), and this tab reads them with the signed address it
+// opened them with (accessUrl), so a reload keeps reading (S1).
+const LINK_ADDRESS_PARAMETERS: ReadonlySet<string> = new Set([
+  'collection',
+  'compare',
+  'dataset',
+  'annotationUrl',
+  'customImageUrl',
+  'segmentation',
+])
+
+function readAddress(params: URLSearchParams, name: string): string | undefined {
+  const value = readString(params, name)
+  return value === undefined ? undefined : withAccess(value)
+}
+
+function withAccess(value: string): string {
+  const trimmed = value.trim()
+  const restored = accessUrl(trimmed)
+  return restored === trimmed ? value : restored
+}
+
+function linkAddress(value: string | undefined): string | undefined {
+  return value === undefined || value.trim() === '' ? value : shareableUrl(value.trim())
+}
+
+// A link's hash or query string with its addresses as formatShareableState
+// writes them, for a link copied before the view has written its own.
+export function withShareableAddresses(raw: string): string {
+  const prefix = raw.startsWith('#') || raw.startsWith('?') ? raw[0] : ''
+  const params = new URLSearchParams(prefix === '' ? raw : raw.slice(1))
+  const next = new URLSearchParams()
+  let changed = false
+
+  for (const [key, value] of params) {
+    const written = LINK_ADDRESS_PARAMETERS.has(key)
+      ? (linkAddress(value) ?? value)
+      : value
+    changed ||= written !== value
+    next.append(key, written)
+  }
+
+  return changed ? `${prefix}${next.toString()}` : raw
+}
+
+// Whether a link (its hash or query string) leaves out credentials that this
+// tab reads one of its addresses with, so it opens nothing for others
+// without their own access.
+export function linkLeavesOutAccess(raw: string): boolean {
+  const params = new URLSearchParams(
+    raw.startsWith('#') || raw.startsWith('?') ? raw.slice(1) : raw,
+  )
+
+  for (const [key, value] of params) {
+    if (LINK_ADDRESS_PARAMETERS.has(key) && hasRememberedAccess(value.trim())) return true
+  }
+
+  return false
 }
 
 function readString(params: URLSearchParams, name: string): string | undefined {

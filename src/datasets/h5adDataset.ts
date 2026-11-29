@@ -1,4 +1,4 @@
-import { H5AD_MAX_FILE_BYTES } from './h5adFormat'
+import { H5AD_MAX_FILE_BYTES, H5adRangeOnlyError } from './h5adFormat'
 import { ReferenceStore } from '@zarrita/storage'
 import * as zarr from 'zarrita'
 import {
@@ -179,6 +179,10 @@ export interface AnnDataH5adDatasetOptions {
   // bytes, and slices it per request above. Defaults to whole for a file
   // within the 300 MiB limit, else H5AD_RANGE_MATRIX_MAX_BYTES.
   readonly rangeMatrixMaxBytes?: number
+  // Reads an .h5ad only by range, never downloading it whole: a host that
+  // does not answer range requests fails the read with H5adRangeOnlyError.
+  // For collection previews, which read whole only files they have sized.
+  readonly rangeOnly?: boolean
   // Opens one section of a file holding several, rather than the whole file:
   // `url` is the file's.
   readonly section?: AnnDataSectionSource
@@ -779,6 +783,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   private readonly denseCellProfileMaxBytes: number
   private readonly h5WorkerFactory: H5WorkerFactory | undefined
   private readonly rangeMatrixMaxBytes: number | undefined
+  private readonly rangeOnly: boolean
   private readonly section: AnnDataSectionSource | undefined
   // While this section's base is read from, or held: ends its hold on the
   // file's dataset.
@@ -840,6 +845,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       options.denseCellProfileMaxBytes ?? DENSE_ZARR_CELL_PROFILE_MAX_BYTES
     this.h5WorkerFactory = options.h5WorkerFactory
     this.rangeMatrixMaxBytes = options.rangeMatrixMaxBytes
+    this.rangeOnly = options.rangeOnly === true
     this.section = options.section
     this.attachedImage = options.image
     this.openImage = options.openImage
@@ -866,7 +872,6 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
           : (imageLoader?.units ?? DEFAULT_H5AD_UNITS),
       extent: cache.extent,
       capabilities: {
-        transcripts: false,
         // A label column that gives no cells is reported when boundaries
         // load, so it is not mistaken for a table without labels. Polygons
         // are matched to cells once read, when boundaries first load.
@@ -877,8 +882,6 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
               (await this.labelCellsFor(cache).then(
                 ({ byLabel, error }) => byLabel.size > 0 || error !== undefined,
               )))),
-        pyramidImage: imageLoader !== null,
-        multiChannel: (imageLoader?.channels.length ?? 0) > 1,
       },
     }
   }
@@ -2032,6 +2035,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
                 ...(this.rangeMatrixMaxBytes === undefined
                   ? {}
                   : { rangeMatrixMaxBytes: this.rangeMatrixMaxBytes }),
+                ...(this.rangeOnly ? { rangeOnly: true } : {}),
                 ...(this.onProgress === undefined ? {} : { onProgress: this.onProgress }),
                 signal,
               })
@@ -2629,6 +2633,8 @@ interface ReadH5adOptions {
   readonly byRange: boolean
   readonly workerFactory?: H5WorkerFactory
   readonly rangeMatrixMaxBytes?: number
+  // See H5adDatasetOptions.rangeOnly.
+  readonly rangeOnly?: boolean
   readonly onProgress?: H5adLoadProgressReporter
   // Cancels the read: its requests, and the H5 file worker reading the file.
   readonly signal?: AbortSignal
@@ -2650,9 +2656,15 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
   const overSizeLimit =
     declaredByteLength !== null && declaredByteLength > H5AD_MAX_FILE_BYTES
 
+  if (options.rangeOnly === true && !options.byRange) {
+    throw new H5adRangeOnlyError()
+  }
+
   if (
     options.byRange &&
-    (declaredByteLength === null || declaredByteLength > H5AD_RANGE_MIN_FILE_BYTES)
+    (options.rangeOnly === true ||
+      declaredByteLength === null ||
+      declaredByteLength > H5AD_RANGE_MIN_FILE_BYTES)
   ) {
     reportH5adProgress(
       onProgress,
@@ -2664,6 +2676,10 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
 
     if (cache !== null) {
       return cache
+    }
+
+    if (options.rangeOnly === true) {
+      throw new H5adRangeOnlyError()
     }
 
     reportH5adProgress(

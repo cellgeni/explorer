@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { decodeNd2LiteVariant, nd2Entries, nd2RecordField } from './nd2Variant'
+import { deflateSync } from 'node:zlib'
+import {
+  decodeNd2LiteVariant,
+  inflateNd2Zlib,
+  ND2_MAX_INFLATED_METADATA_BYTES,
+  Nd2InflateLimitError,
+  nd2Entries,
+  nd2RecordField,
+} from './nd2Variant'
 import { encodeLiteItems, type LiteItem } from '../test/nd2Fixtures'
 
 describe('decodeNd2LiteVariant', () => {
@@ -90,5 +98,36 @@ describe('decodeNd2LiteVariant', () => {
     await expect(
       decodeNd2LiteVariant(Uint8Array.from([10, 2, 65, 0, 0, 0])),
     ).rejects.toThrow('Unknown ND2 metadata item type 10.')
+  })
+})
+
+describe('inflateNd2Zlib', () => {
+  const stream = (bytes: Uint8Array) => new Uint8Array(deflateSync(bytes))
+
+  it('inflates a stream up to the size expected of it, and no further', async () => {
+    const data = Uint8Array.from({ length: 5_000 }, (_, index) => index % 251)
+
+    await expect(inflateNd2Zlib(stream(data), data.byteLength)).resolves.toEqual(data)
+    await expect(
+      inflateNd2Zlib(stream(data), data.byteLength - 1),
+    ).rejects.toBeInstanceOf(Nd2InflateLimitError)
+  })
+
+  it('stops a stream that inflates a thousand times its size past the limit', async () => {
+    // 64 MiB of zeros deflates to about 64 KiB.
+    const bomb = stream(new Uint8Array(64 * 1024 * 1024))
+
+    expect(bomb.byteLength).toBeLessThan(100_000)
+    await expect(inflateNd2Zlib(bomb, 1024 * 1024)).rejects.toThrow(
+      'The compressed data inflates to more than the 1,048,576 bytes expected.',
+    )
+  })
+
+  it('still fails on a stream that is not zlib', async () => {
+    await expect(inflateNd2Zlib(new Uint8Array(40).fill(7), 1_000)).rejects.toThrow()
+  })
+
+  it('holds the metadata of a compressed chunk to a limit well above any real file', () => {
+    expect(ND2_MAX_INFLATED_METADATA_BYTES).toBe(256 * 1024 * 1024)
   })
 })

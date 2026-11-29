@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { parseShareableState } from '../../data/shareableState'
+import { forgetAccessUrls, setAccessUrlStorage } from '../../utils/urlCredentials'
 import { sectionSplitLink } from './sectionSplitModel'
 
 const TABLE = 'https://example.test/ef6/aligned.h5ad'
@@ -15,12 +17,31 @@ const OPEN = {
 }
 
 describe('sectionSplitLink', () => {
+  afterEach(() => {
+    forgetAccessUrls()
+  })
+
   it('links an AnnData table to its sections as a collection', () => {
     expect(sectionSplitLink(OPEN)).toEqual({
       href: `/explorer/?collection=${encodeURIComponent(`${TABLE}#obs.section`)}`,
       column: 'section',
       sectionCount: 14,
     })
+  })
+
+  it("links a signed table's sections without the signature, which this tab keeps", () => {
+    setAccessUrlStorage(() => null)
+    const signed = `${TABLE}?X-Amz-Signature=fake&X-Amz-Credential=fake`
+    const link = sectionSplitLink({ ...OPEN, datasetUrl: signed })
+
+    expect(link?.href).toBe(
+      `/explorer/?collection=${encodeURIComponent(`${TABLE}#obs.section`)}`,
+    )
+    expect(link?.href).not.toContain('Signature')
+    // Followed in this tab, the link reads the sections with the signature.
+    expect(parseShareableState(link?.href.split('?')[1] ?? '').collectionUrl).toBe(
+      `${signed}#obs.section`,
+    )
   })
 
   it('offers nothing without a column named like sections', () => {

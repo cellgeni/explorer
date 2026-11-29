@@ -184,15 +184,104 @@ describe('remote TIFF reads', () => {
   })
 })
 
+describe('replies that are not the range asked for', () => {
+  // Bodies that send 1 MB at a time without end, and how many were cancelled
+  // and how much was read.
+  function endlessBodies() {
+    const state = { pulled: 0, cancelled: 0 }
+    const stream = () =>
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            state.pulled += 1_000_000
+            controller.enqueue(new Uint8Array(1_000_000))
+          },
+          cancel() {
+            state.cancelled += 1
+          },
+        },
+        { highWaterMark: 0 },
+      )
+
+    return { state, stream }
+  }
+
+  it('hands geotiff a 200 without its body, and cancels the whole file the host sends', async () => {
+    const body = endlessBodies()
+    stubFetch(async () => new Response(body.stream(), { status: 200, statusText: 'OK' }))
+    const client = await openClient()
+
+    for (const range of ['bytes=0-1023', 'bytes=500000-500099']) {
+      const response = await client.request({ headers: { Range: range } })
+
+      // geotiff reads the status and throws "Server responded with full file".
+      expect(response.status).toBe(200)
+      expect(response.ok).toBe(true)
+      expect((await response.getData()).byteLength).toBe(0)
+    }
+
+    // Both reads were refused unread.
+    expect(body.state.cancelled).toBe(2)
+    expect(body.state.pulled).toBe(0)
+  })
+
+  it('does the same for a read with a signal, which is not shared', async () => {
+    const body = endlessBodies()
+    stubFetch(async () => new Response(body.stream(), { status: 200 }))
+    const client = await openClient()
+
+    const response = await client.request({
+      headers: { Range: 'bytes=0-1023' },
+      signal: new AbortController().signal,
+    })
+
+    expect(response.status).toBe(200)
+    expect(body.state).toEqual({ pulled: 0, cancelled: 1 })
+  })
+
+  it('keeps the status and headers of an error reply, and cancels its body', async () => {
+    const body = endlessBodies()
+    stubFetch(
+      async () =>
+        new Response(body.stream(), {
+          status: 404,
+          headers: { 'X-Reason': 'gone' },
+        }),
+    )
+    const client = await openClient()
+
+    const response = await client.request({ headers: { Range: 'bytes=0-1023' } })
+
+    expect(response.status).toBe(404)
+    expect(response.getHeader('x-reason')).toBe('gone')
+    expect(body.state.cancelled).toBe(1)
+  })
+
+  it('leaves a whole file to geotiff when it is told to take one', async () => {
+    const file = numberedBytes(5_000)
+    stubFetch(async () => new Response(file.slice(), { status: 200 }))
+    const client = await openClient({ allowFullFile: true })
+
+    const response = await client.request({ headers: { Range: 'bytes=0-1023' } })
+
+    expect(response.status).toBe(200)
+    expect(new Uint8Array(await response.getData())).toEqual(file)
+  })
+})
+
 // Opens a file through the mocked geotiff and returns the client it gets.
-async function openClient(): Promise<BaseClient> {
+async function openClient(
+  options: { readonly allowFullFile?: boolean } = {},
+): Promise<BaseClient> {
   let opened: BaseClient | undefined
 
   mockedFromCustomClient.mockImplementation(async (client: BaseClient) => {
     opened = client
     return {} as GeoTIFF
   })
-  await openRemoteTiff('https://example.test/image.ome.tif', { allowFullFile: false })
+  await openRemoteTiff('https://example.test/image.ome.tif', {
+    allowFullFile: options.allowFullFile ?? false,
+  })
 
   if (opened === undefined) {
     throw new Error('geotiff was not given a client.')

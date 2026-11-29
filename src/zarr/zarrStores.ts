@@ -2,6 +2,7 @@ import * as zarr from 'zarrita'
 import { fetchWithRetry } from '../data/fetchRetry'
 import { LiveInstances, registerMemoryReporter } from '../data/memoryTelemetry'
 import type { PersistentByteRangeCache } from '../data/persistentByteRangeCache'
+import { sharedLoad, type SharedLoad } from '../utils/sharedLoad'
 import { ZarrRangeCache } from './zarrRangeCache'
 
 export type ConsolidatedZarrStore = Required<zarr.AsyncReadable> & {
@@ -131,8 +132,17 @@ export function createZarrFetchStore(
     )
   }
 
+  // A range read goes to the host, or to the range cache first.
+  const readRange = (request: Request): Promise<Response> =>
+    rangeCache === null ? send(request) : rangeCache.fetchRange(request, send)
+  const sharedRanges = new Map<string, SharedLoad<SharedRangeReply>>()
+
   return new NameSafeFetchStore(url, {
     async fetch(request: Request) {
+      if (request.method === 'GET' && request.headers.has('Range')) {
+        return sharedRangeRead(sharedRanges, request, readRange)
+      }
+
       if (rangeCache === null) {
         return send(request)
       }
@@ -146,6 +156,57 @@ export function createZarrFetchStore(
       return rangeCache.fetchRange(request, send)
     },
   })
+}
+
+// What a range read answered, to hand to each reader that asked for it.
+interface SharedRangeReply {
+  readonly status: number
+  readonly statusText: string
+  readonly bytes: Uint8Array | null
+}
+
+// A range read that readers of one store ask for together is made once: the
+// table reader and the reader that links the table's rows to a SpatialData
+// element both read an array's inner chunk, and the range cache has nothing to
+// give the second until the first has ended (a store with no cache gives it
+// nothing at all). The read runs under a signal of its own, which aborts when
+// every reader of it has, so that one reader's abort does not fail the others,
+// and each reader gets bytes of its own, since zarrita's codecs change a
+// chunk's bytes in place. A read is shared only while it is in flight.
+async function sharedRangeRead(
+  reads: Map<string, SharedLoad<SharedRangeReply>>,
+  request: Request,
+  read: (request: Request) => Promise<Response>,
+): Promise<Response> {
+  const key = `${request.url}\n${request.headers.get('Range')}`
+  let load = reads.get(key)
+
+  if (load === undefined || load.aborted) {
+    const started = sharedLoad(async (signal): Promise<SharedRangeReply> => {
+      const response = await read(new Request(request, { signal }))
+
+      return {
+        status: response.status,
+        statusText: response.statusText,
+        bytes:
+          response.body === null ? null : new Uint8Array(await response.arrayBuffer()),
+      }
+    })
+    const forget = () => {
+      if (reads.get(key) === started) {
+        reads.delete(key)
+      }
+    }
+
+    started.promise.then(forget, forget)
+    reads.set(key, started)
+    load = started
+  }
+
+  const { status, statusText, bytes } = await load.wait(request.signal)
+
+  // Response takes bytes over an ArrayBuffer, which slice() gives.
+  return new Response(bytes === null ? null : bytes.slice(), { status, statusText })
 }
 
 // zarrita's FetchStore resolves a key as a URL, so in a node's name '%' would

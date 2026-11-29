@@ -27,6 +27,12 @@ const TYPE_COMPRESSED = 76
 
 const utf16 = new TextDecoder('utf-16le')
 
+// The most a compressed Lite variant chunk may inflate to. The metadata
+// chunks are read up to 64 MiB compressed and compress some tens of times, so
+// this holds any real file's, and no compressed remainder runs away from it
+// (deflate reaches 1032:1).
+export const ND2_MAX_INFLATED_METADATA_BYTES = 256 * 1024 * 1024
+
 // Decodes a Lite variant chunk's data into records. Items with empty names,
 // such as a level's list entries, come back as arrays; a name that repeats
 // keeps every value, in order, as an array.
@@ -53,7 +59,10 @@ async function readItems(bytes: Uint8Array, count: number): Promise<Nd2Item[]> {
     position += 2
 
     if (type === TYPE_COMPRESSED) {
-      const inflated = await inflateNd2Zlib(bytes.subarray(position + 10))
+      const inflated = await inflateNd2Zlib(
+        bytes.subarray(position + 10),
+        ND2_MAX_INFLATED_METADATA_BYTES,
+      )
       items.push(...(await readItems(inflated, Number.POSITIVE_INFINITY)))
       return items
     }
@@ -183,19 +192,62 @@ export function nd2ItemsRecord(items: readonly Nd2Item[]): Nd2Record {
   return record
 }
 
-// Inflates a zlib stream, which must end where `bytes` do.
-export async function inflateNd2Zlib(bytes: Uint8Array): Promise<Uint8Array> {
+// A zlib stream that inflates past the size its reader expects of it.
+export class Nd2InflateLimitError extends Error {
+  readonly maxBytes: number
+
+  constructor(maxBytes: number) {
+    super(
+      `The compressed data inflates to more than the ${maxBytes.toLocaleString()} bytes expected.`,
+    )
+    this.name = 'Nd2InflateLimitError'
+    this.maxBytes = maxBytes
+  }
+}
+
+// Inflates a zlib stream, which must end where `bytes` do, to at most
+// `maxBytes`: past that it stops inflating and throws Nd2InflateLimitError, so
+// a stream that claims to be small cannot grow without end.
+export async function inflateNd2Zlib(
+  bytes: Uint8Array,
+  maxBytes: number,
+): Promise<Uint8Array> {
   const body = new Response(bytes.slice()).body
 
   if (body === null) {
     return new Uint8Array()
   }
 
-  return new Uint8Array(
-    await new Response(
-      body.pipeThrough(new DecompressionStream('deflate')),
-    ).arrayBuffer(),
-  )
+  const reader = body.pipeThrough(new DecompressionStream('deflate')).getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+
+  for (;;) {
+    const { done, value } = (await reader.read()) as ReadableStreamReadResult<Uint8Array>
+
+    if (done) {
+      break
+    }
+
+    total += value.byteLength
+
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      throw new Nd2InflateLimitError(maxBytes)
+    }
+
+    chunks.push(value)
+  }
+
+  const inflated = new Uint8Array(total)
+  let offset = 0
+
+  for (const chunk of chunks) {
+    inflated.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  return inflated
 }
 
 // A record's field, when it is a record.

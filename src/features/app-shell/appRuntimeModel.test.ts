@@ -145,6 +145,23 @@ describe('appRuntimeModel', () => {
     expect(isCancellableLoadingTaskId('boundaries')).toBe(false)
   })
 
+  it('shows a signed address in a log line without its signature', () => {
+    const signed =
+      'https://bucket.example.invalid/run.h5ad?X-Amz-Signature=fake&X-Amz-Credential=fake'
+
+    expect(
+      createDebugLogEntry(1, `Trying ${signed} again (attempt 2 of 3): timeout.`).message,
+    ).toBe(
+      'Trying https://bucket.example.invalid/run.h5ad again (attempt 2 of 3): timeout.',
+    )
+    expect(createDebugLogEntry(2, `Segmentation loading: ${signed}`).message).toBe(
+      'Segmentation loading: https://bucket.example.invalid/run.h5ad',
+    )
+    expect(
+      createDebugLogEntry(3, 'Opened https://example.invalid/run.h5ad?v=2.').message,
+    ).toBe('Opened https://example.invalid/run.h5ad?v=2.')
+  })
+
   it('coalesces debug log entries and enforces the log limit', () => {
     const original = createDebugLogEntry(1, 'Loading', { coalesceKey: 'dataset' })
     const replacement = createDebugLogEntry(2, 'Ready', { coalesceKey: 'dataset' })

@@ -6,6 +6,8 @@ import {
   testTopBarModel,
   testViewSettingsModel,
 } from '../../test/sectionModels'
+import { memoryStorage } from '../../test/memoryStorage'
+import { setSingleKeyShortcutsStorage } from './singleKeyShortcuts'
 import { BuildCommitNote, TopBar } from './TopBar'
 import { toolOptions } from './topBarModel'
 
@@ -285,6 +287,129 @@ describe('TopBar', () => {
     expect(model.onDebugModeChange).toHaveBeenCalledWith(true)
   })
 
+  it('offers Clear Saved Data and the Python history choice in Settings', () => {
+    renderTopBar()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const panel = screen.getByRole('dialog', { name: 'Settings' })
+
+    expect(
+      within(panel).getByRole('button', { name: 'Clear Saved Data' }),
+    ).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('switch', { name: 'Keep Python history' }),
+    ).toBeInTheDocument()
+  })
+
+  describe('single-key shortcuts (WCAG 2.1.4)', () => {
+    afterEach(() => {
+      setSingleKeyShortcutsStorage()
+    })
+
+    function switchOff() {
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+      const panel = screen.getByRole('dialog', { name: 'Settings' })
+      const single = within(panel).getByRole('switch', { name: 'Single-key shortcuts' })
+      fireEvent.click(single)
+      return single
+    }
+
+    it('turns off from Settings, is remembered, and is on to begin with', () => {
+      const storage = memoryStorage()
+      setSingleKeyShortcutsStorage(storage)
+      renderTopBar()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+      const single = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole(
+        'switch',
+        { name: 'Single-key shortcuts' },
+      )
+      expect(single).toBeChecked()
+      expect(single).toHaveAttribute('title', expect.stringContaining('text field'))
+
+      fireEvent.click(single)
+
+      expect(single).not.toBeChecked()
+      expect(storage.getItem('explorer.singleKeyShortcuts')).toBe('false')
+
+      fireEvent.click(single)
+      expect(single).toBeChecked()
+      expect(storage.getItem('explorer.singleKeyShortcuts')).toBe('true')
+    })
+
+    it('stops ? opening Help, but Help still opens from its button and says so', () => {
+      setSingleKeyShortcutsStorage(memoryStorage())
+      renderTopBar()
+      switchOff()
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+
+      const notTaken = fireEvent.keyDown(document.body, { key: '?', shiftKey: true })
+      expect(notTaken).toBe(true)
+      expect(screen.queryByRole('dialog', { name: 'Help' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+      const help = screen.getByRole('dialog', { name: 'Help' })
+      expect(help).toHaveTextContent(
+        'Single-key shortcuts are off in Settings: the tool letters, F, \\ and ? do nothing.',
+      )
+      expect(within(help).getByText('Fit the data to the view')).toBeInTheDocument()
+    })
+
+    it('drops the note from Help once they are on again', () => {
+      setSingleKeyShortcutsStorage(memoryStorage())
+      renderTopBar()
+      const single = switchOff()
+      fireEvent.click(single)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+      const help = screen.getByRole('dialog', { name: 'Help' })
+      expect(help).not.toHaveTextContent('Single-key shortcuts are off')
+    })
+
+    it('takes the shortcut keys off the tools while they are off', () => {
+      setSingleKeyShortcutsStorage(memoryStorage())
+      renderTopBar()
+      const tools = screen.getByRole('toolbar', { name: 'Tools' })
+      expect(within(tools).getByRole('button', { name: 'Pan' })).toHaveAttribute(
+        'aria-keyshortcuts',
+        'P',
+      )
+
+      switchOff()
+
+      expect(within(tools).getByRole('button', { name: 'Pan' })).not.toHaveAttribute(
+        'aria-keyshortcuts',
+      )
+      expect(
+        within(tools).getByRole('button', { name: 'Lasso selection' }),
+      ).not.toHaveAttribute('aria-keyshortcuts')
+    })
+
+    it('takes the shortcut keys off the tool menu on a narrow screen', () => {
+      setSingleKeyShortcutsStorage(memoryStorage())
+      renderTopBar({ narrow: true })
+      const trigger = screen.getByRole('button', { name: /Tools/ })
+      const letters = (dialog: HTMLElement) =>
+        [...dialog.querySelectorAll('kbd')].map((kbd) => kbd.textContent)
+
+      fireEvent.click(trigger)
+      expect(letters(screen.getByRole('dialog', { name: 'Tools' }))).toEqual([
+        'P',
+        'R',
+        'L',
+        'M',
+        'O',
+      ])
+      fireEvent.click(trigger)
+
+      switchOff()
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+      fireEvent.click(trigger)
+
+      expect(letters(screen.getByRole('dialog', { name: 'Tools' }))).toEqual([])
+    })
+  })
+
   it('lists the shortcuts in Help', () => {
     renderTopBar()
 
@@ -306,6 +431,25 @@ describe('TopBar', () => {
 
     expect(info.share.onCopyLink).toHaveBeenCalledTimes(1)
     expect(screen.getByText('Link copied')).toBeInTheDocument()
+  })
+
+  it('says when the link leaves out access credentials (S1)', async () => {
+    const info = testDatasetInfoModel({
+      share: {
+        canCopyLink: true,
+        onCopyLink: vi.fn(async () => 'copied-without-access' as const),
+      },
+    })
+    renderTopBar({ info })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+      await Promise.resolve()
+    })
+
+    expect(
+      screen.getByText('Link copied without access keys; others need their own access'),
+    ).toBeInTheDocument()
   })
 
   describe('a second Share', () => {

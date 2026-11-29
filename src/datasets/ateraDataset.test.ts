@@ -482,7 +482,7 @@ describe('AteraDataset', () => {
     expect(meta).toMatchObject({
       platform: 'atera',
       units: { micrometersPerPixel: 0.2125 },
-      capabilities: { cellBoundaries: true, pyramidImage: true },
+      capabilities: { cellBoundaries: true },
       extent: { minX: 10, minY: 10, maxX: 200, maxY: 200 },
     })
     expect(meta.segmentations?.map((segmentation) => segmentation.kind)).toEqual([

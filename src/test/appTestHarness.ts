@@ -425,10 +425,7 @@ export function visiumHdMetaFixture(
       maxY: micrometers(20),
     },
     capabilities: {
-      transcripts: false,
       cellBoundaries: false,
-      pyramidImage: false,
-      multiChannel: false,
       ...capabilities,
     },
     grids: [overview.grid],

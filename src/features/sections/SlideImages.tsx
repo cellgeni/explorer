@@ -159,10 +159,13 @@ function SlideImage({
         <span className="slide-image-title">{title}</span>
         <span className="slide-image-size">{size}</span>
         {loader === undefined ? null : (
+          // The new tab is this app: with an opener it starts with a copy of
+          // this tab's session storage, so a signed image, which the link
+          // shows without its signature, opens there with it (S1).
           <a
             href={slideImageOpenHref(window.location.href, loader.url)}
             target="_blank"
-            rel="noreferrer"
+            rel="opener"
             title={`Open the ${title.toLowerCase()} on its own in a new tab`}
           >
             Open

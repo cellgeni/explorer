@@ -6,6 +6,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   byteRangeCacheRecordId,
+  clearPersistentByteRangeCache,
   byteRangeFileVersion,
   cacheFooterByteRanges,
   createIndexedDbByteRangeCache,
@@ -272,6 +273,166 @@ describe('persistent byte range cache', () => {
     expect(slice.mock.calls).toEqual([[0, 100]])
   })
 
+  describe('footer ranges fetched by the cache itself', () => {
+    const url = 'https://example.test/cells.parquet'
+    const byteLength = 40 * 1024 * 1024
+    const source: AsyncByteSource = {
+      byteLength,
+      slice: async () => new ArrayBuffer(0),
+    }
+    const footer = (fetcher: typeof fetch, cache = new MemoryByteRangeCache()) =>
+      cacheFooterByteRanges(source, { cache, url, fetcher })
+
+    it('cancels the whole file a host that ignores Range sends, and caches nothing', async () => {
+      let pulled = 0
+      let cancelled = false
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulled += 1_000_000
+            controller.enqueue(new Uint8Array(1_000_000))
+          },
+          cancel() {
+            cancelled = true
+          },
+        },
+        { highWaterMark: 0 },
+      )
+      const cache = new MemoryByteRangeCache()
+      const file = footer(async () => new Response(stream, { status: 200 }), cache)
+
+      await expect(file.slice(byteLength - 1_000, byteLength)).rejects.toThrow(
+        `failed http request ${url}, the host ignored the range request (HTTP 200 for bytes ${byteLength - 1_000}-${byteLength - 1})`,
+      )
+      expect(cancelled).toBe(true)
+      expect(pulled).toBe(0)
+      expect(cache.keys()).toEqual([])
+    })
+
+    describe('a host that answers 200 to a range from byte 0', () => {
+      const smallLength = 1_000
+      const small: AsyncByteSource = {
+        byteLength: smallLength,
+        slice: async () => new ArrayBuffer(0),
+      }
+      const smallFooter = (fetcher: typeof fetch, cache = new MemoryByteRangeCache()) =>
+        cacheFooterByteRanges(small, { cache, url, fetcher })
+
+      it('is taken as the file when its Content-Length is no more than the range', async () => {
+        const cache = new MemoryByteRangeCache()
+        const file = smallFooter(
+          async () =>
+            new Response(new Uint8Array(smallLength).fill(9), {
+              status: 200,
+              headers: { 'Content-Length': String(smallLength) },
+            }),
+          cache,
+        )
+
+        const bytes = await file.slice(0, smallLength)
+
+        expect(bytes.byteLength).toBe(smallLength)
+        expect(new Uint8Array(bytes)[smallLength - 1]).toBe(9)
+        expect(cache.keys()).toHaveLength(1)
+      })
+
+      it('is refused when its Content-Length is larger, and cancelled unread, caching nothing', async () => {
+        let pulled = 0
+        let cancelled = false
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulled += 1_000_000
+              controller.enqueue(new Uint8Array(1_000_000))
+            },
+            cancel() {
+              cancelled = true
+            },
+          },
+          { highWaterMark: 0 },
+        )
+        const cache = new MemoryByteRangeCache()
+        const file = smallFooter(
+          async () =>
+            new Response(stream, { status: 200, headers: { 'Content-Length': '5000' } }),
+          cache,
+        )
+
+        await expect(file.slice(0, smallLength)).rejects.toThrow(
+          `failed http request ${url}, the host ignored the range request (HTTP 200 for bytes 0-${smallLength - 1})`,
+        )
+        expect(cancelled).toBe(true)
+        expect(pulled).toBe(0)
+        expect(cache.keys()).toEqual([])
+      })
+
+      it('is refused without a Content-Length, caching nothing', async () => {
+        const cache = new MemoryByteRangeCache()
+        const file = smallFooter(
+          async () => new Response(new Uint8Array(smallLength), { status: 200 }),
+          cache,
+        )
+
+        await expect(file.slice(0, smallLength)).rejects.toThrow(
+          'the host ignored the range request',
+        )
+        expect(cache.keys()).toEqual([])
+      })
+    })
+
+    it('refuses a range whose Content-Range names other bytes, of the right length', async () => {
+      const cache = new MemoryByteRangeCache()
+      const file = footer(
+        async () =>
+          new Response(new Uint8Array(1_000), {
+            status: 206,
+            headers: { 'Content-Range': `bytes 0-999/${byteLength}` },
+          }),
+        cache,
+      )
+
+      await expect(file.slice(byteLength - 1_000, byteLength)).rejects.toThrow(
+        'does not match',
+      )
+      expect(cache.keys()).toEqual([])
+    })
+
+    it('refuses an error status and a body that ends short, caching neither', async () => {
+      const cache = new MemoryByteRangeCache()
+
+      await expect(
+        footer(
+          async () =>
+            new Response(null, { status: 416, statusText: 'Range Not Satisfiable' }),
+          cache,
+        ).slice(byteLength - 1_000, byteLength),
+      ).rejects.toThrow('status: 416')
+      await expect(
+        footer(
+          async () => new Response(new Uint8Array(400), { status: 206 }),
+          cache,
+        ).slice(byteLength - 1_000, byteLength),
+      ).rejects.toThrow('400 bytes returned')
+      expect(cache.keys()).toEqual([])
+    })
+
+    it('takes a range that reaches past the end of the file as the bytes up to it', async () => {
+      const file = footer(
+        async () =>
+          new Response(new Uint8Array(1_000), {
+            status: 206,
+            headers: {
+              'Content-Range': `bytes ${byteLength - 1_000}-${byteLength - 1}/${byteLength}`,
+            },
+          }),
+      )
+
+      await expect(
+        file.slice(byteLength - 1_000, byteLength + 5_000),
+      ).resolves.toHaveProperty('byteLength', 1_000)
+    })
+  })
+
   it('misses footer ranges cached from a file of another size or validator', async () => {
     const cache = new MemoryByteRangeCache()
     const footer = async (byteLength: number, validator: string, value: number) => {
@@ -534,6 +695,79 @@ describe('IndexedDB byte range cache', () => {
       'range-totals',
     ])
     db.close()
+  })
+
+  it('keeps no ranges of a signed address or one with a password (S2)', async () => {
+    const indexedDB = new FakeIDBFactory()
+    const cache = indexedDbCache(indexedDB)
+    const signed = {
+      ...rangeKey(0),
+      url: 'https://bucket.example.invalid/data.zarr.zip?X-Amz-Signature=fake&X-Amz-Credential=fake',
+    }
+    const userinfo = {
+      ...rangeKey(0),
+      url: 'https://user:fake-password@example.invalid/data.zarr.zip',
+    }
+
+    await cache.write(signed, filledBytes(5))
+    await cache.write(userinfo, filledBytes(6))
+    await cache.write(rangeKey(0), filledBytes(7))
+
+    await expect(cache.read(signed)).resolves.toBeNull()
+    await expect(cache.read(userinfo)).resolves.toBeNull()
+    await expect(readValues(cache, rangeKey(0))).resolves.toEqual([7, 7, 7, 7])
+    const stored = await storedState(indexedDB)
+    expect(stored.byteIds).toEqual([rangeId(0)])
+    expect(JSON.stringify(stored)).not.toMatch(/fake/)
+
+    const fetchRange = vi.fn(async () => filledBytes(5))
+    await fetchByteRangeWithCache({ cache, ...signed, fetchRange })
+    await fetchByteRangeWithCache({ cache, ...signed, fetchRange })
+    expect(fetchRange).toHaveBeenCalledTimes(2)
+  })
+
+  it('deletes only version 3 ranges of addresses with credentials when it upgrades', async () => {
+    const indexedDB = new FakeIDBFactory()
+    const signedKey = {
+      ...rangeKey(4),
+      url: 'https://bucket.example.invalid/run.zip?sig=fake&se=2030',
+    }
+    const version3 = await openDatabase(indexedDB, 3, (db) => {
+      const bytes = db.createObjectStore('range-bytes', { keyPath: 'id' })
+      const entries = db.createObjectStore('range-entries', { keyPath: 'id' })
+      entries.createIndex('lastAccessed', 'lastAccessed')
+      for (const [key, value] of [
+        [rangeKey(0), 1],
+        [signedKey, 2],
+      ] as const) {
+        const id = byteRangeCacheRecordId(key)
+        bytes.put({ id, bytes: filledBytes(value).buffer })
+        entries.put({ id, byteLength: 4, lastAccessed: value })
+      }
+      db.createObjectStore('range-totals').put({ entries: 2, bytes: 8 }, 'totals')
+    })
+    version3.close()
+
+    const cache = indexedDbCache(indexedDB)
+
+    await expect(readValues(cache, rangeKey(0))).resolves.toEqual([1, 1, 1, 1])
+    await expect(storedState(indexedDB)).resolves.toEqual({
+      byteIds: [rangeId(0)],
+      entryIds: [rangeId(0)],
+      totals: { entries: 1, bytes: 4 },
+    })
+  })
+
+  it('deletes every range on Clear Saved Data, and opens afresh after', async () => {
+    const indexedDB = new FakeIDBFactory()
+    const cache = indexedDbCache(indexedDB)
+    await cache.write(rangeKey(0), filledBytes(7))
+
+    await clearPersistentByteRangeCache(indexedDB)
+
+    const reopened = indexedDbCache(indexedDB)
+    await expect(reopened.read(rangeKey(0))).resolves.toBeNull()
+    await expect(cache.read(rangeKey(0))).rejects.toThrow()
   })
 
   it('fetches without the cache while an older version blocks the upgrade', async () => {

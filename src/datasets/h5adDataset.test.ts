@@ -48,12 +48,7 @@ describe('AnnDataH5adDataset', () => {
         minY: micrometers(0),
         maxY: micrometers(10),
       },
-      capabilities: {
-        transcripts: false,
-        cellBoundaries: false,
-        pyramidImage: false,
-        multiChannel: false,
-      },
+      capabilities: { cellBoundaries: false },
     })
 
     const overview = withCellMetadata(await dataset.overview())
@@ -573,7 +568,6 @@ describe('AnnDataH5adDataset', () => {
       platform: 'h5ad',
       units: { micrometersPerPixel: micrometers(0.25) },
       extent: { maxX: micrometers(2.5), maxY: micrometers(2.5) },
-      capabilities: { pyramidImage: true, multiChannel: true },
     })
     await expect(dataset.image()).resolves.toEqual({ kind: 'pyramid', loader })
     expect(openImage).toHaveBeenCalledTimes(1)

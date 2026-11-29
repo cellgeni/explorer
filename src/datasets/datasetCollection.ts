@@ -23,6 +23,7 @@ import {
   type Fail,
 } from './datasetManifest'
 import { FetchTimeoutError, fetchWithRetry } from '../data/fetchRetry'
+import { isWebAddress } from './datasetDetectionError'
 
 export const DATASET_COLLECTION_VERSION = 1
 
@@ -412,6 +413,17 @@ export async function fetchDatasetCollection(
   }: FetchDatasetCollectionOptions = {},
 ): Promise<DatasetCollection> {
   signal?.throwIfAborted()
+
+  // As a dataset's address: read from the web, or from a path on this site.
+  // A data: address would carry the collection in the link, with no host to
+  // read it from, and no other scheme is one a browser reads for the app.
+  if (!isWebAddress(url.trim())) {
+    throw new DatasetCollectionError(
+      url,
+      'it is not a web address: it does not start with https:// or http://, or with / for a path on this site.',
+    )
+  }
+
   const timedOut = `the file did not answer within ${(timeoutMs / 1000).toLocaleString()} s.`
   let response: Response
 
@@ -470,7 +482,12 @@ export async function fetchDatasetCollection(
 
 function collectionLabel(url: string): string {
   try {
-    return new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? 'Collection'
+    const parsed = new URL(url)
+
+    // The path of a data: address is its content.
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return 'Collection'
+
+    return parsed.pathname.split('/').filter(Boolean).at(-1) ?? 'Collection'
   } catch {
     return 'Collection'
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   isFitKey,
   isHelpKey,
@@ -8,6 +8,7 @@ import {
   TOOL_SHORTCUT_KEYS,
   toolForShortcutKey,
 } from './shortcuts'
+import { setSingleKeyShortcuts, setSingleKeyShortcutsStorage } from './singleKeyShortcuts'
 
 function key(
   value: string,
@@ -95,5 +96,57 @@ describe('shortcuts', () => {
   it('prints the keys as typed', () => {
     const zoom = SHORTCUTS.find((shortcut) => shortcut.action === 'Zoom in or out')
     expect(zoom?.keys).toEqual(['+', '-'])
+  })
+
+  describe('with the single-key shortcuts turned off in Settings', () => {
+    afterEach(() => {
+      setSingleKeyShortcutsStorage()
+    })
+
+    it('matches no tool letter, F, \\ or ?', () => {
+      setSingleKeyShortcutsStorage(null)
+      expect(toolForShortcutKey(key('p'))).toBe('pan')
+      expect(isFitKey(key('f'))).toBe(true)
+      expect(isLayerPanelKey(key('\\'))).toBe(true)
+      expect(isHelpKey(key('?'))).toBe(true)
+
+      setSingleKeyShortcuts(false)
+
+      for (const tool of TOOL_ORDER) {
+        expect(toolForShortcutKey(key(TOOL_SHORTCUT_KEYS[tool]))).toBeNull()
+      }
+      expect(toolForShortcutKey({ ...key('з'), code: 'KeyP' })).toBeNull()
+      expect(isFitKey(key('f'))).toBe(false)
+      expect(isFitKey({ ...key('а'), code: 'KeyF' })).toBe(false)
+      expect(isLayerPanelKey(key('\\'))).toBe(false)
+      expect(isLayerPanelKey(key('\\', { alt: true }))).toBe(false)
+      expect(isHelpKey(key('?'))).toBe(false)
+      const shifted = { ...key('?'), shiftKey: true }
+      expect(isHelpKey(shifted)).toBe(false)
+
+      setSingleKeyShortcuts(true)
+      expect(toolForShortcutKey(key('p'))).toBe('pan')
+      expect(isHelpKey(key('?'))).toBe(true)
+    })
+  })
+
+  it('marks the single-key shortcuts, and only those, in the table', () => {
+    const marked = SHORTCUTS.filter((shortcut) => shortcut.singleKey === true)
+
+    expect(marked.flatMap((shortcut) => shortcut.keys)).toEqual([
+      ...TOOL_ORDER.map((tool) => TOOL_SHORTCUT_KEYS[tool]),
+      'F',
+      '\\',
+      '?',
+    ])
+    // Esc, and the keys the focused view takes, are not marked.
+    expect(SHORTCUTS.find((shortcut) => shortcut.keys.includes('Esc'))?.singleKey).toBe(
+      undefined,
+    )
+    expect(
+      SHORTCUTS.filter((shortcut) => shortcut.group === 'Canvas').some(
+        (shortcut) => shortcut.singleKey === true,
+      ),
+    ).toBe(false)
   })
 })

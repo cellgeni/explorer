@@ -6,6 +6,7 @@ import type { SpatialDatasetDetection } from '../../datasets/datasetFactory'
 import {
   openPreviewSource,
   PREVIEW_MAX_WHOLE_FILE_BYTES,
+  PreviewScoresUnavailableError,
   PreviewUnavailableError,
   shownClassOf,
   type CollectionPreviewLoaders,
@@ -23,7 +24,7 @@ function point(x: number, y: number, cellId?: string) {
 }
 
 function loaders(
-  detection: Partial<SpatialDatasetDetection> & { readonly platform: string },
+  detection: Partial<SpatialDatasetDetection> | Record<string, unknown>,
   overrides: Partial<CollectionPreviewLoaders> = {},
 ): CollectionPreviewLoaders {
   return {
@@ -44,9 +45,21 @@ function loaders(
     loadAnnotations: vi.fn(async () => {
       throw new Error('Unexpected annotations.')
     }),
-    fetchImpl: vi.fn(async () => new Response(null)),
+    fetchImpl: rangeHost(),
     ...overrides,
   }
+}
+
+// A host that answers a Range request with 206 and anything else with 200,
+// without saying a size; `headers` are those of a HEAD response.
+function rangeHost(headers: Record<string, string> = {}) {
+  return vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === 'HEAD'
+      ? new Response(null, { headers })
+      : new Response(null, {
+          status: new Headers(init?.headers).has('range') ? 206 : 200,
+        }),
+  ) as unknown as typeof fetch
 }
 
 async function unavailableReason(promise: Promise<unknown>): Promise<string> {
@@ -210,6 +223,38 @@ describe('openPreviewSource', () => {
 
     dataset.overview.mockResolvedValueOnce([sized(0, 'a'), sized(10, 'b')])
     expect((await source.cells()).radius).toBeUndefined()
+  })
+
+  it('takes the points’ full-view size from the dataset’s own platform', async () => {
+    const dataset = {
+      meta: vi.fn(async () => ({ platform: 'h5ad' })),
+      overview: vi.fn(async () => [point(0, 0, 'a'), point(10, 0, 'b')]),
+      geneExpression: vi.fn(),
+    }
+    const source = await openPreviewSource(
+      URL_A,
+      loaders(
+        { platform: 'h5ad', h5adUrl: URL_A, source: 'zarr' },
+        { getSpatialDataset: vi.fn(async () => dataset as never) },
+      ),
+    )
+
+    // An .h5ad table's points are drawn at half the full-view size, a
+    // Visium table's and a Xenium dataset's at the whole.
+    expect((await source.cells()).pointSizeFullViewScale).toBe(0.5)
+    dataset.meta.mockResolvedValueOnce({ platform: 'visium' })
+    expect((await source.cells()).pointSizeFullViewScale).toBeUndefined()
+
+    const xenium = await openPreviewSource(
+      URL_A,
+      loaders(
+        { platform: 'xenium', baseUrl: URL_A },
+        {
+          loadDatasetOverview: vi.fn(async () => [point(0, 0, 'a')]) as never,
+        },
+      ),
+    )
+    expect((await xenium.cells()).pointSizeFullViewScale).toBeUndefined()
   })
 
   it('asks for the dataset again on each read, so a disposed one is reopened', async () => {
@@ -451,43 +496,72 @@ describe('openPreviewSource', () => {
     expect(await unavailableReason(empty.cells())).toBe('No cells to preview')
   })
 
-  it('leaves a large .h5ad, which would be downloaded whole, to be opened', async () => {
-    const fetchImpl = vi.fn(
+  it('leaves a large .h5ad to be opened when its host ignores Range requests', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
       async () =>
         new Response(null, {
           headers: { 'content-length': String(PREVIEW_MAX_WHOLE_FILE_BYTES + 1) },
         }),
     )
+    const getSpatialDataset = vi.fn()
 
     expect(
       await unavailableReason(
         openPreviewSource(
-          'https://example.test/big.h5ad',
+          'https://example.test/ignores-range.h5ad',
           loaders(
-            { platform: 'h5ad', h5adUrl: 'https://example.test/big.h5ad' },
-            { fetchImpl },
+            { platform: 'h5ad', h5adUrl: 'https://example.test/ignores-range.h5ad' },
+            { fetchImpl: fetchImpl as unknown as typeof fetch, getSpatialDataset },
           ),
         ),
       ),
     ).toBe('64 MiB file, read when opened')
-    expect(fetchImpl).toHaveBeenCalledWith('https://example.test/big.h5ad', {
-      method: 'HEAD',
-    })
+    // The size, then the Range probe that answered 200: nothing was
+    // downloaded whole, and the dataset was not opened.
+    expect(fetchImpl.mock.calls.map(([, init]) => init)).toEqual([
+      { method: 'HEAD' },
+      expect.objectContaining({ method: 'GET', headers: { Range: 'bytes=0-0' } }),
+    ])
+    expect(getSpatialDataset).not.toHaveBeenCalled()
   })
 
-  it('reads a large .h5ad the main view has open', async () => {
+  it('previews a large .h5ad by range, with /X sliced per request', async () => {
+    const url = 'https://example.test/big-range.h5ad'
+    const fetchImpl = rangeHost({
+      'content-length': String(PREVIEW_MAX_WHOLE_FILE_BYTES + 1),
+    })
+    const dataset = {
+      overview: vi.fn(async () => [point(0, 0, 'a'), point(10, 4, 'b')]),
+      geneExpression: vi.fn(),
+    }
+    const getSpatialDataset = vi.fn(async () => dataset as never)
+    const detection = { platform: 'h5ad', h5adUrl: url } as const
+    const source = await openPreviewSource(
+      url,
+      loaders(detection, { fetchImpl, getSpatialDataset }),
+    )
+
+    expect((await source.cells()).cellIds).toEqual(['a', 'b'])
+    expect(getSpatialDataset).toHaveBeenCalledWith(
+      url,
+      expect.objectContaining({
+        boundedRead: true,
+        detection: expect.objectContaining(detection),
+      }),
+    )
+  })
+
+  it('reads a large .h5ad the main view has open, as the main view does', async () => {
     const fetchImpl = vi.fn()
+    const getSpatialDataset = vi.fn(
+      async () =>
+        ({ overview: async () => [point(0, 0)], geneExpression: vi.fn() }) as never,
+    )
     const source = await openPreviewSource(
       'https://example.test/big.h5ad',
       loaders(
         { platform: 'h5ad', h5adUrl: 'https://example.test/big.h5ad' },
-        {
-          fetchImpl,
-          getSpatialDataset: vi.fn(
-            async () =>
-              ({ overview: async () => [point(0, 0)], geneExpression: vi.fn() }) as never,
-          ),
-        },
+        { fetchImpl: fetchImpl as unknown as typeof fetch, getSpatialDataset },
       ),
       undefined,
       { open: true },
@@ -495,10 +569,12 @@ describe('openPreviewSource', () => {
 
     expect([...(await source.cells()).positions]).toEqual([0, 0])
     expect(fetchImpl).not.toHaveBeenCalled()
+    // Its own cache entry, whose /X the main view reads whole.
+    expect(getSpatialDataset).toHaveBeenCalledWith('https://example.test/big.h5ad', {})
   })
 
-  it('previews a small .h5ad, or one whose size the host does not say', async () => {
-    const getSpatialDataset = vi.fn(
+  it('previews a small .h5ad whole, and one whose size the host does not say by range', async () => {
+    const getSpatialDataset = vi.fn<CollectionPreviewLoaders['getSpatialDataset']>(
       async () =>
         ({ overview: async () => [point(0, 0)], geneExpression: vi.fn() }) as never,
     )
@@ -508,14 +584,207 @@ describe('openPreviewSource', () => {
         'https://example.test/small.h5ad',
         loaders(
           { platform: 'h5ad', h5adUrl: 'https://example.test/small.h5ad' },
-          {
-            getSpatialDataset,
-            fetchImpl: vi.fn(async () => new Response(null, { headers })),
-          },
+          { getSpatialDataset, fetchImpl: rangeHost(headers) },
         ),
       )
       expect((await source.cells()).positions).toHaveLength(2)
     }
+
+    // The small file is read whole in the main view's cache entry; the one
+    // of unknown size by range, in a preview's.
+    const options = getSpatialDataset.mock.calls.map(([, opened]) => opened)
+    expect(options).toContainEqual({})
+    expect(options).toContainEqual(expect.objectContaining({ boundedRead: true }))
+  })
+
+  it('leaves an .h5ad of unknown size whose host ignores Range requests to be opened', async () => {
+    const url = 'https://example.test/unknown-size.h5ad'
+
+    expect(
+      await unavailableReason(
+        openPreviewSource(
+          url,
+          loaders(
+            { platform: 'h5ad', h5adUrl: url },
+            {
+              fetchImpl: vi.fn(async () => new Response(null)) as unknown as typeof fetch,
+            },
+          ),
+        ),
+      ),
+    ).toBe('Large file whose host does not answer range requests, read when opened')
+  })
+
+  it('draws the cells and classes of a large .h5ad whose genes are too costly to read', async () => {
+    const url = 'https://example.test/big-csr.h5ad'
+    const estimate = vi.fn(async () => ({
+      kind: 'read' as const,
+      bytes: 40 * 1024 * 1024,
+    }))
+    const dataset = {
+      overview: vi.fn(async () => [point(0, 0, 'a'), point(10, 4, 'b')]),
+      estimateGeneValuesRead: estimate,
+      annotations: vi.fn(async () => [
+        { id: 'analysis:type:a', label: 'A', cellIds: ['a'] },
+      ]),
+      geneExpression: vi.fn(),
+    }
+    const source = await openPreviewSource(
+      url,
+      loaders(
+        { platform: 'h5ad', h5adUrl: url },
+        {
+          fetchImpl: rangeHost({
+            'content-length': String(PREVIEW_MAX_WHOLE_FILE_BYTES + 1),
+          }),
+          getSpatialDataset: vi.fn(async () => dataset as never),
+        },
+      ),
+    )
+    const cells = await source.cells()
+
+    expect((await source.classes(cells, 'analysis:type')).classes).toHaveLength(1)
+    await expect(source.scores(cells, ['Aqp4'], 'sum')).rejects.toThrow(
+      'Genes: 40 MiB to read, read when opened',
+    )
+    await expect(source.scores(cells, ['Aqp4'], 'sum')).rejects.toBeInstanceOf(
+      PreviewScoresUnavailableError,
+    )
+    expect(estimate).toHaveBeenCalledWith(['Aqp4'])
+    expect(dataset.geneExpression).not.toHaveBeenCalled()
+  })
+
+  it('reads the genes of a large .h5ad within the Plots panel budget', async () => {
+    const url = 'https://example.test/big-csc.h5ad'
+    const dataset = {
+      overview: vi.fn(async () => [point(0, 0, 'a')]),
+      estimateGeneValuesRead: vi.fn(async () => ({ kind: 'read' as const, bytes: 1024 })),
+      geneExpression: vi.fn(async () => ({
+        genes: ['Aqp4'],
+        maxCount: 2,
+        elements: [
+          { id: 'a', position: { x: micrometers(0), y: micrometers(0) }, count: 2 },
+        ],
+      })),
+    }
+    const source = await openPreviewSource(
+      url,
+      loaders(
+        { platform: 'h5ad', h5adUrl: url },
+        {
+          fetchImpl: rangeHost({
+            'content-length': String(PREVIEW_MAX_WHOLE_FILE_BYTES + 1),
+          }),
+          getSpatialDataset: vi.fn(async () => dataset as never),
+        },
+      ),
+    )
+
+    expect([
+      ...(await source.scores(await source.cells(), ['Aqp4'], 'sum')).scores,
+    ]).toEqual([2])
+  })
+
+  it.each([
+    [
+      'a MERSCOPE CSV',
+      {
+        platform: 'merscope',
+        baseUrl: 'https://example.test/merscope',
+        files: { cellByGene: 'cell_by_gene.csv', cellMetadata: 'cell_metadata.csv' },
+      },
+      'https://example.test/merscope/cell_by_gene.csv',
+    ],
+    [
+      'a Visium matrix',
+      {
+        platform: 'visium',
+        baseUrl: 'https://example.test/visium',
+        files: {
+          tissuePositions: 'spatial/tissue_positions.csv',
+          scalefactors: 'spatial/scalefactors_json.json',
+          filteredMatrix: 'filtered_feature_bc_matrix.h5',
+        },
+      },
+      'https://example.test/visium/filtered_feature_bc_matrix.h5',
+    ],
+  ])(
+    'leaves %s over the whole-read size to be opened',
+    async (_name, detection, file) => {
+      const getSpatialDataset = vi.fn()
+      const fetchImpl = vi.fn(async (url: RequestInfo | URL) =>
+        String(url) === file
+          ? new Response(null, {
+              headers: { 'content-length': String(PREVIEW_MAX_WHOLE_FILE_BYTES + 5) },
+            })
+          : new Response(null, { headers: { 'content-length': '10' } }),
+      ) as unknown as typeof fetch
+
+      expect(
+        await unavailableReason(
+          openPreviewSource(
+            detection.baseUrl,
+            loaders(detection, { fetchImpl, getSpatialDataset }),
+          ),
+        ),
+      ).toBe('64 MiB file, read when opened')
+      expect(getSpatialDataset).not.toHaveBeenCalled()
+    },
+  )
+
+  it('previews a MERSCOPE CSV or Visium matrix within the whole-read size', async () => {
+    const getSpatialDataset = vi.fn(
+      async () =>
+        ({ overview: async () => [point(0, 0)], geneExpression: vi.fn() }) as never,
+    )
+
+    for (const detection of [
+      {
+        platform: 'merscope',
+        baseUrl: 'https://example.test/merscope',
+        files: { cellByGene: 'cell_by_gene.csv', cellMetadata: 'cell_metadata.csv' },
+      },
+      {
+        platform: 'visium',
+        baseUrl: 'https://example.test/visium',
+        files: { filteredMatrix: 'matrix.h5' },
+      },
+    ]) {
+      const source = await openPreviewSource(
+        detection.baseUrl,
+        loaders(detection, {
+          getSpatialDataset,
+          fetchImpl: rangeHost({ 'content-length': '1000' }),
+        }),
+      )
+      expect((await source.cells()).positions).toHaveLength(2)
+    }
+  })
+
+  it('stops opening a preview when its signal aborts', async () => {
+    const controller = new AbortController()
+    const signals: (AbortSignal | undefined)[] = []
+    const url = 'https://example.test/aborted.h5ad'
+    const fetchImpl = vi.fn(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          signals.push(init?.signal ?? undefined)
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        }),
+    ) as unknown as typeof fetch
+    const opening = openPreviewSource(
+      url,
+      loaders({ platform: 'h5ad', h5adUrl: url }, { fetchImpl }),
+      controller.signal,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    controller.abort()
+
+    await expect(opening).rejects.toMatchObject({ name: 'AbortError' })
+    // The size check was sent with the signal.
+    expect(signals).toEqual([controller.signal])
   })
 })
 

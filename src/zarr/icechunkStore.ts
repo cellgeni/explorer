@@ -13,6 +13,7 @@ import { abortable } from '../utils/abortable'
 import { createAsyncLimiter } from '../utils/asyncLimiter'
 import { isAbortError } from '../utils/abort'
 import { retryingFetch } from '../data/fetchRetry'
+import { RangeReplyError, readRangeReply } from '../data/hostResponses'
 
 // An Icechunk repository read through icechunk-js. Its snapshot holds every
 // node's Zarr v3 metadata, so the hierarchy is known as soon as it opens and
@@ -69,6 +70,11 @@ export class IcechunkRepositoryUnavailableError extends Error {
 
 // Repository files, manifests, chunks, and virtual chunks share one limit.
 const ICECHUNK_FETCH_CONCURRENCY = 6
+// A host that answers a ranged read with a 200, the whole object, is accepted
+// when the object is this small and cut to the range. Native chunks are
+// ranged reads, usually of a whole object, and a host without Range gives
+// that exactly; a larger object is a whole file downloaded to read a part.
+const WHOLE_OBJECT_FOR_RANGE_MAX_BYTES = 8 * 1024 * 1024
 // Repositories opened by detection are reused by the dataset that follows.
 const OPENED_REPOSITORY_CACHE_SIZE = 4
 
@@ -177,8 +183,9 @@ async function readIcechunkRepository(
 }
 
 // Repository objects are read with the app's fetcher, so tests and hosts with
-// special handling see the same requests as every other reader.
-class FetcherStorage implements Storage {
+// special handling see the same requests as every other reader. Exported for
+// its tests: no fixture repository holds a native chunk read by range.
+export class FetcherStorage implements Storage {
   // Objects read so far; HEAD checks do not count.
   readCount = 0
   // Whole objects read ahead by `prefetch`, kept for icechunk-js to re-read if
@@ -264,15 +271,13 @@ class FetcherStorage implements Storage {
       throw new StorageError(`HTTP ${response.status} for ${url}`)
     }
 
-    const bytes = new Uint8Array(await response.arrayBuffer())
+    const bytes =
+      range === undefined
+        ? new Uint8Array(await response.arrayBuffer())
+        : await readRangeOfObject(url, response, range)
     this.readCount += 1
 
-    // Hosts that ignore Range send the whole object.
-    return range !== undefined &&
-      response.status === 200 &&
-      bytes.byteLength > range.end - range.start
-      ? bytes.subarray(range.start, range.end)
-      : bytes
+    return bytes
   }
 
   async exists(path: string, options?: RequestOptions): Promise<boolean> {
@@ -298,6 +303,76 @@ class FetcherStorage implements Storage {
   async *listPrefix(): AsyncIterable<string> {
     throw new StorageError('Listing is not supported over HTTP.')
   }
+}
+
+// The bytes `range` names of a reply to a ranged read. A 206 must be exactly
+// that range (readRangeReply: its Content-Range, where the host lets the page
+// read it, and its length). A 200 is the whole object from a host that ignores
+// Range: it is cut to the range when it is at most
+// WHOLE_OBJECT_FOR_RANGE_MAX_BYTES, read through a count so that a larger one
+// is cancelled rather than downloaded, and must reach the range's end. Any
+// other success is refused, as a 206 is.
+async function readRangeOfObject(
+  url: string,
+  response: Response,
+  range: ByteRange,
+): Promise<Uint8Array> {
+  if (response.status !== 200) {
+    return readRangeReply(response, { url, start: range.start, end: range.end })
+  }
+
+  const asked = `bytes ${range.start}-${range.end - 1}`
+  const ignored = (reason: string) => new RangeReplyError(url, reason)
+  const tooLarge = () =>
+    ignored(
+      `the host ignored the range request (HTTP 200 for ${asked}) and sent a file over ${WHOLE_OBJECT_FOR_RANGE_MAX_BYTES.toLocaleString()} bytes`,
+    )
+  const declared = Number(response.headers.get('Content-Length') ?? Number.NaN)
+
+  if (declared > WHOLE_OBJECT_FOR_RANGE_MAX_BYTES) {
+    await response.body?.cancel().catch(() => undefined)
+    throw tooLarge()
+  }
+
+  const chunks: Uint8Array[] = []
+  let received = 0
+
+  if (response.body !== null) {
+    const reader = response.body.getReader()
+
+    for (;;) {
+      const { done, value } = await reader.read()
+
+      if (done) {
+        break
+      }
+
+      received += value.byteLength
+
+      if (received > WHOLE_OBJECT_FOR_RANGE_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        throw tooLarge()
+      }
+
+      chunks.push(value)
+    }
+  }
+
+  if (received < range.end) {
+    throw ignored(
+      `the host ignored the range request (HTTP 200 for ${asked}) and its whole object of ${received.toLocaleString()} bytes does not reach the range`,
+    )
+  }
+
+  const whole = new Uint8Array(received)
+  let offset = 0
+
+  for (const chunk of chunks) {
+    whole.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  return whole.subarray(range.start, range.end)
 }
 
 // Failures name the URL requested; icechunk-js would name the stored location

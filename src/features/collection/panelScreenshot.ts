@@ -83,6 +83,8 @@ export interface PanelScreenshotInput {
     readonly loader: ImagePyramidLoader | null
     readonly channels: readonly MorphologyCanvasChannel[]
     readonly flatImage: FlatMorphologyCanvasImage | null
+    // The canvas's opacity (a flat image's); 1 without one.
+    readonly opacity?: number
   } | null
   // New layers, as the panel draws them; null without cells to draw.
   readonly layers: (() => LayersList) | null
@@ -113,7 +115,7 @@ export function panelScreenshotSnapshot(
           ? visibleMorphologyChannels(image.loader, image.channels)
           : [],
       flatImage: shown ? (image?.flatImage ?? null) : null,
-      opacity: 1,
+      opacity: image?.opacity ?? 1,
     },
     layers: shown ? input.layers : null,
     overlays: {

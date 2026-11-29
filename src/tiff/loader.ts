@@ -100,6 +100,7 @@ import type {
   NdpiLevelRead,
   NdpiLevelSource,
 } from './ndpi'
+import { omeCompanionUrl } from './omeCompanion'
 import type { OmeTiffZStack, TiffChannelInfo } from './omeMetadata'
 import type {
   ImagePyramidAssociatedImage,
@@ -110,6 +111,7 @@ import type {
 import type { QptiffIfdSummary } from './qptiff'
 import { isAbortError } from '../utils/abort'
 import { retryingFetch } from '../data/fetchRetry'
+import { readRangeReply } from '../data/hostResponses'
 import { releaseWithDatasets } from '../data/datasetResources'
 
 export interface TiffChunk {
@@ -1979,13 +1981,16 @@ function openOtherChannelFiles(
   zchunkStoreUrl: string | undefined,
 ): void {
   const fileName = decodedFileName(sourceUrl)
+  // A file the OME-XML names beyond the image's own host is not opened here;
+  // its channel's open says so (requireOmeCompanionUrl).
   const otherUrls = [
     ...new Set(
-      channels.flatMap((channel) =>
-        channel.fileName === undefined || channel.fileName === fileName
-          ? []
-          : [new URL(channel.fileName, sourceUrl).toString()],
-      ),
+      channels.flatMap((channel) => {
+        if (channel.fileName === undefined || channel.fileName === fileName) return []
+
+        const url = omeCompanionUrl(sourceUrl, channel.fileName)
+        return url === null ? [] : [url]
+      }),
     ),
   ]
 
@@ -2841,13 +2846,9 @@ export class TiffPyramidLoader {
 
     const response = await this.fetcher(this.sourceUrl, requestInit)
 
-    if (response.status !== 206) {
-      throw new Error(
-        `Expected HTTP 206 for TIFF Range request, received ${response.status}.`,
-      )
-    }
-
-    return new Uint8Array(await response.arrayBuffer())
+    // Anything but 206 is refused with its body cancelled, so a host that
+    // ignores Range does not send the whole file to a page that throws it away.
+    return readRangeReply(response, { url: this.sourceUrl, start, end })
   }
 
   // A tile read ahead with a neighbour is taken from memory, and a tile

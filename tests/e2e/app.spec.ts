@@ -387,7 +387,7 @@ async function createTinyH5adFixture(): Promise<Uint8Array> {
   return bytes
 }
 
-test('shows the scaffolded viewer shell @smoke', async ({ page }) => {
+test('shows the scaffolded viewer shell @smoke @cross-browser', async ({ page }) => {
   await page.goto('/')
 
   await expect(page.getByRole('toolbar', { name: 'Tools' })).toBeVisible()
@@ -460,7 +460,9 @@ test('lists the examples on the start screen, and opens one in place @smoke', as
   ).toBeVisible()
 })
 
-test('offers the demo when the examples cannot be loaded @smoke', async ({ page }) => {
+test('offers the demo when the examples cannot be loaded @smoke @cross-browser', async ({
+  page,
+}) => {
   await failExamplesIndex(page)
   await page.goto('/')
 
@@ -474,7 +476,7 @@ test('offers the demo when the examples cannot be loaded @smoke', async ({ page 
   ).toHaveAttribute('href', `/?dataset=${encodeURIComponent(XENIUM_DEMO_URL)}`)
 })
 
-test('skips the start screen for a link that names a dataset @smoke', async ({
+test('skips the start screen for a link that names a dataset @smoke @cross-browser', async ({
   page,
 }) => {
   await routeTinyH5adFixture(page)
@@ -586,7 +588,7 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
 
 // Plan 23: find cells by a cluster, sort and select them, export the table
 // and save them as a class.
-test('finds cells by cluster, exports them and saves them as a class @smoke', async ({
+test('finds cells by cluster, exports them and saves them as a class @smoke @cross-browser', async ({
   page,
 }) => {
   test.setTimeout(120_000)
@@ -637,7 +639,7 @@ test('finds cells by cluster, exports them and saves them as a class @smoke', as
 
 // Plan 22: select genes, load a set, open Plots, read the numbers and
 // export them, then switch to the violin and the heatmap and export a PNG.
-test('plots the selected genes by cluster and exports the numbers @smoke', async ({
+test('plots the selected genes by cluster and exports the numbers @smoke @cross-browser', async ({
   page,
 }) => {
   test.setTimeout(120_000)
@@ -819,7 +821,7 @@ test('shows transcript overlay controls in the browser shell @smoke', async ({
   await expect(page.getByRole('combobox', { name: 'Point color' })).toHaveValue('feature')
 })
 
-test('loads a local H5AD fixture with obs tracks and gene expression @smoke', async ({
+test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cross-browser', async ({
   page,
 }) => {
   test.setTimeout(120_000)
@@ -1022,7 +1024,45 @@ test('keeps the top bar popovers on a phone screen and in a short window @smoke'
   await expect(help.getByRole('link', { name: 'User guide' })).toBeFocused()
 })
 
-test('opens a shared H5AD link coloured by a metadata track @smoke', async ({
+// Python needs WebAssembly JSPI (pythonSupported): where the browser has it,
+// the console runs code on the open dataset; elsewhere it says why, rather
+// than failing (review 2026-11-28).
+test('runs Python on the open dataset, or says why the browser cannot @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  // One navigation: a hash-only goto straight after '/' can land before the
+  // app listens for hashchange, and then nothing opens.
+  const dataset = new URL('/h5ad-smoke.h5ad', baseURL).toString()
+  await page.goto(`/#${new URLSearchParams({ dataset }).toString()}`)
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const python = await openControls(page, 'python')
+  const supported = await page.evaluate(
+    () => typeof (WebAssembly as { Suspending?: unknown }).Suspending === 'function',
+  )
+
+  if (!supported) {
+    await expect(python.getByRole('alert')).toContainText('cannot pause Python')
+    await expect(python.getByRole('button', { name: 'Run' })).toBeDisabled()
+    return
+  }
+
+  const input = python.getByLabel('Python input')
+  await input.click()
+  await page.keyboard.type('len(cells) * 1001')
+  await page.keyboard.press('Enter')
+  // The answer is a line of its own; the log's text joins the lines.
+  await expect(
+    python.getByRole('log', { name: 'Python output' }).getByText('4004', { exact: true }),
+  ).toBeVisible({ timeout: 90_000 })
+})
+
+test('opens a shared H5AD link coloured by a metadata track @smoke @cross-browser', async ({
   baseURL,
   page,
 }) => {
@@ -1724,7 +1764,7 @@ async function routeIcechunkFixture(page: Page, repository: string) {
   await routeFixtureFolder(page, 'icechunk', repository)
 }
 
-test('loads AnnData from an Icechunk repository with gene expression @smoke', async ({
+test('loads AnnData from an Icechunk repository with gene expression @smoke @cross-browser', async ({
   page,
 }) => {
   test.setTimeout(120_000)
@@ -1836,7 +1876,7 @@ async function createTwoLibraryVisiumH5ad(): Promise<Uint8Array> {
   return bytes
 }
 
-test('switches Visium libraries and off-tissue spots and keeps them in the link @smoke', async ({
+test('switches Visium libraries and off-tissue spots and keeps them in the link @smoke @cross-browser', async ({
   page,
 }) => {
   await routeH5adBytes(page, '/two-sections.h5ad', await createTwoLibraryVisiumH5ad())
@@ -1898,7 +1938,7 @@ test('switches Visium libraries and off-tissue spots and keeps them in the link 
   await expect(image.getByTitle('Visium tissue image to show')).toHaveValue('')
 })
 
-test('loads a Space Ranger Visium folder as 55 um spots with its tissue image @smoke', async ({
+test('loads a Space Ranger Visium folder as 55 um spots with its tissue image @smoke @cross-browser', async ({
   page,
 }) => {
   await routeVisiumSpaceRangerFixture(page)
@@ -2170,7 +2210,7 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
   await expectLogEntry(page, /Cell query: measured DAPI at level 0 in /)
 })
 
-test('loads a MERSCOPE region folder with its cell outlines and genes @smoke', async ({
+test('loads a MERSCOPE region folder with its cell outlines and genes @smoke @cross-browser', async ({
   page,
 }) => {
   await routeMerscopeFixture(page)
@@ -2329,7 +2369,7 @@ async function routeRangeFiles(
   })
 }
 
-test('decodes image tiles with one set of workers across contrast edits @smoke', async ({
+test('decodes image tiles with one set of workers across contrast edits @smoke @cross-browser', async ({
   page,
   baseURL,
 }) => {
@@ -2430,10 +2470,17 @@ test("has no accessibility violations in an image's channel controls @smoke", as
   await expect(panel.getByRole('dialog', { name: /^Image of / })).toBeVisible()
   await collectAxeFindings(page, 'image beside, channels popover', findings)
 
+  // The panel's view is a Tab stop, with the keyboard focus ring on it.
+  await page.keyboard.press('Escape')
+  const view = panel.getByRole('img', { name: /, beside view$/ })
+  await view.focus()
+  await expect(view).toBeFocused()
+  await collectAxeFindings(page, 'image beside, panel view focused', findings)
+
   expectAxeFindingsMatchBaseline(findings)
 })
 
-test('draws an image channel in the colour picked for it @smoke', async ({
+test('draws an image channel in the colour picked for it @smoke @cross-browser', async ({
   baseURL,
   page,
 }) => {
@@ -2857,7 +2904,7 @@ test('shows a collection section’s image beside the open one without opening i
   await expect.poll(() => linkValue(page, 'compare')).toBe(`${folder}b.ome.zarr`)
 })
 
-test('draws an imported label mask and WKT outlines over an image @smoke', async ({
+test('draws an imported label mask and WKT outlines over an image @smoke @cross-browser', async ({
   page,
   baseURL,
 }) => {
@@ -2906,10 +2953,19 @@ test('draws an imported label mask and WKT outlines over an image @smoke', async
 
 // Plan 27: a 2× PNG of an image with outlines over it, with its dpi and text
 // chunks, that looks as the screen does.
-test('saves a 2× screenshot of the view that matches the screen @smoke', async ({
+test('saves a 2× screenshot of the view that matches the screen @smoke @cross-browser', async ({
   page,
   baseURL,
 }) => {
+  // The view and the screenshot draw with WebGL 2, which a browser may not
+  // have on a machine with no GPU (Firefox headless on Linux). Asked on the
+  // blank page, before the context count below starts.
+  const webgl2 = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2')
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    return gl !== null
+  })
+  test.skip(!webgl2, 'No WebGL 2 in this browser here, which the view needs.')
   const webglContexts = await trackWebglContexts(page)
   await routeRangeFiles(page, '/screenshot-smoke', {
     // Bright on the left, dark on the right, so a misplaced image shows.

@@ -9,7 +9,7 @@ The original brief's Phase 6 covered both standard Visium and Visium HD.
 | `scalefactors_json.json` + tissue PNGs → `image()` as `flat`       | Done for Visium HD                                      |
 | `filtered_feature_bc_matrix.h5` → `matrix()` via h5wasm            | Done, read by range in an H5 file worker                |
 | `analysis/` → `annotations()`                                      | Done (2026-11-17): embeddings, and clusterings per tier |
-| `capabilities.transcripts = false`, `pyramidImage = false`         | Done                                                    |
+| `capabilities.transcripts = false`, `pyramidImage = false`         | Done; removed 2026-11-28, as nothing read them          |
 | Spot/square render layer                                           | Done as an affine grid layer                            |
 | `binned_outputs/` resolution switcher (2/8/16 µm)                  | Done                                                    |
 

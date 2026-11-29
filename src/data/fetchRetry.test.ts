@@ -4,6 +4,7 @@ import {
   configureFetchRetry,
   fetchWithRetry,
   FetchTimeoutError,
+  TruncatedBodyError,
   type FetchRetry,
 } from './fetchRetry'
 import { clearHostResponses } from './hostResponses'
@@ -328,6 +329,255 @@ describe('fetchWithRetry (O7)', () => {
     )
 
     await expect(response.arrayBuffer()).rejects.toThrow('network error')
+  })
+
+  describe('a 206 body that ends cleanly short of its headers', () => {
+    it('is resumed from the next byte, by Content-Length', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '10' },
+          chunks: [[10, 11, 12, 13, 14, 15]],
+        },
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '4' },
+          chunks: [[16, 17, 18, 19]],
+        },
+      ])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=100-109' } },
+        options(fake.fetcher),
+      )
+
+      expect(bytes(await response.arrayBuffer())).toEqual([
+        10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+      ])
+      expect(fake.calls.map(({ init }) => rangeOf(init))).toEqual([
+        'bytes=100-109',
+        'bytes=106-109',
+      ])
+    })
+
+    it('is resumed by Content-Range when Content-Length is not sent', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Range': 'bytes 100-109/5000' },
+          chunks: [[10, 11, 12]],
+        },
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Range': 'bytes 103-109/5000' },
+          chunks: [[13, 14, 15, 16, 17, 18, 19]],
+        },
+      ])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=100-109' } },
+        options(fake.fetcher),
+      )
+
+      expect(bytes(await response.arrayBuffer())).toEqual([
+        10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+      ])
+    })
+
+    it('is resumed again when the resumed body ends short too, and must end at the total', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '6' },
+          chunks: [[1, 2]],
+        },
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '4' },
+          chunks: [[3, 4]],
+        },
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '2' },
+          chunks: [[5, 6]],
+        },
+      ])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=0-5' } },
+        options(fake.fetcher),
+      )
+
+      expect(bytes(await response.arrayBuffer())).toEqual([1, 2, 3, 4, 5, 6])
+      expect(fake.calls.map(({ init }) => rangeOf(init))).toEqual([
+        'bytes=0-5',
+        'bytes=2-5',
+        'bytes=4-5',
+      ])
+    })
+
+    it('fails once the attempts run out, naming the bytes it got', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '10' },
+          chunks: [[1]],
+        },
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '9' },
+          chunks: [[2]],
+        },
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '8' },
+          chunks: [[3]],
+        },
+      ])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=0-9' } },
+        options(fake.fetcher),
+      )
+
+      const failure = await response.arrayBuffer().catch((error: unknown) => error)
+
+      expect(failure).toBeInstanceOf(TruncatedBodyError)
+      expect((failure as Error).message).toBe(
+        `The reply from ${URL_A} ended after 3 of 10 bytes.`,
+      )
+      expect(fake.calls).toHaveLength(3)
+    })
+
+    it('says so to the retry listeners, as for any body cut off', async () => {
+      const retries: FetchRetry[] = []
+      const remove = addFetchRetryListener((retry) => retries.push(retry))
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '4' },
+          chunks: [[1]],
+        },
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '3' },
+          chunks: [[2, 3, 4]],
+        },
+      ])
+
+      try {
+        const response = await fetchWithRetry(
+          URL_A,
+          { headers: { Range: 'bytes=0-3' } },
+          options(fake.fetcher),
+        )
+        await response.arrayBuffer()
+      } finally {
+        remove()
+      }
+
+      expect(retries).toMatchObject([
+        { attempt: 2, reason: expect.stringContaining('ended after 1 of 4 bytes') },
+      ])
+    })
+
+    it('is not measured by a 200, whose Content-Length may count a compressed body', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 200,
+          headers: { 'Content-Length': '10' },
+          chunks: [[1, 2, 3]],
+        },
+      ])
+      const response = await fetchWithRetry(URL_A, {}, options(fake.fetcher))
+
+      expect(bytes(await response.arrayBuffer())).toEqual([1, 2, 3])
+      expect(fake.calls).toHaveLength(1)
+    })
+
+    it('is not measured by a Content-Length that counts a compressed body', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '2', 'Content-Encoding': 'gzip' },
+          chunks: [[1, 2, 3, 4]],
+        },
+      ])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=0-3' } },
+        options(fake.fetcher),
+      )
+
+      expect(bytes(await response.arrayBuffer())).toEqual([1, 2, 3, 4])
+      expect(fake.calls).toHaveLength(1)
+    })
+
+    it('is passed on when the host gives no length, which a range past the end of a file is short of', async () => {
+      const fake = fakeFetch([{ kind: 'answer', status: 206, chunks: [[1, 2, 3]] }])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=0-9' } },
+        options(fake.fetcher),
+      )
+
+      expect(bytes(await response.arrayBuffer())).toEqual([1, 2, 3])
+      expect(fake.calls).toHaveLength(1)
+    })
+
+    it('is read to the end of a range that the file ends within, as its headers say', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '3', 'Content-Range': 'bytes 0-2/3' },
+          chunks: [[1, 2, 3]],
+        },
+      ])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=0-9' } },
+        options(fake.fetcher),
+      )
+
+      expect(bytes(await response.arrayBuffer())).toEqual([1, 2, 3])
+      expect(fake.calls).toHaveLength(1)
+    })
+
+    it('stops a resumed body at the end of the range', async () => {
+      const fake = fakeFetch([
+        {
+          kind: 'answer',
+          status: 206,
+          headers: { 'Content-Length': '4' },
+          chunks: [[1, 2]],
+          then: 'fail',
+        },
+        // The host sends on past the range's end.
+        { kind: 'answer', status: 206, chunks: [[3, 4, 5, 6], [7]] },
+      ])
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=0-3' } },
+        options(fake.fetcher),
+      )
+
+      expect(bytes(await response.arrayBuffer())).toEqual([1, 2, 3, 4])
+    })
   })
 
   it('waits for a request queued behind another while the host sends that one bytes', async () => {

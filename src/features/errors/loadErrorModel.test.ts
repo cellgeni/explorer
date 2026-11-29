@@ -1,13 +1,14 @@
 import { asyncBufferFromUrl } from 'hyparquet'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DuckDbExtensionLoadError } from '../../data/duckdb'
-import { FetchTimeoutError } from '../../data/fetchRetry'
+import { FetchTimeoutError, TruncatedBodyError } from '../../data/fetchRetry'
 import { FileNotListedError } from '../../data/folderListing'
 import {
+  DatasetAddressCredentialsError,
   DatasetAddressError,
   datasetDetectionError,
 } from '../../datasets/datasetDetectionError'
-import { LikelyMissingFileError } from '../../data/hostResponses'
+import { LikelyMissingFileError, RangeReplyError } from '../../data/hostResponses'
 import { assertHttpRangeSupport } from '../../data/rangeSupport'
 import {
   NotParquetFileError,
@@ -15,9 +16,12 @@ import {
 } from '../../data/parquetStructure'
 import { ZarrStructureNotFoundError } from '../../zarr/zarrStructure'
 import { detectSpatialDataset } from '../../datasets/datasetFactory'
+import { H5adRangeOnlyError } from '../../datasets/h5adFormat'
 import { MerscopeCsvTooLargeError } from '../../datasets/merscopeTableReader'
 import { VisiumMatrixTooLargeError } from '../../datasets/visiumFormat'
 import { FlatImageLoadError } from '../../rendering/morphologyTileStore'
+import { ZipArchiveError } from '../../data/zipArchive'
+import { H5WholeFileTooLargeError } from '../../workers/h5FileCore'
 import { byteRangeFetcher, zipArchive } from '../../test/zipFixtures'
 import { buildTiff, stubRangeFetch } from '../../test/tiffFixtures'
 import { clearOpenTiffFiles, openTiff } from '../../tiff/loader'
@@ -552,6 +556,22 @@ describe('loadErrorModel', () => {
     expect(error.action).toContain('https://')
   })
 
+  it('asks for an address without a user name or password (S3)', () => {
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      new DatasetAddressCredentialsError(
+        'https://user:fake-password@example.invalid/a.h5ad',
+      ),
+    )
+
+    expect(error).toMatchObject({
+      code: 'access-denied',
+      title: 'Address has a password',
+    })
+    expect(error.message).toContain('https://example.invalid/a.h5ad')
+    expect(JSON.stringify(error)).not.toMatch(/fake-password/)
+  })
+
   it('explains failed plain-http reads from an HTTPS page instead of blaming CORS', async () => {
     const hosted = { pageUrl: 'https://cellgeni.github.io/explorer/' }
     const blockedAt = (url: string) =>
@@ -830,6 +850,215 @@ describe('errors as the readers word them (EXP-327, EXP-328)', () => {
         ),
       ).title,
     ).toBe('Host not responding')
+  })
+})
+
+describe('what a host and a reader do to a range read, as errors', () => {
+  const FILE = 'https://bucket.example.invalid/run.h5ad'
+
+  it('says a reply that names other bytes than the range is not the range asked for', () => {
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      new RangeReplyError(FILE, 'Content-Range bytes 0-9/100 does not match bytes 5-14'),
+    )
+
+    expect(error).toMatchObject({
+      code: 'range-not-supported',
+      title: 'Range reply is not the range asked for',
+      message: expect.stringContaining('does not match bytes 5-14') as string,
+    })
+  })
+
+  it('says the same of a body of another length', () => {
+    for (const reason of [
+      '3 bytes returned for bytes 0-9 (10 expected)',
+      'more than 10 bytes returned for bytes 0-9',
+      '12 bytes returned for bytes 0-9 (10 expected)',
+    ]) {
+      expect(
+        createStructuredLoadError('Dataset overview', new RangeReplyError(FILE, reason)),
+      ).toMatchObject({
+        code: 'range-not-supported',
+        title: 'Range reply is not the range asked for',
+      })
+    }
+  })
+
+  it('leaves a range reply that is an error status to the status', () => {
+    expect(
+      createStructuredLoadError(
+        'Dataset overview',
+        new RangeReplyError(FILE, 'status: 416 for bytes 5-14: Range Not Satisfiable'),
+      ),
+    ).toMatchObject({ code: 'http', title: 'HTTP 416 response' })
+    expect(
+      createStructuredLoadError(
+        'Dataset overview',
+        new RangeReplyError(FILE, 'status: 404 for bytes 5-14: Not Found'),
+      ).title,
+    ).toBe('File not found or not readable')
+    expect(
+      createStructuredLoadError(
+        'Dataset overview',
+        new RangeReplyError(
+          FILE,
+          'the host ignored the range request (HTTP 200 for bytes 5-14)',
+        ),
+      ),
+    ).toMatchObject({ code: 'range-not-supported', title: 'Byte-range requests blocked' })
+  })
+
+  it('says a reply that ended early, after the read was tried again, is a network failure', () => {
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      new TruncatedBodyError(FILE, 3, 10),
+    )
+
+    expect(error).toMatchObject({
+      code: 'network',
+      title: 'Reply ended early',
+      message: expect.stringContaining('ended after 3 of 10 bytes') as string,
+    })
+  })
+
+  it('says a file that would have to be downloaded whole, over the limit, is too large', () => {
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      new H5WholeFileTooLargeError(
+        'cell_feature_matrix.h5',
+        'the host did not give its size',
+        400 * 1024 * 1024,
+      ),
+    )
+
+    expect(error).toMatchObject({
+      code: 'size-limit',
+      title: 'File too large to download whole',
+      message: expect.stringContaining(
+        'cell_feature_matrix.h5 cannot be read in parts',
+      ) as string,
+      action: expect.stringContaining('did not answer range requests') as string,
+    })
+  })
+
+  it('says an H5AD file that may only be read by range, on a host without ranges, needs them', () => {
+    const error = createStructuredLoadError('Dataset overview', new H5adRangeOnlyError())
+
+    expect(error).toMatchObject({
+      code: 'range-not-supported',
+      title: 'The file cannot be read in parts',
+      action: expect.stringContaining('not downloaded whole') as string,
+    })
+  })
+
+  it('says a zip over what the reader accepts is too large, and a damaged one is damaged', () => {
+    const tooLarge = createStructuredLoadError(
+      'Dataset overview',
+      new ZipArchiveError(
+        'https://bucket.example.invalid/run.zip',
+        'has a central directory of 300,000,000 bytes, over the 268,435,456 this reader accepts.',
+        { kind: 'too-large' },
+      ),
+    )
+    const damaged = createStructuredLoadError(
+      'Dataset overview',
+      new ZipArchiveError(
+        'https://bucket.example.invalid/run.zip',
+        'a.bin ends past the end of the file, so the archive is damaged or cut short.',
+        { kind: 'damaged' },
+      ),
+    )
+
+    expect(tooLarge).toMatchObject({
+      code: 'size-limit',
+      title: 'Zip directory or entry too large',
+    })
+    expect(damaged).toMatchObject({
+      code: 'decode',
+      title: 'Zip archive damaged or cut short',
+    })
+  })
+
+  it('takes a range reply error behind a zip error for what it is', () => {
+    const behind = new RangeReplyError(
+      'https://bucket.example.invalid/run.zip',
+      'Content-Range bytes 0-9/100 does not match bytes 5-14',
+    )
+    const wrapped = new ZipArchiveError(
+      'https://bucket.example.invalid/run.zip',
+      behind.message,
+      { cause: behind },
+    )
+
+    expect(createStructuredLoadError('Dataset overview', wrapped)).toMatchObject({
+      code: 'range-not-supported',
+      title: 'Range reply is not the range asked for',
+    })
+    // Without the cause, the zip error is nothing in particular.
+    expect(
+      createStructuredLoadError(
+        'Dataset overview',
+        new ZipArchiveError('https://bucket.example.invalid/run.zip', 'is not a zip.'),
+      ).code,
+    ).toBe('unknown')
+  })
+
+  it('shows no credentials of an address in what it says (EXP-026)', () => {
+    const signed = `${FILE}?X-Amz-Signature=fake&X-Amz-Credential=fake`
+    const failures = [
+      new Error(`Configure the host to honor byte-range GET requests for ${signed}.`),
+      new RangeReplyError(
+        signed,
+        'Content-Range bytes 0-9/100 does not match bytes 5-14',
+      ),
+      new RangeReplyError(signed, 'the host ignored the range request (HTTP 200)'),
+      new RangeReplyError(signed, 'status: 404 for bytes 5-14: Not Found'),
+      new TruncatedBodyError(signed, 3, 10),
+      new TypeError(`Failed to fetch ${signed}`),
+    ]
+
+    for (const failure of failures) {
+      const error = createStructuredLoadError('Dataset overview', failure, {
+        url: signed,
+      })
+      const shown = JSON.stringify(error)
+
+      expect(shown).not.toContain('X-Amz-')
+      expect(shown).toContain(FILE)
+      expect(formatStructuredError(error)).not.toContain('X-Amz-')
+    }
+  })
+
+  it('shows no credentials in the files a failed detection lists', () => {
+    const signed = `${FILE}?X-Amz-Signature=fake&X-Amz-Credential=fake`
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      datasetDetectionError([
+        {
+          path: 'explorer.json',
+          url: signed,
+          ok: false,
+          error: `Failed to fetch ${signed}`,
+        },
+      ]),
+    )
+    const shown = JSON.stringify(error)
+
+    expect(shown).not.toContain('X-Amz-')
+    expect(error.detail).toContain(FILE)
+  })
+
+  it('still sees the scheme and host of a signed plain-http address (insecure reads)', () => {
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      new TypeError(
+        'Failed to fetch http://bucket.example.invalid/run.h5ad?X-Amz-Signature=fake',
+      ),
+      { pageUrl: 'https://explorer.example.invalid/' },
+    )
+
+    expect(error.action).toContain('mixed content')
+    expect(JSON.stringify(error)).not.toContain('X-Amz-')
   })
 })
 

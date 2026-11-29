@@ -142,10 +142,7 @@ describe('a cancelled or failed Visium library switch', () => {
           maxY: micrometers(10),
         },
         capabilities: {
-          transcripts: false,
           cellBoundaries: false,
-          pyramidImage: false,
-          multiChannel: false,
         },
       }),
     })
@@ -270,10 +267,7 @@ describe('a cancelled or failed SpatialData coordinate system change', () => {
             maxY: micrometers(30),
           },
           capabilities: {
-            transcripts: false,
             cellBoundaries: false,
-            pyramidImage: false,
-            multiChannel: false,
           },
         }),
         overview: async () => {

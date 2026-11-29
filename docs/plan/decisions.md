@@ -208,7 +208,8 @@ Rules:
 - The renderer picks the layer from the geometry `elements()` returns, not from
   the platform.
 - The image component branches on `ImageSource.kind`.
-- `transcripts` is optional. Gate transcript UI on `capabilities.transcripts`.
+- `transcripts` is optional. Gate transcript UI on `capabilities.transcripts`
+  (amended: on the platform adapter's `transcripts`; see Capabilities below).
 - `coords.ts` reads `meta().units`. No platform conditionals elsewhere.
 
 Amendments made in later phases:
@@ -269,6 +270,17 @@ Amendments made in later phases:
   capabilities and segmentations. On the demo dataset both give 0.2125.
   Code that starts reading Xenium `meta().units` should settle on one source
   first.
+- **Capabilities are the platform adapter's (review 2026-11-28).** The rule
+  above, "Gate transcript UI on `capabilities.transcripts`", was never how the
+  UI gated: `appPlatformAdapterFor` decides what each platform offers
+  (`AppPlatformCapabilities`), and the image's own axes (z planes, time
+  points, positions, 3D) come from the opened image. Every reader wrote
+  `transcripts`, `pyramidImage` and `multiChannel`, and nothing read them, so
+  they were wrong in places (Xenium said one channel, Visium no image) and the
+  readers no longer write them. The one flag read is `cellBoundaries`, which
+  every platform's outline read checks. A feature a platform offers only for
+  some of its datasets should be decided from what the dataset holds (its
+  `segmentations`, a table, an image), not by adding a flag here.
 
 ## 4.7 Transcript Source
 
@@ -361,3 +373,48 @@ estimate (`cell_area` against segmentation area, the Visium 100 µm spot pitch,
 or Visium HD `square_NNNum` bin names). If none applies, the factor is 1 and the
 scale bar, measurements, and coordinate readout say "units" instead of µm.
 H5AD `obsm` values are used directly as micrometres.
+
+## 4.12 Access Credentials In Addresses (Review 2026-11-28)
+
+Datasets can be opened from presigned (signed) addresses. The app keeps the
+credentials out of everything it writes for later or for others, and keeps
+reading with them in the tab that opened them.
+
+- **Links and history.** `formatShareableState` writes every address
+  (dataset, collection, compare panels, annotations, custom images, imported
+  segmentation) without its credentials (`urlWithoutCredentials`): the
+  parameters that sign or authorise the request, with the signing fields
+  that mean nothing alone (an expiry, a policy, an Azure SAS token's fields,
+  `SIGNING_PARAMETER`), and any user name and password. Other parameters
+  stay, so `?file=a.h5ad&token=…` and `?file=b.h5ad&token=…` keep apart in
+  links and in the tab's remembered access; dropping the whole query had
+  made them one (found in the pass's own review). An address nested in the
+  query is redacted in place. Copy Link says when a link leaves them out.
+- **On screen.** The activity log and load errors show addresses without
+  their credentials (`textWithoutCredentials`), as the Diagnostics dump
+  does. A same-origin link the app makes for itself (Open N Sections, a
+  slide image's Open) shows the address without them too; Open keeps an
+  opener so the new tab starts with this tab's remembered access.
+- **The open tab.** `shareableUrl` remembers each signed address by the
+  address the link shows, in memory and in `sessionStorage`, and
+  `parseShareableState` reads it back (`accessUrl`), so a reload, Back or
+  Forward in the same tab keeps reading. `sessionStorage` is per tab and
+  cleared with it (a browser may restore it with a restored tab). Another
+  tab, or anyone given the link, opens the address without credentials and
+  sees the host's access error.
+- **Persistent cache.** The IndexedDB byte-range cache keeps no ranges of an
+  address with credentials (`persistsRangesOf`): the record key would hold
+  them, and the bytes belong to that access. Stripping the signature from the
+  key instead would serve one access's bytes to another. Those sources keep
+  their readers' in-memory caches only. Cache version 4 deleted the version 3
+  ranges that held credentials and kept the others.
+- **Addresses with a user name or password** (`https://user:pass@host/`) are
+  refused before any request: `fetch` will not send them.
+- **Not covered.** The parameter list (`CREDENTIAL_PARAMETER`) cannot know
+  every host's secret parameter names; a host-specific token under an
+  unlisted name stays in links, and since only listed parameters are
+  dropped, so does an unlisted one beside a listed one. `key` is listed (a
+  Dataverse and Google API key), so a `key` that names an object is dropped
+  from links and its ranges are not cached. Nested addresses are checked two levels
+  deep. Chromium's own HTTP cache keeps responses by full URL as for any
+  page. Credentials sent in headers are not supported.

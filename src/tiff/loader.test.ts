@@ -80,6 +80,97 @@ describe('TIFF metadata parsing', () => {
   })
 })
 
+describe('replies to a TIFF tile range request', () => {
+  const TIFF_URL = 'https://example.test/slide.ome.tif'
+  // One tile at bytes 10 to 13.
+  const tileLoader = (fetcher: typeof fetch) =>
+    new TiffPyramidLoader({
+      url: TIFF_URL,
+      chunkIndex: new Map<string, TiffChunk>([['0/0/0', { offset: 10, length: 4 }]]),
+      levelMeta: new Map([
+        [0, { width: imagePixels(100), height: imagePixels(100), nCols: 1, nRows: 1 }],
+      ]),
+      units,
+      tileWidth: imagePixels(100),
+      tileHeight: imagePixels(100),
+      numLevels: 1,
+      imageWidth: imagePixels(100),
+      imageHeight: imagePixels(100),
+      fetcher,
+      byteRangeCache: null,
+    })
+
+  it('reads a 206 for the bytes asked for, with or without Content-Range', async () => {
+    for (const headers of [{}, { 'Content-Range': 'bytes 10-13/5000' }]) {
+      const loader = tileLoader(
+        async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 206, headers }),
+      )
+
+      await expect(loader.fetchTileBytes(0, 0, 0)).resolves.toEqual(
+        new Uint8Array([1, 2, 3, 4]),
+      )
+    }
+  })
+
+  it('refuses a Content-Range that names other bytes, of the right length', async () => {
+    const loader = tileLoader(
+      async () =>
+        new Response(new Uint8Array(4), {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-3/5000' },
+        }),
+    )
+
+    await expect(loader.fetchTileBytes(0, 0, 0)).rejects.toThrow(
+      `failed http request ${TIFF_URL}, Content-Range bytes 0-3/5000 does not match bytes 10-13`,
+    )
+  })
+
+  it('refuses a tile whose body ends short, and one that runs on', async () => {
+    for (const body of [new Uint8Array(3), new Uint8Array(9)]) {
+      const loader = tileLoader(async () => new Response(body, { status: 206 }))
+
+      await expect(loader.fetchTileBytes(0, 0, 0)).rejects.toThrow(
+        /bytes returned for bytes 10-13/,
+      )
+    }
+  })
+
+  it('cancels the file a host that ignores Range sends, rather than leaving it', async () => {
+    let cancelled = false
+    let pulled = 0
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled += 1_000_000
+          controller.enqueue(new Uint8Array(1_000_000))
+        },
+        cancel() {
+          cancelled = true
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const loader = tileLoader(async () => new Response(stream, { status: 200 }))
+
+    await expect(loader.fetchTileBytes(0, 0, 0)).rejects.toThrow(
+      'the host ignored the range request (HTTP 200 for bytes 10-13)',
+    )
+    expect(cancelled).toBe(true)
+    expect(pulled).toBe(0)
+  })
+
+  it('names the status of an error reply, a 416 among them', async () => {
+    for (const status of [416, 404, 502]) {
+      const loader = tileLoader(async () => new Response(null, { status }))
+
+      await expect(loader.fetchTileBytes(0, 0, 0)).rejects.toThrow(
+        `failed http request ${TIFF_URL}, status: ${status} for bytes 10-13`,
+      )
+    }
+  })
+})
+
 describe('TiffPyramidLoader', () => {
   it('computes tiles and fetches raw tile bytes with HTTP Range', async () => {
     const chunks = new Map<string, TiffChunk>([['0/1/2', { offset: 10, length: 4 }]])
@@ -741,6 +832,51 @@ describe('TiffPyramidLoader', () => {
       'https://example.test/run/images/stain_0001.ome.tif',
       expect.objectContaining({ headers: { Range: 'bytes=1105-1105' } }),
     )
+  })
+
+  // The other files a multi-file OME-TIFF names are opened as soon as its
+  // OME-XML is read, but only those of the image's own origin.
+  describe('opens the other files its OME-XML names', () => {
+    const IMAGE = 'https://example.test/run/images/stain_0001.ome.tif'
+    const opened = async (otherFile: string) => {
+      mockTiff({
+        width: 300,
+        height: 200,
+        tileWidth: 100,
+        tileHeight: 100,
+        imageDescription: twoFileOmeXml.replace('stain_0000.ome.tif', otherFile),
+      })
+      stubZchunkStoreFetch(null, {
+        sidecarUrl: 'https://example.test/run/images/.zchunkstore',
+      })
+
+      await openTiff(IMAGE)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      return mockedFromCustomClient.mock.calls.length
+    }
+
+    it.each([
+      ['a relative name', 'stain_0000.ome.tif'],
+      [
+        'an absolute name on the same origin',
+        'https://example.test/run/stain_0000.ome.tif',
+      ],
+    ])('opens %s', async (_label, otherFile) => {
+      // This file, and the other.
+      await expect(opened(otherFile)).resolves.toBe(2)
+    })
+
+    it.each([
+      ['another host', 'https://evil.example/stain_0000.ome.tif'],
+      ['a private address', 'http://192.168.0.1/cgi-bin/stain_0000.ome.tif'],
+      ['a data: address', 'data:application/octet-stream;base64,AAAA'],
+      ['a blob: address', 'blob:https://example.test/6f2c1e'],
+      ['a file: address', 'file:///etc/passwd'],
+    ])('does not open %s', async (_label, otherFile) => {
+      // Only this file.
+      await expect(opened(otherFile)).resolves.toBe(1)
+    })
   })
 
   // The OME-XML names the file as written; the URL percent-encodes it

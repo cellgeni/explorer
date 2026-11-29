@@ -244,12 +244,7 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
       platform: 'merscope',
       units: MERSCOPE_UNITS,
       extent: tableMeta.extent,
-      capabilities: {
-        transcripts: false,
-        cellBoundaries: boundaries !== undefined,
-        pyramidImage: this.files.vzg !== undefined,
-        multiChannel: false,
-      },
+      capabilities: { cellBoundaries: boundaries !== undefined },
       ...(boundaries === undefined
         ? {}
         : {
