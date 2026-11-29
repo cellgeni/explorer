@@ -15,14 +15,14 @@ For usage of image-only sources and GeoJSON shapes see
 `detectSpatialDataset` (`src/datasets/datasetFactory.ts`) recognizes images by
 URL shape before any Xenium probe:
 
-| URL pattern                                                                                                                   | Check                                                                        | Result                                                                                |
-| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, or `/.zattrs`, or names a group inside a `.zarr` store (`isOmeZarrImageUrl`) | `HEAD` on the root's `zarr.json` and/or `.zattrs`                            | SpatialData if the root has `spatialdata_attrs`, else image (`imageKind: 'ome-zarr'`) |
-| Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi` (query/hash allowed)                | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
-| Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)                                                               | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
-| Any other folder URL                                                                                                          | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
-| Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                     | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
-| Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                       | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
+| URL pattern                                                                                                                                             | Check                                                                        | Result                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, or `/.zattrs`, or names a group inside a `.zarr` store (`isOmeZarrImageUrl`)                           | `HEAD` on the root's `zarr.json` and/or `.zattrs`                            | SpatialData if the root has `spatialdata_attrs`, else image (`imageKind: 'ome-zarr'`) |
+| Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi`, or one of these and `/content` (Zenodo) (query/hash allowed) | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
+| Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)                                                                                         | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
+| Any other folder URL                                                                                                                                    | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
+| Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                                               | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
+| Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                                                 | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
 
 A group inside a store is a path below a folder named `.zarr` whose last part
 has no dot, such as a SpatialData store's `sample.zarr/images/he` or a
@@ -341,9 +341,9 @@ Checked against:
 | Zenodo [10.5281/zenodo.841835](https://zenodo.org/records/841835) `Papadeno_L34_MS1_Tumor3_DAPI.tif` and `…_Alexa Fluor 568.tif` (858 MB each) | Aperio ScanScope FL (ImageScope export) | Uncompressed 16-bit, one channel, 256 px      | 18,417 × 21,256 and two levels; 0.463 µm   |
 
 All but `JP2K-33003-1.svs` were opened in the app (the BioImage Archive ones
-directly from EBI, the Zenodo ones through a local mirror, since Zenodo's
-CORS-enabled `/api/records/…/content` URLs do not end in a file name the app
-detects); for `JP2K-33003-1.svs`, tiles decoded by the app were compared with
+directly from EBI, the Zenodo ones first through a local mirror, and since
+2026-11-29 from their `/api/records/…/content` URLs, the DAPI file in about
+2 s); for `JP2K-33003-1.svs`, tiles decoded by the app were compared with
 tifffile (`imagecodecs`) decodes. The slide images of CMU-1-Small-Region, the
 BioImage Archive Aperio slide, and the Zenodo channel files were drawn in the
 app.
@@ -940,8 +940,8 @@ fails, tiles are decoded and sampled on the main thread.
   been seen.
 - NDPI: files over 4 GB are not read, and on hosts that hide
   `Content-Range` (Zenodo) they fail with a parse error rather than the
-  over-4-GB message. An NDPI URL without a `.ndpi` suffix (Zenodo's
-  CORS-enabled `/files/<name>/content` form) is not detected as an image.
+  over-4-GB message. An NDPI URL without a `.ndpi` suffix (or `.ndpi/content`
+  on Zenodo) is not detected as an image.
   Only the focal plane nearest the focus
   is shown, without a `Z plane` control, and the macro image and map only
   through `#ifd=N`. Full-resolution views read whole MCU rows, many times

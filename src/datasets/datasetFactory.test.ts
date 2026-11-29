@@ -550,6 +550,10 @@ describe('spatial dataset detection', () => {
     ['SVS', 'https://example.test/images/CMU-1.svs'],
     ['ND2', 'https://example.test/images/ecoli_MC1.nd2'],
     ['Zenodo ND2', 'https://zenodo.org/api/records/1/files/safranine.nd2/content'],
+    ['Zenodo SVS', 'https://zenodo.org/api/records/1/files/CMU-1.svs/content'],
+    ['Zenodo NDPI', 'https://zenodo.org/api/records/1/files/CMU-1.ndpi/content'],
+    ['Zenodo OME-TIFF', 'https://zenodo.org/api/records/1/files/a.ome.tiff/content'],
+    ['Zenodo TIFF', 'https://zenodo.org/api/records/1/files/a.tif/content'],
   ])(
     'detects a direct %s image URL without directory-style probes',
     async (_name, url) => {
@@ -574,6 +578,10 @@ describe('spatial dataset detection', () => {
     ['svs', 'https://example.test/images/CMU-1.svs'],
     ['nd2', 'https://example.test/images/ecoli_MC1.nd2#p=3'],
     ['nd2', 'https://zenodo.org/api/records/1/files/run.nd2/content'],
+    ['svs', 'https://zenodo.org/api/records/1/files/CMU-1.svs/content'],
+    ['ndpi', 'https://zenodo.org/api/records/1/files/CMU-1.ndpi/content'],
+    ['qptiff', 'https://zenodo.org/api/records/1/files/Scan1.qptiff/content'],
+    ['tiff', 'https://zenodo.org/api/records/1/files/a.ome.tif/content'],
   ])('labels a %s URL with its image kind', async (imageKind, url) => {
     const fetcher = fetcherForOkPaths([new URL(url).pathname])
 

@@ -116,8 +116,9 @@ tifffile over HTTP:
   rate-limit headers), and the McuStartsHighBytes check runs only after the
   IFDs parse.
 - Zenodo sends CORS headers for
-  `https://zenodo.org/api/records/8234093/files/<name>/content`, which does
-  not end in `.ndpi`, so URL detection does not see an image. The
+  `https://zenodo.org/api/records/8234093/files/<name>/content`, which URL
+  detection has taken for an NDPI since 2026-11-29 (`.ndpi/content`); the
+  files then fail as over 4 GB on a host that hides `Content-Range`. The
   `https://zenodo.org/records/8234093/files/<name>?download=1` form ends in
   `.ndpi`, but its response has no CORS header.
 - A dataset manifest `image` without a known suffix opens as a plain TIFF,

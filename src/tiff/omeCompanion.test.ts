@@ -29,6 +29,30 @@ describe('the files an OME-XML names beside an image', () => {
 
   // A signed address of the image does not reach its companions: the query is
   // dropped, as `new URL(name, image)` always dropped it.
+  it('finds a companion beside a Zenodo file at its own /content address', () => {
+    expect(
+      omeCompanionUrl(
+        'https://zenodo.org/api/records/1/files/stain_0001.ome.tif/content',
+        'stain 0000.ome.tif',
+      ),
+    ).toBe('https://zenodo.org/api/records/1/files/stain%200000.ome.tif/content')
+    expect(
+      omeCompanionUrl(
+        'https://zenodo.org/api/records/1/files/stain_0001.ome.tif/content',
+        'https://elsewhere.example/stain_0000.ome.tif',
+      ),
+    ).toBeNull()
+  })
+
+  it('names a Zenodo file by its own name in its message', () => {
+    expect(
+      new OmeCompanionFileError(
+        'https://zenodo.org/api/records/1/files/stain_0001.ome.tif/content',
+        'file:///stain_0000.ome.tif',
+      ).message,
+    ).toContain('The OME-XML of stain_0001.ome.tif names')
+  })
+
   it('does not carry the image’s query to a companion', () => {
     expect(omeCompanionUrl(`${IMAGE}?X-Amz-Signature=abc`, 'stain_0000.ome.tif')).toBe(
       'https://data.example/run/stain_0000.ome.tif',

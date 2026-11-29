@@ -212,9 +212,7 @@ Features:
       `shapes.parquet` that a consolidated store does not list
       (`parquetFileOf` in `storeStructureModel.ts`).
 - [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
-      per listed file (each file opens on its own now). Also: Zenodo's
-      `/api/records/…/content` URLs are detected for ND2 only (#503), not
-      for SVS, TIFF or NDPI (see
+      per listed file (each file opens on its own now; see
       [Phase 16](phases/16-svs.md#known-gaps)).
 - [ ] NDPI: files over 4 GB (64-bit offsets; test files and what support
       needs in [Phase 19](phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb)),
