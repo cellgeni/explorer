@@ -1335,30 +1335,6 @@ describe('OME-Zarr image loader', () => {
     ).toBe(true)
   })
 
-  it("reads a slab again when another read's abort reaches it", async () => {
-    const rootUrl = 'https://example.test/images/stack.ome.zarr'
-    const files = fetcherForFiles(zStackOmeZarrFiles('/images/stack.ome.zarr'))
-    let failed = false
-    // The first read of plane 1 fails with the abort of a read it shared,
-    // as zarrita 0.7.6 shared shard index reads.
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      if (!failed && requestUrl(input).pathname.endsWith('/0/1.1.0.0')) {
-        failed = true
-        throw new DOMException('signal is aborted without reason', 'AbortError')
-      }
-
-      return files(input)
-    }) as unknown as typeof fetch
-    const loader = await openOmeZarrImageWithOptions(`${rootUrl}#c=1`, { fetcher })
-
-    const volume = await loader.loadVolume(0)
-
-    expect(failed).toBe(true)
-    expect(Array.from(volume.data)).toEqual([
-      11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13,
-    ])
-  })
-
   it('stops a volume read when its own signal aborts', async () => {
     const loader = await openOmeZarrImageWithOptions(
       'https://example.test/images/stack.ome.zarr#c=1',
@@ -1429,34 +1405,9 @@ describe('OME-Zarr image loader', () => {
     expect(progressAfterFailure).toBe(0)
   })
 
-  it("reads a 2D tile's chunk again when another read's abort reaches it", async () => {
-    const rootUrl = 'https://example.test/images/tile-abort.ome.zarr'
-    const files = fetcherForFiles(zStackOmeZarrFiles('/images/tile-abort.ome.zarr'))
-    let failed = false
-    // The first read of the tile's chunk fails with the abort of a 3D read it
-    // shared, as zarrita 0.7.6 shared shard index reads.
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      if (!failed && requestUrl(input).pathname.endsWith('/0/1.1.0.0')) {
-        failed = true
-        throw new DOMException('signal is aborted without reason', 'AbortError')
-      }
-
-      return files(input)
-    }) as unknown as typeof fetch
-    const loader = await openOmeZarrImageWithOptions(`${rootUrl}#c=1`, {
-      fetcher,
-      decodePool: null,
-    })
-
-    await expect(loader.loadTilePixels(0, 0, 0)).resolves.toMatchObject({
-      pixels: new Uint8Array([12, 12, 12, 12]),
-    })
-    expect(failed).toBe(true)
-  })
-
   // zarrita 0.7.6 and earlier read a shard's index under the signal of the
-  // first read that wanted it, so cancelling that read failed the others, which
-  // the reads above retry. A retry would read the index a second time.
+  // first read that wanted it, so cancelling that read failed the other reads
+  // of that shard.
   it('leaves a volume read running when an earlier read of its shards is cancelled', async () => {
     const rootUrl = 'https://example.test/images/shared-index-volume.ome.zarr'
     const files = shardedZStackFiles(rootUrl, 2)

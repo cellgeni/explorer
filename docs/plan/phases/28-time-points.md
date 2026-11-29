@@ -666,7 +666,7 @@ open.
 | Every step reopens Zarr metadata                | Requests and delay per time point, per channel                | `atPlane` (D5); the spike counts the requests before and after                             |
 | Bitmaps for prefetched and replayed time points | Memory grows during Play                                      | K and the tile limit by budget (D8); bitmaps closed on eviction; the spike measures memory |
 | Outlines rebuilt for every time point           | The boundary layer updates on each step; slow with many cells | Outlines are read ahead (D8); stable DeckGL props; the spike times it                      |
-| An aborted prefetch on a sharded store          | zarrita aborts other reads of the same shard                  | Tile reads already retry foreign aborts (`getRetryingForeignAborts`)                       |
+| An aborted prefetch on a sharded store          | zarrita 0.7.6 aborted other reads of the same shard           | Reads retried foreign aborts until zarrita 0.7.7, which no longer aborts them              |
 | Whole-plane chunks (idr0109A)                   | 6.9 MB per time point at level 0                              | Play waits (D6); the level follows the zoom; the nightly test uses idr0052A                |
 | Large arrays in React props                     | React 19's dev build walks them, and dev tabs crash           | Plane loaders and outlines stay out of props, in private fields                            |
 | Hidden tab                                      | No animation frames, timers throttled                         | Play stops when the page is hidden (D10)                                                   |
