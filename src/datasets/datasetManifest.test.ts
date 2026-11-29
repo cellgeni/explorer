@@ -657,9 +657,13 @@ describe('parseDatasetManifest', () => {
           geneRange: [null, 40],
           imageView: '3d',
           cellView: '3d',
+          annotationSet: 'Cell type',
+          view: { center: [1200, 850.5], zoom: -1.5 },
         },
       }).defaults,
     ).toEqual({
+      annotationSet: 'Cell type',
+      view: { center: [1200, 850.5], zoom: -1.5 },
       genes: ['EPCAM', 'PTPRC'],
       colorCellsBy: 'cell-area',
       cellBoundaries: false,
@@ -689,6 +693,18 @@ describe('parseDatasetManifest', () => {
     )
     expect(defaults({ imageView: true })).toContain(
       '"defaults.imageView" must be a non-empty string',
+    )
+    expect(defaults({ view: [0, 0, 1] })).toContain(
+      '"defaults.view" must be an object with "center" and "zoom"',
+    )
+    expect(defaults({ view: { center: [0], zoom: 1 } })).toContain(
+      '"defaults.view.center" must be [x, y], two finite numbers',
+    )
+    expect(defaults({ view: { center: [0, 0] } })).toContain(
+      '"defaults.view.zoom" must be a finite number',
+    )
+    expect(defaults({ view: { center: [0, 0], zoom: 1, rotation: 0 } })).toContain(
+      'unknown field "defaults.view.rotation"',
     )
     for (const geneRange of [
       [10, 2],

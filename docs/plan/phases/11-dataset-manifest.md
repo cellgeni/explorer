@@ -81,8 +81,11 @@ no longer breaks loading, and so a dataset can say how it should be shown.
 
 - [ ] Files cannot be declared absent, so optional standard names are still
       probed.
-- [ ] Not configurable yet: H5AD coordinate key, annotation set to select,
-      initial camera. (Channel colours and contrast are, since #498.)
+- [x] Not configurable yet: H5AD coordinate key, annotation set to select,
+      initial camera. (Channel colours and contrast are, since #498.) Done
+      2026-11-29: `options.coordinateKey` names the obsm key of an H5AD,
+      and `defaults.annotationSet` and `defaults.view` open a dataset with
+      a set loaded and at a camera; a link that names either wins.
 - [x] No E2E test; the hosted fixtures are folders without manifests. Found
       closed on 2026-11-16: the smoke test that opens a gallery example
       answers its manifest with one naming the tiny H5AD fixture

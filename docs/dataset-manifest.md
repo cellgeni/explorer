@@ -433,6 +433,8 @@ Display settings applied each time the dataset loads.
 | `imageView`           | Image `View`                      | `2d` / `3d`: `3d` opens an OME-Zarr z-stack in the 3D view                           |
 | `cellView`            | Cells `View`                      | `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view                            |
 | `customImages`        | Custom image layers               | `[{ "url": path, "opacity": 0–1 }]`; see [Custom Image Layers](#custom-image-layers) |
+| `annotationSet`       | `Annotation set`                  | The set's name or ID, as the list shows it, such as `"leiden"`; loaded on open       |
+| `view`                | The camera                        | `{ "center": [x, y], "zoom": z }`, from a link's `view=`; see below                  |
 
 How defaults combine with other settings:
 
@@ -476,6 +478,18 @@ How defaults combine with other settings:
   from `"p1"` to `"p100"` (the highest score); links write it the same way,
   `geneRange=,p95`.
 - `colorCellsBy: "annotations"` takes effect once annotations are loaded.
+- `annotationSet` loads that set once the dataset lists its sets, as
+  choosing it and pressing `Load Annotations` would. Without `genes` or
+  `colorCellsBy` it colours cells by the set. A name is matched to the set's
+  ID first, then to its label, ignoring case. One that matches no set adds a
+  notice under Fallbacks and leaves the list on None.
+- `view` opens the dataset with that camera instead of fitting it to the
+  window. It comes from a link's `view=` value, which negates y: `center`
+  is its first number and its second with the sign flipped, so y runs down
+  as in the data, and `zoom` is its fourth, the deck.gl zoom (0 is one data
+  unit per screen pixel, each step doubles it). Open the dataset, frame it
+  and copy those numbers from the link. A link with a view, or a section
+  stack carrying its camera, wins over it.
 - `genes` without `colorCellsBy` colours cells by gene expression. With
   `colorCellsBy` set to another mode, the genes are selected (for transcripts,
   or to switch to later) but cells use that mode. A share link that picks
@@ -604,8 +618,6 @@ the parser accept the same fields and values.
 
 - There is no way to declare a file absent. Optional files the manifest does
   not name are still probed at their standard names.
-- The H5AD coordinate key, the annotation set to select and the initial
-  camera cannot be set yet.
 - Image type comes from the path: an OME-Zarr image needs `.zarr` in its own
   name or in the name of the store it sits in (`sample.zarr/images/he`), or
   is a zipped store ending in `.zip`.

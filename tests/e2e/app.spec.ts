@@ -485,6 +485,69 @@ test('skips the start screen for a link that names a dataset @smoke @cross-brows
   await expect(page.getByRole('region', { name: 'Open a dataset' })).toHaveCount(0)
 })
 
+test('opens a manifest at its view with its annotation set', async ({ page }) => {
+  await routeTinyH5adFixture(page)
+  await page.route('**/defaults-manifest.json', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'h5ad-smoke.h5ad' },
+        defaults: { annotationSet: 'cluster', view: { center: [2, 8], zoom: 3 } },
+      }),
+    }),
+  )
+  await page.goto('/')
+  const manifestUrl = new URL('/defaults-manifest.json', page.url()).href
+  await page.goto(`/?dataset=${encodeURIComponent(manifestUrl)}`)
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const annotationsPanel = await openControls(page, 'clusters')
+  const loaded = annotationsPanel.getByRole('region', { name: 'cluster labels' })
+  await expect(loaded).toContainText('A', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(loaded).toContainText('B')
+  const genesPanel = await openControls(page, 'color-by')
+  await expect(genesPanel.getByLabel('Cell color')).toHaveValue('annotations')
+
+  // The link carries both, so a reload keeps them; the view is deck
+  // coordinates, y negated.
+  await expect.poll(() => linkValue(page, 'view')).toBe('2,-8,0,3')
+  await expect.poll(() => linkValue(page, 'groups')).toMatch(/cluster/)
+})
+
+test("notes a manifest's annotation set that matches none", async ({ page }) => {
+  await routeTinyH5adFixture(page)
+  await page.route('**/defaults-manifest.json', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'h5ad-smoke.h5ad' },
+        defaults: { annotationSet: 'leiden' },
+      }),
+    }),
+  )
+  await page.goto('/')
+  const manifestUrl = new URL('/defaults-manifest.json', page.url()).href
+  await page.goto(`/?dataset=${encodeURIComponent(manifestUrl)}`)
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const info = await openControls(page, 'dataset-info')
+  await expect(info).toContainText(
+    'defaults.annotationSet "leiden" matches no annotation set',
+  )
+  const annotationsPanel = await openControls(page, 'clusters')
+  await expect(annotationsPanel.getByLabel('Annotation set')).toHaveValue('none')
+})
+
 test('loads a dataset under the Content Security Policy of the build @smoke @cross-browser', async ({
   page,
 }) => {

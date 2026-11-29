@@ -133,12 +133,23 @@ export interface DatasetManifestDefaults {
   readonly imageView?: string
   // `3d` opens cells placed in 3D in the 3D view.
   readonly cellView?: string
+  // The annotation set to load and select: its ID as a link's `groups=`
+  // writes it, or its name as the Annotations section lists it.
+  readonly annotationSet?: string
+  // The camera the dataset opens at: the point at the centre, in the
+  // dataset's coordinates (y down), and the zoom, as a link's `view=` has it.
+  readonly view?: DatasetManifestView
   // Images opened as custom image layers, in order, as a link's
   // `customImageUrl` list opens them.
   readonly customImages?: readonly DatasetManifestCustomImage[]
   // Image channels' colours and contrast windows, by channel name (any case)
   // or ID.
   readonly channelSettings?: Readonly<Record<string, DatasetManifestChannelSetting>>
+}
+
+export interface DatasetManifestView {
+  readonly center: readonly [number, number]
+  readonly zoom: number
 }
 
 // A custom image layer the dataset opens with, and its opacity.
@@ -950,6 +961,7 @@ const DEFAULT_STRING_KEYS = [
   'geneScoreMode',
   'imageView',
   'cellView',
+  'annotationSet',
 ] as const
 const DEFAULT_BOOLEAN_KEYS = [
   'cellBoundaries',
@@ -973,7 +985,10 @@ export const DATASET_MANIFEST_DEFAULT_KEYS = [
   'geneRange',
   'customImages',
   'channelSettings',
+  'view',
 ] as const
+
+export const DATASET_MANIFEST_VIEW_KEYS = ['center', 'zoom'] as const
 
 export const DATASET_MANIFEST_CUSTOM_IMAGE_KEYS = ['url', 'opacity'] as const
 
@@ -1115,7 +1130,36 @@ export function parseDefaults(
     defaults.channelSettings = parseChannelSettings(value.channelSettings, fail)
   }
 
+  if (value.view !== undefined) {
+    defaults.view = parseView(value.view, fail)
+  }
+
   return defaults as DatasetManifestDefaults
+}
+
+function parseView(value: unknown, fail: Fail): DatasetManifestView {
+  if (!isRecord(value)) {
+    return fail('"defaults.view" must be an object with "center" and "zoom".')
+  }
+
+  checkKeys(value, DATASET_MANIFEST_VIEW_KEYS, 'defaults.view.', fail)
+  const { center, zoom } = value
+
+  if (
+    !Array.isArray(center) ||
+    center.length !== 2 ||
+    !center.every(
+      (coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate),
+    )
+  ) {
+    return fail('"defaults.view.center" must be [x, y], two finite numbers.')
+  }
+
+  if (typeof zoom !== 'number' || !Number.isFinite(zoom)) {
+    return fail('"defaults.view.zoom" must be a finite number.')
+  }
+
+  return { center: [center[0] as number, center[1] as number], zoom }
 }
 
 function isOpacity(value: unknown): value is number {

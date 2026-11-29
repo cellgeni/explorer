@@ -39,6 +39,8 @@ import {
   datasetManifestAbout,
   manifestDefaultsNotShared,
   manifestDefaultsToShareableState,
+  manifestOpening,
+  type ManifestOpening,
   imageDatasetChannelIds,
   resolveMorphologyChannelSelection,
   type DatasetManifestAbout,
@@ -487,6 +489,9 @@ interface UseDatasetLifecycleSetters {
   // The custom image layers the dataset opens with: a link's, else its
   // manifest's.
   readonly setCustomImagesToOpen?: Setter<CustomImagesToOpen | null>
+  // The camera and annotation set the dataset's manifest opens it with,
+  // where a link for it names neither.
+  readonly setManifestOpening?: (opening: ManifestOpening | null) => void
   readonly setAutoContrastChannelIds: Setter<readonly string[]>
   readonly setBoundaryElements: Setter<readonly SpatialElement[]>
   readonly setNucleusBoundaryElements?: Setter<readonly SpatialElement[]>
@@ -691,6 +696,7 @@ export function useDatasetLifecycle({
     setDatasetAbout,
     setDatasetManifestDefaults,
     setCustomImagesToOpen,
+    setManifestOpening,
     setAutoContrastChannelIds,
     setBoundaryElements,
     setNucleusBoundaryElements,
@@ -1254,6 +1260,7 @@ export function useDatasetLifecycle({
           setDatasetAbout?.(null)
           setDatasetManifestDefaults?.({})
           setCustomImagesToOpen?.(null)
+          setManifestOpening?.(null)
           setVisiumHdControlState(IDLE_VISIUM_HD_CONTROL_STATE)
           setSpatialDataControlState(IDLE_SPATIALDATA_CONTROL_STATE)
           setVisiumControlState(IDLE_VISIUM_CONTROL_STATE)
@@ -1525,6 +1532,7 @@ export function useDatasetLifecycle({
           )
           whenCommitted(() => {
             applyManifestDefaults(notShared)
+            setManifestOpening?.(manifestOpening(requestedUrl, notShared))
           })
         }
 

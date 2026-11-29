@@ -1,4 +1,4 @@
-import type { ShareableState } from '../../data/shareableState'
+import type { ShareableState, ShareableViewState } from '../../data/shareableState'
 import type {
   DatasetManifest,
   DatasetManifestDefaults,
@@ -90,14 +90,17 @@ export function manifestDefaultsToShareableState(
     return parsed
   }
 
-  const observationColorMode = manifestObservationColorMode({
-    observationColorMode: enumValue(
-      'colorCellsBy',
-      defaults.colorCellsBy,
-      parseObservationColorMode,
-    ),
-    selectedGenes: defaults.genes,
-  })
+  // An annotation set without genes or a colour mode colours cells by it, as
+  // a hand-written link's set does.
+  const observationColorMode =
+    manifestObservationColorMode({
+      observationColorMode: enumValue(
+        'colorCellsBy',
+        defaults.colorCellsBy,
+        parseObservationColorMode,
+      ),
+      selectedGenes: defaults.genes,
+    }) ?? (defaults.annotationSet === undefined ? undefined : 'annotations')
   const geneExpressionColorScale = enumValue(
     'geneColorScale',
     defaults.geneColorScale,
@@ -137,6 +140,16 @@ export function manifestDefaultsToShareableState(
     imageView,
     cellView,
     ...customImages,
+    annotationGroupIds:
+      defaults.annotationSet === undefined ? undefined : [defaults.annotationSet],
+    // A link's view is the 2D view's target, whose y is the data's negated.
+    viewState:
+      defaults.view === undefined
+        ? undefined
+        : {
+            target: [defaults.view.center[0], -defaults.view.center[1], 0],
+            zoom: defaults.view.zoom,
+          },
   }
   const state = Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined),
@@ -184,6 +197,31 @@ function manifestGeneScaleRange([min, max]: NonNullable<
     min,
     max: typeof max === 'string' ? (parseGeneScalePercentile(max) ?? null) : max,
   }
+}
+
+// What a manifest opens its dataset with beyond the controls: the camera and
+// the annotation set to load, from the defaults a link for the dataset does
+// not set; null for neither.
+export interface ManifestOpening {
+  readonly datasetUrl: string
+  readonly view?: ShareableViewState
+  // A set's ID or name (annotationGroupIdNamed).
+  readonly annotationSet?: string
+}
+
+export function manifestOpening(
+  datasetUrl: string,
+  defaults: ShareableState,
+): ManifestOpening | null {
+  const annotationSet = defaults.annotationGroupIds?.[0]
+
+  return defaults.viewState === undefined && annotationSet === undefined
+    ? null
+    : {
+        datasetUrl,
+        ...(defaults.viewState === undefined ? {} : { view: defaults.viewState }),
+        ...(annotationSet === undefined ? {} : { annotationSet }),
+      }
 }
 
 // Fields of `defaults` that a shared link for the same dataset does not set.

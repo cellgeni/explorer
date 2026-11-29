@@ -819,6 +819,27 @@
           ],
           "description": "The Cells section's View: 3d shows cells placed in 3D (a third column of AnnData obsm spatial) in the 3D view."
         },
+        "annotationSet": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "The annotation set to load and select: its ID, as a link's groups= writes it (such as analysis:gene_expression_graphclust), or its name as the Annotations section lists it (any case). With neither colorCellsBy nor genes, cells are coloured by it."
+        },
+        "view": {
+          "type": "object",
+          "description": "The camera the dataset opens at, unless a link for it names one: the point at the centre of the view, in the dataset's coordinates (micrometres for most platforms, y down), and the zoom, as a link's view= has it (each step of 1 doubles the scale; 0 is one screen pixel per unit).",
+          "properties": {
+            "center": {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "zoom": { "type": "number" }
+          },
+          "required": ["center", "zoom"],
+          "additionalProperties": false
+        },
         "customImages": {
           "type": "array",
           "items": {

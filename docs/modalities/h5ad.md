@@ -256,7 +256,10 @@ is shown (see [Feature Read Paths](#feature-read-paths)).
 
 - Spatial coordinates come from the first key present in
   `H5AD_COORDINATE_KEYS`: `X_spatial`, `spatial`, `X_umap`, `umap`, `X_tsne`,
-  `X_tSNE`, `tsne`, `X_pca`. If none exists, the load fails.
+  `X_tSNE`, `tsne`, `X_pca`. If none exists, the load fails. A
+  [manifest](../dataset-manifest.md#options) can name another key, such as
+  `spatial_aligned`, in `options.coordinateKey`; the load fails if the file
+  lacks it, and a third column is a depth as for `spatial`.
 - Columns 0 and 1 are x and y. Any non-finite value fails the load.
 - A third column of `X_spatial` or `spatial` is each cell's z, in the same
   units, and the Cells section offers the
