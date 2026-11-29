@@ -235,7 +235,10 @@ Features:
 
 Original-brief items with no outcome:
 
-- [ ] `metrics_summary.csv` QC display (not read; papaparse not adopted).
+- [x] `metrics_summary.csv` QC display (not read; papaparse not adopted).
+      Done 2026-11-29: the info drawer's Run metrics reads it for Xenium,
+      Visium HD and Space Ranger Visium when opened
+      ([Run Metrics](../ui-reference.md#run-metrics)).
 - [ ] Memory ceiling with eviction telemetry beyond tile caches. Partly done:
       budgets scale with device memory, and the tile LRU (with eviction
       telemetry), the OME-Zarr chunk cache and the IndexedDB cache each evict

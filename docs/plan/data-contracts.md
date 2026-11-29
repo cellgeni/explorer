@@ -4,23 +4,23 @@
 
 Reference: 10x "Understanding Xenium Outputs".
 
-| File                                             | Reader             | Use                                                                                                  |
-| ------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------- |
-| `experiment.xenium`                              | fetch JSON         | Panel, chemistry, pixel size (0.2125 µm), software version, and the file manifest (morphology paths) |
-| `cells.parquet`                                  | hyparquet, DuckDB  | Centroids, `cell_area`, `nucleus_area`, `transcript_counts`, `file_row_number`                       |
-| `cell_boundaries.parquet`                        | DuckDB (Range)     | Polygon vertices per `cell_id`                                                                       |
-| `nucleus_boundaries.parquet`                     | DuckDB (Range)     | Nucleus polygons per `cell_id` and `label_id` ([Phase 17](phases/17-xenium-nucleus-boundaries.md))   |
-| `transcripts.parquet`                            | DuckDB (Range)     | Per-transcript `cell_id`, `feature_name`, x/y/z, `qv`, `overlaps_nucleus`, `is_gene`                 |
-| `transcripts.zarr.zip`                           | zarrita            | Native transcript LOD: `/grids` pyramid and level-0 tiles; `/density/gene` (selected genes, 15.1-J)  |
-| `cell_feature_matrix.zarr.zip`                   | zarrita            | Per-cell sparse counts (CSC or feature-major)                                                        |
-| `cell_feature_matrix.h5`                         | h5wasm             | Same matrix; fallback                                                                                |
-| `analysis.zarr.zip`                              | zarrita            | Clustering                                                                                           |
-| `analysis/{umap,tsne}/…/projection.csv`          | fetch CSV          | UMAP / t-SNE                                                                                         |
-| `gene_panel.json`                                | fetch JSON         | Full gene list, so genes can be picked before any selection                                          |
-| `morphology_focus/morphology_focus_000N.ome.tif` | geotiff + OpenJPEG | Multi-channel focus images                                                                           |
-| `morphology_mip.ome.tif` / `morphology.ome.tif`  | geotiff + OpenJPEG | DAPI MIP / Z-stack (`Z plane` selector)                                                              |
-| `.zchunkstore`                                   | fetch JSON         | Precomputed TIFF tile byte ranges                                                                    |
-| `metrics_summary.csv`                            | papaparse          | QC display (no implementation recorded)                                                              |
+| File                                             | Reader             | Use                                                                                                   |
+| ------------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `experiment.xenium`                              | fetch JSON         | Panel, chemistry, pixel size (0.2125 µm), software version, and the file manifest (morphology paths)  |
+| `cells.parquet`                                  | hyparquet, DuckDB  | Centroids, `cell_area`, `nucleus_area`, `transcript_counts`, `file_row_number`                        |
+| `cell_boundaries.parquet`                        | DuckDB (Range)     | Polygon vertices per `cell_id`                                                                        |
+| `nucleus_boundaries.parquet`                     | DuckDB (Range)     | Nucleus polygons per `cell_id` and `label_id` ([Phase 17](phases/17-xenium-nucleus-boundaries.md))    |
+| `transcripts.parquet`                            | DuckDB (Range)     | Per-transcript `cell_id`, `feature_name`, x/y/z, `qv`, `overlaps_nucleus`, `is_gene`                  |
+| `transcripts.zarr.zip`                           | zarrita            | Native transcript LOD: `/grids` pyramid and level-0 tiles; `/density/gene` (selected genes, 15.1-J)   |
+| `cell_feature_matrix.zarr.zip`                   | zarrita            | Per-cell sparse counts (CSC or feature-major)                                                         |
+| `cell_feature_matrix.h5`                         | h5wasm             | Same matrix; fallback                                                                                 |
+| `analysis.zarr.zip`                              | zarrita            | Clustering                                                                                            |
+| `analysis/{umap,tsne}/…/projection.csv`          | fetch CSV          | UMAP / t-SNE                                                                                          |
+| `gene_panel.json`                                | fetch JSON         | Full gene list, so genes can be picked before any selection                                           |
+| `morphology_focus/morphology_focus_000N.ome.tif` | geotiff + OpenJPEG | Multi-channel focus images                                                                            |
+| `morphology_mip.ome.tif` / `morphology.ome.tif`  | geotiff + OpenJPEG | DAPI MIP / Z-stack (`Z plane` selector)                                                               |
+| `.zchunkstore`                                   | fetch JSON         | Precomputed TIFF tile byte ranges                                                                     |
+| `metrics_summary.csv`                            | papaparse          | QC display: Run metrics in the info drawer (`src/data/runMetrics.ts`), parsed with `src/utils/csv.ts` |
 
 Rules to encode once:
 
