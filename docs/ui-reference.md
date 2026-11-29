@@ -579,12 +579,13 @@ a segmentation imported onto the image and drawn as outlines, without a cell
 table. See [Imported Segmentations](./image-only-and-geojson.md#imported-segmentations).
 With none imported, the section is the import form:
 
-| Control                     | Type                                                                     | Default       | Notes                                                                           |
-| --------------------------- | ------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------- |
-| `Segmentation URL` + `Load` | URL form                                                                 |               | An http(s) URL                                                                  |
-| `Format`                    | Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT, Parquet | From the name | Needed when the name has no recognised extension                                |
-| `Coordinates`               | Select: Image pixels, Micrometres                                        | Image pixels  | Polygon formats; disabled for a label format, which is placed over the image    |
-| `Open File`                 | File picker                                                              |               | A local file, read in place; not kept in the link. An OME-Zarr mask needs a URL |
+| Control                     | Type                                                                     | Default       | Notes                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `Segmentation URL` + `Load` | URL form                                                                 |               | An http(s) URL                                                                                                |
+| `Format`                    | Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT, Parquet | From the name | Needed when the name has no recognised extension                                                              |
+| `Coordinates`               | Select: Image pixels, Micrometres                                        | Image pixels  | Polygon formats; disabled for a label format, which is placed over the image                                  |
+| `Open File`                 | File picker                                                              |               | A local file, read in place; not kept in the link. An OME-Zarr mask is opened as a folder                     |
+| `Open Folder`               | Folder picker                                                            |               | An OME-Zarr label image's own folder (with its `.zattrs` or `zarr.json`), read in place; not kept in the link |
 
 While a file is read the form shows how many outlines it has so far; a file
 that cannot be read shows why under the form. Once imported, the section
@@ -594,7 +595,8 @@ shows:
 | ----------------- | ---------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Segmentation row  | File name; format and size or count; `x` |         | `x` removes it, back to the form                                                                                                                    |
 | Placement notice  | Text                                     |         | When polygons reach beyond the image or crowd its top-left corner (wrong units), or a mask is not the image's shape                                 |
-| Outline colour    | Colour picker                            | Green   | Not in the link                                                                                                                                     |
+| Classes           | List: colour, name, outline count        |         | A GeoJSON's QuPath classes; their outlines are drawn in these colours                                                                               |
+| Outline colour    | Colour picker                            | Green   | Outlines without a class; not in the link                                                                                                           |
 | `Outline opacity` | Slider 0–100%, step 5                    | 100%    | Not in the link                                                                                                                                     |
 | View line         | Text                                     |         | "2,576 outlines drawn.", "Zoom in to draw outlines: 81,900 in view, over the boundary limit of 50,000.", or "Zoom in to trace the mask's outlines." |
 

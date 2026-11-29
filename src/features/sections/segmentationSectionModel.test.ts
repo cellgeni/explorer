@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { renderHook } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../../data/coords'
 import type { ImportedSegmentation } from '../../datasets/importedSegmentation'
-import { segmentationViewStatus } from './segmentationSectionModel'
+import {
+  segmentationViewStatus,
+  useSegmentationSectionModel,
+} from './segmentationSectionModel'
 
 const source = { url: 'cells.wkt', format: 'wkt', coordinates: 'pixels' } as const
 const viewport = {
@@ -84,5 +88,57 @@ describe('segmentationViewStatus', () => {
         showOutlines: true,
       }),
     ).toEqual({ kind: 'over-limit', count: 80, estimated: true, limit: 50 })
+  })
+})
+
+describe('useSegmentationSectionModel', () => {
+  // A file as a directory picker gives it, with its path from the folder.
+  const picked = (path: string) => {
+    const file = new File(['{}'], path.slice(path.lastIndexOf('/') + 1))
+    Object.defineProperty(file, 'webkitRelativePath', { value: path })
+    return file
+  }
+
+  it('opens a picked folder as an OME-Zarr label image, once it is a Zarr group', () => {
+    const load = vi.fn()
+    const { result } = renderHook(() =>
+      useSegmentationSectionModel({
+        appendDebugEvent: vi.fn(),
+        boundaryCellLimit: 50,
+        boundaryState: { status: 'idle' },
+        controller: {
+          state: { status: 'idle' },
+          segmentation: null,
+          load,
+          clear: vi.fn(),
+          viewportCellCount: undefined,
+        },
+        currentViewport: null,
+        outlineColor: '#4ade80',
+        outlineOpacity: 1,
+        setOutlineColor: vi.fn(),
+        setOutlineOpacity: vi.fn(),
+        setShowOutlines: vi.fn(),
+        showOutlines: true,
+      }),
+    )
+
+    expect(result.current.onLoadFolder([picked('labels/cells/0/.zarray')])).toBe(
+      "labels is not a Zarr group: it has no .zattrs or zarr.json. Choose the label image's own folder.",
+    )
+    expect(result.current.onLoadFolder([new File(['x'], 'mask.tif')])).toBe(
+      'Choose the folder of an OME-Zarr label image.',
+    )
+    expect(load).not.toHaveBeenCalled()
+
+    expect(
+      result.current.onLoadFolder([picked('cells/.zattrs'), picked('cells/0/.zarray')]),
+    ).toBeNull()
+    expect(load).toHaveBeenCalledWith({
+      url: 'cells',
+      folder: expect.objectContaining({ name: 'cells' }),
+      format: 'label-zarr',
+      coordinates: 'pixels',
+    })
   })
 })

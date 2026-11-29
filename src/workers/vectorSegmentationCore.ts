@@ -38,7 +38,10 @@ export function vectorSegmentationHandler(
       },
     }).then(
       (shapes) => {
-        respond({ type: 'shapes', shapes }, spatialDataShapesTransferables(shapes))
+        respond({ type: 'shapes', shapes }, [
+          ...spatialDataShapesTransferables(shapes),
+          ...(shapes.classes === undefined ? [] : [shapes.classes.classOf.buffer]),
+        ])
       },
       (cause: unknown) => {
         respond(

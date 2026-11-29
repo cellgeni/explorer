@@ -295,6 +295,44 @@
   margin-bottom: 2px;
 }
 
+/* A GeoJSON's classes, each in its colour, with its outline count. */
+.segmentation-class-list {
+  display: grid;
+  gap: 2px;
+  max-height: 160px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: var(--font-caption);
+}
+
+.segmentation-class-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.segmentation-class-swatch {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--class-color);
+}
+
+.segmentation-class-list .segmentation-class-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segmentation-class-list .segmentation-class-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .custom-layer-remove {
   width: 20px;
   height: 20px;

@@ -56,6 +56,7 @@ function SegmentationImportForm({
 }) {
   const urlInputId = useId()
   const fileInputId = useId()
+  const folderInputId = useId()
   const [url, setUrl] = useState('')
   const [format, setFormat] = useState<SegmentationFormat | ''>('')
   const [coordinates, setCoordinates] = useState<SegmentationCoordinates>('pixels')
@@ -153,10 +154,37 @@ function SegmentationImportForm({
               }}
             />
           </span>
+          <span className="file-action">
+            <label
+              className="secondary-file-action"
+              htmlFor={folderInputId}
+              title="Open an OME-Zarr label image's folder"
+            >
+              Open Folder
+            </label>
+            <input
+              id={folderInputId}
+              className="visually-hidden-file"
+              type="file"
+              // A folder picker in every browser; React has no prop for it.
+              {...{ webkitdirectory: '' }}
+              disabled={loading}
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? [])
+                event.currentTarget.value = ''
+
+                if (files.length > 0) {
+                  setInputError(segmentation.onLoadFolder(files))
+                }
+              }}
+            />
+          </span>
         </div>
         <small className="segmentation-hint">
           A label mask (TIFF or OME-Zarr, 0 is background) or polygons (GeoJSON, WKT or
-          CSV with a WKT column, Parquet). Outlines only, without a cell table.
+          CSV with a WKT column, Parquet). Outlines only, without a cell table; GeoJSON
+          classes are drawn in their colours. Open Folder reads an OME-Zarr label image
+          from disk.
         </small>
       </form>
       {loading ? (
@@ -222,6 +250,23 @@ function SegmentationLayer({
       {imported.warning === undefined ? null : (
         <p className="annotation-import-notice">{imported.warning}</p>
       )}
+      {imported.classes === undefined ? null : (
+        <ul className="segmentation-class-list" aria-label="Segmentation classes">
+          {imported.classes.map((item) => (
+            <li key={item.name} title={`${item.name}: ${item.count.toLocaleString()}`}>
+              <span
+                className="segmentation-class-swatch"
+                style={{ '--class-color': item.color } as CSSProperties}
+                aria-hidden="true"
+              />
+              <span className="segmentation-class-name">{item.name}</span>
+              <span className="segmentation-class-count">
+                {item.count.toLocaleString()}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="segmentation-outline-row">
         <label
           className="annotation-color-picker"
@@ -231,7 +276,11 @@ function SegmentationLayer({
             className="annotation-color-input"
             type="color"
             aria-label="Outline colour"
-            title="Outline colour"
+            title={
+              imported.classes === undefined
+                ? 'Outline colour'
+                : 'Outline colour of the outlines without a class'
+            }
             value={segmentation.outlineColor}
             onChange={(event) => {
               segmentation.onOutlineColorChange(event.currentTarget.value)

@@ -184,11 +184,10 @@ Features:
       library (see [Sections Of One Table](phases/24-section-stack.md#follow-up-2026-11-20-sections-of-one-table)).
 - [ ] Imported segmentations: outlines take no part in ROI selections, the
       Selection card or Cell Query, so there is no table to count or export;
-      GeoJSON class names and colours (QuPath's `classification`) are not
-      read; Cellpose's stripped masks decode whole rows across the slide for
-      each view; a Zarr label image cannot be picked as a local folder; other
-      platforms cannot import one; and no test has used a real Cellpose run
-      over a hosted NDPI (see
+      Cellpose's stripped masks decode whole rows across the slide for each
+      view; other platforms cannot import one; and no test has used a real
+      Cellpose run over a hosted NDPI (GeoJSON classes and a picked Zarr
+      folder since 2026-11-29; see
       [Phase 25](phases/25-imported-segmentations.md#known-gaps)).
 - [ ] Store and file browser: non-Zarr files in consolidated stores read over
       HTTP, and SpatialData points as one table rather than part by part;
