@@ -182,6 +182,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
   private genesPromise: Promise<AteraGenes> | null = null
   private cscPromise: Promise<AteraCscMatrix> | null = null
   private cellsPromise: Promise<AteraCellsStore> | null = null
+  private cellsZipPromise: Promise<AteraZipStore> | null = null
   private nucleusGridPromise: Promise<AteraPolygonGrid | null> | null = null
   private imagePromise: Promise<ImagePyramidLoader | null> | null = null
   private transcriptReader: AteraTranscripts | null = null
@@ -211,6 +212,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
     this.genesPromise = null
     this.cscPromise = null
     this.cellsPromise = null
+    this.cellsZipPromise = null
     this.nucleusGridPromise = null
     this.imagePromise = null
     this.transcriptReader = null
@@ -235,14 +237,31 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
           sourceKind: 'zarr',
           path: await this.fileLabel('cells'),
         },
-        {
-          id: 'nucleus',
-          kind: 'nucleus',
-          label: 'Nucleus boundaries',
-          sourceKind: 'zarr',
-          path: await this.fileLabel('cells'),
-        },
+        ...((await this.hasNucleusPolygons())
+          ? [
+              {
+                id: 'nucleus',
+                kind: 'nucleus',
+                label: 'Nucleus boundaries',
+                sourceKind: 'zarr',
+                path: await this.fileLabel('cells'),
+              } as const,
+            ]
+          : []),
       ],
+    }
+  }
+
+  // Whether cells.zarr.zip holds the nucleus polygon set, from the entries its
+  // directory lists. A zip that does not open keeps the set listed: drawing
+  // it says why.
+  private async hasNucleusPolygons(): Promise<boolean> {
+    try {
+      const { entryNames } = await this.cellsZip()
+      const prefix = `gridded_polygon_sets/${POLYGON_SET_INDEX.nucleus}/`
+      return entryNames.some((name) => name.replace(/^\//, '').startsWith(prefix))
+    } catch {
+      return true
     }
   }
 
@@ -883,10 +902,24 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
     return this.cellsPromise
   }
 
+  // cells.zarr.zip opened once, for its entries and its polygons.
+  private cellsZip(): Promise<AteraZipStore> {
+    if (this.cellsZipPromise === null) {
+      const promise = this.fileUrl('cells').then((url) => this.openZipStore(url))
+      this.cellsZipPromise = promise
+      promise.catch(() => {
+        if (this.cellsZipPromise === promise) {
+          this.cellsZipPromise = null
+        }
+      })
+    }
+
+    return this.cellsZipPromise
+  }
+
   private async readCells(): Promise<AteraCellsStore> {
-    const url = await this.fileUrl('cells')
     const label = await this.fileLabel('cells')
-    const { store } = await this.openZipStore(url)
+    const { store } = await this.cellsZip()
     const root = zarr.root(store)
     const [rootGroup, bboxesArray] = await Promise.all([
       zarr.open.v2(root, { kind: 'group' }),

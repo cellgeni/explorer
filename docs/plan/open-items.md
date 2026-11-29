@@ -363,11 +363,6 @@ Code structure (the promise lint rules are closed; see
 The [review and hardening pass](phases/review-hardening-pass.md#remaining)
 at `e79cfade` fixed most of what it found; these stay open.
 
-- [ ] Xenium and Atera list a nucleus segmentation whatever the data holds,
-      so their Nucleus boundaries checkbox stays (C4 hid it for Visium HD
-      runs without one on 2026-11-29). A missing Xenium
-      `nucleus_boundaries.parquet` reports an error; an Atera `cells.zarr`
-      without the nucleus polygon set draws nothing with no notice.
 - [ ] CI token scopes (V12): `release.yml` gives `contents: write` to the
       whole job, `npm ci` and the tests included; `pages.yml` gives
       `pages: write` and `id-token: write` to the build job. Split the
