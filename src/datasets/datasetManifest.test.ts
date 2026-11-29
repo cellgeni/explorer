@@ -3,6 +3,7 @@ import {
   DatasetManifestError,
   isDatasetManifestUrl,
   looksLikeDatasetManifest,
+  manifestFileAbsent,
   manifestImageAttachment,
   manifestSegmentationSource,
   manifestZchunkStoreUrl,
@@ -444,6 +445,55 @@ describe('parseDatasetManifest', () => {
     expect(parseError({ version: 1, platform: 'xenium', colour: 'red' })).toContain(
       'unknown field "colour"',
     )
+  })
+
+  it('declares optional files absent with null', () => {
+    const xenium = parse({
+      version: 1,
+      platform: 'xenium',
+      files: { nucleusBoundaries: null, morphologyZchunkstore: null, cells: 'c.parquet' },
+    })
+    expect(xenium).toMatchObject({
+      files: { cells: { path: 'c.parquet' } },
+      absent: ['nucleusBoundaries', 'morphologyZchunkstore'],
+    })
+    expect(xenium.platform === 'xenium' && 'nucleusBoundaries' in xenium.files).toBe(
+      false,
+    )
+    expect(manifestFileAbsent(xenium, 'nucleusBoundaries')).toBe(true)
+    expect(manifestFileAbsent(xenium, 'cellBoundaries')).toBe(false)
+
+    expect(
+      parse({ version: 1, platform: 'atera', files: { morphology3d: null } }),
+    ).toMatchObject({ absent: ['morphology3d'] })
+    expect(
+      parse({ version: 1, platform: 'visium', files: { lowresImage: null, pca: null } }),
+    ).toMatchObject({ absent: ['lowresImage', 'pca'] })
+    expect(
+      parse({ version: 1, platform: 'merscope', files: { vzg: null } }),
+    ).toMatchObject({ absent: ['vzg'] })
+    // Nothing declared, nothing recorded.
+    expect(parse({ version: 1, platform: 'xenium' })).not.toHaveProperty('absent')
+    // No segmented outputs: none are looked for, as with an empty object.
+    expect(
+      parse({ version: 1, platform: 'visium-hd', files: { segmentedOutputs: null } }),
+    ).toMatchObject({ segmentedOutputs: {} })
+  })
+
+  it('keeps null off the files a dataset needs', () => {
+    expect(parseError({ version: 1, platform: 'xenium', files: { cells: null } })).toBe(
+      'explorer.json: "files.cells" cannot be null: platform "xenium" needs it. Leave it out to use the standard name.',
+    )
+    expect(
+      parseError({ version: 1, platform: 'visium', files: { scalefactors: null } }),
+    ).toContain('"files.scalefactors" cannot be null')
+    expect(
+      parseError({
+        version: 1,
+        platform: 'xenium',
+        files: { genePanel: null, transcriptsZarr: null },
+      }),
+    ).toContain('"files.genePanel" and "files.transcriptsZarr" cannot both be null')
   })
 
   it('names a newer version before its unknown fields (EXP-215)', () => {

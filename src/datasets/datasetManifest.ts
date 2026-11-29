@@ -78,6 +78,45 @@ export const XENIUM_MANIFEST_OPTIONAL_FILES = [
 
 export const IMAGE_MANIFEST_FILES = ['image', 'zchunkstore', 'segmentation'] as const
 
+// Optional files a manifest can declare absent with null, so the viewer
+// neither looks for them at their standard names nor offers what they hold.
+// The files a dataset cannot open without are not among them.
+export const XENIUM_MANIFEST_ABSENT_FILES = [
+  'experiment',
+  'cellBoundaries',
+  'nucleusBoundaries',
+  'transcripts',
+  'transcriptsZarr',
+  'cellFeatureMatrixH5',
+  'analysis',
+  'genePanel',
+  ...XENIUM_MANIFEST_OPTIONAL_FILES,
+] as const
+
+export const ATERA_MANIFEST_ABSENT_FILES = [
+  'experiment',
+  'transcripts',
+  'binnedTranscripts',
+  ...ATERA_OPTIONAL_FILES,
+] as const
+
+export const VISIUM_MANIFEST_ABSENT_FILES = [
+  'hiresImage',
+  'lowresImage',
+  ...VISIUM_OPTIONAL_FILES,
+] as const
+
+export const MERSCOPE_MANIFEST_ABSENT_FILES = [
+  'cellBoundaries',
+  ...MERSCOPE_OPTIONAL_FILES,
+] as const
+
+export type DatasetManifestAbsentFile =
+  | (typeof XENIUM_MANIFEST_ABSENT_FILES)[number]
+  | (typeof ATERA_MANIFEST_ABSENT_FILES)[number]
+  | (typeof VISIUM_MANIFEST_ABSENT_FILES)[number]
+  | (typeof MERSCOPE_MANIFEST_ABSENT_FILES)[number]
+
 export const VISIUM_HD_MANIFEST_FILE_DEFAULTS = {
   featureSlice: 'feature_slice.h5',
   barcodeMappings: 'barcode_mappings.parquet',
@@ -174,6 +213,19 @@ export interface DatasetManifestSource {
   readonly citation?: string
 }
 
+// Whether the manifest gives the file as null: not there, so not looked for.
+export function manifestFileAbsent(
+  manifest: DatasetManifest | undefined,
+  key: DatasetManifestAbsentFile | DatasetFileRole,
+): boolean {
+  if (manifest === undefined || !('absent' in manifest)) {
+    return false
+  }
+
+  const absent: readonly string[] | undefined = manifest.absent
+  return absent?.includes(key) === true
+}
+
 // A manifest file entry: the path as written, and the URL it resolves to.
 export interface DatasetManifestFile {
   readonly path: string
@@ -208,6 +260,8 @@ export interface XeniumDatasetManifest extends DatasetManifestBase {
       >
     >
   >
+  // Files the manifest gives as null: not there, so not looked for.
+  readonly absent?: readonly (typeof XENIUM_MANIFEST_ABSENT_FILES)[number][]
 }
 
 // Atera files use their own roles: the bundle shares few names with Xenium
@@ -219,6 +273,7 @@ export interface AteraDatasetManifest extends DatasetManifestBase {
       Record<AteraFileRole | (typeof ATERA_OPTIONAL_FILES)[number], DatasetManifestFile>
     >
   >
+  readonly absent?: readonly (typeof ATERA_MANIFEST_ABSENT_FILES)[number][]
 }
 
 // Standard Visium (v1/v2) Space Ranger output. Analysis files have no single
@@ -234,6 +289,7 @@ export interface VisiumDatasetManifest extends DatasetManifestBase {
       >
     >
   >
+  readonly absent?: readonly (typeof VISIUM_MANIFEST_ABSENT_FILES)[number][]
 }
 
 export interface VisiumHdDatasetManifest extends DatasetManifestBase {
@@ -256,6 +312,7 @@ export interface MerscopeDatasetManifest extends DatasetManifestBase {
   readonly files: Readonly<
     Partial<Record<MerscopeFileRole | MerscopeOptionalFile, DatasetManifestFile>>
   >
+  readonly absent?: readonly (typeof MERSCOPE_MANIFEST_ABSENT_FILES)[number][]
 }
 
 // How an AnnData table's cell coordinates relate to its image: micrometres,
@@ -462,6 +519,31 @@ export function parseDatasetManifest(
   }
   const requiredFile = (key: string): DatasetManifestFile =>
     file(key) ?? fail(`"files.${key}" is required for platform "${platform}".`)
+  // The named files, and the ones given as null (absent), which must be
+  // among those the platform can do without.
+  const filesAndAbsent = <Absent extends string>(
+    absentAllowed: readonly Absent[],
+  ): {
+    readonly entries: Partial<Record<string, DatasetManifestFile>>
+    readonly absent?: readonly Absent[]
+  } => {
+    const entries: Partial<Record<string, DatasetManifestFile>> = {}
+    const absent: Absent[] = []
+
+    for (const key of Object.keys(files)) {
+      if (files[key] !== null) {
+        entries[key] = file(key)
+      } else if (absentAllowed.some((allowed) => allowed === key)) {
+        absent.push(key as Absent)
+      } else {
+        fail(
+          `"files.${key}" cannot be null: platform "${platform}" needs it. Leave it out to use the standard name.`,
+        )
+      }
+    }
+
+    return absent.length === 0 ? { entries } : { entries, absent }
+  }
 
   if (platform === 'xenium') {
     rejectOptions(options, platform, fail)
@@ -471,13 +553,21 @@ export function parseDatasetManifest(
       'files.',
       fail,
     )
-    const entries: Partial<Record<string, DatasetManifestFile>> = {}
+    const { entries, absent } = filesAndAbsent(XENIUM_MANIFEST_ABSENT_FILES)
 
-    for (const key of Object.keys(files)) {
-      entries[key] = file(key)
+    // The gene list comes from one or the other.
+    if (absent?.includes('genePanel') === true && absent.includes('transcriptsZarr')) {
+      fail(
+        '"files.genePanel" and "files.transcriptsZarr" cannot both be null: the gene list is read from one of them.',
+      )
     }
 
-    return { ...base, platform, files: entries }
+    return {
+      ...base,
+      platform,
+      files: entries,
+      ...(absent === undefined ? {} : { absent }),
+    }
   }
 
   if (platform === 'atera') {
@@ -488,13 +578,14 @@ export function parseDatasetManifest(
       'files.',
       fail,
     )
-    const entries: Partial<Record<string, DatasetManifestFile>> = {}
+    const { entries, absent } = filesAndAbsent(ATERA_MANIFEST_ABSENT_FILES)
 
-    for (const key of Object.keys(files)) {
-      entries[key] = file(key)
+    return {
+      ...base,
+      platform,
+      files: entries,
+      ...(absent === undefined ? {} : { absent }),
     }
-
-    return { ...base, platform, files: entries }
   }
 
   if (platform === 'visium') {
@@ -509,13 +600,14 @@ export function parseDatasetManifest(
       'files.',
       fail,
     )
-    const entries: Partial<Record<string, DatasetManifestFile>> = {}
+    const { entries, absent } = filesAndAbsent(VISIUM_MANIFEST_ABSENT_FILES)
 
-    for (const key of Object.keys(files)) {
-      entries[key] = file(key)
+    return {
+      ...base,
+      platform,
+      files: entries,
+      ...(absent === undefined ? {} : { absent }),
     }
-
-    return { ...base, platform, files: entries }
   }
 
   if (platform === 'merscope') {
@@ -526,13 +618,14 @@ export function parseDatasetManifest(
       'files.',
       fail,
     )
-    const entries: Partial<Record<string, DatasetManifestFile>> = {}
+    const { entries, absent } = filesAndAbsent(MERSCOPE_MANIFEST_ABSENT_FILES)
 
-    for (const key of Object.keys(files)) {
-      entries[key] = file(key)
+    return {
+      ...base,
+      platform,
+      files: entries,
+      ...(absent === undefined ? {} : { absent }),
     }
-
-    return { ...base, platform, files: entries }
   }
 
   if (platform === 'visium-hd') {
@@ -1380,8 +1473,13 @@ function parseVisiumHdSegmentedOutputs(
     return undefined
   }
 
+  // Declared absent: none, so none are looked for.
+  if (value === null) {
+    return {}
+  }
+
   if (!isRecord(value)) {
-    return fail('"files.segmentedOutputs" must be an object.')
+    return fail('"files.segmentedOutputs" must be an object or null.')
   }
 
   const keys = Object.keys(VISIUM_HD_MANIFEST_SEGMENTED_OUTPUTS)
