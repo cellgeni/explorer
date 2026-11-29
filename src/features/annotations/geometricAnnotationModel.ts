@@ -9,6 +9,12 @@ import {
   annotationPaletteColor,
   normalizeAnnotationColor,
 } from '../../rendering/annotationPalette'
+import {
+  parseQuPathClassification,
+  quPathClassName,
+  quPathColor,
+  type QuPathClass,
+} from '../../data/qupathClassification'
 import { slug } from '../../utils/slug'
 import type { RoiSelection } from '../../data/roiSelection'
 
@@ -29,12 +35,8 @@ export interface GeometricAnnotationFeature {
   readonly properties?: Readonly<Record<string, unknown>>
 }
 
-// A QuPath classification: its name's parts ("Tumor: Positive" is a derived
-// class, ['Tumor', 'Positive']) and its colour, when the file gives one.
-export interface GeometricAnnotationClass {
-  readonly names: readonly string[]
-  readonly color: string | null
-}
+// A QuPath classification (qupathClassification.ts).
+export type GeometricAnnotationClass = QuPathClass
 
 export type GeometricAnnotationGeometry =
   | {
@@ -193,7 +195,7 @@ function parseFeature(
     return geometry
   }
 
-  const classification = parseClassification(properties.classification)
+  const classification = parseQuPathClassification(properties.classification)
   const color =
     normalizeAnnotationColor(
       readStringProperty(properties, ['color', 'stroke', 'fill']) ?? '',
@@ -240,7 +242,7 @@ function featureId(value: unknown): string | null {
 
 // A class's name as QuPath shows it: "Tumor: Positive".
 export function classificationName(classification: GeometricAnnotationClass): string {
-  return classification.names.join(': ')
+  return quPathClassName(classification)
 }
 
 // Shown under Import GeoJSON when a file adds no shapes.
@@ -586,67 +588,6 @@ function parseCoordinate(value: unknown, options: CoordinateOptions): DataPoint 
     : { x: micrometers(x), y: micrometers(y) }
 }
 
-// QuPath writes a class as { name, color } or, derived, { names, color };
-// 0.2 wrote { name, colorRGB }; a bare string names it too.
-function parseClassification(value: unknown): GeometricAnnotationClass | undefined {
-  if (typeof value === 'string') {
-    const names = splitClassName(value)
-    return names.length === 0 ? undefined : { names, color: null }
-  }
-
-  if (!isRecord(value)) {
-    return undefined
-  }
-
-  const names =
-    typeof value.name === 'string'
-      ? splitClassName(value.name)
-      : Array.isArray(value.names)
-        ? value.names.flatMap((name) =>
-            typeof name === 'string' && name.trim().length > 0 ? [name.trim()] : [],
-          )
-        : []
-
-  if (names.length === 0) {
-    return undefined
-  }
-
-  return { names, color: quPathColor(value.color) ?? quPathColor(value.colorRGB) }
-}
-
-// QuPath's PathClassTools.splitNames: parts between colons.
-function splitClassName(name: string): readonly string[] {
-  return name
-    .split(':')
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0)
-}
-
-// A colour as QuPath writes one: [r, g, b], [r, g, b, a], or a packed
-// (A)RGB integer, alone or in a one-element array.
-function quPathColor(value: unknown): string | null {
-  if (typeof value === 'number' && Number.isInteger(value)) {
-    return rgbToHex((value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff)
-  }
-
-  if (!Array.isArray(value)) {
-    return null
-  }
-
-  if (value.length === 1) {
-    return quPathColor(value[0])
-  }
-
-  const [r, g, b] = value as readonly unknown[]
-
-  return (value.length === 3 || value.length === 4) &&
-    isColorByte(r) &&
-    isColorByte(g) &&
-    isColorByte(b)
-    ? rgbToHex(r, g, b)
-    : null
-}
-
 function classificationToGeoJson(
   classification: GeometricAnnotationClass,
   shapeColor: string,
@@ -658,16 +599,6 @@ function classificationToGeoJson(
   return classification.names.length === 1 && name !== undefined
     ? { name, color }
     : { names: classification.names, color }
-}
-
-function isColorByte(value: unknown): value is number {
-  return (
-    typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255
-  )
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`
 }
 
 function hexToRgb(color: string): readonly [number, number, number] {

@@ -222,6 +222,23 @@ function SegmentationLayer({
       {imported.warning === undefined ? null : (
         <p className="annotation-import-notice">{imported.warning}</p>
       )}
+      {imported.classes === undefined ? null : (
+        <ul className="segmentation-class-list" aria-label="Segmentation classes">
+          {imported.classes.map((item) => (
+            <li key={item.name} title={`${item.name}: ${item.count.toLocaleString()}`}>
+              <span
+                className="segmentation-class-swatch"
+                style={{ '--class-color': item.color } as CSSProperties}
+                aria-hidden="true"
+              />
+              <span className="segmentation-class-name">{item.name}</span>
+              <span className="segmentation-class-count">
+                {item.count.toLocaleString()}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="segmentation-outline-row">
         <label
           className="annotation-color-picker"
@@ -231,7 +248,11 @@ function SegmentationLayer({
             className="annotation-color-input"
             type="color"
             aria-label="Outline colour"
-            title="Outline colour"
+            title={
+              imported.classes === undefined
+                ? 'Outline colour'
+                : 'Outline colour of the outlines without a class'
+            }
             value={segmentation.outlineColor}
             onChange={(event) => {
               segmentation.onOutlineColorChange(event.currentTarget.value)

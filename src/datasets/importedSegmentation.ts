@@ -1,5 +1,6 @@
 import { micrometers, type BBox, type DataPoint } from '../data/coords'
 import { imagePlaneKey, type ImagePyramidPlane } from '../data/imagePyramid'
+import { annotationPaletteColor } from '../rendering/annotationPalette'
 import { MAX_BOUNDARY_VIEWPORT_CELL_LIMIT } from '../rendering/boundaryViewport'
 import { LABEL_OUTLINE_MAX_PIXELS } from './spatialDataLabelTrace'
 import type { LabelLevelGeometry, LabelOutlineReader } from './spatialDataLabels'
@@ -11,6 +12,7 @@ import {
   segmentationDisplayName,
   type SegmentationSource,
 } from './segmentationSource'
+import type { VectorSegmentationShapes } from './vectorSegmentation'
 import type { VectorSegmentationReader } from './vectorSegmentationWorker'
 
 // A segmentation imported onto an image-only source: its outlines, read for
@@ -40,6 +42,10 @@ export interface ImportedSegmentation {
   // Something about the placement worth checking, such as outlines reaching
   // beyond the image.
   readonly warning?: string
+  // The classes of a GeoJSON's outlines (QuPath's `classification`), each in
+  // the file's colour or, without one, a palette colour; outlines of a class
+  // are drawn in its colour and named by it on hover.
+  readonly classes?: readonly SegmentationClass[]
   // About how many outlines meet `bbox`: exact for polygons; for a mask,
   // from the density of the labels traced so far, or 1 before any are.
   estimateCount(bbox: BBox): number
@@ -47,6 +53,13 @@ export interface ImportedSegmentation {
   // than can be drawn, or the mask cannot be traced finely enough there. A
   // mask, whose count is only known once traced, also stops at `cellLimit`.
   outlines(bbox: BBox, options?: ImportedSegmentationReadOptions): Promise<ElementBatch>
+}
+
+export interface SegmentationClass {
+  readonly name: string
+  readonly color: string
+  // Its outlines in the file.
+  readonly count: number
 }
 
 export interface ImportedSegmentationReadOptions {
@@ -193,13 +206,14 @@ class VectorSegmentation implements ImportedSegmentation {
   readonly name: string
   readonly shapeCount: number
   readonly warning?: string
-  private readonly shapes: SpatialDataShapes
+  readonly classes?: readonly SegmentationClass[]
+  private readonly shapes: VectorSegmentationShapes
   // The last request's elements by shape, reused while they stay in view.
   private elements = new Map<number, SpatialElement>()
 
   constructor(
     source: SegmentationSource,
-    shapes: SpatialDataShapes,
+    shapes: VectorSegmentationShapes,
     placement: SegmentationPlacement,
   ) {
     this.source = source
@@ -210,6 +224,10 @@ class VectorSegmentation implements ImportedSegmentation {
 
     if (warning !== undefined) {
       this.warning = warning
+    }
+
+    if (shapes.classes !== undefined) {
+      this.classes = segmentationClasses(shapes.classes)
     }
   }
 
@@ -268,11 +286,41 @@ class VectorSegmentation implements ImportedSegmentation {
       })
     }
 
+    const shapeClass = this.classes?.[this.shapes.classes?.classOf[shape] ?? -1]
+
     return {
       id: this.shapes.ids[shape] ?? shape.toString(),
       geometry: { kind: 'polygon', rings: [points] },
+      ...(shapeClass === undefined
+        ? {}
+        : {
+            metadata: {
+              segmentation: {
+                kind: 'cell' as const,
+                annotation: { label: shapeClass.name, color: shapeClass.color },
+              },
+            },
+          }),
     }
   }
+}
+
+// Each class with its colour, else the palette's for its place, and its
+// outline count.
+function segmentationClasses(
+  classes: NonNullable<VectorSegmentationShapes['classes']>,
+): readonly SegmentationClass[] {
+  const counts = new Array<number>(classes.names.length).fill(0)
+
+  for (const index of classes.classOf) {
+    if (index >= 0) counts[index] = (counts[index] ?? 0) + 1
+  }
+
+  return classes.names.map((name, index) => ({
+    name,
+    color: classes.colors[index] ?? annotationPaletteColor(index),
+    count: counts[index] ?? 0,
+  }))
 }
 
 class LabelSegmentation implements ImportedSegmentation {

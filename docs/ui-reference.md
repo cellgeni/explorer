@@ -594,7 +594,8 @@ shows:
 | ----------------- | ---------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Segmentation row  | File name; format and size or count; `x` |         | `x` removes it, back to the form                                                                                                                    |
 | Placement notice  | Text                                     |         | When polygons reach beyond the image or crowd its top-left corner (wrong units), or a mask is not the image's shape                                 |
-| Outline colour    | Colour picker                            | Green   | Not in the link                                                                                                                                     |
+| Classes           | List: colour, name, outline count        |         | A GeoJSON's QuPath classes; their outlines are drawn in these colours                                                                               |
+| Outline colour    | Colour picker                            | Green   | Outlines without a class; not in the link                                                                                                           |
 | `Outline opacity` | Slider 0–100%, step 5                    | 100%    | Not in the link                                                                                                                                     |
 | View line         | Text                                     |         | "2,576 outlines drawn.", "Zoom in to draw outlines: 81,900 in view, over the boundary limit of 50,000.", or "Zoom in to trace the mask's outlines." |
 

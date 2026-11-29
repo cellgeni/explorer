@@ -253,4 +253,58 @@ describe('openImportedSegmentation', () => {
       ),
     ).rejects.toThrow('opened from its URL')
   })
+
+  it('draws each GeoJSON class in its colour, or a palette colour, and counts it', async () => {
+    const polygon = (x: number) => ({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, 0],
+          [x + 2, 0],
+          [x + 2, 2],
+          [x, 2],
+          [x, 0],
+        ],
+      ],
+    })
+    const geojson = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: polygon(0),
+          properties: { classification: { name: 'Tumor', color: [200, 0, 0] } },
+        },
+        { type: 'Feature', geometry: polygon(3), properties: {} },
+        {
+          type: 'Feature',
+          geometry: polygon(6),
+          properties: { classification: { name: 'Immune cells' } },
+        },
+      ],
+    })
+    const segmentation = await openImportedSegmentation(
+      {
+        url: 'cells.geojson',
+        file: new Blob([geojson]),
+        format: 'geojson',
+        coordinates: 'pixels',
+      },
+      PLACEMENT,
+      { readVector: readVectorSegmentation },
+    )
+
+    expect(segmentation.classes).toEqual([
+      { name: 'Tumor', color: '#c80000', count: 1 },
+      { name: 'Immune cells', color: expect.stringMatching(/^#[0-9a-f]{6}$/), count: 1 },
+    ])
+    const { elements } = await segmentation.outlines(bbox(0, 0, 4, 4))
+    expect(elements.map((element) => element.metadata?.segmentation?.annotation)).toEqual(
+      [
+        { label: 'Tumor', color: '#c80000' },
+        undefined,
+        { label: 'Immune cells', color: segmentation.classes?.[1]?.color },
+      ],
+    )
+  })
 })

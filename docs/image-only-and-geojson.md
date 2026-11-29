@@ -174,9 +174,10 @@ open the image the viewer shows in QuPath, so both use its pixels.
 
 The layer panel's Segmentation section imports a cell segmentation onto the
 image and draws it as outlines, such as Cellpose masks over an NDPI slide.
-Enter its URL and `Load`, or `Open File` for a local file. It is outlines
-only: there is no cell table, so the outlines do not colour by genes or
-classes, and ROI, the Cell card and Cell Query do not count them. One
+Enter its URL and `Load`, or `Open File` for a local file. It is outlines only: there is no cell
+table, so the outlines do not colour by genes, and ROI, the Cell card and
+Cell Query do not count them. A GeoJSON's classes colour its outlines (see
+[Drawing](#drawing)). One
 segmentation is open at a time, and opening another dataset drops it.
 To outline an AnnData table's cells with the same files, so that each
 outline is one of its cells, name them as the table's
@@ -238,8 +239,14 @@ outlines`. How many cells a view holds is known only once it is traced;
   after the first trace, the density traced estimates it, and a trace with
   more labels than the limit draws none.
 
-The outline colour and opacity are the section's own. A link keeps the
-segmentation's URL (`segmentation=`), not a picked file. A
+The outline colour and opacity are the section's own. A GeoJSON feature's
+QuPath `classification` (`{ "name": "Tumor", "color": [200, 0, 0] }`, a
+derived class's `names`, QuPath 0.2's `colorRGB`, or a bare name) draws its
+outline in the class's colour, or a palette colour for a class without one;
+the section lists the classes with their colours and outline counts, and
+hovering an outline names its class. Outlines without a class keep the
+outline colour. A link keeps the segmentation's URL (`segmentation=`), not
+a picked file. A
 [dataset manifest](./dataset-manifest.md#h5ad-spatialdata-and-image) can
 name one for an image with `files.segmentation`.
 

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { SegmentationSource } from '../../datasets/segmentationSource'
 import { SegmentationPanel } from './SegmentationSectionBlocks'
@@ -51,5 +51,46 @@ describe('SegmentationPanel', () => {
     )
 
     expect(screen.getByRole('status')).toHaveTextContent('Reading masks?v2.tif...')
+  })
+
+  it("lists a GeoJSON's classes with their colours and counts", () => {
+    const source = {
+      url: 'cells.geojson',
+      format: 'geojson',
+      coordinates: 'pixels',
+    } as const
+    render(
+      <SegmentationPanel
+        segmentation={{
+          ...reading(source),
+          state: {
+            status: 'ready',
+            source,
+            segmentation: {
+              source,
+              name: 'cells.geojson',
+              shapeCount: 1_501,
+              classes: [
+                { name: 'Tumor', color: '#c80000', count: 1_500 },
+                { name: 'Stroma', color: '#00aa00', count: 1 },
+              ],
+              estimateCount: () => 0,
+              outlines: async () => ({ elements: [] }),
+            },
+          },
+        }}
+      />,
+    )
+    const list = screen.getByRole('list', { name: 'Segmentation classes' })
+
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Tumor1,500', 'Stroma1'])
+    expect(screen.getByLabelText('Outline colour')).toHaveAttribute(
+      'title',
+      'Outline colour of the outlines without a class',
+    )
   })
 })
