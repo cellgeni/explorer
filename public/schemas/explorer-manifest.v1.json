@@ -226,6 +226,12 @@
           "options": {
             "type": "object",
             "properties": {
+              "coordinateKey": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "The obsm key holding each cell's coordinates, such as `spatial_aligned`, in place of the first of `X_spatial`, `spatial`, `X_umap`, `umap`, `X_tsne`, `X_tSNE`, `tsne` and `X_pca` the table has. A third column places cells in 3D, as `spatial`'s does."
+              },
               "coordinates": {
                 "enum": ["micrometers", "image-pixels"],
                 "default": "micrometers",

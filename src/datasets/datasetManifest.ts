@@ -277,6 +277,7 @@ export interface DatasetImageAttachment {
 export const H5AD_MANIFEST_FILES = ['h5ad', 'image', 'labels'] as const
 
 export const H5AD_MANIFEST_OPTIONS = [
+  'coordinateKey',
   'coordinates',
   'labelsFormat',
   'labelsCoordinates',
@@ -292,6 +293,9 @@ export interface H5adDatasetManifest extends DatasetManifestBase {
     readonly labels?: DatasetManifestFile
   }
   readonly options: {
+    // The obsm key holding the cells' coordinates, in place of the first of
+    // the standard keys the table has.
+    readonly coordinateKey?: string
     readonly coordinates?: DatasetImageCoordinates
     readonly labelsFormat?: SegmentationFormat
     readonly labelsCoordinates?: DatasetImageCoordinates
@@ -575,6 +579,10 @@ export function parseDatasetManifest(
     }
 
     const h5ad = requiredFile('h5ad')
+    const coordinateKey =
+      options === undefined
+        ? undefined
+        : optionalString(options, 'coordinateKey', 'options.', fail)
     const attachment = parseImageAttachment(
       {
         image: optionalPath(files, 'image', 'files.', fail),
@@ -610,6 +618,7 @@ export function parseDatasetManifest(
         ...(attachment?.labels === undefined ? {} : { labels: attachment.labels }),
       },
       options: {
+        ...(coordinateKey === undefined ? {} : { coordinateKey }),
         ...(attachment === undefined || options?.coordinates === undefined
           ? {}
           : { coordinates: attachment.coordinates }),

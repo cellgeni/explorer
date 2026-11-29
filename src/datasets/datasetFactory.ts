@@ -2021,8 +2021,14 @@ export async function createSpatialDataset(
     const { AnnDataH5adDataset } = await import('./h5adDataset')
     const image = datasetImageFor(detection.baseUrl)
 
+    const coordinateKey =
+      detection.manifest?.platform === 'h5ad'
+        ? detection.manifest.options.coordinateKey
+        : undefined
+
     return new AnnDataH5adDataset({
       url: detection.h5adUrl,
+      ...(coordinateKey === undefined ? {} : { coordinateKey }),
       ...(image === undefined
         ? {}
         : {

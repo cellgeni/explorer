@@ -393,6 +393,25 @@ describe('parseDatasetManifest', () => {
     )
   })
 
+  it('names the obsm key that holds an H5AD table’s coordinates', () => {
+    expect(
+      parse({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'a.h5ad' },
+        options: { coordinateKey: 'spatial_aligned' },
+      }),
+    ).toHaveProperty('options', { coordinateKey: 'spatial_aligned' })
+    expect(
+      parseError({
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: 'a.h5ad' },
+        options: { coordinateKey: ' ' },
+      }),
+    ).toBe('explorer.json: "options.coordinateKey" must be a non-empty string.')
+  })
+
   it('accepts a manifest without files for platforms with standard names', () => {
     expect(parse({ version: 1, platform: 'xenium' })).toMatchObject({
       platform: 'xenium',

@@ -142,6 +142,9 @@ import { fetchWithRetry } from '../data/fetchRetry'
 
 export interface AnnDataH5adDatasetOptions {
   readonly url: string
+  // The obsm key holding the cells' coordinates, from a dataset manifest, in
+  // place of the first of H5AD_COORDINATE_KEYS the table has.
+  readonly coordinateKey?: string
   readonly fetcher?: typeof fetch
   readonly onProgress?: H5adLoadProgressReporter
   // Reads AnnData from a group inside an already-open Zarr store (for example
@@ -607,6 +610,11 @@ const H5AD_COORDINATE_KEYS = [
 // cells in 3D. A third UMAP or PCA column is not a depth.
 const H5AD_SPATIAL_KEYS: ReadonlySet<string> = new Set(['X_spatial', 'spatial'])
 
+// The obsm key a manifest names for a table's coordinates, by the table's
+// URL: the read paths that build its cache are given only the URL, as
+// readers look up relocated files by it (datasetFiles.ts).
+const coordinateKeys = new Map<string, string>()
+
 const H5AD_EMBEDDING_DISPLAY_KEYS = [
   'X_umap',
   'umap',
@@ -836,6 +844,11 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   constructor(options: AnnDataH5adDatasetOptions) {
     this.url = options.url
     this.options = options
+    if (options.coordinateKey === undefined) {
+      coordinateKeys.delete(options.url)
+    } else {
+      coordinateKeys.set(options.url, options.coordinateKey)
+    }
     this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
     this.onProgress = options.onProgress
     this.zarrSource = options.zarrSource
@@ -3037,7 +3050,11 @@ async function readAnnDataZarrStore(
   const opened = await openAnnDataZarrStore(url, {
     fetcher: fetcherWithSignal(fetcher ?? globalThis.fetch.bind(globalThis), signal),
     obsmKeys: Array.from(
-      new Set([...H5AD_COORDINATE_KEYS, ...H5AD_EMBEDDING_DISPLAY_KEYS]),
+      new Set([
+        ...(coordinateKeys.has(url) ? [coordinateKeys.get(url) ?? ''] : []),
+        ...H5AD_COORDINATE_KEYS,
+        ...H5AD_EMBEDDING_DISPLAY_KEYS,
+      ]),
     ),
   })
   const nodes = opened.store.contents()
@@ -3539,6 +3556,9 @@ async function readH5adCacheFromGroup(
   const varNames = await varNamesRead
   const geneNames = uniqueNames(varNames.names, 'var')
   const embeddingOptions = readObsmEmbeddingOptions(file, cellIds.length)
+  // Tables placed by their store take no manifest key.
+  const coordinateKey =
+    resolveCoordinates === undefined ? coordinateKeys.get(url) : undefined
   const observationTracksRead = startedRead(
     readObservationTracks(obs, cellIds.length, onUnreadableColumn),
   )
@@ -3559,6 +3579,7 @@ async function readH5adCacheFromGroup(
                 file,
                 embeddingOptions,
                 cellIds,
+                coordinateKey,
               ).catch(() => null)
               return coordinates?.embedding.points ?? null
             },
@@ -3567,7 +3588,12 @@ async function readH5adCacheFromGroup(
         )
   const obsmCoordinates =
     resolvedCoordinates === null
-      ? await readOverviewCoordinateEmbedding(file, embeddingOptions, cellIds)
+      ? await readOverviewCoordinateEmbedding(
+          file,
+          embeddingOptions,
+          cellIds,
+          coordinateKey,
+        )
       : null
   const coordinateEmbedding = obsmCoordinates?.embedding ?? null
   const observationTracks = await observationTracksRead
@@ -4347,10 +4373,12 @@ async function readObsmEmbedding(
 
 // An obsm matrix's first two columns as an embedding and, for a spatial one
 // with a third column, each cell's z: cells placed in 3D.
+// With `spatial`, a third column is a depth whatever the key.
 async function readObsmCoordinates(
   key: string,
   dataset: H5DatasetLike,
   cellIds: readonly string[],
+  options: { readonly spatial?: boolean } = {},
 ): Promise<H5adCoordinateEmbedding> {
   const shape = dataset.shape
 
@@ -4390,7 +4418,9 @@ async function readObsmCoordinates(
       points,
     },
     depths:
-      cols >= 3 && H5AD_SPATIAL_KEYS.has(key) ? obsmDepths(values, rows, cols) : null,
+      cols >= 3 && (options.spatial === true || H5AD_SPATIAL_KEYS.has(key))
+        ? obsmDepths(values, rows, cols)
+        : null,
   }
 }
 
@@ -4417,11 +4447,30 @@ function obsmDepths(
   return max > min ? depths : null
 }
 
+// The manifest's `coordinateKey`, else the first of H5AD_COORDINATE_KEYS the
+// table has.
 async function readOverviewCoordinateEmbedding(
   file: H5GroupLike,
   embeddings: readonly AnalysisEmbeddingOption[],
   cellIds: readonly string[],
+  coordinateKey?: string,
 ): Promise<H5adCoordinateEmbedding> {
+  // Any matrix, not only one named as an embedding.
+  if (coordinateKey !== undefined) {
+    const obsm = expectGroup(file.get('/obsm'), '/obsm')
+    const dataset = obsm.keys().includes(coordinateKey)
+      ? obsm.get(coordinateKey)
+      : undefined
+
+    if (!isDataset(dataset)) {
+      throw new Error(
+        `H5AD file has no 2D coordinate matrix at /obsm/${coordinateKey}, which the dataset manifest names as options.coordinateKey.`,
+      )
+    }
+
+    return readObsmCoordinates(coordinateKey, dataset, cellIds, { spatial: true })
+  }
+
   for (const key of H5AD_COORDINATE_KEYS) {
     const embedding = embeddings.find((candidate) => candidate.kind === key)
 
