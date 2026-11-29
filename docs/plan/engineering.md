@@ -349,6 +349,19 @@ Testing:
       hands the slot straight to the waiter.
 - [x] CI pipeline: `ci.yml` gates every PR.
 
+Code structure:
+
+- [x] Promises checked by the linter (2026-11-29; found by the 2026-11-16
+      review). `eslint.config.js` turns on typescript-eslint's
+      `no-floating-promises` and `no-misused-promises` with type
+      information: the project's tsconfigs, and a default project for
+      `tests/e2e/`, which none includes. The one misuse was fixed:
+      `handleDatasetSubmit`, the dataset form's submit handler, was async
+      and now starts the load with `void`, as its other callers do (the
+      load reports its own failures). Three tests that left a promise
+      floating now say so with `void`. `npm run lint` takes about 46 s
+      instead of 29 s on an M-series Mac.
+
 ## Tech Stack
 
 | Concern             | Planned                                         | Outcome                                                                                                                                                                    |
