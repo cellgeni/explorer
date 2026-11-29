@@ -228,9 +228,9 @@ Features:
       over 128 MB), binary layers and ROIs, the 3D view, positions placed at
       their stage coordinates (M3). See
       [Phase 31](phases/31-nd2.md#next-milestones).
-- [ ] The Zarr transcript estimate counts every transcript in a tile, so it
-      ignores `Min QV` and `Gene-only calls` (87.5% of a sampled demo tile
-      passes the defaults) and assumes even density within each 250 µm tile.
+- [ ] The Zarr transcript estimate assumes even density within each 250 µm
+      tile, and counts every transcript until exact reads have scanned 10,000
+      rows (see [Phase 5.1](phases/05.1-transcripts.md#closed-open-items)).
 - [ ] Codeword-level density (needs a dataset with `/density/codeword`).
 
 Original-brief items with no outcome:
