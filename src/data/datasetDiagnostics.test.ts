@@ -833,6 +833,70 @@ describe('runDatasetDiagnostics', () => {
     expect(report.checks[1]?.message).toBe('Atera Human WTA; 93,864 cells; 0.2125 µm/px')
   })
 
+  it('passes the Atera files a manifest declares absent without asking for them', async () => {
+    const baseUrl = 'https://example.test/atera-absent'
+    const detection: SpatialDatasetDetection = {
+      platform: 'atera',
+      baseUrl,
+      manifest: {
+        platform: 'atera',
+        url: `${baseUrl}/explorer.json`,
+        rootUrl: baseUrl,
+        files: {},
+        absent: ['experiment', 'binnedTranscripts', 'transcripts', 'morphology'],
+      },
+      checked: [],
+    }
+    const fetcher = vi.fn(async () => new Response(null, { status: 404 }))
+    const rangeValidator = vi.fn<(url: string) => Promise<void>>(async () => undefined)
+
+    const report = await runDatasetDiagnostics(baseUrl, {
+      detectDataset: vi.fn(async () => detection),
+      fetcher: fetcher as unknown as typeof fetch,
+      rangeValidator,
+    })
+
+    expect(
+      report.checks
+        .filter((check) => !check.id.startsWith('dataset-'))
+        .map((check) => [check.id, check.required, check.status, check.message]),
+    ).toEqual([
+      [
+        'experiment-manifest',
+        false,
+        'pass',
+        'Declared absent in the dataset manifest, so not looked for',
+      ],
+      ['cellFeatureMatrix', true, 'pass', 'Byte-range readable'],
+      ['cscCellFeatureMatrix', true, 'pass', 'Byte-range readable'],
+      ['cells', true, 'pass', 'Byte-range readable'],
+      [
+        'binnedTranscripts',
+        false,
+        'pass',
+        'Declared absent in the dataset manifest, so not looked for',
+      ],
+      [
+        'transcripts',
+        false,
+        'pass',
+        'Declared absent in the dataset manifest, so not looked for',
+      ],
+      [
+        'morphology',
+        false,
+        'pass',
+        'Declared absent in the dataset manifest, so not looked for',
+      ],
+    ])
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(rangeValidator.mock.calls.map(([url]) => url.replace(baseUrl, ''))).toEqual([
+      '/cell_feature_matrix.zarr.zip',
+      '/csc_cell_feature_matrix.zarr.zip',
+      '/cells.zarr.zip',
+    ])
+  })
+
   it('reports SpatialData table chunks that are missing or unreadable', async () => {
     const storeUrl = 'https://example.test/upload.sdata.zarr'
     const array = (dtype: string, extra: Record<string, unknown> = {}) => ({
@@ -1178,6 +1242,52 @@ describe('runDatasetDiagnostics', () => {
     ])
     expect(report.checks[0]).toMatchObject({ message: 'Detected MERSCOPE' })
     expect(fetcher.mock.calls.every(([, init]) => init?.method === 'HEAD')).toBe(true)
+  })
+
+  it('passes the MERSCOPE files a manifest declares absent without asking for them', async () => {
+    const detection: SpatialDatasetDetection = {
+      platform: 'merscope',
+      baseUrl: 'https://example.test/region_0',
+      files: { cellByGene: 'cell_by_gene.csv', cellMetadata: 'cell_metadata.csv' },
+      manifest: {
+        platform: 'merscope',
+        url: 'https://example.test/region_0/explorer.json',
+        rootUrl: 'https://example.test/region_0',
+        files: {},
+        absent: ['cellBoundaries', 'vzg'],
+      },
+      checked: [],
+    }
+    const fetcher = vi.fn<typeof fetch>(
+      async () => new Response(null, { headers: { 'Content-Length': '1048576' } }),
+    )
+
+    const report = await runDatasetDiagnostics(detection.baseUrl, {
+      fetcher,
+      detectDataset: async () => detection,
+    })
+
+    expect(
+      report.checks
+        .filter((check) => /^merscope-(cell-boundaries|vzg)$/.test(check.id))
+        .map((check) => [check.id, check.required, check.status, check.message]),
+    ).toEqual([
+      [
+        'merscope-cell-boundaries',
+        false,
+        'pass',
+        'Declared absent in the dataset manifest, so not looked for',
+      ],
+      [
+        'merscope-vzg',
+        false,
+        'pass',
+        'Declared absent in the dataset manifest, so not looked for',
+      ],
+    ])
+    expect(
+      fetcher.mock.calls.filter(([input]) => /boundaries|\.vzg/.test(String(input))),
+    ).toEqual([])
   })
 
   it('checks Visium HD binned outputs instead of Xenium files', async () => {
@@ -1583,6 +1693,42 @@ describe('runDatasetDiagnostics', () => {
     expect(summarizeDatasetDiagnostics(report)).toBe('1 warning')
   })
 
+  it('passes the Visium files a manifest declares absent without asking for them', async () => {
+    const detection = visiumDetection()
+    const { hiresImage: _hires, lowresImage: _lowres, ...files } = detection.files
+    void _hires
+    void _lowres
+    const fetcher = statusFetcher({})
+    const report = await runDatasetDiagnostics(detection.baseUrl, {
+      detectDataset: vi.fn(async () => ({
+        ...detection,
+        files,
+        manifest: {
+          platform: 'visium' as const,
+          url: `${detection.baseUrl}/explorer.json`,
+          rootUrl: detection.baseUrl,
+          files: {},
+          absent: ['hiresImage', 'lowresImage', 'umap'] as const,
+        },
+      })),
+      fetcher,
+    })
+    const check = (id: string) => report.checks.find((entry) => entry.id === id)
+
+    for (const id of ['visium-tissue-hires', 'visium-tissue-lowres', 'visium-umap']) {
+      expect(check(id)).toMatchObject({
+        required: false,
+        status: 'pass',
+        message: 'Declared absent in the dataset manifest, so not looked for',
+      })
+    }
+    // The undeclared analysis file is still looked for.
+    expect(check('visium-clusters')).toMatchObject({ status: 'pass' })
+    const requested = fetcher.mock.calls.map(([input]) => String(input))
+    expect(requested.filter((url) => /tissue_(hires|lowres)|umap/.test(url))).toEqual([])
+    expect(requested.some((url) => url.includes('clusters.csv'))).toBe(true)
+  })
+
   it('cancels the body of each file it only checks with GET', async () => {
     const cancelled: string[] = []
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1809,6 +1955,56 @@ describe('runDatasetDiagnostics', () => {
       'HTTP 404; analysis/umap/2_components/projection.csv, analysis/umap/projection.csv also could not be read',
     )
     expect(summarizeDatasetDiagnostics(report)).toBe('5 warnings')
+  })
+  it('passes the Xenium files a manifest declares absent without asking for them', async () => {
+    const baseUrl = 'https://example.test/absent-xenium'
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+
+      if (url.endsWith('/explorer.json')) {
+        return Response.json({
+          version: 1,
+          platform: 'xenium',
+          files: { nucleusBoundaries: null, umap: null },
+        })
+      }
+
+      return url.endsWith('/experiment.xenium')
+        ? Response.json(XENIUM_EXPERIMENT)
+        : new Response('{}', { status: 200 })
+    })
+    const rangeValidator = vi.fn<(url: string) => Promise<void>>(async () => undefined)
+
+    try {
+      const report = await runDatasetDiagnostics(baseUrl, { fetcher, rangeValidator })
+      const check = (id: string) => report.checks.find((entry) => entry.id === id)
+
+      for (const id of ['nucleus-boundaries', 'umap-projection']) {
+        expect(check(id)).toMatchObject({
+          required: false,
+          status: 'pass',
+          message: 'Declared absent in the dataset manifest, so not looked for',
+        })
+      }
+      // What it does not declare absent is still checked.
+      expect(check('cell-boundaries')).toMatchObject({
+        status: 'pass',
+        message: 'Byte-range readable',
+      })
+      expect(check('tsne-projection')).toMatchObject({ status: 'pass' })
+      expect(rangeValidator).toHaveBeenCalledWith(
+        `${baseUrl}/cell_boundaries.parquet`,
+        expect.anything(),
+      )
+      const requested = [
+        ...fetcher.mock.calls.map(([input]) => String(input)),
+        ...rangeValidator.mock.calls.map(([url]) => String(url)),
+      ]
+      expect(requested.filter((url) => url.includes('nucleus_boundaries'))).toEqual([])
+      expect(requested.filter((url) => url.includes('/analysis/umap/'))).toEqual([])
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
   })
 })
 
