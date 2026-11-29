@@ -245,7 +245,10 @@ using the layout rules in `src/tiff/qptiff.ts`:
   `ReducedResolution` IFDs with one IFD per channel; without QPI descriptions,
   `NewSubfileType` bit 0 marks reduced IFDs. A level that is stripped, has
   another tile size, or has the wrong IFD count is skipped. Akoya's smallest
-  level is stripped, so the coarsest level shown is the one above it.
+  level is stripped, so the coarsest level shown is the one above it. Its
+  strips lie among other data: on the gallery's tonsil scan (BIA S-BIAD2491)
+  a channel's 92 strips take 56 range requests against about 6 for the tiled
+  level above, and the first view was slower with it (measured 2026-11-29).
   Thumbnail, overview, and label images are not shown.
 - **Channels.** Each channel's `ImageDescription` gives its name (`Biomarker`,
   or the fluorophore `Name` when the biomarker is empty or `--`) and colour

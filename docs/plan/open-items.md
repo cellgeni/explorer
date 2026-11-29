@@ -305,9 +305,9 @@ to it.
       ([Phase 8](phases/08-image-only-geojson.md#known-gaps)). Partly done: a
       feature's `id` is kept as its object ID and exported again (#288,
       2026-11-22), and `visible` is imported and exported (2026-11-29).
-- [ ] QPTIFF: the stripped smallest pyramid level is not shown, and a QPTIFF
-      added over Xenium as a custom image layer is placed by its pixel size
-      only, not registered ([Phase 13](phases/13-qptiff.md#known-gaps)).
+- [ ] QPTIFF: a QPTIFF added over Xenium as a custom image layer is placed
+      by its pixel size only, not registered
+      ([Phase 13](phases/13-qptiff.md#known-gaps)).
 - [ ] Standard Visium: `spaceranger aggr` output is not detected, the
       full-resolution microscope image is not shown, and k-means clusterings
       and `spatial_enrichment.csv` are not read
@@ -405,4 +405,6 @@ at `e79cfade` fixed most of what it found; these stay open.
 
 Recorded as such: transcript LOD options A, D, and E;
 client-side simplified boundaries; centroid pseudo-boundaries; JPEG XR; jsfive
-until needed; cell-major matrix sidecars; papaparse.
+until needed; cell-major matrix sidecars; papaparse; a QPTIFF's stripped
+smallest level, whose interleaved strips cost more requests than they save
+in bytes ([Phase 13](phases/13-qptiff.md#known-gaps)).
