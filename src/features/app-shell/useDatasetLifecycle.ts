@@ -25,6 +25,7 @@ import {
   collectionCustomImagesFor,
   collectionImageFor,
   datasetImageFor,
+  xeniumMorphologyAbsent,
 } from '../../data/datasetFiles'
 import type { GeneExpressionDetailMode } from '../../data/geneExpressionLod'
 import {
@@ -2507,13 +2508,16 @@ export function useDatasetLifecycle({
           return
         }
 
+        // A run whose manifest declares it has no image shows none.
         loadMorphologyInBackground(
-          () =>
-            loadMorphologyImage(requestedUrl, {
-              signal,
-              onFallback: notifyFallbackWhenCommitted,
-              ...restoredPlane,
-            }),
+          async () =>
+            xeniumMorphologyAbsent(requestedUrl)
+              ? null
+              : loadMorphologyImage(requestedUrl, {
+                  signal,
+                  onFallback: notifyFallbackWhenCommitted,
+                  ...restoredPlane,
+                }),
           channelOptions,
         )
       } catch (error) {

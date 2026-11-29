@@ -1468,6 +1468,10 @@ async function detectVisiumFromManifest(
   const optionalImage = async (
     role: 'hiresImage' | 'lowresImage',
   ): Promise<string | undefined> => {
+    if (manifest.absent?.includes(role) === true) {
+      return undefined
+    }
+
     const named = files[role]?.path
     const result = await probe(named ?? VISIUM_FILE_DEFAULTS[role])
 
@@ -1649,10 +1653,11 @@ async function detectMerscopeFromManifest(
 
     return result
   }
+  const absent = manifest.absent ?? []
   const [cellByGene, cellMetadata, cellBoundaries] = await Promise.all([
     probe('cellByGene'),
     probe('cellMetadata'),
-    probe('cellBoundaries'),
+    absent.includes('cellBoundaries') ? undefined : probe('cellBoundaries'),
   ])
   const namedVzg = files.vzg
 
@@ -1686,8 +1691,12 @@ async function detectMerscopeFromManifest(
     files: {
       cellByGene: cellByGene.path,
       cellMetadata: cellMetadata.path,
-      ...merscopeBoundaryFile(cellBoundaries),
-      ...(namedVzg === undefined ? listedVzgFile(rootUrl) : { vzg: namedVzg.path }),
+      ...(cellBoundaries === undefined ? {} : merscopeBoundaryFile(cellBoundaries)),
+      ...(namedVzg !== undefined
+        ? { vzg: namedVzg.path }
+        : absent.includes('vzg')
+          ? {}
+          : listedVzgFile(rootUrl)),
     },
     manifest,
     checked,
@@ -2010,6 +2019,7 @@ export async function createSpatialDataset(
     return new AteraDataset({
       baseUrl: manifest?.rootUrl ?? detection.baseUrl,
       files,
+      ...(manifest?.absent === undefined ? {} : { absent: manifest.absent }),
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.onH5adLoadProgress === undefined
         ? {}
@@ -2095,10 +2105,18 @@ export async function createSpatialDataset(
     const fileUrl = (path: string) => datasetFileUrl(detection.baseUrl, path)
     const analysis: Partial<Record<VisiumAnalysisFileKey, readonly string[]>> = {}
 
+    // None for a file the manifest declares absent.
+    const absent =
+      detection.manifest?.platform === 'visium' ? detection.manifest.absent : []
+
     for (const key of VISIUM_OPTIONAL_FILES) {
       const named = files.analysis?.[key]
       analysis[key] = (
-        named === undefined ? VISIUM_ANALYSIS_FILE_CANDIDATES[key] : [named]
+        absent?.includes(key) === true
+          ? []
+          : named === undefined
+            ? VISIUM_ANALYSIS_FILE_CANDIDATES[key]
+            : [named]
       ).map(fileUrl)
     }
 

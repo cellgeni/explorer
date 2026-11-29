@@ -4,7 +4,7 @@
 // dataset. The types and plans these share with the dataset readers are in
 // transcriptOverlay.ts, which imports no dataset.
 
-import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
+import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import { assertHttpRangeSupport } from './rangeSupport'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import {
@@ -65,15 +65,15 @@ export async function loadDatasetTranscriptCapabilities(
 ): Promise<TranscriptCapabilities> {
   const validateRangeSupport = options.validateRangeSupport ?? assertHttpRangeSupport
   const rawParquet = await probeTranscriptFile(
-    datasetFileUrlFor(baseUrl, 'transcripts'),
-    datasetFileLabelFor(baseUrl, 'transcripts'),
+    baseUrl,
+    'transcripts',
     validateRangeSupport,
     options.signal,
   )
   const zarrUrl = datasetFileUrlFor(baseUrl, 'transcriptsZarr')
   const nativeZarr = await probeTranscriptFile(
-    zarrUrl,
-    datasetFileLabelFor(baseUrl, 'transcriptsZarr'),
+    baseUrl,
+    'transcriptsZarr',
     validateRangeSupport,
     options.signal,
   )
@@ -127,29 +127,10 @@ export async function loadDatasetTranscriptViewport(
   const validateRangeSupport = options.validateRangeSupport ?? assertHttpRangeSupport
   const pointLimit = normalizeTranscriptExactPointLimit(options.pointLimit)
   const zarrUrl = datasetFileUrlFor(baseUrl, 'transcriptsZarr')
-  let hasNativeZarr = false
-
-  try {
-    await validateRangeSupport(zarrUrl, {
-      label: datasetFileLabelFor(baseUrl, 'transcriptsZarr'),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    })
-    hasNativeZarr = true
-  } catch (error) {
-    if (isAbortError(error)) {
-      throw error
-    }
-
-    notifyFallback(options.onFallback, {
-      source: 'Transcripts',
-      message:
-        'transcripts.zarr.zip was not available for exact transcript loading, so the app switched to raw transcripts.parquet.',
-      action:
-        'Exact transcripts can still load at close zooms, but raw Parquet scans may be slower.',
-      detail: error instanceof Error ? error.message : String(error),
-      coalesceKey: `transcript-exact-raw-parquet:${baseUrl}`,
-    })
-  }
+  // Raw Parquet without a notice where the manifest declares the Zarr absent.
+  const hasNativeZarr =
+    !datasetFileAbsent(baseUrl, 'transcriptsZarr') &&
+    (await nativeTranscriptZarrReadable(baseUrl, zarrUrl, validateRangeSupport, options))
 
   throwIfAborted(options.signal)
 
@@ -240,13 +221,45 @@ export function mergeTranscriptPointMetadata(
   })
 }
 
+// Whether exact transcripts can come from transcripts.zarr.zip; where not,
+// a notice says they come from transcripts.parquet.
+async function nativeTranscriptZarrReadable(
+  baseUrl: string,
+  zarrUrl: string,
+  validateRangeSupport: DatasetRangeValidator,
+  options: TranscriptViewportOptions,
+): Promise<boolean> {
+  try {
+    await validateRangeSupport(zarrUrl, {
+      label: datasetFileLabelFor(baseUrl, 'transcriptsZarr'),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    })
+    return true
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error
+    }
+
+    notifyFallback(options.onFallback, {
+      source: 'Transcripts',
+      message:
+        'transcripts.zarr.zip was not available for exact transcript loading, so the app switched to raw transcripts.parquet.',
+      action:
+        'Exact transcripts can still load at close zooms, but raw Parquet scans may be slower.',
+      detail: error instanceof Error ? error.message : String(error),
+      coalesceKey: `transcript-exact-raw-parquet:${baseUrl}`,
+    })
+    return false
+  }
+}
+
 async function enrichNativeTranscriptViewportFromParquet(
   baseUrl: string,
   bbox: BBox,
   nativeResult: TranscriptViewportResult,
   options: TranscriptViewportOptions & { readonly pointLimit: number },
 ): Promise<TranscriptViewportResult> {
-  if (nativeResult.points.length === 0) {
+  if (nativeResult.points.length === 0 || datasetFileAbsent(baseUrl, 'transcripts')) {
     return nativeResult
   }
 
@@ -429,14 +442,21 @@ function notifyTranscriptMetadataFallback(
   })
 }
 
+// A file the manifest declares absent is not asked for.
 async function probeTranscriptFile(
-  url: string,
-  label: string,
+  baseUrl: string,
+  role: 'transcripts' | 'transcriptsZarr',
   validateRangeSupport: DatasetRangeValidator,
   signal: AbortSignal | undefined,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+  const label = datasetFileLabelFor(baseUrl, role)
+
+  if (datasetFileAbsent(baseUrl, role)) {
+    return { ok: false, error: `The dataset manifest declares ${label} absent.` }
+  }
+
   try {
-    await validateRangeSupport(url, {
+    await validateRangeSupport(datasetFileUrlFor(baseUrl, role), {
       label,
       ...(signal === undefined ? {} : { signal }),
     })

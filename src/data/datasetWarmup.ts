@@ -1,5 +1,5 @@
 import { asyncBufferFromUrl } from 'hyparquet'
-import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
+import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import {
   clearCellFeatureMatrixZarrCache,
   warmCellFeatureMatrixZarr,
@@ -76,12 +76,14 @@ export async function warmDatasetForRoi(
       options,
     ),
     matrixWarmup,
-    warmRangeReadableFile(
-      boundariesUrl,
-      datasetFileLabelFor(baseUrl, 'cellBoundaries'),
-      validateRangeSupport,
-      options,
-    ).catch(noop),
+    datasetFileAbsent(baseUrl, 'cellBoundaries')
+      ? undefined
+      : warmRangeReadableFile(
+          boundariesUrl,
+          datasetFileLabelFor(baseUrl, 'cellBoundaries'),
+          validateRangeSupport,
+          options,
+        ).catch(noop),
   ])
   throwIfAborted(options.signal)
 

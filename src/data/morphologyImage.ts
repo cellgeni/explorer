@@ -14,6 +14,7 @@ import {
   datasetFileUrl,
   datasetFileUrlFor,
   xeniumManifestFileFor,
+  xeniumMorphologyAbsent,
   zchunkStoreUrlFor,
 } from './datasetFiles'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
@@ -120,6 +121,10 @@ export async function loadMorphologyImage(
   const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
   const openImage = options.openImage ?? openImagePyramid
   const manifestImage = xeniumManifestFileFor(baseUrl, 'morphology')
+
+  if (options.candidates === undefined && xeniumMorphologyAbsent(baseUrl)) {
+    throw new Error('The dataset manifest declares that the run has no morphology image.')
+  }
   const zchunkStoreUrl =
     options.zchunkStoreUrl === null
       ? undefined

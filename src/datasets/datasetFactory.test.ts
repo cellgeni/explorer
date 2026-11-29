@@ -2192,6 +2192,258 @@ describe('MERSCOPE output', () => {
   })
 })
 
+describe('manifests that declare files absent', () => {
+  const requested = (fetcher: typeof fetch) =>
+    vi.mocked(fetcher).mock.calls.map(([input]) => new URL(String(input)).pathname)
+  const ok = (paths: readonly string[]) =>
+    Object.fromEntries(paths.map((path) => [path, () => new Response(null)]))
+
+  afterEach(() => {
+    clearFolderListings()
+  })
+
+  it('does not look for a Visium tissue image declared absent', async () => {
+    const baseUrl = 'https://example.test/absent-visium'
+    const required = ok([
+      '/absent-visium/spatial/tissue_positions.csv',
+      '/absent-visium/spatial/scalefactors_json.json',
+      '/absent-visium/filtered_feature_bc_matrix.h5',
+    ])
+    const images = ok([
+      '/absent-visium/spatial/tissue_hires_image.png',
+      '/absent-visium/spatial/tissue_lowres_image.png',
+    ])
+    const fetcherFor = (files: Readonly<Record<string, unknown>>) =>
+      fetcherForResponses({
+        '/absent-visium/explorer.json': () =>
+          Response.json({ version: 1, platform: 'visium', files }),
+        ...required,
+        ...images,
+      })
+
+    try {
+      // Without the declaration the images are probed and used.
+      const present = fetcherFor({})
+      await expect(
+        detectSpatialDataset(baseUrl, { fetcher: present }),
+      ).resolves.toMatchObject({
+        files: {
+          hiresImage: 'spatial/tissue_hires_image.png',
+          lowresImage: 'spatial/tissue_lowres_image.png',
+        },
+      })
+
+      const fetcher = fetcherFor({ hiresImage: null, lowresImage: null })
+      const detection = await detectSpatialDataset(baseUrl, { fetcher })
+
+      expect(detection).toMatchObject({
+        platform: 'visium',
+        manifest: { absent: ['hiresImage', 'lowresImage'] },
+      })
+      if (detection.platform !== 'visium') {
+        throw new Error('Expected Visium detection.')
+      }
+      expect(Object.keys(detection.files)).not.toContain('hiresImage')
+      expect(Object.keys(detection.files)).not.toContain('lowresImage')
+      expect(
+        requested(fetcher).filter((path) => /tissue_(hires|lowres)_image/.test(path)),
+      ).toEqual([])
+      expect(
+        detection.checked.filter((probe) =>
+          /tissue_(hires|lowres)_image/.test(probe.path),
+        ),
+      ).toHaveLength(0)
+
+      const dataset = await createSpatialDataset(baseUrl, { fetcher })
+      expect(dataset).toBeInstanceOf(AnnDataH5adDataset)
+      expect(Reflect.get(dataset, 'visiumImageUrls')).toEqual({})
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
+  })
+
+  it('offers no candidate path for a Visium analysis file declared absent', async () => {
+    const baseUrl = 'https://example.test/absent-visium-analysis'
+    const fetcher = fetcherForResponses({
+      '/absent-visium-analysis/explorer.json': () =>
+        Response.json({
+          version: 1,
+          platform: 'visium',
+          files: { umap: null, tsne: null, pca: 'exports/pca.csv' },
+        }),
+      ...ok([
+        '/absent-visium-analysis/spatial/tissue_positions.csv',
+        '/absent-visium-analysis/spatial/scalefactors_json.json',
+        '/absent-visium-analysis/filtered_feature_bc_matrix.h5',
+      ]),
+    })
+    const visiumDataset = await import('./visiumDataset')
+    const create = vi.spyOn(visiumDataset, 'createVisiumDataset')
+
+    try {
+      await createSpatialDataset(baseUrl, { fetcher })
+
+      // Left to the standard names, named, or empty where absent.
+      expect(create.mock.calls[0]?.[0].files.analysis).toEqual({
+        clusters: [
+          `${baseUrl}/analysis/clustering/gene_expression_graphclust/clusters.csv`,
+          `${baseUrl}/analysis/clustering/graphclust/clusters.csv`,
+        ],
+        umap: [],
+        tsne: [],
+        pca: [`${baseUrl}/exports/pca.csv`],
+      })
+    } finally {
+      create.mockRestore()
+      setDatasetManifest(baseUrl, undefined)
+    }
+  })
+
+  it('does not probe the MERSCOPE cell boundaries declared absent', async () => {
+    const baseUrl = 'https://example.test/absent-merscope'
+    const responses = {
+      '/absent-merscope/explorer.json': () =>
+        Response.json({
+          version: 1,
+          platform: 'merscope',
+          files: { cellBoundaries: null },
+        }),
+      ...ok([
+        '/absent-merscope/cell_by_gene.csv',
+        '/absent-merscope/cell_metadata.csv',
+        '/absent-merscope/cell_boundaries.parquet',
+      ]),
+    }
+    const fetcher = fetcherForResponses(responses)
+
+    try {
+      const detection = await detectSpatialDataset(baseUrl, { fetcher })
+
+      expect(detection).toMatchObject({
+        platform: 'merscope',
+        manifest: { absent: ['cellBoundaries'] },
+      })
+      if (detection.platform !== 'merscope') {
+        throw new Error('Expected MERSCOPE detection.')
+      }
+      expect(Object.keys(detection.files).sort()).toEqual(['cellByGene', 'cellMetadata'])
+      expect(requested(fetcher)).not.toContain('/absent-merscope/cell_boundaries.parquet')
+      expect(detection.checked.map((probe) => probe.path)).not.toContain(
+        'cell_boundaries.parquet',
+      )
+
+      // Where the file is there, and not declared absent, it is used.
+      await expect(
+        detectSpatialDataset(baseUrl, {
+          fetcher: fetcherForResponses({
+            ...responses,
+            '/absent-merscope/explorer.json': () =>
+              Response.json({ version: 1, platform: 'merscope' }),
+          }),
+        }),
+      ).resolves.toMatchObject({ files: { cellBoundaries: 'cell_boundaries.parquet' } })
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
+  })
+
+  it('does not use the .vzg the folder listing offers when the manifest declares it absent', async () => {
+    const baseUrl = 'https://example.test/absent-vzg'
+    const vzg = '202402231759_Batch26_VMSC04501_region_0.vzg'
+    const fetcherFor = (files: Readonly<Record<string, unknown>>) =>
+      fetcherForResponses({
+        '/absent-vzg/': () =>
+          new Response(
+            `<html><head><title>Index of /absent-vzg</title></head><body>${[
+              'cell_by_gene.csv',
+              'cell_metadata.csv',
+              'explorer.json',
+              vzg,
+            ]
+              .map((name) => `<a href="${name}">${name}</a>`)
+              .join('')}</body></html>`,
+          ),
+        '/absent-vzg/explorer.json': () =>
+          Response.json({ version: 1, platform: 'merscope', files }),
+        ...ok(['/absent-vzg/cell_by_gene.csv', '/absent-vzg/cell_metadata.csv']),
+      })
+
+    try {
+      // The single .vzg the folder lists is used unless declared absent.
+      await expect(
+        detectSpatialDataset(baseUrl, { fetcher: fetcherFor({}) }),
+      ).resolves.toMatchObject({ platform: 'merscope', files: { vzg } })
+
+      clearFolderListings()
+      const detection = await detectSpatialDataset(baseUrl, {
+        fetcher: fetcherFor({ vzg: null }),
+      })
+
+      expect(detection).toMatchObject({
+        platform: 'merscope',
+        manifest: { absent: ['vzg'] },
+      })
+      if (detection.platform !== 'merscope') {
+        throw new Error('Expected MERSCOPE detection.')
+      }
+      expect(Object.keys(detection.files)).not.toContain('vzg')
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
+  })
+
+  it('does not probe the Visium HD segmented outputs declared absent', async () => {
+    const baseUrl = 'https://example.test/absent-vhd'
+    const bin = {
+      size: 8,
+      path: 'bins/008',
+      filteredMatrix: 'matrices/008.h5',
+    }
+    const fetcherFor = (files: Readonly<Record<string, unknown>>) =>
+      fetcherForResponses({
+        '/absent-vhd/explorer.json': () =>
+          Response.json({
+            version: 1,
+            platform: 'visium-hd',
+            files: { bins: [bin], ...files },
+          }),
+        ...ok([
+          '/absent-vhd/bins/008/spatial/tissue_positions.parquet',
+          '/absent-vhd/bins/008/spatial/scalefactors_json.json',
+          '/absent-vhd/matrices/008.h5',
+          '/absent-vhd/segmented_outputs/cell_segmentations.geojson',
+        ]),
+      })
+
+    try {
+      // Left out, the eight standard outputs are probed and one is found.
+      const probed = fetcherFor({})
+      await expect(
+        detectSpatialDataset(baseUrl, { fetcher: probed }),
+      ).resolves.toMatchObject({
+        segmentedOutputs: {
+          cellSegmentationsGeojsonPath: 'segmented_outputs/cell_segmentations.geojson',
+        },
+      })
+      expect(
+        requested(probed).filter((path) => path.includes('/segmented_outputs/')),
+      ).toHaveLength(8)
+
+      const fetcher = fetcherFor({ segmentedOutputs: null })
+      const detection = await detectSpatialDataset(baseUrl, { fetcher })
+
+      expect(detection.platform).toBe('visium-hd')
+      expect(detection).not.toHaveProperty('segmentedOutputs')
+      expect(detection).not.toHaveProperty('segmentedScalefactorsPath')
+      expect(
+        requested(fetcher).filter((path) => path.includes('/segmented_outputs/')),
+      ).toEqual([])
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
+  })
+})
+
 describe('folder index pages', () => {
   const index =
     (...names: readonly string[]) =>

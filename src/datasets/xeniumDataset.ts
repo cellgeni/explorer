@@ -1,5 +1,10 @@
 import { micrometers } from '../data/coords'
-import { datasetFileLabelFor, datasetFileUrlFor } from '../data/datasetFiles'
+import {
+  datasetFileAbsent,
+  datasetFileLabelFor,
+  datasetFileUrlFor,
+  xeniumMorphologyAbsent,
+} from '../data/datasetFiles'
 import { assertHttpRangeSupport } from '../data/rangeSupport'
 import {
   normalizeRoiSelection,
@@ -567,6 +572,10 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
   }
 
   async image(): Promise<ImageSource | null> {
+    if (xeniumMorphologyAbsent(this.baseUrl)) {
+      return null
+    }
+
     const { loadMorphologyImage } = await import('../data/morphologyImage')
     const image = await loadMorphologyImage(this.baseUrl, {
       fetcher: this.fetcher,
@@ -602,8 +611,11 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
 
   private async loadMeta(): Promise<DatasetMeta> {
     const conn = await this.conn()
+    // Without experiment.xenium the pixel size is XOA's.
     const [experiment, extent] = await Promise.all([
-      readXeniumExperimentMetadata(this.fetcher, this.urlFor('experiment')),
+      datasetFileAbsent(this.baseUrl, 'experiment')
+        ? ({} as { readonly pixelSizeMicrometers?: number })
+        : readXeniumExperimentMetadata(this.fetcher, this.urlFor('experiment')),
       readXeniumExtent(conn, this.urlFor('cells')),
     ])
 
@@ -616,13 +628,16 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
         ),
       },
       extent,
-      capabilities: { cellBoundaries: true },
+      capabilities: {
+        cellBoundaries: !datasetFileAbsent(this.baseUrl, 'cellBoundaries'),
+      },
       segmentations: this.segmentations(),
     }
   }
 
+  // Less the boundaries the manifest declares absent.
   private segmentations(): readonly SegmentationInfo[] {
-    return [
+    const segmentations: readonly SegmentationInfo[] = [
       {
         id: 'cell',
         kind: 'cell',
@@ -638,6 +653,14 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
         path: datasetFileLabelFor(this.baseUrl, 'nucleusBoundaries'),
       },
     ]
+
+    return segmentations.filter(
+      (segmentation) =>
+        !datasetFileAbsent(
+          this.baseUrl,
+          segmentation.kind === 'cell' ? 'cellBoundaries' : 'nucleusBoundaries',
+        ),
+    )
   }
 
   private async conn(): Promise<XeniumDuckDbConnection> {

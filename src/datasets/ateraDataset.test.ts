@@ -170,6 +170,7 @@ function createDataset(
     // `null` serves no experiment.spatial.
     readonly experiment?: unknown
     readonly files?: ConstructorParameters<typeof AteraDataset>[0]['files']
+    readonly absent?: ConstructorParameters<typeof AteraDataset>[0]['absent']
     readonly openImage?: ConstructorParameters<typeof AteraDataset>[0]['openImage']
     // Store reads under this prefix fail as a dropped connection while `on`.
     readonly failing?: { on: boolean; readonly prefix: string }
@@ -226,6 +227,7 @@ function createDataset(
     fetcher,
     openZipStore,
     ...(options.files === undefined ? {} : { files: options.files }),
+    ...(options.absent === undefined ? {} : { absent: options.absent }),
     ...(options.openImage === undefined ? {} : { openImage: options.openImage }),
   })
 
@@ -603,6 +605,65 @@ describe('AteraDataset', () => {
       'https://images.example.test/he.ome.tif',
     )
     await expect(dataset.morphology3dUrl()).resolves.toBeNull()
+  })
+
+  it('does not read experiment.spatial when the manifest declares it absent', async () => {
+    const { dataset, fetcher } = createDataset({ absent: ['experiment'] })
+
+    // Its files are the standard names and it names no image.
+    await expect(dataset.fileUrl('cells')).resolves.toBe(`${BASE_URL}/cells.zarr.zip`)
+    await expect(dataset.morphologyUrl()).resolves.toBeNull()
+    await expect(dataset.morphology3dUrl()).resolves.toBeNull()
+
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('offers no image the manifest declares absent, whatever experiment.spatial names', async () => {
+    const experiment = {
+      images: {
+        morphology_2d_filepath: 'morphology_2d/ch0000_dapi.ome.tif',
+        morphology_3d_filepath: 'morphology_3d/ch0000_dapi_3d.ome.tif',
+      },
+    }
+    const noImage = createDataset({ experiment, absent: ['morphology'] })
+    const no3dImage = createDataset({ experiment, absent: ['morphology3d'] })
+
+    await expect(noImage.dataset.morphologyUrl()).resolves.toBeNull()
+    await expect(noImage.dataset.morphology3dUrl()).resolves.toBe(
+      `${BASE_URL}/morphology_3d/ch0000_dapi_3d.ome.tif`,
+    )
+    await expect(no3dImage.dataset.morphology3dUrl()).resolves.toBeNull()
+    await expect(no3dImage.dataset.morphologyUrl()).resolves.toBe(
+      `${BASE_URL}/morphology_2d/ch0000_dapi.ome.tif`,
+    )
+  })
+
+  it('reports a transcript file the manifest declares absent without opening its zip', async () => {
+    const none = createDataset({ absent: ['transcripts', 'binnedTranscripts'] })
+
+    await expect(none.dataset.transcriptCapabilities()).resolves.toEqual({
+      rawParquet: false,
+      nativeZarr: false,
+      geneRanges: false,
+      nativeZarrError:
+        'The dataset manifest declares binned_transcripts.zarr.zip absent.',
+      geneRangesError: 'The dataset manifest declares transcripts.zarr.zip absent.',
+    })
+    expect(none.openZipStore).not.toHaveBeenCalled()
+
+    // The file still named is looked for, and only that one.
+    const binnedOnly = createDataset({ absent: ['transcripts'] })
+    const capabilities = await binnedOnly.dataset.transcriptCapabilities()
+
+    expect(capabilities.geneRangesError).toBe(
+      'The dataset manifest declares transcripts.zarr.zip absent.',
+    )
+    expect(capabilities.nativeZarrError).toBe(
+      `No fixture for ${BASE_URL}/binned_transcripts.zarr.zip`,
+    )
+    expect(binnedOnly.openZipStore.mock.calls).toEqual([
+      [`${BASE_URL}/binned_transcripts.zarr.zip`],
+    ])
   })
 
   it('reads experiment.spatial again after a failed read', async () => {
