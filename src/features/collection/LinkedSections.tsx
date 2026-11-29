@@ -37,6 +37,7 @@ import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
 import { viewStateFromKeyboardEvent } from '../../components/viewerNavigation'
 import { PointerTooltip } from '../../components/PointerTooltip'
 import { ReleasingDeck } from '../../components/releasingDeck'
+import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import { BOUNDARY_VIEWPORT_CELL_LIMIT } from '../../rendering/boundaryViewport'
 import { CELL_BOUNDARY_HIT_AREA_LAYER_ID } from '../../rendering/cellBoundaryRenderer'
@@ -395,6 +396,7 @@ function LinkedSectionPanel({
 }: LinkedSectionPanelProps) {
   const source = useId()
   const panelRef = useRef<HTMLElement>(null)
+  const webgl2 = useDeckWebgl2()
   useFocusHandOff(panelRef)
   const size = usePanelSize(panelRef)
   const mainView = useSyncExternalStore(channel.subscribe, channel.getView)
@@ -759,15 +761,19 @@ function LinkedSectionPanel({
           : null
   const tileErrorStatus =
     shownTileError === null ? null : 'Some of the image could not be read'
+  // The image is a 2D canvas, so only the cells and their outlines go when the
+  // browser gives no WebGL 2.
   const status = noCells
     ? (imageStatus ?? tileErrorStatus)
-    : preview === null
-      ? 'Loading…'
-      : (preview.unavailable ??
-        (preview.error === null ? null : 'Could not be read') ??
-        (cells === null ? 'Loading…' : null) ??
-        preview.note ??
-        tileErrorStatus)
+    : webgl2.unavailable
+      ? noWebgl2Notice('The cells')
+      : preview === null
+        ? 'Loading…'
+        : (preview.unavailable ??
+          (preview.error === null ? null : 'Could not be read') ??
+          (cells === null ? 'Loading…' : null) ??
+          preview.note ??
+          tileErrorStatus)
   const imageTitle =
     panelImage.status === 'none'
       ? `${label} has no image. Click to stop showing it`
@@ -887,6 +893,8 @@ function LinkedSectionPanel({
               controller
               layers={layers}
               onLoad={removeDeckFromTabOrder}
+              onDeviceInitialized={webgl2.onDeviceInitialized}
+              onError={webgl2.onError}
             />
           </div>
         </div>

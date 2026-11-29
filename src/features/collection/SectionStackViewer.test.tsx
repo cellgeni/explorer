@@ -16,6 +16,7 @@ interface DeckProps {
   readonly viewState?: { readonly rotationX?: number; readonly rotationOrbit?: number }
   readonly onViewStateChange?: (change: { readonly viewState: unknown }) => void
   readonly layers?: readonly { readonly id: string }[]
+  readonly onError?: (error: Error) => void
 }
 
 // deck.gl has no WebGL in jsdom: each render of a DeckGL is recorded.
@@ -229,6 +230,28 @@ describe('SectionStackViewer', () => {
     )
 
     expect(screen.getByText('Reading colours')).toBeInTheDocument()
+  })
+
+  it('says why the cells are not drawn when the browser gives no WebGL 2', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    deck.renders.length = 0
+
+    try {
+      render(<CellView depths={[0, 5, 10]} />)
+
+      act(() => {
+        deck.renders
+          .filter(({ viewId }) => viewId === 'section-stack')
+          .at(-1)
+          ?.props.onError?.(new Error('Failed to create WebGL context'))
+      })
+
+      expect(screen.getByText(/^The cells cannot be drawn/)).toHaveTextContent(
+        'The cells cannot be drawn: this browser gave the page no WebGL 2.',
+      )
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 
   // (-0.04).toFixed(1) is "-0.0", written "-0" (EXP-248).
