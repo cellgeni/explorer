@@ -1877,8 +1877,11 @@ once, and the spots change when the reload is ready.
 `Browse Store` opens "Store structure" (`StoreStructureDrawer`,
 `src/features/store-structure/`): 560 px wide, on the right over the canvas,
 and not modal, so it can sit beside the info drawer: with the drawer open it
-narrows to the room beside it, down to 280 px (a 1024 px window), and below
-that the one last opened or used is in front. Esc or its `Close`
+narrows to the room beside it, down to 280 px (a 1024 px window, or a
+narrow window from 660 px), and below that the one last opened or used is in
+front. On the start screen it sits beside the address form in the same way,
+and on a canvas under 660 px it takes the canvas below the form's top 320 px
+or half. Esc or its `Close`
 button (`Close Store structure`, `Close Parquet file` or `Close HDF5 file`,
 after its title) closes it. It keeps what it read while closed: `Browse Store` on
 the same address shows the same tree, and another address reads that store.

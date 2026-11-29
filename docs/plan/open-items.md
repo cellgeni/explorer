@@ -138,8 +138,8 @@ Features:
       Lens, and viewport-scoped shape reads; also labels drawn as a raster
       rather than traced outlines, nucleus labels,
       polygons with holes or several parts (only the outer ring of the
-      largest part is kept), and HTTP diagnostics beyond the first 2,000
-      table chunks (string arrays first since #369, 2026-11-23) and the
+      largest part is kept), and HTTP diagnostics that probe at most 2,000
+      table chunks (spread over every array since 2026-11-29) and only the
       first chunk of the coarsest level (see
       [Phase 10](phases/10-spatialdata.md#known-gaps)). Partly done: the info
       drawer picks one table and one image at a time (a Visium HD store opens
@@ -194,10 +194,11 @@ Features:
       also Rows for writers that store a column chunk as one page
       (fastparquet; since #387, 2026-11-24, Rows reads 40 columns at a time,
       so such a chunk is read whole for each of the first 40), the drawer
-      covering the open-dataset form in a narrow window, HDF5 browsed only
-      from the dataset field (not from a store's tree, a zip or a local
-      file), and HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) with
-      no decoder (see
+      covering the info drawer's open-dataset form on a canvas under 660 px
+      (clear of the start screen's since 2026-11-29), HDF5 browsed only from
+      the dataset field (not from a store's tree, a zip or a local file), and
+      HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) with no decoder
+      (see
       [Phase 21](phases/21-structure-browser.md#known-gaps)). Partly done:
       Browse File is offered for a SpatialData shapes element's
       `shapes.parquet` that a consolidated store does not list
