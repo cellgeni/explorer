@@ -29,9 +29,12 @@ export default defineConfig({
       use: {
         ...devices['Desktop Firefox'],
         // Firefox blocks WebGL 2, which deck.gl needs, on a machine with no
-        // GPU such as a CI runner: the view and the screenshot drew
-        // nothing. This lets it use software GL (Mesa) instead.
+        // GPU such as a CI runner, and headless it has no display to open
+        // GL on: the view and the screenshot drew nothing. The preference
+        // lets it use software GL (Mesa); CI runs it headed under Xvfb
+        // (E2E_FIREFOX_HEADED) for a display.
         launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+        ...(process.env.E2E_FIREFOX_HEADED === undefined ? {} : { headless: false }),
       },
       grep: /@cross-browser/,
     },

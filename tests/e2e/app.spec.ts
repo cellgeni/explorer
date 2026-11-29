@@ -2957,6 +2957,15 @@ test('saves a 2× screenshot of the view that matches the screen @smoke @cross-b
   page,
   baseURL,
 }) => {
+  // The view and the screenshot draw with WebGL 2, which a browser may not
+  // have on a machine with no GPU (Firefox headless on Linux). Asked on the
+  // blank page, before the context count below starts.
+  const webgl2 = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2')
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    return gl !== null
+  })
+  test.skip(!webgl2, 'No WebGL 2 in this browser here, which the view needs.')
   const webglContexts = await trackWebglContexts(page)
   await routeRangeFiles(page, '/screenshot-smoke', {
     // Bright on the left, dark on the right, so a misplaced image shows.
