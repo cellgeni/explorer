@@ -262,6 +262,7 @@ import {
 import { useAppDomainState } from './features/app-shell/useAppDomainState'
 import { useVisiumControlsWorkflow } from './features/app-shell/useVisiumControlsWorkflow'
 import { useNucleusSegmentation } from './features/app-shell/useNucleusSegmentation'
+import { overviewRoiCellsInBbox } from './features/roi/roiOverviewCells'
 import { useVisiumHdBinWorkflow } from './features/app-shell/useVisiumHdBinWorkflow'
 import { useVisiumHdGridLodWorkflow } from './features/app-shell/useVisiumHdGridLodWorkflow'
 import { useVisiumHdExpressionProfileWorkflow } from './features/app-shell/useVisiumHdExpressionProfileWorkflow'
@@ -3216,6 +3217,16 @@ export function App({ dependencies }: AppProps = {}) {
       ]
     })
   }, [overviewCells, platformAdapter.kind])
+  // The ROI warm-up's cells in view, from the Xenium overview, so its gene
+  // sample need not wait for DuckDB to read cells.parquet (R4 lead 1).
+  const overviewRoiCells = useMemo(
+    () =>
+      platformAdapter.kind === 'xenium'
+        ? (bbox: BBox, limit: number) =>
+            overviewRoiCellsInBbox(overviewCells, bbox, limit)
+        : undefined,
+    [overviewCells, platformAdapter.kind],
+  )
   const roiReferenceBins = useMemo(
     () =>
       referenceSampleIndices(spatialGridCells.length).map((index) =>
@@ -3252,6 +3263,7 @@ export function App({ dependencies }: AppProps = {}) {
       loadRoiCells: loadActiveRoiCells,
       loadRoiGeneStats: loadActiveRoiGeneStats,
       loadRoiTranscripts: loadActiveRoiTranscripts,
+      ...(overviewRoiCells === undefined ? {} : { overviewRoiCells }),
     },
     refs: {
       magicLensAbortRef,

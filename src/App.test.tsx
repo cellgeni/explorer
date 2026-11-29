@@ -7816,7 +7816,7 @@ ${cd16Negative},CD16- NK cells`,
         () => {
           expect(loadRoiGeneStats).toHaveBeenCalledWith(
             DEMO_DATASET_URL,
-            roiCells,
+            expect.any(Array),
             expect.objectContaining({
               cellLimit: 32,
               sampleStrategy: 'head',
@@ -7826,6 +7826,17 @@ ${cd16Negative},CD16- NK cells`,
         },
         { timeout: 2_000 },
       )
+      // The sample's cells come from the overview, in its order, with its
+      // index as the matrix row, not from the read beside it (R4 lead 1).
+      const sampled = loadRoiGeneStats.mock.calls[0]?.[1] ?? []
+      const rows = sampled.map((cell) => cell.cellFeatureMatrixRow)
+      expect(sampled.length).toBeGreaterThan(0)
+      expect(rows).toEqual(
+        sampled.map((cell) =>
+          overviewCells.findIndex((overviewCell) => overviewCell.cellId === cell.id),
+        ),
+      )
+      expect(rows).toEqual([...rows].sort((left = 0, right = 0) => left - right))
     } finally {
       viewport.restore()
     }
