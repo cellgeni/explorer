@@ -3,6 +3,11 @@ import type { AsyncBuffer, Compressors, FileMetaData, ParquetParsers } from 'hyp
 import { retryingFetch } from '../data/fetchRetry'
 import { rangeReadsWithoutHttpCache } from '../data/rangeFetch'
 import { createGeojsonFeatureStream } from '../data/geojsonFeatureStream'
+import {
+  parseQuPathClassification,
+  quPathClassName,
+  type QuPathClass,
+} from '../data/qupathClassification'
 import { forEachMaybeGzipLine, forEachMaybeGzipText } from '../data/readMaybeGzipText'
 import { looksLikeWktPolygon, wktOuterRing } from '../data/wktPolygons'
 import {
@@ -20,7 +25,8 @@ import { throwIfAborted } from '../utils/abort'
 // polygon a line, or a CSV/TSV column), or Parquet (GeoParquet WKB, a WKT
 // column, or one row per vertex as Xenium writes). Text is read as it
 // arrives and Parquet a row group at a time, so a million-cell file is never
-// held whole. Only outer rings are kept, as for SpatialData shapes.
+// held whole. Only outer rings are kept, as for SpatialData shapes. A GeoJSON
+// feature's class (QuPath's `classification`) is kept with its shape.
 
 export type VectorSegmentationFormat = 'geojson' | 'wkt' | 'parquet'
 
@@ -43,7 +49,25 @@ export interface ReadVectorSegmentationOptions {
   readonly onProgress?: (shapeCount: number) => void
 }
 
-type AddShape = (id: string, ring: ArrayLike<number>) => void
+// The classes of a GeoJSON segmentation's features, when any has one.
+export interface SegmentationClasses {
+  // Each class's name ("Tumor: Positive" for a derived class), in the order
+  // first met, and its colour when the file gives one.
+  readonly names: readonly string[]
+  readonly colors: readonly (string | null)[]
+  // Each shape's class, or -1 for none.
+  readonly classOf: Int32Array
+}
+
+export interface VectorSegmentationShapes extends SpatialDataShapes {
+  readonly classes?: SegmentationClasses
+}
+
+type AddShape = (
+  id: string,
+  ring: ArrayLike<number>,
+  classification?: QuPathClass,
+) => void
 
 const PROGRESS_EVERY_SHAPES = 4096
 
@@ -94,7 +118,7 @@ const WKB_PARSERS: Partial<ParquetParsers> = {
 
 export async function readVectorSegmentation(
   options: ReadVectorSegmentationOptions,
-): Promise<SpatialDataShapes> {
+): Promise<VectorSegmentationShapes> {
   const scale = options.micrometersPerUnit
   const yScale = options.yMicrometersPerUnit ?? scale
 
@@ -106,9 +130,14 @@ export async function readVectorSegmentation(
 
   const builder = new SpatialDataShapesBuilder()
   const affine: Affine2D = { a: scale, b: 0, c: 0, d: 0, e: yScale, f: 0 }
+  const classes = new ClassTable()
   let count = 0
-  const add: AddShape = (id, ring) => {
+  const add: AddShape = (id, ring, classification) => {
+    // As addPolygon skips them, so each class stays with its shape.
+    if (ring.length < 6) return
+
     builder.addPolygon(id, ring, affine)
+    classes.add(classification)
     count += 1
 
     if (count % PROGRESS_EVERY_SHAPES === 0) {
@@ -142,7 +171,43 @@ export async function readVectorSegmentation(
   }
 
   options.onProgress?.(shapes.ids.length)
-  return shapes
+  const shapeClasses = classes.build()
+  return shapeClasses === undefined ? shapes : { ...shapes, classes: shapeClasses }
+}
+
+// Classes by name, the first colour given for each.
+class ClassTable {
+  private readonly names: string[] = []
+  private readonly colors: (string | null)[] = []
+  private readonly indexByName = new Map<string, number>()
+  private readonly classOf: number[] = []
+
+  add(classification: QuPathClass | undefined): void {
+    if (classification === undefined) {
+      this.classOf.push(-1)
+      return
+    }
+
+    const name = quPathClassName(classification)
+    let index = this.indexByName.get(name)
+
+    if (index === undefined) {
+      index = this.names.length
+      this.indexByName.set(name, index)
+      this.names.push(name)
+      this.colors.push(classification.color)
+    } else if (this.colors[index] === null) {
+      this.colors[index] = classification.color
+    }
+
+    this.classOf.push(index)
+  }
+
+  build(): SegmentationClasses | undefined {
+    return this.names.length === 0
+      ? undefined
+      : { names: this.names, colors: this.colors, classOf: Int32Array.from(this.classOf) }
+  }
 }
 
 async function textResponse(options: ReadVectorSegmentationOptions): Promise<Response> {
@@ -190,7 +255,11 @@ async function readGeojsonSegmentation(response: Response, add: AddShape): Promi
       const ring = geoJsonOuterRing(record?.geometry)
 
       if (record !== null && ring !== null) {
-        add(geojsonFeatureId(record, featureIndex), ring)
+        add(
+          geojsonFeatureId(record, featureIndex),
+          ring,
+          parseQuPathClassification(recordOrNull(record.properties)?.classification),
+        )
       }
     },
     { label: 'segmentation' },

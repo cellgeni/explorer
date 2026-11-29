@@ -1,7 +1,7 @@
-import type { SpatialDataShapes } from '../datasets/spatialDataShapes'
 import type {
   VectorSegmentationFile,
   VectorSegmentationFormat,
+  VectorSegmentationShapes,
 } from '../datasets/vectorSegmentation'
 
 // A vector segmentation worker reads one polygon file (fetching a URL itself,
@@ -18,5 +18,5 @@ export interface VectorSegmentationWorkerRequest {
 
 export type VectorSegmentationWorkerResponse =
   | { readonly type: 'progress'; readonly shapeCount: number }
-  | { readonly type: 'shapes'; readonly shapes: SpatialDataShapes }
+  | { readonly type: 'shapes'; readonly shapes: VectorSegmentationShapes }
   | { readonly type: 'error'; readonly error: string; readonly errorName?: string }

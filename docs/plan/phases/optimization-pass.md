@@ -2329,6 +2329,15 @@ Found by the 2026-11-16 review:
       A chunk a worker cannot decode still goes to the main thread alone.
       OME-Zarr tiles and SpatialData labels use the same pool and still
       start new workers after a failure.
+- [x] `parseCsvRows` was defined twice (2026-11-29), which O18 left: the
+      annotation import's read RFC 4180 quoting with a chosen delimiter
+      and dropped the formula guard of our exports; the projection CSVs'
+      opened a quoted field at any `"` and split on commas only. One parser
+      in `utils/csv.ts` now reads both, with the delimiter as an argument;
+      the annotation import still drops the guard. For a well-formed file
+      nothing changes; a `"` inside an unquoted projection field is now
+      read as written, where it had joined the rest of the file into one
+      field. A property test reads back what `formatCsv` writes.
 
 Closed by the pass's tasks:
 

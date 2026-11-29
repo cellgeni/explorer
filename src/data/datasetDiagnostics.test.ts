@@ -249,7 +249,89 @@ describe('runDatasetDiagnostics', () => {
     ).toMatchObject({
       status: 'fail',
       message: expect.stringMatching(
-        /^1 of first 2,000 of 2,101 table chunks missing or unreadable: tables\/table\/obs\/_index\/0 \(HTTP 404\)/,
+        /^1 of 2,000 sampled of 2,101 table chunks missing or unreadable: tables\/table\/obs\/_index\/0 \(HTTP 404\)/,
+      ),
+    })
+  })
+
+  // Beyond 2,000 chunks the first 2,000 were probed, so an upload cut off in
+  // a later array passed.
+  it('spreads the probes of a large table over every array', async () => {
+    const storeUrl = 'https://example.test/huge-table.sdata.zarr'
+    const array = (shape: number) => ({
+      zarr_format: 2,
+      shape: [shape],
+      chunks: [1],
+      dtype: '<f4',
+      compressor: null,
+      fill_value: 0,
+      order: 'C',
+      filters: null,
+      dimension_separator: '/',
+    })
+    const metadata = {
+      zarr_consolidated_format: 1,
+      metadata: {
+        '.zgroup': { zarr_format: 2 },
+        'tables/table/.zgroup': { zarr_format: 2 },
+        'tables/table/.zattrs': { region: 'cells', instance_key: 'cell_id' },
+        'tables/table/X/.zgroup': { zarr_format: 2 },
+        'tables/table/X/data/.zarray': array(3_000),
+        'tables/table/X/indices/.zarray': array(3_000),
+        'tables/table/obs/.zgroup': { zarr_format: 2 },
+        'tables/table/obs/area/.zarray': array(10),
+      },
+    }
+    const probed: string[] = []
+    // The upload stopped part way through X/data and again at the end of
+    // X/indices.
+    const missing = (key: string) => {
+      const [, name, index] = /\/X\/(data|indices)\/(\d+)$/.exec(key) ?? []
+      const chunk = Number(index)
+      return name === 'data' ? chunk >= 1_500 && chunk < 1_520 : chunk === 2_999
+    }
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.endsWith('/zmetadata')) return Response.json(metadata)
+      if (init?.method !== 'HEAD') return new Response(null, { status: 404 })
+      probed.push(url.slice(storeUrl.length + 1))
+      return new Response(null, { status: missing(url) ? 404 : 200 })
+    }) as unknown as typeof fetch
+
+    const report = await runDatasetDiagnostics(storeUrl, {
+      fetcher,
+      detectDataset: vi.fn(async () => ({
+        platform: 'spatialdata' as const,
+        baseUrl: storeUrl,
+        spatialDataUrl: storeUrl,
+        checked: [],
+      })),
+      rangeValidator: vi.fn(async () => undefined),
+    })
+    const tableProbes = probed.filter((key) => key.startsWith('tables/'))
+    const perArray = (name: string) =>
+      tableProbes.filter((key) => key.startsWith(`tables/table/${name}/`))
+
+    expect(new Set(tableProbes).size).toBe(tableProbes.length)
+    expect(tableProbes.length).toBeLessThanOrEqual(2_000)
+    expect(perArray('X/data')).toHaveLength(997)
+    expect(perArray('X/indices')).toHaveLength(997)
+    expect(perArray('obs/area')).toEqual(
+      expect.arrayContaining(['tables/table/obs/area/0', 'tables/table/obs/area/9']),
+    )
+    // Seven of the 20 missing X/data chunks, and the last of X/indices.
+    expect([...perArray('X/data'), ...perArray('X/indices')].filter(missing)).toEqual([
+      ...[1500, 1503, 1506, 1509, 1512, 1515, 1518].map(
+        (chunk) => `tables/table/X/data/${chunk.toString()}`,
+      ),
+      'tables/table/X/indices/2999',
+    ])
+    expect(
+      report.checks.find((check) => check.id === 'spatialdata-table-chunks'),
+    ).toMatchObject({
+      status: 'warning',
+      message: expect.stringMatching(
+        /^8 of 1,998 sampled of 6,010 table chunks missing or unreadable: tables\/table\/X\/data\/1500 \(HTTP 404\)/,
       ),
     })
   })

@@ -2563,9 +2563,13 @@ export function isImageOnlyUrl(url: string): boolean {
   return isImageFileUrl(url) || isZarrImageOnlyUrl(url)
 }
 
-// A single image file: a TIFF (or a variant of it) or an ND2.
+// A single image file: a TIFF (or a variant of it) or an ND2, a query or hash
+// allowed, or Zenodo's `/content` after the file name.
 function isImageFileUrl(url: string): boolean {
-  return /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi)(?:$|[?#])/i.test(url) || isNd2Url(url)
+  return (
+    /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi)(?:\/content)?(?:$|[?#])/i.test(url) ||
+    isNd2Url(url)
+  )
 }
 
 function imageFileKind(url: string): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' {
@@ -2581,7 +2585,7 @@ function imageFileKind(url: string): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' 
     return 'svs'
   }
 
-  return /\.ndpi(?:$|[?#])/i.test(url) ? 'ndpi' : 'tiff'
+  return /\.ndpi(?:\/content)?(?:$|[?#])/i.test(url) ? 'ndpi' : 'tiff'
 }
 
 function isZarrImageOnlyUrl(url: string): boolean {

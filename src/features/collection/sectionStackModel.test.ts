@@ -5,12 +5,17 @@ import type { PreviewEntry } from './collectionPreviewStore'
 import {
   cellViewStatus,
   MAX_STACK_DEPTH_SCALE_LOG2,
+  OPENING_STACK_VIEW,
   openingStackDepthScaleLog2,
+  sectionDepthRange,
   sectionModelMatrix,
+  shownSections,
   stackDepths,
   stackFrame,
   stackSections,
   stackStatus,
+  stackViewFromLink,
+  stackViewLink,
 } from './sectionStackModel'
 
 const COLLECTION = parseDatasetCollection(
@@ -199,5 +204,68 @@ describe('section stack', () => {
       missing: null,
       uncolored: null,
     })
+  })
+
+  it('keeps the camera, Depth and sections shown in the link, rounded', () => {
+    const view = {
+      camera: {
+        target: [12.345, -6.78, 0.04] as const,
+        zoom: -1.23456,
+        rotationX: 30.06,
+        rotationOrbit: -45,
+      },
+      depthScaleLog2: 2.25,
+      range: { minZ: 10, maxZ: 20 },
+    }
+    const link = stackViewLink(view)
+
+    expect(link).toEqual({
+      sectionCamera: '12.3,-6.8,0,-1.235,30.1,-45',
+      sectionDepth: '4.7568',
+      sectionRange: '10,20',
+    })
+    expect(stackViewFromLink(link)).toEqual({
+      camera: {
+        target: [12.3, -6.8, 0],
+        zoom: -1.235,
+        rotationX: 30.1,
+        rotationOrbit: -45,
+      },
+      depthScaleLog2: 2.25,
+      range: { minZ: 10, maxZ: 20 },
+    })
+    expect(stackViewLink(OPENING_STACK_VIEW)).toEqual({})
+  })
+
+  it('leaves out link values it cannot read, and keeps Depth within its control', () => {
+    expect(
+      stackViewFromLink({
+        sectionCamera: '1,2,3,4,5',
+        sectionDepth: '0',
+        sectionRange: '20,x',
+      }),
+    ).toEqual(OPENING_STACK_VIEW)
+    expect(stackViewFromLink({ sectionDepth: '1000000' }).depthScaleLog2).toBe(
+      MAX_STACK_DEPTH_SCALE_LOG2,
+    )
+    // A range written deepest first.
+    expect(stackViewFromLink({ sectionRange: '20,0' }).range).toEqual({
+      minZ: 0,
+      maxZ: 20,
+    })
+  })
+
+  it('shows the sections within a range, or all of them', () => {
+    const sections = stackSections(COLLECTION, url('p1-s1.zarr'))
+
+    expect(shownSections(sections, null)).toEqual({ first: 0, last: 2 })
+    expect(shownSections(sections, { minZ: 10, maxZ: 20 })).toEqual({ first: 1, last: 2 })
+    expect(shownSections(sections, { minZ: 10, maxZ: 10 })).toEqual({ first: 1, last: 1 })
+    // A range that holds none shows them all.
+    expect(shownSections(sections, { minZ: 11, maxZ: 19 })).toEqual({ first: 0, last: 2 })
+
+    expect(sectionDepthRange(sections, 1, 2)).toEqual({ minZ: 10, maxZ: 20 })
+    expect(sectionDepthRange(sections, 2, 1)).toEqual({ minZ: 10, maxZ: 20 })
+    expect(sectionDepthRange(sections, 0, 2)).toBeNull()
   })
 })

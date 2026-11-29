@@ -47,7 +47,12 @@ import { H5AD_MAX_FILE_BYTES } from '../datasets/h5adFormat'
 import { visiumHdFilteredBarcodesPath } from '../datasets/visiumHdStrategy'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { isIcechunkUrl } from '../zarr/icechunkUrl'
-import { isStringArrayMetadata, zarrChunkCount, zarrChunkKeys } from '../zarr/zarrStores'
+import {
+  isStringArrayMetadata,
+  zarrChunkCount,
+  zarrChunkKeys,
+  zarrChunkKeysAt,
+} from '../zarr/zarrStores'
 import type {
   VisiumHdBinDescriptor,
   VisiumHdBinSizeMicrometers,
@@ -1054,26 +1059,14 @@ async function checkSpatialDataTableChunks(
     ...arrays.filter((array) => !array.stringArray),
   ]
   const total = ordered.reduce((sum, array) => sum + zarrChunkCount(array.metadata), 0)
-  const checked: ChunkTarget[] = []
-
-  for (const { path, metadata, stringArray } of ordered) {
-    const limit = maxChunks - checked.length
-    if (limit <= 0) break
-
-    for (const chunkKey of zarrChunkKeys(
-      metadata,
-      Number.isFinite(limit) ? { limit } : {},
-    )) {
-      checked.push({ key: `${path}/${chunkKey}`, stringArray })
-    }
-  }
+  const checked = sampleTableChunks(ordered, maxChunks)
 
   const probes = await probe(checked)
   const failed = probes.filter((probe) => probe.status !== 200 && probe.status !== 206)
   const blocking = failed.filter((probe) => probe.status !== 404 || probe.stringArray)
   const scope =
     checked.length < total
-      ? `first ${checked.length.toLocaleString()} of ${total.toLocaleString()}`
+      ? `${checked.length.toLocaleString()} sampled of ${total.toLocaleString()}`
       : checked.length.toLocaleString()
 
   return diagnosticCheck({
@@ -1092,6 +1085,70 @@ async function checkSpatialDataTableChunks(
           }`,
     startedAt,
   })
+}
+
+// Every chunk when there are at most `maxChunks`. Otherwise the first and last
+// chunk of every array, then the string arrays' other chunks, then the rest
+// spread evenly over the numeric arrays' other chunks, so a missing run of
+// chunks shows wherever an upload stopped (string arrays first, as above).
+function sampleTableChunks(
+  arrays: readonly {
+    readonly path: string
+    readonly metadata: Record<string, unknown>
+    readonly stringArray: boolean
+  }[],
+  maxChunks: number,
+): ChunkTarget[] {
+  const counts = arrays.map((array) => zarrChunkCount(array.metadata))
+  const total = counts.reduce((sum, count) => sum + count, 0)
+  const picked = arrays.map((): number[] => [])
+
+  if (total <= maxChunks) {
+    counts.forEach((count, index) => {
+      picked[index] = Array.from({ length: count }, (_unused, flat) => flat)
+    })
+  } else {
+    let left = maxChunks
+    const pick = (index: number, flat: number) => {
+      const places = picked[index]
+      if (left <= 0 || places === undefined || places.includes(flat)) return
+      places.push(flat)
+      left -= 1
+    }
+
+    counts.forEach((count, index) => {
+      if (count > 0) pick(index, 0)
+      if (count > 1) pick(index, count - 1)
+    })
+    arrays.forEach((array, index) => {
+      const count = counts[index] ?? 0
+      for (let flat = 1; array.stringArray && flat < count - 1 && left > 0; flat += 1) {
+        pick(index, flat)
+      }
+    })
+
+    // Between each numeric array's first and last chunk, in proportion to
+    // its chunks, at even steps.
+    const inner = counts.map((count, index) =>
+      arrays[index]?.stringArray === true ? 0 : Math.max(0, count - 2),
+    )
+    const innerTotal = inner.reduce((sum, count) => sum + count, 0)
+    const share = left
+
+    inner.forEach((count, index) => {
+      const taken = innerTotal === 0 ? 0 : Math.floor((share * count) / innerTotal)
+      for (let step = 0; step < taken; step += 1) {
+        pick(index, 1 + Math.floor(((step + 0.5) * count) / taken))
+      }
+    })
+  }
+
+  return arrays.flatMap(({ path, metadata, stringArray }, index) =>
+    zarrChunkKeysAt(
+      metadata,
+      [...(picked[index] ?? [])].sort((a, b) => a - b),
+    ).map((chunkKey) => ({ key: `${path}/${chunkKey}`, stringArray })),
+  )
 }
 
 // The first chunk of an image's or labels element's coarsest level, or with

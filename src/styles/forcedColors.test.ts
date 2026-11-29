@@ -74,6 +74,7 @@ describe('forced colours', () => {
         '.viewer-legend-swatch',
         '.viewer-legend-gradient',
         '.annotation-color-swatch',
+        '.segmentation-class-swatch',
         '.annotation-size-bar',
         '.gene-scale-preview',
         '.transcript-density-scale-preview',

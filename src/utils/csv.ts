@@ -1,4 +1,4 @@
-// CSV for the exports. Cell IDs, labels and gene names come from remote
+// CSV for the exports, and the parser for the imports. Cell IDs, labels and gene names come from remote
 // datasets and `annotationUrl=` imports, and a field that starts with `=`, `+`,
 // `-`, `@`, a tab or a line break can run as a formula when the file is opened
 // in a spreadsheet. Such a field gets a leading `'`, which spreadsheets read as
@@ -27,4 +27,65 @@ function csvField(value: string): string {
   const guarded = withCsvFormulaGuard(value)
 
   return /[",\n\r]/.test(guarded) ? `"${guarded.replaceAll('"', '""')}"` : guarded
+}
+
+// RFC 4180: a `"` opens a quoted field only at its start, so `5" slide` is
+// read as written, and `""` in a quoted field is one `"`. Rows of blank
+// fields are dropped. Fields come back as written; an import of our own
+// exports drops their formula guard with `withoutCsvFormulaGuard`.
+export function parseCsvRows(
+  text: string,
+  delimiter = ',',
+): readonly (readonly string[])[] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let inQuotes = false
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    const nextChar = text[index + 1]
+
+    if (inQuotes) {
+      if (char === '"' && nextChar === '"') {
+        field += '"'
+        index += 1
+      } else if (char === '"') {
+        inQuotes = false
+      } else {
+        field += char
+      }
+      continue
+    }
+
+    if (char === '"' && field.length === 0) {
+      inQuotes = true
+      continue
+    }
+
+    if (char === delimiter) {
+      row.push(field)
+      field = ''
+      continue
+    }
+
+    if (char === '\n' || char === '\r') {
+      if (char === '\r' && nextChar === '\n') {
+        index += 1
+      }
+
+      row.push(field)
+      rows.push(row)
+      row = []
+      field = ''
+      continue
+    }
+
+    field += char
+  }
+
+  row.push(field)
+  rows.push(row)
+
+  return rows.filter((candidate) => candidate.some((value) => value.trim().length > 0))
 }

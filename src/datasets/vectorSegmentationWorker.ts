@@ -1,7 +1,7 @@
-import type { SpatialDataShapes } from './spatialDataShapes'
 import {
   readVectorSegmentation,
   type ReadVectorSegmentationOptions,
+  type VectorSegmentationShapes,
 } from './vectorSegmentation'
 import { runWorkerOnce, type OneShotWorker } from '../workers/runWorkerOnce'
 import type {
@@ -23,7 +23,7 @@ export type VectorSegmentationWorkerFactory = () => VectorSegmentationWorkerLike
 
 export type VectorSegmentationReader = (
   options: ReadVectorSegmentationOptions,
-) => Promise<SpatialDataShapes>
+) => Promise<VectorSegmentationShapes>
 
 // Reads on this thread where there is no Worker (Vitest's jsdom), with a
 // custom fetcher or compressors, and when the worker fails to run.

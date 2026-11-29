@@ -287,7 +287,7 @@ From a run of `npm test` and the repository:
       side and Stack in 3D) and a plain TIFF, run at four phone and
       short-window sizes, and axe the collection bar and the 3D views; see
       [Open Items](open-items.md) for what is left.
-- [ ] Unit coverage is thin where it is hardest to see by eye (V8 report of
+- [x] Unit coverage is thin where it is hardest to see by eye (V8 report of
       2026-11-12): `gridBinLayer.ts` (0% of branches), `viewerPicking.ts`
       (28% of lines; the polygon hit test never runs), the chunk cache in
       `zarrDecode.worker.ts` (0%), `visiumHdOverview.ts` (55% of branches)
@@ -298,6 +298,19 @@ From a run of `npm test` and the repository:
       tests), `zarrDecode.worker.ts` 37% of lines (one test, that a failed
       decode is kept; eviction is not tested), `visiumHdOverview.ts` 57% and
       `omeZarrPixels.ts` 23% of branches; pagination is still not tested.
+      Done 2026-11-29 (full V8 report): 100% of lines in all five, and of
+      branches `zarrDecode.worker.ts` 100%, `zarrFolderLister.ts` 97%,
+      `gridBinLayer.ts` 94%, `visiumHdOverview.ts` 92% and
+      `omeZarrPixels.ts` 91%; what is left is `??` fallbacks on in-range
+      indexed reads. The cache tests cover the LRU byte budget, shared
+      decodes and misses; the lister tests serve multi-page ListObjectsV2
+      answers and check each continuation token, the page cap and failures
+      part way. They found four bugs, fixed with them: NaN pixels made an
+      OME-Zarr tile's automatic window NaN (the tile drew black); a stray
+      `%` in a store address and a character reference past U+10FFFF threw
+      in the S3 lister; and Visium HD scale factors of 0 or below were
+      accepted. A Visium HD positions file without a barcode column now
+      says so.
 
 ### Closed Open Items
 
@@ -349,6 +362,19 @@ Testing:
       hands the slot straight to the waiter.
 - [x] CI pipeline: `ci.yml` gates every PR.
 
+Code structure:
+
+- [x] Promises checked by the linter (2026-11-29; found by the 2026-11-16
+      review). `eslint.config.js` turns on typescript-eslint's
+      `no-floating-promises` and `no-misused-promises` with type
+      information: the project's tsconfigs, and a default project for
+      `tests/e2e/`, which none includes. The one misuse was fixed:
+      `handleDatasetSubmit`, the dataset form's submit handler, was async
+      and now starts the load with `void`, as its other callers do (the
+      load reports its own failures). Three tests that left a promise
+      floating now say so with `void`. `npm run lint` takes about 46 s
+      instead of 29 s on an M-series Mac.
+
 ## Tech Stack
 
 | Concern             | Planned                                         | Outcome                                                                                                                                                                    |
@@ -363,7 +389,7 @@ Testing:
 | JPEG-2000           | OpenJPEG-WASM (`@cornerstonejs/codec-openjpeg`) | In decode workers                                                                                                                                                          |
 | Multi-channel blend | Viv `XRLayer`                                   | **Superseded** by Canvas2D additive compositing                                                                                                                            |
 | JPEG XR             | WASM decoder                                    | **Dropped**                                                                                                                                                                |
-| CSV                 | papaparse                                       | Not adopted; not a dependency. CSV parsing is hand-written; `metrics_summary.csv` is not read                                                                              |
+| CSV                 | papaparse                                       | Not adopted; not a dependency. CSV parsing is hand-written; `metrics_summary.csv` is read for Run metrics                                                                  |
 | Workers             | Decode pool                                     | TIFF decode pool (≤ 4), Zarr decode pool (≤ 3), DuckDB, Visium HD matrix and Feature Slice                                                                                 |
 | State sharing       | URL hash                                        | As planned                                                                                                                                                                 |
 | Tests               | Vitest + Playwright, golden fixtures            | Vitest + Playwright; fixtures generated in tests; `fake-indexeddb` for the byte-range cache                                                                                |

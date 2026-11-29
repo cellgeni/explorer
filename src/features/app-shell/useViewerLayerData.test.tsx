@@ -539,7 +539,9 @@ function viewerLayerOptions({
     transcripts: {
       transcriptCapabilityState: { status: 'idle' },
       transcriptDensityColorScale: 'thermal',
+      transcriptGeneOnly: true,
       transcriptLayerState: { status: 'idle' },
+      transcriptMinQv: 20,
       transcriptPointColorMode: 'feature',
       ...transcripts,
     },
