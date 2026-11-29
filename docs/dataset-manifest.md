@@ -147,6 +147,44 @@ The [examples](../examples/README.md) use `source` for every dataset.
 
 ## Files
 
+### Files A Dataset Lacks
+
+Give an optional file as `null` to declare that the dataset does not have
+it. The viewer then does not look for it at its standard name, so a host
+that answers a missing file slowly, or with 403 as S3 does, is not asked,
+and what the file would hold is not offered:
+
+```json
+{
+  "version": 1,
+  "platform": "xenium",
+  "files": { "nucleusBoundaries": null, "morphologyZchunkstore": null }
+}
+```
+
+| Platform    | Keys that can be `null`                                                                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `xenium`    | `experiment`, `cellBoundaries`, `nucleusBoundaries`, `transcripts`, `transcriptsZarr`, `cellFeatureMatrixH5`, `analysis`, `genePanel`, `morphology`, `morphologyZchunkstore`, `umap`, `tsne` |
+| `atera`     | `experiment`, `transcripts`, `binnedTranscripts`, `morphology`, `morphologyZchunkstore`, `morphology3d`                                                                                      |
+| `visium`    | `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`                                                                                                                               |
+| `visium-hd` | `segmentedOutputs`: no segmented outputs, as `{}` gives                                                                                                                                      |
+| `merscope`  | `cellBoundaries`, `vzg`                                                                                                                                                                      |
+
+- The files a dataset cannot open without, such as Xenium's `cells`, cannot
+  be `null`, and neither can Xenium's `genePanel` and `transcriptsZarr`
+  together: the gene list is read from one of them. Either stops the load.
+- A Xenium run without `experiment` uses XOA's pixel size, 0.2125 µm, and
+  has no image unless the manifest names `morphology`. Without
+  `nucleusBoundaries` the `Nucleus boundaries` control is hidden; without
+  `cellBoundaries` no outlines are read or drawn; without `analysis` there
+  are no annotation sets; without `genePanel` the gene names come from
+  `transcripts.zarr.zip`, with no notice. An Atera run without `experiment`
+  reads the standard names.
+- `morphologyZchunkstore: null` stops the lookups next to each TIFF and in
+  its folders under the manifest's root.
+- Diagnose Dataset reports each one as passing, "Declared absent in the
+  dataset manifest, so not looked for", without a request.
+
 ### Xenium
 
 All entries are optional. Leave one out to use the standard name.
@@ -616,8 +654,6 @@ the parser accept the same fields and values.
 
 ## Known Limitations
 
-- There is no way to declare a file absent. Optional files the manifest does
-  not name are still probed at their standard names.
 - Image type comes from the path: an OME-Zarr image needs `.zarr` in its own
   name or in the name of the store it sits in (`sample.zarr/images/he`), or
   is a zipped store ending in `.zip`.

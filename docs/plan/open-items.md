@@ -71,10 +71,13 @@ Other gaps found in the review:
       CSV (`analysisEmbeddings.ts`) were parsed there too; since O18
       (2026-11-27) a worker parses them
       ([CSV Files Parsed In A Worker](phases/optimization-pass.md#csv-files-parsed-in-a-worker-2026-11-27)).
-- [ ] Dataset manifest: declare files absent; set the H5AD coordinate key,
+- [x] Dataset manifest: declare files absent; set the H5AD coordinate key,
       annotation set and initial camera (see
       [Phase 11](phases/11-dataset-manifest.md)). Channel colours and
-      contrast can be set since #498 (2026-11-27).
+      contrast can be set since #498 (2026-11-27). Done 2026-11-29: `null`
+      declares an optional file absent, `options.coordinateKey` names the
+      obsm key, and `defaults.annotationSet` and `defaults.view` open a
+      dataset with a set loaded and at a camera.
 
 Found by the [15.5-E](phases/15-interface-redesign.md#155-close-out) re-run (2026-11-12):
 

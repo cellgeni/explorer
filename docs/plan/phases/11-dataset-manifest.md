@@ -79,8 +79,10 @@ no longer breaks loading, and so a dataset can say how it should be shown.
 
 ## Known Gaps
 
-- [ ] Files cannot be declared absent, so optional standard names are still
-      probed.
+- [x] Files cannot be declared absent, so optional standard names are still
+      probed. Done 2026-11-29: an optional file given as `null` is neither
+      looked for nor offered, and Diagnose Dataset passes it without a
+      request ([Files A Dataset Lacks](../../dataset-manifest.md#files-a-dataset-lacks)).
 - [x] Not configurable yet: H5AD coordinate key, annotation set to select,
       initial camera. (Channel colours and contrast are, since #498.) Done
       2026-11-29: `options.coordinateKey` names the obsm key of an H5AD,
