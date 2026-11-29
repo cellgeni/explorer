@@ -415,10 +415,6 @@ at `e79cfade` fixed most of what it found; these stay open.
 - [ ] The 3D view, compare panels and section stack say nothing when their
       Deck gets no WebGL 2 context; the main view says so since 2026-11-29
       (V14), and they open only after it.
-- [ ] The `@live` test of a manifest naming only Visium HD's 2 µm tier fails
-      on `main` too: the 2 µm barcodes are asked for relative to the
-      manifest's address, not its `root` ("Failed to fetch"; checked
-      2026-11-29).
 - [ ] WebKit refuses `zarrDecode.worker` under `vite preview`'s
       cross-origin isolation headers ("Cannot load … due to access control
       checks"), with or without the CSP (2026-11-29); its codecs then
