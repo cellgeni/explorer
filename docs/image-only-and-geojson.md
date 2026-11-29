@@ -19,6 +19,10 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.nd2` (Nikon NIS-Elements), see below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
+A Zenodo file URL, which ends in `/content` after the file name
+(`https://zenodo.org/api/records/<id>/files/<name>/content`), opens as the
+file it names: a TIFF, QPTIFF, SVS, NDPI or ND2.
+
 A Zarr root whose attributes contain `spatialdata_attrs` loads as
 [SpatialData](./modalities/spatialdata.md) instead of as an image.
 
@@ -58,12 +62,12 @@ several stage positions shows one at a time: `Position` in the Image section
 lists them, by the names the file gives where it gives them, and the share
 link keeps the one shown. `#p=N` at the end of the URL opens on another,
 counted from 0 (`#t=N` and `#z=N` open on a time point or plane the same
-way). Zenodo's file URLs, which end in `/content`, open too. Frames are read
-in bands of whole rows, with no pyramid, so a large stitched image is read
-whole to show it whole. Frames saved with lossless compression are read and
-inflated whole, up to 128 MB a frame. Frames saved with lossy compression,
-larger compressed frames, 32-bit images, and the original JPEG 2000 ND2
-files are not read; convert them to OME-TIFF, for example with `bfconvert`.
+way). Frames are read in bands of whole rows, with no pyramid, so a large
+stitched image is read whole to show it whole. Frames saved with lossless
+compression are read and inflated whole, up to 128 MB a frame. Frames saved
+with lossy compression, larger compressed frames, 32-bit images, and the
+original JPEG 2000 ND2 files are not read; convert them to OME-TIFF, for
+example with `bfconvert`.
 See [ND2](./modalities/image.md#nd2).
 
 QPTIFF files are read as they come from the scanner: the pyramid levels stored

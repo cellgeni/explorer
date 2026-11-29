@@ -100,7 +100,7 @@ import type {
   NdpiLevelRead,
   NdpiLevelSource,
 } from './ndpi'
-import { omeCompanionUrl } from './omeCompanion'
+import { omeCompanionUrl, zenodoFilePath } from './omeCompanion'
 import type { OmeTiffZStack, TiffChannelInfo } from './omeMetadata'
 import type {
   ImagePyramidAssociatedImage,
@@ -1968,7 +1968,7 @@ async function readSubIfdDirectories(
 }
 
 function isOmeTiffUrl(url: string): boolean {
-  return /\.ome\.tiff?$/i.test(new URL(url).pathname)
+  return /\.ome\.tiff?(?:\/content)?$/i.test(new URL(url).pathname)
 }
 
 // The other files of a multi-file OME-TIFF are opened as soon as this one's
@@ -2025,9 +2025,11 @@ function channelIndexForUrl(url: string, channels: readonly TiffChannelInfo[]): 
 }
 
 // The file's name as OME-XML writes it: "stain 0001.ome.tif" for
-// …/stain%200001.ome.tif (EXP-331).
+// …/stain%200001.ome.tif (EXP-331), and for Zenodo's
+// …/files/stain%200001.ome.tif/content.
 function decodedFileName(url: string): string | undefined {
-  const segment = new URL(url).pathname.split('/').at(-1)
+  const segments = new URL(url).pathname.split('/')
+  const segment = zenodoFilePath(url) === null ? segments.at(-1) : segments.at(-2)
   if (segment === undefined) return undefined
   try {
     return decodeURIComponent(segment)

@@ -140,7 +140,9 @@ matrices.
 
 - Direct `.ome.tif`, `.ome.tiff`, `.tif`, and `.tiff` URLs, plus `.qptiff`,
   `.svs`, and `.ndpi`, each read in its own layout by the TIFF loader
-  (Phases 13, 16, and 19).
+  (Phases 13, 16, and 19), and Zenodo's form of each, `<name>/content`. A
+  multi-file OME-TIFF on Zenodo finds its other files at their own
+  `…/files/<name>/content`.
 - TIFF pyramid levels are `SubIFDs` of the base image (or top-level IFDs for
   QPTIFF, SVS, NDPI, and page pyramids), with 8- or 16-bit samples and 1, 3,
   or 4 samples per pixel. Stripped levels are read in bands of whole rows

@@ -150,7 +150,7 @@ export interface NdpiBlockJpeg {
 }
 
 export function isNdpiUrl(url: string): boolean {
-  return /\.ndpi(?:$|[?#])/i.test(url)
+  return /\.ndpi(?:\/content)?(?:$|[?#])/i.test(url)
 }
 
 // The IFDs of the pyramid, full resolution first: the levels of the focal

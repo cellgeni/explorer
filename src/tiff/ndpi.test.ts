@@ -43,6 +43,15 @@ describe('NDPI detection', () => {
     expect(isNdpiUrl('https://example.test/slides/kidney.ndpi.json')).toBe(false)
     expect(isNdpiUrl('https://example.test/slides/kidney.tif')).toBe(false)
   })
+
+  it("recognizes Zenodo's file URLs, which end in /content", () => {
+    expect(isNdpiUrl('https://zenodo.org/api/records/1/files/CMU-1.ndpi/content')).toBe(
+      true,
+    )
+    expect(isNdpiUrl('https://zenodo.org/api/records/1/files/CMU-1.svs/content')).toBe(
+      false,
+    )
+  })
 })
 
 describe('ndpiLayout', () => {

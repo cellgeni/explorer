@@ -879,6 +879,47 @@ describe('TiffPyramidLoader', () => {
     })
   })
 
+  // Zenodo serves a file at …/files/<name>/content.
+  describe('at a Zenodo /content address', () => {
+    const ZENODO = 'https://zenodo.org/api/records/1/files'
+    const openedUrls = async (imageDescription: string) => {
+      mockTiff({
+        width: 300,
+        height: 200,
+        tileWidth: 100,
+        tileHeight: 100,
+        imageDescription,
+      })
+      stubZchunkStoreFetch(null, { sidecarUrl: `${ZENODO}/unused.zchunkstore` })
+
+      await openTiff(`${ZENODO}/stain_0001.ome.tif/content`)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      return mockedFromCustomClient.mock.calls.map(
+        ([client]) => (client as unknown as { readonly url: string }).url,
+      )
+    }
+
+    it('opens the other file of a multi-file OME-TIFF at its own address', async () => {
+      await expect(openedUrls(twoFileOmeXml)).resolves.toEqual([
+        `${ZENODO}/stain_0001.ome.tif/content`,
+        `${ZENODO}/stain_0000.ome.tif/content`,
+      ])
+    })
+
+    it('knows a single-file OME-TIFF that names itself', async () => {
+      const ownFileOnly = twoFileOmeXml
+        .replace(/<Channel ID="Channel:1"[^>]*\/>/, '')
+        .replace(/<TiffData FirstC="0".*?<\/TiffData>/, '')
+        .replace('SizeC="2"', 'SizeC="1"')
+        .replace('FirstC="1"', 'FirstC="0"')
+
+      await expect(openedUrls(ownFileOnly)).resolves.toEqual([
+        `${ZENODO}/stain_0001.ome.tif/content`,
+      ])
+    })
+  })
+
   // The OME-XML names the file as written; the URL percent-encodes it
   // (EXP-331).
   it('finds the channel of a multi-file OME-TIFF whose name has a space', async () => {
