@@ -348,18 +348,8 @@ dev tool advisories are closed; see
       advisories (high and above fail it again since 2026-11-28); the dev
       tools' 21 (8 high) had built up unseen before then.
 
-Correctness and robustness:
-
-- [ ] Two optional Atera reads treat any failure as "absent", although a
-      zip's central directory lists every entry, so S3's 403 for missing
-      keys does not apply: the segmentation method (`polygon_sets/1/method`
-      in `ateraDataset.ts`), and the cell details (`cellDetails()`), whose
-      failed read is noted in the activity log but then treated as absent
-      for the session. Catching only zarrita's `NotFoundError` would keep
-      transient failures visible, as it does for Atera's feature types and,
-      since 2026-11-22, for its nucleus polygon grid (#297), the transcript
-      density metadata and a tile's optional arrays (#336), which are read
-      again after any other failure.
+Correctness and robustness: the two optional Atera reads are closed; see
+[Phase 12](phases/12-atera.md#closed-open-items).
 
 Code structure:
 

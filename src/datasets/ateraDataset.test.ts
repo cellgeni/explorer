@@ -173,6 +173,8 @@ function createDataset(
     readonly openImage?: ConstructorParameters<typeof AteraDataset>[0]['openImage']
     // Store reads under this prefix fail as a dropped connection while `on`.
     readonly failing?: { on: boolean; readonly prefix: string }
+    // Keys under this prefix are not in the stores.
+    readonly absent?: string
   } = {},
 ) {
   const stores = new Map<string, Map<string, Uint8Array>>([
@@ -201,6 +203,13 @@ function createDataset(
             key.replace(/^\//, '').startsWith(options.failing.prefix)
           ) {
             throw new TypeError('Failed to fetch')
+          }
+
+          if (
+            options.absent !== undefined &&
+            key.replace(/^\//, '').startsWith(options.absent)
+          ) {
+            return undefined
           }
 
           return entries.get(key.replace(/^\//, ''))
@@ -248,6 +257,50 @@ describe('AteraDataset', () => {
       segmentationMethod: 'Interior stain',
     })
   })
+
+  it('leaves out the cell details a run does not have', async () => {
+    const withoutMethods = createDataset({ absent: 'polygon_sets/1/method' }).dataset
+    const withoutSummary = createDataset({ absent: 'cell_summary' }).dataset
+
+    const methodless = (await withoutMethods.overview())[1]
+    expect(methodless).toMatchObject({ nucleusCount: 2 })
+    expect(methodless).not.toHaveProperty('segmentationMethod')
+    const summaryless = (await withoutSummary.overview())[1]
+    expect(summaryless).toMatchObject({ segmentationMethod: 'Interior stain' })
+    expect(summaryless).not.toHaveProperty('nucleusCount')
+  })
+
+  it('builds the overview without details when cells.zarr.zip does not open', async () => {
+    const { dataset } = createDataset({
+      files: { cells: 'https://data.example.test/elsewhere/cells.zarr.zip' },
+    })
+
+    const overview = await dataset.overview()
+
+    expect(overview[1]).toMatchObject({ cellId: 'aaaaaaab-1', transcriptCount: 5 })
+    expect(overview[1]).not.toHaveProperty('nucleusCount')
+  })
+
+  // A zip lists every entry, so a failed read is not a missing array, and is
+  // made again rather than leaving the details out for the session.
+  it.each(['polygon_sets/1/method', 'cell_summary'])(
+    'fails the overview on a failed read of %s, and reads it again',
+    async (prefix) => {
+      const failing = { on: true, prefix }
+      const { dataset } = createDataset({ failing })
+
+      await expect(dataset.overview()).rejects.toThrow('Failed to fetch')
+
+      failing.on = false
+      await expect(dataset.overview()).resolves.toContainEqual(
+        expect.objectContaining({
+          cellId: 'aaaaaaab-1',
+          nucleusCount: 2,
+          segmentationMethod: 'Interior stain',
+        }),
+      )
+    },
+  )
 
   it('opens only the matrix metadata the viewer reads', async () => {
     const { dataset, requestedKeys } = createDataset()
