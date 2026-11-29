@@ -189,8 +189,8 @@ Optional but supported Xenium files include:
   which save a few requests when opening them. XOA does not write them and
   they are not needed; see [TIFF tile-offset sidecars](./zchunkstore.md)
 
-Not read: `analysis/clustering/*` CSVs, `metrics_summary.csv`, and
-`cells.zarr.zip`.
+`metrics_summary.csv` is optional: the info drawer's Run metrics shows it.
+Not read: `analysis/clustering/*` CSVs and `cells.zarr.zip`.
 
 Expect Range validation for optional workflows too, including
 `transcripts.parquet`, `transcripts.zarr.zip`, `cell_feature_matrix.zarr.zip`,

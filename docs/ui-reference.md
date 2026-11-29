@@ -1810,9 +1810,25 @@ resized to. Windows already open, moved or not, stay where they are.
 | Dataset              | Platform, exact counts (cells, spots or bins; genes), the dataset's own image without custom layers ("4 channels · 15 z planes", "Tissue image", "Loading…", "None"), image size, pixel size in µm/px, address |
 | Slide images         | For an SVS image: the label, the macro (the whole glass slide), and the thumbnail; see [Slide Images](#slide-images)                                                                                           |
 | About                | The manifest's name, description, source, licence and citation, when it has them                                                                                                                               |
+| Run metrics          | For a Xenium run, a Visium HD run, or Visium opened from Space Ranger's outputs: `QC metrics`, the run's `metrics_summary.csv`; see [Run Metrics](#run-metrics)                                                |
 | View options         | The Visium summary and library, and the SpatialData coordinate system, image and scale, on those platforms                                                                                                     |
 | Open another dataset | The open-dataset form, with `Boundary limit` under Advanced                                                                                                                                                    |
 | Diagnostics          | `Diagnose Dataset`, the download, the report, "Data access notes (n)", load issues and the activity log; the layer stack lines in debug mode                                                                   |
+
+### Run Metrics
+
+For a Xenium run, a Visium HD run, or Visium opened from Space Ranger's
+outputs, the info drawer's Run metrics section has a `QC metrics`
+disclosure (`src/features/sections/RunMetrics.tsx`). Opening it reads the
+run's `metrics_summary.csv` once, from the run folder (or a manifest's
+`root`), so a run without one costs no request until then
+(`src/data/runMetrics.ts`). It lists each metric under the name the file
+gives it (XOA writes snake_case, Space Ranger words) and leaves blank values
+out. Plain numbers are grouped and shown to two decimals, or to four
+significant figures below 1; the full value is the tooltip. A 403 or 404
+reads as "This run has no metrics_summary.csv."; other failures show the
+HTTP status. Atera writes `metrics_summary_*.csv` under a name of its own,
+which is not read.
 
 ### Slide Images
 
