@@ -56,7 +56,7 @@ const VISIUM_HD_BOUNDARY_TIMEOUT_MS = 180_000
 // of JS heap locally.
 const VISIUM_HD_TWO_MICROMETER_TIMEOUT_MS = 300_000
 // The right-hand tissue section of the Visium HD reference at one screen
-// pixel per micrometre: about 2,400 16 µm bins in view, under the 50,000-bin
+// pixel per micrometre: about 2,400 16 µm bins in view, under the 100,000-bin
 // boundary limit, with a bin at the centre.
 const VISIUM_HD_TISSUE_VIEW = '5647,-4817.5,0,0'
 const H5AD_LOAD_TIMEOUT_MS = 60_000
@@ -3911,7 +3911,7 @@ test('draws Visium HD cell and nucleus segmentation boundaries around the view @
   await cellsPanel.getByLabel('Nucleus boundaries').check()
   await expect(page).toHaveURL(/&cellBounds=1&nucleusBounds=1/)
 
-  // The view holds about 2,400 bins, under the 50,000 boundary limit, so the
+  // The view holds about 2,400 bins, under the 100,000 boundary limit, so the
   // polygons load; the log counts those kept from each GeoJSON.
   await expectLogEntry(page, /Cell boundaries ready: [1-9][0-9,]* cells in [0-9,]+ ms/, {
     timeout: VISIUM_HD_BOUNDARY_TIMEOUT_MS,

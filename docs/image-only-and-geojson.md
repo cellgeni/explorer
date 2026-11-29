@@ -224,7 +224,7 @@ label value, or for polygons the first of these that the file has:
 ### Drawing
 
 Outlines are read for the view, as cell boundaries are, and drawn only while
-the view holds fewer than the Boundary limit (Settings; 50,000 by default).
+the view holds fewer than the Boundary limit (Settings; 100,000 by default).
 Otherwise the section says to zoom in, and how many outlines are in view.
 
 - **Polygons** are read once, in a worker, into columns (a million 12-vertex

@@ -216,6 +216,8 @@ export function testDatasetInfoModel(
       maxBoundaryCellLimit: 100_000,
       boundaryLimitDisabled: false,
       onBoundaryCellLimitChange: vi.fn(),
+      simplifyOutlines: true,
+      onSimplifyOutlinesChange: vi.fn(),
       isLoading: false,
       onSubmit: vi.fn((event: { preventDefault: () => void }) => {
         event.preventDefault()

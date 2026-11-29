@@ -8,6 +8,7 @@ import { useShareableUrlHash } from './useShareableUrlHash'
 
 function ShareableUrlHashProbe({
   boundaryCellLimit = 2500,
+  simplifyOutlines = true,
   collectionUrl,
   datasetUrl = 'https://example.test/output',
   geneSets,
@@ -20,6 +21,7 @@ function ShareableUrlHashProbe({
   onShareUrl,
 }: {
   readonly boundaryCellLimit?: number
+  readonly simplifyOutlines?: boolean
   readonly collectionUrl?: string
   readonly datasetUrl?: string
   readonly geneSets?: string
@@ -55,6 +57,7 @@ function ShareableUrlHashProbe({
     layers: {
       boundaryCellLimit,
       deviceBoundaryCellLimit: 50_000,
+      simplifyOutlines,
       cellBoundaryOpacity: 0.35,
       cellFillOpacity: 0.7,
       cellPointScale: 1,
@@ -302,6 +305,22 @@ describe('useShareableUrlHash', () => {
     })
 
     expect(window.location.hash).toContain('boundaryLimit=2500')
+  })
+
+  it('writes Simplify outlines only when it is off', () => {
+    const { rerender } = render(<ShareableUrlHashProbe />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).not.toContain('simplifyOutlines=')
+
+    rerender(<ShareableUrlHashProbe simplifyOutlines={false} />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).toContain('simplifyOutlines=0')
   })
 
   it('keeps the link in the address while its dataset opens', () => {

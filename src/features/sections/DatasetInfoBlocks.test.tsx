@@ -10,10 +10,12 @@ import {
   AteraImageSelect,
   DatasetViewOptions,
   OpenDatasetForm,
+  SimplifyOutlinesSwitch,
   VisiumHdBinControls,
   VisiumOffTissueToggle,
   VisiumTissueImageSelect,
 } from './DatasetInfoBlocks'
+import { SIMPLIFY_OUTLINES_HELP } from '../shell/helpText'
 
 const VISIUM_VIEW_OPTIONS = testDatasetInfoModel({
   viewOptions: {
@@ -253,6 +255,36 @@ describe('Boundary limit', () => {
     fireEvent.blur(input)
 
     expect(open.onBoundaryCellLimitChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('Simplify outlines', () => {
+  it('turns large outline sets simplification off and on beside the Boundary limit', () => {
+    const { open } = testDatasetInfoModel()
+    const { rerender } = render(<OpenDatasetForm open={open} />)
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: 'Simplify outlines',
+    })
+
+    expect(checkbox.checked).toBe(true)
+    fireEvent.click(checkbox)
+    expect(open.onSimplifyOutlinesChange).toHaveBeenCalledWith(false)
+
+    rerender(<OpenDatasetForm open={{ ...open, simplifyOutlines: false }} />)
+    expect(checkbox.checked).toBe(false)
+    expect(
+      screen.getByRole('button', { name: 'About Simplify outlines' }),
+    ).toHaveAccessibleDescription(SIMPLIFY_OUTLINES_HELP)
+  })
+
+  it('has a switch for Settings', () => {
+    const { open } = testDatasetInfoModel()
+    render(<SimplifyOutlinesSwitch open={open} />)
+    const control = screen.getByRole('switch', { name: 'Simplify outlines' })
+
+    expect(control).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(control)
+    expect(open.onSimplifyOutlinesChange).toHaveBeenCalledWith(false)
   })
 })
 

@@ -6,10 +6,10 @@ import {
   DownloadIcon,
   ErrorSummary,
 } from '../../components/AppStatusPanels'
-import { CogIcon, Disclosure, InfoTip, Select } from '../../components/ui'
+import { CogIcon, Disclosure, InfoTip, Select, Switch } from '../../components/ui'
 import { classNames } from '../../components/ui/classNames'
 import { useKeepFocus } from '../../components/ui/useKeepFocus'
-import { BOUNDARY_LIMIT_HELP } from '../shell/helpText'
+import { BOUNDARY_LIMIT_HELP, SIMPLIFY_OUTLINES_HELP } from '../shell/helpText'
 import { isH5Url } from '../store-structure/h5StructureModel'
 import { isParquetUrl } from '../store-structure/parquetStructureModel'
 import { isZarrStoreUrl } from '../store-structure/storeStructureModel'
@@ -50,6 +50,7 @@ export function OpenDatasetForm({
   const datasetInputId = useId()
   const morphologyInputId = useId()
   const boundaryLimitInputId = useId()
+  const simplifyOutlinesInputId = useId()
   const datasetInputRef = useRef<HTMLInputElement>(null)
   // Load Dataset turns itself off while the dataset loads; focus goes to the
   // address.
@@ -61,6 +62,22 @@ export function OpenDatasetForm({
         <InfoTip title="Boundary limit">{BOUNDARY_LIMIT_HELP}</InfoTip>
       </div>
       <BoundaryLimitInput id={boundaryLimitInputId} open={open} />
+      <div className="ui-label-row">
+        <label className="dataset-toggle" htmlFor={simplifyOutlinesInputId}>
+          <input
+            id={simplifyOutlinesInputId}
+            name="simplifyOutlines"
+            type="checkbox"
+            checked={open.simplifyOutlines}
+            title="Draw large outline sets with fewer vertices while zoomed out"
+            onChange={(event) => {
+              open.onSimplifyOutlinesChange(event.currentTarget.checked)
+            }}
+          />
+          <span>Simplify outlines</span>
+        </label>
+        <InfoTip title="Simplify outlines">{SIMPLIFY_OUTLINES_HELP}</InfoTip>
+      </div>
     </>
   )
 
@@ -256,6 +273,18 @@ function BoundaryLimitInput({
           setDraft(null)
         }
       }}
+    />
+  )
+}
+
+// Simplify outlines, for Settings beside the boundary limit.
+export function SimplifyOutlinesSwitch({ open }: { readonly open: OpenDatasetModel }) {
+  return (
+    <Switch
+      title={SIMPLIFY_OUTLINES_HELP}
+      label="Simplify outlines"
+      checked={open.simplifyOutlines}
+      onChange={open.onSimplifyOutlinesChange}
     />
   )
 }

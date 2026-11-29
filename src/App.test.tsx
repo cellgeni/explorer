@@ -182,8 +182,11 @@ describe('App', () => {
     const boundaryLimitInput = within(drawer).getByRole('spinbutton', {
       name: 'Boundary limit',
     })
-    expect(boundaryLimitInput).toHaveValue(50_000)
-    expect(boundaryLimitInput).toHaveAttribute('max', '100000')
+    expect(boundaryLimitInput).toHaveValue(100_000)
+    expect(boundaryLimitInput).toHaveAttribute('max', '250000')
+    expect(
+      within(drawer).getByRole('checkbox', { name: 'Simplify outlines' }),
+    ).toBeChecked()
     // The deck.gl layer and budget lines appear only with ?debug=1.
     expect(within(drawer).queryByText(/deck\.gl/)).not.toBeInTheDocument()
     expect(within(drawer).queryByText(/^Budget/)).not.toBeInTheDocument()

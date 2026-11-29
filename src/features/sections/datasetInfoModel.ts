@@ -240,6 +240,9 @@ export interface OpenDatasetModel {
   readonly maxBoundaryCellLimit: number
   readonly boundaryLimitDisabled: boolean
   readonly onBoundaryCellLimitChange: (limit: number) => void
+  // Large outline sets drawn simplified when zoomed out (outlineDetail.ts).
+  readonly simplifyOutlines: boolean
+  readonly onSimplifyOutlinesChange: (enabled: boolean) => void
   readonly isLoading: boolean
   readonly onSubmit: FormEventHandler<HTMLFormElement>
   // Opens the structure drawer on a Zarr store's or a Parquet file's address.
@@ -341,6 +344,7 @@ export interface DatasetInfoModelInput {
   readonly isVisiumHdDataset: boolean
   readonly performanceBudget: PerformanceBudget
   readonly setBoundaryCellLimit: Dispatch<SetStateAction<number>>
+  readonly setSimplifyOutlines: Dispatch<SetStateAction<boolean>>
   readonly setDatasetUrl: (url: string) => void
   readonly setDatasetReader: (reader: DatasetReader | null) => void
   readonly setDebugLog: Dispatch<SetStateAction<readonly DebugLogEntry[]>>
@@ -349,6 +353,7 @@ export interface DatasetInfoModelInput {
   // later (useShareableUrlHash).
   readonly shareUrl: () => string
   readonly shouldLoadMorphology: boolean
+  readonly simplifyOutlines: boolean
   readonly spatialDataControlState: SpatialDataControlState
   readonly visiumControlState: VisiumControlState
   readonly visiumHdControlState: VisiumHdControlState
@@ -385,12 +390,14 @@ export function useDatasetInfoModel({
   isVisiumHdDataset,
   performanceBudget,
   setBoundaryCellLimit,
+  setSimplifyOutlines,
   setDatasetUrl,
   setDatasetReader,
   setDebugLog,
   setShouldLoadMorphology,
   shareUrl,
   shouldLoadMorphology,
+  simplifyOutlines,
   spatialDataControlState,
   visiumControlState,
   visiumHdControlState,
@@ -438,6 +445,13 @@ export function useDatasetInfoModel({
         setBoundaryCellLimit(nextLimit)
         appendDebugEvent(`Boundary limit: ${nextLimit.toLocaleString()}`, {
           coalesceKey: 'boundary-limit',
+        })
+      },
+      simplifyOutlines,
+      onSimplifyOutlinesChange: (enabled) => {
+        setSimplifyOutlines(enabled)
+        appendDebugEvent(enabled ? 'Simplify outlines on' : 'Simplify outlines off', {
+          coalesceKey: 'simplify-outlines',
         })
       },
       isLoading,

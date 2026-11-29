@@ -33,6 +33,7 @@ import { ViewerMinimap } from './ViewerMinimap'
 import { ViewerAxes } from './ViewerAxes'
 import { viewerAxesModel } from './viewerAxesModel'
 import { cloneLayers, useDeckDeviceLoss } from './useDeckDeviceLoss'
+import { outlineGeometryForPixels, useOutlineDetail } from './useOutlineDetail'
 import {
   minimapDrawsImage,
   minimapIndexPoints,
@@ -310,6 +311,7 @@ export function ViewerCore({
   cellPointScale = 1,
   pointSizeFullViewScale = 1,
   trueSizePoints = false,
+  simplifyOutlines = true,
   cellPointPickable = true,
   transcriptOpacity = 1,
   transcriptPointSize = 2,
@@ -441,6 +443,7 @@ export function ViewerCore({
       cellPointScale={cellPointScale}
       pointSizeFullViewScale={pointSizeFullViewScale}
       trueSizePoints={trueSizePoints}
+      simplifyOutlines={simplifyOutlines}
       cellPointPickable={cellPointPickable}
       transcriptOpacity={transcriptOpacity}
       transcriptPointSize={transcriptPointSize}
@@ -543,6 +546,7 @@ interface ViewerSurfaceProps {
   readonly cellPointScale: number
   readonly pointSizeFullViewScale: number
   readonly trueSizePoints: boolean
+  readonly simplifyOutlines: boolean
   readonly cellPointPickable: boolean
   readonly transcriptOpacity: number
   readonly transcriptPointSize: number
@@ -645,6 +649,7 @@ function ViewerSurface({
   cellPointScale,
   pointSizeFullViewScale,
   trueSizePoints,
+  simplifyOutlines,
   cellPointPickable,
   transcriptOpacity,
   transcriptPointSize,
@@ -1144,14 +1149,32 @@ function ViewerSurface({
     pythonLayers.colors !== null
   // Built when the outlines change; an expression batch, a colour mode or the
   // fill turning on or off only colours it (O4).
-  const boundaryLayerGeometry = useMemo(
+  const readBoundaryGeometry = useMemo(
     () => createCellBoundaryLayerGeometry(boundaries),
     [boundaries],
   )
+  const readNucleusGeometry = useMemo(
+    () => createCellBoundaryLayerGeometry(nucleusBoundaries),
+    [nucleusBoundaries],
+  )
+  // Large sets as drawn: simplified to the screen when zoomed out. Their
+  // colours and picks are keyed by the outlines' IDs, which every level of a
+  // set shares, so a new level colours nothing again.
+  const boundaryLayerGeometry = useOutlineDetail(
+    readBoundaryGeometry,
+    viewState.zoom,
+    simplifyOutlines,
+  )
+  const nucleusLayerGeometry = useOutlineDetail(
+    readNucleusGeometry,
+    viewState.zoom,
+    simplifyOutlines,
+  )
+  const boundaryCellIds = boundaryLayerGeometry.boundaryCellIds
   const cellPointFilter = useMemo(() => {
     const outlinedCellIndices: number[] = []
 
-    for (const cellId of boundaryLayerGeometry.boundaryCellIds) {
+    for (const cellId of boundaryCellIds) {
       const index = cellIndexById.get(cellId)
 
       if (index !== undefined) {
@@ -1163,7 +1186,7 @@ function ViewerSurface({
       cellPointFilterValues(cellPointRankValues, outlinedCellIndices),
       pythonLayers,
     )
-  }, [boundaryLayerGeometry, cellIndexById, cellPointRankValues, pythonLayers])
+  }, [boundaryCellIds, cellIndexById, cellPointRankValues, pythonLayers])
   // Python's colour layers colour every cell, so expression draws over none;
   // cells show() hides lose their expression points too.
   const geneExpressionOverlayElements = useMemo(() => {
@@ -1198,38 +1221,41 @@ function ViewerSurface({
   // expression whether the outlines fill or not.
   const boundaryLayerStyle = useMemo(
     () =>
-      createCellBoundaryLayerStyle(boundaryLayerGeometry, {
-        ...(cellBoundaryFillEnabled
-          ? {
-              cellColor: (cellId: string) => {
-                const cell = cellById.get(cellId)
+      createCellBoundaryLayerStyle(
+        { boundaryCellIds },
+        {
+          ...(cellBoundaryFillEnabled
+            ? {
+                cellColor: (cellId: string) => {
+                  const cell = cellById.get(cellId)
 
-                return cell === undefined ? undefined : cellPointStyler.fillColor(cell)
-              },
-            }
-          : {}),
-        expressionByElementId: geneExpressionPointStyleIndex.expressionByElementId,
-        // Python's layers win over both, and hide outlines with their cells.
-        ...(pythonLayers.colors === null && pythonLayers.hidden === null
-          ? {}
-          : {
-              cellOverride: (cellId: string) => {
-                const index = cellIndexById.get(cellId)
-                if (index === undefined) return undefined
-                if (pythonCellHidden(pythonLayers, index)) return 'hidden'
-                if (pythonLayers.colors === null) return undefined
-                const offset = index * 4
-                return [
-                  cellPointColors[offset] ?? 0,
-                  cellPointColors[offset + 1] ?? 0,
-                  cellPointColors[offset + 2] ?? 0,
-                  cellPointColors[offset + 3] ?? 0,
-                ]
-              },
-            }),
-      }),
+                  return cell === undefined ? undefined : cellPointStyler.fillColor(cell)
+                },
+              }
+            : {}),
+          expressionByElementId: geneExpressionPointStyleIndex.expressionByElementId,
+          // Python's layers win over both, and hide outlines with their cells.
+          ...(pythonLayers.colors === null && pythonLayers.hidden === null
+            ? {}
+            : {
+                cellOverride: (cellId: string) => {
+                  const index = cellIndexById.get(cellId)
+                  if (index === undefined) return undefined
+                  if (pythonCellHidden(pythonLayers, index)) return 'hidden'
+                  if (pythonLayers.colors === null) return undefined
+                  const offset = index * 4
+                  return [
+                    cellPointColors[offset] ?? 0,
+                    cellPointColors[offset + 1] ?? 0,
+                    cellPointColors[offset + 2] ?? 0,
+                    cellPointColors[offset + 3] ?? 0,
+                  ]
+                },
+              }),
+        },
+      ),
     [
-      boundaryLayerGeometry,
+      boundaryCellIds,
       cellBoundaryFillEnabled,
       cellById,
       cellIndexById,
@@ -1248,6 +1274,7 @@ function ViewerSurface({
       cellBoundaryFillEnabled,
       cellBoundaryPickable: cellBoundaryHoverEnabled,
       nucleusBoundaries,
+      nucleusBoundaryGeometry: nucleusLayerGeometry,
       gridCells: gridCellPacking,
       cellBoundaryGeometry: boundaryLayerGeometry,
       cellBoundaryStyle: boundaryLayerStyle,
@@ -1276,6 +1303,7 @@ function ViewerSurface({
       boundaryLayerGeometry,
       boundaryLayerStyle,
       nucleusBoundaries,
+      nucleusLayerGeometry,
       cellPointPacking,
       gridCellPacking,
       geneExpressionActive,
@@ -1632,11 +1660,25 @@ function ViewerSurface({
           opacity: imageOpacity,
         },
         layers: hasSpatialData
-          ? () =>
+          ? (scale) =>
               createOverviewLayers(
                 cells,
                 boundaries,
-                screenshotLayerOptions(overviewLayerOptions),
+                screenshotLayerOptions({
+                  ...overviewLayerOptions,
+                  cellBoundaryGeometry: outlineGeometryForPixels(
+                    readBoundaryGeometry,
+                    boundaryLayerGeometry,
+                    viewState.zoom,
+                    scale,
+                  ),
+                  nucleusBoundaryGeometry: outlineGeometryForPixels(
+                    readNucleusGeometry,
+                    nucleusLayerGeometry,
+                    viewState.zoom,
+                    scale,
+                  ),
+                }),
               )
           : null,
         overlays: {

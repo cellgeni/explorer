@@ -441,6 +441,9 @@ export function useAppDomainState({
       initialShareableState.boundaryCellLimit ?? performanceBudget.boundaryCellLimit,
     ),
   )
+  const [simplifyOutlines, setSimplifyOutlines] = useState(
+    initialShareableState.simplifyOutlines ?? true,
+  )
   const [imageLayerOpacity, setImageLayerOpacity] = useState(() =>
     normalizeLayerOpacity(
       initialShareableState.imageOpacity ?? DEFAULT_SHAREABLE_STATE.imageOpacity,
@@ -674,7 +677,9 @@ export function useAppDomainState({
       measurementResetKey,
       measurementUnit,
       observationColorMode,
+      simplifyOutlines,
       setBoundaryCellLimit,
+      setSimplifyOutlines,
       setCellBoundaryOpacity,
       setCellFillOpacity,
       setCellPointScale,

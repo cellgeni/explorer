@@ -86,8 +86,9 @@ export interface PanelScreenshotInput {
     // The canvas's opacity (a flat image's); 1 without one.
     readonly opacity?: number
   } | null
-  // New layers, as the panel draws them; null without cells to draw.
-  readonly layers: (() => LayersList) | null
+  // New layers, as the panel draws them, for pixels `scale` times a CSS
+  // pixel's density; null without cells to draw.
+  readonly layers: ((scale: number) => LayersList) | null
   readonly units: ScreenshotUnits | null
   readonly loading: boolean
   readonly maxConcurrentTileRequests: number

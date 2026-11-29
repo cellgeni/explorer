@@ -309,7 +309,7 @@ micrometres while the cells are in image pixels:
   suggesting the other units.
 
 - **Drawing.** `Cell boundaries` starts on, and outlines load for the view as
-  for Xenium: once fewer than the Boundary limit's cells (50,000 by default)
+  for Xenium: once fewer than the Boundary limit's cells (100,000 by default)
   are in view. A [panel](#side-by-side) beside the main view draws them too
   when its boundaries button is on. A mask is read from the finest pyramid level whose pixels in
   view fit 16 million, and traced in the decode workers. A

@@ -1641,6 +1641,60 @@ describe('ViewerCore', () => {
     expect(onCellBoundaryClick).toHaveBeenCalledWith(boundary)
   })
 
+  describe('outline detail', () => {
+    // 10,001 outlines of 24 corners, closed, 10 µm apart: just over the
+    // 250,000 vertices from which a set is drawn simplified.
+    const manyOutlines: readonly CellBoundaryDatum[] = Array.from(
+      { length: 10_001 },
+      (_, index) => ({
+        id: `cell-${index.toString()}`,
+        polygon: Array.from({ length: 25 }, (_, corner): [number, number, number] => {
+          const angle = ((corner % 24) / 24) * Math.PI * 2
+          return [
+            (index % 100) * 10 + 4 * Math.cos(angle),
+            -Math.floor(index / 100) * 10 + 4 * Math.sin(angle),
+            0,
+          ]
+        }),
+        fillColor: [0, 0, 0, 0],
+        lineColor: [255, 255, 255, 255],
+      }),
+    )
+    const drawnVertices = () => {
+      const paths = deckGlMock.layers.find(
+        (layer) =>
+          (layer as { readonly id?: string } | null)?.id === 'cell-boundary-paths',
+      ) as { readonly props: { readonly data: { readonly startIndices: Uint32Array } } }
+      const { startIndices } = paths.props.data
+      return startIndices[startIndices.length - 1]
+    }
+
+    it('draws a large set simplified while zoomed out, and every vertex with Simplify outlines off', async () => {
+      const view = { target: [500, -500, 0], zoom: -1 } as const
+      const { rerender } = render(
+        <ViewerCore boundaries={manyOutlines} initialViewStateOverride={view} />,
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('deck-layer-cell-boundary-paths')).toHaveAttribute(
+          'data-count',
+          '10001',
+        )
+      })
+      expect(drawnVertices()).toBeLessThan(10_001 * 10)
+
+      rerender(
+        <ViewerCore
+          boundaries={manyOutlines}
+          initialViewStateOverride={view}
+          simplifyOutlines={false}
+        />,
+      )
+
+      expect(drawnVertices()).toBe(10_001 * 25)
+    })
+  })
+
   describe('nuclei', () => {
     const square = (min: number, size: number): CellBoundaryDatum['polygon'] => [
       [min, -min, 0],
@@ -3327,7 +3381,7 @@ describe('ViewerCore', () => {
       expect.objectContaining({ saved: false, color: null }),
     ])
 
-    const layers = (snapshot?.layers?.() ?? []).flat() as {
+    const layers = (snapshot?.layers?.(1) ?? []).flat() as {
       readonly id: string
       readonly props: { readonly pickable?: boolean; readonly filterRange?: unknown }
     }[]

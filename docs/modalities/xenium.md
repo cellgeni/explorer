@@ -106,8 +106,10 @@ default), then:
 
 `shouldLoadBoundaryPolygons` (`src/rendering/boundaryViewport.ts`) loads
 polygons when zoom ≥ −0.25 or the visible overview cell count is below
-`Boundary limit` (1–100,000; default 2,500 on compact devices, 50,000
-otherwise). A request covers the view plus up to a quarter of its width and
+`Boundary limit` (1–250,000; default 2,500 on compact devices, 100,000
+otherwise; 50,000 before outlines were simplified for the zoom). Sets of
+250,000 vertices or more (about 10,000 cells) are drawn simplified while
+zoomed out ([Rendering](../architecture.md#6-rendering)). A request covers the view plus up to a quarter of its width and
 height on each side, less when the padded box would hold more cells than the
 limit (`paddedBoundaryBbox`). `boundaryRequestCovers` reads nothing while the
 view stays inside that box and is not zoomed in by a level or more, and reads
