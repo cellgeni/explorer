@@ -12,10 +12,19 @@ const KEY_HINTS = [
   'Home resets',
 ]
 
-export function VolumeViewerHint({ keysId }: { readonly keysId: string }) {
+// `pointerHints` adds what else a press does in that view.
+export function VolumeViewerHint({
+  keysId,
+  pointerHints = [],
+}: {
+  readonly keysId: string
+  readonly pointerHints?: readonly string[]
+}) {
   return (
     <p className="volume-viewer-hint">
-      <span className="volume-viewer-hint-pointer">{phrases(POINTER_HINTS)}</span>
+      <span className="volume-viewer-hint-pointer">
+        {phrases([...POINTER_HINTS, ...pointerHints])}
+      </span>
       <span id={keysId} className="volume-viewer-hint-keys">
         {phrases(KEY_HINTS)}
       </span>

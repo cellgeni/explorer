@@ -435,6 +435,15 @@ describe('shareableState', () => {
       '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&sectionView=3d&dataset=https%3A%2F%2Fexample.test%2Fs1.zarr',
     )
     expect(parseShareableState(hash).sectionView).toBe('3d')
+
+    const view = {
+      sectionCamera: '1.5,-2,0,-3.25,30,-45',
+      sectionDepth: '4',
+      sectionRange: '10,20',
+    }
+    expect(
+      parseShareableState(formatShareableState({ sectionView: '3d', ...view })),
+    ).toMatchObject(view)
   })
 
   it('round-trips the MERSCOPE stain and plane', () => {
