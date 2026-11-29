@@ -32,16 +32,37 @@ export interface ReadVisiumHdFilteredMatrixBarcodesOptions {
 const VISIUM_HD_SQUARE_BARCODE_PATTERN =
   /^(?:s|square)_(?<size>\d{3})um_(?<row>\d+)_(?<col>\d+)(?:-\d+)?$/u
 
-// Read as it downloads, one line at a time, into columns: the reference 2 µm
-// file is 20 MB gzipped and 75 MB of text. A budget overrun stops the
-// download.
-export async function readVisiumHdFilteredMatrixBarcodes(
+export function readVisiumHdFilteredMatrixBarcodes(
   baseUrl: string,
   bin: VisiumHdBinDescriptor,
   options: ReadVisiumHdFilteredMatrixBarcodesOptions = {},
 ): Promise<VisiumHdSquareBarcodeColumns> {
+  return readVisiumHdFilteredMatrixBarcodesAt(
+    visiumHdFilteredMatrixBarcodesUrl(baseUrl, bin),
+    bin.binSizeMicrometers,
+    options,
+  )
+}
+
+// Resolved where detection registered the dataset's manifest, so a relative
+// path follows the manifest's root. A worker has no manifests, so it is sent
+// this URL rather than the dataset's.
+export function visiumHdFilteredMatrixBarcodesUrl(
+  baseUrl: string,
+  bin: VisiumHdBinDescriptor,
+): string {
+  return datasetFileUrl(baseUrl, visiumHdFilteredBarcodesPath(bin.outputPath))
+}
+
+// Read as it downloads, one line at a time, into columns: the reference 2 µm
+// file is 20 MB gzipped and 75 MB of text. A budget overrun stops the
+// download.
+export async function readVisiumHdFilteredMatrixBarcodesAt(
+  url: string,
+  binSizeMicrometers: VisiumHdBinSizeMicrometers,
+  options: ReadVisiumHdFilteredMatrixBarcodesOptions = {},
+): Promise<VisiumHdSquareBarcodeColumns> {
   const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
-  const url = datasetFileUrl(baseUrl, visiumHdFilteredBarcodesPath(bin.outputPath))
   const response =
     options.signal === undefined
       ? await fetcher(url)
@@ -52,7 +73,7 @@ export async function readVisiumHdFilteredMatrixBarcodes(
   }
 
   const columns = new SquareBarcodeColumnsBuilder(
-    bin.binSizeMicrometers,
+    binSizeMicrometers,
     options.maxBarcodeCount,
   )
   await forEachMaybeGzipLine(response, (line, lineIndex) => {
