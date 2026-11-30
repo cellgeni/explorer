@@ -9,10 +9,12 @@ import { initialViewerState, useViewerStore } from '../../store/viewerStore'
 import {
   appTestDependencies,
   createSpatialDatasetLoaderMock,
+  deferredPromise,
   openControls,
   pendingPromise,
   type AppTestDependencyProps,
 } from '../../test/appTestHarness'
+import { DatasetIsCollectionError } from '../../datasets/datasetManifest'
 import type {
   SpatialDatasetDetector,
   SpatialDatasetLoader,
@@ -1729,6 +1731,374 @@ describe('App with a dataset collection', () => {
       'The collection could not be opened. collection.json: the file answered HTTP 404.',
     )
     expect(screen.getByRole('heading', { name: 'Open a dataset' })).toBeInTheDocument()
+  })
+})
+
+describe('App opening a collection in place', () => {
+  const OTHER_URL = 'https://example.test/other/collection.json'
+  const FIRST = 'https://example.test/other/first.h5ad'
+  const OTHER = parseDatasetCollection(
+    {
+      version: 1,
+      name: 'Other study',
+      datasets: [
+        { dataset: 'first.h5ad', name: 'First' },
+        { dataset: 'second.h5ad', name: 'Second' },
+      ],
+    },
+    OTHER_URL,
+  )
+  const SECTION_1 = 'https://example.test/cord/s1.h5ad'
+  const SECTION_2 = 'https://example.test/cord/s2.h5ad'
+  const REGISTERED = parseDatasetCollection(
+    {
+      version: 1,
+      datasets: [
+        { dataset: 's1.h5ad', name: 'Section 1', coordinateSystem: 'cord' },
+        { dataset: 's2.h5ad', name: 'Section 2', coordinateSystem: 'cord' },
+      ],
+    },
+    'https://example.test/cord/collection.json',
+  )
+  const STACKED = parseDatasetCollection(
+    {
+      version: 1,
+      datasets: [
+        { dataset: 's1.h5ad', name: 'Slice 1', coordinateSystem: 'cord', z: 0 },
+        { dataset: 's2.h5ad', name: 'Slice 2', coordinateSystem: 'cord', z: 10 },
+      ],
+    },
+    'https://example.test/stack/collection.json',
+  )
+  const EXAMPLES = async () => [
+    { id: 'other', name: 'Other study', collectionUrl: OTHER_URL },
+    { id: 'cord', name: 'Cord sections', collectionUrl: REGISTERED.url },
+    { id: 'stack', name: 'Stacked slices', collectionUrl: STACKED.url },
+  ]
+  const collections = new Map([
+    [COLLECTION_URL, COLLECTION],
+    [OTHER_URL, OTHER],
+    [REGISTERED.url, REGISTERED],
+    [STACKED.url, STACKED],
+  ])
+  // Reads a test holds until it lets them go.
+  const gates = new Map<string, ReturnType<typeof deferredPromise<void>>>()
+  const loadCollection = vi.fn(async (url: string) => {
+    await gates.get(url)?.promise
+    const collection = collections.get(url)
+    if (collection === undefined) throw new Error(`${url}: the file answered HTTP 404.`)
+    return collection
+  })
+
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    window.history.replaceState(null, '', '/')
+    useViewerStore.setState(initialViewerState)
+    loadCollection.mockClear()
+    gates.clear()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { headers: { 'content-length': '1000' } })),
+    )
+  })
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    vi.unstubAllGlobals()
+    clearCollectionDatasets()
+    deckView.linked = undefined
+    deckView.linkedLayerIds = undefined
+  })
+
+  function holdRead(url: string) {
+    const gate = deferredPromise<void>()
+    gates.set(url, gate)
+    return gate
+  }
+
+  async function addressAfterWrite() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+    return new URLSearchParams(window.location.hash.slice(1))
+  }
+
+  // The dataset name in the top bar opens the menu with the examples.
+  function openFromMenu(name: string) {
+    fireEvent.click(screen.getByTitle('Open dataset'))
+    const menu = screen.getByRole('dialog', { name: 'Open dataset' })
+    return within(menu).findByRole('link', { name })
+  }
+
+  it('opens an example collection from the start screen without reloading', async () => {
+    const entries = window.history.length
+
+    render(
+      <TestApp
+        loadExamplesIndex={EXAMPLES}
+        loadCollection={loadCollection}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Other study' }))
+
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(loadCollection).toHaveBeenCalledExactlyOnceWith(OTHER_URL, expect.anything())
+    expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
+    expect(
+      screen.queryByRole('heading', { name: 'Open a dataset' }),
+    ).not.toBeInTheDocument()
+
+    // Its link is a new history entry, so Back returns to the start screen.
+    const address = await addressAfterWrite()
+    expect(address.get('collection')).toBe(OTHER_URL)
+    expect(address.get('dataset')).toBe(FIRST)
+    expect(window.history.length).toBe(entries + 1)
+  })
+
+  it('says why the collection cannot be read, and keeps the start screen', async () => {
+    render(
+      <TestApp
+        loadExamplesIndex={async () => [
+          {
+            id: 'gone',
+            name: 'Gone study',
+            collectionUrl: 'https://example.test/gone.json',
+          },
+        ]}
+        loadCollection={loadCollection}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Gone study' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The collection could not be opened. https://example.test/gone.json: the file answered HTTP 404.',
+    )
+    expect(screen.getByRole('heading', { name: 'Open a dataset' })).toBeInTheDocument()
+  })
+
+  it('replaces the open collection with what it set up, holding the address meanwhile', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(REGISTERED.url)}&collectionView=grid&dataset=${encodeURIComponent(SECTION_1)}&compare=${encodeURIComponent(SECTION_2)}`,
+    )
+    const entries = window.history.length
+
+    render(
+      <TestApp
+        loadExamplesIndex={EXAMPLES}
+        loadCollection={loadCollection}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+      />,
+    )
+
+    // Section 2 is shown beside Section 1, the bar's previews in a grid.
+    expect(await screen.findByRole('region', { name: 'Section 2' })).toBeInTheDocument()
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    await waitFor(() => {
+      expect(within(bar).getByRole('button', { name: 'Section 1' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      )
+    })
+
+    const gate = holdRead(OTHER_URL)
+    fireEvent.click(await openFromMenu('Other study'))
+
+    // While it is read: the new collection's link alone, as a new entry, not
+    // the open dataset's view under it.
+    expect(await within(bar).findByText('Reading the collection…')).toBeInTheDocument()
+    const reading = await addressAfterWrite()
+    expect(reading.get('collection')).toBe(OTHER_URL)
+    expect(reading.get('dataset')).toBeNull()
+    expect(reading.get('collectionView')).toBeNull()
+    expect(reading.getAll('compare')).toEqual([])
+    expect(window.history.length).toBe(entries + 1)
+
+    await act(async () => {
+      gate.resolve()
+    })
+
+    // It replaces the old one in the bar, and opens its first dataset.
+    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(within(bar).queryByRole('button', { name: 'Section 1' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Section 2' })).not.toBeInTheDocument()
+    expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
+
+    const address = await addressAfterWrite()
+    expect(address.get('collection')).toBe(OTHER_URL)
+    expect(address.get('dataset')).toBe(FIRST)
+    expect(address.getAll('compare')).toEqual([])
+    expect(address.get('collectionView')).toBeNull()
+    expect(window.history.length).toBe(entries + 1)
+  })
+
+  it('starts without the sections beside when the same collection is opened again', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(REGISTERED.url)}&dataset=${encodeURIComponent(SECTION_1)}&compare=${encodeURIComponent(SECTION_2)}`,
+    )
+
+    render(
+      <TestApp
+        loadExamplesIndex={EXAMPLES}
+        loadCollection={loadCollection}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+      />,
+    )
+
+    expect(await screen.findByRole('region', { name: 'Section 2' })).toBeInTheDocument()
+    fireEvent.click(await openFromMenu('Cord sections'))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Section 2' })).not.toBeInTheDocument()
+    })
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(await within(bar).findByRole('button', { name: 'Section 1' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect((await addressAfterWrite()).getAll('compare')).toEqual([])
+  })
+
+  it('closes the 3D stack when the same collection is opened again', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(STACKED.url)}&dataset=${encodeURIComponent('https://example.test/stack/s1.h5ad')}&sectionView=3d`,
+    )
+
+    render(
+      <TestApp
+        loadExamplesIndex={EXAMPLES}
+        loadCollection={loadCollection}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+      />,
+    )
+
+    expect(
+      await screen.findByRole('region', { name: '3D section stack' }),
+    ).toBeInTheDocument()
+    fireEvent.click(await openFromMenu('Stacked slices'))
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('region', { name: '3D section stack' }),
+      ).not.toBeInTheDocument()
+    })
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(
+      await within(bar).findByRole('button', { name: 'Stack in 3D' }),
+    ).toHaveAttribute('aria-pressed', 'false')
+    expect((await addressAfterWrite()).has('sectionView')).toBe(false)
+  })
+
+  it('drops the dataset the collection before it was loading, which then arrives', async () => {
+    window.history.replaceState(null, '', `/?collection=${COLLECTION_URL}`)
+    // The first dataset of the collection open arrives late.
+    const arrival = deferredPromise<void>()
+    const late = {
+      ...h5adDataset(),
+      overview: vi.fn(async () => {
+        await arrival.promise
+        return h5adDataset().overview()
+      }),
+    }
+    const getSpatialDataset = vi.fn(async (url: string) =>
+      url === SHAM_A ? late : h5adDataset(),
+    )
+
+    render(
+      <TestApp
+        loadExamplesIndex={EXAMPLES}
+        loadCollection={loadCollection}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={getSpatialDataset as never}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(late.overview).toHaveBeenCalled()
+    })
+    const gate = holdRead(OTHER_URL)
+    fireEvent.click(await openFromMenu('Other study'))
+    // It arrives while the new collection is read.
+    await act(async () => {
+      arrival.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    await act(async () => {
+      gate.resolve()
+    })
+
+    // The new collection opens, as the dataset that arrived was not the
+    // user's to keep.
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
+  })
+
+  it('opens a collection that Load Dataset names over the dataset open, not the link’s dataset again', async () => {
+    window.history.replaceState(null, '', `/?dataset=${encodeURIComponent(SHAM_A)}`)
+    const entries = window.history.length
+    const detect = vi.fn<SpatialDatasetDetector>(async (baseUrl, options) => {
+      if (baseUrl === OTHER_URL) throw new DatasetIsCollectionError(OTHER_URL)
+      return detectSpatialDataset(baseUrl, options)
+    })
+
+    render(
+      <TestApp
+        loadCollection={loadCollection}
+        detectSpatialDataset={detect}
+        getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(useViewerStore.getState().datasetUrl).toBe(SHAM_A)
+    })
+    await waitFor(() => {
+      expect(document.title).not.toBe('Spatial Omics Explorer')
+    })
+    openControls('open-dataset')
+    fireEvent.change(screen.getByLabelText('Dataset or image URL'), {
+      target: { value: OTHER_URL },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Load Dataset' }))
+
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
+    expect(screen.queryByText(/this is a dataset collection/)).not.toBeInTheDocument()
+
+    // The link's dataset opened once, before; the address keeps one new entry.
+    const address = await addressAfterWrite()
+    expect(detect.mock.calls.filter(([url]) => url === SHAM_A)).toHaveLength(1)
+    expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
+    expect(address.get('collection')).toBe(OTHER_URL)
+    expect(address.get('dataset')).toBe(FIRST)
+    expect(window.history.length).toBe(entries + 1)
   })
 })
 
