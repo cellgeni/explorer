@@ -1,3 +1,4 @@
+import type { Position } from '@deck.gl/core'
 import { describe, expect, it } from 'vitest'
 import { selectionOverlayModel } from './viewerSelectionModel'
 
@@ -44,6 +45,39 @@ describe('selectionOverlayModel', () => {
         viewport,
       ),
     ).toEqual({ kind: 'outline', d: 'M100.0 50.0 L104.0 50.0 L104.0 54.0 Z' })
+  })
+
+  it('outlines every ring of an outline with holes or several parts', () => {
+    const outer: Position[] = [
+      [10, -20],
+      [14, -20],
+      [14, -24],
+    ]
+    const hole: Position[] = [
+      [11, -21],
+      [12, -21],
+      [12, -22],
+    ]
+    const other: Position[] = [
+      [20, -20],
+      [22, -20],
+      [22, -22],
+    ]
+
+    expect(
+      selectionOverlayModel(
+        { kind: 'polygon', id: 'b1', polygon: outer, rings: [outer, hole, other] },
+        viewState,
+        viewport,
+      ),
+    ).toEqual({
+      kind: 'outline',
+      d: [
+        'M100.0 50.0 L108.0 50.0 L108.0 58.0 Z',
+        'M102.0 52.0 L104.0 52.0 L104.0 54.0 Z',
+        'M120.0 50.0 L124.0 50.0 L124.0 54.0 Z',
+      ].join(' '),
+    })
   })
 
   it('draws nothing without a selection or a viewport', () => {

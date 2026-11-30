@@ -1,4 +1,5 @@
 import type { ViewerSelectionHighlight } from '../../components/viewerSelectionModel'
+import { boundaryRings } from '../../rendering/boundaryRings'
 import type {
   CellBoundaryDatum,
   GridCellDatum,
@@ -20,11 +21,7 @@ export function viewerSelectionHighlight({
   readonly drawnBoundaries?: ReadonlyMap<string, CellBoundaryDatum> | undefined
 }): ViewerSelectionHighlight | null {
   if (selectedBoundaryCell !== null) {
-    return {
-      kind: 'polygon',
-      id: selectedBoundaryCell.id,
-      polygon: selectedBoundaryCell.polygon,
-    }
+    return boundaryHighlight(selectedBoundaryCell)
   }
 
   if (selectedGridCell !== null) {
@@ -35,11 +32,7 @@ export function viewerSelectionHighlight({
     selectedCell === null ? undefined : drawnBoundaries?.get(selectedCell.id)
 
   if (selectedCellBoundary !== undefined) {
-    return {
-      kind: 'polygon',
-      id: selectedCellBoundary.id,
-      polygon: selectedCellBoundary.polygon,
-    }
+    return boundaryHighlight(selectedCellBoundary)
   }
 
   if (selectedCell !== null) {
@@ -52,4 +45,13 @@ export function viewerSelectionHighlight({
   }
 
   return null
+}
+
+function boundaryHighlight(boundary: CellBoundaryDatum): ViewerSelectionHighlight {
+  return {
+    kind: 'polygon',
+    id: boundary.id,
+    polygon: boundary.polygon,
+    ...(boundary.parts === undefined ? {} : { rings: boundaryRings(boundary) }),
+  }
 }

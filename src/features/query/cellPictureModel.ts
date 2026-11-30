@@ -69,10 +69,11 @@ export function cellPictureOutline(element: SpatialElement): CellPictureOutline 
   const { geometry } = element
 
   switch (geometry.kind) {
-    case 'polygon':
-      return geometry.rings.some((ring) => ring.length >= 3)
-        ? { kind: 'polygon', rings: geometry.rings }
-        : null
+    case 'polygon': {
+      // Every part of an outline that has several, and its holes.
+      const rings = geometry.parts?.flat() ?? geometry.rings
+      return rings.some((ring) => ring.length >= 3) ? { kind: 'polygon', rings } : null
+    }
     case 'circle':
       return { kind: 'circle', center: geometry.center, radius: geometry.diameter / 2 }
     case 'square':
