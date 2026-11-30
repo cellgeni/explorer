@@ -18,6 +18,7 @@ import {
   genePanelLoadFailed,
   genePanelLoadReady,
   genePanelLoadStarted,
+  genePanelMatricesListed,
   genePanelMatrixFailed,
   genePanelMatrixReady,
   genePanelMatrixStarted,
@@ -184,6 +185,31 @@ describe('geneControlsModel', () => {
     expect(expressionMatrixLabel(genePanelLoadReady(url, ['Actb']))).toBeUndefined()
     expect(expressionMatrixOf(genePanelLoadStarted(url))).toBe('/X')
     expect(expressionMatrixOf(IDLE_GENE_PANEL_STATE)).toBe('/X')
+  })
+
+  it('adds the matrices once they are listed, to the panel they were listed for', () => {
+    const url = 'https://example.test/matrices.h5ad'
+    const columns = [{ key: 'gene_ids', index: true }]
+    const ready = genePanelSearchColumnStarted(
+      genePanelLoadReady(url, ['Actb'], new Map(), { columns, column: null }),
+      url,
+      'gene_ids',
+    )
+
+    // Whatever the panel has changed to since the load is kept.
+    expect(genePanelMatricesListed(ready, url, ['/X', '/raw/X'])).toEqual({
+      ...ready,
+      matrices: { options: ['/X', '/raw/X'], selected: '/X' },
+    })
+    // Nothing to choose between, a late list for another panel, and a second.
+    expect(genePanelMatricesListed(ready, url, ['/X'])).toBe(ready)
+    expect(
+      genePanelMatricesListed(ready, 'https://example.test/other', ['/X', '/raw/X']),
+    ).toBe(ready)
+    const listed = genePanelMatricesListed(ready, url, ['/X', '/raw/X'])
+    expect(genePanelMatricesListed(listed, url, ['/X', '/layers/counts'])).toBe(listed)
+    const loading = genePanelLoadStarted(url)
+    expect(genePanelMatricesListed(loading, url, ['/X', '/raw/X'])).toBe(loading)
   })
 
   it("lists raw/X's genes in place of the table's, and goes back to them", () => {

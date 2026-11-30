@@ -110,6 +110,7 @@ import {
   genePanelLoadFailed,
   genePanelLoadReady,
   genePanelLoadStarted,
+  genePanelMatricesListed,
   genePanelWithMatrix,
   parseGeneExpressionColorScale,
   parseGeneExpressionDetailMode,
@@ -1621,6 +1622,22 @@ export function useDatasetLifecycle({
           }
 
           const annDataset: H5adLifecycleDataset = dataset
+          // The layers and raw are looked for beside the load, which does not
+          // wait for them (listing can take requests of its own); only a link
+          // that names a matrix does, below. Without any, /X alone is read.
+          const matricesRead =
+            annDataset.expressionMatrices?.({ signal }).then(
+              (listed): readonly string[] | null => listed,
+              (error: unknown) => {
+                if (!isAbortError(error)) {
+                  appendDebugEvent(
+                    `Expression matrices not listed: ${error instanceof Error ? error.message : String(error)}`,
+                  )
+                }
+
+                return null
+              },
+            ) ?? null
           const [
             cells,
             genes,
@@ -1630,7 +1647,6 @@ export function useDatasetLifecycle({
             embeddingOptions,
             metadataTracks,
             geneReadNote,
-            matrices,
           ] = await Promise.all([
             annDataset.overview({ signal }),
             annDataset.genePanel({ signal }),
@@ -1641,22 +1657,16 @@ export function useDatasetLifecycle({
             annDataset.metadataTracks({ signal }),
             // A note that cannot be made does not stop the load.
             annDataset.geneReadNote?.({ signal }).catch(() => null) ?? null,
-            // The layers and raw are found alongside the load, and read only
-            // when chosen. Without them, /X alone is read.
-            annDataset.expressionMatrices?.({ signal }).catch((error: unknown) => {
-              if (isAbortError(error)) throw error
-
-              appendDebugEvent(
-                `Expression matrices not listed: ${error instanceof Error ? error.message : String(error)}`,
-              )
-              return null
-            }) ?? null,
           ])
-          // The matrix the link reads, opened now so the genes it lists, and
+          // The matrix a link names is opened now, so the genes listed, and
           // the first colours, are its own.
           const wantedMatrix = shouldRestoreSharedState
             ? restoreState.expressionMatrix
             : undefined
+          const matrices =
+            wantedMatrix === undefined || wantedMatrix === DEFAULT_EXPRESSION_MATRIX
+              ? null
+              : await matricesRead
           const chosen = await readChosenExpressionMatrix(
             annDataset,
             wantedMatrix,
@@ -1679,6 +1689,16 @@ export function useDatasetLifecycle({
             geneSearchColumns,
             matrices ?? undefined,
           )
+          // Listed later, the choice is added to the panel as it is by then.
+          if (matrices === null) {
+            void matricesRead?.then((listed) => {
+              if (listed !== null && isCurrentDatasetLoad()) {
+                setGenePanelState((current) =>
+                  genePanelMatricesListed(current, requestedUrl, listed),
+                )
+              }
+            })
+          }
           setGenePanelState(
             chosen === null || 'unavailable' in chosen
               ? tablePanel

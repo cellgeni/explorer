@@ -161,6 +161,29 @@ export function genePanelLoadReady(
   }
 }
 
+// The matrices of the table once they are listed, which the load does not wait
+// for: the choice is offered when there is more than /X, and only for the panel
+// they were listed for, once. States for another panel stay as they are.
+export function genePanelMatricesListed<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  url: string,
+  matrices: readonly string[],
+): GenePanelState<ErrorType> {
+  if (
+    state.status !== 'ready' ||
+    state.url !== url ||
+    state.matrices !== undefined ||
+    matrices.length < 2
+  ) {
+    return state
+  }
+
+  return {
+    ...state,
+    matrices: { options: matrices, selected: DEFAULT_EXPRESSION_MATRIX },
+  }
+}
+
 // The matrix the gene colours, Plots, and cell and ROI gene numbers are read
 // from: /X unless the table offers a choice and another is selected.
 export function expressionMatrixOf<ErrorType>(state: GenePanelState<ErrorType>): string {

@@ -1854,11 +1854,35 @@ describe('useDatasetLifecycle', () => {
         />,
       )
 
-      await act(async () => {
-        await startDatasetLoadRef.current?.(datasetUrl, true)
-      })
+      // A link opens its dataset by itself, as the page does; without one the
+      // test starts the load.
+      if (options.link === undefined) {
+        await act(async () => {
+          await startDatasetLoadRef.current?.(datasetUrl, true)
+        })
+      } else {
+        await waitFor(() => {
+          expect(setLoadState).toHaveBeenLastCalledWith(
+            expect.objectContaining({ status: 'ready' }),
+          )
+        })
+      }
 
       return { dataset, appendFallbackNotice, setGenePanelState, setLoadState }
+    }
+
+    // The gene panel after every update the load made, as React applies them.
+    function panelAfter(setGenePanelState: ReturnType<typeof vi.fn>): unknown {
+      let state: unknown = { status: 'idle' }
+
+      for (const [update] of setGenePanelState.mock.calls) {
+        state =
+          typeof update === 'function'
+            ? (update as (s: unknown) => unknown)(state)
+            : update
+      }
+
+      return state
     }
 
     it('offers the matrices the table lists, and reads none of them at load', async () => {
@@ -1870,7 +1894,7 @@ describe('useDatasetLifecycle', () => {
         signal: expect.any(AbortSignal),
       })
       expect(dataset.expressionGenes).not.toHaveBeenCalled()
-      expect(setGenePanelState).toHaveBeenLastCalledWith({
+      expect(panelAfter(setGenePanelState)).toEqual({
         status: 'ready',
         url: datasetUrl,
         genes: ['Actb', 'Gad1'],
@@ -1878,9 +1902,37 @@ describe('useDatasetLifecycle', () => {
       })
     })
 
+    it('does not make the load wait for the matrices to be listed', async () => {
+      let list: (matrices: readonly string[]) => void = () => undefined
+      const { setGenePanelState, setLoadState } = await openTable({
+        matrices: () =>
+          new Promise((resolve) => {
+            list = resolve
+          }),
+      })
+
+      expect(setLoadState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'ready' }),
+      )
+      expect(panelAfter(setGenePanelState)).toEqual({
+        status: 'ready',
+        url: datasetUrl,
+        genes: ['Actb', 'Gad1'],
+      })
+
+      await act(async () => {
+        list(['/X', '/raw/X'])
+        await Promise.resolve()
+      })
+
+      expect(panelAfter(setGenePanelState)).toMatchObject({
+        matrices: { options: ['/X', '/raw/X'], selected: '/X' },
+      })
+    })
+
     it('offers no choice for a table with /X alone, or one that cannot list them', async () => {
       const alone = await openTable({ matrices: async () => ['/X'] })
-      expect(alone.setGenePanelState).toHaveBeenLastCalledWith({
+      expect(panelAfter(alone.setGenePanelState)).toEqual({
         status: 'ready',
         url: datasetUrl,
         genes: ['Actb', 'Gad1'],
@@ -1890,7 +1942,7 @@ describe('useDatasetLifecycle', () => {
       const failing = await openTable({
         matrices: async () => Promise.reject(new Error('Failed to fetch')),
       })
-      expect(failing.setGenePanelState).toHaveBeenLastCalledWith({
+      expect(panelAfter(failing.setGenePanelState)).toEqual({
         status: 'ready',
         url: datasetUrl,
         genes: ['Actb', 'Gad1'],

@@ -391,6 +391,7 @@ import {
   geneExpressionBatchScaleKey,
   geneExpressionScaleDomainWith,
   geneExpressionScaleSource,
+  genePanelMissingGenes,
   IDLE_GENE_EXPRESSION_STATE,
   type GeneExpressionState,
   geneExpressionModeLabel,
@@ -1395,6 +1396,13 @@ export function App({ dependencies }: AppProps = {}) {
   // where the table offers a choice.
   const expressionMatrix = expressionMatrixOf(genePanelState)
   const expressionMatrixPath = expressionMatrixLabel(genePanelState)
+  // The selected genes the matrix has, which are the ones read and coloured.
+  const readGenes = useMemo(() => {
+    const missing = genePanelMissingGenes(genePanelState, selectedGenes)
+    return missing.length === 0
+      ? selectedGenes
+      : selectedGenes.filter((gene) => !missing.includes(gene))
+  }, [genePanelState, selectedGenes])
   // What the gene scale has seen belongs to the matrix it was read from.
   const geneExpressionScaleDatasetUrl = geneExpressionScaleSource(
     loadState.status === 'ready' ? loadState.url : datasetUrl,
@@ -2188,7 +2196,7 @@ export function App({ dependencies }: AppProps = {}) {
         },
         colorMode: observationColorMode,
         genes: {
-          names: selectedGenes,
+          names: readGenes,
           scoreMode: geneExpressionScoreMode,
           colorScale: geneExpressionColorScale,
           scaleMin: geneExpressionScaleMin,
@@ -2255,8 +2263,8 @@ export function App({ dependencies }: AppProps = {}) {
       legendCellAreaMax,
       observationColorMode,
       platformAdapter.labels.embeddingElementPlural,
+      readGenes,
       selectedCellMetadataTrack,
-      selectedGenes,
       transcriptDensityColorScale,
       transcriptDensityContent,
       transcriptDensityScaleLabels,

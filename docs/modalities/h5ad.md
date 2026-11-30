@@ -327,9 +327,11 @@ what one holds (counts, normalised, scaled), as files differ.
 - **Listing** (`expressionMatrices`): `/X`, then each `/layers/<name>` that is
   a 2-D dataset or a CSR/CSC group, then `/raw/X` when it is one. Other
   entries, such as a 1-D array, are left out. The load asks for the list
-  beside the other reads, and a table that cannot list them (a failed read)
-  has `/X` alone. With more than one, the Cells section offers the
-  [`Matrix` choice](../ui-reference.md#cells-spots-or-bins). Python's
+  beside the other reads and does not wait for it, as listing can take
+  requests of its own: the Cells section offers the
+  [`Matrix` choice](../ui-reference.md#cells-spots-or-bins) once the list
+  arrives with more than `/X`, and a failed read leaves `/X` alone. A link
+  that names a matrix is the exception: the load waits, to open it. Python's
   `cells.gene(…, layer=…)` names the same matrices by `<name>` and `raw`.
 - **Reading** (`layers.matrix`, per path): a matrix is opened the first time it
   is read, and kept. It is classified as `/X` is (the table above), so the
@@ -379,8 +381,8 @@ what one holds (counts, normalised, scaled), as files differ.
 | `embeddingOptions()` | obsm keys usable as embeddings; the first one is selected                                |
 | `metadataTracks()`   | One `h5ad:<column>` `Metadata` track per continuous obs column, without per-cell values  |
 
-For an AnnData table with other matrices, `expressionMatrices()` runs beside
-these and lists them without reading any (see
+For an AnnData table, `expressionMatrices()` runs beside these, without the
+load waiting for it, and lists the other matrices without reading any (see
 [Other Expression Matrices](#other-expression-matrices)).
 
 The `<column>` in these IDs, and the `<class>` in a class's
