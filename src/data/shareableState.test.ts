@@ -666,6 +666,27 @@ describe('shareableState', () => {
     expect(parseShareableState('#hiddenSets=').hiddenAnnotationSetIds).toBeUndefined()
   })
 
+  it('writes and reads the shapes last, as the compressed value they are kept in', () => {
+    // base64url: it passes through a link without escapes.
+    const value =
+      'tZLNbsIwEIVfBeW7o2Qm_vFPFKigBQHtDvYCF6ZpTMDGQUhPXydQRaQqTeumq9H4nO_MPXOMXpOeLZk'
+    const hash = formatShareableState({
+      datasetUrl: 'https://example.test/image.ome.tif',
+      shapes: value,
+      shouldLoadMorphology: true,
+    })
+
+    expect(hash.endsWith(`&shapes=${value}`)).toBe(true)
+    expect(parseShareableState(hash).shapes).toBe(value)
+    expect(parseShareableState(hash).datasetUrl).toBe(
+      'https://example.test/image.ome.tif',
+    )
+    // No shapes, no parameter; an empty one is none.
+    expect(formatShareableState({ shapes: ' ' })).toBe('#xv=2')
+    expect(parseShareableState('#xv=2').shapes).toBeUndefined()
+    expect(parseShareableState('#shapes=').shapes).toBeUndefined()
+  })
+
   it('escapes commas and percent signs in hidden class IDs', () => {
     const ids = ['analysis:CD4+, naive:1', 'custom:100%:a b', 'roi:1:%2C']
     const hash = formatShareableState({ hiddenAnnotationIds: ids })

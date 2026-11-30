@@ -111,6 +111,11 @@ export interface ShareableState {
   // Hidden annotation sets, such as `analysis:leiden` (the set's eye):
   // `hiddenSets=`, written as `hiddenClasses=` is.
   readonly hiddenAnnotationSetIds?: readonly string[]
+  // The GeoJSON shapes, drawn or imported: `shapes=`, kept as the compressed
+  // value geometricAnnotationLink.ts writes and reads (reading it is async,
+  // so the link is parsed without it). Written last, so a link cut short by
+  // a chat app loses only the shapes.
+  readonly shapes?: string
   readonly geneExpressionColorScale?: string
   // The Gene scale's range when set: `geneRange=min,max`, an end empty for
   // Auto.
@@ -296,6 +301,7 @@ export function parseShareableState(hash: string): ShareableState {
   const ateraImage = readString(params, 'aimg')
   const visiumLibrary = readString(params, 'vlib')
   const visiumOffTissue = parseBoolean(params.get('voff'))
+  const shapes = readString(params, 'shapes')
 
   if (linkVersion !== undefined) {
     state.linkVersion = linkVersion
@@ -652,6 +658,10 @@ export function parseShareableState(hash: string): ShareableState {
     state.visiumOffTissue = visiumOffTissue
   }
 
+  if (shapes !== undefined) {
+    state.shapes = shapes
+  }
+
   return state
 }
 
@@ -1000,6 +1010,8 @@ export function formatShareableState(state: ShareableState): string {
   if (state.visiumOffTissue !== undefined) {
     params.set('voff', state.visiumOffTissue ? '1' : '0')
   }
+
+  setOptionalString(params, 'shapes', state.shapes)
 
   const text = params.toString()
   return text === '' ? '' : `#${text}`
