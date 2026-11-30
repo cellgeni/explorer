@@ -936,6 +936,7 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
 | `Shape coordinates` | Image pixels or Micrometres, for export and for imported features without `coordinate_unit`. Shown with an image; Image pixels on Image, Micrometres otherwise   |
 | Shape rows          | Colour, visible, label, class (QuPath's classification) and polygon count, `x`                                                                                   |
 | Import message      | When an import adds no shapes, the file name and the reason (not JSON, no polygons); when it skips features, how many of each (points, lines, QuPath detections) |
+| Link notice         | When the share link leaves the shapes out ([`shapes`](#shareable-url): too large for the link), how many, and to export them as GeoJSON                          |
 
 Import rules are in [Image-only and GeoJSON](./image-only-and-geojson.md).
 
@@ -2205,16 +2206,18 @@ and `boundaryLimit` only when it differs from the device's own limit, so each
 reader keeps theirs. Version 1 links, which wrote every value, still open as
 before. `Share` in the top bar copies the link for the current state, which
 the address shows up to 160 ms later, and says "Link copied" for 2.5 s after
-the latest copy.
+the latest copy. When the link leaves out GeoJSON shapes that are too large
+for it, the message goes on to say so and stays for 6 s.
 Until the dataset a link names has opened, failed or been cancelled, or
 another dataset is opening, the address and the copied link stay the link it
 was opened with: the load applies its `card`, `roi`, `channels`,
-`channelColors`, `z`, `t` and `p` later. After that the link keeps those until they
-apply: `channels`, `channelColors`, `z`, `t` and `p` while the image opens, a bin or outline `card` until it loads in view, and
-`roi` until ROI queries can run. Another selection or dataset drops them. A
-link names the dataset's full address, so the link to a presigned dataset
-carries its signature or token: anyone with the link can read the dataset
-until the signature expires.
+`channelColors`, `z`, `t`, `p` and `shapes` later. After that the link keeps
+those until they apply: `channels`, `channelColors`, `z`, `t` and `p` while
+the image opens, a bin or outline `card` until it loads in view, `roi` until
+ROI queries can run, and `shapes` until the dataset is ready. Another
+selection or dataset drops them. A link names the dataset's full address, so
+the link to a presigned dataset carries its signature or token: anyone with
+the link can read the dataset until the signature expires.
 
 The query string is read on startup too, except under a version 2 hash,
 which is the whole link; under any other hash, the hash's values win. Once the
@@ -2263,6 +2266,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `hiddenClasses`                                                                                           | Hidden annotation classes: comma-separated class IDs such as `analysis:leiden:3`; `%` and `,` inside an ID are written `%25` and `%2C`. Applied once the set loads. A set with more classes hidden than shown is written by its shown classes in `shownClasses` instead                                                                                                                |
 | `shownClasses`                                                                                            | For a set with more classes hidden than shown, such as after "only this class": the shown class IDs, written as `hiddenClasses` is; the set's other classes are hidden once it loads                                                                                                                                                                                                   |
 | `hiddenSets`                                                                                              | Hidden annotation sets, as the set's eye hides them: comma-separated set IDs such as `analysis:leiden`, written as in `hiddenClasses`. Applied once the set loads                                                                                                                                                                                                                      |
+| `shapes`                                                                                                  | The GeoJSON shapes, drawn or imported: compact JSON of what `Export GeoJSON` keeps, deflated and written as base64url, in micrometres. Written last, and left out above 16,384 characters, with a notice. Restored once the dataset is ready; a bad value is ignored with a message. See [Shapes in the share link](./image-only-and-geojson.md#shapes-in-the-share-link)              |
 | `scale`, `score`, `detail`, `cellColor`                                                                   | Gene scale, signature score, expression detail, cell colour mode. A version 1 link with `genes` opens in Gene expression whatever `cellColor` says, as such links looked before that mode existed                                                                                                                                                                                      |
 | `geneRange`                                                                                               | The Gene scale's range when set: `min,max`, an end left empty for Auto, such as `,10`. The max may be a percentile of each dataset's scores above 0, such as `,p95`, which follows the data like Auto at that percentile. `,` is Auto, written only to undo a dataset manifest's `geneRange`                                                                                           |
 | `cellTrack`                                                                                               | Selected `Metadata` track id; written only when `cellColor=metadata`                                                                                                                                                                                                                                                                                                                   |
@@ -2292,18 +2296,19 @@ A `geneRange` whose top is not above its bottom, 0 when the bottom is
 empty (`,0`, `,-3`), is ignored.
 
 A link with `dataset` skips the [start screen](#start-screen).
-Dataset-specific values (genes, saved gene sets, ROI, channels, z plane,
-boundaries, colour modes, lens, SpatialData view)
+Dataset-specific values (genes, saved gene sets, ROI, GeoJSON shapes, channels,
+z plane, boundaries, colour modes, lens, SpatialData view)
 are restored only when the loaded URL matches the shared `dataset`. A restored
 ROI is added to the selections as "Shared ROI" once ROI queries can run (after
 dataset preparation, or once Visium HD bins load); a saved selection with the
 same outline is shown instead, as after a Visium off-tissue toggle.
 
 Hidden annotation classes and sets are saved (`hiddenClasses`, `hiddenSets`)
-and applied when the link loads those annotations. Not saved: the layer panel
+and applied when the link loads those annotations; GeoJSON shapes are saved
+as `shapes`, unless they are too large for the link. Not saved: the layer panel
 collapse, the measurement line, a pinned transcript, annotation colours,
-annotations made or imported in the viewer, selections other than the card's,
-and GeoJSON shapes.
+annotation labels made or imported in the viewer, and selections other than
+the card's.
 
 ## State
 
