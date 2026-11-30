@@ -3074,13 +3074,15 @@ describe('App', () => {
 
     // The page stays: the collection is read and its first dataset opens.
     const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    await waitFor(() => {
+      expect(within(bar).getByRole('button', { name: 'Run A' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      )
+    })
     expect(loadCollection).toHaveBeenCalledExactlyOnceWith(
       collectionUrl,
       expect.anything(),
-    )
-    expect(await within(bar).findByRole('button', { name: 'Run A' })).toHaveAttribute(
-      'aria-current',
-      'true',
     )
     expect(useViewerStore.getState().datasetUrl).toBe(firstUrl)
     expect(screen.queryByText(/this is a dataset collection/)).not.toBeInTheDocument()

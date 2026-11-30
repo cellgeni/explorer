@@ -1810,15 +1810,37 @@ describe('App opening a collection in place', () => {
     deckView.linkedLayerIds = undefined
   })
 
+  // The dataset is marked open once it has loaded, after the bar lists it.
+  async function expectOpen(bar: HTMLElement, name: string) {
+    await waitFor(() => {
+      expect(within(bar).getByRole('button', { name })).toHaveAttribute(
+        'aria-current',
+        'true',
+      )
+    })
+  }
+
   function holdRead(url: string) {
     const gate = deferredPromise<void>()
     gates.set(url, gate)
     return gate
   }
 
+  // The address once the write after a change has settled: for what is not
+  // there, which no wait can show.
   async function addressAfterWrite() {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+    return new URLSearchParams(window.location.hash.slice(1))
+  }
+
+  // The address once it names the dataset.
+  async function addressWithDataset(dataset: string) {
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.hash.slice(1)).get('dataset')).toBe(
+        dataset,
+      )
     })
     return new URLSearchParams(window.location.hash.slice(1))
   }
@@ -1845,10 +1867,7 @@ describe('App opening a collection in place', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'Other study' }))
 
     const bar = await screen.findByRole('navigation', { name: 'Collection' })
-    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
+    await expectOpen(bar, 'First')
     expect(loadCollection).toHaveBeenCalledExactlyOnceWith(OTHER_URL, expect.anything())
     expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
     expect(
@@ -1856,7 +1875,7 @@ describe('App opening a collection in place', () => {
     ).not.toBeInTheDocument()
 
     // Its link is a new history entry, so Back returns to the start screen.
-    const address = await addressAfterWrite()
+    const address = await addressWithDataset(FIRST)
     expect(address.get('collection')).toBe(OTHER_URL)
     expect(address.get('dataset')).toBe(FIRST)
     expect(window.history.length).toBe(entries + 1)
@@ -1929,17 +1948,13 @@ describe('App opening a collection in place', () => {
     })
 
     // It replaces the old one in the bar, and opens its first dataset.
-    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
+    await expectOpen(bar, 'First')
     expect(within(bar).queryByRole('button', { name: 'Section 1' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Section 2' })).not.toBeInTheDocument()
     expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
 
-    const address = await addressAfterWrite()
+    const address = await addressWithDataset(FIRST)
     expect(address.get('collection')).toBe(OTHER_URL)
-    expect(address.get('dataset')).toBe(FIRST)
     expect(address.getAll('compare')).toEqual([])
     expect(address.get('collectionView')).toBeNull()
     expect(window.history.length).toBe(entries + 1)
@@ -1968,11 +1983,8 @@ describe('App opening a collection in place', () => {
       expect(screen.queryByRole('region', { name: 'Section 2' })).not.toBeInTheDocument()
     })
     const bar = await screen.findByRole('navigation', { name: 'Collection' })
-    expect(await within(bar).findByRole('button', { name: 'Section 1' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
-    expect((await addressAfterWrite()).getAll('compare')).toEqual([])
+    await expectOpen(bar, 'Section 1')
+    expect((await addressWithDataset(SECTION_1)).getAll('compare')).toEqual([])
   })
 
   it('closes the 3D stack when the same collection is opened again', async () => {
@@ -2005,7 +2017,9 @@ describe('App opening a collection in place', () => {
     expect(
       await within(bar).findByRole('button', { name: 'Stack in 3D' }),
     ).toHaveAttribute('aria-pressed', 'false')
-    expect((await addressAfterWrite()).has('sectionView')).toBe(false)
+    expect(
+      (await addressWithDataset('https://example.test/stack/s1.h5ad')).has('sectionView'),
+    ).toBe(false)
   })
 
   it('drops the dataset the collection before it was loading, which then arrives', async () => {
@@ -2049,10 +2063,7 @@ describe('App opening a collection in place', () => {
     // The new collection opens, as the dataset that arrived was not the
     // user's to keep.
     const bar = await screen.findByRole('navigation', { name: 'Collection' })
-    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
+    await expectOpen(bar, 'First')
     expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
   })
 
@@ -2085,19 +2096,15 @@ describe('App opening a collection in place', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load Dataset' }))
 
     const bar = await screen.findByRole('navigation', { name: 'Collection' })
-    expect(await within(bar).findByRole('button', { name: 'First' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
+    await expectOpen(bar, 'First')
     expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
     expect(screen.queryByText(/this is a dataset collection/)).not.toBeInTheDocument()
 
     // The link's dataset opened once, before; the address keeps one new entry.
-    const address = await addressAfterWrite()
+    const address = await addressWithDataset(FIRST)
     expect(detect.mock.calls.filter(([url]) => url === SHAM_A)).toHaveLength(1)
     expect(useViewerStore.getState().datasetUrl).toBe(FIRST)
     expect(address.get('collection')).toBe(OTHER_URL)
-    expect(address.get('dataset')).toBe(FIRST)
     expect(window.history.length).toBe(entries + 1)
   })
 })
