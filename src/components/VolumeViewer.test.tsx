@@ -3,9 +3,15 @@ import type { OrbitViewState } from '@deck.gl/core'
 import { describe, expect, it, vi } from 'vitest'
 import type { ImagePyramidVolumeLevel } from '../data/imagePyramid'
 import { volumeTextureData } from '../data/imageVolume'
+import type { OverviewCellDatum, TranscriptPointDatum } from '../rendering/deckLayerTypes'
 import type { VolumeLayer, VolumeLayerChannel } from '../rendering/volumeLayer'
+import {
+  VOLUME_CELLS_LAYER_ID,
+  VOLUME_TRANSCRIPTS_LAYER_ID,
+} from '../rendering/volumeOverlayLayers'
 import { ScreenshotRunner } from '../features/screenshot/screenshotRunner'
 import { VolumeViewer, type VolumeViewerProps } from './VolumeViewer'
+import type { VolumeOverlay } from './volumeOverlayPicking'
 import {
   fittedVolumeViewState,
   volumeLayerStatus,
@@ -21,6 +27,8 @@ interface DeckGlMockProps {
   readonly onLoad?: () => void
   readonly onDeviceInitialized?: () => void
   readonly onError?: (error: Error) => void
+  readonly onHover?: (info: unknown) => void
+  readonly onClick?: (info: unknown) => void
 }
 
 const deckGlMock = vi.hoisted(() => ({
@@ -471,6 +479,229 @@ describe('VolumeViewer', () => {
       expect(within(view).queryByText(/cannot be drawn/)).toBeNull()
     } finally {
       consoleError.mockRestore()
+    }
+  })
+})
+
+describe('VolumeViewer overlay', () => {
+  const CELL_DATA: readonly OverviewCellDatum[] = [
+    {
+      id: 'cell-a',
+      position: [10, -20, 0],
+      radiusPixels: 6,
+      fillColor: [255, 0, 0, 200],
+      transcriptCount: 42,
+    },
+    {
+      id: 'cell-b',
+      position: [30, -40, 0],
+      radiusPixels: 6,
+      fillColor: [0, 255, 0, 200],
+    },
+  ]
+  const TRANSCRIPT_DATA: readonly TranscriptPointDatum[] = [
+    {
+      id: 'tx-1',
+      position: [12, -22, 0],
+      featureName: 'EPCAM',
+      fovName: null,
+      cellId: null,
+      qv: 31,
+      zLocation: 6,
+      fillColor: [76, 211, 194, 235],
+    },
+  ]
+
+  function overlayOf(
+    overrides: Partial<VolumeOverlay['interaction']> = {},
+  ): VolumeOverlay {
+    return {
+      layers: {
+        cells: {
+          length: 2,
+          positions: Float32Array.of(1, 2, 3, 4, 5, 6),
+          radii: Float32Array.of(5, 5),
+          colors: Uint8Array.of(255, 0, 0, 128, 0, 255, 0, 128),
+          cellIndex: Uint32Array.of(0, 1),
+          total: 2,
+          eligible: 2,
+          ownZ: 2,
+        },
+        transcripts: {
+          length: 1,
+          positions: Float32Array.of(7, 8, 9),
+          colors: Uint8Array.of(76, 211, 194, 235),
+          points: TRANSCRIPT_DATA,
+          ownZ: 1,
+        },
+        style: { cellRadiusScale: 1, trueSizeCells: false, transcriptPointSize: 2 },
+      },
+      notes: ['Cells: 2, at their own z.', "Transcripts: 1 in the 2D view's region."],
+      interaction: {
+        hoverTooltips: true,
+        sourceLabel: 'Xenium',
+        unitLabel: 'µm',
+        cellAt: (index) => CELL_DATA[index],
+        styledCell: (cell) => cell,
+        annotationLabels: () => undefined,
+        onCellClick: vi.fn(),
+        onTranscriptHover: vi.fn(),
+        onTranscriptClick: vi.fn(),
+        ...overrides,
+      },
+    }
+  }
+
+  function pick(layerId: string, index: number) {
+    return { layer: { id: layerId }, index, x: 40, y: 30 }
+  }
+
+  it('draws the cells and transcripts after the volume, stretched with Depth', () => {
+    const { view } = renderViewer({ overlay: overlayOf() })
+
+    expect(deckGlMock.layers.map((layer) => (layer as VolumeLayer).id)).toEqual([
+      'volume',
+      VOLUME_CELLS_LAYER_ID,
+      VOLUME_TRANSCRIPTS_LAYER_ID,
+    ])
+    const matrixOf = () =>
+      Array.from(
+        (deckGlMock.layers[1] as { props: { modelMatrix: ArrayLike<number> } }).props
+          .modelMatrix,
+      )[10]
+
+    expect(matrixOf()).toBe(1)
+    fireEvent.change(within(view).getByRole('slider', { name: 'Depth' }), {
+      target: { value: '2' },
+    })
+    expect(matrixOf()).toBe(4)
+  })
+
+  it('draws them while the channels are still being read', () => {
+    renderViewer({ channels: [], overlay: overlayOf() })
+
+    expect(deckGlMock.layers.map((layer) => (layer as VolumeLayer).id)).toEqual([
+      VOLUME_CELLS_LAYER_ID,
+      VOLUME_TRANSCRIPTS_LAYER_ID,
+    ])
+  })
+
+  it('says what it draws', () => {
+    const { view } = renderViewer({ overlay: overlayOf() })
+
+    expect(within(view).getByText('Cells: 2, at their own z.')).toBeTruthy()
+    expect(within(view).getByText("Transcripts: 1 in the 2D view's region.")).toBeTruthy()
+  })
+
+  it('shows the tooltip of the 2D view for a hovered cell, and for a transcript', () => {
+    const onTranscriptHover = vi.fn()
+    const { view } = renderViewer({ overlay: overlayOf({ onTranscriptHover }) })
+
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 1))
+    })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toHaveTextContent('cell-b')
+    expect(onTranscriptHover).toHaveBeenLastCalledWith(null)
+
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_TRANSCRIPTS_LAYER_ID, 0))
+    })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+    expect(view.querySelector('.transcript-hover-tooltip')).toHaveTextContent('EPCAM')
+    expect(onTranscriptHover).toHaveBeenLastCalledWith({
+      transcript: TRANSCRIPT_DATA[0],
+      screen: { x: 40, y: 30 },
+    })
+
+    // Over nothing, or off the view, the tooltip goes.
+    act(() => {
+      deckGlMock.props.onHover?.({ layer: null, index: -1, x: 1, y: 1 })
+    })
+    expect(view.querySelector('.transcript-hover-tooltip')).toBeNull()
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 0))
+    })
+    fireEvent.pointerLeave(view)
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+  })
+
+  it('shows no tooltip with Hover tooltips off, but still tells of a hovered transcript', () => {
+    const onTranscriptHover = vi.fn()
+    const { view } = renderViewer({
+      overlay: overlayOf({ hoverTooltips: false, onTranscriptHover }),
+    })
+
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 0))
+    })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_TRANSCRIPTS_LAYER_ID, 0))
+    })
+    expect(view.querySelector('.transcript-hover-tooltip')).toBeNull()
+    expect(onTranscriptHover).toHaveBeenLastCalledWith(
+      expect.objectContaining({ transcript: TRANSCRIPT_DATA[0] }),
+    )
+  })
+
+  it('opens the 2D view cell card for a clicked cell, and pins a clicked transcript', () => {
+    const onCellClick = vi.fn()
+    const onTranscriptClick = vi.fn()
+    renderViewer({ overlay: overlayOf({ onCellClick, onTranscriptClick }) })
+
+    act(() => {
+      deckGlMock.props.onClick?.(pick(VOLUME_CELLS_LAYER_ID, 1))
+    })
+    expect(onCellClick).toHaveBeenCalledWith(CELL_DATA[1])
+
+    act(() => {
+      deckGlMock.props.onClick?.(pick(VOLUME_TRANSCRIPTS_LAYER_ID, 0))
+    })
+    expect(onTranscriptClick).toHaveBeenCalledWith({
+      transcript: TRANSCRIPT_DATA[0],
+      screen: { x: 40, y: 30 },
+    })
+
+    // A click on the volume alone does nothing.
+    act(() => {
+      deckGlMock.props.onClick?.({ layer: null, index: -1, x: 1, y: 1 })
+    })
+    expect(onCellClick).toHaveBeenCalledOnce()
+    expect(onTranscriptClick).toHaveBeenCalledOnce()
+  })
+
+  it('counts the points in a screenshot of the view, and draws them in it', () => {
+    const placed = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        width: 300,
+        height: 200,
+        right: 300,
+        bottom: 200,
+        toJSON: () => ({}),
+      } as DOMRect)
+    const runner = new ScreenshotRunner()
+
+    try {
+      renderViewer({ screenshot: runner, overlay: overlayOf() })
+      const shown = runner.preview()?.views[0]?.snapshot
+      const volume = shown !== undefined && 'orbit' in shown ? shown : null
+
+      expect(volume?.description).toBe(
+        '3D view of the z-stack, 256 × 128 × 64 voxels (level 2), max intensity, depth ×1, 2 cells, 1 transcript',
+      )
+      expect(volume?.layers().map((layer) => (layer as VolumeLayer).id)).toEqual([
+        'volume',
+        VOLUME_CELLS_LAYER_ID,
+        VOLUME_TRANSCRIPTS_LAYER_ID,
+      ])
+    } finally {
+      placed.mockRestore()
     }
   })
 })

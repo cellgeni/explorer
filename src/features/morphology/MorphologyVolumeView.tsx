@@ -6,6 +6,8 @@ import type { CustomMorphologyLayer } from './customMorphologyLayers'
 import type { MorphologyChannelSetting } from './morphologyChannels'
 import { morphologyImageFrame, type ShownMorphologyFrame } from './morphologyFrame'
 import { useMorphologyVolumeWorkflow } from './useMorphologyVolumeWorkflow'
+import { useVolumeOverlay } from './useVolumeOverlay'
+import type { VolumeOverlaySources } from './volumeOverlaySources'
 
 const NO_LAYERS: readonly CustomMorphologyLayer[] = []
 
@@ -13,13 +15,16 @@ const NO_LAYERS: readonly CustomMorphologyLayer[] = []
 // layers. The volumes it reads live as long as it does, and reading them
 // re-renders only this view. `shownFrame` learns when the image's time point
 // is drawn, for the plane controls (plan 28-D11). Each volume is as opaque as
-// 2D draws its channels: `channelOpacities` is by channel id.
+// 2D draws its channels: `channelOpacities` is by channel id. The cells and
+// transcripts it draws with the volumes come from `overlay`, which is what
+// the main view holds; they are placed in the dataset image's volume.
 export function MorphologyVolumeView({
   image,
   settings,
   layers = NO_LAYERS,
   channelOpacities,
   shownFrame,
+  overlay,
   screenshot = null,
   onClose,
 }: {
@@ -28,12 +33,14 @@ export function MorphologyVolumeView({
   readonly layers?: readonly CustomMorphologyLayer[]
   readonly channelOpacities?: ReadonlyMap<string, number>
   readonly shownFrame: ShownMorphologyFrame
+  readonly overlay: VolumeOverlaySources
   // Takes screenshots of the views (plan 27).
   readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }) {
   const volume = useMorphologyVolumeWorkflow({ image, settings, layers })
   const frame = useMemo(() => morphologyImageFrame(image), [image])
+  const volumeOverlay = useVolumeOverlay({ image, level: volume.level, sources: overlay })
 
   useEffect(() => {
     if (volume.frameShown && frame !== undefined) {
@@ -69,6 +76,7 @@ export function MorphologyVolumeView({
       imageOpacity={imageOpacity}
       sharesBudget={volume.sharesBudget}
       layers={viewerLayers}
+      overlay={volumeOverlay}
       screenshot={screenshot}
       onClose={onClose}
     />

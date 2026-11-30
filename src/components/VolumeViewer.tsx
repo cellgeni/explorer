@@ -1,6 +1,7 @@
-import { OrbitView, type OrbitViewState } from '@deck.gl/core'
+import { OrbitView, type OrbitViewState, type PickingInfo } from '@deck.gl/core'
 import { DeckGL } from '@deck.gl/react'
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -17,11 +18,14 @@ import {
   type VolumeLayerChannel,
   type VolumeRenderMode,
 } from '../rendering/volumeLayer'
+import { volumeOverlayLayers } from '../rendering/volumeOverlayLayers'
 import { removeDeckFromTabOrder } from './deckTabOrder'
 import { OrbitAxes } from './OrbitAxes'
 import { viewAlongAxis, type OrbitAxisName } from './orbitAxesModel'
 import { handleOrbitKey, orbitCanvasProps } from './orbitKeyboard'
 import { ReleasingDeck } from './releasingDeck'
+import { OverviewCellHoverTooltip, TranscriptHoverTooltip } from './viewerHoverTooltips'
+import { volumePick, type VolumeOverlay, type VolumePick } from './volumeOverlayPicking'
 import { noWebgl2Notice, useDeckWebgl2 } from './useDeckDeviceLoss'
 import { Button, FitIcon, IconButton, Segmented, Slider } from './ui'
 import {
@@ -59,14 +63,29 @@ export interface VolumeViewerProps {
   // Custom image layers' z-stacks, drawn with the image, each placed by its
   // own scale and offset and with its own colours, contrast and opacity.
   readonly layers?: readonly VolumeViewerLayer[]
+  // The cells and transcripts drawn with the volume; null or left out draws
+  // none.
+  readonly overlay?: VolumeOverlay | null
   // Takes screenshots of the views (plan 27): the 3D view connects its own.
   readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }
 
 const NO_LAYERS: readonly VolumeViewerLayer[] = []
+interface VolumeHover {
+  readonly pick: VolumePick
+  readonly x: number
+  readonly y: number
+}
+
 const VOLUME_VIEW = new OrbitView({ id: 'volume', orbitAxis: 'Y', fovy: 50 })
 const DEFAULT_SIZE = { width: 800, height: 600 }
+// @deck.gl/react redraws every layer after each render of <DeckGL>, even when
+// its props are unchanged, and a redraw marches rays through the volume. Skip
+// those renders, so a hover tooltip does not redraw it on each pointer move.
+const MemoDeckGL = memo(DeckGL) as typeof DeckGL
+// A cell or transcript is a few pixels across: pick what is near the pointer.
+const PICKING_RADIUS_PIXELS = 6
 // Depth scale slider: powers of two from a quarter to 16 times.
 const MIN_DEPTH_SCALE_LOG2 = -2
 const MAX_DEPTH_SCALE_LOG2 = 4
@@ -93,6 +112,7 @@ export function VolumeViewer({
   imageOpacity = 1,
   sharesBudget = false,
   layers: layerVolumes = NO_LAYERS,
+  overlay = null,
   screenshot = null,
   onClose,
 }: VolumeViewerProps) {
@@ -153,7 +173,8 @@ export function VolumeViewer({
   const lookAlong = (name: OrbitAxisName) => {
     setViewState(viewAlongAxis(shownViewState, name))
   }
-  // New layers each call: the screen's, and a screenshot's own.
+  // New layers each call: the screen's, and a screenshot's own. The cells and
+  // transcripts are drawn after the volumes, in the dataset image's frame.
   const createLayers = useCallback(() => {
     const showImage = extent !== null && channels.length > 0 && imageOpacity > 0
     // Several volumes are added to each other; one is drawn as it always was.
@@ -189,9 +210,58 @@ export function VolumeViewer({
             ...parameters,
           }),
       ),
+      ...(overlay === null ? [] : volumeOverlayLayers(overlay.layers, depthScale)),
     ]
-  }, [channels, densityPercent, drawnLayers, extent, imageOpacity, renderMode])
+  }, [
+    channels,
+    densityPercent,
+    depthScale,
+    drawnLayers,
+    extent,
+    imageOpacity,
+    overlay,
+    renderMode,
+  ])
   const layers = useMemo(() => createLayers(), [createLayers])
+  const [hover, setHover] = useState<VolumeHover | null>(null)
+  const interaction = overlay?.interaction
+  // Hovering a transcript tells the Transcripts section as the 2D view does,
+  // tooltips or not; one tooltip at a time.
+  const handleHover = useCallback(
+    (info: PickingInfo) => {
+      const pick = overlay === null ? null : volumePick(info, overlay)
+
+      interaction?.onTranscriptHover?.(
+        pick?.kind === 'transcript'
+          ? { transcript: pick.transcript, screen: { x: info.x, y: info.y } }
+          : null,
+      )
+      setHover(pick === null ? null : { pick, x: info.x, y: info.y })
+    },
+    [interaction, overlay],
+  )
+  // A click opens the card the 2D view opens for the same cell or transcript.
+  const handleClick = useCallback(
+    (info: PickingInfo) => {
+      const pick = overlay === null ? null : volumePick(info, overlay)
+
+      if (pick?.kind === 'cell') {
+        interaction?.onCellClick?.(pick.cell)
+      } else if (pick?.kind === 'transcript') {
+        interaction?.onTranscriptClick?.({
+          transcript: pick.transcript,
+          screen: { x: info.x, y: info.y },
+        })
+      }
+    },
+    [interaction, overlay],
+  )
+  const handleViewStateChange = useCallback(
+    ({ viewState: next }: { readonly viewState: unknown }) => {
+      setViewState(next as OrbitViewState)
+    },
+    [],
+  )
 
   useEffect(() => {
     const element = containerRef.current
@@ -269,6 +339,7 @@ export function VolumeViewer({
               ]),
           (mode?.label ?? renderMode).toLowerCase(),
           `depth ${formatDepthScale(depthScale)}`,
+          ...drawnPointsText(overlay),
         ].join(', '),
         loading: [progress, ...layerVolumes.map((layer) => layer.progress)].some(
           (reading) => reading !== null && reading.planesRead < reading.planesTotal,
@@ -284,7 +355,15 @@ export function VolumeViewer({
   )
 
   return (
-    <section className="volume-viewer" aria-label="3D view" ref={containerRef}>
+    <section
+      className="volume-viewer"
+      aria-label="3D view"
+      ref={containerRef}
+      onPointerLeave={() => {
+        interaction?.onTranscriptHover?.(null)
+        setHover(null)
+      }}
+    >
       <div
         className="volume-viewer-canvas"
         ref={canvasHostRef}
@@ -299,13 +378,14 @@ export function VolumeViewer({
           )
         }}
       >
-        <DeckGL
+        <MemoDeckGL
           Deck={ReleasingDeck}
           views={VOLUME_VIEW}
           viewState={shownViewState}
-          onViewStateChange={({ viewState: next }) => {
-            setViewState(next as OrbitViewState)
-          }}
+          onViewStateChange={handleViewStateChange}
+          onHover={handleHover}
+          onClick={handleClick}
+          pickingRadius={PICKING_RADIUS_PIXELS}
           controller
           layers={layers}
           onLoad={handleDeckLoad}
@@ -395,10 +475,71 @@ export function VolumeViewer({
             {noWebgl2Notice('The volume')}
           </p>
         ) : null}
+        {overlay?.notes.map((note) => (
+          <p className="viewport-message" key={note}>
+            {note}
+          </p>
+        ))}
       </div>
+      {hover === null ||
+      interaction === undefined ||
+      !interaction.hoverTooltips ? null : (
+        <VolumeHoverTooltip hover={hover} interaction={interaction} />
+      )}
       <VolumeViewerHint keysId={keysId} />
     </section>
   )
+}
+
+// The tooltip the 2D view shows for the same cell or transcript.
+function VolumeHoverTooltip({
+  hover,
+  interaction,
+}: {
+  readonly hover: VolumeHover
+  readonly interaction: NonNullable<VolumeOverlay['interaction']>
+}) {
+  const screen = { x: hover.x, y: hover.y }
+
+  if (hover.pick.kind === 'transcript') {
+    return (
+      <TranscriptHoverTooltip
+        detail={{ transcript: hover.pick.transcript, screen }}
+        unitLabel={interaction.unitLabel}
+      />
+    )
+  }
+
+  const annotationLabels = interaction.annotationLabels(hover.pick.cell.id)
+
+  return (
+    <OverviewCellHoverTooltip
+      detail={{
+        cell: interaction.styledCell(hover.pick.cell),
+        ...(annotationLabels === undefined ? {} : { annotationLabels }),
+        screen,
+      }}
+      sourceLabel={interaction.sourceLabel}
+      unitLabel={interaction.unitLabel}
+    />
+  )
+}
+
+// The cells and transcripts a screenshot's description counts, if any.
+function drawnPointsText(overlay: VolumeOverlay | null): readonly string[] {
+  const cells = overlay?.layers.cells?.length ?? 0
+  const transcripts = overlay?.layers.transcripts?.length ?? 0
+
+  return [
+    ...(cells > 0
+      ? [`${cells.toLocaleString('en')} ${cells === 1 ? 'cell' : 'cells'}`]
+      : []),
+    ...(transcripts > 0
+      ? [
+          `${transcripts.toLocaleString('en')} ${transcripts === 1 ? 'transcript' : 'transcripts'}`,
+        ]
+      : []),
+  ]
 }
 
 function formatDepthScale(scale: number): string {

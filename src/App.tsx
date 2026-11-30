@@ -320,6 +320,7 @@ import {
 import { useTimePointPlayback } from './features/morphology/useTimePointPlayback'
 import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView'
 import { morphologyVolumeLevels } from './features/morphology/useMorphologyVolumeWorkflow'
+import type { VolumeOverlaySources } from './features/morphology/volumeOverlaySources'
 import {
   customMorphologyLayerChannels,
   type CustomImagesToOpen,
@@ -6116,6 +6117,73 @@ export function App({ dependencies }: AppProps = {}) {
       viewerMicrometersPerPixel,
     ],
   )
+  // The cell tooltips' name for where the cells come from.
+  const overviewCellSourceLabel =
+    platformAdapter.kind === 'h5ad'
+      ? 'H5AD'
+      : platformAdapter.kind === 'visium'
+        ? 'Visium'
+        : platformAdapter.kind === 'spatialdata'
+          ? 'SpatialData'
+          : platformAdapter.kind === 'atera' || platformAdapter.kind === 'merscope'
+            ? PLATFORM_NAMES[platformAdapter.kind]
+            : 'Xenium'
+  // What the 3D view draws with the volume: the main view's cells, as it
+  // colours them, and the transcripts it has read for its region.
+  const volumeOverlay = useMemo(
+    (): VolumeOverlaySources => ({
+      cellsVisible: layerVisibility.cells,
+      cells: styledOverviewCells,
+      observationColorMode: viewerObservationColorMode,
+      annotationStyleColors,
+      cellMetadataTrack: activeCellMetadataTrack,
+      expressionElements: viewerGeneExpressionElements,
+      geneExpressionActive: geneExpressionColorsReady,
+      pythonOverlay: pythonConsole.overlay,
+      cellFillOpacity,
+      cellPointScale,
+      trueSizePoints: platformAdapter.trueSizePoints,
+      cellRenderLimit: viewerOverviewRenderCellLimit,
+      sourceLabel: overviewCellSourceLabel,
+      transcriptsVisible: effectiveShowTranscriptOverlay,
+      transcriptPoints: transcriptLayerPoints,
+      transcriptLayerState,
+      transcriptMinQv,
+      transcriptOpacity,
+      transcriptPointSize,
+      hoverTooltips: showHoverTooltips,
+      unitLabel: dataUnitLabel,
+      onCellClick: handleViewerCellClick,
+      onTranscriptHover: handleTranscriptHover,
+      onTranscriptClick: handlePinTranscript,
+    }),
+    [
+      activeCellMetadataTrack,
+      annotationStyleColors,
+      cellFillOpacity,
+      cellPointScale,
+      dataUnitLabel,
+      effectiveShowTranscriptOverlay,
+      geneExpressionColorsReady,
+      handlePinTranscript,
+      handleTranscriptHover,
+      handleViewerCellClick,
+      layerVisibility.cells,
+      overviewCellSourceLabel,
+      platformAdapter.trueSizePoints,
+      pythonConsole.overlay,
+      showHoverTooltips,
+      styledOverviewCells,
+      transcriptLayerPoints,
+      transcriptLayerState,
+      transcriptMinQv,
+      transcriptOpacity,
+      transcriptPointSize,
+      viewerGeneExpressionElements,
+      viewerObservationColorMode,
+      viewerOverviewRenderCellLimit,
+    ],
+  )
   const viewerTileCount = 1 + linkedSections.length
   // What covers the 2D view leaves it out of the Tab order and of reach
   // (EXP-317): the start screen, the section stack and the expanded
@@ -6162,18 +6230,7 @@ export function App({ dependencies }: AppProps = {}) {
                 showCellBoundaries,
               )}
               hoverTooltipsEnabled={showHoverTooltips}
-              overviewCellSourceLabel={
-                platformAdapter.kind === 'h5ad'
-                  ? 'H5AD'
-                  : platformAdapter.kind === 'visium'
-                    ? 'Visium'
-                    : platformAdapter.kind === 'spatialdata'
-                      ? 'SpatialData'
-                      : platformAdapter.kind === 'atera' ||
-                          platformAdapter.kind === 'merscope'
-                        ? PLATFORM_NAMES[platformAdapter.kind]
-                        : 'Xenium'
-              }
+              overviewCellSourceLabel={overviewCellSourceLabel}
               gridCells={viewerGridCells}
               fitGridCells={spatialGridCells}
               fitImageExtent={imageFitExtent}
@@ -6296,6 +6353,7 @@ export function App({ dependencies }: AppProps = {}) {
               layers={customMorphologyLayers}
               channelOpacities={morphologyChannelOpacities}
               shownFrame={shownVolumeFrame}
+              overlay={volumeOverlay}
               screenshot={screenshotRunner}
               onClose={() => {
                 setVolumeViewOpen(false)
