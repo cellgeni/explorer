@@ -133,6 +133,8 @@ import {
   type CollectionBarAnnotations,
 } from './features/collection/CollectionBar'
 import {
+  collectionOrderForLink,
+  collectionOrderFromLink,
   collectionPreviewSizeForLink,
   collectionPreviewSizeFromLink,
   collectionSwitchOpening,
@@ -141,6 +143,7 @@ import {
   readAllCollectionPreviews,
   writeReadAllCollectionPreviews,
   type CollectionDatasetOpening,
+  type CollectionOrder,
   type CollectionView,
 } from './features/collection/collectionModel'
 import { useDatasetCollection } from './features/collection/useDatasetCollection'
@@ -570,6 +573,9 @@ export function App({ dependencies }: AppProps = {}) {
   )
   const [collectionView, setCollectionView] = useState<CollectionView>(() =>
     collectionViewFromLink(initialShareableState),
+  )
+  const [collectionOrder, setCollectionOrder] = useState<CollectionOrder>(() =>
+    collectionOrderFromLink(initialShareableState),
   )
   const [collectionPreviewSize, setCollectionPreviewSize] = useState(() =>
     collectionPreviewSizeFromLink(initialShareableState),
@@ -4779,6 +4785,7 @@ export function App({ dependencies }: AppProps = {}) {
         : {
             collectionUrl: datasetCollection.state.url,
             collectionView: collectionViewForLink(collectionView),
+            collectionOrder: collectionOrderForLink(collectionOrder),
             collectionPreviewSize: collectionPreviewSizeForLink(collectionPreviewSize),
             sectionView: linkSectionView,
             // Until the stack is shown, the link's view, as sectionView=.
@@ -6470,6 +6477,7 @@ export function App({ dependencies }: AppProps = {}) {
               onClose={datasetCollection.close}
               view={collectionView}
               onViewChange={setCollectionView}
+              order={{ value: collectionOrder, onChange: setCollectionOrder }}
               previewSize={{
                 value: collectionPreviewSize,
                 onChange: setCollectionPreviewSize,

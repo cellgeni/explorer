@@ -445,6 +445,50 @@ describe('App with a dataset collection', () => {
     expect(closed.has('collectionView')).toBe(false)
   })
 
+  it("keeps the bar's order by mean expression in the address", async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(COLLECTION_URL)}&dataset=${encodeURIComponent(SHAM_A)}&genes=Aqp4&cellColor=gene-expression&collectionOrder=expression`,
+    )
+
+    render(
+      <TestApp
+        loadCollection={async () => COLLECTION}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+      />,
+    )
+
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    // The link's order, offered while the previews show a gene.
+    const order = await within(bar).findByRole('button', {
+      name: 'Order by mean expression',
+    })
+    expect(order).toHaveAttribute('aria-pressed', 'true')
+    const hashAfterWrite = async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      })
+      return new URLSearchParams(window.location.hash.slice(1))
+    }
+    expect((await hashAfterWrite()).get('collectionOrder')).toBe('expression')
+
+    // The collection's own order is the default, so the link leaves it out.
+    fireEvent.click(order)
+    expect(order).toHaveAttribute('aria-pressed', 'false')
+    expect((await hashAfterWrite()).has('collectionOrder')).toBe(false)
+
+    fireEvent.click(order)
+    expect((await hashAfterWrite()).get('collectionOrder')).toBe('expression')
+
+    // Closed, the collection leaves the link with its order.
+    fireEvent.click(within(bar).getByRole('button', { name: 'Close Collection' }))
+    const closed = await hashAfterWrite()
+    expect(closed.has('collection')).toBe(false)
+    expect(closed.has('collectionOrder')).toBe(false)
+  })
+
   it('keeps the annotation set, its hidden classes and colours when switching', async () => {
     window.history.replaceState(
       null,
