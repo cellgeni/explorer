@@ -256,7 +256,11 @@ connection, turn off `Read every preview` (the arrow next to "Collection")
 to read only those you scroll to. Choosing one opens it in place and
 keeps the selected genes, the annotation set with its hidden classes and
 colours, and the cell colouring, so you can step through sections with the
-same gene or cell type. `Share` copies a link with the collection and
+same gene or cell type. While cells are coloured by genes, `Order by mean
+expression` (bars of falling length, next to `Previews`) lists each group's
+datasets by their mean expression of the selected genes per cell, highest
+first, over every cell of the section; a dataset not read yet comes last and
+moves into place once it is. `Share` copies a link with the collection and
 the open dataset. Close the bar with its ×, or by opening a dataset that is
 not in the collection.
 

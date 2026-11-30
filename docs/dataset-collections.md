@@ -443,6 +443,29 @@ read or imported.
   `Gene scale` puts every preview on that one scale instead, to compare
   levels across sections; each preview then shows its highest score
   (`max 92`).
+- **Order.** The bar lists each group's datasets as the collection does.
+  While previews are coloured by genes, `Order by mean expression` (bars of
+  falling length, next to `Previews`) lists each group's datasets by their
+  mean expression of the selected genes, highest first. Groups keep their
+  places and headings; datasets are ordered within each. The mean is per
+  cell over every cell of the section, those with no expression included:
+  the sum of the genes' values over the section's cell count. Readers that
+  list only the cells with expression, or those and a sample of the others,
+  also give how many cells they read, which is the count used, so the mean
+  is the same whichever cells a reader lists. With several genes, the values
+  are summed per cell whatever `Combine genes` says, so the order does not
+  change with the mode. A stored NaN or infinity is left out of the sum and
+  the count, as in the main view's z-score. A mean is never estimated: where
+  the read gives no cell count, or covers fewer cells than the section lists
+  (a capped read), the section has no mean and follows those that have one.
+  Datasets not read yet, and those with no gene colours (images, Visium HD,
+  a read too large to preview), also come last, in the collection's order,
+  and move into place as their reads land. Leave `Read every preview` on to
+  place them all; off, only the sections read so far are ordered. A
+  dataset's title gives its mean (`mean of Aqp4 per cell 2.25`), while the
+  label under its preview still shows its highest score. The button is
+  offered only for gene colours, not for annotation classes or a metadata
+  track, and the link keeps the order as `collectionOrder=expression`.
 - **What is read.** A preview reads every cell's position once per dataset,
   then the selected genes' scores for every cell, the annotation set's
   classes, or the metadata track's values, whenever the selection changes.
@@ -809,7 +832,9 @@ moved, its `Depth` as `sectionDepth=` once it is changed, and the depths of
 the first and last section shown as `sectionRange=` while not all are. It
 keeps the bar's `Expand`
 grid as `collectionView=grid`, with its `Size` as `collectionPreviewSize=`,
-and `Previews` off as `collectionView=names`, so the bar opens the same way. Opening a dataset that is not
+and `Previews` off as `collectionView=names`, so the bar opens the same way.
+`collectionOrder=expression` keeps the order by mean expression, and is left
+out for the collection's order. Opening a dataset that is not
 in the collection, from the dataset menu or `Load Dataset`, closes the
 collection; so does the bar's close button.
 
@@ -868,8 +893,10 @@ message naming the entry.
   the colours you changed from the ones the set's classes open with
   (`classColors`), and a link restores them with the set, its hidden classes
   and whether it is hidden.
-- Previews are listed in the collection's order; they cannot be sorted by
-  expression yet.
+- Previews can be ordered by their mean expression of the selected genes,
+  not by an annotation class or a metadata value. A section whose gene read
+  does not give how many cells it covered has no mean and is listed after
+  those that have one.
 - A collection does not open in place. Given to `Load Dataset`, or picked
   from the start screen's examples, it reloads the viewer as a
   `collection=` link.

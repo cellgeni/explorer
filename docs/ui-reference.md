@@ -177,6 +177,18 @@ the canvas, a `nav` named "Collection":
 - `Previews` (picture icon, `aria-pressed`, pressed by default) turns the
   previews off, leaving the labels, and back on in the row. Its tooltip
   says what it does. The link keeps it as `collectionView=names`.
+- `Order by mean expression` (bars of falling length, `aria-pressed`,
+  unpressed by default), next to `Previews`, only while `Cell color` is gene
+  expression and previews are on. Pressed, each group lists its datasets by
+  the mean of the selected genes per cell over every cell of the section,
+  highest first; the groups and their headings stay. A dataset not read yet,
+  with no preview, or whose read gives no mean (no cell count, or fewer cells
+  than the section lists) comes last in the collection's order, and each
+  dataset moves into place as its read lands. A dataset's title adds its mean
+  (`mean of Aqp4 per cell 2.25`), or says it has none; the `top` or `max`
+  under its preview is unchanged. Several genes are summed per cell, whatever
+  `Combine genes` says. Its tooltip says what it does. The link keeps it as
+  `collectionOrder=expression`.
 - `Read every preview` (arrow into a tray, `aria-pressed`, pressed by
   default) reads the previews out of view too, after those in view.
   Unpressed, only the previews in view and just beyond are read, as on a
@@ -191,10 +203,10 @@ the canvas, a `nav` named "Collection":
   tooltip saying so, while three are shown. A shown section's button has an
   accent border.
 - `Close Collection` (×) removes the bar, `collection=`,
-  `collectionView=`, `collectionPreviewSize=`, `compare=`, `compareLink=`,
-  `compareImage=`, `compareChannels=`, `compareBoundaries=`, `sectionView=`,
-  `sectionCamera=`, `sectionDepth=` and `sectionRange=` from the address;
-  the open dataset stays.
+  `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
+  `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
+  `compareBoundaries=`, `sectionView=`, `sectionCamera=`, `sectionDepth=` and
+  `sectionRange=` from the address; the open dataset stays.
 - While the collection is read: "Reading the collection…". If it cannot be
   read: "The collection could not be opened." with the reason
   (`role="alert"`).
@@ -2227,6 +2239,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `collection`                                                                                              | The open [dataset collection](./dataset-collections.md)'s URL                                                                                                                                                                                                                                                                                                                          |
 | `collectionView`                                                                                          | How the collection bar shows its datasets: `grid` (`Expand`) or `names` (`Previews` off). Left out for the previews in a row. Written only with `collection`                                                                                                                                                                                                                           |
+| `collectionOrder`                                                                                         | How the collection bar orders each group's datasets: `expression` (`Order by mean expression`, by the mean of the selected genes per cell, highest first). Left out for the collection's own order. Written only with `collection`                                                                                                                                                     |
 | `collectionPreviewSize`                                                                                   | The width of each preview in the collection grid, in CSS px, from its `Size` slider: 100 to 600. Left out at 150. Written only with `collection`                                                                                                                                                                                                                                       |
 | `compare`                                                                                                 | A section shown [side by side](#sections-side-by-side) with the open dataset, by its URL as in `dataset`; repeatable, in the panels' order. Once the collection is read and its dataset open, only the first three other sections in the open dataset's `coordinateSystem` stay. Written only with `collection`                                                                        |
 | `sectionView`                                                                                             | `3d` while the collection's serial sections are stacked in 3D (the collection bar's `Stack in 3D`; see [3D Stack](dataset-collections.md#3d-stack))                                                                                                                                                                                                                                    |
