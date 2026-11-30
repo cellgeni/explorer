@@ -68,7 +68,7 @@
         },
         "image": {
           "$ref": "#/$defs/path",
-          "description": "An image to show under an AnnData dataset's cells: OME-Zarr, OME-TIFF, TIFF, QPTIFF, SVS or NDPI. Resolved like `dataset`. Other datasets keep their own image."
+          "description": "An image to show under an AnnData dataset's cells: OME-Zarr, OME-TIFF, TIFF, QPTIFF, SVS or NDPI. An image group of a SpatialData store (`sample.zarr/images/he`) is placed by that element's transformation into the store's default coordinate system, in micrometres from the length unit the store declares there. Resolved like `dataset`. Other datasets keep their own image."
         },
         "coordinates": {
           "enum": ["micrometers", "image-pixels"],

@@ -153,10 +153,19 @@ to show under its cells, as the dataset's image layer: OME-Zarr, including
 `bioformats2raw` stores such as those Bio-Formats and WebAtlas write,
 OME-TIFF, TIFF, QPTIFF, SVS or NDPI. The path resolves like `dataset`.
 An OME-Zarr image needs `.zarr` in its own name or in the name of the store
-it sits in, so an image group such as `sample.zarr/images/he` works. The
-group is read on its own: a SpatialData store's coordinate transformations
-are not, so its coordinates must match the table's as `coordinates` below
-describes. To use them, open the whole store as SpatialData instead.
+it sits in, so an image group such as `sample.zarr/images/he` works.
+
+A group `images/<name>` of a SpatialData store (a store whose root has
+`spatialdata_attrs`, and consolidated metadata) is placed as the SpatialData
+reader places it: by that element's transformation into the coordinate system
+the reader shows by default, so a translation, flips and swapped axes
+count. Its scale is turned into micrometres only by the length unit the store
+declares for that coordinate system. The dataset's log says how the image was
+placed. It keeps the group's own pixel size, as any other image does, when
+the coordinate system declares no length unit or the image has no
+transformation into it, and the log says why. An image its transformation
+rotates or shears is refused with an error, as the SpatialData reader leaves
+it out.
 
 `coordinates` says how the table's `obsm` coordinates relate to the image:
 
@@ -165,7 +174,9 @@ describes. To use them, open the whole store as SpatialData instead.
 - `image-pixels`: they are the image's full-resolution pixels, as WebAtlas
   writes them. The viewer scales them by the image's micrometres per
   pixel, so the scale bar and distances are in micrometres. For SPCOX that is
-  0.2125 µm per pixel.
+  0.2125 µm per pixel. An image group of a SpatialData store is then placed
+  by its transformation's scale only (its pixel size, in micrometres) and
+  stays at the origin, where the cells in its pixels are.
 
 The image then behaves as the dataset's own:
 

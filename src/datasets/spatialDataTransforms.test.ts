@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   applyAffine,
   axisPermutingAffine,
+  planarTransformFromAffine,
   readElementCoordinateTransforms,
+  scaleAffine,
   transformationToAffine,
 } from './spatialDataTransforms'
 
@@ -154,5 +156,42 @@ describe('SpatialData coordinate transformations', () => {
       }),
     ).toBeNull()
     expect(axisPermutingAffine({ a: 1, b: 0.01, c: 0, d: 0, e: 1, f: 0 })).toBeNull()
+  })
+})
+
+describe('placing an image by an affine', () => {
+  it('scales an affine into micrometres, translation included', () => {
+    const affine = { a: 0.5, b: 0, c: 20, d: 0, e: 0.5, f: 10 }
+
+    expect(scaleAffine(affine, 1)).toBe(affine)
+    expect(scaleAffine(affine, 1000)).toEqual({
+      a: 500,
+      b: 0,
+      c: 20_000,
+      d: 0,
+      e: 500,
+      f: 10_000,
+    })
+  })
+
+  it('gives the loader a scale and translation, or a frame placement for a flip or swap', () => {
+    expect(
+      planarTransformFromAffine({ a: 0.5, b: 0, c: 20, d: 0, e: 0.25, f: 10 }),
+    ).toEqual({
+      scaleX: 0.5,
+      scaleY: 0.25,
+      translateX: 20,
+      translateY: 10,
+    })
+    // x = 0.5 * y_px + 10, y = -0.5 * x_px + 60: the scale stays in the loader.
+    expect(
+      planarTransformFromAffine({ a: 0, b: 0.5, c: 10, d: -0.5, e: 0, f: 60 }),
+    ).toEqual({
+      scaleX: 0.5,
+      scaleY: 0.5,
+      translateX: 0,
+      translateY: 0,
+      placement: { a: 0, b: 1, c: 10, d: -1, e: 0, f: 60 },
+    })
   })
 })

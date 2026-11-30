@@ -19,6 +19,11 @@ import {
 } from './h5adDataset'
 import { SpatialDataShapesBuilder } from './spatialDataShapes'
 import {
+  SPATIALDATA_IMAGE,
+  SPATIALDATA_IMAGE_STORE,
+  spatialDataImageStoreFiles,
+} from '../test/spatialDataImageFixtures'
+import {
   readVectorSegmentation,
   type ReadVectorSegmentationOptions,
 } from './vectorSegmentation'
@@ -1333,6 +1338,89 @@ describe('AnnDataH5adDataset', () => {
       expect(outlines).not.toHaveBeenCalled()
     },
   )
+
+  it("places an attached SpatialData image group by its store's transformation, and a mask over it", async () => {
+    const files = spatialDataImageStoreFiles({ unit: 'millimeter' })
+    const h5ad = await createTinyH5ad('dense', { obsNames: ['1', '2', '3', 'cell-d'] })
+    const storePrefix = new URL(SPATIALDATA_IMAGE_STORE).pathname
+    // The store's files and the table's bytes from one host.
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input))
+      const stored = pathname.startsWith(storePrefix)
+        ? files.get(pathname.slice(storePrefix.length))
+        : undefined
+
+      return pathname.startsWith(storePrefix)
+        ? new Response(stored === undefined ? null : Uint8Array.from(stored), {
+            status: stored === undefined ? 403 : 200,
+          })
+        : new Response(h5ad.slice(), { status: 200 })
+    }) as typeof fetch
+    // The mask has half the image's 12 x 8 pixels.
+    const outlines = vi.fn(async () => [
+      { label: 1, ring: new Float64Array([0, 0, 6, 0, 6, 4, 0, 4]) },
+    ])
+    const progress: string[] = []
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/tiny.h5ad',
+      fetcher,
+      onProgress: (message) => progress.push(message),
+      image: {
+        url: SPATIALDATA_IMAGE,
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/section-label.zarr',
+      },
+      openLabels: vi.fn(async () => ({
+        levels: [{ width: 6, height: 4 }],
+        outlines,
+      })) as unknown as AnnDataLabelsOpener,
+    })
+
+    const source = await dataset.image()
+
+    // 0.0005 mm per pixel, from 0.02 mm along x and 0.01 mm along y.
+    expect(source?.kind).toBe('pyramid')
+    if (source?.kind !== 'pyramid') return
+    expect(source.loader.units.micrometersPerPixel).toBeCloseTo(0.5)
+    expect(source.loader.tileBounds(0, 0, 0)).toMatchObject({ minX: 20, minY: 10 })
+    // The other channels are placed the same way.
+    const second = await source.openChannelLoader?.(`${SPATIALDATA_IMAGE}#c=1`)
+    expect(second?.tileBounds(0, 0, 0)).toMatchObject({ minX: 20, minY: 10 })
+    expect(progress).toContainEqual(
+      expect.stringContaining(
+        'Attached image images/he placed by its SpatialData transformation into coordinate system global',
+      ),
+    )
+
+    // The mask covers the image where it sits: the view is asked for in mask
+    // pixels from the image's corner, and its ring is drawn from there.
+    const { elements } = await dataset.elements({
+      minX: micrometers(20),
+      minY: micrometers(10),
+      maxX: micrometers(26),
+      maxY: micrometers(14),
+    })
+    const [bounds] = outlines.mock.calls[0] as unknown as [
+      Record<'minX' | 'maxX' | 'minY' | 'maxY', number>,
+    ]
+
+    expect(bounds.minX).toBeCloseTo(0)
+    expect(bounds.maxX).toBeCloseTo(6)
+    expect(bounds.minY).toBeCloseTo(0)
+    expect(bounds.maxY).toBeCloseTo(4)
+    expect(elements.map((element) => element.id)).toEqual(['1'])
+    expect(elements[0]?.geometry).toMatchObject({
+      kind: 'polygon',
+      rings: [
+        [
+          { x: expect.closeTo(20), y: expect.closeTo(10) },
+          { x: expect.closeTo(26), y: expect.closeTo(10) },
+          { x: expect.closeTo(26), y: expect.closeTo(14) },
+          { x: expect.closeTo(20), y: expect.closeTo(14) },
+        ],
+      ],
+    })
+  })
 
   it('has no image without an attached one', async () => {
     const dataset = new AnnDataH5adDataset({

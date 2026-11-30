@@ -291,6 +291,14 @@ centre. The extent uses the placed image bounds. STHELAR's `he` (37,252 ×
 11,024 px) lands landscape over the DAPI `morpho` image, with nuclei on the
 hematoxylin.
 
+An image group of a SpatialData store can also be named as the
+[attached image](./h5ad.md#attached-image) of an AnnData table in a
+collection entry or H5AD manifest (`…/sample.zarr/images/he`). It is then
+placed the way the dataset places it, in the coordinate system shown by
+default and in micrometres from the units the store declares, with the same
+`planarTransformFromAffine`; with no declared length unit it keeps its own
+scale, and the activity log says so.
+
 Native RGB images (exactly three channels with no omero metadata, or channels
 labelled/coloured red, green, blue) keep their 0–255 window: the lifecycle
 passes `skipNativeRgbAutoContrast` and enables all channels. Other images

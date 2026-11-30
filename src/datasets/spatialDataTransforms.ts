@@ -3,6 +3,9 @@
 // reduced to a 2D affine that maps element-intrinsic coordinates into a named
 // coordinate system.
 
+import { micrometers } from '../data/coords'
+import type { OmeZarrPlanarTransform } from '../zarr/omeZarrLoader'
+
 export interface Affine2D {
   // x' = a * x + b * y + c
   // y' = d * x + e * y + f
@@ -75,6 +78,43 @@ export function axisPermutingAffine(affine: Affine2D): Affine2D | null {
   }
 
   return null
+}
+
+// `affine`, followed by a uniform scale: coordinate-system units to
+// micrometres, for an affine into those units.
+export function scaleAffine(affine: Affine2D, scale: number): Affine2D {
+  return scale === 1
+    ? affine
+    : composeAffine({ a: scale, b: 0, c: 0, d: 0, e: scale, f: 0 }, affine)
+}
+
+// The image loader's scale and translation. A flip or axis swap (the catalog
+// keeps only images placed by axis permutations) becomes the loader's frame
+// placement, with the scale left in the loader.
+export function planarTransformFromAffine(affine: Affine2D): OmeZarrPlanarTransform {
+  const { a, b, c, d, e, f } = affine
+
+  if (b === 0 && d === 0 && a > 0 && e > 0) {
+    return { scaleX: a, scaleY: e, translateX: c, translateY: f }
+  }
+
+  const swapped = a === 0
+  const sign = (value: number) => Math.sign(value) || 0
+
+  return {
+    scaleX: Math.abs(swapped ? d : a),
+    scaleY: Math.abs(swapped ? b : e),
+    translateX: 0,
+    translateY: 0,
+    placement: {
+      a: sign(a),
+      b: sign(b),
+      c: micrometers(c),
+      d: sign(d),
+      e: sign(e),
+      f: micrometers(f),
+    },
+  }
 }
 
 // Uniform scale factor of an affine, used to scale circle radii.

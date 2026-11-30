@@ -10,10 +10,13 @@ import { icechunkCompanionFileUrl } from '../zarr/icechunkUrl'
 import { storeWithSignal, ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import { getWholeArray } from '../zarr/zarrWholeArray'
 import {
+  dataToImagePixel,
+  imagePixelToData,
   micrometers,
   micrometersPerPixelY,
   type BBox,
   type DataPoint,
+  type ImagePixelFrame,
 } from '../data/coords'
 import type { CellFeatureMatrixReadOptions, GexResult } from '../data/gex'
 import {
@@ -832,6 +835,11 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   readonly attachedImage: AnnDataAttachedImage | undefined
   private readonly openImage: ImagePyramidOpener | undefined
   private attachedImageLoaderPromise: Promise<ImagePyramidLoader> | null = null
+  // Set with the loader when the image is placed by its SpatialData store's
+  // transformation: opens its channels the same way, and gives where its
+  // pixels sit, which a label mask covering the image follows.
+  private attachedChannelOpener: ImagePyramidOpener | undefined
+  private attachedPixelFrame: ImagePixelFrame | undefined
   private readonly openLabels: AnnDataLabelsOpener | undefined
   private labelsReaderPromise: Promise<AnnDataLabelsReader> | null = null
   private readonly readLabelPolygons: VectorSegmentationReader | undefined
@@ -1481,7 +1489,13 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     if (visium === null) {
       return this.attachedImage?.url === undefined
         ? null
-        : { kind: 'pyramid', loader: await this.attachedImageLoader() }
+        : {
+            kind: 'pyramid',
+            loader: await this.attachedImageLoader(),
+            ...(this.attachedChannelOpener === undefined
+              ? {}
+              : { openChannelLoader: this.attachedChannelOpener }),
+          }
     }
 
     const kind = this.visiumImageKinds(visium)[0]
@@ -1490,17 +1504,32 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
   // Opened once; a failed open is tried again by the next caller.
   private attachedImageLoader(): Promise<ImagePyramidLoader> {
-    const url = this.attachedImage?.url
+    const image = this.attachedImage
+    const url = image?.url
 
-    if (url === undefined) {
+    if (image === undefined || url === undefined) {
       return Promise.reject(new Error('This AnnData dataset has no attached image.'))
     }
 
     if (this.attachedImageLoaderPromise === null) {
       const promise = (async () => {
-        const openImage =
-          this.openImage ?? (await import('../data/morphologyImage')).openImagePyramid
-        return openImage(url)
+        if (this.openImage !== undefined) {
+          return this.openImage(url)
+        }
+
+        // An image group of a SpatialData store is placed by the store's
+        // transformation; any other image opens as it is.
+        const { openAttachedImage } = await import('./attachedImage')
+        const opened = await openAttachedImage(url, {
+          inImagePixels:
+            image.coordinates === 'image-pixels' ||
+            image.labelsCoordinates === 'image-pixels',
+          ...(this.storeFetcher === undefined ? {} : { fetcher: this.storeFetcher }),
+          ...(this.onProgress === undefined ? {} : { onProgress: this.onProgress }),
+        })
+        this.attachedChannelOpener = opened.openChannelLoader
+        this.attachedPixelFrame = opened.pixelFrame
+        return opened.loader
       })()
       this.attachedImageLoaderPromise = promise
       promise.catch(() => {
@@ -1654,26 +1683,20 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       return { elements: [] }
     }
 
-    const { x: scaleX, y: scaleY } =
+    const placement =
       image === null
-        ? recordedMaskPixelSize(reader)
-        : {
-            x: (image.units.micrometersPerPixel * image.imageWidth) / labels.width,
-            y: (micrometersPerPixelY(image.units) * image.imageHeight) / labels.height,
-          }
-    const outlines = await reader.outlines(
-      {
-        minX: bbox.minX / scaleX,
-        maxX: bbox.maxX / scaleX,
-        minY: bbox.minY / scaleY,
-        maxY: bbox.maxY / scaleY,
-      },
-      {
-        maxPixels: LABEL_OUTLINE_MAX_PIXELS,
-        include: (label) => cellIds.has(label),
-        plane,
-      },
-    )
+        ? scaledMaskPlacement(recordedMaskPixelSize(reader))
+        : this.attachedPixelFrame === undefined
+          ? scaledMaskPlacement({
+              x: (image.units.micrometersPerPixel * image.imageWidth) / labels.width,
+              y: (micrometersPerPixelY(image.units) * image.imageHeight) / labels.height,
+            })
+          : framedMaskPlacement(this.attachedPixelFrame, image, labels)
+    const outlines = await reader.outlines(placement.pixelBounds(bbox), {
+      maxPixels: LABEL_OUTLINE_MAX_PIXELS,
+      include: (label) => cellIds.has(label),
+      plane,
+    })
     const notice = reader.followsPlanes === true ? reader.planeNotice?.(plane) : undefined
     const elements = outlines.flatMap((outline) => {
       const cached = this.labelElementsByRing.get(outline.ring)
@@ -1691,10 +1714,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       const ring: DataPoint[] = []
 
       for (let index = 0; index < outline.ring.length; index += 2) {
-        ring.push({
-          x: micrometers((outline.ring[index] ?? 0) * scaleX),
-          y: micrometers((outline.ring[index + 1] ?? 0) * scaleY),
-        })
+        ring.push(placement.point(outline.ring[index] ?? 0, outline.ring[index + 1] ?? 0))
       }
 
       const element: SpatialElement<SpatialElementId> = {
@@ -2199,6 +2219,68 @@ async function openAttachedLabelMask(
   }
 
   return (await import('./spatialDataLabels')).openOmeZarrLabels(url)
+}
+
+// Where a label mask's level-0 pixels sit in micrometres: each pixel corner,
+// and a view in micrometres as a window of pixels.
+interface MaskPlacement {
+  readonly point: (x: number, y: number) => DataPoint
+  readonly pixelBounds: (bbox: BBox) => {
+    readonly minX: number
+    readonly maxX: number
+    readonly minY: number
+    readonly maxY: number
+  }
+}
+
+// From the data origin, by the size of a pixel.
+function scaledMaskPlacement(scale: {
+  readonly x: number
+  readonly y: number
+}): MaskPlacement {
+  return {
+    point: (x, y) => ({ x: micrometers(x * scale.x), y: micrometers(y * scale.y) }),
+    pixelBounds: (bbox) => ({
+      minX: bbox.minX / scale.x,
+      maxX: bbox.maxX / scale.x,
+      minY: bbox.minY / scale.y,
+      maxY: bbox.maxY / scale.y,
+    }),
+  }
+}
+
+// Covering an image placed by `frame`, its corner, flips and axis swaps
+// included: the mask's pixels are stretched to the image's.
+function framedMaskPlacement(
+  frame: ImagePixelFrame,
+  image: { readonly imageWidth: number; readonly imageHeight: number },
+  labels: { readonly width: number; readonly height: number },
+): MaskPlacement {
+  const imageX = image.imageWidth / labels.width
+  const imageY = image.imageHeight / labels.height
+
+  return {
+    point: (x, y) => imagePixelToData(frame, x * imageX, y * imageY),
+    pixelBounds: (bbox) => {
+      const corners = [
+        { x: bbox.minX, y: bbox.minY },
+        { x: bbox.maxX, y: bbox.minY },
+        { x: bbox.minX, y: bbox.maxY },
+        { x: bbox.maxX, y: bbox.maxY },
+      ].map(({ x, y }) =>
+        dataToImagePixel(frame, { x: micrometers(x), y: micrometers(y) }),
+      )
+      const xs = corners.map((corner) => corner.x / imageX)
+      const ys = corners.map((corner) => corner.y / imageY)
+
+      return {
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      }
+    },
+  }
 }
 
 // Micrometres per level-0 pixel of a label mask placed without an image, from

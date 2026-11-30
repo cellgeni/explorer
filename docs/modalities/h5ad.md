@@ -366,6 +366,32 @@ image, where those need none to be placed.
   manifest belongs to the URL, so the key needs no part of it. A link that
   names both a collection and a dataset holds the dataset's load until the
   collection is read.
+- **SpatialData image groups.** A URL ending in `<store>.zarr/images/<name>`
+  goes to `openAttachedImage` (`src/datasets/attachedImage.ts`) instead of
+  the generic opener. It opens the store root as SpatialData
+  (`openSpatialDataStore`, whose consolidated metadata a plain OME-Zarr
+  folder lacks, which ends the probe quietly) and goes on only when the root
+  has `spatialdata_attrs` (`isSpatialDataRootMetadata`). The coordinate
+  system is the one `selectSpatialDataView` shows by default, so the image
+  lands where the SpatialData reader puts it. The element's affine is scaled
+  to micrometres by `declaredSpatialDataUnits`, which reads the length unit
+  the store's elements declare for that coordinate system; no override,
+  estimate or Xenium pixel size is used, as those need the table. The loader
+  is `openOmeZarrImageWithOptions` over the store's own location with the
+  `planarTransform` the SpatialData reader builds (`planarTransformFromAffine`,
+  `src/datasets/spatialDataTransforms.ts`), and `image()` hands the same
+  opener over as `openChannelLoader`, so other channels, and the panels
+  beside the main view, which also read `image()`, are placed the same way.
+  An image the affine rotates or shears (`axisPermutingAffine`) is refused
+  with an error, as the SpatialData reader skips it. Where the store gives no
+  placement, the group opens by itself as before, and `onProgress` says why:
+  no length unit declared for the coordinate system, no transformation into
+  it, or a store that cannot be read. With cells or polygons in
+  `image-pixels` (`labelsCoordinates` too), only the scale is used and the
+  image stays at the origin, since those coordinates are in its own pixels.
+  Otherwise a label mask covering the image follows the placed image
+  (`framedMaskPlacement`, from `imagePixelFrame`): its pixels are stretched to
+  the image's and then placed by its corner, flips and axis swaps.
 - **Placement.** With `coordinates: "image-pixels"`, the dataset opens the
   image (`attachedImageLoader`, once per instance) before placing its cells
   and multiplies the obsm coordinates by the image's micrometres per pixel
