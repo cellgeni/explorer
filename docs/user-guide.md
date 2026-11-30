@@ -151,7 +151,9 @@ the page shown are read: 20 rows of a 14 MB shapes file written by pyarrow take
 about 1.3 MB. Writers that store each column chunk as one page, as fastparquet
 does, make that the whole row group, so when the row group is over 8 MB the
 view says how much it may read and waits for `Read Rows`, and does the same
-for a page in another row group that large.
+for a page in another row group that large. The columns of such a file are
+kept once decoded, up to 64 MiB for the tab, so the pages that follow in the
+same row group read nothing and the note says "read 0 B".
 
 ### Browsing An HDF5 File
 

@@ -13,6 +13,7 @@ import {
 } from '../../data/h5Structure'
 import { H5T_CLASS, type H5ValuePreview } from '../../data/h5StructureTypes'
 import { createInProcessH5Worker, openH5WorkerFile } from '../../data/h5WorkerFile'
+import { parquetChunkCache } from '../../data/parquetChunkCache'
 import {
   createH5Bytes,
   writeBrowsableH5ad,
@@ -32,7 +33,6 @@ import {
 } from '../../data/parquetRows'
 import { spatialDataShapesFixtureBytes } from '../../test/spatialDataShapesFixtures'
 import { rangeFetcher, xeniumCellsFixtureBytes } from '../../test/xeniumCellsFixtures'
-import { byteRangeFetcher } from '../../test/zipFixtures'
 import {
   structureFromFlatNodes,
   type ReadZarrStructureOptions,
@@ -44,6 +44,11 @@ import { StoreStructureDrawer, StoreStructureView } from './StoreStructureDrawer
 import { formatBytes } from './storeStructureModel'
 import type { ListStoreFolder } from './useStoreFolderListing'
 import { useStoreStructure, type ReadZarrValues } from './useStoreStructure'
+
+// Rows read by one test must not be kept for the next.
+afterEach(() => {
+  parquetChunkCache.clear()
+})
 
 const STORE_URL = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/tiny.zarr`
 const fixtureFetcher = annDataZarrFixtureFetcher()

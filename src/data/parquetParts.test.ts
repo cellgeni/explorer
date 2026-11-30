@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FileMetaData } from 'hyparquet'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { xeniumCellsFixtureBytes } from '../test/xeniumCellsFixtures'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
+import { parquetChunkCache } from './parquetChunkCache'
 import { parquetRowGroups, readParquetRows } from './parquetRows'
 import {
   NotParquetFileError,
@@ -12,6 +13,10 @@ import {
   readParquetStructure,
   type ParquetFileRef,
 } from './parquetStructure'
+
+afterEach(() => {
+  parquetChunkCache.clear()
+})
 
 // A table written as a folder of parts, as Dask writes SpatialData points:
 // each part a file with its own footer and row groups.

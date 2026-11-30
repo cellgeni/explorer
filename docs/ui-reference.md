@@ -2043,6 +2043,23 @@ read the columns shown again, 40 at a time, and are disabled while a read is
 under way. A page in a row group other than the one shown asks first when that
 row group's compressed size is over 8 MB, as opening `Rows` does.
 
+A column chunk decoded from its first row to its last, which is every chunk of
+one page (fastparquet writes no more), is kept for the pages that follow in its
+row group (`src/data/parquetChunkCache.ts`), so they read and decode nothing
+for it and say "read 0 B". Without an offset index hyparquet's own row reader
+takes whole chunks off the file whatever rows are asked for and keeps nothing
+between calls, so it could not do this. A chunk of many pages is not kept,
+since a page of it costs a few small pages. The cache holds 64 MiB of decoded
+values for the tab, across files and drawer closes (8 MB for a million rows of
+a numeric column), and takes out the least recently used to make room. What
+the read in hand used is not taken out for its own columns, so a page of more
+columns than fit keeps the ones that fit, and the next page finds them. A
+chunk larger than the cache, and the columns that do not fit, are read again
+for each page, and the page says how much it read. On the fastparquet fixture
+(two row groups of 1,000 rows, four columns, 3,270 bytes a row group) three
+pages of the first row group took 12 requests and 9.8 KB, and now take 4
+requests and 3.3 KB.
+
 | State   | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Asking  | When the row group's compressed size is over 8 MB (`AUTO_READ_ROWS_BYTES`): which row group, that only first pages are read, the most it can read, and `Read Rows`. Smaller files read on opening `Rows`. A later page in another row group over 8 MB asks the same, with the row it starts at                                                                                                                                                                                  |

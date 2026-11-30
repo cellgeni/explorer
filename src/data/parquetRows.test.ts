@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { spatialDataShapesFixtureBytes } from '../test/spatialDataShapesFixtures'
 import { rangeFetcher, xeniumCellsFixtureBytes } from '../test/xeniumCellsFixtures'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
+import { createParquetChunkCache, parquetChunkCache } from './parquetChunkCache'
 import {
   nextRowPage,
   parquetRowGroups,
@@ -14,8 +15,15 @@ import {
 } from './parquetRows'
 import { readParquetStructure } from './parquetStructure'
 
+// Rows read by one test must not be kept for the next, which counts requests.
+afterEach(() => {
+  parquetChunkCache.clear()
+})
+
 // src/test/fixtures/parquet (see make_fixtures.py there).
-function parquetFixture(name: 'pages.parquet' | 'nested.parquet'): Uint8Array {
+function parquetFixture(
+  name: 'pages.parquet' | 'nested.parquet' | 'one-page.parquet',
+): Uint8Array {
   return new Uint8Array(
     readFileSync(join(process.cwd(), 'src/test/fixtures/parquet', name)),
   )
@@ -385,5 +393,166 @@ describe('readParquetRows', () => {
     await expect(
       readParquetRows(structure, { fetcher, signal: controller.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+// make_one_page_fixture.py: fastparquet's files, every column chunk one page,
+// in two row groups of 1,000 rows. Reading 20 rows of such a chunk costs all
+// of it, and so did each page of Rows, until the decoded chunk was kept.
+describe('readParquetRows on a file with one page per column chunk', () => {
+  const url = 'https://bucket.test/one-page.parquet'
+
+  // What reading pages of the rows asks of the host and gets: the requests
+  // and bytes after the footer.
+  async function readPages(
+    rowStarts: readonly number[],
+    chunkCache: ReturnType<typeof createParquetChunkCache> | null,
+  ) {
+    const bytes = parquetFixture('one-page.parquet')
+    const requests: ByteRangeRequest[] = []
+    const fetcher = byteRangeFetcher(new Map([[url, bytes]]), requests)
+    const structure = await readParquetStructure({ url }, { fetcher })
+    requests.length = 0
+    const pages = []
+
+    for (const rowStart of rowStarts) {
+      pages.push(await readParquetRows(structure, { fetcher, rowStart, chunkCache }))
+    }
+
+    const fetched = requests.reduce((total, request) => {
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(request.range ?? '') ?? []
+      return total + Math.min(Number(end), bytes.byteLength - 1) - Number(start) + 1
+    }, 0)
+    return { pages, requests: requests.length, bytes: fetched }
+  }
+
+  it('has one page in each chunk, so a first page takes every chunk whole', async () => {
+    const bytes = parquetFixture('one-page.parquet')
+    const structure = await readParquetStructure(
+      { url },
+      { fetcher: rangeFetcher(bytes) },
+    )
+    const chunks = structure.metadata.row_groups.flatMap((group) =>
+      group.columns.map((chunk) => chunk.meta_data),
+    )
+
+    // 2,000 rows in two row groups; each chunk's values are all in one page.
+    expect(structure.rowGroups.map((group) => group.rowCount)).toEqual([1_000, 1_000])
+    expect(chunks).toHaveLength(8)
+    expect(structure.createdBy).toMatch(/fastparquet/)
+    for (const chunk of chunks) {
+      expect(chunk?.dictionary_page_offset).toBeUndefined()
+      expect(Number(chunk?.num_values)).toBe(1_000)
+    }
+
+    const { requests, bytes: fetched } = await readPages([0], null)
+    const group = structure.rowGroups[0]
+    expect(requests).toBe(4)
+    expect(fetched).toBe(group?.compressedBytes)
+  })
+
+  // Paging through the first three pages: all four columns each time.
+  it('reads a row group’s chunks once for the pages of it, where it read them for each page', async () => {
+    const pages = [0, 20, 40]
+    const before = await readPages(pages, null)
+    const after = await readPages(pages, createParquetChunkCache(1024 * 1024))
+
+    // Each page took all four chunks again, and now the first page does.
+    expect(before.requests).toBe(3 * 4)
+    expect(after.requests).toBe(4)
+    expect(before.bytes).toBe(3 * after.bytes)
+    expect(after.bytes).toBeGreaterThan(0)
+    // The same rows either way, from the host or kept.
+    const rowsOnly = (page: (typeof before.pages)[number]) => ({
+      ...page,
+      bytesRead: 0,
+    })
+    expect(after.pages.map(rowsOnly)).toEqual(before.pages.map(rowsOnly))
+    expect(after.pages.map((page) => page.bytesRead > 0)).toEqual([true, false, false])
+    const third = after.pages[2]
+    expect(third).toMatchObject({ rowStart: 40, rowCount: 20, rowGroup: 0 })
+    expect(values(third!, 'id')?.slice(0, 2)).toEqual([40n, 41n])
+    expect(values(third!, 'x')?.[1]).toBe(41 / 4)
+    expect(values(third!, 'label')?.[0]).toBe('cell-00040')
+    expect(values(third!, 'flag')?.slice(0, 2)).toEqual([true, false])
+  })
+
+  it('reads the next row group’s chunks once, and does not read the first again', async () => {
+    const { pages, requests } = await readPages(
+      [0, 20, 1_000, 1_020, 40, 1_980],
+      createParquetChunkCache(1024 * 1024),
+    )
+
+    // The two row groups' chunks: 8 requests for twelve pages.
+    expect(requests).toBe(8)
+    expect(pages.map((page) => page.rowGroup)).toEqual([0, 0, 1, 1, 0, 1])
+    expect(values(pages[5]!, 'id')?.at(-1)).toBe(1_999n)
+    expect(pages[5]).toMatchObject({ rowCount: 20 })
+  })
+
+  it('keeps chunks for pages in a later call, as the tab’s cache does', async () => {
+    const bytes = parquetFixture('one-page.parquet')
+    const requests: ByteRangeRequest[] = []
+    const fetcher = byteRangeFetcher(new Map([[url, bytes]]), requests)
+    const structure = await readParquetStructure({ url }, { fetcher })
+    requests.length = 0
+
+    // The default cache: the first call reads the chunks, the next does not.
+    await readParquetRows(structure, { fetcher })
+    const first = requests.length
+    await readParquetRows(structure, { fetcher, rowStart: 20 })
+
+    expect(first).toBe(4)
+    expect(requests).toHaveLength(first)
+  })
+
+  it('reads again what does not fit, and fits what it can', async () => {
+    // A budget for two of the four columns of a row group: the 1,000 values of
+    // id and x are 8,000 bytes each, label's strings about 24,000, flag's 8,000.
+    const cache = createParquetChunkCache(17_000)
+    const { requests, pages } = await readPages([0, 20, 40], cache)
+
+    // The chunks of columns that were kept are not read again.
+    expect(requests).toBeGreaterThan(4)
+    expect(requests).toBeLessThan(3 * 4)
+    // And the rows are the same, kept or read.
+    expect(values(pages[2]!, 'label')?.[0]).toBe('cell-00040')
+    expect(values(pages[2]!, 'id')?.[0]).toBe(40n)
+  })
+
+  it('does not keep a chunk whose first rows were all that was read of many pages', async () => {
+    // pages.parquet's chunks are many pages of about 1 KB: 20 rows decode a
+    // fraction of each.
+    const bytes = parquetFixture('pages.parquet')
+    const pagesUrl = 'https://bucket.test/pages.parquet'
+    const requests: ByteRangeRequest[] = []
+    const fetcher = byteRangeFetcher(new Map([[pagesUrl, bytes]]), requests)
+    const structure = await readParquetStructure({ url: pagesUrl }, { fetcher })
+    const cache = createParquetChunkCache(1024 * 1024)
+
+    // Not flag, whose 5,000 bits are one page.
+    await readParquetRows(structure, {
+      fetcher,
+      chunkCache: cache,
+      columns: ['id', 'name', 'score', 'seen'],
+    })
+
+    expect(cache.bytes).toBe(0)
+  })
+
+  it('keeps no nested columns, which hyparquet reads', async () => {
+    const bytes = parquetFixture('nested.parquet')
+    const nestedUrl = 'https://bucket.test/nested.parquet'
+    const fetcher = byteRangeFetcher(new Map([[nestedUrl, bytes]]))
+    const structure = await readParquetStructure({ url: nestedUrl }, { fetcher })
+    const cache = createParquetChunkCache(1024 * 1024)
+
+    await readParquetRows(structure, {
+      fetcher,
+      chunkCache: cache,
+      columns: ['tags', 'point'],
+    })
+
+    expect(cache.bytes).toBe(0)
   })
 })

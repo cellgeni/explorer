@@ -9,6 +9,7 @@ import { DEFAULT_PARSERS } from 'hyparquet/src/convert.js'
 import { getSchemaPath, isFlatColumn } from 'hyparquet/src/schema.js'
 import { deserializeTCompactProtocol } from 'hyparquet/src/thrift.js'
 import { abortable } from '../utils/abortable'
+import { parquetChunkCache, type ParquetChunkCache } from './parquetChunkCache'
 import { openParquetFile, type ParquetStructure } from './parquetStructure'
 
 // A page of a Parquet file's rows, for the structure drawer's preview.
@@ -57,6 +58,10 @@ export interface ReadParquetRowsOptions {
   // The top-level fields to read, in order; the first
   // PARQUET_PREVIEW_COLUMNS when left out.
   readonly columns?: readonly string[]
+  // Where a column chunk decoded in full is kept for the next page of its row
+  // group (see parquetChunkCache.ts): the tab's cache when left out, none for
+  // null.
+  readonly chunkCache?: ParquetChunkCache | null
   readonly fetcher?: typeof fetch
   readonly signal?: AbortSignal
 }
@@ -240,6 +245,19 @@ export async function readParquetRows(
   }
   const { compressors } = await import('hyparquet-compressors')
   const rowGroup = metadata.row_groups[group.fileIndex]
+  const chunks = (
+    options.chunkCache === undefined ? parquetChunkCache : options.chunkCache
+  )?.read()
+  // A chunk is told from the same chunk of another file by the file's address
+  // and size, its row group and its column.
+  const chunkKey = (name: string) =>
+    [
+      (part?.ref ?? structure.ref).url,
+      (part?.ref ?? structure.ref).zipPath ?? '',
+      source.byteLength,
+      group.fileIndex,
+      name,
+    ].join('\u0000')
   // A part may lack a field that the first part, whose schema names the
   // columns, has: its values are then none.
   const kinds = new Map(names.map((name) => [name, columnKind(metadata, name)]))
@@ -258,6 +276,12 @@ export async function readParquetRows(
 
           if (meta === undefined) {
             return [name, []] as const
+          }
+
+          const kept = chunks?.get(chunkKey(name))
+
+          if (kept !== undefined) {
+            return [name, rowsOf(kept, first, end)] as const
           }
 
           const pages = await firstPages(file, meta, end, group.rows)
@@ -283,7 +307,15 @@ export async function readParquetRows(
           )
 
           // The decoded values start at the first page that was not skipped.
-          return [name, rowsOf(flatten(data), first - skipped, end - skipped)] as const
+          const decoded = flatten(data)
+
+          // A chunk decoded from its first row to its last is kept for the
+          // next page of the row group.
+          if (skipped === 0 && decoded.length >= group.rows) {
+            chunks?.set(chunkKey(name), decoded)
+          }
+
+          return [name, rowsOf(decoded, first - skipped, end - skipped)] as const
         }),
       ),
       nested.length === 0
