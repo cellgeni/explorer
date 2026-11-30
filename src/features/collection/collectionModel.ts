@@ -114,7 +114,7 @@ export function clearReadAllCollectionPreviews(
 export interface CollectionDatasetOpening {
   readonly linkState: ShareableState
   // Class colours from the dataset before, so each class keeps its colour.
-  // A link does not carry them.
+  // A link carries only those changed from the ones classes open with.
   readonly annotationColors?: Readonly<Record<string, string>>
   // Defaults the collection sets to values the controls do not have.
   readonly ignored: readonly string[]

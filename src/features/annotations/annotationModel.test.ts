@@ -18,7 +18,9 @@ import {
   annotationStatusCopy,
   annotationsToCsv,
   annotationIdsHiddenByLink,
+  changedAnnotationColors,
   colorsForAnnotations,
+  colorsForLinkedAnnotations,
   nextAnnotationColor,
   compactHiddenAnnotationIds,
   customAnnotationFilePrefix,
@@ -365,6 +367,89 @@ describe('annotationModel', () => {
       }),
     ).toEqual({ a: '#1f77b4', c: '#2ca02c', d: '#ff7f0e' })
     expect(nextAnnotationColor({ a: '#1f77b4', c: '#2ca02c' })).toBe('#ff7f0e')
+  })
+
+  it('carries the class colours changed from those the classes open with', () => {
+    const classes: readonly Annotation[] = [
+      { id: 'analysis:leiden:0', label: 'leiden: 0', cellIds: [] },
+      { id: 'analysis:leiden:1', label: 'leiden: 1', cellIds: [] },
+      { id: 'analysis:leiden:2', label: 'leiden: 2', color: '#008456', cellIds: [] },
+    ]
+    const opening = colorsForAnnotations(classes, {})
+
+    // A set opened as it is, stored colours included, carries none.
+    expect(changedAnnotationColors(classes, opening)).toBeUndefined()
+    expect(changedAnnotationColors(classes, {})).toBeUndefined()
+    // A colour set back to the one it opened with is left out.
+    expect(
+      changedAnnotationColors(classes, {
+        ...opening,
+        'analysis:leiden:0': '#FF0000',
+        'analysis:leiden:1': opening['analysis:leiden:1'] ?? '',
+        'analysis:leiden:2': '#00ff00',
+      }),
+    ).toEqual({ 'analysis:leiden:0': '#ff0000', 'analysis:leiden:2': '#00ff00' })
+    // Colours of classes that are not loaded, or malformed, are not carried.
+    expect(
+      changedAnnotationColors(classes, {
+        ...opening,
+        'analysis:other:0': '#ff0000',
+        'analysis:leiden:1': 'red',
+      }),
+    ).toBeUndefined()
+  })
+
+  it('leaves out the colours of classes made or imported in the viewer', () => {
+    const classes: readonly Annotation[] = [
+      { id: 'roi:1:tumour', label: 'Tumour', cellIds: [] },
+      { id: 'query:1:t-cells', label: 'T cells', cellIds: [] },
+      { id: 'custom:labels-csv:b', label: 'labels: b', cellIds: [] },
+      { id: 'analysis:leiden:0', label: 'leiden: 0', cellIds: [] },
+    ]
+
+    // The set's class opens with the first palette colour, as it does when the
+    // others are not loaded; the others are not the link's to bring back.
+    expect(
+      changedAnnotationColors(classes, {
+        'roi:1:tumour': '#abcdef',
+        'query:1:t-cells': '#abcdef',
+        'custom:labels-csv:b': '#abcdef',
+        'analysis:leiden:0': '#1f77b4',
+      }),
+    ).toBeUndefined()
+    expect(
+      changedAnnotationColors(classes, {
+        'roi:1:tumour': '#abcdef',
+        'analysis:leiden:0': '#abcdef',
+      }),
+    ).toEqual({ 'analysis:leiden:0': '#abcdef' })
+  })
+
+  it('gives a link its class colours without moving the other classes', () => {
+    const classes: readonly Annotation[] = ['a', 'b', 'c'].map((id) => ({
+      id,
+      label: id,
+      cellIds: [],
+    }))
+
+    // Class a takes class b's palette colour; b and c still open with theirs.
+    expect(
+      colorsForLinkedAnnotations(classes, { a: '#ff7f0e' }, { a: '#ff7f0e' }),
+    ).toEqual({ a: '#ff7f0e', b: '#ff7f0e', c: '#2ca02c' })
+    // Without the link's colours the same state moves them, as colours
+    // already set always have.
+    expect(colorsForAnnotations(classes, { a: '#ff7f0e' })).toEqual({
+      a: '#ff7f0e',
+      b: '#1f77b4',
+      c: '#2ca02c',
+    })
+    expect(colorsForLinkedAnnotations(classes, { a: '#ff7f0e' }, undefined)).toEqual(
+      colorsForAnnotations(classes, { a: '#ff7f0e' }),
+    )
+    // Colours already kept for classes the link does not name stay.
+    expect(
+      colorsForLinkedAnnotations(classes, { z: '#123456' }, { a: '#abcdef' }),
+    ).toEqual({ a: '#abcdef', b: '#ff7f0e', c: '#2ca02c', z: '#123456' })
   })
 
   it('writes a mostly hidden set by its shown classes, and reads it back', () => {

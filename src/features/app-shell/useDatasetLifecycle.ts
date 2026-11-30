@@ -329,11 +329,10 @@ interface MerscopeImageDataset {
   ): Promise<ImageSource>
 }
 
-// What a dataset opens with: a shared link's state, plus the class colours a
-// collection dataset keeps from the one before.
-export type DatasetOpeningState = ShareableState & {
-  readonly annotationColors?: Readonly<Record<string, string>>
-}
+// What a dataset opens with: a shared link's state. Its annotationColors are
+// the colours a link changed, or, for a collection dataset, every class
+// colour kept from the one before.
+export type DatasetOpeningState = ShareableState
 
 // A change of the dataset on screen's view (Visium library or off-tissue
 // spots; SpatialData table, coordinate system or image; Atera or MERSCOPE

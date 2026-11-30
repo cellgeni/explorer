@@ -383,7 +383,9 @@ A class keeps its colour from one dataset to the next, including a colour
 you picked. AnnData classes come in the order of their column's categories,
 the order scanpy colours them in, so datasets with the same categories give
 each class the same colour even when opened on their own or from a link. A
-class that only the next dataset has takes the next free colour.
+class that only the next dataset has takes the next free colour. A link
+carries the open set's colours that differ from the ones its classes open
+with on their own, so it shows the colours you see.
 
 Each switch adds a browser history entry, so Back returns to the previous
 dataset of the collection. The first dataset a collection link opens replaces
@@ -862,9 +864,10 @@ message naming the entry.
 - The 3D stack shows cells only: no images, boundaries or transcripts, and
   sections are placed only by depth, so registration (rotation, warping)
   must be done before the coordinates are written.
-- Class colours are kept while you switch datasets, not written into the
-  address: a link restores the set, its hidden classes and whether it is
-  hidden, with the dataset's own colours.
+- Class colours are kept while you switch datasets. The address carries only
+  the colours you changed from the ones the set's classes open with
+  (`classColors`), and a link restores them with the set, its hidden classes
+  and whether it is hidden.
 - Previews are listed in the collection's order; they cannot be sorted by
   expression yet.
 - A collection does not open in place. Given to `Load Dataset`, or picked

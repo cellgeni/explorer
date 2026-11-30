@@ -692,7 +692,9 @@ Loaded state:
   unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours, else the first palette colour no other class has, so a removed class's colour is used again), a visibility checkbox, the label without the set prefix, a bar of
-  its size, its cell count and share of the set, and `×`. An unchecked
+  its size, its cell count and share of the set, and `×`. A colour picked is
+  kept in the link (`classColors`) until it is set back to the one the class
+  opens with. An unchecked
   class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar
   dims. With the eye shut,
   cells, previews and the legend go back to the default colouring, the set's
@@ -2251,6 +2253,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `hiddenClasses`                                                                                           | Hidden annotation classes: comma-separated class IDs such as `analysis:leiden:3`; `%` and `,` inside an ID are written `%25` and `%2C`. Applied once the set loads. A set with more classes hidden than shown is written by its shown classes in `shownClasses` instead                                                                                                                |
 | `shownClasses`                                                                                            | For a set with more classes hidden than shown, such as after "only this class": the shown class IDs, written as `hiddenClasses` is; the set's other classes are hidden once it loads                                                                                                                                                                                                   |
 | `hiddenSets`                                                                                              | Hidden annotation sets, as the set's eye hides them: comma-separated set IDs such as `analysis:leiden`, written as in `hiddenClasses`. Applied once the set loads                                                                                                                                                                                                                      |
+| `classColors`                                                                                             | Annotation class colours changed from those the set's classes open with (the dataset's own, else the palette): `id:rrggbb` entries by class ID, comma-separated and written as `hiddenClasses` is, such as `analysis:leiden:3:ff7f0e`. A colour set back is left out. Applied once the set loads. Only the dataset's classes, not ROI, query or imported ones                          |
 | `scale`, `score`, `detail`, `cellColor`                                                                   | Gene scale, signature score, expression detail, cell colour mode. A version 1 link with `genes` opens in Gene expression whatever `cellColor` says, as such links looked before that mode existed                                                                                                                                                                                      |
 | `geneRange`                                                                                               | The Gene scale's range when set: `min,max`, an end left empty for Auto, such as `,10`. The max may be a percentile of each dataset's scores above 0, such as `,p95`, which follows the data like Auto at that percentile. `,` is Auto, written only to undo a dataset manifest's `geneRange`                                                                                           |
 | `cellTrack`                                                                                               | Selected `Metadata` track id; written only when `cellColor=metadata`                                                                                                                                                                                                                                                                                                                   |
@@ -2288,10 +2291,12 @@ dataset preparation, or once Visium HD bins load); a saved selection with the
 same outline is shown instead, as after a Visium off-tissue toggle.
 
 Hidden annotation classes and sets are saved (`hiddenClasses`, `hiddenSets`)
-and applied when the link loads those annotations. Not saved: the layer panel
-collapse, the measurement line, a pinned transcript, annotation colours,
-annotations made or imported in the viewer, selections other than the card's,
-and GeoJSON shapes.
+and applied when the link loads those annotations. So are the colours of the
+set's classes changed from the ones they open with (`classColors`): the other
+classes open with their usual colours. Not saved: the layer panel collapse,
+the measurement line, a pinned transcript, annotations made or imported in the
+viewer and their colours, selections other than the card's, and GeoJSON
+shapes.
 
 ## State
 

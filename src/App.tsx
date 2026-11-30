@@ -354,6 +354,7 @@ import { useDatasetDiagnosticsWorkflow } from './features/diagnostics/useDataset
 import {
   annotationLabelsForCell,
   annotationStatusCopy,
+  changedAnnotationColors,
   compactHiddenAnnotationIds,
   filterAnnotationsByVisibleClasses,
   filterAnnotationsByVisibleSets,
@@ -1012,6 +1013,7 @@ export function App({ dependencies }: AppProps = {}) {
           datasetUrl: opening.datasetUrl,
           openUrl: loadedDatasetUrl,
           groupIds: [opening.annotationSet],
+          annotationColors: undefined,
           hiddenAnnotationIds: undefined,
           shownAnnotationIds: undefined,
           hiddenAnnotationSetIds: undefined,
@@ -3731,6 +3733,7 @@ export function App({ dependencies }: AppProps = {}) {
       // The classes the link hides stay hidden once the set loads.
       const load = loadAnnotationGroup(groupId, {
         switchColorMode: pending.switchColorMode,
+        annotationColors: pending.annotationColors,
         hiddenAnnotationIds: pending.hiddenAnnotationIds,
         shownAnnotationIds: pending.shownAnnotationIds,
         hiddenAnnotationSetIds: pending.hiddenAnnotationSetIds,
@@ -4653,6 +4656,26 @@ export function App({ dependencies }: AppProps = {}) {
     linkAnnotationGroupIds === null
       ? hiddenAnnotationSetIds
       : (initialShareableState.hiddenAnnotationSetIds ?? hiddenAnnotationSetIds)
+  // Class colours: those changed from the ones the set's classes open with,
+  // and until the link's set loads, the link's own.
+  const linkClassColorsPending =
+    linkAnnotationGroupIds !== null &&
+    initialShareableState.annotationColors !== undefined
+  const sharedAnnotationColors = useMemo(
+    () =>
+      linkClassColorsPending
+        ? initialShareableState.annotationColors
+        : changedAnnotationColors(
+            annotationState.status === 'ready' ? annotationState.annotations : [],
+            annotationColors,
+          ),
+    [
+      annotationColors,
+      annotationState,
+      initialShareableState.annotationColors,
+      linkClassColorsPending,
+    ],
+  )
   const sharedPanels = useMemo(
     () => panelsForLink(shellPanels, defaultPanelIds, shellPanelAvailability),
     [defaultPanelIds, shellPanelAvailability, shellPanels],
@@ -4787,6 +4810,7 @@ export function App({ dependencies }: AppProps = {}) {
       // back to the app default is kept, so the manifest does not replace it.
       datasetDefaults: datasetManifestDefaults,
       annotationGroupIds: sharedAnnotationGroupIds,
+      annotationColors: sharedAnnotationColors,
       hiddenAnnotationIds: sharedHiddenAnnotationIds,
       shownAnnotationIds: sharedShownAnnotationIds,
       hiddenAnnotationSetIds: sharedHiddenAnnotationSetIds,
@@ -6695,6 +6719,9 @@ interface PendingAnnotationGroups {
   // The dataset open when the sets were kept, shown until the next one loads.
   readonly openUrl: string | null
   readonly groupIds: readonly string[]
+  // A link's class colours (classColors=), which the set's classes take in
+  // place of the ones they open with.
+  readonly annotationColors: Readonly<Record<string, string>> | undefined
   readonly hiddenAnnotationIds: readonly string[] | undefined
   readonly shownAnnotationIds: readonly string[] | undefined
   readonly hiddenAnnotationSetIds: readonly string[] | undefined
@@ -6711,6 +6738,7 @@ function pendingAnnotationGroupsFor(
     datasetUrl: state.datasetUrl?.trim() ?? '',
     openUrl,
     groupIds: state.annotationGroupIds ?? [],
+    annotationColors: state.annotationColors,
     hiddenAnnotationIds: state.hiddenAnnotationIds,
     shownAnnotationIds: state.shownAnnotationIds,
     hiddenAnnotationSetIds: state.hiddenAnnotationSetIds,

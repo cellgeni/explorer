@@ -7,6 +7,7 @@ import { readShareableStateFromLocation } from './appShellModel'
 import { useShareableUrlHash } from './useShareableUrlHash'
 
 function ShareableUrlHashProbe({
+  annotationColors,
   boundaryCellLimit = 2500,
   simplifyOutlines = true,
   collectionUrl,
@@ -20,6 +21,7 @@ function ShareableUrlHashProbe({
   onHistoryDatasetChange,
   onShareUrl,
 }: {
+  readonly annotationColors?: Readonly<Record<string, string>>
   readonly boundaryCellLimit?: number
   readonly simplifyOutlines?: boolean
   readonly collectionUrl?: string
@@ -44,6 +46,7 @@ function ShareableUrlHashProbe({
       customImageUrls: ['https://example.test/images/he.ome.tif'],
       collectionUrl,
       datasetUrl,
+      annotationColors,
       hiddenAnnotationIds,
     },
     genes: {
@@ -247,6 +250,23 @@ describe('useShareableUrlHash', () => {
     })
 
     expect(window.location.hash).not.toContain('hiddenClasses=')
+  })
+
+  it('writes the changed class colours while there are any', () => {
+    const colors = { 'analysis:leiden:3': '#ff7f0e' }
+    const { rerender } = render(<ShareableUrlHashProbe annotationColors={colors} />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).toContain('classColors=analysis%3Aleiden%3A3%3Aff7f0e')
+
+    rerender(<ShareableUrlHashProbe />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).not.toContain('classColors=')
   })
 
   it('writes the saved gene sets while there are any', () => {

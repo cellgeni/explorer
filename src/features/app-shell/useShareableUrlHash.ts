@@ -15,6 +15,8 @@ import { withoutShareableDefaults } from './shareableDefaults'
 interface ShareableDatasetHashOptions {
   readonly annotationUrl: string
   readonly annotationGroupIds?: readonly string[] | undefined
+  // Class colours changed from those the classes open with (classColors=).
+  readonly annotationColors?: Readonly<Record<string, string>> | undefined
   // Hidden annotation classes (hiddenClasses=).
   readonly hiddenAnnotationIds?: readonly string[] | undefined
   // A set's shown classes when most of it is hidden (shownClasses=).
@@ -254,6 +256,7 @@ export function useShareableUrlHash({
   navigate = navigatePage,
 }: UseShareableUrlHashOptions): () => string {
   const {
+    annotationColors,
     annotationGroupIds,
     annotationUrl,
     collectionPreviewSize,
@@ -482,6 +485,7 @@ export function useShareableUrlHash({
           plot,
           ...(query === undefined ? {} : { query }),
           hiddenLayers,
+          ...(annotationColors === undefined ? {} : { annotationColors }),
           ...(hiddenAnnotationIds === undefined ? {} : { hiddenAnnotationIds }),
           ...(shownAnnotationIds === undefined ? {} : { shownAnnotationIds }),
           ...(hiddenAnnotationSetIds === undefined ? {} : { hiddenAnnotationSetIds }),
@@ -571,6 +575,7 @@ export function useShareableUrlHash({
     }
   }, [
     activeRoiSelection,
+    annotationColors,
     annotationGroupIds,
     card,
     hiddenAnnotationIds,
