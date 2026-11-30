@@ -486,7 +486,7 @@ section stack have a legend of their colouring as their settings show it:
 the genes' scale (to each section's percentile, `p99`, or the typed top),
 the metadata track's range, or the annotation set's classes across the
 sections. Under a 3D view the size line has no µm per pixel and the 2D
-view's notes are left out.
+view's notes are left out. The z-stack's cells and transcripts are drawn in it.
 
 The file is `{dataset}-screenshot.png`, named as plot exports are. It records
 its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release and
