@@ -21,8 +21,17 @@ URL shape before any Xenium probe:
 | Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi`, or one of these and `/content` (Zenodo) (query/hash allowed) | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
 | Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)                                                                                         | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
 | Any other folder URL                                                                                                                                    | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
+| Any other address, when no dataset layout matched (no trailing slash, and no folder listing)                                                            | `Range` reads of the first bytes: the TIFF header, then the first IFD        | Image (`imageKind: 'ndpi'` with the NDPI format tag in the first IFD, else `'tiff'`)  |
 | Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                                               | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
 | Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                                                 | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
+
+The last row is for a file whose name does not say what it is, such as an
+NDPI slide at `https://host/files/slide` or behind a download link. It is
+tried only after every other layout probe has failed, so datasets make no
+extra request; it reads 12 bytes for the header and 2 KiB at the first IFD
+(NanoZoomer writes it after the first level, far into the file), never the
+file, and gives up when the host ignores `Range`. `openTiff` then sends the
+file to the [NDPI](#ndpi) reader by its format tag.
 
 A group inside a store is a path below a folder named `.zarr` whose last part
 has no dot, such as a SpatialData store's `sample.zarr/images/he` or a
@@ -949,9 +958,7 @@ fails, tiles are decoded and sampled on the main thread.
   been seen.
 - NDPI: files over 4 GB are not read, and on hosts that hide
   `Content-Range` (Zenodo) they fail with a parse error rather than the
-  over-4-GB message. An NDPI URL without a `.ndpi` suffix (or `.ndpi/content`
-  on Zenodo) is not detected as an image.
-  Only the focal plane nearest the focus
+  over-4-GB message. Only the focal plane nearest the focus
   is shown, without a `Z plane` control, and the macro image and map only
   through `#ifd=N`. Full-resolution views read whole MCU rows, many times
   the bytes of the intervals in view. Blocks decode in JavaScript (`geotiff`),

@@ -40,6 +40,7 @@ import { isNd2Url } from '../nd2/nd2Url'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
 import { isSvsUrl } from '../tiff/svs'
+import { sniffTiffKind, type ReadSniffRange } from '../tiff/tiffSniff'
 import { folderFileUrl } from '../utils/folderUrl'
 import {
   DATASET_MANIFEST_FILE,
@@ -390,7 +391,13 @@ export async function detectSpatialDataset(
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
 
   try {
-    const detection = await detectSpatialDatasetLayout(normalizedBaseUrl, options)
+    const detection = await detectSpatialDatasetLayout(
+      normalizedBaseUrl,
+      options,
+      // A trailing slash names a folder, which is not a file to read the
+      // first bytes of.
+      !/\/$/.test(baseUrl.split(/[?#]/)[0] ?? baseUrl),
+    )
     // A cancelled detection leaves the last one's registrations (EXP-206).
     options.signal?.throwIfAborted()
     setDatasetManifest(
@@ -440,6 +447,9 @@ export function clearDatasetDetections(): void {
 async function detectSpatialDatasetLayout(
   normalizedBaseUrl: string,
   options: DetectSpatialDatasetOptions,
+  // Whether the address may be a file whose name hides its format, which
+  // detection then reads the first bytes of (sniffImageFile).
+  mayBeFile = false,
 ): Promise<SpatialDatasetDetection> {
   const checked: DatasetProbeResult[] = []
   const section = parseAnnDataSectionUrl(normalizedBaseUrl)
@@ -679,10 +689,78 @@ async function detectSpatialDatasetLayout(
     )
   }
 
+  // Last, so no dataset above makes the request: a file whose name does not
+  // say what it is, unless the folder's index page shows the address is a
+  // folder.
+  const image =
+    mayBeFile && folderListingFor(normalizedBaseUrl) === undefined
+      ? await sniffImageFile(normalizedBaseUrl, options, checked)
+      : null
+
+  if (image !== null) {
+    return image
+  }
+
   return {
     platform: 'unknown',
     baseUrl: normalizedBaseUrl,
     checked,
+  }
+}
+
+// Reads the first bytes of an address that matched no dataset layout, in case
+// it is a TIFF saved without a name that says so: an NDPI slide, or another
+// TIFF (which the loader tells apart, an SVS or QPTIFF by their descriptions).
+// The probe joins `checked` only when a TIFF is found, so an address that is
+// not one is reported as before.
+async function sniffImageFile(
+  url: string,
+  options: DetectSpatialDatasetOptions,
+  checked: readonly DatasetProbeResult[],
+): Promise<SpatialDatasetDetection | null> {
+  // The fragment names a view of the file (`#ifd=N`), not the file.
+  const fileUrl = url.split('#')[0] ?? url
+  const fetcher = options.fetcher ?? fetch
+  const read: ReadSniffRange = async (start, length) => {
+    const response = await fetchWithTimeout(
+      fetcher,
+      fileUrl,
+      { headers: { Range: `bytes=${start}-${start + length - 1}` } },
+      options.signal,
+      DATASET_PROBE_TIMEOUT_MS,
+    )
+
+    noteReadableResponse(fileUrl, response.status)
+
+    // A host that ignores Range answers 200 with the whole file, which is
+    // not read.
+    if (response.status !== 206) {
+      await response.body?.cancel().catch(() => undefined)
+      return null
+    }
+
+    return new Uint8Array(await response.arrayBuffer()).subarray(0, length)
+  }
+
+  try {
+    const kind = await sniffTiffKind(read)
+
+    return kind === null
+      ? null
+      : {
+          platform: 'image',
+          baseUrl: url,
+          imageUrl: url,
+          imageKind: kind,
+          checked: [
+            ...checked,
+            { path: imagePathLabel(url), url: fileUrl, ok: true, status: 206 },
+          ],
+        }
+  } catch {
+    // A read that failed leaves detection as it would be without the read.
+    options.signal?.throwIfAborted()
+    return null
   }
 }
 

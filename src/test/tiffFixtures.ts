@@ -441,7 +441,9 @@ export function stubRangeFetchInRounds(files: Readonly<Record<string, Uint8Array
   return { fetcher, roundsUntil }
 }
 
-function rangeResponse(file: Uint8Array, init: RequestInit | undefined): Response {
+// A 206 reply for the Range request in `init`, or the whole file for a request
+// without one.
+export function rangeResponse(file: Uint8Array, init: RequestInit | undefined): Response {
   const range = new Headers(init?.headers).get('Range')
   const match = range?.match(/^bytes=(\d+)-(\d+)$/)
 
