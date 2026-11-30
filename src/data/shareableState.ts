@@ -1,4 +1,5 @@
 import { micrometers, type BBox, type DataPoint } from './coords'
+import { expressionMatrixFromLink, expressionMatrixToLink } from './expressionMatrix'
 import type { RoiSelection } from './roiSelection'
 import { accessUrl, hasRememberedAccess, shareableUrl } from '../utils/urlCredentials'
 
@@ -75,6 +76,10 @@ export interface ShareableState {
   readonly segmentationFormat?: string
   readonly segmentationUnits?: string
   readonly selectedGenes?: readonly string[]
+  // The AnnData expression matrix the gene numbers are read from, by path
+  // (`/raw/X`, `/layers/counts`), when not /X: `matrix=raw` or
+  // `matrix=layers/counts`.
+  readonly expressionMatrix?: string
   // The gene picker's saved gene sets: `geneSets=`, in the form
   // `formatGeneSetsLink` writes.
   readonly geneSets?: string
@@ -225,6 +230,8 @@ export function parseShareableState(hash: string): ShareableState {
   // An empty genes= clears a dataset manifest's genes.
   const selectedGenes = readCsvAllowEmpty(params, 'genes')?.map(unescapeCsvEntry)
   const geneSets = readString(params, 'geneSets')
+  // Not trimmed, as a layer's name is written as it is.
+  const expressionMatrix = expressionMatrixFromLink(params.get('matrix') ?? '')
   const viewState = parseViewState(params.get('view'))
   const roiSelection = parseRoiSelection(params.get('roi'))
   const activeTab = readString(params, 'tab')
@@ -385,6 +392,9 @@ export function parseShareableState(hash: string): ShareableState {
   }
   if (geneSets !== undefined) {
     state.geneSets = geneSets
+  }
+  if (expressionMatrix !== undefined) {
+    state.expressionMatrix = expressionMatrix
   }
 
   if (viewState !== undefined) {
@@ -757,6 +767,15 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'geneSets', state.geneSets)
+
+  const matrixLink =
+    state.expressionMatrix === undefined
+      ? undefined
+      : expressionMatrixToLink(state.expressionMatrix)
+
+  if (matrixLink !== undefined) {
+    params.set('matrix', matrixLink)
+  }
 
   if (state.viewState !== undefined) {
     params.set('view', formatViewState(state.viewState))

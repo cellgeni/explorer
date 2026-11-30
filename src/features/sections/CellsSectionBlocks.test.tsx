@@ -3,8 +3,12 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   genePanelLoadReady,
+  genePanelMatrixFailed,
+  genePanelMatrixReady,
+  genePanelMatrixStarted,
   genePanelSearchColumnFailed,
   genePanelSearchColumnStarted,
+  genePanelWithMatrix,
   type GenePanelState,
   type SavedGeneSet,
 } from '../genes/geneControlsModel'
@@ -425,6 +429,106 @@ describe('Also search', () => {
     renderPicker(genePanelLoadReady(url, options))
 
     expect(screen.queryByLabelText('Also search')).toBeNull()
+  })
+})
+
+describe('Matrix', () => {
+  const url = 'https://example.test/matrices.h5ad'
+  const matrices = ['/X', '/layers/counts', '/raw/X']
+  const ready = genePanelLoadReady(url, ['Actb', 'Gad1'], undefined, undefined, matrices)
+
+  function renderPicker(
+    panelState: GenePanelState<StructuredLoadError>,
+    overrides: Partial<GeneSelectionModel> = {},
+  ) {
+    const { genes } = testCellsSectionModel({
+      genes: { panelState, options: ['Actb', 'Gad1'], ...overrides },
+    })
+    return render(<GenePicker genes={genes} />)
+  }
+
+  it('lists /X, each layer and raw/X by path, and picks the one the numbers come from', () => {
+    const onMatrixChange = vi.fn()
+    renderPicker(ready, { onMatrixChange })
+    const select = screen.getByLabelText('Matrix')
+
+    expect(select).toHaveValue('/X')
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['/X', '/layers/counts', '/raw/X'])
+
+    fireEvent.change(select, { target: { value: '/raw/X' } })
+    expect(onMatrixChange).toHaveBeenLastCalledWith('/raw/X')
+  })
+
+  it('is left out for a table with /X alone', () => {
+    renderPicker(genePanelLoadReady(url, ['Actb', 'Gad1']))
+    expect(screen.queryByLabelText('Matrix')).toBeNull()
+
+    cleanup()
+    renderPicker(genePanelLoadReady(url, ['Actb', 'Gad1'], undefined, undefined, ['/X']))
+    expect(screen.queryByLabelText('Matrix')).toBeNull()
+  })
+
+  it('shows the matrix being read, then why it could not be', () => {
+    const pending = genePanelMatrixStarted(ready, url, '/raw/X')
+    const { rerender } = renderPicker(pending)
+
+    expect(screen.getByLabelText('Matrix')).toHaveValue('/raw/X')
+    expect(screen.getByRole('status')).toHaveTextContent('Reading /raw/X')
+
+    const { genes } = testCellsSectionModel({
+      genes: {
+        panelState: genePanelMatrixFailed(
+          pending,
+          url,
+          '/raw/X',
+          'Could not read /raw/X: Failed to fetch',
+        ),
+        options: ['Actb', 'Gad1'],
+      },
+    })
+    rerender(<GenePicker genes={genes} />)
+
+    expect(screen.getByLabelText('Matrix')).toHaveValue('/X')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Could not read /raw/X: Failed to fetch',
+    )
+  })
+
+  it('says which selected genes the matrix lacks, rather than reading them as zeros', () => {
+    const raw = genePanelMatrixReady(
+      genePanelMatrixStarted(ready, url, '/layers/counts'),
+      url,
+      '/layers/counts',
+      { genes: ['Actb', 'Gad1'], aliases: new Map() },
+    )
+    renderPicker(
+      genePanelWithMatrix(raw, '/raw/X', { genes: ['Actb', 'Sst'], aliases: new Map() }),
+      {
+        selected: ['Actb', 'Gad1'],
+      },
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Not in /raw/X, so not read: Gad1',
+    )
+    expect(screen.getByText('Gad1', { selector: '.ui-chip-label' })).toHaveAttribute(
+      'title',
+      'Gad1 is not in /raw/X',
+    )
+    expect(screen.getByText('Actb', { selector: '.ui-chip-label' })).toHaveAttribute(
+      'title',
+      'Actb',
+    )
+  })
+
+  it('says nothing of genes a table without a choice of matrices lacks', () => {
+    renderPicker(genePanelLoadReady(url, ['Actb']), { selected: ['Gad1'] })
+
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })
 

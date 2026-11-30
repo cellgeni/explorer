@@ -34,6 +34,11 @@ import { ateraImageSelectionToShareable } from './features/dataset/ateraImageMod
 import { useAteraImageWorkflow } from './features/app-shell/useAteraImageWorkflow'
 import { useTranscriptWorkflow } from './features/transcripts/useTranscriptWorkflow'
 import { useGeneExpressionLayerTelemetry } from './features/genes/useGeneExpressionLayerTelemetry'
+import { DEFAULT_EXPRESSION_MATRIX } from './data/expressionMatrix'
+import {
+  useExpressionMatrix,
+  type ExpressionGenesLoader,
+} from './features/genes/useExpressionMatrix'
 import {
   useGeneSearchColumn,
   type GeneSearchAliasesLoader,
@@ -381,8 +386,11 @@ import {
 } from './features/annotations/useCellMetadataTrackValues'
 import {
   EMPTY_GENE_EXPRESSION_SCALE_DOMAIN,
+  expressionMatrixLabel,
+  expressionMatrixOf,
   geneExpressionBatchScaleKey,
   geneExpressionScaleDomainWith,
+  geneExpressionScaleSource,
   IDLE_GENE_EXPRESSION_STATE,
   type GeneExpressionState,
   geneExpressionModeLabel,
@@ -1383,8 +1391,15 @@ export function App({ dependencies }: AppProps = {}) {
   const { add: addRecentDataset } = recentDatasets
   const isVisiumHdDataset = isVisiumHdPlatform(platformAdapter)
   const platformFeatureLoadEnabled = platformAdapter.featureLoadEnabled(loadState)
-  const geneExpressionScaleDatasetUrl =
-    loadState.status === 'ready' ? loadState.url : datasetUrl
+  // The matrix the gene numbers are read from, and its path to name them by
+  // where the table offers a choice.
+  const expressionMatrix = expressionMatrixOf(genePanelState)
+  const expressionMatrixPath = expressionMatrixLabel(genePanelState)
+  // What the gene scale has seen belongs to the matrix it was read from.
+  const geneExpressionScaleDatasetUrl = geneExpressionScaleSource(
+    loadState.status === 'ready' ? loadState.url : datasetUrl,
+    expressionMatrix,
+  )
   const selectedCellMetadataTrack = useMemo(
     () =>
       cellMetadataTracks.find((track) => track.id === selectedCellMetadataTrackId) ??
@@ -2189,6 +2204,7 @@ export function App({ dependencies }: AppProps = {}) {
             ? {}
             : { zScoreCells: geneExpressionZScoreCellsShown }),
           nonFiniteCount: geneExpressionNonFiniteCount,
+          ...(expressionMatrixPath === undefined ? {} : { matrix: expressionMatrixPath }),
         },
         annotations: legendAnnotations,
         metadataTrack:
@@ -2226,6 +2242,7 @@ export function App({ dependencies }: AppProps = {}) {
       activeCellMetadataTrack,
       cellMetadataNonFiniteCount,
       effectiveShowTranscriptOverlay,
+      expressionMatrixPath,
       layerVisibility.cells,
       geneExpressionColorScale,
       geneExpressionScaleMax,
@@ -2622,6 +2639,26 @@ export function App({ dependencies }: AppProps = {}) {
     loadGeneSearchAliases: loadActiveGeneSearchAliases,
     setGenePanelState,
   })
+  const loadActiveExpressionGenes = useCallback<ExpressionGenesLoader>(
+    async (baseUrl, matrix, options = {}) => {
+      const dataset = await getSpatialDataset(baseUrl)
+
+      if (!isH5adExpressionGenesDataset(dataset)) {
+        throw new Error('Loaded dataset does not expose its expression matrices.')
+      }
+
+      return dataset.expressionGenes(matrix, options)
+    },
+    [getSpatialDataset],
+  )
+  // A matrix read replaces what was read from the last one.
+  const setExpressionMatrix = useExpressionMatrix({
+    appendDebugEvent,
+    genePanelState,
+    loadExpressionGenes: loadActiveExpressionGenes,
+    setGenePanelState,
+    onMatrixChange: resetGeneExpressionSelectionState,
+  })
   const loadActiveAnalysisEmbeddings = useCallback<AnalysisEmbeddingsLoader>(
     async (...args) => {
       const [baseUrl, options = {}] = args
@@ -2726,7 +2763,7 @@ export function App({ dependencies }: AppProps = {}) {
     [getSpatialDataset, platformAdapter],
   )
   const loadActiveGeneExpression = useCallback<GeneExpressionLoader>(
-    (...args) =>
+    (baseUrl, bbox, genes, options = {}) =>
       loadPlatformGeneExpression(
         platformAdapter,
         {
@@ -2734,9 +2771,21 @@ export function App({ dependencies }: AppProps = {}) {
           getSpatialDataset,
           loadGeneExpression,
         },
-        ...args,
+        baseUrl,
+        bbox,
+        genes,
+        // A source with one matrix is not asked for one.
+        expressionMatrix === DEFAULT_EXPRESSION_MATRIX
+          ? options
+          : { ...options, matrix: expressionMatrix },
       ),
-    [activeVisiumHdBinSize, getSpatialDataset, loadGeneExpression, platformAdapter],
+    [
+      activeVisiumHdBinSize,
+      expressionMatrix,
+      getSpatialDataset,
+      loadGeneExpression,
+      platformAdapter,
+    ],
   )
   const loadActiveTranscriptCapabilities = useCallback<TranscriptCapabilitiesLoader>(
     (...args) =>
@@ -2802,7 +2851,12 @@ export function App({ dependencies }: AppProps = {}) {
       const h5adDataset: H5adExpressionDataset = dataset
       const sampledCells = roiGeneStatsCells(cells, options)
       const sampledCellIds = sampledCells.map((cell) => cell.id as SpatialElementId)
-      const matrix = await h5adDataset.matrix(sampledCellIds)
+      // The cell's and the selection's gene numbers come from the matrix the
+      // gene colours do.
+      const matrix =
+        expressionMatrix === DEFAULT_EXPRESSION_MATRIX
+          ? await h5adDataset.matrix(sampledCellIds)
+          : await h5adDataset.matrix(sampledCellIds, { matrix: expressionMatrix })
 
       return summarizeRoiGeneExpression(matrix, {
         cellCount: cells.length,
@@ -2810,7 +2864,7 @@ export function App({ dependencies }: AppProps = {}) {
         ...(options.geneLimit === undefined ? {} : { geneLimit: options.geneLimit }),
       })
     },
-    [getSpatialDataset, loadRoiGeneStats, platformAdapter],
+    [expressionMatrix, getSpatialDataset, loadRoiGeneStats, platformAdapter],
   )
   // Atera reads transcripts per gene, so its ROI export and cell histogram
   // follow the selected genes; other platforms' loaders do not change with
@@ -3018,6 +3072,7 @@ export function App({ dependencies }: AppProps = {}) {
       cellBoundaryLoadingEnabled:
         platformAdapter.cellBoundaryLoadingEnabled(showCellBoundaries),
       geneExpressionDetailMode,
+      geneExpressionMatrix: expressionMatrix,
       geneExpressionScaleKey,
       geneExpressionScoreMode,
       ...(activeVisiumHdBinSize === undefined
@@ -3361,6 +3416,18 @@ export function App({ dependencies }: AppProps = {}) {
       setRoiTranscriptExportState,
     },
   })
+  // Another expression matrix gives the selection other gene numbers, so it
+  // runs again, as when it was drawn.
+  const roiGenesMatrixRef = useRef(expressionMatrix)
+  useEffect(() => {
+    if (roiGenesMatrixRef.current === expressionMatrix) return
+
+    roiGenesMatrixRef.current = expressionMatrix
+
+    if (roiState.status === 'ready' && platformAdapter.kind !== 'visium-hd') {
+      handleRoiComplete(roiState.selection)
+    }
+  }, [expressionMatrix, handleRoiComplete, platformAdapter.kind, roiState])
   const {
     clearVisiumHdRoiState,
     handleClearActiveRoi,
@@ -4801,6 +4868,7 @@ export function App({ dependencies }: AppProps = {}) {
       geneExpressionScaleRange: formatGeneScaleRange(geneExpressionScaleRange),
       geneExpressionScoreMode,
       geneSets: formatGeneSetsLink(savedGeneSets),
+      ...(expressionMatrix === DEFAULT_EXPRESSION_MATRIX ? {} : { expressionMatrix }),
       selectedGenes,
     },
     layers: {
@@ -5178,6 +5246,7 @@ export function App({ dependencies }: AppProps = {}) {
     collection: readyCollection,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
+    matrix: expressionMatrix,
     scoreMode: geneExpressionScoreMode,
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
@@ -5231,6 +5300,7 @@ export function App({ dependencies }: AppProps = {}) {
     url: readyCollection === null && linkedSections.length > 0 ? loadedDatasetUrl : null,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
+    matrix: expressionMatrix,
     scoreMode: geneExpressionScoreMode,
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
@@ -5241,6 +5311,7 @@ export function App({ dependencies }: AppProps = {}) {
     url: cellViewShown ? loadedDatasetUrl : null,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
+    matrix: expressionMatrix,
     scoreMode: geneExpressionScoreMode,
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
@@ -5457,6 +5528,7 @@ export function App({ dependencies }: AppProps = {}) {
     setGeneExpressionScaleRange,
     setGeneExpressionScoreMode,
     setGeneSearchColumn,
+    setExpressionMatrix,
     setManualTranscriptExactRequestKey,
     setObservationColorMode,
     setSavedGeneSets,
@@ -5783,6 +5855,8 @@ export function App({ dependencies }: AppProps = {}) {
     datasetSets: plotsDatasetSets,
     loadSetAnnotations: loadActiveAnnotations,
     selectedGenes,
+    expressionMatrix,
+    matrixLabel: expressionMatrixPath,
     colorScale: geneExpressionColorScale,
     elementNoun: platformAdapter.labels.embeddingElementPlural,
     appendDebugEvent,
@@ -5974,6 +6048,7 @@ export function App({ dependencies }: AppProps = {}) {
     reference: roiReferenceState,
     selectedGenes,
     onShowGene: showGene,
+    matrixLabel: expressionMatrixPath,
   }
   // The data's length unit: "units" for a SpatialData dataset whose units
   // are unknown (EXP-052), else µm.
@@ -6047,6 +6122,7 @@ export function App({ dependencies }: AppProps = {}) {
         distributionState: cellTranscriptDistributionState,
         distributionVisible: platformAdapter.capabilities.cellTranscriptDistribution,
         variant: isAnnDataPlatform(platformAdapter) ? 'observations' : 'default',
+        matrixLabel: expressionMatrixPath,
       },
       boundary: {
         selected: activeSelectedBoundaryCell,
@@ -6602,7 +6678,10 @@ interface H5adRoiDataset {
 }
 
 interface H5adExpressionDataset {
-  matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>>
+  matrix(
+    ids: readonly SpatialElementId[],
+    options?: { readonly matrix?: string },
+  ): Promise<GexResult<SpatialElementId>>
 }
 
 interface H5adAnnotationDataset {
@@ -6633,6 +6712,16 @@ interface H5adGeneSearchDataset {
   ): Promise<ReadonlyMap<string, string>>
 }
 
+interface H5adExpressionGenesDataset {
+  expressionGenes(
+    matrix: string,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<{
+    readonly genes: readonly string[]
+    readonly aliases: ReadonlyMap<string, string>
+  }>
+}
+
 function isH5adRoiDataset(dataset: unknown): dataset is H5adRoiDataset {
   return hasFunction(dataset, 'cells')
 }
@@ -6657,6 +6746,12 @@ function isH5adMetadataTrackDataset(
 
 function isH5adGeneSearchDataset(dataset: unknown): dataset is H5adGeneSearchDataset {
   return hasFunction(dataset, 'geneSearchAliases')
+}
+
+function isH5adExpressionGenesDataset(
+  dataset: unknown,
+): dataset is H5adExpressionGenesDataset {
+  return hasFunction(dataset, 'expressionGenes')
 }
 
 function hasFunction<T extends string>(

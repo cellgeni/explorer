@@ -134,6 +134,9 @@ interface ViewportDataWorkflowControls {
   readonly geneExpressionDetailMode: GeneExpressionDetailMode
   readonly geneExpressionDisabledMessage?: string | undefined
   readonly geneExpressionLoadingEnabled?: boolean
+  // The AnnData matrix the genes are read from, which the gene expression
+  // loader reads too; another matrix is another read. /X by default.
+  readonly geneExpressionMatrix?: string
   readonly geneExpressionScaleKey: string
   readonly geneExpressionScoreMode: GeneExpressionScoreMode
   readonly visiumHdBinSizeMicrometers?: VisiumHdBinSizeMicrometers
@@ -176,6 +179,7 @@ export function useViewportDataWorkflow({
     geneExpressionDetailMode,
     geneExpressionDisabledMessage,
     geneExpressionLoadingEnabled = true,
+    geneExpressionMatrix,
     geneExpressionScaleKey,
     geneExpressionScoreMode,
     visiumHdBinSizeMicrometers,
@@ -403,6 +407,7 @@ export function useViewportDataWorkflow({
         detail,
         expressionPlan,
         selectedGenes,
+        geneExpressionMatrix,
       )
 
       if (
@@ -575,6 +580,7 @@ export function useViewportDataWorkflow({
       geneExpressionDetailMode,
       geneExpressionDisabledMessage,
       geneExpressionLoadingEnabled,
+      geneExpressionMatrix,
       geneExpressionScaleKey,
       geneExpressionScoreMode,
       visiumHdBinSizeMicrometers,

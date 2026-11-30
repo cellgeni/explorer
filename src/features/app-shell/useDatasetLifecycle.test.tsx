@@ -1,4 +1,4 @@
-import { act, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { useEffect, useState, type SetStateAction } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../../data/coords'
@@ -1790,6 +1790,177 @@ describe('useDatasetLifecycle', () => {
       expect.objectContaining({ status: 'ready' }),
     )
     expect(dataset.tissueImage).not.toHaveBeenCalled()
+  })
+
+  describe('expression matrices of an AnnData table', () => {
+    const datasetUrl = 'https://example.test/matrices.h5ad'
+
+    async function openTable(options: {
+      readonly matrices?: () => Promise<readonly string[]>
+      readonly expressionGenes?: ReturnType<typeof vi.fn>
+      readonly link?: string
+    }) {
+      const refs = createLifecycleRefs()
+      const startDatasetLoadRef = {
+        current: null as
+          ((datasetUrl: string, loadImage: boolean) => Promise<void>) | null,
+      }
+      const dataset = {
+        overview: vi.fn(async () => []),
+        genePanel: vi.fn(async () => ['Gad1', 'Actb']),
+        annotationGroups: vi.fn(async () => []),
+        embeddingOptions: vi.fn(async () => []),
+        metadataTracks: vi.fn(async () => []),
+        ...(options.matrices === undefined
+          ? {}
+          : { expressionMatrices: vi.fn(options.matrices) }),
+        expressionGenes:
+          options.expressionGenes ??
+          vi.fn(async () => ({ genes: ['Sst', 'Actb'], aliases: new Map() })),
+        meta: vi.fn(),
+        visiumSummary: vi.fn(async () => null),
+        tissueImage: vi.fn(),
+      }
+      const appendFallbackNotice = vi.fn()
+      const setGenePanelState = vi.fn()
+      const setLoadState = vi.fn()
+
+      render(
+        <Probe
+          refs={refs}
+          appendFallbackNotice={appendFallbackNotice}
+          detectSpatialDataset={vi.fn(async () => ({
+            platform: 'h5ad' as const,
+            baseUrl: datasetUrl,
+            h5adUrl: datasetUrl,
+            checked: [],
+          }))}
+          getSpatialDataset={
+            vi.fn(
+              async () => dataset,
+            ) as unknown as LifecycleOptions['loaders']['getSpatialDataset']
+          }
+          {...(options.link === undefined
+            ? {}
+            : {
+                initialShareableState: {
+                  datasetUrl,
+                  expressionMatrix: options.link,
+                },
+              })}
+          setGenePanelState={setGenePanelState}
+          setLoadState={setLoadState}
+          startDatasetLoadRef={startDatasetLoadRef}
+        />,
+      )
+
+      await act(async () => {
+        await startDatasetLoadRef.current?.(datasetUrl, true)
+      })
+
+      return { dataset, appendFallbackNotice, setGenePanelState, setLoadState }
+    }
+
+    it('offers the matrices the table lists, and reads none of them at load', async () => {
+      const { dataset, setGenePanelState } = await openTable({
+        matrices: async () => ['/X', '/layers/counts', '/raw/X'],
+      })
+
+      expect(dataset.expressionMatrices).toHaveBeenCalledWith({
+        signal: expect.any(AbortSignal),
+      })
+      expect(dataset.expressionGenes).not.toHaveBeenCalled()
+      expect(setGenePanelState).toHaveBeenLastCalledWith({
+        status: 'ready',
+        url: datasetUrl,
+        genes: ['Actb', 'Gad1'],
+        matrices: { options: ['/X', '/layers/counts', '/raw/X'], selected: '/X' },
+      })
+    })
+
+    it('offers no choice for a table with /X alone, or one that cannot list them', async () => {
+      const alone = await openTable({ matrices: async () => ['/X'] })
+      expect(alone.setGenePanelState).toHaveBeenLastCalledWith({
+        status: 'ready',
+        url: datasetUrl,
+        genes: ['Actb', 'Gad1'],
+      })
+
+      cleanup()
+      const failing = await openTable({
+        matrices: async () => Promise.reject(new Error('Failed to fetch')),
+      })
+      expect(failing.setGenePanelState).toHaveBeenLastCalledWith({
+        status: 'ready',
+        url: datasetUrl,
+        genes: ['Actb', 'Gad1'],
+      })
+      expect(failing.setLoadState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'ready' }),
+      )
+    })
+
+    it("opens the matrix a link names, with that matrix's genes", async () => {
+      const { dataset, setGenePanelState, appendFallbackNotice } = await openTable({
+        matrices: async () => ['/X', '/raw/X'],
+        link: '/raw/X',
+      })
+
+      expect(dataset.expressionGenes).toHaveBeenCalledWith('/raw/X', {
+        signal: expect.any(AbortSignal),
+      })
+      expect(setGenePanelState).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          genes: ['Actb', 'Sst'],
+          matrices: expect.objectContaining({ selected: '/raw/X' }),
+        }),
+      )
+      expect(appendFallbackNotice).not.toHaveBeenCalled()
+    })
+
+    it('says a link names a matrix the table lacks, and reads /X', async () => {
+      const { dataset, setGenePanelState, appendFallbackNotice } = await openTable({
+        matrices: async () => ['/X', '/layers/counts'],
+        link: '/raw/X',
+      })
+
+      expect(dataset.expressionGenes).not.toHaveBeenCalled()
+      expect(setGenePanelState).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          genes: ['Actb', 'Gad1'],
+          matrices: expect.objectContaining({ selected: '/X' }),
+        }),
+      )
+      expect(appendFallbackNotice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'Gene expression',
+          message: 'The link reads /raw/X, but this table has no /raw/X, so /X is used.',
+        }),
+      )
+    })
+
+    it('says so when the matrix a link names cannot be read, and reads /X', async () => {
+      const { setGenePanelState, appendFallbackNotice, setLoadState } = await openTable({
+        matrices: async () => ['/X', '/raw/X'],
+        expressionGenes: vi.fn(async () => Promise.reject(new Error('bad shape'))),
+        link: '/raw/X',
+      })
+
+      expect(setGenePanelState).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          matrices: expect.objectContaining({ selected: '/X' }),
+        }),
+      )
+      expect(appendFallbackNotice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'The link reads /raw/X, but /raw/X could not be read: bad shape, so /X is used.',
+        }),
+      )
+      expect(setLoadState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'ready' }),
+      )
+    })
   })
 
   // The note is the dataset's (AnnDataH5adDataset.geneReadNote): a data access

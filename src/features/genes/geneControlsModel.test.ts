@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { micrometers } from '../../data/coords'
 import {
   EMPTY_GENE_EXPRESSION_SCALE_DOMAIN,
+  expressionMatrixLabel,
+  expressionMatrixOf,
   IDLE_GENE_EXPRESSION_STATE,
   IDLE_GENE_PANEL_STATE,
   defaultGeneSetName,
@@ -16,6 +18,10 @@ import {
   genePanelLoadFailed,
   genePanelLoadReady,
   genePanelLoadStarted,
+  genePanelMatrixFailed,
+  genePanelMatrixReady,
+  genePanelMatrixStarted,
+  genePanelMissingGenes,
   genePanelSearchColumnFailed,
   genePanelSearchColumnReady,
   genePanelSearchColumnStarted,
@@ -24,6 +30,7 @@ import {
   geneExpressionBatchScaleKey,
   geneExpressionScaleDomainWith,
   geneExpressionScaleKeyFor,
+  geneExpressionScaleSource,
   geneExpressionStatusCopy,
   genePanelStatusCopy,
   parseGeneExpressionColorScale,
@@ -157,6 +164,162 @@ describe('geneControlsModel', () => {
       'gene_ids (index)',
     )
     expect(geneSearchColumnLabel(columns[1]!)).toBe('feature_biotype')
+  })
+
+  it('offers the matrices of an AnnData table with more than one', () => {
+    const url = 'https://example.test/matrices.h5ad'
+    const options = ['/X', '/layers/counts', '/raw/X']
+
+    // Nothing to choose between with /X alone, or without a list.
+    expect(
+      genePanelLoadReady(url, ['Actb'], undefined, undefined, ['/X']),
+    ).not.toHaveProperty('matrices')
+    expect(genePanelLoadReady(url, ['Actb'])).not.toHaveProperty('matrices')
+
+    const ready = genePanelLoadReady(url, ['Actb'], undefined, undefined, options)
+    expect(ready).toMatchObject({ matrices: { options, selected: '/X' } })
+    expect(expressionMatrixOf(ready)).toBe('/X')
+    expect(expressionMatrixLabel(ready)).toBe('/X')
+    // The path is named only where there is a choice.
+    expect(expressionMatrixLabel(genePanelLoadReady(url, ['Actb']))).toBeUndefined()
+    expect(expressionMatrixOf(genePanelLoadStarted(url))).toBe('/X')
+    expect(expressionMatrixOf(IDLE_GENE_PANEL_STATE)).toBe('/X')
+  })
+
+  it("lists raw/X's genes in place of the table's, and goes back to them", () => {
+    const url = 'https://example.test/matrices.h5ad'
+    const columns = [{ key: 'gene_ids', index: true }]
+    const aliases = new Map([['Gad1', 'ENSG1']])
+    const options = ['/X', '/layers/counts', '/raw/X']
+    const ready = genePanelLoadReady(
+      url,
+      ['Gad1', 'Actb'],
+      aliases,
+      { columns, column: 'gene_ids' },
+      options,
+    )
+
+    // The matrix in use stays until the new one is read.
+    const pending = genePanelMatrixStarted(ready, url, '/raw/X')
+    expect(pending).toMatchObject({
+      genes: ['Actb', 'Gad1'],
+      matrices: { selected: '/X', pending: '/raw/X' },
+    })
+    expect(expressionMatrixOf(pending)).toBe('/X')
+
+    const raw = genePanelMatrixReady(pending, url, '/raw/X', {
+      genes: ['Sst', 'Gad1', 'Actb'],
+      aliases: new Map([['Sst', 'ENSG2']]),
+    })
+    expect(raw).toMatchObject({
+      status: 'ready',
+      genes: ['Actb', 'Gad1', 'Sst'],
+      aliases: new Map([['Sst', 'ENSG2']]),
+      matrices: { selected: '/raw/X' },
+    })
+    expect(expressionMatrixOf(raw)).toBe('/raw/X')
+    // raw/var has no var columns to search by.
+    expect(raw).not.toHaveProperty('search')
+
+    // A layer has the table's genes, aliases and search column again, whatever
+    // the read says.
+    const layer = genePanelMatrixReady(
+      genePanelMatrixStarted(raw, url, '/layers/counts'),
+      url,
+      '/layers/counts',
+      { genes: ['Sst'], aliases: new Map() },
+    )
+    expect(layer).toEqual({
+      status: 'ready',
+      url,
+      genes: ['Actb', 'Gad1'],
+      aliases,
+      search: { columns, column: 'gene_ids' },
+      matrices: { options, selected: '/layers/counts' },
+    })
+
+    // raw again: the table's are kept to go back to.
+    expect(
+      genePanelMatrixReady(genePanelMatrixStarted(layer, url, '/raw/X'), url, '/raw/X', {
+        genes: ['Sst'],
+        aliases: new Map(),
+      }),
+    ).toMatchObject({ genes: ['Sst'], matrices: { selected: '/raw/X' } })
+  })
+
+  it('keeps the matrix when a var column for the search is picked', () => {
+    const url = 'https://example.test/matrices.h5ad'
+    const columns = [{ key: 'gene_ids', index: true }]
+    const ready = genePanelLoadReady(
+      url,
+      ['Actb'],
+      new Map(),
+      { columns, column: null },
+      ['/X', '/raw/X'],
+    )
+
+    expect(genePanelSearchColumnStarted(ready, url, 'gene_ids')).toMatchObject({
+      matrices: { selected: '/X' },
+    })
+    expect(genePanelSearchColumnStarted(ready, url, null)).toMatchObject({
+      matrices: { selected: '/X' },
+    })
+  })
+
+  it('says why a matrix could not be read, and ignores a read nobody waits for', () => {
+    const url = 'https://example.test/matrices.h5ad'
+    const ready = genePanelLoadReady(url, ['Actb'], undefined, undefined, [
+      '/X',
+      '/raw/X',
+    ])
+    const pending = genePanelMatrixStarted(ready, url, '/raw/X')
+    const failed = genePanelMatrixFailed(pending, url, '/raw/X', 'Could not read /raw/X')
+
+    expect(failed).toMatchObject({
+      genes: ['Actb'],
+      matrices: { selected: '/X', error: 'Could not read /raw/X' },
+    })
+    expect(failed).not.toHaveProperty('matrices.pending')
+    // Picking again clears the error, and picking the one in use drops the read.
+    expect(genePanelMatrixStarted(failed, url, '/raw/X')).not.toHaveProperty(
+      'matrices.error',
+    )
+    const cleared = genePanelMatrixStarted(pending, url, '/X')
+    expect(cleared).not.toHaveProperty('matrices.pending')
+
+    // A late read, one for another dataset, or a matrix the table lacks.
+    const read = { genes: ['Sst'], aliases: new Map<string, string>() }
+    expect(genePanelMatrixReady(cleared, url, '/raw/X', read)).toBe(cleared)
+    expect(genePanelMatrixFailed(cleared, url, '/raw/X', 'late')).toBe(cleared)
+    expect(genePanelMatrixStarted(ready, 'https://example.test/other', '/raw/X')).toBe(
+      ready,
+    )
+    expect(genePanelMatrixStarted(ready, url, '/layers/spliced')).toBe(ready)
+  })
+
+  it('lists the selected genes the matrix lacks', () => {
+    const url = 'https://example.test/matrices.h5ad'
+    const ready = genePanelLoadReady(url, ['Actb', 'Gad1'], undefined, undefined, [
+      '/X',
+      '/raw/X',
+    ])
+
+    expect(genePanelMissingGenes(ready, ['Actb', 'Sst'])).toEqual(['Sst'])
+    expect(genePanelMissingGenes(ready, ['Actb'])).toEqual([])
+    // Without a choice of matrices a gene is not offered unless the table has it.
+    expect(
+      genePanelMissingGenes(genePanelLoadReady(url, ['Actb']), ['Actb', 'Sst']),
+    ).toEqual([])
+    expect(genePanelMissingGenes(genePanelLoadStarted(url), ['Sst'])).toEqual([])
+  })
+
+  it('keeps the gene scale of each matrix apart', () => {
+    expect(geneExpressionScaleSource('https://example.test/a.h5ad', '/X')).toBe(
+      'https://example.test/a.h5ad',
+    )
+    expect(geneExpressionScaleSource('https://example.test/a.h5ad', '/raw/X')).not.toBe(
+      geneExpressionScaleSource('https://example.test/a.h5ad', '/layers/counts'),
+    )
   })
 
   it('constructs gene expression transitions', () => {

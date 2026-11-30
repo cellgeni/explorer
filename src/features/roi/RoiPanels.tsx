@@ -126,6 +126,7 @@ export function RoiGeneStatsPanel({
   reference = IDLE_ROI_REFERENCE_STATE,
   selectedGenes = NO_GENES,
   onShowGene,
+  matrixLabel,
 }: {
   readonly copy: string
   readonly elementPlural?: string
@@ -135,6 +136,9 @@ export function RoiGeneStatsPanel({
   readonly reference?: RoiReferenceState
   readonly selectedGenes?: readonly string[]
   readonly onShowGene?: ((gene: string) => void) | undefined
+  // The expression matrix the counts are read from, by path, when the table
+  // offers a choice of them.
+  readonly matrixLabel?: string | undefined
 }) {
   const [sort, setSort] = useState<RoiGeneSort>('enriched')
   const [minPercent, setMinPercent] = useState<number>(DEFAULT_MIN_PERCENT_INSIDE)
@@ -180,7 +184,7 @@ export function RoiGeneStatsPanel({
   return (
     <section className="roi-gene-panel" aria-label="ROI gene distribution">
       <div className="roi-gene-heading">
-        <span>{title}</span>
+        <span>{matrixLabel === undefined ? title : `${title} in ${matrixLabel}`}</span>
         <small>
           {state.stats.hitCellLimit
             ? `${sampled.toLocaleString()} sampled`

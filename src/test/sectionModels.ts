@@ -117,6 +117,7 @@ export function testCellsSectionModel(
       scoreMode: 'sum',
       onToggle: vi.fn(),
       onSearchColumnChange: vi.fn(),
+      onMatrixChange: vi.fn(),
       onApply: vi.fn(),
       savedSets: [],
       onSavedSetsChange: vi.fn(),

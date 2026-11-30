@@ -34,6 +34,7 @@ import {
   type MorphologyImageChannel,
 } from '../../data/morphologyImage'
 import { type RoiSelection } from '../../data/roiSelection'
+import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
 import type { ShareableState } from '../../data/shareableState'
 import { toolFromLink } from '../shell/shellLinkModel'
 import {
@@ -97,6 +98,7 @@ import {
   type AnnotationState,
 } from '../annotations/annotationModel'
 import type {
+  ExpressionMatrixGenes,
   GeneExpressionScaleDomain,
   GeneExpressionState,
   GenePanelState,
@@ -108,6 +110,7 @@ import {
   genePanelLoadFailed,
   genePanelLoadReady,
   genePanelLoadStarted,
+  genePanelWithMatrix,
   parseGeneExpressionColorScale,
   parseGeneExpressionDetailMode,
   parseGeneExpressionScoreMode,
@@ -304,6 +307,13 @@ interface H5adLifecycleDataset {
   genePanel(options?: LoadReadOptions): Promise<readonly string[]>
   geneAliases?(options?: LoadReadOptions): Promise<ReadonlyMap<string, string>>
   geneSearchColumns?(options?: LoadReadOptions): Promise<GeneSearchColumns>
+  // The expression matrices a table's gene numbers can be read from, as
+  // paths (AnnData tables), and one matrix's genes.
+  expressionMatrices?(options?: LoadReadOptions): Promise<readonly string[]>
+  expressionGenes?(
+    matrix: string,
+    options?: LoadReadOptions,
+  ): Promise<ExpressionMatrixGenes>
   annotationGroups(options?: LoadReadOptions): Promise<readonly AnnotationGroupOption[]>
   embeddingOptions(options?: LoadReadOptions): Promise<readonly AnalysisEmbeddingOption[]>
   metadataTracks(
@@ -1620,6 +1630,7 @@ export function useDatasetLifecycle({
             embeddingOptions,
             metadataTracks,
             geneReadNote,
+            matrices,
           ] = await Promise.all([
             annDataset.overview({ signal }),
             annDataset.genePanel({ signal }),
@@ -1630,7 +1641,28 @@ export function useDatasetLifecycle({
             annDataset.metadataTracks({ signal }),
             // A note that cannot be made does not stop the load.
             annDataset.geneReadNote?.({ signal }).catch(() => null) ?? null,
+            // The layers and raw are found alongside the load, and read only
+            // when chosen. Without them, /X alone is read.
+            annDataset.expressionMatrices?.({ signal }).catch((error: unknown) => {
+              if (isAbortError(error)) throw error
+
+              appendDebugEvent(
+                `Expression matrices not listed: ${error instanceof Error ? error.message : String(error)}`,
+              )
+              return null
+            }) ?? null,
           ])
+          // The matrix the link reads, opened now so the genes it lists, and
+          // the first colours, are its own.
+          const wantedMatrix = shouldRestoreSharedState
+            ? restoreState.expressionMatrix
+            : undefined
+          const chosen = await readChosenExpressionMatrix(
+            annDataset,
+            wantedMatrix,
+            matrices,
+            signal,
+          )
 
           if (!isCurrentDatasetLoad()) {
             return false
@@ -1640,9 +1672,29 @@ export function useDatasetLifecycle({
           const elementNoun = label === 'Visium' ? 'spots' : 'cells'
           commit()
           setOverviewCells(overviewCellsToLayerData(cells))
-          setGenePanelState(
-            genePanelLoadReady(requestedUrl, genes, geneAliases, geneSearchColumns),
+          const tablePanel = genePanelLoadReady(
+            requestedUrl,
+            genes,
+            geneAliases,
+            geneSearchColumns,
+            matrices ?? undefined,
           )
+          setGenePanelState(
+            chosen === null || 'unavailable' in chosen
+              ? tablePanel
+              : genePanelWithMatrix(tablePanel, chosen.matrix, chosen.read),
+          )
+          if (chosen !== null && 'matrix' in chosen) {
+            appendDebugEvent(`Expression matrix ${chosen.matrix} chosen by the link`)
+          } else if (chosen !== null) {
+            notifyFallbackWhenCommitted({
+              source: 'Gene expression',
+              message: `The link reads ${wantedMatrix ?? 'another matrix'}, but ${chosen.unavailable}, so /X is used.`,
+              action:
+                'Pick another matrix under Gene selection, or open the link as written for the table it came from.',
+              coalesceKey: `expression-matrix:${requestedUrl}`,
+            })
+          }
           setAnnotationGroupState(
             annotationGroupLoadReady(requestedUrl, annotationGroups),
           )
@@ -2706,6 +2758,41 @@ export function mergeMorphologyChannelSettings(options: {
   )
 
   return [...options.nextBaseSettings, ...preservedSettings]
+}
+
+// The matrix a link reads, with its genes, or why it cannot be: this table has
+// no such matrix, or reading it failed. Null for /X, which is read at load.
+type ChosenExpressionMatrix =
+  | { readonly matrix: string; readonly read: ExpressionMatrixGenes }
+  | { readonly unavailable: string }
+
+async function readChosenExpressionMatrix(
+  dataset: H5adLifecycleDataset,
+  wanted: string | undefined,
+  matrices: readonly string[] | null,
+  signal: AbortSignal,
+): Promise<ChosenExpressionMatrix | null> {
+  if (wanted === undefined || wanted === DEFAULT_EXPRESSION_MATRIX) {
+    return null
+  }
+
+  if (
+    matrices === null ||
+    !matrices.includes(wanted) ||
+    dataset.expressionGenes === undefined
+  ) {
+    return { unavailable: `this table has no ${wanted}` }
+  }
+
+  try {
+    return { matrix: wanted, read: await dataset.expressionGenes(wanted, { signal }) }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+
+    return {
+      unavailable: `${wanted} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
 }
 
 function isH5adLifecycleDataset(dataset: unknown): dataset is H5adLifecycleDataset {

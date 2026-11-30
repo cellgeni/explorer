@@ -684,4 +684,42 @@ describe('shareableState', () => {
     expect(parseShareableState(hash)).toMatchObject({ selectedGenes: ['Actb'], geneSets })
     expect(formatShareableState({ geneSets: '' })).toBe('#xv=2')
   })
+
+  it('writes and reads the expression matrix after the genes, leaving /X out', () => {
+    const raw = formatShareableState({
+      selectedGenes: ['Sst'],
+      expressionMatrix: '/raw/X',
+    })
+    expect(raw).toBe('#xv=2&genes=Sst&matrix=raw')
+    expect(parseShareableState(raw)).toMatchObject({
+      selectedGenes: ['Sst'],
+      expressionMatrix: '/raw/X',
+    })
+
+    const layer = formatShareableState({ expressionMatrix: '/layers/counts' })
+    expect(layer).toBe('#xv=2&matrix=layers%2Fcounts')
+    expect(parseShareableState(layer)).toMatchObject({
+      expressionMatrix: '/layers/counts',
+    })
+
+    // /X is the default, so a link does not say it, and a link that says it
+    // anyway reads as the default.
+    expect(formatShareableState({ expressionMatrix: '/X' })).toBe('#xv=2')
+    expect(parseShareableState('#matrix=X')).not.toHaveProperty('expressionMatrix')
+  })
+
+  it('keeps a layer name as written, spaces and slashes included', () => {
+    const expressionMatrix = '/layers/log norm & scaled '
+    const hash = formatShareableState({ expressionMatrix })
+
+    expect(parseShareableState(hash).expressionMatrix).toBe(expressionMatrix)
+  })
+
+  it('ignores a matrix that names none', () => {
+    for (const value of ['', 'layers/', 'counts', '/raw/X', '/layers/counts']) {
+      expect(
+        parseShareableState(`#matrix=${encodeURIComponent(value)}`),
+      ).not.toHaveProperty('expressionMatrix')
+    }
+  })
 })
