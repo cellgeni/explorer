@@ -5112,6 +5112,20 @@ export function App({ dependencies }: AppProps = {}) {
     ateraImageState,
     handleAteraImageChange,
   })
+  // An example collection or a section split opens in place. A load in flight
+  // is dropped first: its dataset is not the collection's, and finishing
+  // would read as the dataset the user opened while the collection is read.
+  const cancelDatasetLoadRef = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    cancelDatasetLoadRef.current = cancelDatasetLoad
+  })
+  const handleOpenCollection = useCallback(
+    (collectionUrl: string) => {
+      cancelDatasetLoadRef.current?.()
+      openCollection(collectionUrl)
+    },
+    [openCollection],
+  )
   // An example or recent dataset opens in place, like Load Dataset, a recent
   // one with the reader it was opened with.
   const handleOpenDataset = useCallback(
@@ -5400,11 +5414,13 @@ export function App({ dependencies }: AppProps = {}) {
       recent: recentDatasets.recent,
       onRemoveRecent: recentDatasets.remove,
       onOpen: handleOpenDataset,
+      onOpenCollection: handleOpenCollection,
     }),
     [
       examplesIndex.load,
       examplesIndex.retry,
       examplesIndex.state,
+      handleOpenCollection,
       handleOpenDataset,
       recentDatasets.recent,
       recentDatasets.remove,
@@ -5634,6 +5650,7 @@ export function App({ dependencies }: AppProps = {}) {
     hiddenAnnotationIds,
     hiddenAnnotationSetIds,
     loadEnabled: platformAdapter.capabilities.annotations && loadState.status === 'ready',
+    onOpenSections: handleOpenCollection,
     sectionSplit: sectionSplitLink({
       datasetUrl: loadState.status === 'ready' ? loadedDatasetUrl : null,
       platform: datasetPlatform,

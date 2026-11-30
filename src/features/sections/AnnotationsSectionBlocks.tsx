@@ -37,6 +37,7 @@ import type {
   GeometricShapesModel,
   MetadataTracksModel,
 } from './annotationsSectionModel'
+import { CollectionLink } from '../start/CollectionLink'
 import type { Annotation } from '../../data/annotation'
 
 // Sets with more classes than this get a search box.
@@ -113,13 +114,14 @@ export function AnnotationSetControls({ sets }: { readonly sets: AnnotationSetsM
         ) : null}
       </select>
       {sets.sectionSplit === null ? null : (
-        <a
+        <CollectionLink
           className="secondary-action"
-          href={sets.sectionSplit.href}
+          url={sets.sectionSplit.collectionUrl}
+          onOpen={sets.onOpenSections}
           title={`Open each ${sets.sectionSplit.column} of this table as a dataset of its own, in a collection: side by side, or stacked in 3D`}
         >
           Open {sets.sectionSplit.sectionCount.toLocaleString()} Sections
-        </a>
+        </CollectionLink>
       )}
       <button
         type="button"
