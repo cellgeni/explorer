@@ -2,9 +2,12 @@ import type { DisplayWindow, RgbaRenderOptions } from '../codecs/jpeg2000'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import type { ZarrChunkSource, ZarrChunkWindow } from '../workers/zarrDecodeMessages'
 import {
+  isAxisAlignedPlacement,
   micrometers,
   micrometersPerPixelY,
   placeFrameBbox,
+  placedBoundsMeetBbox,
+  unplaceFrameBbox,
   type BBox,
   type ImageFramePlacement,
   type ImagePixelFrame,
@@ -233,7 +236,7 @@ export interface ImagePyramidLoader {
   // decoded once for many tiles (NDPI), so a large uncompressed tile is no
   // heavier to load than its neighbours.
   readonly tilesFromSharedReads?: boolean
-  // Set when the image is flipped or its axes swapped in the dataset; tile
+  // Set when the image is flipped, turned or sheared in the dataset; tile
   // bounds stay in the loader's frame. Absent means the frame is the
   // dataset's.
   readonly placement?: ImageFramePlacement
@@ -323,8 +326,39 @@ export interface ImagePyramidLoader {
   associatedImages?(signal?: AbortSignal): Promise<readonly ImagePyramidAssociatedImage[]>
 }
 
+// The tiles of a level that meet a bbox in the dataset. A loader finds tiles in
+// its own frame, so the bbox is taken back through the placement. For a turned
+// image that gives a frame bbox around the view, with tiles in its corners that
+// the view does not reach; those are dropped, so a turned image reads the tiles
+// it shows and none are missing at its edges.
+export function tilesForDataBbox(
+  loader: Pick<ImagePyramidLoader, 'placement' | 'tilesForBbox' | 'tileBounds'>,
+  level: number,
+  bbox: BBox,
+): readonly TileIndex[] {
+  const { placement } = loader
+
+  if (placement === undefined) {
+    return loader.tilesForBbox(level, bbox)
+  }
+
+  const tiles = loader.tilesForBbox(level, unplaceFrameBbox(placement, bbox))
+
+  return isAxisAlignedPlacement(placement)
+    ? tiles
+    : tiles.filter((tile) =>
+        placedBoundsMeetBbox(
+          placement,
+          loader.tileBounds(level, tile.col, tile.row),
+          bbox,
+        ),
+      )
+}
+
 // The image's bounds in the dataset: its level 0 frame from the first tile's
-// origin, turned into place when the image is flipped or its axes swapped.
+// origin, placed when the image is flipped, turned, sheared or has its axes
+// swapped. A turned image's bounds hold the corners its placed frame leaves
+// empty.
 export function placedImageExtent(loader: ImagePyramidLoader): BBox {
   const origin = loader.tileBounds(0, 0, 0)
   const frame: BBox = {

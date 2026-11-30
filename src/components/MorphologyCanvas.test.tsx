@@ -517,6 +517,39 @@ describe('MorphologyCanvas', () => {
     expect(requestedTileKeys()[0]).toBe('0:5:0')
   })
 
+  it('requests the tiles a turned image’s view reaches, not those in its frame bbox corners', async () => {
+    mockCanvasContext()
+    // A 45° turn about the origin: x' = (x - y) / √2, y' = (x + y) / √2. At
+    // zoom 5 the 200 × 100 px canvas is 6.25 × 3.1 µm; with the margin, 8 µm
+    // each side, the view is 22 × 19 µm about frame (410, 410), data
+    // (0, 580). Its frame bbox, 395-425 on both axes, holds tiles (1, 1),
+    // (2, 1), (1, 2) and (2, 2); the view's own corner points only to the
+    // last three, the diamond staying clear of tile (1, 1)'s corner at
+    // (400, 400).
+    const loader = Object.assign(placedLoader({ x: 0, y: 0 }), {
+      placement: {
+        a: Math.SQRT1_2,
+        b: -Math.SQRT1_2,
+        c: micrometers(0),
+        d: Math.SQRT1_2,
+        e: Math.SQRT1_2,
+        f: micrometers(0),
+      },
+    })
+
+    render(
+      <MorphologyCanvas
+        loader={loader}
+        viewState={{ ...viewState, target: [0, -820 / Math.SQRT2, 0], zoom: 5 }}
+        maxConcurrentTileRequests={64}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(requestedTileKeys().sort()).toEqual(['0:1:2', '0:2:1', '0:2:2'])
+    })
+  })
+
   it("decodes a channel's tiles again in its new colour (EXP-043)", async () => {
     mockCanvasContext()
     const loader = mockLoader()

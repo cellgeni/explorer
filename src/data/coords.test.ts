@@ -1,3 +1,4 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
   dataToImagePixel,
@@ -5,14 +6,19 @@ import {
   imagePixelToData,
   imagePixels,
   imagePixelsToMicrometers,
+  invertPlacement,
+  isAxisAlignedPlacement,
   micrometers,
   micrometersToImagePixels,
   placeFrameBbox,
+  placeFramePoint,
+  placedBoundsMeetBbox,
   screenPixels,
   screenToData,
   tileBounds,
   tilesForBbox,
   unplaceFrameBbox,
+  unplaceFramePoint,
   viewportBbox,
 } from './coords'
 import type {
@@ -263,6 +269,189 @@ describe('image frame placement', () => {
     expect(unplaceFrameBbox(swapped, placeFrameBbox(swapped, frame))).toEqual(frame)
     expect(unplaceFrameBbox(flipped, placeFrameBbox(flipped, frame))).toEqual(frame)
   })
+
+  describe('of a turned image', () => {
+    // A turn with cos 0.8 and sin 0.6 (36.87°), then a translation:
+    // x' = 0.8 x - 0.6 y + 100, y' = 0.6 x + 0.8 y + 50.
+    const turned: ImageFramePlacement = {
+      a: 0.8,
+      b: -0.6,
+      c: micrometers(100),
+      d: 0.6,
+      e: 0.8,
+      f: micrometers(50),
+    }
+    // A shear as well: the y axis leans toward x by half its length.
+    const sheared: ImageFramePlacement = {
+      a: 1,
+      b: 0.5,
+      c: micrometers(-20),
+      d: 0,
+      e: 1,
+      f: micrometers(30),
+    }
+    const axisAligned = (a: number, b: number, d: number, e: number) =>
+      isAxisAlignedPlacement({ a, b, c: micrometers(0), d, e, f: micrometers(0) })
+
+    it('tells a turn or shear from flips and swaps', () => {
+      expect(isAxisAlignedPlacement(turned)).toBe(false)
+      expect(isAxisAlignedPlacement(sheared)).toBe(false)
+      expect(axisAligned(0, 1, -1, 0)).toBe(true)
+      expect(axisAligned(-1, 0, 0, 1)).toBe(true)
+      expect(axisAligned(1, 0, 0, 1)).toBe(true)
+    })
+
+    it('places the four corners of a frame bbox and bounds them', () => {
+      // (0, 0), (40, 0), (0, 20) and (40, 20) land at (100, 50), (132, 74),
+      // (88, 66) and (120, 90).
+      expect(placeFramePoint(turned, 40, 20)).toEqual({ x: 120, y: 90 })
+      expect(placeFrameBbox(turned, frame)).toEqual({
+        minX: 88,
+        maxX: 132,
+        minY: 50,
+        maxY: 90,
+      })
+    })
+
+    it('takes a point back to the frame with the placement’s inverse', () => {
+      const inverse = invertPlacement(turned)
+
+      // A turn's inverse is its transpose, which a shear's is not.
+      expect(inverse.a).toBeCloseTo(0.8)
+      expect(inverse.b).toBeCloseTo(0.6)
+      expect(inverse.d).toBeCloseTo(-0.6)
+      expect(inverse.e).toBeCloseTo(0.8)
+      expect(unplaceFramePoint(turned, 120, 90).x).toBeCloseTo(40)
+      expect(unplaceFramePoint(turned, 120, 90).y).toBeCloseTo(20)
+      // (25, 50) is at (25 + 0.5 · 50 − 20, 50 + 30).
+      expect(unplaceFramePoint(sheared, 30, 80).x).toBeCloseTo(25)
+      expect(unplaceFramePoint(sheared, 30, 80).y).toBeCloseTo(50)
+    })
+
+    it('refuses an inverse for a placement that collapses the frame', () => {
+      expect(() =>
+        invertPlacement({
+          a: 1,
+          b: 2,
+          c: micrometers(0),
+          d: 2,
+          e: 4,
+          f: micrometers(0),
+        }),
+      ).toThrow('cannot be undone')
+    })
+
+    it('round-trips points, and the frame bbox around a view holds their frame points', () => {
+      const bounded = fc.double({ min: -1e4, max: 1e4, noNaN: true })
+      const placements = fc
+        .record({
+          angle: fc.double({ min: -Math.PI, max: Math.PI, noNaN: true }),
+          shear: fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+          flip: fc.boolean(),
+          c: bounded,
+          f: bounded,
+        })
+        .map(({ angle, shear, flip, c, f }): ImageFramePlacement => ({
+          // A turn, a shear along x, and maybe a flip of the y axis.
+          a: Math.cos(angle),
+          b: (Math.cos(angle) * shear - Math.sin(angle)) * (flip ? -1 : 1),
+          c: micrometers(c),
+          d: Math.sin(angle),
+          e: (Math.sin(angle) * shear + Math.cos(angle)) * (flip ? -1 : 1),
+          f: micrometers(f),
+        }))
+
+      fc.assert(
+        fc.property(placements, bounded, bounded, (placement, x, y) => {
+          const placed = placeFramePoint(placement, x, y)
+          const back = unplaceFramePoint(placement, placed.x, placed.y)
+
+          expect(back.x).toBeCloseTo(x, 6)
+          expect(back.y).toBeCloseTo(y, 6)
+
+          const view: BBox = {
+            minX: micrometers(placed.x - 5),
+            maxX: micrometers(placed.x + 5),
+            minY: micrometers(placed.y - 5),
+            maxY: micrometers(placed.y + 5),
+          }
+          const around = unplaceFrameBbox(placement, view)
+
+          expect(x).toBeGreaterThanOrEqual(around.minX - 1e-6)
+          expect(x).toBeLessThanOrEqual(around.maxX + 1e-6)
+          expect(y).toBeGreaterThanOrEqual(around.minY - 1e-6)
+          expect(y).toBeLessThanOrEqual(around.maxY + 1e-6)
+        }),
+      )
+    })
+
+    it('meets the tiles under a bbox, not those in the corners of its frame bbox', () => {
+      // A 45° turn about the origin: x' = (x - y) / √2, y' = (x + y) / √2.
+      const diagonal: ImageFramePlacement = {
+        a: Math.SQRT1_2,
+        b: -Math.SQRT1_2,
+        c: micrometers(0),
+        d: Math.SQRT1_2,
+        e: Math.SQRT1_2,
+        f: micrometers(0),
+      }
+      const tile = (col: number, row: number): BBox => ({
+        minX: micrometers(col * 100),
+        maxX: micrometers((col + 1) * 100),
+        minY: micrometers(row * 100),
+        maxY: micrometers((row + 1) * 100),
+      })
+      // A 100 µm square about frame (550, 550), the middle of tile (5, 5):
+      // data (0, 778). In the frame it is a diamond with 71 µm half-diagonals.
+      const view: BBox = {
+        minX: micrometers(-50),
+        maxX: micrometers(50),
+        minY: micrometers(728),
+        maxY: micrometers(828),
+      }
+
+      // The diamond's frame bbox, 479 to 621, reaches tiles 4 to 6 in both
+      // directions: nine tiles.
+      const around = unplaceFrameBbox(diagonal, view)
+
+      expect([around.minX, around.minY].map(Math.round)).toEqual([479, 479])
+      expect([around.maxX, around.maxY].map(Math.round)).toEqual([621, 621])
+      const meeting: number[][] = []
+
+      for (let row = 4; row <= 6; row += 1) {
+        for (let col = 4; col <= 6; col += 1) {
+          if (placedBoundsMeetBbox(diagonal, tile(col, row), view)) {
+            meeting.push([col, row])
+          }
+        }
+      }
+
+      // Its corner tiles are 100 µm from its centre along both axes, past the
+      // diamond's reach.
+      expect(meeting).toEqual([
+        [5, 4],
+        [4, 5],
+        [5, 5],
+        [6, 5],
+        [5, 6],
+      ])
+    })
+
+    it('does not count a bbox that only touches a tile', () => {
+      // `frame` placed by `turned` reaches furthest right at (132, 74).
+      const touching: BBox = {
+        minX: micrometers(132),
+        maxX: micrometers(200),
+        minY: micrometers(0),
+        maxY: micrometers(200),
+      }
+
+      expect(placedBoundsMeetBbox(turned, frame, touching)).toBe(false)
+      expect(
+        placedBoundsMeetBbox(turned, frame, { ...touching, minX: micrometers(131.9) }),
+      ).toBe(true)
+    })
+  })
 })
 
 describe('image pixel frames', () => {
@@ -287,6 +476,30 @@ describe('image pixel frames', () => {
     // Frame point (12, 26).
     expect(point).toEqual({ x: 126, y: 208 })
     expect(dataToImagePixel(frame, point)).toEqual({ x: 4, y: 3 })
+    // A turned placement maps pixels to data and back too, with its true
+    // inverse: a transpose is the inverse of a flip or a swap only.
+    const turned = {
+      originX: 0,
+      originY: 0,
+      micrometersPerPixelX: 2,
+      micrometersPerPixelY: 2,
+      placement: {
+        a: 0.8,
+        b: -0.6,
+        c: micrometers(100),
+        d: 0.6,
+        e: 0.8,
+        f: micrometers(50),
+      },
+    }
+    // Pixel (10, 5) is frame (20, 10): data (0.8 · 20 − 0.6 · 10 + 100,
+    // 0.6 · 20 + 0.8 · 10 + 50).
+    const turnedPoint = imagePixelToData(turned, 10, 5)
+
+    expect(turnedPoint.x).toBeCloseTo(110)
+    expect(turnedPoint.y).toBeCloseTo(70)
+    expect(dataToImagePixel(turned, turnedPoint).x).toBeCloseTo(10)
+    expect(dataToImagePixel(turned, turnedPoint).y).toBeCloseTo(5)
     expect(
       dataToImagePixel(
         {

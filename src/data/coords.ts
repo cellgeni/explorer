@@ -286,13 +286,14 @@ function tileSpan(
 
 // Where an image loader's own frame (the µm space of its tileBounds, x along
 // image columns and y along rows) sits in the dataset, when the image is
-// flipped, turned by a multiple of 90°, or has its axes swapped:
+// flipped, turned, sheared, or has its axes swapped:
 //   x' = a * x + b * y + c
 //   y' = d * x + e * y + f
-// [a b; d e] is a signed permutation (each entry -1, 0 or 1, one non-zero per
-// row and column), so a frame bbox stays axis-aligned in the dataset. Scale
-// stays in the loader. SpatialData images placed this way set it (plan 10,
-// known gaps).
+// Scale stays in the loader, so each column of [a b; d e] has length 1: the
+// matrix is a signed permutation for an image that stays axis-aligned (a frame
+// bbox is then still a bbox in the dataset), a rotation when the image turns,
+// and has non-perpendicular columns when it shears. SpatialData images placed
+// by their element's affine set it (plan 10).
 export interface ImageFramePlacement {
   readonly a: number
   readonly b: number
@@ -302,20 +303,136 @@ export interface ImageFramePlacement {
   readonly f: Micrometers
 }
 
-// A frame bbox in dataset coordinates.
+// Whether a placed frame bbox is a bbox in the dataset: the image is flipped
+// or has its axes swapped, and so is turned by a multiple of 90°. Anything
+// else draws its tiles as turned rectangles.
+export function isAxisAlignedPlacement(placement: ImageFramePlacement): boolean {
+  return (
+    (placement.b === 0 && placement.d === 0) || (placement.a === 0 && placement.e === 0)
+  )
+}
+
+// The placement that takes dataset coordinates back to the frame.
+export function invertPlacement(placement: ImageFramePlacement): ImageFramePlacement {
+  const { a, b, c, d, e, f } = placement
+  const determinant = a * e - b * d
+
+  if (!Number.isFinite(determinant) || determinant === 0) {
+    throw new RangeError('An image placement that collapses the image cannot be undone.')
+  }
+
+  return {
+    a: e / determinant,
+    b: -b / determinant,
+    c: micrometers((b * f - e * c) / determinant),
+    d: -d / determinant,
+    e: a / determinant,
+    f: micrometers((d * c - a * f) / determinant),
+  }
+}
+
+// A frame point in the dataset.
+export function placeFramePoint(
+  placement: ImageFramePlacement,
+  x: number,
+  y: number,
+): DataPoint {
+  const { a, b, c, d, e, f } = placement
+
+  return { x: micrometers(a * x + b * y + c), y: micrometers(d * x + e * y + f) }
+}
+
+// A dataset point in the frame.
+export function unplaceFramePoint(
+  placement: ImageFramePlacement,
+  x: number,
+  y: number,
+): DataPoint {
+  return placeFramePoint(invertPlacement(placement), x, y)
+}
+
+// The bbox in the dataset around a frame bbox, which for a turned image holds
+// more than the placed tile.
 export function placeFrameBbox(placement: ImageFramePlacement, bbox: BBox): BBox {
   const { a, b, c, d, e, f } = placement
   const x1 = a * bbox.minX + b * bbox.minY
-  const x2 = a * bbox.maxX + b * bbox.maxY
+  const x2 = a * bbox.maxX + b * bbox.minY
+  const x3 = a * bbox.minX + b * bbox.maxY
+  const x4 = a * bbox.maxX + b * bbox.maxY
   const y1 = d * bbox.minX + e * bbox.minY
-  const y2 = d * bbox.maxX + e * bbox.maxY
+  const y2 = d * bbox.maxX + e * bbox.minY
+  const y3 = d * bbox.minX + e * bbox.maxY
+  const y4 = d * bbox.maxX + e * bbox.maxY
 
   return {
-    minX: micrometers(Math.min(x1, x2) + c),
-    maxX: micrometers(Math.max(x1, x2) + c),
-    minY: micrometers(Math.min(y1, y2) + f),
-    maxY: micrometers(Math.max(y1, y2) + f),
+    minX: micrometers(Math.min(x1, x2, x3, x4) + c),
+    maxX: micrometers(Math.max(x1, x2, x3, x4) + c),
+    minY: micrometers(Math.min(y1, y2, y3, y4) + f),
+    maxY: micrometers(Math.max(y1, y2, y3, y4) + f),
   }
+}
+
+// The frame bbox around a dataset bbox: all of the frame that can be under
+// it. For a turned image it also holds frame outside the dataset bbox, so
+// `placedBoundsMeetBbox` tells which tiles are really under it.
+export function unplaceFrameBbox(placement: ImageFramePlacement, bbox: BBox): BBox {
+  return placeFrameBbox(invertPlacement(placement), bbox)
+}
+
+// Whether a frame bbox (a tile's bounds), placed in the dataset, meets a
+// bbox there. A turned image's tile is a parallelogram, which its own bbox
+// overstates: at 45° the corners of a viewport's bbox in the frame hold as
+// many tiles again as the viewport shows. Separating axes: the two of the
+// bbox, and the normals of the parallelogram's two edge directions. A bbox
+// that only touches the tile does not meet it.
+export function placedBoundsMeetBbox(
+  placement: ImageFramePlacement,
+  bounds: BBox,
+  bbox: BBox,
+): boolean {
+  const { a, b, d, e } = placement
+  const corners = [
+    placeFramePoint(placement, bounds.minX, bounds.minY),
+    placeFramePoint(placement, bounds.maxX, bounds.minY),
+    placeFramePoint(placement, bounds.maxX, bounds.maxY),
+    placeFramePoint(placement, bounds.minX, bounds.maxY),
+  ]
+  const xs = corners.map((corner) => corner.x)
+  const ys = corners.map((corner) => corner.y)
+
+  if (
+    Math.max(...xs) <= bbox.minX ||
+    Math.min(...xs) >= bbox.maxX ||
+    Math.max(...ys) <= bbox.minY ||
+    Math.min(...ys) >= bbox.maxY
+  ) {
+    return false
+  }
+
+  const box = [
+    [bbox.minX, bbox.minY],
+    [bbox.maxX, bbox.minY],
+    [bbox.maxX, bbox.maxY],
+    [bbox.minX, bbox.maxY],
+  ] as const
+
+  // The normals of the frame's x and y edges, as placed.
+  for (const [normalX, normalY] of [
+    [-d, a],
+    [-e, b],
+  ] as const) {
+    const tile = corners.map((corner) => corner.x * normalX + corner.y * normalY)
+    const view = box.map(([x, y]) => x * normalX + y * normalY)
+
+    if (
+      Math.min(...view) >= Math.max(...tile) ||
+      Math.max(...view) <= Math.min(...tile)
+    ) {
+      return false
+    }
+  }
+
+  return true
 }
 
 // Where an image's full-resolution pixels sit in the dataset: pixel (0, 0)'s
@@ -347,19 +464,11 @@ export function imagePixelToData(
   const frameX = frame.originX + x * frame.micrometersPerPixelX
   const frameY = frame.originY + y * frame.micrometersPerPixelY
 
-  if (frame.placement === undefined) {
-    return { x: micrometers(frameX), y: micrometers(frameY) }
-  }
-
-  const { a, b, c, d, e, f } = frame.placement
-
-  return {
-    x: micrometers(a * frameX + b * frameY + c),
-    y: micrometers(d * frameX + e * frameY + f),
-  }
+  return frame.placement === undefined
+    ? { x: micrometers(frameX), y: micrometers(frameY) }
+    : placeFramePoint(frame.placement, frameX, frameY)
 }
 
-// The placement's inverse is its transpose.
 export function dataToImagePixel(
   frame: ImagePixelFrame,
   point: DataPoint,
@@ -368,33 +477,15 @@ export function dataToImagePixel(
   let frameY: number = point.y
 
   if (frame.placement !== undefined) {
-    const { a, b, c, d, e, f } = frame.placement
-    frameX = a * (point.x - c) + d * (point.y - f)
-    frameY = b * (point.x - c) + e * (point.y - f)
+    const unplaced = unplaceFramePoint(frame.placement, point.x, point.y)
+    frameX = unplaced.x
+    frameY = unplaced.y
   }
 
   return {
     x: (frameX - frame.originX) / frame.micrometersPerPixelX,
     y: (frameY - frame.originY) / frame.micrometersPerPixelY,
   }
-}
-
-// A dataset bbox in frame coordinates. A signed permutation's inverse is its
-// transpose.
-export function unplaceFrameBbox(placement: ImageFramePlacement, bbox: BBox): BBox {
-  const { a, b, c, d, e, f } = placement
-
-  return placeFrameBbox(
-    {
-      a,
-      b: d,
-      c: micrometers(-(a * c + d * f)),
-      d: b,
-      e,
-      f: micrometers(-(b * c + e * f)),
-    },
-    bbox,
-  )
 }
 
 // The full-resolution image size, or this level's size when the grid does not

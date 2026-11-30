@@ -1,10 +1,18 @@
-import { micrometers, placeFrameBbox, scaleFromZoom } from '../data/coords'
+import {
+  isAxisAlignedPlacement,
+  micrometers,
+  placeFrameBbox,
+  scaleFromZoom,
+} from '../data/coords'
 import type { BBox, ImageFramePlacement } from '../data/coords'
 import type { TileIndex } from '../data/coords'
 import type { ReadyTile } from '../tiff/tileCache'
 import type { OverviewViewState } from './deckLayers'
 
 const MAX_UNFILTERED_TILE_SHRINK = 2
+// How far a turned tile reaches past its edges, in device pixels, where tiles
+// are drawn over each other (see addMorphologyTileChannels).
+const TURNED_TILE_BLEED_PIXELS = 0.5
 
 export interface CssViewportSize {
   readonly width: number
@@ -85,14 +93,29 @@ export function addMorphologyTileChannels(
   pixelRatio = globalThis.devicePixelRatio || 1,
 ): void {
   if (batches.length === 1 && isWhite(batches[0]?.color)) {
+    const opacity = batches[0]?.opacity ?? 1
+
     for (const tile of batches[0]?.tiles ?? []) {
-      context.globalAlpha = batches[0]?.opacity ?? 1
-      drawReadyTile(context, tile, viewState, viewport, pixelRatio, batches[0]?.placement)
+      context.globalAlpha = opacity
+      // Opaque tiles drawn over each other show no more than one, so a turned
+      // tile can reach past its edges to cover the seam of anti-aliasing its
+      // neighbour leaves. Translucent ones would show the overlap.
+      drawReadyTile(
+        context,
+        tile,
+        viewState,
+        viewport,
+        pixelRatio,
+        batches[0]?.placement,
+        opacity >= 1 ? TURNED_TILE_BLEED_PIXELS : 0,
+      )
     }
     context.globalAlpha = 1
     return
   }
 
+  // Channels add, and so do the anti-aliased edges of neighbouring turned
+  // tiles: the two shares of an edge pixel sum to one tile's, with no seam.
   for (const batch of batches) {
     context.globalAlpha = batch.opacity
     context.globalCompositeOperation = 'lighter'
@@ -203,7 +226,21 @@ function drawReadyTile(
   viewport: CssViewportSize,
   pixelRatio: number,
   placement?: ImageFramePlacement,
+  turnedBleedPixels = 0,
 ): void {
+  if (placement !== undefined && !isAxisAlignedPlacement(placement)) {
+    drawTurnedTile(
+      context,
+      tile,
+      viewState,
+      viewport,
+      pixelRatio,
+      placement,
+      turnedBleedPixels,
+    )
+    return
+  }
+
   const target = bboxTargetRect(
     placement === undefined ? tile.bounds : placeFrameBbox(placement, tile.bounds),
     viewState,
@@ -261,6 +298,73 @@ function drawReadyTile(
 
 function isUnflippedPlacement(placement: ImageFramePlacement): boolean {
   return placement.a === 1 && placement.e === 1
+}
+
+// A tile of an image turned or sheared in the dataset: its frame rectangle is
+// drawn through the placement and the view in one transform that starts at
+// the tile's own corner, so the numbers stay small however far the image lies
+// from the origin. Its edges are not on whole pixels, so neighbouring tiles
+// share anti-aliased edge pixels; `bleedPixels` makes the tile reach that far
+// past its edges where tiles are drawn over each other.
+function drawTurnedTile(
+  context: CanvasRenderingContext2D,
+  tile: ReadyTile,
+  viewState: OverviewViewState,
+  viewport: CssViewportSize,
+  pixelRatio: number,
+  placement: ImageFramePlacement,
+  bleedPixels: number,
+): void {
+  const scale = scaleFromZoom(viewState.zoom)
+  const { a, b, c, d, e, f } = placement
+  const { minX, minY } = tile.bounds
+  const width = tile.bounds.maxX - minX
+  const height = tile.bounds.maxY - minY
+  // The frame's axes on the screen, in CSS pixels per frame µm. Screen y runs
+  // with data y; the view's target holds the y negated.
+  const xAxisX = scale * a
+  const xAxisY = scale * d
+  const yAxisX = scale * b
+  const yAxisY = scale * e
+  const cornerX =
+    scale * (a * minX + b * minY + c) + viewport.width / 2 - viewState.target[0] * scale
+  const cornerY =
+    scale * (d * minX + e * minY + f) + viewport.height / 2 + viewState.target[1] * scale
+  // The screen box around the tile's four corners: a tile wholly off the
+  // canvas is not drawn.
+  const left = cornerX + Math.min(0, xAxisX * width) + Math.min(0, yAxisX * height)
+  const right = cornerX + Math.max(0, xAxisX * width) + Math.max(0, yAxisX * height)
+  const top = cornerY + Math.min(0, xAxisY * width) + Math.min(0, yAxisY * height)
+  const bottom = cornerY + Math.max(0, xAxisY * width) + Math.max(0, yAxisY * height)
+
+  if (right <= 0 || left >= viewport.width || bottom <= 0 || top >= viewport.height) {
+    return
+  }
+
+  const bleed = bleedPixels / pixelRatio / scale
+
+  context.imageSmoothingQuality = tileSmoothingQuality(
+    tile,
+    {
+      width: Math.hypot(xAxisX, xAxisY) * width,
+      height: Math.hypot(yAxisX, yAxisY) * height,
+    },
+    pixelRatio,
+  )
+  context.save()
+  context.transform(xAxisX, xAxisY, yAxisX, yAxisY, cornerX, cornerY)
+  context.drawImage(
+    tile.image,
+    0,
+    0,
+    tile.sourceWidth,
+    tile.sourceHeight,
+    0 - bleed,
+    0 - bleed,
+    width + 2 * bleed,
+    height + 2 * bleed,
+  )
+  context.restore()
 }
 
 // Default smoothing samples a few source pixels per device pixel, so a tile
