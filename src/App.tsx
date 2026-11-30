@@ -360,13 +360,16 @@ import { selectionDatasetKey, selectionOutlines } from './features/roi/selection
 import { referenceSampleIndices } from './features/roi/roiEnrichmentModel'
 import { useVisiumHdRoiWorkflow } from './features/roi/useVisiumHdRoiWorkflow'
 import {
+  loadPlatformRoiCells,
+  loadPlatformRoiGeneStats,
+} from './features/app-shell/platformRoiLoaders'
+import {
   roiGeneDatasetWarmupKey,
   roiGeneStatsStatusCopy,
   roiStatusCopy,
   defaultRoiName,
   summarizeRoiCells,
 } from './features/roi/roiModel'
-import { roiGeneStatsCells, summarizeRoiGeneExpression } from './data/roiGeneStats'
 import { geneExpressionZScoreCells } from './data/geneExpressionLod'
 import {
   gridCellDatumDeckCenter,
@@ -472,10 +475,8 @@ import { slug } from './utils/slug'
 import type {
   GeneExpressionBatch,
   SpatialElement,
-  SpatialElementId,
   DatasetCell,
 } from './datasets/spatialDataset'
-import type { GexResult } from './data/gex'
 import type { AnalysisEmbedding } from './data/analysisEmbeddings'
 import type { ContinuousCellMetadataValue } from './data/customAnnotations'
 import type {
@@ -2961,57 +2962,17 @@ export function App({ dependencies }: AppProps = {}) {
     [getSpatialDataset, loadTranscriptViewport, platformAdapter],
   )
   const loadActiveRoiCells = useCallback<RoiCellsLoader>(
-    async (...args) => {
-      const [baseUrl, selection, options = {}] = args
-
-      if (!isAnnDataPlatform(platformAdapter)) {
-        return loadRoiCells(baseUrl, selection, options)
-      }
-
-      const dataset = await getSpatialDataset(baseUrl)
-
-      if (!isH5adRoiDataset(dataset)) {
-        throw new Error('Loaded H5AD dataset does not expose ROI cell lookup.')
-      }
-
-      return dataset.cells(selection, {
-        ...(options.limit === undefined ? {} : { limit: options.limit }),
-      })
-    },
+    (...args) =>
+      loadPlatformRoiCells(platformAdapter, { getSpatialDataset, loadRoiCells }, ...args),
     [getSpatialDataset, loadRoiCells, platformAdapter],
   )
   const loadActiveRoiGeneStats = useCallback<RoiGeneStatsLoader>(
-    async (...args) => {
-      const [baseUrl, cells, options = {}] = args
-
-      if (!isAnnDataPlatform(platformAdapter)) {
-        return loadRoiGeneStats(baseUrl, cells, options)
-      }
-
-      const dataset = await getSpatialDataset(baseUrl)
-
-      if (!isH5adExpressionDataset(dataset)) {
-        throw new Error('Loaded H5AD dataset does not expose expression matrix reads.')
-      }
-
-      const h5adDataset: H5adExpressionDataset = dataset
-      const sampledCells = roiGeneStatsCells(cells, options)
-      const sampledCellIds = sampledCells.map((cell) => cell.id as SpatialElementId)
-      // The cell's and the selection's gene numbers come from the matrix the
-      // gene colours do.
-      const matrix = await h5adDataset.matrix(sampledCellIds, {
-        ...(expressionMatrix === DEFAULT_EXPRESSION_MATRIX
-          ? {}
-          : { matrix: expressionMatrix }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-      })
-
-      return summarizeRoiGeneExpression(matrix, {
-        cellCount: cells.length,
-        sampledCellIds,
-        ...(options.geneLimit === undefined ? {} : { geneLimit: options.geneLimit }),
-      })
-    },
+    (...args) =>
+      loadPlatformRoiGeneStats(
+        platformAdapter,
+        { getSpatialDataset, loadRoiGeneStats, matrix: expressionMatrix },
+        ...args,
+      ),
     [expressionMatrix, getSpatialDataset, loadRoiGeneStats, platformAdapter],
   )
   // Atera reads transcripts per gene, so its ROI export and cell histogram
@@ -7099,20 +7060,6 @@ function boundarySelectionGeneExpressionStatus(
   }
 }
 
-interface H5adRoiDataset {
-  cells(
-    selection: Parameters<RoiCellsLoader>[1],
-    options?: { readonly limit?: number },
-  ): Promise<readonly DatasetCell[]>
-}
-
-interface H5adExpressionDataset {
-  matrix(
-    ids: readonly SpatialElementId[],
-    options?: { readonly matrix?: string; readonly signal?: AbortSignal },
-  ): Promise<GexResult<SpatialElementId>>
-}
-
 interface H5adAnnotationDataset {
   annotations(options?: {
     readonly groupId?: string
@@ -7149,14 +7096,6 @@ interface H5adExpressionGenesDataset {
     readonly genes: readonly string[]
     readonly aliases: ReadonlyMap<string, string>
   }>
-}
-
-function isH5adRoiDataset(dataset: unknown): dataset is H5adRoiDataset {
-  return hasFunction(dataset, 'cells')
-}
-
-function isH5adExpressionDataset(dataset: unknown): dataset is H5adExpressionDataset {
-  return hasFunction(dataset, 'matrix')
 }
 
 function isH5adAnnotationDataset(dataset: unknown): dataset is H5adAnnotationDataset {
