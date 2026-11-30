@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
 import { imagePixels, micrometers } from '../../data/coords'
-import { clearCollectionDatasets } from '../../data/datasetFiles'
+import { clearCollectionDatasets, setDatasetManifest } from '../../data/datasetFiles'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage } from '../../data/morphologyImage'
 import type { VolumeLayer } from '../../rendering/volumeLayer'
@@ -23,14 +23,27 @@ import type {
 
 const deck = vi.hoisted(() => ({ layers: [] as readonly unknown[] }))
 
+// What the 3D view alone hands deck.gl, to see what it draws.
+const deckGl = vi.hoisted(() => ({
+  volumeLayers: [] as readonly { readonly id: string }[],
+}))
+
 vi.mock('@deck.gl/react', () => ({
-  DeckGL: (props: { readonly layers?: readonly unknown[] }) => {
-    deck.layers = props.layers ?? []
+  DeckGL: ({
+    views,
+    layers,
+  }: {
+    readonly views?: { readonly id?: string }
+    readonly layers?: readonly { readonly id: string }[]
+  }) => {
+    deck.layers = layers ?? []
+    if (views?.id === 'volume') deckGl.volumeLayers = layers ?? []
     return <div data-testid="deckgl" />
   },
 }))
 
 const IMAGE_URL = 'https://example.test/images/embryo.ome.zarr'
+const CELLS_URL = 'https://example.test/images/cells.h5ad'
 
 function TestApp(props: AppTestDependencyProps) {
   return <App dependencies={appTestDependencies(props)} />
@@ -311,5 +324,116 @@ describe('App with a z-stack image', () => {
       ),
     ).toBeInTheDocument()
     expect(deck.layers).toHaveLength(1)
+  })
+})
+
+// An AnnData table placing three cells in 3D, with a z-stack as its image.
+function cellsDataset() {
+  const loader = {
+    ...zStackLoader(),
+    // Planes 1 µm apart, so a cell's z has a place in the volume.
+    volumeLevels: () => [
+      { level: 0, width: 2, height: 2, depth: 2, voxelSize: { x: 0.5, y: 0.5, z: 1 } },
+    ],
+  } as unknown as ImagePyramidLoader
+
+  return {
+    meta: vi.fn(async () => ({
+      platform: 'h5ad' as const,
+      units: loader.units,
+      extent: {
+        minX: micrometers(0),
+        maxX: micrometers(80),
+        minY: micrometers(0),
+        maxY: micrometers(40),
+      },
+      capabilities: { cellBoundaries: false },
+      channels: loader.channels,
+    })),
+    overview: vi.fn(async () => [
+      {
+        cellId: 'cell-a',
+        position: { x: micrometers(10), y: micrometers(10) },
+        z: 0.5,
+        transcriptCount: 0,
+      },
+      {
+        cellId: 'cell-b',
+        position: { x: micrometers(40), y: micrometers(20) },
+        z: 1,
+        transcriptCount: 0,
+      },
+      {
+        cellId: 'cell-c',
+        position: { x: micrometers(70), y: micrometers(30) },
+        z: 1.5,
+        transcriptCount: 0,
+      },
+    ]),
+    genePanel: vi.fn(async () => []),
+    annotationGroups: vi.fn(async () => []),
+    annotations: vi.fn(async () => []),
+    metadataTracks: vi.fn(async () => []),
+    embeddingOptions: vi.fn(async () => []),
+    embeddings: vi.fn(async () => []),
+    image: vi.fn(async () => ({ kind: 'pyramid' as const, loader })),
+  }
+}
+
+describe('App with cells and a z-stack image', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    useViewerStore.setState(initialViewerState)
+    deckGl.volumeLayers = []
+  })
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    setDatasetManifest(CELLS_URL, undefined)
+    clearCollectionDatasets()
+  })
+
+  it('draws the cells with the volume, at their own z, and the Cells checkbox hides them', async () => {
+    // The table's manifest names the image, as detection records it.
+    const manifest = parseDatasetManifest(
+      {
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: CELLS_URL, image: IMAGE_URL },
+      },
+      'https://example.test/cells.json',
+    )
+    setDatasetManifest(CELLS_URL, manifest)
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(CELLS_URL)}&imageView=3d`,
+    )
+
+    render(
+      <TestApp
+        detectSpatialDataset={async (baseUrl) => ({
+          platform: 'h5ad',
+          baseUrl,
+          h5adUrl: baseUrl,
+          manifest,
+          checked: [],
+        })}
+        getSpatialDataset={createSpatialDatasetLoaderMock(cellsDataset())}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+
+    expect(await within(view).findByText('Cells: 3, at their own z.')).toBeTruthy()
+    await waitFor(() => {
+      expect(deckGl.volumeLayers.map((layer) => layer.id)).toContain('volume-cells')
+    })
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cells' }))
+    await waitFor(() => {
+      expect(deckGl.volumeLayers.map((layer) => layer.id)).not.toContain('volume-cells')
+    })
+    expect(within(view).queryByText(/^Cells: /)).toBeNull()
   })
 })

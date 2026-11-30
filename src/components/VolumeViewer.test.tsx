@@ -593,8 +593,12 @@ describe('VolumeViewer overlay', () => {
     ])
   })
 
-  it('says what it draws', () => {
+  it('says what it draws, and that a click opens details', () => {
     const { view } = renderViewer({ overlay: overlayOf() })
+
+    expect(
+      within(view).getByText('Click a cell or transcript for its details'),
+    ).toBeTruthy()
 
     expect(within(view).getByText('Cells: 2, at their own z.')).toBeTruthy()
     expect(within(view).getByText("Transcripts: 1 in the 2D view's region.")).toBeTruthy()

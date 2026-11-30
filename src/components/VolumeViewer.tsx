@@ -86,6 +86,7 @@ const DEFAULT_SIZE = { width: 800, height: 600 }
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
 // A cell or transcript is a few pixels across: pick what is near the pointer.
 const PICKING_RADIUS_PIXELS = 6
+const DETAIL_HINTS = ['Click a cell or transcript for its details']
 // Depth scale slider: powers of two from a quarter to 16 times.
 const MIN_DEPTH_SCALE_LOG2 = -2
 const MAX_DEPTH_SCALE_LOG2 = 4
@@ -486,7 +487,10 @@ export function VolumeViewer({
       !interaction.hoverTooltips ? null : (
         <VolumeHoverTooltip hover={hover} interaction={interaction} />
       )}
-      <VolumeViewerHint keysId={keysId} />
+      <VolumeViewerHint
+        keysId={keysId}
+        {...(overlay === null ? {} : { pointerHints: DETAIL_HINTS })}
+      />
     </section>
   )
 }
