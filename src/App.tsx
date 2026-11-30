@@ -191,6 +191,7 @@ import {
   type ResolvedPanel,
 } from './features/collection/linkedSectionsModel'
 import type { PanelBoundaryLoaders } from './features/collection/panelBoundaries'
+import type { StackTranscriptLoaders } from './features/collection/useStackTranscripts'
 import { loadPanelImage, type PanelImage } from './features/collection/panelImage'
 import type {
   MainImageChannels,
@@ -1224,6 +1225,59 @@ export function App({ dependencies }: AppProps = {}) {
     }),
     [getSpatialDataset, loadBoundaryElements, retainDataset],
   )
+  // The stack reads a section's transcripts as the main view reads its own,
+  // for the platforms that have them (Xenium, Atera).
+  const stackTranscriptLoaders = useMemo(
+    (): StackTranscriptLoaders => ({
+      transcriptSupport: async (url, signal) => {
+        const dataset = await getSpatialDataset(url, { signal })
+        const meta = await dataset.meta()
+        const adapter = platformAdapterForPlatform(meta.platform)
+
+        if (!adapter.capabilities.transcripts) {
+          return {
+            available: false,
+            reason: `${PLATFORM_NAMES[adapter.kind]} datasets have no transcripts to read`,
+          }
+        }
+
+        const capabilities = await loadPlatformTranscriptCapabilities(
+          adapter,
+          { getSpatialDataset, loadTranscriptCapabilities },
+          url,
+          { signal },
+        )
+
+        return capabilities.nativeZarr || capabilities.rawParquet
+          ? {
+              available: true,
+              ...(capabilities.nativeZarrGridCounts === undefined
+                ? {}
+                : { gridCounts: capabilities.nativeZarrGridCounts }),
+            }
+          : { available: false, reason: 'its transcript files cannot be read' }
+      },
+      loadTranscripts: async (url, bbox, options) => {
+        const dataset = await getSpatialDataset(url, { signal: options.signal })
+        const meta = await dataset.meta()
+
+        return loadPlatformTranscriptViewport(
+          platformAdapterForPlatform(meta.platform),
+          { getSpatialDataset, loadTranscriptViewport },
+          url,
+          bbox,
+          options,
+        )
+      },
+      retainDataset,
+    }),
+    [
+      getSpatialDataset,
+      loadTranscriptCapabilities,
+      loadTranscriptViewport,
+      retainDataset,
+    ],
+  )
   const mainImageChannels = useMemo(
     (): MainImageChannels | null =>
       morphologyImage === null
@@ -1241,7 +1295,7 @@ export function App({ dependencies }: AppProps = {}) {
     return panel.link.linked || !panelViewReports.has(panel.link)
       ? shown
       : {
-          entry: shown.entry,
+          ...shown,
           panel: {
             ...panel,
             link: {
@@ -6755,6 +6809,13 @@ export function App({ dependencies }: AppProps = {}) {
           initialView={stackView}
           onViewChange={handleStackViewChange}
           onOpenSection={handleOpenStackSection}
+          imageLoaders={panelImageLoaders}
+          mainChannels={mainImageChannels}
+          boundaryLoaders={panelBoundaryLoaders}
+          boundaryCellLimit={boundaryCellLimit}
+          cellBoundaryOpacity={cellBoundaryOpacity}
+          transcriptLoaders={stackTranscriptLoaders}
+          transcriptPointLimit={transcriptExactPointLimit}
           onClose={() => {
             setSectionStackCollectionUrl(null)
           }}

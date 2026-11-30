@@ -1501,6 +1501,26 @@
   font-size: var(--font-control);
 }
 
+.section-stack-transcripts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: center;
+}
+
+.section-stack-transcript-gene {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--text-1);
+}
+
+.section-stack-transcript-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+
 .section-stack-scale {
   display: flex;
   gap: var(--space-1);

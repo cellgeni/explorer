@@ -6,6 +6,8 @@ import {
   type DatasetCollection,
   type DatasetCollectionEntry,
 } from '../../datasets/datasetCollection'
+import type { Affine2D } from '../../datasets/spatialDataTransforms'
+import { convertedView, relativeAffine } from './sectionTransform'
 
 // Sections side by side: the open dataset and up to MAX_LINKED_SECTIONS more
 // panels beside the main view, each another dataset of its collection or the
@@ -66,6 +68,11 @@ export interface ResolvedPanel extends ComparePanel {
 export interface ShownPanel {
   readonly entry: DatasetCollectionEntry
   readonly panel: ResolvedPanel
+  // Where the section's coordinates lie in the open dataset's, when the
+  // collection's transforms move it: the panel draws its cells through it, and
+  // its view is in the open dataset's coordinates. Null, or left out, when
+  // they coincide.
+  readonly placement?: Affine2D | null
 }
 
 // Whether two sections are registered to each other: one coordinate system,
@@ -78,6 +85,20 @@ export function isRegistered(
     openEntry?.coordinateSystem !== undefined &&
     entry.coordinateSystem === openEntry.coordinateSystem
   )
+}
+
+// Where a section's coordinates lie in the open dataset's. Registered
+// sections share a frame, each reaching it by its own transform, so a
+// section moved relative to the open one is drawn through this. Null when
+// the section is not registered to the open dataset, or no transform moves
+// it.
+export function placementBetween(
+  openEntry: DatasetCollectionEntry | undefined,
+  entry: DatasetCollectionEntry,
+): Affine2D | null {
+  return isRegistered(openEntry, entry)
+    ? relativeAffine(entry.transform, openEntry?.transform)
+    : null
 }
 
 // Whether `entry` can be shown beside the open dataset: another entry of its
@@ -128,7 +149,11 @@ export function shownPanels(
 
     if (sameDatasetUrl(panel.url, openUrl)) {
       if (ownEntry !== null) {
-        shown.push({ entry: ownEntry, panel: resolvedPanel(panel, ownEntry, true) })
+        shown.push({
+          entry: ownEntry,
+          panel: resolvedPanel(panel, ownEntry, true),
+          placement: null,
+        })
       }
       continue
     }
@@ -144,6 +169,7 @@ export function shownPanels(
       shown.push({
         entry,
         panel: resolvedPanel(panel, entry, isRegistered(openEntry, entry)),
+        placement: placementBetween(openEntry, entry),
       })
     }
   }
@@ -270,6 +296,11 @@ export interface PanelsAfterOpening {
 // was. Opening another section of the collection keeps the panels; when it is
 // not registered to the open dataset it opens fitted, so the linked panels
 // keep where they are, unlinked. Any other dataset has none.
+//
+// Views are in the coordinates of the dataset the viewer draws its cells in:
+// the open dataset's, for a section registered to it, else the section's own.
+// Where the collection's transforms differ between those, a view is moved so
+// it shows the same place.
 export function panelsAfterOpening(
   collection: DatasetCollection | null,
   openUrl: string | null,
@@ -286,11 +317,14 @@ export function panelsAfterOpening(
     return { panels: [], view: null }
   }
 
+  // Taking the open dataset's view to the next one's, when registered.
+  const toNext = basisChange(openEntry, nextEntry)
   const swapped = shown.find((item) => item.entry === nextEntry)
 
   if (swapped !== undefined) {
     const { link } = swapped.panel
-    const view = shownPanelView(link, mainView)
+    const panelView = shownPanelView(link, mainView)
+    const view = panelView === null ? null : convertedView(panelView, toNext)
 
     return {
       panels: shown.map((item) =>
@@ -298,15 +332,21 @@ export function panelsAfterOpening(
           ? {
               url: openEntry.url,
               link: link.linked
-                ? { linked: true, offset: negatedOffset(link.offset) }
-                : { linked: false, view: mainView },
+                ? {
+                    linked: true,
+                    offset: convertedOffset(negatedOffset(link.offset), toNext),
+                  }
+                : {
+                    linked: false,
+                    view: mainView === null ? null : convertedView(mainView, toNext),
+                  },
               // The open dataset shows its image in the panel if the panel
               // showed one, with its own channels, and its outlines if the
               // panel drew them.
               ...(swapped.panel.image == null ? {} : { image: swapped.panel.image }),
               ...(swapped.panel.boundaries === true ? { boundaries: true } : {}),
             }
-          : item.panel,
+          : withLink(item.panel, movedLink(item.panel.link, openEntry, nextEntry, item)),
       ),
       // A panel fitted to its section opens fitted.
       view,
@@ -314,20 +354,89 @@ export function panelsAfterOpening(
   }
 
   if (keepsViewOnOpening(collection, openUrl, nextUrl)) {
-    return { panels: shown.map((item) => item.panel), view: mainView }
+    return {
+      panels: shown.map((item) =>
+        withLink(item.panel, movedLink(item.panel.link, openEntry, nextEntry, item)),
+      ),
+      view: mainView === null ? null : convertedView(mainView, toNext),
+    }
   }
 
   return {
     panels: shown.map((item) =>
-      item.panel.link.linked
-        ? {
-            ...item.panel,
-            link: { linked: false, view: shownPanelView(item.panel.link, mainView) },
-          }
-        : item.panel,
+      withLink(
+        item.panel,
+        movedLink(
+          item.panel.link.linked
+            ? { linked: false, view: shownPanelView(item.panel.link, mainView) }
+            : item.panel.link,
+          openEntry,
+          nextEntry,
+          item,
+        ),
+      ),
     ),
     view: null,
   }
+}
+
+// Whose coordinates a panel's view is in while `openEntry` is open: the open
+// dataset's for a section registered to it, which draws its cells through
+// its placement there, else its own.
+function viewBasis(
+  openEntry: DatasetCollectionEntry,
+  entry: DatasetCollectionEntry,
+): DatasetCollectionEntry {
+  return isRegistered(openEntry, entry) ? openEntry : entry
+}
+
+// What takes a view in one dataset's coordinates to the same place in
+// another's, which a collection's transforms make differ for registered
+// sections; null when none does.
+function basisChange(
+  from: DatasetCollectionEntry,
+  to: DatasetCollectionEntry,
+): Affine2D | null {
+  return from !== to && isRegistered(from, to)
+    ? relativeAffine(from.transform, to.transform)
+    : null
+}
+
+// A panel's link once `nextEntry` is open in place of `openEntry`: its view,
+// or its offset from the main view, moved to the coordinates the panel is now
+// drawn in.
+function movedLink(
+  link: PanelLink,
+  openEntry: DatasetCollectionEntry,
+  nextEntry: DatasetCollectionEntry,
+  { entry }: ShownPanel,
+): PanelLink {
+  const change = basisChange(viewBasis(openEntry, entry), viewBasis(nextEntry, entry))
+  if (change === null) return link
+
+  return link.linked
+    ? { linked: true, offset: convertedOffset(link.offset, change) }
+    : {
+        linked: false,
+        view: link.view === null ? null : convertedView(link.view, change),
+      }
+}
+
+// The panel with another link; the panel itself while the link is the same.
+function withLink(panel: ResolvedPanel, link: PanelLink): ResolvedPanel {
+  return link === panel.link ? panel : { ...panel, link }
+}
+
+// A distance between views, in deck.gl's coordinates, in another dataset's:
+// turned and scaled with the coordinates. A zoom difference stays, as both
+// views change zoom alike.
+function convertedOffset(offset: PanelOffset, change: Affine2D | null): PanelOffset {
+  if (change === null || !hasOffset(offset)) return offset
+
+  const x = change.a * offset.x - change.b * offset.y
+  const y = -(change.d * offset.x - change.e * offset.y)
+
+  return { x: x === 0 ? 0 : x, y: y === 0 ? 0 : y, zoom: offset.zoom }
 }
 
 // What a panel shows: the main view at its offset when linked, else its own

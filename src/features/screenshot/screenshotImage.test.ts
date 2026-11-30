@@ -182,6 +182,24 @@ describe('screenshot image (plan 27, task C)', () => {
     expect(new Set(draws.map((draw) => draw.operation))).toEqual(new Set(['lighter']))
   })
 
+  // The 3D stack draws a level it has chosen for its texture budget (plan 24).
+  it('reads the level it is given, however large the view', async () => {
+    const dapi = fakeLoader()
+    const { context, draws } = recordingContext()
+    const image = composer([channel(dapi.loader)], {
+      scale: 1,
+      imageLevel: 0,
+      viewState: { ...viewState, zoom: -1 },
+    })
+
+    // More than the two tiles of level 1 that zoom −1 at 1× reads.
+    expect(image.tileCount(whole)).toBeGreaterThan(2)
+    await image.drawTile(context, whole)
+
+    expect(dapi.reads.every((key) => key.startsWith('0:'))).toBe(true)
+    expect(draws.length).toBeGreaterThan(0)
+  })
+
   it('reads the finer level at a larger scale (D4)', async () => {
     const dapi = fakeLoader()
     const { context, draws } = recordingContext()

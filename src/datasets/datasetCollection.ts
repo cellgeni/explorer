@@ -24,6 +24,7 @@ import {
 } from './datasetManifest'
 import { FetchTimeoutError, fetchWithRetry } from '../data/fetchRetry'
 import { isWebAddress } from './datasetDetectionError'
+import type { Affine2D } from './spatialDataTransforms'
 
 export const DATASET_COLLECTION_VERSION = 1
 
@@ -50,6 +51,7 @@ export const DATASET_COLLECTION_ENTRY_KEYS = [
   'labelColumn',
   'coordinateSystem',
   'z',
+  'transform',
   'customImages',
 ] as const
 
@@ -97,6 +99,11 @@ export interface DatasetCollectionEntry {
   // cells (micrometres): serial sections with one stack in 3D. Every entry of
   // a coordinate system has one, or none does.
   readonly z?: number
+  // Where the section's coordinates (micrometres, as the viewer reads them)
+  // lie in its coordinate system's shared frame: x' = a x + b y + c and
+  // y' = d x + e y + f. Without one the section is already in the frame.
+  // Affine only: a section is turned, flipped, scaled or shifted, not warped.
+  readonly transform?: Affine2D
 }
 
 export interface DatasetCollection {
@@ -231,10 +238,17 @@ function parseEntries(
         : parseCustomImages(entry.customImages, `${prefix}customImages`, rootUrl, fail)
     const coordinateSystem = optionalString(entry, 'coordinateSystem', prefix, fail)
     const z = optionalFiniteNumber(entry, 'z', prefix, fail)
+    const transform = parseTransform(entry.transform, `${prefix}transform`, fail)
 
     if (z !== undefined && coordinateSystem === undefined) {
       fail(
         `"${prefix}z" needs "${prefix}coordinateSystem": a depth places a section among the others registered to it.`,
+      )
+    }
+
+    if (transform !== undefined && coordinateSystem === undefined) {
+      fail(
+        `"${prefix}transform" needs "${prefix}coordinateSystem": a transform places a section in the frame shared with the others registered to it.`,
       )
     }
 
@@ -247,8 +261,53 @@ function parseEntries(
       ...(customImages === undefined ? {} : { customImages }),
       ...(coordinateSystem === undefined ? {} : { coordinateSystem }),
       ...(z === undefined ? {} : { z }),
+      ...(transform === undefined ? {} : { transform }),
     }
   })
+}
+
+// A 2 by 3 matrix, [[a, b, tx], [c, d, ty]], as NGFF and SpatialData write
+// the x and y rows of an affine: x' = a x + b y + tx, y' = c x + d y + ty.
+function parseTransform(value: unknown, label: string, fail: Fail): Affine2D | undefined {
+  if (value === undefined) return undefined
+
+  const shape = `"${label}" must be a 2 × 3 matrix, [[a, b, tx], [c, d, ty]], where x' = a·x + b·y + tx and y' = c·x + d·y + ty in micrometres`
+
+  if (!Array.isArray(value) || !value.every(Array.isArray)) {
+    return fail(`${shape}.`)
+  }
+
+  const rows = value as readonly (readonly unknown[])[]
+
+  if (rows.length === 3 && rows[2]?.join() === '0,0,1') {
+    return fail(`${shape}; leave out the last row, [0, 0, 1], of a 3 × 3 matrix.`)
+  }
+
+  if (rows.length !== 2 || rows.some((row) => row.length !== 3)) {
+    return fail(`${shape}.`)
+  }
+
+  const numbers = rows.map((row, rowIndex) =>
+    row.map((item, column) =>
+      typeof item === 'number' && Number.isFinite(item)
+        ? item
+        : fail(`"${label}[${rowIndex}][${column}]" must be a number.`),
+    ),
+  )
+  const [first = [], second = []] = numbers
+  const [a = 0, b = 0, c = 0] = first
+  const [d = 0, e = 0, f = 0] = second
+  const determinant = a * e - b * d
+
+  // A matrix that flattens the plane has no inverse, so sections could not be
+  // placed against each other.
+  if (!Number.isFinite(determinant) || determinant === 0) {
+    return fail(
+      `"${label}" flattens the section to a line or a point (its determinant is 0); a transform turns, flips, scales or shifts it.`,
+    )
+  }
+
+  return { a, b, c, d, e, f }
 }
 
 function optionalFiniteNumber(

@@ -1,5 +1,7 @@
 import type { PickingInfo } from '@deck.gl/core'
 import { describe, expect, it } from 'vitest'
+import { micrometers } from '../../data/coords'
+import type { SpatialElement } from '../../datasets/spatialDataset'
 import {
   previewBounds,
   type PreviewCells,
@@ -8,6 +10,7 @@ import {
   type PreviewValues,
 } from './collectionPreviewData'
 import {
+  contextPointCount,
   sectionStackLayers,
   stackPick,
   stackPickDepth,
@@ -16,6 +19,11 @@ import {
   type SectionStackLayerOptions,
   type StackSectionInput,
 } from './sectionStackLayers'
+import { linkedSectionOutlines } from './linkedSectionLayers'
+import { sectionModelMatrix, type StackFrame } from './sectionStackModel'
+import { DEFAULT_STACK_IMAGE_OPACITY } from './stackImageModel'
+import type { StackImagePlane } from './stackImageTexture'
+import { stackTranscripts } from './stackTranscriptsModel'
 import { stackPythonLayers } from './stackPythonLayers'
 import type { ComposedPythonOverlay } from '../../rendering/pythonOverlay'
 
@@ -85,7 +93,15 @@ interface LayerProps {
   readonly getRadius?: number
   readonly billboard: boolean
   readonly pickable: boolean
-  readonly parameters?: { readonly depthWriteEnabled?: boolean }
+  readonly parameters?: {
+    readonly depthWriteEnabled?: boolean
+    readonly depthCompare?: string
+  }
+  readonly image?: unknown
+  readonly bounds?: readonly number[]
+  readonly opacity?: number
+  readonly radiusMinPixels?: number
+  readonly visible?: boolean
 }
 
 function props(layer: unknown): LayerProps {
@@ -402,5 +418,313 @@ describe('Python layers in the 3D cell view (plan 29)', () => {
       'section-stack-0-cells',
       'section-stack-0-python-ring-Ring',
     ])
+  })
+})
+
+// What a section draws beside its cells: its image under them, its outlines
+// and transcripts over them, each placed by the section's model matrix alone.
+describe('sectionStackLayers section images, outlines and transcripts', () => {
+  const PLANE: StackImagePlane = {
+    image: { width: 4, height: 2 } as unknown as HTMLCanvasElement,
+    bounds: [0, -50, 100, 0],
+    level: { level: 2, width: 4, height: 2 },
+  }
+  const square = (id: string, x: number, y: number): SpatialElement => ({
+    id,
+    geometry: {
+      kind: 'polygon',
+      rings: [
+        [
+          { x: micrometers(x - 2), y: micrometers(y - 2) },
+          { x: micrometers(x + 2), y: micrometers(y - 2) },
+          { x: micrometers(x + 2), y: micrometers(y + 2) },
+          { x: micrometers(x - 2), y: micrometers(y + 2) },
+        ],
+      ],
+    },
+  })
+  const OUTLINES = linkedSectionOutlines(
+    [square('cell-0', 0, 0), square('cell-1', 10, 20)],
+    CELLS,
+  )
+  const TRANSCRIPTS = stackTranscripts(
+    [
+      {
+        id: 't0',
+        cellId: null,
+        featureName: 'Aqp4',
+        fovName: null,
+        position: { x: micrometers(3), y: micrometers(4) },
+        qv: 30,
+      },
+    ],
+    false,
+    () => [10, 20, 30, 235],
+  )
+
+  it('draws nothing beside the cells until they are given', () => {
+    const ids = sectionStackLayers([section()], OPTIONS).layers.map(
+      (layer) => props(layer).id,
+    )
+
+    expect(ids).toEqual(['section-stack-0-cells'])
+    // Given as nothing, as a toggle left off gives them.
+    expect(
+      sectionStackLayers(
+        [section({ image: null, outlines: null, transcripts: null })],
+        OPTIONS,
+      ).layers,
+    ).toHaveLength(1)
+  })
+
+  it('draws a section’s image as a plane at its depth, first, behind every cell', () => {
+    const second = Float32Array.of(...MATRIX.slice(0, 14), 80, 1)
+    const { layers } = sectionStackLayers(
+      [
+        section({ image: PLANE }),
+        section({ modelMatrix: second, overlay: { kind: 'scores', scores: SCORES } }),
+        section({ modelMatrix: second, image: PLANE }),
+      ],
+      OPTIONS,
+    )
+
+    expect(layers.map((layer) => props(layer).id)).toEqual([
+      'section-stack-0-image',
+      'section-stack-2-image',
+      'section-stack-0-cells',
+      'section-stack-1-scored',
+      'section-stack-2-cells',
+      'section-stack-1-context',
+    ])
+    const plane = props(layers[0])
+    // At its section's depth, by the same model matrix as its cells.
+    expect(plane.modelMatrix).toBe(MATRIX)
+    expect(props(layers[1]).modelMatrix).toBe(second)
+    expect(plane.image).toBe(PLANE.image)
+    expect([...plane.bounds!]).toEqual([0, -50, 100, 0])
+    // Not picked, and writing no depth, so it hides no cell.
+    expect(plane.pickable).toBe(false)
+    expect(plane.parameters?.depthWriteEnabled).toBe(false)
+    expect(plane.opacity).toBe(DEFAULT_STACK_IMAGE_OPACITY)
+  })
+
+  it('draws the images at the Image opacity', () => {
+    const { layers } = sectionStackLayers([section({ image: PLANE })], {
+      ...OPTIONS,
+      imageOpacity: 0.25,
+    })
+
+    expect(props(layers[0]).opacity).toBe(0.25)
+  })
+
+  it('draws the outlines over the cells, in the section’s place, in their cells’ colours', () => {
+    const input = section({
+      outlines: OUTLINES,
+      overlay: { kind: 'scores', scores: SCORES },
+    })
+    const { layers, targets } = sectionStackLayers([input], {
+      ...OPTIONS,
+      outlineOpacity: 0.5,
+    })
+
+    expect(layers.map((layer) => props(layer).id)).toEqual([
+      'section-stack-0-scored',
+      'section-stack-0-outlines-cell-boundary-paths',
+      'section-stack-0-context',
+    ])
+    const paths = props(layers[1])
+    expect(paths.modelMatrix).toBe(MATRIX)
+    expect(paths.pickable).toBe(false)
+    // Drawn over the cells of every section, with no depth test: they lie in
+    // the plane the cells' balls cross.
+    expect(paths.parameters).toMatchObject({
+      depthCompare: 'always',
+      depthWriteEnabled: false,
+    })
+    expect(paths.data.length).toBe(2)
+    // The scored cell's outline takes its score's colour; the unscored one
+    // keeps the unscored cells' grey.
+    const colors = [...paths.data.attributes.getColor!.value]
+    const second = (paths.data as unknown as { readonly startIndices: ArrayLike<number> })
+      .startIndices[1]!
+    expect(colors.length).toBe((paths.data.attributes.getPath!.value.length / 3) * 4)
+    expect(colors.slice(0, 3)).not.toEqual(colors.slice(second * 4, second * 4 + 3))
+    // Outlines are not a pick target.
+    expect([...targets.keys()]).toEqual(['section-stack-0-scored'])
+  })
+
+  it('leaves out outlines that hold no cell', () => {
+    const none = linkedSectionOutlines([], CELLS)
+
+    expect(
+      sectionStackLayers([section({ outlines: none })], OPTIONS).layers.map(
+        (layer) => props(layer).id,
+      ),
+    ).toEqual(['section-stack-0-cells'])
+  })
+
+  it('draws the transcripts over the cells, in their genes’ colours, in the section’s plane', () => {
+    const { layers } = sectionStackLayers(
+      [section({ transcripts: TRANSCRIPTS })],
+      OPTIONS,
+    )
+
+    expect(layers.map((layer) => props(layer).id)).toEqual([
+      'section-stack-0-cells',
+      'section-stack-0-transcripts',
+    ])
+    const points = props(layers[1])
+    expect(points.modelMatrix).toBe(MATRIX)
+    expect([...points.data.attributes.getPosition!.value]).toEqual([3, -4])
+    expect([...points.data.attributes.getFillColor!.value]).toEqual([10, 20, 30, 235])
+    expect(points.pickable).toBe(false)
+    expect(points.billboard).toBe(true)
+    expect(points.parameters?.depthCompare).toBe('always')
+  })
+
+  it('draws no transcripts layer for a read that found none', () => {
+    const none = stackTranscripts([], false)
+
+    expect(
+      sectionStackLayers([section({ transcripts: none })], OPTIONS).layers,
+    ).toHaveLength(1)
+  })
+
+  it('leaves the faint cells out while asked to, and keeps the solid ones', () => {
+    const input = section({ overlay: { kind: 'scores', scores: SCORES } })
+    const visible = (contextVisible: boolean | undefined) =>
+      sectionStackLayers([input], {
+        ...OPTIONS,
+        ...(contextVisible === undefined ? {} : { contextVisible }),
+      }).layers.map((layer) => [props(layer).id, props(layer).visible])
+
+    expect(visible(undefined)).toEqual([
+      ['section-stack-0-scored', true],
+      ['section-stack-0-context', true],
+    ])
+    // Hidden, not removed, so the cells stay on the GPU for the camera's rest.
+    expect(visible(false)).toEqual([
+      ['section-stack-0-scored', true],
+      ['section-stack-0-context', false],
+    ])
+  })
+
+  it('counts the cells a stack blends as its faint outline', () => {
+    const scored = section({ overlay: { kind: 'scores', scores: SCORES } })
+    const classed = section({
+      classes: CLASSES,
+      overlay: { kind: 'classes', classOf: CLASSES.classOf, colors: ['#ff0000', null] },
+    })
+
+    // Every cell of a section coloured by scores, classes or values; none for
+    // cells drawn solid without colouring, or without the outline.
+    expect(contextPointCount([scored, classed, section(), null], true)).toBe(6)
+    expect(contextPointCount([scored, classed], false)).toBe(0)
+    expect(contextPointCount([section()], true)).toBe(0)
+  })
+
+  it('draws images under everything, outlines and transcripts over it, faint cells last', () => {
+    const { layers } = sectionStackLayers(
+      [
+        section({
+          image: PLANE,
+          outlines: OUTLINES,
+          transcripts: TRANSCRIPTS,
+          overlay: { kind: 'scores', scores: SCORES },
+        }),
+      ],
+      OPTIONS,
+    )
+
+    expect(layers.map((layer) => props(layer).id)).toEqual([
+      'section-stack-0-image',
+      'section-stack-0-scored',
+      'section-stack-0-outlines-cell-boundary-paths',
+      'section-stack-0-transcripts',
+      'section-stack-0-context',
+    ])
+  })
+
+  it('hands deck.gl the same outline style while only the depth changes', () => {
+    const input = section({
+      outlines: OUTLINES,
+      overlay: { kind: 'scores', scores: SCORES },
+    })
+    const first = sectionStackLayers([input], OPTIONS).layers
+    const second = sectionStackLayers(
+      [{ ...input, modelMatrix: Float32Array.of(...MATRIX.slice(0, 14), 80, 1) }],
+      OPTIONS,
+    ).layers
+
+    expect(props(second[1]).data).toBe(props(first[1]).data)
+  })
+
+  // A section's collection `transform` is in its model matrix, which places
+  // every layer it draws (the sibling branch's per-section transforms).
+  describe('through a section’s transform', () => {
+    const FRAME: StackFrame = {
+      centerX: 0,
+      centerY: 0,
+      centerZ: 0,
+      width: 100,
+      height: 100,
+      depth: 0,
+    }
+    // A quarter turn: x' = −y, y' = x, in the data's coordinates.
+    const turned = {
+      entry: {
+        path: 's.zarr',
+        url: 'https://example.test/s.zarr',
+        name: 's',
+        coordinateSystem: 'block',
+        transform: { a: 0, b: -1, c: 0, d: 1, e: 0, f: 0 },
+      },
+      z: 0,
+    }
+    // Where the matrix puts a point drawn at (x, y) in the section's own
+    // coordinates, as deck.gl gives it, (x, −y).
+    const placed = (matrix: Float32Array, x: number, y: number) => {
+      const [m0 = 0, m1 = 0, , , m4 = 0, m5 = 0, , , , , , , tx = 0, ty = 0] = matrix
+      return [m0 * x + m4 * y + tx + 0, m1 * x + m5 * y + ty + 0]
+    }
+
+    it('turns the image plane, the outlines and the transcripts with the cells', () => {
+      const matrix = sectionModelMatrix(FRAME, turned, 1)
+      const { layers } = sectionStackLayers(
+        [
+          section({
+            modelMatrix: matrix,
+            image: PLANE,
+            outlines: OUTLINES,
+            transcripts: TRANSCRIPTS,
+          }),
+        ],
+        OPTIONS,
+      )
+
+      // One matrix places the cells and all that is drawn beside them.
+      expect(layers.map((layer) => props(layer).id)).toEqual([
+        'section-stack-0-image',
+        'section-stack-0-cells',
+        'section-stack-0-outlines-cell-boundary-paths',
+        'section-stack-0-transcripts',
+      ])
+      for (const layer of layers) expect(props(layer).modelMatrix).toBe(matrix)
+
+      // The matrix turns: the data point (10, 20) of the section is at (−20,
+      // 10) in the frame, which deck.gl draws at (−20, −10), and the plane's
+      // corners and the cell's outline turn with it.
+      expect(placed(matrix, 10, -20)).toEqual([-20, -10])
+      const [left = 0, bottom = 0, right = 0, top = 0] = PLANE.bounds
+      expect(placed(matrix, left, bottom)).toEqual([-50, 0])
+      expect(placed(matrix, right, top)).toEqual([0, -100])
+      // The same plane in a section without a transform stays as read.
+      const plain = {
+        ...turned.entry,
+        transform: undefined,
+      } as unknown as typeof turned.entry
+      const upright = sectionModelMatrix(FRAME, { ...turned, entry: plain }, 1)
+      expect(placed(upright, right, top)).toEqual([100, 0])
+    })
   })
 })

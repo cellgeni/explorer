@@ -4,7 +4,12 @@ import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { MorphologyChannelSetting } from '../morphology/morphologyChannels'
 import type { PanelImage } from './panelImage'
-import { startingSettings, usePanelImage, type PanelImageLoaders } from './usePanelImage'
+import {
+  panelCanvasChannels,
+  startingSettings,
+  usePanelImage,
+  type PanelImageLoaders,
+} from './usePanelImage'
 
 const LOADER = { url: 'https://example.test/image.ome.zarr' } as ImagePyramidLoader
 
@@ -129,6 +134,71 @@ describe('startingSettings', () => {
     expect(settings.map((setting) => setting.enabled)).toEqual([true, false, true])
     // The window still comes from the main view.
     expect(settings[0]?.contrastMax).toBe(500)
+  })
+})
+
+describe('panelCanvasChannels', () => {
+  const image = pyramid().image as MorphologyImage
+  const settings = (
+    overrides: Partial<MorphologyChannelSetting> = {},
+  ): MorphologyChannelSetting[] => [
+    {
+      id: 'Channel:0',
+      enabled: true,
+      color: [0, 0, 255],
+      contrastMin: 10,
+      contrastMax: 500,
+      ...overrides,
+    },
+  ]
+
+  it('draws each channel in the panel’s colour and window, at the opacity given', () => {
+    const [first, second] = panelCanvasChannels(image, settings(), 0.4)
+
+    expect(first).toMatchObject({
+      id: 'Channel:0',
+      loader: LOADER,
+      enabled: true,
+      color: [0, 0, 255],
+      contrast: { lo: 10, hi: 500 },
+      opacity: 0.4,
+    })
+    // A channel the settings leave out is off, in the image's own colour and
+    // window.
+    expect(second).toMatchObject({
+      id: 'Channel:1',
+      enabled: false,
+      color: [255, 255, 255],
+      contrast: { lo: 0, hi: 65_535 },
+    })
+  })
+
+  it('keeps a window that would be empty open, as the canvas does', () => {
+    const [first] = panelCanvasChannels(
+      image,
+      settings({ contrastMin: 20, contrastMax: 20 }),
+      1,
+    )
+
+    expect(first?.contrast).toEqual({ lo: 20, hi: 21 })
+  })
+
+  it('passes on whether a channel is clear where it is dark', () => {
+    const channels = panelCanvasChannels(
+      {
+        ...image,
+        channelLoaders: [
+          { ...CHANNELS[0]!, info: { ...CHANNELS[0]!.info, alphaFromIntensity: false } },
+        ],
+      },
+      settings(),
+      1,
+    )
+
+    expect(channels[0]?.alphaFromIntensity).toBe(false)
+    expect(panelCanvasChannels(image, settings(), 1)[0]).not.toHaveProperty(
+      'alphaFromIntensity',
+    )
   })
 })
 

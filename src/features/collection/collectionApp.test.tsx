@@ -42,8 +42,14 @@ const deckView = vi.hoisted(() => ({
   linked: undefined as MockViewState | undefined,
   onLinkedChange: undefined as MockViewStateChange | undefined,
   onLinkedHover: undefined as MockHover | null | undefined,
-  // The layer IDs of a section beside.
+  // The layer IDs of a section beside, and the layers themselves.
   linkedLayerIds: undefined as readonly string[] | undefined,
+  linkedLayers: undefined as
+    | readonly {
+        readonly id: string
+        readonly props: { readonly modelMatrix?: Float32Array | null }
+      }[]
+    | undefined,
   // The layer IDs of the sections stacked in 3D, and their camera.
   stackLayerIds: undefined as readonly string[] | undefined,
   stackLayers: undefined as readonly { readonly id: string }[] | undefined,
@@ -63,7 +69,10 @@ vi.mock('@deck.gl/react', () => ({
   }: {
     readonly viewState?: MockViewState
     readonly views?: { readonly id?: string }
-    readonly layers?: readonly { readonly id: string }[]
+    readonly layers?: readonly {
+      readonly id: string
+      readonly props: { readonly modelMatrix?: Float32Array | null }
+    }[]
     readonly onViewStateChange?: MockViewStateChange
     readonly onHover?: MockHover | null
     readonly onClick?: (info: unknown) => void
@@ -79,6 +88,7 @@ vi.mock('@deck.gl/react', () => ({
       deckView.onLinkedChange = onViewStateChange
       deckView.onLinkedHover = onHover
       deckView.linkedLayerIds = layers?.map((layer) => layer.id)
+      deckView.linkedLayers = layers
     } else {
       deckView.current = viewState
       deckView.onChange = onViewStateChange
@@ -714,6 +724,7 @@ describe('App with a dataset collection', () => {
       deckView.onLinkedChange = undefined
       deckView.onLinkedHover = undefined
       deckView.linkedLayerIds = undefined
+      deckView.linkedLayers = undefined
       deckView.stackLayerIds = undefined
     })
 
@@ -806,6 +817,94 @@ describe('App with a dataset collection', () => {
       const atlas = await hashAfterWrite()
       expect(atlas.getAll('compare')).toEqual([SECTION_1])
       expect(atlas.getAll('compareLink')).toEqual(['0,7,-1,3'])
+    })
+
+    it('draws a section by its collection transform beside the open one, never alone', async () => {
+      // Section 2 is 100 µm along x in the shared frame.
+      const MOVED = parseDatasetCollection(
+        {
+          version: 1,
+          datasets: [
+            { dataset: 's1.h5ad', name: 'Section 1', coordinateSystem: 'cord' },
+            {
+              dataset: 's2.h5ad',
+              name: 'Section 2',
+              coordinateSystem: 'cord',
+              transform: [
+                [1, 0, 100],
+                [0, 1, 0],
+              ],
+            },
+          ],
+        },
+        'https://example.test/cord/collection.json',
+      )
+      window.history.replaceState(
+        null,
+        '',
+        `/?collection=${encodeURIComponent(MOVED.url)}&dataset=${encodeURIComponent(SECTION_2)}`,
+      )
+
+      render(
+        <TestApp
+          loadCollection={async () => MOVED}
+          detectSpatialDataset={detectSpatialDataset}
+          getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset())}
+        />,
+      )
+
+      const bar = await screen.findByRole('navigation', { name: 'Collection' })
+      await waitFor(() => {
+        expect(within(bar).getByRole('button', { name: 'Section 2' })).toHaveAttribute(
+          'aria-current',
+          'true',
+        )
+      })
+      // Alone, the section is fitted where its cells are (0 to 10 µm), not
+      // 100 µm on.
+      await waitFor(() => {
+        expect(deckView.current?.target?.[0]).toBeCloseTo(5)
+      })
+
+      fireEvent.click(within(bar).getByRole('button', { name: 'Show Section 1 beside' }))
+      const panel = await screen.findByRole('region', { name: 'Section 1' })
+      await waitFor(() => {
+        expect(deckView.linked?.target).toEqual(deckView.current?.target)
+      })
+      // Section 1 is drawn in the open section's coordinates: 100 µm back.
+      await waitFor(() => {
+        const cells = deckView.linkedLayers?.find(
+          (layer) => layer.id === 'linked-section-cells',
+        )
+        expect(cells?.props.modelMatrix?.[12]).toBe(-100)
+      })
+
+      act(() => {
+        deckView.onChange?.({ viewState: { target: [3, -4, 0], zoom: 2 } })
+      })
+      expect(deckView.linked).toMatchObject({ target: [3, -4, 0], zoom: 2 })
+
+      // Opening it keeps the place the panel shows: x = 3 of Section 2 is 103
+      // of Section 1.
+      fireEvent.click(within(panel).getByRole('button', { name: 'Open' }))
+      await waitFor(() => {
+        expect(within(bar).getByRole('button', { name: 'Section 1' })).toHaveAttribute(
+          'aria-current',
+          'true',
+        )
+      })
+      await waitFor(() => {
+        expect(deckView.current).toMatchObject({ target: [103, -4, 0], zoom: 2 })
+      })
+      // Section 2 is beside it, now drawn 100 µm on, and still linked.
+      await screen.findByRole('region', { name: 'Section 2' })
+      await waitFor(() => {
+        const cells = deckView.linkedLayers?.find(
+          (layer) => layer.id === 'linked-section-cells',
+        )
+        expect(cells?.props.modelMatrix?.[12]).toBe(100)
+      })
+      expect(deckView.linked).toMatchObject({ target: [103, -4, 0], zoom: 2 })
     })
 
     it('keeps the sections beside the open dataset while the next one loads', async () => {
@@ -928,6 +1027,14 @@ describe('App with a dataset collection', () => {
 
       const stack = await screen.findByRole('region', { name: '3D section stack' })
       expect(within(stack).getByText('2 sections, z 0 to 10 µm')).toBeInTheDocument()
+      // What each section can draw beside its cells, off until asked for
+      // (App gives the stack the panels' loaders).
+      for (const name of ['Images', 'Boundaries', 'Transcripts']) {
+        expect(within(stack).getByRole('switch', { name })).toHaveAttribute(
+          'aria-checked',
+          'false',
+        )
+      }
       // Both sections are read, the second though it was never previewed.
       await waitFor(() => {
         expect(deckView.stackLayerIds).toEqual([

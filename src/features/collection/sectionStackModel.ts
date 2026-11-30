@@ -6,11 +6,14 @@ import {
 import type { PreviewBounds } from './collectionPreviewData'
 import type { PreviewEntry } from './collectionPreviewStore'
 import { collectionEntryLabel } from './collectionModel'
+import { deckMatrix, placedBounds } from './sectionTransform'
 
 // Serial sections stacked in 3D: every section of the open dataset's
 // coordinate system, at the depth (z) the collection gives it. Their cells
-// are registered in x and y, so each section is its cells lifted to its
-// depth. The link names the stack with sectionView=3d.
+// are registered in x and y, by the coordinates as read or by the section's
+// `transform` into the coordinate system's frame, so each section is its
+// cells placed and lifted to its depth. The link names the stack with
+// sectionView=3d.
 
 export interface StackSection {
   readonly entry: DatasetCollectionEntry
@@ -46,8 +49,8 @@ export function stackSections(
   return sections.length < 2 ? [] : sections.sort((first, second) => first.z - second.z)
 }
 
-// Where the stack is: the middle of the read sections' cells, which the
-// camera orbits, and how far they spread. Depths are every section's, read
+// Where the stack is: the middle of the read sections' cells as placed, which
+// the camera orbits, and how far they spread. Depths are every section's, read
 // or not, so the stack does not move as sections arrive.
 export interface StackFrame {
   readonly centerX: number
@@ -103,6 +106,18 @@ export function openingStackDepthScaleLog2(frame: StackFrame | null): number {
   return Math.min(MAX_STACK_DEPTH_SCALE_LOG2, Math.round(Math.log2(wanted)))
 }
 
+// Each section's box of cells in the stack's x and y, the frame its transform
+// places them in; null for a section not read.
+export function stackBounds(
+  sections: readonly StackSection[],
+  previews: readonly (PreviewEntry | null)[],
+): readonly (PreviewBounds | null)[] {
+  return sections.map((section, index) => {
+    const bounds = previews[index]?.cells?.bounds
+    return bounds === undefined ? null : placedBounds(bounds, section.entry.transform)
+  })
+}
+
 // The depths a stack spans: each section's, and for a section whose cells
 // have their own depths, its cells' range above it.
 export function stackDepths(
@@ -117,21 +132,24 @@ export function stackDepths(
   })
 }
 
-// Places a section's cells, drawn at (x, -y, 0), or at (x, -y, z) for cells
-// with their own depths, in the stack: centred on the frame, at its
-// stretched depth. Column-major, as deck.gl takes it.
+// Where a section lies in the stack: the model matrix of every layer drawn
+// for it, so whatever is added beside its cells (an image, outlines) lands
+// with them. Layers give points as deck.gl takes them, at (x, -y, z) in the
+// section's own coordinates; the matrix places them by the section's
+// transform into the frame (none leaves them as read), centred on the
+// stack's frame, at the section's depth stretched by depthScale.
+// Column-major, as deck.gl takes it.
 export function sectionModelMatrix(
   frame: StackFrame,
-  z: number,
+  section: StackSection,
   depthScale: number,
 ): Float32Array {
-  // prettier-ignore
-  return Float32Array.of(
-    1, 0, 0, 0,
-    0, 1, 0, 0,
-    0, 0, depthScale, 0,
-    -frame.centerX, frame.centerY, (z - frame.centerZ) * depthScale, 1,
-  )
+  return deckMatrix(section.entry.transform, {
+    shiftX: -frame.centerX,
+    shiftY: frame.centerY,
+    scaleZ: depthScale,
+    shiftZ: (section.z - frame.centerZ) * depthScale,
+  })
 }
 
 // The stack's camera, its Depth and the sections it shows, which the link

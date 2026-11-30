@@ -463,6 +463,164 @@ describe('parseDatasetCollection', () => {
     )
   })
 
+  describe('transform', () => {
+    const entry = (transform: unknown) => ({
+      version: 1,
+      datasets: [
+        { dataset: 's1.zarr', coordinateSystem: 'block', z: 0 },
+        { dataset: 's2.zarr', coordinateSystem: 'block', z: 10, transform },
+      ],
+    })
+
+    it('reads a 2 × 3 matrix as the affine from the section to its frame', () => {
+      const collection = parse(
+        entry([
+          [0, -1, 500],
+          [1, 0, -20.5],
+        ]),
+      )
+
+      // x' = a x + b y + c, y' = d x + e y + f, as the SpatialData affine.
+      expect(collection.datasets.map((dataset) => dataset.transform)).toEqual([
+        undefined,
+        { a: 0, b: -1, c: 500, d: 1, e: 0, f: -20.5 },
+      ])
+      // A flip is a negative determinant, and is kept.
+      expect(
+        parse(
+          entry([
+            [-1, 0, 0],
+            [0, 1, 0],
+          ]),
+        ).datasets[1]?.transform,
+      ).toEqual({ a: -1, b: 0, c: 0, d: 0, e: 1, f: 0 })
+    })
+
+    it('needs a coordinate system, as a depth does', () => {
+      expect(
+        parseError({
+          version: 1,
+          datasets: [
+            {
+              dataset: 's1.zarr',
+              transform: [
+                [1, 0, 0],
+                [0, 1, 0],
+              ],
+            },
+          ],
+        }),
+      ).toBe(
+        'collection.json: "datasets[0].transform" needs "datasets[0].coordinateSystem": a transform places a section in the frame shared with the others registered to it.',
+      )
+    })
+
+    it('leaves sections without one where they are read, with or without depths', () => {
+      const collection = parse({
+        version: 1,
+        datasets: [
+          { dataset: 's1.zarr', coordinateSystem: 'block' },
+          {
+            dataset: 's2.zarr',
+            coordinateSystem: 'block',
+            transform: [
+              [1, 0, 30],
+              [0, 1, 0],
+            ],
+          },
+        ],
+      })
+
+      expect(collection.datasets[0]).not.toHaveProperty('transform')
+      expect(collection.datasets[1]?.transform).toEqual({
+        a: 1,
+        b: 0,
+        c: 30,
+        d: 0,
+        e: 1,
+        f: 0,
+      })
+    })
+
+    it('refuses what is not a matrix of two rows of three numbers', () => {
+      const shape =
+        'collection.json: "datasets[1].transform" must be a 2 × 3 matrix, [[a, b, tx], [c, d, ty]], where x\' = a·x + b·y + tx and y\' = c·x + d·y + ty in micrometres'
+
+      expect(parseError(entry('rotate 90'))).toBe(`${shape}.`)
+      expect(parseError(entry([1, 0, 0, 0, 1, 0]))).toBe(`${shape}.`)
+      expect(parseError(entry([[1, 0, 0]]))).toBe(`${shape}.`)
+      expect(
+        parseError(
+          entry([
+            [1, 0],
+            [0, 1],
+          ]),
+        ),
+      ).toBe(`${shape}.`)
+      // The last row of a 3 × 3 matrix, as SpatialData writes one.
+      expect(
+        parseError(
+          entry([
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+          ]),
+        ),
+      ).toBe(`${shape}; leave out the last row, [0, 0, 1], of a 3 × 3 matrix.`)
+      expect(
+        parseError(
+          entry([
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 2],
+          ]),
+        ),
+      ).toBe(`${shape}.`)
+      expect(
+        parseError(
+          entry([
+            [1, 0, 0],
+            [0, '1', 0],
+          ]),
+        ),
+      ).toBe('collection.json: "datasets[1].transform[1][1]" must be a number.')
+      expect(
+        parseError(
+          entry([
+            [1, 0, null],
+            [0, 1, 0],
+          ]),
+        ),
+      ).toBe('collection.json: "datasets[1].transform[0][2]" must be a number.')
+    })
+
+    it('refuses numbers too large to be finite and a matrix with no inverse', () => {
+      // JSON.parse reads 1e400 as Infinity.
+      const huge = JSON.parse('[[1e400, 0, 0], [0, 1, 0]]') as unknown
+      expect(parseError(entry(huge))).toBe(
+        'collection.json: "datasets[1].transform[0][0]" must be a number.',
+      )
+      expect(
+        parseError(
+          entry([
+            [1, 2, 0],
+            [2, 4, 0],
+          ]),
+        ),
+      ).toBe(
+        'collection.json: "datasets[1].transform" flattens the section to a line or a point (its determinant is 0); a transform turns, flips, scales or shifts it.',
+      )
+      expect(
+        parseError(
+          entry([
+            [0, 0, 5],
+            [0, 0, 5],
+          ]),
+        ),
+      ).toMatch(/flattens the section/)
+    })
+  })
+
   it('caps the number of datasets', () => {
     const datasets = Array.from({ length: MAX_COLLECTION_DATASETS + 1 }, (_, index) => ({
       dataset: `section-${index}.zarr`,

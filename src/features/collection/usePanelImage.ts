@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MorphologyImageChannel } from '../../data/morphologyImage'
+import type { MorphologyCanvasChannel } from '../../components/MorphologyCanvas'
+import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import { isAbortError } from '../../utils/abort'
 import type {
   AutoChannelContrastLoader,
@@ -8,6 +9,7 @@ import type {
 import {
   channelsToAutoContrastOnLoad,
   createMorphologyChannelSettingsFromChannels,
+  normalizeChannelContrast,
   type MorphologyChannelDefaults,
   type MorphologyChannelSetting,
 } from '../morphology/morphologyChannels'
@@ -307,4 +309,31 @@ export function startingSettings(
   })
 
   return { settings, matched }
+}
+
+// An image's channels as a canvas draws them, in the panel's settings, each
+// at `opacity`.
+export function panelCanvasChannels(
+  image: MorphologyImage,
+  settings: readonly MorphologyChannelSetting[],
+  opacity: number,
+): readonly MorphologyCanvasChannel[] {
+  return image.channelLoaders.map((imageChannel) => {
+    const setting = settings.find((candidate) => candidate.id === imageChannel.info.id)
+
+    return {
+      id: imageChannel.info.id,
+      loader: imageChannel.loader,
+      enabled: setting?.enabled ?? false,
+      color: setting?.color ?? imageChannel.info.color,
+      contrast: normalizeChannelContrast({
+        min: setting?.contrastMin ?? imageChannel.info.contrast.min,
+        max: setting?.contrastMax ?? imageChannel.info.contrast.max,
+      }),
+      ...(imageChannel.info.alphaFromIntensity === undefined
+        ? {}
+        : { alphaFromIntensity: imageChannel.info.alphaFromIntensity }),
+      opacity,
+    }
+  })
 }

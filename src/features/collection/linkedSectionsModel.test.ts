@@ -12,6 +12,7 @@ import {
   MAX_LINKED_SECTIONS,
   offsetBetween,
   panelsAfterOpening,
+  placementBetween,
   shownPanels,
   shownPanelView,
   toggledPanels,
@@ -339,5 +340,175 @@ describe('sections side by side', () => {
     expect(panelsAfterOpening(COLLECTION, S1, shown, S2, MAIN).panels).toEqual([
       { url: S1, link: LINKED, boundaries: true },
     ])
+  })
+})
+
+// Sections of one block whose coordinates are placed in a shared frame by a
+// transform each: B is shifted 100 µm along x, C is turned a quarter of a
+// turn (x' = 500 - y, y' = x), A and D are as read. E is in another system.
+describe('sections side by side with a transform per section', () => {
+  const moved = parseDatasetCollection(
+    {
+      version: 1,
+      datasets: [
+        { dataset: 'a.zarr', coordinateSystem: 'block' },
+        {
+          dataset: 'b.zarr',
+          coordinateSystem: 'block',
+          transform: [
+            [1, 0, 100],
+            [0, 1, 0],
+          ],
+        },
+        {
+          dataset: 'c.zarr',
+          coordinateSystem: 'block',
+          transform: [
+            [0, -1, 500],
+            [1, 0, 0],
+          ],
+        },
+        { dataset: 'd.zarr', coordinateSystem: 'block' },
+        {
+          dataset: 'e.zarr',
+          coordinateSystem: 'other',
+          transform: [
+            [1, 0, 7],
+            [0, 1, 0],
+          ],
+        },
+      ],
+    },
+    'https://example.test/study/collection.json',
+  )
+  const [A, B, C, D, E] = moved.datasets.map((item) => item.url) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ]
+  const at = (url: string) => moved.datasets.find((item) => item.url === url)!
+  const shownOf = (open: string, panels: readonly ComparePanel[]) =>
+    shownPanels(moved, open, panels)
+  // The same place, as the view of the open dataset: deck.gl's y is the
+  // data's negated.
+  const view = { target: [100, -50] as const, zoom: 2 }
+
+  it('places a registered section in the open dataset’s coordinates', () => {
+    // The open dataset is in the frame, so a section's own transform is it.
+    expect(placementBetween(at(A), at(B))).toEqual({
+      a: 1,
+      b: 0,
+      c: 100,
+      d: 0,
+      e: 1,
+      f: 0,
+    })
+    // A shifted section open: the frame's own coordinates are 100 µm on.
+    expect(placementBetween(at(B), at(A))).toEqual({
+      a: 1,
+      b: 0,
+      c: -100,
+      d: 0,
+      e: 1,
+      f: 0,
+    })
+    // Where B and C come to the same place, nothing moves.
+    expect(placementBetween(at(A), at(D))).toBeNull()
+    expect(placementBetween(at(B), at(B))).toBeNull()
+    // Sections of another system, or without one, are not placed by it.
+    expect(placementBetween(at(A), at(E))).toBeNull()
+    expect(placementBetween(at(E), at(A))).toBeNull()
+    expect(placementBetween(undefined, at(B))).toBeNull()
+  })
+
+  it('gives each panel its placement, none to the open dataset’s own', () => {
+    const shown = shownOf(A, [
+      { url: A, link: LINKED },
+      { url: B, link: null },
+      { url: C, link: null },
+    ])
+
+    expect(shown.map((item) => item.placement?.c ?? null)).toEqual([null, 100, 500])
+    expect(shown[0]?.placement).toBeNull()
+    expect(shownOf(A, [{ url: D, link: null }])[0]?.placement).toBeNull()
+    // A collection without transforms places nothing.
+    expect(
+      shownPanels(COLLECTION, S1, [panel(S2), panel(P2)]).map(
+        (item) => item.placement ?? null,
+      ),
+    ).toEqual([null, null])
+  })
+
+  it('moves the view to the same place in the next registered section', () => {
+    const shown = shownOf(A, [
+      { url: B, link: { linked: true, offset: { x: 10, y: -5, zoom: 1 } } },
+      { url: D, link: { linked: false, view: { target: [200, -100], zoom: 1 } } },
+    ])
+    const opened = panelsAfterOpening(moved, A, shown, C, view)
+
+    // A turn takes (100, 50) to C's (50, 400): x = y' and y = 500 - x'.
+    expect(opened.view).toEqual({ target: [50, -400], zoom: 2 })
+    // The linked panel stays 5 µm right and 10 µm below the main view, as the
+    // same offset (10 right, 5 up in A's coordinates) is turned.
+    expect(opened.panels[0]?.link).toEqual({
+      linked: true,
+      offset: { x: 5, y: 10, zoom: 1 },
+    })
+    // An unlinked one shows the same place: (200, 100) is C's (100, 300).
+    expect(opened.panels[1]?.link).toEqual({
+      linked: false,
+      view: { target: [100, -300], zoom: 1 },
+    })
+  })
+
+  it('moves a panel’s view with the open dataset when it swaps with it', () => {
+    const shown = shownOf(A, [
+      { url: C, link: { linked: true, offset: { x: 10, y: -5, zoom: 1 } } },
+    ])
+    const opened = panelsAfterOpening(moved, A, shown, C, view)
+
+    // The panel showed (110, 55) of A at zoom 3, C's (55, 390).
+    expect(opened.view).toEqual({ target: [55, -390], zoom: 3 })
+    // A, now in the panel, is at the main view (C's (50, 400)): 5 µm left and
+    // 10 µm above the panel's place, and one zoom level out.
+    expect(opened.panels).toEqual([
+      { url: A, link: { linked: true, offset: { x: -5, y: -10, zoom: -1 } } },
+    ])
+  })
+
+  it('keeps an unlinked panel where it shows when the next one is not registered', () => {
+    const shown = shownOf(A, [
+      { url: B, link: { linked: true, offset: { x: 10, y: -5, zoom: 1 } } },
+    ])
+    const opened = panelsAfterOpening(moved, A, shown, E, view)
+
+    // B was drawn in A's coordinates, now it is in its own, 100 µm on: the
+    // view at A's (110, 55) is B's (10, 55).
+    expect(opened).toEqual({
+      panels: [{ url: B, link: { linked: false, view: { target: [10, -55], zoom: 3 } } }],
+      view: null,
+    })
+  })
+
+  it('leaves panels and views as they were where no transform applies', () => {
+    const shown = shownPanels(COLLECTION, S1, [
+      panel(S2, LINKED),
+      panel(S3, { linked: true, offset: { x: 1, y: 2, zoom: 0 } }),
+      panel(P2, { linked: false, view: { target: [1, 2], zoom: 3 } }),
+    ])
+    const opened = panelsAfterOpening(COLLECTION, S1, shown, S4, MAIN)
+
+    // The same objects, not copies, as the app keys a panel by its link.
+    expect(opened.panels).toEqual(shown.map((item) => item.panel))
+    opened.panels.forEach((item, index) => {
+      expect(item).toBe(shown[index]?.panel)
+    })
+    expect(opened.view).toBe(MAIN)
+    // A section without a transform among those that have one: the same.
+    expect(
+      panelsAfterOpening(moved, A, shownOf(A, [{ url: D, link: LINKED }]), D, view),
+    ).toEqual({ panels: [{ url: A, link: LINKED }], view })
   })
 })

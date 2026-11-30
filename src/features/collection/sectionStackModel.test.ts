@@ -10,6 +10,7 @@ import {
   sectionDepthRange,
   sectionModelMatrix,
   shownSections,
+  stackBounds,
   stackDepths,
   stackFrame,
   stackSections,
@@ -34,6 +35,11 @@ const COLLECTION = parseDatasetCollection(
   'https://example.test/study/collection.json',
 )
 const url = (path: string) => `https://example.test/study/${path}`
+const S1 = COLLECTION.datasets[1]!
+
+function boxedCells(bounds: PreviewCells['bounds']): PreviewCells {
+  return { bounds } as PreviewCells
+}
 
 const READY: PreviewEntry = {
   cells: {} as PreviewCells,
@@ -110,12 +116,89 @@ describe('section stack', () => {
       height: 60,
       depth: 40,
     }
-    const matrix = sectionModelMatrix(frame, 40, 4)
+    const matrix = sectionModelMatrix(frame, { entry: S1, z: 40 }, 4)
 
     // Drawn at (x, -y): the frame's centre (100, -20) goes to the origin.
     expect([...matrix.slice(12)]).toEqual([-100, 20, 80, 1])
     // A cell's own z, for cells placed in 3D, is stretched too.
     expect([...matrix.slice(0, 12)]).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 4, 0])
+  })
+
+  describe('with a transform per section', () => {
+    // Section 2 is turned a quarter of a turn about its own origin (x' = -y,
+    // y' = x) and shifted by (500, 0) µm into the shared frame.
+    const turned = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [
+          { dataset: 's1.zarr', name: 'S1', coordinateSystem: 'block', z: 0 },
+          {
+            dataset: 's2.zarr',
+            name: 'S2',
+            coordinateSystem: 'block',
+            z: 10,
+            transform: [
+              [0, -1, 500],
+              [1, 0, 0],
+            ],
+          },
+        ],
+      },
+      'https://example.test/study/collection.json',
+    )
+    const sections = stackSections(turned, url('s1.zarr'))
+    const frame = {
+      centerX: 100,
+      centerY: 20,
+      centerZ: 5,
+      width: 0,
+      height: 0,
+      depth: 10,
+    }
+    // A cell at (30, 70) µm of section 2, drawn at (x, -y) = (30, -70).
+    const place = (matrix: Float32Array, x: number, y: number, z = 0) => [
+      matrix[0]! * x + matrix[4]! * y + matrix[8]! * z + matrix[12]!,
+      matrix[1]! * x + matrix[5]! * y + matrix[9]! * z + matrix[13]!,
+      matrix[2]! * x + matrix[6]! * y + matrix[10]! * z + matrix[14]!,
+    ]
+
+    it('places a section’s cells in the shared frame, centred on the stack', () => {
+      const [first, second] = sections
+      if (first === undefined || second === undefined) throw new Error('two sections')
+
+      // Without a transform the section stays as read.
+      expect(place(sectionModelMatrix(frame, first, 2), 30, -70)).toEqual([-70, -50, -10])
+      // (30, 70) goes to (-70 + 500, 30) = (430, 30) in the frame, which is
+      // (430, -30) drawn, then centred on the frame's (100, -20), at depth.
+      expect(place(sectionModelMatrix(frame, second, 2), 30, -70)).toEqual([330, -10, 10])
+      // A cell's own depth is stretched, not turned.
+      expect(place(sectionModelMatrix(frame, second, 2), 30, -70, 3)).toEqual([
+        330, -10, 16,
+      ])
+    })
+
+    it('keeps the box of each section’s cells where its transform puts them', () => {
+      const previews: PreviewEntry[] = [
+        { ...READY, cells: boxedCells({ minX: 0, maxX: 200, minY: 0, maxY: 100 }) },
+        { ...READY, cells: boxedCells({ minX: 0, maxX: 80, minY: 0, maxY: 100 }) },
+      ]
+
+      expect(stackBounds(sections, previews)).toEqual([
+        { minX: 0, maxX: 200, minY: 0, maxY: 100 },
+        // x' = 500 - y runs 400 to 500, y' = x runs 0 to 80.
+        { minX: 400, maxX: 500, minY: 0, maxY: 80 },
+      ])
+      expect(stackBounds(sections, [previews[0] ?? null, null])).toEqual([
+        { minX: 0, maxX: 200, minY: 0, maxY: 100 },
+        null,
+      ])
+      expect(stackFrame([0, 10], stackBounds(sections, previews))).toMatchObject({
+        centerX: 250,
+        centerY: 50,
+        width: 500,
+        height: 100,
+      })
+    })
   })
 
   it('spans the depths of cells placed in 3D above their section', () => {

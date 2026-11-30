@@ -1585,6 +1585,53 @@ one. Under the status, a line each says what is drawn:
   `Hover tooltips` applies to cells, as in 2D), and clicking opens the same
   Cell card, or pins the transcript in the Transcripts section.
 
+### 3D Section Stack Layers
+
+Beside each section's cells, the [3D stack](./dataset-collections.md#3d-stack)'s
+toolbar (`SectionStackViewer.tsx`) can draw what the section has read: its
+image, the outlines of its cells in view, and the selected genes' transcripts
+in view. All three are off when the stack opens, and read nothing until
+turned on; none is in the link. They are not offered for the 3D cell view of
+one dataset. Only the sections that `First section` and `Last section` show
+read anything. Each layer has one budget, which those sections share, so the
+stack says what it could not draw, and for which sections.
+
+| Control         | Type                  | Default | Notes                                                                                                                                                           |
+| --------------- | --------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Images`        | Switch                | Off     | Each section's image as a translucent plane at its depth, behind its cells, from the finest level within 16 megapixels shared by the sections (4,096 px a side) |
+| `Image opacity` | Slider 5–100%, step 5 | 60%     | While `Images` is on                                                                                                                                            |
+| `Boundaries`    | Switch                | Off     | The outlines of the cells in view, in each cell's colour, over each section; within the `Boundary limit`, shared by the sections shown                          |
+| `Transcripts`   | Switch                | Off     | The selected genes' transcripts in view over each Xenium or Atera section; within the Transcripts section's `Exact budget`, shared by the sections shown        |
+
+The planes are drawn under every cell and write no depth, so they hide none;
+outlines and transcripts are drawn over the cells of every section, nearer or
+not. Outlines and transcripts are read for the part of each section the
+camera sees, once it rests, as a panel's outlines are. A section that a
+collection [`transform`](./dataset-collections.md#transforms) moves has its
+image, outlines and transcripts drawn through it, turned and shifted with its
+cells, unlike a panel beside the open dataset, whose image and outline buttons
+are off for a moved section. While transcripts are
+drawn, the genes with points are listed beside the switch, each by its
+colour, up to four and then a count.
+
+The status at the bottom left adds a note for each thing left undone:
+
+- "Reading images: 2 of 7", while images are read and drawn.
+- "No image to show: Section 01, Section 02 +4", "The image is too large for
+  the stack's textures", or "The image could not be read: Section 04
+  (reason)"; once all are drawn, "Images drawn at up to 2,498 × 2,983 pixels
+  each".
+- "Reading cell outlines", "No cell outlines to show", or "Cell outlines are
+  not drawn for Section 01, Section 02: too many cells in view. Zoom in, or
+  show fewer sections", with the limit and each section's share.
+- "Select genes to show their transcripts", "No transcripts to show for
+  Section 01: SpatialData datasets have no transcripts to read", "Transcripts
+  are not read for Section 02: too many in view", or "Transcripts stop at
+  14,285 points for Section 03; zoom in for the rest".
+
+A section is named by its name in the collection, up to three, then how many
+more.
+
 ### 3D Cell View
 
 `SectionStackViewer` (`src/features/collection/SectionStackViewer.tsx`), the

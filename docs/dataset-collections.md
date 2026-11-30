@@ -136,6 +136,7 @@ Unknown fields are errors, as in a dataset manifest.
 | `labelColumn`       | No       | The obs column holding each cell's label value, or its polygon's ID. See [Labels](#labels). Needs `labels`                                                                    |
 | `coordinateSystem`  | No       | A name for registered coordinates, such as `patient-1`. See [Side by Side](#side-by-side)                                                                                     |
 | `z`                 | No       | The section's depth in its coordinate system, in micrometres. See [3D Stack](#3d-stack). Needs `coordinateSystem`                                                             |
+| `transform`         | No       | A 2D affine, `[[a, b, tx], [c, d, ty]]`, placing the section in its coordinate system's frame. See [Transforms](#transforms). Needs `coordinateSystem`                        |
 | `customImages`      | No       | Images to open over the dataset's own, for any platform: `[{ "url": path, "opacity": 0–1 }]`. See [Custom Image Layers](#custom-image-layers)                                 |
 
 - Paths resolve and are checked like
@@ -637,6 +638,89 @@ them, must already be registered: an AnnData table's `obsm` coordinates
 a platform's own cell positions. Images must be placed in the same frame
 without rotation, as the viewer only places images that are axis-aligned.
 Entries without `coordinateSystem`, such as an atlas, are opened as before.
+Sections that a matrix registers, rather than their coordinates, are given it
+as a [`transform`](#transforms).
+
+### Transforms
+
+A section whose coordinates are not registered as read can carry the matrix
+that registers it. `transform` is a 2 × 3 affine matrix, the x and y rows of
+the 3 × 3 matrix that SpatialData and NGFF write, without its last row
+`[0, 0, 1]`:
+
+```text
+x' = a·x + b·y + tx
+y' = c·x + d·y + ty        transform: [[a, b, tx], [c, d, ty]]
+```
+
+It takes a point of the section's own coordinates to the same point in the
+frame its `coordinateSystem` shares: micrometres, x to the right and y down,
+as the viewer reads and shows them. A section without a `transform` is
+already in the frame, so a reference section needs none. A section takes it
+after its own opening: a manifest's `coordinateSystem` and
+`micrometersPerUnit`, or `coordinates: "image-pixels"` scaled by the image's
+pixel size, give the micrometres the matrix works on.
+
+```json
+{
+  "version": 1,
+  "datasets": [
+    { "dataset": "s01.zarr", "coordinateSystem": "block", "z": 0 },
+    {
+      "dataset": "s02.zarr",
+      "coordinateSystem": "block",
+      "z": 10,
+      "transform": [
+        [0.9962, -0.0872, 130.5],
+        [0.0872, 0.9962, -42]
+      ]
+    }
+  ]
+}
+```
+
+Here `s02` is turned 5° and shifted by (130.5, -42) µm into `s01`'s frame.
+Matrices for the usual moves:
+
+- **Shift** by (tx, ty): `[[1, 0, tx], [0, 1, ty]]`.
+- **Turn** by θ about the origin: `[[cos θ, -sin θ, tx], [sin θ, cos θ, ty]]`.
+  With y down a positive θ turns the section clockwise on screen. To turn
+  about the point (px, py), use tx = px − (cos θ·px − sin θ·py) and
+  ty = py − (sin θ·px + cos θ·py).
+- **Flip** left to right, for a section imaged as a mirror:
+  `[[-1, 0, tx], [0, 1, 0]]`, which sends x to tx − x.
+- **Scale** by s: `[[s, 0, 0], [0, s, 0]]`.
+
+Where it applies, and where not:
+
+- The [3D stack](#3d-stack) places each section's cells by its `transform`,
+  then at its depth, and fits the stack to the placed sections.
+- A section [beside](#showing-sections) the open one is drawn in the open
+  dataset's coordinates, through the open section's transform undone and its
+  own applied, so registered sections line up under one linked view, turned or
+  not. The view itself does not turn. Opening another section of the
+  coordinate system keeps the place shown: the view, and a linked panel's
+  offset, are moved by the same matrix.
+- A dataset opened alone, in the main view, is never transformed: it shows
+  its coordinates as read, as does its [preview](#previews), and so do the
+  coordinates in the address (`view=`, `compareLink=`), which are those of the
+  open dataset.
+
+Limits:
+
+- It is affine: a turn, flip, scale, shear and shift, one matrix per section.
+  A warp, or any other non-affine registration, must be done before the
+  coordinates are written. A matrix that flattens the plane (its determinant
+  `a·d − b·c` is 0) is refused.
+- A panel draws the cells of a section a transform moves, but not its image
+  or cell boundaries, which are placed in the section's own coordinates: those
+  buttons are off, saying why. The stack does draw them, through the
+  transform, as it draws the cells (see [3D Stack](#3d-stack)).
+- The viewer does not read a SpatialData store's own transformations for the
+  collection. A manifest's `coordinateSystem` option already opens a section
+  in the coordinate system that registers it, as the
+  [LYNX liver collection](../examples/zenodo/21110855-liver-sections.json)
+  does; `transform` is for a registration that is not in the store.
 
 ### Showing Sections
 
@@ -748,8 +832,9 @@ them. Give each section of the coordinate system a `z`:
 section's distance from the first one cut. Sections need not be evenly
 spaced or listed in order. Every section of a coordinate system has a `z`,
 or none does; a collection that mixes them is refused, naming the entries.
-The sections must be registered as for [side by side](#registered-coordinates):
-the viewer places each at its depth but does not move, rotate or warp it.
+The sections must be registered as for [side by side](#registered-coordinates),
+as read or by a [`transform`](#transforms) each: the viewer places each at its
+depth, after its transform, but does not warp it.
 A section whose cells have their own z (a third obsm `spatial` column) has
 them drawn at its depth plus their z. Sections already combined in one file
 with such a column need no collection: the Cells section's
@@ -772,8 +857,74 @@ the button again, returns to them.
   share, shown beside `Depth`. Cells that score for the genes, are in a shown class,
   or have a value of the track are solid. The others are a faint outline of
   the tissue that never hides a coloured cell; `Other cells` turns it off.
+  A stack with over 250,000 such cells leaves them out while the camera
+  moves and draws them again when it rests: blending 1.9 million took about
+  0.1 s of a Mac laptop's GPU a frame, against 22 ms without them.
   Without genes, an annotation set or a metadata track, every cell is grey.
   `Cell point size` sizes the cells.
+- **Images.** `Images` draws each section's image as a translucent plane at
+  its depth, behind its cells. A section's image is read as its
+  [panel](#side-by-side) reads it, with the channels, colours and windows
+  its dataset manifest and the collection set (starting from the main view's
+  for channels of the same name, as a panel's do), and drawn once on a
+  texture from a coarse level of its pyramid: the finest level whose size
+  fits a budget of 16 megapixels (64 MB of textures) shared by the sections
+  that have an image, and at most 4,096 pixels a side. A stack of more
+  sections therefore takes coarser levels, images of different sizes share
+  what the small ones leave, and the stack says what was drawn ("Images
+  drawn at up to 2,048 × 1,024 pixels each"). `Image opacity` (60% at
+  first) fades the planes.
+
+  The planes are drawn first and write no depth, so they never hide a cell,
+  and each is placed with its section's cells: through the section's
+  [`transform`](#transforms) when it has one, turned, flipped or scaled with
+  the cells, which a panel beside the open dataset does not do (its image is
+  off for a moved section). They are blended in the order of the sections,
+  not the nearest first, which their translucency hides. A
+  section with no image, or none in the coordinate system that registers it,
+  is named under the stack; a Visium section's
+  tissue image is a plane too. The switch is off at first because each plane
+  reads every tile of its level, one section at a time. On the LYNX liver
+  collection, section 04's image alone (2,498 × 2,983 pixels of one channel)
+  took about 6 s and 44 MB from Sanger's bucket in headless Chromium on the
+  Mac's GPU; six SPCOX sections of four channels each took 7 s and 51 MB.
+
+- **Boundaries.** `Boundaries` draws the outlines of the cells in view over
+  each section, in the section's plane, each in its cell's colour (grey
+  without colouring) at the main view's `Cell boundary opacity`. They are
+  read as a panel reads its own, once the camera rests, for the part of each
+  section in view. That part is the screen's corners cast onto the
+  section's plane, so a tilted view reads more than a straight one, and a
+  section the camera has passed is not read. They are read only while the
+  part holds fewer cells than the section's share of the `Boundary limit`
+  setting, which is the stack's and divided among the sections shown
+  (100,000 over 7 sections is 14,285 each). Over it, the stack names the
+  sections not outlined and says to zoom in or show fewer sections, which
+  `First section` and `Last section` also do. Outlines are drawn over the
+  cells of every section, nearer or not, as they lie in the plane the
+  cells' balls cross.
+- **Transcripts.** `Transcripts` draws the selected genes' transcripts in
+  view, as small balls in each gene's colour (the genes are named beside the
+  switch), over each section whose platform has transcripts to read, Xenium
+  and Atera; the others are named with why. They are exact points, as the
+  main view's exact mode reads them, for the part of each section in view,
+  and only where that is cheap. The Transcripts section's `Exact budget`
+  (100,000) is the stack's budget, for the points drawn and for the
+  transcripts of every gene in the tiles in view that a read goes through (a
+  Xenium tile is read whole), divided among the sections shown. A platform
+  whose tiles' counts are not known is held to 5,000 cells in view over the
+  stack. Past a budget the stack names the sections and says to zoom in; a
+  read that stops at its share of points says so, and without genes selected
+  the stack asks for them.
+
+  A transcript's z within its section is not used: it is drawn in the
+  section's plane, over the cells of every section. On the Xenium demo, a
+  view of 36 × 34 µm (14 cells) read in about 3 s a section, and one of
+  650 × 600 µm (2,800 cells, a million transcripts in its tiles) took 20 to
+  26 s for two sections, so the budget keeps a read to what a section can
+  answer in seconds. SpatialData stores, as the LYNX liver's, have none to
+  read, as their points are not read.
+
 - **Depth.** Sections a few micrometres apart across millimetres of tissue
   are flat at their true spacing, so the stack opens stretched along z by a
   power of two, to about a quarter as deep as it is wide. `Depth` shows the
@@ -794,7 +945,9 @@ the button again, returns to them.
 - **What is read.** Every section of the stack is read, whether the bar shows
   it or not, four at a time. The panel lists the sections still being read,
   and names those it cannot show: images, Visium HD and large plain `.h5ad`
-  files have no preview, though the sections of one large table do.
+  files have no preview, though the sections of one large table do. With
+  `Images`, `Boundaries` or `Transcripts` on, the sections shown read those
+  too, and the notes under the stack say what is read, what is not and why.
 - **Opening another section.** The bar stays under the stack. Choosing
   another section of the stack keeps it, and so does a section of another
   stacked coordinate system, which then shows its own stack. Any other dataset
@@ -940,15 +1093,17 @@ that URL and editors such as VS Code will complete field names and flag errors
 as you type.
 
 The schema catches blank names and paths, unknown fields, an entry listed
-twice word for word, and options without what they need (such as `z` without
-`coordinateSystem`). A collection for a newer `version` is refused for its
+twice word for word, options without what they need (such as `z` or
+`transform` without `coordinateSystem`), and a `transform` that is not two
+rows of three numbers. A collection for a newer `version` is refused for its
 version first, as a manifest is. A collection file that does not answer
 within 15 s, headers and body together, is reported as such, and one whose
-body breaks off as broken off, not as "not JSON". The viewer checks more when it opens the collection: the
-same dataset in two spellings (`a` and `./a/`), sections of one coordinate
-system with and without `z`, and numbers too large to be finite, such as
-`1e400`. A collection the schema passes can still stop the load, with a
-message naming the entry.
+body breaks off as broken off, not as "not JSON". The viewer checks more when
+it opens the collection: the same dataset in two spellings (`a` and `./a/`),
+sections of one coordinate system with and without `z`, numbers too large to
+be finite, such as `1e400`, and a `transform` whose determinant is 0. A
+collection the schema passes can still stop the load, with a message naming
+the entry.
 
 ## Known Limitations
 
@@ -964,9 +1119,16 @@ message naming the entry.
 - Panels and the 3D stack draw each cell as large as its area, as the main
   view does. A panel does not shrink the points of a crowded dataset at the
   full view, as the main view does.
-- The 3D stack shows cells only: no images, boundaries or transcripts, and
-  sections are placed only by depth, so registration (rotation, warping)
-  must be done before the coordinates are written.
+- The 3D stack draws cells, and images, outlines and transcripts on request:
+  the images from a coarse level that fits a shared budget, the outlines and
+  transcripts only for the part in view within budgets the sections share,
+  and transcripts only for Xenium and Atera. It places sections by depth and
+  by an affine [`transform`](#transforms) each (turn, flip, scale, shift),
+  not by a warp: that must be done before the coordinates are written. The
+  image, outlines and transcripts of a section a `transform` moves are drawn
+  through it, with its cells. The layer switches are not in the link.
+- A panel beside the open dataset draws the cells of a section a `transform`
+  moves, not its image or cell boundaries.
 - Class colours are kept while you switch datasets. The address carries only
   the colours you changed from the ones the set's classes open with
   (`classColors`), and a link restores them with the set, its hidden classes

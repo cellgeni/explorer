@@ -165,13 +165,15 @@ Features:
       or image-only section shows its image alone, with no cells (see
       [Phase 20](phases/20-dataset-collections.md#known-gaps) and
       [Phase 30](phases/30-compare-panels.md)).
-- [ ] 3D section stack: cells only (no section images, boundaries or
-      transcripts), placed by depth only (no per-section transform or
-      SpatialData transformations), not measured on large stacks, and no E2E
-      test of what it draws: smoke tests open the stack, the 3D cell view and
-      a table split into sections to check WebGL contexts and axe, and compare
-      a screenshot of the stack with the screen (#501), which a blank stack
-      would pass too (see
+- [ ] 3D section stack: one coarse image level per section, blended in
+      section order, and a SpatialData image turned into the registering
+      coordinate system (drawn since #531) not checked in the stack; outlines
+      and transcripts drawn in their
+      section's plane (transcripts for Xenium and Atera only); a SpatialData
+      store's own transformations not read for the collection (a `transform`
+      on the entry is); the faint cells left out while a stack of over
+      250,000 moves, a limit measured on one laptop GPU; and only the images
+      checked end to end (see
       [Phase 24](phases/24-section-stack.md#known-gaps)). The 3D view of one
       dataset's cells takes z only from a third obsm `spatial` column (see the
       [follow-up](phases/24-section-stack.md#follow-up-2026-11-20-cells-placed-in-3d-in-one-dataset)).

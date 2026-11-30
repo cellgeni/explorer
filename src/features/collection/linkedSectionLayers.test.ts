@@ -4,6 +4,7 @@ import type { SpatialElement } from '../../datasets/spatialDataset'
 import { CELL_BOUNDARY_HIT_AREA_LAYER_ID } from '../../rendering/cellBoundaryRenderer'
 import { geneExpressionColor } from '../../rendering/deckLayerColors'
 import { previewBounds, type PreviewCells } from './collectionPreviewData'
+import { deckMatrix } from './sectionTransform'
 import {
   deckPositions,
   LINKED_CELLS_LAYER_ID,
@@ -47,6 +48,7 @@ interface LayerProps {
   readonly radiusScale: number
   readonly radiusMaxPixels: number
   readonly radiusMinPixels: number
+  readonly modelMatrix?: Float32Array | null
 }
 
 function props(layer: unknown): LayerProps {
@@ -75,6 +77,36 @@ describe('linkedSectionLayers', () => {
     expect(cellLayer.radiusScale).toBe(2)
     expect(cellLayer.radiusMaxPixels).toBe(20)
     expect(cellLayer.radiusMinPixels).toBe(1)
+  })
+
+  it('places the cells and the scored cells by the matrix it is given', () => {
+    const modelMatrix = deckMatrix({ a: 0, b: -1, c: 1000, d: 1, e: 0, f: 0 })
+    const scores = {
+      positions: new Float32Array([0, 0, 10, 20, 30, 5]),
+      scores: new Float32Array([4, 0, 1]),
+      ids: ['a', 'b', 'c'],
+      maxScore: 4,
+    }
+    const layers = linkedSectionLayers(
+      section,
+      { kind: 'scores', scores },
+      { ...OPTIONS, modelMatrix },
+    )
+
+    expect(layers.map((layer) => props(layer).modelMatrix)).toEqual([
+      modelMatrix,
+      modelMatrix,
+    ])
+    // The points stay as read; the matrix moves them.
+    expect([...props(layers[0]).data.attributes.getPosition!.value]).toEqual([
+      0, -0, 10, -20, 30, -5,
+    ])
+    // Without one they are as read.
+    expect(
+      linkedSectionLayers(section, { kind: 'scores', scores }, OPTIONS).map(
+        (layer) => props(layer).modelMatrix,
+      ),
+    ).toEqual([null, null])
   })
 
   it('draws scored cells over the others, highest last, in the gene scale', () => {
