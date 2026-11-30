@@ -1948,6 +1948,84 @@ test('saves a tiled screenshot of the 3D section stack that matches the screen @
   expect(difference.mean).toBeLessThan(6)
 })
 
+// A blank stack passes the screenshot test above, so this one draws something
+// it can tell from a blank: two Space Ranger sections whose 1 × 1 white tissue
+// image (500 µm across at its scale factor) is a plane at each depth once
+// Images is on, and not once it is off.
+test('draws the sections’ images as planes in the 3D stack @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1000, height: 760 })
+  await routeVisiumSpaceRangerFixture(page, '/visium-stack-a')
+  await routeVisiumSpaceRangerFixture(page, '/visium-stack-b')
+  await page.route('**/visium-stack.json', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Visium stack',
+        datasets: [
+          {
+            dataset: new URL('/visium-stack-a/', baseURL).toString(),
+            name: 'A',
+            coordinateSystem: 'block',
+            z: 0,
+          },
+          {
+            dataset: new URL('/visium-stack-b/', baseURL).toString(),
+            name: 'B',
+            coordinateSystem: 'block',
+            z: 10,
+          },
+        ],
+      }),
+    }),
+  )
+  const link = new URLSearchParams({
+    collection: new URL('/visium-stack.json', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 'A', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+  const stack = page.getByRole('region', { name: '3D section stack' })
+  await expect(stack.locator('canvas')).toHaveCount(1)
+  await expect(stack.locator('.viewport-message')).toHaveCount(0, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await page.waitForTimeout(1_000)
+  const frame = page.getByRole('img', { name: '3D section stack canvas area' })
+  const cellsOnly = await frame.screenshot()
+
+  const images = stack.getByRole('switch', { name: 'Images' })
+  await expect(images).toHaveAttribute('aria-checked', 'false')
+  await images.click()
+  await expect(stack.getByText(/^Images drawn at up to 1 × 1 pixels/)).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await page.waitForTimeout(1_000)
+  const withImages = await frame.screenshot()
+  // Two translucent white planes over black: the canvas is much lighter.
+  expect(
+    (await pngScreenDifference(page, withImages, cellsOnly, 0.15)).mean,
+  ).toBeGreaterThan(10)
+
+  await images.click()
+  await page.waitForTimeout(1_000)
+  const off = await frame.screenshot()
+  expect((await pngScreenDifference(page, off, cellsOnly, 0.15)).mean).toBeLessThan(2)
+})
+
 // The mean and largest difference of each colour between the PNG, scaled to
 // the screenshot's size, and the screenshot, over the middle of the frame
 // with `margin` of each side left out.

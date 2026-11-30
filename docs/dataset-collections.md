@@ -618,7 +618,8 @@ Limits:
   `a·d − b·c` is 0) is refused.
 - A panel draws the cells of a section a transform moves, but not its image
   or cell boundaries, which are placed in the section's own coordinates: those
-  buttons are off, saying why. The stack draws cells only.
+  buttons are off, saying why. The stack does draw them, through the
+  transform, as it draws the cells (see [3D Stack](#3d-stack)).
 - The viewer does not read a SpatialData store's own transformations for the
   collection. A manifest's `coordinateSystem` option already opens a section
   in the coordinate system that registers it, as the
@@ -762,6 +763,69 @@ the button again, returns to them.
   the tissue that never hides a coloured cell; `Other cells` turns it off.
   Without genes, an annotation set or a metadata track, every cell is grey.
   `Cell point size` sizes the cells.
+- **Images.** `Images` draws each section's image as a translucent plane at
+  its depth, behind its cells. A section's image is read as its
+  [panel](#side-by-side) reads it, with the channels, colours and windows
+  its dataset manifest and the collection set (starting from the main view's
+  for channels of the same name, as a panel's do), and drawn once on a
+  texture from a coarse level of its pyramid: the finest level whose size
+  fits a budget of 16 megapixels (64 MB of textures) shared by the sections
+  that have an image, and at most 4,096 pixels a side. A stack of more
+  sections therefore takes coarser levels, images of different sizes share
+  what the small ones leave, and the stack says what was drawn ("Images
+  drawn at up to 2,048 × 1,024 pixels each"). `Image opacity` (60% at
+  first) fades the planes.
+
+  The planes are drawn first and write no depth, so they never hide a cell,
+  and each is placed with its section's cells: through the section's
+  [`transform`](#transforms) when it has one, turned, flipped or scaled with
+  the cells, which a panel beside the open dataset does not do (its image is
+  off for a moved section). They are blended in the order of the sections,
+  not the nearest first, which their translucency hides. A
+  section with no image, or none in the coordinate system that registers it
+  (the LYNX sections but 04), is named under the stack; a Visium section's
+  tissue image is a plane too. The switch is off at first because each plane
+  reads every tile of its level, one section at a time. On the LYNX liver
+  collection, section 04's image alone (2,498 × 2,983 pixels of one channel)
+  took about 6 s and 44 MB from Sanger's bucket in headless Chromium on the
+  Mac's GPU; six SPCOX sections of four channels each took 7 s and 51 MB.
+
+- **Boundaries.** `Boundaries` draws the outlines of the cells in view over
+  each section, in the section's plane, each in its cell's colour (grey
+  without colouring) at the main view's `Cell boundary opacity`. They are
+  read as a panel reads its own, once the camera rests, for the part of each
+  section in view. That part is the screen's corners cast onto the
+  section's plane, so a tilted view reads more than a straight one, and a
+  section the camera has passed is not read. They are read only while the
+  part holds fewer cells than the section's share of the `Boundary limit`
+  setting, which is the stack's and divided among the sections shown
+  (100,000 over 7 sections is 14,285 each). Over it, the stack names the
+  sections not outlined and says to zoom in or show fewer sections, which
+  `First section` and `Last section` also do. Outlines are drawn over the
+  cells of every section, nearer or not, as they lie in the plane the
+  cells' balls cross.
+- **Transcripts.** `Transcripts` draws the selected genes' transcripts in
+  view, as small balls in each gene's colour (the genes are named beside the
+  switch), over each section whose platform has transcripts to read, Xenium
+  and Atera; the others are named with why. They are exact points, as the
+  main view's exact mode reads them, for the part of each section in view,
+  and only where that is cheap. The Transcripts section's `Exact budget`
+  (100,000) is the stack's budget, for the points drawn and for the
+  transcripts of every gene in the tiles in view that a read goes through (a
+  Xenium tile is read whole), divided among the sections shown. A platform
+  whose tiles' counts are not known is held to 5,000 cells in view over the
+  stack. Past a budget the stack names the sections and says to zoom in; a
+  read that stops at its share of points says so, and without genes selected
+  the stack asks for them.
+
+  A transcript's z within its section is not used: it is drawn in the
+  section's plane, over the cells of every section. On the Xenium demo, a
+  view of 36 × 34 µm (14 cells) read in about 3 s a section, and one of
+  650 × 600 µm (2,800 cells, a million transcripts in its tiles) took 20 to
+  26 s for two sections, so the budget keeps a read to what a section can
+  answer in seconds. SpatialData stores, as the LYNX liver's, have none to
+  read, as their points are not read.
+
 - **Depth.** Sections a few micrometres apart across millimetres of tissue
   are flat at their true spacing, so the stack opens stretched along z by a
   power of two, to about a quarter as deep as it is wide. `Depth` shows the
@@ -782,7 +846,9 @@ the button again, returns to them.
 - **What is read.** Every section of the stack is read, whether the bar shows
   it or not, four at a time. The panel lists the sections still being read,
   and names those it cannot show: images, Visium HD and large plain `.h5ad`
-  files have no preview, though the sections of one large table do.
+  files have no preview, though the sections of one large table do. With
+  `Images`, `Boundaries` or `Transcripts` on, the sections shown read those
+  too, and the notes under the stack say what is read, what is not and why.
 - **Opening another section.** The bar stays under the stack. Choosing
   another section of the stack keeps it, and so does a section of another
   stacked coordinate system, which then shows its own stack. Any other dataset
@@ -945,10 +1011,14 @@ the entry.
 - Panels and the 3D stack draw each cell as large as its area, as the main
   view does. A panel does not shrink the points of a crowded dataset at the
   full view, as the main view does.
-- The 3D stack shows cells only: no images, boundaries or transcripts. It
-  places sections by depth and by an affine [`transform`](#transforms) each
-  (turn, flip, scale, shift), not by a warp: that must be done before the
-  coordinates are written.
+- The 3D stack draws cells, and images, outlines and transcripts on request:
+  the images from a coarse level that fits a shared budget, the outlines and
+  transcripts only for the part in view within budgets the sections share,
+  and transcripts only for Xenium and Atera. It places sections by depth and
+  by an affine [`transform`](#transforms) each (turn, flip, scale, shift),
+  not by a warp: that must be done before the coordinates are written. The
+  image, outlines and transcripts of a section a `transform` moves are drawn
+  through it, with its cells. The layer switches are not in the link.
 - A panel beside the open dataset draws the cells of a section a `transform`
   moves, not its image or cell boundaries.
 - Class colours are kept while you switch datasets, not written into the
