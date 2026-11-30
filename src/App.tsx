@@ -363,6 +363,7 @@ import {
   loadPlatformRoiCells,
   loadPlatformRoiGeneStats,
 } from './features/app-shell/platformRoiLoaders'
+import { panelToolLoaders } from './features/collection/panelTools'
 import {
   roiGeneDatasetWarmupKey,
   roiGeneStatsStatusCopy,
@@ -566,7 +567,7 @@ export function App({ dependencies }: AppProps = {}) {
     spatialElements: { loadBoundaryElements },
     annotations: { loadAnnotationGroups, loadAnnotations },
     analysis: { loadAnalysisEmbeddings },
-    roi: { loadRoiCells, loadRoiGeneStats, loadRoiTranscripts },
+    roi: { loadRoiCells, loadRoiGeneStats, loadRoiTranscripts, loadCellRow },
     transcripts: {
       loadCellTranscriptDistribution,
       loadTranscriptAggregates,
@@ -5581,6 +5582,29 @@ export function App({ dependencies }: AppProps = {}) {
   )
   // The open dataset's cells for its own panels, without a collection, whose
   // store reads them otherwise.
+  // What a panel's selection, Magic Lens and clicked cell read from its
+  // section: the main view's reads, of the section's own dataset, opened as
+  // its preview opens it, with genes from the matrix the main view colours by.
+  const panelToolReaders = useMemo(
+    () =>
+      panelToolLoaders(collectionPreviewLoaders, {
+        getSpatialDataset,
+        loadRoiCells,
+        loadRoiGeneStats,
+        loadCellRow,
+        matrix: expressionMatrix,
+        openUrl: loadedDatasetUrl,
+      }),
+    [
+      collectionPreviewLoaders,
+      expressionMatrix,
+      getSpatialDataset,
+      loadCellRow,
+      loadRoiCells,
+      loadRoiGeneStats,
+      loadedDatasetUrl,
+    ],
+  )
   const ownPanelsStore = useOpenDatasetPreviewStore({
     url: readyCollection === null && linkedSections.length > 0 ? loadedDatasetUrl : null,
     loaders: collectionPreviewLoaders,
@@ -6813,6 +6837,10 @@ export function App({ dependencies }: AppProps = {}) {
             simplifyOutlines={simplifyOutlines}
             screenshot={panelScreenshot}
             annotationSets={annotationGroupOptions}
+            toolLoaders={panelToolReaders}
+            lensRadius={magicLensRadiusMicrometers}
+            onShowGene={showGene}
+            matrixLabel={expressionMatrixPath}
           />
         )}
       </div>
