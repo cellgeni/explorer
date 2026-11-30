@@ -165,7 +165,7 @@ coordinate system.
 | `tables/<table>/obs`, `var`, `X`, `obsm` | `AnnDataH5adDataset` (`readAnnDataZarr`)                        | `zarrita` + decode worker (codecs)                   | Cells, genes, annotations, embeddings       |
 | `shapes/<name>/shapes.parquet`           | `readSpatialDataShapes` (`src/datasets/spatialDataShapes.ts`)   | `hyparquet` in a worker (range reads, or zip slices) | Cell positions, cell and nucleus boundaries |
 | `images/<name>/<level>/…`                | `openOmeZarrImageWithOptions` (`src/zarr/omeZarrLoader.ts`)     | `zarrita`                                            | Morphology layer                            |
-| `labels/<name>/<level>/…`                | `SpatialDataLabelsReader` (`src/datasets/spatialDataLabels.ts`) | `zarrita` + decode worker                            | Cell outlines                               |
+| `labels/<name>/<level>/…`                | `SpatialDataLabelsReader` (`src/datasets/spatialDataLabels.ts`) | `zarrita` + decode worker                            | Cell outlines, raster, nucleus outlines     |
 
 `points` (transcripts), extra images, and extra tables are not read. Label
 chunks in view are decoded and traced into cell outlines in the Zarr decode
@@ -326,6 +326,51 @@ the other. On STHELAR bone marrow all 225,906 nuclei matched; in one run on
 nuclei 6.8 s later, most of it the 19.4 MB compressed zip entry from
 the BioImage Archive.
 
+### Labels As A Raster
+
+Cells outlined from a labels element (a table that annotates labels, such as
+spatialdata-io's Xenium `cell_labels` or one labels element per CosMx field of
+view) can also be drawn as a raster. `SpatialDataDataset.labelRaster()` lists
+those labels elements as regions (`SpatialDataLabelRasterRegion`,
+`src/datasets/spatialDataLabelRaster.ts`); it resolves null where cells are
+outlined from shapes, which have no raster to draw. The Cells section's
+`Draw as` control (Outlines, Raster, Both) shows with `Cell boundaries`, and
+the choice is not kept in the link.
+
+- **Reading.** A chunk of a pyramid level is read as ids
+  (`SpatialDataLabelsReader.ids`, `src/datasets/spatialDataLabelIds.ts`): the
+  distinct labels of the chunk and, for each pixel, a 16-bit (32-bit past
+  65,535 labels) slot into them, so a pixel costs two bytes. Chunks are
+  fetched on the main thread and unpacked in the Zarr decode workers, as
+  traces are, and kept in a 128 MiB cache by level, chunk, and plane. Labels
+  with `z` or `t` axes follow the image's plane. Label numbers are exact up to
+  2^53.
+- **Levels.** The finest level whose pixels over the view fit the screen's
+  pixel count (at least a million) is read, like the outlines' choice. Labels
+  without a coarser level (spatialdata-io writes Xenium `cell_labels` as one
+  level) draw only once the view covers 16 million label pixels or fewer, and
+  the Cells section says to zoom in until then.
+- **Colours.** Each label's pixels take the colour of its cell's point: its
+  class, expression, or metadata colour, or the default fill with no colouring
+  (as outline fills do), and the Python console's layers win. A cell in no
+  shown class (a hidden class) is not painted. A label with no table row gets
+  a colour of its own, the same for the id each time. Colours are looked up
+  per distinct label of a chunk into a palette, so a new colouring paints the
+  chunks already read again and reads nothing.
+- **Drawing.** `LabelRasterCanvas` (`src/components/LabelRasterCanvas.tsx`) is
+  a canvas between the image and the deck.gl layers, so cells, outlines, and
+  points draw over it. Each chunk is painted in 512-pixel tiles, those in view
+  only, and drawn without smoothing, placed by the labels element's affine
+  (any scale, flip, swap, or turn; axis-aligned tiles snap to whole screen
+  pixels so neighbours meet). It takes the `Cell fill opacity`. A view whose
+  chunks are still coming keeps drawing the last whole view, as the image
+  does, and an unreadable chunk is named once in the activity log.
+- **Outlines.** `Raster` alone still reads the outlines, drawn without their
+  lines or fills, so hovering and clicking a cell work and the cell's point is
+  hidden under its outline as before. `Both` draws the outlines over the
+  raster. Screenshots draw the outlines, not the raster, and compare panels do
+  not draw one.
+
 ## Image
 
 The chosen image element is opened with `openOmeZarrImageWithOptions` using
@@ -470,8 +515,8 @@ nucleus checkbox shown only when `summary().nuclei` names an element
   (`zarr.json` and chunk keys) into the repository's store; tested with
   spatialdata's `blobs` example (labels, image, table).
 - `points` (transcripts), additional images, and additional tables are not
-  shown. Labels elements are shown only as traced cell outlines, not as a
-  raster layer, and nucleus labels (`nucleus_labels`) are not traced.
+  shown. Labels elements are drawn as traced outlines or, for the cells a
+  table annotates, a raster too (see [Labels As A Raster](#labels-as-a-raster)).
 - `points` could be read by viewport only coarsely. In the 460-plex example
   (503.5 million transcripts, 8.8 GB in 190 Parquet parts, stored in the zip)
   every row group carries x/y min/max: parts are x strips 250-1,000 µm wide

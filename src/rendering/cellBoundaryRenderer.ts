@@ -83,6 +83,8 @@ interface CellBoundaryLayerOptions {
   readonly cellFillOpacity: number
   readonly cellBoundaryOpacity: number
   readonly pickable: boolean
+  // False draws neither lines nor fills, leaving the outlines to be picked.
+  readonly drawn?: boolean
 }
 
 // The layer a hovered or picked outline is found on.
@@ -100,7 +102,9 @@ export function createCellBoundaryLayers(options: CellBoundaryLayerOptions): Lay
     return layers
   }
 
-  if (options.fillEnabled) {
+  const drawn = options.drawn !== false
+
+  if (drawn && options.fillEnabled) {
     const boundaryFillData = cellBoundaryFillLayerDataWithColors(
       options.geometry,
       options.style,
@@ -129,11 +133,13 @@ export function createCellBoundaryLayers(options: CellBoundaryLayerOptions): Lay
     }
   }
 
-  const boundaryPathData = cellBoundaryPathLayerDataWithColors(
-    options.geometry,
-    options.style,
-    options.cellBoundaryOpacity,
-  )
+  const boundaryPathData = drawn
+    ? cellBoundaryPathLayerDataWithColors(
+        options.geometry,
+        options.style,
+        options.cellBoundaryOpacity,
+      )
+    : EMPTY_CELL_BOUNDARY_PATH_GEOMETRY
 
   if (boundaryPathData.length > 0) {
     layers.push(

@@ -187,6 +187,10 @@ export interface OverviewLayerOptions {
   readonly cellFillOpacity?: number
   readonly cellBoundaryOpacity?: number
   readonly cellBoundaryFillEnabled?: boolean
+  // False leaves out the outlines' lines and fills but keeps them hoverable
+  // and clickable, as when the cells' labels are drawn as a raster instead.
+  // Defaults to true.
+  readonly cellBoundaryOutlinesDrawn?: boolean
   readonly cellPointPickable?: boolean
   readonly cellBoundaryPickable?: boolean
   readonly pointSizeZoomDelta?: number

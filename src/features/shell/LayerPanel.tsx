@@ -10,6 +10,7 @@ import {
 import type { AnnotationsSectionModel } from '../sections/annotationsSectionModel'
 import { SelectionListPanel } from '../sections/SelectionListBlock'
 import {
+  CellBoundaryDrawControl,
   CellBoundaryToggles,
   CellColorControls,
   CellOpacityControls,
@@ -384,6 +385,7 @@ function CellsSection({
         <CellBoundaryToggles appearance={cells.appearance} />
         <VisiumOffTissueToggle visium={viewOptions.visium} />
       </div>
+      <CellBoundaryDrawControl appearance={cells.appearance} />
       <div className="layer-opacity-controls">
         <CellOpacityControls appearance={cells.appearance} />
         <CellViewControl appearance={cells.appearance} />

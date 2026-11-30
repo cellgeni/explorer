@@ -269,7 +269,14 @@ import {
 } from './features/app-shell/useDatasetLifecycle'
 import { useAppDomainState } from './features/app-shell/useAppDomainState'
 import { useVisiumControlsWorkflow } from './features/app-shell/useVisiumControlsWorkflow'
+import { useLabelRaster } from './features/app-shell/useLabelRaster'
 import { useNucleusSegmentation } from './features/app-shell/useNucleusSegmentation'
+import {
+  outlinesDrawn,
+  rasterDrawn,
+  type CellBoundaryDraw,
+} from './features/sections/labelRasterModel'
+import type { LabelRasterStatus } from './rendering/labelRasterRenderer'
 import { overviewRoiCellsInBbox } from './features/roi/roiOverviewCells'
 import { useVisiumHdBinWorkflow } from './features/app-shell/useVisiumHdBinWorkflow'
 import { useVisiumHdGridLodWorkflow } from './features/app-shell/useVisiumHdGridLodWorkflow'
@@ -463,6 +470,7 @@ import {
   gridCellById,
 } from './rendering/gridCellColumns'
 import type {
+  ViewerLabelRaster,
   ViewerMagicLensDetail,
   ViewerMagicLensStatus,
   ViewerViewportDetail,
@@ -1302,6 +1310,26 @@ export function App({ dependencies }: AppProps = {}) {
     platformAdapter.kind,
     getSpatialDataset,
   )
+  // SpatialData cells outlined from a labels element can be drawn as a raster
+  // too. The choice is kept for the dataset it was made on, and is not in the
+  // link.
+  const labelRasterSource = useLabelRaster(
+    loadedDatasetUrl,
+    loadState,
+    platformAdapter.kind,
+    getSpatialDataset,
+  )
+  const [cellBoundaryDrawChoice, setCellBoundaryDrawChoice] = useState<{
+    readonly url: string | null
+    readonly draw: CellBoundaryDraw
+  }>({ url: null, draw: 'outlines' })
+  const [labelRasterStatus, setLabelRasterStatus] = useState<LabelRasterStatus | null>(
+    null,
+  )
+  const cellBoundaryDraw: CellBoundaryDraw =
+    labelRasterSource !== null && cellBoundaryDrawChoice.url === loadedDatasetUrl
+      ? cellBoundaryDrawChoice.draw
+      : 'outlines'
   // An image's imported segmentation draws in its own colour (plan 25).
   const [segmentationOutlineColor, setSegmentationOutlineColor] = useState(
     DEFAULT_SEGMENTATION_OUTLINE_COLOR,
@@ -3007,6 +3035,37 @@ export function App({ dependencies }: AppProps = {}) {
     (morphologyImage === null && linkImageOpening
       ? initialShareableState.morphologyTimePoint
       : undefined)
+  // The cells' labels drawn as a raster, at the image's plane when the labels
+  // follow it. The outlines are read all the same, so the cells can be hovered.
+  const labelRasterDrawn =
+    labelRasterSource !== null && showCellBoundaries && rasterDrawn(cellBoundaryDraw)
+  const viewerLabelRaster = useMemo<ViewerLabelRaster | null>(() => {
+    if (labelRasterSource === null || !labelRasterDrawn) {
+      return null
+    }
+
+    const plane =
+      morphologyImage === null ||
+      (morphologyImage.zStack === undefined && morphologyImage.timeSeries === undefined)
+        ? undefined
+        : morphologyImagePlane(morphologyImage)
+
+    return {
+      source: labelRasterSource,
+      outlines: outlinesDrawn(cellBoundaryDraw),
+      ...(plane === undefined ? {} : { plane }),
+      onStatus: setLabelRasterStatus,
+      onError: (error) => {
+        appendDebugEvent(`Label raster could not be read: ${error.message}`)
+      },
+    }
+  }, [
+    appendDebugEvent,
+    cellBoundaryDraw,
+    labelRasterDrawn,
+    labelRasterSource,
+    morphologyImage,
+  ])
   const { handleViewportChange } = useViewportDataWorkflow({
     callbacks: {
       appendDebugEvent,
@@ -5442,6 +5501,23 @@ export function App({ dependencies }: AppProps = {}) {
         : spatialDataControlState.nuclei,
       nucleusSegmentation,
     ),
+    labelRaster:
+      labelRasterSource === null
+        ? null
+        : {
+            draw: cellBoundaryDraw,
+            onDrawChange: (draw) => {
+              setCellBoundaryDrawChoice({ url: loadedDatasetUrl, draw })
+              appendDebugEvent(
+                draw === 'outlines'
+                  ? 'Cell boundaries drawn as outlines'
+                  : draw === 'raster'
+                    ? 'Cell boundaries drawn as a raster'
+                    : 'Cell boundaries drawn as a raster and outlines',
+              )
+            },
+            status: labelRasterDrawn ? labelRasterStatus : null,
+          },
     observationColorMode,
     rememberGeneExpressionScaleMax,
     resetGeneExpressionSelectionState,
@@ -6157,6 +6233,7 @@ export function App({ dependencies }: AppProps = {}) {
               geneExpressionOverlayEnabled={geneExpressionOverlayEnabled}
               boundaries={visibleBoundaryLayerData}
               nucleusBoundaries={visibleNucleusBoundaryLayerData}
+              labelRaster={viewerLabelRaster}
               simplifyOutlines={simplifyOutlines}
               cellBoundaryHoverEnabled={platformAdapter.cellBoundaryHoverEnabled(
                 showCellBoundaries,

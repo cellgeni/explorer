@@ -6,6 +6,7 @@ import {
   type ImagePyramidLoader,
 } from '../data/imagePyramid'
 import { SpatialDataDataset, type SpatialDataImageRequest } from './spatialDataDataset'
+import { labelIdAt } from './spatialDataLabelIds'
 import {
   shapesFromRows,
   SpatialDataShapesBuilder,
@@ -952,6 +953,103 @@ describe('SpatialDataDataset labels at a plane (plan 28-D9)', () => {
 
     expect(batch.elements).toHaveLength(2)
     expect(batch.plane).toBeUndefined()
+  })
+})
+
+describe('SpatialDataDataset labels as a raster', () => {
+  const bbox = {
+    minX: micrometers(0),
+    maxX: micrometers(12),
+    minY: micrometers(0),
+    maxY: micrometers(8),
+  }
+
+  it('lists the labels the table annotates, with their cells, in µm', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture()),
+      openImage: imageOpenerFixture(),
+    })
+
+    const source = await dataset.labelRaster()
+    const region = source?.regions[0]
+
+    expect(source?.regions.map((entry) => entry.name)).toEqual(['seg'])
+    if (region === undefined) throw new Error('Expected a region')
+    // The table's rows name labels 1 and 2; any other id has no row.
+    expect([1, 2, 9].map((label) => region.cellIdOf(label))).toEqual([
+      'cell-a',
+      'cell-b',
+      undefined,
+    ])
+    // Label pixels are 2 units, and a unit is a µm here.
+    expect(region.levelToMicrometres(0)).toEqual({ a: 2, b: 0, c: 0, d: 0, e: 2, f: 0 })
+    expect(region.levelForBbox(bbox, 1_000)).toBe(0)
+    expect(region.chunksForBbox(0, bbox)).toEqual([
+      { col: 0, row: 0 },
+      { col: 1, row: 0 },
+    ])
+    // Only the first chunk's columns are over x 0-4.
+    expect(region.chunksForBbox(0, { ...bbox, maxX: micrometers(4) })).toEqual([
+      { col: 0, row: 0 },
+    ])
+
+    // The raster is 1 1 1 | 1 0 0 over 1 1 1 | 1 0 2, and so on.
+    const left = await region.chunk(0, 0, 0)
+    const right = await region.chunk(0, 1, 0)
+
+    expect(region.chunkWindow(0, 1, 0)).toEqual({ x0: 3, y0: 0, width: 3, height: 4 })
+    expect([labelIdAt(left, 2, 1), labelIdAt(left, 0, 2)]).toEqual([1, 0])
+    expect([
+      labelIdAt(right, 0, 0),
+      labelIdAt(right, 2, 1),
+      labelIdAt(right, 2, 2),
+    ]).toEqual([1, 2, 2])
+    // The chunk is kept, so a new colouring reads nothing again.
+    await expect(region.chunk(0, 1, 0)).resolves.toBe(right)
+  })
+
+  it('reads the labels at the image time point', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture({ timeLapse: true })),
+      openImage: imageOpenerFixture(),
+    })
+    const region = (await dataset.labelRaster())?.regions[0]
+    if (region === undefined) throw new Error('Expected a region')
+
+    const first = await region.chunk(0, 1, 0, { plane: { t: 0 } })
+    const second = await region.chunk(0, 1, 0, { plane: { t: 1 } })
+
+    // Label 2 is one pixel further left at the second time point.
+    expect(labelIdAt(first, 2, 1)).toBe(2)
+    expect(labelIdAt(second, 2, 1)).toBe(0)
+    expect(labelIdAt(second, 1, 1)).toBe(2)
+    await expect(region.chunk(0, 1, 0, { plane: { t: 1 } })).resolves.toBe(second)
+  })
+
+  it('has no raster where cells are outlined from shapes', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.labelRaster()).resolves.toBeNull()
+  })
+
+  it('has a region for every labels element the table annotates', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(fieldOfViewLabelsStoreFixture()),
+    })
+
+    const source = await dataset.labelRaster()
+
+    expect(source?.regions.map((region) => region.name)).toEqual(['fov1', 'fov2'])
+    // The second field of view sits 100 units to the right.
+    expect(source?.regions[1]?.levelToMicrometres(0)).toMatchObject({ c: 100, f: 0 })
   })
 })
 

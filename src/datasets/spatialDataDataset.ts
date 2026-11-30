@@ -67,7 +67,9 @@ import {
   type Affine2D,
   type AffineTurn,
 } from './spatialDataTransforms'
+import type { LabelRasterDataset, LabelRasterSource } from './labelRaster'
 import { SpatialDataLabelsReader } from './spatialDataLabels'
+import { SpatialDataLabelRasterRegion } from './spatialDataLabelRaster'
 import { LABEL_OUTLINE_MAX_PIXELS } from './spatialDataLabelTrace'
 import {
   declaredSpatialDataUnits,
@@ -247,7 +249,9 @@ const CIRCLE_BOUNDARY_SEGMENTS = 32
 const AREA_COLUMNS = ['cell_area', 'area'] as const
 const LABEL_COLUMN_PATTERN = /label/i
 
-export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
+export class SpatialDataDataset
+  implements SpatialDataset<SpatialElementId>, LabelRasterDataset
+{
   readonly url: string
   private readonly fetcher: typeof fetch
   // The fetcher passed in, so an Icechunk repository that detection opened
@@ -498,6 +502,32 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
       NUCLEUS_METADATA,
     )
     return Array.from(this.nucleusElements.byCell.values())
+  }
+
+  // The labels elements the table annotates, to draw as a raster; null when
+  // cells are outlined from shapes or there is no table.
+  async labelRaster(): Promise<LabelRasterSource | null> {
+    const source = await this.boundarySource()
+
+    if (source?.kind !== 'labels') {
+      return null
+    }
+
+    const { micrometersPerUnit } = await this.units()
+
+    return {
+      regions: await Promise.all(
+        source.entries.map(
+          async (entry) =>
+            new SpatialDataLabelRasterRegion(
+              entry.element.name,
+              await this.labelsReader(entry),
+              micrometersPerUnit,
+              this.labelCellIdsByRegion.get(entry.element.name) ?? new Map(),
+            ),
+        ),
+      ),
+    }
   }
 
   async overview(
