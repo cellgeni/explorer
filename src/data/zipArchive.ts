@@ -589,6 +589,38 @@ export async function readZipEntry(
   return output
 }
 
+// Where a stored entry's bytes start in the archive, from its local header,
+// whose name and extra field may differ in length from the central
+// directory's. With the entry's size that names the entry's bytes as one run
+// of the archive, so a reader can range-read the entry in place.
+export async function readZipEntryDataStart(
+  url: string,
+  entry: ZipEntry,
+  options: ZipReadOptions = {},
+): Promise<number> {
+  const header = await readRange(
+    url,
+    entry.localHeaderOffset,
+    entry.localHeaderOffset + LOCAL_HEADER_SIZE,
+    options.fetcher ?? globalThis.fetch.bind(globalThis),
+    options.signal,
+  )
+  const headerView = view(header)
+
+  if (headerView.getUint32(0, true) !== LOCAL_HEADER_SIGNATURE) {
+    throw new ZipArchiveError(url, `${entry.name} has no local header.`, {
+      kind: 'damaged',
+    })
+  }
+
+  return (
+    entry.localHeaderOffset +
+    LOCAL_HEADER_SIZE +
+    headerView.getUint16(26, true) +
+    headerView.getUint16(28, true)
+  )
+}
+
 async function readRange(
   url: string,
   start: number,

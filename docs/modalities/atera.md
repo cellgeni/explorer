@@ -58,6 +58,12 @@ TIFF or transcript zip fails when used. A zip holding a Xenium run
 see the zip. Detecting the same zip again in a page reuses the registered
 directory, so only the `HEAD` probe is repeated.
 
+`Browse Store` on the zip lists its files as a folder, as it does for any zip
+with no Zarr store, whether or not the run can be opened (a Xenium run zipped
+whole can be listed, though not opened). An HDF5 file in it has `Browse File`,
+read in place by range when its entry is stored; see
+[Browsing An HDF5 File](../user-guide.md#browsing-an-hdf5-file).
+
 Measured 2026-11-18 on the 89 GB breast cancer run on Sanger S3 (23 entries,
 all stored), with Playwright on the dev server: the overview of 485,985 cells
 appears in 9–12 s. Detection costs the `HEAD` probe and two reads of the zip's

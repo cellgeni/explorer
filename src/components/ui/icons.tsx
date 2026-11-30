@@ -305,6 +305,15 @@ export function StackIcon() {
   )
 }
 
+// Bars from the longest down, for ordering the datasets by a value.
+export function SortIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M2.5 3.5h11M2.5 8h7.5M2.5 12.5h4" />
+    </svg>
+  )
+}
+
 // The handle that moves a floating window.
 export function GripIcon() {
   return (

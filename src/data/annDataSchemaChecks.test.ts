@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readdir, readFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   runDatasetDiagnostics,
@@ -16,6 +16,7 @@ import {
 import { createH5Bytes } from '../test/h5Fixtures'
 import { countingFetcher } from './annDataSchemaSources'
 import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechunkFixtures'
+import { byteRangeFetcher, zipArchive } from '../test/zipFixtures'
 
 // The schema checks of an AnnData table run on real files: the rich fixtures
 // (src/test/fixtures/anndata-zarr/make_fixtures.py), tables built here, and
@@ -129,6 +130,35 @@ describe('the schema checks of an AnnData Zarr store', () => {
     expect(
       probed.some((path) => /\/(counts|lognorm|data|indices|indptr)\/\d/.test(path)),
     ).toBe(false)
+  })
+
+  it('walks the raw and layers of a zipped store with its directory', async () => {
+    const zipUrl = 'https://zips.test/rich.zip'
+    const folder = join(process.cwd(), 'src/test/fixtures/anndata-zarr/rich.zarr')
+    const entries = await readdir(folder, { recursive: true, withFileTypes: true })
+    const files = await Promise.all(
+      entries
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(folder, join(entry.parentPath, entry.name)))
+        .filter((path) => path !== '.zmetadata')
+        .map(async (path) => ({
+          name: `rich.zarr/${path}`,
+          data: new Uint8Array(await readFile(join(folder, path))),
+        })),
+    )
+    const report = await runDatasetDiagnostics(zipUrl, {
+      fetcher: byteRangeFetcher(new Map([[zipUrl, zipArchive(files)]])),
+    })
+    const checks = checksOf(report)
+
+    expect(checks.get('anndata-raw')?.message).toBe(
+      '/raw/X is CSR sparse (csr_matrix), 6 × 5, float32. Its var count is 5, against 4 in /var.',
+    )
+    expect(checks.get('anndata-layers')?.message).toBe(
+      '2 layers: counts (CSR sparse, 6 × 4, int32), lognorm (dense, 6 × 4, float32).',
+    )
+    expect(checks.get('anndata-walk')?.message).toContain('named by the zip directory')
+    expect(summarizeDatasetDiagnostics(report)).toBe('All checks passed')
   })
 
   it('looks for at most 8 layers of a walked store', async () => {

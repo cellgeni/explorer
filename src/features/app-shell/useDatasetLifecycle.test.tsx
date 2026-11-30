@@ -95,6 +95,7 @@ function Probe({
   setSpatialGridCells = vi.fn(),
   setVisiumHdControlState = vi.fn(),
   initialShareableState = {},
+  initialDatasetLoadHeld = false,
   isDatasetLoaded = false,
   isDatasetLoading = false,
   onBeforeDatasetLoad,
@@ -125,6 +126,7 @@ function Probe({
   readonly setSpatialGridCells?: LifecycleOptions['setters']['setSpatialGridCells']
   readonly setVisiumHdControlState?: LifecycleOptions['setters']['setVisiumHdControlState']
   readonly initialShareableState?: LifecycleOptions['initialState']['initialShareableState']
+  readonly initialDatasetLoadHeld?: boolean
   readonly isDatasetLoaded?: boolean
   readonly isDatasetLoading?: boolean
   readonly onBeforeDatasetLoad?: () => void
@@ -145,6 +147,7 @@ function Probe({
       recordTelemetry: vi.fn(),
     },
     controls: {
+      initialDatasetLoadHeld,
       isDatasetLoaded,
       isDatasetLoading,
     },
@@ -535,10 +538,142 @@ describe('useDatasetLifecycle', () => {
       collectionUrl,
       folderUrl,
     )
-    // No failure is shown while the page leaves for the collection.
+    // No failure is shown while the collection opens in its place.
     expect(setLoadState).not.toHaveBeenCalledWith(
       expect.objectContaining({ status: 'error' }),
     )
+  })
+
+  // The load the page left behind stayed shown as loading, with the Cancel
+  // button doing nothing, since only a page reload ended it.
+  it('drops a load that turns out to be a collection, as Cancel does', async () => {
+    const refs = createLifecycleRefs()
+    const startDatasetLoadRef: LifecycleOptions['refs']['startDatasetLoadRef'] = {
+      current: null,
+    }
+    const collectionUrl = 'https://example.test/study/collection.json'
+    const loadState: unknown[] = []
+    const setLoadState = vi.fn((next: unknown) => loadState.push(next))
+    let loadSignal: AbortSignal | undefined
+
+    render(
+      <Probe
+        refs={refs}
+        detectSpatialDataset={vi.fn(async (_url, options) => {
+          loadSignal = options?.signal
+          throw new DatasetIsCollectionError(collectionUrl)
+        })}
+        onDatasetIsCollection={vi.fn()}
+        setLoadState={setLoadState}
+        startDatasetLoadRef={startDatasetLoadRef}
+      />,
+    )
+
+    await act(async () => {
+      await startDatasetLoadRef.current?.('https://example.test/study', false)
+    })
+
+    expect(loadSignal?.aborted).toBe(true)
+    expect(refs.datasetAbortRef.current).toBeNull()
+    // Loading, then nothing: the collection's own datasets load next.
+    expect(loadState.map((state) => (state as { status: string }).status)).toEqual([
+      'loading',
+      'idle',
+    ])
+  })
+
+  it('keeps the dataset on screen when the one replacing it is a collection', async () => {
+    const refs = createLifecycleRefs()
+    const startDatasetLoadRef: LifecycleOptions['refs']['startDatasetLoadRef'] = {
+      current: null,
+    }
+    const collectionUrl = 'https://example.test/study/collection.json'
+    const setLoadState = vi.fn()
+    const pending: unknown[] = []
+    const setPendingDatasetLoadState = vi.fn((next: unknown) => pending.push(next))
+    const onBeforeDatasetLoad = vi.fn()
+    const onDatasetIsCollection = vi.fn()
+
+    render(
+      <Probe
+        refs={refs}
+        isDatasetLoaded
+        detectSpatialDataset={vi.fn(async () => {
+          throw new DatasetIsCollectionError(collectionUrl)
+        })}
+        extraSetters={{ setPendingDatasetLoadState }}
+        onBeforeDatasetLoad={onBeforeDatasetLoad}
+        onDatasetIsCollection={onDatasetIsCollection}
+        setLoadState={setLoadState}
+        startDatasetLoadRef={startDatasetLoadRef}
+      />,
+    )
+
+    await act(async () => {
+      await startDatasetLoadRef.current?.('https://example.test/study', false)
+    })
+
+    expect(onDatasetIsCollection).toHaveBeenCalledOnce()
+    // Pending, then nothing; the open dataset is neither replaced nor failed.
+    expect(pending.map((state) => (state as { status: string }).status)).toEqual([
+      'loading',
+      'idle',
+    ])
+    expect(onBeforeDatasetLoad).not.toHaveBeenCalled()
+    expect(setLoadState).not.toHaveBeenCalled()
+  })
+
+  it('starts the link’s dataset once, though a collection holds it again', async () => {
+    const refs = createLifecycleRefs()
+    const detectSpatialDataset = vi.fn(async () => ({
+      platform: 'unknown' as const,
+      baseUrl: 'https://example.test/linked',
+      checked: [],
+    }))
+    const props = {
+      refs,
+      detectSpatialDataset,
+      initialShareableState: { datasetUrl: 'https://example.test/linked' },
+    }
+    const { rerender } = render(<Probe {...props} />)
+
+    await waitFor(() => {
+      expect(detectSpatialDataset).toHaveBeenCalledTimes(1)
+    })
+
+    // A collection opened in place is read, then lets go.
+    rerender(<Probe {...props} initialDatasetLoadHeld />)
+    rerender(<Probe {...props} />)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(detectSpatialDataset).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts the link’s dataset once the collection that held it is read', async () => {
+    const refs = createLifecycleRefs()
+    const detectSpatialDataset = vi.fn(async () => ({
+      platform: 'unknown' as const,
+      baseUrl: 'https://example.test/linked',
+      checked: [],
+    }))
+    const props = {
+      refs,
+      detectSpatialDataset,
+      initialShareableState: { datasetUrl: 'https://example.test/linked' },
+    }
+    const { rerender } = render(<Probe {...props} initialDatasetLoadHeld />)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(detectSpatialDataset).not.toHaveBeenCalled()
+
+    rerender(<Probe {...props} />)
+
+    await waitFor(() => {
+      expect(detectSpatialDataset).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('reports a collection opened as a dataset when nothing opens it as one', async () => {

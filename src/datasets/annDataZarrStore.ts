@@ -3,6 +3,7 @@ import { mapWithConcurrency } from '../utils/mapWithConcurrency'
 import {
   createZarrFolderLister,
   type FolderListingKind,
+  type ListedFile,
   type ZarrFolderLister,
 } from '../zarr/zarrFolderLister'
 import {
@@ -12,14 +13,16 @@ import {
   readConsolidatedZarrMetadata,
   type ConsolidatedZarrStore,
 } from '../zarr/zarrStores'
+import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 
-// An AnnData store as `adata.write_zarr` writes it, read over HTTP. Zarr has
-// no listing of its own, so its groups and arrays come from consolidated
-// metadata or, for stores written without it, from walking the groups the
-// viewer reads. AnnData names the children of dataframes, categoricals,
-// nullable arrays, and sparse matrices in their attributes; the children of
-// obsm and uns/spatial come from the host's listing (S3 ListObjectsV2 or an
-// index page) or, without one, from well-known obsm names.
+// An AnnData store as `adata.write_zarr` writes it, read over HTTP, as a
+// folder or zipped (a `.zip` URL). Zarr has no listing of its own, so its
+// groups and arrays come from consolidated metadata or, for stores written
+// without it, from walking the groups the viewer reads. AnnData names the
+// children of dataframes, categoricals, nullable arrays, and sparse matrices
+// in their attributes; the children of obsm and uns/spatial come from the
+// zip's directory, the host's listing (S3 ListObjectsV2 or an index page) or,
+// without one, from well-known obsm names.
 
 export interface OpenedAnnDataZarrStore {
   readonly store: ConsolidatedZarrStore
@@ -28,7 +31,7 @@ export interface OpenedAnnDataZarrStore {
   readonly metadata: 'consolidated' | 'walked'
   // The listing that named the obsm and uns/spatial children of a walked
   // store; null when the host has none and obsm was probed by name.
-  readonly listing: FolderListingKind | null
+  readonly listing: FolderListingKind | 'zip directory' | null
   // Reads the metadata of groups the walk at open left out, such as the
   // layers and raw, into `store`'s contents. Nothing for a store with
   // consolidated metadata, which has it all.
@@ -92,6 +95,10 @@ export async function openAnnDataZarrStore(
   url: string,
   options: OpenAnnDataZarrStoreOptions = {},
 ): Promise<OpenedAnnDataZarrStore> {
+  if (isZarrZipUrl(url)) {
+    return openZippedAnnDataZarrStore(url, options)
+  }
+
   const base = memoizedMetadataStore(
     createZarrFetchStore(
       url,
@@ -140,6 +147,94 @@ export async function openAnnDataZarrStore(
   }
 }
 
+// A zipped store, read in place by range. The zip's directory lists every
+// file, so a store without consolidated metadata is walked with it, and keys
+// it lacks cost no request.
+async function openZippedAnnDataZarrStore(
+  url: string,
+  options: OpenAnnDataZarrStoreOptions,
+): Promise<OpenedAnnDataZarrStore> {
+  const { openZippedZarrStore } = await import('../zarr/zarrZipStore')
+  const zip = await openZippedZarrStore(
+    url,
+    options.fetcher === undefined ? {} : { fetcher: options.fetcher },
+  )
+  const base = memoizedMetadataStore(zip.store)
+  const consolidated = await readConsolidatedZarrMetadata(base)
+
+  if (consolidated !== null) {
+    return {
+      store: annDataZarrStore(base, consolidated.knownMetadata),
+      zarrFormat: consolidated.zarrFormat,
+      metadata: 'consolidated',
+      listing: null,
+      walkMore: async () => undefined,
+    }
+  }
+
+  const zarrFormat = await rootZarrFormat(base, url)
+  const lister = zipFolderLister(zip.paths())
+  const knownMetadata = await walkAnnDataStore(
+    base,
+    zarrFormat,
+    lister,
+    options.obsmKeys ?? [],
+  )
+
+  return {
+    store: annDataZarrStore(base, knownMetadata),
+    zarrFormat,
+    metadata: 'walked',
+    listing: 'zip directory',
+    walkMore: async (nodes) => {
+      await walkLevels(
+        base,
+        zarrFormat,
+        lister,
+        options.obsmKeys ?? [],
+        knownMetadata,
+        nodes.map(({ path, shallow }) => ({
+          path,
+          ...(shallow === true ? { shallow } : {}),
+        })),
+      )
+    },
+  }
+}
+
+// The folders and files under `path` in a zip's list of paths, which are
+// relative to the store root, sorted as an S3 listing names them.
+function zipFolderLister(paths: readonly string[]): ZarrFolderLister {
+  return {
+    list: async (path) => {
+      const prefix = path === '' ? '' : `${path}/`
+      const folders = new Set<string>()
+      const files: ListedFile[] = []
+
+      for (const name of paths) {
+        if (!name.startsWith(prefix)) {
+          continue
+        }
+
+        const rest = name.slice(prefix.length)
+        const slash = rest.indexOf('/')
+
+        if (slash === -1) {
+          files.push({ name: rest })
+        } else {
+          folders.add(rest.slice(0, slash))
+        }
+      }
+
+      return {
+        folders: [...folders].sort(),
+        files: files.sort((left, right) => (left.name < right.name ? -1 : 1)),
+      }
+    },
+    kind: () => null,
+  }
+}
+
 function annDataZarrStore(
   base: Required<zarr.AsyncReadable>,
   knownMetadata: ReadonlyMap<string, unknown>,
@@ -152,7 +247,9 @@ function annDataZarrStore(
 
 // Opening requests the root metadata more than once (consolidated metadata,
 // format, root attributes); each key is fetched once.
-function memoizedMetadataStore(base: zarr.FetchStore): Required<zarr.AsyncReadable> {
+function memoizedMetadataStore(
+  base: Required<zarr.AsyncReadable>,
+): Required<zarr.AsyncReadable> {
   const metadata = new Map<string, Promise<Uint8Array | undefined>>()
 
   return {

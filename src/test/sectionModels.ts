@@ -63,6 +63,7 @@ export function testImageSectionModel(
     positions: undefined,
     requestedPosition: null,
     onPositionChange: vi.fn(),
+    imageChoices: null,
     playback: null,
     frame: undefined,
     shownFrame: new ShownMorphologyFrame(),
@@ -81,6 +82,8 @@ export function testImageSectionModel(
       onLoad: vi.fn(async () => true),
       onRemove: vi.fn(),
       onOpacityPercentChange: vi.fn(),
+      requestedZPlanes: {},
+      onZPlaneChange: vi.fn(),
       ...customLayers,
     },
   }
@@ -226,11 +229,13 @@ export function testDatasetInfoModel(
         event.preventDefault()
       }),
       onBrowseStructure: vi.fn(),
+      onBrowseLocalFile: vi.fn(),
       ...overrides.open,
     },
     share: {
       canCopyLink: false,
       onCopyLink: vi.fn(async () => 'copied' as const),
+      shapesNotice: null,
       ...overrides.share,
     },
     about: overrides.about ?? null,
@@ -368,6 +373,7 @@ export function testAnnotationsSectionModel(
       groupOptions: [],
       onGroupChange: vi.fn(),
       sectionSplit: null,
+      onOpenSections: vi.fn(),
       state: { status: 'idle' },
       groupState: { status: 'idle' },
       onLoad: vi.fn(),
@@ -416,6 +422,7 @@ export function testAnnotationsSectionModel(
       enabled: true,
       shapes: [],
       importMessage: null,
+      linkNotice: null,
       pixelCoordinatesAvailable: false,
       defaultCoordinateUnit: 'micrometer',
       onImportFile: vi.fn(),
@@ -601,6 +608,7 @@ export function testDatasetLibraryModel(
     recent: [],
     onRemoveRecent: vi.fn(),
     onOpen: vi.fn(),
+    onOpenCollection: vi.fn(),
     ...overrides,
   }
 }

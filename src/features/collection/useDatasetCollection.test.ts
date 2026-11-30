@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import { useDatasetCollection } from './useDatasetCollection'
 
@@ -16,12 +16,24 @@ const COLLECTION = parseDatasetCollection(
   COLLECTION_URL,
 )
 
+const OTHER_URL = 'https://example.test/other/collection.json'
+const OTHER = parseDatasetCollection(
+  {
+    version: 1,
+    name: 'Other',
+    datasets: [{ dataset: 'first.zarr' }, { dataset: 'second.zarr' }],
+  },
+  OTHER_URL,
+)
+
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
     resolve = res
+    reject = rej
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 // A link with collection= and no dataset=, whose collection is read slowly.
@@ -99,5 +111,198 @@ describe('useDatasetCollection', () => {
 
     rerender({ loadedDatasetUrl: spelling })
     expect(result.current.state.status).toBe('ready')
+  })
+
+  describe('open', () => {
+    const reads = new Map<string, ReturnType<typeof deferred<typeof COLLECTION>>>()
+    const signals = new Map<string, AbortSignal | undefined>()
+    const loadCollection = vi.fn(
+      (url: string, options?: { readonly signal?: AbortSignal }) => {
+        const read = deferred<typeof COLLECTION>()
+        reads.set(url, read)
+        signals.set(url, options?.signal)
+        return read.promise
+      },
+    )
+
+    function renderOpen({
+      initialUrl,
+      linkOpensDataset = false,
+    }: { initialUrl?: string; linkOpensDataset?: boolean } = {}) {
+      const onOpenDataset = vi.fn()
+      const view = renderHook(
+        ({ loadedDatasetUrl }: { loadedDatasetUrl: string | null }) =>
+          useDatasetCollection({
+            initialUrl,
+            linkOpensDataset,
+            loadCollection,
+            loadedDatasetUrl,
+            onOpenDataset,
+          }),
+        { initialProps: { loadedDatasetUrl: null as string | null } },
+      )
+      const arrive = async (url: string, collection: typeof COLLECTION) => {
+        await act(async () => {
+          const read = reads.get(url)
+          if (read === undefined) throw new Error(`No read of ${url}.`)
+          read.resolve(collection)
+          await read.promise
+        })
+      }
+      return { ...view, arrive, onOpenDataset }
+    }
+
+    beforeEach(() => {
+      reads.clear()
+      signals.clear()
+      loadCollection.mockClear()
+    })
+
+    it('reads a collection and opens its first dataset, with none open', async () => {
+      const { result, arrive, onOpenDataset } = renderOpen()
+      expect(result.current.state.status).toBe('idle')
+
+      act(() => {
+        result.current.open(`  ${OTHER_URL} `)
+      })
+      expect(result.current.state).toEqual({ status: 'loading', url: OTHER_URL })
+      expect(loadCollection).toHaveBeenCalledExactlyOnceWith(OTHER_URL, expect.anything())
+
+      await arrive(OTHER_URL, OTHER)
+
+      expect(result.current.state).toMatchObject({ status: 'ready', url: OTHER_URL })
+      expect(onOpenDataset).toHaveBeenCalledExactlyOnceWith(
+        'https://example.test/other/first.zarr',
+        expect.anything(),
+      )
+    })
+
+    it('replaces the collection that is open, and opens its first dataset', async () => {
+      const { result, rerender, arrive, onOpenDataset } = renderOpen({
+        initialUrl: COLLECTION_URL,
+      })
+      await arrive(COLLECTION_URL, COLLECTION)
+      rerender({ loadedDatasetUrl: 'https://example.test/injury/sham-a.zarr' })
+      expect(result.current.state).toMatchObject({ status: 'ready', url: COLLECTION_URL })
+      onOpenDataset.mockClear()
+
+      act(() => {
+        result.current.open(OTHER_URL)
+      })
+      // The bar reads the new one at once, not the old.
+      expect(result.current.state).toEqual({ status: 'loading', url: OTHER_URL })
+
+      await arrive(OTHER_URL, OTHER)
+
+      expect(result.current.state).toMatchObject({ status: 'ready', url: OTHER_URL })
+      expect(onOpenDataset).toHaveBeenCalledExactlyOnceWith(
+        'https://example.test/other/first.zarr',
+        expect.anything(),
+      )
+
+      // The dataset that was open stays until the first one shown replaces
+      // it; one of the new collection then keeps it open.
+      rerender({ loadedDatasetUrl: 'https://example.test/other/first.zarr' })
+      expect(result.current.state.status).toBe('ready')
+    })
+
+    it('opens the first dataset though the link named a dataset', async () => {
+      const { result, arrive, onOpenDataset } = renderOpen({
+        initialUrl: COLLECTION_URL,
+        linkOpensDataset: true,
+      })
+      await arrive(COLLECTION_URL, COLLECTION)
+      expect(onOpenDataset).not.toHaveBeenCalled()
+
+      act(() => {
+        result.current.open(OTHER_URL)
+      })
+      await arrive(OTHER_URL, OTHER)
+
+      expect(onOpenDataset).toHaveBeenCalledExactlyOnceWith(
+        'https://example.test/other/first.zarr',
+        expect.anything(),
+      )
+    })
+
+    it('drops the read of a collection still loading, and opens only the new one', async () => {
+      const { result, arrive, onOpenDataset } = renderOpen({
+        initialUrl: COLLECTION_URL,
+      })
+      const firstSignal = signals.get(COLLECTION_URL)
+      expect(firstSignal?.aborted).toBe(false)
+
+      act(() => {
+        result.current.open(OTHER_URL)
+      })
+      expect(firstSignal?.aborted).toBe(true)
+
+      // The old read finishing late changes nothing.
+      await arrive(COLLECTION_URL, COLLECTION)
+      expect(result.current.state).toEqual({ status: 'loading', url: OTHER_URL })
+      expect(onOpenDataset).not.toHaveBeenCalled()
+
+      await arrive(OTHER_URL, OTHER)
+      expect(result.current.state).toMatchObject({ status: 'ready', url: OTHER_URL })
+      expect(onOpenDataset).toHaveBeenCalledExactlyOnceWith(
+        'https://example.test/other/first.zarr',
+        expect.anything(),
+      )
+    })
+
+    it('ignores a dataset opened while the collection before it was read', async () => {
+      const { result, rerender, arrive, onOpenDataset } = renderOpen({
+        initialUrl: COLLECTION_URL,
+      })
+      // The user opens a dataset outside it while it is read.
+      rerender({ loadedDatasetUrl: 'https://example.test/elsewhere.zarr' })
+
+      act(() => {
+        result.current.open(OTHER_URL)
+      })
+      await arrive(OTHER_URL, OTHER)
+
+      expect(result.current.state).toMatchObject({ status: 'ready', url: OTHER_URL })
+      expect(onOpenDataset).toHaveBeenCalledExactlyOnceWith(
+        'https://example.test/other/first.zarr',
+        expect.anything(),
+      )
+    })
+
+    it('shows why a collection could not be read, and reads it again', async () => {
+      const { result, arrive } = renderOpen()
+
+      act(() => {
+        result.current.open(OTHER_URL)
+      })
+      await act(async () => {
+        reads.get(OTHER_URL)?.reject(new Error('HTTP 404'))
+        await reads.get(OTHER_URL)?.promise.catch(() => undefined)
+      })
+      expect(result.current.state).toEqual({
+        status: 'error',
+        url: OTHER_URL,
+        message: 'HTTP 404',
+      })
+
+      act(() => {
+        result.current.open(OTHER_URL)
+      })
+      expect(result.current.state).toEqual({ status: 'loading', url: OTHER_URL })
+      expect(loadCollection).toHaveBeenCalledTimes(2)
+      await arrive(OTHER_URL, OTHER)
+      expect(result.current.state.status).toBe('ready')
+    })
+
+    it('leaves the state as it was for an empty address', () => {
+      const { result } = renderOpen()
+
+      act(() => {
+        result.current.open('   ')
+      })
+
+      expect(result.current.state.status).toBe('idle')
+      expect(loadCollection).not.toHaveBeenCalled()
+    })
   })
 })

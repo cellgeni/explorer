@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatasetCache, retainDataset } from '../datasets/datasetCache'
-import { setDatasetManifest } from './datasetFiles'
+import {
+  clearCollectionDatasets,
+  registerCollectionDatasets,
+  setDatasetManifest,
+} from './datasetFiles'
+import { parseDatasetCollection } from '../datasets/datasetCollection'
 import { datasetReadsFile, releaseWithDatasets } from './datasetResources'
 import type { H5FileWorkerRequest, H5FileWorkerResponse } from '../workers/h5FileMessages'
 import type { H5WorkerLike } from './h5WorkerFile'
@@ -107,6 +112,29 @@ describe('dataset resources (O19)', () => {
     ).toBe(true)
     expect(datasetReadsFile(DATASET, 'https://other.test/slices/run-7.h5')).toBe(true)
     expect(datasetReadsFile(DATASET, 'https://other.test/slices/run-8.h5')).toBe(false)
+  })
+
+  it("counts the image and the labels a collection names as the dataset's", () => {
+    const entry = (fields: object) =>
+      registerCollectionDatasets(
+        parseDatasetCollection(
+          { version: 1, datasets: [{ dataset: DATASET, ...fields }] },
+          'https://example.test/o19/collection.json',
+        ),
+      )
+
+    try {
+      entry({ image: 'he.ome.tif', labels: 'masks.tif' })
+      expect(datasetReadsFile(DATASET, 'https://example.test/o19/he.ome.tif')).toBe(true)
+      expect(datasetReadsFile(DATASET, 'https://example.test/o19/masks.tif')).toBe(true)
+
+      // Labels alone have no image to count.
+      entry({ labels: 'masks.tif' })
+      expect(datasetReadsFile(DATASET, 'https://example.test/o19/he.ome.tif')).toBe(false)
+      expect(datasetReadsFile(DATASET, 'https://example.test/o19/masks.tif')).toBe(true)
+    } finally {
+      clearCollectionDatasets()
+    }
   })
 })
 

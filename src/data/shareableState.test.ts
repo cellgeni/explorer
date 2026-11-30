@@ -271,6 +271,55 @@ describe('shareableState', () => {
     ).toBeUndefined()
   })
 
+  it('round-trips each custom image layer’s z plane, empty for a layer at its default', () => {
+    const hash = formatShareableState({
+      datasetUrl: 'https://example.test/output',
+      customImageUrls: [
+        'https://example.test/images/he.ome.tif',
+        'https://example.test/images/stack.ome.zarr',
+        'https://example.test/images/if.ome.tif',
+      ],
+      customImageZPlanes: [null, 4, null],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    // The trailing default needs no entry.
+    expect(params.getAll('customImageZ')).toEqual(['', '4'])
+    expect(parseShareableState(hash).customImageZPlanes).toEqual([null, 4])
+    expect(parseShareableState(hash).customImageUrls).toHaveLength(3)
+
+    // Plane 0 is a plane, not a default.
+    expect(
+      parseShareableState(
+        formatShareableState({ customImageUrls: ['x'], customImageZPlanes: [0] }),
+      ).customImageZPlanes,
+    ).toEqual([0])
+  })
+
+  it('writes no z plane for custom image layers that are all at their defaults', () => {
+    const hash = formatShareableState({
+      customImageUrls: ['https://example.test/images/he.ome.tif'],
+      customImageZPlanes: [null],
+    })
+
+    expect(hash).not.toContain('customImageZ')
+    expect(parseShareableState(hash).customImageZPlanes).toBeUndefined()
+    expect(
+      parseShareableState('#customImageUrl=https%3A%2F%2Fexample.test%2Fa.tif')
+        .customImageZPlanes,
+    ).toBeUndefined()
+  })
+
+  it('keeps a custom image layer’s z plane at its position, and skips a malformed one', () => {
+    expect(
+      parseShareableState('#customImageZ=&customImageZ=-1&customImageZ=x&customImageZ=7')
+        .customImageZPlanes,
+    ).toEqual([null, null, null, 7])
+    expect(parseShareableState('#customImageZ=&customImageZ=1.5')).not.toHaveProperty(
+      'customImageZPlanes',
+    )
+  })
+
   it('round-trips the Visium image, library, and off-tissue choice', () => {
     const hash = formatShareableState({
       visiumImage: 'lowres',
@@ -337,6 +386,37 @@ describe('shareableState', () => {
       collectionUrl: 'https://example.test/c.json',
       collectionView: 'grid',
     })
+  })
+
+  it("round-trips the collection bar's order of its datasets", () => {
+    const hash = formatShareableState({
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+    })
+
+    expect(hash).toBe(
+      '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&collectionOrder=expression',
+    )
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+    })
+    // The order follows the view, before the preview width.
+    expect(
+      formatShareableState({
+        collectionUrl: 'https://example.test/c.json',
+        collectionView: 'grid',
+        collectionOrder: 'expression',
+        collectionPreviewSize: 320,
+      }),
+    ).toBe(
+      '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&collectionView=grid&collectionOrder=expression&collectionPreviewSize=320',
+    )
+    expect(
+      formatShareableState({ collectionUrl: 'https://example.test/c.json' }),
+    ).not.toContain('collectionOrder')
+    expect(parseShareableState('#collectionOrder=')).toEqual({})
   })
 
   it("round-trips the collection grid's preview width", () => {
@@ -617,6 +697,27 @@ describe('shareableState', () => {
     expect(parseShareableState('#hiddenSets=').hiddenAnnotationSetIds).toBeUndefined()
   })
 
+  it('writes and reads the shapes last, as the compressed value they are kept in', () => {
+    // base64url: it passes through a link without escapes.
+    const value =
+      'tZLNbsIwEIVfBeW7o2Qm_vFPFKigBQHtDvYCF6ZpTMDGQUhPXydQRaQqTeumq9H4nO_MPXOMXpOeLZk'
+    const hash = formatShareableState({
+      datasetUrl: 'https://example.test/image.ome.tif',
+      shapes: value,
+      shouldLoadMorphology: true,
+    })
+
+    expect(hash.endsWith(`&shapes=${value}`)).toBe(true)
+    expect(parseShareableState(hash).shapes).toBe(value)
+    expect(parseShareableState(hash).datasetUrl).toBe(
+      'https://example.test/image.ome.tif',
+    )
+    // No shapes, no parameter; an empty one is none.
+    expect(formatShareableState({ shapes: ' ' })).toBe('#xv=2')
+    expect(parseShareableState('#xv=2').shapes).toBeUndefined()
+    expect(parseShareableState('#shapes=').shapes).toBeUndefined()
+  })
+
   it('escapes commas and percent signs in hidden class IDs', () => {
     const ids = ['analysis:CD4+, naive:1', 'custom:100%:a b', 'roi:1:%2C']
     const hash = formatShareableState({ hiddenAnnotationIds: ids })
@@ -629,6 +730,59 @@ describe('shareableState', () => {
     expect(
       parseShareableState('#hiddenClasses=a%252Cb,100%').hiddenAnnotationIds,
     ).toEqual(['a,b', '100%'])
+  })
+
+  it('writes and reads changed class colours by class ID', () => {
+    const colors = { 'analysis:leiden:3': '#ff7f0e', 'analysis:leiden:10': '#00ff00' }
+    const hash = formatShareableState({
+      annotationGroupIds: ['analysis:leiden'],
+      annotationColors: colors,
+    })
+
+    expect(new URLSearchParams(hash.slice(1)).get('classColors')).toBe(
+      'analysis:leiden:3:ff7f0e,analysis:leiden:10:00ff00',
+    )
+    expect(parseShareableState(hash).annotationColors).toEqual(colors)
+    // None changed, no parameter: untouched links stay as they were.
+    expect(formatShareableState({ annotationColors: {} })).toBe('#xv=2')
+    expect(parseShareableState('#xv=2')).not.toHaveProperty('annotationColors')
+    expect(parseShareableState('#classColors=').annotationColors).toBeUndefined()
+  })
+
+  it('escapes commas, percent signs and colons in class IDs of class colours', () => {
+    const colors = {
+      'analysis:CD4+, naive:1': '#112233',
+      'custom:100%:a b': '#abcdef',
+      'roi:1:%2C': '#010203',
+      'obs:a:b:c:': '#ff0000',
+    }
+    const hash = formatShareableState({ annotationColors: colors })
+
+    expect(new URLSearchParams(hash.slice(1)).get('classColors')).toBe(
+      'analysis:CD4+%2C naive:1:112233,custom:100%25:a b:abcdef,roi:1:%252C:010203,obs:a:b:c::ff0000',
+    )
+    expect(parseShareableState(hash).annotationColors).toEqual(colors)
+  })
+
+  it('skips malformed class colours and reads upper-case hex as lower case', () => {
+    expect(
+      parseShareableState(
+        '#classColors=analysis:leiden:1:FF7F0E,ff0000,analysis:leiden:2:red,' +
+          ':abcdef,analysis:leiden:3:12345,analysis:leiden:4:1234567,analysis:leiden:5:#aabbcc',
+      ).annotationColors,
+    ).toEqual({ 'analysis:leiden:1': '#ff7f0e' })
+    expect(parseShareableState('#classColors=red,,:').annotationColors).toBeUndefined()
+    // Only a well-formed colour is written, so what is written reads back.
+    expect(
+      formatShareableState({
+        annotationColors: {
+          'analysis:leiden:1': '#FF7F0E',
+          'analysis:leiden:2': 'red',
+          'analysis:leiden:3': '#12345',
+          '': '#aabbcc',
+        },
+      }),
+    ).toBe('#xv=2&classColors=analysis%3Aleiden%3A1%3Aff7f0e')
   })
 
   it('keeps a gene, channel or set ID with a comma in one piece', () => {

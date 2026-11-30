@@ -247,7 +247,7 @@ export interface ZarrSchemaInput extends AnnDataSchemaOptions {
   readonly store: ConsolidatedZarrStore
   readonly zarrFormat: 2 | 3
   readonly metadata: 'consolidated' | 'walked'
-  readonly listing: FolderListingKind | null
+  readonly listing: FolderListingKind | 'zip directory' | null
   readonly url: string
   // The fetcher the store was opened with, and what it has counted.
   readonly fetcher: typeof fetch

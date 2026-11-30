@@ -114,6 +114,16 @@ export interface ElementReadOptions {
   readonly plane?: ImagePyramidPlane
 }
 
+// For the readers whose matrix() takes them (AnnData tables, and SpatialData
+// through its table).
+export interface MatrixReadOptions {
+  // Stops the read where the reader can, as when another cell is chosen.
+  readonly signal?: AbortSignal
+  // The matrix to read, a path as `expressionMatrices` lists them (an AnnData
+  // layer or raw/X); /X when left out.
+  readonly matrix?: string | undefined
+}
+
 export interface ChannelInfo {
   readonly id: string
   readonly index?: number

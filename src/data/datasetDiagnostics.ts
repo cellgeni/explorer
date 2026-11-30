@@ -1,4 +1,8 @@
-import type { AnnDataDiagnosticRow, RequestUse } from './annDataDiagnostics'
+import {
+  ANNDATA_LAYER_PROBE_MAX,
+  type AnnDataDiagnosticRow,
+  type RequestUse,
+} from './annDataDiagnostics'
 import {
   annDataObsmKeys,
   countingFetcher,
@@ -2534,8 +2538,27 @@ function zarrSchemaChecks(
   table: AnnDataTableContext,
   options: DatasetDiagnosticsOptions,
 ): Promise<readonly DatasetDiagnosticCheck[]> {
-  return annDataSchemaChecks(url, () =>
-    zarrSchemaRows({
+  return annDataSchemaChecks(url, async () => {
+    // A zipped store's directory names its layers and raw, which are walked
+    // through it: the probe by name reads the host, not inside the zip.
+    if (opened.metadata === 'walked' && opened.listing === 'zip directory') {
+      await opened.walkMore([
+        { path: 'layers' },
+        { path: 'raw', shallow: true },
+        { path: 'raw/X' },
+        { path: 'raw/var' },
+      ])
+      // Then each layer's arrays, up to as many as a listing is probed for.
+      const layers = opened.store
+        .contents()
+        .map((node) => node.path.replace(/^\/+/, ''))
+        .filter((path) => /^layers\/[^/]+$/.test(path))
+      await opened.walkMore(
+        layers.slice(0, ANNDATA_LAYER_PROBE_MAX).map((path) => ({ path })),
+      )
+    }
+
+    return zarrSchemaRows({
       url,
       store: opened.store,
       zarrFormat: opened.zarrFormat,
@@ -2546,8 +2569,8 @@ function zarrSchemaChecks(
       open,
       coordinateKey: table.coordinateKey,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
-    }),
-  )
+    })
+  })
 }
 
 // A file the dataset manifest declares absent passes without a request: the

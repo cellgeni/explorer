@@ -340,11 +340,10 @@ interface MerscopeImageDataset {
   ): Promise<ImageSource>
 }
 
-// What a dataset opens with: a shared link's state, plus the class colours a
-// collection dataset keeps from the one before.
-export type DatasetOpeningState = ShareableState & {
-  readonly annotationColors?: Readonly<Record<string, string>>
-}
+// What a dataset opens with: a shared link's state. Its annotationColors are
+// the colours a link changed, or, for a collection dataset, every class
+// colour kept from the one before.
+export type DatasetOpeningState = ShareableState
 
 // A change of the dataset on screen's view (Visium library or off-tissue
 // spots; SpatialData table, coordinate system or image; Atera or MERSCOPE
@@ -389,8 +388,8 @@ interface UseDatasetLifecycleCallbacks {
   readonly onBeforeDatasetLoad?: (datasetUrl: string) => void
   // The dataset address turned out to be a dataset collection, read at
   // `collectionUrl`. Without this the load fails, saying to open it with
-  // collection=; with it the load reports nothing and stays shown as loading,
-  // for the page to open the collection instead.
+  // collection=; with it the load is dropped as Cancel drops it, reporting
+  // nothing, for the page to open the collection instead.
   readonly onDatasetIsCollection?: (collectionUrl: string, datasetUrl: string) => void
   readonly queueAutoContrast: QueueAutoContrast
   readonly recordTelemetry: (event: TelemetryEvent) => void
@@ -1557,9 +1556,9 @@ export function useDatasetLifecycle({
           })
         }
 
-        // An image a collection or the dataset's H5AD manifest pairs with
-        // this dataset. Only AnnData tables without an image of their own
-        // take one.
+        // An image, or labels alone, that a collection or the dataset's H5AD
+        // manifest pairs with this dataset. Only AnnData tables without an
+        // image of their own take one.
         const attachedImage = datasetImageFor(detection.baseUrl)
         const attachedImageSource =
           collectionImageFor(detection.baseUrl) === undefined
@@ -1568,10 +1567,15 @@ export function useDatasetLifecycle({
         const notifyAttachedImageUnused = (reason: string) => {
           if (attachedImage === undefined) return
 
+          // Labels alone are named in the field "labels", and the image
+          // otherwise.
+          const field = attachedImage.url === undefined ? 'labels' : 'image'
+          const fileUrl = attachedImage.url ?? attachedImage.labels?.url ?? ''
+
           notifyFallbackWhenCommitted({
             source: 'Morphology image',
-            message: `The ${attachedImageSource} pairs ${shortDatasetLabel(attachedImage.url)} with this dataset, but ${reason}, so it is not shown.`,
-            action: `Remove "image" from the ${attachedImageSource === 'collection' ? 'collection entry' : 'dataset manifest'}, or name the AnnData table instead.`,
+            message: `The ${attachedImageSource} pairs ${shortDatasetLabel(fileUrl)} with this dataset, but ${reason}, so it is not shown.`,
+            action: `Remove "${field}" from the ${attachedImageSource === 'collection' ? 'collection entry' : 'dataset manifest'}, or name the AnnData table instead.`,
             coalesceKey: `attached-image-unused:${requestedUrl}`,
           })
         }
@@ -1856,7 +1860,7 @@ export function useDatasetLifecycle({
                 : (restoreState.showCellBoundaries ?? true),
             )
             setShowNucleusBoundaries(false)
-            if (attachedImage === undefined || !loadImage) {
+            if (attachedImage?.url === undefined || !loadImage) {
               setMorphologyState(IDLE_MORPHOLOGY_LOAD_STATE)
             }
             setGenePanelState(genePanelLoadStarted(requestedUrl))
@@ -1896,6 +1900,17 @@ export function useDatasetLifecycle({
             attachedImage === undefined ||
             !loadImage
           ) {
+            return
+          }
+
+          // Labels alone have no image to load.
+          if (attachedImage.url === undefined) {
+            if (attachedImage.labels !== undefined) {
+              appendDebugEvent(
+                `Cell boundaries from the ${attachedImageSource}: ${shortDatasetLabel(attachedImage.labels.url)}, without an image`,
+              )
+            }
+
             return
           }
 
@@ -2604,7 +2619,9 @@ export function useDatasetLifecycle({
           error instanceof DatasetIsCollectionError &&
           onDatasetIsCollection !== undefined
         ) {
-          load.controller.abort()
+          // Dropped as Cancel drops it: nothing stays loading, and a dataset
+          // on screen stays until the collection's first one replaces it.
+          dropLoadAsCollection(load)
           appendDebugEvent(
             `${shortDatasetLabel(requestedUrl)} is a dataset collection; opening it as one`,
           )
@@ -2682,14 +2699,37 @@ export function useDatasetLifecycle({
     load.viewChange?.restoreControl()
   }
 
+  // Drops a load that has not replaced the dataset on screen, which stays.
+  function dropPendingDatasetLoad(pending: PendingDatasetLoad) {
+    pending.controller.abort()
+    pendingLoadRef.current = null
+    dropPendingLoad(pending)
+    setPendingDatasetLoadState(IDLE_DATASET_LOAD_STATE)
+  }
+
+  // Drops a load that replaced the dataset on screen, and is still loading.
+  function dropCommittedDatasetLoad(latest: PendingDatasetLoad) {
+    // A committed load's controller is the dataset's (datasetAbortRef).
+    latest.controller.abort()
+    abortActiveRequest(datasetAbortRef)
+    clearUnreadyDataset(IDLE_DATASET_LOAD_STATE)
+    setDatasetAbout?.(null)
+    setDatasetManifestDefaults?.({})
+  }
+
+  function dropLoadAsCollection(load: PendingDatasetLoad) {
+    if (load.datasetRequestId === null) {
+      dropPendingDatasetLoad(load)
+    } else {
+      dropCommittedDatasetLoad(load)
+    }
+  }
+
   function cancelDatasetLoad() {
     const pending = pendingLoadRef.current
 
     if (pending !== null) {
-      pending.controller.abort()
-      pendingLoadRef.current = null
-      dropPendingLoad(pending)
-      setPendingDatasetLoadState(IDLE_DATASET_LOAD_STATE)
+      dropPendingDatasetLoad(pending)
       appendDebugEvent(
         `Cancelled loading ${shortDatasetLabel(pending.url)}; the open dataset stays`,
       )
@@ -2702,12 +2742,7 @@ export function useDatasetLifecycle({
       return
     }
 
-    // A committed load's controller is the dataset's (datasetAbortRef).
-    latest.controller.abort()
-    abortActiveRequest(datasetAbortRef)
-    clearUnreadyDataset(IDLE_DATASET_LOAD_STATE)
-    setDatasetAbout?.(null)
-    setDatasetManifestDefaults?.({})
+    dropCommittedDatasetLoad(latest)
     appendDebugEvent(`Cancelled loading ${shortDatasetLabel(latest.url)}`)
   }
 
@@ -2732,18 +2767,25 @@ export function useDatasetLifecycle({
     startDatasetLoadRef.current = startDatasetLoad
   })
 
+  // The link's dataset loads once. A collection opened in place holds the
+  // load again while it is read, and letting go must not start it a second
+  // time.
+  const initialDatasetLoadStartedRef = useRef(false)
+
   useEffect(() => {
     const initialDatasetUrl = initialShareableState.datasetUrl?.trim()
 
     if (
       initialDatasetUrl === undefined ||
       initialDatasetUrl === '' ||
-      initialDatasetLoadHeld
+      initialDatasetLoadHeld ||
+      initialDatasetLoadStartedRef.current
     ) {
       return
     }
 
     const timeout = window.setTimeout(() => {
+      initialDatasetLoadStartedRef.current = true
       void startDatasetLoadRef.current?.(
         initialDatasetUrl,
         initialShouldLoadMorphologyRef.current,

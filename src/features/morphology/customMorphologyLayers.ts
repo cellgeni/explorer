@@ -1,4 +1,8 @@
-import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
+import {
+  defaultMorphologyImageZPlane,
+  type MorphologyImage,
+  type MorphologyImageChannel,
+} from '../../data/morphologyImage'
 import type { ShareableState } from '../../data/shareableState'
 
 const RGB_CHANNELS = [
@@ -42,6 +46,8 @@ export function customMorphologyLayerLoadFailed<ErrorType>(
 export interface CustomImageToOpen {
   readonly url: string
   readonly opacity?: number
+  // The z plane a link names; the image's own default when left out.
+  readonly zPlane?: number
 }
 
 // The custom image layers a load opens once its dataset is ready, set when
@@ -54,7 +60,8 @@ export interface CustomImagesToOpen {
 // A link's custom image layers for its dataset, else the manifest's
 // (`defaults.customImages`). A link that lists layers replaces the
 // manifest's, opacities too; one that lists none, because they are the
-// manifest's, may still set their opacities.
+// manifest's, may still set their opacities and z planes. The manifest names
+// no plane, so its layers open at their images' defaults.
 export function customImagesToOpen(
   manifestDefaults: ShareableState,
   shared: ShareableState | null,
@@ -67,9 +74,17 @@ export function customImagesToOpen(
     (linkLists ? undefined : manifestDefaults.customImageOpacities) ??
     []
 
+  const zPlanes = shared?.customImageZPlanes ?? []
+
   return urls.map((url, index) => {
     const opacity = opacities[index]
-    return opacity === undefined ? { url } : { url, opacity }
+    const zPlane = zPlanes[index] ?? undefined
+
+    return {
+      url,
+      ...(opacity === undefined ? {} : { opacity }),
+      ...(zPlane === undefined ? {} : { zPlane }),
+    }
   })
 }
 
@@ -85,6 +100,30 @@ export function createCustomMorphologyLayer(
     image,
     channels: prefixedCustomLayerChannels(id, label, image),
   }
+}
+
+// The layer's image at another plane. The channels keep their IDs, so their
+// colours and windows carry over.
+export function customMorphologyLayerAtPlane(
+  layer: CustomMorphologyLayer,
+  image: MorphologyImage,
+): CustomMorphologyLayer {
+  return createCustomMorphologyLayer(layer.id, image)
+}
+
+// The layer's z plane as a link records it: null for a layer without a
+// z-stack, or at the plane its image opens on.
+export function customMorphologyLayerLinkZPlane(
+  layer: CustomMorphologyLayer,
+): number | null {
+  const { zStack } = layer.image
+  const opened = layer.image.loader.zStack
+
+  if (zStack === undefined || opened === undefined) {
+    return null
+  }
+
+  return zStack.zPlane === defaultMorphologyImageZPlane(opened) ? null : zStack.zPlane
 }
 
 export function customMorphologyLayerChannels(

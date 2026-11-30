@@ -35,8 +35,8 @@ names a dataset (`?dataset=…`) opens it straight away. Supported sources are:
   image URL opens plane N, as `#c=N` opens channel N.
 - A [dataset manifest](./dataset-manifest.md) URL ending in `.json`.
 - A [dataset collection](./dataset-collections.md) of any of these. Given
-  in the form, or as `dataset=`, it reloads the viewer as
-  `?collection=<url>` (see [Collections](#collections)).
+  in the form, or as `dataset=`, it opens as a collection in place, and the
+  address becomes `collection=<url>` (see [Collections](#collections)).
 
 ### Choosing A Reader
 
@@ -94,7 +94,15 @@ labels, plates and wells, bioformats2raw series, and SpatialData's element
 groups. Groups whose children could not all be found are marked `not listed`.
 Zip directories and folder listings also show files that are not Zarr, such
 as a SpatialData element's Parquet files, and a zip gives the stored size of
-each array's chunks. The walk stops after 5,000 nodes.
+each array's chunks. The walk stops after 5,000 nodes. A store with
+consolidated metadata over HTTP shows Zarr nodes only until you select or open
+a group: if the host lists folders, that folder's other files then appear, with
+their sizes where the host gives them. Nothing else is listed, and a host that
+lists no folders is asked once.
+
+A zip that holds no Zarr store, such as a Xenium or Atera run folder zipped
+whole (`<run>_outs.zip`), is listed too, as a plain folder of its files, so
+you can see what it holds and open its HDF5 files (see below).
 
 ### Browsing A Parquet File
 
@@ -125,17 +133,27 @@ does not list, have `Browse File` in their details. The file opens in the
 drawer in place of the store, and `Back to Store` returns to the tree as it
 was. A file that the zip compresses must be downloaded whole to read its
 footer, and its details say so. SpatialData points are a folder of Parquet
-parts; browse one part from a listed folder.
+parts (`points/<name>/points.parquet/part.0.parquet`, …): once the tree lists
+them, `Browse File` on the folder or the points element opens all the parts as
+one table, with the rows, row groups and statistics of every part (the first
+256 for a larger folder), a note if a part's columns differ from the first
+part's, and `Rows` that read only the part a page is in. A part can still be
+browsed alone from its own row.
 
-`Rows`, beside `Columns` under the summary, shows the file's first 20 rows
-from its first row group that holds rows, with each column's type under its
-name. Nulls show as `null`, WKB geometry as its type and size (`Polygon, 25
-points`, `Point (4131, 4636)`), other binary as its length and first bytes,
-and lists and structs as JSON. Only the first pages of each column are read:
-20 rows of a 14 MB shapes file written by pyarrow take about 1.3 MB. Writers
-that store each column chunk as one page, as fastparquet does, make that the
-whole row group, so when the row group is over 8 MB the view says how much it
-may read and waits for `Read Rows`.
+`Rows`, beside `Columns` under the summary, shows the file's rows 20 at a time,
+with each column's type under its name. It starts with the first 20 rows (or
+the rest of the first row group, if that holds fewer), and `Previous Rows`,
+`Next Rows` and `Go to row` move on; a page never crosses from one row group
+into the next. Nulls show as `null`, WKB geometry as its type and size
+(`Polygon, 25 points`, `Point (4131, 4636)`), other binary as its length and
+first bytes, and lists and structs as JSON. Only the pages of each column up to
+the page shown are read: 20 rows of a 14 MB shapes file written by pyarrow take
+about 1.3 MB. Writers that store each column chunk as one page, as fastparquet
+does, make that the whole row group, so when the row group is over 8 MB the
+view says how much it may read and waits for `Read Rows`, and does the same
+for a page in another row group that large. The columns of such a file are
+kept once decoded, up to 64 MiB for the tab, so the pages that follow in the
+same row group read nothing and the note says "read 0 B".
 
 ### Browsing An HDF5 File
 
@@ -167,6 +185,26 @@ file.
 The walk lists the groups near the root first, stops after 5,000 objects and
 marks the groups it did not finish as `not listed`. A soft link to a group it
 is in is listed, not followed.
+
+An HDF5 file does not have to be at the address in the field:
+
+- **In a store's tree.** An HDF5 file in a listed folder, or in a zip, has
+  `Browse File` in its details, as a Parquet file does. The file opens in the
+  drawer in place of the store, and `Back to Store` returns to the tree as it
+  was.
+- **In a zipped run.** Enter the zip's address, choose `Browse Store`, and
+  select the file, such as `cell_feature_matrix.h5` in a Xenium run's
+  `outs.zip`. A file the zip stores uncompressed is read in place by range,
+  just as at its own address: only the parts read are fetched from the zip, so
+  a 433 MB matrix takes a few MB. A file the zip has deflated can only be
+  inflated from its start, so it is downloaded whole, which the details say.
+  That is done up to 300 MiB; over that, `Browse File` is turned off and the
+  details say to zip the folder without compression (`zip -0 -r`) or host the
+  file unzipped, so a large compressed file is never downloaded whole.
+- **On this computer.** `Browse Local File`, beside `Load Dataset`, picks an
+  HDF5 file from disk. It is read in place in parts, so a large file is not
+  copied into memory to look at its structure, and nothing is uploaded; the
+  drawer says so.
 
 Loading another dataset keeps the current one open until the new one is
 ready. If the new one cannot be opened, for example because the address is
@@ -217,8 +255,8 @@ The start screen's examples are public datasets listed in the repository's
 screen opens. Each card names the dataset, its platform and where the data
 comes from. Clicking a card opens the example in place; Ctrl-click or
 Cmd-click opens it in a new tab. A card for a [collection](#collections)
-says how many datasets it lists, and reloads the viewer with the collection
-and its first dataset. If GitHub cannot be reached, the start
+says how many datasets it lists, and opens the collection and its first
+dataset in place, the same way. If GitHub cannot be reached, the start
 screen says so, offers `Retry`, and still offers the Xenium demo dataset.
 
 The last eight datasets you opened are listed under Recent, in this browser
@@ -232,8 +270,9 @@ opened, the start screen comes back with the reason above the form.
 A [dataset collection](./dataset-collections.md) lists datasets to browse
 together, such as the sections of one study. Open one with
 `?collection=<url>` in the address; a collection's URL in the dataset form
-or as `dataset=`, or a folder whose `explorer.json` is a collection, reloads
-the viewer that way. The viewer opens its first dataset and lists the others
+or as `dataset=`, or a folder whose `explorer.json` is a collection, opens it
+in place, in place of any collection open. The viewer opens its first dataset
+and lists the others
 in a bar under the canvas, grouped by time point, donor or whatever the
 collection groups them by. Each has a preview of its cells
 coloured by the selected genes, each up to its own 99th percentile, so you
@@ -256,7 +295,11 @@ connection, turn off `Read every preview` (the arrow next to "Collection")
 to read only those you scroll to. Choosing one opens it in place and
 keeps the selected genes, the annotation set with its hidden classes and
 colours, and the cell colouring, so you can step through sections with the
-same gene or cell type. `Share` copies a link with the collection and
+same gene or cell type. While cells are coloured by genes, `Order by mean
+expression` (bars of falling length, next to `Previews`) lists each group's
+datasets by their mean expression of the selected genes per cell, highest
+first, over every cell of the section; a dataset not read yet comes last and
+moves into place once it is. `Share` copies a link with the collection and
 the open dataset. Close the bar with its ×, or by opening a dataset that is
 not in the collection.
 

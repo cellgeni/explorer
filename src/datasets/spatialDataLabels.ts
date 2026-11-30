@@ -13,6 +13,7 @@ import {
   type Affine2D,
 } from './spatialDataTransforms'
 import type { ImagePyramidPlane } from '../data/imagePyramid'
+import { micrometersPerLengthUnit } from '../data/lengthUnits'
 import { sharedZarrDecodePool, type ZarrDecodePool } from '../workers/zarrDecodePool'
 import {
   ZarrChunkUnavailableError,
@@ -47,6 +48,13 @@ export interface LabelLevelGeometry {
   readonly scaleX: number
   readonly scaleY: number
 }
+
+// The size of a label image's level-0 pixels in micrometres, as the file
+// records it, or why it records none. A mask placed without an image has only
+// this to go by, so no stand-in size is made up for a file that has none.
+export type LabelPixelSize =
+  | { readonly recorded: true; readonly x: number; readonly y: number }
+  | { readonly recorded: false; readonly reason: string }
 
 export interface SpatialDataLabelLevel extends LabelLevelGeometry {
   readonly array: zarr.Array<zarr.DataType, zarr.Readable>
@@ -305,6 +313,8 @@ export class LabelOutlineReader<Level extends LabelLevelGeometry> {
   private readonly planeNoticeFor: (plane: ImagePyramidPlane) => string | undefined
   // The labels follow the image's z plane or time point (plan 28-D9).
   readonly followsPlanes: boolean
+  // What the file records of its pixel size, for readers that look.
+  readonly pixelSize: LabelPixelSize | undefined
   private cachedBytes = 0
 
   constructor(
@@ -318,6 +328,7 @@ export class LabelOutlineReader<Level extends LabelLevelGeometry> {
       readonly planeKey?: (level: Level, plane: ImagePyramidPlane) => string
       readonly followsPlanes?: boolean
       readonly planeNotice?: (plane: ImagePyramidPlane) => string | undefined
+      readonly pixelSize?: LabelPixelSize
     } = {},
   ) {
     if (levels.length === 0) {
@@ -332,6 +343,7 @@ export class LabelOutlineReader<Level extends LabelLevelGeometry> {
     this.planeKeyFor = options.planeKey ?? (() => '')
     this.planeNoticeFor = options.planeNotice ?? (() => undefined)
     this.followsPlanes = options.followsPlanes ?? false
+    this.pixelSize = options.pixelSize
   }
 
   // Says when the labels have fewer planes than `plane` asks for, so the
@@ -712,6 +724,7 @@ export class SpatialDataLabelsReader extends LabelOutlineReader<SpatialDataLabel
     options: {
       readonly maxTraceCacheBytes?: number
       readonly tracer?: SpatialDataLabelTracer
+      readonly pixelSize?: LabelPixelSize
     } = {},
   ) {
     const tracer = options.tracer ?? defaultLabelTracer()
@@ -752,6 +765,7 @@ export class SpatialDataLabelsReader extends LabelOutlineReader<SpatialDataLabel
         followsPlanes: base?.zAxis !== undefined || base?.tAxis !== undefined,
         planeNotice: (plane) =>
           base === undefined ? undefined : labelPlaneNotice(base, plane),
+        ...(options.pixelSize === undefined ? {} : { pixelSize: options.pixelSize }),
       },
     )
   }
@@ -763,7 +777,10 @@ export class SpatialDataLabelsReader extends LabelOutlineReader<SpatialDataLabel
     elementPath: string,
     attrs: Readonly<Record<string, unknown>>,
     toTarget: Affine2D,
-    options: { readonly tracer?: SpatialDataLabelTracer } = {},
+    options: {
+      readonly tracer?: SpatialDataLabelTracer
+      readonly pixelSize?: LabelPixelSize
+    } = {},
   ): Promise<SpatialDataLabelsReader> {
     const multiscale = firstMultiscale(attrs)
     const axes = axisNames(multiscale?.axes)
@@ -878,7 +895,95 @@ export async function openOmeZarrLabels(
     group.path,
     group.attrs,
     IDENTITY_AFFINE,
-    options.tracer === undefined ? {} : { tracer: options.tracer },
+    {
+      pixelSize: omeZarrLabelPixelSize(group.attrs),
+      ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
+    },
+  )
+}
+
+// The pixel size an OME-Zarr label image records: its x and y axes' length
+// unit times the scale of its first level. Units are needed, since a scale
+// alone says nothing of length (bioformats2raw writes a scale of 1 where it
+// has no pixel size), and a transformation other than a scale means the pixel
+// grid is not simply the size of its pixels, so nothing is read from one.
+export function omeZarrLabelPixelSize(
+  attrs: Readonly<Record<string, unknown>>,
+): LabelPixelSize {
+  const multiscale = firstMultiscale(attrs)
+  const axes = Array.isArray(multiscale?.axes) ? multiscale.axes : []
+  const names = axisNames(axes)
+  const spatial = (['x', 'y'] as const).map((name) => ({
+    name,
+    index: names.indexOf(name),
+  }))
+  const unrecorded = (reason: string): LabelPixelSize => ({ recorded: false, reason })
+  const multipliers: number[] = []
+
+  for (const { name, index } of spatial) {
+    const unit = recordOrNull(axes[index])?.unit
+    const multiplier =
+      typeof unit === 'string' ? micrometersPerLengthUnit(unit) : undefined
+
+    if (multiplier === undefined) {
+      return unrecorded(
+        typeof unit === 'string'
+          ? `its ${name} axis has the unit "${unit}", which is not a known length`
+          : `its ${name} axis declares no unit`,
+      )
+    }
+
+    multipliers.push(multiplier)
+  }
+
+  const first = Array.isArray(multiscale?.datasets) ? multiscale.datasets[0] : undefined
+  const transformations = [
+    multiscale?.coordinateTransformations,
+    recordOrNull(first)?.coordinateTransformations,
+  ]
+    .filter(Array.isArray)
+    .flat() as unknown[]
+  const scale = [1, 1]
+  let scaled = false
+
+  for (const transformation of transformations) {
+    const record = recordOrNull(transformation)
+    const type = record?.type
+
+    if (type === 'scale') {
+      const factors = spatial.map(({ index }) =>
+        Array.isArray(record?.scale) ? record.scale[index] : undefined,
+      )
+
+      if (!factors.every((factor) => typeof factor === 'number' && factor > 0)) {
+        return unrecorded('its scale is not a positive number for x and y')
+      }
+
+      factors.forEach((factor, axis) => {
+        scale[axis] = (scale[axis] ?? 1) * (factor as number)
+      })
+      scaled = true
+    } else if (type !== 'identity' && !isZeroTranslation(record)) {
+      return unrecorded(
+        `it has a coordinate transformation of type "${typeof type === 'string' ? type : 'unnamed'}", which is not applied`,
+      )
+    }
+  }
+
+  return scaled
+    ? {
+        recorded: true,
+        x: (scale[0] ?? 1) * (multipliers[0] ?? 1),
+        y: (scale[1] ?? 1) * (multipliers[1] ?? 1),
+      }
+    : unrecorded('it lists no scale for its pixels')
+}
+
+function isZeroTranslation(record: Record<string, unknown> | null): boolean {
+  return (
+    record?.type === 'translation' &&
+    Array.isArray(record.translation) &&
+    record.translation.every((offset) => offset === 0)
   )
 }
 

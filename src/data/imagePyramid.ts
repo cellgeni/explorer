@@ -20,9 +20,10 @@ export interface ImagePyramidChannelContrast {
   readonly max: number
 }
 
-// Where one plane of a z-stack is stored: in a TIFF image, or on an OME-Zarr
-// image's z axis.
-export type ImagePyramidPlaneRef = ImagePyramidTiffPlaneRef | ImagePyramidZarrPlaneRef
+// Where one plane of a z-stack is stored: in a TIFF image, on an OME-Zarr
+// image's z axis, or among an NDPI's focal planes.
+export type ImagePyramidPlaneRef =
+  ImagePyramidTiffPlaneRef | ImagePyramidZarrPlaneRef | ImagePyramidFocalPlaneRef
 
 // An IFD of the TIFF image file, or of `fileName` beside it.
 export interface ImagePyramidTiffPlaneRef {
@@ -34,6 +35,13 @@ export interface ImagePyramidTiffPlaneRef {
 // with a `z` hash parameter.
 export interface ImagePyramidZarrPlaneRef {
   readonly zIndex: number
+}
+
+// A focal plane of an NDPI slide, by its place among the planes (lowest Z
+// offset first), which the channel's URL selects with a `z` hash parameter.
+// Each plane has pyramid levels of its own, so it is not one IFD.
+export interface ImagePyramidFocalPlaneRef {
+  readonly focalPlane: number
 }
 
 export interface ImagePyramidChannelInfo {
@@ -65,6 +73,10 @@ export const DEFAULT_CHANNEL_COLORS: readonly (readonly [number, number, number]
 export interface ImagePyramidZStack {
   readonly sizeZ: number
   readonly micrometersPerPlane?: number
+  // Each plane's Z offset as the file records it, in µm, for planes that are
+  // not evenly spaced from the first (NDPI focal planes, from the slide's
+  // centre plane). Replaces `micrometersPerPlane` in the control's label.
+  readonly planeOffsetsMicrometers?: readonly number[]
   // The plane the loader itself reads, which the z-stack opens on unless
   // another is asked for. Unset, it opens on the middle plane.
   readonly defaultZPlane?: number
@@ -321,6 +333,25 @@ export interface ImagePyramidLoader {
   // Pictures stored beside the image, such as a slide scanner's label and
   // macro (the whole glass slide), read when asked for.
   associatedImages?(signal?: AbortSignal): Promise<readonly ImagePyramidAssociatedImage[]>
+  // The images of this file that can be shown in place of this one, such as an
+  // NDPI slide and its macro image.
+  readonly imageChoices?: ImagePyramidImageChoices
+}
+
+// The images one slide file holds that are shown one at a time: an NDPI's
+// slide and its macro image, which differ in size and scale. Each opens on its
+// own at its `url`, as a dataset, rather than as a plane of this one.
+export interface ImagePyramidImageChoices {
+  readonly choices: readonly ImagePyramidImageChoice[]
+  // The index in `choices` of the image the loader reads.
+  readonly selected: number
+}
+
+export interface ImagePyramidImageChoice {
+  readonly label: string
+  readonly url: string
+  // What the image shows, for the control's tooltip.
+  readonly title: string
 }
 
 // The image's bounds in the dataset: its level 0 frame from the first tile's

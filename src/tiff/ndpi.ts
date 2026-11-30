@@ -13,6 +13,7 @@
 // afresh. Tiles are cut from the decoded blocks.
 import type { TiffStripBandDecodeOptions } from '../codecs/tiffStrips'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
+import type { TiffChannelInfo } from './omeMetadata'
 import type { StripTileWindow } from './strips'
 
 // Private NDPI tags.
@@ -20,7 +21,9 @@ export const NDPI_FORMAT_FLAG_TAG = 65420
 // The level's objective magnification; -1 marks the macro image and -2 the
 // map of scanned areas.
 export const NDPI_MAGNIFICATION_TAG = 65421
-// The focal plane, in nanometres from the slide's focus.
+export const NDPI_MACRO_MAGNIFICATION = -1
+// The focal plane: the Z offset from the slide's centre plane, in nanometres
+// (as Bio-Formats reads it; OpenSlide marks the unit uncertain).
 export const NDPI_Z_OFFSET_TAG = 65424
 export const NDPI_MCU_STARTS_TAG = 65426
 // Written by files over 4 GB, whose offsets need more than 32 bits.
@@ -156,31 +159,67 @@ export function isNdpiUrl(url: string): boolean {
   return /\.ndpi(?:\/content)?(?:$|[?#])/i.test(url)
 }
 
-// The IFDs of the pyramid, full resolution first: the levels of the focal
-// plane nearest the focus, each smaller than the one before. The macro image
-// and the map are left out.
-export function ndpiLayout(summaries: readonly NdpiIfdSummary[]): readonly number[] {
-  const images = summaries.filter(
-    (summary) => summary.magnification === undefined || summary.magnification > 0,
-  )
-  const nearest = images.reduce<NdpiIfdSummary | undefined>(
-    (best, summary) =>
-      best === undefined || Math.abs(summary.zOffset ?? 0) < Math.abs(best.zOffset ?? 0)
-        ? summary
-        : best,
-    undefined,
-  )
+// A focal plane of the slide as a channel locates it: by its place among the
+// planes, lowest Z offset first, since it has pyramid levels of its own
+// rather than one IFD.
+export interface NdpiFocalPlaneRef {
+  readonly focalPlane: number
+}
 
-  if (nearest === undefined) {
-    return []
+// The slide's one channel, with its focal planes when it has several.
+export type NdpiChannelInfo = Omit<TiffChannelInfo, 'zPlanes'> & {
+  readonly zPlanes?: readonly NdpiFocalPlaneRef[]
+}
+
+// One focal plane of the slide: the IFDs of its pyramid levels, full
+// resolution first.
+export interface NdpiPlane {
+  // Where the plane lies, from the Z offset tag (65424): nanometres from the
+  // slide's centre plane, which is 0, as an image with no tag is taken to be
+  // (OpenSlide's focal plane 0).
+  readonly zOffset: number
+  readonly levels: readonly number[]
+}
+
+// The slide's focal planes, lowest Z offset first, each with the pyramid
+// levels that share its offset: the images that shrink from the one before,
+// in IFD order among those of equal size. The macro image and the map are
+// left out. Planes are told apart by their offsets alone, whatever order
+// their IFDs come in.
+export function ndpiPlanes(summaries: readonly NdpiIfdSummary[]): readonly NdpiPlane[] {
+  const byOffset = new Map<number, NdpiIfdSummary[]>()
+
+  for (const summary of summaries) {
+    if (summary.magnification !== undefined && summary.magnification <= 0) {
+      continue
+    }
+
+    const zOffset = summary.zOffset ?? 0
+    byOffset.set(zOffset, [...(byOffset.get(zOffset) ?? []), summary])
   }
 
-  const plane = images
-    .filter((summary) => (summary.zOffset ?? 0) === (nearest.zOffset ?? 0))
-    .sort((left, right) => right.width - left.width || left.index - right.index)
+  return [...byOffset]
+    .sort(([left], [right]) => left - right)
+    .map(([zOffset, images]) => ({ zOffset, levels: shrinkingLevels(images) }))
+}
+
+// The plane shown at open: the one at the slide's centre (offset 0), else the
+// first.
+export function ndpiDefaultPlane(planes: readonly NdpiPlane[]): number {
+  return Math.max(
+    0,
+    planes.findIndex((plane) => plane.zOffset === 0),
+  )
+}
+
+// The IFDs that make a pyramid, largest first: each smaller than the one
+// before in both directions.
+function shrinkingLevels(images: readonly NdpiIfdSummary[]): readonly number[] {
   const levels: NdpiIfdSummary[] = []
 
-  for (const summary of plane) {
+  for (const summary of [...images].sort(
+    (left, right) => right.width - left.width || left.index - right.index,
+  )) {
     const previous = levels.at(-1)
 
     if (

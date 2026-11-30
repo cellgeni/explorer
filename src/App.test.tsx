@@ -30,10 +30,13 @@ import type { SpatialElement } from './datasets/spatialDataset'
 import type { MorphologyImage } from './data/morphologyImage'
 import type { TiffPyramidLoader } from './tiff/loader'
 import { DatasetIsCollectionError } from './datasets/datasetManifest'
-import type {
-  CollectionPageOpener,
-  SpatialDatasetDetector,
-} from './features/app-shell/appDependencies'
+import {
+  decodeShapesLink,
+  encodeShapesLink,
+} from './features/annotations/geometricAnnotationLink'
+import { geometricAnnotationFromRoiSelection } from './features/annotations/geometricAnnotationModel'
+import type { SpatialDatasetDetector } from './features/app-shell/appDependencies'
+import { parseDatasetCollection } from './datasets/datasetCollection'
 import {
   appTestDependencies,
   appViewportRectFixture,
@@ -611,6 +614,171 @@ describe('App', () => {
       revokeObjectUrlSpy.mockRestore()
       downloadClickSpy.mockRestore()
     }
+  })
+
+  describe('shapes in the link', () => {
+    const imageUrl = 'https://example.test/images/sample.ome.tif'
+    const shapesInHash = () =>
+      new URLSearchParams(window.location.hash.slice(1)).get('shapes')
+    const box = (id: string, label: string, minX: number, maxX: number) => ({
+      ...geometricAnnotationFromRoiSelection({
+        id,
+        label,
+        color: '#abcdef',
+        selection: {
+          kind: 'box',
+          bbox: {
+            minX: micrometers(minX),
+            minY: micrometers(5),
+            maxX: micrometers(maxX),
+            maxY: micrometers(15),
+          },
+        },
+      }),
+      objectId: `00000000-0000-4000-8000-0000000000${label.length}${id.length}`,
+    })
+
+    async function openLinkWithShapes(value: string) {
+      window.history.replaceState(
+        null,
+        '',
+        `/#xv=2&dataset=${encodeURIComponent(imageUrl)}&shapes=${value}`,
+      )
+      render(<TestApp {...imageOnlyAppProps(imageUrl)} />)
+      await screen.findByTitle('Show Segmentation')
+      openControls('shapes')
+    }
+
+    it('opens the link’s shapes with the image, keeps the link as it was, and writes a drawn one', async () => {
+      const viewport = installAppViewportFixture()
+      const hidden = { ...box('a', 'Tumour edge', 10, 30), visible: false }
+      const value = await encodeShapesLink([hidden, box('b', 'Stroma', 40, 60)])
+      if (value.status !== 'ready') throw new Error('Expected shapes for the link.')
+
+      try {
+        await openLinkWithShapes(value.value)
+
+        // They come back with their name, colour and visibility.
+        expect(await screen.findByText('Tumour edge')).toBeInTheDocument()
+        expect(screen.getByText('Stroma')).toBeInTheDocument()
+        expect(screen.getByLabelText('Tumour edge visible')).not.toBeChecked()
+        expect(screen.getByLabelText('Stroma visible')).toBeChecked()
+        expect(screen.getByLabelText('Stroma color')).toHaveValue('#abcdef')
+        // Only the visible one is drawn.
+        expect(screen.getByTestId('deck-layer-geometric-annotations')).toHaveAttribute(
+          'data-count',
+          '1',
+        )
+        // The address keeps the link's shapes the same while they are opened.
+        await waitFor(() => {
+          expect(window.location.hash).toContain('cellBounds=')
+        })
+        expect(shapesInHash()).toBe(value.value)
+
+        // A drawn shape joins them in the link, after its own debounce.
+        fireEvent.click(screen.getByRole('button', { name: 'Box selection' }))
+        const roiLayer = document.querySelector('.roi-draw-layer')
+        if (!(roiLayer instanceof HTMLElement)) {
+          throw new Error('Expected ROI draw layer.')
+        }
+        fireEvent.pointerDown(roiLayer, { clientX: 100, clientY: 100, pointerId: 1 })
+        fireEvent.pointerMove(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
+        fireEvent.pointerUp(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
+
+        expect(await screen.findByText('ROI 1')).toBeInTheDocument()
+        await waitFor(() => {
+          expect(shapesInHash()).not.toBe(value.value)
+        })
+        const { shapes, message } = await decodeShapesLink(shapesInHash() ?? '')
+        expect(message).toBeNull()
+        expect(shapes.map((shape) => shape.label).sort()).toEqual([
+          'ROI 1',
+          'Stroma',
+          'Tumour edge',
+        ])
+        expect(shapes.find((shape) => shape.label === 'Tumour edge')?.visible).toBe(false)
+
+        // Removing every shape takes the parameter out.
+        fireEvent.click(screen.getByRole('button', { name: 'Clear GeoJSON' }))
+        await waitFor(() => {
+          expect(shapesInHash()).toBeNull()
+        })
+      } finally {
+        viewport.restore()
+      }
+    })
+
+    it('says so, and opens without shapes, when the link’s value is not shapes', async () => {
+      const viewport = installAppViewportFixture()
+
+      try {
+        await openLinkWithShapes('not-shapes')
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'The shapes in this link could not be read, so none were added.',
+        )
+        expect(screen.getByRole('button', { name: 'Export GeoJSON' })).toBeDisabled()
+        // The value is not kept in the address.
+        await waitFor(() => {
+          expect(window.location.hash).toContain('cellBounds=')
+        })
+        expect(shapesInHash()).toBeNull()
+      } finally {
+        viewport.restore()
+      }
+    })
+
+    it('says that shapes too large for the link are left out of it, not dropping them', async () => {
+      const viewport = installAppViewportFixture()
+      let state = 3
+      const next = () => (state = (state * 1_103_515_245 + 12_345) % 2_147_483_648)
+      const ring = Array.from({ length: 4_000 }, () => [
+        (next() % 100_000) / 10,
+        (next() % 100_000) / 10,
+      ])
+      window.history.replaceState(
+        null,
+        '',
+        `/#xv=2&dataset=${encodeURIComponent(imageUrl)}`,
+      )
+
+      try {
+        render(<TestApp {...imageOnlyAppProps(imageUrl)} />)
+        await screen.findByTitle('Show Segmentation')
+        openControls('shapes')
+        fireEvent.change(screen.getByLabelText('Import GeoJSON'), {
+          target: {
+            files: [
+              new File(
+                [
+                  JSON.stringify({
+                    type: 'Feature',
+                    properties: { label: 'Crowded', coordinate_unit: 'micrometer' },
+                    geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+                  }),
+                ],
+                'crowded.geojson',
+                { type: 'application/geo+json' },
+              ),
+            ],
+          },
+        })
+
+        // The shape stays in the list; the link says it is not in the link.
+        expect(await screen.findByText('Crowded')).toBeInTheDocument()
+        expect(
+          await screen.findByText(
+            'The shape is too large for the link; export it as GeoJSON.',
+          ),
+        ).toBeInTheDocument()
+        await waitFor(() => {
+          expect(window.location.hash).toContain('cellBounds=')
+        })
+        expect(shapesInHash()).toBeNull()
+      } finally {
+        viewport.restore()
+      }
+    })
   })
 
   // The 16 µm projection stayed on screen for the 8 µm bins, and points on
@@ -2307,6 +2475,92 @@ describe('App', () => {
     })
   })
 
+  it('carries class colours changed from the set’s own in the link', async () => {
+    // Class 0 takes class 1's own colour, which must not move class 1.
+    window.history.replaceState(
+      null,
+      '',
+      '/#xv=2&dataset=https%3A%2F%2Fexample.test%2Fxenium&groups=analysis%3A1&classColors=analysis%3A1%3A0%3Aff7f0e%2Canalysis%3A9%3A9%3A123456',
+    )
+    const cellA = intToCellId(1, 1)
+    const cellB = intToCellId(2, 1)
+    const annotations = deferredPromise<Awaited<ReturnType<AnnotationLoader>>>()
+    const loadAnnotationGroups: ReturnType<typeof vi.fn<AnnotationGroupLoader>> = vi.fn(
+      async () => [
+        { id: 'analysis:1', label: 'kmeans 3', groupingName: 'k', groupCount: 2 },
+      ],
+    )
+    const loadAnnotations: ReturnType<typeof vi.fn<AnnotationLoader>> = vi.fn(
+      () => annotations.promise,
+    )
+    const classColors = () =>
+      new URLSearchParams(window.location.hash.slice(1)).get('classColors')
+
+    render(
+      <TestApp
+        loadDatasetOverview={vi.fn(async () => [
+          {
+            cellId: cellA,
+            position: { x: micrometers(10), y: micrometers(20) },
+            transcriptCount: 8,
+          },
+          {
+            cellId: cellB,
+            position: { x: micrometers(30), y: micrometers(40) },
+            transcriptCount: 12,
+          },
+        ])}
+        loadAnnotationGroups={loadAnnotationGroups}
+        loadAnnotations={loadAnnotations}
+      />,
+    )
+
+    // While the set loads, the link keeps the colours it was opened with.
+    await waitFor(() => {
+      expect(loadAnnotations).toHaveBeenCalled()
+    })
+    await waitFor(() => {
+      expect(window.location.hash).toContain('groups=analysis%3A1')
+    })
+    expect(classColors()).toBe('analysis:1:0:ff7f0e,analysis:9:9:123456')
+
+    annotations.resolve([
+      { id: 'analysis:1:0', label: 'kmeans 3: Cluster 1', cellIds: [cellA] },
+      { id: 'analysis:1:1', label: 'kmeans 3: Cluster 2', cellIds: [cellB] },
+    ])
+    openControls('clusters')
+    // The link's colour for its class; the other keeps the colour it opens
+    // with, and the link's colour for a class the set lacks is dropped.
+    await waitFor(() => {
+      expect(screen.getByLabelText('kmeans 3: Cluster 1 color')).toHaveValue('#ff7f0e')
+    })
+    expect(screen.getByLabelText('kmeans 3: Cluster 2 color')).toHaveValue('#ff7f0e')
+    await waitFor(() => {
+      expect(classColors()).toBe('analysis:1:0:ff7f0e')
+    })
+
+    // A colour changed is written; one set back to the one it opens with is
+    // left out.
+    fireEvent.change(screen.getByLabelText('kmeans 3: Cluster 2 color'), {
+      target: { value: '#ABCDEF' },
+    })
+    await waitFor(() => {
+      expect(classColors()).toBe('analysis:1:0:ff7f0e,analysis:1:1:abcdef')
+    })
+    fireEvent.change(screen.getByLabelText('kmeans 3: Cluster 1 color'), {
+      target: { value: '#1f77b4' },
+    })
+    await waitFor(() => {
+      expect(classColors()).toBe('analysis:1:1:abcdef')
+    })
+    fireEvent.change(screen.getByLabelText('kmeans 3: Cluster 2 color'), {
+      target: { value: '#ff7f0e' },
+    })
+    await waitFor(() => {
+      expect(classColors()).toBeNull()
+    })
+  })
+
   it('writes a set with most classes hidden by the classes shown, and reads it back', async () => {
     window.history.replaceState(
       null,
@@ -2945,33 +3199,76 @@ describe('App', () => {
     expect(loadDatasetOverview).toHaveBeenCalledTimes(1)
   })
 
-  it('opens a collection that a dataset link names as a collection', async () => {
+  it('opens a collection that a dataset link names as a collection, in place', async () => {
     const collectionUrl = 'https://example.test/study/collection.json'
+    const firstUrl = 'https://example.test/study/run-a'
     window.history.replaceState(
       null,
       '',
       `/?dataset=${encodeURIComponent(collectionUrl)}`,
     )
-    const detectSpatialDataset = vi.fn<SpatialDatasetDetector>(async () => {
-      throw new DatasetIsCollectionError(collectionUrl)
+    const historyLength = window.history.length
+    const detectSpatialDataset = vi.fn<SpatialDatasetDetector>(async (baseUrl) => {
+      if (baseUrl === collectionUrl) throw new DatasetIsCollectionError(collectionUrl)
+      return { platform: 'xenium', baseUrl, checked: [] }
     })
-    const openCollectionPage = vi.fn<CollectionPageOpener>()
+    const loadCollection = vi.fn(async (url: string) =>
+      parseDatasetCollection(
+        {
+          version: 1,
+          name: 'Study',
+          datasets: [
+            { dataset: 'run-a', name: 'Run A' },
+            { dataset: 'run-b', name: 'Run B' },
+          ],
+        },
+        url,
+      ),
+    )
+    const loadDatasetOverview = vi.fn<DatasetOverviewLoader>(async () => [
+      {
+        cellId: intToCellId(1, 1),
+        position: { x: micrometers(10), y: micrometers(20) },
+        transcriptCount: 8,
+      },
+    ])
 
     render(
       <TestApp
         detectSpatialDataset={detectSpatialDataset}
-        openCollectionPage={openCollectionPage}
+        loadCollection={loadCollection}
+        loadDatasetOverview={loadDatasetOverview}
+        loadGenePanel={vi.fn(async () => [])}
       />,
     )
 
-    // In place of the link, so Back does not return to it.
+    // The page stays: the collection is read and its first dataset opens.
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
     await waitFor(() => {
-      expect(openCollectionPage).toHaveBeenCalledExactlyOnceWith(
-        `/?collection=${encodeURIComponent(collectionUrl)}`,
-        true,
+      expect(within(bar).getByRole('button', { name: 'Run A' })).toHaveAttribute(
+        'aria-current',
+        'true',
       )
     })
+    expect(loadCollection).toHaveBeenCalledExactlyOnceWith(
+      collectionUrl,
+      expect.anything(),
+    )
+    expect(useViewerStore.getState().datasetUrl).toBe(firstUrl)
     expect(screen.queryByText(/this is a dataset collection/)).not.toBeInTheDocument()
+
+    // The address names the collection and its dataset, in place of the link
+    // that named the collection as a dataset, so Back does not lead here
+    // again.
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.hash.slice(1)).get('dataset')).toBe(
+        firstUrl,
+      )
+    })
+    const hash = new URLSearchParams(window.location.hash.slice(1))
+    expect(hash.get('collection')).toBe(collectionUrl)
+    expect(window.location.search).toBe('')
+    expect(window.history.length).toBe(historyLength)
   })
 
   it('starts query-string auto-load once after the StrictMode probe settles', async () => {
@@ -5058,6 +5355,7 @@ describe('App', () => {
       await waitFor(() => {
         expect(h5adDataset.matrix).toHaveBeenCalledWith(['cell-a'], {
           matrix: '/layers/counts',
+          signal: expect.any(AbortSignal),
         })
       })
       // Whole numbers: the path says what they are, not "counts".
@@ -5068,7 +5366,9 @@ describe('App', () => {
       // Another matrix reads the cell again.
       fireEvent.change(matrix, { target: { value: '/X' } })
       await waitFor(() => {
-        expect(h5adDataset.matrix).toHaveBeenLastCalledWith(['cell-a'])
+        expect(h5adDataset.matrix).toHaveBeenLastCalledWith(['cell-a'], {
+          signal: expect.any(AbortSignal),
+        })
       })
       expect(await within(cellInfoSection).findByText('100 in /X')).toBeInTheDocument()
     } finally {
@@ -5441,7 +5741,10 @@ describe('App', () => {
 
       const cellInfoSection = screen.getByRole('region', { name: 'Cell' })
       await waitFor(() => {
-        expect(h5adDataset.matrix).toHaveBeenCalledWith(['cell-a'])
+        // With the cell's signal, so choosing another cell stops the read.
+        expect(h5adDataset.matrix).toHaveBeenCalledWith(['cell-a'], {
+          signal: expect.any(AbortSignal),
+        })
       })
 
       expect(within(cellInfoSection).getByText('BARCODE_SAMPLE_CROP')).toBeInTheDocument()
@@ -8700,6 +9003,47 @@ function twoMicrometerOverview(
     fullresRows: new Float64Array([5, 5, 7]),
     fullresCols: new Float64Array([10, 12, 10]),
     inTissue: new Uint8Array([1, 1, 1]),
+  }
+}
+
+// The props of an app that opens an image-only source, as one shape's
+// import and drawing need it.
+function imageOnlyAppProps(imageUrl: string): AppTestDependencyProps {
+  const loader = imageOnlyTiffLoaderFixture(imageUrl)
+
+  return {
+    computeAutoChannelContrast: vi.fn(async () => ({
+      min: 0,
+      max: 255,
+      histogram: {
+        bins: Array.from({ length: 32 }, () => 1),
+        maxCount: 1,
+        min: 0,
+        max: 255,
+        sampleCount: 32,
+      },
+    })),
+    detectSpatialDataset: vi.fn(async () => ({
+      platform: 'image' as const,
+      baseUrl: imageUrl,
+      imageUrl,
+      checked: [],
+    })),
+    getSpatialDataset: createSpatialDatasetLoaderMock({
+      meta: vi.fn(async () => ({
+        platform: 'image' as const,
+        units: loader.units,
+        extent: {
+          minX: micrometers(0),
+          maxX: micrometers(80),
+          minY: micrometers(0),
+          maxY: micrometers(40),
+        },
+        capabilities: { cellBoundaries: false },
+        channels: loader.channels,
+      })),
+      image: vi.fn(async () => ({ kind: 'pyramid' as const, loader })),
+    }),
   }
 }
 
