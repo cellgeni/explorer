@@ -6,6 +6,7 @@ import type {
   Position,
 } from '@deck.gl/core'
 import { PathLayer, SolidPolygonLayer } from '@deck.gl/layers'
+import type { DataPoint } from '../data/coords'
 import type { SpatialElement } from '../datasets/spatialDataset'
 import { annotationPaletteColor, normalizeAnnotationColor } from './annotationPalette'
 import {
@@ -31,8 +32,11 @@ import type {
 } from './deckLayerTypes'
 import { DEFAULT_LAYER_OPACITY, normalizeLayerOpacity } from './layerOpacity'
 import {
+  outlineStartIndices,
   ringTriangleIndices,
   simplifiedOutlineRings,
+  type OutlineGroups,
+  type OutlineRings,
   type OutlineRingsWithTriangles,
 } from './outlineDetail'
 
@@ -334,17 +338,18 @@ export function createCellBoundaryLayerGeometry(
 
   return {
     pathLayerData: {
-      length: rings.boundaries.length,
+      length: rings.startIndices.length - 1,
       startIndices: rings.startIndices,
       attributes: { getPath: positions },
     },
     fillLayerData: {
       length: rings.boundaries.length,
-      startIndices: rings.startIndices,
+      startIndices: outlineStartIndices(rings),
       attributes: { getPolygon: positions },
     },
     boundaries: rings.boundaries,
     boundaryCellIds: new Set(rings.boundaries.map((boundary) => boundary.id)),
+    ...(rings.groups === undefined ? {} : { groups: rings.groups }),
   }
 }
 
@@ -375,11 +380,17 @@ export function cellBoundaryLayerGeometryWithRings(
     },
     fillLayerData: {
       length: geometry.fillLayerData.length,
-      startIndices: rings.startIndices,
+      // The rings keep their groups: simplifying changes no ring's place.
+      startIndices: outlineStartIndices({
+        positions: rings.positions,
+        startIndices: rings.startIndices,
+        ...(geometry.groups === undefined ? {} : { groups: geometry.groups }),
+      }),
       attributes: { getPolygon: positions },
     },
     boundaries: geometry.boundaries,
     boundaryCellIds: geometry.boundaryCellIds,
+    ...(geometry.groups === undefined ? {} : { groups: geometry.groups }),
   }
 
   cellBoundaryLayerDataCacheForGeometry(simplified).fillIndices = {
@@ -406,13 +417,11 @@ export function simplifyCellBoundaryLayerGeometry(
 }
 
 // The closed rings an outline set draws.
-export function cellBoundaryRings(geometry: CellBoundaryLayerGeometry): {
-  readonly positions: Float32Array
-  readonly startIndices: Uint32Array
-} {
+export function cellBoundaryRings(geometry: CellBoundaryLayerGeometry): OutlineRings {
   return {
     positions: geometry.pathLayerData.attributes.getPath.value as Float32Array,
     startIndices: geometry.pathLayerData.startIndices,
+    ...(geometry.groups === undefined ? {} : { groups: geometry.groups }),
   }
 }
 
@@ -508,6 +517,8 @@ export function boundaryElementsToLayerData(
       continue
     }
 
+    const polygon = ring.map(deckPosition)
+
     const style = boundaryStyleFromElementMetadata(
       element,
       defaultFillColor,
@@ -519,7 +530,10 @@ export function boundaryElementsToLayerData(
     cells.push({
       id: element.id,
       ...(cellId === undefined ? {} : { cellId }),
-      polygon: ring.map((point) => [point.x, -point.y, 0]),
+      polygon,
+      ...(element.geometry.parts === undefined
+        ? {}
+        : { parts: partsToDeckPositions(element.geometry.parts, ring, polygon) }),
       fillColor: style.fillColor,
       lineColor: style.lineColor,
       ...(style.annotationLabel === undefined
@@ -529,6 +543,22 @@ export function boundaryElementsToLayerData(
   }
 
   return cells
+}
+
+function deckPosition(point: DataPoint): Position {
+  return [point.x, -point.y, 0]
+}
+
+// An outline's parts in deck coordinates (y negated); the first ring is the
+// `polygon` already made.
+function partsToDeckPositions(
+  parts: readonly (readonly (readonly DataPoint[])[])[],
+  firstRing: readonly DataPoint[],
+  firstPolygon: readonly Position[],
+): readonly (readonly (readonly Position[])[])[] {
+  return parts.map((part) =>
+    part.map((ring) => (ring === firstRing ? firstPolygon : ring.map(deckPosition))),
+  )
 }
 
 export function styleCellBoundariesByCells(
@@ -614,75 +644,163 @@ export function styleCellBoundaryByGeneExpression(
 }
 
 interface ClosedBoundaryRings {
+  // One entry per ring, and one past the last vertex.
   readonly startIndices: Uint32Array
   readonly positions: Float32Array
+  // The outlines packed: those with a ring of three or more vertices.
   readonly boundaries: readonly CellBoundaryDatum[]
+  // Left out when every outline is one ring, as nearly every cell is.
+  readonly groups?: OutlineGroups
 }
 
-// Packs boundaries with 3+ vertices into one position buffer. A ring that
-// does not end on its first vertex (Atera cells, imported segmentations) gets
-// it repeated, so fills and outlines both draw the closing edge.
+// A ring drawn, and whether it is a hole in the part before it.
+interface DrawnRing {
+  readonly points: readonly Position[]
+  readonly hole: boolean
+}
+
+// Packs boundaries with 3+ vertices into one position buffer, a ring after
+// another; an outline with holes or several parts contributes a ring for each
+// and the packed rings say which outline each belongs to. A ring that does not
+// end on its first vertex (Atera cells, imported segmentations) gets it
+// repeated, so fills and outlines both draw the closing edge.
 function closedBoundaryRings(
   boundaries: readonly CellBoundaryDatum[],
 ): ClosedBoundaryRings {
+  let outlineCount = 0
   let ringCount = 0
   let vertexCount = 0
+  let grouped = false
 
   for (const boundary of boundaries) {
-    if (boundary.polygon.length < 3) {
+    if (boundary.parts === undefined) {
+      if (boundary.polygon.length < 3) {
+        continue
+      }
+
+      outlineCount += 1
+      ringCount += 1
+      vertexCount += closedRingLength(boundary.polygon)
       continue
     }
 
-    ringCount += 1
-    vertexCount += boundary.polygon.length
+    const rings = drawnRings(boundary.parts)
 
-    if (!isClosedBoundaryPolygon(boundary.polygon)) {
-      vertexCount += 1
+    if (rings.length === 0) {
+      continue
+    }
+
+    outlineCount += 1
+    ringCount += rings.length
+    grouped ||= rings.length !== 1
+
+    for (const ring of rings) {
+      vertexCount += closedRingLength(ring.points)
     }
   }
 
   const startIndices = new Uint32Array(ringCount + 1)
   const positions = new Float32Array(vertexCount * 3)
+  const ringStarts = grouped ? new Uint32Array(outlineCount + 1) : null
+  const holes = grouped ? new Uint8Array(ringCount) : null
   // The input itself when every boundary makes a ring, as is usual.
   const ringBoundaries: CellBoundaryDatum[] | null =
-    ringCount === boundaries.length ? null : []
+    outlineCount === boundaries.length ? null : []
 
   let ringIndex = 0
+  let outlineIndex = 0
   let vertexIndex = 0
   let positionIndex = 0
 
   for (const boundary of boundaries) {
-    if (boundary.polygon.length < 3) {
+    // The rings of an outline with parts; an outline of one ring is its own.
+    const rings = boundary.parts === undefined ? null : drawnRings(boundary.parts)
+    const outlineRingCount =
+      rings === null ? (boundary.polygon.length >= 3 ? 1 : 0) : rings.length
+
+    if (outlineRingCount === 0) {
       continue
     }
 
-    startIndices[ringIndex] = vertexIndex
+    if (ringStarts !== null) {
+      ringStarts[outlineIndex] = ringIndex
+    }
 
     ringBoundaries?.push(boundary)
 
-    for (const point of boundary.polygon) {
-      positions[positionIndex] = point[0] ?? 0
-      positions[positionIndex + 1] = point[1] ?? 0
-      positions[positionIndex + 2] = point[2] ?? 0
-      positionIndex += 3
-      vertexIndex += 1
+    for (let ring = 0; ring < outlineRingCount; ring += 1) {
+      const points = rings === null ? boundary.polygon : rings[ring]!.points
+
+      startIndices[ringIndex] = vertexIndex
+
+      if (holes !== null && rings?.[ring]?.hole === true) {
+        holes[ringIndex] = 1
+      }
+
+      for (const point of points) {
+        positions[positionIndex] = point[0] ?? 0
+        positions[positionIndex + 1] = point[1] ?? 0
+        positions[positionIndex + 2] = point[2] ?? 0
+        positionIndex += 3
+        vertexIndex += 1
+      }
+
+      if (!isClosedBoundaryPolygon(points)) {
+        const firstPoint = points[0]!
+        positions[positionIndex] = firstPoint[0] ?? 0
+        positions[positionIndex + 1] = firstPoint[1] ?? 0
+        positions[positionIndex + 2] = firstPoint[2] ?? 0
+        positionIndex += 3
+        vertexIndex += 1
+      }
+
+      ringIndex += 1
     }
 
-    if (!isClosedBoundaryPolygon(boundary.polygon)) {
-      const firstPoint = boundary.polygon[0]!
-      positions[positionIndex] = firstPoint[0] ?? 0
-      positions[positionIndex + 1] = firstPoint[1] ?? 0
-      positions[positionIndex + 2] = firstPoint[2] ?? 0
-      positionIndex += 3
-      vertexIndex += 1
-    }
-
-    ringIndex += 1
+    outlineIndex += 1
   }
 
   startIndices[ringIndex] = vertexIndex
 
-  return { startIndices, positions, boundaries: ringBoundaries ?? boundaries }
+  if (ringStarts !== null) {
+    ringStarts[outlineIndex] = ringIndex
+  }
+
+  return {
+    startIndices,
+    positions,
+    boundaries: ringBoundaries ?? boundaries,
+    ...(ringStarts === null || holes === null ? {} : { groups: { ringStarts, holes } }),
+  }
+}
+
+// The rings an outline with parts draws: each part's outer ring and holes of
+// three or more vertices. A part without such an outer ring is left out with
+// its holes.
+function drawnRings(parts: readonly (readonly (readonly Position[])[])[]): DrawnRing[] {
+  const drawn: DrawnRing[] = []
+
+  for (const part of parts) {
+    const [outer, ...holes] = part
+
+    if (outer === undefined || outer.length < 3) {
+      continue
+    }
+
+    drawn.push({ points: outer, hole: false })
+
+    for (const hole of holes) {
+      if (hole.length >= 3) {
+        drawn.push({ points: hole, hole: true })
+      }
+    }
+  }
+
+  return drawn
+}
+
+function closedRingLength(points: readonly Position[]): number {
+  return isClosedBoundaryPolygon(points) ? points.length : points.length + 1
 }
 
 function cellBoundaryFillLayerDataWithColors(
@@ -800,10 +918,7 @@ function cellBoundaryFillIndices(
   const cache = cellBoundaryLayerDataCacheForGeometry(geometry)
 
   cache.fillIndices ??= {
-    value: ringTriangleIndices({
-      positions: geometry.fillLayerData.attributes.getPolygon.value as Float32Array,
-      startIndices: geometry.fillLayerData.startIndices,
-    }),
+    value: ringTriangleIndices(cellBoundaryRings(geometry)),
     size: 1,
   }
 
@@ -830,7 +945,8 @@ function cellBoundaryColorBuffer(
   opacity: number,
   options: { readonly finalAlpha?: boolean } = {},
 ): Uint8Array {
-  const { startIndices } = geometry.pathLayerData
+  // By outline: all the rings of one have its colour.
+  const { startIndices } = geometry.fillLayerData
   const vertexCount = startIndices[startIndices.length - 1] ?? 0
   const colors = new Uint8Array(vertexCount * 4)
 
