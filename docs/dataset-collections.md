@@ -129,6 +129,7 @@ Unknown fields are errors, as in a dataset manifest.
 | `labelColumn`       | No       | The obs column holding each cell's label value, or its polygon's ID. See [Labels](#labels). Needs `labels`                                                                    |
 | `coordinateSystem`  | No       | A name for registered coordinates, such as `patient-1`. See [Side by Side](#side-by-side)                                                                                     |
 | `z`                 | No       | The section's depth in its coordinate system, in micrometres. See [3D Stack](#3d-stack). Needs `coordinateSystem`                                                             |
+| `transform`         | No       | A 2D affine, `[[a, b, tx], [c, d, ty]]`, placing the section in its coordinate system's frame. See [Transforms](#transforms). Needs `coordinateSystem`                        |
 | `customImages`      | No       | Images to open over the dataset's own, for any platform: `[{ "url": path, "opacity": 0–1 }]`. See [Custom Image Layers](#custom-image-layers)                                 |
 
 - Paths resolve and are checked like
@@ -541,6 +542,88 @@ them, must already be registered: an AnnData table's `obsm` coordinates
 a platform's own cell positions. Images must be placed in the same frame
 without rotation, as the viewer only places images that are axis-aligned.
 Entries without `coordinateSystem`, such as an atlas, are opened as before.
+Sections that a matrix registers, rather than their coordinates, are given it
+as a [`transform`](#transforms).
+
+### Transforms
+
+A section whose coordinates are not registered as read can carry the matrix
+that registers it. `transform` is a 2 × 3 affine matrix, the x and y rows of
+the 3 × 3 matrix that SpatialData and NGFF write, without its last row
+`[0, 0, 1]`:
+
+```text
+x' = a·x + b·y + tx
+y' = c·x + d·y + ty        transform: [[a, b, tx], [c, d, ty]]
+```
+
+It takes a point of the section's own coordinates to the same point in the
+frame its `coordinateSystem` shares: micrometres, x to the right and y down,
+as the viewer reads and shows them. A section without a `transform` is
+already in the frame, so a reference section needs none. A section takes it
+after its own opening: a manifest's `coordinateSystem` and
+`micrometersPerUnit`, or `coordinates: "image-pixels"` scaled by the image's
+pixel size, give the micrometres the matrix works on.
+
+```json
+{
+  "version": 1,
+  "datasets": [
+    { "dataset": "s01.zarr", "coordinateSystem": "block", "z": 0 },
+    {
+      "dataset": "s02.zarr",
+      "coordinateSystem": "block",
+      "z": 10,
+      "transform": [
+        [0.9962, -0.0872, 130.5],
+        [0.0872, 0.9962, -42]
+      ]
+    }
+  ]
+}
+```
+
+Here `s02` is turned 5° and shifted by (130.5, -42) µm into `s01`'s frame.
+Matrices for the usual moves:
+
+- **Shift** by (tx, ty): `[[1, 0, tx], [0, 1, ty]]`.
+- **Turn** by θ about the origin: `[[cos θ, -sin θ, tx], [sin θ, cos θ, ty]]`.
+  With y down a positive θ turns the section clockwise on screen. To turn
+  about the point (px, py), use tx = px − (cos θ·px − sin θ·py) and
+  ty = py − (sin θ·px + cos θ·py).
+- **Flip** left to right, for a section imaged as a mirror:
+  `[[-1, 0, tx], [0, 1, 0]]`, which sends x to tx − x.
+- **Scale** by s: `[[s, 0, 0], [0, s, 0]]`.
+
+Where it applies, and where not:
+
+- The [3D stack](#3d-stack) places each section's cells by its `transform`,
+  then at its depth, and fits the stack to the placed sections.
+- A section [beside](#showing-sections) the open one is drawn in the open
+  dataset's coordinates, through the open section's transform undone and its
+  own applied, so registered sections line up under one linked view, turned or
+  not. The view itself does not turn. Opening another section of the
+  coordinate system keeps the place shown: the view, and a linked panel's
+  offset, are moved by the same matrix.
+- A dataset opened alone, in the main view, is never transformed: it shows
+  its coordinates as read, as does its [preview](#previews), and so do the
+  coordinates in the address (`view=`, `compareLink=`), which are those of the
+  open dataset.
+
+Limits:
+
+- It is affine: a turn, flip, scale, shear and shift, one matrix per section.
+  A warp, or any other non-affine registration, must be done before the
+  coordinates are written. A matrix that flattens the plane (its determinant
+  `a·d − b·c` is 0) is refused.
+- A panel draws the cells of a section a transform moves, but not its image
+  or cell boundaries, which are placed in the section's own coordinates: those
+  buttons are off, saying why. The stack draws cells only.
+- The viewer does not read a SpatialData store's own transformations for the
+  collection. A manifest's `coordinateSystem` option already opens a section
+  in the coordinate system that registers it, as the
+  [LYNX liver collection](../examples/zenodo/21110855-liver-sections.json)
+  does; `transform` is for a registration that is not in the store.
 
 ### Showing Sections
 
@@ -652,8 +735,9 @@ them. Give each section of the coordinate system a `z`:
 section's distance from the first one cut. Sections need not be evenly
 spaced or listed in order. Every section of a coordinate system has a `z`,
 or none does; a collection that mixes them is refused, naming the entries.
-The sections must be registered as for [side by side](#registered-coordinates):
-the viewer places each at its depth but does not move, rotate or warp it.
+The sections must be registered as for [side by side](#registered-coordinates),
+as read or by a [`transform`](#transforms) each: the viewer places each at its
+depth, after its transform, but does not warp it.
 A section whose cells have their own z (a third obsm `spatial` column) has
 them drawn at its depth plus their z. Sections already combined in one file
 with such a column need no collection: the Cells section's
@@ -835,15 +919,17 @@ that URL and editors such as VS Code will complete field names and flag errors
 as you type.
 
 The schema catches blank names and paths, unknown fields, an entry listed
-twice word for word, and options without what they need (such as `z` without
-`coordinateSystem`). A collection for a newer `version` is refused for its
+twice word for word, options without what they need (such as `z` or
+`transform` without `coordinateSystem`), and a `transform` that is not two
+rows of three numbers. A collection for a newer `version` is refused for its
 version first, as a manifest is. A collection file that does not answer
 within 15 s, headers and body together, is reported as such, and one whose
-body breaks off as broken off, not as "not JSON". The viewer checks more when it opens the collection: the
-same dataset in two spellings (`a` and `./a/`), sections of one coordinate
-system with and without `z`, and numbers too large to be finite, such as
-`1e400`. A collection the schema passes can still stop the load, with a
-message naming the entry.
+body breaks off as broken off, not as "not JSON". The viewer checks more when
+it opens the collection: the same dataset in two spellings (`a` and `./a/`),
+sections of one coordinate system with and without `z`, numbers too large to
+be finite, such as `1e400`, and a `transform` whose determinant is 0. A
+collection the schema passes can still stop the load, with a message naming
+the entry.
 
 ## Known Limitations
 
@@ -859,9 +945,12 @@ message naming the entry.
 - Panels and the 3D stack draw each cell as large as its area, as the main
   view does. A panel does not shrink the points of a crowded dataset at the
   full view, as the main view does.
-- The 3D stack shows cells only: no images, boundaries or transcripts, and
-  sections are placed only by depth, so registration (rotation, warping)
-  must be done before the coordinates are written.
+- The 3D stack shows cells only: no images, boundaries or transcripts. It
+  places sections by depth and by an affine [`transform`](#transforms) each
+  (turn, flip, scale, shift), not by a warp: that must be done before the
+  coordinates are written.
+- A panel beside the open dataset draws the cells of a section a `transform`
+  moves, not its image or cell boundaries.
 - Class colours are kept while you switch datasets, not written into the
   address: a link restores the set, its hidden classes and whether it is
   hidden, with the dataset's own colours.
