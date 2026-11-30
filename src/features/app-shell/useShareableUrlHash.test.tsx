@@ -17,6 +17,7 @@ function ShareableUrlHashProbe({
   linkOpening,
   navigate,
   selectedGenes = ['Actb', 'Gad1'],
+  shapes,
   onHistoryDatasetChange,
   onShareUrl,
 }: {
@@ -30,6 +31,7 @@ function ShareableUrlHashProbe({
   readonly linkOpening?: boolean
   readonly navigate?: (href: string, replace: boolean) => void
   readonly selectedGenes?: readonly string[]
+  readonly shapes?: string
   readonly onHistoryDatasetChange?: () => void
   readonly onShareUrl?: (shareUrl: () => string) => void
 }) {
@@ -45,6 +47,7 @@ function ShareableUrlHashProbe({
       collectionUrl,
       datasetUrl,
       hiddenAnnotationIds,
+      shapes,
     },
     genes: {
       geneExpressionColorScale: 'plasma',
@@ -247,6 +250,23 @@ describe('useShareableUrlHash', () => {
     })
 
     expect(window.location.hash).not.toContain('hiddenClasses=')
+  })
+
+  it('writes the compressed shapes while there are any, and as the last parameter', () => {
+    const { rerender } = render(<ShareableUrlHashProbe shapes="tZLNbsIw_EIV" />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash.endsWith('&shapes=tZLNbsIw_EIV')).toBe(true)
+    expect(readShareableStateFromLocation().shapes).toBe('tZLNbsIw_EIV')
+
+    rerender(<ShareableUrlHashProbe />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).not.toContain('shapes=')
   })
 
   it('writes the saved gene sets while there are any', () => {

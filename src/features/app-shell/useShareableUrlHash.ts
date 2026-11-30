@@ -21,6 +21,8 @@ interface ShareableDatasetHashOptions {
   readonly shownAnnotationIds?: readonly string[] | undefined
   // Hidden annotation sets (hiddenSets=).
   readonly hiddenAnnotationSetIds?: readonly string[] | undefined
+  // The GeoJSON shapes, compressed (shapes=; geometricAnnotationLink.ts).
+  readonly shapes?: string | undefined
   readonly customImageOpacities: readonly number[] | undefined
   readonly customImageUrls: readonly string[]
   // Each layer's z plane, null at its default (customImageZ=).
@@ -273,6 +275,7 @@ export function useShareableUrlHash({
     sectionCamera,
     sectionDepth,
     sectionRange,
+    shapes,
     shownAnnotationIds,
   } = dataset
   const segmentationUrl = dataset.segmentation?.url
@@ -546,6 +549,7 @@ export function useShareableUrlHash({
           ...(visiumOffTissue === undefined ? {} : { visiumOffTissue }),
           ...(merscopeImage === undefined ? {} : { merscopeImage }),
           ...(ateraImage === undefined ? {} : { ateraImage }),
+          ...(shapes === undefined ? {} : { shapes }),
         },
         datasetDefaults,
       ),
@@ -654,6 +658,7 @@ export function useShareableUrlHash({
     visiumOffTissue,
     merscopeImage,
     ateraImage,
+    shapes,
     transcriptDensityColorScale,
     transcriptDetailMode,
     transcriptExactPointLimit,

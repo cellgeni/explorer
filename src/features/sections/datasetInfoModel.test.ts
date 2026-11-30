@@ -52,6 +52,7 @@ function input(overrides: Partial<DatasetInfoModelInput> = {}): DatasetInfoModel
     setDebugLog: vi.fn(),
     setShouldLoadMorphology: vi.fn(),
     shareUrl: () => 'https://example.test/#dataset=a',
+    shapesLinkNotice: null,
     shouldLoadMorphology: true,
     simplifyOutlines: true,
     spatialDataControlState: { status: 'idle' },
@@ -153,6 +154,15 @@ describe('useDatasetInfoModel', () => {
 
     writeText.mockRejectedValueOnce(new Error('denied'))
     await expect(result.current.share.onCopyLink()).resolves.toBe('failed')
+  })
+
+  it('passes what the copied link leaves out of the shapes', () => {
+    const notice = '2 shapes are too large for the link; export them as GeoJSON.'
+    const { result } = renderHook(() =>
+      useDatasetInfoModel(input({ shapesLinkNotice: notice })),
+    )
+
+    expect(result.current.share.shapesNotice).toBe(notice)
   })
 
   // Last here, since the failure lasts for the rest of the test file.

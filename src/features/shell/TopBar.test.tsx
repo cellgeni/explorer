@@ -452,6 +452,53 @@ describe('TopBar', () => {
     ).toBeInTheDocument()
   })
 
+  describe('a Share when the link leaves the shapes out', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('says so after the copy message, for longer, unless the copy failed', async () => {
+      vi.useFakeTimers()
+      const notice = '3 shapes are too large for the link; export them as GeoJSON.'
+      const info = testDatasetInfoModel({
+        share: { canCopyLink: true, shapesNotice: notice },
+      })
+      renderTopBar({ info })
+      const share = async () => {
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+          await vi.advanceTimersByTimeAsync(0)
+        })
+      }
+
+      await share()
+      expect(screen.getByText(`Link copied. ${notice}`)).toBeInTheDocument()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      expect(screen.getByText(`Link copied. ${notice}`)).toBeInTheDocument()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_100)
+      })
+      expect(document.querySelector('.shell-share-status')).toBeEmptyDOMElement()
+
+      vi.mocked(info.share.onCopyLink).mockResolvedValueOnce('copied-without-access')
+      await share()
+      expect(
+        screen.getByText(
+          `Link copied without access keys; others need their own access. ${notice}`,
+        ),
+      ).toBeInTheDocument()
+
+      // A clipboard that refused copied nothing: only that is said.
+      vi.mocked(info.share.onCopyLink).mockResolvedValueOnce('failed')
+      await share()
+      expect(
+        screen.getByText('Could not copy; copy the address bar instead'),
+      ).toBeInTheDocument()
+    })
+  })
+
   describe('a second Share', () => {
     afterEach(() => {
       vi.useRealTimers()

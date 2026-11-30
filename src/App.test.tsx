@@ -30,6 +30,11 @@ import type { SpatialElement } from './datasets/spatialDataset'
 import type { MorphologyImage } from './data/morphologyImage'
 import type { TiffPyramidLoader } from './tiff/loader'
 import { DatasetIsCollectionError } from './datasets/datasetManifest'
+import {
+  decodeShapesLink,
+  encodeShapesLink,
+} from './features/annotations/geometricAnnotationLink'
+import { geometricAnnotationFromRoiSelection } from './features/annotations/geometricAnnotationModel'
 import type {
   CollectionPageOpener,
   SpatialDatasetDetector,
@@ -611,6 +616,171 @@ describe('App', () => {
       revokeObjectUrlSpy.mockRestore()
       downloadClickSpy.mockRestore()
     }
+  })
+
+  describe('shapes in the link', () => {
+    const imageUrl = 'https://example.test/images/sample.ome.tif'
+    const shapesInHash = () =>
+      new URLSearchParams(window.location.hash.slice(1)).get('shapes')
+    const box = (id: string, label: string, minX: number, maxX: number) => ({
+      ...geometricAnnotationFromRoiSelection({
+        id,
+        label,
+        color: '#abcdef',
+        selection: {
+          kind: 'box',
+          bbox: {
+            minX: micrometers(minX),
+            minY: micrometers(5),
+            maxX: micrometers(maxX),
+            maxY: micrometers(15),
+          },
+        },
+      }),
+      objectId: `00000000-0000-4000-8000-0000000000${label.length}${id.length}`,
+    })
+
+    async function openLinkWithShapes(value: string) {
+      window.history.replaceState(
+        null,
+        '',
+        `/#xv=2&dataset=${encodeURIComponent(imageUrl)}&shapes=${value}`,
+      )
+      render(<TestApp {...imageOnlyAppProps(imageUrl)} />)
+      await screen.findByTitle('Show Segmentation')
+      openControls('shapes')
+    }
+
+    it('opens the link’s shapes with the image, keeps the link as it was, and writes a drawn one', async () => {
+      const viewport = installAppViewportFixture()
+      const hidden = { ...box('a', 'Tumour edge', 10, 30), visible: false }
+      const value = await encodeShapesLink([hidden, box('b', 'Stroma', 40, 60)])
+      if (value.status !== 'ready') throw new Error('Expected shapes for the link.')
+
+      try {
+        await openLinkWithShapes(value.value)
+
+        // They come back with their name, colour and visibility.
+        expect(await screen.findByText('Tumour edge')).toBeInTheDocument()
+        expect(screen.getByText('Stroma')).toBeInTheDocument()
+        expect(screen.getByLabelText('Tumour edge visible')).not.toBeChecked()
+        expect(screen.getByLabelText('Stroma visible')).toBeChecked()
+        expect(screen.getByLabelText('Stroma color')).toHaveValue('#abcdef')
+        // Only the visible one is drawn.
+        expect(screen.getByTestId('deck-layer-geometric-annotations')).toHaveAttribute(
+          'data-count',
+          '1',
+        )
+        // The address keeps the link's shapes the same while they are opened.
+        await waitFor(() => {
+          expect(window.location.hash).toContain('cellBounds=')
+        })
+        expect(shapesInHash()).toBe(value.value)
+
+        // A drawn shape joins them in the link, after its own debounce.
+        fireEvent.click(screen.getByRole('button', { name: 'Box selection' }))
+        const roiLayer = document.querySelector('.roi-draw-layer')
+        if (!(roiLayer instanceof HTMLElement)) {
+          throw new Error('Expected ROI draw layer.')
+        }
+        fireEvent.pointerDown(roiLayer, { clientX: 100, clientY: 100, pointerId: 1 })
+        fireEvent.pointerMove(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
+        fireEvent.pointerUp(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
+
+        expect(await screen.findByText('ROI 1')).toBeInTheDocument()
+        await waitFor(() => {
+          expect(shapesInHash()).not.toBe(value.value)
+        })
+        const { shapes, message } = await decodeShapesLink(shapesInHash() ?? '')
+        expect(message).toBeNull()
+        expect(shapes.map((shape) => shape.label).sort()).toEqual([
+          'ROI 1',
+          'Stroma',
+          'Tumour edge',
+        ])
+        expect(shapes.find((shape) => shape.label === 'Tumour edge')?.visible).toBe(false)
+
+        // Removing every shape takes the parameter out.
+        fireEvent.click(screen.getByRole('button', { name: 'Clear GeoJSON' }))
+        await waitFor(() => {
+          expect(shapesInHash()).toBeNull()
+        })
+      } finally {
+        viewport.restore()
+      }
+    })
+
+    it('says so, and opens without shapes, when the link’s value is not shapes', async () => {
+      const viewport = installAppViewportFixture()
+
+      try {
+        await openLinkWithShapes('not-shapes')
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'The shapes in this link could not be read, so none were added.',
+        )
+        expect(screen.getByRole('button', { name: 'Export GeoJSON' })).toBeDisabled()
+        // The value is not kept in the address.
+        await waitFor(() => {
+          expect(window.location.hash).toContain('cellBounds=')
+        })
+        expect(shapesInHash()).toBeNull()
+      } finally {
+        viewport.restore()
+      }
+    })
+
+    it('says that shapes too large for the link are left out of it, not dropping them', async () => {
+      const viewport = installAppViewportFixture()
+      let state = 3
+      const next = () => (state = (state * 1_103_515_245 + 12_345) % 2_147_483_648)
+      const ring = Array.from({ length: 4_000 }, () => [
+        (next() % 100_000) / 10,
+        (next() % 100_000) / 10,
+      ])
+      window.history.replaceState(
+        null,
+        '',
+        `/#xv=2&dataset=${encodeURIComponent(imageUrl)}`,
+      )
+
+      try {
+        render(<TestApp {...imageOnlyAppProps(imageUrl)} />)
+        await screen.findByTitle('Show Segmentation')
+        openControls('shapes')
+        fireEvent.change(screen.getByLabelText('Import GeoJSON'), {
+          target: {
+            files: [
+              new File(
+                [
+                  JSON.stringify({
+                    type: 'Feature',
+                    properties: { label: 'Crowded', coordinate_unit: 'micrometer' },
+                    geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+                  }),
+                ],
+                'crowded.geojson',
+                { type: 'application/geo+json' },
+              ),
+            ],
+          },
+        })
+
+        // The shape stays in the list; the link says it is not in the link.
+        expect(await screen.findByText('Crowded')).toBeInTheDocument()
+        expect(
+          await screen.findByText(
+            'The shape is too large for the link; export it as GeoJSON.',
+          ),
+        ).toBeInTheDocument()
+        await waitFor(() => {
+          expect(window.location.hash).toContain('cellBounds=')
+        })
+        expect(shapesInHash()).toBeNull()
+      } finally {
+        viewport.restore()
+      }
+    })
   })
 
   // The 16 µm projection stayed on screen for the 8 µm bins, and points on
@@ -8490,6 +8660,47 @@ function twoMicrometerOverview(
     fullresRows: new Float64Array([5, 5, 7]),
     fullresCols: new Float64Array([10, 12, 10]),
     inTissue: new Uint8Array([1, 1, 1]),
+  }
+}
+
+// The props of an app that opens an image-only source, as one shape's
+// import and drawing need it.
+function imageOnlyAppProps(imageUrl: string): AppTestDependencyProps {
+  const loader = imageOnlyTiffLoaderFixture(imageUrl)
+
+  return {
+    computeAutoChannelContrast: vi.fn(async () => ({
+      min: 0,
+      max: 255,
+      histogram: {
+        bins: Array.from({ length: 32 }, () => 1),
+        maxCount: 1,
+        min: 0,
+        max: 255,
+        sampleCount: 32,
+      },
+    })),
+    detectSpatialDataset: vi.fn(async () => ({
+      platform: 'image' as const,
+      baseUrl: imageUrl,
+      imageUrl,
+      checked: [],
+    })),
+    getSpatialDataset: createSpatialDatasetLoaderMock({
+      meta: vi.fn(async () => ({
+        platform: 'image' as const,
+        units: loader.units,
+        extent: {
+          minX: micrometers(0),
+          maxX: micrometers(80),
+          minY: micrometers(0),
+          maxY: micrometers(40),
+        },
+        capabilities: { cellBoundaries: false },
+        channels: loader.channels,
+      })),
+      image: vi.fn(async () => ({ kind: 'pyramid' as const, loader })),
+    }),
   }
 }
 

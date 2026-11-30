@@ -6,6 +6,7 @@ import type { AnnotationSetsModel } from './annotationsSectionModel'
 import {
   AnnotationLabelLists,
   AnnotationSetControls,
+  GeometricShapesPanel,
   MetadataTracksPanel,
 } from './AnnotationsSectionBlocks'
 import type { Annotation } from '../../data/annotation'
@@ -45,6 +46,28 @@ describe('AnnotationSetControls', () => {
       'Annotation URL returned HTTP 404.',
     )
     expect(screen.getByRole('button', { name: 'Export Annotations' })).toBeEnabled()
+  })
+})
+
+describe('GeometricShapesPanel', () => {
+  it('says what the share link leaves out of the shapes, apart from an import message', () => {
+    const { shapes } = testAnnotationsSectionModel({
+      shapes: {
+        importMessage: { tone: 'error', text: 'Could not import a.geojson.' },
+        linkNotice: '3 shapes are too large for the link; export them as GeoJSON.',
+      },
+    })
+    const { rerender } = render(<GeometricShapesPanel shapes={shapes} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not import a.geojson.')
+    expect(screen.getByText(/^3 shapes are too large for the link/)).toHaveAttribute(
+      'role',
+      'status',
+    )
+
+    rerender(<GeometricShapesPanel shapes={{ ...shapes, linkNotice: null }} />)
+
+    expect(screen.queryByText(/too large for the link/)).toBeNull()
   })
 })
 

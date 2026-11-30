@@ -364,6 +364,7 @@ import {
   placedAnnotationCellCount,
   type AnnotationState,
 } from './features/annotations/annotationModel'
+import { decodeShapesLink } from './features/annotations/geometricAnnotationLink'
 import {
   geometricAnnotationFromRoiSelection,
   geometricAnnotationsEmptyMessage,
@@ -377,6 +378,7 @@ import {
   updateGeometricAnnotationVisibility,
 } from './features/annotations/geometricAnnotationModel'
 import { useAnnotationWorkflow } from './features/annotations/useAnnotationWorkflow'
+import { useShapesLink } from './features/annotations/useShapesLink'
 import {
   useCellMetadataTrackValues,
   type CellMetadataTrackValuesLoader,
@@ -4761,6 +4763,47 @@ export function App({ dependencies }: AppProps = {}) {
   const [linkRoiPending, setLinkRoiPending] = useState(
     () => initialShareableState.roiSelection !== undefined,
   )
+  // The link's shapes are read once the dataset it names is ready, in the
+  // frame the load set (a load clears the shapes of the one before), and the
+  // link keeps them until then. Another dataset opening drops them, and so
+  // does a link that names none.
+  const shapesLink = useShapesLink(geometricAnnotations)
+  const [linkShapesPending, setLinkShapesPending] = useState(
+    () => initialShareableState.shapes !== undefined && linkNamesDataset,
+  )
+  if (linkShapesPending && linkDatasetLoaded === false) {
+    setLinkShapesPending(false)
+  }
+  const linkShapes = initialShareableState.shapes
+  const linkShapesReady = linkDatasetLoaded === true && loadState.status === 'ready'
+  useEffect(() => {
+    if (!linkShapesPending || linkShapes === undefined || !linkShapesReady) return
+
+    let cancelled = false
+    void decodeShapesLink(linkShapes).then(({ shapes, message }) => {
+      if (cancelled) return
+
+      setLinkShapesPending(false)
+      setGeometricAnnotations((current) => [...shapes, ...current])
+      setGeometricAnnotationImportMessage(message)
+      appendDebugEvent(
+        message === null
+          ? `Shapes from the link: ${shapes.length.toLocaleString()}`
+          : `Shapes from the link: ${shapes.length.toLocaleString()}. ${message.text}`,
+      )
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    appendDebugEvent,
+    linkShapes,
+    linkShapesPending,
+    linkShapesReady,
+    setGeometricAnnotationImportMessage,
+    setGeometricAnnotations,
+  ])
   const currentShareUrl = useShareableUrlHash({
     linkOpening: linkOpeningStage !== 'done',
     leaveTo: collectionInPlaceOfDataset,
@@ -4811,6 +4854,8 @@ export function App({ dependencies }: AppProps = {}) {
       // back to the app default is kept, so the manifest does not replace it.
       datasetDefaults: datasetManifestDefaults,
       annotationGroupIds: sharedAnnotationGroupIds,
+      // Until the link's are read, the link keeps the shapes it was opened with.
+      shapes: linkShapesPending ? linkShapes : shapesLink.value,
       hiddenAnnotationIds: sharedHiddenAnnotationIds,
       shownAnnotationIds: sharedShownAnnotationIds,
       hiddenAnnotationSetIds: sharedHiddenAnnotationSetIds,
@@ -5067,6 +5112,7 @@ export function App({ dependencies }: AppProps = {}) {
     setDebugLog,
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
+    shapesLinkNotice: shapesLink.notice,
     shouldLoadMorphology,
     simplifyOutlines,
     spatialDataControlState,
@@ -5575,6 +5621,7 @@ export function App({ dependencies }: AppProps = {}) {
     geometricAnnotationDefaultUnit:
       platformAdapter.kind === 'image' ? 'pixel' : 'micrometer',
     geometricAnnotationImportMessage,
+    geometricAnnotationLinkNotice: shapesLink.notice,
     geometricAnnotationPixelsAvailable:
       morphologyImage !== null || flatMorphologyImage !== null,
     geometricAnnotations,
