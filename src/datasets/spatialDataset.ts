@@ -25,6 +25,7 @@ export type Platform =
   | 'visium'
   | 'visium-hd'
   | 'merscope'
+  | 'cosmx'
   | 'h5ad'
   | 'spatialdata'
   | 'image'
@@ -150,7 +151,7 @@ export interface SegmentationInfo {
   readonly id: string
   readonly kind: 'cell' | 'nucleus'
   readonly label: string
-  readonly sourceKind: 'geojson' | 'tiff' | 'zarr' | 'parquet'
+  readonly sourceKind: 'geojson' | 'tiff' | 'zarr' | 'parquet' | 'csv'
   readonly path: string
   readonly annotated?: boolean
 }
