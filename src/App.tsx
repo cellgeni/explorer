@@ -5371,6 +5371,7 @@ export function App({ dependencies }: AppProps = {}) {
       entry.url,
       collectionSwitchOpening({
         selectedGenes,
+        expressionMatrix,
         observationColorMode,
         geneExpressionScoreMode,
         annotationGroupId: loadedAnnotationGroupId ?? null,

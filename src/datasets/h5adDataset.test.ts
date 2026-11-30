@@ -1828,6 +1828,47 @@ describe('AnnDataH5adDataset', () => {
     )
   })
 
+  it('lists the layers and raw of an Icechunk repository, and reads them when chosen', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: `${ICECHUNK_FIXTURE_ORIGIN}/layers.icechunk`,
+      icechunk: true,
+      fetcher: icechunkFixtureFetcher(),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/layers/scaled',
+      '/raw/X',
+    ])
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Pvalb', 'Sst'],
+    })
+    // raw's Pvalb is not in X, and a layer has X's genes.
+    await expect(
+      dataset.geneValues(['Pvalb', 'Gad1'], { matrix: '/raw/X' }),
+    ).resolves.toEqual([
+      {
+        gene: 'Pvalb',
+        rows: Uint32Array.of(0, 2, 4),
+        values: Float32Array.of(100, 200, 300),
+      },
+      {
+        gene: 'Gad1',
+        rows: Uint32Array.of(1, 2, 5),
+        values: Float32Array.of(300, 400, 100),
+      },
+    ])
+    await expect(
+      dataset.geneValues(['Pvalb'], { matrix: '/layers/counts' }),
+    ).resolves.toEqual([{ gene: 'Pvalb', error: 'Pvalb is not in /layers/counts.' }])
+    const counts = await dataset.matrix(['cell-c'], { matrix: '/layers/counts' })
+    expect(counts.cells.get('cell-c')).toEqual({
+      geneNames: ['Gad1', 'Gapdh', 'Sst'],
+      counts: [40, 60, 10],
+    })
+  })
+
   it('loads AnnData written into an Icechunk repository', async () => {
     const progress: string[] = []
     const dataset = new AnnDataH5adDataset({

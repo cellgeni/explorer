@@ -152,6 +152,26 @@ describe('collectionSwitchOpening', () => {
     })
   })
 
+  it('keeps the expression matrix the genes are read from, unless it is /X', () => {
+    const open = (expressionMatrix: string) =>
+      collectionSwitchOpening({
+        ...NOTHING_LOADED,
+        selectedGenes: ['Sst'],
+        expressionMatrix,
+        observationColorMode: 'gene-expression',
+        geneExpressionScoreMode: 'sum',
+      }).linkState
+
+    expect(open('/raw/X')).toEqual({
+      linkVersion: 2,
+      selectedGenes: ['Sst'],
+      expressionMatrix: '/raw/X',
+      observationColorMode: 'gene-expression',
+      geneExpressionScoreMode: 'sum',
+    })
+    expect(open('/X')).not.toHaveProperty('expressionMatrix')
+  })
+
   it('keeps the annotation set, its hidden classes and colours, whether it is hidden, and the metadata column', () => {
     expect(
       collectionSwitchOpening({

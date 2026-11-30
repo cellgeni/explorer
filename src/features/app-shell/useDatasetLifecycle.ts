@@ -1689,9 +1689,8 @@ export function useDatasetLifecycle({
           } else if (chosen !== null) {
             notifyFallbackWhenCommitted({
               source: 'Gene expression',
-              message: `The link reads ${wantedMatrix ?? 'another matrix'}, but ${chosen.unavailable}, so /X is used.`,
-              action:
-                'Pick another matrix under Gene selection, or open the link as written for the table it came from.',
+              message: `The matrix chosen was ${wantedMatrix ?? 'another'}, but ${chosen.unavailable}, so /X is used.`,
+              action: 'Pick another matrix under Gene selection.',
               coalesceKey: `expression-matrix:${requestedUrl}`,
             })
           }

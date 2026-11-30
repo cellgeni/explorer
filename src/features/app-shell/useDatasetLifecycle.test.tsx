@@ -1934,7 +1934,8 @@ describe('useDatasetLifecycle', () => {
       expect(appendFallbackNotice).toHaveBeenCalledWith(
         expect.objectContaining({
           source: 'Gene expression',
-          message: 'The link reads /raw/X, but this table has no /raw/X, so /X is used.',
+          message:
+            'The matrix chosen was /raw/X, but this table has no /raw/X, so /X is used.',
         }),
       )
     })
@@ -1954,7 +1955,7 @@ describe('useDatasetLifecycle', () => {
       expect(appendFallbackNotice).toHaveBeenCalledWith(
         expect.objectContaining({
           message:
-            'The link reads /raw/X, but /raw/X could not be read: bad shape, so /X is used.',
+            'The matrix chosen was /raw/X, but /raw/X could not be read: bad shape, so /X is used.',
         }),
       )
       expect(setLoadState).toHaveBeenLastCalledWith(

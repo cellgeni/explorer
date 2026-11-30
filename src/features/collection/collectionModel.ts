@@ -1,3 +1,4 @@
+import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
 import type { ShareableState } from '../../data/shareableState'
 import type {
   DatasetCollection,
@@ -135,11 +136,14 @@ export function collectionFirstOpening(
 
 // The datasets of a collection share their genes and annotations, so every
 // colour mode means the same in each. Switching to another dataset keeps the
-// selected genes, the loaded annotation set with its hidden classes and
-// colours and whether the set is hidden, the metadata column, and how cells
-// are coloured. The gene colour scale stays anyway.
+// selected genes and the AnnData expression matrix they are read from, the
+// loaded annotation set with its hidden classes and colours and whether the
+// set is hidden, the metadata column, and how cells are coloured. The gene
+// colour scale stays anyway.
 export function collectionSwitchOpening(current: {
   readonly selectedGenes: readonly string[]
+  // The matrix the genes are read from, by path; /X by default.
+  readonly expressionMatrix?: string
   readonly observationColorMode: ObservationColorMode
   readonly geneExpressionScoreMode: string
   // The loaded annotation set, if any.
@@ -153,6 +157,10 @@ export function collectionSwitchOpening(current: {
     linkState: {
       linkVersion: 2,
       selectedGenes: current.selectedGenes,
+      ...(current.expressionMatrix === undefined ||
+      current.expressionMatrix === DEFAULT_EXPRESSION_MATRIX
+        ? {}
+        : { expressionMatrix: current.expressionMatrix }),
       observationColorMode: current.observationColorMode,
       geneExpressionScoreMode: current.geneExpressionScoreMode,
       ...(current.annotationGroupId === null
