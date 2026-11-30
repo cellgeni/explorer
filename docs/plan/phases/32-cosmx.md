@@ -131,7 +131,7 @@ not read.
 - [x] F. Docs: `docs/modalities/cosmx.md`, manifest, user guide, architecture.
 - [x] G. Tests: parsers and dataset on synthetic CSVs (legacy and 1.3+,
       gzip, quotes, controls, protein floats), detection, manifest.
-- [x] H. Gallery example `examples/bia/S-BSST1483.json` (Run5654, 0.168 µm/px).
+- [x] H. Gallery example `examples/biostudies/S-BSST1483.json` (Run5654, 0.168 µm/px).
 
 ### M2 — Transcripts (Not Built)
 
