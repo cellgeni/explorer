@@ -69,14 +69,17 @@ hovering names the section and the Aqp4 score.
       in its SpatialData store's `aligned` coordinate system. Pericentral
       CYP3A4 zones run through all seven; the stack settles about 17 s after
       `Stack in 3D` (headless Chromium with the GPU, 34 MB).
-- [ ] Cells only: no section images (a coarse level could be a textured
-      plane at each depth), boundaries or transcripts.
-- [ ] Sections are placed by depth only. Rotation, flips or warping must be
-      in the coordinates as read: a SpatialData manifest can choose a
-      registering coordinate system, but a per-section transform in the
-      collection is not read, and images rotated by it are not shown.
-- [ ] Not measured on large stacks (millions of cells). Each section is one
-      or two point layers, and picking renders the solid ones on hover.
+- [x] Section images, boundaries and transcripts (2026-11-30): `Images`,
+      `Boundaries` and `Transcripts` switches, off at first (see
+      [the follow-up](#follow-up-2026-11-30-images-outlines-transcripts-and-transforms)).
+- [x] A per-section `transform` in the collection (2026-11-30): a 2 × 3
+      affine matrix in micrometres places each section's cells, image and
+      outlines. A SpatialData store's own transformations are still not read
+      for the collection: a manifest's `coordinateSystem` chooses the one
+      that registers it.
+- [x] Measured on large stacks (2026-11-30), up to 1.9 million cells; a
+      stack with over 250,000 faint cells leaves them out while the camera
+      moves (see the follow-up).
 - [x] A range of sections, and a section opened by clicking it
       (2026-11-29). `First section` and `Last section` hide the sections
       outside them; the frame and camera stay the whole stack's, so the stack
@@ -97,9 +100,73 @@ hovering names the section and the Aqp4 score.
 - [x] Every cell was drawn 10 µm across, so Visium spots were smaller than in
       the main view, as in the side-by-side panels. Since 2026-11-27 (`89d683e6`)
       each is a ball the size of its area (10 µm across without one).
-- [ ] No E2E test of what the stack draws. Smoke tests open it only to check
-      that its WebGL context is given back (#203) and that axe finds nothing
-      (#235).
+- [ ] Only the images are checked end to end: a smoke test draws two Space
+      Ranger sections' tissue images as planes and checks the canvas differs
+      from the cells alone (2026-11-30). Other smoke tests open the stack to
+      check that its WebGL context is given back (#203), that axe finds
+      nothing (#235) and that a screenshot matches the screen (#501); none
+      checks the cells' colours, outlines or transcripts.
+
+## Follow-Up (2026-11-30): Images, Outlines, Transcripts And Transforms
+
+Delivered:
+
+- [x] `transform` on a collection entry: read and checked in
+      `datasetCollection.ts` and the schema (six finite numbers, a
+      determinant that is not 0, and a `coordinateSystem`), and applied
+      (`sectionTransform.ts`) by the stack's model matrix
+      (`sectionModelMatrix(frame, section, depthScale)`) and by a panel
+      beside the open section (the open one's undone, its own applied).
+- [x] `Images` (`useStackImage.ts`, `stackImageModel.ts`,
+      `stackImageTexture.ts`): each section's image read as its panel reads
+      it, drawn once from the finest level within a 16-megapixel budget
+      shared by the sections (4,096 px a side at most), as a plane at its
+      depth with `Image opacity`.
+- [x] `Boundaries` (`stackFootprint.ts`, `stackDetailModel.ts`,
+      `StackSectionData.tsx`): the outlines of the cells in the part of each
+      section the camera sees, within the `Boundary limit` divided among the
+      sections shown.
+- [x] `Transcripts` (`useStackTranscripts.ts`, `stackTranscriptsModel.ts`):
+      the selected genes' exact transcripts in view for Xenium and Atera
+      sections, within the `Exact budget` divided among the sections shown.
+- [x] The faint cells of a stack with over 250,000 of them are hidden while
+      the camera moves (`contextPointCount`), and drawn again at rest and in
+      a screenshot.
+
+Measured in headless Chromium on the Mac's GPU (Metal), 1,400 × 900, Vite's
+dev server, data from Sanger's bucket, coloured by Aqp4:
+
+| Stack                         |     Cells |   Settled |   Heap | WebGL buffers |
+| ----------------------------- | --------: | --------: | -----: | ------------: |
+| SPCOX, 18 sections            |   485,640 | 2.8–5.4 s |  82 MB |         27 MB |
+| SPCOX and the Xenium demo, 19 | 1,899,795 | 6.7–8.8 s | 500 MB |         92 MB |
+
+- SPCOX's 18 sections orbit at about 90 frames a second and hover at 76–92.
+  With `Boundaries` on, the whole stack is over the limit for 10 sections
+  (5,555 cells each); the others' outlines took 2.0 s, the heap rose to
+  177 MB and the stack still orbited at 91.
+- With the Xenium demo's 1.4 million cells added, blending the faint cells
+  took about 100 ms of GPU a frame against 22 ms without them: a fast orbit
+  ran at 40 frames a second with frames of 106 ms at the 95th percentile and
+  left 11.6 s of queued GPU work, so the first hover after it waited 6.4 s
+  in `readPixels`. Hiding them while the camera moves gives 90–92 frames a
+  second and hover at 75.
+- `Images` on six SPCOX sections of four channels: 315 requests, 51 MB and
+  about 7 s, at up to 2,133 × 1,073 pixels each; LYNX section 04 alone,
+  44 MB and 6 s.
+
+Known gaps:
+
+- [ ] One coarse image level per section, read whole when switched on and
+      blended in section order rather than nearest first. A SpatialData
+      image turned into the registering coordinate system (the LYNX sections
+      but 04) is named as having no image.
+- [ ] Outlines and transcripts are drawn in their section's plane, over the
+      cells of every section; a transcript's own z is not used. SpatialData
+      points are not read, and platforms other than Xenium and Atera have
+      no transcripts in the stack.
+- [ ] The 250,000-cell rule was measured on one laptop GPU only; a slower
+      GPU may need it lower.
 
 ## Follow-Up (2026-11-20): Cells Placed In 3D In One Dataset
 
