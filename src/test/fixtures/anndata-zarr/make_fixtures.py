@@ -13,6 +13,12 @@
 - empty-category.v3.zarr: tiny.v3.zarr with consolidated metadata and an obs
   column "sex" that is missing in every cell, so its categories array has no
   values (shape [0]), as an all-NaN column in a sample sheet writes.
+- rich.zarr, rich.v3.zarr (Zarr v2 with consolidated metadata, and v3 without)
+  and rich.h5ad: one 6-cell AnnData for the schema diagnostics. A dense X
+  chunked by cell (2 cells x every gene), a sparse layer `counts` and a dense
+  layer `lognorm`, a raw X of 5 genes (X has 4), a Visium-style
+  `uns/spatial/slide1` with both tissue images and their scale factors, and the
+  Visium obs columns in_tissue, array_row and array_col.
 
 All hold obsm `spatial`, `X_umap`, and `X_scvi`; only a listing of obsm finds
 `X_scvi`, as the viewer does not probe for it by name. The obs column
@@ -77,10 +83,50 @@ def matrix():
     )
 
 
-def write(path, adata, zarr_format, consolidated):
+def rich_anndata():
+    small = tiny_anndata(matrix())
+    big = ad.AnnData(
+        X=sp.csr_matrix(np.hstack([matrix(), np.zeros((6, 1), dtype="float32")])),
+        obs=small.obs,
+        var=pd.DataFrame(index=["Actb", "Gad1", "Gapdh", "Sst", "Pvalb"]),
+        obsm=dict(small.obsm),
+    )
+    big.obs["in_tissue"] = np.array([1, 1, 1, 1, 0, 1], dtype="int64")
+    big.obs["array_row"] = np.array([0, 0, 1, 1, 2, 3], dtype="int64")
+    big.obs["array_col"] = np.array([0, 2, 1, 3, 0, 2], dtype="int64")
+    big.raw = big
+    adata = big[:, ["Actb", "Gad1", "Gapdh", "Sst"]].copy()
+    adata.X = matrix()
+    adata.layers["counts"] = sp.csr_matrix((matrix() * 10).astype("int32"))
+    adata.layers["lognorm"] = np.log1p(matrix()).astype("float32")
+    adata.uns["spatial"] = {
+        "slide1": {
+            "images": {
+                "hires": np.zeros((4, 4, 3), dtype="uint8"),
+                "lowres": np.zeros((2, 2, 3), dtype="uint8"),
+            },
+            "scalefactors": {
+                "tissue_hires_scalef": 0.2,
+                "tissue_lowres_scalef": 0.1,
+                "spot_diameter_fullres": 89.4,
+                "fiducial_diameter_fullres": 144.5,
+            },
+            "metadata": {
+                "chemistry_description": "Spatial 3' v1",
+                "software_version": "spaceranger-1.3.0",
+            },
+        }
+    }
+    return adata
+
+
+def write(path, adata, zarr_format, consolidated, chunks=None):
     shutil.rmtree(path, ignore_errors=True)
     ad.settings.zarr_write_format = zarr_format
-    adata.write_zarr(path, chunks=(6, 2) if not sp.issparse(adata.X) else None)
+    adata.write_zarr(
+        path,
+        chunks=chunks if chunks is not None else (6, 2) if not sp.issparse(adata.X) else None,
+    )
 
     if not consolidated:
         (path / ".zmetadata").unlink(missing_ok=True)
@@ -121,6 +167,15 @@ def main():
         consolidated=True,
     )
     rechunk_obsm(HERE / "stack.zarr", "spatial", (4, 2))
+    write_rich()
+
+
+def write_rich():
+    adata = rich_anndata()
+    write(HERE / "rich.zarr", adata, 2, consolidated=True, chunks=(2, 4))
+    write(HERE / "rich.v3.zarr", adata, 3, consolidated=False, chunks=(2, 4))
+    (HERE / "rich.h5ad").unlink(missing_ok=True)
+    adata.write_h5ad(HERE / "rich.h5ad", compression="gzip")
 
 
 if __name__ == "__main__":
