@@ -298,6 +298,17 @@ export function NucleiIcon() {
   )
 }
 
+// What a panel's cells are coloured by: cells of three classes.
+export function ClassesIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <circle cx="4.5" cy="5" r="2" />
+      <circle cx="11.5" cy="5" r="2" />
+      <circle cx="8" cy="11.5" r="2" />
+    </svg>
+  )
+}
+
 // A panel beside the main view with a view of its own: the link icon broken.
 export function UnlinkIcon() {
   return (

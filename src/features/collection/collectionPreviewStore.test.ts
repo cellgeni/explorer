@@ -586,6 +586,119 @@ describe('CollectionPreviewStore', () => {
     ])
   })
 
+  // Plan 30-D10: niche in the main view, cell state in a panel.
+  it("reads a panel's own set for its dataset alone, before the request", async () => {
+    const fake = fakeDatasets()
+    store = new CollectionPreviewStore(URLS, fake.loaders)
+    store.setRequest({ genes: ['Aqp4'], scoreMode: 'sum', annotationGroupId: null })
+    store.setLinked([A, B])
+    store.setPanelSets([
+      { url: B, groupId: 'analysis:state' },
+      // A URL outside the collection is ignored.
+      { url: 'https://example.test/other.zarr', groupId: 'analysis:state' },
+    ])
+    store.start()
+    await flush()
+    fake.finishOverview(A)
+    fake.finishOverview(B)
+    await flush()
+    await flush()
+
+    expect(fake.annotationCalls).toEqual([{ url: B, groupId: 'analysis:state' }])
+    const own = store.panelClasses(B, 'analysis:state')
+    expect(own?.classes).toEqual([
+      { id: 'analysis:type:a', label: 'type: A', cellCount: 1 },
+    ])
+    expect(store.panelClasses(A, 'analysis:state')).toBe(null)
+    // The request's genes are read for both, and B's entry has no classes.
+    expect(fake.expressions.map((call) => call.url).sort()).toEqual([A, B])
+    expect(store.entry(B).classes).toBe(null)
+    fake.finishExpression(A, 1)
+    fake.finishExpression(B, 1)
+    await flush()
+
+    // A new request leaves the panel's set; the request's own set is read
+    // for both.
+    store.setRequest({ genes: [], scoreMode: 'sum', annotationGroupId: 'analysis:niche' })
+    await flush()
+    await flush()
+    expect(store.panelClasses(B, 'analysis:state')).toBe(own)
+    expect(fake.annotationCalls.slice(1).map((call) => call.groupId)).toEqual([
+      'analysis:niche',
+      'analysis:niche',
+    ])
+
+    // Asked for in the main view too, the panel's read is not repeated.
+    store.setRequest({ genes: [], scoreMode: 'sum', annotationGroupId: 'analysis:state' })
+    await flush()
+    await flush()
+    expect(store.entry(B).classes).toBe(own)
+    expect(fake.annotationCalls.slice(3)).toEqual([{ url: A, groupId: 'analysis:state' }])
+  })
+
+  it("drops a panel's set no longer asked for, and colours it on its own", async () => {
+    const fake = fakeDatasets()
+    const getSpatialDataset = vi.fn(async (url: string) => ({
+      ...(await fake.loaders.getSpatialDataset(url)),
+      annotations: async () => [
+        { id: 'state:T', label: 'T', color: '#d62728', cellIds: ['c0'] },
+        { id: 'state:B', label: 'B', cellIds: ['c1'] },
+      ],
+    })) as unknown as CollectionPreviewLoaders['getSpatialDataset']
+    store = new CollectionPreviewStore(URLS, { ...fake.loaders, getSpatialDataset })
+    store.setLinked([A])
+    store.setPanelSets([{ url: A, groupId: 'state' }])
+    store.start()
+    await flush()
+    fake.finishOverview(A)
+    await flush()
+    await flush()
+
+    const none = {}
+    const colors = store.setClassColors('state', none)
+    expect(colors['state:T']).toBe('#d62728')
+    expect(colors['state:B']).toBeDefined()
+    expect(store.setClassColors('state', none)).toBe(colors)
+    // The request's set (none) has no colours of its own.
+    expect(store.classColors(none)).toEqual({})
+
+    store.setPanelSets([])
+    expect(store.panelClasses(A, 'state')).toBe(null)
+  })
+
+  it("says why a panel's set could not be read, and reads it when asked again", async () => {
+    const fake = fakeDatasets()
+    let fail = true
+    const getSpatialDataset = vi.fn(async (url: string) => ({
+      ...(await fake.loaders.getSpatialDataset(url)),
+      annotations: async () => {
+        if (fail) throw new Error('HTTP 503')
+        return [{ id: 'state:T', label: 'T', cellIds: ['c0'] }]
+      },
+    })) as unknown as CollectionPreviewLoaders['getSpatialDataset']
+    store = new CollectionPreviewStore([A], { ...fake.loaders, getSpatialDataset })
+    store.setLinked([A])
+    store.setPanelSets([{ url: A, groupId: 'state' }])
+    store.start()
+    await flush()
+    fake.finishOverview(A)
+    await flush()
+    await flush()
+
+    expect(store.panelClassesError(A, 'state')).toBe('HTTP 503')
+    // The preview itself is fine.
+    expect(store.entry(A)).toMatchObject({ error: null, loading: false })
+    expect(store.entry(A).cells).not.toBe(null)
+
+    fail = false
+    store.setPanelSets([])
+    store.setPanelSets([{ url: A, groupId: 'state' }])
+    await flush()
+    await flush()
+    expect(store.panelClassesError(A, 'state')).toBe(null)
+    expect(store.panelClasses(A, 'state')?.classes).toHaveLength(1)
+  })
+
   it('keeps the scores of the genes through a request for neither', async () => {
     const fake = fakeDatasets()
     store = new CollectionPreviewStore([A], fake.loaders)

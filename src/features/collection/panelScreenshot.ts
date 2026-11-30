@@ -17,9 +17,11 @@ import type {
   ScreenshotPoint,
 } from '../screenshot/screenshotScene'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
+import type { ViewerLegendSection } from '../../components/viewerLegendTypes'
 
 // A panel beside the main view in a screenshot: its image in its own
-// channels, its cells and outlines as it draws them, and its name. It has a
+// channels, its cells and outlines as it draws them, its name, and the
+// legend of an annotation set of its own (plan 30-D10). It has a
 // scale bar where its length unit is known: the open dataset's own panels
 // have the main view's, and a section registered to the open dataset (one
 // coordinate system) is in µm, as the main view's coordinates are. Another
@@ -89,6 +91,9 @@ export interface PanelScreenshotInput {
   // New layers, as the panel draws them, for pixels `scale` times a CSS
   // pixel's density; null without cells to draw.
   readonly layers: ((scale: number) => LayersList) | null
+  // Its own legend; none while it colours its cells as the main view does,
+  // whose legend covers them.
+  readonly legend?: readonly ViewerLegendSection[]
   readonly units: ScreenshotUnits | null
   readonly loading: boolean
   readonly maxConcurrentTileRequests: number
@@ -131,7 +136,7 @@ export function panelScreenshotSnapshot(
               units.label,
             ),
       axes: null,
-      legend: [],
+      legend: shown ? (input.legend ?? []) : [],
       selections: [],
     },
     cells: null,

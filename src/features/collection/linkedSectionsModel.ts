@@ -50,8 +50,8 @@ function unlinked(): PanelLink {
 export type PanelImageMode = 'cells' | 'only' | null
 
 // A panel as compare=, compareLink=, compareImage=, compareChannels=,
-// compareBoundaries=, compareNuclei=, compareTranscripts= and comparePlane=
-// name it. A null link is the section's default, known once the collection
+// compareBoundaries=, compareNuclei=, compareTranscripts=, comparePlane= and
+// compareGroups= name it. A null link is the section's default, known once the collection
 // is read; null channels are the image's defaults.
 export interface ComparePanel {
   readonly url: string
@@ -65,6 +65,9 @@ export interface ComparePanel {
   readonly transcripts?: boolean
   // The plane its image shows; null, or left out, for the image's own.
   readonly plane?: PanelPlane | null
+  // The annotation set its cells are coloured by (plan 30-D10); null, or left
+  // out, to colour them as the main view does.
+  readonly annotationSet?: string | null
 }
 
 // A z plane, time point and position of a panel's image, each left out for
@@ -258,7 +261,13 @@ export function withOwnPanel(
 // What a panel's own controls change.
 export type PanelPatch = Pick<
   Partial<ResolvedPanel>,
-  'image' | 'channels' | 'boundaries' | 'nuclei' | 'transcripts' | 'plane'
+  | 'image'
+  | 'channels'
+  | 'boundaries'
+  | 'nuclei'
+  | 'transcripts'
+  | 'plane'
+  | 'annotationSet'
 >
 
 // Changes one shown panel: its image, its channels, its boundaries or its
@@ -361,12 +370,15 @@ export function panelsAfterOpening(
                     view: mainView === null ? null : convertedView(mainView, toNext),
                   },
               // The open dataset shows its image in the panel if the panel
-              // showed one, with its own channels, and its outlines if the
-              // panel drew them.
+              // showed one, with its own channels, its outlines if the panel
+              // drew them, and the panel's own annotation set.
               ...(swapped.panel.image == null ? {} : { image: swapped.panel.image }),
               ...(swapped.panel.boundaries === true ? { boundaries: true } : {}),
               ...(swapped.panel.nuclei === true ? { nuclei: true } : {}),
               ...(swapped.panel.transcripts === true ? { transcripts: true } : {}),
+              ...(swapped.panel.annotationSet == null
+                ? {}
+                : { annotationSet: swapped.panel.annotationSet }),
             }
           : withLink(item.panel, movedLink(item.panel.link, openEntry, nextEntry, item)),
       ),
@@ -522,12 +534,14 @@ export function comparePanelsFromLink(
     readonly nuclei?: readonly boolean[] | undefined
     readonly transcripts?: readonly boolean[] | undefined
     readonly planes?: readonly (PanelPlane | null)[] | undefined
+    readonly annotationSets?: readonly (string | null)[] | undefined
   } = {},
 ): readonly ComparePanel[] {
   return (urls ?? []).map((url, index) => {
     const image = images?.[index] ?? null
     const shown = channels?.[index] ?? null
     const plane = more.planes?.[index] ?? null
+    const annotationSet = more.annotationSets?.[index] ?? null
 
     return {
       url,
@@ -538,6 +552,7 @@ export function comparePanelsFromLink(
       ...(more.nuclei?.[index] === true ? { nuclei: true } : {}),
       ...(more.transcripts?.[index] === true ? { transcripts: true } : {}),
       ...(plane === null ? {} : { plane }),
+      ...(annotationSet === null ? {} : { annotationSet }),
     }
   })
 }
@@ -588,6 +603,16 @@ export function comparePlanesForLink(
   const planes = panels.map((panel) => panel.plane ?? null)
 
   return planes.every((plane) => plane === null) ? undefined : planes
+}
+
+// Each panel's compareGroups=, none when every panel colours its cells as the
+// main view does.
+export function compareAnnotationSetsForLink(
+  panels: readonly ComparePanel[],
+): readonly (string | null)[] | undefined {
+  const sets = panels.map((panel) => panel.annotationSet ?? null)
+
+  return sets.every((set) => set === null) ? undefined : sets
 }
 
 // Each panel's compareChannels=, for panels showing their image with

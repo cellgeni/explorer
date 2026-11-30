@@ -20,9 +20,11 @@ import {
 // The previews of a collection's datasets. Each dataset's cell positions are
 // read once; the scores for the selected genes, the classes of the selected
 // annotation set, or the values of the selected metadata track, are read
-// again when the selection changes. The datasets shown side by side are read
-// first, then those in view in the bar, then, while the bar shows previews,
-// the rest, a few at a time; none start while the main view loads a dataset.
+// again when the selection changes. A panel beside the main view can colour
+// its cells by an annotation set of its own, read for its dataset alone. The
+// datasets shown side by side are read first, then those in view in the bar,
+// then, while the bar shows previews, the rest, a few at a time; none start
+// while the main view loads a dataset.
 
 export interface PreviewEntry {
   readonly cells: PreviewCells | null
@@ -61,6 +63,13 @@ export interface OpenTrackValues {
   readonly url: string
   readonly trackId: string
   readonly values: readonly PreviewCellValue[] | null
+}
+
+// An annotation set a panel colours its dataset's cells by, in place of the
+// request's (plan 30-D10).
+export interface PanelClassesRequest {
+  readonly url: string
+  readonly groupId: string
 }
 
 export const PREVIEW_CONCURRENCY = 4
@@ -110,8 +119,13 @@ export class CollectionPreviewStore {
   // classesGroupId: kept while a request asks for neither.
   private scores = new Map<string, PreviewScores>()
   private scoresKey: string | null = null
-  private classes = new Map<string, PreviewClasses>()
   private classesGroupId: string | null = null
+  // The classes read of each set kept: the request's, and the panels' own.
+  private classSets = new Map<string, Map<string, PreviewClasses>>()
+  // The sets panels colour their cells by, and why one could not be read,
+  // by set and dataset (panelSetKey).
+  private panelSets: readonly PanelClassesRequest[] = []
+  private readonly panelSetErrors = new Map<string, string>()
   // Values of the track valuesTrackId, kept the same way.
   private values = new Map<string, PreviewValues>()
   private valuesTrackId: string | null = null
@@ -126,11 +140,14 @@ export class CollectionPreviewStore {
   // Until start(), and after stop(): nothing is read.
   private stopped = true
   private entries = new Map<string, PreviewEntry>()
-  private classColorsRead: {
-    readonly version: number
-    readonly mainColors: Readonly<Record<string, string>>
-    readonly colors: Readonly<Record<string, string>>
-  } | null = null
+  private readonly classColorsRead = new Map<
+    string | null,
+    {
+      readonly version: number
+      readonly mainColors: Readonly<Record<string, string>>
+      readonly colors: Readonly<Record<string, string>>
+    }
+  >()
   private valueRangeRead: {
     readonly version: number
     readonly track: PreviewMetadataTrack
@@ -171,16 +188,39 @@ export class CollectionPreviewStore {
   classColors(
     mainColors: Readonly<Record<string, string>>,
   ): Readonly<Record<string, string>> {
-    const read = this.classColorsRead
+    return this.setClassColors(this.classesGroupId, mainColors)
+  }
+
+  // The same for a set panels colour their cells by: the colour its dataset
+  // stores, else the palette's, one per class in every panel showing the set.
+  setClassColors(
+    groupId: string | null,
+    mainColors: Readonly<Record<string, string>>,
+  ): Readonly<Record<string, string>> {
+    const read = this.classColorsRead.get(groupId)
     if (read?.version === this.version && read.mainColors === mainColors)
       return read.colors
 
     const colors = colorsForAnnotations(
-      [...this.classes.values()].flatMap(({ classes }) => classes),
+      [
+        ...(groupId === null ? [] : (this.classSets.get(groupId)?.values() ?? [])),
+      ].flatMap(({ classes }) => classes),
       mainColors,
     )
-    this.classColorsRead = { version: this.version, mainColors, colors }
+    this.classColorsRead.set(groupId, { version: this.version, mainColors, colors })
     return colors
+  }
+
+  // A dataset's classes of a set a panel colours its cells by: null until
+  // read.
+  panelClasses(url: string, groupId: string): PreviewClasses | null {
+    return this.classSets.get(groupId)?.get(url) ?? null
+  }
+
+  // Why a dataset's classes of a panel's set could not be read; null
+  // otherwise.
+  panelClassesError(url: string, groupId: string): string | null {
+    return this.panelSetErrors.get(panelSetKey(groupId, url)) ?? null
   }
 
   // The track with the range its colours run over in every preview: the
@@ -219,8 +259,8 @@ export class CollectionPreviewStore {
       request.annotationGroupId !== null &&
       request.annotationGroupId !== this.classesGroupId
     ) {
-      this.classes = new Map()
       this.classesGroupId = request.annotationGroupId
+      this.keepClassSets()
     }
     const trackId = valuesTrackIdOf(request)
     if (trackId !== null && trackId !== this.valuesTrackId) {
@@ -239,6 +279,26 @@ export class CollectionPreviewStore {
     // current one ends, so a positions read is never repeated.
     for (const { request } of this.running.values()) request.abort()
 
+    this.changed()
+    this.pump()
+  }
+
+  // The annotation sets panels colour their datasets' cells by, apart from
+  // the request's. Each is read for its panel's dataset, before what the
+  // request asks for; one no longer asked for is dropped.
+  setPanelSets(sets: readonly PanelClassesRequest[]): void {
+    const next = sets.filter(({ url }) => this.urls.includes(url))
+    const key = (list: readonly PanelClassesRequest[]) =>
+      list.map(({ url, groupId }) => panelSetKey(groupId, url)).join('\n')
+    if (key(next) === key(this.panelSets)) return
+
+    this.panelSets = next
+    // A set asked for again is read again, even where it failed before.
+    const wanted = new Set(next.map(({ url, groupId }) => panelSetKey(groupId, url)))
+    for (const errorKey of [...this.panelSetErrors.keys()]) {
+      if (!wanted.has(errorKey)) this.panelSetErrors.delete(errorKey)
+    }
+    this.keepClassSets()
     this.changed()
     this.pump()
   }
@@ -320,10 +380,43 @@ export class CollectionPreviewStore {
     this.changed()
   }
 
+  // Keeps the classes of the request's set and the panels' sets, and drops
+  // the rest.
+  private keepClassSets(): void {
+    const kept = new Set(this.panelSets.map(({ groupId }) => groupId))
+    if (this.classesGroupId !== null) kept.add(this.classesGroupId)
+
+    for (const groupId of [...this.classSets.keys()]) {
+      if (!kept.has(groupId)) this.classSets.delete(groupId)
+    }
+    for (const groupId of kept) {
+      if (!this.classSets.has(groupId)) this.classSets.set(groupId, new Map())
+    }
+  }
+
+  private hasClasses(groupId: string, url: string): boolean {
+    return this.classSets.get(groupId)?.has(url) === true
+  }
+
+  // The panels' sets still to read for a dataset.
+  private panelSetsToRead(url: string): readonly string[] {
+    return this.panelSets
+      .filter(
+        (set) =>
+          set.url === url &&
+          !this.hasClasses(set.groupId, url) &&
+          !this.panelSetErrors.has(panelSetKey(set.groupId, url)),
+      )
+      .map(({ groupId }) => groupId)
+  }
+
   private needsWork(url: string): boolean {
     if (this.unavailable.has(url) || this.errors.has(url)) return false
     if (!this.cells.has(url)) return true
-    if (this.request.annotationGroupId !== null) return !this.classes.has(url)
+    if (this.panelSetsToRead(url).length > 0) return true
+    if (this.request.annotationGroupId !== null) {
+      return !this.hasClasses(this.request.annotationGroupId, url)
+    }
     if (valuesTrackIdOf(this.request) !== null) {
       return !this.values.has(url) && this.givenValues(url) === undefined
     }
@@ -388,6 +481,24 @@ export class CollectionPreviewStore {
         this.changed()
       }
 
+      // The panels' own sets come first: a panel shows its set, not the
+      // request's. A new request does not stop them.
+      for (const groupId of this.panelSetsToRead(url)) {
+        try {
+          const classes = await source.classes(cells, groupId, all.signal)
+          if (all.signal.aborted) return
+          // Kept only while a panel or the request still asks for the set.
+          this.classSets.get(groupId)?.set(url, classes)
+        } catch (error) {
+          if (this.stopped || all.signal.aborted) return
+          this.panelSetErrors.set(
+            panelSetKey(groupId, url),
+            error instanceof Error ? error.message : String(error),
+          )
+        }
+        this.changed()
+      }
+
       const request = this.request
 
       if (signal.aborted) return
@@ -395,9 +506,11 @@ export class CollectionPreviewStore {
       const trackId = valuesTrackIdOf(request)
 
       if (request.annotationGroupId !== null) {
-        if (!this.classes.has(url)) {
+        if (!this.hasClasses(request.annotationGroupId, url)) {
           const classes = await source.classes(cells, request.annotationGroupId, signal)
-          if (!signal.aborted) this.classes.set(url, classes)
+          if (!signal.aborted) {
+            this.classSets.get(request.annotationGroupId)?.set(url, classes)
+          }
         }
       } else if (trackId !== null) {
         if (!this.values.has(url) && this.givenValues(url) === undefined) {
@@ -454,7 +567,6 @@ export class CollectionPreviewStore {
   private changed(): void {
     const entries = new Map<string, PreviewEntry>()
     // Only what the request asks for is shown.
-    const showsClasses = this.request.annotationGroupId !== null
     const showsScores = scoresKeyOf(this.request) !== null
     const showsValues = valuesTrackIdOf(this.request) !== null
 
@@ -465,7 +577,10 @@ export class CollectionPreviewStore {
       const next: PreviewEntry = {
         cells,
         scores: showsScores ? (this.scores.get(url) ?? null) : null,
-        classes: showsClasses ? (this.classes.get(url) ?? null) : null,
+        classes:
+          this.request.annotationGroupId === null
+            ? null
+            : (this.classSets.get(this.request.annotationGroupId)?.get(url) ?? null),
         values: !showsValues
           ? null
           : given === undefined
@@ -487,6 +602,10 @@ export class CollectionPreviewStore {
 
     for (const listener of this.listeners) listener()
   }
+}
+
+function panelSetKey(groupId: string, url: string): string {
+  return `${groupId}\u0000${url}`
 }
 
 // The track values are read for; null when an annotation set or no track is

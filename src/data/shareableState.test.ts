@@ -537,6 +537,25 @@ describe('shareableState', () => {
     ).toEqual([{ t: 2 }, null])
   })
 
+  it('round-trips the annotation set each panel colours its cells by', () => {
+    const hash = formatShareableState({
+      compareUrls: ['https://example.test/s2.zarr', 'https://example.test/s3.zarr'],
+      compareAnnotationSets: ['analysis:cell-state', null],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    expect(params.getAll('compareGroups')).toEqual(['analysis:cell-state', ''])
+    expect(parseShareableState(hash).compareAnnotationSets).toEqual([
+      'analysis:cell-state',
+      null,
+    ])
+    // Every panel coloured as the main view writes nothing.
+    expect(formatShareableState({ compareAnnotationSets: [null] })).not.toMatch(/compare/)
+    expect(
+      parseShareableState('#compareGroups=&compareGroups=').compareAnnotationSets,
+    ).toBeUndefined()
+  })
+
   it('round-trips the serial sections stacked in 3D', () => {
     const hash = formatShareableState({
       collectionUrl: 'https://example.test/c.json',

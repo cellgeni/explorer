@@ -25,8 +25,10 @@ export interface CategoryLegendSection {
   readonly kind: 'categories'
   readonly id: string
   readonly title: string
-  // Every category. The legend lists the first LEGEND_CATEGORY_LIMIT.
+  // Every category. The legend lists the first `limit`, LEGEND_CATEGORY_LIMIT
+  // by default.
   readonly items: readonly CategoryLegendItem[]
+  readonly limit?: number | undefined
   // What the counts count; cells by default.
   readonly noun?: { readonly singular: string; readonly plural: string } | undefined
   // Categories not in items, added to "+n more".

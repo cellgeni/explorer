@@ -1818,6 +1818,53 @@ test('gives back the WebGL context of each closed 3D volume view @smoke', async 
   expect((await webglContexts()).lostOnPage).toBe(0)
 })
 
+// Plan 30-D10: a panel coloured by an annotation set of its own, read from
+// its section, with its legend and the set in the link.
+test('colours a panel by an annotation set of its own @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+  const panel = page.getByRole('region', { name: 's2' })
+  await panel.getByRole('button', { name: 'Colour the cells of s2' }).click()
+  await page
+    .getByRole('dialog', { name: 'Cell colours of s2' })
+    .getByLabel('Colour cells by')
+    .selectOption({ label: 'section' })
+  await page.keyboard.press('Escape')
+
+  const legend = panel.getByRole('region', { name: 'Legend' })
+  await expect(legend.getByRole('checkbox', { name: 's2, 20 cells' })).toBeChecked()
+  await expect(panel.locator('.viewer-tile-stat')).toHaveText('section')
+  await expect
+    .poll(() =>
+      new URLSearchParams(new URL(page.url()).hash.slice(1)).get('compareGroups'),
+    )
+    .toBe('analysis:section')
+
+  // As the main view again, the legend goes.
+  await panel.getByRole('button', { name: 'Colour the cells of s2' }).click()
+  await page
+    .getByRole('dialog', { name: 'Cell colours of s2' })
+    .getByLabel('Colour cells by')
+    .selectOption({ label: 'As the main view' })
+  await expect(legend).toHaveCount(0)
+})
+
 test('says why the 3D views and side-by-side sections are not drawn without WebGL 2 @smoke', async ({
   baseURL,
   page,
