@@ -259,6 +259,22 @@ export function createStructuredLoadError(
     )
   }
 
+  // Thrown by detection for a folder listing several CosMx runs
+  // (src/datasets/datasetDetectionError.ts).
+  if (error instanceof Error && error.name === 'CosmxRunChoiceError') {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'unsupported',
+        title: 'Several CosMx runs',
+        message,
+        action:
+          "Open one run by the address of its exprMat file; the run's other files are found beside it.",
+      },
+      detail,
+    )
+  }
+
   // A Visium tissue image or other flat image the browser could not load
   // (src/rendering/morphologyTileStore.ts).
   if (error instanceof Error && error.name === 'FlatImageLoadError') {
@@ -1085,7 +1101,8 @@ function isBrowserLoadLimitError(error: unknown, normalizedMessage: string): boo
   return (
     (error instanceof Error &&
       (error.name === 'VisiumMatrixTooLargeError' ||
-        error.name === 'MerscopeCsvTooLargeError')) ||
+        error.name === 'MerscopeCsvTooLargeError' ||
+        error.name === 'CosmxCsvTooLargeError')) ||
     normalizedMessage.includes('browser load limit')
   )
 }

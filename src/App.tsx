@@ -6543,7 +6543,9 @@ export function App({ dependencies }: AppProps = {}) {
         ? 'Visium'
         : platformAdapter.kind === 'spatialdata'
           ? 'SpatialData'
-          : platformAdapter.kind === 'atera' || platformAdapter.kind === 'merscope'
+          : platformAdapter.kind === 'atera' ||
+              platformAdapter.kind === 'merscope' ||
+              platformAdapter.kind === 'cosmx'
             ? PLATFORM_NAMES[platformAdapter.kind]
             : 'Xenium'
   // What the 3D view draws with the volume: the main view's cells, as it

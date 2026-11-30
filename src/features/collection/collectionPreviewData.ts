@@ -871,7 +871,7 @@ const WHOLE_READS: PreviewReadPlan = { boundedRead: false }
 // A preview never downloads a large file whole for a thumbnail. A plain
 // .h5ad is read whole up to PREVIEW_MAX_WHOLE_FILE_BYTES; a larger one, or
 // one of unknown size, is read by range, which its host must answer, or the
-// preview is refused. A MERSCOPE CSV or a Visium matrix has no read by range,
+// preview is refused. A MERSCOPE or CosMx CSV or a Visium matrix has no read by range,
 // so one over the size is refused. A Zarr or Icechunk store is read by chunk,
 // and a section is read with its file's other sections, in one read.
 async function planWholeFileReads(
@@ -885,6 +885,16 @@ async function planWholeFileReads(
     const { baseUrl, files } = detection
     await rejectLargeFiles(
       [files.cellByGene, files.cellMetadata].map((path) => datasetFileUrl(baseUrl, path)),
+      head,
+      signal,
+    )
+    return WHOLE_READS
+  }
+
+  if (detection.platform === 'cosmx') {
+    const { baseUrl, files } = detection
+    await rejectLargeFiles(
+      [files.exprMat, files.metadata].map((path) => datasetFileUrl(baseUrl, path)),
       head,
       signal,
     )

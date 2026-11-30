@@ -14,6 +14,8 @@ import {
   H5AD_MANIFEST_OPTIONS,
   IMAGE_MANIFEST_FILES,
   MERSCOPE_MANIFEST_ABSENT_FILES,
+  COSMX_MANIFEST_ABSENT_FILES,
+  COSMX_MANIFEST_REQUIRED_FILES,
   VISIUM_HD_MANIFEST_BIN_SIZES,
   VISIUM_HD_MANIFEST_FILE_DEFAULTS,
   VISIUM_HD_MANIFEST_SEGMENTED_OUTPUTS,
@@ -26,6 +28,7 @@ import {
 import { ATERA_FILE_DEFAULTS, ATERA_OPTIONAL_FILES } from './ateraFormat'
 import { SEGMENTATION_FORMATS } from './segmentationSource'
 import { MERSCOPE_FILE_DEFAULTS, MERSCOPE_OPTIONAL_FILES } from './merscopeFormat'
+import { COSMX_FILE_SUFFIXES } from './cosmxFiles'
 import {
   VISIUM_FILE_DEFAULTS,
   VISIUM_MEX_LIST_FILES,
@@ -51,6 +54,7 @@ interface SchemaNode {
   readonly then?: SchemaNode
   readonly const?: unknown
   readonly dependentRequired?: Readonly<Record<string, readonly string[]>>
+  readonly required?: readonly string[]
 }
 
 function keys(node: SchemaNode | undefined): readonly string[] {
@@ -113,6 +117,11 @@ describe('dataset manifest JSON Schema', () => {
     expect(keys(definition('merscopeFiles'))).toEqual(
       [...Object.keys(MERSCOPE_FILE_DEFAULTS), ...MERSCOPE_OPTIONAL_FILES].sort(),
     )
+    expect(keys(definition('cosmxFiles'))).toEqual(
+      Object.keys(COSMX_FILE_SUFFIXES).sort(),
+    )
+    expect(definition('cosmxFiles')?.required).toEqual([...COSMX_MANIFEST_REQUIRED_FILES])
+    expect(keys(definition('cosmxOptions'))).toEqual(['micronsPerPixel'])
     expect(keys(definition('visiumHdFiles'))).toEqual(
       [
         ...Object.keys(VISIUM_HD_MANIFEST_FILE_DEFAULTS),
@@ -179,6 +188,7 @@ describe('dataset manifest JSON Schema', () => {
     expect(absentable('merscopeFiles')).toEqual(
       [...MERSCOPE_MANIFEST_ABSENT_FILES].sort(),
     )
+    expect(absentable('cosmxFiles')).toEqual([...COSMX_MANIFEST_ABSENT_FILES].sort())
   })
 
   it('lists the defaults the parser accepts, with values the controls offer', () => {

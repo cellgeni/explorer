@@ -42,6 +42,7 @@ export type AppPlatformKind =
   | 'visium'
   | 'visium-hd'
   | 'merscope'
+  | 'cosmx'
   | 'h5ad'
   | 'spatialdata'
   | 'image'
@@ -295,6 +296,18 @@ const MERSCOPE_PLATFORM_ADAPTER: AppPlatformAdapter = {
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
 }
 
+// CosMx cells, genes, and annotations come from an AnnData table built from
+// the exprMat and metadata flat files. Outlines are read whole from the
+// polygons file when first shown; transcripts are not read.
+const COSMX_PLATFORM_ADAPTER: AppPlatformAdapter = {
+  ...MERSCOPE_PLATFORM_ADAPTER,
+  kind: 'cosmx',
+  magicLensAvailability: () => ({
+    loadEnabled: false,
+    unavailableReason: 'Unavailable for CosMx',
+  }),
+}
+
 // Nuclei come from a nucleus shapes element (`nucleus_boundaries`); the
 // checkbox shows only for stores that have one
 // (`nucleusBoundaryControlsVisibleFor`). Cell outlines are read only while
@@ -363,6 +376,7 @@ const PLATFORM_ADAPTERS: Readonly<Record<Platform, AppPlatformAdapter>> = {
   visium: VISIUM_PLATFORM_ADAPTER,
   'visium-hd': VISIUM_HD_PLATFORM_ADAPTER,
   merscope: MERSCOPE_PLATFORM_ADAPTER,
+  cosmx: COSMX_PLATFORM_ADAPTER,
   h5ad: H5AD_PLATFORM_ADAPTER,
   spatialdata: SPATIALDATA_PLATFORM_ADAPTER,
   image: IMAGE_PLATFORM_ADAPTER,
@@ -420,7 +434,7 @@ export function isH5adPlatform(adapter: AppPlatformAdapter): boolean {
   return adapter.kind === 'h5ad'
 }
 
-// H5AD, Visium, SpatialData, Atera, and MERSCOPE read cells, genes,
+// H5AD, Visium, SpatialData, Atera, MERSCOPE, and CosMx read cells, genes,
 // annotations, embeddings, and ROI queries from an AnnData table exposed by
 // the spatial dataset.
 export function isAnnDataPlatform(adapter: AppPlatformAdapter): boolean {
@@ -429,7 +443,8 @@ export function isAnnDataPlatform(adapter: AppPlatformAdapter): boolean {
     adapter.kind === 'visium' ||
     adapter.kind === 'spatialdata' ||
     adapter.kind === 'atera' ||
-    adapter.kind === 'merscope'
+    adapter.kind === 'merscope' ||
+    adapter.kind === 'cosmx'
   )
 }
 
@@ -613,7 +628,8 @@ export async function loadPlatformBoundaryElements(
     adapter.kind !== 'visium' &&
     adapter.kind !== 'spatialdata' &&
     adapter.kind !== 'atera' &&
-    adapter.kind !== 'merscope'
+    adapter.kind !== 'merscope' &&
+    adapter.kind !== 'cosmx'
   ) {
     return dependencies.loadBoundaryElements(baseUrl, bbox, options)
   }
@@ -872,7 +888,7 @@ export async function loadPlatformRoiTranscripts(
 
   throw new Error(
     `${
-      adapter.kind === 'merscope'
+      adapter.kind === 'merscope' || adapter.kind === 'cosmx'
         ? PLATFORM_NAMES[adapter.kind]
         : adapter.kind === 'visium'
           ? 'Visium'

@@ -161,6 +161,7 @@ describe('OpenDatasetForm reader menu', () => {
       'Visium',
       'Visium HD',
       'MERSCOPE',
+      'CosMx',
       'H5AD',
       'SpatialData',
       'Image',

@@ -18,6 +18,7 @@
         "visium",
         "visium-hd",
         "merscope",
+        "cosmx",
         "h5ad",
         "spatialdata",
         "image"
@@ -170,6 +171,16 @@
         "properties": {
           "files": { "$ref": "#/$defs/merscopeFiles" },
           "options": { "type": "object", "maxProperties": 0 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "platform": { "const": "cosmx" } } },
+      "then": {
+        "required": ["files"],
+        "properties": {
+          "files": { "$ref": "#/$defs/cosmxFiles" },
+          "options": { "$ref": "#/$defs/cosmxOptions" }
         }
       }
     },
@@ -580,6 +591,41 @@
         "vzg": {
           "$ref": "#/$defs/absentablePath",
           "description": "The MERSCOPE Vizualizer .vzg zip, whose image pyramids are shown one stain and z plane at a time. Default: the one .vzg the folder's index page lists. Needs byte-range support. null: absent, so not looked for."
+        }
+      },
+      "additionalProperties": false
+    },
+    "cosmxFiles": {
+      "type": "object",
+      "description": "NanoString / Bruker CosMx flat files of one run, as AtoMx SIP exports them. Every name carries the run's prefix, so the count matrix and metadata are named here; the polygons and FOV positions are looked for beside the count matrix under its prefix unless named or null. Files named here must exist. Each CSV is streamed, gzip allowed, up to 1 GiB of text.",
+      "required": ["exprMat", "metadata"],
+      "properties": {
+        "exprMat": {
+          "$ref": "#/$defs/path",
+          "description": "Count matrix, <prefix>_exprMat_file.csv: fov, cell_ID, then one column per target; NegPrb/Negative and SystemControl/FalseCode columns are summed per cell."
+        },
+        "metadata": {
+          "$ref": "#/$defs/path",
+          "description": "Cell metadata, <prefix>_metadata_file.csv, with fov, cell_ID, CenterX_global_px and CenterY_global_px."
+        },
+        "polygons": {
+          "$ref": "#/$defs/absentablePath",
+          "description": "Cell outlines, <prefix>-polygons.csv: one vertex per row with fov, cellID (or cell_ID), x_global_px and y_global_px. Read whole when cell boundaries are shown. null: absent, so not looked for."
+        },
+        "fovPositions": {
+          "$ref": "#/$defs/absentablePath",
+          "description": "FOV positions, <prefix>_fov_positions_file.csv. When it gives x_global_mm and y_global_mm beside pixels (AtoMx 1.3+), the pixel size is read from them. null: absent, so not looked for."
+        }
+      },
+      "additionalProperties": false
+    },
+    "cosmxOptions": {
+      "type": "object",
+      "properties": {
+        "micronsPerPixel": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The instrument's pixel size, which scales the global pixel coordinates to micrometres. Overrides the FOV positions. Legacy exports record none; without one, pixels are shown as micrometres. The run's ReadMe gives it (for example 0.12028 or 0.168)."
         }
       },
       "additionalProperties": false
