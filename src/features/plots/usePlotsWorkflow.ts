@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
 import {
   isGeneValuesError,
   isGeneValuesSource,
@@ -22,8 +23,9 @@ import { formatReadSize, plotReadDecision } from './plotsPanelModel'
 // per dataset, given the dataset's rows once and the groups once per set.
 // Genes the session lacks are read from the dataset and handed to it; the
 // rest come from its cache, so changing the set reads nothing again.
-// Changing the genes, set or dataset cancels a read in flight. A large read
-// waits for Read, and one over the budget is refused (22-D7).
+// Changing the genes, set, dataset or expression matrix cancels a read in
+// flight, and another matrix's values are never taken for this one's. A large
+// read waits for Read, and one over the budget is refused (22-D7).
 
 export type PlotsSource =
   | { readonly kind: 'ready'; readonly source: GeneValuesSource }
@@ -102,6 +104,9 @@ export interface PlotsWorkflowInput {
   readonly enabled: boolean
   readonly datasetUrl: string | null
   readonly openSource: PlotsSourceOpener
+  // The AnnData matrix the genes are read from, by path; /X by default. A
+  // dataset's genes are read afresh for each.
+  readonly matrix?: string
   readonly genes: readonly string[]
   readonly groups: PlotsGroupsRequest | null
   readonly appendDebugEvent: AppendDebugEvent
@@ -127,6 +132,7 @@ interface GroupsEntry {
 
 interface DatasetEntry {
   readonly url: string
+  readonly matrix: string
   readonly session: PlotStatsSession
   readonly source: Promise<PlotsSource>
   // The source has opened and its rows are read, or either failed; a failed
@@ -143,6 +149,7 @@ export function usePlotsWorkflow({
   enabled,
   datasetUrl,
   openSource,
+  matrix = DEFAULT_EXPRESSION_MATRIX,
   genes,
   groups,
   appendDebugEvent,
@@ -157,9 +164,23 @@ export function usePlotsWorkflow({
   const groupsKey = groups?.key ?? null
 
   // The latest values, read by the run below without restarting it.
-  const latestRef = useRef({ genes, groups, openSource, appendDebugEvent, createSession })
+  const latestRef = useRef({
+    genes,
+    groups,
+    matrix,
+    openSource,
+    appendDebugEvent,
+    createSession,
+  })
   useEffect(() => {
-    latestRef.current = { genes, groups, openSource, appendDebugEvent, createSession }
+    latestRef.current = {
+      genes,
+      groups,
+      matrix,
+      openSource,
+      appendDebugEvent,
+      createSession,
+    }
   })
 
   useEffect(() => {
@@ -183,7 +204,7 @@ export function usePlotsWorkflow({
     return () => {
       request.abortController.abort()
     }
-  }, [datasetUrl, enabled, genesKey, groupsKey, retryToken])
+  }, [datasetUrl, enabled, genesKey, groupsKey, matrix, retryToken])
 
   // The worker goes with the panel.
   useEffect(
@@ -236,21 +257,24 @@ async function runPlots(
   latest: Pick<
     PlotsWorkflowInput,
     'genes' | 'groups' | 'openSource' | 'appendDebugEvent' | 'createSession'
-  >,
+  > & { readonly matrix: string },
   setData: (next: PlotsData | ((current: PlotsData) => PlotsData)) => void,
 ): Promise<void> {
-  const { genes, groups, openSource, appendDebugEvent } = latest
+  const { genes, groups, matrix, openSource, appendDebugEvent } = latest
+  // A source with one matrix is never asked for another.
+  const matrixOptions = matrix === DEFAULT_EXPRESSION_MATRIX ? {} : { matrix }
   const createSession = latest.createSession ?? createPlotStatsSession
   const publish = (next: PlotsData) => {
     if (request.isCurrent()) setData(next)
   }
 
   let entry = entryRef.current
-  if (entry === null || entry.url !== url) {
+  if (entry === null || entry.url !== url || entry.matrix !== matrix) {
     entry?.session.dispose()
     const session = createSession()
     const created: DatasetEntry = {
       url,
+      matrix,
       session,
       // Failing to read the rows fails the entry too, so Try again does not
       // keep the rejected promise.
@@ -340,7 +364,10 @@ async function runPlots(
     if (!request.isCurrent()) return
 
     if (held.missing.length > 0) {
-      const estimate = await opened.source.estimateGeneValuesRead(held.missing)
+      const estimate =
+        matrix === DEFAULT_EXPRESSION_MATRIX
+          ? await opened.source.estimateGeneValuesRead(held.missing)
+          : await opened.source.estimateGeneValuesRead(held.missing, matrixOptions)
       if (!request.isCurrent()) return
 
       if (estimate.kind === 'unavailable') {
@@ -372,6 +399,7 @@ async function runPlots(
       const startedAt = readTimestamp()
       const reads = await opened.source.geneValues(held.missing, {
         signal: request.signal,
+        ...matrixOptions,
       })
       const readGenes: string[] = []
 

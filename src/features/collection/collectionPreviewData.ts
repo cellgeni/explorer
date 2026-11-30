@@ -19,6 +19,7 @@ import { isAbortError, throwIfAborted } from '../../utils/abort'
 import type { Annotation } from '../../data/annotation'
 import { datasetFileUrl } from '../../data/datasetFiles'
 import { assertHttpRangeSupport } from '../../data/rangeSupport'
+import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
 import type { GeneValuesReadEstimate } from '../../data/geneValues'
 import { formatReadSize, plotReadDecision } from '../plots/plotsPanelModel'
 
@@ -173,12 +174,14 @@ export function shownClassOf(
 
 export interface PreviewSource {
   readonly cells: (signal?: AbortSignal) => Promise<PreviewCells>
-  // Scores for every cell.
+  // Scores for every cell. `matrix` is the AnnData expression matrix the genes
+  // are read from, by path (/X by default): a dataset without it has no scores.
   readonly scores: (
     cells: PreviewCells,
     genes: readonly string[],
     scoreMode: GeneExpressionScoreMode,
     signal?: AbortSignal,
+    matrix?: string,
   ) => Promise<PreviewScores>
   // The classes of an annotation set, for the drawn cells.
   readonly classes: (
@@ -240,6 +243,17 @@ export class PreviewScoresUnavailableError extends Error {
   }
 }
 
+// The cells of a dataset are previewed, but without the colours the genes of
+// the matrix the main view reads would give them: it has no such matrix, or
+// none of the genes in it. The dataset does not fall back to /X, as that would
+// colour its cells by numbers of another kind than the others'.
+export class PreviewMatrixUnavailableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PreviewMatrixUnavailableError'
+  }
+}
+
 // Opens a dataset for previews. Xenium reads through the loaders the main
 // view uses for it; the other platforms with cells through the dataset.
 // Images and Visium HD bins have no preview. A dataset the main view has
@@ -273,15 +287,21 @@ export async function openPreviewSource(
           }),
           cellSignal,
         ),
-      scores: async (cells, genes, scoreMode, scoreSignal) =>
-        previewScores(
+      scores: async (cells, genes, scoreMode, scoreSignal, matrix) => {
+        // Xenium has one matrix, which is not an AnnData table's.
+        if (matrix !== undefined && matrix !== DEFAULT_EXPRESSION_MATRIX) {
+          throw new PreviewMatrixUnavailableError(`No ${matrix} in this dataset`)
+        }
+
+        return previewScores(
           cells,
           await loaders.loadGeneExpression(url, boundsBbox(cells.bounds), genes, {
             ...(scoreSignal === undefined ? {} : { signal: scoreSignal }),
           }),
           scoreMode,
           scoreSignal,
-        ),
+        )
+      },
       classes: async (cells, groupId, classSignal) =>
         previewClasses(
           cells,
@@ -329,20 +349,34 @@ export async function openPreviewSource(
       })
       return previewCells(overview, cellSignal, points)
     },
-    scores: async (cells, genes, scoreMode, scoreSignal) => {
+    scores: async (cells, genes, scoreMode, scoreSignal, matrix) => {
       const opened = await dataset(scoreSignal)
+      const matrixOptions = await previewMatrixOptions(opened, matrix, scoreSignal)
       // A matrix sliced per request may take far more than a preview reads
       // for one gene (a CSR /X, every value), so that is checked first.
-      if (plan.boundedRead) await requireAffordableGeneRead(opened, genes, scoreSignal)
+      if (plan.boundedRead) {
+        await requireAffordableGeneRead(opened, genes, scoreSignal, matrixOptions)
+      }
 
-      return previewScores(
-        cells,
-        await opened.geneExpression(boundsBbox(cells.bounds), genes, {
-          ...(scoreSignal === undefined ? {} : { signal: scoreSignal }),
-        }),
-        scoreMode,
-        scoreSignal,
-      )
+      const batch = await opened.geneExpression(boundsBbox(cells.bounds), genes, {
+        ...(scoreSignal === undefined ? {} : { signal: scoreSignal }),
+        ...matrixOptions,
+      })
+
+      // raw/var, or a layer's genes, can lack what /X has.
+      if (
+        matrix !== undefined &&
+        matrix !== DEFAULT_EXPRESSION_MATRIX &&
+        batch.genes.length === 0
+      ) {
+        throw new PreviewMatrixUnavailableError(
+          genes.length === 1
+            ? `${genes[0] ?? 'The gene'} is not in ${matrix}`
+            : `None of the genes is in ${matrix}`,
+        )
+      }
+
+      return previewScores(cells, batch, scoreMode, scoreSignal)
     },
     // A dataset without annotations draws its cells without classes.
     classes: async (cells, groupId, classSignal) =>
@@ -377,11 +411,19 @@ interface PreviewDataset {
     readonly signal?: AbortSignal
   }): Promise<readonly CellOverviewPoint[]>
   // Present on the AnnData datasets, whose matrix may be sliced per request.
-  estimateGeneValuesRead?(genes: readonly string[]): Promise<GeneValuesReadEstimate>
+  estimateGeneValuesRead?(
+    genes: readonly string[],
+    options?: { readonly matrix?: string },
+  ): Promise<GeneValuesReadEstimate>
+  // The AnnData matrices a gene read can name, as paths, where the dataset
+  // has more than /X.
+  expressionMatrices?(options?: {
+    readonly signal?: AbortSignal
+  }): Promise<readonly string[]>
   geneExpression(
     bbox: BBox,
     genes: readonly string[],
-    options: { readonly signal?: AbortSignal },
+    options: { readonly signal?: AbortSignal; readonly matrix?: string },
   ): Promise<GeneExpressionBatch>
   annotations(options: {
     readonly groupId?: string
@@ -452,15 +494,40 @@ async function requireAffordableGeneRead(
   dataset: PreviewDataset,
   genes: readonly string[],
   signal: AbortSignal | undefined,
+  matrixOptions: { readonly matrix?: string },
 ): Promise<void> {
   if (dataset.estimateGeneValuesRead === undefined) return
 
-  const estimate = await dataset.estimateGeneValuesRead(genes)
+  const estimate =
+    matrixOptions.matrix === undefined
+      ? await dataset.estimateGeneValuesRead(genes)
+      : await dataset.estimateGeneValuesRead(genes, matrixOptions)
   throwIfAborted(signal)
 
   if (estimate.kind === 'read' && plotReadDecision(estimate.bytes, 0) !== 'read') {
     throw new PreviewScoresUnavailableError(estimate.bytes)
   }
+}
+
+// The options that read the matrix the main view reads: none for /X. A dataset
+// without that matrix throws PreviewMatrixUnavailableError.
+async function previewMatrixOptions(
+  dataset: PreviewDataset,
+  matrix: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<{ readonly matrix?: string }> {
+  if (matrix === undefined || matrix === DEFAULT_EXPRESSION_MATRIX) return {}
+
+  const matrices = await dataset.expressionMatrices?.(
+    signal === undefined ? {} : { signal },
+  )
+  throwIfAborted(signal)
+
+  if (matrices === undefined || !matrices.includes(matrix)) {
+    throw new PreviewMatrixUnavailableError(`No ${matrix} in this dataset`)
+  }
+
+  return { matrix }
 }
 
 function previewCells(

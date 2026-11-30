@@ -259,6 +259,78 @@ describe('CollectionPreviewStore', () => {
     expect(store.entry(B).scores?.maxScore).toBe(50)
   })
 
+  it('follows the matrix the main view reads, and notes a dataset without it', async () => {
+    const fake = fakeDatasets()
+    const reads: { url: string; matrix: string | undefined }[] = []
+    const loaders: CollectionPreviewLoaders = {
+      ...fake.loaders,
+      // A has /raw/X; B has /X alone.
+      getSpatialDataset: vi.fn(async (url: string) => {
+        const dataset = (await fake.loaders.getSpatialDataset(url)) as unknown as {
+          geneExpression: (...args: unknown[]) => unknown
+        }
+
+        return {
+          ...dataset,
+          expressionMatrices: async () => (url === A ? ['/X', '/raw/X'] : ['/X']),
+          geneExpression: (
+            bbox: unknown,
+            genes: readonly string[],
+            options: { readonly matrix?: string },
+          ) => {
+            reads.push({ url, matrix: options.matrix })
+            return dataset.geneExpression(bbox, genes, options)
+          },
+        }
+      }) as unknown as CollectionPreviewLoaders['getSpatialDataset'],
+    }
+    store = new CollectionPreviewStore([A, B], loaders)
+    store.setRequest({
+      genes: ['Sst'],
+      matrix: '/raw/X',
+      scoreMode: 'sum',
+      annotationGroupId: null,
+    })
+    store.start()
+    store.setVisible(A, true)
+    store.setVisible(B, true)
+    await flush()
+    fake.finishOverview(A)
+    fake.finishOverview(B)
+    await flush()
+
+    // B is not read for its /X in place of the matrix asked for.
+    expect(reads).toEqual([{ url: A, matrix: '/raw/X' }])
+    fake.finishExpression(A, 3)
+    await flush()
+
+    expect(store.entry(A)).toMatchObject({ note: null, error: null })
+    expect(store.entry(A).scores?.maxScore).toBe(3)
+    expect(store.entry(B)).toMatchObject({
+      scores: null,
+      note: 'No /raw/X in this dataset',
+      error: null,
+      loading: false,
+    })
+    expect(store.entry(B).cells).not.toBe(null)
+
+    // Back to /X: both are read for it, as another matrix is another read.
+    fake.expressions.splice(0)
+    store.setRequest({
+      genes: ['Sst'],
+      matrix: '/X',
+      scoreMode: 'sum',
+      annotationGroupId: null,
+    })
+    await flush()
+
+    expect(reads.slice(1).sort((a, b) => a.url.localeCompare(b.url))).toEqual([
+      { url: A, matrix: undefined },
+      { url: B, matrix: undefined },
+    ])
+    expect(store.entry(B).note).toBe(null)
+  })
+
   it('reads new genes without reading the cells again', async () => {
     const fake = fakeDatasets()
     store = new CollectionPreviewStore([A], fake.loaders)

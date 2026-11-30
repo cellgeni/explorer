@@ -113,6 +113,66 @@ describe('usePlotsWorkflow (plan 22-D12)', () => {
     )
   })
 
+  it('reads the genes of the chosen matrix, and never takes another matrix’s values for them', async () => {
+    const estimates: unknown[] = []
+    const dataset = source(
+      async (genes, options) =>
+        genes.map((gene) =>
+          options?.matrix === '/raw/X' && gene === 'Sst'
+            ? { gene, rows: new Uint32Array([1]), values: new Float32Array([9]) }
+            : options?.matrix === '/raw/X'
+              ? { gene, error: `${gene} is not in /raw/X.` }
+              : {
+                  gene,
+                  rows: new Uint32Array([0, 2]),
+                  values: new Float32Array([2, 4]),
+                },
+        ),
+      async (_genes, options) => {
+        estimates.push(options)
+        return { kind: 'read', bytes: 0 }
+      },
+    )
+    const { result, rerender } = renderHook((props) => usePlotsWorkflow(props), {
+      initialProps: input(dataset, { genes: ['Actb'] }),
+    })
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready')
+    })
+    // /X is not named: a source with one matrix is asked as it always was.
+    expect(dataset.geneValues).toHaveBeenLastCalledWith(['Actb'], {
+      signal: expect.anything(),
+    })
+    expect(result.current.stats.get('Actb')?.groups.map((group) => group.sum)).toEqual([
+      2, 4,
+    ])
+
+    // Actb's values from /X are not raw's: it is read again, and raw lacks it.
+    rerender(input(dataset, { genes: ['Actb', 'Sst'], matrix: '/raw/X' }))
+    await waitFor(() => {
+      expect(result.current.stats.has('Sst')).toBe(true)
+    })
+    expect(dataset.geneValues).toHaveBeenLastCalledWith(['Actb', 'Sst'], {
+      signal: expect.anything(),
+      matrix: '/raw/X',
+    })
+    expect(result.current.stats.has('Actb')).toBe(false)
+    expect(result.current.geneErrors.get('Actb')).toBe('Actb is not in /raw/X.')
+    expect(result.current.stats.get('Sst')?.groups.map((group) => group.sum)).toEqual([
+      9, 0,
+    ])
+    expect(estimates).toContainEqual({ matrix: '/raw/X' })
+
+    // Back to /X: its values were not kept, and the error is gone with raw's.
+    rerender(input(dataset, { genes: ['Actb'] }))
+    await waitFor(() => {
+      expect(result.current.stats.has('Actb')).toBe(true)
+    })
+    expect(result.current.geneErrors.size).toBe(0)
+    expect(dataset.geneValues).toHaveBeenCalledTimes(3)
+  })
+
   it('cancels a read, and reads again on retry', async () => {
     let release: (reads: readonly GeneValuesRead[]) => void = () => undefined
     const dataset = source(
