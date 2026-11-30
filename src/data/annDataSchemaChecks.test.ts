@@ -131,6 +131,52 @@ describe('the schema checks of an AnnData Zarr store', () => {
     ).toBe(false)
   })
 
+  it('looks for at most 8 layers of a walked store', async () => {
+    const requests: string[] = []
+    const base = annDataZarrFixtureFetcher({
+      requests,
+      hidden: ['/rich.zarr/.zmetadata'],
+      listing: 'index page',
+    })
+    // A host listing 12 more layers than the store has.
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await base(input, init)
+      const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+
+      if (path !== '/rich.zarr/layers/') {
+        return response
+      }
+
+      const links = Array.from(
+        { length: 12 },
+        (_, index) => `<a href="more${index}/">x</a>`,
+      )
+      return new Response(
+        (await response.text()).replace('</body>', `${links.join('')}</body>`),
+      )
+    }) as typeof fetch
+    const report = await runDatasetDiagnostics(url, { fetcher })
+
+    const named = new Set(
+      requests.flatMap(
+        (path) => /^\/rich\.zarr\/layers\/(more\d+)\//.exec(path)?.[1] ?? [],
+      ),
+    )
+
+    // The listing gives counts, lognorm and the 12; the first 8 are looked for.
+    expect([...named].sort()).toEqual([
+      'more0',
+      'more1',
+      'more2',
+      'more3',
+      'more4',
+      'more5',
+    ])
+    expect(checksOf(report).get('anndata-layers')?.message).toBe(
+      '2 layers: counts (CSR sparse, 6 × 4, int32), lognorm (dense, 6 × 4, float32).',
+    )
+  })
+
   it('reads the metadata of a walked Zarr v3 store', async () => {
     const report = await runDatasetDiagnostics(
       `${ANNDATA_ZARR_FIXTURE_ORIGIN}/rich.v3.zarr`,

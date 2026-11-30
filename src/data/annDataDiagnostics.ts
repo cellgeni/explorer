@@ -459,7 +459,7 @@ async function checkMatrix(input: AnnDataSchemaInput, facts: Facts): Promise<Ver
   let unreadable: string | null = null
 
   try {
-    dtype = await matrixDtype(tree, info)
+    dtype = await matrixDtype(tree, rules, info)
   } catch (cause) {
     if (isAbortError(cause)) {
       throw cause
@@ -546,8 +546,14 @@ function matrixVerdict(
 }
 
 // The element type of a matrix: from its metadata, else by reading its first
-// value (an HDF5 tree has none).
-async function matrixDtype(tree: AnnDataTree, info: MatrixInfo): Promise<string | null> {
+// value (an HDF5 tree has none). That reads a chunk, whose size the tree does
+// not give; a dense matrix the viewer slices per request (over the matrix
+// limit) may be in one chunk of any size, so its type is not read.
+async function matrixDtype(
+  tree: AnnDataTree,
+  rules: AnnDataReaderRules,
+  info: MatrixInfo,
+): Promise<string | null> {
   if (info.dtype !== null || tree.probeDtype === undefined) {
     return info.dtype
   }
@@ -555,7 +561,14 @@ async function matrixDtype(tree: AnnDataTree, info: MatrixInfo): Promise<string 
   const [rows, cols] = info.shape
   const path = info.path.slice(1)
 
-  if (rows === 0 || cols === 0 || info.storedValues === 0) {
+  if (
+    rows === 0 ||
+    cols === 0 ||
+    info.storedValues === 0 ||
+    (info.format === 'dense' &&
+      info.decodedBytes !== null &&
+      info.decodedBytes > rules.rangeMatrixMaxBytes)
+  ) {
     return null
   }
 
@@ -865,7 +878,7 @@ async function checkRaw(input: AnnDataSchemaInput, facts: Facts): Promise<Verdic
     !('problem' in vars) && cols !== vars.info.rows
       ? `, against ${vars.info.rows.toLocaleString()} in /var`
       : ''
-  const dtype = await matrixDtype(tree, info).catch((cause: unknown) => {
+  const dtype = await matrixDtype(tree, input.rules, info).catch((cause: unknown) => {
     if (isAbortError(cause)) {
       throw cause
     }

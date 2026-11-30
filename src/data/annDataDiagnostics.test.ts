@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   ANNDATA_INDEX_CHECK_MAX_ROWS,
   ANNDATA_OPEN_WARN_REQUESTS,
@@ -130,6 +130,7 @@ function treeOf(
   options: {
     readonly unlisted?: readonly string[]
     readonly strings?: Readonly<Record<string, readonly string[]>>
+    readonly probe?: (path: string, shape: readonly number[]) => Promise<string | null>
   } = {},
 ): AnnDataTree {
   const lookup = (path: string): Spec | undefined => {
@@ -171,6 +172,7 @@ function treeOf(
       return spec?.kind === 'group' ? Object.keys(spec.children) : []
     },
     listsAll: (path) => !(options.unlisted ?? []).includes(path),
+    ...(options.probe === undefined ? {} : { probeDtype: options.probe }),
     strings(path) {
       const names = options.strings?.[path]
       return names === undefined
@@ -229,6 +231,7 @@ async function analyze(
     readonly coordinateKey?: string
     readonly unlisted?: readonly string[]
     readonly strings?: Readonly<Record<string, readonly string[]>>
+    readonly probe?: (path: string, shape: readonly number[]) => Promise<string | null>
   } = {},
 ): Promise<ReadonlyMap<string, AnnDataDiagnosticRow>> {
   const rows = await analyzeAnnDataSchema({
@@ -470,6 +473,69 @@ describe('the expression matrix', () => {
     )
 
     expect(rows.get('anndata-matrix')?.message).toContain('dense, 6 × 4, 2-byte values')
+  })
+
+  // An HDF5 tree has no element types, so the first value is read for one.
+  it('reads the first value of an HDF5 matrix for its element type', async () => {
+    const probe = vi.fn(async () => 'int32')
+    const dense = await analyze(table({ x: array([6, 4], { dtype: null }) }), {
+      backend: { kind: 'h5ad', fileBytes: null },
+      probe,
+    })
+    const sparse = await analyze(
+      table({
+        x: group(
+          {
+            data: array([12], { dtype: null }),
+            indices: array([12], { dtype: null }),
+            indptr: array([7], { dtype: null }),
+          },
+          { 'encoding-type': 'csr_matrix', shape: [6, 4] },
+        ),
+      }),
+      { backend: { kind: 'h5ad', fileBytes: null }, probe },
+    )
+
+    expect(probe.mock.calls).toEqual([
+      ['X', [6, 4]],
+      ['X/data', [12]],
+    ])
+    expect(dense.get('anndata-matrix')?.message).toContain('/X is dense, 6 × 4, int32.')
+    expect(sparse.get('anndata-matrix')?.message).toContain(
+      '/X is CSR sparse (csr_matrix), 6 × 4, int32, 12 stored values',
+    )
+  })
+
+  it('does not read a chunk of a dense matrix the viewer slices per request', async () => {
+    const probe = vi.fn(async () => 'float32')
+    // 400 MiB of float32 in one HDF5 dataset, whose chunks are not known.
+    const rows = await analyze(
+      table({
+        obs: 10_000,
+        vars: 10_000,
+        x: array([10_000, 10_000], { dtype: null, itemSize: 4 }),
+      }),
+      { backend: { kind: 'h5ad', fileBytes: 500 * MIB }, probe },
+    )
+
+    expect(probe).not.toHaveBeenCalled()
+    expect(rows.get('anndata-matrix')?.message).toContain(
+      'dense, 10,000 × 10,000, 4-byte values',
+    )
+  })
+
+  it('warns when the first value of a matrix cannot be read', async () => {
+    const rows = await analyze(table({ x: array([6, 4], { dtype: null }) }), {
+      backend: { kind: 'h5ad', fileBytes: null },
+      probe: () => Promise.reject(new Error('Filter not available')),
+    })
+
+    expect(rows.get('anndata-matrix')).toMatchObject({
+      status: 'warning',
+      message: expect.stringContaining(
+        'Its first values could not be read: Filter not available.',
+      ),
+    })
   })
 })
 

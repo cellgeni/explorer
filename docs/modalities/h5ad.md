@@ -531,7 +531,8 @@ all-gene read (a selected cell's profile, ROI gene statistics):
   `var`, `obsm`, `uns/spatial`, `uns/spatialdata_attrs`). It then walks
   `layers`, `raw/X` and `raw/var` (as the viewer does when one is asked for),
   reads one value of `/X` (of `/X/data` when sparse) for its element type,
-  which the HDF5 tree does not hold, and the names of an index of up to
+  which the HDF5 tree does not hold (not for a dense `/X` over 300 MiB, which
+  may be in one chunk of any size), and the names of an index of up to
   20,000. A host that does not answer Range requests leaves the schema
   unchecked, since reading it would download the file; the `h5ad-file` row has
   already said so. A file over 64 MiB that cannot be opened by range fails, as
