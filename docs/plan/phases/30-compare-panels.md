@@ -165,6 +165,25 @@ main view's boundary layers, coloured as the panel colours the cell, in
 place of its point (a data filter), with the main view's opacities. The
 panel retains its dataset while they are on (D7).
 
+**D10. A panel can colour its cells by an annotation set of its own.**
+Added 2026-11-30, asked for with the Burnside human Xenium collection:
+niche in the main view beside cell state, of the same section (the open
+dataset beside itself, D8) or of another. `Colour the cells of {label}` in
+the panel's header opens `Colour cells by`: `As the main view` (the default),
+then the open dataset's annotation sets, as its sections share their
+columns; ID-like columns under `More columns`, as the main view's picker
+lists them. The set is the panel's, kept as `compareGroups=` and carried by
+`Open` to the open dataset's panel, as nuclei and transcripts are. The
+preview store reads it for the panel's dataset alone
+(`CollectionPreviewStore.setPanelSets`), before the main view's colouring,
+and keeps it through the main view's changes; a set the request then asks
+for is not read again. A class takes its stored colour, else the palette's,
+one per class in every panel showing the set (`setClassColors`). The panel
+shows the set's legend, every class, whose eyes hide classes in that panel
+only (not in the link), and the legend is drawn in screenshots. While the
+main view shows the same set the panel colours as the main view does. A
+section without the set says "No {set} in {label}".
+
 ## Tasks
 
 ### M1. Links And Offsets (S) — built 2026-11-27

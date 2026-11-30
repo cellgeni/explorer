@@ -1086,7 +1086,10 @@ each when any panel draws its cell boundaries (`1` for those that do), as
 `compareNuclei=` and `compareTranscripts=` are for nucleus boundaries and
 transcripts, a `comparePlane=` each when any panel's image shows a plane of
 its own (`z,t,p`, zero-based, a part left empty for the image's own: `3,,`
-is the fourth z plane), and `sectionView=3d` while the sections are stacked
+is the fourth z plane), a `compareGroups=` each when any panel colours its
+cells by an annotation set of its own (the set's ID, as `groups=` names the
+main view's: `analysis:cell-state`; empty for a panel coloured as the main
+view is), and `sectionView=3d` while the sections are stacked
 in 3D, with the stack's camera as `sectionCamera=` once it is moved, its
 `Depth` as `sectionDepth=` once it is changed, and the depths of the first
 and last section shown as `sectionRange=` while not all are. It keeps the

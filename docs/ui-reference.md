@@ -208,7 +208,7 @@ the canvas, a `nav` named "Collection":
   `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
   `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
   `compareBoundaries=`, `compareNuclei=`, `compareTranscripts=`,
-  `comparePlane=`, `sectionView=`, `sectionCamera=`, `sectionDepth=` and
+  `comparePlane=`, `compareGroups=`, `sectionView=`, `sectionCamera=`, `sectionDepth=` and
   `sectionRange=` from the address; the open dataset stays.
 - While the collection is read: "Reading the collection…". If it cannot be
   read: "The collection could not be opened." with the reason
@@ -250,13 +250,18 @@ view` (picture, `aria-pressed`): the Layers drawer's Image eye, at hand
 beside the panels' own image toggles. Each panel (`LinkedSections`, a `region` named after the section; a panel of
 the open dataset itself, from the Image section's `Show beside`, is named
 "{label}, beside", then "{label}, beside 2", and has no `Open`)
-has a pill at its top centre with the name, its top or highest score,
+has a pill at its top centre with the name, its top or highest score (or
+the name of an annotation set of its own),
 `Show the image of {label}` (picture, `aria-pressed`; not on a section
 without cells, which shows its image at once), `Channels of {label}` (three
 sliders, once the image is read: a popover named `Image of {label}`, centred
 under the pill and kept inside the panel, with `Cells`, the image's
 `{label} Z plane`, `Time point` and `Position` controls where it has them,
-and the Image section's channel controls), `Show the cell boundaries of
+and the Image section's channel controls), `Colour the cells of {label}`
+(three cells; not on a section without cells, or while the open dataset has
+no annotation sets: a popover named `Cell colours of {label}`, placed as the
+image's, with `Colour cells by`: `As the main view`, then the open dataset's
+annotation sets, those naming cells under `More columns`), `Show the cell boundaries of
 {label}` (two outlines, `aria-pressed`; not on a section without cells; its
 tooltip says why none are drawn: the section has none, or they could not be
 read), `More layers of {label}` (a cell and its nucleus; not on a section
@@ -277,12 +282,26 @@ for nucleus boundaries; with transcripts on, "Select genes to show their
 transcripts", "No transcripts: {reason}", "Zoom in for transcripts: more
 than {n} in view" (or "… more than {n} cells in view" where the tiles'
 counts are not known), "Transcripts stop at {n} points; zoom in for the
-rest" or "The transcripts could not be read"; and "That plane of the image
-could not be opened". Several are joined by " · ". Hovering a
+rest" or "The transcripts could not be read"; "That plane of the image
+could not be opened"; and, for a panel's own annotation set, "No {set} in
+{label}" or "{set} could not be read". Several are joined by " · ". Hovering a
 cell or its outline shows a small label with its ID and class, or the gene
 and score. Closing a panel, or opening its section,
 hands keyboard focus back to the control that showed it, or else to the
 canvas.
+
+A panel coloured by an annotation set of its own (plan 30-D10: niche in the
+main view, cell state beside it, in one section or two) draws its cells in
+that set's classes and shows its legend in the panel's bottom-left corner
+(`.linked-section-legend`, the main view's `Legend`): every class, with its
+colour and its cells in the section, scrolling where the panel is short. Its
+eyes hide a class in that panel only, drawn grey (Alt- or Shift-click shows
+one alone); the link keeps the set (`compareGroups=`), not the hidden classes.
+A class takes the colour its dataset stores (scanpy's `uns/<column>_colors`),
+else the palette's, the same in every panel showing the set. While the main
+view shows the same set, the panel colours its cells as the main view does,
+without a legend of its own; with a legend, the foot note moves to the
+panel's bottom-right corner.
 
 Each panel draws its cells as points the size of their area, capped as the
 main view caps those of the section's own platform (an AnnData or SpatialData
@@ -303,7 +322,8 @@ channel's view at its offset and publishes the main view its own stands
 for; an unlinked one keeps its own view, which the link takes 180 ms after
 it rests (`compareLink=`). Panels are drawn by `linkedSectionLayers`
 (`linkedSectionLayers.ts`) from the preview store's data, which reads the
-shown sections first (`setLinked`), and a panel's outlines by
+shown sections first (`setLinked`), with the panels' own annotation sets
+before the main view's colouring (`setPanelSets`), and a panel's outlines by
 `usePanelBoundaries` (`usePanelBoundaries.ts`).
 
 ## Top Bar
@@ -492,7 +512,9 @@ on screen (side by side, 2 by 2, or stacked on a narrow screen), with the
 1 px lines between them in the border colour (clear on Transparent). Each
 panel is drawn as the main view is, from what it shows: its image at the
 PNG's density in its own channels, its cells and outlines, and its name.
-The legend, axes and selections stay the main view's. A panel has a scale
+The legend, axes and selections stay the main view's; a panel coloured by an
+annotation set of its own has that set's legend, of its shown classes. A
+panel has a scale
 bar of its own where its unit is known: the open dataset's own panels in
 the main view's unit, a section registered to it in µm. A section in
 another coordinate system has none, and a note says its unit is known once
