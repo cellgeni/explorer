@@ -377,8 +377,8 @@ interface UseDatasetLifecycleCallbacks {
   readonly onBeforeDatasetLoad?: (datasetUrl: string) => void
   // The dataset address turned out to be a dataset collection, read at
   // `collectionUrl`. Without this the load fails, saying to open it with
-  // collection=; with it the load reports nothing and stays shown as loading,
-  // for the page to open the collection instead.
+  // collection=; with it the load is dropped as Cancel drops it, reporting
+  // nothing, for the page to open the collection instead.
   readonly onDatasetIsCollection?: (collectionUrl: string, datasetUrl: string) => void
   readonly queueAutoContrast: QueueAutoContrast
   readonly recordTelemetry: (event: TelemetryEvent) => void
@@ -2548,7 +2548,9 @@ export function useDatasetLifecycle({
           error instanceof DatasetIsCollectionError &&
           onDatasetIsCollection !== undefined
         ) {
-          load.controller.abort()
+          // Dropped as Cancel drops it: nothing stays loading, and a dataset
+          // on screen stays until the collection's first one replaces it.
+          dropLoadAsCollection(load)
           appendDebugEvent(
             `${shortDatasetLabel(requestedUrl)} is a dataset collection; opening it as one`,
           )
@@ -2626,14 +2628,37 @@ export function useDatasetLifecycle({
     load.viewChange?.restoreControl()
   }
 
+  // Drops a load that has not replaced the dataset on screen, which stays.
+  function dropPendingDatasetLoad(pending: PendingDatasetLoad) {
+    pending.controller.abort()
+    pendingLoadRef.current = null
+    dropPendingLoad(pending)
+    setPendingDatasetLoadState(IDLE_DATASET_LOAD_STATE)
+  }
+
+  // Drops a load that replaced the dataset on screen, and is still loading.
+  function dropCommittedDatasetLoad(latest: PendingDatasetLoad) {
+    // A committed load's controller is the dataset's (datasetAbortRef).
+    latest.controller.abort()
+    abortActiveRequest(datasetAbortRef)
+    clearUnreadyDataset(IDLE_DATASET_LOAD_STATE)
+    setDatasetAbout?.(null)
+    setDatasetManifestDefaults?.({})
+  }
+
+  function dropLoadAsCollection(load: PendingDatasetLoad) {
+    if (load.datasetRequestId === null) {
+      dropPendingDatasetLoad(load)
+    } else {
+      dropCommittedDatasetLoad(load)
+    }
+  }
+
   function cancelDatasetLoad() {
     const pending = pendingLoadRef.current
 
     if (pending !== null) {
-      pending.controller.abort()
-      pendingLoadRef.current = null
-      dropPendingLoad(pending)
-      setPendingDatasetLoadState(IDLE_DATASET_LOAD_STATE)
+      dropPendingDatasetLoad(pending)
       appendDebugEvent(
         `Cancelled loading ${shortDatasetLabel(pending.url)}; the open dataset stays`,
       )
@@ -2646,12 +2671,7 @@ export function useDatasetLifecycle({
       return
     }
 
-    // A committed load's controller is the dataset's (datasetAbortRef).
-    latest.controller.abort()
-    abortActiveRequest(datasetAbortRef)
-    clearUnreadyDataset(IDLE_DATASET_LOAD_STATE)
-    setDatasetAbout?.(null)
-    setDatasetManifestDefaults?.({})
+    dropCommittedDatasetLoad(latest)
     appendDebugEvent(`Cancelled loading ${shortDatasetLabel(latest.url)}`)
   }
 
@@ -2676,18 +2696,25 @@ export function useDatasetLifecycle({
     startDatasetLoadRef.current = startDatasetLoad
   })
 
+  // The link's dataset loads once. A collection opened in place holds the
+  // load again while it is read, and letting go must not start it a second
+  // time.
+  const initialDatasetLoadStartedRef = useRef(false)
+
   useEffect(() => {
     const initialDatasetUrl = initialShareableState.datasetUrl?.trim()
 
     if (
       initialDatasetUrl === undefined ||
       initialDatasetUrl === '' ||
-      initialDatasetLoadHeld
+      initialDatasetLoadHeld ||
+      initialDatasetLoadStartedRef.current
     ) {
       return
     }
 
     const timeout = window.setTimeout(() => {
+      initialDatasetLoadStartedRef.current = true
       void startDatasetLoadRef.current?.(
         initialDatasetUrl,
         initialShouldLoadMorphologyRef.current,
