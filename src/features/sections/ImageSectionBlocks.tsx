@@ -271,6 +271,16 @@ export function CustomImageLayers({
                     }}
                   />
                 </div>
+                {layer.image.zStack === undefined ? null : (
+                  <MorphologyZPlaneControl
+                    zStack={layer.image.zStack}
+                    requestedZPlane={model.requestedZPlanes[layer.id] ?? null}
+                    layerLabel={layer.label}
+                    onZPlaneChange={(zPlane) => {
+                      model.onZPlaneChange(layer.id, zPlane)
+                    }}
+                  />
+                )}
               </li>
             )
           })}

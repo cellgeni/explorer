@@ -13,6 +13,7 @@ import {
   openControls,
   type AppTestDependencyProps,
 } from '../../test/appTestHarness'
+import { stackMorphologyImage } from '../../test/stackImageFixtures'
 import type {
   CustomMorphologyLayerLoader,
   SpatialDatasetDetector,
@@ -321,5 +322,137 @@ describe('App with custom image layers from a collection entry', () => {
     expect(
       screen.queryByRole('slider', { name: 'other.ome.tif opacity' }),
     ).not.toBeInTheDocument()
+  })
+})
+
+// The registered H&E is a five-plane z-stack that opens on its middle plane
+// (2); the IF panel is flat.
+function stackLayerLoader() {
+  return vi.fn<CustomMorphologyLayerLoader>(async (url, options) =>
+    url === HE_URL
+      ? stackMorphologyImage({
+          url,
+          base: imageLoader(),
+          ...(options?.zPlane === undefined ? {} : { zPlane: options.zPlane }),
+        })
+      : await customLayerLoader()(url),
+  )
+}
+
+describe('App with a z-stack custom image layer', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    useViewerStore.setState(initialViewerState)
+  })
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    clearCollectionDatasets()
+  })
+
+  function renderApp(loadCustomMorphologyLayer: ReturnType<typeof stackLayerLoader>) {
+    render(
+      <TestApp
+        detectSpatialDataset={detectImage}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset())}
+        loadCustomMorphologyLayer={loadCustomMorphologyLayer}
+      />,
+    )
+    openControls('image')
+  }
+
+  it('gives the layer its own Z plane slider, and the link names a plane only off its default', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}`,
+    )
+    renderApp(stackLayerLoader())
+
+    const slider = await screen.findByRole('slider', {
+      name: 'he_registered.ome.tif Z plane',
+    })
+
+    expect(slider).toHaveValue('2')
+    expect(slider).toHaveAttribute('aria-valuetext', '3 / 5')
+    // The flat layer has none, and nor does the dataset image.
+    expect(screen.getAllByRole('slider', { name: /Z plane/ })).toHaveLength(1)
+    await settleLink()
+    expect(link().has('customImageZ')).toBe(false)
+    expect(link().has('z')).toBe(false)
+
+    fireEvent.change(slider, { target: { value: '4' } })
+
+    await waitFor(() => {
+      expect(link().getAll('customImageZ')).toEqual(['4'])
+    })
+    expect(
+      screen.getByRole('slider', { name: 'he_registered.ome.tif Z plane' }),
+    ).toHaveAttribute('aria-valuetext', '5 / 5')
+    // The layers are still the manifest's, so the link does not list them.
+    expect(link().has('customImageUrl')).toBe(false)
+    expect(link().has('z')).toBe(false)
+
+    // Back on the plane the image opens on: nothing to record.
+    fireEvent.change(slider, { target: { value: '2' } })
+
+    await waitFor(() => {
+      expect(link().has('customImageZ')).toBe(false)
+    })
+  })
+
+  it('opens the manifest’s layers at the planes the link names, by position', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&customImageZ=0`,
+    )
+    const loadCustomMorphologyLayer = stackLayerLoader()
+    renderApp(loadCustomMorphologyLayer)
+
+    const slider = await screen.findByRole('slider', {
+      name: 'he_registered.ome.tif Z plane',
+    })
+
+    expect(slider).toHaveValue('0')
+    expect(slider).toHaveAttribute('aria-valuetext', '1 / 5')
+    expect(loadCustomMorphologyLayer).toHaveBeenCalledWith(
+      HE_URL,
+      expect.objectContaining({ zPlane: 0 }),
+    )
+    // A layer the link names no plane for opens without asking for one.
+    expect(loadCustomMorphologyLayer.mock.calls[1]?.[0]).toBe(IF_URL)
+    expect(loadCustomMorphologyLayer.mock.calls[1]?.[1]).not.toHaveProperty('zPlane')
+
+    // Plane 0 is a plane: the link keeps it.
+    await settleLink()
+    expect(link().getAll('customImageZ')).toEqual(['0'])
+  })
+
+  it('opens a link’s own layers at its planes, and lists them once one is moved', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&customImageUrl=${encodeURIComponent(IF_URL)}&customImageUrl=${encodeURIComponent(HE_URL)}&customImageZ=&customImageZ=3`,
+    )
+    const loadCustomMorphologyLayer = stackLayerLoader()
+    renderApp(loadCustomMorphologyLayer)
+
+    const slider = await screen.findByRole('slider', {
+      name: 'he_registered.ome.tif Z plane',
+    })
+
+    expect(slider).toHaveValue('3')
+    expect(loadCustomMorphologyLayer.mock.calls.map(([url]) => url)).toEqual([
+      IF_URL,
+      HE_URL,
+    ])
+
+    // Removing the layer before it, the stack keeps its plane in its place.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove if.ome.tif' }))
+    await waitFor(() => {
+      expect(link().getAll('customImageUrl')).toEqual([HE_URL])
+    })
+    expect(link().getAll('customImageZ')).toEqual(['3'])
   })
 })

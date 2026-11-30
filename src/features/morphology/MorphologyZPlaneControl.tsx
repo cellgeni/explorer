@@ -12,6 +12,9 @@ interface MorphologyZPlaneControlProps {
   readonly requestedZPlane: number | null
   // False while the canvas still shows another plane (plan 28-D6).
   readonly frameShown?: boolean
+  // A custom layer's name: the slider is named for it, as its opacity
+  // slider is, to tell it from the dataset image's.
+  readonly layerLabel?: string
   readonly onZPlaneChange: (zPlane: number) => void
 }
 
@@ -19,9 +22,11 @@ export function MorphologyZPlaneControl({
   zStack,
   requestedZPlane,
   frameShown = true,
+  layerLabel,
   onZPlaneChange,
 }: MorphologyZPlaneControlProps) {
   const inputId = useId()
+  const name = layerLabel === undefined ? 'Z plane' : `${layerLabel} Z plane`
   const zPlane = requestedZPlane ?? zStack.zPlane
   const label = morphologyZPlaneLabel(zStack, zPlane)
   const busy = requestedZPlane !== null || !frameShown
@@ -40,7 +45,8 @@ export function MorphologyZPlaneControl({
         step="1"
         value={zPlane}
         aria-valuetext={label}
-        title="Z plane"
+        {...(layerLabel === undefined ? {} : { 'aria-label': name })}
+        title={name}
         onChange={(event) => {
           onZPlaneChange(event.currentTarget.valueAsNumber)
         }}

@@ -23,6 +23,8 @@ interface ShareableDatasetHashOptions {
   readonly hiddenAnnotationSetIds?: readonly string[] | undefined
   readonly customImageOpacities: readonly number[] | undefined
   readonly customImageUrls: readonly string[]
+  // Each layer's z plane, null at its default (customImageZ=).
+  readonly customImageZPlanes?: readonly (number | null)[] | undefined
   // An image's imported segmentation, when it was opened from a URL.
   readonly segmentation?:
     | {
@@ -261,6 +263,7 @@ export function useShareableUrlHash({
     collectionView,
     customImageOpacities,
     customImageUrls,
+    customImageZPlanes,
     datasetDefaults,
     datasetReader,
     datasetUrl,
@@ -465,6 +468,7 @@ export function useShareableUrlHash({
           ...(annotationGroupIds === undefined ? {} : { annotationGroupIds }),
           customImageUrls,
           ...(customImageOpacities === undefined ? {} : { customImageOpacities }),
+          ...(customImageZPlanes === undefined ? {} : { customImageZPlanes }),
           ...(segmentationUrl === undefined
             ? {}
             : {
@@ -601,6 +605,7 @@ export function useShareableUrlHash({
     coordinateUnit,
     customImageOpacities,
     customImageUrls,
+    customImageZPlanes,
     datasetDefaults,
     datasetReader,
     datasetUrl,

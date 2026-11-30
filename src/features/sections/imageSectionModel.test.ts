@@ -38,6 +38,8 @@ function input(overrides: Partial<ImageSectionModelInput> = {}): ImageSectionMod
     morphologyZStack: undefined,
     requestedMorphologyZPlane: null,
     selectMorphologyZPlane: vi.fn(),
+    requestedCustomLayerZPlanes: {},
+    selectCustomLayerZPlane: vi.fn(),
     morphologyTimeSeries: undefined,
     requestedMorphologyTimePoint: null,
     selectMorphologyTimePoint: vi.fn(),
@@ -88,6 +90,7 @@ describe('useImageSectionModel', () => {
     await result.current.customLayers.onLoad('https://example.test/new.ome.tif')
     result.current.customLayers.onRemove('custom-layer:1')
     result.current.onZPlaneChange(3)
+    result.current.customLayers.onZPlaneChange('custom-layer:1', 5)
     result.current.onUpdateChannel('channel:0', { enabled: false })
 
     expect(result.current.customLayers.loadEnabled).toBe(false)
@@ -96,6 +99,9 @@ describe('useImageSectionModel', () => {
     )
     expect(options.handleRemoveCustomLayer).toHaveBeenCalledWith('custom-layer:1')
     expect(options.selectMorphologyZPlane).toHaveBeenCalledWith(3)
+    // A layer's plane goes to its own workflow, not the dataset image's.
+    expect(options.selectCustomLayerZPlane).toHaveBeenCalledWith('custom-layer:1', 5)
+    expect(options.selectMorphologyZPlane).toHaveBeenCalledTimes(1)
     expect(options.updateMorphologyChannel).toHaveBeenCalledWith('channel:0', {
       enabled: false,
     })
