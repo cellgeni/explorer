@@ -143,7 +143,7 @@ describe('openAttachedImage in a SpatialData store', () => {
     expect(loader.placement).toEqual({ a: 0, b: 1, c: 10, d: -1, e: 0, f: 60 })
   })
 
-  it('refuses an image its transformation rotates, as the SpatialData reader leaves it out', async () => {
+  it('places an image its transformation rotates, turned, as the SpatialData reader does', async () => {
     serve(
       storeFiles({
         unit: 'micrometer',
@@ -158,11 +158,46 @@ describe('openAttachedImage in a SpatialData store', () => {
               { name: 'y', unit: 'micrometer' },
             ],
           },
-          // Turned by 30°.
+          // Turned by 30°: x = 0.866 * x_px - 0.5 * y_px + 10,
+          // y = 0.5 * x_px + 0.866 * y_px + 20.
           affine: [
             [1, 0, 0, 0],
-            [0, 0.866, -0.5, 0],
-            [0, 0.5, 0.866, 0],
+            [0, -0.5, 0.866, 10],
+            [0, 0.866, 0.5, 20],
+          ],
+        },
+      }),
+    )
+    const { loader } = await open()
+
+    expect(loader.units.micrometersPerPixel).toBeCloseTo(1, 3)
+    expect(loader.placement?.a).toBeCloseTo(0.866, 3)
+    expect(loader.placement?.b).toBeCloseTo(-0.5, 3)
+    expect(loader.placement?.d).toBeCloseTo(0.5, 3)
+    expect(loader.placement?.e).toBeCloseTo(0.866, 3)
+    expect([loader.placement?.c, loader.placement?.f]).toEqual([10, 20])
+  })
+
+  it('refuses an image its transformation flattens, as the SpatialData reader leaves it out', async () => {
+    serve(
+      storeFiles({
+        unit: 'micrometer',
+        transformation: {
+          type: 'affine',
+          input: CYX,
+          output: {
+            name: 'global',
+            axes: [
+              { name: 'c' },
+              { name: 'x', unit: 'micrometer' },
+              { name: 'y', unit: 'micrometer' },
+            ],
+          },
+          // x and y both follow x_px + y_px: the image is a line.
+          affine: [
+            [1, 0, 0, 0],
+            [0, 1, 1, 0],
+            [0, 1, 1, 0],
           ],
         },
       }),
@@ -170,7 +205,7 @@ describe('openAttachedImage in a SpatialData store', () => {
 
     await expect(open()).rejects.toThrow(AttachedImagePlacementError)
     await expect(open()).rejects.toThrow(
-      'The attached image images/he is placed into coordinate system global by a transformation that rotates or shears it.',
+      'The attached image images/he is placed into coordinate system global by a transformation that flattens it',
     )
   })
 

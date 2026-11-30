@@ -2,7 +2,7 @@
   "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-collection.v1.json",
   "version": 1,
   "name": "Human liver serial sections, 3D (LYNX NIH_F5)",
-  "description": "Seven serial Xenium sections of human liver sample NIH_F5, 5 µm apart (01 to 08; the deposit has no section 03), on the 377-gene Multi-Tissue panel. Each section opens in its store's aligned coordinate system, which registers its cells to section 04, so the sections line up side by side and stack in 3D. Only section 04 shows its morphology image: the others' are rotated in that frame.",
+  "description": "Seven serial Xenium sections of human liver sample NIH_F5, 5 µm apart (01 to 08; the deposit has no section 03), on the 377-gene Multi-Tissue panel. Each section opens in its store's aligned coordinate system, which registers its cells to section 04, so the sections line up side by side and stack in 3D. Every section shows its morphology image, turned into that frame where it is rotated.",
   "source": {
     "repository": "Zenodo",
     "accession": "21110855",

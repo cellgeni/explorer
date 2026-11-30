@@ -17,6 +17,7 @@ export function outlineDetailHandler(
         ringsByKey.set(request.key, {
           positions: request.positions,
           startIndices: request.startIndices,
+          ...(request.groups === undefined ? {} : { groups: request.groups }),
         })
         return
       case 'release':

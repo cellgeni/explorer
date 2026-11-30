@@ -49,6 +49,7 @@ import type {
   CellColourModel,
   GeneSelectionModel,
 } from './cellsSectionModel'
+import { CELL_BOUNDARY_DRAW_OPTIONS, labelRasterStatusCopy } from './labelRasterModel'
 
 // The cell and nucleus boundary checkboxes, without a wrapper, so the Layers
 // tab can list them with Hover tooltips.
@@ -92,6 +93,47 @@ export function CellBoundaryToggles({
           <span>Nucleus boundaries</span>
         </label>
       ) : null}
+    </>
+  )
+}
+
+// Outlines, a raster or both, for cells outlined from a labels element and
+// shown as boundaries. The raster takes the cell fill opacity.
+export function CellBoundaryDrawControl({
+  appearance,
+}: {
+  readonly appearance: CellAppearanceModel
+}) {
+  const raster = appearance.labelRaster
+
+  if (
+    !appearance.available ||
+    raster === undefined ||
+    raster === null ||
+    !appearance.showCellBoundaries
+  ) {
+    return null
+  }
+
+  const note = labelRasterStatusCopy(raster.status)
+
+  return (
+    <>
+      <div className="ui-field ui-field--inline cell-boundary-draw-control">
+        <span className="ui-field-label">Draw as</span>
+        <Segmented
+          title="Draw each cell as an outline, or paint its label pixels in its colour"
+          label="Cell boundaries drawn as"
+          value={raster.draw}
+          options={CELL_BOUNDARY_DRAW_OPTIONS}
+          onChange={raster.onDrawChange}
+        />
+      </div>
+      {note === undefined ? null : (
+        <p className="gene-search-column-note" role="status">
+          {note}
+        </p>
+      )}
     </>
   )
 }

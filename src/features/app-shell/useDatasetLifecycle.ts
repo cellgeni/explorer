@@ -210,6 +210,7 @@ import {
   IDLE_SPATIALDATA_CONTROL_STATE,
   spatialDataControlReady,
   spatialDataSelectionFromShareable,
+  spatialDataViewLogLine,
   type SpatialDataControlState,
 } from '../dataset/spatialDataModel'
 import {
@@ -2010,15 +2011,7 @@ export function useDatasetLifecycle({
             whenCommitted(() => {
               setSpatialDataControlState(spatialDataControlReady(summary, selection))
             })
-            appendDebugEvent(
-              `SpatialData view: coordinate system ${summary.coordinateSystem}; image ${
-                summary.image ?? 'none'
-              }; table ${summary.table ?? 'none'}${
-                summary.skippedElements.length > 0
-                  ? `; not shown ${summary.skippedElements.join(', ')}`
-                  : ''
-              }`,
-            )
+            appendDebugEvent(spatialDataViewLogLine(summary))
           }
 
           if (!(await loadAnnDataOverview(dataset, 'SpatialData'))) {

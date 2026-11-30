@@ -1,4 +1,5 @@
 import type { PythonHighlightRings } from './pythonHighlightLayer'
+import type { OutlineGroups } from './outlineDetail'
 import type { CellPointGeometry } from './cellPointStyle'
 import type { GridCellPacking } from './gridCellRenderer'
 import type { BinaryAttribute, Color, Position } from '@deck.gl/core'
@@ -42,7 +43,12 @@ export interface CellBoundaryDatum {
   // The cell a nucleus outline belongs to (segmentation metadata cellId).
   readonly cellId?: string
   readonly annotationLabel?: string
+  // The outline's ring; for one with holes or several parts, the first
+  // part's outer ring (the largest part's).
   readonly polygon: readonly Position[]
+  // Only for an outline with holes or several parts: every part as its
+  // rings, the outer ring first and then its holes, the largest part first.
+  readonly parts?: readonly (readonly (readonly Position[])[])[]
   readonly fillColor: Color
   readonly lineColor: Color
   readonly expressionCount?: number
@@ -90,12 +96,18 @@ export interface CellBoundaryFillGeometryData {
 
 // The outlines packed once: the paths, the fills and the hit areas draw the
 // same rings, whatever colours them.
+//
+// The paths are one per ring and the fills one per outline, which are the same
+// unless an outline has holes or several parts: its rings are then drawn as
+// paths of their own and filled as one polygon.
 export interface CellBoundaryLayerGeometry {
   readonly pathLayerData: CellBoundaryPathGeometryData
   readonly fillLayerData: CellBoundaryFillGeometryData
-  // The outline of each ring: those with three or more vertices.
+  // The outlines drawn: those with a ring of three or more vertices.
   readonly boundaries: readonly CellBoundaryDatum[]
   readonly boundaryCellIds: ReadonlySet<string>
+  // Which rings make up each outline; left out when each is one ring.
+  readonly groups?: OutlineGroups
 }
 
 export interface CellBoundaryLayerStyle {
@@ -175,6 +187,10 @@ export interface OverviewLayerOptions {
   readonly cellFillOpacity?: number
   readonly cellBoundaryOpacity?: number
   readonly cellBoundaryFillEnabled?: boolean
+  // False leaves out the outlines' lines and fills but keeps them hoverable
+  // and clickable, as when the cells' labels are drawn as a raster instead.
+  // Defaults to true.
+  readonly cellBoundaryOutlinesDrawn?: boolean
   readonly cellPointPickable?: boolean
   readonly cellBoundaryPickable?: boolean
   readonly pointSizeZoomDelta?: number

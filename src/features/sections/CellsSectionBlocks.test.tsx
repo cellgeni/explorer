@@ -15,7 +15,9 @@ import {
 import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { testCellsSectionModel } from '../../test/sectionModels'
 import type { CellColourModel, GeneSelectionModel } from './cellsSectionModel'
+import type { LabelRasterControlModel } from './labelRasterModel'
 import {
+  CellBoundaryDrawControl,
   CellColorControls,
   GeneExpressionControls,
   GenePicker,
@@ -573,5 +575,66 @@ describe('Cell color options', () => {
 
   it('offers both until the cells are read', () => {
     expect(modes(undefined)).toEqual(['Transcript count', 'Cell area'])
+  })
+})
+
+describe('CellBoundaryDrawControl', () => {
+  const draw = (
+    labelRaster: LabelRasterControlModel | null | undefined,
+    extra: { readonly showCellBoundaries?: boolean; readonly available?: boolean } = {},
+  ) => {
+    const { appearance } = testCellsSectionModel({
+      appearance: { ...(labelRaster === undefined ? {} : { labelRaster }), ...extra },
+    })
+    render(<CellBoundaryDrawControl appearance={appearance} />)
+  }
+
+  it('offers outlines, a raster or both, with the current one pressed', () => {
+    const onDrawChange = vi.fn()
+    draw({ draw: 'raster', onDrawChange, status: null })
+
+    const group = screen.getByRole('group', { name: 'Cell boundaries drawn as' })
+    expect(within(group).getByRole('button', { name: 'Raster' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(group).getByRole('button', { name: 'Outlines' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Both' }))
+    expect(onDrawChange).toHaveBeenCalledWith('both')
+  })
+
+  it('is left out for cells with no labels raster, hidden boundaries or no cells', () => {
+    draw(undefined)
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+    cleanup()
+    draw(null)
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+    cleanup()
+    draw(
+      { draw: 'outlines', onDrawChange: vi.fn(), status: null },
+      { showCellBoundaries: false },
+    )
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+    cleanup()
+    draw({ draw: 'outlines', onDrawChange: vi.fn(), status: null }, { available: false })
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+  })
+
+  it('says to zoom in when the labels have no level that fits the view', () => {
+    draw({ draw: 'raster', onDrawChange: vi.fn(), status: 'zoom-in' })
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Zoom in to draw the label raster',
+    )
+  })
+
+  it('says nothing while the raster is loading or drawn', () => {
+    draw({ draw: 'raster', onDrawChange: vi.fn(), status: 'loading' })
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 })

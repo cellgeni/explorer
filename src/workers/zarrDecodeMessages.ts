@@ -1,6 +1,7 @@
 import type * as zarr from 'zarrita'
 import type { TileCellSums } from '../data/tileCellMeasure'
 import type { TileSampling } from '../data/tileSamples'
+import type { PackedLabelIds } from '../datasets/spatialDataLabelIds'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
 import type { TileMeasure } from './tileDecodeMessages'
 
@@ -70,6 +71,15 @@ export interface ZarrTraceLabelsMessage {
   readonly levelWidth: number
 }
 
+// The labels of a window of a chunk as ids, for drawing them as a raster.
+export interface ZarrLabelIdsMessage {
+  readonly type: 'label-ids'
+  readonly id: number
+  readonly source: ZarrChunkSource
+  readonly bytes: ArrayBuffer | null
+  readonly window: ZarrChunkWindow
+}
+
 // Per-cell sums of a window of a chunk (plan 26), for Cell Query's image
 // columns. The chunk comes with the request and is not kept, so a pass over
 // a whole level leaves the canvas's cached chunks alone.
@@ -116,6 +126,7 @@ export type ZarrDecodeRequest =
   | ZarrRenderTileMessage
   | ZarrSampleTileMessage
   | ZarrTraceLabelsMessage
+  | ZarrLabelIdsMessage
   | ZarrMeasureChunkMessage
   | ZarrDecodeCodecMessage
 
@@ -136,6 +147,7 @@ export type ZarrDecodeResponse =
       readonly pixelCount: number
     }
   | { readonly type: 'labels'; readonly id: number; readonly trace: PackedLabelTrace }
+  | { readonly type: 'label-ids'; readonly id: number; readonly ids: PackedLabelIds }
   | ({ readonly type: 'cell-sums'; readonly id: number } & TileCellSums)
   | { readonly type: 'codec-bytes'; readonly id: number; readonly bytes: ArrayBuffer }
   | ({ readonly type: 'codec-chunk'; readonly id: number } & ZarrCodecChunk)

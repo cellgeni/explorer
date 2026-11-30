@@ -112,6 +112,22 @@ describe('useCellsSectionModel', () => {
     expect(options.appendDebugEvent).toHaveBeenCalledWith('Cell view: 3D')
   })
 
+  it('passes the choice between outlines and a raster on, where there is one', () => {
+    expect(
+      renderHook(() => useCellsSectionModel(input())).result.current.appearance
+        .labelRaster,
+    ).toBeUndefined()
+
+    const labelRaster = {
+      draw: 'both' as const,
+      onDrawChange: vi.fn(),
+      status: null,
+    }
+    const { result } = renderHook(() => useCellsSectionModel(input({ labelRaster })))
+
+    expect(result.current.appearance.labelRaster).toBe(labelRaster)
+  })
+
   it('logs boundary visibility changes and ignores unchanged ones', () => {
     const options = input()
     const { result } = renderHook(() => useCellsSectionModel(options))

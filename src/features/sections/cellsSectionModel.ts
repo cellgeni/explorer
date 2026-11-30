@@ -20,6 +20,7 @@ import type {
 } from '../genes/geneControlsModel'
 import type { GeneScaleRange } from '../genes/geneScaleRange'
 import { useGeneControlsWorkflow } from '../genes/useGeneControlsWorkflow'
+import type { LabelRasterControlModel } from './labelRasterModel'
 
 // Cells, spots or bins: how they are drawn, which genes are selected, and
 // what colours them (plan 15.2-A): the Cells section.
@@ -37,6 +38,9 @@ export interface CellAppearanceModel {
   readonly onShowCellBoundariesChange: (enabled: boolean) => void
   readonly showNucleusBoundaries: boolean
   readonly onShowNucleusBoundariesChange: (enabled: boolean) => void
+  // Outlines or a raster, for cells outlined from a labels element; absent
+  // for other cells.
+  readonly labelRaster?: LabelRasterControlModel | null
   // Opacities are 0–1; the controls show percent.
   readonly fillOpacity: number
   readonly onFillOpacityPercentChange: (percent: number) => void
@@ -151,6 +155,7 @@ export interface CellsSectionModelInput {
   readonly hasAnnotationColors: boolean
   readonly cellFieldsWithValues?: ReadonlySet<'transcriptCount' | 'cellArea'>
   readonly nucleusBoundaryControlsVisible: boolean
+  readonly labelRaster?: LabelRasterControlModel | null
   readonly observationColorMode: ObservationColorMode
   readonly rememberGeneExpressionScaleMax: (
     key: string,
@@ -215,6 +220,7 @@ export function useCellsSectionModel({
   hasAnnotationColors,
   cellFieldsWithValues,
   nucleusBoundaryControlsVisible,
+  labelRaster,
   observationColorMode,
   rememberGeneExpressionScaleMax,
   resetGeneExpressionSelectionState,
@@ -296,6 +302,7 @@ export function useCellsSectionModel({
           { coalesceKey: 'nucleus-boundaries-visible' },
         )
       },
+      ...(labelRaster === undefined ? {} : { labelRaster }),
       fillOpacity: cellFillOpacity,
       onFillOpacityPercentChange: (nextPercent) => {
         setCellFillOpacity(percentToOpacity(nextPercent))

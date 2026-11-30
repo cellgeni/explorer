@@ -292,11 +292,16 @@ export function summarizeNucleusShapes(
   nuclei: readonly CellBoundaryDatum[],
 ): readonly NucleusShapeSummary[] {
   return nuclei.map((nucleus) => {
-    const metrics = polygonRingShapeMetrics(
-      nucleus.polygon.map(([x = 0, deckY = 0]) => ({
-        x: micrometers(x),
-        y: micrometers(-deckY),
-      })),
+    const metrics = polygonRingsShapeMetrics(
+      (nucleus.parts ?? [[nucleus.polygon]]).flatMap((part) =>
+        part.map((ring, index) => ({
+          points: ring.map(([x = 0, deckY = 0]) => ({
+            x: micrometers(x),
+            y: micrometers(-deckY),
+          })),
+          hole: index > 0,
+        })),
+      ),
     )
 
     return {
@@ -326,10 +331,27 @@ function polygonShapeMetrics(
     return null
   }
 
-  return polygonRingShapeMetrics(ring)
+  const { parts } = boundaryElement.geometry
+
+  return polygonRingsShapeMetrics(
+    parts === undefined
+      ? [{ points: ring, hole: false }]
+      : parts.flatMap((part) =>
+          part.map((points, index) => ({ points, hole: index > 0 })),
+        ),
+  )
 }
 
-function polygonRingShapeMetrics(points: readonly DataPoint[]): CellShapeMetrics | null {
+interface MetricRing {
+  readonly points: readonly DataPoint[]
+  readonly hole: boolean
+}
+
+// Shape metrics of a polygon from its rings: area, centroid and second
+// moments are each ring's contribution added for an outer ring and taken
+// away for a hole, whichever way it winds; the perimeter is every ring's
+// length.
+function polygonRingsShapeMetrics(rings: readonly MetricRing[]): CellShapeMetrics | null {
   let twiceSignedArea = 0
   let centroidXNumerator = 0
   let centroidYNumerator = 0
@@ -337,28 +359,54 @@ function polygonRingShapeMetrics(points: readonly DataPoint[]): CellShapeMetrics
   let iyyNumerator = 0
   let ixyNumerator = 0
   let perimeter = 0
+  let pointCount = 0
 
-  for (let index = 0; index < points.length; index += 1) {
-    const current = points[index]
-    const next = points[(index + 1) % points.length]
+  for (const { points, hole } of rings) {
+    let ringArea = 0
+    let ringCentroidX = 0
+    let ringCentroidY = 0
+    let ringIxx = 0
+    let ringIyy = 0
+    let ringIxy = 0
 
-    if (current === undefined || next === undefined) {
+    for (let index = 0; index < points.length; index += 1) {
+      const current = points[index]
+      const next = points[(index + 1) % points.length]
+
+      if (current === undefined || next === undefined) {
+        continue
+      }
+
+      const cross = current.x * next.y - next.x * current.y
+      ringArea += cross
+      ringCentroidX += (current.x + next.x) * cross
+      ringCentroidY += (current.y + next.y) * cross
+      ringIxx += (current.y * current.y + current.y * next.y + next.y * next.y) * cross
+      ringIyy += (current.x * current.x + next.x * current.x + next.x * next.x) * cross
+      ringIxy +=
+        (2 * current.x * current.y +
+          current.x * next.y +
+          next.x * current.y +
+          2 * next.x * next.y) *
+        cross
+      perimeter += Math.hypot(next.x - current.x, next.y - current.y)
+    }
+
+    pointCount += points.length
+
+    if (ringArea === 0) {
       continue
     }
 
-    const cross = current.x * next.y - next.x * current.y
-    twiceSignedArea += cross
-    centroidXNumerator += (current.x + next.x) * cross
-    centroidYNumerator += (current.y + next.y) * cross
-    ixxNumerator += (current.y * current.y + current.y * next.y + next.y * next.y) * cross
-    iyyNumerator += (current.x * current.x + next.x * current.x + next.x * next.x) * cross
-    ixyNumerator +=
-      (2 * current.x * current.y +
-        current.x * next.y +
-        next.x * current.y +
-        2 * next.x * next.y) *
-      cross
-    perimeter += Math.hypot(next.x - current.x, next.y - current.y)
+    // Turns the ring to wind the way an outer ring adds area: a hole winds
+    // the other way, so it takes its area away.
+    const turn = (ringArea > 0 ? 1 : -1) * (hole ? -1 : 1)
+    twiceSignedArea += turn * ringArea
+    centroidXNumerator += turn * ringCentroidX
+    centroidYNumerator += turn * ringCentroidY
+    ixxNumerator += turn * ringIxx
+    iyyNumerator += turn * ringIyy
+    ixyNumerator += turn * ringIxy
   }
 
   const signedArea = twiceSignedArea / 2
@@ -402,7 +450,7 @@ function polygonRingShapeMetrics(points: readonly DataPoint[]): CellShapeMetrics
     ...optionalMetric('minorAxisMicrometers', minorAxis),
     ...optionalMetric('eccentricity', eccentricity),
     circularity: (4 * Math.PI * boundaryArea) / (perimeter * perimeter),
-    boundaryPointCount: points.length,
+    boundaryPointCount: pointCount,
   }
 }
 

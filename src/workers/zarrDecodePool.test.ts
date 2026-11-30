@@ -54,6 +54,19 @@ class FakeWorker implements ZarrDecodeWorkerLike {
       }
     }
 
+    if (message.type === 'label-ids') {
+      return {
+        type: 'label-ids',
+        id: message.id,
+        ids: {
+          labels: Float64Array.from([5]),
+          slots: Uint16Array.from([1, 0, 0, 1]),
+          width: 2,
+          height: 2,
+        },
+      }
+    }
+
     // Each cell's x as its sum, over one pixel.
     if (message.type === 'measure-chunk') {
       const { cells } = message.measure
@@ -279,6 +292,9 @@ describe('ZarrDecodePool', () => {
         levelWidth: 2,
       }),
     ).resolves.toMatchObject({ labels: Float64Array.from([5]) })
+    await expect(
+      pool.labelIds({ source: SOURCE, bytes: undefined, window: WINDOW }),
+    ).resolves.toMatchObject({ labels: Float64Array.from([5]), width: 2 })
 
     worker.postMessage = () => {
       queueMicrotask(() => {
@@ -350,6 +366,7 @@ describe('ZarrDecodePool', () => {
         levelY0: 0,
         levelWidth: 2,
       }),
+      pool.labelIds({ source: SOURCE, bytes: undefined, window: WINDOW }),
       pool.measureChunk({
         source: SOURCE,
         bytes: undefined,

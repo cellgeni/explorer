@@ -208,9 +208,10 @@ async function readPlacement(
     const placed = view.images.find((candidate) => candidate.element.path === path)
 
     if (placed === undefined) {
-      // As for the SpatialData reader, which leaves such an image out.
+      // As for the SpatialData reader, which leaves out an image whose
+      // transformation cannot be undone.
       throw new AttachedImagePlacementError(
-        `The attached image ${path} is placed into coordinate system ${view.coordinateSystem} by a transformation that rotates or shears it. The viewer draws images scaled, flipped and with axes swapped, not turned by other angles.`,
+        `The attached image ${path} is placed into coordinate system ${view.coordinateSystem} by a transformation that flattens it to a line or a point, so it cannot be drawn.`,
       )
     }
 

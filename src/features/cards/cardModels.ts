@@ -2,6 +2,7 @@ import type { ViewerTranscriptHoverDetail } from '../../components/ViewerCore'
 import { micrometers, type BBox } from '../../data/coords'
 import { roiSelectionArea, type RoiSelection } from '../../data/roiSelection'
 import { formatArea, MICROMETERS, withMicrometers } from '../../data/units'
+import { boundaryRings } from '../../rendering/boundaryRings'
 import type {
   CellBoundaryDatum,
   GridCellDatum,
@@ -573,7 +574,13 @@ export function cellCard({
       status: 'Selected cell',
       loading: false,
       onGoTo: () => {
-        zoomToBbox(bboxAroundDeckPolygon(boundary.selected?.polygon ?? [], GO_TO_MARGIN))
+        // Around every part of an outline that has several.
+        zoomToBbox(
+          bboxAroundDeckPolygon(
+            boundary.selected === null ? [] : boundaryRings(boundary.selected).flat(),
+            GO_TO_MARGIN,
+          ),
+        )
       },
       onClose,
       cell: boundary.selected,

@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { imagePixels, micrometers } from '../data/coords'
+import {
+  dataToScreen,
+  imagePixels,
+  micrometers,
+  placeFramePoint,
+  screenPixels,
+  type ImageFramePlacement,
+} from '../data/coords'
 import {
   drawMorphologyTileChannels,
   drawMorphologyTiles,
@@ -115,6 +122,215 @@ describe('morphology canvas projection', () => {
       ['drawImage', image, 0, 0, 40, 20, -20, -10, 40, 20],
       ['restore'],
     ])
+  })
+
+  describe('of a turned image', () => {
+    // A turn with cos 0.8 and sin 0.6, then a translation to (100, 150).
+    const turned: ImageFramePlacement = {
+      a: 0.8,
+      b: -0.6,
+      c: micrometers(100),
+      d: 0.6,
+      e: 0.8,
+      f: micrometers(150),
+    }
+    const frameTile = (
+      minX: number,
+      minY: number,
+      maxX = minX + 40,
+      maxY = minY + 20,
+    ): ReadyTile => ({
+      id: '0:0:0',
+      level: 0,
+      image: {} as ImageBitmap,
+      bounds: {
+        minX: micrometers(minX),
+        maxX: micrometers(maxX),
+        minY: micrometers(minY),
+        maxY: micrometers(maxY),
+      },
+      sourceWidth: imagePixels(maxX - minX),
+      sourceHeight: imagePixels(maxY - minY),
+    })
+    // The context's calls, with the colour a batch is drawn in saying whether
+    // tiles are drawn over each other: white is source-over, others add.
+    function recordingContext() {
+      const calls: unknown[][] = []
+      const record =
+        (name: string) =>
+        (...args: unknown[]) => {
+          calls.push([name, ...args])
+        }
+      const context = {
+        clearRect: vi.fn(),
+        drawImage: record('drawImage'),
+        save: record('save'),
+        restore: record('restore'),
+        transform: record('transform'),
+        globalAlpha: 1,
+        globalCompositeOperation: 'source-over',
+      } as unknown as CanvasRenderingContext2D
+
+      return { calls, context }
+    }
+    const batch = (
+      tile: ReadyTile,
+      options: {
+        readonly color?: readonly [number, number, number]
+        opacity?: number
+      } = {},
+    ) => ({
+      color: options.color ?? ([255, 0, 0] as const),
+      opacity: options.opacity ?? 1,
+      tiles: [tile],
+      placement: turned,
+    })
+
+    it('draws a tile through one transform from its own corner', () => {
+      const { calls, context } = recordingContext()
+
+      drawMorphologyTileChannels(context, [batch(frameTile(0, 0))], viewState, {
+        width: 200,
+        height: 100,
+      })
+
+      // The view is x 0-200 and y 150-250 at 1 screen px per µm, so a data
+      // point (x, y) is at screen (x, y - 150). The tile's corner (0, 0) is
+      // data (100, 150): screen (100, 0). The frame's x axis runs along
+      // (0.8, 0.6) and its y axis along (-0.6, 0.8).
+      expect(calls).toEqual([
+        ['save'],
+        ['transform', 0.8, 0.6, -0.6, 0.8, 100, 0],
+        ['drawImage', expect.anything(), 0, 0, 40, 20, 0, 0, 40, 20],
+        ['restore'],
+      ])
+    })
+
+    it('lands the tile’s corners where the placement and the view put them', () => {
+      const { calls, context } = recordingContext()
+      const view: OverviewViewState = {
+        target: [143.7, -212.3, 0],
+        zoom: 1.4,
+        minZoom: -10,
+        maxZoom: 10,
+      }
+      const viewport = { width: 300, height: 200 }
+      const tile = frameTile(30, 10, 94, 70)
+
+      drawMorphologyTileChannels(context, [batch(tile)], view, viewport)
+
+      const transform = calls.find(([name]) => name === 'transform')?.slice(1) as number[]
+      const draw = calls.find(([name]) => name === 'drawImage')?.slice(6) as number[]
+      const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = transform
+      const [x = 0, y = 0, width = 0, height = 0] = draw
+      // A point of the drawn rectangle on the canvas.
+      const onCanvas = (px: number, py: number) => ({
+        x: a * px + c * py + e,
+        y: b * px + d * py + f,
+      })
+      // The same frame point placed in the dataset and projected by the view;
+      // deck.gl's y is the dataset's negated.
+      const projected = (frameX: number, frameY: number) => {
+        const placed = placeFramePoint(turned, frameX, frameY)
+
+        return dataToScreen(
+          { x: placed.x, y: micrometers(-placed.y) },
+          {
+            target: [micrometers(view.target[0]), micrometers(view.target[1]), 0],
+            zoom: view.zoom,
+          },
+          { width: screenPixels(viewport.width), height: screenPixels(viewport.height) },
+        )
+      }
+
+      // The rectangle is in the tile's own frame, from its corner.
+      expect([x, y, width, height]).toEqual([0, 0, 64, 60])
+      for (const [px, py, frameX, frameY] of [
+        [0, 0, 30, 10],
+        [64, 0, 94, 10],
+        [0, 60, 30, 70],
+        [64, 60, 94, 70],
+      ] as const) {
+        expect(onCanvas(px, py).x).toBeCloseTo(projected(frameX, frameY).x, 6)
+        expect(onCanvas(px, py).y).toBeCloseTo(projected(frameX, frameY).y, 6)
+      }
+    })
+
+    it('reaches half a pixel past its edges only where opaque tiles are drawn over each other', () => {
+      const opaque = recordingContext()
+      const translucent = recordingContext()
+      const white = [255, 255, 255] as const
+      const size = { width: 200, height: 100 }
+
+      drawMorphologyTileChannels(
+        opaque.context,
+        [batch(frameTile(0, 0), { color: white })],
+        viewState,
+        size,
+      )
+      drawMorphologyTileChannels(
+        translucent.context,
+        [batch(frameTile(0, 0), { color: white, opacity: 0.5 })],
+        viewState,
+        size,
+      )
+
+      // At 1 px per µm and one device pixel per CSS pixel.
+      expect(opaque.calls[2]).toEqual([
+        'drawImage',
+        expect.anything(),
+        0,
+        0,
+        40,
+        20,
+        -0.5,
+        -0.5,
+        41,
+        21,
+      ])
+      expect(translucent.calls[2]).toEqual([
+        'drawImage',
+        expect.anything(),
+        0,
+        0,
+        40,
+        20,
+        0,
+        0,
+        40,
+        20,
+      ])
+    })
+
+    it('skips a tile that lies wholly off the canvas', () => {
+      const { calls, context } = recordingContext()
+
+      // Frame (1000, 1000) is data (500, 1550), far below the view.
+      drawMorphologyTileChannels(context, [batch(frameTile(1000, 1000))], viewState, {
+        width: 200,
+        height: 100,
+      })
+
+      expect(calls).toEqual([])
+    })
+
+    it('draws a tile that crosses the edge of the canvas', () => {
+      const { calls, context } = recordingContext()
+
+      // The tile's corners are data (84, 138), (116, 162), (72, 154) and
+      // (104, 178): it starts above the view's top edge, y = 150.
+      drawMorphologyTileChannels(context, [batch(frameTile(-20, 0))], viewState, {
+        width: 200,
+        height: 100,
+      })
+
+      expect(calls.map(([name]) => name)).toEqual([
+        'save',
+        'transform',
+        'drawImage',
+        'restore',
+      ])
+    })
   })
 
   it('snaps tile edges to whole pixels so neighbouring tiles meet', () => {

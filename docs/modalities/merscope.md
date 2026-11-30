@@ -168,7 +168,8 @@ output), in one row group, so it cannot be read by viewport. The first
 
 - Only the middle plane present is kept (plane 3 of 0-6). Outlines in the
   checked deposits are the same on every plane.
-- Of a MultiPolygon, the largest polygon's outer ring is drawn.
+- A MultiPolygon is drawn whole, every part with its holes, as SpatialData
+  shapes are (see [Holes and parts](./spatialdata.md#holes-and-parts)).
 - Outlines of cells the tables do not hold are left out. When none match,
   the boundary layer reports that the files may come from different
   segmentations.

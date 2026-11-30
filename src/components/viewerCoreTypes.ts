@@ -3,6 +3,8 @@ import type { LinkedViewChannel } from './linkedView'
 import type { BBox, DataPoint } from '../data/coords'
 import type { RoiSelection } from '../data/roiSelection'
 import type { ViewerLegendSection } from './viewerLegendTypes'
+import type { LabelRasterSource } from '../datasets/labelRaster'
+import type { LabelRasterStatus } from '../rendering/labelRasterRenderer'
 import type { PythonOverlay } from '../rendering/pythonOverlay'
 import type { ViewerSelectionHighlight } from './viewerSelectionModel'
 import type {
@@ -31,6 +33,18 @@ import type {
 import type { ScreenPoint, ViewerDistanceUnit } from './viewerMeasurements'
 
 export type ViewerLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+// The cells' labels drawn as a raster under the cells (Phase 10).
+export interface ViewerLabelRaster {
+  readonly source: LabelRasterSource
+  // Whether the outlines are drawn too; without, they are still read, so cells
+  // can be hovered and clicked.
+  readonly outlines: boolean
+  // The image's plane, for labels that follow it.
+  readonly plane?: ImagePyramidPlane
+  readonly onStatus?: (status: LabelRasterStatus) => void
+  readonly onError?: (error: Error) => void
+}
 export type ViewerCoordinateUnit = ViewerDistanceUnit
 
 export interface ViewerCoreProps {
@@ -42,6 +56,9 @@ export interface ViewerCoreProps {
   readonly boundaries?: readonly CellBoundaryDatum[]
   readonly nucleusBoundaries?: readonly CellBoundaryDatum[]
   readonly cellBoundaryHoverEnabled?: boolean
+  // The cells' labels as a raster, in the colours of the cells' points, at
+  // the cell fill opacity; null draws outlines only.
+  readonly labelRaster?: ViewerLabelRaster | null
   readonly hoverTooltipsEnabled?: boolean
   // False leaves the view out of the Tab order, as when a window covers it.
   readonly keyboardFocusable?: boolean

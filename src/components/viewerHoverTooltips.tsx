@@ -1,6 +1,6 @@
 import { MICROMETERS } from '../data/units'
-import type { Position } from '@deck.gl/core'
 import type {
+  CellBoundaryDatum,
   GridCellDatum,
   OverviewCellDatum,
   TranscriptAggregateDatum,
@@ -17,7 +17,8 @@ import {
   transcriptAggregateCountRows,
   transcriptAggregateTitle,
 } from './viewerHoverModel'
-import { formatCoordinateValue, ringVertexCount } from './viewerMeasurements'
+import { boundaryArea } from '../rendering/boundaryRings'
+import { boundaryVertexCount, formatCoordinateValue } from './viewerMeasurements'
 import { PointerTooltip } from './PointerTooltip'
 
 // Each tooltip writes lengths and areas in the viewer's data unit: µm, or
@@ -196,11 +197,11 @@ export function CellBoundaryHoverTooltip({
         )}
         <div>
           <dt>Vertices</dt>
-          <dd>{ringVertexCount(boundary.polygon).toLocaleString()}</dd>
+          <dd>{boundaryVertexCount(boundary).toLocaleString()}</dd>
         </div>
         <div>
           <dt>Area</dt>
-          <dd>{formatBoundaryPolygonArea(boundary.polygon, unitLabel)}</dd>
+          <dd>{formatBoundaryArea(boundary, unitLabel)}</dd>
         </div>
         {detail.expressionCount === undefined ? null : (
           <div>
@@ -256,11 +257,11 @@ function NucleusBoundaryHoverTooltip({
         )}
         <div>
           <dt>Vertices</dt>
-          <dd>{ringVertexCount(boundary.polygon).toLocaleString()}</dd>
+          <dd>{boundaryVertexCount(boundary).toLocaleString()}</dd>
         </div>
         <div>
           <dt>Area</dt>
-          <dd>{formatBoundaryPolygonArea(boundary.polygon, unitLabel)}</dd>
+          <dd>{formatBoundaryArea(boundary, unitLabel)}</dd>
         </div>
       </dl>
     </PointerTooltip>
@@ -480,32 +481,8 @@ function formatGridCellTissue(cell: GridCellDatum): string {
   return cell.inTissue ? 'In tissue' : 'Out of tissue'
 }
 
-function formatBoundaryPolygonArea(
-  polygon: readonly Position[],
-  unitLabel: string,
-): string {
-  return withAreaUnit(formatCoordinateValue(boundaryPolygonArea(polygon)), unitLabel)
-}
-
-function boundaryPolygonArea(polygon: readonly Position[]): number {
-  if (polygon.length < 3) {
-    return 0
-  }
-
-  let area = 0
-
-  for (let index = 0; index < polygon.length; index += 1) {
-    const current = polygon[index]!
-    const next = polygon[(index + 1) % polygon.length]!
-    const currentX = current[0] ?? 0
-    const currentY = current[1] ?? 0
-    const nextX = next[0] ?? 0
-    const nextY = next[1] ?? 0
-
-    area += currentX * nextY - nextX * currentY
-  }
-
-  return Math.abs(area) / 2
+function formatBoundaryArea(boundary: CellBoundaryDatum, unitLabel: string): string {
+  return withAreaUnit(formatCoordinateValue(boundaryArea(boundary)), unitLabel)
 }
 
 function formatExpressionGeneList(genes: readonly string[]): string {

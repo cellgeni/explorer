@@ -1,10 +1,5 @@
-import {
-  scaleFromZoom,
-  unplaceFrameBbox,
-  type BBox,
-  type TileIndex,
-} from '../../data/coords'
-import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import { scaleFromZoom, type TileIndex } from '../../data/coords'
+import { tilesForDataBbox, type ImagePyramidLoader } from '../../data/imagePyramid'
 import { morphologyViewportBbox } from '../../rendering/morphologyCanvas'
 import type { CssViewportSize } from '../../rendering/morphologyCanvas'
 import type { OverviewViewState } from '../../rendering/deckLayerTypes'
@@ -142,9 +137,9 @@ export function screenshotImageLevel(
   return loader.bestLevel(scaleFromZoom(zoom) * scale)
 }
 
-// The image tiles under a rect of the frame, in the loader's frame.
+// The image tiles under a rect of the frame.
 export function screenshotImageTiles(
-  loader: Pick<ImagePyramidLoader, 'placement' | 'tilesForBbox'>,
+  loader: Pick<ImagePyramidLoader, 'placement' | 'tilesForBbox' | 'tileBounds'>,
   level: number,
   viewState: OverviewViewState,
   frame: ScreenshotSize,
@@ -155,14 +150,7 @@ export function screenshotImageTiles(
     height: rect.height,
   })
 
-  return loader.tilesForBbox(level, loaderFrameBbox(loader, bbox))
-}
-
-function loaderFrameBbox(
-  loader: Pick<ImagePyramidLoader, 'placement'>,
-  bbox: BBox,
-): BBox {
-  return loader.placement === undefined ? bbox : unplaceFrameBbox(loader.placement, bbox)
+  return tilesForDataBbox(loader, level, bbox)
 }
 
 export interface ScreenshotChannelRead {
@@ -174,7 +162,10 @@ export interface ScreenshotChannelRead {
 }
 
 export function screenshotChannelRead(
-  loader: Pick<ImagePyramidLoader, 'bestLevel' | 'placement' | 'tilesForBbox'>,
+  loader: Pick<
+    ImagePyramidLoader,
+    'bestLevel' | 'placement' | 'tilesForBbox' | 'tileBounds'
+  >,
   viewState: OverviewViewState,
   frame: ScreenshotSize,
   grid: ScreenshotGrid,

@@ -1022,6 +1022,18 @@ async function runSpatialDataDiagnostics(
     checks.push(await checkShapes(nuclei, false))
   }
 
+  // Nucleus labels are the nucleus layer when there are no nucleus shapes.
+  const nucleusLabels =
+    nuclei === undefined ? view.nucleusLabelCandidates[0]?.element : undefined
+
+  if (nucleusLabels !== undefined) {
+    checks.push(
+      await checkSpatialDataRasterChunks(url, store, nucleusLabels, probe, {
+        everyChunk,
+      }),
+    )
+  }
+
   return checks
 }
 

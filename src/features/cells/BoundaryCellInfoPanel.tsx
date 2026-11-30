@@ -1,4 +1,5 @@
-import { ringVertexCount } from '../../components/viewerMeasurements'
+import { boundaryVertexCount } from '../../components/viewerMeasurements'
+import { boundaryArea } from '../../rendering/boundaryRings'
 import { MICROMETERS } from '../../data/units'
 import type { CellBoundaryDatum } from '../../rendering/deckLayers'
 import { CellExpressionProfilePanel } from './CellExpressionProfilePanel'
@@ -51,7 +52,7 @@ export function BoundaryCellInfoPanel({
         </div>
         <div>
           <dt>Vertices</dt>
-          <dd>{ringVertexCount(cell.polygon).toLocaleString()}</dd>
+          <dd>{boundaryVertexCount(cell).toLocaleString()}</dd>
         </div>
         <div>
           <dt>Area</dt>
@@ -106,24 +107,7 @@ const IDLE_CELL_EXPRESSION_PROFILE_STATE: CellExpressionProfileState = {
 function noop(): void {}
 
 function formatBoundaryArea(cell: CellBoundaryDatum): string {
-  if (cell.polygon.length < 3) {
-    return '0'
-  }
-
-  let area = 0
-
-  for (let index = 0; index < cell.polygon.length; index += 1) {
-    const current = cell.polygon[index]!
-    const next = cell.polygon[(index + 1) % cell.polygon.length]!
-    const currentX = current[0] ?? 0
-    const currentY = current[1] ?? 0
-    const nextX = next[0] ?? 0
-    const nextY = next[1] ?? 0
-
-    area += currentX * nextY - nextX * currentY
-  }
-
-  return formatMetricNumber(Math.abs(area) / 2)
+  return formatMetricNumber(boundaryArea(cell))
 }
 
 function formatMetricNumber(value: number): string {

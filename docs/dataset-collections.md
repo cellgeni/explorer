@@ -98,7 +98,10 @@ dataset manifest in
 that opens the section's zipped SpatialData store in the store's `aligned` coordinate system, which registers
 its cells to section 04, and sets the stores' scale, 0.2125 µm per unit.
 Section 04, the reference, opens in `global` over its morphology image. The
-other sections' images are rotated in `aligned`, so they are not shown. In
+other sections' images are rotated in `aligned`; they were skipped until
+SpatialData images with a rotation or shear were drawn turned
+(2026-11-30), and were not opened from these stores afterwards, so the
+timings below are from before. In
 headless Chromium with the GPU, the first section and the previews in view
 settle about 23 s after the link opens (48 MB), and the stack about 17 s
 after `Stack in 3D` (34 MB more).
@@ -168,8 +171,8 @@ declares for that coordinate system. The dataset's log says how the image was
 placed. It keeps the group's own pixel size, as any other image does, when
 the coordinate system declares no length unit or the image has no
 transformation into it, and the log says why. An image its transformation
-rotates or shears is refused with an error, as the SpatialData reader leaves
-it out.
+rotates or shears is drawn turned, as the SpatialData reader draws it; one
+whose transformation flattens it is refused with an error.
 
 `coordinates` says how the table's `obsm` coordinates relate to the image:
 

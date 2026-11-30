@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react'
 import type { DataPoint } from '../data/coords'
 import { scaleFromZoom } from '../data/coords'
 import type { CssViewportSize } from '../rendering/morphologyCanvas'
-import type { OverviewViewState } from '../rendering/deckLayers'
+import { boundaryRings } from '../rendering/boundaryRings'
+import type { CellBoundaryDatum, OverviewViewState } from '../rendering/deckLayers'
 
 export const DEFAULT_MICROMETERS_PER_PIXEL = 0.2125
 
@@ -209,4 +210,16 @@ export function ringVertexCount(polygon: readonly ArrayLike<number>[]): number {
     first[1] === last[1]
     ? polygon.length - 1
     : polygon.length
+}
+
+// The corners of an outline: those of every ring, so an outline with holes or
+// several parts counts them all.
+export function boundaryVertexCount(
+  boundary: Pick<CellBoundaryDatum, 'polygon' | 'parts'>,
+): number {
+  if (boundary.parts === undefined) {
+    return ringVertexCount(boundary.polygon)
+  }
+
+  return boundaryRings(boundary).reduce((sum, ring) => sum + ringVertexCount(ring), 0)
 }

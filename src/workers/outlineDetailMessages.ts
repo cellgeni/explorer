@@ -1,3 +1,5 @@
+import type { OutlineGroups } from '../rendering/outlineDetail'
+
 // An outline detail worker holds the rings of the outline sets drawn and
 // answers with them simplified for a zoom (rendering/outlineDetail.ts).
 // Rings are copied in once per set; each answer's buffers are transferred.
@@ -8,6 +10,8 @@ export type OutlineDetailWorkerRequest =
       readonly key: number
       readonly positions: Float32Array
       readonly startIndices: Uint32Array
+      // Only for a set with holes or several parts.
+      readonly groups?: OutlineGroups
     }
   | {
       readonly type: 'simplify'

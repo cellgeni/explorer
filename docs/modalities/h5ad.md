@@ -454,8 +454,9 @@ image, where those need none to be placed.
   `src/datasets/spatialDataTransforms.ts`), and `image()` hands the same
   opener over as `openChannelLoader`, so other channels, and the panels
   beside the main view, which also read `image()`, are placed the same way.
-  An image the affine rotates or shears (`axisPermutingAffine`) is refused
-  with an error, as the SpatialData reader skips it. Where the store gives no
+  An image the affine rotates or shears is drawn turned, as the SpatialData
+  reader draws it; one whose affine flattens it (cannot be undone) is refused
+  with an error, as the reader skips it. Where the store gives no
   placement, the group opens by itself as before, and `onProgress` says why:
   no length unit declared for the coordinate system, no transformation into
   it, or a store that cannot be read. With cells or polygons in
