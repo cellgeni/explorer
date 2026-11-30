@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { micrometers } from '../../data/coords'
 import type { SpatialElement } from '../../datasets/spatialDataset'
-import { CELL_BOUNDARY_HIT_AREA_LAYER_ID } from '../../rendering/cellBoundaryRenderer'
+import {
+  boundaryElementsToLayerData,
+  CELL_BOUNDARY_HIT_AREA_LAYER_ID,
+  createCellBoundaryLayerGeometry,
+  NUCLEUS_BOUNDARY_LAYER_ID,
+  NUCLEUS_BOUNDARY_PATH_LAYER_ID,
+} from '../../rendering/cellBoundaryRenderer'
 import { geneExpressionColor } from '../../rendering/deckLayerColors'
 import { previewBounds, type PreviewCells } from './collectionPreviewData'
 import { deckMatrix } from './sectionTransform'
+import { stackTranscripts } from './stackTranscriptsModel'
 import {
   deckPositions,
   LINKED_CELLS_LAYER_ID,
   LINKED_SCORES_LAYER_ID,
+  LINKED_TRANSCRIPTS_LAYER_ID,
   linkedSectionLayers,
   linkedSectionOutlines,
   linkedSectionOutlineStyle,
@@ -419,5 +427,64 @@ describe('panel outlines (plan 30-D9)', () => {
     const scoreLayer = props(layers.find((layer) => layer.id === LINKED_SCORES_LAYER_ID))
     expect([...scoreLayer.data.attributes.getFilterValue!.value]).toEqual([1])
     expect(layers[0]?.id).toBe('cell-boundary-fills')
+  })
+})
+
+describe('panel nuclei and transcripts', () => {
+  const nuclei = createCellBoundaryLayerGeometry(
+    boundaryElementsToLayerData([
+      outline('cell-0', 0, 0, 2),
+      outline('cell-1', 10, 20, 2),
+    ]),
+  )
+  const transcripts = stackTranscripts(
+    [
+      { featureName: 'Gad1', position: { x: micrometers(1), y: micrometers(2) } },
+      { featureName: 'Sst', position: { x: micrometers(3), y: micrometers(4) } },
+    ] as unknown as Parameters<typeof stackTranscripts>[0],
+    false,
+  )
+
+  it('draws nucleus outlines under the points, not picked, and transcripts over them', () => {
+    const ids = (details: Parameters<typeof linkedSectionLayers>[4]) =>
+      linkedSectionLayers(section, null, OPTIONS, null, details).map((layer) => [
+        props(layer).id,
+        (layer as unknown as { props: { pickable: boolean } }).props.pickable,
+      ])
+
+    expect(ids({ nuclei, transcripts })).toEqual([
+      [NUCLEUS_BOUNDARY_LAYER_ID, false],
+      [NUCLEUS_BOUNDARY_PATH_LAYER_ID, false],
+      [LINKED_CELLS_LAYER_ID, true],
+      [LINKED_TRANSCRIPTS_LAYER_ID, false],
+    ])
+    expect(ids({ nuclei: null, transcripts: null })).toEqual([
+      [LINKED_CELLS_LAYER_ID, true],
+    ])
+  })
+
+  it('places transcripts with y negated, in their genes’ colours, through the placement', () => {
+    const matrix = deckMatrix({ a: 1, b: 0, c: 100, d: 0, e: 1, f: 0 })
+    const drawn = linkedSectionLayers(
+      section,
+      null,
+      { ...OPTIONS, modelMatrix: matrix },
+      null,
+      { nuclei: null, transcripts },
+    ).at(-1)
+    const layer = props(drawn)
+
+    expect([...layer.data.attributes.getPosition!.value]).toEqual([1, -2, 3, -4])
+    expect(layer.data.attributes.getFillColor!.value).toBe(transcripts.colors)
+    expect(layer.modelMatrix).toBe(matrix)
+    // The same read keeps its data, so a redraw uploads nothing.
+    expect(
+      props(
+        linkedSectionLayers(section, null, OPTIONS, null, {
+          nuclei: null,
+          transcripts,
+        }).at(-1),
+      ).data,
+    ).toBe(layer.data)
   })
 })

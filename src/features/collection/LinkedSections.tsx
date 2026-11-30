@@ -28,7 +28,9 @@ import {
   IconButton,
   ImageIcon,
   LinkIcon,
+  NucleiIcon,
   Popover,
+  RulerIcon,
   TargetIcon,
   UnlinkIcon,
 } from '../../components/ui'
@@ -46,7 +48,9 @@ import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import type { Affine2D } from '../../datasets/spatialDataTransforms'
 import { BOUNDARY_VIEWPORT_CELL_LIMIT } from '../../rendering/boundaryViewport'
 import {
+  boundaryElementsToLayerData,
   CELL_BOUNDARY_HIT_AREA_LAYER_ID,
+  createCellBoundaryLayerGeometry,
   EMPTY_CELL_BOUNDARY_LAYER_GEOMETRY,
 } from '../../rendering/cellBoundaryRenderer'
 import {
@@ -65,6 +69,9 @@ import { fitExtentViewState } from '../../rendering/overviewViewState'
 import { morphologyImagePlane } from '../morphology/morphologyFrame'
 import { formatGeneScaleValue } from '../genes/geneControlsModel'
 import { MorphologyChannelControls } from '../morphology/MorphologyChannelControls'
+import { MorphologyPositionControl } from '../morphology/MorphologyPositionControl'
+import { MorphologyTimePointControl } from '../morphology/MorphologyTimePointControl'
+import { MorphologyZPlaneControl } from '../morphology/MorphologyZPlaneControl'
 import {
   geneScaleBounds,
   geneScalePercentile,
@@ -88,6 +95,7 @@ import {
   scoredCells,
   sectionOverlay,
   valueLabel,
+  type LinkedSectionDetailLayers,
   type LinkedSectionOutlineLayers,
 } from './linkedSectionLayers'
 import {
@@ -99,10 +107,20 @@ import {
   shownPanelView,
   type PanelImageMode,
   type PanelLink,
+  type PanelPatch,
+  type PanelPlane,
   type ResolvedPanel,
   type ShownPanel,
 } from './linkedSectionsModel'
-import type { PanelBoundaryLoaders, PanelSize } from './panelBoundaries'
+import {
+  nucleusBoundaryLoaders,
+  panelViewBbox,
+  type PanelBoundaryLoaders,
+  type PanelSize,
+} from './panelBoundaries'
+import { PanelMeasureLayer } from './PanelMeasureLayer'
+import { panelTranscriptNote, panelTranscriptShare } from './panelTranscripts'
+import type { StackTranscriptShare } from './stackTranscriptsModel'
 import {
   panelScreenshotSnapshot,
   panelScreenshotUnits,
@@ -113,6 +131,8 @@ import { deckMatrix, placedBounds } from './sectionTransform'
 import { useCollectionPreviewUpdates } from './useCollectionPreviews'
 import { useFocusHandOff } from './useFocusHandOff'
 import { usePanelBoundaries, type PanelBoundaryState } from './usePanelBoundaries'
+import { usePanelPlane } from './usePanelPlane'
+import { useStackTranscripts, type StackTranscriptLoaders } from './useStackTranscripts'
 import {
   panelCanvasChannels,
   usePanelImage,
@@ -128,10 +148,13 @@ import {
 // as the main view colours them: by the selected genes, on the Gene scale, by
 // the annotation set's classes, or by a metadata track. Each panel's image
 // channels are its own. A panel draws its section's cell boundaries when
-// asked (plan 30-D9), read for its own view by the main view's rules. Each
-// panel is drawn in the main view's screenshots, where it lies beside it. A
-// section the collection's transforms move relative to the open dataset has
-// its cells drawn through that placement; its image and outlines are not.
+// asked (plan 30-D9), read for its own view by the main view's rules, and
+// its nucleus outlines and the selected genes' transcripts in view too (from
+// its Layers popover). Its image's z plane, time point and position are its
+// own, and so is a Measure tool. Each panel is drawn in the main view's
+// screenshots, where it lies beside it. A section the collection's transforms
+// move relative to the open dataset has its cells drawn through that
+// placement; its image, outlines and transcripts are not.
 
 export interface LinkedSectionsColoring {
   // The genes cells are coloured by; none draws the cells only.
@@ -170,16 +193,19 @@ interface LinkedSectionsProps {
   readonly onViewReport: (link: PanelLink, view: LinkedViewState | null) => void
   // Shows or hides a panel's image, cells or boundaries, or records its
   // shown channels.
-  readonly onPanelChange?: (
-    panel: ResolvedPanel,
-    patch: Pick<Partial<ResolvedPanel>, 'image' | 'channels' | 'boundaries'>,
-  ) => void
+  readonly onPanelChange?: (panel: ResolvedPanel, patch: PanelPatch) => void
   // Reads a panel's image; without them, panels show cells only.
   readonly imageLoaders?: PanelImageLoaders | null
   // The main view's image channels, which a panel's image starts from.
   readonly mainChannels?: MainImageChannels | null
-  // Reads a panel's cell boundaries; without them, panels offer none.
+  // Reads a panel's cell and nucleus boundaries; without them, panels offer
+  // none.
   readonly boundaryLoaders?: PanelBoundaryLoaders | null
+  // Reads a panel's transcripts, as the 3D stack reads a section's; without
+  // them, panels offer none. The panels drawing them share the exact point
+  // limit (Settings › Transcripts).
+  readonly transcriptLoaders?: StackTranscriptLoaders | null
+  readonly transcriptPointLimit?: number
   // The main view's Boundary limit, Cell fill and Boundary opacities, which
   // panels draw their outlines by.
   readonly boundaryCellLimit?: number
@@ -217,6 +243,12 @@ const NO_BOUNDARY_LOADERS: PanelBoundaryLoaders = {
   retainDataset: () => () => {},
 }
 const NO_SCORE_INDEXES: ReadonlyMap<string, number> = new Map()
+const NO_TRANSCRIPT_LOADERS: StackTranscriptLoaders = {
+  transcriptSupport: () =>
+    Promise.resolve({ available: false, reason: 'Transcripts are not offered.' }),
+  loadTranscripts: () => Promise.resolve({ points: [], hitPointLimit: false }),
+  retainDataset: () => () => {},
+}
 
 export function LinkedSections({
   panels,
@@ -234,6 +266,8 @@ export function LinkedSections({
   imageLoaders = null,
   mainChannels = null,
   boundaryLoaders = null,
+  transcriptLoaders = null,
+  transcriptPointLimit,
   boundaryCellLimit = BOUNDARY_VIEWPORT_CELL_LIMIT,
   cellFillOpacity = DEFAULT_CELL_FILL_OPACITY,
   cellBoundaryOpacity = DEFAULT_CELL_BOUNDARY_OPACITY,
@@ -242,6 +276,12 @@ export function LinkedSections({
   screenshot = null,
 }: LinkedSectionsProps) {
   useCollectionPreviewUpdates(store)
+  // The panels drawing transcripts share the exact point limit.
+  const transcriptPanels = panels.filter(({ panel }) => panel.transcripts === true).length
+  const transcriptShare = useMemo(
+    () => panelTranscriptShare(transcriptPanels, transcriptPointLimit),
+    [transcriptPanels, transcriptPointLimit],
+  )
   const classColors =
     coloring.annotations === null
       ? NO_CLASS_COLORS
@@ -279,6 +319,9 @@ export function LinkedSections({
             image={panel.image ?? null}
             channels={panel.channels ?? null}
             boundaries={panel.boundaries === true}
+            nuclei={panel.nuclei === true}
+            transcripts={panel.transcripts === true}
+            plane={panel.plane ?? null}
             preview={store?.entry(entry.url) ?? null}
             channel={channel}
             coloring={shownColoring}
@@ -294,6 +337,8 @@ export function LinkedSections({
             imageLoaders={imageLoaders}
             mainChannels={mainChannels}
             boundaryLoaders={boundaryLoaders}
+            transcriptLoaders={transcriptLoaders}
+            transcriptShare={transcriptShare}
             boundaryCellLimit={boundaryCellLimit}
             cellFillOpacity={cellFillOpacity}
             cellBoundaryOpacity={cellBoundaryOpacity}
@@ -359,6 +404,9 @@ interface LinkedSectionPanelProps {
   readonly image: PanelImageMode
   readonly channels: readonly string[] | null
   readonly boundaries: boolean
+  readonly nuclei: boolean
+  readonly transcripts: boolean
+  readonly plane: PanelPlane | null
   readonly preview: PreviewEntry | null
   readonly channel: LinkedViewChannel
   readonly coloring: LinkedSectionsColoring
@@ -374,6 +422,8 @@ interface LinkedSectionPanelProps {
   readonly imageLoaders: PanelImageLoaders | null
   readonly mainChannels: MainImageChannels | null
   readonly boundaryLoaders: PanelBoundaryLoaders | null
+  readonly transcriptLoaders: StackTranscriptLoaders | null
+  readonly transcriptShare: StackTranscriptShare
   readonly boundaryCellLimit: number
   readonly cellFillOpacity: number
   readonly cellBoundaryOpacity: number
@@ -397,6 +447,9 @@ function LinkedSectionPanel({
   image,
   channels,
   boundaries,
+  nuclei,
+  transcripts,
+  plane,
   preview,
   channel,
   coloring,
@@ -412,6 +465,8 @@ function LinkedSectionPanel({
   imageLoaders,
   mainChannels,
   boundaryLoaders,
+  transcriptLoaders,
+  transcriptShare,
   boundaryCellLimit,
   cellFillOpacity,
   cellBoundaryOpacity,
@@ -457,13 +512,19 @@ function LinkedSectionPanel({
   })
   const pyramid = panelImage.image?.kind === 'pyramid' ? panelImage.image : null
   const flat = panelImage.image?.kind === 'flat' ? panelImage.image.image : null
+  // The image at the plane the panel asks for, its own until then.
+  const planeState = usePanelPlane(pyramid?.image ?? null, plane)
+  const shownImage = planeState.image
+  const changePlane = (patch: PanelPlane) => {
+    onPanelChange(panel, { plane: { ...plane, ...patch } })
+  }
   // The main view's Image opacity, as it gives its own channels.
   const canvasChannels = useMemo(
     () =>
-      pyramid === null
+      shownImage === null
         ? NO_CANVAS_CHANNELS
-        : panelCanvasChannels(pyramid.image, panelImage.settings, imageOpacity),
-    [imageOpacity, panelImage.settings, pyramid],
+        : panelCanvasChannels(shownImage, panelImage.settings, imageOpacity),
+    [imageOpacity, panelImage.settings, shownImage],
   )
   // A flat image (Visium) has no channels to carry it, so the canvas does.
   const canvasOpacity = canvasChannels.length === 0 ? imageOpacity : 1
@@ -571,22 +632,26 @@ function LinkedSectionPanel({
   // plane the panel's image shows, as the main view reads its own.
   const boundaryPlane = useMemo(
     () =>
-      pyramid === null ||
-      (pyramid.image.zStack === undefined && pyramid.image.timeSeries === undefined)
+      shownImage === null ||
+      (shownImage.zStack === undefined && shownImage.timeSeries === undefined)
         ? undefined
-        : morphologyImagePlane(pyramid.image),
-    [pyramid],
+        : morphologyImagePlane(shownImage),
+    [shownImage],
   )
+  const boundaryView =
+    viewState === null
+      ? null
+      : {
+          target: [viewState.target[0], viewState.target[1]] as const,
+          zoom: viewState.zoom,
+        }
   const boundaryState = usePanelBoundaries({
     url: entry.url,
     enabled: boundariesShown,
     plane: boundaryPlane,
     loaders: boundaryLoaders ?? NO_BOUNDARY_LOADERS,
     positions: cells?.positions ?? null,
-    view:
-      viewState === null
-        ? null
-        : { target: [viewState.target[0], viewState.target[1]], zoom: viewState.zoom },
+    view: boundaryView,
     size,
     cellLimit: boundaryCellLimit,
   })
@@ -624,6 +689,69 @@ function LinkedSectionPanel({
     readOutlineGeometry,
     outlineZoom,
     simplifyOutlines,
+  )
+  // Nucleus outlines, read as the cell outlines are, by the same rules.
+  const nucleusLoaders = useMemo(
+    () => (boundaryLoaders === null ? null : nucleusBoundaryLoaders(boundaryLoaders)),
+    [boundaryLoaders],
+  )
+  const nucleiShown =
+    nuclei && nucleusLoaders !== null && !noCells && showsCells && !moved
+  const nucleusState = usePanelBoundaries({
+    url: entry.url,
+    enabled: nucleiShown,
+    plane: boundaryPlane,
+    loaders: nucleusLoaders ?? NO_BOUNDARY_LOADERS,
+    positions: cells?.positions ?? null,
+    view: boundaryView,
+    size,
+    cellLimit: boundaryCellLimit,
+  })
+  const readNucleusGeometry = useMemo(
+    () =>
+      !nucleiShown || nucleusState.elements.length === 0
+        ? EMPTY_CELL_BOUNDARY_LAYER_GEOMETRY
+        : createCellBoundaryLayerGeometry(
+            boundaryElementsToLayerData(nucleusState.elements),
+          ),
+    [nucleiShown, nucleusState.elements],
+  )
+  const nucleusGeometry = useOutlineDetail(
+    readNucleusGeometry,
+    outlineZoom,
+    simplifyOutlines,
+  )
+  // The selected genes' transcripts in the panel's view.
+  const transcriptsShown =
+    transcripts && transcriptLoaders !== null && !noCells && showsCells && !moved
+  const transcriptView = useMemo(
+    () =>
+      boundaryView === null || size === null ? null : panelViewBbox(boundaryView, size),
+    // A view of the same place reads nothing new.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [boundaryView?.target[0], boundaryView?.target[1], boundaryView?.zoom, size],
+  )
+  const transcriptState = useStackTranscripts({
+    url: entry.url,
+    enabled: transcriptsShown,
+    loaders: transcriptLoaders ?? NO_TRANSCRIPT_LOADERS,
+    positions: cells?.positions ?? null,
+    view: transcriptView,
+    genes: coloring.genes,
+    share: transcriptShare,
+  })
+  const detailLayers = useMemo(
+    (): LinkedSectionDetailLayers | null =>
+      !nucleiShown && !transcriptsShown
+        ? null
+        : {
+            nuclei:
+              nucleiShown && nucleusGeometry.pathLayerData.length > 0
+                ? nucleusGeometry
+                : null,
+            transcripts: transcriptsShown ? transcriptState.transcripts : null,
+          },
+    [nucleiShown, nucleusGeometry, transcriptState.transcripts, transcriptsShown],
   )
   const outlineLayers = useMemo(
     (): LinkedSectionOutlineLayers | null =>
@@ -677,16 +805,29 @@ function LinkedSectionPanel({
                       scale,
                     ),
                   },
+              detailLayers?.nuclei == null || scale === undefined
+                ? detailLayers
+                : {
+                    ...detailLayers,
+                    nuclei: outlineGeometryForPixels(
+                      readNucleusGeometry,
+                      detailLayers.nuclei,
+                      outlineZoom,
+                      scale,
+                    ),
+                  },
             ),
     [
       cellPointScale,
       cells,
       colorScale,
+      detailLayers,
       modelMatrix,
       outlineLayers,
       outlineZoom,
       overlay,
       radiusMaxPixels,
+      readNucleusGeometry,
       readOutlineGeometry,
       scaleMax,
       scaleMin,
@@ -833,9 +974,20 @@ function LinkedSectionPanel({
   const boundaryTitle = moved
     ? movedTitle
     : panelBoundaryTitle(label, boundariesShown ? boundaryState : null, boundaryCellLimit)
-  const boundaryNote = boundariesShown
-    ? panelBoundaryNote(label, boundaryState, boundaryCellLimit)
-    : null
+  const footNote =
+    [
+      boundariesShown ? panelBoundaryNote(label, boundaryState, boundaryCellLimit) : null,
+      nucleiShown
+        ? panelBoundaryNote(label, nucleusState, boundaryCellLimit, 'nucleus boundaries')
+        : null,
+      transcriptsShown
+        ? panelTranscriptNote(transcriptState, coloring.genes, transcriptShare)
+        : null,
+      planeState.error === null ? null : 'That plane of the image could not be opened',
+    ]
+      .filter((note) => note !== null)
+      .join(' · ') || null
+  const [measuring, setMeasuring] = useState(false)
   const stat =
     showsGenes && scores !== null
       ? typeof scaleRange.max === 'number'
@@ -845,8 +997,13 @@ function LinkedSectionPanel({
   const loading =
     preview?.loading === true ||
     panelImage.status === 'loading' ||
+    planeState.requested !== null ||
     (boundariesShown &&
-      (boundaryState.status === 'checking' || boundaryState.status === 'loading'))
+      (boundaryState.status === 'checking' || boundaryState.status === 'loading')) ||
+    (nucleiShown &&
+      (nucleusState.status === 'checking' || nucleusState.status === 'loading')) ||
+    (transcriptsShown &&
+      (transcriptState.status === 'checking' || transcriptState.status === 'loading'))
   // Screenshots (plan 27) draw the panel where it lies beside the main view,
   // from what it shows when one is taken. The runner never changes, so
   // connecting it redraws nothing.
@@ -870,7 +1027,7 @@ function LinkedSectionPanel({
         image:
           panelImage.status === 'ready'
             ? {
-                loader: pyramid?.image.loader ?? null,
+                loader: shownImage?.loader ?? null,
                 channels: canvasChannels,
                 flatImage: flat,
                 opacity: canvasOpacity,
@@ -919,7 +1076,7 @@ function LinkedSectionPanel({
           </p>
           {panelImage.status !== 'ready' ? null : (
             <MorphologyCanvas
-              loader={pyramid?.image.loader ?? null}
+              loader={shownImage?.loader ?? null}
               channels={canvasChannels}
               flatImage={flat}
               opacity={canvasOpacity}
@@ -943,6 +1100,7 @@ function LinkedSectionPanel({
               onError={webgl2.onError}
             />
           </div>
+          <PanelMeasureLayer enabled={measuring} viewState={viewState} size={size} />
         </div>
       )}
       <div className="viewer-tile-header">
@@ -984,10 +1142,38 @@ function LinkedSectionPanel({
                 }}
               />
             )}
-            {pyramid === null ? null : (
+            {shownImage?.zStack === undefined ? null : (
+              <MorphologyZPlaneControl
+                zStack={shownImage.zStack}
+                requestedZPlane={planeState.requested?.z ?? null}
+                layerLabel={label}
+                onZPlaneChange={(z) => {
+                  changePlane({ z })
+                }}
+              />
+            )}
+            {shownImage?.timeSeries === undefined ? null : (
+              <MorphologyTimePointControl
+                timeSeries={shownImage.timeSeries}
+                requestedTimePoint={planeState.requested?.t ?? null}
+                onTimePointChange={(t) => {
+                  changePlane({ t })
+                }}
+              />
+            )}
+            {shownImage?.positions === undefined ? null : (
+              <MorphologyPositionControl
+                positions={shownImage.positions}
+                requestedPosition={planeState.requested?.p ?? null}
+                onPositionChange={(p) => {
+                  changePlane({ p })
+                }}
+              />
+            )}
+            {shownImage === null ? null : (
               <MorphologyChannelControls
                 autoContrastChannelIds={panelImage.autoContrastChannelIds}
-                channels={pyramid.image.channelLoaders}
+                channels={shownImage.channelLoaders}
                 settings={panelImage.settings}
                 onUpdate={panelImage.updateChannel}
                 onAutoContrast={panelImage.autoContrast}
@@ -1005,6 +1191,63 @@ function LinkedSectionPanel({
             icon={<BoundariesIcon />}
             onClick={() => {
               onPanelChange(panel, { boundaries: !boundaries })
+            }}
+          />
+        )}
+        {noCells || (nucleusLoaders === null && transcriptLoaders === null) ? null : (
+          <Popover
+            title={`Layers of ${label}`}
+            triggerLabel={`More layers of ${label}`}
+            trigger={<NucleiIcon />}
+            triggerClassName="ui-icon-button viewer-tile-action"
+            align="end"
+            className="linked-section-layers"
+          >
+            {nucleusLoaders === null ? null : (
+              <Checkbox
+                title={
+                  moved
+                    ? movedTitle
+                    : `Draw the nucleus boundaries of ${label}, once fewer than ${boundaryCellLimit.toLocaleString()} cells are in view`
+                }
+                label="Nucleus boundaries"
+                checked={nuclei}
+                disabled={moved}
+                onChange={(checked) => {
+                  onPanelChange(panel, { nuclei: checked })
+                }}
+              />
+            )}
+            {transcriptLoaders === null ? null : (
+              <Checkbox
+                title={
+                  moved
+                    ? movedTitle
+                    : `Draw the selected genes' transcripts in view in ${label}, for Xenium and Atera sections`
+                }
+                label="Transcripts"
+                checked={transcripts}
+                disabled={moved}
+                onChange={(checked) => {
+                  onPanelChange(panel, { transcripts: checked })
+                }}
+              />
+            )}
+          </Popover>
+        )}
+        {viewState === null ? null : (
+          <IconButton
+            className="viewer-tile-action"
+            title={
+              measuring
+                ? `Stop measuring in ${label}`
+                : `Measure a distance in ${label}: drag in the panel`
+            }
+            aria-label={`Measure in ${label}`}
+            aria-pressed={measuring}
+            icon={<RulerIcon />}
+            onClick={() => {
+              setMeasuring(!measuring)
             }}
           />
         )}
@@ -1076,8 +1319,8 @@ function LinkedSectionPanel({
           {status}
         </p>
       )}
-      {status !== null || boundaryNote === null ? null : (
-        <p className="linked-section-note">{boundaryNote}</p>
+      {status !== null || footNote === null ? null : (
+        <p className="linked-section-note">{footNote}</p>
       )}
       {hover === null || !hoverTooltips ? null : (
         <PointerTooltip x={hover.x} y={hover.y} className="linked-section-tooltip">
@@ -1196,14 +1439,15 @@ function panelBoundaryNote(
   label: string,
   state: PanelBoundaryState,
   cellLimit: number,
+  what = 'cell boundaries',
 ): string | null {
   switch (state.status) {
     case 'zoom':
-      return `Zoom in for cell boundaries: ${state.visibleCellCount.toLocaleString()} cells in view, over the Boundary limit of ${cellLimit.toLocaleString()}`
+      return `Zoom in for ${what}: ${state.visibleCellCount.toLocaleString()} cells in view, over the Boundary limit of ${cellLimit.toLocaleString()}`
     case 'none':
-      return `${label} has no cell boundaries`
+      return `${label} has no ${what}`
     case 'error':
-      return 'The cell boundaries could not be read'
+      return `The ${what} could not be read`
     default:
       return null
   }

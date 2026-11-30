@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinkedViewChannel } from '../../components/linkedView'
 import type { MorphologyCanvasProps } from '../../components/MorphologyCanvas'
+import { micrometers } from '../../data/coords'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
@@ -9,10 +10,16 @@ import type { Affine2D } from '../../datasets/spatialDataTransforms'
 import { previewBounds, type PreviewCells } from './collectionPreviewData'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import { LinkedSections, type LinkedSectionsColoring } from './LinkedSections'
-import { LINKED, type PanelLink } from './linkedSectionsModel'
+import {
+  LINKED,
+  type PanelLink,
+  type PanelPatch,
+  type ResolvedPanel,
+} from './linkedSectionsModel'
 import type { PanelImage } from './panelImage'
 import type { PanelBoundaryLoaders } from './panelBoundaries'
 import type { PanelImageLoaders } from './usePanelImage'
+import type { StackTranscriptLoaders } from './useStackTranscripts'
 
 interface DeckProps {
   readonly viewState?: { readonly target: readonly number[]; readonly zoom: number }
@@ -144,6 +151,11 @@ async function renderPanel(
     readonly placement?: Affine2D
     // Draws the section's cell boundaries, read by these loaders.
     readonly boundaryLoaders?: PanelBoundaryLoaders
+    // More of the panel as the link names it, and what reads its transcripts.
+    readonly panel?: Partial<ResolvedPanel>
+    readonly transcriptLoaders?: StackTranscriptLoaders
+    readonly genes?: readonly string[]
+    readonly onPanelChange?: (panel: ResolvedPanel, patch: PanelPatch) => void
   } = {},
 ) {
   rendered.decks.length = 0
@@ -161,14 +173,23 @@ async function renderPanel(
             link: LINKED,
             ...(image === undefined ? {} : { image: 'cells' as const }),
             ...(boundaryLoaders === undefined ? {} : { boundaries: true }),
+            ...options.panel,
           },
           ...(placement === undefined ? {} : { placement }),
         },
       ]}
       store={fakeStore(SECTION.url, { cells: options.cells ?? cellsAt() })}
       channel={new LinkedViewChannel()}
-      coloring={COLORING}
+      coloring={
+        options.genes === undefined ? COLORING : { ...COLORING, genes: options.genes }
+      }
       cellPointScale={1}
+      {...(options.transcriptLoaders === undefined
+        ? {}
+        : { transcriptLoaders: options.transcriptLoaders })}
+      {...(options.onPanelChange === undefined
+        ? {}
+        : { onPanelChange: options.onPanelChange })}
       {...(pointSizeFullViewScale === undefined ? {} : { pointSizeFullViewScale })}
       {...(imageOpacity === undefined ? {} : { imageOpacity })}
       {...(image === undefined ? {} : { imageLoaders: imageLoaders(image) })}
@@ -522,5 +543,170 @@ describe('a panel from the keyboard', () => {
     // deck.gl's own root, once clicked, has focus and moves the view itself.
     expect(press(screen.getByTestId('deckgl'), 'ArrowRight')).toBe(true)
     expect(channel.getView()).toBe(before)
+  })
+})
+
+describe('a panel’s nuclei, transcripts, planes and Measure tool', () => {
+  // A panel 400 × 300 px, so it reads for its view.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(
+          private readonly callback: (
+            entries: readonly { readonly contentRect: DOMRectReadOnly }[],
+          ) => void,
+        ) {}
+        observe() {
+          this.callback([{ contentRect: { width: 400, height: 300 } as DOMRectReadOnly }])
+        }
+        disconnect() {}
+      },
+    )
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const layerIds = () => (rendered.decks.at(-1)?.layers ?? []).map((layer) => layer.id)
+
+  it('draws its nucleus outlines, read by the main view’s rules', async () => {
+    const square = {
+      id: 'cell-1',
+      geometry: {
+        kind: 'polygon' as const,
+        rings: [
+          [
+            { x: micrometers(9), y: micrometers(19) },
+            { x: micrometers(11), y: micrometers(19) },
+            { x: micrometers(11), y: micrometers(21) },
+          ],
+        ],
+      },
+    }
+    const boundaryLoaders: PanelBoundaryLoaders = {
+      hasCellBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadBoundaryElements: vi.fn(() => Promise.resolve({ elements: [] })),
+      retainDataset: vi.fn(() => () => undefined),
+      hasNucleusBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadNucleusBoundaryElements: vi.fn(() => Promise.resolve({ elements: [square] })),
+    }
+    const onPanelChange = vi.fn()
+    await renderPanel({ boundaryLoaders, panel: { nuclei: true }, onPanelChange })
+
+    await waitFor(() => {
+      expect(layerIds()).toContain('nucleus-segmentation-paths')
+    })
+    expect(boundaryLoaders.loadNucleusBoundaryElements).toHaveBeenCalledWith(
+      SECTION.url,
+      expect.anything(),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+
+    // The Layers popover turns them off.
+    fireEvent.click(screen.getByRole('button', { name: 'More layers of s2' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Nucleus boundaries' }))
+    expect(onPanelChange).toHaveBeenCalledWith(expect.anything(), { nuclei: false })
+  })
+
+  it('draws the selected genes’ transcripts in its view', async () => {
+    const transcriptLoaders: StackTranscriptLoaders = {
+      transcriptSupport: vi.fn(() => Promise.resolve({ available: true as const })),
+      loadTranscripts: vi.fn(() =>
+        Promise.resolve({
+          points: [
+            {
+              featureName: 'Gad1',
+              position: { x: micrometers(10), y: micrometers(20) },
+            },
+          ] as never,
+          hitPointLimit: false,
+        }),
+      ),
+      retainDataset: vi.fn(() => () => undefined),
+    }
+    await renderPanel({
+      transcriptLoaders,
+      genes: ['Gad1'],
+      panel: { transcripts: true },
+    })
+
+    await waitFor(() => {
+      expect(layerIds()).toContain('linked-section-transcripts')
+    })
+    expect(transcriptLoaders.loadTranscripts).toHaveBeenCalledWith(
+      SECTION.url,
+      expect.anything(),
+      expect.objectContaining({ featureNames: ['Gad1'] }),
+    )
+  })
+
+  it('names why it draws no transcripts without genes', async () => {
+    const transcriptLoaders: StackTranscriptLoaders = {
+      transcriptSupport: vi.fn(() => Promise.resolve({ available: true as const })),
+      loadTranscripts: vi.fn(),
+      retainDataset: vi.fn(() => () => undefined),
+    }
+    await renderPanel({ transcriptLoaders, panel: { transcripts: true } })
+
+    expect(screen.getByText('Select genes to show their transcripts')).toBeInTheDocument()
+    expect(transcriptLoaders.loadTranscripts).not.toHaveBeenCalled()
+  })
+
+  it('opens another plane of its image from its own Z plane control', async () => {
+    const base = (PYRAMID as Extract<PanelImage, { readonly kind: 'pyramid' }>).image
+    const planeLoader = { url: `${LOADER.url}#z=3` } as ImagePyramidLoader
+    const opened = {
+      ...base,
+      loader: planeLoader,
+      channelLoaders: [{ ...CHANNEL, loader: planeLoader }],
+      zStack: { sizeZ: 5, zPlane: 3 },
+    }
+    const stack: PanelImage = {
+      ...PYRAMID,
+      image: {
+        ...base,
+        zStack: { sizeZ: 5, zPlane: 2 },
+        openPlane: vi.fn(() => Promise.resolve(opened)),
+      } as unknown as MorphologyImage,
+    }
+    const onPanelChange = vi.fn()
+    await renderPanel({ image: stack, onPanelChange })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Channels of s2' }))
+    fireEvent.change(screen.getByRole('slider', { name: 's2 Z plane' }), {
+      target: { value: '3' },
+    })
+    expect(onPanelChange).toHaveBeenCalledWith(expect.anything(), { plane: { z: 3 } })
+
+    // A link's plane opens that plane, and the canvas draws it.
+    await renderPanel({ image: stack, panel: { plane: { z: 3 } } })
+    await waitFor(() => {
+      expect(canvases().at(-1)?.loader).toBe(planeLoader)
+    })
+    expect(stack.kind === 'pyramid' && stack.image.openPlane).toHaveBeenCalledWith(
+      { z: 3 },
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('measures a distance where it is dragged, while Measure is on', async () => {
+    await renderPanel()
+    const measure = screen.getByRole('button', { name: 'Measure in s2' })
+    expect(document.querySelector('.measurement-draw-layer')).toBeNull()
+
+    fireEvent.click(measure)
+    expect(measure).toHaveAttribute('aria-pressed', 'true')
+    const layer = document.querySelector('.measurement-draw-layer')
+    if (layer === null) throw new Error('Expected the Measure layer.')
+    fireEvent.pointerDown(layer, { button: 0, clientX: 100, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(layer, { clientX: 200, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(layer, { clientX: 200, clientY: 100, pointerId: 1 })
+
+    expect(document.querySelector('.measurement-label')?.textContent).toMatch(/µm$/)
+
+    // Off, the line goes.
+    fireEvent.click(measure)
+    expect(document.querySelector('.measurement-label')).toBeNull()
   })
 })

@@ -174,7 +174,11 @@ import {
   type StackView,
 } from './features/collection/sectionStackModel'
 import {
+  type PanelPatch,
   compareBoundariesForLink,
+  compareNucleiForLink,
+  comparePlanesForLink,
+  compareTranscriptsForLink,
   compareChannelsForLink,
   compareImagesForLink,
   compareLinksForLink,
@@ -615,6 +619,11 @@ export function App({ dependencies }: AppProps = {}) {
       initialShareableState.compareImages,
       initialShareableState.compareChannels,
       initialShareableState.compareBoundaries,
+      {
+        nuclei: initialShareableState.compareNuclei,
+        transcripts: initialShareableState.compareTranscripts,
+        planes: initialShareableState.comparePlanes,
+      },
     ),
   )
   // Where each unlinked panel has moved to, for the address, by its link:
@@ -1140,10 +1149,7 @@ export function App({ dependencies }: AppProps = {}) {
     [linkedSections],
   )
   const handlePanelChange = useCallback(
-    (
-      panel: ResolvedPanel,
-      patch: Pick<Partial<ResolvedPanel>, 'image' | 'channels' | 'boundaries'>,
-    ) => {
+    (panel: ResolvedPanel, patch: PanelPatch) => {
       setComparePanels(withPanel(linkedSections, panel, patch))
     },
     [linkedSections],
@@ -1222,6 +1228,31 @@ export function App({ dependencies }: AppProps = {}) {
         )
       },
       retainDataset,
+      hasNucleusBoundaries: async (url, signal) => {
+        const dataset = await getSpatialDataset(url, { signal })
+        const meta = await dataset.meta()
+
+        return (
+          platformAdapterForPlatform(meta.platform).capabilities.nucleusBoundaries &&
+          (meta.segmentations?.some((segmentation) => segmentation.kind === 'nucleus') ??
+            false)
+        )
+      },
+      loadNucleusBoundaryElements: async (url, bbox, options) => {
+        const dataset = await getSpatialDataset(
+          url,
+          options?.signal === undefined ? {} : { signal: options.signal },
+        )
+        const meta = await dataset.meta()
+
+        return loadPlatformNucleusBoundaryElements(
+          platformAdapterForPlatform(meta.platform),
+          { getSpatialDataset },
+          url,
+          bbox,
+          options,
+        )
+      },
     }),
     [getSpatialDataset, loadBoundaryElements, retainDataset],
   )
@@ -1357,6 +1388,15 @@ export function App({ dependencies }: AppProps = {}) {
   const linkCompareBoundaries = panelsSettled
     ? compareBoundariesForLink(linkPanels)
     : initialShareableState.compareBoundaries
+  const linkCompareNuclei = panelsSettled
+    ? compareNucleiForLink(linkPanels)
+    : initialShareableState.compareNuclei
+  const linkCompareTranscripts = panelsSettled
+    ? compareTranscriptsForLink(linkPanels)
+    : initialShareableState.compareTranscripts
+  const linkComparePlanes = panelsSettled
+    ? comparePlanesForLink(linkPanels)
+    : initialShareableState.comparePlanes
   // A link's view is for the dataset it names. Once another dataset loads,
   // datasets open fitted to their extent again.
   const [linkViewApplies, setLinkViewApplies] = useState(
@@ -5093,6 +5133,9 @@ export function App({ dependencies }: AppProps = {}) {
       compareImages: linkCompareImages,
       compareChannels: linkCompareChannels,
       compareBoundaries: linkCompareBoundaries,
+      compareNuclei: linkCompareNuclei,
+      compareTranscripts: linkCompareTranscripts,
+      comparePlanes: linkComparePlanes,
       // The loaded dataset, not the address box: until a load finishes the
       // link keeps the dataset it was opened with (15.1-L), and its reader.
       datasetUrl: loadedDatasetUrl ?? initialShareableState.datasetUrl ?? '',
@@ -6789,6 +6832,8 @@ export function App({ dependencies }: AppProps = {}) {
             imageLoaders={panelImageLoaders}
             mainChannels={mainImageChannels}
             boundaryLoaders={panelBoundaryLoaders}
+            transcriptLoaders={stackTranscriptLoaders}
+            transcriptPointLimit={transcriptExactPointLimit}
             boundaryCellLimit={boundaryCellLimit}
             cellFillOpacity={cellFillOpacity}
             cellBoundaryOpacity={cellBoundaryOpacity}

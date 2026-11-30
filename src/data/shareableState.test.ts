@@ -507,6 +507,36 @@ describe('shareableState', () => {
     expect(parseShareableState('#compareBoundaries=0').compareBoundaries).toBeUndefined()
   })
 
+  it("round-trips the panels' nucleus boundaries, transcripts and planes", () => {
+    const hash = formatShareableState({
+      compareUrls: ['https://example.test/s2.zarr', 'https://example.test/s3.zarr'],
+      compareNuclei: [true, false],
+      compareTranscripts: [false, true],
+      comparePlanes: [null, { z: 3, p: 1 }],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    expect(params.getAll('compareNuclei')).toEqual(['1', ''])
+    expect(params.getAll('compareTranscripts')).toEqual(['', '1'])
+    expect(params.getAll('comparePlane')).toEqual(['', '3,,1'])
+    expect(parseShareableState(hash)).toMatchObject({
+      compareNuclei: [true, false],
+      compareTranscripts: [false, true],
+      comparePlanes: [null, { z: 3, p: 1 }],
+    })
+    // None set writes nothing, and a part that is not a plane is the image's.
+    expect(
+      formatShareableState({
+        compareNuclei: [false],
+        compareTranscripts: [false],
+        comparePlanes: [null],
+      }),
+    ).not.toMatch(/compare/)
+    expect(
+      parseShareableState('#comparePlane=x,2&comparePlane=-1').comparePlanes,
+    ).toEqual([{ t: 2 }, null])
+  })
+
   it('round-trips the serial sections stacked in 3D', () => {
     const hash = formatShareableState({
       collectionUrl: 'https://example.test/c.json',

@@ -49,16 +49,30 @@ function unlinked(): PanelLink {
 // its cells, the image alone, or none (its cells only).
 export type PanelImageMode = 'cells' | 'only' | null
 
-// A panel as compare=, compareLink=, compareImage=, compareChannels= and
-// compareBoundaries= name it. A null link is the section's default, known
-// once the collection is read; null channels are the image's defaults.
+// A panel as compare=, compareLink=, compareImage=, compareChannels=,
+// compareBoundaries=, compareNuclei=, compareTranscripts= and comparePlane=
+// name it. A null link is the section's default, known once the collection
+// is read; null channels are the image's defaults.
 export interface ComparePanel {
   readonly url: string
   readonly link: PanelLink | null
   readonly image?: PanelImageMode
   readonly channels?: readonly string[] | null
-  // Whether it draws its section's cell boundaries (plan 30-D9).
+  // Whether it draws its section's cell boundaries (plan 30-D9), nucleus
+  // boundaries, and the selected genes' transcripts in view.
   readonly boundaries?: boolean
+  readonly nuclei?: boolean
+  readonly transcripts?: boolean
+  // The plane its image shows; null, or left out, for the image's own.
+  readonly plane?: PanelPlane | null
+}
+
+// A z plane, time point and position of a panel's image, each left out for
+// the image's own.
+export interface PanelPlane {
+  readonly z?: number
+  readonly t?: number
+  readonly p?: number
 }
 
 export interface ResolvedPanel extends ComparePanel {
@@ -241,6 +255,12 @@ export function withOwnPanel(
   ].slice(0, MAX_LINKED_SECTIONS)
 }
 
+// What a panel's own controls change.
+export type PanelPatch = Pick<
+  Partial<ResolvedPanel>,
+  'image' | 'channels' | 'boundaries' | 'nuclei' | 'transcripts' | 'plane'
+>
+
 // Changes one shown panel: its image, its channels, its boundaries or its
 // link.
 export function withPanel(
@@ -345,6 +365,8 @@ export function panelsAfterOpening(
               // panel drew them.
               ...(swapped.panel.image == null ? {} : { image: swapped.panel.image }),
               ...(swapped.panel.boundaries === true ? { boundaries: true } : {}),
+              ...(swapped.panel.nuclei === true ? { nuclei: true } : {}),
+              ...(swapped.panel.transcripts === true ? { transcripts: true } : {}),
             }
           : withLink(item.panel, movedLink(item.panel.link, openEntry, nextEntry, item)),
       ),
@@ -496,10 +518,16 @@ export function comparePanelsFromLink(
   images?: readonly ShareablePanelImage[],
   channels?: readonly (readonly string[] | null)[],
   boundaries?: readonly boolean[],
+  more: {
+    readonly nuclei?: readonly boolean[] | undefined
+    readonly transcripts?: readonly boolean[] | undefined
+    readonly planes?: readonly (PanelPlane | null)[] | undefined
+  } = {},
 ): readonly ComparePanel[] {
   return (urls ?? []).map((url, index) => {
     const image = images?.[index] ?? null
     const shown = channels?.[index] ?? null
+    const plane = more.planes?.[index] ?? null
 
     return {
       url,
@@ -507,6 +535,9 @@ export function comparePanelsFromLink(
       ...(image === null ? {} : { image }),
       ...(shown === null ? {} : { channels: shown }),
       ...(boundaries?.[index] === true ? { boundaries: true } : {}),
+      ...(more.nuclei?.[index] === true ? { nuclei: true } : {}),
+      ...(more.transcripts?.[index] === true ? { transcripts: true } : {}),
+      ...(plane === null ? {} : { plane }),
     }
   })
 }
@@ -524,9 +555,39 @@ export function compareImagesForLink(
 export function compareBoundariesForLink(
   panels: readonly ComparePanel[],
 ): readonly boolean[] | undefined {
-  const boundaries = panels.map((panel) => panel.boundaries === true)
+  return panelFlagsForLink(panels, (panel) => panel.boundaries === true)
+}
 
-  return boundaries.some(Boolean) ? boundaries : undefined
+// Each panel's compareNuclei=, none when no panel draws nucleus outlines.
+export function compareNucleiForLink(
+  panels: readonly ComparePanel[],
+): readonly boolean[] | undefined {
+  return panelFlagsForLink(panels, (panel) => panel.nuclei === true)
+}
+
+// Each panel's compareTranscripts=, none when no panel draws transcripts.
+export function compareTranscriptsForLink(
+  panels: readonly ComparePanel[],
+): readonly boolean[] | undefined {
+  return panelFlagsForLink(panels, (panel) => panel.transcripts === true)
+}
+
+function panelFlagsForLink(
+  panels: readonly ComparePanel[],
+  flag: (panel: ComparePanel) => boolean,
+): readonly boolean[] | undefined {
+  const flags = panels.map(flag)
+
+  return flags.some(Boolean) ? flags : undefined
+}
+
+// Each panel's comparePlane=, none when every panel's image shows its own.
+export function comparePlanesForLink(
+  panels: readonly ComparePanel[],
+): readonly (PanelPlane | null)[] | undefined {
+  const planes = panels.map((panel) => panel.plane ?? null)
+
+  return planes.every((plane) => plane === null) ? undefined : planes
 }
 
 // Each panel's compareChannels=, for panels showing their image with

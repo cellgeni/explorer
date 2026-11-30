@@ -92,9 +92,9 @@
   height: 22px;
 }
 
-/* A panel is the size container of its channels popover, which stays
-   inside it, as the tile clips what overflows: centred under the panel's
-   header (itself centred in the tile), not lined up with its button. */
+/* A panel is the size container of its channels and layers popovers, which
+   stay inside it, as the tile clips what overflows: centred under the
+   panel's header (itself centred in the tile), not lined up with a button. */
 .linked-section {
   container-type: size;
 }
@@ -103,7 +103,8 @@
   position: static;
 }
 
-.linked-section-channels.ui-popover {
+.linked-section-channels.ui-popover,
+.linked-section-layers.ui-popover {
   right: auto;
   left: 50%;
   max-width: min(360px, calc(100cqw - 2 * var(--space-2)));

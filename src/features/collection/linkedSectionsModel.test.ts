@@ -3,6 +3,9 @@ import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import {
   canShowBeside,
   compareBoundariesForLink,
+  compareNucleiForLink,
+  comparePlanesForLink,
+  compareTranscriptsForLink,
   compareLinksForLink,
   comparePanelsFromLink,
   defaultPanelLink,
@@ -339,6 +342,39 @@ describe('sections side by side', () => {
     ])
     expect(panelsAfterOpening(COLLECTION, S1, shown, S2, MAIN).panels).toEqual([
       { url: S1, link: LINKED, boundaries: true },
+    ])
+  })
+
+  it('keeps which panels draw nuclei and transcripts, and the plane each shows', () => {
+    expect(
+      comparePanelsFromLink([S2, S3], [null, null], undefined, undefined, undefined, {
+        nuclei: [true, false],
+        transcripts: [false, true],
+        planes: [{ z: 2 }, null],
+      }),
+    ).toEqual([
+      { url: S2, link: null, nuclei: true, plane: { z: 2 } },
+      { url: S3, link: null, transcripts: true },
+    ])
+
+    const panels = [
+      { ...panel(S2), nuclei: true, plane: { t: 1 } },
+      { ...panel(S3), transcripts: true },
+    ]
+    expect(compareNucleiForLink(panels)).toEqual([true, false])
+    expect(compareTranscriptsForLink(panels)).toEqual([false, true])
+    expect(comparePlanesForLink(panels)).toEqual([{ t: 1 }, null])
+    expect(compareNucleiForLink([panel(S2)])).toBeUndefined()
+    expect(compareTranscriptsForLink([panel(S2)])).toBeUndefined()
+    expect(comparePlanesForLink([panel(S2)])).toBeUndefined()
+
+    // Opening a panel's section, the open dataset takes its place with the
+    // panel's nuclei and transcripts; its image opens at its own plane.
+    const shown = shownPanels(COLLECTION, S1, [
+      { ...panel(S2, LINKED), nuclei: true, transcripts: true, plane: { z: 4 } },
+    ])
+    expect(panelsAfterOpening(COLLECTION, S1, shown, S2, MAIN).panels).toEqual([
+      { url: S1, link: LINKED, nuclei: true, transcripts: true },
     ])
   })
 })
