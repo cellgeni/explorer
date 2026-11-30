@@ -21,7 +21,10 @@ interface DeckProps {
     readonly rotationOrbit?: number
   }
   readonly onViewStateChange?: (change: { readonly viewState: unknown }) => void
-  readonly layers?: readonly { readonly id: string }[]
+  readonly layers?: readonly {
+    readonly id: string
+    readonly props: { readonly modelMatrix?: Float32Array }
+  }[]
   readonly onError?: (error: Error) => void
 }
 
@@ -135,6 +138,101 @@ function CellView({
     />
   )
 }
+
+describe('SectionStackViewer with a transform per section', () => {
+  const first = entryFor('s1')
+  // Shifted 1000 µm along x into the shared frame.
+  const shifted: DatasetCollectionEntry = {
+    ...entryFor('s2'),
+    transform: { a: 1, b: 0, c: 1000, d: 0, e: 1, f: 0 },
+  }
+  const cells = cellsAt(
+    [
+      [0, 0],
+      [100, 50],
+    ],
+    [0, 0],
+  )
+
+  function renderStack(
+    sections: readonly { entry: DatasetCollectionEntry; z: number }[],
+  ) {
+    deck.renders.length = 0
+    render(
+      <SectionStackViewer
+        sections={sections}
+        store={fakeStore({
+          [first.url]: { cells },
+          [shifted.url]: { cells },
+        })}
+        coloring={COLORING}
+        cellPointScale={1}
+        hoverTooltips
+        onClose={vi.fn()}
+      />,
+    )
+    const stack = deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)
+    const layer = (id: string) => stack?.props.layers?.find((item) => item.id === id)
+
+    return { stack: stack?.props, layer }
+  }
+
+  it('draws each section through its transform, about the placed stack’s centre', () => {
+    const { layer } = renderStack([
+      { entry: first, z: 0 },
+      { entry: shifted, z: 10 },
+    ])
+    // The sections' cells span x 0 to 100 and 1000 to 1100 once placed, and y
+    // 0 to 50: centred on (550, 25), drawn at (x, -y). Ten micrometres of
+    // depth on 1,100 wide open stretched ×32.
+    const at = (id: string) => [...(layer(id)?.props.modelMatrix ?? [])].slice(12, 15)
+
+    expect(at('section-stack-0-cells')).toEqual([-550, 25, -160])
+    expect(at('section-stack-1-cells')).toEqual([450, 25, 160])
+  })
+
+  it('fits the camera to the placed stack, not to its sections as read', () => {
+    const { stack } = renderStack([
+      { entry: first, z: 0 },
+      { entry: shifted, z: 10 },
+    ])
+    const { stack: unplaced } = renderStack([
+      { entry: first, z: 0 },
+      { entry: entryFor('s2'), z: 10 },
+    ])
+
+    // The frame is 1100 µm wide placed, and 100 µm without the shift, so the
+    // camera is further back.
+    expect(stack?.viewState?.zoom).toBeLessThan(unplaced?.viewState?.zoom ?? 0)
+  })
+
+  it('opens a section clicked at its own coordinates, not the frame’s', () => {
+    const onOpenSection = vi.fn()
+    deck.renders.length = 0
+    render(
+      <SectionStackViewer
+        sections={[
+          { entry: first, z: 0 },
+          { entry: shifted, z: 10 },
+        ]}
+        store={fakeStore({ [first.url]: { cells }, [shifted.url]: { cells } })}
+        coloring={COLORING}
+        cellPointScale={1}
+        hoverTooltips
+        onOpenSection={onOpenSection}
+        onClose={vi.fn()}
+      />,
+    )
+    const stack = deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)
+
+    act(() => {
+      stack?.props.onClick?.({ index: 1, layer: { id: 'section-stack-1-cells' } })
+    })
+
+    // The section opens alone, where the cell is in its own dataset.
+    expect(onOpenSection).toHaveBeenCalledWith({ entry: shifted, z: 10 }, [100, 50])
+  })
+})
 
 describe('SectionStackViewer', () => {
   // A new view state on each render redrew every cell on each hover

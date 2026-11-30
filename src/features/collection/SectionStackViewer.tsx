@@ -62,6 +62,7 @@ import {
   sectionModelMatrix,
   shownSections,
   STACK_DEPTH_SCALE_STEP_LOG2,
+  stackBounds,
   stackDepths,
   stackFrame,
   stackStatus,
@@ -192,11 +193,7 @@ export function SectionStackViewer({
     [cellsMode, firstShown, lastShown, sections],
   )
   const frame = useMemo(
-    () =>
-      stackFrame(
-        stackDepths(sections, previews),
-        previews.map((preview) => preview?.cells?.bounds ?? null),
-      ),
+    () => stackFrame(stackDepths(sections, previews), stackBounds(sections, previews)),
     [previews, sections],
   )
   const shownDepthScaleLog2 = depthScaleLog2 ?? openingStackDepthScaleLog2(frame)
@@ -239,7 +236,7 @@ export function SectionStackViewer({
           cells: preview.cells,
           classes: preview.classes,
           ...sectionColoring,
-          modelMatrix: sectionModelMatrix(frame, section.z, depthScale),
+          modelMatrix: sectionModelMatrix(frame, section, depthScale),
           python: python === null ? null : stackPythonLayers(python, preview.cells),
         }
       }),
