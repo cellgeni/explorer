@@ -116,6 +116,47 @@ describe('SpatialDataDataset', () => {
     await expect(dataset.geneReadNote()).resolves.toBeNull()
   })
 
+  it("reads the table's layers and raw/X by path, as the AnnData table does", async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ matrices: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/raw/X',
+    ])
+    // raw/var has Sst, which var has not.
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Sst'],
+    })
+    await expect(dataset.expressionGenes('/layers/counts')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1'],
+    })
+    await expect(
+      dataset.matrix(['cell-b'], { matrix: '/layers/counts' }),
+    ).resolves.toMatchObject({
+      cells: new Map([['cell-b', { geneNames: ['Gad1'], counts: [20] }]]),
+    })
+    await expect(dataset.matrix(['cell-b'], { matrix: '/raw/X' })).resolves.toMatchObject(
+      {
+        cells: new Map([['cell-b', { geneNames: ['Sst'], counts: [2] }]]),
+      },
+    )
+    await expect(
+      dataset.geneValues(['Sst', 'Pvalb'], { matrix: '/raw/X' }),
+    ).resolves.toEqual([
+      { gene: 'Sst', rows: Uint32Array.of(1, 2), values: Float32Array.of(2, 4) },
+      { gene: 'Pvalb', error: 'Pvalb is not in /raw/X.' },
+    ])
+    await expect(
+      dataset.geneValues(['Sst'], { matrix: '/layers/counts' }),
+    ).resolves.toEqual([{ gene: 'Sst', error: 'Sst is not in /layers/counts.' }])
+  })
+
   it('places table rows on annotated shapes and exposes AnnData readers', async () => {
     const progress: string[] = []
     const dataset = new SpatialDataDataset({
@@ -1020,6 +1061,8 @@ function storeFixture(
     readonly secondImage?: boolean
     // The table's int64 cell_id values; defaults to 10, 11 and 99.
     readonly cellIds?: readonly bigint[]
+    // A layer `counts` over X's genes, and raw/X over one more gene, Sst.
+    readonly matrices?: boolean
   } = {},
 ): ReadonlyMap<string, Uint8Array> {
   const shapesTransform = (name: string) => ({
@@ -1143,6 +1186,33 @@ function storeFixture(
     'tables/table/X/data/.zarray': arrayMeta([4], '<f4'),
     'tables/table/X/indices/.zarray': arrayMeta([4], '<i4'),
     'tables/table/X/indptr/.zarray': arrayMeta([4], '<i4'),
+    ...(options.matrices === true
+      ? {
+          'tables/table/layers/.zgroup': { zarr_format: 2 },
+          'tables/table/layers/.zattrs': { 'encoding-type': 'dict' },
+          'tables/table/layers/counts/.zgroup': { zarr_format: 2 },
+          'tables/table/layers/counts/.zattrs': {
+            'encoding-type': 'csr_matrix',
+            shape: [3, 2],
+          },
+          'tables/table/layers/counts/data/.zarray': arrayMeta([4], '<f4'),
+          'tables/table/layers/counts/indices/.zarray': arrayMeta([4], '<i4'),
+          'tables/table/layers/counts/indptr/.zarray': arrayMeta([4], '<i4'),
+          'tables/table/raw/.zgroup': { zarr_format: 2 },
+          'tables/table/raw/.zattrs': { 'encoding-type': 'raw' },
+          'tables/table/raw/var/.zgroup': { zarr_format: 2 },
+          'tables/table/raw/var/.zattrs': {
+            _index: '_index',
+            'encoding-type': 'dataframe',
+          },
+          'tables/table/raw/var/_index/.zarray': arrayMeta([3], '|S4'),
+          'tables/table/raw/X/.zgroup': { zarr_format: 2 },
+          'tables/table/raw/X/.zattrs': { 'encoding-type': 'csr_matrix', shape: [3, 3] },
+          'tables/table/raw/X/data/.zarray': arrayMeta([4], '<f4'),
+          'tables/table/raw/X/indices/.zarray': arrayMeta([4], '<i4'),
+          'tables/table/raw/X/indptr/.zarray': arrayMeta([4], '<i4'),
+        }
+      : {}),
   }
   const encoder = new TextEncoder()
 
@@ -1162,6 +1232,20 @@ function storeFixture(
     ['/tables/table/X/data/0', bytes(new Float32Array([1, 2, 3, 4]))],
     ['/tables/table/X/indices/0', bytes(new Int32Array([0, 1, 0, 1]))],
     ['/tables/table/X/indptr/0', bytes(new Int32Array([0, 1, 2, 4]))],
+    ...(options.matrices === true
+      ? ([
+          [
+            '/tables/table/layers/counts/data/0',
+            bytes(new Float32Array([10, 20, 30, 40])),
+          ],
+          ['/tables/table/layers/counts/indices/0', bytes(new Int32Array([0, 1, 0, 1]))],
+          ['/tables/table/layers/counts/indptr/0', bytes(new Int32Array([0, 1, 2, 4]))],
+          ['/tables/table/raw/var/_index/0', fixedStrings(['Actb', 'Gad1', 'Sst'], 4)],
+          ['/tables/table/raw/X/data/0', bytes(new Float32Array([1, 2, 3, 4]))],
+          ['/tables/table/raw/X/indices/0', bytes(new Int32Array([0, 2, 0, 2]))],
+          ['/tables/table/raw/X/indptr/0', bytes(new Int32Array([0, 1, 2, 4]))],
+        ] as const)
+      : []),
   ])
 }
 
