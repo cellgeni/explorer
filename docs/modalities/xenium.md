@@ -336,6 +336,27 @@ or exact points.
   Zarr, DuckDB queries `transcripts.parquet` directly. If the estimate is ≥ 80%
   of `Exact budget`, the user must press `Load exact viewport`.
 
+### Cells And Transcripts In 3D
+
+A run whose morphology image is a z-stack shows it in 3D (Image › `View` ›
+`3D`), and the 3D view draws the run's cells and transcripts with the volume
+([how they are placed](./image.md#3d-view),
+[controls](../ui-reference.md#3d-view)). The z-stack is an OME-TIFF opened as
+the image, or an OME-Zarr that a [manifest](../dataset-manifest.md) names as
+`morphology`. The points are placed in the dataset image's volume, not in a
+custom layer's.
+
+- Cells have no z: `z_centroid` of `cells.parquet` is not read, so each cell
+  is a ball on the z plane the 2D view shows (`Z plane`), and the 3D view
+  says so.
+- Transcripts are drawn at their z location, in micrometres from the first
+  plane's near face. They are the exact points the 2D view read for its
+  region, with its `Min QV`, `Gene-only calls`, selected genes and
+  `Exact budget`. Where the 2D view shows density squares, none are drawn.
+- Checked on a synthetic run (900 cells, 17,000 transcripts, an eight-plane
+  OME-Zarr with structures at known z): each gene's transcripts lay in the
+  structure at their z, behind the cells' plane or in front of it.
+
 ### Annotations And Embeddings
 
 - `analysis.zarr.zip` groupings load on demand; matrix row indices are mapped

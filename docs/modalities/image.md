@@ -853,6 +853,51 @@ An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
   follow; custom layers opened from a URL are not placed that way. While the
   dataset image itself is too large to draw, layers are not read. The 3D
   view still opens only for a dataset image that is a z-stack.
+- **Cells and transcripts.** The cells and transcripts of the main view are
+  drawn with the volume (`volumeOverlay.ts` and `volumeOverlayLayers.ts` in
+  `src/rendering`), in the volume's own frame, so `Depth` stretches them with
+  it. They are what the 2D view already holds: the 3D view reads nothing for
+  them.
+  - **Frame.** The points are placed in the dataset image's volume (the one
+    centred on the origin that custom layers are placed against), never in a
+    layer's. x and y are the dataset's micrometres, taken as a share of the
+    way across the image (its corner and size), so the volume's edges are the
+    image's edges at every level. The volume is drawn as stored, so any flip
+    or swap of axes the dataset places the image by is undone for the points;
+    a placement that cannot be undone draws none and says so.
+  - **z.** A cell is at its own z when the data gives one (a third column of
+    obsm `spatial`), and a transcript at its z location, in micrometres from
+    the first plane's near face, as x and y are from the image's corner. That
+    is assumed, not read: the image's metadata gives no z origin. A cell or
+    transcript with no z, and every one when the image gives no plane
+    spacing, is drawn on the z plane the 2D view shows, which `Z plane`
+    moves. The status names it ("Cells: 900, on z plane 5 of 8 (the cells
+    have no z)."). Xenium cells have no z: `z_centroid` is not read.
+  - **Cells.** The `Cells` checkbox, `Cell fill opacity`, `Cell point size`
+    and `Cell color` apply as in 2D, through the same colouring
+    (`useCellPointColors`): genes, clusters, metadata and the Python
+    console's layers. A cell the colouring fades back (an unchecked class,
+    which 2D draws at a sliver of its opacity) or Python hides is left out.
+    A ball's radius is the 2D view's, in micrometres. More cells than the main
+    view draws at rest (the performance budget's `overviewRenderCellLimit`;
+    AnnData has none) are drawn as the same even sample, and the status says
+    so. Outlines and the Python console's rings are not drawn.
+  - **Transcripts.** `Show transcripts` applies. They are the exact points the
+    2D view read for its region, so its limits are the limits: the selected
+    genes, `Min QV`, `Gene-only calls`, the `Exact budget` (the status says
+    when the read stopped at it), gene colours and eyes, `Transcript opacity`
+    and `Point size`. The region is the 2D view's, which stays while the 3D
+    view covers it: to draw others, return to 2D, zoom or change genes there,
+    and open 3D again. Where the 2D view shows density squares, which have no
+    z, none are drawn and the status says so.
+  - **Depth testing.** Cells and transcripts are balls that face the camera,
+    drawn after the volume. The volume writes no depth, having no surface (it
+    is rays marched through a texture), so it never hides a point: a point
+    blends over it by its own alpha, and a transcript behind a bright
+    structure is still seen. Points hide one another by depth, so a transcript
+    in front of a cell covers it, and a cell shows through by the fill opacity.
+  - **Hover and click.** A cell or transcript shows the 2D view's tooltip, and
+    a click opens the same Cell card or pins the transcript, as in 2D.
 - **Link and manifest.** The share link carries `imageView=3d` while the 3D
   view is open, and a dataset manifest's `"imageView": "3d"` default opens it
   (`imageView=2d` in a link undoes that). Either applies once the image is
@@ -994,17 +1039,17 @@ fails, tiles are decoded and sampled on the main thread.
 - Custom image layers open a z-stack at its middle plane but have no `Z plane`
   control.
 - The 3D view shows OME-Zarr and OME-TIFF z-stacks, as the dataset image and
-  as custom layers, and only images: cells, outlines, transcripts, ROI and
-  measurement are 2D. A custom layer that is not a z-stack is not drawn, and
-  layers are placed by their pixel size and origin in x and y only: stacks
-  are aligned at z = 0, since neither format gives the viewer an offset.
-  It keeps to the 3D texture size the GPU reports
-  (2,048 voxels a side until it does; WebGL2 only promises 256). The link
-  keeps only whether the 3D view is open, not its camera, rendering, depth
-  or opacity. Opening each plane of an OME-TIFF stack reads all of its
-  pyramid's tile offsets, level 0's too (12 to 16 bytes a tile), though
-  only one level is drawn, so a stack of many planes takes a few requests
-  and some of that per plane to start.
+  as custom layers. It draws the cells and transcripts of the main view as
+  points ([3D View](#3d-view)), but no outlines, ROI or measurement. A custom
+  layer that is not a z-stack is not drawn, and layers are placed by their
+  pixel size and origin in x and y only: stacks are aligned at z = 0, since
+  neither format gives the viewer an offset. It keeps to the 3D texture size
+  the GPU reports (2,048 voxels a side until it does; WebGL2 only promises
+  256). The link keeps only whether the 3D view is open, not its camera,
+  rendering, depth or opacity. Opening each plane of an OME-TIFF stack reads
+  all of its pyramid's tile offsets, level 0's too (12 to 16 bytes a tile),
+  though only one level is drawn, so a stack of many planes takes a few
+  requests and some of that per plane to start.
 - Switching to a plane not opened recently reads its IFD, `SubIFDs`, and tile
   offset arrays (a few sequential range requests) before its tiles load.
 - QPTIFF: the stripped smallest pyramid level is not shown. A QPTIFF whose
