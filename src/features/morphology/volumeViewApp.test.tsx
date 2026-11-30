@@ -436,4 +436,87 @@ describe('App with cells and a z-stack image', () => {
     })
     expect(within(view).queryByText(/^Cells: /)).toBeNull()
   })
+
+  it("places the cells in the dataset image's volume, whatever a custom layer's offset", async () => {
+    const layerUrl = 'https://example.test/images/stain.ome.zarr'
+    const manifest = parseDatasetManifest(
+      {
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: CELLS_URL, image: IMAGE_URL },
+      },
+      'https://example.test/cells.json',
+    )
+    setDatasetManifest(CELLS_URL, manifest)
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(CELLS_URL)}&imageView=3d&customImageUrl=${encodeURIComponent(layerUrl)}`,
+    )
+    // A 2 x 2 x 2 stack of 1 um voxels against the image's 0.5 um by 0.5 um by 1 um
+    // planes, so its box is centred away from the image's.
+    const stackLayer = async (url: string): Promise<MorphologyImage> => {
+      const loader = {
+        ...zStackLoader(),
+        url,
+        volumeLevels: () => [
+          { level: 0, width: 2, height: 2, depth: 2, voxelSize: { x: 1, y: 1, z: 1 } },
+        ],
+      } as unknown as ImagePyramidLoader
+      const channel = {
+        id: 'Channel:0',
+        index: 0,
+        name: 'Stain',
+        color: [255, 255, 255] as const,
+        contrast: { min: 0, max: 255 },
+      }
+
+      return {
+        url,
+        loader,
+        channels: [channel],
+        channelLoaders: [{ info: channel, loader }],
+      }
+    }
+
+    render(
+      <TestApp
+        detectSpatialDataset={async (baseUrl) => ({
+          platform: 'h5ad',
+          baseUrl,
+          h5adUrl: baseUrl,
+          manifest,
+          checked: [],
+        })}
+        getSpatialDataset={createSpatialDatasetLoaderMock(cellsDataset())}
+        loadCustomMorphologyLayer={vi.fn<CustomMorphologyLayerLoader>(stackLayer)}
+      />,
+    )
+
+    await screen.findByRole('region', { name: '3D view' })
+    await waitFor(() => {
+      expect(deckGl.volumeLayers.map((layer) => layer.id)).toEqual([
+        'volume',
+        'volume:custom-layer:1',
+        'volume-cells',
+      ])
+    })
+
+    const layers = deckGl.volumeLayers as readonly VolumeLayer[]
+
+    // The layer's box is offset from the image's, which stays centred.
+    expect(layers[1]?.props.offset).toEqual([0.5, -0.5, 0])
+    // The cells' x, y and z are in the image's box (1 x 1 x 2 um): cell-a at
+    // (10, 10) um of 80 x 40 um is 1/8 across and 1/4 down, and its own z of
+    // 0.5 um is half a micrometre from the near face of a 2 um box.
+    const positions = (
+      layers[2]?.props as unknown as {
+        readonly data: {
+          readonly attributes: { readonly getPosition: { readonly value: Float32Array } }
+        }
+      }
+    ).data.attributes.getPosition.value
+
+    expect(Array.from(positions.slice(0, 3))).toEqual([-0.375, 0.25, -0.5])
+  })
 })
