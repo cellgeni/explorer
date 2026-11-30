@@ -58,6 +58,9 @@ export interface ScreenshotImageOptions {
   readonly scale: ScreenshotScale
   // Requests in flight over every channel: the budget's limit.
   readonly maxConcurrentRequests: number
+  // The level every channel reads, where the caller has chosen one (the 3D
+  // stack's textures); otherwise the level the view's zoom needs.
+  readonly imageLevel?: number
   readonly signal: AbortSignal
   // After each tile is drawn.
   readonly onTileDrawn?: () => void
@@ -105,7 +108,9 @@ export class ScreenshotImageComposer {
     const cacheTiles = options.maxConcurrentRequests * 2 + 8
     this.reads = source.channels.map((channel) => ({
       channel,
-      level: screenshotImageLevel(channel.loader, options.viewState.zoom, options.scale),
+      level:
+        options.imageLevel ??
+        screenshotImageLevel(channel.loader, options.viewState.zoom, options.scale),
       cache: new TileCache({
         maxTiles: cacheTiles,
         color: channel.color,
@@ -298,7 +303,7 @@ function channelName(channel: MorphologyCanvasChannel): string {
   )
 }
 
-async function loadFlatImageElement(url: string): Promise<FlatImageElement> {
+export async function loadFlatImageElement(url: string): Promise<FlatImageElement> {
   const image = await new MorphologyTileStore().flatImage(url)
   return {
     image,

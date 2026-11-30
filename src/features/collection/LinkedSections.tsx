@@ -65,7 +65,6 @@ import { fitExtentViewState } from '../../rendering/overviewViewState'
 import { morphologyImagePlane } from '../morphology/morphologyFrame'
 import { formatGeneScaleValue } from '../genes/geneControlsModel'
 import { MorphologyChannelControls } from '../morphology/MorphologyChannelControls'
-import { normalizeChannelContrast } from '../morphology/morphologyChannels'
 import {
   geneScaleBounds,
   geneScalePercentile,
@@ -115,6 +114,7 @@ import { useCollectionPreviewUpdates } from './useCollectionPreviews'
 import { useFocusHandOff } from './useFocusHandOff'
 import { usePanelBoundaries, type PanelBoundaryState } from './usePanelBoundaries'
 import {
+  panelCanvasChannels,
   usePanelImage,
   type MainImageChannels,
   type PanelImageLoaders,
@@ -195,6 +195,7 @@ interface LinkedSectionsProps {
 
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
 const NO_CLASS_COLORS: Readonly<Record<string, string>> = {}
+const NO_CANVAS_CHANNELS: readonly MorphologyCanvasChannel[] = []
 // Points can be a pixel or two across, so hovering picks the nearest within
 // this distance.
 const PICKING_RADIUS_PIXELS = 6
@@ -456,29 +457,12 @@ function LinkedSectionPanel({
   })
   const pyramid = panelImage.image?.kind === 'pyramid' ? panelImage.image : null
   const flat = panelImage.image?.kind === 'flat' ? panelImage.image.image : null
-  const canvasChannels = useMemo<readonly MorphologyCanvasChannel[]>(
+  // The main view's Image opacity, as it gives its own channels.
+  const canvasChannels = useMemo(
     () =>
-      (pyramid?.image.channelLoaders ?? []).map((imageChannel) => {
-        const setting = panelImage.settings.find(
-          (candidate) => candidate.id === imageChannel.info.id,
-        )
-
-        return {
-          id: imageChannel.info.id,
-          loader: imageChannel.loader,
-          enabled: setting?.enabled ?? false,
-          color: setting?.color ?? imageChannel.info.color,
-          contrast: normalizeChannelContrast({
-            min: setting?.contrastMin ?? imageChannel.info.contrast.min,
-            max: setting?.contrastMax ?? imageChannel.info.contrast.max,
-          }),
-          ...(imageChannel.info.alphaFromIntensity === undefined
-            ? {}
-            : { alphaFromIntensity: imageChannel.info.alphaFromIntensity }),
-          // The main view's Image opacity, as it gives its own channels.
-          opacity: imageOpacity,
-        }
-      }),
+      pyramid === null
+        ? NO_CANVAS_CHANNELS
+        : panelCanvasChannels(pyramid.image, panelImage.settings, imageOpacity),
     [imageOpacity, panelImage.settings, pyramid],
   )
   // A flat image (Visium) has no channels to carry it, so the canvas does.
