@@ -130,13 +130,11 @@ Features:
       classes and tracks; its gene colours are read only where one read of
       the genes is within the Plots panel's budget
       ([Phase 20](phases/20-dataset-collections.md#large-h5ad-previews-2026-11-28)).
-- [ ] AnnData Zarr: zipped stores, stores written before anndata 0.8 (no
-      root `encoding-type`) at a URL that does not end in `.zarr`, and an
-      abort signal for `matrix()` (see
-      [Phase 7](phases/07-h5ad.md#anndata-zarr-stores-2026-11-14)). Partly
-      done: pre-0.8 stores at a `.zarr` URL open by their `obs` dataframe
-      (#170, 2026-11-18), and node names with `%`, `#` or `?` open (#274,
-      2026-11-21).
+- [x] AnnData Zarr: zipped stores, stores written before anndata 0.8 (no
+      root `encoding-type`) at any URL, and an abort signal for `matrix()`,
+      2026-11-29 (see
+      [Phase 7](phases/07-h5ad.md#anndata-zarr-stores-2026-11-14)). A zipped
+      store's reads still take no abort signal.
 - [ ] SpatialData: rotated or sheared images, `points` (transcripts), Magic
       Lens, and viewport-scoped shape reads; also labels drawn as a raster
       rather than traced outlines, nucleus labels,

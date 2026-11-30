@@ -33,7 +33,10 @@ export type RoiGeneStatsSampleStrategy = 'stratified' | 'head'
 export type RoiGeneStatsH5Fallback = 'always' | 'range-read'
 
 interface RoiGeneStatsDataset {
-  matrix(ids: readonly CellId[]): Promise<GexResult>
+  matrix(
+    ids: readonly CellId[],
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<GexResult>
   matrixForCells?(cells: readonly DatasetCell[]): Promise<GexResult>
   transcriptsForCellIds?(cellIds: readonly CellId[], minQv?: number): Promise<GexResult>
 }
@@ -179,7 +182,10 @@ async function loadRoiGeneStatsMatrix(
   try {
     const [matrix] = await Promise.all([
       dataset.matrixForCells === undefined
-        ? dataset.matrix(cellIds)
+        ? dataset.matrix(
+            cellIds,
+            options.signal === undefined ? {} : { signal: options.signal },
+          )
         : dataset.matrixForCells(cells),
       options
         .validateRangeSupport(datasetFileUrlFor(baseUrl, 'cellFeatureMatrix'), {

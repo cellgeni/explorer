@@ -50,7 +50,8 @@ example the STHELAR exports) leave root attributes out, when the root holds
 `images`, `labels`, `points`, `shapes`, or `tables` groups and its attributes
 do not mark an image or AnnData. A zipped OME-Zarr image (root
 `multiscales` or `bioformats2raw.layout`) opens as an
-[image](./image.md); a zip holding any other Zarr store is an error.
+[image](./image.md), and a zipped AnnData store as [H5AD](./h5ad.md); a zip
+holding any other Zarr store is an error.
 
 A [dataset manifest](../dataset-manifest.md) with `"platform": "spatialdata"`
 names the store in `files.store` and skips the metadata check. Its

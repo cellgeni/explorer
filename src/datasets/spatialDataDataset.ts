@@ -86,6 +86,7 @@ import type {
   ElementReadOptions,
   GeneExpressionBatch,
   ImageSource,
+  MatrixReadOptions,
   SegmentationInfo,
   SpatialDataset,
   SpatialElement,
@@ -497,7 +498,10 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
     return (await this.tableOrNull())?.overview(options) ?? []
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: MatrixReadOptions = {},
+  ): Promise<GexResult<SpatialElementId>> {
     const table = await this.tableOrNull()
 
     return table === null
@@ -505,7 +509,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
           geneNames: [],
           cells: new Map(ids.map((id) => [id, { geneNames: [], counts: [] }])),
         }
-      : table.matrix(ids)
+      : table.matrix(ids, options)
   }
 
   async geneExpression(

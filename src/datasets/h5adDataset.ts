@@ -9,6 +9,7 @@ import {
 import { icechunkCompanionFileUrl } from '../zarr/icechunkUrl'
 import { storeWithSignal, ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import { getWholeArray } from '../zarr/zarrWholeArray'
+import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import {
   micrometers,
   micrometersPerPixelY,
@@ -106,6 +107,7 @@ import type {
   GeneExpressionBatch,
   GeneExpressionElement,
   ImageSource,
+  MatrixReadOptions,
   SpatialDataset,
   SpatialElement,
   SpatialElementId,
@@ -1016,9 +1018,19 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return points
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: MatrixReadOptions = {},
+  ): Promise<GexResult<SpatialElementId>> {
     const cache = await this.cache()
-    return h5adMatrixForCells(cache, ids, cache.geneNames, this.denseCellProfileMaxBytes)
+    throwIfAborted(options.signal)
+    return h5adMatrixForCells(
+      cache,
+      ids,
+      cache.geneNames,
+      this.denseCellProfileMaxBytes,
+      options.signal,
+    )
   }
 
   async geneExpression(
@@ -3046,9 +3058,20 @@ async function readAnnDataZarrStore(
   reportH5adProgress(onProgress, `Opening AnnData Zarr store ${url}`)
   const { openAnnDataZarrStore } = await import('./annDataZarrStore')
   // The store is this read's, and is kept for later reads, which the signal
-  // no longer stops once the read has finished.
+  // no longer stops once the read has finished. A zipped store is shared with
+  // detection, which opened it with the same fetcher, and its reads take no
+  // signal.
   const opened = await openAnnDataZarrStore(url, {
-    fetcher: fetcherWithSignal(fetcher ?? globalThis.fetch.bind(globalThis), signal),
+    ...(isZarrZipUrl(url)
+      ? fetcher === undefined
+        ? {}
+        : { fetcher }
+      : {
+          fetcher: fetcherWithSignal(
+            fetcher ?? globalThis.fetch.bind(globalThis),
+            signal,
+          ),
+        }),
     obsmKeys: Array.from(
       new Set([
         ...(coordinateKeys.has(url) ? [coordinateKeys.get(url) ?? ''] : []),
@@ -3057,6 +3080,7 @@ async function readAnnDataZarrStore(
       ]),
     ),
   })
+  throwIfAborted(signal)
   const nodes = opened.store.contents()
   reportH5adProgress(
     onProgress,
@@ -5597,6 +5621,7 @@ async function h5adMatrixCellsForRows(
     return denseZarrCellsFromChunks(matrix, rows, requestedCols, geneNames, {
       allGenesRequested,
       includeZeroCounts,
+      signal,
     })
   }
 
@@ -5780,7 +5805,11 @@ async function denseZarrCellsFromChunks(
   rows: readonly { readonly id: SpatialElementId; readonly row: number }[],
   requestedCols: readonly number[],
   geneNames: readonly string[],
-  options: { readonly allGenesRequested: boolean; readonly includeZeroCounts: boolean },
+  options: {
+    readonly allGenesRequested: boolean
+    readonly includeZeroCounts: boolean
+    readonly signal: AbortSignal | undefined
+  },
 ): Promise<ReadonlyMap<SpatialElementId, { geneNames: string[]; counts: number[] }>> {
   const array = matrix.values
   const [chunkRows, chunkCols] = denseZarrChunkShape(matrix)
@@ -5807,7 +5836,11 @@ async function denseZarrCellsFromChunks(
     chunkReads,
     H5AD_REFERENCE_FETCH_CONCURRENCY,
     async ({ rowChunk, colChunk, chunkRowTargets, chunkColTargets }) => {
-      const chunk = await array.getChunk([rowChunk, colChunk])
+      throwIfAborted(options.signal)
+      const chunk = await array.getChunk(
+        [rowChunk, colChunk],
+        options.signal === undefined ? undefined : { signal: options.signal },
+      )
       const values = readNumericArray(zarrChunkValue(chunk), array.path)
       const [rowStride = chunkCols, colStride = 1] = chunk.stride
 

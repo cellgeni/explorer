@@ -357,7 +357,7 @@ probed as usual.
 
 | Platform      | Key            | Value                                                                                                                                                                                                          |
 | ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `h5ad`        | `h5ad`         | Required. The `.h5ad` file, checked with `HEAD`; or an AnnData Zarr store or Icechunk repository, whose root metadata must say AnnData                                                                         |
+| `h5ad`        | `h5ad`         | Required. The `.h5ad` file, checked with `HEAD`; or an AnnData Zarr store (zipped too, or written before anndata 0.8 with an `obs` dataframe) or Icechunk repository, whose root metadata must say AnnData     |
 | `h5ad`        | `image`        | Optional. An image to show under the cells. See [AnnData With An Image](#anndata-with-an-image)                                                                                                                |
 | `h5ad`        | `labels`       | Optional. A segmentation drawn as cell boundaries: a label mask covering `image` (OME-Zarr, TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](./dataset-collections.md#labels). Needs `image`            |
 | `spatialdata` | `store`        | Required. The Zarr store root                                                                                                                                                                                  |

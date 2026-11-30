@@ -26,11 +26,19 @@ Two other addresses open as `h5ad` without the suffix (see the
   `zarr.json` or `.zattrs` has `encoding-type: anndata` (`zarrStoreContent`),
   at a URL whose path ends in `.zarr` or names that metadata file, or at a
   folder URL where no manifest, `experiment.xenium` or `experiment.spatial` is
-  found. Other Zarr roots open as SpatialData or as an image.
-  `openAnnDataZarrStore` (`src/datasets/annDataZarrStore.ts`) takes the
-  store's groups and arrays from consolidated metadata or, without it, walks
-  only the groups the viewer reads, with the host's folder listing for the
-  children of `obsm` and `uns/spatial`. Column and key names may hold any
+  found. Other Zarr roots open as SpatialData or as an image. A store written
+  before anndata 0.8 has no root attributes, so it is AnnData when
+  `obs/.zattrs` has `encoding-type: dataframe`: looked for with the root
+  probes at a `.zarr` URL or where the root `.zattrs` is empty, and at any
+  other folder URL last, once no other platform matched
+  (`probeLegacyAnnDataRoot`). A store zipped whole, at a URL ending in `.zip`,
+  is AnnData by the same tests, read from the zip's directory
+  (`detectZarrZip`). `openAnnDataZarrStore` (`src/datasets/annDataZarrStore.ts`)
+  takes the store's groups and arrays from consolidated metadata or, without
+  it, walks only the groups the viewer reads, with the zip's directory or the
+  host's folder listing for the children of `obsm` and `uns/spatial`. A zipped
+  store's reads are not cancelled with the load, since the zip reader takes no
+  abort signal. Column and key names may hold any
   character, `%`, `#` and `?` included: the store escapes them in URLs
   (`createZarrFetchStore`), and zarrita's `Location.resolve` is patched to
   encode a node's path before resolving inside it
@@ -42,8 +50,10 @@ Two other addresses open as `h5ad` without the suffix (see the
 An `h5ad` [dataset manifest](../dataset-manifest.md) names the table in
 `files.h5ad` (`detectManifestAnnData`): an `.h5ad` file gets the same `HEAD`
 check; an AnnData Zarr store must have `encoding-type: anndata` in its root
-`.zattrs` or `zarr.json`, and an Icechunk repository must hold AnnData. A
-path that has no Zarr metadata is checked as an `.h5ad` file.
+`.zattrs` or `zarr.json` (or, written before anndata 0.8, an `obs` dataframe),
+a zipped store must hold AnnData, and an Icechunk repository must hold
+AnnData. A path that has no Zarr metadata is checked as an `.h5ad` file, and,
+when that fails and its name does not end in `.h5ad`, for an `obs` dataframe.
 
 `createSpatialDataset` then lazy-imports `AnnDataH5adDataset`
 (`src/datasets/h5adDataset.ts`). Instances are memoized per URL by
@@ -304,7 +314,9 @@ profile, ROI gene stats) is refused when the chunks holding one cell's genes
 decode to more than 256 MiB (`denseCellProfileMaxBytes`). zarr's default
 chunks for a 125,955 × 12,963 float32 `/X` put a cell in 98 MiB; `/X` chunked
 by gene, `[n_obs, 10]` as Vitessce recommends, puts every cell in all of `/X`.
-Selected genes read only their own chunks either way.
+Selected genes read only their own chunks either way. A selected-cell
+profile or ROI gene stats read stops at the next chunk once its signal is
+aborted, as when another cell is clicked (`matrix(ids, { signal })`).
 
 Sparse groups need a `shape` attribute and `data`, `indices`, `indptr`
 datasets. `indptr` is always read in full. On the reference backend `data` and

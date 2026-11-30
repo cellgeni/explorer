@@ -1556,6 +1556,67 @@ describe('dataset manifests', () => {
     }
   })
 
+  it('reads zipped and pre-0.8 AnnData Zarr stores named by an H5AD manifest', async () => {
+    const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+    const manifest = (h5ad: string) =>
+      json({ version: 1, platform: 'h5ad', files: { h5ad } })
+    const fetcher = byteRangeFetcher(
+      new Map([
+        ['https://example.test/m/zipped.json', manifest('a.zarr.zip')],
+        [
+          'https://example.test/m/a.zarr.zip',
+          zipArchive([
+            { name: 'a.zarr/.zattrs', data: json({ 'encoding-type': 'anndata' }) },
+          ]),
+        ],
+        ['https://example.test/m/legacy.json', manifest('sections/legacy')],
+        [
+          'https://example.test/m/sections/legacy/obs/.zattrs',
+          json({ 'encoding-type': 'dataframe', _index: 'index' }),
+        ],
+        ['https://example.test/m/sdata-zip.json', manifest('s.zip')],
+        [
+          'https://example.test/m/s.zip',
+          zipArchive([
+            {
+              name: 's.zarr/.zattrs',
+              data: json({ spatialdata_attrs: { version: '0.1' } }),
+            },
+          ]),
+        ],
+      ]),
+    )
+    const urls = [
+      'https://example.test/m/zipped.json',
+      'https://example.test/m/legacy.json',
+      'https://example.test/m/sdata-zip.json',
+    ]
+
+    try {
+      await expect(
+        detectSpatialDataset(urls[0] ?? '', { fetcher }),
+      ).resolves.toMatchObject({
+        platform: 'h5ad',
+        h5adUrl: 'https://example.test/m/a.zarr.zip',
+        source: 'zarr',
+      })
+      await expect(
+        detectSpatialDataset(urls[1] ?? '', { fetcher }),
+      ).resolves.toMatchObject({
+        platform: 'h5ad',
+        h5adUrl: 'https://example.test/m/sections/legacy',
+        source: 'zarr',
+      })
+      await expect(detectSpatialDataset(urls[2] ?? '', { fetcher })).rejects.toThrow(
+        'sdata-zip.json: "files.h5ad" (https://example.test/m/s.zip) holds SpatialData, not AnnData.',
+      )
+    } finally {
+      for (const url of urls) {
+        setDatasetManifest(url, undefined)
+      }
+    }
+  })
+
   it('reports an unreadable H5AD file named by the manifest', async () => {
     const url = 'https://example.test/m/missing-h5ad.json'
     const fetcher = fetcherForResponses({
@@ -2667,6 +2728,24 @@ describe('Icechunk repositories', () => {
             { name: 'table.zarr/.zattrs', data: json({ 'encoding-type': 'anndata' }) },
           ]),
         ],
+        [
+          // Written before anndata 0.8: no root attributes.
+          'https://example.test/zips/legacy.zip',
+          zipArchive([
+            { name: 'legacy.zarr/.zgroup', data: json({ zarr_format: 2 }) },
+            {
+              name: 'legacy.zarr/obs/.zattrs',
+              data: json({ 'encoding-type': 'dataframe', _index: 'index' }),
+            },
+          ]),
+        ],
+        [
+          'https://example.test/zips/other.zarr.zip',
+          zipArchive([
+            { name: 'other.zarr/.zgroup', data: json({ zarr_format: 2 }) },
+            { name: 'other.zarr/.zattrs', data: json({ title: 'Not a dataset' }) },
+          ]),
+        ],
       ]),
     )
 
@@ -2715,8 +2794,29 @@ describe('Icechunk repositories', () => {
     ).resolves.toMatchObject({ platform: 'image', imageKind: 'ome-zarr' })
     await expect(
       detectSpatialDataset('https://example.test/zips/table.zarr.zip', { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'h5ad',
+      h5adUrl: 'https://example.test/zips/table.zarr.zip',
+      source: 'zarr',
+      checked: [
+        expect.objectContaining({ path: 'store.zip', ok: true }),
+        expect.objectContaining({ path: 'table.zarr/.zattrs in the zip (AnnData)' }),
+      ],
+    })
+    await expect(
+      detectSpatialDataset('https://example.test/zips/legacy.zip', { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'h5ad',
+      source: 'zarr',
+      checked: [
+        expect.objectContaining({ path: 'store.zip', ok: true }),
+        expect.objectContaining({ path: 'legacy.zarr/obs/.zattrs in the zip (AnnData)' }),
+      ],
+    })
+    await expect(
+      detectSpatialDataset('https://example.test/zips/other.zarr.zip', { fetcher }),
     ).rejects.toThrow(
-      'holds a Zarr store (table.zarr/.zattrs) that is neither SpatialData nor an OME-Zarr image',
+      'holds a Zarr store (other.zarr/.zattrs) that is neither SpatialData, AnnData nor an OME-Zarr image',
     )
     await expect(
       detectSpatialDataset('https://example.test/zips/missing.zarr.zip', { fetcher }),
@@ -3008,19 +3108,68 @@ describe('AnnData Zarr stores', () => {
     ])
   })
 
-  it('does not look for a pre-0.8 AnnData store in folders not named .zarr', async () => {
+  it('finds a pre-0.8 AnnData store in a folder not named .zarr, after every other platform', async () => {
     const requests: string[] = []
     const fetcher = annDataZarrFixtureFetcher({
       aliases: { '/datasets/heart': '/tiny.zarr' },
       hidden: ['/tiny.zarr/.zmetadata', '/tiny.zarr/.zattrs'],
       requests,
     })
+    const url = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/datasets/heart`
 
-    await detectSpatialDataset(`${ANNDATA_ZARR_FIXTURE_ORIGIN}/datasets/heart/`, {
-      fetcher,
+    await expect(detectSpatialDataset(`${url}/`, { fetcher })).resolves.toMatchObject({
+      platform: 'h5ad',
+      h5adUrl: url,
+      source: 'zarr',
+      checked: expect.arrayContaining([
+        {
+          path: 'obs/.zattrs (AnnData)',
+          url: `${url}/obs/.zattrs`,
+          ok: true,
+          status: 200,
+        },
+      ]),
     })
+    // Looked for once, last.
+    expect(requests.filter((path) => path.endsWith('/obs/.zattrs'))).toEqual([
+      '/datasets/heart/obs/.zattrs',
+    ])
+    expect(requests.at(-1)).toBe('/datasets/heart/obs/.zattrs')
 
-    expect(requests).not.toContain('/datasets/heart/obs/.zattrs')
+    const dataset = await createSpatialDataset(url, { fetcher })
+
+    expect(dataset).toBeInstanceOf(AnnDataH5adDataset)
+    await expect((dataset as AnnDataH5adDataset).genePanel()).resolves.toEqual([
+      'Actb',
+      'Gad1',
+      'Gapdh',
+      'Sst',
+    ])
+  })
+
+  it('finds a pre-0.8 AnnData store by its obs when the root .zattrs is empty', async () => {
+    const fetcher = annDataZarrFixtureFetcher({
+      aliases: { '/datasets/heart': '/tiny.zarr' },
+      hidden: ['/tiny.zarr/.zmetadata'],
+      bodies: { '/tiny.zarr/.zattrs': {} },
+    })
+    const url = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/datasets/heart`
+
+    await expect(detectSpatialDataset(`${url}/`, { fetcher })).resolves.toMatchObject({
+      platform: 'h5ad',
+      source: 'zarr',
+      checked: expect.arrayContaining([
+        expect.objectContaining({ path: 'obs/.zattrs (AnnData)', ok: true }),
+      ]),
+    })
+  })
+
+  it('does not take a folder without an obs dataframe for AnnData', async () => {
+    const fetcher = fetcherForJsonPaths({ '/notes/obs/.zattrs': { title: 'x' } })
+
+    await expect(
+      detectSpatialDataset('https://example.test/notes/', { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
   })
 
   it('detects AnnData from the root attributes of a .zarr URL and creates an AnnData dataset', async () => {
