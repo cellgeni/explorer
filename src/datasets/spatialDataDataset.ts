@@ -72,6 +72,11 @@ import { SpatialDataLabelsReader } from './spatialDataLabels'
 import { SpatialDataLabelRasterRegion } from './spatialDataLabelRaster'
 import { LABEL_OUTLINE_MAX_PIXELS } from './spatialDataLabelTrace'
 import {
+  NucleusLabelsLayer,
+  sameLabelGrid,
+  type NucleusLabelCells,
+} from './spatialDataNucleusLabels'
+import {
   declaredSpatialDataUnits,
   estimateUnitsFromAreas,
   estimateUnitsFromVisiumHdBins,
@@ -269,6 +274,7 @@ export class SpatialDataDataset
   private readonly imageLoad = sharedLoadSlot((signal) => this.openImageLoader(signal))
   private boundaryIndexPromise: Promise<BoundaryIndex> | null = null
   private nucleusIndexPromise: Promise<BoundaryIndex> | null = null
+  private nucleusLabelsPromise: Promise<NucleusLabelsLayer> | null = null
   private readonly labelReaders = new Map<string, Promise<SpatialDataLabelsReader>>()
   // Cell elements for cached label rings, so unchanged cells keep the same
   // objects across viewport requests.
@@ -346,9 +352,9 @@ export class SpatialDataDataset
         : {
             boundaries: boundaries.entries.map((entry) => entry.element.name).join(', '),
           }),
-      ...(view.nucleusCandidates[0] === undefined
+      ...(nucleusSource(view) === undefined
         ? {}
-        : { nuclei: view.nucleusCandidates[0].element.name }),
+        : { nuclei: nucleusSource(view)?.entry.element.name ?? '' }),
       skippedElements: view.skippedElements.map(
         (element) => `${element.kind}/${element.name}`,
       ),
@@ -391,6 +397,7 @@ export class SpatialDataDataset
     this.imageLoad.clear()
     this.boundaryIndexPromise = null
     this.nucleusIndexPromise = null
+    this.nucleusLabelsPromise = null
     this.labelReaders.clear()
     this.shapeElements = null
     this.nucleusElements = null
@@ -409,7 +416,7 @@ export class SpatialDataDataset
       table === null ? null : table.meta(),
       this.boundarySource(),
     ])
-    const nuclei = view.nucleusCandidates[0]
+    const nuclei = nucleusSource(view)
     const extents: BBox[] = []
 
     if (tableMeta !== null) {
@@ -434,7 +441,7 @@ export class SpatialDataDataset
                 : [segmentationInfo('cell', boundaries.kind, boundaries.entries)]),
               ...(nuclei === undefined
                 ? []
-                : [segmentationInfo('nucleus', 'shapes', [nuclei])]),
+                : [segmentationInfo('nucleus', nuclei.kind, [nuclei.entry])]),
             ],
           }),
       ...(loader === null
@@ -493,6 +500,10 @@ export class SpatialDataDataset
   ): Promise<readonly SpatialElement[]> {
     if (kind === 'cell') {
       return (await this.elements(bbox)).elements
+    }
+
+    if (nucleusSource((await this.state()).view)?.kind === 'labels') {
+      return (await this.nucleusLabels()).outlines(bbox)
     }
 
     this.nucleusElements = viewportElements(
@@ -1370,6 +1381,73 @@ export class SpatialDataDataset
     return this.companionBoundaryIndex(companion) ?? this.regionBoundaryIndex()
   }
 
+  private nucleusLabels(): Promise<NucleusLabelsLayer> {
+    this.nucleusLabelsPromise ??= this.openNucleusLabels().catch((error: unknown) => {
+      this.nucleusLabelsPromise = null
+      throw error
+    })
+
+    return this.nucleusLabelsPromise
+  }
+
+  // The nucleus labels, linked to the table's cells where a cell labels region
+  // shares their pixel grid. Otherwise the activity log says why they have no
+  // cell link, and they are drawn as outlines without one.
+  private async openNucleusLabels(): Promise<NucleusLabelsLayer> {
+    const { view, table } = await this.state()
+    const entry = view.nucleusLabelCandidates[0]
+
+    if (entry === undefined) {
+      throw new Error('SpatialData store has no nucleus labels element.')
+    }
+
+    const name = entry.element.name
+    // Placing the table's rows records which labels are which cells.
+    await table?.cellIds()
+    const [{ micrometersPerUnit }, reader] = await Promise.all([
+      this.units(),
+      this.labelsReader(entry),
+    ])
+    let cells: NucleusLabelCells | undefined
+    let linkedThrough = ''
+    let unlinked =
+      view.table === undefined
+        ? 'the store has no table'
+        : `table ${view.table.name} annotates no labels element`
+
+    for (const region of view.regionLabels) {
+      const cellIds = this.labelCellIdsByRegion.get(region.element.name)
+
+      if (cellIds === undefined || cellIds.size === 0) {
+        continue
+      }
+
+      const regionReader = await this.labelsReader(region)
+
+      if (sameLabelGrid(reader, regionReader)) {
+        cells = { reader: regionReader, cellIds }
+        linkedThrough = region.element.name
+        break
+      }
+
+      unlinked = `its pixel grid differs from that of the cell labels ${region.element.name}, so they cannot be compared pixel by pixel`
+    }
+
+    this.onProgress?.(
+      cells === undefined
+        ? `SpatialData labels ${name}: not linked to table cells (${unlinked}); drawing every nucleus without a cell link`
+        : `SpatialData labels ${name}: nuclei are linked to cells by the cell label ${linkedThrough} under their pixels`,
+    )
+
+    return new NucleusLabelsLayer({
+      name,
+      reader,
+      micrometersPerUnit,
+      cells,
+      onProgress: this.onProgress,
+    })
+  }
+
   private nucleusIndex(): Promise<BoundaryIndex> {
     if (this.nucleusIndexPromise === null) {
       this.nucleusIndexPromise = this.readNucleusIndex().catch((error: unknown) => {
@@ -1752,6 +1830,24 @@ function boundaryElement(
     geometry: outlineGeometry(source, index.shapeIndexes[cell] ?? 0),
     ...(elementMetadata === undefined ? {} : { metadata: elementMetadata }),
   }
+}
+
+// The nucleus layer: nucleus shapes, which link to cells by their index, else
+// a nucleus labels element, which links to cells by their pixels.
+function nucleusSource(view: SpatialDataView):
+  | {
+      readonly kind: 'shapes' | 'labels'
+      readonly entry: SpatialDataPlacedElement
+    }
+  | undefined {
+  const shapes = view.nucleusCandidates[0]
+
+  if (shapes !== undefined) {
+    return { kind: 'shapes', entry: shapes }
+  }
+
+  const labels = view.nucleusLabelCandidates[0]
+  return labels === undefined ? undefined : { kind: 'labels', entry: labels }
 }
 
 function segmentationInfo(

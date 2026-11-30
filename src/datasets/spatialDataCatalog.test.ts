@@ -115,6 +115,54 @@ describe('SpatialData catalog', () => {
     expect(nucleiTable.nucleusCandidates).toEqual([])
   })
 
+  it('finds nucleus labels by their element name, when they are not a region', () => {
+    const catalog = catalogFixture([
+      element('shapes', 'spots', [['global', {}]]),
+      element('labels', 'nucleus_labels', [['global', {}]]),
+      element('labels', 'cell_labels', [['global', {}]]),
+      element('labels', 'nuclei_mask', [['global', {}]]),
+    ])
+    const view = selectSpatialDataView(catalog)
+
+    expect(view.nucleusLabelCandidates.map((entry) => entry.element.name)).toEqual([
+      'nucleus_labels',
+      'nuclei_mask',
+    ])
+    // The first is the nucleus layer; the others and the unnamed labels are
+    // skipped.
+    expect(view.skippedElements.map((entry) => entry.name)).toEqual([
+      'cell_labels',
+      'nuclei_mask',
+    ])
+
+    // Labels the table annotates are its cells, whatever they are named.
+    const annotated = selectSpatialDataView({
+      ...catalog,
+      tables: [{ name: 'table', path: 'tables/table', regions: ['nucleus_labels'] }],
+    })
+    expect(annotated.regionLabels.map((entry) => entry.element.name)).toEqual([
+      'nucleus_labels',
+    ])
+    expect(annotated.nucleusLabelCandidates.map((entry) => entry.element.name)).toEqual([
+      'nuclei_mask',
+    ])
+  })
+
+  it('keeps nucleus shapes as the nucleus layer over nucleus labels', () => {
+    const view = selectSpatialDataView(
+      catalogFixture([
+        element('shapes', 'spots', [['global', {}]]),
+        element('shapes', 'nucleus_boundaries', [['global', {}]]),
+        element('labels', 'nucleus_labels', [['global', {}]]),
+      ]),
+    )
+
+    expect(view.nucleusCandidates.map((entry) => entry.element.name)).toEqual([
+      'nucleus_boundaries',
+    ])
+    expect(view.skippedElements.map((entry) => entry.name)).toEqual(['nucleus_labels'])
+  })
+
   it('keeps flipped, axis-swapped and rotated images, finest first, and skips ones that collapse', () => {
     const placedImage = (
       name: string,

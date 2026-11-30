@@ -6,6 +6,7 @@ import {
   type ImagePyramidLoader,
 } from '../data/imagePyramid'
 import { SpatialDataDataset, type SpatialDataImageRequest } from './spatialDataDataset'
+import type { SpatialElement } from './spatialDataset'
 import { labelIdAt } from './spatialDataLabelIds'
 import {
   shapesFromRows,
@@ -1053,6 +1054,302 @@ describe('SpatialDataDataset labels as a raster', () => {
   })
 })
 
+describe('SpatialDataDataset nucleus labels', () => {
+  // The cells' labels (see labelsStoreFixture):
+  //   1 1 1 | 1 0 0
+  //   1 1 1 | 1 0 2
+  //   0 0 0 | 0 0 2
+  //   0 0 0 | 0 0 0
+  // Label pixels are 2 units, so a pixel at column c, row r spans x 2c-2c+2.
+  const everywhere = {
+    minX: micrometers(0),
+    maxX: micrometers(12),
+    minY: micrometers(0),
+    maxY: micrometers(8),
+  }
+  const boundsOf = (element: SpatialElement) => {
+    const ring = element.geometry.kind === 'polygon' ? element.geometry.rings[0] : []
+    return [
+      Math.min(...(ring?.map((point) => point.x) ?? [])),
+      Math.max(...(ring?.map((point) => point.x) ?? [])),
+      Math.min(...(ring?.map((point) => point.y) ?? [])),
+      Math.max(...(ring?.map((point) => point.y) ?? [])),
+    ]
+  }
+  // Nuclei numbered as no cell is: 7 and 8 in cell a (8 across the chunk
+  // edge), 9 in cell b, and 5 over no cell.
+  const SHIFTED = [
+    ...[7, 7, 0, 0, 0, 0],
+    ...[0, 0, 8, 8, 0, 0],
+    ...[0, 0, 0, 0, 0, 9],
+    ...[0, 0, 0, 0, 5, 0],
+  ]
+  const open = (
+    nucleusLabels: { readonly pixels: readonly number[]; readonly chunkWidth?: number },
+    progress: string[] = [],
+  ) =>
+    new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture({ nucleusLabels })),
+      openImage: imageOpenerFixture(),
+      onProgress: (message) => {
+        progress.push(message)
+      },
+    })
+  const ids = (elements: readonly SpatialElement[]) =>
+    elements.map((element) => element.id).sort()
+
+  it('offers them as the nucleus layer, named by the element and read from its raster', async () => {
+    const dataset = open({ pixels: SHIFTED })
+
+    await expect(dataset.summary()).resolves.toMatchObject({
+      nuclei: 'nucleus_labels',
+      // The cells' labels stay the cells' layer; nothing is skipped.
+      regions: ['seg'],
+      skippedElements: [],
+    })
+    await expect(dataset.meta()).resolves.toMatchObject({
+      segmentations: [
+        { kind: 'cell', sourceKind: 'zarr', path: 'labels/seg' },
+        {
+          kind: 'nucleus',
+          sourceKind: 'zarr',
+          path: 'labels/nucleus_labels',
+          label: 'Nucleus boundaries (nucleus_labels)',
+        },
+      ],
+    })
+  })
+
+  it("links each nucleus to the cell its pixels lie in, whatever the nucleus's number", async () => {
+    const progress: string[] = []
+    const dataset = open({ pixels: SHIFTED }, progress)
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    // 7 and 8 lie in cell a (8 across two chunks, drawn once) and 9 in cell b;
+    // 5 lies over no cell, so it is left out. No nucleus is numbered as its
+    // cell.
+    expect(ids(nuclei)).toEqual([
+      'cell-a#nucleus-7',
+      'cell-a#nucleus-8',
+      'cell-b#nucleus-9',
+    ])
+    expect(nuclei.find((element) => element.id === 'cell-a#nucleus-8')?.metadata).toEqual(
+      { segmentation: { kind: 'nucleus', cellId: 'cell-a' } },
+    )
+    expect(
+      new Map(nuclei.map((element) => [element.id, boundsOf(element)] as const)),
+    ).toEqual(
+      new Map([
+        ['cell-a#nucleus-7', [0, 4, 0, 2]],
+        ['cell-a#nucleus-8', [4, 8, 2, 4]],
+        ['cell-b#nucleus-9', [10, 12, 4, 6]],
+      ]),
+    )
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: nuclei are linked to cells by the cell label seg under their pixels',
+    )
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: 3 of 4 nuclei in the first view lie in a cell the table lists',
+    )
+
+    // Nuclei still in view keep their element objects.
+    const again = await dataset.segmentationElements('nucleus', everywhere)
+    expect(again.find((element) => element.id === 'cell-b#nucleus-9')).toBe(
+      nuclei.find((element) => element.id === 'cell-b#nucleus-9'),
+    )
+  })
+
+  it('links nuclei numbered as their cells to those cells', async () => {
+    const dataset = open({
+      pixels: [
+        ...[0, 1, 0, 0, 0, 0],
+        ...[0, 1, 0, 0, 0, 0],
+        ...[0, 0, 0, 0, 0, 2],
+        ...[0, 0, 0, 0, 0, 0],
+      ],
+    })
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual(['cell-a#nucleus-1', 'cell-b#nucleus-2'])
+  })
+
+  it('does not link a nucleus by its number alone', async () => {
+    // Nucleus 2 lies in cell a and nucleus 1 in cell b: each numbered as the
+    // other cell, and linked to the cell it lies in.
+    const dataset = open({
+      pixels: [
+        ...[2, 2, 0, 0, 0, 0],
+        ...[0, 0, 0, 0, 0, 1],
+        ...[0, 0, 0, 0, 0, 1],
+        ...[0, 0, 0, 0, 0, 0],
+      ],
+    })
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual(['cell-a#nucleus-2', 'cell-b#nucleus-1'])
+  })
+
+  it('only draws the nuclei over the view', async () => {
+    const dataset = open({ pixels: SHIFTED })
+
+    // Pixels 5 and 6 of the last two rows.
+    const nuclei = await dataset.segmentationElements('nucleus', {
+      ...everywhere,
+      minX: micrometers(10),
+      minY: micrometers(4),
+    })
+
+    expect(ids(nuclei)).toEqual(['cell-b#nucleus-9'])
+  })
+
+  it('draws them without a cell link, and says so, when their pixel grid is not the cells', async () => {
+    const progress: string[] = []
+    const dataset = open({ pixels: SHIFTED, chunkWidth: 2 }, progress)
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual([
+      'nucleus_labels#5',
+      'nucleus_labels#7',
+      'nucleus_labels#8',
+      'nucleus_labels#9',
+    ])
+    expect(nuclei[0]?.metadata).toEqual({ segmentation: { kind: 'nucleus' } })
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: not linked to table cells (its pixel grid differs from that of the cell labels seg, so they cannot be compared pixel by pixel); drawing every nucleus without a cell link',
+    )
+  })
+
+  it('draws every nucleus, and says so, when none lies in a cell the table lists', async () => {
+    const progress: string[] = []
+    // Nuclei 5 and 6 over no cell.
+    const dataset = open(
+      {
+        pixels: [
+          ...[0, 0, 0, 0, 0, 0],
+          ...[0, 0, 0, 0, 0, 0],
+          ...[6, 0, 0, 0, 0, 0],
+          ...[0, 0, 0, 0, 5, 0],
+        ],
+      },
+      progress,
+    )
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual(['nucleus_labels#5', 'nucleus_labels#6'])
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: no nucleus lies in a cell the table lists; drawing every nucleus without a cell link',
+    )
+  })
+
+  it('draws them without a cell link when the table annotates shapes, not labels', async () => {
+    const progress: string[] = []
+    const files = new Map(storeFixture())
+    const consolidated = JSON.parse(
+      new TextDecoder().decode(files.get('/zmetadata')),
+    ) as { metadata: Record<string, unknown> }
+    const yx = { name: 'yx', axes: [{ name: 'y' }, { name: 'x' }] }
+    consolidated.metadata['labels/.zgroup'] = { zarr_format: 2 }
+    consolidated.metadata['labels/nucleus_labels/.zgroup'] = { zarr_format: 2 }
+    consolidated.metadata['labels/nucleus_labels/.zattrs'] = {
+      multiscales: [
+        {
+          axes: yx.axes,
+          datasets: [
+            { path: '0', coordinateTransformations: [{ type: 'scale', scale: [1, 1] }] },
+          ],
+          coordinateTransformations: [
+            {
+              type: 'identity',
+              input: yx,
+              output: { name: 'global', axes: yx.axes },
+            },
+          ],
+        },
+      ],
+    }
+    consolidated.metadata['labels/nucleus_labels/0/.zarray'] = arrayMeta([2, 2], '<i4')
+    files.set('/zmetadata', new TextEncoder().encode(JSON.stringify(consolidated)))
+    files.set('/labels/nucleus_labels/0/0.0', bytes(new Int32Array([3, 3, 0, 4])))
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(files),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+      onProgress: (message) => {
+        progress.push(message)
+      },
+    })
+
+    await expect(dataset.summary()).resolves.toMatchObject({ nuclei: 'nucleus_labels' })
+    const nuclei = await dataset.segmentationElements('nucleus', {
+      minX: micrometers(0),
+      maxX: micrometers(10),
+      minY: micrometers(0),
+      maxY: micrometers(10),
+    })
+
+    expect(ids(nuclei)).toEqual(['nucleus_labels#3', 'nucleus_labels#4'])
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: not linked to table cells (table table annotates no labels element); drawing every nucleus without a cell link',
+    )
+  })
+
+  it('prefers a nucleus shapes element, and lists the nucleus labels as skipped', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(
+        labelsStoreFixture({
+          nucleusBoundaries: true,
+          nucleusLabels: { pixels: SHIFTED },
+        }),
+      ),
+      readShapes: shapesReaderFixture({
+        nucleus_boundaries: [
+          {
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [1, 0],
+                  [1.5, 0],
+                  [1.5, 0.5],
+                ],
+              ],
+            },
+            id: 'cell-b',
+          },
+        ],
+      }),
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.summary()).resolves.toMatchObject({
+      nuclei: 'nucleus_boundaries',
+      skippedElements: ['labels/nucleus_labels'],
+    })
+    await expect(dataset.meta()).resolves.toMatchObject({
+      segmentations: [{ kind: 'cell' }, { kind: 'nucleus', sourceKind: 'parquet' }],
+    })
+  })
+
+  it('has no nucleus layer for labels not named like nuclei', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture()),
+      openImage: imageOpenerFixture(),
+    })
+
+    expect((await dataset.summary()).nuclei).toBeUndefined()
+    await expect(dataset.segmentationElements('nucleus', everywhere)).resolves.toEqual([])
+  })
+})
+
 describe('SpatialDataDataset with one labels element per field of view', () => {
   it('traces the outlines of every labels region the table annotates', async () => {
     const dataset = new SpatialDataDataset({
@@ -1582,7 +1879,16 @@ function longTableFixture(rows: number): ReadonlyMap<string, Uint8Array> {
 // `t` axis of 2 time points, one chunk each; at the second, label 2 is one
 // pixel further left.
 function labelsStoreFixture(
-  options: { readonly nucleusBoundaries?: boolean; readonly timeLapse?: boolean } = {},
+  options: {
+    readonly nucleusBoundaries?: boolean
+    readonly timeLapse?: boolean
+    // A `nucleus_labels` element beside `seg`: its 4 x 6 pixels, row by row,
+    // in chunks of `chunkWidth` columns (the cells' are 3).
+    readonly nucleusLabels?: {
+      readonly pixels: readonly number[]
+      readonly chunkWidth?: number
+    }
+  } = {},
 ): ReadonlyMap<string, Uint8Array> {
   const YX = { name: 'yx', axes: [{ name: 'y' }, { name: 'x' }] }
   const labelAxes =
@@ -1632,6 +1938,37 @@ function labelsStoreFixture(
       options.timeLapse === true
         ? { ...arrayMeta([2, 4, 6], '<i4'), chunks: [1, 4, 3] }
         : { ...arrayMeta([4, 6], '<i4'), chunks: [4, 3] },
+    ...(options.nucleusLabels === undefined
+      ? {}
+      : {
+          'labels/nucleus_labels/.zgroup': { zarr_format: 2 },
+          'labels/nucleus_labels/.zattrs': {
+            'image-label': { version: '0.4' },
+            multiscales: [
+              {
+                axes: YX.axes,
+                datasets: [
+                  {
+                    path: '0',
+                    coordinateTransformations: [{ type: 'scale', scale: [1, 1] }],
+                  },
+                ],
+                coordinateTransformations: [
+                  {
+                    type: 'scale',
+                    scale: [2, 2],
+                    input: YX,
+                    output: { name: 'global', axes: YX.axes },
+                  },
+                ],
+              },
+            ],
+          },
+          'labels/nucleus_labels/0/.zarray': {
+            ...arrayMeta([4, 6], '<i4'),
+            chunks: [4, options.nucleusLabels.chunkWidth ?? 3],
+          },
+        }),
     'tables/.zgroup': { zarr_format: 2 },
     'tables/table/.zgroup': { zarr_format: 2 },
     'tables/table/.zattrs': {
@@ -1687,12 +2024,34 @@ function labelsStoreFixture(
           ['/labels/seg/0/0.1', bytes(rightChunk)],
         ]
 
+  const nucleusChunks: [string, Uint8Array][] = []
+
+  if (options.nucleusLabels !== undefined) {
+    const { pixels, chunkWidth = 3 } = options.nucleusLabels
+
+    for (let column = 0; column * chunkWidth < 6; column += 1) {
+      const chunk: number[] = []
+
+      for (let row = 0; row < 4; row += 1) {
+        for (let x = 0; x < chunkWidth; x += 1) {
+          chunk.push(pixels[row * 6 + column * chunkWidth + x] ?? 0)
+        }
+      }
+
+      nucleusChunks.push([
+        `/labels/nucleus_labels/0/0.${column.toString()}`,
+        bytes(new Int32Array(chunk)),
+      ])
+    }
+  }
+
   return new Map<string, Uint8Array>([
     [
       '/zmetadata',
       encoder.encode(JSON.stringify({ zarr_consolidated_format: 1, metadata })),
     ],
     ...labelChunks,
+    ...nucleusChunks,
     ['/tables/table/obs/_index/0', fixedStrings(['cell-a', 'cell-b'], 6)],
     ['/tables/table/obs/cell_id/0', fixedStrings(['aa', 'bb'], 2)],
     ['/tables/table/obs/cell_labels/0', bytes(new BigInt64Array([1n, 2n]))],

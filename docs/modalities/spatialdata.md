@@ -136,7 +136,12 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    example spatialdata-io's Xenium `nucleus_boundaries`. A table that
    annotates the nuclei itself (STHELAR's `table_nuclei`) draws them as its
    cells instead.
-7. Everything else, including images other than the one shown, is reported
+7. **Nucleus label candidates**: non-region labels whose name matches
+   `/(?:^|[_-])nucle(?:us|i)[_-]?(?:label|mask|segmentation)/i`, for example
+   spatialdata-io's Xenium `nucleus_labels`. The first is the nucleus layer
+   when there is no nucleus shapes element (shapes are linked to cells by
+   their index, so they win); a table that annotates it draws it as its cells.
+8. Everything else, including images other than the one shown, is reported
    as `skippedElements` in the activity log.
 
 ### Supported Transforms
@@ -325,6 +330,42 @@ the other. On STHELAR bone marrow all 225,906 nuclei matched; in one run on
 2026-11-17 the cell outlines were drawn 0.1 s after the view opened and the
 nuclei 6.8 s later, most of it the 19.4 MB compressed zip entry from
 the BioImage Archive.
+
+### Nucleus Labels
+
+A store with no nucleus shapes element but a nucleus labels element (the first
+nucleus label candidate, such as `nucleus_labels`) offers it behind the same
+`Nucleus boundaries` checkbox. `segmentationElements('nucleus', bbox)` traces
+the nuclei over the view from the raster, as cell outlines are traced
+(`NucleusLabelsLayer`, `src/datasets/spatialDataNucleusLabels.ts`), and
+`meta().segmentations` lists them as a `zarr` nucleus source. The element's
+name picks them; how they belong to cells is read from the data, not guessed
+from their numbers. SpatialData has no standard link between a nucleus and its
+cell, and Xenium's own nucleus mask numbers nuclei, not cells (the demo run
+has 1,414,178 nuclei in 1,414,155 cells, so a cell with two nuclei shifts
+every later number), so the viewer does not match them by number. Nuclei
+numbered as their cells link to the same cells all the same, as the cell
+under them is that one.
+
+- **Linked.** When a labels region the table annotates has the same pixel
+  grid as the nuclei (the same levels, sizes, chunking, and placement,
+  `sameLabelGrid`), each chunk of both is read as ids and a nucleus takes the
+  cell label under most of its pixels (`tallyNucleusCells`); the table's
+  `instance_key` or `cell_labels` values name that cell. Such a nucleus has
+  the id `<cell>#nucleus-<label>` and names its cell (segmentation metadata
+  `cellId`), as nucleus shapes do: hovering shows the cell, a click selects
+  it, and the Cell card lists the cell's nuclei in view. A nucleus over no
+  cell the table lists is left out. The log says which cell labels link them,
+  and how many nuclei of the first view lie in a listed cell.
+- **Unlinked.** When no cell labels region has the nuclei's grid, the table
+  annotates shapes or nothing, or none of the first view's nuclei lies in a
+  listed cell, every nucleus is drawn as `<element>#<label>` with no cell
+  link (hover shows no cell, a click selects none), and the activity log says
+  why.
+- Nucleus labels are read at the first z plane and time point, are outlines
+  only (there is no nucleus raster), and are listed among the skipped
+  elements when the store has nucleus shapes. Diagnose Dataset checks one
+  chunk of their coarsest level.
 
 ### Labels As A Raster
 
