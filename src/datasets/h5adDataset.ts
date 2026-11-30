@@ -467,8 +467,9 @@ type H5adLabels =
       readonly kind: 'codes'
       readonly codes: NumericArrayLike
       readonly categories: readonly string[]
-      // One `#rrggbb` per category, when the store keeps them.
-      readonly colors?: readonly string[]
+      // One `#rrggbb` per category, when the store keeps them; null for a
+      // category the store gives no usable colour.
+      readonly colors?: readonly (string | null)[]
     }
   | { readonly kind: 'strings'; readonly strings: readonly string[] }
 
@@ -662,9 +663,9 @@ const VISIUM_IMAGE_KINDS: readonly VisiumImageKind[] = ['hires', 'lowres']
 const VISIUM_LIBRARY_COLUMNS = ['library_id', 'library', 'sample']
 
 // The groups an .h5ad file's tree walk visits. Layers, raw, the pairwise
-// matrices and uns other than the Visium layout and a SpatialData table's
-// instance key are never read, and in a file read by range each object visited
-// can cost a request.
+// matrices and uns other than the Visium layout, a SpatialData table's
+// instance key and scanpy's category colours are never read, and in a file
+// read by range each object visited can cost a request.
 const H5AD_TREE_PATHS = [
   'X',
   'obs',
@@ -672,6 +673,7 @@ const H5AD_TREE_PATHS = [
   'obsm',
   'uns/spatial',
   'uns/spatialdata_attrs',
+  'uns/*_colors',
 ]
 // Files up to this size are downloaded whole. Reading one by range takes about
 // 15 to 25 round trips, mostly to object headers spread through the file: from
@@ -1298,7 +1300,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
         const { categories, colors } = track.values
         categories.forEach((category, index) => {
           const color = colors[index]
-          if (color !== undefined) colorByLabel.set(category, color)
+          if (color !== undefined && color !== null) colorByLabel.set(category, color)
         })
       }
 
@@ -3855,8 +3857,14 @@ async function readH5adCacheFromGroup(
   // Tables placed by their store take no manifest key.
   const coordinateKey =
     resolveCoordinates === undefined ? coordinateKeys.get(url) : undefined
+  const uns = file.get('/uns')
   const observationTracksRead = startedRead(
-    readObservationTracks(obs, cellIds.length, onUnreadableColumn),
+    readObservationTracks(
+      obs,
+      isGroup(uns) ? uns : null,
+      cellIds.length,
+      onUnreadableColumn,
+    ),
   )
   const resolvedCoordinates =
     resolveCoordinates === undefined
@@ -4927,6 +4935,8 @@ const OBS_COLUMN_READ_CONCURRENCY = 4
 
 async function readObservationTracks(
   obs: H5GroupLike,
+  // For scanpy's category colours; null when the table has no uns.
+  uns: H5GroupLike | null,
   rowCount: number,
   onUnreadableColumn?: (key: string, error: ZarrChunkUnavailableError) => void,
 ): Promise<{
@@ -4943,7 +4953,7 @@ async function readObservationTracks(
           .filter((key) => key !== indexKey && key !== '_index' && !key.startsWith('__'))
   // A few columns at a time, kept in the file's order.
   const tracks = await mapWithConcurrency(keys, OBS_COLUMN_READ_CONCURRENCY, (key) =>
-    readObservationTrack(obs, key, indexKey, rowCount, onUnreadableColumn),
+    readObservationTrack(obs, uns, key, indexKey, rowCount, onUnreadableColumn),
   )
 
   return {
@@ -4961,6 +4971,7 @@ async function readObservationTracks(
 // One obs column's track, or null when it has none.
 async function readObservationTrack(
   obs: H5GroupLike,
+  uns: H5GroupLike | null,
   key: string,
   indexKey: string | undefined,
   rowCount: number,
@@ -4974,13 +4985,17 @@ async function readObservationTrack(
     }
 
     if (isCategoricalGroup(entity)) {
+      // Read alongside the codes: from a Zarr store each is a request.
+      const unsColorsRead = startedRead(readUnsColorStrings(uns, key))
       const { codes, categories } = await readCategoricalGroup(entity, `/obs/${key}`)
 
       if (codes.length !== rowCount) {
         return null
       }
 
-      const colors = await readCategoryColors(entity, `/obs/${key}`, categories.length)
+      const colors =
+        (await readCategoryColors(entity, `/obs/${key}`, categories.length)) ??
+        unsCategoryColors(await unsColorsRead, categories.length)
       return {
         id: key,
         label: key,
@@ -5280,6 +5295,48 @@ async function readCategoryColors(
     (_value, index) =>
       `#${((numericValue(colors, index) >>> 8) & 0xffffff).toString(16).padStart(6, '0')}`,
   )
+}
+
+// scanpy keeps a categorical obs column's colours in `uns/<column>_colors`,
+// one string per category in the categories' order. Null without one; a
+// colour array that cannot be read is not the column's failure.
+async function readUnsColorStrings(
+  uns: H5GroupLike | null,
+  key: string,
+): Promise<readonly string[] | null> {
+  const entity = uns?.get(`${key}_colors`)
+
+  if (!isDataset(entity) || entity.shape === null || entity.shape.length !== 1) {
+    return null
+  }
+
+  try {
+    const value = await readDatasetValue(entity)
+    return isStringArrayLike(value) ? Array.from(value) : null
+  } catch {
+    return null
+  }
+}
+
+// The colours scanpy draws the categories in: null when there are fewer than
+// categories, which scanpy replaces with its default palette; extra colours
+// go unused, as in scanpy. Hex colours are taken, alpha dropped; a colour
+// named another way (a matplotlib name) gives its category none, so the
+// viewer's palette colours it.
+function unsCategoryColors(
+  colors: readonly string[] | null,
+  categoryCount: number,
+): readonly (string | null)[] | null {
+  if (colors === null || colors.length < categoryCount) {
+    return null
+  }
+
+  const hexColors = colors.slice(0, categoryCount).map((color) => {
+    const hex = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(color.trim())?.[1]
+    return hex === undefined ? null : `#${hex.toLowerCase()}`
+  })
+
+  return hexColors.some((color) => color !== null) ? hexColors : null
 }
 
 // An AnnData nullable array: a group with `values` and a boolean `mask` that is

@@ -20,16 +20,16 @@ import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 // groups and arrays come from consolidated metadata or, for stores written
 // without it, from walking the groups the viewer reads. AnnData names the
 // children of dataframes, categoricals, nullable arrays, and sparse matrices
-// in their attributes; the children of obsm and uns/spatial come from the
-// zip's directory, the host's listing (S3 ListObjectsV2 or an index page) or,
-// without one, from well-known obsm names.
+// in their attributes; the children of obsm, uns and uns/spatial come from
+// the zip's directory, the host's listing (S3 ListObjectsV2 or an index page)
+// or, without one, from well-known obsm names (and uns/spatial alone).
 
 export interface OpenedAnnDataZarrStore {
   readonly store: ConsolidatedZarrStore
   readonly zarrFormat: 2 | 3
   // Where the list of groups and arrays came from.
   readonly metadata: 'consolidated' | 'walked'
-  // The listing that named the obsm and uns/spatial children of a walked
+  // The listing that named the obsm, uns and uns/spatial children of a walked
   // store; null when the host has none and obsm was probed by name.
   readonly listing: FolderListingKind | 'zip directory' | null
   // Reads the metadata of groups the walk at open left out, such as the
@@ -420,8 +420,19 @@ async function walkedChildren(
     return WALKED_ROOT_CHILDREN.map((name) => child(name))
   }
 
+  // Besides uns/spatial, the viewer reads scanpy's category colours, arrays
+  // named `<obs column>_colors`, which only a listing names.
   if (node.path === 'uns') {
-    return [child('spatial')]
+    const listed = await lister.list(node.path)
+    return listed === null
+      ? [child('spatial')]
+      : listed.folders.flatMap((name) =>
+          name === 'spatial'
+            ? [child(name)]
+            : name.endsWith('_colors')
+              ? [child(name, 'array')]
+              : [],
+        )
   }
 
   // The layers are named by a listing; each is read alone, to tell a matrix

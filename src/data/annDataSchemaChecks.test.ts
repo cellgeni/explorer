@@ -629,7 +629,7 @@ describe('the schema checks of an .h5ad file', () => {
     // Under 1 MiB, the first request held the whole file.
     expect(bytes.byteLength).toBeLessThan(MIB)
     expect(checks.get('anndata-walk')?.message).toBe(
-      'Walked 13 groups and 24 datasets (X, obs, var, obsm, uns/spatial, uns/spatialdata_attrs), with the whole file read in the first request.',
+      'Walked 13 groups and 24 datasets (X, obs, var, obsm, uns/spatial, uns/spatialdata_attrs, uns/*_colors), with the whole file read in the first request.',
     )
     expect(summarizeDatasetDiagnostics(report)).toBe('All checks passed')
   })
@@ -644,7 +644,7 @@ describe('the schema checks of an .h5ad file', () => {
     expect(bytes.byteLength).toBeGreaterThan(3 * MIB)
     expect(walk?.status).toBe('pass')
     expect(walk?.message).toMatch(
-      /^Walked 3 groups and 5 datasets \(X, obs, var, obsm, uns\/spatial, uns\/spatialdata_attrs\) in \d+ range requests? \([\d.]+ (?:KiB|MiB)\) of a 3(?:\.\d)? MiB file\./,
+      /^Walked 3 groups and 5 datasets \(X, obs, var, obsm, uns\/spatial, uns\/spatialdata_attrs, uns\/\*_colors\) in \d+ range requests? \([\d.]+ (?:KiB|MiB)\) of a 3(?:\.\d)? MiB file\./,
     )
 
     // The first request, which reads the start of the file, and the reads

@@ -269,7 +269,8 @@ What the script does:
    them uncompressed, which made the heart JSON 1.76 MB instead of 536 KB.
    Icechunk compresses its manifests itself.
 5. Skips `raw`, `layers`, `obsp`, `varm`, `varp`, and everything in `uns`
-   except `uns/spatial`, and in `uns/spatial` it skips full-resolution
+   except `uns/spatial` and scanpy's category colours
+   (`uns/<column>_colors`), and in `uns/spatial` it skips full-resolution
    images. The viewer opens every array in the reference at load, and it
    cannot open structured arrays such as scanpy's
    `uns/rank_genes_groups/scores`, so a reference with them fails to load.

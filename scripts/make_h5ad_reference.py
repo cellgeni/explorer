@@ -36,7 +36,8 @@ from virtualizarr.parsers import HDFParser
 from virtualizarr.writers.kerchunk import NumpyEncoder, variable_to_kerchunk_arr_refs
 
 # Groups the viewer reads. Everything else (raw, layers, obsp, varm, varp, and
-# uns other than uns/spatial) is left out unless --all is given.
+# uns other than uns/spatial and scanpy's uns/<column>_colors) is left out
+# unless --all is given.
 VIEWER_GROUPS = ("obs", "var", "obsm", "X")
 INLINE_PREFIX = "base64:"
 # Icechunk stores chunks up to this size inside the array's manifest, which the
@@ -54,6 +55,9 @@ def used_by_viewer(name):
     if parts[0] != "uns":
         return False
     if len(parts) == 1:
+        return True
+    # scanpy's category colours, one per category of an obs column.
+    if len(parts) == 2 and parts[1].endswith("_colors"):
         return True
     # Visium: scale factors and the hires and lowres images. The viewer never
     # reads a full-resolution image, which can be most of the file.

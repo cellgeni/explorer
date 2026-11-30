@@ -501,6 +501,72 @@ describe('App with a dataset collection', () => {
     expect(closed.has('collectionOrder')).toBe(false)
   })
 
+  it("opens the first dataset on the collection's annotation set, by its name, in the stored colours", async () => {
+    window.history.replaceState(null, '', `/?collection=${COLLECTION_URL}`)
+    const dataset = {
+      ...h5adDataset(),
+      annotationGroups: vi.fn(async () => [
+        { id: 'analysis:niche', label: 'Niche', groupingName: 'Niche', groupCount: 1 },
+        {
+          id: 'analysis:cell-state',
+          label: 'Cell state',
+          groupingName: 'Cell state',
+          groupCount: 2,
+        },
+      ]),
+      // As scanpy's uns/Cell state_colors give them.
+      annotations: vi.fn(async () => [
+        {
+          id: 'analysis:cell-state:astrocyte',
+          label: 'Cell state: Astrocyte',
+          cellIds: ['cell-a'],
+          color: '#c44727',
+        },
+        {
+          id: 'analysis:cell-state:microglia',
+          label: 'Cell state: Microglia',
+          cellIds: ['cell-b'],
+          color: '#f1cb4c',
+        },
+      ]),
+    }
+    const collection = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [{ dataset: 'sham-a.h5ad', name: 'Sham A' }],
+        // A name, in any case; a link's groups= takes only the ID.
+        defaults: { annotationSet: 'cell STATE' },
+      },
+      COLLECTION_URL,
+    )
+
+    render(
+      <TestApp
+        loadCollection={async () => collection}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={createSpatialDatasetLoaderMock(dataset)}
+      />,
+    )
+
+    await screen.findByRole('navigation', { name: 'Collection' })
+    await waitFor(() => {
+      expect(dataset.annotations).toHaveBeenCalledWith(
+        expect.objectContaining({ groupId: 'analysis:cell-state' }),
+      )
+    })
+    openControls('clusters')
+    expect(await screen.findByLabelText('Cell state: Astrocyte color')).toHaveValue(
+      '#c44727',
+    )
+    expect(screen.getByLabelText('Cell state: Microglia color')).toHaveValue('#f1cb4c')
+    // Without genes, cells are coloured by the set.
+    await waitFor(() => {
+      const hash = new URLSearchParams(window.location.hash.slice(1))
+      expect(hash.get('cellColor')).toBe('annotations')
+      expect(hash.get('groups')).toBe('analysis:cell-state')
+    })
+  })
+
   it('keeps the annotation set, its hidden classes and colours when switching', async () => {
     window.history.replaceState(
       null,

@@ -171,6 +171,25 @@ describe('collectionFirstOpening', () => {
     })
   })
 
+  // A link's groups= is an ID; the set is named by its ID or name, so it
+  // goes apart from the link state.
+  it('opens the annotation set apart from the link, colouring by it without genes', () => {
+    expect(collectionFirstOpening({ annotationSet: 'Cell state' })).toEqual({
+      linkState: { linkVersion: 2, observationColorMode: 'annotations' },
+      annotationSet: 'Cell state',
+      ignored: [],
+    })
+    expect(collectionFirstOpening({ genes: ['AQP4'], annotationSet: 'Niche' })).toEqual({
+      linkState: {
+        linkVersion: 2,
+        selectedGenes: ['AQP4'],
+        observationColorMode: 'gene-expression',
+      },
+      annotationSet: 'Niche',
+      ignored: [],
+    })
+  })
+
   it('drops values the controls do not have', () => {
     expect(collectionFirstOpening({ colorCellsBy: 'cluster' })).toEqual({
       linkState: { linkVersion: 2 },

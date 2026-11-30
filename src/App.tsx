@@ -1045,7 +1045,7 @@ export function App({ dependencies }: AppProps = {}) {
           shownAnnotationIds: undefined,
           hiddenAnnotationSetIds: undefined,
           switchColorMode: false,
-          byName: true,
+          namedBy: 'dataset manifest',
         }
       }
     },
@@ -3934,14 +3934,14 @@ export function App({ dependencies }: AppProps = {}) {
 
     pendingAnnotationGroupsRef.current = null
     const groupId =
-      pending.byName === true
-        ? annotationGroupIdNamed(pending.groupIds, annotationGroupState.groups)
-        : linkAnnotationGroupId(pending.groupIds, annotationGroupState.groups)
+      pending.namedBy === undefined
+        ? linkAnnotationGroupId(pending.groupIds, annotationGroupState.groups)
+        : annotationGroupIdNamed(pending.groupIds, annotationGroupState.groups)
 
-    if (groupId === undefined && pending.byName === true) {
+    if (groupId === undefined && pending.namedBy !== undefined) {
       appendFallbackNotice({
         source: 'Dataset overview',
-        message: `The dataset manifest's defaults.annotationSet "${pending.groupIds[0] ?? ''}" matches no annotation set, so none is selected.`,
+        message: `The ${pending.namedBy}'s defaults.annotationSet "${pending.groupIds[0] ?? ''}" matches no annotation set, so none is selected.`,
         action: "Use an annotation set's name or ID as the Annotation set list shows it.",
         coalesceKey: `manifest-default:${pending.datasetUrl}:annotationSet`,
       })
@@ -5415,9 +5415,15 @@ export function App({ dependencies }: AppProps = {}) {
           : { annotationColors: opening.annotationColors }),
       }
       pendingAnnotationGroupsRef.current =
-        linkState.annotationGroupIds === undefined
-          ? null
-          : pendingAnnotationGroupsFor(linkState, loadedDatasetUrl)
+        opening.annotationSet !== undefined
+          ? {
+              ...pendingAnnotationGroupsFor(linkState, loadedDatasetUrl),
+              groupIds: [opening.annotationSet],
+              namedBy: 'collection',
+            }
+          : linkState.annotationGroupIds === undefined
+            ? null
+            : pendingAnnotationGroupsFor(linkState, loadedDatasetUrl)
       handleOpenDataset(url)
     },
     [appendDebugEvent, handleOpenDataset, loadedDatasetUrl],
@@ -7168,8 +7174,9 @@ interface PendingAnnotationGroups {
   readonly shownAnnotationIds: readonly string[] | undefined
   readonly hiddenAnnotationSetIds: readonly string[] | undefined
   readonly switchColorMode: boolean
-  // A dataset manifest's set, named by its ID or its label.
-  readonly byName?: boolean
+  // A dataset manifest's or collection's `defaults.annotationSet`, which
+  // names the set by its ID or its label.
+  readonly namedBy?: 'dataset manifest' | 'collection'
 }
 
 function pendingAnnotationGroupsFor(

@@ -195,8 +195,10 @@ describe('AnnData Zarr stores', () => {
 
     await expectTinyAnnData(dataset)
     await expect(embeddingKinds(dataset)).resolves.toContain('X_scvi')
-    expect(requests.filter((request) => request.includes('list-type'))).toEqual([
+    // uns is listed too, for scanpy's category colours, in either order.
+    expect(requests.filter((request) => request.includes('list-type')).sort()).toEqual([
       '/?list-type=2&delimiter=%2F&prefix=tiny.zarr%2Fobsm%2F',
+      '/?list-type=2&delimiter=%2F&prefix=tiny.zarr%2Funs%2F',
     ])
     expect(progress).toContain(
       'AnnData Zarr store has no consolidated metadata; read 22 groups and arrays (obsm named by the S3 listing)',
@@ -352,9 +354,13 @@ describe('AnnData Zarr stores', () => {
       '/obsm/X_umap',
       '/obsm/spatial',
     ])
-    expect(requests.filter((request) => request.includes('list-type'))).toEqual([
-      '/?list-type=2&delimiter=%2F&prefix=bucket%2Ftiny.v3.zarr%2Fobsm%2F',
+    // The first listing, of obsm or uns, finds the bucket; the other waits.
+    const listings = requests.filter((request) => request.includes('list-type'))
+    expect(listings).toHaveLength(3)
+    expect(listings.filter((request) => request.startsWith('/?'))).toHaveLength(1)
+    expect(listings.filter((request) => request.startsWith('/bucket?')).sort()).toEqual([
       '/bucket?list-type=2&delimiter=%2F&prefix=tiny.v3.zarr%2Fobsm%2F',
+      '/bucket?list-type=2&delimiter=%2F&prefix=tiny.v3.zarr%2Funs%2F',
     ])
   })
 
@@ -386,6 +392,73 @@ describe('AnnData Zarr stores', () => {
     ).rejects.toThrow(
       `No Zarr group was found at ${ANNDATA_ZARR_FIXTURE_ORIGIN}/missing.zarr (no zarr.json or .zgroup).`,
     )
+  })
+})
+
+// colors.zarr and colors.v3.zarr are tiny.zarr with scanpy's colours in
+// `uns/cluster_colors` and `uns/stage  _colors`, the second a hex colour and
+// a matplotlib name (see make_fixtures.py).
+describe('AnnData Zarr category colours', () => {
+  const COLORED_CLASSES = [
+    ['cluster: A', '#c44727'],
+    ['cluster: B', '#97b43c'],
+    ['stage  : early', '#f1cb4c'],
+    ['stage  : late', undefined],
+  ]
+
+  async function classColors(dataset: AnnDataH5adDataset) {
+    return (await dataset.annotations()).map(({ label, color }) => [label, color])
+  }
+
+  it.each(['colors.zarr', 'colors.v3.zarr'])(
+    "colours classes with uns colours from %s's consolidated metadata",
+    async (store) => {
+      const dataset = new AnnDataH5adDataset({
+        url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/${store}`,
+        zarr: true,
+        fetcher: annDataZarrFixtureFetcher(),
+      })
+
+      await expect(classColors(dataset)).resolves.toEqual(COLORED_CLASSES)
+    },
+  )
+
+  it('walks the uns colours an S3 listing names, and nothing else in uns', async () => {
+    const requests: string[] = []
+    const fetcher = annDataZarrFixtureFetcher({
+      listing: 'virtual-hosted',
+      hidden: ['/colors.zarr/.zmetadata'],
+      requests,
+    })
+    const url = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/colors.zarr`
+    const opened = await openAnnDataZarrStore(url, { fetcher, obsmKeys: OBSM_KEYS })
+
+    expect(nodePaths(opened.store.contents(), '/uns/')).toEqual([
+      '/uns/cluster_colors',
+      '/uns/stage  _colors',
+    ])
+    expect(requests.filter((request) => request.includes('/neighbors'))).toEqual([])
+    await expect(
+      classColors(new AnnDataH5adDataset({ url, zarr: true, fetcher })),
+    ).resolves.toEqual(COLORED_CLASSES)
+  })
+
+  it('reads no uns colours from a walked store without a listing', async () => {
+    const requests: string[] = []
+    const dataset = new AnnDataH5adDataset({
+      url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/colors.zarr`,
+      zarr: true,
+      fetcher: annDataZarrFixtureFetcher({
+        hidden: ['/colors.zarr/.zmetadata'],
+        requests,
+      }),
+    })
+
+    await expect(classColors(dataset)).resolves.toEqual(
+      COLORED_CLASSES.map(([label]) => [label, undefined]),
+    )
+    // Not probed by name, as S3 answers a missing key with 403.
+    expect(requests.filter((request) => request.includes('_colors'))).toEqual([])
   })
 })
 

@@ -250,6 +250,37 @@ describe('createH5FileHandler', () => {
     ])
   })
 
+  it('walks the children whose names end as a `*` part of a tree path does', async () => {
+    const harness = createHarness()
+    const { response } = await harness.send({
+      op: 'open',
+      source: { kind: 'bytes', bytes: await createAnnDataLikeFile() },
+      tree: true,
+      // As H5AD's `uns/*_colors`.
+      treePaths: ['obs/*_id'],
+    })
+
+    if (!response.ok || response.op !== 'open' || response.tree === null) {
+      throw new Error('Expected a tree.')
+    }
+
+    expect(response.tree.children).toEqual([
+      [
+        'obs',
+        {
+          kind: 'group',
+          attrs: expect.arrayContaining([['_index', 'cell_id']]),
+          children: [
+            [
+              'cell_id',
+              { kind: 'dataset', attrs: [], shape: [3], itemSize: expect.any(Number) },
+            ],
+          ],
+        },
+      ],
+    ])
+  })
+
   it('opens without a tree when none is asked for', async () => {
     const harness = createHarness()
     const { response } = await harness.send({
