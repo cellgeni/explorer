@@ -19,12 +19,27 @@ import { SEGMENTATION_FORMATS } from './segmentationSource'
 // The JSON Schema in public/ is for editors; the parser is what the viewer
 // enforces. These checks keep their field lists and values in step.
 interface SchemaNode {
+  readonly type?: string
   readonly properties?: Readonly<Record<string, SchemaNode>>
   readonly items?: SchemaNode
   readonly enum?: readonly unknown[]
+  readonly minItems?: number
   readonly maxItems?: number
   readonly uniqueItems?: boolean
+  readonly dependentRequired?: Readonly<Record<string, readonly string[]>>
   readonly $defs?: Readonly<Record<string, SchemaNode>>
+}
+
+// Whether a value satisfies the schema's array and number keywords, which is
+// all a transform matrix uses.
+function satisfies(node: SchemaNode, value: unknown): boolean {
+  if (node.type === 'number') return typeof value === 'number' && Number.isFinite(value)
+  if (node.type !== 'array') throw new Error(`Unhandled schema type ${node.type}`)
+  if (!Array.isArray(value)) return false
+  if (node.minItems !== undefined && value.length < node.minItems) return false
+  if (node.maxItems !== undefined && value.length > node.maxItems) return false
+
+  return node.items === undefined || value.every((item) => satisfies(node.items!, item))
 }
 
 function readSchema(file: string): SchemaNode {
@@ -53,6 +68,88 @@ describe('dataset collection JSON Schema', () => {
     expect(entry?.coordinates?.enum).toEqual(DATASET_IMAGE_COORDINATES)
     expect(entry?.labelsCoordinates?.enum).toEqual(DATASET_IMAGE_COORDINATES)
     expect(entry?.labelsFormat?.enum).toEqual(SEGMENTATION_FORMATS)
+  })
+
+  it('describes a transform as the parser reads it', () => {
+    const transform = schema.$defs?.dataset?.properties?.transform
+    // A transform needs the coordinate system it places the section in.
+    expect(schema.$defs?.dataset?.dependentRequired?.transform).toEqual([
+      'coordinateSystem',
+    ])
+    expect(transform).toBeDefined()
+
+    const accepted = (matrix: unknown) => {
+      try {
+        parseDatasetCollection(
+          {
+            version: 1,
+            datasets: [{ dataset: 'a', coordinateSystem: 'block', transform: matrix }],
+          },
+          'https://example.test/collection.json',
+        )
+        return true
+      } catch {
+        return false
+      }
+    }
+    const matrices: readonly unknown[] = [
+      // A turn, a flip, a shift and a scale.
+      [
+        [0, -1, 500],
+        [1, 0, -20.5],
+      ],
+      [
+        [-1, 0, 0],
+        [0, 1, 0],
+      ],
+      [
+        [1, 0, 30],
+        [0, 1, 0],
+      ],
+      [
+        [0.5, 0, 0],
+        [0, 0.5, 0],
+      ],
+      // Not a 2 × 3 matrix of numbers.
+      [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+      [[1, 0, 0]],
+      [
+        [1, 0],
+        [0, 1],
+      ],
+      [1, 0, 0, 0, 1, 0],
+      'rotate 90',
+      {},
+      [
+        [1, 0, 0],
+        [0, '1', 0],
+      ],
+      [
+        [1, 0, null],
+        [0, 1, 0],
+      ],
+    ]
+
+    for (const matrix of matrices) {
+      expect(satisfies(transform!, matrix), JSON.stringify(matrix)).toBe(accepted(matrix))
+    }
+    // The schema cannot say a determinant is not 0, which the parser refuses.
+    expect(
+      satisfies(transform!, [
+        [1, 2, 0],
+        [2, 4, 0],
+      ]),
+    ).toBe(true)
+    expect(
+      accepted([
+        [1, 2, 0],
+        [2, 4, 0],
+      ]),
+    ).toBe(false)
   })
 
   // Editors may pass a collection the viewer refuses, such as one naming a

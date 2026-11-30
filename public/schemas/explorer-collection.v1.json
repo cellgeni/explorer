@@ -97,11 +97,23 @@
           "type": "string",
           "minLength": 1,
           "pattern": "\\S",
-          "description": "A name for registered coordinates, such as one patient's serial sections. Datasets with the same name put a point at the same place in each, so they can be shown side by side with one view, and switching between them keeps the view."
+          "description": "A name for registered coordinates, such as one patient's serial sections. Datasets with the same name put a point at the same place in each (after each one's `transform`, if it has one), so they can be shown side by side with one view, and switching between them keeps the view."
         },
         "z": {
           "type": "number",
-          "description": "The section's depth in its coordinate system, in the same units as its cells (micrometres), such as its distance from the first section cut. Sections of a coordinate system with a `z` can be stacked in 3D. Give every section of a coordinate system a `z`, or none. Needs `coordinateSystem`."
+          "description": "The section's depth in its coordinate system, in the same units as its cells (micrometres), such as its distance from the first section cut. Sections of a coordinate system with a `z` can be stacked in 3D, each placed in x and y by its `transform` if it has one. Give every section of a coordinate system a `z`, or none. Needs `coordinateSystem`."
+        },
+        "transform": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number" }
+          },
+          "description": "Where the section lies in its coordinate system's shared frame: a 2 × 3 affine matrix, [[a, b, tx], [c, d, ty]], taking the section's own coordinates (micrometres, x to the right and y down as the viewer reads them) to x' = a·x + b·y + tx, y' = c·x + d·y + ty. A turn by θ about the origin is [[cos θ, -sin θ, tx], [sin θ, cos θ, ty]] (clockwise on screen for positive θ); a flip has a negative determinant. The viewer applies it where sections share a frame: in the 3D stack, and to a section shown beside the open one, but not to the section opened alone. Affine only, no warping, and the determinant must not be 0. Sections without one are taken to be in the frame already. Needs `coordinateSystem`."
         },
         "customImages": {
           "type": "array",
@@ -126,7 +138,8 @@
         "labelsFormat": ["labels"],
         "labelsCoordinates": ["labels"],
         "labelColumn": ["labels"],
-        "z": ["coordinateSystem"]
+        "z": ["coordinateSystem"],
+        "transform": ["coordinateSystem"]
       },
       "additionalProperties": false
     },
