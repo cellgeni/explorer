@@ -1907,7 +1907,7 @@ describe('App opening a collection in place', () => {
     window.history.replaceState(
       null,
       '',
-      `/#xv=2&collection=${encodeURIComponent(REGISTERED.url)}&collectionView=grid&dataset=${encodeURIComponent(SECTION_1)}&compare=${encodeURIComponent(SECTION_2)}`,
+      `/#xv=2&collection=${encodeURIComponent(REGISTERED.url)}&collectionView=grid&collectionOrder=expression&dataset=${encodeURIComponent(SECTION_1)}&compare=${encodeURIComponent(SECTION_2)}`,
     )
     const entries = window.history.length
 
@@ -1957,6 +1957,7 @@ describe('App opening a collection in place', () => {
     expect(address.get('collection')).toBe(OTHER_URL)
     expect(address.getAll('compare')).toEqual([])
     expect(address.get('collectionView')).toBeNull()
+    expect(address.get('collectionOrder')).toBeNull()
     expect(window.history.length).toBe(entries + 1)
   })
 

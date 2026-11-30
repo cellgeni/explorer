@@ -3429,6 +3429,7 @@ export function App({ dependencies }: AppProps = {}) {
       setSectionStackView({ stack: null, linkDatasetUrl: null, view: OPENING_STACK_VIEW })
       setCollectionView(DEFAULT_COLLECTION_VIEW)
       setCollectionPreviewSize(DEFAULT_COLLECTION_PREVIEW_SIZE)
+      setCollectionOrder('collection')
       // The start screen stays away while it is read, as for a link's.
       setDatasetLoadStarted(false)
       setCollectionOpened({ url, replacesDatasetUrl })
