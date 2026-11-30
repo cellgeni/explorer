@@ -2,6 +2,7 @@ import * as zarr from 'zarrita'
 import {
   affineScale,
   axisPermutingAffine,
+  isInvertibleAffine,
   readElementCoordinateTransforms,
   type Affine2D,
   type SpatialDataCoordinateTransform,
@@ -318,13 +319,22 @@ export function selectSpatialDataView(
   const regionLabels = placed.filter(
     (entry) => entry.element.kind === 'labels' && regionNames.has(entry.element.name),
   )
-  // Images that stay axis-aligned, flipped or with swapped axes included;
-  // rotated and sheared ones are skipped.
+  // Every image whose affine can be undone. One that only scales, flips or
+  // swaps axes keeps just those (its negligible turn is dropped), so it is
+  // drawn as snapped rectangles; a rotated or sheared one keeps its whole
+  // affine and is drawn turned.
   const images = placed
     .flatMap((entry) => {
-      const affine =
-        entry.element.kind === 'images' ? axisPermutingAffine(entry.affine) : null
-      return affine === null ? [] : [{ element: entry.element, affine }]
+      if (entry.element.kind !== 'images' || !isInvertibleAffine(entry.affine)) {
+        return []
+      }
+
+      return [
+        {
+          element: entry.element,
+          affine: axisPermutingAffine(entry.affine) ?? entry.affine,
+        },
+      ]
     })
     .sort((left, right) => affineScale(left.affine) - affineScale(right.affine))
   const image = images.find((entry) => entry.element.name === options.image) ?? images[0]

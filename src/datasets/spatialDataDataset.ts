@@ -61,9 +61,11 @@ import {
 import { readSpatialDataShapesInWorker } from './spatialDataShapesWorker'
 import {
   affineScale,
+  affineTurn,
   applyAffine,
   composeAffine,
   type Affine2D,
+  type AffineTurn,
 } from './spatialDataTransforms'
 import { SpatialDataLabelsReader } from './spatialDataLabels'
 import { LABEL_OUTLINE_MAX_PIXELS } from './spatialDataLabelTrace'
@@ -145,6 +147,9 @@ export interface SpatialDataSummary {
   readonly coordinateSystem: string
   readonly coordinateSystems: readonly string[]
   readonly image?: string
+  // Set when the image's affine rotates or shears it by more than flips and
+  // axis swaps do; it is then drawn turned, in place.
+  readonly imageTurn?: AffineTurn
   readonly images: readonly string[]
   readonly table?: string
   readonly tables: readonly string[]
@@ -318,10 +323,13 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
       this.units(options),
     ])
 
+    const imageTurn = view.image === undefined ? null : affineTurn(view.image.affine)
+
     return {
       coordinateSystem: view.coordinateSystem,
       coordinateSystems: view.coordinateSystems,
       ...(view.image === undefined ? {} : { image: view.image.element.name }),
+      ...(imageTurn === null ? {} : { imageTurn }),
       images: view.images.map((entry) => entry.element.name),
       ...(view.table === undefined ? {} : { table: view.table.name }),
       tables: view.tables.map((table) => table.name),
@@ -1603,9 +1611,12 @@ function numericOrNaN(value: string | number | null | undefined): number {
   return typeof value === 'number' ? value : Number.NaN
 }
 
-// The image loader's scale and translation. A flip or axis swap (the catalog
-// keeps only images placed by axis permutations) becomes the loader's frame
-// placement, with the scale left in the loader.
+// The image loader's scale and translation. An image that only scales and
+// moves keeps them in the loader; anything else (a flip, an axis swap, a turn
+// or a shear) becomes the loader's frame placement. The loader keeps the
+// pixel size along each image axis, the length of the affine's columns, and
+// the placement is the affine without it: columns of length 1, a signed
+// permutation for flips and swaps, a rotation for a turn.
 function planarTransformFromAffine(affine: Affine2D): OmeZarrPlanarTransform {
   const { a, b, c, d, e, f } = affine
 
@@ -1613,20 +1624,22 @@ function planarTransformFromAffine(affine: Affine2D): OmeZarrPlanarTransform {
     return { scaleX: a, scaleY: e, translateX: c, translateY: f }
   }
 
-  const swapped = a === 0
-  const sign = (value: number) => Math.sign(value) || 0
+  const scaleX = Math.hypot(a, d)
+  const scaleY = Math.hypot(b, e)
+  // `|| 0` turns a negative zero into zero.
+  const unit = (value: number, scale: number) => value / scale || 0
 
   return {
-    scaleX: Math.abs(swapped ? d : a),
-    scaleY: Math.abs(swapped ? b : e),
+    scaleX,
+    scaleY,
     translateX: 0,
     translateY: 0,
     placement: {
-      a: sign(a),
-      b: sign(b),
+      a: unit(a, scaleX),
+      b: unit(b, scaleY),
       c: micrometers(c),
-      d: sign(d),
-      e: sign(e),
+      d: unit(d, scaleX),
+      e: unit(e, scaleY),
       f: micrometers(f),
     },
   }

@@ -115,7 +115,7 @@ describe('SpatialData catalog', () => {
     expect(nucleiTable.nucleusCandidates).toEqual([])
   })
 
-  it('keeps flipped and axis-swapped images, finest first, and skips rotated ones', () => {
+  it('keeps flipped, axis-swapped and rotated images, finest first, and skips ones that collapse', () => {
     const placedImage = (
       name: string,
       affine: { a: number; b: number; d: number; e: number },
@@ -128,19 +128,47 @@ describe('SpatialData catalog', () => {
     })
     const catalog = catalogFixture([
       placedImage('he', { a: 0, b: 1.3, d: -1.3, e: 1e-6 }),
-      placedImage('rotated', { a: 0.8, b: -0.6, d: 0.6, e: 0.8 }),
+      placedImage('rotated', { a: 1.2, b: -0.9, d: 0.9, e: 1.2 }),
+      placedImage('flat', { a: 1, b: 2, d: 2, e: 4 }),
       placedImage('morpho', { a: 1, b: 0, d: 0, e: 1 }),
       element('shapes', 'spots', [['global', {}]]),
     ])
     const view = selectSpatialDataView(catalog)
 
-    expect(view.images.map((entry) => entry.element.name)).toEqual(['morpho', 'he'])
-    // The negligible term is dropped.
+    // By pixel size: 1, 1.3, and the rotated image's 1.5.
+    expect(view.images.map((entry) => entry.element.name)).toEqual([
+      'morpho',
+      'he',
+      'rotated',
+    ])
+    // The negligible term of the swap is dropped, and the rotation is kept
+    // whole.
     expect(view.images[1]?.affine).toEqual({ a: 0, b: 1.3, c: 0, d: -1.3, e: 0, f: 0 })
+    expect(view.images[2]?.affine).toEqual({
+      a: 1.2,
+      b: -0.9,
+      c: 0,
+      d: 0.9,
+      e: 1.2,
+      f: 0,
+    })
     expect(view.image?.element.name).toBe('morpho')
-    // Images other than the one shown are listed as skipped too.
-    expect(view.skippedElements.map((entry) => entry.name)).toEqual(['he', 'rotated'])
+    // Images other than the one shown are listed as skipped, as is one whose
+    // affine collapses the plane and cannot be placed.
+    expect(view.skippedElements.map((entry) => entry.name)).toEqual([
+      'he',
+      'rotated',
+      'flat',
+    ])
     expect(selectSpatialDataView(catalog, { image: 'he' }).image?.element.name).toBe('he')
+    expect(selectSpatialDataView(catalog, { image: 'rotated' }).image?.affine).toEqual({
+      a: 1.2,
+      b: -0.9,
+      c: 0,
+      d: 0.9,
+      e: 1.2,
+      f: 0,
+    })
   })
 
   it('honours an explicit coordinate system', () => {

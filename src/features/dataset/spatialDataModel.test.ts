@@ -6,6 +6,7 @@ import {
   spatialDataControlReady,
   spatialDataSelectionFromShareable,
   spatialDataSelectionToShareable,
+  spatialDataViewLogLine,
 } from './spatialDataModel'
 
 const SUMMARY: SpatialDataSummary = {
@@ -55,6 +56,46 @@ describe('spatialDataModel', () => {
     expect(state).not.toHaveProperty('image')
     expect(state).not.toHaveProperty('table')
     expect(state).toMatchObject({ status: 'ready', images: [], tables: [] })
+  })
+
+  describe('the activity log line for the view', () => {
+    it('names the coordinate system, image, table and what is not shown', () => {
+      expect(spatialDataViewLogLine(SUMMARY)).toBe(
+        'SpatialData view: coordinate system global; image morphology_focus; table table; not shown points',
+      )
+      expect(
+        spatialDataViewLogLine({
+          coordinateSystem: 'global',
+          coordinateSystems: ['global'],
+          images: [],
+          tables: [],
+          regions: [],
+          skippedElements: [],
+          units: SUMMARY.units,
+        }),
+      ).toBe('SpatialData view: coordinate system global; image none; table none')
+    })
+
+    it('says how far a rotated or sheared image is turned', () => {
+      expect(
+        spatialDataViewLogLine({
+          ...SUMMARY,
+          skippedElements: [],
+          imageTurn: { rotationDegrees: 36.87, shearDegrees: 0.02, mirrored: false },
+        }),
+      ).toBe(
+        'SpatialData view: coordinate system global; image morphology_focus (rotated 36.9° clockwise, drawn in place); table table',
+      )
+      expect(
+        spatialDataViewLogLine({
+          ...SUMMARY,
+          skippedElements: [],
+          imageTurn: { rotationDegrees: -10, shearDegrees: 4.5, mirrored: true },
+        }),
+      ).toContain(
+        'image morphology_focus (rotated 10° counter-clockwise, sheared 4.5°, mirrored, drawn in place)',
+      )
+    })
   })
 
   it('marks a ready state as loading with the new selection', () => {

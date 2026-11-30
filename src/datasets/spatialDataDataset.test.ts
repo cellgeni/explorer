@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { micrometers } from '../data/coords'
-import type { ImagePyramidLoader } from '../data/imagePyramid'
+import { micrometers, type BBox } from '../data/coords'
+import {
+  placedImageExtent,
+  tilesForDataBbox,
+  type ImagePyramidLoader,
+} from '../data/imagePyramid'
 import { SpatialDataDataset, type SpatialDataImageRequest } from './spatialDataDataset'
 import {
   shapesFromRows,
@@ -251,6 +255,100 @@ describe('SpatialDataDataset', () => {
     )
     // The 50 × 50 µm frame lands at x 10-60, y 10-60.
     expect(meta.extent).toEqual({ minX: 1, minY: 1, maxX: 60, maxY: 60 })
+  })
+
+  it('opens a rotated image through a frame placement and says how far it is turned', async () => {
+    const openImage = imageOpenerFixture()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ rotatedImage: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage,
+    })
+
+    const summary = await dataset.summary()
+
+    // The image is shown, not skipped, and the summary says it is turned.
+    expect(summary).toMatchObject({ image: 'he', images: ['he'], skippedElements: [] })
+    expect(summary.imageTurn?.rotationDegrees).toBeCloseTo(36.87, 2)
+    expect(summary.imageTurn?.shearDegrees).toBeCloseTo(0)
+    expect(summary.imageTurn?.mirrored).toBe(false)
+
+    const meta = await dataset.meta()
+    const { transform } = openImage.mock.calls[0]?.[0] ?? {}
+
+    // The loader keeps the 0.5 µm pixels; the placement holds the turn and the
+    // corner.
+    expect(transform).toMatchObject({
+      scaleX: expect.closeTo(0.5, 9),
+      scaleY: expect.closeTo(0.5, 9),
+      translateX: 0,
+      translateY: 0,
+      placement: {
+        a: expect.closeTo(0.8, 9),
+        b: expect.closeTo(-0.6, 9),
+        c: 20,
+        d: expect.closeTo(0.6, 9),
+        e: expect.closeTo(0.8, 9),
+        f: 10,
+      },
+    })
+    // The loader's 50 × 50 µm frame, turned about (20, 10): corners (20, 10),
+    // (60, 40), (-10, 50) and (30, 80), around the table's points.
+    expect(meta.extent).toMatchObject({
+      minX: expect.closeTo(-10, 9),
+      maxX: expect.closeTo(60, 9),
+      minY: 1,
+      maxY: expect.closeTo(80, 9),
+    })
+
+    // Another channel opens with the same placement.
+    const image = await dataset.image()
+    if (image?.kind === 'pyramid') {
+      await image.openChannelLoader?.(`${STORE_URL}/images/he#c=1`)
+    }
+    expect(openImage.mock.lastCall?.[0].transform.placement).toEqual(transform?.placement)
+  })
+
+  it('places the image a real loader opens at the rotated affine, in micrometres', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(
+        storeFixture({ rotatedImage: true, imageArray: true }),
+      ),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+    })
+    const image = await dataset.image()
+
+    expect(image?.kind).toBe('pyramid')
+    if (image?.kind !== 'pyramid') return
+    const { loader } = image
+
+    // 60 × 40 pixels of 0.5 µm: a 30 × 20 µm frame from the origin.
+    expect(loader.tileBounds(0, 0, 0)).toMatchObject({
+      minX: 0,
+      minY: 0,
+      maxX: expect.closeTo(30, 9),
+      maxY: expect.closeTo(20, 9),
+    })
+    // Its corners, (0, 0), (30, 0), (0, 20) and (30, 20) in the frame, are at
+    // (20, 10), (44, 28), (8, 26) and (32, 44).
+    expect(placedImageExtent(loader)).toEqual({
+      minX: expect.closeTo(8, 9),
+      maxX: expect.closeTo(44, 9),
+      minY: expect.closeTo(10, 9),
+      maxY: expect.closeTo(44, 9),
+    })
+    // A view over the corner at (8, 26) meets the tile; one in the empty
+    // corner of the placed frame's bbox, (8, 10), does not.
+    const around = (x: number, y: number): BBox => ({
+      minX: micrometers(x - 1),
+      maxX: micrometers(x + 1),
+      minY: micrometers(y - 1),
+      maxY: micrometers(y + 1),
+    })
+    expect(tilesForDataBbox(loader, 0, around(9, 26))).toHaveLength(1)
+    expect(tilesForDataBbox(loader, 0, around(10, 11))).toEqual([])
   })
 
   it('loads boundaries when the image cannot be opened', async () => {
@@ -1016,6 +1114,12 @@ function storeFixture(
     readonly companionBoundaries?: boolean
     // he is placed with its x and y swapped and flipped, as STHELAR's H&E.
     readonly flippedImage?: boolean
+    // he is turned by cos 0.8, sin 0.6 (36.87°) at 0.5 µm per pixel, with its
+    // corner at (20, 10), as a registered image would be.
+    readonly rotatedImage?: boolean
+    // he has its level-0 array (3 channels of 40 × 60 pixels), which a loader
+    // that opens the image reads; its chunks are left out.
+    readonly imageArray?: boolean
     readonly nucleusBoundaries?: boolean
     readonly secondImage?: boolean
     // The table's int64 cell_id values; defaults to 10, 11 and 99.
@@ -1045,9 +1149,10 @@ function storeFixture(
           axes: CYX.axes,
           datasets: [{ path: '0' }],
           coordinateTransformations: [
-            options.flippedImage === true
+            options.rotatedImage === true
               ? {
-                  // x = 0.5 * y_px + 10, y = -0.5 * x_px + 60.
+                  // x = 0.4 * x_px - 0.3 * y_px + 20, y = 0.3 * x_px + 0.4 *
+                  // y_px + 10: 0.5 µm pixels turned by cos 0.8, sin 0.6.
                   type: 'affine',
                   input: CYX,
                   output: {
@@ -1056,28 +1161,46 @@ function storeFixture(
                   },
                   affine: [
                     [1, 0, 0, 0],
-                    [0, 0.5, 0, 10],
-                    [0, 0, -0.5, 60],
+                    [0, -0.3, 0.4, 20],
+                    [0, 0.4, 0.3, 10],
                   ],
                 }
-              : {
-                  type: 'sequence',
-                  input: CYX,
-                  output: { name: 'global', axes: CYX.axes },
-                  transformations: [
-                    { type: 'scale', scale: [1, 0.5, 0.5], input: CYX, output: CYX },
-                    {
-                      type: 'translation',
-                      translation: [0, 10, 20],
-                      input: CYX,
-                      output: CYX,
+              : options.flippedImage === true
+                ? {
+                    // x = 0.5 * y_px + 10, y = -0.5 * x_px + 60.
+                    type: 'affine',
+                    input: CYX,
+                    output: {
+                      name: 'global',
+                      axes: [{ name: 'c' }, { name: 'x' }, { name: 'y' }],
                     },
-                  ],
-                },
+                    affine: [
+                      [1, 0, 0, 0],
+                      [0, 0.5, 0, 10],
+                      [0, 0, -0.5, 60],
+                    ],
+                  }
+                : {
+                    type: 'sequence',
+                    input: CYX,
+                    output: { name: 'global', axes: CYX.axes },
+                    transformations: [
+                      { type: 'scale', scale: [1, 0.5, 0.5], input: CYX, output: CYX },
+                      {
+                        type: 'translation',
+                        translation: [0, 10, 20],
+                        input: CYX,
+                        output: CYX,
+                      },
+                    ],
+                  },
           ],
         },
       ],
     },
+    ...(options.imageArray === true
+      ? { 'images/he/0/.zarray': arrayMeta([3, 40, 60], '|u1') }
+      : {}),
     ...(options.secondImage === true
       ? {
           'images/if/.zgroup': { zarr_format: 2 },

@@ -58,8 +58,9 @@ export function composeAffine(outer: Affine2D, inner: Affine2D): Affine2D {
 const AXIS_PERMUTATION_TOLERANCE = 1e-4
 
 // The affine with only its scales, flips, and axis swaps (turns by multiples
-// of 90°), so an image placed by it stays axis-aligned; null when it turns or
-// shears by more than AXIS_PERMUTATION_TOLERANCE.
+// of 90°), so an image placed by it stays axis-aligned and is drawn as snapped
+// rectangles; null when it turns or shears by more than
+// AXIS_PERMUTATION_TOLERANCE, and the image is drawn through its full affine.
 export function axisPermutingAffine(affine: Affine2D): Affine2D | null {
   const { a, b, d, e } = affine
   const negligible = (minor: number, major: number, otherMajor: number) =>
@@ -80,6 +81,82 @@ export function axisPermutingAffine(affine: Affine2D): Affine2D | null {
 // Uniform scale factor of an affine, used to scale circle radii.
 export function affineScale(affine: Affine2D): number {
   return Math.sqrt(Math.abs(affine.a * affine.e - affine.b * affine.d))
+}
+
+// Whether the affine maps the plane onto the plane, one point to one: finite,
+// and neither axis collapsed onto the other or to a point.
+export function isInvertibleAffine(affine: Affine2D): boolean {
+  const determinant = affine.a * affine.e - affine.b * affine.d
+
+  return (
+    [affine.a, affine.b, affine.c, affine.d, affine.e, affine.f].every(Number.isFinite) &&
+    Number.isFinite(determinant) &&
+    determinant !== 0
+  )
+}
+
+// How an affine turns and shears the plane, for an affine that axis-aligned
+// drawing cannot represent (see axisPermutingAffine).
+export interface AffineTurn {
+  // The angle the x axis is turned to, in degrees from -180 (excluded) to 180,
+  // positive clockwise as the image is drawn (y runs down the screen).
+  readonly rotationDegrees: number
+  // How far the y axis has moved from perpendicular to the x axis, in degrees.
+  readonly shearDegrees: number
+  // Whether the image is flipped (a negative determinant).
+  readonly mirrored: boolean
+}
+
+// Null for an affine that only scales, flips and swaps (within the tolerance
+// axisPermutingAffine allows).
+export function affineTurn(affine: Affine2D): AffineTurn | null {
+  if (axisPermutingAffine(affine) !== null) {
+    return null
+  }
+
+  const mirrored = affine.a * affine.e - affine.b * affine.d < 0
+  const xAngle = Math.atan2(affine.d, affine.a)
+  const yAngle = Math.atan2(affine.e, affine.b)
+  // The y axis is a quarter turn on from the x axis, the other way if flipped.
+  const shear = wrapAngle(yAngle - xAngle - (mirrored ? -Math.PI / 2 : Math.PI / 2))
+
+  return {
+    rotationDegrees: (xAngle * 180) / Math.PI,
+    shearDegrees: (shear * 180) / Math.PI,
+    mirrored,
+  }
+}
+
+// "rotated 30° clockwise, sheared 4.5°, mirrored", for the activity log.
+export function describeAffineTurn(turn: AffineTurn): string {
+  const degrees = (value: number) => Number(Math.abs(value).toFixed(1)).toString()
+  const parts: string[] = []
+
+  if (degrees(turn.rotationDegrees) !== '0') {
+    parts.push(
+      `rotated ${degrees(turn.rotationDegrees)}° ${
+        turn.rotationDegrees > 0 ? 'clockwise' : 'counter-clockwise'
+      }`,
+    )
+  }
+
+  if (degrees(turn.shearDegrees) !== '0') {
+    parts.push(`sheared ${degrees(turn.shearDegrees)}°`)
+  }
+
+  if (turn.mirrored) {
+    parts.push('mirrored')
+  }
+
+  return parts.join(', ')
+}
+
+// An angle in radians as the equivalent one from -π (excluded) to π.
+function wrapAngle(angle: number): number {
+  const turns = Math.round(angle / (2 * Math.PI))
+  const wrapped = angle - turns * 2 * Math.PI
+
+  return wrapped <= -Math.PI ? wrapped + 2 * Math.PI : wrapped
 }
 
 export function readElementCoordinateTransforms(
