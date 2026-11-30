@@ -137,14 +137,14 @@ Features:
       done: pre-0.8 stores at a `.zarr` URL open by their `obs` dataframe
       (#170, 2026-11-18), and node names with `%`, `#` or `?` open (#274,
       2026-11-21).
-- [ ] SpatialData: rotated or sheared images, `points` (transcripts), Magic
-      Lens, and viewport-scoped shape reads; also labels drawn as a raster
-      rather than traced outlines, nucleus labels,
-      polygons with holes or several parts (only the outer ring of the
-      largest part is kept), and HTTP diagnostics that probe at most 2,000
+- [ ] SpatialData: `points` (transcripts), Magic Lens, and viewport-scoped
+      shape reads; also HTTP diagnostics that probe at most 2,000
       table chunks (spread over every array since 2026-11-29) and only the
       first chunk of the coarsest level (see
-      [Phase 10](phases/10-spatialdata.md#known-gaps)). Partly done: the info
+      [Phase 10](phases/10-spatialdata.md#known-gaps)). Since 2026-11-30
+      rotated and sheared images are drawn in place, labels can be drawn as a
+      raster, nucleus labels are outlined (linked to cells by pixel overlap),
+      and polygons keep their holes and every part. Partly done: the info
       drawer picks one table and one image at a time (a Visium HD store opens
       on its coarsest bins). Since 2026-11-17 nucleus shapes are drawn,
       flipped and axis-swapped images (STHELAR's H&E) are shown, and zipped
