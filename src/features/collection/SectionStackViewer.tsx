@@ -21,8 +21,11 @@ import { viewAlongAxis, type OrbitAxisName } from '../../components/orbitAxesMod
 import { handleOrbitKey, orbitCanvasProps } from '../../components/orbitKeyboard'
 import { VolumeViewerHint } from '../../components/VolumeViewerHint'
 import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
+import { TRANSCRIPT_EXACT_RENDER_LIMIT } from '../../data/transcriptOverlay'
+import { BOUNDARY_VIEWPORT_CELL_LIMIT } from '../../rendering/boundaryViewport'
 import { metadataScaleGradient } from '../../rendering/cellStyling'
 import { geneExpressionScaleGradient } from '../../rendering/deckLayerColors'
+import { DEFAULT_CELL_BOUNDARY_OPACITY } from '../../rendering/layerOpacity'
 import { metadataValueText } from '../annotations/annotationModel'
 import { formatGeneScaleValue } from '../genes/geneControlsModel'
 import {
@@ -32,10 +35,24 @@ import {
   geneScoreSpread,
 } from '../genes/geneScaleRange'
 import { collectionEntryLabel } from './collectionModel'
-import type { PreviewScores } from './collectionPreviewData'
+import type { PreviewBounds, PreviewScores } from './collectionPreviewData'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import type { LinkedSectionsColoring } from './LinkedSections'
 import { sectionOverlay } from './linkedSectionLayers'
+import type { PanelBoundaryLoaders } from './panelBoundaries'
+import { sectionFootprint } from './stackFootprint'
+import {
+  stackBoundaryShare,
+  stackDetailStatus,
+  stackImagePlan,
+  stackTranscriptLegend,
+  type StackDetailSection,
+} from './stackDetailModel'
+import { DEFAULT_STACK_IMAGE_OPACITY } from './stackImageModel'
+import { StackSectionData, type StackSectionReport } from './StackSectionData'
+import { stackTranscriptBudgets, stackTranscriptShare } from './stackTranscriptsModel'
+import type { StackTranscriptLoaders } from './useStackTranscripts'
+import type { MainImageChannels, PanelImageLoaders } from './usePanelImage'
 import { useFocusHandOff } from './useFocusHandOff'
 import { stackPythonLayers, type StackPythonSource } from './stackPythonLayers'
 import { stackLegendSections } from './stackScreenshot'
@@ -104,6 +121,23 @@ interface SectionStackViewerProps {
     section: StackSection,
     point: readonly [number, number],
   ) => void
+  // What a section draws beside its cells (mode 'sections'): its image as a
+  // plane at its depth, the outlines of the cells in view, and the selected
+  // genes' transcripts in view. The stack offers each control only with its
+  // loaders.
+  readonly imageLoaders?: PanelImageLoaders | null
+  // The main view's image channels, whose colours and windows a section's
+  // image starts from, as a panel's does.
+  readonly mainChannels?: MainImageChannels | null
+  readonly boundaryLoaders?: PanelBoundaryLoaders | null
+  // Settings › Boundary limit, shared by the sections shown, and the main
+  // view's Boundary opacity.
+  readonly boundaryCellLimit?: number
+  readonly cellBoundaryOpacity?: number
+  readonly transcriptLoaders?: StackTranscriptLoaders | null
+  // The Transcripts section's exact point limit, which the sections shown
+  // share.
+  readonly transcriptPointLimit?: number
   readonly onClose: () => void
 }
 
@@ -116,11 +150,15 @@ interface StackHover {
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
 const DEFAULT_SIZE = { width: 800, height: 600 }
 const NO_GENES: readonly string[] = []
+const NO_REPORTS: readonly (StackSectionReport | undefined)[] = []
+const NO_FOOTPRINTS: readonly (PreviewBounds | null)[] = []
 const NO_CLASS_COLORS: Readonly<Record<string, string>> = {}
 const PICKING_RADIUS_PIXELS = 6
 // The link takes the view once it has rested this long, as the panels'.
 const VIEW_REPORT_DELAY_MS = 180
 const OPEN_HINTS = ['Click a section to open it']
+// Genes named in the transcripts' legend; the rest are counted.
+const MAX_LEGEND_GENES = 4
 
 export function SectionStackViewer({
   sections,
@@ -134,6 +172,13 @@ export function SectionStackViewer({
   initialView = OPENING_STACK_VIEW,
   onViewChange,
   onOpenSection,
+  imageLoaders = null,
+  mainChannels = null,
+  boundaryLoaders = null,
+  boundaryCellLimit = BOUNDARY_VIEWPORT_CELL_LIMIT,
+  cellBoundaryOpacity = DEFAULT_CELL_BOUNDARY_OPACITY,
+  transcriptLoaders = null,
+  transcriptPointLimit = TRANSCRIPT_EXACT_RENDER_LIMIT,
   onClose,
 }: SectionStackViewerProps) {
   const containerRef = useRef<HTMLElement>(null)
@@ -154,6 +199,22 @@ export function SectionStackViewer({
     initialView.depthScaleLog2,
   )
   const [showContext, setShowContext] = useState(true)
+  // What each section draws beside its cells: all off, so a stack of many
+  // large sections reads nothing more until asked.
+  const [showImages, setShowImages] = useState(false)
+  const [imageOpacity, setImageOpacity] = useState(DEFAULT_STACK_IMAGE_OPACITY)
+  const [showBoundaries, setShowBoundaries] = useState(false)
+  const [showTranscripts, setShowTranscripts] = useState(false)
+  const [reports, setReports] = useState(NO_REPORTS)
+  const handleReport = useCallback((index: number, report: StackSectionReport) => {
+    setReports((current) => {
+      if (current[index] === report) return current
+
+      const next = [...current]
+      next[index] = report
+      return next
+    })
+  }, [])
   const [viewState, setViewState] = useState<OrbitViewState | null>(() =>
     initialView.camera === null ? null : orbitViewStateOf(initialView.camera),
   )
@@ -217,7 +278,7 @@ export function SectionStackViewer({
       }),
     [annotations, classColors, genes, metadata, percentile, previews, scaleRange],
   )
-  const inputs = useMemo(
+  const baseInputs = useMemo(
     (): readonly (StackSectionInput | null)[] =>
       sections.map((section, index) => {
         const preview = previews[index] ?? null
@@ -242,9 +303,35 @@ export function SectionStackViewer({
       }),
     [colorings, depthScale, firstShown, frame, lastShown, previews, python, sections],
   )
+  // What each section draws beside its cells, as it reads it. The sections'
+  // places are the base inputs'; nothing here moves a section.
+  const details = !cellsMode && (showImages || showBoundaries || showTranscripts)
+  const inputs = useMemo(
+    (): readonly (StackSectionInput | null)[] =>
+      details
+        ? baseInputs.map((input, index) => {
+            const report = reports[index]
+            if (input === null || report === undefined) return input
+
+            return {
+              ...input,
+              image: showImages ? report.image.plane : null,
+              outlines: showBoundaries ? report.outlines.outlines : null,
+              transcripts: showTranscripts ? report.transcripts.transcripts : null,
+            }
+          })
+        : baseInputs,
+    [baseInputs, details, reports, showBoundaries, showImages, showTranscripts],
+  )
   const stackOptions = useMemo(
-    () => ({ colorScale, radiusScale: cellPointScale, showContext }),
-    [cellPointScale, colorScale, showContext],
+    () => ({
+      colorScale,
+      radiusScale: cellPointScale,
+      showContext,
+      imageOpacity,
+      outlineOpacity: cellBoundaryOpacity,
+    }),
+    [cellBoundaryOpacity, cellPointScale, colorScale, imageOpacity, showContext],
   )
   const stack = useMemo(
     () => sectionStackLayers(inputs, stackOptions),
@@ -266,6 +353,79 @@ export function SectionStackViewer({
   const shownViewState = useMemo(
     () => viewState ?? fittedVolumeViewState(extent, size ?? DEFAULT_SIZE),
     [extent, size, viewState],
+  )
+  // The part of each section in view, for the outlines and transcripts read
+  // for it. Where a section lies is its model matrix's (baseInputs).
+  const readsView = !cellsMode && (showBoundaries || showTranscripts)
+  const footprints = useMemo(
+    () =>
+      !readsView
+        ? NO_FOOTPRINTS
+        : baseInputs.map((input) =>
+            input === null
+              ? null
+              : sectionFootprint(
+                  shownViewState,
+                  size ?? DEFAULT_SIZE,
+                  input.modelMatrix,
+                  input.cells.bounds,
+                ),
+          ),
+    [baseInputs, readsView, shownViewState, size],
+  )
+  const stackShownCount = lastShown - firstShown + 1
+  const detailSections = useMemo(
+    (): readonly StackDetailSection[] =>
+      sections.map((section, index) => ({
+        name: collectionEntryLabel(section.entry),
+        shown: index >= firstShown && index <= lastShown,
+        report: reports[index],
+      })),
+    [firstShown, lastShown, reports, sections],
+  )
+  // The images' levels are planned once, for every section shown together.
+  const imagePlan = useMemo(
+    () => stackImagePlan(detailSections, !cellsMode && showImages),
+    [cellsMode, detailSections, showImages],
+  )
+  const transcriptGenes = coloring.genes
+  const transcriptBudgets = useMemo(
+    () => stackTranscriptBudgets(transcriptPointLimit),
+    [transcriptPointLimit],
+  )
+  const transcriptShare = useMemo(
+    () => stackTranscriptShare(stackShownCount, transcriptBudgets),
+    [stackShownCount, transcriptBudgets],
+  )
+  const detailNotes = useMemo(
+    () =>
+      cellsMode
+        ? []
+        : stackDetailStatus(detailSections, {
+            images: showImages,
+            boundaries: showBoundaries,
+            transcripts: showTranscripts,
+            genes: transcriptGenes,
+            boundaryLimit: boundaryCellLimit,
+            transcriptBudgets,
+            transcriptShare,
+          }),
+    [
+      boundaryCellLimit,
+      cellsMode,
+      detailSections,
+      showBoundaries,
+      showImages,
+      showTranscripts,
+      transcriptBudgets,
+      transcriptGenes,
+      transcriptShare,
+    ],
+  )
+  const boundaryShare = stackBoundaryShare(boundaryCellLimit, stackShownCount)
+  const transcriptLegend = useMemo(
+    () => (showTranscripts ? stackTranscriptLegend(detailSections) : []),
+    [detailSections, showTranscripts],
   )
   const handleHover = useCallback(
     (info: PickingInfo) => {
@@ -537,6 +697,64 @@ export function SectionStackViewer({
           formatValue={(value) => formatDepthScale(2 ** value)}
           onChange={setDepthScaleLog2}
         />
+        {cellsMode || imageLoaders === null ? null : (
+          <>
+            <Switch
+              title="Draw each section's image as a translucent plane at its depth, behind its cells, from a coarse level that fits a texture budget shared by the sections"
+              label="Images"
+              checked={showImages}
+              onChange={setShowImages}
+            />
+            {showImages ? (
+              <Slider
+                title="How opaque the section images are"
+                label="Image opacity"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={imageOpacity}
+                formatValue={(value) => `${Math.round(value * 100).toString()}%`}
+                onChange={setImageOpacity}
+              />
+            ) : null}
+          </>
+        )}
+        {cellsMode || boundaryLoaders === null ? null : (
+          <Switch
+            title="Draw the outlines of the cells in view over each section, within the Boundary limit shared by the sections shown"
+            label="Boundaries"
+            checked={showBoundaries}
+            onChange={setShowBoundaries}
+          />
+        )}
+        {cellsMode || transcriptLoaders === null ? null : (
+          <Switch
+            title="Draw the selected genes' transcripts in view over each section that has them, within a budget shared by the sections shown"
+            label="Transcripts"
+            checked={showTranscripts}
+            onChange={setShowTranscripts}
+          />
+        )}
+        {transcriptLegend.length === 0 ? null : (
+          <p
+            className="section-stack-summary section-stack-transcripts"
+            title="The genes whose transcripts are drawn, each in its own colour"
+          >
+            {transcriptLegend.slice(0, MAX_LEGEND_GENES).map((gene) => (
+              <span className="section-stack-transcript-gene" key={gene.name}>
+                <span
+                  className="section-stack-transcript-swatch"
+                  style={{ background: `rgb(${gene.color.join(',')})` }}
+                  aria-hidden="true"
+                />
+                {gene.name}
+              </span>
+            ))}
+            {transcriptLegend.length > MAX_LEGEND_GENES
+              ? ` +${(transcriptLegend.length - MAX_LEGEND_GENES).toLocaleString()}`
+              : null}
+          </p>
+        )}
         {colored ? (
           <Switch
             title={
@@ -640,6 +858,11 @@ export function SectionStackViewer({
             {status.uncolored}
           </p>
         )}
+        {detailNotes.map((note) => (
+          <p className="viewport-message" key={note} aria-live="polite">
+            {note}
+          </p>
+        ))}
         {webgl2.unavailable ? (
           <p className="viewport-message viewport-message-error" role="status">
             {noWebgl2Notice(cellsMode ? 'The cells' : 'The stack')}
@@ -655,6 +878,31 @@ export function SectionStackViewer({
         keysId={keysId}
         {...(opensSections ? { pointerHints: OPEN_HINTS } : {})}
       />
+      {cellsMode
+        ? null
+        : sections.map((section, index) => (
+            <StackSectionData
+              key={section.entry.url}
+              index={index}
+              url={section.entry.url}
+              cells={previews[index]?.cells ?? null}
+              shown={index >= firstShown && index <= lastShown}
+              images={showImages}
+              boundaries={showBoundaries}
+              transcripts={showTranscripts}
+              imageLoaders={imageLoaders}
+              mainChannels={mainChannels}
+              imageLevel={imagePlan[index]}
+              boundaryLoaders={boundaryLoaders}
+              boundaryCellLimit={boundaryShare}
+              transcriptLoaders={transcriptLoaders}
+              transcriptShare={transcriptShare}
+              genes={transcriptGenes}
+              footprint={footprints[index] ?? null}
+              zoom={shownViewState.zoom ?? 0}
+              onReport={handleReport}
+            />
+          ))}
     </section>
   )
 }

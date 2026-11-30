@@ -1,8 +1,12 @@
 import { OrbitView, type Layer, type LayerData, type PickingInfo } from '@deck.gl/core'
-import { ScatterplotLayer } from '@deck.gl/layers'
+import { BitmapLayer, ScatterplotLayer } from '@deck.gl/layers'
+import { createCellBoundaryLayers } from '../../rendering/cellBoundaryRenderer'
 import { metadataColor } from '../../rendering/cellStyling'
 import { DEFAULT_OVERVIEW_CELL_FILL_RGB } from '../../rendering/deckLayerColors'
-import type { GeneExpressionColorScale } from '../../rendering/deckLayerTypes'
+import type {
+  CellBoundaryLayerStyle,
+  GeneExpressionColorScale,
+} from '../../rendering/deckLayerTypes'
 import { formatGeneScaleValue } from '../genes/geneControlsModel'
 import {
   PREVIEW_CELL_RADIUS_MICROMETERS,
@@ -13,11 +17,17 @@ import type { StackPythonLayers } from './stackPythonLayers'
 import { hexRgb, type PreviewOverlay } from './collectionPreviewRaster'
 import {
   deckPositions,
+  linkedSectionOutlineStyle,
+  outlinedScoreIndexes,
   radiusProp,
   scoredCells,
   valueLabel,
   type LinkedScoredCells,
+  type LinkedSectionOutlines,
 } from './linkedSectionLayers'
+import { DEFAULT_STACK_IMAGE_OPACITY } from './stackImageModel'
+import type { StackImagePlane } from './stackImageTexture'
+import type { StackTranscripts } from './stackTranscriptsModel'
 
 // The layers of serial sections stacked in 3D. Each section is its cells from
 // its collection preview, drawn at (x, -y) and lifted to its depth by a model
@@ -29,6 +39,13 @@ import {
 // track; every cell without colouring) are drawn solid and hide what is
 // behind them; the others are a faint outline of the tissue that hides
 // nothing.
+//
+// A section's image is a translucent plane at its depth, drawn first and
+// writing no depth, so it never hides a cell. Its cell outlines and the
+// selected genes' transcripts are drawn over its cells, whichever section is
+// nearer: both lie in the plane of the section, where the cells' balls cross
+// it, so a depth test would cut them in half. Every layer of a section is
+// placed by that section's model matrix alone.
 
 export const SECTION_STACK_VIEW = new OrbitView({
   id: 'section-stack',
@@ -44,6 +61,12 @@ const CONTEXT_RGBA = [...DEFAULT_OVERVIEW_CELL_FILL_RGB, 36] as const
 // Context cells are blended over what is drawn, but leave the depth buffer
 // alone, so they never hide a coloured cell behind them.
 const CONTEXT_PARAMETERS = { depthWriteEnabled: false } as const
+// Outlines and transcripts are drawn over the cells, with no depth test.
+const OVERLAY_PARAMETERS = { depthCompare: 'always', depthWriteEnabled: false } as const
+// A transcript is a ball 3 µm across, at least a few pixels on screen.
+const TRANSCRIPT_RADIUS_MICROMETERS = 1.5
+const TRANSCRIPT_RADIUS_MIN_PIXELS = 1.5
+const TRANSCRIPT_RADIUS_MAX_PIXELS = 6
 
 export interface StackSectionInput {
   readonly cells: PreviewCells
@@ -56,6 +79,12 @@ export interface StackSectionInput {
   // The Python console's layers, for the open dataset's cells (plan 29):
   // they take over its colouring while they colour or hide cells.
   readonly python?: StackPythonLayers | null
+  // What the section draws beside its cells, in its own coordinates: its
+  // image as a plane behind them, the outlines read for its view over them,
+  // and the selected genes' transcripts in view.
+  readonly image?: StackImagePlane | null
+  readonly outlines?: LinkedSectionOutlines | null
+  readonly transcripts?: StackTranscripts | null
 }
 
 export interface SectionStackLayerOptions {
@@ -64,6 +93,10 @@ export interface SectionStackLayerOptions {
   readonly radiusScale: number
   // Whether to draw the cells a section is not coloured for.
   readonly showContext: boolean
+  // How opaque the section images are (the Image opacity), 0 to 1.
+  readonly imageOpacity?: number
+  // The main view's Boundary opacity, for the outlines.
+  readonly outlineOpacity?: number
 }
 
 // What a picked point of a solid layer is: its section, and the index of its
@@ -105,6 +138,9 @@ export function sectionStackLayers(
   // Solid cells first, so the faint ones blend over them where in front.
   const context: Layer[] = []
   const rings: Layer[] = []
+  // The images go under every cell, the outlines and transcripts over them.
+  const images: Layer[] = []
+  const details: Layer[] = []
 
   sections.forEach((section, index) => {
     if (section === null) return
@@ -112,6 +148,14 @@ export function sectionStackLayers(
     const { cells, overlay } = section
     const { modelMatrix } = section
     const id = (part: string) => `section-stack-${index.toString()}-${part}`
+
+    if (section.image != null) {
+      images.push(imageLayer(id('image'), section.image, modelMatrix, options))
+    }
+    details.push(...outlineLayers(id('outlines'), section, options))
+    if (section.transcripts != null && section.transcripts.count > 0) {
+      details.push(transcriptLayer(id('transcripts'), section.transcripts, modelMatrix))
+    }
     // A radius per cell travels with the points (DeckPoints.radii).
     const cellRadius = {
       ...radius,
@@ -238,7 +282,7 @@ export function sectionStackLayers(
     }
   })
 
-  return { layers: [...layers, ...rings, ...context], targets }
+  return { layers: [...images, ...layers, ...details, ...rings, ...context], targets }
 }
 
 // The section and cell or score under the pointer, from a deck.gl pick.
@@ -325,6 +369,119 @@ export function stackPickText(
   return [sectionLabel, cellId, classLabel, valueLabel(section.overlay, pick.index)]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ')
+}
+
+// A section's image as a plane in the section's coordinates, drawn first. It
+// writes no depth, so the cells of every section are drawn over it whatever
+// their depth; its alpha is the channels' (fluorescence is clear where dark).
+function imageLayer(
+  id: string,
+  plane: StackImagePlane,
+  modelMatrix: Float32Array,
+  options: SectionStackLayerOptions,
+): Layer {
+  return new BitmapLayer({
+    id,
+    image: plane.image,
+    bounds: [...plane.bounds],
+    modelMatrix,
+    opacity: options.imageOpacity ?? DEFAULT_STACK_IMAGE_OPACITY,
+    pickable: false,
+    parameters: CONTEXT_PARAMETERS,
+  }) as Layer
+}
+
+// A section's outlines as the panels draw them (no fills), each in its cell's
+// colour, in the section's plane.
+function outlineLayers(
+  id: string,
+  section: StackSectionInput,
+  options: SectionStackLayerOptions,
+): Layer[] {
+  const { outlines } = section
+  if (outlines == null || outlines.geometry.pathLayerData.length === 0) return []
+
+  return (
+    createCellBoundaryLayers({
+      geometry: outlines.geometry,
+      style: outlineStyle(outlines, section, options),
+      fillEnabled: false,
+      cellFillOpacity: 1,
+      cellBoundaryOpacity: options.outlineOpacity ?? 1,
+      pickable: false,
+    }) as Layer[]
+  ).map((layer) =>
+    layer.clone({
+      id: `${id}-${layer.id}`,
+      modelMatrix: section.modelMatrix,
+      parameters: OVERLAY_PARAMETERS,
+    }),
+  )
+}
+
+// The outlines' colours, kept per outlines and colouring, so drawing the
+// stack again hands deck.gl the same style.
+const outlineStyleCache = new WeakMap<
+  LinkedSectionOutlines,
+  {
+    readonly key: string
+    readonly overlay: PreviewOverlay | null
+    readonly style: CellBoundaryLayerStyle
+  }
+>()
+
+function outlineStyle(
+  outlines: LinkedSectionOutlines,
+  section: StackSectionInput,
+  options: SectionStackLayerOptions,
+): CellBoundaryLayerStyle {
+  // Python's colours are cell by cell; the outlines keep the main view's grey.
+  const python = section.python ?? null
+  const overlay =
+    python !== null && (python.colors !== null || python.hidden !== null)
+      ? null
+      : section.overlay
+  const key = `${options.colorScale}|${section.scaleMin}|${section.scaleMax}`
+  const cached = outlineStyleCache.get(outlines)
+  if (cached?.overlay === overlay && cached.key === key) return cached.style
+
+  const style = linkedSectionOutlineStyle(
+    outlines,
+    overlay,
+    overlay?.kind === 'scores'
+      ? outlinedScoreIndexes(outlines, overlay.scores)
+      : new Map(),
+    {
+      colorScale: options.colorScale,
+      scaleMin: section.scaleMin,
+      scaleMax: section.scaleMax,
+    },
+  )
+  outlineStyleCache.set(outlines, { key, overlay, style })
+  return style
+}
+
+// The selected genes' transcripts in view, in the colour of each gene, in the
+// section's plane.
+function transcriptLayer(
+  id: string,
+  transcripts: StackTranscripts,
+  modelMatrix: Float32Array,
+): Layer {
+  return new ScatterplotLayer({
+    id,
+    data: pointData({ positions: transcripts.positions, size: 2 }, transcripts.colors),
+    modelMatrix,
+    pickable: false,
+    radiusUnits: 'common',
+    getRadius: TRANSCRIPT_RADIUS_MICROMETERS,
+    radiusMinPixels: TRANSCRIPT_RADIUS_MIN_PIXELS,
+    radiusMaxPixels: TRANSCRIPT_RADIUS_MAX_PIXELS,
+    billboard: true,
+    stroked: false,
+    filled: true,
+    parameters: OVERLAY_PARAMETERS,
+  }) as Layer
 }
 
 function contextLayer(

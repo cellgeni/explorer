@@ -981,6 +981,14 @@ describe('App with a dataset collection', () => {
 
       const stack = await screen.findByRole('region', { name: '3D section stack' })
       expect(within(stack).getByText('2 sections, z 0 to 10 µm')).toBeInTheDocument()
+      // What each section can draw beside its cells, off until asked for
+      // (App gives the stack the panels' loaders).
+      for (const name of ['Images', 'Boundaries', 'Transcripts']) {
+        expect(within(stack).getByRole('switch', { name })).toHaveAttribute(
+          'aria-checked',
+          'false',
+        )
+      }
       // Both sections are read, the second though it was never previewed.
       await waitFor(() => {
         expect(deckView.stackLayerIds).toEqual([

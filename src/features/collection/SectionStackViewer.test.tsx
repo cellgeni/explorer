@@ -1,14 +1,23 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinkedViewChannel } from '../../components/linkedView'
+import { imagePixels, micrometers } from '../../data/coords'
+import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import type { MorphologyImage } from '../../data/morphologyImage'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
+import type { SpatialElement } from '../../datasets/spatialDataset'
 import { previewBounds, type PreviewCells } from './collectionPreviewData'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import { LinkedSections, type LinkedSectionsColoring } from './LinkedSections'
 import { LINKED } from './linkedSectionsModel'
 import { SectionStackViewer } from './SectionStackViewer'
 import { ScreenshotRunner } from '../screenshot/screenshotRunner'
+import type { PanelBoundaryLoaders } from './panelBoundaries'
+import { DEFAULT_STACK_IMAGE_OPACITY } from './stackImageModel'
+import type { PanelImage } from './panelImage'
+import type { PanelImageLoaders } from './usePanelImage'
+import type { StackTranscriptLoaders } from './useStackTranscripts'
 
 interface DeckProps {
   readonly views?: { readonly id?: string }
@@ -32,6 +41,11 @@ interface DeckProps {
 const deck = vi.hoisted(() => ({
   renders: [] as { readonly viewId: string; readonly props: DeckProps }[],
 }))
+
+const texture = vi.hoisted(() => ({ compose: vi.fn() }))
+
+// A section's image is composed on a canvas, which jsdom has none of.
+vi.mock('./stackImageTexture', () => ({ composeStackImage: texture.compose }))
 
 vi.mock('@deck.gl/react', () => ({
   DeckGL: (props: DeckProps) => {
@@ -688,5 +702,474 @@ describe('LinkedSections', () => {
     await act(async () => {})
 
     expect(document.activeElement).toBe(opener)
+  })
+})
+
+describe('SectionStackViewer images, boundaries and transcripts', () => {
+  // Three sections 10 µm apart, each of two cells, 20 µm across.
+  const sections = [0, 10, 20].map((z, index) => ({ entry: entryFor(`s${index}`), z }))
+  const near = fakeStore(
+    Object.fromEntries(
+      sections.map((section, index) => [
+        section.entry.url,
+        {
+          cells: cellsAt(
+            [
+              [index * 2, 0],
+              [index * 2 + 5, 20],
+            ],
+            [0, 0],
+          ),
+        },
+      ]),
+    ),
+  )
+  // The same, but 20 mm across, so that the fitted view is a long way out.
+  const wide = fakeStore(
+    Object.fromEntries(
+      sections.map((section, index) => [
+        section.entry.url,
+        {
+          cells: cellsAt(
+            [
+              [index, 0],
+              [20_000 + index, 20_000],
+            ],
+            [0, 0],
+          ),
+        },
+      ]),
+    ),
+  )
+  const shown = () =>
+    deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)?.props
+  const layerIds = () => (shown()?.layers ?? []).map(({ id }) => id)
+  const layerProps = (id: string) =>
+    (
+      (shown()?.layers ?? []).find((layer) => layer.id === id) as unknown as
+        { readonly props: Record<string, unknown> } | undefined
+    )?.props
+
+  // 8192 × 4096 pixels of 0.5 µm, halved twice: 33.5, 8.4 and 2.1 megapixels.
+  function pyramidImage(): PanelImage {
+    const perPixel = (level: number) => 0.5 * 2 ** level
+    const loader = {
+      url: 'https://example.test/image',
+      numLevels: 3,
+      imageWidth: imagePixels(8192),
+      imageHeight: imagePixels(4096),
+      units: { micrometersPerPixel: micrometers(0.5) },
+      tileBounds: (level: number) => ({
+        minX: micrometers(0),
+        minY: micrometers(0),
+        maxX: micrometers(Math.min(4096, 512 * perPixel(level))),
+        maxY: micrometers(Math.min(2048, 512 * perPixel(level))),
+      }),
+      tileSourceSize: (level: number) => ({
+        width: imagePixels(Math.min(512, Math.ceil(8192 / 2 ** level))),
+        height: imagePixels(Math.min(512, Math.ceil(4096 / 2 ** level))),
+      }),
+    } as unknown as ImagePyramidLoader
+    const info = {
+      id: 'Channel:0',
+      index: 0,
+      name: 'DAPI',
+      color: [0, 0, 255] as const,
+      contrast: { min: 0, max: 1000 },
+    }
+
+    return {
+      kind: 'pyramid',
+      image: {
+        url: 'https://example.test/image',
+        loader,
+        channels: [info],
+        channelLoaders: [{ info, loader }],
+      } as unknown as MorphologyImage,
+      enabledChannelIds: undefined,
+      autoContrast: false,
+    }
+  }
+
+  function imageLoaders(): PanelImageLoaders {
+    return {
+      loadPanelImage: vi.fn(() => Promise.resolve(pyramidImage())),
+      retainDataset: vi.fn(() => () => {}),
+      computeAutoChannelContrast: vi.fn(),
+    }
+  }
+
+  // A square outline of a cell.
+  const square = (id: string, x: number, y: number): SpatialElement => ({
+    id,
+    geometry: {
+      kind: 'polygon',
+      rings: [
+        [
+          { x: micrometers(x - 2), y: micrometers(y - 2) },
+          { x: micrometers(x + 2), y: micrometers(y - 2) },
+          { x: micrometers(x + 2), y: micrometers(y + 2) },
+          { x: micrometers(x - 2), y: micrometers(y + 2) },
+        ],
+      ],
+    },
+  })
+
+  function boundaryLoaders(): PanelBoundaryLoaders {
+    return {
+      hasCellBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadBoundaryElements: vi.fn((url: string) => {
+        const index = Number(/s(\d)/.exec(url)?.[1] ?? 0)
+        return Promise.resolve({
+          elements: [square('cell-0', index * 2, 0), square('cell-1', index * 2 + 5, 20)],
+        })
+      }),
+      retainDataset: vi.fn(() => () => {}),
+    }
+  }
+
+  // Section s1 is of a platform with none.
+  function transcriptLoaders(): StackTranscriptLoaders {
+    return {
+      transcriptSupport: vi.fn((url: string) =>
+        Promise.resolve(
+          url.includes('s1')
+            ? {
+                available: false as const,
+                reason: 'SpatialData datasets have no transcripts to read',
+              }
+            : { available: true as const },
+        ),
+      ),
+      loadTranscripts: vi.fn(() =>
+        Promise.resolve({
+          points: [
+            {
+              id: 't0',
+              cellId: null,
+              featureName: 'Aqp4',
+              fovName: null,
+              position: { x: micrometers(1), y: micrometers(2) },
+              qv: 30,
+            },
+          ],
+          hitPointLimit: false,
+        }),
+      ),
+      retainDataset: vi.fn(() => () => {}),
+    }
+  }
+
+  function Stack(props: Partial<Parameters<typeof SectionStackViewer>[0]>) {
+    return (
+      <SectionStackViewer
+        sections={sections}
+        store={near}
+        coloring={COLORING}
+        cellPointScale={1}
+        hoverTooltips
+        onClose={vi.fn()}
+        {...props}
+      />
+    )
+  }
+
+  beforeEach(() => {
+    texture.compose.mockReset()
+    texture.compose.mockImplementation(
+      (_source: unknown, _extent: unknown, level: unknown) =>
+        Promise.resolve({
+          image: {},
+          bounds: [0, -2048, 4096, 0],
+          level,
+        }),
+    )
+  })
+
+  it('offers each only with the loaders to read it', () => {
+    const { rerender } = render(<Stack />)
+
+    for (const name of ['Images', 'Boundaries', 'Transcripts']) {
+      expect(screen.queryByRole('switch', { name })).toBeNull()
+    }
+
+    rerender(
+      <Stack
+        imageLoaders={imageLoaders()}
+        boundaryLoaders={boundaryLoaders()}
+        transcriptLoaders={transcriptLoaders()}
+      />,
+    )
+
+    // Each off, so a stack of large sections reads nothing more until asked.
+    for (const name of ['Images', 'Boundaries', 'Transcripts']) {
+      expect(screen.getByRole('switch', { name })).toHaveAttribute(
+        'aria-checked',
+        'false',
+      )
+    }
+    expect(screen.queryByRole('slider', { name: 'Image opacity' })).toBeNull()
+  })
+
+  it('offers none of them for the cells of one dataset in 3D', () => {
+    render(
+      <Stack
+        mode="cells"
+        sections={[sections[0]!]}
+        imageLoaders={imageLoaders()}
+        boundaryLoaders={boundaryLoaders()}
+        transcriptLoaders={transcriptLoaders()}
+      />,
+    )
+
+    for (const name of ['Images', 'Boundaries', 'Transcripts']) {
+      expect(screen.queryByRole('switch', { name })).toBeNull()
+    }
+  })
+
+  it('draws each section’s image as a plane in its place, from a level the sections share', async () => {
+    const loaders = imageLoaders()
+    deck.renders.length = 0
+    render(<Stack imageLoaders={loaders} />)
+
+    expect(layerIds()).toEqual([
+      'section-stack-0-cells',
+      'section-stack-1-cells',
+      'section-stack-2-cells',
+    ])
+    expect(loaders.loadPanelImage).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Images' }))
+    await waitFor(() => {
+      expect(layerIds().filter((id) => id.endsWith('-image'))).toHaveLength(3)
+    })
+
+    // The planes under the cells, each by its section's matrix.
+    expect(layerIds().slice(0, 3)).toEqual([
+      'section-stack-0-image',
+      'section-stack-1-image',
+      'section-stack-2-image',
+    ])
+    for (const index of [0, 1, 2]) {
+      expect(layerProps(`section-stack-${index.toString()}-image`)?.modelMatrix).toBe(
+        layerProps(`section-stack-${index.toString()}-cells`)?.modelMatrix,
+      )
+    }
+    // Three images of 33.5, 8.4 and 2.1 megapixels share 16: 5.3 each, so
+    // 2048 × 1024 (the coarsest) for each.
+    expect(texture.compose).toHaveBeenCalledTimes(3)
+    for (const [, , level] of texture.compose.mock.calls as [
+      unknown,
+      unknown,
+      { level: number },
+    ][]) {
+      expect(level.level).toBe(2)
+    }
+    expect(
+      screen.getByText('Images drawn at up to 2,048 × 1,024 pixels each'),
+    ).toBeInTheDocument()
+  })
+
+  it('draws the planes at the Image opacity, and takes them away when turned off', async () => {
+    deck.renders.length = 0
+    render(<Stack imageLoaders={imageLoaders()} />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Images' }))
+    await waitFor(() => {
+      expect(layerIds()).toContain('section-stack-0-image')
+    })
+
+    const opacity = screen.getByRole('slider', { name: 'Image opacity' })
+    // Translucent at first, so the planes behind show through.
+    expect(layerProps('section-stack-0-image')?.opacity).toBe(DEFAULT_STACK_IMAGE_OPACITY)
+    expect(opacity).toHaveAttribute('aria-valuetext', '60%')
+    fireEvent.change(opacity, { target: { value: '0.25' } })
+    expect(screen.getByText('25%')).toBeInTheDocument()
+    expect(layerProps('section-stack-1-image')?.opacity).toBe(0.25)
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Images' }))
+    expect(layerIds().some((id) => id.endsWith('-image'))).toBe(false)
+    expect(screen.queryByRole('slider', { name: 'Image opacity' })).toBeNull()
+  })
+
+  it('says which sections have no image', async () => {
+    const loaders = imageLoaders()
+    vi.mocked(loaders.loadPanelImage).mockImplementation((url: string) =>
+      Promise.resolve(url.includes('s1') ? null : pyramidImage()),
+    )
+    render(<Stack imageLoaders={loaders} />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Images' }))
+
+    expect(await screen.findByText('No image to show: s1')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(layerIds().filter((id) => id.endsWith('-image'))).toHaveLength(2)
+    })
+  })
+
+  it('reads the images of the sections shown only', async () => {
+    const loaders = imageLoaders()
+    render(<Stack imageLoaders={loaders} />)
+    fireEvent.change(screen.getByRole('slider', { name: 'First section' }), {
+      target: { value: '2' },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Images' }))
+
+    await waitFor(() => {
+      expect(layerIds().filter((id) => id.endsWith('-image'))).toHaveLength(2)
+    })
+
+    const urls = vi.mocked(loaders.loadPanelImage).mock.calls.map(([url]) => url)
+    expect(urls.sort()).toEqual([sections[1]!.entry.url, sections[2]!.entry.url])
+  })
+
+  it('outlines the cells in view, within the Boundary limit its sections share', async () => {
+    const loaders = boundaryLoaders()
+    render(<Stack boundaryLoaders={loaders} boundaryCellLimit={30} />)
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Boundaries' }))
+    await waitFor(() => {
+      expect(layerIds().filter((id) => id.includes('-outlines-'))).toHaveLength(3)
+    })
+
+    // Over each section's cells, in its place.
+    expect(layerProps('section-stack-1-outlines-cell-boundary-paths')?.modelMatrix).toBe(
+      layerProps('section-stack-1-cells')?.modelMatrix,
+    )
+    // 30 cells over the 3 sections shown: 10 each.
+    expect(loaders.loadBoundaryElements).toHaveBeenCalledTimes(3)
+    for (const [, box, options] of vi.mocked(loaders.loadBoundaryElements).mock.calls) {
+      expect(options?.cellLimit).toBe(10)
+      expect(box.maxX).toBeGreaterThan(box.minX)
+    }
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Boundaries' }))
+    expect(layerIds().some((id) => id.includes('-outlines-'))).toBe(false)
+  })
+
+  it('shares the Boundary limit among the sections still shown', async () => {
+    const loaders = boundaryLoaders()
+    render(<Stack boundaryLoaders={loaders} boundaryCellLimit={30} />)
+    fireEvent.change(screen.getByRole('slider', { name: 'First section' }), {
+      target: { value: '2' },
+    })
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Boundaries' }))
+    await waitFor(() => {
+      expect(loaders.loadBoundaryElements).toHaveBeenCalledTimes(2)
+    })
+
+    // 30 over 2 sections: 15 each.
+    for (const [, , options] of vi.mocked(loaders.loadBoundaryElements).mock.calls) {
+      expect(options?.cellLimit).toBe(15)
+    }
+  })
+
+  it('says to zoom in where too many cells are in view for its share', async () => {
+    const loaders = boundaryLoaders()
+    render(<Stack store={wide} boundaryLoaders={loaders} boundaryCellLimit={3} />)
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Boundaries' }))
+
+    // Two cells in view of each section, over a limit of 1 each, at a zoom
+    // far out enough for the limit to count.
+    expect(
+      await screen.findByText(
+        /^Cell outlines are not drawn for s0, s1, s2: too many cells/,
+      ),
+    ).toHaveTextContent(
+      'the Boundary limit of 3 cells is shared by the 3 sections shown, 1 each',
+    )
+    expect(loaders.loadBoundaryElements).not.toHaveBeenCalled()
+  })
+
+  it('draws the selected genes’ transcripts over the sections that have them, and says which have none', async () => {
+    const loaders = transcriptLoaders()
+    render(
+      <Stack
+        transcriptLoaders={loaders}
+        transcriptPointLimit={90}
+        coloring={{ ...COLORING, genes: ['Aqp4'] }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Transcripts' }))
+    await waitFor(() => {
+      expect(layerIds().filter((id) => id.endsWith('-transcripts'))).toHaveLength(2)
+    })
+
+    expect(layerIds()).toContain('section-stack-0-transcripts')
+    expect(layerIds()).not.toContain('section-stack-1-transcripts')
+    // The gene drawn, in its colour.
+    expect(screen.getByTitle(/^The genes whose transcripts are drawn/)).toHaveTextContent(
+      'Aqp4',
+    )
+    expect(layerProps('section-stack-2-transcripts')?.modelMatrix).toBe(
+      layerProps('section-stack-2-cells')?.modelMatrix,
+    )
+    expect(
+      screen.getByText(
+        'No transcripts to show for s1: SpatialData datasets have no transcripts to read',
+      ),
+    ).toBeInTheDocument()
+    // The genes selected, and each section's share of 90 points.
+    expect(loaders.loadTranscripts).toHaveBeenCalledTimes(2)
+    for (const [, , options] of vi.mocked(loaders.loadTranscripts).mock.calls) {
+      expect(options.featureNames).toEqual(['Aqp4'])
+      expect(options.pointLimit).toBe(30)
+    }
+  })
+
+  it('asks for genes before it reads transcripts', async () => {
+    const loaders = transcriptLoaders()
+    render(<Stack transcriptLoaders={loaders} />)
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Transcripts' }))
+
+    expect(
+      await screen.findByText('Select genes to show their transcripts'),
+    ).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(loaders.loadTranscripts).not.toHaveBeenCalled()
+  })
+
+  it('draws what a screenshot of the stack draws, with the planes and outlines', async () => {
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        width: 400,
+        height: 300,
+        right: 400,
+        bottom: 300,
+        toJSON: () => ({}),
+      } as DOMRect)
+    const runner = new ScreenshotRunner()
+
+    try {
+      render(
+        <Stack
+          screenshot={runner}
+          imageLoaders={imageLoaders()}
+          boundaryLoaders={boundaryLoaders()}
+        />,
+      )
+      fireEvent.click(screen.getByRole('switch', { name: 'Images' }))
+      fireEvent.click(screen.getByRole('switch', { name: 'Boundaries' }))
+      await waitFor(() => {
+        expect(layerIds().some((id) => id.includes('-outlines-'))).toBe(true)
+        expect(layerIds().some((id) => id.endsWith('-image'))).toBe(true)
+      })
+
+      const snapshot = runner.preview()?.views[0]?.snapshot
+      const view = snapshot !== undefined && 'orbit' in snapshot ? snapshot : null
+      const ids = (view?.layers() ?? []).map((layer) => (layer as { id: string }).id)
+
+      expect(ids).toContain('section-stack-0-image')
+      expect(ids).toContain('section-stack-0-outlines-cell-boundary-paths')
+    } finally {
+      rect.mockRestore()
+    }
   })
 })
