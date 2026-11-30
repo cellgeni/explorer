@@ -20,6 +20,7 @@ import {
   ATERA_OPTIONAL_FILES,
   type AteraFileRole,
 } from './ateraFormat'
+import { COSMX_FILE_SUFFIXES, type CosmxFileRole } from './cosmxFiles'
 import {
   MERSCOPE_FILE_DEFAULTS,
   MERSCOPE_OPTIONAL_FILES,
@@ -44,6 +45,7 @@ export const DATASET_MANIFEST_PLATFORMS = [
   'visium',
   'visium-hd',
   'merscope',
+  'cosmx',
   'h5ad',
   'spatialdata',
   'image',
@@ -111,11 +113,18 @@ export const MERSCOPE_MANIFEST_ABSENT_FILES = [
   ...MERSCOPE_OPTIONAL_FILES,
 ] as const
 
+// CosMx flat files carry the run's name, so the count matrix and metadata
+// have no standard name: a manifest names them, and the others are looked for
+// beside the count matrix under the same prefix.
+export const COSMX_MANIFEST_REQUIRED_FILES = ['exprMat', 'metadata'] as const
+export const COSMX_MANIFEST_ABSENT_FILES = ['polygons', 'fovPositions'] as const
+
 export type DatasetManifestAbsentFile =
   | (typeof XENIUM_MANIFEST_ABSENT_FILES)[number]
   | (typeof ATERA_MANIFEST_ABSENT_FILES)[number]
   | (typeof VISIUM_MANIFEST_ABSENT_FILES)[number]
   | (typeof MERSCOPE_MANIFEST_ABSENT_FILES)[number]
+  | (typeof COSMX_MANIFEST_ABSENT_FILES)[number]
 
 export const VISIUM_HD_MANIFEST_FILE_DEFAULTS = {
   featureSlice: 'feature_slice.h5',
@@ -315,6 +324,18 @@ export interface MerscopeDatasetManifest extends DatasetManifestBase {
   readonly absent?: readonly (typeof MERSCOPE_MANIFEST_ABSENT_FILES)[number][]
 }
 
+// NanoString / Bruker CosMx flat files of one run. `micronsPerPixel` scales
+// the global pixel coordinates when the FOV positions do not record it (the
+// legacy export), and overrides them when they do.
+export interface CosmxDatasetManifest extends DatasetManifestBase {
+  readonly platform: 'cosmx'
+  readonly files: Readonly<Partial<Record<CosmxFileRole, DatasetManifestFile>>>
+  readonly absent?: readonly (typeof COSMX_MANIFEST_ABSENT_FILES)[number][]
+  readonly options: {
+    readonly micronsPerPixel?: number
+  }
+}
+
 // How an AnnData table's cell coordinates relate to its image: micrometres,
 // as the viewer reads AnnData coordinates, or the image's full-resolution
 // pixels, as WebAtlas writes `obsm/X_spatial`.
@@ -408,6 +429,7 @@ export type DatasetManifest =
   | VisiumDatasetManifest
   | VisiumHdDatasetManifest
   | MerscopeDatasetManifest
+  | CosmxDatasetManifest
   | H5adDatasetManifest
   | SpatialDataDatasetManifest
   | ImageDatasetManifest
@@ -628,6 +650,37 @@ export function parseDatasetManifest(
       platform,
       files: entries,
       ...(absent === undefined ? {} : { absent }),
+    }
+  }
+
+  if (platform === 'cosmx') {
+    checkKeys(files, Object.keys(COSMX_FILE_SUFFIXES), 'files.', fail)
+
+    for (const key of COSMX_MANIFEST_REQUIRED_FILES) {
+      requiredFile(key)
+    }
+
+    const { entries, absent } = filesAndAbsent(COSMX_MANIFEST_ABSENT_FILES)
+    const parsedOptions: { micronsPerPixel?: number } = {}
+
+    if (options !== undefined) {
+      checkKeys(options, ['micronsPerPixel'], 'options.', fail)
+
+      if (options.micronsPerPixel !== undefined) {
+        if (!isPositiveNumber(options.micronsPerPixel)) {
+          fail('"options.micronsPerPixel" must be a positive number.')
+        }
+
+        parsedOptions.micronsPerPixel = options.micronsPerPixel as number
+      }
+    }
+
+    return {
+      ...base,
+      platform,
+      files: entries,
+      ...(absent === undefined ? {} : { absent }),
+      options: parsedOptions,
     }
   }
 

@@ -9,6 +9,7 @@ import {
 } from './axe'
 import { expectLogEntry, openControls, panelMenuButton } from './controls'
 import { failExamplesIndex, routeLocalExamplesIndex } from './examples'
+import { LEGACY_RUN, cosmxRunFiles } from '../../src/test/cosmxFixtures'
 
 const XENIUM_DEMO_URL =
   'https://mp33.cog.sanger.ac.uk/public/xenium/output-XETG00155__0033412__Sob23-BRA-0-FFPE-2-s30__20240829__110328'
@@ -2762,6 +2763,69 @@ test('loads a MERSCOPE region folder with its cell outlines and genes @smoke @cr
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
   await expect(genesPanel.getByRole('button', { name: 'Blank-0' })).toHaveCount(0)
+})
+
+// A legacy CosMx run's flat files under their run prefix
+// (src/test/cosmxFixtures.ts), opened by the count matrix's address: the
+// other files are found beside it. Other paths answer 404.
+test('loads a CosMx run from its count matrix with outlines and genes @smoke', async ({
+  page,
+}) => {
+  const folder = '/cosmx-smoke'
+  const files = cosmxRunFiles('Run1', LEGACY_RUN)
+
+  await page.route(`**${folder}/**`, async (route) => {
+    const name = new URL(route.request().url()).pathname.slice(folder.length + 1)
+    const text = files[name]
+
+    if (text === undefined) {
+      await route.fulfill({ status: 404 })
+      return
+    }
+
+    const headers = {
+      'Access-Control-Allow-Origin': '*',
+      'Content-Length': String(Buffer.byteLength(text)),
+      'Content-Type': 'text/csv',
+    }
+    await route.fulfill(
+      route.request().method() === 'HEAD'
+        ? { status: 200, headers }
+        : { status: 200, headers, body: text },
+    )
+  })
+  await page.goto('/')
+
+  const datasetUrl = new URL(`${folder}/Run1_exprMat_file.csv`, page.url()).toString()
+  await openControls(page, 'open-dataset')
+  await page.getByLabel('Dataset or image URL').fill(datasetUrl)
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+
+  await expectLogEntry(page, /CosMx ready: 3 cells, 2 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expectLogEntry(page, /2 control columns summed per cell; pixel size unknown/)
+  await expect(
+    page.getByRole('status').filter({ hasText: 'CosMx · 3 cells' }),
+  ).toBeVisible()
+  // The legacy files record no pixel size.
+  await expectLogEntry(page, /These CosMx files do not record a pixel size/)
+
+  const cellsPanel = await openControls(page, 'cell-appearance')
+  await expect(cellsPanel.getByLabel('Cell boundaries', { exact: true })).toBeChecked()
+  await expectLogEntry(page, /CosMx cell boundaries ready: 3 cells/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByLabel('Gene selection').fill('GENE_B')
+  await genesPanel.getByRole('button', { name: 'GENE_B', exact: true }).click()
+  await expect(genesPanel.locator('.analysis-status')).toContainText(
+    /Expression all cells: 2 positive cells across 3 slide cells/,
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  await expect(genesPanel.getByRole('button', { name: 'NegPrb3' })).toHaveCount(0)
 })
 
 // A little-endian, uncompressed, single-strip grayscale TIFF of `bits`-bit

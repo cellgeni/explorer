@@ -20,6 +20,7 @@ import { responseValidator } from '../data/persistentByteRangeCache'
 import { readZipDirectory, ZIP_METHOD_STORED } from '../data/zipArchive'
 import { registerZipFolder, zipFolderFor, zipFolderRoot } from '../data/zipFolder'
 import {
+  CosmxRunChoiceError,
   DatasetAddressCredentialsError,
   DatasetAddressError,
   DatasetDetectionError,
@@ -51,8 +52,10 @@ import {
   manifestZchunkStoreUrl,
   parseDatasetManifest,
   resolveManifestPath,
+  type CosmxDatasetManifest,
   type DatasetImageAttachment,
   type DatasetManifest,
+  type DatasetManifestFile,
   type H5adDatasetManifest,
   type MerscopeDatasetManifest,
   type VisiumDatasetManifest,
@@ -71,6 +74,7 @@ import {
   type VisiumAnalysisFileKey,
 } from './visiumFormat'
 import { MERSCOPE_FILE_DEFAULTS } from './merscopeFormat'
+import { cosmxFileFromName, cosmxFileName, type CosmxFileRole } from './cosmxFiles'
 import { isSpatialDataRootMetadata } from './spatialDataCatalog'
 import { ATERA_EXPERIMENT_FILE, ATERA_FILE_DEFAULTS } from './ateraFormat'
 import { visiumHdRequiredBinPaths } from './visiumHdStrategy'
@@ -154,6 +158,13 @@ export type SpatialDatasetDetection =
       readonly checked: readonly DatasetProbeResult[]
     }
   | {
+      readonly platform: 'cosmx'
+      readonly baseUrl: string
+      readonly files: CosmxDetectedFiles
+      readonly manifest?: DatasetManifest
+      readonly checked: readonly DatasetProbeResult[]
+    }
+  | {
       readonly platform: 'visium-hd'
       readonly baseUrl: string
       readonly bins: readonly VisiumHdBinDescriptor[]
@@ -198,6 +209,17 @@ export interface MerscopeDetectedFiles {
   readonly cellBoundariesByteLength?: number
   // The MERSCOPE Vizualizer zip, which holds the image pyramids.
   readonly vzg?: string
+}
+
+// One CosMx run's flat files, as paths relative to the dataset (or manifest)
+// root or absolute URLs.
+export interface CosmxDetectedFiles {
+  readonly exprMat: string
+  readonly metadata: string
+  readonly polygons?: string
+  // From the polygons probe's Content-Length, when the host sent one.
+  readonly polygonsByteLength?: number
+  readonly fovPositions?: string
 }
 
 export interface DatasetProbeResult {
@@ -508,6 +530,12 @@ async function detectSpatialDatasetLayout(
     return detectZarrZip(normalizedBaseUrl, options, checked)
   }
 
+  const cosmxFile = cosmxFileFromName(urlFileName(normalizedBaseUrl))
+
+  if (cosmxFile !== null) {
+    return detectCosmxRunFromFile(normalizedBaseUrl, cosmxFile, options, checked)
+  }
+
   if (isZarrImageOnlyUrl(normalizedBaseUrl)) {
     const zarrRootUrl = omeZarrImageRootUrl(normalizedBaseUrl)
     const probes = await Promise.all(
@@ -615,6 +643,14 @@ async function detectSpatialDatasetLayout(
   // the later stages either, each of which would wait out its own timeout.
   if (checked.every(isTimedOutProbe)) {
     return { platform: 'unknown', baseUrl: normalizedBaseUrl, checked }
+  }
+
+  // CosMx flat files carry the run's name, so a folder is known as a run only
+  // by its index page; this makes no request without one.
+  const listedCosmx = listedCosmxRun(normalizedBaseUrl)
+
+  if (listedCosmx !== null) {
+    return detectCosmxRun(normalizedBaseUrl, listedCosmx, options, checked)
   }
 
   const zarrMetadataProbes = await probeZarrMetadata(normalizedBaseUrl, options)
@@ -822,6 +858,18 @@ async function detectWithReader(
 
   if (reader === 'h5ad' || reader === 'spatialdata' || reader === 'image') {
     return detectFileWithReader(url, reader, options, checked)
+  }
+
+  if (reader === 'cosmx') {
+    const file = cosmxFileFromName(urlFileName(url))
+
+    if (file !== null) {
+      return detectCosmxRunFromFile(url, file, options, checked)
+    }
+
+    await registerFolderListing(url, options)
+    const listed = listedCosmxRun(url)
+    return listed === null ? unknown : detectCosmxRun(url, listed, options, checked)
   }
 
   await registerFolderListing(url, options)
@@ -1399,6 +1447,10 @@ async function detectFromManifest(
     return detectMerscopeFromManifest(baseUrl, manifest, options, checked)
   }
 
+  if (manifest.platform === 'cosmx') {
+    return detectCosmxFromManifest(baseUrl, manifest, options, checked)
+  }
+
   return detectVisiumHdFromManifest(baseUrl, manifest, options, checked)
 }
 
@@ -1872,6 +1924,248 @@ function merscopeBoundaryFile(
     : {}
 }
 
+// A CosMx run opened by one of its flat files: the others are found beside it
+// under the same prefix, through the folder's index page when it has one.
+async function detectCosmxRunFromFile(
+  fileUrl: string,
+  file: { readonly prefix: string; readonly gzip: boolean },
+  options: DetectSpatialDatasetOptions,
+  checked: DatasetProbeResult[],
+): Promise<SpatialDatasetDetection> {
+  await registerFolderListing(new URL('./', fileUrl).toString(), options)
+
+  return detectCosmxRun(
+    fileUrl,
+    {
+      ...file,
+      // Siblings keep the file's query, which a host may grant access by.
+      fileUrl: (name) => siblingFileUrl(fileUrl, name),
+    },
+    options,
+    checked,
+  )
+}
+
+interface CosmxRunLocation {
+  readonly prefix: string
+  readonly gzip: boolean
+  // A flat file's path or URL by name.
+  readonly fileUrl: (name: string) => string
+}
+
+// The one run a folder's index page lists; null without a listing or a
+// listed count matrix. Several runs are refused with their names.
+function listedCosmxRun(folderUrl: string): CosmxRunLocation | null {
+  const runs = new Map<string, boolean>()
+
+  for (const name of folderListingFor(folderUrl)?.names ?? []) {
+    const file = cosmxFileFromName(name)
+
+    if (file?.role === 'exprMat' && !runs.has(file.prefix)) {
+      runs.set(file.prefix, file.gzip)
+    }
+  }
+
+  if (runs.size > 1) {
+    const prefixes = Array.from(runs.keys()).sort()
+    const first = prefixes[0] ?? ''
+    throw new CosmxRunChoiceError(
+      folderUrl,
+      prefixes,
+      joinUrl(folderUrl, cosmxFileName(first, 'exprMat', runs.get(first) ?? false)),
+    )
+  }
+
+  const [entry] = runs
+
+  return entry === undefined
+    ? null
+    : { prefix: entry[0], gzip: entry[1], fileUrl: (name) => name }
+}
+
+// The count matrix and metadata must answer; the polygons and FOV positions
+// are used when they do. Each is looked for as the run's other files are
+// written (gzipped or not), then the other way.
+async function detectCosmxRun(
+  baseUrl: string,
+  run: CosmxRunLocation,
+  options: DetectSpatialDatasetOptions,
+  checked: DatasetProbeResult[],
+): Promise<SpatialDatasetDetection> {
+  const probe = async (role: CosmxFileRole): Promise<DatasetProbeResult> => {
+    let result: DatasetProbeResult | undefined
+
+    for (const gzip of [run.gzip, !run.gzip]) {
+      const name = cosmxFileName(run.prefix, role, gzip)
+      const url = datasetFileUrl(baseUrl, run.fileUrl(name))
+      result = listedAsFolderOnly(url, name)
+        ? { path: run.fileUrl(name), url, ok: false, error: 'Listed as a folder' }
+        : await probeDirectDatasetUrl(url, run.fileUrl(name), options, {
+            byteLength: role === 'polygons',
+          })
+      checked.push(result)
+
+      if (result.ok) {
+        break
+      }
+    }
+
+    return result as DatasetProbeResult
+  }
+  const [exprMat, metadata, polygons, fovPositions] = await Promise.all([
+    probe('exprMat'),
+    probe('metadata'),
+    probe('polygons'),
+    probe('fovPositions'),
+  ])
+
+  if (!exprMat.ok || !metadata.ok) {
+    return { platform: 'unknown', baseUrl, checked }
+  }
+
+  return {
+    platform: 'cosmx',
+    baseUrl,
+    files: {
+      exprMat: exprMat.path,
+      metadata: metadata.path,
+      ...cosmxPolygonsFile(polygons),
+      ...(fovPositions.ok ? { fovPositions: fovPositions.path } : {}),
+    },
+    checked,
+  }
+}
+
+// Named files must exist. The polygons and FOV positions, unless named or
+// declared absent, are looked for beside the count matrix under its prefix.
+async function detectCosmxFromManifest(
+  baseUrl: string,
+  manifest: CosmxDatasetManifest,
+  options: DetectSpatialDatasetOptions,
+  checked: DatasetProbeResult[],
+): Promise<SpatialDatasetDetection> {
+  const { files } = manifest
+  const absent = manifest.absent ?? []
+  const named = async (role: CosmxFileRole, file: DatasetManifestFile) => {
+    const result = await probeDirectDatasetUrl(file.url, file.path, options, {
+      byteLength: role === 'polygons',
+    })
+    checked.push(result)
+
+    if (!result.ok) {
+      throw new DatasetManifestError(
+        manifest.url,
+        `"files.${role}" (${result.url}) is not readable (${probeFailure(result)}).`,
+      )
+    }
+
+    return result
+  }
+  const exprMatFile = files.exprMat
+  const metadataFile = files.metadata
+
+  if (exprMatFile === undefined || metadataFile === undefined) {
+    throw new DatasetManifestError(
+      manifest.url,
+      '"files.exprMat" and "files.metadata" are required for platform "cosmx".',
+    )
+  }
+
+  const run = cosmxFileFromName(urlFileName(exprMatFile.url))
+  const optional = async (
+    role: 'polygons' | 'fovPositions',
+  ): Promise<DatasetProbeResult | undefined> => {
+    const file = files[role]
+
+    if (file !== undefined) {
+      return named(role, file)
+    }
+
+    if (absent.includes(role) || run === null) {
+      return undefined
+    }
+
+    for (const gzip of [run.gzip, !run.gzip]) {
+      const name = cosmxFileName(run.prefix, role, gzip)
+      const path = siblingFilePath(exprMatFile.path, name)
+      const url = resolveManifestPath(manifest.rootUrl, path)
+
+      if (listedAsFolderOnly(url, name)) {
+        continue
+      }
+
+      const result = await probeDirectDatasetUrl(url, path, options, {
+        byteLength: role === 'polygons',
+      })
+      checked.push(result)
+
+      if (result.ok) {
+        return result
+      }
+    }
+
+    return undefined
+  }
+  const [exprMat, metadata, polygons, fovPositions] = await Promise.all([
+    named('exprMat', exprMatFile),
+    named('metadata', metadataFile),
+    optional('polygons'),
+    optional('fovPositions'),
+  ])
+
+  return {
+    platform: 'cosmx',
+    baseUrl,
+    files: {
+      exprMat: exprMat.path,
+      metadata: metadata.path,
+      ...(polygons === undefined ? {} : cosmxPolygonsFile(polygons)),
+      ...(fovPositions?.ok === true ? { fovPositions: fovPositions.path } : {}),
+    },
+    manifest,
+    checked,
+  }
+}
+
+// Whether the index page of the file's folder lists `name` as a subfolder
+// only: S-BSST1483 serves one run's polygons file as an empty folder, whose
+// address redirects to an index page.
+function listedAsFolderOnly(url: string, name: string): boolean {
+  const names = folderListingFor(new URL('./', url).toString())?.names
+  return names !== undefined && names.has(`${name}/`) && !names.has(name)
+}
+
+function cosmxPolygonsFile(
+  probe: DatasetProbeResult,
+): Pick<CosmxDetectedFiles, 'polygons' | 'polygonsByteLength'> {
+  return probe.ok
+    ? {
+        polygons: probe.path,
+        ...(probe.byteLength === undefined
+          ? {}
+          : { polygonsByteLength: probe.byteLength }),
+      }
+    : {}
+}
+
+// The file `name` in the folder of the file at `url`, with its query. A
+// Zenodo file is the segment before `/content`.
+function siblingFileUrl(url: string, name: string): string {
+  const sibling = new URL(url)
+  const encoded = encodeURIComponent(name)
+  sibling.pathname = /\/content\/?$/.test(sibling.pathname)
+    ? sibling.pathname.replace(/[^/]+\/content\/?$/, `${encoded}/content`)
+    : sibling.pathname.replace(/[^/]*$/, encoded)
+  return sibling.toString()
+}
+
+// A manifest path's sibling, as written: relative paths stay relative.
+function siblingFilePath(path: string, name: string): string {
+  return /^[a-z][a-z\d+.-]*:/i.test(path)
+    ? siblingFileUrl(path, name)
+    : path.replace(/[^/]*$/, name)
+}
+
 // Bin and segmented-output paths stay relative to the manifest root (or
 // absolute), so labels match the manifest; readers resolve them through
 // datasetFileUrl.
@@ -2313,6 +2607,36 @@ export async function createSpatialDataset(
       ...(files.cellBoundariesByteLength === undefined
         ? {}
         : { cellBoundariesByteLength: files.cellBoundariesByteLength }),
+      ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
+      ...(options.onH5adLoadProgress === undefined
+        ? {}
+        : { onProgress: options.onH5adLoadProgress }),
+    })
+  }
+
+  if (detection.platform === 'cosmx') {
+    const { CosmxDataset } = await import('./cosmxDataset')
+    const { files } = detection
+    const fileUrl = (path: string) => datasetFileUrl(detection.baseUrl, path)
+    const micronsPerPixel =
+      detection.manifest?.platform === 'cosmx'
+        ? detection.manifest.options.micronsPerPixel
+        : undefined
+
+    return new CosmxDataset({
+      baseUrl: detection.baseUrl,
+      files: {
+        exprMat: fileUrl(files.exprMat),
+        metadata: fileUrl(files.metadata),
+        ...(files.polygons === undefined ? {} : { polygons: fileUrl(files.polygons) }),
+        ...(files.fovPositions === undefined
+          ? {}
+          : { fovPositions: fileUrl(files.fovPositions) }),
+      },
+      ...(files.polygonsByteLength === undefined
+        ? {}
+        : { polygonsByteLength: files.polygonsByteLength }),
+      ...(micronsPerPixel === undefined ? {} : { micronsPerPixel }),
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.onH5adLoadProgress === undefined
         ? {}

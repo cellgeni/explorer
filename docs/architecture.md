@@ -108,24 +108,26 @@ useViewerLayerData → ViewerCore (deck.gl) + MorphologyCanvas (2D canvas)
 `detectSpatialDataset` tries platforms in this order and returns the first
 match:
 
-| Order | Test                                                                                                                                     | Platform                                                           |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 0     | URL path ends in `.json` (not `zarr.json`): read it as a [dataset manifest](./dataset-manifest.md); errors stop here                     | The manifest's `platform`                                          |
-| 1     | URL ends in `.h5ad`, and `HEAD` succeeds                                                                                                 | `h5ad`                                                             |
-| 1b    | URL path ends in `.icechunk`: open the repository and read its root group; errors stop here                                              | `h5ad` (AnnData), `spatialdata`, or `image`                        |
-| 1c    | URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a zipped Atera run (`experiment.spatial`); anything else is an error  | `spatialdata`, `h5ad` (AnnData), `image`, or `atera`               |
-| 2     | URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or names a group inside a `.zarr` store; root metadata `HEAD` succeeds  | `spatialdata` or `h5ad` (AnnData) by root attributes, else `image` |
-| 3     | URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`, `.ndpi`, and `HEAD` succeeds                                            | `image`                                                            |
-| 4a    | `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)                                                                   | The manifest's `platform`                                          |
-| 4b    | `HEAD <url>/experiment.xenium` succeeds                                                                                                  | `xenium`                                                           |
-| 4c    | `HEAD <url>/experiment.spatial` succeeds                                                                                                 | `atera`                                                            |
-| 5     | `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds                                                                                       | `spatialdata`, `h5ad`, or `image`, as in 2                         |
-| 6     | `spatial/tissue_positions.csv` (or `…_list.csv`), `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`                      | `visium`                                                           |
-| 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                          | `merscope`                                                         |
-| 7     | At least one complete `binned_outputs/square_*um` tier                                                                                   | `visium-hd`                                                        |
-| 8     | `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before 0.8, which wrote no root metadata), unless a listing lacks `obs/` | `h5ad` (AnnData)                                                   |
-| 9     | Nothing above matched, no trailing slash, no folder listing: the file's first bytes are a TIFF header (see below)                        | `image` (`ndpi` kind if the first IFD has the NDPI format tag)     |
-| —     | Nothing matched                                                                                                                          | `unknown` → "Unsupported spatial dataset layout."                  |
+| Order | Test                                                                                                                                                             | Platform                                                           |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 0     | URL path ends in `.json` (not `zarr.json`): read it as a [dataset manifest](./dataset-manifest.md); errors stop here                                             | The manifest's `platform`                                          |
+| 1     | URL ends in `.h5ad`, and `HEAD` succeeds                                                                                                                         | `h5ad`                                                             |
+| 1b    | URL path ends in `.icechunk`: open the repository and read its root group; errors stop here                                                                      | `h5ad` (AnnData), `spatialdata`, or `image`                        |
+| 1c    | URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a zipped Atera run (`experiment.spatial`); anything else is an error                          | `spatialdata`, `h5ad` (AnnData), `image`, or `atera`               |
+| 1d    | File name ends in a CosMx flat-file suffix (`_exprMat_file.csv`, `-polygons.csv`, … , gzip allowed): the run's count matrix and metadata answer `HEAD` beside it | `cosmx`                                                            |
+| 2     | URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or names a group inside a `.zarr` store; root metadata `HEAD` succeeds                          | `spatialdata` or `h5ad` (AnnData) by root attributes, else `image` |
+| 3     | URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`, `.ndpi`, and `HEAD` succeeds                                                                    | `image`                                                            |
+| 4a    | `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)                                                                                           | The manifest's `platform`                                          |
+| 4b    | `HEAD <url>/experiment.xenium` succeeds                                                                                                                          | `xenium`                                                           |
+| 4c    | `HEAD <url>/experiment.spatial` succeeds                                                                                                                         | `atera`                                                            |
+| 4d    | The folder's index page lists exactly one `*_exprMat_file.csv[.gz]` (no request without one; several runs are an error naming them)                              | `cosmx`                                                            |
+| 5     | `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds                                                                                                               | `spatialdata`, `h5ad`, or `image`, as in 2                         |
+| 6     | `spatial/tissue_positions.csv` (or `…_list.csv`), `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`                                              | `visium`                                                           |
+| 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                                                  | `merscope`                                                         |
+| 7     | At least one complete `binned_outputs/square_*um` tier                                                                                                           | `visium-hd`                                                        |
+| 8     | `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before 0.8, which wrote no root metadata), unless a listing lacks `obs/`                         | `h5ad` (AnnData)                                                   |
+| 9     | Nothing above matched, no trailing slash, no folder listing: the file's first bytes are a TIFF header (see below)                                                | `image` (`ndpi` kind if the first IFD has the NDPI format tag)     |
+| —     | Nothing matched                                                                                                                                                  | `unknown` → "Unsupported spatial dataset layout."                  |
 
 Step 9 is last, so no dataset above it makes the request. It reads the file
 by `Range`: 12 bytes for the TIFF header, then 2 KiB at the first IFD's
@@ -211,6 +213,7 @@ the load.
 | `visium`      | `AnnDataH5adDataset` from `createVisiumDataset` (`src/datasets/visiumDataset.ts`) | [Standard Visium](./modalities/visium.md)  |
 | `visium-hd`   | `VisiumHdDataset` (`src/datasets/visiumHdDataset.ts`)                             | [Visium HD](./modalities/visium-hd.md)     |
 | `merscope`    | `MerscopeDataset` (`src/datasets/merscopeDataset.ts`)                             | [MERSCOPE](./modalities/merscope.md)       |
+| `cosmx`       | `CosmxDataset` (`src/datasets/cosmxDataset.ts`)                                   | [CosMx](./modalities/cosmx.md)             |
 | `h5ad`        | `AnnDataH5adDataset` (`src/datasets/h5adDataset.ts`)                              | [H5AD](./modalities/h5ad.md)               |
 | `spatialdata` | `SpatialDataDataset` (`src/datasets/spatialDataDataset.ts`)                       | [SpatialData](./modalities/spatialdata.md) |
 | `image`       | `ImageOnlyDataset` (`src/datasets/imageOnlyDataset.ts`)                           | [Image sources](./modalities/image.md)     |
@@ -223,7 +226,7 @@ cancelled. Instances are kept in a `DatasetCache`
 and a collection preview the one it is reading (`retainDataset`), and of the
 others the two used last are kept. Older ones are disposed (`dispose()`):
 a Xenium dataset closes its DuckDB client, an H5AD its file worker, and
-Visium HD, SpatialData, MERSCOPE and Atera drop what they read (a standard
+Visium HD, SpatialData, MERSCOPE, CosMx and Atera drop what they read (a standard
 Visium dataset is an H5AD one).
 
 Caches kept by file URL outside the dataset objects (`gex.ts`'s matrix
@@ -300,16 +303,17 @@ commits:
   show. While a load is pending it is `loading`, which the loading list
   shows and which disables `Load Dataset`.
 
-| Platform    | Awaited before "ready"                                                  | Started in the background                               |
-| ----------- | ----------------------------------------------------------------------- | ------------------------------------------------------- |
-| Xenium      | `loadDatasetOverview` (`cells.parquet`)                                 | Warmup, gene panel, annotation groups, morphology image |
-| Visium HD   | `readBinnedOverview()` + `meta()`                                       | Gene panel, tissue image                                |
-| H5AD        | `overview()`, `genePanel()`, `annotationGroups()`, `embeddingOptions()` | —                                                       |
-| Visium      | `visiumSummary()`, then the same as H5AD                                | Tissue image                                            |
-| SpatialData | Same as H5AD, plus `summary()` for the log                              | Image                                                   |
-| Atera       | Same as H5AD                                                            | Morphology image                                        |
-| MERSCOPE    | Same as H5AD (both cell tables read in a worker), then `summary()`      | `.vzg` image, one stain and plane                       |
-| Image       | `meta()`, `image()`, per-channel loaders                                | Auto-contrast                                           |
+| Platform    | Awaited before "ready"                                                          | Started in the background                               |
+| ----------- | ------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Xenium      | `loadDatasetOverview` (`cells.parquet`)                                         | Warmup, gene panel, annotation groups, morphology image |
+| Visium HD   | `readBinnedOverview()` + `meta()`                                               | Gene panel, tissue image                                |
+| H5AD        | `overview()`, `genePanel()`, `annotationGroups()`, `embeddingOptions()`         | —                                                       |
+| Visium      | `visiumSummary()`, then the same as H5AD                                        | Tissue image                                            |
+| SpatialData | Same as H5AD, plus `summary()` for the log                                      | Image                                                   |
+| Atera       | Same as H5AD                                                                    | Morphology image                                        |
+| MERSCOPE    | Same as H5AD (both cell tables read in a worker), then `summary()`              | `.vzg` image, one stain and plane                       |
+| CosMx       | Same as H5AD (count matrix and metadata streamed in a worker), then `summary()` | —                                                       |
+| Image       | `meta()`, `image()`, per-channel loaders                                        | Auto-contrast                                           |
 
 Each load gets its own `AbortSignal`. A newer load aborts a pending one, and
 a committed load's results are dropped once another commits
@@ -712,6 +716,7 @@ which zarrita's `ZipFileStore` reads without one.
 | `cellsOverview.worker.ts`             | `readCellsOverviewInWorker`             | The Xenium `cells.parquet` overview: fetch and decode its columns (one per read)                                                                                        |
 | `spatialDataShapes.worker.ts`         | `readSpatialDataShapesInWorker`         | SpatialData `shapes.parquet` files and MERSCOPE cell boundaries: decode them into transferred shape columns (one per read)                                              |
 | `merscopeTable.worker.ts`             | `readMerscopeTableInWorker`             | MERSCOPE `cell_by_gene.csv` and `cell_metadata.csv`: fetch, gunzip and parse them (one per read)                                                                        |
+| `cosmxTable.worker.ts`                | `cosmxReadersInWorker`                  | CosMx count matrix, metadata and FOV positions streamed into a table, or the polygons file into shape columns (one per read)                                            |
 | `featureBarcodeMex.worker.ts`         | `readFeatureBarcodeMexInWorker`         | A standard Visium MEX matrix folder: fetch, inflate and parse it into CSR arrays (one per read)                                                                         |
 | `zipEntry.worker.ts`                  | `readZipEntryInWorker`                  | One zip entry, a MERSCOPE `.vzg` image pyramid: fetch and inflate it (one per read)                                                                                     |
 | `visiumHdSegmentationIndex.worker.ts` | `readVisiumHdSegmentationIndexInWorker` | Visium HD segmentation GeoJSON, piped from the main thread: parse it into index columns (one per read)                                                                  |

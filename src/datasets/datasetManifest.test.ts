@@ -181,6 +181,65 @@ describe('parseDatasetManifest', () => {
     ).toContain('options')
   })
 
+  it('reads a CosMx run: its two tables, other files, and pixel size', () => {
+    const manifest = parse({
+      version: 1,
+      platform: 'cosmx',
+      root: 'https://ftp.example.test/S-BSST1483/Files',
+      files: {
+        exprMat: 'Run5654_exprMat_file.csv',
+        metadata: 'Run5654_metadata_file.csv',
+        polygons: null,
+      },
+      options: { micronsPerPixel: 0.168 },
+    })
+
+    expect(manifest).toMatchObject({
+      platform: 'cosmx',
+      files: {
+        exprMat: {
+          path: 'Run5654_exprMat_file.csv',
+          url: 'https://ftp.example.test/S-BSST1483/Files/Run5654_exprMat_file.csv',
+        },
+      },
+      absent: ['polygons'],
+      options: { micronsPerPixel: 0.168 },
+    })
+    expect(
+      parseError({
+        version: 1,
+        platform: 'cosmx',
+        files: { exprMat: 'Run5654_exprMat_file.csv' },
+      }),
+    ).toContain('"files.metadata" is required for platform "cosmx"')
+    expect(
+      parseError({
+        version: 1,
+        platform: 'cosmx',
+        files: { exprMat: 'a_exprMat_file.csv', metadata: null },
+      }),
+    ).toContain('"files.metadata" must be a non-empty string.')
+    expect(
+      parseError({
+        version: 1,
+        platform: 'cosmx',
+        files: {
+          exprMat: 'a_exprMat_file.csv',
+          metadata: 'a_metadata_file.csv',
+          transcripts: 'a_tx_file.csv',
+        },
+      }),
+    ).toContain('files.transcripts')
+    expect(
+      parseError({
+        version: 1,
+        platform: 'cosmx',
+        files: { exprMat: 'a_exprMat_file.csv', metadata: 'a_metadata_file.csv' },
+        options: { micronsPerPixel: 0 },
+      }),
+    ).toContain('"options.micronsPerPixel" must be a positive number.')
+  })
+
   it('reads the segmentation an image manifest names', () => {
     expect(
       manifestSegmentationSource(
@@ -452,7 +511,7 @@ describe('parseDatasetManifest', () => {
       '"version" 2 is not supported',
     )
     expect(parseError({ version: 1, platform: 'merfish' })).toContain(
-      '"platform" must be one of "xenium", "atera", "visium", "visium-hd", "merscope", "h5ad", "spatialdata", "image"',
+      '"platform" must be one of "xenium", "atera", "visium", "visium-hd", "merscope", "cosmx", "h5ad", "spatialdata", "image"',
     )
     expect(parseError([])).toBe('explorer.json: expected a JSON object.')
   })

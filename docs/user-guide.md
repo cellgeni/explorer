@@ -20,6 +20,12 @@ names a dataset (`?dataset=…`) opens it straight away. Supported sources are:
   `cell_metadata.csv`; re-segmentations and GEO deposits through a manifest.
   The image comes from the run's `.vzg`: pick the stain and z plane in the
   Image section. Each is a separate download, shown with its size.
+- NanoString / Bruker CosMx flat files: the address of any of a run's files
+  (`<run>_exprMat_file.csv`, `<run>_metadata_file.csv`, `<run>-polygons.csv`,
+  gzipped or not) opens the run, and a folder whose index page lists one run
+  opens it. Cells, genes, metadata and cell outlines are shown; transcripts
+  are not. Legacy exports record no pixel size, so their positions are in
+  pixels unless a manifest gives `micronsPerPixel`.
 - Direct AnnData `.h5ad` file URLs, including Visium files from scanpy,
   squidpy, or CELLxGENE, and AnnData Zarr stores written by
   `adata.write_zarr`.
@@ -46,7 +52,7 @@ cannot tell, such as for a download link whose name hides that it is an
 `.h5ad`, or a folder whose manifest names the wrong platform, choose the
 reader yourself: the cog at the end of `Dataset or image URL` opens a list of
 `Detect automatically` and the platforms (Xenium, Atera, Visium, Visium HD,
-MERSCOPE, H5AD, SpatialData, Image). `Load Dataset` then opens the address
+MERSCOPE, CosMx, H5AD, SpatialData, Image). `Load Dataset` then opens the address
 with that reader only. It looks for that platform's files under their
 standard names and reads no manifest. A file opens as the chosen kind, and a
 Zarr store as AnnData, SpatialData or an OME-Zarr image whatever its root
@@ -245,8 +251,8 @@ every vertex; screenshots are simplified for their own pixel size.
 The app detects the source platform before loading. Platform-specific controls
 appear only when the active source supports them. For example, image-only
 sources have no Cells or Transcripts section, Magic Lens or cell cards, while
-Visium, Visium HD, MERSCOPE, H5AD, and SpatialData have no Transcripts
-section.
+Visium, Visium HD, MERSCOPE, CosMx, H5AD, and SpatialData have no
+Transcripts section.
 
 ### Examples And Recent Datasets
 
@@ -473,7 +479,7 @@ bins in view with their margin, whatever its number of bins.
 is small enough, and samples the same way above that. Visium HD uses coarser
 bins when zoomed out. The default gene scale is Plasma.
 
-For H5AD, SpatialData, and MERSCOPE, categorical and string `obs` columns load as
+For H5AD, SpatialData, MERSCOPE, and CosMx, categorical and string `obs` columns load as
 annotation sets, and numeric `obs` values appear in the Cell card for the
 selected cell. Numeric `obs` columns are also listed as `Cell color` →
 `Metadata` tracks as soon as the dataset loads; a track's values are read when
@@ -482,7 +488,8 @@ without a value, and the legend counts them.
 
 Imported CSV/JSON annotations and metadata tracks (Cells › Clusters) use the
 dataset's own cell IDs: Xenium IDs such as `aaabbbcc-1`, H5AD obs names and
-Visium barcodes, SpatialData instance IDs, or MERSCOPE `EntityID` values. If none of the imported cells
+Visium barcodes, SpatialData instance IDs, MERSCOPE `EntityID` values, or
+CosMx cell names (the metadata's `cell`, else `<cell_ID>_<fov>`). If none of the imported cells
 are on the map, the import fails and says so; if some are not, a note under
 the import controls says how many.
 

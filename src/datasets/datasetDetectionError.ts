@@ -101,6 +101,20 @@ export class UnsupportedZipError extends Error {
   }
 }
 
+// A folder whose index page lists several CosMx runs: each run is opened by
+// one of its flat files' addresses.
+export class CosmxRunChoiceError extends Error {
+  readonly runs: readonly string[]
+
+  constructor(folderUrl: string, runs: readonly string[], exampleUrl: string) {
+    super(
+      `${folderUrl} holds ${runs.length.toLocaleString()} CosMx runs (${runs.join(', ')}). Open one run by the address of its exprMat file, such as ${exampleUrl}.`,
+    )
+    this.name = 'CosmxRunChoiceError'
+    this.runs = runs
+  }
+}
+
 // An address the reader chosen for it cannot open, such as a zip that holds
 // another platform's data.
 export class DatasetReaderError extends Error {

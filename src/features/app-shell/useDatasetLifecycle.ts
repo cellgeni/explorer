@@ -242,6 +242,8 @@ import type {
 import type { SpatialDataSelection } from '../../datasets/spatialDataDataset'
 import { formatVisiumUnits, type VisiumImageKind } from '../../datasets/visiumFormat'
 import { MERSCOPE_BOUNDARIES_AUTOLOAD_MAX_BYTES } from '../../datasets/merscopeFormat'
+import { COSMX_BOUNDARIES_AUTOLOAD_MAX_BYTES } from '../../datasets/cosmxFiles'
+import type { CosmxSummary } from '../../datasets/cosmxDataset'
 import type {
   MerscopeImageChoice,
   MerscopeImageOptions,
@@ -331,6 +333,10 @@ interface SpatialDataSummaryDataset {
 
 interface MerscopeSummaryDataset {
   summary(options?: LoadReadOptions): Promise<MerscopeSummary>
+}
+
+interface CosmxSummaryDataset {
+  summary(options?: LoadReadOptions): Promise<CosmxSummary>
 }
 
 interface MerscopeImageDataset {
@@ -1620,7 +1626,7 @@ export function useDatasetLifecycle({
 
         const loadAnnDataOverview = async (
           dataset: unknown,
-          label: 'H5AD' | 'Visium' | 'SpatialData' | 'Atera' | 'MERSCOPE',
+          label: 'H5AD' | 'Visium' | 'SpatialData' | 'Atera' | 'MERSCOPE' | 'CosMx',
         ): Promise<boolean> => {
           if (!isH5adLifecycleDataset(dataset)) {
             throw new Error(`Detected ${label} dataset does not expose AnnData readers.`)
@@ -2266,6 +2272,108 @@ export function useDatasetLifecycle({
           return
         }
 
+        if (detection.platform === 'cosmx') {
+          const { polygons, polygonsByteLength } = detection.files
+          // Outlines are read whole, so a large polygons file waits until
+          // they are turned on. A size the host did not send counts as small.
+          const polygonsTooLarge =
+            polygonsByteLength !== undefined &&
+            polygonsByteLength > COSMX_BOUNDARIES_AUTOLOAD_MAX_BYTES
+          whenCommitted(() => {
+            setDatasetPlatform('cosmx')
+            setShowCellBoundaries(
+              restoreState.showCellBoundaries ??
+                (polygons !== undefined && !polygonsTooLarge),
+            )
+            setShowNucleusBoundaries(false)
+            setMorphologyState(IDLE_MORPHOLOGY_LOAD_STATE)
+            setGenePanelState(genePanelLoadStarted(requestedUrl))
+          })
+          const dataset = await getSpatialDataset(detection.baseUrl, {
+            onH5adLoadProgress: appendDebugEvent,
+            detection,
+            signal,
+          })
+
+          if (!(await loadAnnDataOverview(dataset, 'CosMx'))) {
+            return
+          }
+
+          if (!isCosmxSummaryDataset(dataset)) {
+            return
+          }
+
+          const summary = await dataset.summary({ signal })
+
+          if (!isCurrentDatasetLoad()) {
+            return
+          }
+
+          const controls = summary.negativeProbeColumns + summary.systemControlColumns
+          appendDebugEvent(
+            `CosMx table: ${summary.cellCount.toLocaleString()} cells, ${summary.geneCount.toLocaleString()} targets in ${summary.fovCount.toLocaleString()} FOVs${
+              controls > 0
+                ? `; ${controls.toLocaleString()} control columns summed per cell`
+                : ''
+            }${
+              summary.emptyColumns.length > 0
+                ? `; empty columns left out: ${summary.emptyColumns.join(', ')}`
+                : ''
+            }; ${
+              summary.pixelSize.source === 'unknown'
+                ? 'pixel size unknown'
+                : `${summary.pixelSize.micronsPerPixel.toPrecision(5)} µm per pixel (${summary.pixelSize.source === 'manifest' ? 'manifest' : 'FOV positions'})`
+            }; polygons ${
+              summary.polygons === null
+                ? 'not found'
+                : `${summary.polygons.fileName}${
+                    summary.polygons.byteLength === undefined
+                      ? ''
+                      : ` (${formatMegabytes(summary.polygons.byteLength)})`
+                  }`
+            }`,
+          )
+
+          if (summary.pixelSize.source === 'unknown') {
+            notifyFallbackWhenCommitted({
+              source: 'Dataset overview',
+              message:
+                'These CosMx files do not record a pixel size, so positions and distances are in pixels, shown as µm.',
+              action:
+                'Open the run through a manifest with "options.micronsPerPixel" set to the instrument\'s pixel size (in its ReadMe) to show micrometres.',
+              coalesceKey: `cosmx-pixel-size:${requestedUrl}`,
+            })
+          }
+
+          const unmatched = summary.countsOnlyCells + summary.metadataOnlyCells
+
+          if (unmatched > 0) {
+            notifyFallbackWhenCommitted({
+              source: 'Dataset overview',
+              message: `${unmatched.toLocaleString()} CosMx cells are in only one of the count matrix and the cell metadata and are not shown.`,
+              detail: `${summary.countsOnlyCells.toLocaleString()} only in the count matrix, ${summary.metadataOnlyCells.toLocaleString()} only in the cell metadata.`,
+              coalesceKey: `cosmx-unmatched:${requestedUrl}`,
+            })
+          }
+
+          if (
+            polygonsTooLarge &&
+            summary.polygons !== null &&
+            restoreState.showCellBoundaries === undefined
+          ) {
+            notifyFallbackWhenCommitted({
+              source: 'Cell boundaries',
+              message: `${summary.polygons.fileName} is ${formatMegabytes(
+                polygonsByteLength,
+              )} and is read whole, so cell boundaries start off.`,
+              action: 'Turn on Cell boundaries to download it.',
+              coalesceKey: `cosmx-boundaries-size:${requestedUrl}`,
+            })
+          }
+
+          return
+        }
+
         if (detection.platform === 'image') {
           whenCommitted(() => {
             setDatasetPlatform('image')
@@ -2888,6 +2996,10 @@ function isSpatialDataSummaryDataset(
 }
 
 function isMerscopeSummaryDataset(dataset: unknown): dataset is MerscopeSummaryDataset {
+  return hasFunction(dataset, 'summary')
+}
+
+function isCosmxSummaryDataset(dataset: unknown): dataset is CosmxSummaryDataset {
   return hasFunction(dataset, 'summary')
 }
 

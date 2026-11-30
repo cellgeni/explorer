@@ -57,6 +57,12 @@ import {
   type SpatialDataView,
 } from '../datasets/spatialDataCatalog'
 import { MERSCOPE_CSV_MAX_BYTES } from '../datasets/merscopeFormat'
+import {
+  COSMX_CSV_MAX_BYTES,
+  COSMX_TRANSCRIPTS_SUFFIX,
+  cosmxFileFromName,
+} from '../datasets/cosmxFiles'
+import { urlFileName } from './urlFileName'
 import { H5AD_MAX_FILE_BYTES } from '../datasets/h5adFormat'
 import { visiumHdFilteredBarcodesPath } from '../datasets/visiumHdStrategy'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
@@ -305,6 +311,18 @@ export async function runDatasetDiagnostics(
 
   if (detection.platform === 'visium') {
     checks.push(...(await runVisiumDiagnostics(detection, options)))
+
+    return {
+      baseUrl,
+      platform: detection.platform,
+      startedAt: startedAt.toISOString(),
+      completedAt: new Date().toISOString(),
+      checks,
+    }
+  }
+
+  if (detection.platform === 'cosmx') {
+    checks.push(...(await runCosmxDiagnostics(detection, options)))
 
     return {
       baseUrl,
@@ -1689,6 +1707,78 @@ async function runMerscopeDiagnostics(
   ]
 }
 
+// CosMx flat files are streamed whole, so they need no Range support; HEAD
+// checks avoid downloading them. The transcripts are listed when present
+// beside the count matrix, as the viewer does not read them yet.
+async function runCosmxDiagnostics(
+  detection: Extract<SpatialDatasetDetection, { readonly platform: 'cosmx' }>,
+  options: DatasetDiagnosticsOptions,
+): Promise<readonly DatasetDiagnosticCheck[]> {
+  const { baseUrl, files } = detection
+  const optionalFile = (
+    id: string,
+    label: string,
+    path: string | undefined,
+  ): Promise<DatasetDiagnosticCheck> =>
+    path === undefined
+      ? Promise.resolve(
+          diagnosticCheck({
+            id,
+            label,
+            url: baseUrl,
+            required: false,
+            status: 'warning',
+            message: 'Not found',
+            startedAt: Date.now(),
+          }),
+        )
+      : checkHeadFile(baseUrl, { id, label, path }, false, options)
+  const run = cosmxFileFromName(urlFileName(datasetFileUrl(baseUrl, files.exprMat)))
+  const transcriptsPath =
+    run === null
+      ? undefined
+      : files.exprMat.replace(
+          /[^/]*$/,
+          `${run.prefix}${COSMX_TRANSCRIPTS_SUFFIX}${run.gzip ? '.gz' : ''}`,
+        )
+  const [exprMat, metadata, polygons, fovPositions, transcripts] = await Promise.all([
+    checkHeadFile(
+      baseUrl,
+      { id: 'cosmx-expr-mat', label: 'CosMx count matrix', path: files.exprMat },
+      true,
+      options,
+      COSMX_CSV_MAX_BYTES,
+    ),
+    checkHeadFile(
+      baseUrl,
+      { id: 'cosmx-metadata', label: 'CosMx cell metadata', path: files.metadata },
+      true,
+      options,
+      COSMX_CSV_MAX_BYTES,
+    ),
+    optionalFile('cosmx-polygons', 'CosMx cell polygons', files.polygons),
+    optionalFile('cosmx-fov-positions', 'CosMx FOV positions', files.fovPositions),
+    transcriptsPath === undefined || /[?#]/.test(files.exprMat)
+      ? null
+      : checkHeadFile(
+          baseUrl,
+          { id: 'cosmx-transcripts', label: 'CosMx transcripts', path: transcriptsPath },
+          false,
+          options,
+        ),
+  ])
+
+  return [
+    exprMat,
+    metadata,
+    polygons,
+    fovPositions,
+    ...(transcripts?.status === 'pass'
+      ? [{ ...transcripts, message: `${transcripts.message}; not shown yet` }]
+      : []),
+  ]
+}
+
 // A gzip file's inflated size from its trailer (ISIZE, the size modulo 2^32),
 // read with a suffix Range request; undefined when the host does not answer it.
 async function gzipInflatedSize(
@@ -2668,9 +2758,11 @@ function detectionDiagnosticCheck(
                 ? 'Detected Atera'
                 : detection.platform === 'merscope'
                   ? 'Detected MERSCOPE'
-                  : detection.platform === 'image'
-                    ? `Detected ${IMAGE_KIND_LABELS[detection.imageKind ?? 'tiff']}`
-                    : 'Detected Xenium',
+                  : detection.platform === 'cosmx'
+                    ? 'Detected CosMx'
+                    : detection.platform === 'image'
+                      ? `Detected ${IMAGE_KIND_LABELS[detection.imageKind ?? 'tiff']}`
+                      : 'Detected Xenium',
     startedAt,
   })
 }

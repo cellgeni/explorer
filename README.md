@@ -2,7 +2,8 @@
 
 Browser-based explorer for hosted spatial-omics and image data. The app loads
 10x Xenium and Atera output folders, standard Visium (55 µm spots) and Visium
-HD Space Ranger output folders, Vizgen MERSCOPE region folders, AnnData
+HD Space Ranger output folders, Vizgen MERSCOPE region folders, NanoString /
+Bruker CosMx flat files, AnnData
 `.h5ad` files and AnnData Zarr stores (including Visium AnnData with
 `uns/spatial`), SpatialData Zarr stores, and image-only
 OME-TIFF/TIFF/QPTIFF/SVS/NDPI/ND2/OME-Zarr URLs from object storage, and dataset
@@ -135,7 +136,7 @@ served over HTTP; opening `index.html` from disk does not work. See
   shareable state.
 - `src/datasets/` defines the spatial dataset interface and platform
   implementations for Xenium, Atera, standard Visium, Visium HD, MERSCOPE,
-  H5AD, SpatialData, and image-only sources.
+  CosMx, H5AD, SpatialData, and image-only sources.
 - `src/features/` contains domain UI and workflow modules for the app shell,
   genes, transcripts, annotations, ROI, morphology, cells, diagnostics,
   dataset collections, the store and file browser, and platform-specific
@@ -168,6 +169,12 @@ Enter a source in the `Dataset or image URL` field:
   `cell_boundaries.parquet` for cell outlines, and the run's `.vzg` for the
   image (one stain and z plane at a time). A dataset manifest loads vpt
   re-segmentations and GEO deposits in place. Transcripts are not read.
+- CosMx: AtoMx flat files of one run, opened by the address of any of them
+  (`<run>_exprMat_file.csv`, `<run>_metadata_file.csv`, gzip allowed; plus
+  `<run>-polygons.csv` for cell outlines and `<run>_fov_positions_file.csv`
+  for the pixel size), by a folder whose index page lists one run, or by a
+  manifest, which also sets the pixel size of legacy exports. Each CSV is
+  streamed, up to 1 GiB of text. Transcripts and images are not read.
 - Visium HD: Space Ranger `outs/` folder with at least one
   `binned_outputs/square_*um` tier containing positions, scalefactors, and a
   filtered feature-barcode matrix, plus root `feature_slice.h5` for gene
@@ -240,7 +247,7 @@ The full index is in [docs/README.md](docs/README.md).
 - Modality read paths: [Xenium](docs/modalities/xenium.md),
   [Atera](docs/modalities/atera.md), [standard Visium](docs/modalities/visium.md),
   [Visium HD](docs/modalities/visium-hd.md), [MERSCOPE](docs/modalities/merscope.md),
-  [H5AD](docs/modalities/h5ad.md),
+  [CosMx](docs/modalities/cosmx.md), [H5AD](docs/modalities/h5ad.md),
   [SpatialData](docs/modalities/spatialdata.md), and
   [image sources](docs/modalities/image.md). Each lists the files read, the
   libraries used, the source modules involved, and known limitations.
@@ -248,8 +255,8 @@ The full index is in [docs/README.md](docs/README.md).
   download a release zip or build the Vite app, upload it to AWS S3 or Ceph
   RGW-style storage, configure edge headers, and validate production.
 - [Host your own data](docs/host-your-own-data.md): required and optional files
-  for Xenium, Atera, standard Visium, Visium HD, MERSCOPE, H5AD, SpatialData, and
-  image-only sources, plus HTTP requirements, serving data from your own
+  for Xenium, Atera, standard Visium, Visium HD, MERSCOPE, CosMx, H5AD,
+  SpatialData, and image-only sources, plus HTTP requirements, serving data from your own
   computer, and quick validation commands.
 - [Dataset manifest](docs/dataset-manifest.md): the optional `explorer.json`
   that maps renamed files and sets first-load display defaults, with a JSON

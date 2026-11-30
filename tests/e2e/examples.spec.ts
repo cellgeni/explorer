@@ -55,7 +55,7 @@ for (const example of examples) {
 
     await expectLogEntry(
       page,
-      /(?:Dataset|Atera|H5AD|SpatialData|Image|Visium HD|Visium|MERSCOPE) ready: /,
+      /(?:Dataset|Atera|H5AD|SpatialData|Image|Visium HD|Visium|MERSCOPE|CosMx) ready: /,
       { timeout: EXAMPLE_LOAD_TIMEOUT_MS },
     )
     await expect(
