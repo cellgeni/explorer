@@ -64,6 +64,28 @@ describe('AnnData Zarr stores', () => {
     await expect(embeddingKinds(dataset)).resolves.toContain('X_scvi')
   })
 
+  it('lists and reads the layers and raw of a zipped store walked with its directory', async () => {
+    const url = 'https://zips.test/layers.zip'
+    const fetcher = byteRangeFetcher(
+      new Map([[url, await zippedFixture('layers.zarr', ['.zmetadata'])]]),
+    )
+    const dataset = new AnnDataH5adDataset({ url, zarr: true, fetcher })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/layers/scaled',
+      '/raw/X',
+    ])
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Pvalb', 'Sst'],
+    })
+    const counts = await dataset.geneExpression(WHOLE_EXTENT, ['Gad1'], {
+      matrix: '/layers/counts',
+    })
+    expect(counts.elements.map((element) => element.count)).toEqual([0, 30, 40, 0, 0, 10])
+  })
+
   it('stops a profile read when its signal is aborted', async () => {
     const base = annDataZarrFixtureFetcher()
     const matrixSignals: AbortSignal[] = []
@@ -363,6 +385,187 @@ describe('AnnData Zarr stores', () => {
       }),
     ).rejects.toThrow(
       `No Zarr group was found at ${ANNDATA_ZARR_FIXTURE_ORIGIN}/missing.zarr (no zarr.json or .zgroup).`,
+    )
+  })
+})
+
+const WHOLE_EXTENT = {
+  minX: micrometers(0),
+  maxX: micrometers(20),
+  minY: micrometers(0),
+  maxY: micrometers(20),
+}
+
+// layers.zarr and layers.v3.zarr hold two layers and a raw/X with a gene var
+// lacks (see make_fixtures.py): Actb, Gad1, Gapdh and Sst in X, and Pvalb too
+// in raw.
+describe('AnnData Zarr layers and raw', () => {
+  const STORES = [
+    { name: 'v2 with consolidated metadata', store: 'layers.zarr', hidden: [] },
+    {
+      name: 'a walked v2 store',
+      store: 'layers.zarr',
+      hidden: ['/layers.zarr/.zmetadata'],
+    },
+    { name: 'a walked v3 store', store: 'layers.v3.zarr', hidden: [] },
+  ] as const
+
+  function layeredDataset(
+    store: string,
+    hidden: readonly string[],
+    requests?: string[],
+  ): AnnDataH5adDataset {
+    return new AnnDataH5adDataset({
+      url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/${store}`,
+      zarr: true,
+      fetcher: annDataZarrFixtureFetcher({
+        listing: 'virtual-hosted',
+        hidden,
+        ...(requests === undefined ? {} : { requests }),
+      }),
+    })
+  }
+
+  it.each(STORES)(
+    'lists the matrices and reads a layer and raw from $name',
+    async ({ store, hidden }) => {
+      const dataset = layeredDataset(store, hidden)
+
+      await expect(dataset.expressionMatrices()).resolves.toEqual([
+        '/X',
+        '/layers/counts',
+        '/layers/scaled',
+        '/raw/X',
+      ])
+      // raw/var names its own genes, one more than var.
+      await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+        genes: ['Actb', 'Gad1', 'Gapdh', 'Pvalb', 'Sst'],
+      })
+      await expect(dataset.expressionGenes('/layers/counts')).resolves.toMatchObject({
+        genes: ['Actb', 'Gad1', 'Gapdh', 'Sst'],
+      })
+
+      const counts = await dataset.geneExpression(WHOLE_EXTENT, ['Gad1'], {
+        matrix: '/layers/counts',
+      })
+      expect(counts.elements.map((element) => [element.id, element.count])).toEqual([
+        ['cell-a', 0],
+        ['cell-b', 30],
+        ['cell-c', 40],
+        ['cell-d', 0],
+        ['cell-e', 0],
+        ['cell-f', 10],
+      ])
+
+      await expect(
+        dataset.geneValues(['Pvalb', 'Sst'], { matrix: '/raw/X' }),
+      ).resolves.toEqual([
+        {
+          gene: 'Pvalb',
+          rows: Uint32Array.of(0, 2, 4),
+          values: Float32Array.of(100, 200, 300),
+        },
+        { gene: 'Sst', rows: Uint32Array.of(2, 4), values: Float32Array.of(100, 200) },
+      ])
+      // X has no Pvalb: said so, not read as zeros.
+      await expect(
+        dataset.geneValues(['Pvalb'], { matrix: '/layers/scaled' }),
+      ).resolves.toEqual([{ gene: 'Pvalb', error: 'Pvalb is not in /layers/scaled.' }])
+      await expect(
+        dataset.geneValues(['Gad1'], { matrix: '/layers/scaled' }),
+      ).resolves.toEqual([
+        {
+          gene: 'Gad1',
+          rows: Uint32Array.of(0, 1, 2, 3, 4, 5),
+          values: Float32Array.of(-2, 1, 2, -2, -2, -1),
+        },
+      ])
+      await expect(
+        dataset.geneValues(['Gad1'], { matrix: '/layers/spliced' }),
+      ).rejects.toThrow(
+        'The table has no /layers/spliced. It has /layers/counts, /layers/scaled, /raw/X.',
+      )
+    },
+  )
+
+  it.each(STORES)(
+    'keeps the Python console names for $name',
+    async ({ store, hidden }) => {
+      const dataset = layeredDataset(store, hidden)
+
+      await expect(dataset.geneValuesLayers()).resolves.toEqual([
+        'counts',
+        'scaled',
+        'raw',
+      ])
+      await expect(dataset.geneValues(['Sst'], { layer: 'raw' })).resolves.toEqual([
+        { gene: 'Sst', rows: Uint32Array.of(2, 4), values: Float32Array.of(100, 200) },
+      ])
+    },
+  )
+
+  it('walks layers and raw only when the matrices are asked for', async () => {
+    const requests: string[] = []
+    const dataset = layeredDataset('layers.zarr', ['/layers.zarr/.zmetadata'], requests)
+    const touched = (pattern: RegExp) =>
+      requests.filter((request) => pattern.test(request))
+
+    await dataset.overview()
+    await dataset.genePanel()
+    await dataset.geneExpression(WHOLE_EXTENT, ['Gapdh'])
+    expect(touched(/^\/layers\.zarr\/(?:layers|raw)\//)).toEqual([])
+
+    // Listing the matrices reads what tells each one, not their arrays.
+    await dataset.expressionMatrices()
+    expect(touched(/list-type/)).toContain(
+      '/?list-type=2&delimiter=%2F&prefix=layers.zarr%2Flayers%2F',
+    )
+    expect(touched(/^\/layers\.zarr\/layers\/counts\/\.zattrs$/)).toHaveLength(1)
+    expect(touched(/^\/layers\.zarr\/raw\/X\/\.zattrs$/)).toHaveLength(1)
+    expect(
+      touched(/^\/layers\.zarr\/(?:layers\/counts|raw\/X)\/(?:data|indices|indptr)/),
+    ).toEqual([])
+    expect(touched(/^\/layers\.zarr\/raw\/var/)).toEqual([])
+    const listed = requests.length
+
+    // Reading a layer walks its arrays alone, not raw's.
+    await dataset.geneValues(['Gad1'], { matrix: '/layers/counts' })
+    expect(touched(/^\/layers\.zarr\/layers\/counts\/indptr\/\.zarray$/)).toHaveLength(1)
+    expect(touched(/^\/layers\.zarr\/raw\/(?:X\/(?:data|indices|indptr)|var)/)).toEqual(
+      [],
+    )
+    expect(touched(/^\/layers\.zarr\/layers\/scaled\/0\.0$/)).toEqual([])
+    expect(requests.length).toBeGreaterThan(listed)
+
+    // raw's own genes come from raw/var.
+    await dataset.expressionGenes('/raw/X')
+    expect(touched(/^\/layers\.zarr\/raw\/var\/_index\/\.zarray$/)).toHaveLength(1)
+    expect(touched(/^\/layers\.zarr\/raw\/X\/indptr\/\.zarray$/)).toHaveLength(1)
+  })
+
+  it('finds raw without a listing, but cannot name the layers', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/layers.zarr`,
+      zarr: true,
+      fetcher: annDataZarrFixtureFetcher({ hidden: ['/layers.zarr/.zmetadata'] }),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual(['/X', '/raw/X'])
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Pvalb', 'Sst'],
+    })
+  })
+
+  it('offers only /X for a store without layers or raw', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/tiny.v3.zarr`,
+      zarr: true,
+      fetcher: annDataZarrFixtureFetcher({ listing: 'virtual-hosted' }),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual(['/X'])
+    await expect(dataset.expressionGenes('/raw/X')).rejects.toThrow(
+      'The table has no /raw/X: it has no layers or raw/X.',
     )
   })
 })

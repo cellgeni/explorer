@@ -12,6 +12,7 @@ function ShareableUrlHashProbe({
   simplifyOutlines = true,
   collectionUrl,
   datasetUrl = 'https://example.test/output',
+  expressionMatrix,
   geneSets,
   hiddenAnnotationIds,
   collectionOpened,
@@ -26,6 +27,7 @@ function ShareableUrlHashProbe({
   readonly simplifyOutlines?: boolean
   readonly collectionUrl?: string
   readonly datasetUrl?: string
+  readonly expressionMatrix?: string
   readonly geneSets?: string
   readonly hiddenAnnotationIds?: readonly string[]
   readonly collectionOpened?: {
@@ -58,6 +60,7 @@ function ShareableUrlHashProbe({
       geneExpressionScaleRange: undefined,
       geneExpressionScoreMode: 'sum',
       geneSets,
+      ...(expressionMatrix === undefined ? {} : { expressionMatrix }),
       selectedGenes,
     },
     layers: {
@@ -310,6 +313,31 @@ describe('useShareableUrlHash', () => {
     })
 
     expect(window.location.hash).not.toContain('geneSets=')
+  })
+
+  it('writes the expression matrix while it is not /X', () => {
+    const { rerender } = render(<ShareableUrlHashProbe expressionMatrix="/raw/X" />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).toContain('matrix=raw')
+    expect(readShareableStateFromLocation().expressionMatrix).toBe('/raw/X')
+
+    rerender(<ShareableUrlHashProbe expressionMatrix="/layers/counts" />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).toContain('matrix=layers%2Fcounts')
+
+    // Back to /X: the default is left out.
+    rerender(<ShareableUrlHashProbe />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).not.toContain('matrix=')
   })
 
   it('gives the link for the current state before the address has it', () => {

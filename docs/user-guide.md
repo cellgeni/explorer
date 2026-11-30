@@ -774,8 +774,9 @@ through, show side by side, or stack in 3D when each section has a depth
 
 Files up to 64 MiB are downloaded whole and opened with the browser HDF5
 reader. Larger files are read by range, so only the parts the viewer shows are
-fetched, not tissue images, `raw` or `layers`: the 226 MB CELLxGENE Visium
-heart example reads about 22 MB. This needs a host that answers Range
+fetched, not tissue images, `raw` or `layers` until one of them is chosen as
+the expression matrix: the 226 MB CELLxGENE Visium heart example reads about
+22 MB. This needs a host that answers Range
 requests; on one that does not, files up to 300 MiB are downloaded whole.
 A sibling kerchunk reference JSON named `DATASET.h5ad.json`, or an Icechunk
 repository named `DATASET.h5ad.icechunk`, is read only for a file over 300 MiB

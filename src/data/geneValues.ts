@@ -68,11 +68,16 @@ export function geneValuesRowIdAt(rowIds: GeneValuesRowIds): {
 
 export interface GeneValuesSource {
   geneValuesRowIds(): Promise<GeneValuesRowIds>
-  // `layer` names a matrix other than the one Plots reads, as an AnnData
-  // layer or `raw`; without one, that matrix.
+  // `matrix` names a matrix of an AnnData table by its path (`/raw/X`,
+  // `/layers/counts`); `layer` names one as the Python console does, an
+  // AnnData layer or `raw`. Without either, the matrix Plots reads. A source
+  // with one matrix is not offered a choice, so it has no use for `matrix`.
   estimateGeneValuesRead(
     genes: readonly string[],
-    options?: { readonly layer?: string | undefined },
+    options?: {
+      readonly layer?: string | undefined
+      readonly matrix?: string | undefined
+    },
   ): Promise<GeneValuesReadEstimate>
   // One result per gene, in the order asked.
   geneValues(
@@ -80,6 +85,7 @@ export interface GeneValuesSource {
     options?: {
       readonly signal?: AbortSignal | undefined
       readonly layer?: string | undefined
+      readonly matrix?: string | undefined
     },
   ): Promise<readonly GeneValuesRead[]>
   // The matrices `layer` can name; absent for a source with one matrix.

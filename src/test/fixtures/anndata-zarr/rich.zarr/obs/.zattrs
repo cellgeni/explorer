@@ -1,0 +1,13 @@
+{
+  "column-order": [
+    "cluster",
+    "score",
+    "stage  ",
+    "in_tissue",
+    "array_row",
+    "array_col"
+  ],
+  "_index": "_index",
+  "encoding-type": "dataframe",
+  "encoding-version": "0.2.0"
+}

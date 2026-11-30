@@ -835,13 +835,17 @@ A read copies that column and places the gene's stored values. It holds a
 read to the Plots budget (`plotReadDecision`): over 32 MiB it throws
 `GeneReadTooLarge` unless the call allows large reads, and over 256 MiB
 `GeneReadRefused`. `estimateGeneValuesRead` and `geneValues` take an optional
-`layer`, which Plots never passes. An H5AD (and a SpatialData table) reads
-`layers/<name>`, or `raw/X` for `raw` with `raw/var`'s genes; each is opened
-when first asked for and kept, and a section shares its file's. A file in an
-H5 file worker walks the layers then, with the worker's `tree` request, as
-its load walks only the groups the viewer reads; a file read by range slices
-them per request rather than reading them whole. `geneValuesLayers()` lists
-them. Xenium, Atera and MERSCOPE have one matrix, and say so for any layer.
+`layer`, which the console passes, or `matrix`, a path (`/raw/X`,
+`/layers/counts`) which Plots passes for the matrix chosen under Gene
+selection. An H5AD (and a SpatialData table) reads `layers/<name>`, or `raw/X`
+for `raw` with `raw/var`'s genes; each is opened when first asked for and kept,
+and a section shares its file's. A file in an H5 file worker walks the layers
+then, with the worker's `tree` request, as its load walks only the groups the
+viewer reads, and a walked AnnData Zarr store walks them with `walkMore`
+(`annDataZarrStore.ts`); a file read by range slices them per request rather
+than reading them whole. `geneValuesLayers()` lists them by the console's
+names, and `expressionMatrices()` by path. Xenium, Atera and MERSCOPE have one
+matrix, and say so for any layer.
 
 The Cell Query panel keeps the columns its conditions and table use in its
 own worker (`src/features/query/cellQuery.ts`), started once per dataset and

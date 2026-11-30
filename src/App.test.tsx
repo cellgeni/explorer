@@ -5163,6 +5163,219 @@ describe('App', () => {
     }
   })
 
+  it('reads the genes, plots and link from the expression matrix chosen under Gene selection', async () => {
+    const viewport = installAppViewportFixture(
+      appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),
+    )
+    const h5adUrl = 'https://example.test/matrices.h5ad'
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(h5adUrl)}&genes=Sst&matrix=raw&cellColor=gene-expression&panel=cells%2Cplots`,
+    )
+    const cellIds = ['cell-a', 'cell-b', 'cell-c', 'cell-d']
+    // X has Actb and Gad1; raw has Sst too.
+    const genesOf = (matrix: string | undefined) =>
+      matrix === '/raw/X' ? ['Actb', 'Gad1', 'Sst'] : ['Actb', 'Gad1']
+    const h5adDataset = {
+      overview: vi.fn(async () =>
+        cellIds.map((cellId, index) => ({
+          cellId,
+          position: { x: micrometers(index * 10), y: micrometers(index * 10) },
+          transcriptCount: 0,
+        })),
+      ),
+      genePanel: vi.fn(async () => genesOf(undefined)),
+      expressionMatrices: vi.fn(async () => ['/X', '/raw/X']),
+      expressionGenes: vi.fn(async (matrix: string) => ({
+        genes: genesOf(matrix),
+        aliases: new Map<string, string>(),
+      })),
+      geneExpression: vi.fn(
+        async (
+          _bbox: unknown,
+          genes: readonly string[],
+          options: { readonly matrix?: string },
+        ) => ({
+          elements: [],
+          genes: genes.filter((gene) => genesOf(options.matrix).includes(gene)),
+          population: 'all' as const,
+          maxCount: 0,
+        }),
+      ),
+      annotationGroups: vi.fn(async () => [
+        { id: 'analysis:type', label: 'type', groupingName: 'type', groupCount: 2 },
+      ]),
+      annotations: vi.fn(async () => [
+        { id: 'analysis:type:a', label: 'type: A', cellIds: ['cell-a', 'cell-b'] },
+        { id: 'analysis:type:b', label: 'type: B', cellIds: ['cell-c', 'cell-d'] },
+      ]),
+      embeddingOptions: vi.fn(async () => []),
+      metadataTracks: vi.fn(async () => []),
+      cells: vi.fn(async () => []),
+      matrix: vi.fn(async () => ({ geneNames: [], cells: new Map() })),
+      geneValuesRowIds: vi.fn(async () => cellIds),
+      estimateGeneValuesRead: vi.fn(async () => ({ kind: 'read' as const, bytes: 0 })),
+      geneValues: vi.fn(async (genes: readonly string[]) =>
+        genes.map((gene) => ({
+          gene,
+          rows: new Uint32Array([0, 2, 3]),
+          values: new Float32Array([1, 3, 7]),
+        })),
+      ),
+    }
+
+    try {
+      render(
+        <TestApp
+          detectSpatialDataset={vi.fn(async () => ({
+            platform: 'h5ad' as const,
+            baseUrl: h5adUrl,
+            h5adUrl,
+            checked: [],
+          }))}
+          getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset)}
+        />,
+      )
+
+      // The link's matrix is opened at load, with its own genes, and nothing
+      // else is read from it before.
+      const matrix = await screen.findByLabelText('Matrix')
+      await waitFor(() => {
+        expect(matrix).toHaveValue('/raw/X')
+      })
+      expect(
+        within(matrix as HTMLElement)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['/X', '/raw/X'])
+      expect(h5adDataset.expressionGenes).toHaveBeenCalledTimes(1)
+
+      // The plot reads Sst from raw, and says so in its values' name.
+      const plots = await screen.findByRole('region', { name: 'Plots' })
+      expect(
+        await within(plots).findByRole('img', {
+          name: /^Dot plot of Sst across 2 groups of type/,
+        }),
+      ).toBeInTheDocument()
+      expect(h5adDataset.geneValues).toHaveBeenLastCalledWith(['Sst'], {
+        signal: expect.any(AbortSignal) as AbortSignal,
+        matrix: '/raw/X',
+      })
+      expect(within(plots).getAllByText(/\/raw\/X/).length).toBeGreaterThan(0)
+
+      // So do the cell colours, once the view reports.
+      await waitFor(() => {
+        expect(h5adDataset.geneExpression).toHaveBeenCalledWith(
+          expect.anything(),
+          ['Sst'],
+          expect.objectContaining({ matrix: '/raw/X' }),
+        )
+      })
+      await waitFor(() => {
+        expect(window.location.hash).toContain('matrix=raw')
+      })
+
+      // X has no Sst: said so, and the link goes back to the default.
+      fireEvent.change(matrix, { target: { value: '/X' } })
+      await waitFor(() => {
+        expect(matrix).toHaveValue('/X')
+      })
+      expect(await screen.findByText('Not in /X, so not read: Sst')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(window.location.hash).not.toContain('matrix=')
+      })
+      await waitFor(() => {
+        expect(h5adDataset.geneValues).toHaveBeenLastCalledWith(['Sst'], {
+          signal: expect.any(AbortSignal) as AbortSignal,
+        })
+      })
+      expect(h5adDataset.expressionGenes).toHaveBeenLastCalledWith(
+        '/X',
+        expect.anything(),
+      )
+    } finally {
+      viewport.restore()
+    }
+  })
+
+  it("reads a selected cell's genes from the chosen expression matrix, and names it", async () => {
+    const viewport = installAppViewportFixture(
+      appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),
+    )
+    const h5adUrl = 'https://example.test/matrices.h5ad'
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(h5adUrl)}&matrix=layers%2Fcounts`,
+    )
+    const h5adDataset = {
+      overview: vi.fn(async () => [
+        {
+          cellId: 'cell-a',
+          position: { x: micrometers(10), y: micrometers(20) },
+          transcriptCount: 0,
+        },
+      ]),
+      genePanel: vi.fn(async () => ['Actb', 'Gad1']),
+      expressionMatrices: vi.fn(async () => ['/X', '/layers/counts']),
+      expressionGenes: vi.fn(async () => ({
+        genes: ['Actb', 'Gad1'],
+        aliases: new Map<string, string>(),
+      })),
+      annotationGroups: vi.fn(async () => []),
+      metadataTracks: vi.fn(async () => []),
+      embeddingOptions: vi.fn(async () => []),
+      matrix: vi.fn(async () => ({
+        geneNames: ['Actb', 'Gad1'],
+        cells: new Map([['cell-a', { geneNames: ['Actb', 'Gad1'], counts: [70, 30] }]]),
+      })),
+    }
+
+    try {
+      render(
+        <TestApp
+          detectSpatialDataset={vi.fn(async () => ({
+            platform: 'h5ad' as const,
+            baseUrl: h5adUrl,
+            h5adUrl,
+            checked: [],
+          }))}
+          getSpatialDataset={createSpatialDatasetLoaderMock(h5adDataset)}
+        />,
+      )
+      const matrix = await screen.findByLabelText('Matrix')
+      await waitFor(() => {
+        expect(matrix).toHaveValue('/layers/counts')
+      })
+      fireEvent.click(screen.getByTestId('deck-layer-cells-overview-scatter'))
+      openControls('cell-card')
+
+      const cellInfoSection = screen.getByRole('region', { name: 'Cell' })
+      await waitFor(() => {
+        expect(h5adDataset.matrix).toHaveBeenCalledWith(['cell-a'], {
+          matrix: '/layers/counts',
+          signal: expect.any(AbortSignal),
+        })
+      })
+      // Whole numbers: the path says what they are, not "counts".
+      expect(
+        await within(cellInfoSection).findByText('100 in /layers/counts'),
+      ).toBeInTheDocument()
+
+      // Another matrix reads the cell again.
+      fireEvent.change(matrix, { target: { value: '/X' } })
+      await waitFor(() => {
+        expect(h5adDataset.matrix).toHaveBeenLastCalledWith(['cell-a'], {
+          signal: expect.any(AbortSignal),
+        })
+      })
+      expect(await within(cellInfoSection).findByText('100 in /X')).toBeInTheDocument()
+    } finally {
+      viewport.restore()
+    }
+  })
+
   it('finds cells by their classes and values, and saves them as a class (plan 23)', async () => {
     const viewport = installAppViewportFixture(
       appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),

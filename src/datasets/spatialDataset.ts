@@ -119,6 +119,9 @@ export interface ElementReadOptions {
 export interface MatrixReadOptions {
   // Stops the read where the reader can, as when another cell is chosen.
   readonly signal?: AbortSignal
+  // The matrix to read, a path as `expressionMatrices` lists them (an AnnData
+  // layer or raw/X); /X when left out.
+  readonly matrix?: string | undefined
 }
 
 export interface ChannelInfo {
