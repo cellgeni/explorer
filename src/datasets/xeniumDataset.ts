@@ -20,6 +20,7 @@ import {
   readXeniumCellIdsForSelection,
   readXeniumCellOutlines,
   readXeniumCellTranscriptZDistributionForCellId,
+  readXeniumCellRow,
   readXeniumCellsForSelection,
   readXeniumExperimentMetadata,
   readXeniumExtent,
@@ -463,6 +464,11 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
     return this.connFor(spatialSelectionFor(selectionInput)).then((conn) =>
       readXeniumCellsForSelection(conn, this.urlFor('cells'), selectionInput, options),
     )
+  }
+
+  // One cell's row, with every column the file has (readXeniumCellRow).
+  async cellRow(cellId: string, bbox: BBox): Promise<DatasetCell | null> {
+    return readXeniumCellRow(await this.conn(), this.urlFor('cells'), cellId, bbox)
   }
 
   async transcriptsInBbox(

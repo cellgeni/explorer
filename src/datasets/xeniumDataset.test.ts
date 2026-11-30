@@ -1277,6 +1277,52 @@ describe('XeniumDataset', () => {
     ])
   })
 
+  it('reads one cell’s whole row by its ID where it lies', async () => {
+    const cellId = intToCellId(1, 5)
+    const conn = new FakeConnection([
+      [
+        {
+          cell_id: cellId,
+          cell_feature_matrix_row: 17n,
+          x_centroid: 12,
+          y_centroid: 24,
+          transcript_counts: 90,
+          cell_area: 35,
+          nucleus_count: 2,
+          segmentation_method: 'Segmented by boundary stain',
+        },
+      ],
+      [],
+    ])
+    const dataset = makeDataset(conn)
+    const box = {
+      minX: micrometers(11),
+      maxX: micrometers(13),
+      minY: micrometers(23),
+      maxY: micrometers(25),
+    }
+
+    await expect(dataset.cellRow(cellId, box)).resolves.toEqual({
+      id: cellId,
+      position: { x: micrometers(12), y: micrometers(24) },
+      transcriptCount: 90,
+      cellArea: 35,
+      nucleusCount: 2,
+      segmentationMethod: 'Segmented by boundary stain',
+      cellFeatureMatrixRow: 17,
+    })
+    expect(conn.preparedSql[0]).toContain('SELECT *')
+    expect(conn.statements[0]?.params).toEqual([
+      'https://example.test/xenium/cells.parquet',
+      micrometers(11),
+      micrometers(13),
+      micrometers(23),
+      micrometers(25),
+      cellId,
+    ])
+    await expect(dataset.cellRow('missing', box)).resolves.toBeNull()
+  })
+
   it('loads true cell ids and observations for a lasso ROI', async () => {
     const cellId = intToCellId(1, 5)
     const conn = new FakeConnection([

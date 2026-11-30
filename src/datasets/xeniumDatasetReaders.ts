@@ -489,6 +489,37 @@ export async function readXeniumCellsForSelection(
     : readXeniumCellsInSpatialSelection(conn, cellsUrl, spatialSelection, limit)
 }
 
+// One cell's row with every column cells.parquet has, the nucleus count and
+// segmentation method a selection's read leaves out among them: found by its
+// ID within `bbox`, which lets the read skip the row groups elsewhere.
+export async function readXeniumCellRow(
+  conn: XeniumDuckDbConnection,
+  cellsUrl: string,
+  cellId: string,
+  bbox: BBox,
+): Promise<DatasetCell | null> {
+  const stmt = await conn.prepare(`
+SELECT *,
+       file_row_number AS cell_feature_matrix_row
+FROM read_parquet( ? )
+WHERE x_centroid BETWEEN ? AND ?
+  AND y_centroid BETWEEN ? AND ?
+  AND cell_id = ?
+LIMIT 1
+`)
+  const result = await stmt.query(
+    cellsUrl,
+    bbox.minX,
+    bbox.maxX,
+    bbox.minY,
+    bbox.maxY,
+    cellId,
+  )
+  const [row] = result.toArray()
+
+  return row === undefined ? null : parseViewportCellRow(row)
+}
+
 export async function readXeniumTranscriptsInBbox(
   conn: XeniumDuckDbConnection,
   transcriptUrl: string,
