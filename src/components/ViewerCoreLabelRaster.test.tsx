@@ -26,7 +26,7 @@ vi.mock('./LabelRasterCanvas', () => ({
   LabelRasterCanvas: (props: unknown) => {
     drawn.raster = props
     drawn.rasterRenders += 1
-    return <canvas className="label-raster-canvas" />
+    return <canvas className="label-raster-canvas" aria-hidden="true" />
   },
 }))
 
