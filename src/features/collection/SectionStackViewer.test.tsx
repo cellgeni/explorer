@@ -78,6 +78,7 @@ function fakeStore(entries: Readonly<Record<string, Partial<PreviewEntry>>>) {
     subscribe: () => () => undefined,
     getVersion: () => 0,
     valueRange: <T,>(track: T): T => track,
+    setPanelSets: () => undefined,
     entry: (url: string): PreviewEntry => {
       let entry = built.get(url)
       if (entry === undefined) {

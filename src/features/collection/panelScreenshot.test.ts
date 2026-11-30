@@ -101,6 +101,22 @@ describe('panels in a screenshot', () => {
     expect(snapshot.unitLabel).toBe('units')
   })
 
+  it('draws the legend of an annotation set of its own', () => {
+    const legend = [
+      {
+        kind: 'categories' as const,
+        id: 'cells',
+        title: 'Cell state',
+        items: [{ id: 'T', label: 'T', color: '#ff0000', count: 3, visible: true }],
+      },
+    ]
+
+    expect(panelScreenshotSnapshot(input({ legend })).overlays.legend).toBe(legend)
+    expect(
+      panelScreenshotSnapshot(input({ legend, viewState: null })).overlays.legend,
+    ).toEqual([])
+  })
+
   it('draws nothing but its place before it has a view', () => {
     const snapshot = panelScreenshotSnapshot(input({ viewState: null, loading: true }))
 

@@ -58,11 +58,13 @@ interface ShareableDatasetHashOptions {
   readonly compareChannels?: readonly (readonly string[] | null)[] | undefined
   // Whether each draws its cell boundaries (compareBoundaries=), nucleus
   // boundaries (compareNuclei=) and transcripts (compareTranscripts=), and
-  // the plane its image shows (comparePlane=).
+  // the plane its image shows (comparePlane=), and the annotation set its
+  // cells are coloured by (compareGroups=).
   readonly compareBoundaries?: readonly boolean[] | undefined
   readonly compareNuclei?: readonly boolean[] | undefined
   readonly compareTranscripts?: readonly boolean[] | undefined
   readonly comparePlanes?: readonly (ShareablePanelPlane | null)[] | undefined
+  readonly compareAnnotationSets?: readonly (string | null)[] | undefined
   // `3d` while its serial sections are stacked in 3D (sectionView=), and
   // the stack's camera, Depth and sections shown (sectionCamera=,
   // sectionDepth=, sectionRange=).
@@ -305,6 +307,7 @@ export function useShareableUrlHash({
     nuclei: dataset.compareNuclei,
     transcripts: dataset.compareTranscripts,
     planes: dataset.comparePlanes,
+    annotationSets: dataset.compareAnnotationSets,
   })
   const spatialDataTable = dataset.spatialDataSelection?.spatialDataTable
   const spatialDataCoordinateSystem =
@@ -718,15 +721,19 @@ export function useShareableUrlHash({
   }, [])
 }
 
-// The panels' nucleus boundaries, transcripts and planes, from the key that
-// keeps them while they stay the same.
+// The panels' nucleus boundaries, transcripts, planes and annotation sets,
+// from the key that keeps them while they stay the same.
 function comparePanelExtras(
   key: string,
-): Pick<ShareableState, 'compareNuclei' | 'compareTranscripts' | 'comparePlanes'> {
+): Pick<
+  ShareableState,
+  'compareNuclei' | 'compareTranscripts' | 'comparePlanes' | 'compareAnnotationSets'
+> {
   const extras = JSON.parse(key) as {
     readonly nuclei?: readonly boolean[]
     readonly transcripts?: readonly boolean[]
     readonly planes?: readonly (ShareablePanelPlane | null)[]
+    readonly annotationSets?: readonly (string | null)[]
   }
 
   return {
@@ -735,5 +742,8 @@ function comparePanelExtras(
       ? {}
       : { compareTranscripts: extras.transcripts }),
     ...(extras.planes === undefined ? {} : { comparePlanes: extras.planes }),
+    ...(extras.annotationSets === undefined
+      ? {}
+      : { compareAnnotationSets: extras.annotationSets }),
   }
 }

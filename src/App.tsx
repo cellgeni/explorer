@@ -178,6 +178,7 @@ import {
   compareBoundariesForLink,
   compareNucleiForLink,
   comparePlanesForLink,
+  compareAnnotationSetsForLink,
   compareTranscriptsForLink,
   compareChannelsForLink,
   compareImagesForLink,
@@ -623,6 +624,7 @@ export function App({ dependencies }: AppProps = {}) {
         nuclei: initialShareableState.compareNuclei,
         transcripts: initialShareableState.compareTranscripts,
         planes: initialShareableState.comparePlanes,
+        annotationSets: initialShareableState.compareAnnotationSets,
       },
     ),
   )
@@ -1397,6 +1399,9 @@ export function App({ dependencies }: AppProps = {}) {
   const linkComparePlanes = panelsSettled
     ? comparePlanesForLink(linkPanels)
     : initialShareableState.comparePlanes
+  const linkCompareAnnotationSets = panelsSettled
+    ? compareAnnotationSetsForLink(linkPanels)
+    : initialShareableState.compareAnnotationSets
   // A link's view is for the dataset it names. Once another dataset loads,
   // datasets open fitted to their extent again.
   const [linkViewApplies, setLinkViewApplies] = useState(
@@ -5136,6 +5141,7 @@ export function App({ dependencies }: AppProps = {}) {
       compareNuclei: linkCompareNuclei,
       compareTranscripts: linkCompareTranscripts,
       comparePlanes: linkComparePlanes,
+      compareAnnotationSets: linkCompareAnnotationSets,
       // The loaded dataset, not the address box: until a load finishes the
       // link keeps the dataset it was opened with (15.1-L), and its reader.
       datasetUrl: loadedDatasetUrl ?? initialShareableState.datasetUrl ?? '',
@@ -6845,6 +6851,7 @@ export function App({ dependencies }: AppProps = {}) {
             cellBoundaryOpacity={cellBoundaryOpacity}
             simplifyOutlines={simplifyOutlines}
             screenshot={panelScreenshot}
+            annotationSets={annotationGroupOptions}
           />
         )}
       </div>

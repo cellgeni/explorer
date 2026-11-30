@@ -23,6 +23,7 @@ import {
   Button,
   ChannelsIcon,
   Checkbox,
+  ClassesIcon,
   CloseIcon,
   FitIcon,
   IconButton,
@@ -31,6 +32,7 @@ import {
   NucleiIcon,
   Popover,
   RulerIcon,
+  Select,
   TargetIcon,
   UnlinkIcon,
 } from '../../components/ui'
@@ -38,6 +40,14 @@ import { placedImageExtent } from '../../data/imagePyramid'
 import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
 import { viewStateFromKeyboardEvent } from '../../components/viewerNavigation'
 import { PointerTooltip } from '../../components/PointerTooltip'
+import {
+  ViewerLegend,
+  type LegendCategoryVisibilityChange,
+} from '../../components/ViewerLegend'
+import {
+  isIdLikeAnnotationGroup,
+  type AnnotationGroupOption,
+} from '../../data/annotation'
 import { ReleasingDeck } from '../../components/releasingDeck'
 import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
 import {
@@ -81,7 +91,11 @@ import {
 import type { CollectionBarAnnotations } from './CollectionBar'
 import { sameDatasetUrl } from '../../datasets/datasetCollection'
 import { collectionEntryLabel } from './collectionModel'
-import type { PreviewBounds, PreviewMetadataTrack } from './collectionPreviewData'
+import type {
+  PreviewBounds,
+  PreviewClasses,
+  PreviewMetadataTrack,
+} from './collectionPreviewData'
 import type { PreviewOverlay } from './collectionPreviewRaster'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import {
@@ -119,6 +133,12 @@ import {
   type PanelSize,
 } from './panelBoundaries'
 import { PanelMeasureLayer } from './PanelMeasureLayer'
+import {
+  annotationSetLabel,
+  panelClassesLegend,
+  panelHiddenClasses,
+  panelOwnSet,
+} from './panelAnnotationSet'
 import { panelTranscriptNote, panelTranscriptShare } from './panelTranscripts'
 import type { StackTranscriptShare } from './stackTranscriptsModel'
 import {
@@ -146,7 +166,8 @@ import {
 // linked view channel, at its offset: pan or zoom any linked viewer and the
 // rest follow. An unlinked one pans and zooms on its own. Cells are coloured
 // as the main view colours them: by the selected genes, on the Gene scale, by
-// the annotation set's classes, or by a metadata track. Each panel's image
+// the annotation set's classes, or by a metadata track; or by an annotation
+// set of the panel's own, with its legend (plan 30-D10). Each panel's image
 // channels are its own. A panel draws its section's cell boundaries when
 // asked (plan 30-D9), read for its own view by the main view's rules, and
 // its nucleus outlines and the selected genes' transcripts in view too (from
@@ -217,6 +238,9 @@ interface LinkedSectionsProps {
   // Draws the panels in the main view's screenshots; without it, they are
   // left out.
   readonly screenshot?: LinkedSectionsScreenshot | null
+  // The open dataset's annotation sets, which a panel can colour its cells
+  // by in place of the main view's colouring.
+  readonly annotationSets?: readonly AnnotationGroupOption[]
 }
 
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
@@ -243,6 +267,10 @@ const NO_BOUNDARY_LOADERS: PanelBoundaryLoaders = {
   retainDataset: () => () => {},
 }
 const NO_SCORE_INDEXES: ReadonlyMap<string, number> = new Map()
+const NO_ANNOTATION_SETS: readonly AnnotationGroupOption[] = []
+const NO_HIDDEN_CLASSES: ReadonlySet<string> = new Set()
+// The Select's value for colouring as the main view does.
+const MAIN_COLORING = ''
 const NO_TRANSCRIPT_LOADERS: StackTranscriptLoaders = {
   transcriptSupport: () =>
     Promise.resolve({ available: false, reason: 'Transcripts are not offered.' }),
@@ -274,8 +302,20 @@ export function LinkedSections({
   simplifyOutlines = true,
   openUrl = null,
   screenshot = null,
+  annotationSets = NO_ANNOTATION_SETS,
 }: LinkedSectionsProps) {
   useCollectionPreviewUpdates(store)
+  // The sets panels colour their cells by, read with their previews.
+  const panelSetsKey = JSON.stringify(
+    panels.flatMap(({ entry, panel }) =>
+      panel.annotationSet == null ? [] : [[entry.url, panel.annotationSet]],
+    ),
+  )
+  useEffect(() => {
+    const sets = JSON.parse(panelSetsKey) as [string, string][]
+    store?.setPanelSets(sets.map(([url, groupId]) => ({ url, groupId })))
+  }, [panelSetsKey, store])
+  useEffect(() => () => store?.setPanelSets([]), [store])
   // The panels drawing transcripts share the exact point limit.
   const transcriptPanels = panels.filter(({ panel }) => panel.transcripts === true).length
   const transcriptShare = useMemo(
@@ -304,6 +344,8 @@ export function LinkedSections({
         const own = openUrl !== null && sameDatasetUrl(entry.url, openUrl)
         const ownNumber = own ? ++ownCount : 0
         const label = collectionEntryLabel(entry)
+        const annotationSet = panel.annotationSet ?? null
+        const ownSet = panelOwnSet(annotationSet, coloring.annotations)
 
         return (
           <LinkedSectionPanel
@@ -326,6 +368,21 @@ export function LinkedSections({
             channel={channel}
             coloring={shownColoring}
             classColors={classColors}
+            annotationSet={annotationSet}
+            annotationSets={annotationSets}
+            ownClasses={
+              ownSet === null ? null : (store?.panelClasses(entry.url, ownSet) ?? null)
+            }
+            ownClassesError={
+              ownSet === null
+                ? null
+                : (store?.panelClassesError(entry.url, ownSet) ?? null)
+            }
+            ownClassColors={
+              ownSet === null
+                ? NO_CLASS_COLORS
+                : (store?.setClassColors(ownSet, NO_CLASS_COLORS) ?? NO_CLASS_COLORS)
+            }
             cellPointScale={cellPointScale}
             imageOpacity={imageOpacity}
             hoverTooltips={hoverTooltips}
@@ -411,6 +468,14 @@ interface LinkedSectionPanelProps {
   readonly channel: LinkedViewChannel
   readonly coloring: LinkedSectionsColoring
   readonly classColors: Readonly<Record<string, string>>
+  // The set the panel colours its cells by, null as the main view does; the
+  // sets it can choose from; and, while it colours them by a set of its own,
+  // that set's classes, why they could not be read, and their colours.
+  readonly annotationSet: string | null
+  readonly annotationSets: readonly AnnotationGroupOption[]
+  readonly ownClasses: PreviewClasses | null
+  readonly ownClassesError: string | null
+  readonly ownClassColors: Readonly<Record<string, string>>
   readonly cellPointScale: number
   readonly imageOpacity: number
   readonly hoverTooltips: boolean
@@ -454,6 +519,11 @@ function LinkedSectionPanel({
   channel,
   coloring,
   classColors,
+  annotationSet,
+  annotationSets,
+  ownClasses,
+  ownClassesError,
+  ownClassColors,
   cellPointScale,
   imageOpacity,
   hoverTooltips,
@@ -487,12 +557,54 @@ function LinkedSectionPanel({
   }
   const shownView = link.linked ? shownPanelView(link, mainView) : own.view
   const cells = preview?.cells ?? null
-  const scores = preview?.scores ?? null
-  const classes = preview?.classes ?? null
-  const values = preview?.values ?? null
-  const { annotations, metadata, colorScale, scaleRange } = coloring
+  // Coloured by a set of its own, the panel shows its classes in place of
+  // what the main view colours its cells by, with classes hidden from its
+  // legend drawn grey. They are shown again when another set is chosen.
+  const ownSet = panelOwnSet(annotationSet, coloring.annotations)
+  const ownSetLabel = ownSet === null ? null : annotationSetLabel(annotationSets, ownSet)
+  const [hiddenClasses, setHiddenClasses] = useState({
+    set: ownSet,
+    hidden: NO_HIDDEN_CLASSES,
+  })
+  if (hiddenClasses.set !== ownSet) {
+    setHiddenClasses({ set: ownSet, hidden: NO_HIDDEN_CLASSES })
+  }
+  const ownHidden =
+    hiddenClasses.set === ownSet ? hiddenClasses.hidden : NO_HIDDEN_CLASSES
+  const ownAnnotations = useMemo(
+    (): LinkedSectionsColoring['annotations'] =>
+      ownSet === null || ownSetLabel === null
+        ? null
+        : {
+            groupId: ownSet,
+            label: ownSetLabel,
+            colors: ownClassColors,
+            hiddenIds: ownHidden,
+          },
+    [ownClassColors, ownHidden, ownSet, ownSetLabel],
+  )
+  const scores = ownSet === null ? (preview?.scores ?? null) : null
+  const classes = ownSet === null ? (preview?.classes ?? null) : ownClasses
+  const values = ownSet === null ? (preview?.values ?? null) : null
+  const { colorScale, scaleRange } = coloring
+  const annotations = ownSet === null ? coloring.annotations : ownAnnotations
+  const metadata = ownSet === null ? coloring.metadata : null
+  const shownClassColors = ownSet === null ? classColors : ownClassColors
   const showsGenes =
     annotations === null && metadata === null && coloring.genes.length > 0
+  const legend = useMemo(
+    () => panelClassesLegend(ownAnnotations, ownClasses),
+    [ownAnnotations, ownClasses],
+  )
+  const handleLegendVisibility = useCallback<LegendCategoryVisibilityChange>(
+    (id, visible, _sectionId, only) => {
+      setHiddenClasses((current) => ({
+        set: current.set,
+        hidden: panelHiddenClasses(current.hidden, ownClasses, id, visible, only),
+      }))
+    },
+    [ownClasses],
+  )
   // The cells are drawn through the placement. An image or outlines are in
   // the section's own coordinates and cannot follow it, so they are not drawn.
   const moved = placement !== null
@@ -602,9 +714,9 @@ function LinkedSectionPanel({
     () =>
       sectionOverlay(
         { scores, classes, values },
-        { genes: coloring.genes, annotations, metadata, classColors },
+        { genes: coloring.genes, annotations, metadata, classColors: shownClassColors },
       ),
-    [annotations, classColors, classes, coloring.genes, metadata, scores, values],
+    [annotations, classes, coloring.genes, metadata, scores, shownClassColors, values],
   )
   // On Auto or a percentile top, each section tops out at that percentile of
   // its own scores above 0, as the main view does; a typed top is shared.
@@ -917,6 +1029,7 @@ function LinkedSectionPanel({
       const text = hoverText(
         info,
         preview,
+        classes,
         overlay,
         showsGenes ? coloring.genes : [],
         { colorScale, scaleMin, scaleMax },
@@ -925,6 +1038,7 @@ function LinkedSectionPanel({
       setHover(text === null ? null : { x: info.x, y: info.y, text })
     },
     [
+      classes,
       colorScale,
       coloring.genes,
       hoverTooltips,
@@ -984,16 +1098,25 @@ function LinkedSectionPanel({
         ? panelTranscriptNote(transcriptState, coloring.genes, transcriptShare)
         : null,
       planeState.error === null ? null : 'That plane of the image could not be opened',
+      ownSet === null
+        ? null
+        : ownClassesError !== null
+          ? `${ownSetLabel ?? ownSet} could not be read`
+          : ownClasses !== null && ownClasses.classes.length === 0
+            ? `No ${ownSetLabel ?? ownSet} in ${label}`
+            : null,
     ]
       .filter((note) => note !== null)
       .join(' · ') || null
   const [measuring, setMeasuring] = useState(false)
   const stat =
-    showsGenes && scores !== null
-      ? typeof scaleRange.max === 'number'
-        ? `max ${formatGeneScaleValue(scores.maxScore)}`
-        : `top ${formatGeneScaleValue(ownTop)}`
-      : null
+    ownSetLabel !== null
+      ? ownSetLabel
+      : showsGenes && scores !== null
+        ? typeof scaleRange.max === 'number'
+          ? `max ${formatGeneScaleValue(scores.maxScore)}`
+          : `top ${formatGeneScaleValue(ownTop)}`
+        : null
   const loading =
     preview?.loading === true ||
     panelImage.status === 'loading' ||
@@ -1034,6 +1157,7 @@ function LinkedSectionPanel({
               }
             : null,
         layers: createLayers,
+        legend: showsCells ? legend : [],
         units: panelScreenshotUnits(screenshot, entry, isOwn),
         loading,
         maxConcurrentTileRequests: screenshot.maxConcurrentTileRequests,
@@ -1101,6 +1225,14 @@ function LinkedSectionPanel({
             />
           </div>
           <PanelMeasureLayer enabled={measuring} viewState={viewState} size={size} />
+        </div>
+      )}
+      {legend.length === 0 || !showsCells ? null : (
+        <div className="linked-section-legend">
+          <ViewerLegend
+            sections={legend}
+            onCategoryVisibilityChange={handleLegendVisibility}
+          />
         </div>
       )}
       <div className="viewer-tile-header">
@@ -1179,6 +1311,45 @@ function LinkedSectionPanel({
                 onAutoContrast={panelImage.autoContrast}
               />
             )}
+          </Popover>
+        )}
+        {noCells || cells === null || annotationSets.length === 0 ? null : (
+          <Popover
+            title={`Cell colours of ${label}`}
+            triggerLabel={`Colour the cells of ${label}`}
+            trigger={<ClassesIcon />}
+            triggerClassName="ui-icon-button viewer-tile-action"
+            align="end"
+            className="linked-section-colors"
+          >
+            <Select
+              title={`Colour the cells of ${label} as the main view does, or by an annotation set of their own`}
+              label="Colour cells by"
+              value={annotationSet ?? MAIN_COLORING}
+              options={[
+                { value: MAIN_COLORING, label: 'As the main view' },
+                // Columns naming cells apart, as the main view's set picker
+                // lists them.
+                ...annotationSets
+                  .filter((set) => !isIdLikeAnnotationGroup(set))
+                  .map((set) => ({ value: set.id, label: set.label })),
+                ...annotationSets.filter(isIdLikeAnnotationGroup).map((set) => ({
+                  value: set.id,
+                  label: set.label,
+                  group: 'More columns',
+                })),
+                // A link's set the open dataset does not list.
+                ...(annotationSet === null ||
+                annotationSets.some((set) => set.id === annotationSet)
+                  ? []
+                  : [{ value: annotationSet, label: annotationSet }]),
+              ]}
+              onChange={(value) => {
+                onPanelChange(panel, {
+                  annotationSet: value === MAIN_COLORING ? null : value,
+                })
+              }}
+            />
           </Popover>
         )}
         {noCells || boundaryLoaders === null ? null : (
@@ -1349,6 +1520,7 @@ function deckExtent(bounds: PreviewBounds) {
 function hoverText(
   info: PickingInfo,
   preview: PreviewEntry | null,
+  classes: PreviewClasses | null,
   overlay: PreviewOverlay | null,
   genes: readonly string[],
   scale: Parameters<typeof scoredCells>[1],
@@ -1372,7 +1544,7 @@ function hoverText(
     }
 
     const cellIndex = outlineLayers.outlines.cellIndexById.get(id)
-    return cellIndex === undefined ? id : cellText(preview, overlay, cellIndex)
+    return cellIndex === undefined ? id : cellText(preview, classes, overlay, cellIndex)
   }
 
   if (layerId === LINKED_SCORES_LAYER_ID && overlay?.kind === 'scores') {
@@ -1385,7 +1557,7 @@ function hoverText(
 
   if (layerId !== LINKED_CELLS_LAYER_ID) return null
 
-  return cellText(preview, overlay, info.index)
+  return cellText(preview, classes, overlay, info.index)
 }
 
 function scoreText(genes: readonly string[], score: number): string {
@@ -1395,16 +1567,16 @@ function scoreText(genes: readonly string[], score: number): string {
 // A cell's ID, and its class or value.
 function cellText(
   preview: PreviewEntry,
+  classes: PreviewClasses | null,
   overlay: PreviewOverlay | null,
   index: number,
 ): string | null {
   const cellId = preview.cells?.cellIds[index] ?? ''
   // The class it is drawn in, else its first, hidden, class.
   const shownClass = overlay?.kind === 'classes' ? (overlay.classOf[index] ?? -1) : -1
-  const classIndex =
-    shownClass >= 0 ? shownClass : (preview.classes?.classOf[index] ?? -1)
+  const classIndex = shownClass >= 0 ? shownClass : (classes?.classOf[index] ?? -1)
   const classLabel =
-    overlay?.kind === 'classes' ? preview.classes?.classes[classIndex]?.label : undefined
+    overlay?.kind === 'classes' ? classes?.classes[classIndex]?.label : undefined
   const parts = [cellId, classLabel, valueLabel(overlay, index)].filter(
     (part): part is string => part !== undefined && part !== '',
   )

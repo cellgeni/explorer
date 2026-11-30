@@ -5,6 +5,7 @@ import {
   compareBoundariesForLink,
   compareNucleiForLink,
   comparePlanesForLink,
+  compareAnnotationSetsForLink,
   compareTranscriptsForLink,
   compareLinksForLink,
   comparePanelsFromLink,
@@ -342,6 +343,33 @@ describe('sections side by side', () => {
     ])
     expect(panelsAfterOpening(COLLECTION, S1, shown, S2, MAIN).panels).toEqual([
       { url: S1, link: LINKED, boundaries: true },
+    ])
+  })
+
+  it('keeps the annotation set each panel colours its cells by', () => {
+    expect(
+      comparePanelsFromLink([S2, S3], [null, null], undefined, undefined, undefined, {
+        annotationSets: [null, 'analysis:cell-state'],
+      }),
+    ).toEqual([
+      { url: S2, link: null },
+      { url: S3, link: null, annotationSet: 'analysis:cell-state' },
+    ])
+    expect(
+      compareAnnotationSetsForLink([
+        panel(S2),
+        { ...panel(S3), annotationSet: 'analysis:niche' },
+      ]),
+    ).toEqual([null, 'analysis:niche'])
+    expect(compareAnnotationSetsForLink([panel(S2)])).toBeUndefined()
+
+    // Opening a panel's section, the open dataset takes its place coloured
+    // by the panel's set.
+    const shown = shownPanels(COLLECTION, S1, [
+      { ...panel(S2, LINKED), annotationSet: 'analysis:cell-state' },
+    ])
+    expect(panelsAfterOpening(COLLECTION, S1, shown, S2, MAIN).panels).toEqual([
+      { url: S1, link: LINKED, annotationSet: 'analysis:cell-state' },
     ])
   })
 

@@ -66,6 +66,10 @@ export interface ShareableState {
   // The plane each one's image shows (`comparePlane=`): `z,t,p`, zero-based,
   // a part empty for the image's own, and empty (null) for all three.
   readonly comparePlanes?: readonly (ShareablePanelPlane | null)[]
+  // The annotation set each one's cells are coloured by (`compareGroups=`),
+  // as `groups=` names the main view's; empty (null) to colour them as the
+  // main view does.
+  readonly compareAnnotationSets?: readonly (string | null)[]
   // `3d` when the collection's serial sections are stacked in 3D:
   // `sectionView=`.
   readonly sectionView?: string
@@ -250,6 +254,9 @@ export function parseShareableState(hash: string): ShareableState {
     .getAll('compareTranscripts')
     .map((value) => value.trim() === '1')
   const comparePlanes = params.getAll('comparePlane').map(parsePanelPlane)
+  const compareAnnotationSets = params
+    .getAll('compareGroups')
+    .map((value) => (value.trim() === '' ? null : value.trim()))
   const sectionView = readString(params, 'sectionView')
   const sectionCamera = readString(params, 'sectionCamera')
   const sectionDepth = readString(params, 'sectionDepth')
@@ -390,6 +397,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (comparePlanes.some((plane) => plane !== null)) {
     state.comparePlanes = comparePlanes
+  }
+
+  if (compareAnnotationSets.some((set) => set !== null)) {
+    state.compareAnnotationSets = compareAnnotationSets
   }
 
   if (sectionView !== undefined) {
@@ -799,6 +810,12 @@ export function formatShareableState(state: ShareableState): string {
   if (state.comparePlanes?.some((plane) => plane !== null) === true) {
     for (const plane of state.comparePlanes) {
       params.append('comparePlane', plane === null ? '' : formatPanelPlane(plane))
+    }
+  }
+
+  if (state.compareAnnotationSets?.some((set) => set !== null) === true) {
+    for (const set of state.compareAnnotationSets) {
+      params.append('compareGroups', set ?? '')
     }
   }
 

@@ -22,6 +22,7 @@ export {
   ChannelsIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ClassesIcon,
   CloseIcon,
   CogIcon,
   CollapseIcon,

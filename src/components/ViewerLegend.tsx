@@ -160,7 +160,7 @@ function CategoryLegend({
   readonly onShowMore?: ((sectionId: string) => void) | undefined
 }) {
   const moreWhere = section.moreWhere ?? 'Cells › Clusters'
-  const shown = section.items.slice(0, LEGEND_CATEGORY_LIMIT)
+  const shown = section.items.slice(0, section.limit ?? LEGEND_CATEGORY_LIMIT)
   const moreCount = section.items.length - shown.length + (section.moreCount ?? 0)
   const noun = section.noun ?? { singular: 'cell', plural: 'cells' }
 

@@ -7,7 +7,11 @@ import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import type { Affine2D } from '../../datasets/spatialDataTransforms'
-import { previewBounds, type PreviewCells } from './collectionPreviewData'
+import {
+  previewBounds,
+  type PreviewCells,
+  type PreviewClasses,
+} from './collectionPreviewData'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import { LinkedSections, type LinkedSectionsColoring } from './LinkedSections'
 import {
@@ -74,6 +78,7 @@ function fakeStore(url: string, entry: Partial<PreviewEntry>) {
     subscribe: () => () => undefined,
     getVersion: () => 0,
     valueRange: <T,>(track: T): T => track,
+    setPanelSets: () => undefined,
     entry: (entryUrl: string) => (entryUrl === url ? built : NO_ENTRY),
   } as unknown as CollectionPreviewStore
 }
@@ -708,5 +713,177 @@ describe('a panel’s nuclei, transcripts, planes and Measure tool', () => {
     // Off, the line goes.
     fireEvent.click(measure)
     expect(document.querySelector('.measurement-label')).toBeNull()
+  })
+})
+
+describe('a panel coloured by an annotation set of its own', () => {
+  const SETS = [
+    { id: 'analysis:niche', label: 'Niche', groupingName: 'niche', groupCount: 2 },
+    {
+      id: 'analysis:cell-state',
+      label: 'Cell state',
+      groupingName: 'state',
+      groupCount: 2,
+    },
+  ]
+  // Cell a is a T cell, cell b a B cell.
+  const STATES: PreviewClasses = {
+    classes: [
+      { id: 'state:T', label: 'Cell state: T', color: '#ff0000', cellCount: 40 },
+      { id: 'state:B', label: 'Cell state: B', cellCount: 2 },
+    ],
+    classOf: new Int32Array([0, 1]),
+    members: [new Uint32Array([0]), new Uint32Array([1])],
+  }
+  const COLORS = { 'state:T': '#ff0000', 'state:B': '#0000ff' }
+
+  function ownSetStore(classes: PreviewClasses | null, error: string | null = null) {
+    return {
+      ...fakeStore(SECTION.url, { cells: cellsAt() }),
+      setPanelSets: vi.fn(),
+      panelClasses: vi.fn((url: string, groupId: string) =>
+        url === SECTION.url && groupId === 'analysis:cell-state' ? classes : null,
+      ),
+      panelClassesError: vi.fn(() => error),
+      setClassColors: vi.fn(() => COLORS),
+      classColors: vi.fn(() => COLORS),
+    } as unknown as CollectionPreviewStore & {
+      readonly setPanelSets: ReturnType<typeof vi.fn>
+    }
+  }
+
+  async function renderOwnSet(
+    options: {
+      readonly annotationSet?: string
+      readonly classes?: PreviewClasses | null
+      readonly error?: string
+      readonly coloring?: LinkedSectionsColoring
+      readonly onPanelChange?: (panel: ResolvedPanel, patch: PanelPatch) => void
+    } = {},
+  ) {
+    rendered.decks.length = 0
+    const store = ownSetStore(
+      options.classes === undefined ? STATES : options.classes,
+      options.error ?? null,
+    )
+    render(
+      <LinkedSections
+        panels={[
+          {
+            entry: SECTION,
+            panel: {
+              url: SECTION.url,
+              link: LINKED,
+              ...(options.annotationSet === undefined
+                ? {}
+                : { annotationSet: options.annotationSet }),
+            },
+          },
+        ]}
+        store={store}
+        channel={new LinkedViewChannel()}
+        coloring={options.coloring ?? COLORING}
+        cellPointScale={1}
+        annotationSets={SETS}
+        {...(options.onPanelChange === undefined
+          ? {}
+          : { onPanelChange: options.onPanelChange })}
+        hoverTooltips
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onLinkChange={vi.fn()}
+        onViewReport={vi.fn()}
+      />,
+    )
+    await act(async () => {})
+    return store
+  }
+
+  function cellColors(): number[][] {
+    const layer = rendered.decks
+      .at(-1)
+      ?.layers?.find((item) => item.id === 'linked-section-cells') as
+      | { props: { data: { attributes: { getFillColor?: { value: Uint8Array } } } } }
+      | undefined
+    const value = layer?.props.data.attributes.getFillColor?.value
+    return value === undefined ? [] : [[...value.slice(0, 3)], [...value.slice(4, 7)]]
+  }
+
+  it('offers the main view’s sets, and asks the store for the one chosen', async () => {
+    const onPanelChange = vi.fn()
+    const store = await renderOwnSet({ onPanelChange })
+    expect(store.setPanelSets).toHaveBeenLastCalledWith([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Colour the cells of s2' }))
+    const select = screen.getByLabelText('Colour cells by')
+    expect(
+      [...(select as HTMLSelectElement).options].map((option) => option.text),
+    ).toEqual(['As the main view', 'Niche', 'Cell state'])
+    fireEvent.change(select, { target: { value: 'analysis:cell-state' } })
+
+    expect(onPanelChange).toHaveBeenCalledWith(expect.anything(), {
+      annotationSet: 'analysis:cell-state',
+    })
+  })
+
+  it('draws its cells in its set’s colours, with its legend and name', async () => {
+    const store = await renderOwnSet({ annotationSet: 'analysis:cell-state' })
+
+    expect(store.setPanelSets).toHaveBeenLastCalledWith([
+      { url: SECTION.url, groupId: 'analysis:cell-state' },
+    ])
+    expect(cellColors()).toEqual([
+      [255, 0, 0],
+      [0, 0, 255],
+    ])
+    expect(document.querySelector('.viewer-tile-stat')?.textContent).toBe('Cell state')
+    const legend = screen.getByRole('region', { name: 'Legend' })
+    expect(legend.textContent).toContain('Cell state')
+    // The set's name is not repeated on each class.
+    const t = screen.getByRole('checkbox', { name: 'T, 40 cells' })
+    expect(screen.getByRole('checkbox', { name: 'B, 2 cells' })).toBeTruthy()
+
+    // A class hidden from the legend is drawn grey.
+    fireEvent.click(t)
+    await act(async () => {})
+    expect((t as HTMLInputElement).checked).toBe(false)
+    expect(cellColors()[0]).not.toEqual([255, 0, 0])
+    expect(cellColors()[1]).toEqual([0, 0, 255])
+  })
+
+  it('colours as the main view while the main view shows the same set', async () => {
+    await renderOwnSet({
+      annotationSet: 'analysis:cell-state',
+      coloring: {
+        ...COLORING,
+        annotations: {
+          groupId: 'analysis:cell-state',
+          label: 'Cell state',
+          colors: COLORS,
+          hiddenIds: new Set(),
+        },
+      },
+    })
+
+    expect(screen.queryByRole('region', { name: 'Legend' })).toBeNull()
+    expect(document.querySelector('.viewer-tile-stat')).toBeNull()
+  })
+
+  it('says when its section has no such set, or it could not be read', async () => {
+    await renderOwnSet({
+      annotationSet: 'analysis:cell-state',
+      classes: { classes: [], classOf: new Int32Array([-1, -1]), members: [] },
+    })
+    expect(document.querySelector('.linked-section-note')?.textContent).toBe(
+      'No Cell state in s2',
+    )
+    expect(screen.queryByRole('region', { name: 'Legend' })).toBeNull()
+
+    await renderOwnSet({
+      annotationSet: 'analysis:cell-state',
+      classes: null,
+      error: 'HTTP 503',
+    })
+    expect(screen.getAllByText('Cell state could not be read')).not.toHaveLength(0)
   })
 })
