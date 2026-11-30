@@ -1072,6 +1072,61 @@ describe('spatial dataset detection', () => {
     }
   })
 
+  it('gives an AnnData dataset the labels alone that its entry or manifest names', async () => {
+    const url = 'https://example.test/sections/labels-only.h5ad'
+    const manifestUrl = 'https://example.test/sections/labels-only.json'
+    const manifest = {
+      version: 1,
+      platform: 'h5ad',
+      files: { h5ad: 'labels-only.h5ad', labels: 'a-cells.parquet' },
+      options: { labelColumn: 'cell_id' },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        new URL(String(input)).pathname.endsWith('.json')
+          ? Response.json(manifest)
+          : new Response(null, { headers: { 'content-length': '1000' } }),
+      ),
+    )
+
+    try {
+      const plain = await cachedSpatialDataset(url)
+      expect((plain as AnnDataH5adDataset).attachedImage).toBeUndefined()
+
+      registerCollectionDatasets(
+        parseDatasetCollection(
+          {
+            version: 1,
+            datasets: [{ dataset: 'labels-only.h5ad', labels: 'a-cells.parquet' }],
+          },
+          'https://example.test/sections/collection.json',
+        ),
+      )
+      const fromCollection = await cachedSpatialDataset(url)
+      // The labels make it a different dataset from the plain table, with no
+      // image to open.
+      expect(fromCollection).not.toBe(plain)
+      expect((fromCollection as AnnDataH5adDataset).attachedImage).toEqual({
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/sections/a-cells.parquet',
+      })
+
+      // An H5AD manifest names them the same way.
+      clearCollectionDatasets()
+      const fromManifest = (await cachedSpatialDataset(manifestUrl)) as AnnDataH5adDataset
+      expect(fromManifest.attachedImage).toEqual({
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/sections/a-cells.parquet',
+        labelColumn: 'cell_id',
+      })
+    } finally {
+      clearCollectionDatasets()
+      setDatasetManifest(manifestUrl, undefined)
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("gives an AnnData dataset its manifest's image unless a collection names one", async () => {
     const url = 'https://example.test/sections/a.json'
     const manifest = {

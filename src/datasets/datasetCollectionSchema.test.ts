@@ -22,8 +22,14 @@ interface SchemaNode {
   readonly properties?: Readonly<Record<string, SchemaNode>>
   readonly items?: SchemaNode
   readonly enum?: readonly unknown[]
+  readonly const?: unknown
   readonly maxItems?: number
   readonly uniqueItems?: boolean
+  readonly required?: readonly string[]
+  readonly dependentRequired?: Readonly<Record<string, readonly string[]>>
+  readonly allOf?: readonly SchemaNode[]
+  readonly if?: SchemaNode
+  readonly then?: SchemaNode
   readonly $defs?: Readonly<Record<string, SchemaNode>>
 }
 
@@ -53,6 +59,35 @@ describe('dataset collection JSON Schema', () => {
     expect(entry?.coordinates?.enum).toEqual(DATASET_IMAGE_COORDINATES)
     expect(entry?.labelsCoordinates?.enum).toEqual(DATASET_IMAGE_COORDINATES)
     expect(entry?.labelsFormat?.enum).toEqual(SEGMENTATION_FORMATS)
+  })
+
+  // Labels stand without an image, so editors must not flag them; only
+  // coordinates in image pixels need the image that gives the pixel size.
+  it('needs an image for image-pixel coordinates only, as the parser does', () => {
+    const entry = schema.$defs?.dataset
+    expect(entry?.dependentRequired).not.toHaveProperty('labels')
+    expect(entry?.dependentRequired).not.toHaveProperty('coordinates')
+    expect(
+      entry?.allOf?.map((rule) => {
+        const [field] = Object.keys(rule.if?.properties ?? {})
+
+        return [field, rule.if?.properties?.[field ?? '']?.const, rule.then?.required]
+      }),
+    ).toEqual([
+      ['coordinates', 'image-pixels', ['image']],
+      ['labelsCoordinates', 'image-pixels', ['image']],
+    ])
+
+    const parse = (entry: object) =>
+      parseDatasetCollection(
+        { version: 1, datasets: [{ dataset: 'a', ...entry }] },
+        'https://example.test/collection.json',
+      )
+    expect(() => parse({ labels: 'cells.parquet' })).not.toThrow()
+    expect(() => parse({ coordinates: 'image-pixels' })).toThrow(DatasetCollectionError)
+    expect(() =>
+      parse({ labels: 'cells.parquet', labelsCoordinates: 'image-pixels' }),
+    ).toThrow(DatasetCollectionError)
   })
 
   // Editors may pass a collection the viewer refuses, such as one naming a

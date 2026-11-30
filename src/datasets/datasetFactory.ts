@@ -2043,7 +2043,7 @@ export async function createSpatialDataset(
         ? {}
         : {
             image: {
-              url: image.url,
+              ...(image.url === undefined ? {} : { url: image.url }),
               coordinates: image.coordinates,
               ...(image.labels === undefined ? {} : { labelsUrl: image.labels.url }),
               ...(image.labelsFormat === undefined
@@ -2653,5 +2653,5 @@ function spatialDatasetCacheKey(
   image: DatasetImageAttachment | undefined,
   boundedRead = false,
 ): string {
-  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}${boundedRead ? '\nboundedRead' : ''}`
+  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url ?? ''} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}${boundedRead ? '\nboundedRead' : ''}`
 }

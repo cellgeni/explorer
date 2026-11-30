@@ -177,12 +177,29 @@
       "if": { "properties": { "platform": { "const": "h5ad" } } },
       "then": {
         "required": ["files"],
-        "$comment": "options.coordinates needs files.image, and options.labelsFormat, options.labelsCoordinates and options.labelColumn files.labels.",
+        "$comment": "Coordinates in image pixels (options.coordinates or options.labelsCoordinates) need files.image, which gives the pixel size, and options.labelsFormat, options.labelsCoordinates and options.labelColumn need files.labels.",
         "allOf": [
           {
             "if": {
               "required": ["options"],
-              "properties": { "options": { "required": ["coordinates"] } }
+              "properties": {
+                "options": {
+                  "required": ["coordinates"],
+                  "properties": { "coordinates": { "const": "image-pixels" } }
+                }
+              }
+            },
+            "then": { "properties": { "files": { "required": ["image"] } } }
+          },
+          {
+            "if": {
+              "required": ["options"],
+              "properties": {
+                "options": {
+                  "required": ["labelsCoordinates"],
+                  "properties": { "labelsCoordinates": { "const": "image-pixels" } }
+                }
+              }
             },
             "then": { "properties": { "files": { "required": ["image"] } } }
           },
@@ -217,10 +234,9 @@
               },
               "labels": {
                 "$ref": "#/$defs/path",
-                "description": "A segmentation drawn as cell boundaries: a label mask covering `image` (OME-Zarr or TIFF), where label N outlines the cell whose label value is N, or polygons (Parquet, including Xenium's cell_boundaries.parquet, GeoJSON or WKT), each outlining the cell its ID names (see `labelColumn`). The format comes from the name unless `options.labelsFormat` sets it; a name that tells none is read as OME-Zarr. Needs `image`."
+                "description": "A segmentation drawn as cell boundaries: a label mask (OME-Zarr or TIFF), where label N outlines the cell whose label value is N, or polygons (Parquet, including Xenium's cell_boundaries.parquet, GeoJSON or WKT), each outlining the cell its ID names (see `labelColumn`). A mask covers `image`. Without an `image`, polygons in micrometres are drawn as they are, and a mask is placed by the pixel size it records itself (length units on an OME-Zarr's x and y axes with their scale, or an OME-TIFF's PhysicalSizeX); a mask that records none fails when boundaries load. The format comes from the name unless `options.labelsFormat` sets it; a name that tells none is read as OME-Zarr."
               }
             },
-            "dependentRequired": { "labels": ["image"] },
             "additionalProperties": false
           },
           "options": {
@@ -235,7 +251,7 @@
               "coordinates": {
                 "enum": ["micrometers", "image-pixels"],
                 "default": "micrometers",
-                "description": "What the table's cell coordinates are in: micrometres, or the image's full-resolution pixels, which are scaled to micrometres by the image's pixel size. Needs `files.image`."
+                "description": "What the table's cell coordinates are in: micrometres, or the image's full-resolution pixels, which are scaled to micrometres by the image's pixel size. `image-pixels` needs `files.image`."
               },
               "labelsFormat": {
                 "enum": ["label-tiff", "label-zarr", "geojson", "wkt", "parquet"],
@@ -243,7 +259,7 @@
               },
               "labelsCoordinates": {
                 "enum": ["micrometers", "image-pixels"],
-                "description": "What the polygon coordinates of `files.labels` are in: micrometres, as Xenium writes them, or the image's full-resolution pixels. Defaults to `options.coordinates`. Label masks are placed over the image whatever this says. Needs `files.labels`."
+                "description": "What the polygon coordinates of `files.labels` are in: micrometres, as Xenium writes them, or the image's full-resolution pixels, which need `files.image`. Defaults to `options.coordinates`. Label masks are placed over the image whatever this says. Needs `files.labels`."
               },
               "labelColumn": {
                 "type": "string",

@@ -1672,6 +1672,48 @@ describe('App with a dataset collection', () => {
     expect(screen.getByLabelText('Cell boundaries')).not.toBeChecked()
   })
 
+  it('opens a dataset with labels alone as cell boundaries, with no image to load', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(COLLECTION_URL)}&dataset=${encodeURIComponent(SHAM_A)}`,
+    )
+    const collection = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [
+          { dataset: 'sham-a.h5ad', labels: 'sham-a-cells.parquet', name: 'Sham A' },
+          { dataset: '1dpi-a.h5ad', name: '1 dpi A' },
+        ],
+      },
+      COLLECTION_URL,
+    )
+    const dataset = {
+      ...h5adDataset(),
+      image: vi.fn(async () => null),
+    }
+
+    render(
+      <TestApp
+        loadCollection={async () => collection}
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={createSpatialDatasetLoaderMock(dataset)}
+      />,
+    )
+
+    // The labels are its cell boundaries, shown by default, and no image
+    // is asked for.
+    openControls('cell-appearance')
+    await waitFor(() => {
+      expect(screen.getByLabelText('Cell boundaries')).toBeChecked()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    expect(dataset.image).not.toHaveBeenCalled()
+    expect(screen.queryByRole('checkbox', { name: 'DAPI' })).not.toBeInTheDocument()
+  })
+
   it('shows the start screen when the collection cannot be read', async () => {
     window.history.replaceState(null, '', `/?collection=${COLLECTION_URL}`)
 

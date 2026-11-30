@@ -19,7 +19,11 @@ import {
   prefetchZchunkStores,
 } from './zchunkStore'
 import { openRemoteTiff, remoteTiffVersion } from './remoteTiff'
-import { assertSquareOmePixels, parseOmeTiffMetadata } from './omeMetadata'
+import {
+  assertSquareOmePixels,
+  parseOmeTiffMetadata,
+  recordedPhysicalSizeMicrometersPerPixel,
+} from './omeMetadata'
 import {
   isQptiffDescription,
   isQptiffUrl,
@@ -147,6 +151,9 @@ export interface TiffPyramidLoaderOptions {
   readonly chunkIndex: TiffChunkIndex | ((level: number) => Promise<TiffChunkIndex>)
   readonly levelMeta: ReadonlyMap<number, TiffLevelMeta>
   readonly units: UnitsDescriptor
+  // Whether `units.micrometersPerPixel` is a pixel size the file records (OME
+  // PhysicalSizeX, in a length unit), not a stand-in for a file that has none.
+  readonly pixelSizeRecorded?: boolean
   readonly tileWidth: ImagePixels
   readonly tileHeight: ImagePixels
   readonly numLevels: number
@@ -372,6 +379,8 @@ async function openTiffImage(
   }
 
   const omeMetadata = parseOmeTiffMetadata(description)
+  const pixelSizeRecorded =
+    recordedPhysicalSizeMicrometersPerPixel(description) !== undefined
   if (options.bytes === undefined) {
     openOtherChannelFiles(
       selection.sourceUrl,
@@ -432,6 +441,7 @@ async function openTiffImage(
           options.micrometersPerPixel ?? omeMetadata.micrometersPerPixel,
         ),
       },
+      ...(pixelSizeRecorded ? { pixelSizeRecorded } : {}),
       channels: omeMetadata.channels,
       ...(omeMetadata.zStack === undefined ? {} : { zStack: omeMetadata.zStack }),
     })
@@ -572,6 +582,7 @@ async function openTiffImage(
     tileWidth,
     tileHeight,
     numLevels: levelDirectories.length,
+    ...(pixelSizeRecorded ? { pixelSizeRecorded } : {}),
     imageWidth,
     imageHeight,
     channels: omeMetadata.channels,
@@ -2206,6 +2217,8 @@ async function readTileDecodeMetadata(
 export class TiffPyramidLoader {
   readonly url: string
   readonly units: UnitsDescriptor
+  // See TiffPyramidLoaderOptions.
+  readonly pixelSizeRecorded: boolean
   readonly tileWidth: ImagePixels
   readonly tileHeight: ImagePixels
   readonly numLevels: number
@@ -2257,6 +2270,7 @@ export class TiffPyramidLoader {
     }
     this.levels = options.levelMeta
     this.units = options.units
+    this.pixelSizeRecorded = options.pixelSizeRecorded === true
     this.tileWidth = options.tileWidth
     this.tileHeight = options.tileHeight
     this.numLevels = options.numLevels

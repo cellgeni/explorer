@@ -1545,9 +1545,9 @@ export function useDatasetLifecycle({
           })
         }
 
-        // An image a collection or the dataset's H5AD manifest pairs with
-        // this dataset. Only AnnData tables without an image of their own
-        // take one.
+        // An image, or labels alone, that a collection or the dataset's H5AD
+        // manifest pairs with this dataset. Only AnnData tables without an
+        // image of their own take one.
         const attachedImage = datasetImageFor(detection.baseUrl)
         const attachedImageSource =
           collectionImageFor(detection.baseUrl) === undefined
@@ -1556,10 +1556,15 @@ export function useDatasetLifecycle({
         const notifyAttachedImageUnused = (reason: string) => {
           if (attachedImage === undefined) return
 
+          // Labels alone are named in the field "labels", and the image
+          // otherwise.
+          const field = attachedImage.url === undefined ? 'labels' : 'image'
+          const fileUrl = attachedImage.url ?? attachedImage.labels?.url ?? ''
+
           notifyFallbackWhenCommitted({
             source: 'Morphology image',
-            message: `The ${attachedImageSource} pairs ${shortDatasetLabel(attachedImage.url)} with this dataset, but ${reason}, so it is not shown.`,
-            action: `Remove "image" from the ${attachedImageSource === 'collection' ? 'collection entry' : 'dataset manifest'}, or name the AnnData table instead.`,
+            message: `The ${attachedImageSource} pairs ${shortDatasetLabel(fileUrl)} with this dataset, but ${reason}, so it is not shown.`,
+            action: `Remove "${field}" from the ${attachedImageSource === 'collection' ? 'collection entry' : 'dataset manifest'}, or name the AnnData table instead.`,
             coalesceKey: `attached-image-unused:${requestedUrl}`,
           })
         }
@@ -1784,7 +1789,7 @@ export function useDatasetLifecycle({
                 : (restoreState.showCellBoundaries ?? true),
             )
             setShowNucleusBoundaries(false)
-            if (attachedImage === undefined || !loadImage) {
+            if (attachedImage?.url === undefined || !loadImage) {
               setMorphologyState(IDLE_MORPHOLOGY_LOAD_STATE)
             }
             setGenePanelState(genePanelLoadStarted(requestedUrl))
@@ -1824,6 +1829,17 @@ export function useDatasetLifecycle({
             attachedImage === undefined ||
             !loadImage
           ) {
+            return
+          }
+
+          // Labels alone have no image to load.
+          if (attachedImage.url === undefined) {
+            if (attachedImage.labels !== undefined) {
+              appendDebugEvent(
+                `Cell boundaries from the ${attachedImageSource}: ${shortDatasetLabel(attachedImage.labels.url)}, without an image`,
+              )
+            }
+
             return
           }
 

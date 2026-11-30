@@ -359,7 +359,7 @@ probed as usual.
 | ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `h5ad`        | `h5ad`         | Required. The `.h5ad` file, checked with `HEAD`; or an AnnData Zarr store or Icechunk repository, whose root metadata must say AnnData                                                                         |
 | `h5ad`        | `image`        | Optional. An image to show under the cells. See [AnnData With An Image](#anndata-with-an-image)                                                                                                                |
-| `h5ad`        | `labels`       | Optional. A segmentation drawn as cell boundaries: a label mask covering `image` (OME-Zarr, TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](./dataset-collections.md#labels). Needs `image`            |
+| `h5ad`        | `labels`       | Optional. A segmentation drawn as cell boundaries: a label mask (OME-Zarr, TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](./dataset-collections.md#labels) for when `image` can be left out           |
 | `spatialdata` | `store`        | Required. The Zarr store root                                                                                                                                                                                  |
 | `image`       | `image`        | Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr; the type is taken from the path. An ND2 path can end in `#p=N&t=N` to open on a stage position and time point                                   |
 | `image`       | `zchunkstore`  | Optional. [`.zchunkstore` sidecar](./zchunkstore.md) for a TIFF `image`, and for its channel files. Replaces the lookup next to the TIFF. Rejected for an OME-Zarr `image`                                     |
@@ -397,8 +397,16 @@ column, or its obs names. Polygons, such as a Xenium run's
 `cell_boundaries.parquet`, each outline the cell their ID names, by
 `labelColumn` or whichever obs column or the obs names holds most of the IDs,
 and are in `labelsCoordinates`, the cells' units by default
-([Labels](./dataset-collections.md#labels)). A collection entry that names an
-image replaces the manifest's.
+([Labels](./dataset-collections.md#labels)).
+
+`labels` does not need `image`: polygons in micrometres, such as a Xenium
+run's `cell_boundaries.parquet`, are drawn without any image, and so is a
+mask that records its own pixel size (an OME-Zarr label image with length
+units on its axes, or an OME-TIFF with `PhysicalSizeX`). A mask that records
+none fails when boundaries load, saying that it needs an `image` to be placed
+on, and coordinates in image pixels (`options.coordinates` or
+`options.labelsCoordinates`) always need `image`. A collection entry that
+names an image or labels replaces the manifest's image and labels, both.
 
 ### Image With A Segmentation
 
@@ -433,7 +441,7 @@ Segmentation section keeps it removed until the dataset is opened again. See
 | `spatialdata` | `image`                   | Image element name, without `images/`                                                                                                                                                                                                                                                                                          |
 | `spatialdata` | `micrometersPerUnit`      | µm per coordinate unit, used instead of what the store declares; shown as the `µm per unit` value                                                                                                                                                                                                                              |
 | `h5ad`        | `coordinateKey`           | The obsm key holding the cells' coordinates, such as `spatial_aligned`, in place of the first of `X_spatial`, `spatial`, `X_umap`, `umap`, `X_tsne`, `X_tSNE`, `tsne` and `X_pca` the table has. Any matrix with two or more columns; a third column places cells in 3D, as `spatial`'s does. A table without it does not load |
-| `h5ad`        | `coordinates`             | `micrometers` (default) or `image-pixels`: what the cell coordinates are in. Needs `files.image`                                                                                                                                                                                                                               |
+| `h5ad`        | `coordinates`             | `micrometers` (default) or `image-pixels`: what the cell coordinates are in. `image-pixels` needs `files.image`                                                                                                                                                                                                                |
 | `h5ad`        | `labelsFormat`            | `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format of `files.labels` when its name does not tell it, which is otherwise read as OME-Zarr                                                                                                                                                                    |
 | `h5ad`        | `labelsCoordinates`       | `micrometers` or `image-pixels`: what the polygon coordinates of `files.labels` are in. Defaults to `options.coordinates`. Needs `files.labels`                                                                                                                                                                                |
 | `h5ad`        | `labelColumn`             | The obs column holding each cell's label value, or its polygon's ID. Needs `files.labels`                                                                                                                                                                                                                                      |

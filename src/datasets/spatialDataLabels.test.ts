@@ -5,6 +5,7 @@ import { localFolderFromFiles, localFolderStore } from '../zarr/localFolderStore
 import { traceLabelEdges } from './spatialDataLabelTrace'
 import {
   createWorkerLabelTracer,
+  omeZarrLabelPixelSize,
   openOmeZarrLabels,
   SpatialDataLabelsReader,
   traceLabelChunkOnMainThread,
@@ -192,6 +193,12 @@ describe('SpatialDataLabelsReader', () => {
       })
 
       expect(reader.levels.map(({ width, height }) => [width, height])).toEqual([[4, 2]])
+      // The scale of 1 bioformats2raw writes is not a pixel size: the axes
+      // have no unit.
+      expect(reader.pixelSize).toEqual({
+        recorded: false,
+        reason: 'its x axis declares no unit',
+      })
       const outlines = await reader.outlines(
         { minX: 0, minY: 0, maxX: 4, maxY: 2 },
         { maxPixels: 100 },
@@ -237,6 +244,144 @@ describe('SpatialDataLabelsReader', () => {
       )
       expect(pickedOutlines.map(({ label }) => label).sort()).toEqual([1, 2])
       expect(vi.mocked(fetch).mock.calls.length).toBe(fetched)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('the pixel size an OME-Zarr label image records', () => {
+  const axes = (unit?: string) =>
+    ['y', 'x'].map((name) => ({ name, type: 'space', ...(unit ? { unit } : {}) }))
+  const scale = (...factors: number[]) => ({ type: 'scale', scale: factors })
+  const attrs = (
+    options: {
+      readonly axes?: readonly unknown[]
+      readonly level?: readonly unknown[]
+      readonly image?: readonly unknown[]
+    } = {},
+  ) => ({
+    multiscales: [
+      {
+        axes: options.axes ?? axes('micrometer'),
+        ...(options.image === undefined
+          ? {}
+          : { coordinateTransformations: options.image }),
+        datasets: [
+          { path: '0', coordinateTransformations: options.level ?? [scale(0.25, 0.5)] },
+          { path: '1', coordinateTransformations: [scale(0.5, 1)] },
+        ],
+      },
+    ],
+  })
+
+  it('is the length unit times the first level scale, on x and y', () => {
+    expect(omeZarrLabelPixelSize(attrs())).toEqual({ recorded: true, x: 0.5, y: 0.25 })
+    // Units convert, and scales of the image and of the level multiply.
+    expect(
+      omeZarrLabelPixelSize(
+        attrs({
+          axes: axes('nanometer'),
+          image: [scale(2, 2)],
+          level: [scale(125, 250), { type: 'identity' }],
+        }),
+      ),
+    ).toEqual({ recorded: true, x: 0.5, y: 0.25 })
+    // OME-Zarr 0.5 keeps its metadata under `ome`.
+    expect(omeZarrLabelPixelSize({ ome: attrs() })).toEqual({
+      recorded: true,
+      x: 0.5,
+      y: 0.25,
+    })
+    // A translation of zero moves nothing.
+    expect(
+      omeZarrLabelPixelSize(
+        attrs({
+          level: [scale(0.25, 0.5), { type: 'translation', translation: [0, 0] }],
+        }),
+      ),
+    ).toMatchObject({ recorded: true })
+  })
+
+  it.each([
+    ['an axis without a unit', attrs({ axes: axes() }), 'its x axis declares no unit'],
+    [
+      'axes that are only names',
+      attrs({ axes: ['y', 'x'] }),
+      'its x axis declares no unit',
+    ],
+    [
+      'a unit that is not a length',
+      attrs({ axes: axes('pixel') }),
+      'its x axis has the unit "pixel", which is not a known length',
+    ],
+    ['no scale', attrs({ level: [] }), 'it lists no scale for its pixels'],
+    [
+      'a scale that is not positive',
+      attrs({ level: [scale(0, 0.5)] }),
+      'its scale is not a positive number for x and y',
+    ],
+    [
+      'a translation',
+      attrs({ level: [scale(0.25, 0.5), { type: 'translation', translation: [10, 0] }] }),
+      'it has a coordinate transformation of type "translation", which is not applied',
+    ],
+    [
+      'an affine',
+      attrs({ level: [{ type: 'affine', affine: [[1, 0, 0]] }] }),
+      'it has a coordinate transformation of type "affine", which is not applied',
+    ],
+    ['no multiscales', {}, 'its x axis declares no unit'],
+  ])('is not recorded with %s', (_name, input, reason) => {
+    expect(omeZarrLabelPixelSize(input)).toEqual({ recorded: false, reason })
+  })
+
+  it('comes with a label image opened from its store', async () => {
+    const root = '/sized-label.zarr'
+    const files = new Map<string, Uint8Array>([
+      [`${root}/.zgroup`, json({ zarr_format: 2 })],
+      [
+        `${root}/.zattrs`,
+        json({
+          multiscales: attrs().multiscales.map((multiscale) => ({
+            ...multiscale,
+            datasets: multiscale.datasets.slice(0, 1),
+          })),
+        }),
+      ],
+      [
+        `${root}/0/.zarray`,
+        json({
+          zarr_format: 2,
+          shape: [2, 4],
+          chunks: [2, 4],
+          dtype: '<u2',
+          compressor: null,
+          fill_value: 0,
+          order: 'C',
+          filters: null,
+          dimension_separator: '/',
+        }),
+      ],
+      [`${root}/0/0.0`, new Uint8Array(16)],
+    ])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input)
+        const bytes = files.get(new URL(url).pathname)
+        return new Response(bytes === undefined ? null : bytes.slice().buffer, {
+          status: bytes === undefined ? 404 : 200,
+        })
+      }),
+    )
+
+    try {
+      const reader = await openOmeZarrLabels(`https://example.test${root}`, {
+        tracer: traceLabelChunkOnMainThread,
+      })
+
+      expect(reader.pixelSize).toEqual({ recorded: true, x: 0.5, y: 0.25 })
     } finally {
       vi.unstubAllGlobals()
     }

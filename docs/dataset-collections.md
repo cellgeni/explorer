@@ -122,8 +122,8 @@ Unknown fields are errors, as in a dataset manifest.
 | `name`              | No       | Label in the bar. Without it, the bar shows the last part of the path. The top bar prefers the manifest's own name                                                            |
 | `group`             | No       | Group label, such as a time point or donor                                                                                                                                    |
 | `image`             | No       | An image to show under an AnnData dataset's cells. Relative or http(s). See [Images](#images)                                                                                 |
-| `coordinates`       | No       | `micrometers` (default) or `image-pixels`: what the dataset's cell coordinates are in. Needs `image`                                                                          |
-| `labels`            | No       | A segmentation drawn as cell boundaries: a label mask covering `image` (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels). Needs `image`          |
+| `coordinates`       | No       | `micrometers` (default) or `image-pixels`: what the dataset's cell coordinates are in. `image-pixels` needs `image`                                                           |
+| `labels`            | No       | A segmentation drawn as cell boundaries: a label mask (OME-Zarr or TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels) for when `image` can be left out          |
 | `labelsFormat`      | No       | `label-zarr`, `label-tiff`, `parquet`, `geojson` or `wkt`: the format of `labels` when its name does not tell it. Needs `labels`                                              |
 | `labelsCoordinates` | No       | `micrometers` or `image-pixels`: what polygon coordinates are in. Defaults to `coordinates`. Needs `labels`                                                                   |
 | `labelColumn`       | No       | The obs column holding each cell's label value, or its polygon's ID. See [Labels](#labels). Needs `labels`                                                                    |
@@ -142,7 +142,8 @@ Unknown fields are errors, as in a dataset manifest.
   appear.
 - An entry that points at a manifest gets that manifest's files, options and
   defaults, including an H5AD manifest's image and labels. A collection does
-  not repeat them; an entry that names an image replaces the manifest's.
+  not repeat them; an entry that names an image or labels replaces the
+  manifest's image and labels, both.
 
 ### Images
 
@@ -249,6 +250,23 @@ The format comes from the name (`.zarr`, `.tif`, `.parquet`, `.geojson`,
 `.wkt`, `.csv`, …) unless `labelsFormat` sets it. A name that tells none,
 such as `cells.zarr.zip` or `sample.zarr/0`, is read as OME-Zarr.
 
+`labels` does not need an `image`. Without one the cells are in micrometres,
+and the segmentation is placed by what it holds itself (see **Where**
+below): polygons in micrometres are drawn as they are, and a mask by the
+pixel size its file records. Coordinates in image pixels, for the cells or for
+the polygons, need the `image` that gives the pixel size, and an entry with
+`coordinates` or `labelsCoordinates` set to `image-pixels` and no `image` is
+refused. For example, an AnnData table drawn with the outlines of its Xenium
+run, with no image:
+
+```json
+{
+  "dataset": "ovary.h5ad",
+  "labels": "https://example.org/ovary/outs/cell_boundaries.parquet",
+  "name": "Ovary"
+}
+```
+
 For example, a SPCOX section outlined by its Xenium run's
 `cell_boundaries.parquet` instead of the WebAtlas mask, with the polygons in
 micrometres while the cells are in image pixels:
@@ -301,12 +319,33 @@ micrometres while the cells are in image pixels:
 - **Where.** A mask covers the same area as `image`, so its pixels are scaled
   to the image's extent. A mask on the image's own pixel grid, such as
   SPCOX's, lines up pixel for pixel; a downsampled one is stretched to fit.
-  The mask's own pixel size is not used: bioformats2raw writes 1 when it has
-  none. Polygon coordinates are in `labelsCoordinates`, by default the
+  The mask's own pixel size is not used then: bioformats2raw writes 1 when it
+  has none. Polygon coordinates are in `labelsCoordinates`, by default the
   cells' `coordinates`: micrometres, as Xenium writes them, are used as they
   are, and image pixels are scaled by the image's pixel size. Polygons far
   beyond the image, or only in its top-left part, get a line in the log
   suggesting the other units.
+
+  Without an `image`, polygons in micrometres are read and drawn without
+  opening any image (with one, it only checks where the polygons land, and
+  does not hold them up). A mask has no image to cover, so it is placed by the
+  pixel size its own file records, and only by that:
+
+  - an OME-Zarr label image whose `x` and `y` axes both declare a length unit
+    (`micrometer`, `nanometer`, …) and whose first level has a `scale`: the
+    unit times the scale is the pixel size;
+  - an OME-TIFF whose description has `PhysicalSizeX`, in micrometres or
+    another length unit (a size without a unit is micrometres, as OME-XML
+    says).
+
+  A mask that records no size is not given one. bioformats2raw's scale of 1
+  beside axes without units, a TIFF with no OME pixel size (Cellpose's
+  `_cp_masks.tif`), a unit that is not a length (OME's `pixel`), and a
+  mask with a translation or another transformation than a scale all show as
+  a `Cell boundaries` error when boundaries load: the mask records no pixel
+  size, so it needs an `image` to be placed on. The mask's top-left corner
+  is at 0, 0 µm, as an image's is, so the table's coordinates must be in that
+  frame.
 
 - **Drawing.** `Cell boundaries` starts on, and outlines load for the view as
   for Xenium: once fewer than the Boundary limit's cells (100,000 by default)
@@ -900,4 +939,6 @@ message naming the entry.
 - A collection does not open in place. Given to `Load Dataset`, or picked
   from the start screen's examples, it reloads the viewer as a
   `collection=` link.
-- Labels need an image to be placed on.
+- Labels need an image to be placed on, unless they are polygons in
+  micrometres or a mask that records its own pixel size (see
+  [Labels](#labels)).
