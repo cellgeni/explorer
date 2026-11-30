@@ -6293,6 +6293,8 @@ export function App({ dependencies }: AppProps = {}) {
             <MorphologyVolumeView
               image={morphologyImage}
               settings={morphologyChannelSettings}
+              layers={customMorphologyLayers}
+              channelOpacities={morphologyChannelOpacities}
               shownFrame={shownVolumeFrame}
               screenshot={screenshotRunner}
               onClose={() => {

@@ -702,7 +702,7 @@ holding up to its size, where `cores` is `navigator.hardwareConcurrency`:
 | Pool                                | Workers                                           | Used for                                                                        | Ends                           |
 | ----------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------ |
 | Tiles (`sharedTileDecodePool`)      | `min(4, cores)`                                   | Every TIFF tile cache, whatever its channel and contrast                        | With the page                  |
-| Strips (`sharedStripDecodePool`)    | `min(4, cores)`                                   | Bands of stripped TIFF levels and label TIFFs                                   | With the page                  |
+| Strips (`sharedStripDecodePool`)    | `min(4, cores)`                                   | Bands of stripped TIFF levels, label TIFFs, and tiles of OME-TIFF z-stacks (3D) | With the page                  |
 | Auto-contrast                       | 1 per run                                         | TIFF tile samples for one channel's window (`morphologyContrast.ts`)            | With the run, or on abort      |
 | Zarr (`sharedZarrDecodePool`)       | `min(3, max(1, cores − 1))`                       | OME-Zarr tiles, zarrita codecs for main-thread reads, SpatialData label tracing | With the page                  |
 | Cell Query (`cellImageMeasurer.ts`) | `min(4, max(1, cores − 2))` tile and as many Zarr | Per-cell image measurements, kept apart from the canvas's pools                 | When nothing is being measured |

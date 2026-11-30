@@ -746,7 +746,7 @@ standalone read at the same offsets.
 
 An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
 3D: `View` › `3D` in the Image section (OME-Zarr 2026-11-18, OME-TIFF
-2026-11-30).
+2026-11-30), with the z-stacks among its custom image layers (2026-11-30).
 
 - **Level.** `volumeLevels()` lists each level's size and voxel size.
   `chooseVolumeLevel` (`src/data/imageVolume.ts`) takes the finest level
@@ -812,10 +812,52 @@ An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
   when no spatial axis has a unit (the store's own units). Otherwise the
   spacing is unknown, and a plane is drawn as thick as a voxel of the level
   is wide. `Depth` stretches z from ×0.25 to ×16.
+- **Custom layers.** Each custom image layer that is a z-stack (OME-Zarr or
+  OME-TIFF) with a channel turned on is read and drawn with the dataset image
+  as a volume of its own, with its own channels' colours and contrast
+  windows and its own opacity, as in 2D (`morphologyVolumePlan.ts`). The
+  dataset image's volume stays centred on the origin and a layer's box is
+  placed against it as 2D places the layer: from its image's origin in the
+  dataset (a custom layer's is 0, 0), at its own pixel size, so a layer with
+  pixels twice as wide covers twice the extent. Stacks give no z offset
+  (OME-TIFF has none the viewer reads; an OME-Zarr `translation` is ignored
+  as in 2D), so every stack starts at z = 0, and `Depth` stretches all of
+  them. The layers' pictures are added to the image's, as 2D adds channels,
+  so a volume does not hide another; each is scaled by its opacity (the
+  Image section's `Dataset image opacity`, or the layer's `opacity` slider;
+  0 hides it, and so does unchecking the Image section). In `Translucent`
+  mode each volume is composited on its own and then added, so a bright
+  volume does not hide one behind it. The view fits every volume. A layer
+  draws at most six channels, like the image.
+- **Sharing memory.** All the volumes together keep to the 64 Mi voxel
+  budget, and each to the GPU's 3D texture size (`planVolumeLevels`,
+  `src/data/imageVolume.ts`). The dataset image and then the layers, in the
+  order of the Layers panel, are planned in priority order. A volume whose
+  coarsest level does not fit alone is left out ("even its coarsest level is
+  too large"), and so is one whose coarsest level does not fit beside the
+  coarsest levels of those before it ("leave no room"). Otherwise the volume
+  holding the most voxels (channels counted) is stepped to its next coarser
+  level, the later one first when two are equal, until all fit. A layer
+  with no channel on takes no memory and is not read. Adding a layer can
+  therefore make the image, or another layer, read at a coarser level and
+  read again; turning a channel on or off does the same, as it does for a
+  single image. The status says each volume's level, and "Coarser than it
+  would be alone, as the volumes share the 3D view's memory" when it is
+  coarser than it would get with the memory to itself.
+- **Layers not drawn.** A layer that is not a z-stack is left out with a
+  note under the status, not shown as one plane: a 2D image has no z to
+  put a plane at, and the viewer does not choose one. The same note covers a
+  stack the 3D view cannot read (RGB TIFF samples). A layer, or a dataset
+  image, whose axes are flipped or swapped in the dataset
+  (`ImageFramePlacement`) is left out too, since volumes are not turned to
+  follow; custom layers opened from a URL are not placed that way. While the
+  dataset image itself is too large to draw, layers are not read. The 3D
+  view still opens only for a dataset image that is a z-stack.
 - **Link and manifest.** The share link carries `imageView=3d` while the 3D
   view is open, and a dataset manifest's `"imageView": "3d"` default opens it
   (`imageView=2d` in a link undoes that). Either applies once the image is
-  read; an image that is not an OME-Zarr z-stack opens in 2D.
+  read; an image that is not an OME-Zarr or OME-TIFF z-stack opens in 2D.
+  Custom layers are in the link as always.
 
 ## Rendering
 
@@ -951,9 +993,12 @@ fails, tiles are decoded and sampled on the main thread.
   segmentations are the same at every plane.
 - Custom image layers open a z-stack at its middle plane but have no `Z plane`
   control.
-- The 3D view shows OME-Zarr and OME-TIFF dataset images only, not custom
-  layers, and only the image: cells, outlines, transcripts, ROI and
-  measurement are 2D. It keeps to the 3D texture size the GPU reports
+- The 3D view shows OME-Zarr and OME-TIFF z-stacks, as the dataset image and
+  as custom layers, and only images: cells, outlines, transcripts, ROI and
+  measurement are 2D. A custom layer that is not a z-stack is not drawn, and
+  layers are placed by their pixel size and origin in x and y only: stacks
+  are aligned at z = 0, since neither format gives the viewer an offset.
+  It keeps to the 3D texture size the GPU reports
   (2,048 voxels a side until it does; WebGL2 only promises 256). The link
   keeps only whether the 3D view is open, not its camera, rendering, depth
   or opacity. Opening each plane of an OME-TIFF stack reads all of its

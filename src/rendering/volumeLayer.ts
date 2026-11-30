@@ -29,6 +29,10 @@ interface VolumeLayerOwnProps {
   readonly channels: readonly VolumeLayerChannel[]
   // The box's size along x, y and z, in world units.
   readonly extent: readonly [number, number, number]
+  // Where the box's centre is, in world units: the origin unless several
+  // volumes are drawn together, each placed against the others. The layer's
+  // `opacity` prop scales what it draws.
+  readonly offset: readonly [number, number, number]
   readonly renderMode: VolumeRenderMode
   // How opaque translucent rendering is, 0 to 1: at 0 a ray must cross the
   // whole volume at full intensity to be mostly hidden, at 1 one voxel.
@@ -46,10 +50,12 @@ const CHANNEL_INDICES = Array.from(
 
 const uniformTypes = {
   extent: 'vec3<f32>',
+  offset: 'vec3<f32>',
   dimensions: 'vec3<f32>',
   channelCount: 'f32',
   translucent: 'f32',
   opacityPerVoxel: 'f32',
+  opacity: 'f32',
   ...Object.fromEntries(
     CHANNEL_INDICES.flatMap((index) => [
       [`color${index}`, 'vec3<f32>'],
@@ -90,7 +96,7 @@ out vec3 vCameraTexturePosition;
 
 void main(void) {
   vec3 worldScale = volume.extent * vec3(1.0, -1.0, 1.0);
-  vec3 world = (positions - 0.5) * worldScale;
+  vec3 world = (positions - 0.5) * worldScale + volume.offset;
 
   geometry.worldPosition = world;
   gl_Position = project_position_to_clipspace(world, vec3(0.0), vec3(0.0), geometry.position);
@@ -193,7 +199,7 @@ ${sampleChannels((index) => {
   }
 
   if (volume.translucent > 0.5) {
-    fragColor = vec4(accumulated.rgb, 1.0);
+    fragColor = vec4(accumulated.rgb * volume.opacity, 1.0);
   } else {
     // Maximum intensity of each channel along the ray, added like the 2D view.
     vec3 color = vec3(0.0);
@@ -201,7 +207,7 @@ ${CHANNEL_INDICES.map(
   (index) =>
     `    color += volume.color${index} * peaks${Math.floor(index / 3)}.${'xyz'[index % 3] ?? 'x'};`,
 ).join('\n')}
-    fragColor = vec4(min(color, vec3(1.0)), 1.0);
+    fragColor = vec4(min(color, vec3(1.0)) * volume.opacity, 1.0);
   }
 }
 `
@@ -221,9 +227,36 @@ const CUBE_POSITIONS = new Float32Array(
   ].flat(),
 )
 
+// How a volume is drawn: its box's back faces, whatever is behind, with no
+// depth test.
+const DRAW_PARAMETERS = {
+  // Flipping y mirrors the cube, so its outward faces wind clockwise.
+  frontFace: 'cw',
+  cullMode: 'front',
+  depthWriteEnabled: false,
+  depthCompare: 'always',
+} as const
+
+// For each of several volumes drawn together: their pictures are added, as the
+// 2D view adds channels. A volume's picture is its colours over black, so a
+// volume behind another shows through it as it does in 2D; nothing hides what
+// is behind it. Deck.gl hands a layer's `parameters` to its model, so the
+// box's own parameters are repeated.
+export const ADDED_VOLUME_PARAMETERS = {
+  ...DRAW_PARAMETERS,
+  blend: true,
+  blendColorOperation: 'add',
+  blendColorSrcFactor: 'one',
+  blendColorDstFactor: 'one',
+  blendAlphaOperation: 'add',
+  blendAlphaSrcFactor: 'one',
+  blendAlphaDstFactor: 'one',
+} as const
+
 const defaultProps: DefaultProps<VolumeLayerOwnProps> = {
   channels: { type: 'array', value: [], compare: true },
   extent: { type: 'array', value: [1, 1, 1], compare: true },
+  offset: { type: 'array', value: [0, 0, 0], compare: true },
   renderMode: 'mip',
   density: { type: 'number', min: 0, max: 1, value: 0.5 },
 }
@@ -297,6 +330,8 @@ export class VolumeLayer extends Layer<Required<VolumeLayerOwnProps> & LayerProp
     model.shaderInputs.setProps({
       volume: {
         extent: this.props.extent,
+        offset: this.props.offset,
+        opacity: this.props.opacity,
         dimensions: [first.width, first.height, first.depth],
         channelCount: channels.length,
         translucent: this.props.renderMode === 'translucent' ? 1 : 0,
@@ -397,13 +432,7 @@ export class VolumeLayer extends Layer<Required<VolumeLayerOwnProps> & LayerProp
         },
       }),
       vertexCount: CUBE_POSITIONS.length / 3,
-      parameters: {
-        // Flipping y mirrors the cube, so its outward faces wind clockwise.
-        frontFace: 'cw',
-        cullMode: 'front',
-        depthWriteEnabled: false,
-        depthCompare: 'always',
-      },
+      parameters: DRAW_PARAMETERS,
     })
   }
 }

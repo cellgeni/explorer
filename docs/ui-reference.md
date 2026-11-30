@@ -1457,7 +1457,12 @@ field.
 `VolumeViewer` (`src/components/VolumeViewer.tsx`) covers the canvas when
 the Image section's `View` is `3D`. It draws the dataset image's enabled
 channels (the first six, in channel order) as a volume on black, with their
-colours and contrast windows; channel changes apply at once. For an image
+colours and contrast windows; channel changes apply at once. The z-stacks
+among the custom image layers are drawn with it, each as a volume of its own
+(its first six enabled channels, with their colours and contrast windows,
+at the layer's opacity), added to the others and placed by the layer's own
+pixel size and origin against the image's; `Dataset image opacity` and a
+layer's `opacity` slider apply as they do in 2D. For an image
 with time points, a `Time point` step reads that time point's volume while
 the last one stays drawn, then draws it whole; the slider shows the time point
 as loading until then, and `Play` is hidden. Drag rotates, Shift-drag pans, and
@@ -1493,6 +1498,15 @@ channels". When the image gives no spacing between its planes (no
 `PhysicalSizeZ` in an OME-TIFF), a second line says each plane is drawn as
 thick as a pixel is wide. An OME-TIFF stack's planes are read one IFD at a
 time, so the count of planes read moves as each plane's tiles arrive.
+
+Each custom layer drawn adds a line to the status, starting with its file
+name: its level and planes read ("stain.ome.tif: Level 2 of 4, 512 × 512 × 40
+voxels"), and "Coarser than it would be alone, as the volumes share the 3D
+view's memory" when the volumes share the memory and it, or the image, is read
+at a coarser level than it would be alone. A layer that is left out says why
+instead: it is not a z-stack, its axes are flipped or swapped in the dataset,
+or the memory has no room for even its coarsest level. A layer with no channel
+on adds nothing, and a layer's read error appears under its name.
 
 ### 3D Cell View
 

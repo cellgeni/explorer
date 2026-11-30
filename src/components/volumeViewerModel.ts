@@ -1,6 +1,7 @@
 import type { OrbitViewState } from '@deck.gl/core'
 import type { ImagePyramidVolumeLevel } from '../data/imagePyramid'
-import { MAX_VOLUME_CHANNELS } from '../data/imageVolume'
+import { MAX_VOLUME_CHANNELS, type VolumeLeftOut } from '../data/imageVolume'
+import type { VolumeLayerChannel } from '../rendering/volumeLayer'
 
 // Tilted, so that the first view shows depth.
 const INITIAL_ROTATION_X = 30
@@ -22,6 +23,46 @@ export function fittedVolumeViewState(
   }
 }
 
+// A custom image layer's volume, drawn with the dataset image's.
+export interface VolumeViewerLayer {
+  readonly id: string
+  // The layer's file name, which its status lines start with.
+  readonly label: string
+  // The level read, or null when none is.
+  readonly level: ImagePyramidVolumeLevel | null
+  readonly levelCount: number
+  readonly channels: readonly VolumeLayerChannel[]
+  readonly enabledChannelCount: number
+  readonly progress: { readonly planesRead: number; readonly planesTotal: number } | null
+  readonly error: string | null
+  // True when the level is coarser than the layer would get alone.
+  readonly sharesBudget: boolean
+  readonly leftOut: VolumeLeftOut | null
+  // The volume's centre against the dataset image's, before `Depth`.
+  readonly offset: readonly [number, number, number]
+  // The layer's opacity as in 2D, 0 to 1.
+  readonly opacity: number
+}
+
+// The box, centred on the origin, that holds every volume at any depth: the
+// dataset image's `extent` and each layer's, placed by its `offset`. The view
+// fits it so that nothing falls outside at any angle.
+export function volumeSceneExtent(
+  extent: readonly [number, number, number],
+  boxes: readonly {
+    readonly extent: readonly [number, number, number]
+    readonly offset: readonly [number, number, number]
+  }[],
+): readonly [number, number, number] {
+  const reach = (axis: 0 | 1 | 2) =>
+    boxes.reduce(
+      (most, box) => Math.max(most, Math.abs(box.offset[axis]) + box.extent[axis] / 2),
+      extent[axis] / 2,
+    )
+
+  return [2 * reach(0), 2 * reach(1), 2 * reach(2)]
+}
+
 // What the 3D view says under the volume: its resolution, how much is read,
 // or why nothing is drawn; and which channels it draws when more are on than
 // it can draw.
@@ -31,6 +72,7 @@ export function volumeStatus({
   channels,
   enabledChannelCount,
   progress,
+  sharesBudget = false,
 }: {
   readonly level: ImagePyramidVolumeLevel | null
   readonly levelCount: number
@@ -39,6 +81,9 @@ export function volumeStatus({
   readonly channels: readonly unknown[]
   readonly enabledChannelCount: number
   readonly progress: { readonly planesRead: number; readonly planesTotal: number } | null
+  // The level is coarser than the image would get alone, because layers
+  // share the 3D view's memory.
+  readonly sharesBudget?: boolean
 }): string | null {
   if (level === null) {
     return 'This image is too large to show in 3D.'
@@ -48,24 +93,66 @@ export function volumeStatus({
     return 'Turn on a channel to show it in 3D.'
   }
 
-  const status = volumeReadStatus(level, levelCount, channels, progress)
+  const sentences = [
+    volumeReadStatus(level, levelCount, channels, progress),
+    ...(enabledChannelCount > MAX_VOLUME_CHANNELS
+      ? [
+          `Showing the first ${MAX_VOLUME_CHANNELS.toString()} of ${enabledChannelCount.toLocaleString()} enabled channels`,
+        ]
+      : []),
+    ...(sharesBudget ? [SHARED_BUDGET_NOTE] : []),
+  ].filter((sentence) => sentence !== null)
 
-  if (enabledChannelCount <= MAX_VOLUME_CHANNELS) {
-    return status
+  return sentences.length === 0 ? null : sentences.join('. ')
+}
+
+const SHARED_BUDGET_NOTE =
+  'Coarser than it would be alone, as the volumes share the 3D view’s memory'
+
+// What the 3D view says about a custom layer's volume: its level and how much
+// is read, or why it is left out. Nothing for a layer with no channel on, or
+// one waiting for the dataset image.
+export function volumeLayerStatus(layer: VolumeViewerLayer): string | null {
+  if (layer.enabledChannelCount === 0) {
+    return null
   }
 
-  const shown = `Showing the first ${MAX_VOLUME_CHANNELS.toString()} of ${enabledChannelCount.toLocaleString()} enabled channels`
-  return status === null ? shown : `${status}. ${shown}`
+  const { label } = layer
+
+  switch (layer.leftOut) {
+    case 'not-stack':
+      return `${label} is not a z-stack, so it is left out of the 3D view.`
+    case 'placement':
+      return `${label} is left out of the 3D view: its axes, or the image’s, are flipped or swapped in the dataset, which volumes are not turned to follow.`
+    case 'too-large':
+      return `${label} is left out of the 3D view: even its coarsest level is too large.`
+    case 'no-room':
+      return `${label} is left out of the 3D view: the volumes before it leave no room for its coarsest level.`
+    case null:
+      break
+  }
+
+  if (layer.level === null) {
+    return null
+  }
+
+  const status = volumeStatus({ ...layer, level: layer.level })
+  return status === null ? null : `${label}: ${status}`
 }
 
 // Said under the status when the image gives no spacing between its planes,
 // so the depth the volume is drawn at is not taken for a measurement.
 export function volumeSpacingNote(
   level: Pick<ImagePyramidVolumeLevel, 'voxelSize'> | null,
+  label?: string,
 ): string | null {
-  return level === null || level.voxelSize.z !== undefined
-    ? null
-    : 'The image gives no spacing between planes, so each plane is drawn as thick as a pixel is wide.'
+  if (level === null || level.voxelSize.z !== undefined) {
+    return null
+  }
+
+  const note =
+    'The image gives no spacing between planes, so each plane is drawn as thick as a pixel is wide.'
+  return label === undefined ? note : `${label}: ${note}`
 }
 
 function volumeReadStatus(

@@ -12,6 +12,7 @@ import {
 import type { ImagePyramidVolumeLevel } from '../data/imagePyramid'
 import { volumeExtent } from '../data/imageVolume'
 import {
+  ADDED_VOLUME_PARAMETERS,
   VolumeLayer,
   type VolumeLayerChannel,
   type VolumeRenderMode,
@@ -25,8 +26,11 @@ import { noWebgl2Notice, useDeckWebgl2 } from './useDeckDeviceLoss'
 import { Button, FitIcon, IconButton, Segmented, Slider } from './ui'
 import {
   fittedVolumeViewState,
+  volumeLayerStatus,
+  volumeSceneExtent,
   volumeSpacingNote,
   volumeStatus,
+  type VolumeViewerLayer,
 } from './volumeViewerModel'
 import { VolumeViewerHint } from './VolumeViewerHint'
 import type {
@@ -47,11 +51,20 @@ export interface VolumeViewerProps {
   readonly enabledChannelCount: number
   readonly progress: { readonly planesRead: number; readonly planesTotal: number } | null
   readonly error: string | null
+  // The image's opacity as in 2D, 0 to 1; hidden at 0.
+  readonly imageOpacity?: number
+  // True when the image's level is coarser than it would be alone, because
+  // the layers share the 3D view's memory.
+  readonly sharesBudget?: boolean
+  // Custom image layers' z-stacks, drawn with the image, each placed by its
+  // own scale and offset and with its own colours, contrast and opacity.
+  readonly layers?: readonly VolumeViewerLayer[]
   // Takes screenshots of the views (plan 27): the 3D view connects its own.
   readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }
 
+const NO_LAYERS: readonly VolumeViewerLayer[] = []
 const VOLUME_VIEW = new OrbitView({ id: 'volume', orbitAxis: 'Y', fovy: 50 })
 const DEFAULT_SIZE = { width: 800, height: 600 }
 // Depth scale slider: powers of two from a quarter to 16 times.
@@ -77,6 +90,9 @@ export function VolumeViewer({
   enabledChannelCount,
   progress,
   error,
+  imageOpacity = 1,
+  sharesBudget = false,
+  layers: layerVolumes = NO_LAYERS,
   screenshot = null,
   onClose,
 }: VolumeViewerProps) {
@@ -102,31 +118,79 @@ export function VolumeViewer({
     () => (level === null ? null : volumeExtent(level, depthScale)),
     [depthScale, level],
   )
+  // The layers' volumes that are drawn, each with its box: its own extent,
+  // placed against the image's, whose centre is the origin. `Depth` stretches
+  // the offsets along z with the boxes.
+  const drawnLayers = useMemo(
+    () =>
+      layerVolumes.flatMap((layer) =>
+        layer.level === null || layer.channels.length === 0 || layer.opacity <= 0
+          ? []
+          : [
+              {
+                layer,
+                extent: volumeExtent(layer.level, depthScale),
+                offset: [
+                  layer.offset[0],
+                  layer.offset[1],
+                  layer.offset[2] * depthScale,
+                ] as const,
+              },
+            ],
+      ),
+    [depthScale, layerVolumes],
+  )
+  const sceneExtent = useMemo(
+    () => volumeSceneExtent(extent ?? [1, 1, 1], drawnLayers),
+    [drawnLayers, extent],
+  )
   // The same object while nothing moves, so a screenshot knows when it last
   // moved.
   const shownViewState = useMemo(
-    () => viewState ?? fittedVolumeViewState(extent ?? [1, 1, 1], size ?? DEFAULT_SIZE),
-    [extent, size, viewState],
+    () => viewState ?? fittedVolumeViewState(sceneExtent, size ?? DEFAULT_SIZE),
+    [sceneExtent, size, viewState],
   )
   const lookAlong = (name: OrbitAxisName) => {
     setViewState(viewAlongAxis(shownViewState, name))
   }
   // New layers each call: the screen's, and a screenshot's own.
-  const createLayers = useCallback(
-    () =>
-      extent === null || channels.length === 0
-        ? []
-        : [
+  const createLayers = useCallback(() => {
+    const showImage = extent !== null && channels.length > 0 && imageOpacity > 0
+    // Several volumes are added to each other; one is drawn as it always was.
+    const parameters =
+      (showImage ? 1 : 0) + drawnLayers.length > 1
+        ? { parameters: ADDED_VOLUME_PARAMETERS }
+        : {}
+
+    return [
+      ...(showImage
+        ? [
             new VolumeLayer({
               id: 'volume',
               channels,
               extent,
               renderMode,
               density: densityPercent / 100,
+              opacity: imageOpacity,
+              ...parameters,
             }),
-          ],
-    [channels, densityPercent, extent, renderMode],
-  )
+          ]
+        : []),
+      ...drawnLayers.map(
+        ({ layer, extent: layerExtent, offset }) =>
+          new VolumeLayer({
+            id: `volume:${layer.id}`,
+            channels: layer.channels,
+            extent: layerExtent,
+            offset,
+            renderMode,
+            density: densityPercent / 100,
+            opacity: layer.opacity,
+            ...parameters,
+          }),
+      ),
+    ]
+  }, [channels, densityPercent, drawnLayers, extent, imageOpacity, renderMode])
   const layers = useMemo(() => createLayers(), [createLayers])
 
   useEffect(() => {
@@ -154,8 +218,21 @@ export function VolumeViewer({
     channels,
     enabledChannelCount,
     progress,
+    sharesBudget,
   })
   const spacingNote = volumeSpacingNote(level)
+  const layerNotes = layerVolumes.flatMap((layer) => {
+    const note = volumeLayerStatus(layer)
+    const spacing =
+      layer.enabledChannelCount === 0 || layer.leftOut !== null
+        ? null
+        : volumeSpacingNote(layer.level, layer.label)
+
+    return [
+      ...(note === null ? [] : [{ id: layer.id, text: note }]),
+      ...(spacing === null ? [] : [{ id: `${layer.id}:spacing`, text: spacing }]),
+    ]
+  })
   // Screenshots draw the volume as it is when one is taken. The runner never
   // changes, so connecting it redraws nothing.
   const viewChangedAtRef = useRef(0)
@@ -185,10 +262,17 @@ export function VolumeViewer({
             : [
                 `${level.width.toString()} × ${level.height.toString()} × ${level.depth.toString()} voxels (level ${(level.level + 1).toString()})`,
               ]),
+          ...(drawnLayers.length === 0
+            ? []
+            : [
+                `with ${drawnLayers.length.toString()} custom ${drawnLayers.length === 1 ? 'layer' : 'layers'}`,
+              ]),
           (mode?.label ?? renderMode).toLowerCase(),
           `depth ${formatDepthScale(depthScale)}`,
         ].join(', '),
-        loading: progress !== null && progress.planesRead < progress.planesTotal,
+        loading: [progress, ...layerVolumes.map((layer) => layer.progress)].some(
+          (reading) => reading !== null && reading.planesRead < reading.planesTotal,
+        ),
         covers: 'main',
         viewChangedAt: viewChangedAtRef.current,
       }
@@ -285,10 +369,26 @@ export function VolumeViewer({
           </p>
         )}
         {spacingNote === null ? null : <p className="viewport-message">{spacingNote}</p>}
+        {layerNotes.map((note) => (
+          <p className="viewport-message" key={note.id} aria-live="polite">
+            {note.text}
+          </p>
+        ))}
         {error === null ? null : (
           <p className="viewport-message viewport-message-error" aria-live="assertive">
             {error}
           </p>
+        )}
+        {layerVolumes.map((layer) =>
+          layer.error === null ? null : (
+            <p
+              className="viewport-message viewport-message-error"
+              key={layer.id}
+              aria-live="assertive"
+            >
+              {layer.error}
+            </p>
+          ),
         )}
         {webgl2.unavailable ? (
           <p className="viewport-message viewport-message-error" role="status">

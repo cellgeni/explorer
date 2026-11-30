@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { OrbitViewState } from '@deck.gl/core'
 import { describe, expect, it, vi } from 'vitest'
 import type { ImagePyramidVolumeLevel } from '../data/imagePyramid'
@@ -6,7 +6,13 @@ import { volumeTextureData } from '../data/imageVolume'
 import type { VolumeLayer, VolumeLayerChannel } from '../rendering/volumeLayer'
 import { ScreenshotRunner } from '../features/screenshot/screenshotRunner'
 import { VolumeViewer, type VolumeViewerProps } from './VolumeViewer'
-import { fittedVolumeViewState, volumeStatus } from './volumeViewerModel'
+import {
+  fittedVolumeViewState,
+  volumeLayerStatus,
+  volumeSceneExtent,
+  volumeStatus,
+  type VolumeViewerLayer,
+} from './volumeViewerModel'
 
 interface DeckGlMockProps {
   readonly layers?: readonly unknown[]
@@ -70,6 +76,32 @@ function renderViewer(overrides: Partial<VolumeViewerProps> = {}) {
   return { onClose, view: screen.getByRole('region', { name: '3D view' }) }
 }
 
+// A custom layer's volume of 16 x 8 x 4 voxels of 4 um, planes 8 um apart.
+const LAYER_CHANNEL: VolumeLayerChannel = {
+  ...CHANNEL,
+  color: [0, 255, 0],
+  contrastMax: 100,
+}
+
+const LAYER: VolumeViewerLayer = {
+  id: 'custom-layer:1',
+  label: 'stain.ome.tif',
+  level: { level: 0, width: 16, height: 8, depth: 4, voxelSize: { x: 4, y: 4, z: 8 } },
+  levelCount: 2,
+  channels: [LAYER_CHANNEL],
+  enabledChannelCount: 1,
+  progress: null,
+  error: null,
+  sharesBudget: false,
+  leftOut: null,
+  offset: [100, -20, 5],
+  opacity: 0.5,
+}
+
+function drawnVolumes(): readonly VolumeLayer[] {
+  return deckGlMock.layers as readonly VolumeLayer[]
+}
+
 function volumeLayer(): VolumeLayer {
   const layer = deckGlMock.layers[0] as VolumeLayer | undefined
 
@@ -108,6 +140,163 @@ describe('VolumeViewer', () => {
     })
 
     expect(within(view).queryByText(/gives no spacing between planes/)).toBeNull()
+  })
+
+  describe('with custom image layers', () => {
+    it('draws each layer as a volume of its own, added to the image’s', () => {
+      renderViewer({ layers: [LAYER] })
+
+      const [image, layer] = drawnVolumes()
+
+      expect(drawnVolumes()).toHaveLength(2)
+      // The image's volume stays where it was, at the origin.
+      expect(image?.props).toMatchObject({ id: 'volume', extent: [512, 256, 128] })
+      expect(layer?.props).toMatchObject({
+        id: 'volume:custom-layer:1',
+        channels: [LAYER_CHANNEL],
+        // 16 x 8 x 4 voxels of 4, 4 and 8 um.
+        extent: [64, 32, 32],
+        offset: [100, -20, 5],
+        opacity: 0.5,
+      })
+      // Both are added to what is already drawn, so a volume does not hide
+      // another; a single volume is drawn without.
+      expect(image?.props.parameters).toMatchObject({ blend: true })
+      expect(layer?.props.parameters).toMatchObject({
+        blend: true,
+        blendColorSrcFactor: 'one',
+        blendColorDstFactor: 'one',
+        cullMode: 'front',
+      })
+    })
+
+    it('draws the image on its own as it always did', () => {
+      renderViewer({ layers: [] })
+
+      expect(drawnVolumes()).toHaveLength(1)
+      expect(volumeLayer().props.parameters).toEqual({})
+      expect(volumeLayer().props.opacity).toBe(1)
+    })
+
+    it('stretches the layers’ depth and their z offsets with the image’s', () => {
+      const { view } = renderViewer({ layers: [LAYER] })
+
+      fireEvent.change(within(view).getByRole('slider', { name: 'Depth' }), {
+        target: { value: '2' },
+      })
+
+      expect(drawnVolumes()[1]?.props).toMatchObject({
+        extent: [64, 32, 128],
+        offset: [100, -20, 20],
+      })
+    })
+
+    it('fits the view to every volume, around the image’s centre', () => {
+      renderViewer()
+      const alone = deckGlMock.props.viewState
+
+      cleanup()
+      // A layer 1,000 units to the right of the image's centre, which the
+      // view zooms out to hold; it still looks at the image's centre.
+      renderViewer({ layers: [{ ...LAYER, offset: [1000, 0, 0] }] })
+      const fitted = deckGlMock.props.viewState
+
+      expect(fitted?.target).toEqual([0, 0, 0])
+      expect(fitted?.zoom).toBeLessThan(alone?.zoom ?? 0)
+      expect(fitted).toEqual(
+        fittedVolumeViewState(
+          volumeSceneExtent(
+            [512, 256, 128],
+            [{ extent: [64, 32, 32], offset: [1000, 0, 0] }],
+          ),
+          { width: 800, height: 600 },
+        ),
+      )
+    })
+
+    it('leaves out a layer that is hidden, has nothing read, or has no level', () => {
+      renderViewer({
+        layers: [
+          { ...LAYER, id: 'hidden', opacity: 0 },
+          { ...LAYER, id: 'reading', channels: [] },
+          { ...LAYER, id: 'none', level: null },
+        ],
+      })
+
+      expect(drawnVolumes()).toHaveLength(1)
+    })
+
+    it('draws the layers when the image’s own volume is hidden', () => {
+      renderViewer({ imageOpacity: 0, layers: [LAYER] })
+
+      expect(drawnVolumes().map((layer) => layer.props.id)).toEqual([
+        'volume:custom-layer:1',
+      ])
+      // Alone, so drawn as a single volume is.
+      expect(drawnVolumes()[0]?.props.parameters).toEqual({})
+    })
+
+    it('says each layer’s level, and why a layer is left out', () => {
+      const { view } = renderViewer({
+        layers: [
+          LAYER,
+          {
+            ...LAYER,
+            id: 'flat',
+            label: 'he.ome.tif',
+            level: null,
+            channels: [],
+            leftOut: 'not-stack',
+          },
+        ],
+      })
+
+      expect(
+        within(view).getByText('stain.ome.tif: Level 1 of 2, 16 × 8 × 4 voxels'),
+      ).toBeTruthy()
+      expect(
+        within(view).getByText(
+          'he.ome.tif is not a z-stack, so it is left out of the 3D view.',
+        ),
+      ).toBeTruthy()
+    })
+
+    it('says when a level is coarser because the volumes share the memory', () => {
+      const { view } = renderViewer({
+        sharesBudget: true,
+        layers: [{ ...LAYER, sharesBudget: true }],
+      })
+
+      expect(
+        within(view).getByText(
+          /^Level 2 of 3, 256 × 128 × 64 voxels\. Coarser than it would be alone/,
+        ),
+      ).toBeTruthy()
+      expect(
+        within(view).getByText(
+          /^stain\.ome\.tif: Level 1 of 2, 16 × 8 × 4 voxels\. Coarser than it would be alone/,
+        ),
+      ).toBeTruthy()
+    })
+
+    it('reports a layer’s read error under its own name, and its missing plane spacing', () => {
+      const { view } = renderViewer({
+        layers: [
+          {
+            ...LAYER,
+            level: { ...LAYER.level!, voxelSize: { x: 4, y: 4 } },
+            error: 'Could not read Stain in 3D: HTTP 404',
+          },
+        ],
+      })
+
+      expect(within(view).getByText('Could not read Stain in 3D: HTTP 404')).toBeTruthy()
+      expect(
+        within(view).getByText(
+          /^stain\.ome\.tif: The image gives no spacing between planes/,
+        ),
+      ).toBeTruthy()
+    })
   })
 
   it('switches to translucent rendering, with an opacity control', () => {
@@ -314,6 +503,12 @@ describe('volumeStatus', () => {
     ).toBe('Reading 256 × 128 × 64 voxels: 12 of 128 planes')
   })
 
+  it('says when the layers took memory the image would have used', () => {
+    expect(volumeStatus({ ...base, sharesBudget: true })).toBe(
+      '256 × 128 × 64 voxels. Coarser than it would be alone, as the volumes share the 3D view’s memory',
+    )
+  })
+
   it('says which channels it draws when more than six are on', () => {
     const nine = { ...base, enabledChannelCount: 9 }
 
@@ -331,6 +526,59 @@ describe('volumeStatus', () => {
     expect(volumeStatus({ ...base, enabledChannelCount: 6 })).toBe(
       '256 × 128 × 64 voxels',
     )
+  })
+})
+
+describe('volumeLayerStatus', () => {
+  it('gives a layer’s level, planes read, and any note on sharing the memory', () => {
+    expect(volumeLayerStatus(LAYER)).toBe(
+      'stain.ome.tif: Level 1 of 2, 16 × 8 × 4 voxels',
+    )
+    expect(
+      volumeLayerStatus({
+        ...LAYER,
+        channels: [],
+        progress: { planesRead: 2, planesTotal: 4 },
+      }),
+    ).toBe('stain.ome.tif: Reading Level 1 of 2, 16 × 8 × 4 voxels: 2 of 4 planes')
+    expect(volumeLayerStatus({ ...LAYER, sharesBudget: true })).toBe(
+      'stain.ome.tif: Level 1 of 2, 16 × 8 × 4 voxels. Coarser than it would be alone, as the volumes share the 3D view’s memory',
+    )
+  })
+
+  it('says why a layer is left out', () => {
+    const leftOut = (reason: VolumeViewerLayer['leftOut']) =>
+      volumeLayerStatus({ ...LAYER, level: null, leftOut: reason })
+
+    expect(leftOut('not-stack')).toBe(
+      'stain.ome.tif is not a z-stack, so it is left out of the 3D view.',
+    )
+    expect(leftOut('placement')).toMatch(/flipped or swapped in the dataset/)
+    expect(leftOut('too-large')).toMatch(/even its coarsest level is too large/)
+    expect(leftOut('no-room')).toMatch(/leave no room for its coarsest level/)
+  })
+
+  it('says nothing for a layer with no channel on, or one waiting for the image', () => {
+    expect(
+      volumeLayerStatus({ ...LAYER, enabledChannelCount: 0, leftOut: 'not-stack' }),
+    ).toBeNull()
+    expect(volumeLayerStatus({ ...LAYER, level: null })).toBeNull()
+  })
+})
+
+describe('volumeSceneExtent', () => {
+  it('is the image’s extent when no layer reaches beyond it', () => {
+    expect(
+      volumeSceneExtent([100, 50, 20], [{ extent: [10, 10, 10], offset: [5, -5, 0] }]),
+    ).toEqual([100, 50, 20])
+    expect(volumeSceneExtent([100, 50, 20], [])).toEqual([100, 50, 20])
+  })
+
+  it('reaches to the far edge of a layer on either side of the centre', () => {
+    // The layer's near edge is at x = -(80 + 10), z = +(30 + 5).
+    expect(
+      volumeSceneExtent([100, 50, 20], [{ extent: [20, 10, 10], offset: [-80, 0, 30] }]),
+    ).toEqual([180, 50, 70])
   })
 })
 

@@ -299,7 +299,9 @@ export interface ImagePyramidLoader {
     signal?: AbortSignal,
   ): Promise<TileSamples | null>
   // The levels of a z-stack that `loadVolume` reads, finest first; unset when
-  // the loader cannot read along z.
+  // the loader cannot read along z. A TIFF stack's planes are separate loaders
+  // (see `loadVolume` of `MorphologyImage.volume`): its levels are listed
+  // here, and they are read plane by plane.
   volumeLevels?(): readonly ImagePyramidVolumeLevel[]
   // The loader's channel at every plane of a level. `onProgress` gets the
   // planes read so far.
