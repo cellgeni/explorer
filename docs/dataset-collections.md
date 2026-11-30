@@ -229,6 +229,8 @@ image with its post-Xenium H&E, for example.
 - Like `image`, the list belongs to the collection: the dataset opened on its
   own opens its manifest's layers, until a collection that lists some for it
   has been read in that tab.
+- An entry names no z plane: a layer that is a z-stack opens on its image's
+  default plane, as in a manifest.
 - A section shown beside the main view shows only its own image.
 
 ### Labels

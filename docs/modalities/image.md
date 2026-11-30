@@ -867,8 +867,20 @@ fails, tiles are decoded and sampled on the main thread.
 - Channels are prefixed with the layer name (the file name, decoded unless it
   holds a `%` that is not an escape). A layer without channel metadata gets one
   white channel.
+- A layer whose image is a z-stack (an OME-TIFF, OME-Zarr or ND2 with more
+  than one z plane) gets its own `Z plane` slider in its row, named for the
+  layer. It opens on the middle plane, or the `defaultZ` an OME-Zarr names,
+  like the dataset image, and the physical depth shows where the file gives
+  a plane spacing. The slider moves that layer alone
+  (`useCustomLayerPlaneWorkflow`): the layer's image is replaced by its
+  `openPlane` at the new plane, with its channel IDs, colours and contrast
+  windows kept, and its tiles are cached under that plane's own loader
+  URLs, so none cross planes. Tiles fill in as they load; only the dataset
+  image holds its old plane until the new one is whole.
 - Layers are saved in the share URL as repeated `customImageUrl` and
-  `customImageOpacity` parameters.
+  `customImageOpacity` parameters, and `customImageZ` for a layer's z plane:
+  one entry per layer in the same order, empty for a layer on the plane its
+  image opens on, and none at all while every layer is.
 - A dataset manifest's `defaults.customImages`, or a collection entry's
   `customImages`, opens layers with the dataset (`useCustomImagesToOpen`), as
   a link's list does; see
@@ -927,8 +939,11 @@ fails, tiles are decoded and sampled on the main thread.
 - Only `t = 0` of OME-TIFFs is shown. OME-Zarr and ND2 time points play in
   2D only ([Phase 28](../plan/phases/28-time-points.md)). Label TIFFs and polygon
   segmentations are the same at every plane.
-- Custom image layers open a z-stack at its middle plane but have no `Z plane`
-  control.
+- Custom image layers have a `Z plane` slider but no `Time point` or
+  `Position` control: they open at the image's own time point and position.
+  A manifest or collection entry's `customImages` cannot name a plane, and
+  a layer's plane change does not wait for the whole view as the dataset
+  image's does.
 - The 3D view shows OME-Zarr dataset images only, not OME-TIFF z-stacks or
   custom layers, and only the image: cells, outlines, transcripts, ROI and
   measurement are 2D. It assumes the GPU takes 3D textures of 2,048 voxels a
