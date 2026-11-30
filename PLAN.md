@@ -65,6 +65,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 | [Phase 29](docs/plan/phases/29-python-terminal.md)                                        | Python terminal: filter and colour cells with Pyodide                               | M0–M2 built (2026-11-26): M1 PRs #450–#455, M2 PR #456; H (docs, E2E) next |
 | [Phase 30](docs/plan/phases/30-compare-panels.md)                                         | Compare panels: links and offsets, images, same image                               | M1–M4 built 2026-11-27: links, offsets, images, same image, boundaries     |
 | [Phase 31](docs/plan/phases/31-nd2.md)                                                    | ND2 (Nikon) images: versions 2 and 3, lossless frames, channels, time, z, positions | M1 and M2 built 2026-11-28; M3 not built                                   |
+| [Phase 32](docs/plan/phases/32-cosmx.md)                                                  | CosMx flat files: cells, genes, metadata, outlines                                  | M1 built 2026-11-30; M2 (transcripts) not built                            |
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; [Open Items](docs/plan/open-items.md)
@@ -96,6 +97,7 @@ request:
 | SpatialData    | Zarr store root with `spatialdata_attrs`                       | Phase 10 (recorded from git) | Done (2026-10-13 to 2026-11-06) |
 | Visium (spots) | Space Ranger `outs/` folder, or `.h5ad` with `uns/spatial`     | Phase 14 (original Phase 6)  | Done (2026-11-10)               |
 | MERSCOPE       | Vizgen region folder (CSV tables, boundary GeoParquet, `.vzg`) | Phase 18                     | Done (2026-11-14)               |
+| CosMx          | AtoMx flat files of one run (CSV tables, polygons)             | Phase 32                     | M1 built (2026-11-30)           |
 | Collections    | A JSON list of datasets, opened with `collection=`             | Phase 20 (recorded from git) | Done (2026-11-14 to 2026-11-16) |
 
 ### Reference Datasets
@@ -111,6 +113,7 @@ request:
 | Visium (H5AD)         | `https://cellxgene-census-public-us-west-2.s3.us-west-2.amazonaws.com/cell-census/2025-11-08/h5ads/60d5175f-f477-48b2-8396-ad76be2c3310.h5ad`    | CELLxGENE Census copy of GEO GSM6592057 (Visium v1); 8.9 MB; 370 spots under tissue of 4,992; 0.3236 µm/px from the spot grid |
 | Visium (Space Ranger) | `https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM6592nnn/GSM6592057/suppl/` through a manifest ([example](docs/dataset-manifest.md#standard-visium)) | The same sample's GEO files, gzipped; same spots and scale as the H5AD                                                        |
 | MERSCOPE (vpt Baysor) | `examples/bia/S-BIAD2376.json` (BIA S-BIAD2376 D082 region 0)                                                                                    | 3,003 cells × 499 genes; boundaries 0.8 MB; CC BY 4.0                                                                         |
+| CosMx (legacy)        | `examples/biostudies/S-BSST1483.json` (BioStudies S-BSST1483 Run5654)                                                                            | 27,427 cells × 960 genes in 19 FOVs; 54 MB count matrix, 31 MB polygons; 0.168 µm/px from the manifest; CC0                   |
 | AnnData Zarr          | `https://hindlimb.cog.sanger.ac.uk/datasets/20230412_multimodal/integrated/0.0.1/hindlimb-scrnaseq-integrated-anndata.zarr`                      | Zarr v2 without consolidated metadata; 125,955 cells; dense `/X` chunked by gene, so cell profiles are refused                |
 | Collection            | `docs/collections/spcox.json`                                                                                                                    | 18 SPCOX Xenium sections (AnnData Zarr, each with an OME-Zarr image and label mask) and their snRNA-seq atlas; no licence     |
 

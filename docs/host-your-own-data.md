@@ -310,6 +310,29 @@ files.
 
 See [MERSCOPE](./modalities/merscope.md) for how each file is read.
 
+## Host Your Own CosMx Data
+
+Host one run's AtoMx flat files together, under their exported names
+(`<run>` is the run or slide name), plain or gzipped:
+
+- `<run>_exprMat_file.csv` and `<run>_metadata_file.csv` (required; each is
+  streamed whole, up to 1 GiB of text)
+- `<run>-polygons.csv` for cell outlines. It is read whole: files up to
+  100 MiB load with the dataset, larger ones when `Cell boundaries` is turned
+  on.
+- `<run>_fov_positions_file.csv`, whose millimetre columns (AtoMx 1.3+) give
+  the pixel size.
+
+Open the run by the address of its count matrix (or any of its files): the
+others are found beside it. A folder whose index page lists one run opens
+from the folder's address. Legacy exports record no pixel size; add a
+[dataset manifest](./dataset-manifest.md#cosmx) with
+`options.micronsPerPixel` (the run's ReadMe gives it) to show micrometres.
+The files are read with a plain `GET`, so no byte-range support is needed.
+The transcripts (`<run>_tx_file.csv`) are not read, so they can be left out.
+
+See [CosMx](./modalities/cosmx.md) for how each file is read.
+
 ## Host Your Own Visium HD Data
 
 Host the Space Ranger output directory, usually the `outs/` folder. The app

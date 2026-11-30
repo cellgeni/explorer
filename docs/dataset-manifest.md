@@ -11,8 +11,9 @@ dataset. It tells the viewer:
   SpatialData image or the Visium HD bin size.
 
 A manifest also makes public data loadable where it is published: for example
-a [GEO Visium sample](#standard-visium), whose files have GEO names, or a
-[MERSCOPE re-segmentation](#merscope), whose files have vpt names.
+a [GEO Visium sample](#standard-visium), whose files have GEO names, a
+[MERSCOPE re-segmentation](#merscope), whose files have vpt names, or a
+[CosMx run](#cosmx) whose export records no pixel size.
 
 Without a manifest, the viewer reads the standard file names described in
 [Host your own data](./host-your-own-data.md). A manifest only needs the
@@ -96,7 +97,7 @@ its standard name in the manifest's folder.
 | Field         | Required | Value                                                                                                 |
 | ------------- | -------- | ----------------------------------------------------------------------------------------------------- |
 | `version`     | Yes      | `1`                                                                                                   |
-| `platform`    | Yes      | `xenium`, `atera`, `visium`, `visium-hd`, `merscope`, `h5ad`, `spatialdata`, or `image`               |
+| `platform`    | Yes      | `xenium`, `atera`, `visium`, `visium-hd`, `merscope`, `cosmx`, `h5ad`, `spatialdata`, or `image`      |
 | `name`        | No       | Display name, shown in the top bar, the info drawer, the log, and diagnostics                         |
 | `description` | No       | What the dataset shows, shown in the info drawer's About section                                      |
 | `source`      | No       | Where the data comes from. See [Source](#source)                                                      |
@@ -169,6 +170,7 @@ and what the file would hold is not offered:
 | `visium`    | `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`                                                                                                                               |
 | `visium-hd` | `segmentedOutputs`: no segmented outputs, as `{}` gives                                                                                                                                      |
 | `merscope`  | `cellBoundaries`, `vzg`                                                                                                                                                                      |
+| `cosmx`     | `polygons`, `fovPositions`                                                                                                                                                                   |
 
 - The files a dataset cannot open without, such as Xenium's `cells`, cannot
   be `null`, and neither can Xenium's `genePanel` and `transcriptsZarr`
@@ -332,6 +334,44 @@ picks it:
 GEO deposits name every file `<sample>_<name>.gz`, for example
 `GSM9427137_EFE_r1_cell_by_gene.csv.gz`. See
 [MERSCOPE](./modalities/merscope.md).
+
+### CosMx
+
+One run of NanoString / Bruker CosMx flat files, as AtoMx SIP exports them.
+Every file name starts with the run's name, so `exprMat` and `metadata` are
+required. `polygons` and `fovPositions`, unless named or `null`, are looked
+for beside `exprMat` under its prefix, plain or gzipped. Files the manifest
+names must answer `HEAD`. Every file is streamed whole, gzip allowed, so none
+needs byte-range support.
+
+| Key            | Name in the export                | Notes                                                                                        |
+| -------------- | --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `exprMat`      | `<prefix>_exprMat_file.csv`       | Required. Up to 1 GiB of text. Negative-probe and system-control columns are summed per cell |
+| `metadata`     | `<prefix>_metadata_file.csv`      | Required. Up to 1 GiB of text, with `CenterX_global_px` and `CenterY_global_px`              |
+| `polygons`     | `<prefix>-polygons.csv`           | Cell outlines, one vertex per row                                                            |
+| `fovPositions` | `<prefix>_fov_positions_file.csv` | Gives the pixel size when it has `x_global_mm` beside `x_global_px` (AtoMx 1.3+)             |
+
+| Option            | Value                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `micronsPerPixel` | The instrument's pixel size in µm, which scales the global pixel coordinates. Overrides the FOV positions. Without it and without millimetres in the FOV positions, pixels are shown as µm |
+
+The legacy export records no pixel size; the run's ReadMe gives it:
+
+```json
+{
+  "version": 1,
+  "platform": "cosmx",
+  "root": "https://ftp.ebi.ac.uk/biostudies/fire/S-BSST/483/S-BSST1483/Files",
+  "files": {
+    "exprMat": "Run5654_399G0_32G77_exprMat_file.csv",
+    "metadata": "Run5654_399G0_32G77_metadata_file.csv"
+  },
+  "options": { "micronsPerPixel": 0.168 }
+}
+```
+
+Without a manifest, a run also opens from the address of any of its flat
+files. See [CosMx](./modalities/cosmx.md).
 
 ### Visium HD
 

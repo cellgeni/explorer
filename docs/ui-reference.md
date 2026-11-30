@@ -151,7 +151,7 @@ the canvas, a `nav` named "Collection":
   or all share the Gene scale's range when its top is a score. When it is annotations, the cells of each class in its
   colour, and cells of hidden classes a faint grey. A line runs along its foot while it is read. Instead of a
   preview: "Loading…", "No cells to preview" (images, Visium HD), "{size}
-  MiB file, read when opened" (a MERSCOPE CSV or a Visium matrix over 64 MiB,
+  MiB file, read when opened" (a MERSCOPE or CosMx CSV or a Visium matrix over 64 MiB,
   which are only read whole, or a plain `.h5ad` over 64 MiB on a host that
   ignores Range requests; "Large file whose host does not answer range
   requests, read when opened" where it also gives no size), or "Preview
@@ -1342,7 +1342,8 @@ Method:
 - Every cell of the dataset counts, not only those in view, so the plot does
   not change as the view moves. Nothing is sampled.
 - Values are what the matrix stores: counts for standard Visium and MERSCOPE,
-  whatever `X` holds for AnnData. Nothing is normalised by library size. A
+  counts or a protein run's mean intensities for CosMx, whatever `X` holds
+  for AnnData. Nothing is normalised by library size. A
   table with several matrices plots the one chosen under `Gene selection`,
   read afresh for each, and names the values by its path ("Mean /raw/X") in
   place of a guess of counts; a gene it lacks says "{gene} is not in {matrix}."
@@ -1372,7 +1373,7 @@ Method:
 
 Where the values come from:
 
-- Standard Visium, MERSCOPE, and `.h5ad` files whose `/X` is read whole at
+- Standard Visium, MERSCOPE, CosMx, and `.h5ad` files whose `/X` is read whole at
   load (files up to 300 MiB, and larger ones whose `/X` decodes to 300 MiB or
   less): the matrix in memory, so the panel reads nothing more.
 - Xenium: each gene's slice of the feature-major `cell_features` in
@@ -2499,28 +2500,28 @@ when the header, the tree's least height and the details do not fit.
 
 From the capabilities in `src/features/app-shell/platformAdapter.ts`:
 
-| Feature                                        | Xenium                  | Atera                                       | Visium        | Visium HD         | MERSCOPE         | H5AD             | SpatialData      | Image            |
-| ---------------------------------------------- | ----------------------- | ------------------------------------------- | ------------- | ----------------- | ---------------- | ---------------- | ---------------- | ---------------- |
-| Cells section                                  | ✓                       | ✓                                           | Spots         | Bins              | ✓                | ✓                | ✓                | —                |
-| Transcripts section                            | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                |
-| All-feature transcripts                        | Native density + exact  | Cell summary                                | —             | —                 | —                | —                | —                | —                |
-| ROI transcript export                          | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                |
-| Magic Lens                                     | ✓                       | ✓                                           | Unavailable   | ✓                 | Unavailable      | Unavailable      | Unavailable      | —                |
-| Cell card                                      | Cell Info + Z histogram | Observations + Z histogram (selected genes) | Observations  | Bin Info          | Observations     | Observations     | Observations     | —                |
-| Cell-id annotations                            | ✓                       | ✓                                           | ✓             | —                 | ✓                | ✓                | ✓                | —                |
-| GeoJSON shapes                                 | ✓                       | ✓                                           | ✓             | ✓                 | ✓                | ✓                | ✓                | ✓                |
-| Cell boundaries                                | ✓                       | ✓                                           | Spot outlines | Segmented outputs | ✓ (read whole)   | Attached labels  | ✓ (shapes)       | Imported         |
-| Nucleus boundaries                             | ✓                       | ✓                                           | —             | ✓                 | —                | —                | ✓ (shapes)       | —                |
-| Selection card                                 | Cells                   | Cells                                       | Cells (spots) | Bins              | Cells            | Cells            | Cells            | New shape        |
-| Plots panel                                    | ✓                       | ✓                                           | ✓             | —                 | ✓                | ✓                | ✓ (with a table) | —                |
-| Cell Query panel                               | ✓                       | ✓                                           | Spots         | —                 | ✓                | ✓                | ✓                | —                |
-| Python panel                                   | ✓                       | ✓                                           | Spots         | —                 | ✓                | ✓                | ✓                | —                |
-| Python `cells.gene(…, layer=)`                 | —                       | —                                           | ✓ (an .h5ad)  | —                 | —                | ✓                | ✓ (with a table) | —                |
-| Bin size control                               | —                       | —                                           | —             | ✓                 | —                | —                | —                | —                |
-| SpatialData view options                       | —                       | —                                           | —             | —                 | —                | —                | ✓                | —                |
-| Visium image, library, and off-tissue controls | —                       | —                                           | ✓             | —                 | —                | —                | —                | —                |
-| Boundary limit                                 | ✓                       | ✓                                           | ✓             | Disabled          | ✓                | ✓                | ✓                | ✓                |
-| Morphology checkbox label                      | Morphology image        | Morphology image                            | Tissue image  | Tissue image      | Morphology image | Morphology image | Morphology image | Morphology image |
+| Feature                                        | Xenium                  | Atera                                       | Visium        | Visium HD         | MERSCOPE         | CosMx            | H5AD             | SpatialData      | Image            |
+| ---------------------------------------------- | ----------------------- | ------------------------------------------- | ------------- | ----------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- |
+| Cells section                                  | ✓                       | ✓                                           | Spots         | Bins              | ✓                | ✓                | ✓                | ✓                | —                |
+| Transcripts section                            | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                | —                |
+| All-feature transcripts                        | Native density + exact  | Cell summary                                | —             | —                 | —                | —                | —                | —                | —                |
+| ROI transcript export                          | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                | —                |
+| Magic Lens                                     | ✓                       | ✓                                           | Unavailable   | ✓                 | Unavailable      | Unavailable      | Unavailable      | Unavailable      | —                |
+| Cell card                                      | Cell Info + Z histogram | Observations + Z histogram (selected genes) | Observations  | Bin Info          | Observations     | Observations     | Observations     | Observations     | —                |
+| Cell-id annotations                            | ✓                       | ✓                                           | ✓             | —                 | ✓                | ✓                | ✓                | ✓                | —                |
+| GeoJSON shapes                                 | ✓                       | ✓                                           | ✓             | ✓                 | ✓                | ✓                | ✓                | ✓                | ✓                |
+| Cell boundaries                                | ✓                       | ✓                                           | Spot outlines | Segmented outputs | ✓ (read whole)   | ✓ (read whole)   | Attached labels  | ✓ (shapes)       | Imported         |
+| Nucleus boundaries                             | ✓                       | ✓                                           | —             | ✓                 | —                | —                | —                | ✓ (shapes)       | —                |
+| Selection card                                 | Cells                   | Cells                                       | Cells (spots) | Bins              | Cells            | Cells            | Cells            | Cells            | New shape        |
+| Plots panel                                    | ✓                       | ✓                                           | ✓             | —                 | ✓                | ✓                | ✓                | ✓ (with a table) | —                |
+| Cell Query panel                               | ✓                       | ✓                                           | Spots         | —                 | ✓                | ✓                | ✓                | ✓                | —                |
+| Python panel                                   | ✓                       | ✓                                           | Spots         | —                 | ✓                | ✓                | ✓                | ✓                | —                |
+| Python `cells.gene(…, layer=)`                 | —                       | —                                           | ✓ (an .h5ad)  | —                 | —                | —                | ✓                | ✓ (with a table) | —                |
+| Bin size control                               | —                       | —                                           | —             | ✓                 | —                | —                | —                | —                | —                |
+| SpatialData view options                       | —                       | —                                           | —             | —                 | —                | —                | —                | ✓                | —                |
+| Visium image, library, and off-tissue controls | —                       | —                                           | ✓             | —                 | —                | —                | —                | —                | —                |
+| Boundary limit                                 | ✓                       | ✓                                           | ✓             | Disabled          | ✓                | ✓                | ✓                | ✓                | ✓                |
+| Morphology checkbox label                      | Morphology image        | Morphology image                            | Tissue image  | Tissue image      | Morphology image | Morphology image | Morphology image | Morphology image | Morphology image |
 
 ## Shareable URL
 
