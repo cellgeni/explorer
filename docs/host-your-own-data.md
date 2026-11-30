@@ -502,8 +502,9 @@ What the app reads:
   instance ids they share with the cell shapes (or the table's cell ids).
   The file is read whole the first time nuclei are shown.
 - One image element, as an OME-Zarr pyramid. The finest image is shown by
-  default; pick another one in View options. Scale, translation, flips, and
-  x/y swaps are applied; rotated or sheared images are skipped.
+  default; pick another one in View options. Scale, translation, flips,
+  x/y swaps, rotation, and shear are applied, and the image is drawn turned
+  in place; only an affine that collapses the plane is skipped.
   Native RGB (H&E) images, including three-channel 8-bit images with
   SpatialData's default channel labels `0`, `1`, `2`, keep their full 0-255
   display window instead of per-channel auto contrast. Chunks larger than 512

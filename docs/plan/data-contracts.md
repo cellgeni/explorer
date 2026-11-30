@@ -204,9 +204,10 @@ matrices.
   from `spatialdata_attrs`.
 - One coordinate system is shown: ranked by table regions placed in it, then
   whether it holds an image, then element count, then the name `global`.
-- One image is shown: the highest resolution of those whose affine only
-  scales, flips, or swaps x and y (off-axis terms under 1e-4 of the scale
-  are dropped). Rotated and sheared images are skipped.
+- One image is shown: the highest resolution of those whose affine can be
+  undone. An affine that only scales, flips, or swaps x and y drops off-axis
+  terms under 1e-4 of the scale and is drawn as axis-aligned tiles; a
+  rotated or sheared one is kept whole and drawn turned.
 - Nuclei: a non-region shapes element named like `nucleus_boundaries`,
   matched to table rows through the region shapes' instance ids.
 - Shapes: `shapes.parquet` (GeoParquet or WKB; Point, Polygon, MultiPolygon).

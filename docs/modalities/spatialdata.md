@@ -118,12 +118,16 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    no element placed in any system opens under `global`, and the table's rows
    are placed from `obsm`.
 3. **Region shapes / labels**: region elements placed in that system.
-4. **Image**: images placed with an affine that only scales, flips, or swaps
-   x and y (`axisPermutingAffine`); rotated and sheared images are skipped.
-   Off-axis terms under 1e-4 of the scale are dropped first, so STHELAR's
-   H&E, an x/y swap and flip with a 1.9e-5 rad registration turn, is shown.
-   The one with the smallest pixel (highest resolution) wins unless the View
-   options `Image` select picks another (`sdImage`).
+4. **Image**: every image whose affine can be undone, including rotated and
+   sheared ones. An affine that only scales, flips, or swaps x and y
+   (`axisPermutingAffine`) first drops off-axis terms under 1e-4 of the scale
+   (a turn or shear of under 0.006°), so STHELAR's H&E, an x/y swap and flip
+   with a 1.9e-5 rad registration turn, is drawn as snapped rectangles. Any
+   other affine is kept whole and the image is drawn turned (see
+   [Image](#image)). An affine that collapses the plane (zero determinant, or
+   not finite) cannot be placed, and its image is skipped. The one with the
+   smallest pixel (highest resolution) wins unless the View options `Image`
+   select picks another (`sdImage`).
 5. **Boundary candidates**: non-region shapes whose name matches
    `/(?:^|[_-])cell[_-]?(?:boundar|segmentation|polygon)/i`, for example
    `cell_boundaries`.
@@ -279,17 +283,62 @@ scales are kept; the affine supplies the base scale and origin. Extra channels
 open as `#c=N` loaders through `openChannelLoader`, and other planes of a
 z-stack as `#z=N` loaders.
 
-A flipped or axis-swapped affine (`planarTransformFromAffine`) gives the
-loader the absolute scales and a `placement`, an `ImageFramePlacement` in
-`src/data/coords.ts`: a signed axis permutation and translation from the
-loader's frame (x along image columns, y along rows) to the coordinate
-system. Tiles keep their frame bounds. The morphology canvas
-(`MorphologyCanvas`, the minimap included) selects and caches tiles for the
-viewport mapped into the frame (`unplaceFrameBbox`), snaps each tile's placed
-bounds to whole pixels, and draws the tile turned into place about its
-centre. The extent uses the placed image bounds. STHELAR's `he` (37,252 ×
-11,024 px) lands landscape over the DAPI `morpho` image, with nuclei on the
-hematoxylin.
+An affine that flips, swaps, turns, or shears (`planarTransformFromAffine`)
+gives the loader the pixel size along each image axis (the lengths of the
+affine's two columns) and a `placement`, an `ImageFramePlacement` in
+`src/data/coords.ts`: the affine without that scale, taking the loader's frame
+(x along image columns, y along rows, in micrometres) to the coordinate
+system. Its columns have length 1, so it is a signed axis permutation for
+flips and swaps, a rotation for a turn, and has non-perpendicular columns for a
+shear. Tiles keep their frame bounds, and the levels' pixel sizes are
+unchanged: a pixel's size along its own axes is the same on screen at any
+angle, so the level for a zoom is chosen as for an unturned image.
+
+Everything that reads an image's position goes through the placement:
+
+- **Flipped and swapped** images stay axis-aligned. The morphology canvas
+  (`MorphologyCanvas`, the minimap included) selects and caches tiles for the
+  viewport mapped into the frame (`unplaceFrameBbox`), snaps each tile's placed
+  bounds to whole pixels, and draws the tile turned into place about its
+  centre. STHELAR's `he` (37,252 × 11,024 px) lands landscape over the DAPI
+  `morpho` image, with nuclei on the hematoxylin.
+- **Rotated and sheared** images have parallelogram tiles on screen.
+  `tilesForDataBbox` (`src/data/imagePyramid.ts`) takes the viewport back
+  through the inverse placement and keeps the tiles whose placed bounds meet
+  it (`placedBoundsMeetBbox`); the frame bbox of a view at 45° holds almost
+  twice as many tiles as it shows, and the rest are not read. The canvas
+  draws each tile with one canvas transform that maps its frame rectangle
+  through the placement and the view (`drawTurnedTile`,
+  `src/rendering/morphologyCanvas.ts`), skipping tiles wholly off the canvas.
+  A turned tile's edges are not on whole pixels, so neighbouring tiles share
+  anti-aliased pixels. Channels are drawn added, so the two shares of an edge
+  pixel sum to one tile's and no seam shows; a single opaque RGB channel
+  draws each tile half a device pixel larger so the shares cover it.
+- The **screenshot** (2× and larger included), **compare panels**, and Cell
+  Query's pictures draw tiles through the same functions, so they agree with
+  the view.
+- The **extent**, used to fit the view and by the minimap, is the bounding box
+  of the placed frame (`placedImageExtent`): a turned image's box includes the
+  corners the image does not cover.
+- **GeoJSON annotations in image pixels** (QuPath) map between pixels and the
+  coordinate system with the placement and its inverse (`imagePixelToData`,
+  `dataToImagePixel`).
+- **Image channel conditions** (Cell Query, `% above` and `mean`) map each
+  cell into the frame with the inverse placement, then into the level's
+  pixels. A rotation or flip keeps the disc a cell is measured over; a shear
+  makes it an ellipse in the image's pixels, which the measurement cannot
+  represent, so it uses the disc of the same area (the radius divided by the
+  square root of the placement's area scale).
+
+Auto-contrast reads the coarsest level's tiles in the image's own frame, so it
+does not depend on the placement. There is no pixel readout under the cursor.
+
+When the image is rotated or sheared by more than 1e-4 rad, the activity log's
+view line says by how much: `image he (rotated 36.9° clockwise, drawn in
+place)`, with `sheared 4.5°` and `mirrored` where they apply. The rotation is
+the angle the image's x axis is turned to, clockwise as drawn (y runs down the
+screen), and the shear is how far the y axis has moved from perpendicular to
+the x axis. Flips, swaps and quarter turns are not mentioned.
 
 Native RGB images (exactly three channels with no omero metadata, or channels
 labelled/coloured red, green, blue) keep their 0–255 window: the lifecycle
@@ -387,10 +436,20 @@ nucleus checkbox shown only when `summary().nuclei` names an element
   `features_*` embeddings). Those place rows from `obsm` as an H5AD would, so
   they fail to load when `obsm` has none of the
   [coordinate keys](./h5ad.md#coordinates-obsm).
-- Images placed with a rotated or sheared affine are skipped; they are
-  listed only among the skipped elements in the activity log. Flips, x/y
-  swaps, and turns by multiples of 90° are shown, and turns under 1e-4 rad
-  are dropped.
+- Images placed with a rotated or sheared affine are drawn turned, in place,
+  as flips, x/y swaps and turns by multiples of 90° are; turns and shears
+  under 1e-4 rad are dropped. Only an affine that collapses the plane is
+  skipped, and named among the skipped elements in the activity log. No
+  reference store has a rotated image: this is covered by unit tests with
+  synthetic stores and a mocked canvas, and was checked on 2026-11-30 in the
+  browser on a synthetic 1,024 × 768 px store (4 pyramid levels, 128 px
+  chunks) turned 25° and then 15° with a 0.3 shear: the corner markers, an
+  unmirrored letter, the minimap, and the log line were right and the tile
+  edges left no seam. It has not been opened from a real store, and the
+  cells' alignment on it was not looked at. The 3D view of a z-stack
+  (`VolumeViewer`) does not read the placement for any image, so it is not
+  turned either. A sheared image is measured by Cell Query as discs of the
+  same area, not as ellipses.
 - Images open on `omero.rdefs.defaultZ`, else the middle plane, and have
   the `Z plane` control like other z-stacks; an image with a `t` axis has
   `Time point` and `Play time points`. Labels with a `z` or `t` axis follow

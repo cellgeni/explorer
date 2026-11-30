@@ -94,7 +94,10 @@ dataset manifest in
 that opens the section's zipped SpatialData store in the store's `aligned` coordinate system, which registers
 its cells to section 04, and sets the stores' scale, 0.2125 µm per unit.
 Section 04, the reference, opens in `global` over its morphology image. The
-other sections' images are rotated in `aligned`, so they are not shown. In
+other sections' images are rotated in `aligned`; they were skipped until
+SpatialData images with a rotation or shear were drawn turned
+(2026-11-30), and were not opened from these stores afterwards, so the
+timings below are from before. In
 headless Chromium with the GPU, the first section and the previews in view
 settle about 23 s after the link opens (48 MB), and the stack about 17 s
 after `Stack in 3D` (34 MB more).

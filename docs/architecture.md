@@ -376,6 +376,20 @@ lets tests replace them.
   highest rows first, and stay under one limit of requests in flight
   (`TileRequestSlots`). Every `TileCache` decodes in one shared pool of up
   to four workers (`sharedTileDecodePool`), as strip bands do in theirs.
+  Tiles are in the loader's own frame, and a loader's `placement`
+  (`ImageFramePlacement`, `src/data/coords.ts`) is the 2D affine from that
+  frame to the dataset: a signed permutation for the flips and axis swaps
+  of a SpatialData image, a rotation or shear beyond them. Tiles to read are
+  those whose placed bounds meet the view (`tilesForDataBbox`, which takes
+  the view back through the inverse and drops the tiles in the corners of
+  the resulting frame bbox). An axis-aligned placement draws each tile on a
+  snapped rectangle, as an unplaced one; a rotated or sheared one draws the
+  tile's frame rectangle under one canvas transform from its corner
+  (`drawTurnedTile`), unsnapped, which is added per channel so abutting
+  edges sum to one tile. The minimap, compare panels, Cell Query pictures,
+  screenshots, `placedImageExtent` (fit and minimap extent), the pixel
+  frame of QuPath annotations and Cell Query's image columns all use the
+  same placement.
 - `VolumeViewer` (`src/components/VolumeViewer.tsx`) draws an OME-Zarr
   z-stack in 3D over the 2D view, with a deck.gl `OrbitView` and the
   ray-marching `VolumeLayer` (`src/rendering/volumeLayer.ts`).
@@ -889,10 +903,13 @@ Image columns (plan 26) are measured by `CellImageMeasurements`
 A measurement is one channel at one level, z plane, disc radius and
 threshold; a channel's mean and `% above` come from the same pass.
 `planCellImageMeasurement` maps each overview cell into the loader's frame
-(the inverse of its placement) and the level's pixels, as a disc round in
-micrometres: its radius is in pixel widths, and the plan's `yScale` (a
-pixel's height over its width) makes it an ellipse in pixels where pixels
-are not square, as OME-Zarr scales allow. It buckets the cells by the tiles
+(the inverse of its placement, which for a rotation is its transpose and for
+a shear is not) and the level's pixels, as a disc round in micrometres: its
+radius is in pixel widths, and the plan's `yScale` (a pixel's height over its
+width) makes it an ellipse in pixels where pixels are not square, as
+OME-Zarr scales allow. A shear would make the disc an ellipse in the frame
+too, which the plan cannot hold, so a sheared image is measured over the disc
+of the same area. It buckets the cells by the tiles
 their discs touch in two passes over the cells (counts, then rows). `cellImageReadBytes` sizes the read from the TIFF
 tile index (`tileReadBytes`), or as an OME-Zarr level's chunks decoded, an
 upper bound; the store asks above 1 GiB and refuses above 8 GiB.

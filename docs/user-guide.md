@@ -764,8 +764,10 @@ The info drawer's View options section shows the SpatialData view controls:
 Genes, annotations, embeddings, selected-cell profiles, and ROI summaries work
 as they do for H5AD. A store with nucleus outlines (spatialdata-io's Xenium
 `nucleus_boundaries`) offers `Nucleus boundaries` under Cells › Appearance.
-Images that are flipped or have x and y swapped, such as the H&E in the
-STHELAR stores, are shown in place; rotated images are not. Transcripts
+Images that are flipped or have x and y swapped (such as the H&E in the
+STHELAR stores), or that their transformation rotates or shears, are shown in
+place under the cells; the activity log says by how much a rotated or sheared
+image is turned. Transcripts
 (`points`) and Magic Lens are not available for SpatialData yet. See [SpatialData](./modalities/spatialdata.md) for how the
 coordinate system, table, shapes, labels, and image are chosen.
 
