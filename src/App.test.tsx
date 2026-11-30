@@ -30,10 +30,8 @@ import type { SpatialElement } from './datasets/spatialDataset'
 import type { MorphologyImage } from './data/morphologyImage'
 import type { TiffPyramidLoader } from './tiff/loader'
 import { DatasetIsCollectionError } from './datasets/datasetManifest'
-import type {
-  CollectionPageOpener,
-  SpatialDatasetDetector,
-} from './features/app-shell/appDependencies'
+import type { SpatialDatasetDetector } from './features/app-shell/appDependencies'
+import { parseDatasetCollection } from './datasets/datasetCollection'
 import {
   appTestDependencies,
   appViewportRectFixture,
@@ -3031,33 +3029,74 @@ describe('App', () => {
     expect(loadDatasetOverview).toHaveBeenCalledTimes(1)
   })
 
-  it('opens a collection that a dataset link names as a collection', async () => {
+  it('opens a collection that a dataset link names as a collection, in place', async () => {
     const collectionUrl = 'https://example.test/study/collection.json'
+    const firstUrl = 'https://example.test/study/run-a'
     window.history.replaceState(
       null,
       '',
       `/?dataset=${encodeURIComponent(collectionUrl)}`,
     )
-    const detectSpatialDataset = vi.fn<SpatialDatasetDetector>(async () => {
-      throw new DatasetIsCollectionError(collectionUrl)
+    const historyLength = window.history.length
+    const detectSpatialDataset = vi.fn<SpatialDatasetDetector>(async (baseUrl) => {
+      if (baseUrl === collectionUrl) throw new DatasetIsCollectionError(collectionUrl)
+      return { platform: 'xenium', baseUrl, checked: [] }
     })
-    const openCollectionPage = vi.fn<CollectionPageOpener>()
+    const loadCollection = vi.fn(async (url: string) =>
+      parseDatasetCollection(
+        {
+          version: 1,
+          name: 'Study',
+          datasets: [
+            { dataset: 'run-a', name: 'Run A' },
+            { dataset: 'run-b', name: 'Run B' },
+          ],
+        },
+        url,
+      ),
+    )
+    const loadDatasetOverview = vi.fn<DatasetOverviewLoader>(async () => [
+      {
+        cellId: intToCellId(1, 1),
+        position: { x: micrometers(10), y: micrometers(20) },
+        transcriptCount: 8,
+      },
+    ])
 
     render(
       <TestApp
         detectSpatialDataset={detectSpatialDataset}
-        openCollectionPage={openCollectionPage}
+        loadCollection={loadCollection}
+        loadDatasetOverview={loadDatasetOverview}
+        loadGenePanel={vi.fn(async () => [])}
       />,
     )
 
-    // In place of the link, so Back does not return to it.
+    // The page stays: the collection is read and its first dataset opens.
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(loadCollection).toHaveBeenCalledExactlyOnceWith(
+      collectionUrl,
+      expect.anything(),
+    )
+    expect(await within(bar).findByRole('button', { name: 'Run A' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(useViewerStore.getState().datasetUrl).toBe(firstUrl)
+    expect(screen.queryByText(/this is a dataset collection/)).not.toBeInTheDocument()
+
+    // The address names the collection and its dataset, in place of the link
+    // that named the collection as a dataset, so Back does not lead here
+    // again.
     await waitFor(() => {
-      expect(openCollectionPage).toHaveBeenCalledExactlyOnceWith(
-        `/?collection=${encodeURIComponent(collectionUrl)}`,
-        true,
+      expect(new URLSearchParams(window.location.hash.slice(1)).get('dataset')).toBe(
+        firstUrl,
       )
     })
-    expect(screen.queryByText(/this is a dataset collection/)).not.toBeInTheDocument()
+    const hash = new URLSearchParams(window.location.hash.slice(1))
+    expect(hash.get('collection')).toBe(collectionUrl)
+    expect(window.location.search).toBe('')
+    expect(window.history.length).toBe(historyLength)
   })
 
   it('starts query-string auto-load once after the StrictMode probe settles', async () => {

@@ -14,9 +14,8 @@ function ShareableUrlHashProbe({
   datasetUrl = 'https://example.test/output',
   geneSets,
   hiddenAnnotationIds,
-  leaveTo,
+  collectionOpened,
   linkOpening,
-  navigate,
   selectedGenes = ['Actb', 'Gad1'],
   onHistoryDatasetChange,
   onShareUrl,
@@ -28,9 +27,11 @@ function ShareableUrlHashProbe({
   readonly datasetUrl?: string
   readonly geneSets?: string
   readonly hiddenAnnotationIds?: readonly string[]
-  readonly leaveTo?: { readonly href: string; readonly datasetUrl: string } | null
+  readonly collectionOpened?: {
+    readonly url: string
+    readonly replacesDatasetUrl: string | null
+  } | null
   readonly linkOpening?: boolean
-  readonly navigate?: (href: string, replace: boolean) => void
   readonly selectedGenes?: readonly string[]
   readonly onHistoryDatasetChange?: () => void
   readonly onShareUrl?: (shareUrl: () => string) => void
@@ -38,8 +39,7 @@ function ShareableUrlHashProbe({
   const shareUrl = useShareableUrlHash({
     ...(onHistoryDatasetChange === undefined ? {} : { onHistoryDatasetChange }),
     ...(linkOpening === undefined ? {} : { linkOpening }),
-    ...(leaveTo === undefined ? {} : { leaveTo }),
-    ...(navigate === undefined ? {} : { navigate }),
+    ...(collectionOpened === undefined ? {} : { collectionOpened }),
     dataset: {
       annotationUrl: 'https://example.test/annotations/manual.csv',
       customImageOpacities: [0.35],
@@ -601,61 +601,195 @@ describe('useShareableUrlHash', () => {
     },
   )
 
-  describe('leaving for a collection a dataset address turned out to be', () => {
+  describe('opening a collection in place', () => {
     const COLLECTION_JSON = 'https://example.test/study/collection.json'
-    const leaveTo = {
-      href: `/?collection=${encodeURIComponent(COLLECTION_JSON)}`,
-      datasetUrl: COLLECTION_JSON,
+    const FIRST = 'https://example.test/study/run-a'
+
+    function collectionHash() {
+      return readShareableStateFromLocation()
     }
 
-    it('replaces the link that named it, so Back does not lead here again', () => {
-      const link = `#xv=2&dataset=${encodeURIComponent(COLLECTION_JSON)}`
-      window.history.replaceState(null, '', `/${link}`)
-      const navigate = vi.fn()
+    it('adds a history entry for its link, and keeps the entry before for Back', () => {
       const { rerender } = render(
-        <ShareableUrlHashProbe
-          datasetUrl={COLLECTION_JSON}
-          linkOpening
-          navigate={navigate}
-        />,
-      )
-
-      rerender(
-        <ShareableUrlHashProbe
-          datasetUrl={COLLECTION_JSON}
-          leaveTo={leaveTo}
-          linkOpening
-          navigate={navigate}
-        />,
-      )
-
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(leaveTo.href, true)
-    })
-
-    it('keeps the open dataset’s entry for Back, and writes nothing more', () => {
-      const navigate = vi.fn()
-      const { rerender } = render(
-        <ShareableUrlHashProbe datasetUrl="https://example.test/a" navigate={navigate} />,
+        <ShareableUrlHashProbe datasetUrl="https://example.test/a" />,
       )
       act(() => {
         vi.advanceTimersByTime(160)
       })
-      const written = window.location.hash
-      expect(written).toContain('dataset=https%3A%2F%2Fexample.test%2Fa')
+      const before = window.location.hash
+      const entries = window.history.length
+      expect(before).toContain('dataset=https%3A%2F%2Fexample.test%2Fa')
 
       rerender(
         <ShareableUrlHashProbe
           datasetUrl="https://example.test/a"
-          leaveTo={leaveTo}
-          navigate={navigate}
+          collectionOpened={{ url: COLLECTION_JSON, replacesDatasetUrl: null }}
+          collectionUrl={COLLECTION_JSON}
+          linkOpening
+        />,
+      )
+
+      // At once, with nothing of the dataset the collection replaces.
+      expect(window.history.length).toBe(entries + 1)
+      expect(collectionHash()).toMatchObject({ collectionUrl: COLLECTION_JSON })
+      expect(collectionHash().datasetUrl).toBeUndefined()
+      expect(collectionHash().selectedGenes).toBeUndefined()
+    })
+
+    it('replaces the link that named it as a dataset, so Back does not lead here again', () => {
+      window.history.replaceState(
+        null,
+        '',
+        `/#xv=2&dataset=${encodeURIComponent(COLLECTION_JSON)}`,
+      )
+      const entries = window.history.length
+      const { rerender } = render(
+        <ShareableUrlHashProbe datasetUrl={COLLECTION_JSON} linkOpening />,
+      )
+
+      rerender(
+        <ShareableUrlHashProbe
+          datasetUrl={COLLECTION_JSON}
+          collectionOpened={{
+            url: COLLECTION_JSON,
+            replacesDatasetUrl: COLLECTION_JSON,
+          }}
+          collectionUrl={COLLECTION_JSON}
+          linkOpening
+        />,
+      )
+
+      expect(window.history.length).toBe(entries)
+      expect(collectionHash()).toMatchObject({ collectionUrl: COLLECTION_JSON })
+      expect(collectionHash().datasetUrl).toBeUndefined()
+    })
+
+    it('keeps the entry of another dataset for Back, though one named a dataset', () => {
+      const { rerender } = render(
+        <ShareableUrlHashProbe datasetUrl="https://example.test/a" />,
+      )
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
+      const entries = window.history.length
+
+      rerender(
+        <ShareableUrlHashProbe
+          datasetUrl="https://example.test/a"
+          collectionOpened={{
+            url: COLLECTION_JSON,
+            replacesDatasetUrl: COLLECTION_JSON,
+          }}
+          collectionUrl={COLLECTION_JSON}
+          linkOpening
+        />,
+      )
+
+      expect(window.history.length).toBe(entries + 1)
+    })
+
+    it('writes nothing more until it is open, then the dataset it opens in place of the link', () => {
+      const { rerender } = render(
+        <ShareableUrlHashProbe datasetUrl="https://example.test/a" />,
+      )
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
+      const opened = { url: COLLECTION_JSON, replacesDatasetUrl: null }
+      rerender(
+        <ShareableUrlHashProbe
+          datasetUrl="https://example.test/a"
+          collectionOpened={opened}
+          collectionUrl={COLLECTION_JSON}
+          linkOpening
+        />,
+      )
+      const entries = window.history.length
+      const hash = window.location.hash
+
+      // The dataset on screen is still the old one, whose genes change.
+      rerender(
+        <ShareableUrlHashProbe
+          datasetUrl="https://example.test/a"
+          collectionOpened={opened}
+          collectionUrl={COLLECTION_JSON}
+          linkOpening
           selectedGenes={['Sox2']}
+        />,
+      )
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+      expect(window.location.hash).toBe(hash)
+
+      // Its first dataset opens: the link is written over the entry for the
+      // collection.
+      rerender(
+        <ShareableUrlHashProbe
+          datasetUrl={FIRST}
+          collectionOpened={opened}
+          collectionUrl={COLLECTION_JSON}
+          selectedGenes={[]}
         />,
       )
       act(() => {
         vi.advanceTimersByTime(160)
       })
+      expect(collectionHash()).toMatchObject({
+        collectionUrl: COLLECTION_JSON,
+        datasetUrl: FIRST,
+      })
+      expect(window.history.length).toBe(entries)
+    })
 
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(leaveTo.href, false)
+    it('opens the same collection again with another entry, and reads it back from its link', () => {
+      const { rerender } = render(
+        <ShareableUrlHashProbe
+          datasetUrl={FIRST}
+          collectionUrl={COLLECTION_JSON}
+          collectionOpened={{ url: COLLECTION_JSON, replacesDatasetUrl: null }}
+        />,
+      )
+      const entries = window.history.length
+
+      rerender(
+        <ShareableUrlHashProbe
+          datasetUrl={FIRST}
+          collectionUrl={COLLECTION_JSON}
+          collectionOpened={{ url: COLLECTION_JSON, replacesDatasetUrl: null }}
+        />,
+      )
+
+      expect(window.history.length).toBe(entries + 1)
+    })
+
+    it('knows the address it wrote, as it does a hash it wrote itself', () => {
+      const onHistoryDatasetChange = vi.fn()
+      const { rerender } = render(
+        <ShareableUrlHashProbe
+          datasetUrl="https://example.test/a"
+          onHistoryDatasetChange={onHistoryDatasetChange}
+        />,
+      )
+      rerender(
+        <ShareableUrlHashProbe
+          datasetUrl="https://example.test/a"
+          onHistoryDatasetChange={onHistoryDatasetChange}
+          collectionOpened={{ url: COLLECTION_JSON, replacesDatasetUrl: null }}
+          collectionUrl={COLLECTION_JSON}
+          linkOpening
+        />,
+      )
+      const written = window.location.hash
+
+      // A fragment link, such as the skip link's #viewer-heading, puts back
+      // the collection's link, not the one before it.
+      window.history.pushState(null, '', '/#viewer-heading')
+      act(() => {
+        window.dispatchEvent(new HashChangeEvent('hashchange'))
+      })
+
+      expect(onHistoryDatasetChange).not.toHaveBeenCalled()
       expect(window.location.hash).toBe(written)
     })
   })

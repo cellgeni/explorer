@@ -140,6 +140,8 @@ import {
   collectionSwitchOpening,
   collectionViewForLink,
   collectionViewFromLink,
+  DEFAULT_COLLECTION_PREVIEW_SIZE,
+  DEFAULT_COLLECTION_VIEW,
   readAllCollectionPreviews,
   writeReadAllCollectionPreviews,
   type CollectionDatasetOpening,
@@ -205,10 +207,7 @@ import {
   sameDatasetUrl,
   type DatasetCollectionEntry,
 } from './datasets/datasetCollection'
-import {
-  collectionLinkHref,
-  type DatasetLibraryModel,
-} from './features/start/datasetLibraryModel'
+import type { DatasetLibraryModel } from './features/start/datasetLibraryModel'
 import { EXAMPLES_INDEX_URL } from './features/start/examplesIndex'
 import { useRecentDatasets } from './features/start/recentDatasets'
 import { useExamplesIndex } from './features/start/useExamplesIndex'
@@ -527,7 +526,6 @@ export function App({ dependencies }: AppProps = {}) {
       loadDatasetOverview,
       loadExamplesIndex,
       loadGenePanel,
-      openCollectionPage,
       retainDataset,
       warmDatasetForRoi,
     },
@@ -3408,20 +3406,42 @@ export function App({ dependencies }: AppProps = {}) {
       setVisiumHdRoiState,
     },
   })
-  // A dataset address that turned out to be a collection: the page leaves
-  // for the collection's link, as an example card for one does.
-  const [collectionInPlaceOfDataset, setCollectionInPlaceOfDataset] = useState<{
-    readonly href: string
-    readonly datasetUrl: string
+  // The collection opened in place of what was on screen, for the address
+  // (useShareableUrlHash).
+  const [collectionOpened, setCollectionOpened] = useState<{
+    readonly url: string
+    readonly replacesDatasetUrl: string | null
   } | null>(null)
+  const openCollectionInPlace = datasetCollection.open
+  // Opens a collection as its link would, without reloading the page: the
+  // collection open before goes with what it set up (the sections beside, the
+  // 3D stack, the bar's view), and the address becomes the new link.
+  // `replacesDatasetUrl` is the dataset address that turned out to be it.
+  const openCollection = useCallback(
+    (collectionUrl: string, replacesDatasetUrl: string | null = null) => {
+      const url = collectionUrl.trim()
+      if (url === '') return
+
+      pendingCollectionLayoutRef.current = null
+      setCarriedView(null)
+      setComparePanels([])
+      setSectionStackCollectionUrl(null)
+      setSectionStackView({ stack: null, linkDatasetUrl: null, view: OPENING_STACK_VIEW })
+      setCollectionView(DEFAULT_COLLECTION_VIEW)
+      setCollectionPreviewSize(DEFAULT_COLLECTION_PREVIEW_SIZE)
+      // The start screen stays away while it is read, as for a link's.
+      setDatasetLoadStarted(false)
+      setCollectionOpened({ url, replacesDatasetUrl })
+      openCollectionInPlace(url)
+    },
+    [openCollectionInPlace],
+  )
+  // A dataset address that turned out to be a collection opens as one.
   const handleDatasetIsCollection = useCallback(
     (collectionUrl: string, datasetUrl: string) => {
-      setCollectionInPlaceOfDataset({
-        href: collectionLinkHref(collectionUrl, window.location.pathname),
-        datasetUrl,
-      })
+      openCollection(collectionUrl, datasetUrl)
     },
-    [],
+    [openCollection],
   )
   const handleBeforeDatasetLoad = useCallback(
     (datasetUrl: string) => {
@@ -4767,10 +4787,18 @@ export function App({ dependencies }: AppProps = {}) {
   const [linkRoiPending, setLinkRoiPending] = useState(
     () => initialShareableState.roiSelection !== undefined,
   )
+  // While a collection opened in place is read and its first dataset opens,
+  // the address keeps the link written for it, as it does for a link's
+  // dataset: the state shown is still the one it replaces.
+  const collectionOpening =
+    collectionOpened !== null &&
+    datasetCollection.state.status !== 'idle' &&
+    datasetCollection.state.url === collectionOpened.url &&
+    (datasetCollection.state.status === 'loading' ||
+      (datasetCollection.state.status === 'ready' && isLoading))
   const currentShareUrl = useShareableUrlHash({
-    linkOpening: linkOpeningStage !== 'done',
-    leaveTo: collectionInPlaceOfDataset,
-    navigate: openCollectionPage,
+    linkOpening: linkOpeningStage !== 'done' || collectionOpening,
+    collectionOpened,
     dataset: {
       annotationUrl: linkedAnnotationUrl ?? '',
       customImageOpacities,

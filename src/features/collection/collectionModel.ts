@@ -28,14 +28,19 @@ export type CollectionView = 'row' | 'grid' | 'names'
 
 const COLLECTION_VIEWS: readonly CollectionView[] = ['row', 'grid', 'names']
 
+export const DEFAULT_COLLECTION_VIEW: CollectionView = 'row'
+
 // The link's collectionView=; the row when it has none.
 export function collectionViewFromLink(state: ShareableState): CollectionView {
-  return COLLECTION_VIEWS.find((view) => view === state.collectionView) ?? 'row'
+  return (
+    COLLECTION_VIEWS.find((view) => view === state.collectionView) ??
+    DEFAULT_COLLECTION_VIEW
+  )
 }
 
 // Left out for the row, the default.
 export function collectionViewForLink(view: CollectionView): string | undefined {
-  return view === 'row' ? undefined : view
+  return view === DEFAULT_COLLECTION_VIEW ? undefined : view
 }
 
 // The order of the datasets within each group: as the collection lists them,
