@@ -5,6 +5,7 @@ import {
   annDataZarrFixtureFetcher,
 } from '../../test/annDataZarrFixtures'
 import {
+  NotH5FileError,
   readH5Structure,
   type H5FileRef,
   type H5Structure,
@@ -60,6 +61,7 @@ type H5Reader = (file: H5FileRef, options: ReadH5StructureOptions) => Promise<H5
 function Harness({
   url = STORE_URL,
   fetcher = fixtureFetcher,
+  localFile,
   read,
   readParquet,
   readParquetRows,
@@ -67,6 +69,8 @@ function Harness({
 }: {
   readonly url?: string
   readonly fetcher?: typeof fetch
+  // A file the "Browse Local" button picks.
+  readonly localFile?: File
   readonly read?: Reader
   readonly readParquet?: ParquetReader
   readonly readParquetRows?: RowsReader
@@ -91,6 +95,17 @@ function Harness({
       >
         Browse
       </button>
+      {localFile === undefined ? null : (
+        <button
+          type="button"
+          title="Browse Local"
+          onClick={() => {
+            store.browseLocalFile(localFile)
+          }}
+        >
+          Browse Local
+        </button>
+      )}
       <StoreStructureDrawer store={store} />
     </>
   )
@@ -815,6 +830,74 @@ describe('Browse File for an HDF5 file in a store, a zip and on disk', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to Store' }))
     expect(screen.getByTitle('Show details of sample.h5ad')).toBeVisible()
     expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('browses a picked local file in place, with no store to go back to', async () => {
+    const bytes = await createH5Bytes(writeBrowsableH5ad)
+    const file = new File([bytes.slice()], 'sample.h5ad')
+    const closes: (() => void)[] = []
+    const readH5 = vi.fn<H5Reader>(async (target, options) => {
+      const structure = await readH5Structure(target, {
+        ...options,
+        open: () => openH5WorkerFile(bytes.slice()),
+      })
+      const close = vi.fn(structure.close)
+      closes.push(close)
+      return { ...structure, close }
+    })
+    const { unmount } = render(<Harness localFile={file} readH5={readH5} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Local' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'HDF5 file' })
+    expect(readH5).toHaveBeenCalledWith({ file }, expect.anything())
+    expect(within(dialog).getByTitle('sample.h5ad')).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText('AnnData (encoding 0.1.0)'),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('On this computer, read in place; nothing is uploaded.'),
+    ).toBeInTheDocument()
+    // Opened on its own: no store, and no address to copy.
+    expect(within(dialog).queryByRole('button', { name: 'Back to Store' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Copy' })).toBeNull()
+
+    fireEvent.click(screen.getByTitle('Show details of obs/_index'))
+    const index = screen.getByRole('region', { name: '_index' })
+    const table = await within(index).findByRole('table', { name: 'Values' })
+    expect(within(table).getByText('cell-99')).toBeInTheDocument()
+
+    unmount()
+    expect(closes[0]).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a local file that is not HDF5, and reads it again on Retry', async () => {
+    const bytes = await createH5Bytes(writeBrowsableH5ad)
+    const file = new File([bytes.slice()], 'notes.h5')
+    const readH5 = vi
+      .fn<H5Reader>()
+      .mockRejectedValueOnce(new NotH5FileError('notes.h5'))
+      .mockImplementation((target, options) =>
+        readH5Structure(target, {
+          ...options,
+          open: () => openH5WorkerFile(bytes.slice()),
+        }),
+      )
+    render(<Harness localFile={file} readH5={readH5} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Local' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'HDF5 file' })
+    const alert = await within(dialog).findByRole('alert')
+    expect(within(alert).getByText('Not an HDF5 file')).toBeInTheDocument()
+    expect(alert).toHaveTextContent('notes.h5 is not an HDF5 file h5wasm can open.')
+    expect(within(dialog).getByTitle('notes.h5')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+
+    expect(
+      await within(dialog).findByText('AnnData (encoding 0.1.0)'),
+    ).toBeInTheDocument()
+    expect(readH5).toHaveBeenCalledTimes(2)
+    expect(readH5.mock.calls[1]?.[0]).toEqual({ file })
   })
 })
 

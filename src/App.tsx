@@ -5025,6 +5025,7 @@ export function App({ dependencies }: AppProps = {}) {
     diagnosticsState,
     fallbackNotices,
     handleBrowseStructure: storeStructure.browse,
+    handleBrowseLocalFile: storeStructure.browseLocalFile,
     handleDatasetSubmit,
     handleDownloadDiagnostics,
     handleRunDatasetDiagnostics,

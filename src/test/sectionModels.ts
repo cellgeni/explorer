@@ -225,6 +225,7 @@ export function testDatasetInfoModel(
         event.preventDefault()
       }),
       onBrowseStructure: vi.fn(),
+      onBrowseLocalFile: vi.fn(),
       ...overrides.open,
     },
     share: {
