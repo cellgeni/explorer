@@ -35,8 +35,8 @@ names a dataset (`?dataset=…`) opens it straight away. Supported sources are:
   image URL opens plane N, as `#c=N` opens channel N.
 - A [dataset manifest](./dataset-manifest.md) URL ending in `.json`.
 - A [dataset collection](./dataset-collections.md) of any of these. Given
-  in the form, or as `dataset=`, it reloads the viewer as
-  `?collection=<url>` (see [Collections](#collections)).
+  in the form, or as `dataset=`, it opens as a collection in place, and the
+  address becomes `collection=<url>` (see [Collections](#collections)).
 
 ### Choosing A Reader
 
@@ -217,8 +217,8 @@ The start screen's examples are public datasets listed in the repository's
 screen opens. Each card names the dataset, its platform and where the data
 comes from. Clicking a card opens the example in place; Ctrl-click or
 Cmd-click opens it in a new tab. A card for a [collection](#collections)
-says how many datasets it lists, and reloads the viewer with the collection
-and its first dataset. If GitHub cannot be reached, the start
+says how many datasets it lists, and opens the collection and its first
+dataset in place, the same way. If GitHub cannot be reached, the start
 screen says so, offers `Retry`, and still offers the Xenium demo dataset.
 
 The last eight datasets you opened are listed under Recent, in this browser
@@ -232,8 +232,9 @@ opened, the start screen comes back with the reason above the form.
 A [dataset collection](./dataset-collections.md) lists datasets to browse
 together, such as the sections of one study. Open one with
 `?collection=<url>` in the address; a collection's URL in the dataset form
-or as `dataset=`, or a folder whose `explorer.json` is a collection, reloads
-the viewer that way. The viewer opens its first dataset and lists the others
+or as `dataset=`, or a folder whose `explorer.json` is a collection, opens it
+in place, in place of any collection open. The viewer opens its first dataset
+and lists the others
 in a bar under the canvas, grouped by time point, donor or whatever the
 collection groups them by. Each has a preview of its cells
 coloured by the selected genes, each up to its own 99th percentile, so you

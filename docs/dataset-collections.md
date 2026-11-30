@@ -9,8 +9,11 @@ https://cellgeni.github.io/explorer/?collection=https://host/study/collection.js
 ```
 
 A collection given where a dataset goes (`dataset=`, the dataset form, or a
-folder whose `explorer.json` is a collection) reloads the viewer with it as
-`collection=`.
+folder whose `explorer.json` is a collection) opens as a collection too, as do
+the start screen's example collections and `Open N Sections`: in place,
+without reloading the page, and in place of any collection already open. A
+middle click, or a click with Ctrl, Cmd or Shift, opens their `collection=`
+link in a new tab instead.
 
 An AnnData table that holds several sections opens as a collection too, one
 dataset per section; see [Sections Of One Table](#sections-of-one-table).
@@ -891,8 +894,15 @@ collection; so does the bar's close button.
 A collection link without `dataset=` opens the first dataset. A collection
 that cannot be read shows its error in the bar; without a `dataset=` to
 open, the start screen opens too.
-Opening a collection with `dataset=` instead of `collection=` stops with an
-error that says so.
+
+A collection opened in place gets its `collection=` link as a new history
+entry at once, so Back returns to the dataset or start screen before it; a
+`dataset=` link that named the collection takes the link's place instead of
+adding one. Until its first dataset has opened, the address and Copy Link
+are that link alone, since the view and settings of the dataset it replaces
+are not the collection's. It starts as its own link would: the bar goes back
+to previews in a row, the sections beside and the 3D stack of the collection
+before it close, and a dataset still loading is dropped.
 
 ## Hosting
 
@@ -947,9 +957,6 @@ message naming the entry.
   not by an annotation class or a metadata value. A section whose gene read
   does not give how many cells it covered has no mean and is listed after
   those that have one.
-- A collection does not open in place. Given to `Load Dataset`, or picked
-  from the start screen's examples, it reloads the viewer as a
-  `collection=` link.
 - Labels need an image to be placed on, unless they are polygons in
   micrometres or a mask that records its own pixel size (see
   [Labels](#labels)).
