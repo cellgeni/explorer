@@ -104,6 +104,11 @@ export interface PlotsModelInput {
   readonly datasetSets: readonly PlotDatasetSet[]
   readonly loadSetAnnotations: AnnotationLoader
   readonly selectedGenes: readonly string[]
+  // The AnnData matrix the genes are read from, by path (/X by default). Its
+  // path also names the values in the plots when the table offers a choice
+  // (`matrixLabel`), as files differ in what their layers hold.
+  readonly expressionMatrix?: string
+  readonly matrixLabel?: string | undefined
   readonly colorScale: GeneExpressionColorScale
   readonly elementNoun: string
   readonly appendDebugEvent: AppendDebugEvent
@@ -141,6 +146,8 @@ export function usePlotsModel({
   datasetSets,
   loadSetAnnotations,
   selectedGenes,
+  expressionMatrix,
+  matrixLabel,
   colorScale,
   elementNoun,
   appendDebugEvent,
@@ -225,6 +232,7 @@ export function usePlotsModel({
     enabled: open && available && datasetReady,
     datasetUrl,
     openSource,
+    ...(expressionMatrix === undefined ? {} : { matrix: expressionMatrix }),
     genes: panel.genes,
     groups: groupsRequest,
     appendDebugEvent,
@@ -254,7 +262,10 @@ export function usePlotsModel({
   const scale: PlotScale = !log1pAvailable
     ? 'stored'
     : (chosenScale ?? (wholeNumbers ? 'log1p' : 'stored'))
-  const storedLabel = wholeNumbers && knownStats.length > 0 ? 'counts' : 'X'
+  // A matrix is named by its path where there is a choice of them: whole
+  // numbers do not say what a layer holds.
+  const storedLabel =
+    matrixLabel ?? (wholeNumbers && knownStats.length > 0 ? 'counts' : 'X')
   const valueLabel = scale === 'log1p' ? `log1p(${storedLabel})` : storedLabel
 
   const plot = useMemo((): PlotView | null => {

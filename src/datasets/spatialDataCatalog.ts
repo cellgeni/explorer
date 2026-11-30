@@ -480,7 +480,8 @@ function tableInfoFromElement(element: SpatialDataElement): SpatialDataTableInfo
   }
 }
 
-async function readGroupAttrs(
+// A group's attributes; the root's with an empty `path`.
+export async function readGroupAttrs(
   store: SpatialDataStore,
   zarrFormat: 2 | 3,
   path: string,

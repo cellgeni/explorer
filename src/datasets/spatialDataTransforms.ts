@@ -3,6 +3,9 @@
 // reduced to a 2D affine that maps element-intrinsic coordinates into a named
 // coordinate system.
 
+import { micrometers } from '../data/coords'
+import type { OmeZarrPlanarTransform } from '../zarr/omeZarrLoader'
+
 export interface Affine2D {
   // x' = a * x + b * y + c
   // y' = d * x + e * y + f
@@ -76,6 +79,48 @@ export function axisPermutingAffine(affine: Affine2D): Affine2D | null {
   }
 
   return null
+}
+
+// `affine`, followed by a uniform scale: coordinate-system units to
+// micrometres, for an affine into those units.
+export function scaleAffine(affine: Affine2D, scale: number): Affine2D {
+  return scale === 1
+    ? affine
+    : composeAffine({ a: scale, b: 0, c: 0, d: 0, e: scale, f: 0 }, affine)
+}
+
+// The image loader's scale and translation. An image that only scales and
+// moves keeps them in the loader; anything else (a flip, an axis swap, a turn
+// or a shear) becomes the loader's frame placement. The loader keeps the
+// pixel size along each image axis, the length of the affine's columns, and
+// the placement is the affine without it: columns of length 1, a signed
+// permutation for flips and swaps, a rotation for a turn.
+export function planarTransformFromAffine(affine: Affine2D): OmeZarrPlanarTransform {
+  const { a, b, c, d, e, f } = affine
+
+  if (b === 0 && d === 0 && a > 0 && e > 0) {
+    return { scaleX: a, scaleY: e, translateX: c, translateY: f }
+  }
+
+  const scaleX = Math.hypot(a, d)
+  const scaleY = Math.hypot(b, e)
+  // `|| 0` turns a negative zero into zero.
+  const unit = (value: number, scale: number) => value / scale || 0
+
+  return {
+    scaleX,
+    scaleY,
+    translateX: 0,
+    translateY: 0,
+    placement: {
+      a: unit(a, scaleX),
+      b: unit(b, scaleY),
+      c: micrometers(c),
+      d: unit(d, scaleX),
+      e: unit(e, scaleY),
+      f: micrometers(f),
+    },
+  }
 }
 
 // Uniform scale factor of an affine, used to scale circle radii.

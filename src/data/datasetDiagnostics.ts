@@ -1,4 +1,16 @@
 import {
+  ANNDATA_LAYER_PROBE_MAX,
+  type AnnDataDiagnosticRow,
+  type RequestUse,
+} from './annDataDiagnostics'
+import {
+  annDataObsmKeys,
+  countingFetcher,
+  h5adSchemaRows,
+  icechunkSchemaRows,
+  zarrSchemaRows,
+} from './annDataSchemaSources'
+import {
   EMBEDDING_CANDIDATES,
   analysisEmbeddingLabel,
   visiumHdEmbeddingCandidates,
@@ -11,6 +23,8 @@ import {
   xeniumManifestFileFor,
   xeniumMorphologyAbsent,
 } from './datasetFiles'
+import type { OpenedAnnDataZarrStore } from '../datasets/annDataZarrStore'
+import type { H5WorkerFactory } from './h5WorkerFile'
 import { fetchHead, likelyMissingFileError, noteReadableResponse } from './hostResponses'
 import { morphologyImagePathsFromExperiment } from './morphologyImage'
 import { assertHttpRangeSupportUncached } from './rangeSupport'
@@ -47,6 +61,8 @@ import { H5AD_MAX_FILE_BYTES } from '../datasets/h5adFormat'
 import { visiumHdFilteredBarcodesPath } from '../datasets/visiumHdStrategy'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { isIcechunkUrl } from '../zarr/icechunkUrl'
+import type { IcechunkRepository } from '../zarr/icechunkStore'
+import { fetcherWithSignal, isAbortError } from '../utils/abort'
 import {
   isStringArrayMetadata,
   zarrChunkCount,
@@ -105,6 +121,8 @@ export interface DatasetDiagnosticsOptions {
       readonly signal?: AbortSignal
     },
   ) => Promise<SpatialDatasetDetection>
+  // Starts the H5 file worker that reads an .h5ad by range; for tests.
+  readonly h5WorkerFactory?: H5WorkerFactory
 }
 
 interface DatasetRoleFile {
@@ -310,12 +328,20 @@ export async function runDatasetDiagnostics(
   }
 
   if (detection.platform === 'h5ad') {
+    const table: AnnDataTableContext = {
+      coordinateKey:
+        detection.manifest?.platform === 'h5ad'
+          ? detection.manifest.options.coordinateKey
+          : undefined,
+      byteLength: detection.byteLength,
+    }
+
     checks.push(
-      detection.source === 'icechunk'
-        ? await checkIcechunkAnnData(detection.h5adUrl, options)
+      ...(detection.source === 'icechunk'
+        ? await checkIcechunkAnnData(detection.h5adUrl, table, options)
         : detection.source === 'zarr'
-          ? await checkZarrAnnData(detection.h5adUrl, options)
-          : await checkH5adFile(detection.h5adUrl, options),
+          ? await checkZarrAnnData(detection.h5adUrl, table, options)
+          : await checkH5adWithSchema(detection.h5adUrl, table, options)),
     )
 
     return {
@@ -1735,6 +1761,71 @@ async function checkH5adFile(
   }
 }
 
+// What detection and the dataset manifest say of an AnnData table, for the
+// schema checks.
+interface AnnDataTableContext {
+  // The obsm key the manifest names for the coordinates.
+  readonly coordinateKey: string | undefined
+  // The .h5ad file's size from detection's HEAD.
+  readonly byteLength: number | undefined
+}
+
+// The file check and, once the host answers Range requests, the schema checks:
+// they read the schema by range, which on a host without it would download the
+// file.
+async function checkH5adWithSchema(
+  url: string,
+  table: AnnDataTableContext,
+  options: DatasetDiagnosticsOptions,
+): Promise<readonly DatasetDiagnosticCheck[]> {
+  const file = await checkH5adFile(url, options)
+
+  if (file.status !== 'pass') {
+    return [file]
+  }
+
+  return [
+    file,
+    ...(await annDataSchemaChecks(url, () =>
+      h5adSchemaRows(url, {
+        coordinateKey: table.coordinateKey,
+        byteLength: table.byteLength,
+        h5WorkerFactory: options.h5WorkerFactory,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      }),
+    )),
+  ]
+}
+
+// The schema rows, as checks of the dataset at `url`. Failing to run them is a
+// row of its own, not a failed report.
+async function annDataSchemaChecks(
+  url: string,
+  run: () => Promise<readonly AnnDataDiagnosticRow[]>,
+): Promise<readonly DatasetDiagnosticCheck[]> {
+  const startedAt = Date.now()
+
+  try {
+    return (await run()).map((row) => ({ ...row, url }))
+  } catch (cause) {
+    if (isAbortError(cause)) {
+      throw cause
+    }
+
+    return [
+      diagnosticCheck({
+        id: 'anndata-schema',
+        label: 'AnnData schema',
+        url,
+        required: false,
+        status: 'warning',
+        message: `Not checked: ${errorMessage(cause)}`,
+        startedAt,
+      }),
+    ]
+  }
+}
+
 async function checkHeadFile(
   baseUrl: string,
   file: { readonly id: string; readonly label: string; readonly path: string },
@@ -2288,13 +2379,16 @@ async function checkReadableFile(
 
 // Reads the first chunk of `/X`, which for virtual references is a Range
 // request to the referenced file, so a host without CORS or Range shows here.
+// The schema checks follow it.
 async function checkIcechunkAnnData(
   url: string,
+  table: AnnDataTableContext,
   options: DatasetDiagnosticsOptions,
-): Promise<DatasetDiagnosticCheck> {
+): Promise<readonly DatasetDiagnosticCheck[]> {
   const startedAt = Date.now()
   const id = 'icechunk-repository'
   const label = 'Icechunk repository'
+  let repository: IcechunkRepository | undefined
 
   try {
     const [{ openIcechunkRepository }, { icechunkCompanionFileUrl }, zarr] =
@@ -2303,7 +2397,7 @@ async function checkIcechunkAnnData(
         import('../zarr/icechunkUrl'),
         import('zarrita'),
       ])
-    const repository = await openIcechunkRepository(url, {
+    repository = await openIcechunkRepository(url, {
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       virtualChunkUrl: icechunkCompanionFileUrl(url),
@@ -2321,45 +2415,77 @@ async function checkIcechunkAnnData(
       options.signal === undefined ? undefined : { signal: options.signal },
     )
 
-    return diagnosticCheck({
-      id,
-      label,
-      url,
-      required: true,
-      status: 'pass',
-      message: `${repository.nodes.length.toLocaleString()} groups and arrays; read the first chunk of /${matrixPath}`,
-      startedAt,
-    })
+    return [
+      diagnosticCheck({
+        id,
+        label,
+        url,
+        required: true,
+        status: 'pass',
+        message: `${repository.nodes.length.toLocaleString()} groups and arrays; read the first chunk of /${matrixPath}`,
+        startedAt,
+      }),
+      ...(await icechunkSchemaChecks(url, repository, table)),
+    ]
   } catch (cause) {
-    return diagnosticCheck({
-      id,
-      label,
-      url,
-      required: true,
-      status: 'fail',
-      message: errorMessage(cause),
-      startedAt,
-    })
+    // The snapshot holds the metadata even where a chunk's file is out of
+    // reach, and shows what is wrong with the table.
+    const schema =
+      repository === undefined ? [] : await icechunkSchemaChecks(url, repository, table)
+
+    return [
+      diagnosticCheck({
+        id,
+        label,
+        url,
+        required: true,
+        status: 'fail',
+        message: errorMessage(cause),
+        startedAt,
+      }),
+      ...schema,
+    ]
   }
 }
 
+function icechunkSchemaChecks(
+  url: string,
+  repository: IcechunkRepository,
+  table: AnnDataTableContext,
+): Promise<readonly DatasetDiagnosticCheck[]> {
+  return annDataSchemaChecks(url, () =>
+    icechunkSchemaRows(repository, { coordinateKey: table.coordinateKey }),
+  )
+}
+
+// Opens the store as the viewer does and reads the first chunk of `/X`, then
+// the schema checks, which count the requests the open made.
 async function checkZarrAnnData(
   url: string,
+  table: AnnDataTableContext,
   options: DatasetDiagnosticsOptions,
-): Promise<DatasetDiagnosticCheck> {
+): Promise<readonly DatasetDiagnosticCheck[]> {
   const startedAt = Date.now()
   const id = 'anndata-zarr-store'
   const label = 'AnnData Zarr store'
+  const use = { requests: 0, bytes: 0 }
+  const counted = countingFetcher(options.fetcher ?? fetch.bind(globalThis), use)
+  const fetcher =
+    options.signal === undefined ? counted : fetcherWithSignal(counted, options.signal)
+  let opened: OpenedAnnDataZarrStore | undefined
+  let open: RequestUse | undefined
 
   try {
     const [{ openAnnDataZarrStore }, zarr] = await Promise.all([
       import('../datasets/annDataZarrStore'),
       import('zarrita'),
     ])
-    const { store, zarrFormat, metadata } = await openAnnDataZarrStore(
-      url,
-      options.fetcher === undefined ? {} : { fetcher: options.fetcher },
-    )
+    opened = await openAnnDataZarrStore(url, {
+      fetcher,
+      obsmKeys: await annDataObsmKeys(table.coordinateKey),
+    })
+    open = { requests: use.requests, bytes: use.bytes }
+    const { store, zarrFormat, metadata } = opened
     const nodes = store.contents()
     const matrixPath = nodes.some(
       (node) => node.path === '/X/data' && node.kind === 'array',
@@ -2376,28 +2502,87 @@ async function checkZarrAnnData(
       options.signal === undefined ? undefined : { signal: options.signal },
     )
 
-    return diagnosticCheck({
-      id,
-      label,
-      url,
-      required: true,
-      status: 'pass',
-      message: `${nodes.length.toLocaleString()} groups and arrays (${
-        metadata === 'consolidated' ? 'consolidated metadata' : 'no consolidated metadata'
-      }); read the first chunk of /${matrixPath}`,
-      startedAt,
-    })
+    return [
+      diagnosticCheck({
+        id,
+        label,
+        url,
+        required: true,
+        status: 'pass',
+        message: `${nodes.length.toLocaleString()} groups and arrays (${
+          metadata === 'consolidated'
+            ? 'consolidated metadata'
+            : 'no consolidated metadata'
+        }); read the first chunk of /${matrixPath}`,
+        startedAt,
+      }),
+      ...(await zarrSchemaChecks(url, opened, open, fetcher, use, table, options)),
+    ]
   } catch (cause) {
-    return diagnosticCheck({
-      id,
-      label,
-      url,
-      required: true,
-      status: 'fail',
-      message: errorMessage(cause),
-      startedAt,
-    })
+    // The store's metadata is read even where its first chunk is not, and
+    // shows what is wrong with it.
+    const schema =
+      opened === undefined || open === undefined
+        ? []
+        : await zarrSchemaChecks(url, opened, open, fetcher, use, table, options)
+
+    return [
+      diagnosticCheck({
+        id,
+        label,
+        url,
+        required: true,
+        status: 'fail',
+        message: errorMessage(cause),
+        startedAt,
+      }),
+      ...schema,
+    ]
   }
+}
+
+function zarrSchemaChecks(
+  url: string,
+  opened: OpenedAnnDataZarrStore,
+  open: RequestUse,
+  fetcher: typeof fetch,
+  use: { readonly requests: number; readonly bytes: number },
+  table: AnnDataTableContext,
+  options: DatasetDiagnosticsOptions,
+): Promise<readonly DatasetDiagnosticCheck[]> {
+  return annDataSchemaChecks(url, async () => {
+    // A zipped store's directory names its layers and raw, which are walked
+    // through it: the probe by name reads the host, not inside the zip.
+    if (opened.metadata === 'walked' && opened.listing === 'zip directory') {
+      await opened.walkMore([
+        { path: 'layers' },
+        { path: 'raw', shallow: true },
+        { path: 'raw/X' },
+        { path: 'raw/var' },
+      ])
+      // Then each layer's arrays, up to as many as a listing is probed for.
+      const layers = opened.store
+        .contents()
+        .map((node) => node.path.replace(/^\/+/, ''))
+        .filter((path) => /^layers\/[^/]+$/.test(path))
+      await opened.walkMore(
+        layers.slice(0, ANNDATA_LAYER_PROBE_MAX).map((path) => ({ path })),
+      )
+    }
+
+    return zarrSchemaRows({
+      url,
+      store: opened.store,
+      zarrFormat: opened.zarrFormat,
+      metadata: opened.metadata,
+      listing: opened.listing,
+      fetcher,
+      use,
+      open,
+      coordinateKey: table.coordinateKey,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    })
+  })
 }
 
 // A file the dataset manifest declares absent passes without a request: the

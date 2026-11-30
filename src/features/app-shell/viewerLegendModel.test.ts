@@ -77,6 +77,22 @@ describe('viewerLegendSections', () => {
     expect(detail()).toBe('Mean z-score of 2 genes per cell')
   })
 
+  it('names the matrix the values come from, where the table offers a choice', () => {
+    const genes = { ...input().genes, scaleMax: 4, names: ['Sst'], matrix: '/raw/X' }
+    const detail = (names: readonly string[]) => {
+      const [section] = viewerLegendSections(
+        input({
+          colorMode: 'gene-expression',
+          genes: { ...genes, names },
+        }),
+      )
+      return section?.kind === 'continuous' ? section.detail : undefined
+    }
+
+    expect(detail(['Sst'])).toBe('Expression per cell from /raw/X')
+    expect(detail(['Sst', 'Gad1'])).toBe('Sum of 2 genes per cell from /raw/X')
+  })
+
   it('counts the non-finite values the colour skips', () => {
     const genes = { ...input().genes, scaleMax: 2, names: ['N'], nonFiniteCount: 1 }
     const [single] = viewerLegendSections(input({ colorMode: 'gene-expression', genes }))

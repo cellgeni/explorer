@@ -499,6 +499,38 @@ describe('gene expression LOD planner', () => {
     )
   })
 
+  it('reads again for another expression matrix, and keeps the key for /X as it was', () => {
+    const view = detail({
+      visibleCellCount: 60_000,
+      viewState: { target: [150, -250, 0], zoom: -3 },
+    })
+
+    for (const detailMode of ['auto', 'all-cells', 'exact-region'] as const) {
+      const plan = planGeneExpressionLod(view, {
+        detailMode,
+        slideBbox,
+        totalCellCount: 120_000,
+      })
+
+      if (plan.kind !== 'request') {
+        throw new Error('Expected an expression request plan.')
+      }
+
+      const key = (matrix?: string) =>
+        geneExpressionRequestKey(
+          'https://example.test/anndata.h5ad',
+          view,
+          plan,
+          ['Actb'],
+          ...(matrix === undefined ? [] : [matrix]),
+        )
+
+      expect(key('/X')).toBe(key())
+      expect(key('/raw/X')).not.toBe(key())
+      expect(key('/raw/X')).not.toBe(key('/layers/counts'))
+    }
+  })
+
   it('keeps all-cell request keys independent from pan and zoom buckets', () => {
     const plan = planGeneExpressionLod(
       detail({

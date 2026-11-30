@@ -27,6 +27,9 @@ interface CellInfoPanelProps {
   readonly transcriptDistributionState: CellTranscriptDistributionState
   readonly transcriptDistributionVisible?: boolean
   readonly variant?: CellInfoPanelVariant
+  // The expression matrix the gene numbers are read from, by path, when the
+  // table offers a choice of them.
+  readonly matrixLabel?: string | undefined
 }
 
 export type CellInfoPanelVariant = 'default' | 'observations'
@@ -43,6 +46,7 @@ export function CellInfoPanel({
   transcriptDistributionState,
   transcriptDistributionVisible = true,
   variant = 'default',
+  matrixLabel,
 }: CellInfoPanelProps) {
   const readyState =
     cell !== null && state.status === 'ready' && state.cellId === cell.id ? state : null
@@ -197,7 +201,9 @@ export function CellInfoPanel({
                   ? 'Waiting'
                   : 'Unavailable'
                 : 'Loading'
-              : `${expression.totalCount.toLocaleString()} counts`}
+              : matrixLabel === undefined
+                ? `${expression.totalCount.toLocaleString()} counts`
+                : `${expression.totalCount.toLocaleString()} in ${matrixLabel}`}
           </small>
         </div>
 

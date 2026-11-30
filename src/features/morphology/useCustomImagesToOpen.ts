@@ -9,7 +9,10 @@ interface UseCustomImagesToOpenOptions {
   // dataset no longer shown.
   readonly loadRequestIdRef: { readonly current: number }
   // Resolves false when the layer did not open.
-  readonly loadCustomLayer: (url: string) => Promise<boolean>
+  readonly loadCustomLayer: (
+    url: string,
+    options?: { readonly zPlane?: number },
+  ) => Promise<boolean>
   readonly setLayerOpacity: (url: string, opacity: number) => void
 }
 
@@ -48,7 +51,9 @@ export function useCustomImagesToOpen({
           return
         }
 
-        const loaded = await loadCustomLayer(image.url)
+        const loaded = await (image.zPlane === undefined
+          ? loadCustomLayer(image.url)
+          : loadCustomLayer(image.url, { zPlane: image.zPlane }))
 
         if (loaded && image.opacity !== undefined) {
           try {

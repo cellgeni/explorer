@@ -29,12 +29,16 @@ interface UseDatasetCollectionOptions {
 
 export interface DatasetCollectionModel {
   readonly state: CollectionState
+  // Reads the collection at `url` and opens its first dataset, in place of
+  // any collection open.
+  readonly open: (url: string) => void
   readonly close: () => void
 }
 
-// Reads the link's collection and opens its first dataset. Loading a dataset
-// that is not in the collection closes it, as does a collection that could
-// not be read once any dataset loads.
+// Reads the link's collection and opens its first dataset, and opens another
+// collection in place of it on request (`open`). Loading a dataset that is
+// not in the collection closes it, as does a collection that could not be
+// read once any dataset loads.
 export function useDatasetCollection({
   initialUrl,
   linkOpensDataset,
@@ -48,7 +52,9 @@ export function useDatasetCollection({
       ? IDLE_COLLECTION_STATE
       : { status: 'loading', url }
   })
-  const [opensFirstDataset] = useState(!linkOpensDataset)
+  // A collection opened in place always opens its first dataset: no link
+  // names the dataset it opens with.
+  const [opensFirstDataset, setOpensFirstDataset] = useState(!linkOpensDataset)
   const [seenLoadedUrl, setSeenLoadedUrl] = useState(loadedDatasetUrl)
   // A dataset the user opened while the collection was read, when the link
   // named none: it stays open, and closes the collection if not in it.
@@ -116,11 +122,22 @@ export function useDatasetCollection({
     return () => {
       controller.abort()
     }
-  }, [loadCollection, loadingUrl, opensFirstDataset])
+  }, [loadCollection, loadingUrl])
+
+  const open = useCallback((url: string) => {
+    const trimmed = url.trim()
+    if (trimmed === '') return
+
+    setOpensFirstDataset(true)
+    // The dataset the user opened while another collection was read says
+    // nothing about this one.
+    setOpenedWhileReading(null)
+    setState({ status: 'loading', url: trimmed })
+  }, [])
 
   const close = useCallback(() => {
     setState(IDLE_COLLECTION_STATE)
   }, [])
 
-  return { state, close }
+  return { state, open, close }
 }

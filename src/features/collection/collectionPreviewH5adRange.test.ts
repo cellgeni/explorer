@@ -194,6 +194,8 @@ describe('a preview of a plain .h5ad over the size read whole', () => {
     const scores = await source.scores(cells, ['Gad1'], 'sum')
     expect(scores.ids).toEqual(['c0', 'c1', 'c2', 'c3', 'c4', 'c5'])
     expect([...scores.scores]).toEqual([0, 3, 4, 0, 0, 0])
+    // The reader covers the section's six cells, so (3 + 4) / 6 is its mean.
+    expect(scores.meanExpression).toBeCloseTo(7 / 6)
 
     // No request for the file without a Range header but the size check.
     expect(

@@ -24,6 +24,7 @@ describe('sectionSplitLink', () => {
   it('links an AnnData table to its sections as a collection', () => {
     expect(sectionSplitLink(OPEN)).toEqual({
       href: `/explorer/?collection=${encodeURIComponent(`${TABLE}#obs.section`)}`,
+      collectionUrl: `${TABLE}#obs.section`,
       column: 'section',
       sectionCount: 14,
     })
@@ -42,6 +43,8 @@ describe('sectionSplitLink', () => {
     expect(parseShareableState(link?.href.split('?')[1] ?? '').collectionUrl).toBe(
       `${signed}#obs.section`,
     )
+    // As does opening them in place, which never reads the link.
+    expect(link?.collectionUrl).toBe(`${signed}#obs.section`)
   })
 
   it('offers nothing without a column named like sections', () => {
@@ -63,6 +66,7 @@ describe('sectionSplitLink', () => {
       }),
     ).toEqual({
       href: `/explorer/?collection=${encodeURIComponent(`${TABLE}#obs.spaceranger_id`)}`,
+      collectionUrl: `${TABLE}#obs.spaceranger_id`,
       column: 'spaceranger_id',
       sectionCount: 3,
     })

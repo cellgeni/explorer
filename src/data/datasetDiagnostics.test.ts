@@ -468,11 +468,15 @@ describe('runDatasetDiagnostics', () => {
 
     try {
       const first = await runDatasetDiagnostics(h5adUrl, { detectDataset })
-      expect(first.checks.at(-1)).toMatchObject({ id: 'h5ad-file', status: 'pass' })
+      expect(first.checks.find((check) => check.id === 'h5ad-file')).toMatchObject({
+        status: 'pass',
+      })
 
       status.current = 404
       const second = await runDatasetDiagnostics(h5adUrl, { detectDataset })
-      expect(second.checks.at(-1)).toMatchObject({ id: 'h5ad-file', status: 'fail' })
+      expect(second.checks.find((check) => check.id === 'h5ad-file')).toMatchObject({
+        status: 'fail',
+      })
     } finally {
       vi.unstubAllGlobals()
     }

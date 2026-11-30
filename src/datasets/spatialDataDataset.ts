@@ -36,6 +36,7 @@ import {
   type GeneReadNote,
   type GeneSearchColumns,
   type H5adLoadProgressReporter,
+  type H5adMatrixChoice,
 } from './h5adDataset'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { sharedLoadSlot } from '../utils/sharedLoad'
@@ -63,7 +64,8 @@ import {
   affineScale,
   affineTurn,
   applyAffine,
-  composeAffine,
+  planarTransformFromAffine,
+  scaleAffine,
   type Affine2D,
   type AffineTurn,
 } from './spatialDataTransforms'
@@ -96,6 +98,7 @@ import type {
   ElementReadOptions,
   GeneExpressionBatch,
   ImageSource,
+  MatrixReadOptions,
   SegmentationInfo,
   SpatialDataset,
   SpatialElement,
@@ -547,7 +550,10 @@ export class SpatialDataDataset
     return (await this.tableOrNull())?.overview(options) ?? []
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: MatrixReadOptions = {},
+  ): Promise<GexResult<SpatialElementId>> {
     const table = await this.tableOrNull()
 
     return table === null
@@ -555,7 +561,7 @@ export class SpatialDataDataset
           geneNames: [],
           cells: new Map(ids.map((id) => [id, { geneNames: [], counts: [] }])),
         }
-      : table.matrix(ids)
+      : table.matrix(ids, options)
   }
 
   async geneExpression(
@@ -564,6 +570,7 @@ export class SpatialDataDataset
     options: CellFeatureMatrixReadOptions & {
       readonly limit?: number
       readonly sampleStride?: number
+      readonly matrix?: string | undefined
     } = {},
   ): Promise<GeneExpressionBatch> {
     const table = await this.tableOrNull()
@@ -580,7 +587,7 @@ export class SpatialDataDataset
 
   async estimateGeneValuesRead(
     genes: readonly string[],
-    options: { readonly layer?: string | undefined } = {},
+    options: H5adMatrixChoice = {},
   ): Promise<GeneValuesReadEstimate> {
     const table = await this.tableOrNull()
 
@@ -602,10 +609,7 @@ export class SpatialDataDataset
 
   async geneValues(
     genes: readonly string[],
-    options: {
-      readonly signal?: AbortSignal | undefined
-      readonly layer?: string | undefined
-    } = {},
+    options: H5adMatrixChoice & { readonly signal?: AbortSignal | undefined } = {},
   ): Promise<readonly GeneValuesRead[]> {
     const table = await this.tableOrNull()
 
@@ -617,6 +621,29 @@ export class SpatialDataDataset
   // The table's layers, and raw.
   async geneValuesLayers(): Promise<readonly string[]> {
     return (await this.tableOrNull())?.geneValuesLayers() ?? []
+  }
+
+  // The matrices the table's gene numbers can be read from, as paths.
+  async expressionMatrices(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<readonly string[]> {
+    return (await this.tableOrNull())?.expressionMatrices(options) ?? []
+  }
+
+  async expressionGenes(
+    matrix: string,
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<{
+    readonly genes: readonly string[]
+    readonly aliases: ReadonlyMap<string, string>
+  }> {
+    const table = await this.tableOrNull()
+
+    if (table === null) {
+      throw new Error(`The SpatialData store has no table, so no ${matrix}.`)
+    }
+
+    return table.expressionGenes(matrix, options)
   }
 
   async annotationGroups(
@@ -1647,12 +1674,6 @@ function missingChunksUnder(store: SpatialDataStore, path: string): readonly str
   return store.missingChunkKeys().filter((key) => key.startsWith(prefix))
 }
 
-function scaleAffine(affine: Affine2D, scale: number): Affine2D {
-  return scale === 1
-    ? affine
-    : composeAffine({ a: scale, b: 0, c: 0, d: 0, e: scale, f: 0 }, affine)
-}
-
 // Integer label ids per table row: the instance column when it holds the
 // label values (the SpatialData convention), otherwise an integer obs column
 // named like `cell_labels`.
@@ -1718,40 +1739,6 @@ async function readNumericScalar(
 
 function numericOrNaN(value: string | number | null | undefined): number {
   return typeof value === 'number' ? value : Number.NaN
-}
-
-// The image loader's scale and translation. An image that only scales and
-// moves keeps them in the loader; anything else (a flip, an axis swap, a turn
-// or a shear) becomes the loader's frame placement. The loader keeps the
-// pixel size along each image axis, the length of the affine's columns, and
-// the placement is the affine without it: columns of length 1, a signed
-// permutation for flips and swaps, a rotation for a turn.
-function planarTransformFromAffine(affine: Affine2D): OmeZarrPlanarTransform {
-  const { a, b, c, d, e, f } = affine
-
-  if (b === 0 && d === 0 && a > 0 && e > 0) {
-    return { scaleX: a, scaleY: e, translateX: c, translateY: f }
-  }
-
-  const scaleX = Math.hypot(a, d)
-  const scaleY = Math.hypot(b, e)
-  // `|| 0` turns a negative zero into zero.
-  const unit = (value: number, scale: number) => value / scale || 0
-
-  return {
-    scaleX,
-    scaleY,
-    translateX: 0,
-    translateY: 0,
-    placement: {
-      a: unit(a, scaleX),
-      b: unit(b, scaleY),
-      c: micrometers(c),
-      d: unit(d, scaleX),
-      e: unit(e, scaleY),
-      f: micrometers(f),
-    },
-  }
 }
 
 function boundaryIndexOf(

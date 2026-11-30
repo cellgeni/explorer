@@ -584,6 +584,63 @@ describe('MorphologyCanvas', () => {
     })
   })
 
+  it("reads a custom layer's other z plane into caches of its own, and not the other channels again", async () => {
+    mockCanvasContext()
+    const dataset = {
+      ...mockLoader(),
+      url: 'https://example.test/dataset.ome.tif',
+    } as TiffPyramidLoader
+    // A layer's planes have loaders of their own, named by plane.
+    const layerAt = (z: number) =>
+      ({
+        ...mockLoader(),
+        url: `https://example.test/layer.ome.zarr#z=${z.toString()}`,
+      }) as TiffPyramidLoader
+    const channels = (z: number) => [
+      { id: 'Channel:0', loader: dataset, enabled: true, color: [0, 0, 255] as const },
+      {
+        id: 'custom-layer:1:Channel:0',
+        loader: layerAt(z),
+        enabled: true,
+        color: [255, 255, 255] as const,
+      },
+    ]
+    const readsOf = (suffix: string) =>
+      tileCacheMock.requests.filter((request) => request.url.endsWith(suffix))
+    const { rerender } = render(
+      <MorphologyCanvas
+        channels={channels(0)}
+        viewState={viewState}
+        maxConcurrentTileRequests={4}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(tileCacheMock.requests).toHaveLength(4)
+    })
+    await act(async () => {
+      for (const request of tileCacheMock.requests) request.resolve()
+      await Promise.all(tileCacheMock.requests.map((request) => request.promise))
+    })
+
+    rerender(
+      <MorphologyCanvas
+        channels={channels(1)}
+        viewState={viewState}
+        maxConcurrentTileRequests={4}
+      />,
+    )
+
+    // Plane 1's tiles are read afresh, not served from plane 0's cache, while
+    // the dataset's and plane 0's stay read once.
+    await waitFor(() => {
+      expect(readsOf('#z=1')).toHaveLength(2)
+    })
+    expect(readsOf('#z=0')).toHaveLength(2)
+    expect(readsOf('dataset.ome.tif')).toHaveLength(2)
+    expect(tileCacheMock.requests).toHaveLength(6)
+  })
+
   describe('at the planes of an image (plan 28)', () => {
     const channelsAt = (loader: TiffPyramidLoader) => [
       { id: 'DNA', loader, enabled: true, color: [0, 0, 255] as const },

@@ -1,3 +1,4 @@
+import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
 import type { ShareableState } from '../../data/shareableState'
 import type {
   DatasetCollection,
@@ -28,14 +29,58 @@ export type CollectionView = 'row' | 'grid' | 'names'
 
 const COLLECTION_VIEWS: readonly CollectionView[] = ['row', 'grid', 'names']
 
+export const DEFAULT_COLLECTION_VIEW: CollectionView = 'row'
+
 // The link's collectionView=; the row when it has none.
 export function collectionViewFromLink(state: ShareableState): CollectionView {
-  return COLLECTION_VIEWS.find((view) => view === state.collectionView) ?? 'row'
+  return (
+    COLLECTION_VIEWS.find((view) => view === state.collectionView) ??
+    DEFAULT_COLLECTION_VIEW
+  )
 }
 
 // Left out for the row, the default.
 export function collectionViewForLink(view: CollectionView): string | undefined {
-  return view === 'row' ? undefined : view
+  return view === DEFAULT_COLLECTION_VIEW ? undefined : view
+}
+
+// The order of the datasets within each group: as the collection lists them,
+// or, where the previews are coloured by genes, by the mean expression of
+// those genes in each section, highest first.
+export type CollectionOrder = 'collection' | 'expression'
+
+const COLLECTION_ORDERS: readonly CollectionOrder[] = ['collection', 'expression']
+
+// The link's collectionOrder=; the collection's own order when it has none.
+export function collectionOrderFromLink(state: ShareableState): CollectionOrder {
+  return (
+    COLLECTION_ORDERS.find((order) => order === state.collectionOrder) ?? 'collection'
+  )
+}
+
+// Left out for the collection's order, the default.
+export function collectionOrderForLink(order: CollectionOrder): string | undefined {
+  return order === 'collection' ? undefined : order
+}
+
+// The entries with a mean first, the highest first, then those without one in
+// the order given: a section not read yet, one with no preview or genes to
+// read, or one whose read gives no mean (PreviewScores.meanExpression). Equal
+// means keep the order given, so a section never moves for no difference.
+export function orderedByMeanExpression<T>(
+  entries: readonly T[],
+  meanOf: (entry: T) => number | undefined,
+): readonly T[] {
+  const means = new Map(entries.map((entry) => [entry, meanOf(entry)]))
+
+  return [...entries].sort((first, second) => {
+    const firstMean = means.get(first)
+    const secondMean = means.get(second)
+    if (firstMean === undefined || secondMean === undefined) {
+      return Number(firstMean === undefined) - Number(secondMean === undefined)
+    }
+    return secondMean - firstMean
+  })
 }
 
 // The width of each preview in the grid, in CSS px, which its Size slider
@@ -114,7 +159,7 @@ export function clearReadAllCollectionPreviews(
 export interface CollectionDatasetOpening {
   readonly linkState: ShareableState
   // Class colours from the dataset before, so each class keeps its colour.
-  // A link does not carry them.
+  // A link carries only those changed from the ones classes open with.
   readonly annotationColors?: Readonly<Record<string, string>>
   // Defaults the collection sets to values the controls do not have.
   readonly ignored: readonly string[]
@@ -135,11 +180,14 @@ export function collectionFirstOpening(
 
 // The datasets of a collection share their genes and annotations, so every
 // colour mode means the same in each. Switching to another dataset keeps the
-// selected genes, the loaded annotation set with its hidden classes and
-// colours and whether the set is hidden, the metadata column, and how cells
-// are coloured. The gene colour scale stays anyway.
+// selected genes and the AnnData expression matrix they are read from, the
+// loaded annotation set with its hidden classes and colours and whether the
+// set is hidden, the metadata column, and how cells are coloured. The gene
+// colour scale stays anyway.
 export function collectionSwitchOpening(current: {
   readonly selectedGenes: readonly string[]
+  // The matrix the genes are read from, by path; /X by default.
+  readonly expressionMatrix?: string
   readonly observationColorMode: ObservationColorMode
   readonly geneExpressionScoreMode: string
   // The loaded annotation set, if any.
@@ -153,6 +201,10 @@ export function collectionSwitchOpening(current: {
     linkState: {
       linkVersion: 2,
       selectedGenes: current.selectedGenes,
+      ...(current.expressionMatrix === undefined ||
+      current.expressionMatrix === DEFAULT_EXPRESSION_MATRIX
+        ? {}
+        : { expressionMatrix: current.expressionMatrix }),
       observationColorMode: current.observationColorMode,
       geneExpressionScoreMode: current.geneExpressionScoreMode,
       ...(current.annotationGroupId === null

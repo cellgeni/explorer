@@ -23,6 +23,14 @@
   color: var(--accent-contrast);
 }
 
+/* Browse Local File is a label for a file input, so it centres its text as a
+   button does. */
+.dataset-form-actions .file-action > .dataset-browse {
+  display: grid;
+  align-items: center;
+  white-space: nowrap;
+}
+
 .store-structure-drawer {
   width: min(560px, 100%);
 }
@@ -548,6 +556,31 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--font-control);
+}
+
+/* Previous and next rows, and the row to go to. */
+.store-structure-rows-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+
+.store-structure-rows-pager .ui-number-field {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.store-structure-rows-pager .ui-number-field input {
+  width: 9ch;
+}
+
+.store-structure-rows-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
 }
 
 .store-structure-rows {

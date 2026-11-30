@@ -249,8 +249,11 @@ export interface OpenDatasetModel {
   readonly onSimplifyOutlinesChange: (enabled: boolean) => void
   readonly isLoading: boolean
   readonly onSubmit: FormEventHandler<HTMLFormElement>
-  // Opens the structure drawer on a Zarr store's or a Parquet file's address.
+  // Opens the structure drawer on a Zarr store's, a Parquet file's or an HDF5
+  // file's address.
   readonly onBrowseStructure: (url: string) => void
+  // Opens it on an HDF5 file picked from disk, which is read in place.
+  readonly onBrowseLocalFile: (file: File) => void
 }
 
 // `copied-without-access` when the link leaves out credentials this tab
@@ -263,6 +266,9 @@ export interface ShareLinkModel {
   readonly canCopyLink: boolean
   // Resolves `failed` when the clipboard refused.
   readonly onCopyLink: () => Promise<CopyLinkResult>
+  // What the link leaves out of the GeoJSON shapes, such as that they are too
+  // large for it; null when it keeps them all.
+  readonly shapesNotice: string | null
 }
 
 // Platform view choices. Visium HD bin size is in the Bins
@@ -334,6 +340,7 @@ export interface DatasetInfoModelInput {
   readonly diagnosticsState: DatasetDiagnosticsState<StructuredLoadError>
   readonly fallbackNotices: readonly FallbackNoticeEntry[]
   readonly handleBrowseStructure: (url: string) => void
+  readonly handleBrowseLocalFile: (file: File) => void
   readonly handleDatasetSubmit: FormEventHandler<HTMLFormElement>
   readonly handleDownloadDiagnostics: () => void
   readonly handleRunDatasetDiagnostics: () => Promise<void>
@@ -356,6 +363,8 @@ export interface DatasetInfoModelInput {
   // The link for the current state, which the address shows up to 160 ms
   // later (useShareableUrlHash).
   readonly shareUrl: () => string
+  // What that link leaves out of the GeoJSON shapes (ShareLinkModel).
+  readonly shapesLinkNotice: string | null
   readonly shouldLoadMorphology: boolean
   readonly simplifyOutlines: boolean
   readonly spatialDataControlState: SpatialDataControlState
@@ -382,6 +391,7 @@ export function useDatasetInfoModel({
   diagnosticsState,
   fallbackNotices,
   handleBrowseStructure,
+  handleBrowseLocalFile,
   handleDatasetSubmit,
   handleDownloadDiagnostics,
   handleRunDatasetDiagnostics,
@@ -400,6 +410,7 @@ export function useDatasetInfoModel({
   setDebugLog,
   setShouldLoadMorphology,
   shareUrl,
+  shapesLinkNotice,
   shouldLoadMorphology,
   simplifyOutlines,
   spatialDataControlState,
@@ -461,6 +472,7 @@ export function useDatasetInfoModel({
       isLoading,
       onSubmit: handleDatasetSubmit,
       onBrowseStructure: handleBrowseStructure,
+      onBrowseLocalFile: handleBrowseLocalFile,
     },
     share: {
       canCopyLink: isDatasetLoaded,
@@ -479,6 +491,7 @@ export function useDatasetInfoModel({
           return 'failed'
         }
       },
+      shapesNotice: shapesLinkNotice,
     },
     about: datasetAbout,
     runMetrics: runMetricsSource(datasetFactsInput, visiumControlState),

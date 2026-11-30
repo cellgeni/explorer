@@ -50,6 +50,7 @@ function input(overrides: Partial<CellsSectionModelInput> = {}): CellsSectionMod
     setGeneExpressionScaleRange: vi.fn(),
     setGeneExpressionScoreMode: vi.fn(),
     setGeneSearchColumn: vi.fn(),
+    setExpressionMatrix: vi.fn(),
     setManualTranscriptExactRequestKey: vi.fn(),
     setObservationColorMode: vi.fn(),
     setSavedGeneSets: vi.fn(),

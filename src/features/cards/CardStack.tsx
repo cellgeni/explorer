@@ -216,6 +216,7 @@ function RegionSelectionCard({ card }: { readonly card: RegionSelectionCardModel
               reference={card.genes.reference}
               selectedGenes={card.genes.selectedGenes}
               onShowGene={card.genes.onShowGene}
+              matrixLabel={card.genes.matrixLabel}
             />
             {card.genes.state.status === 'idle' ? (
               <p className="roi-gene-status" aria-live="polite">
@@ -420,6 +421,7 @@ export function CellCard({
           transcriptDistributionState={card.distributionState}
           transcriptDistributionVisible={card.distributionVisible}
           variant={card.variant}
+          matrixLabel={card.matrixLabel}
         />
       )}
     </Card>

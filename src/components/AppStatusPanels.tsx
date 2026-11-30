@@ -213,8 +213,10 @@ export function DatasetDiagnosticsPanel({
       <ol tabIndex={0} aria-label="Diagnostic checks">
         {state.report.checks.map((check) => (
           <li key={check.id} className={`diagnostic-check-${check.status}`}>
-            <span>{check.label}</span>
+            <span title={check.message}>{check.label}</span>
             <strong>{check.status}</strong>
+            {/* A check that did not pass says why; the others on hover. */}
+            {check.status === 'pass' ? null : <p>{check.message}</p>}
           </li>
         ))}
       </ol>

@@ -1,4 +1,5 @@
 import { micrometers, type BBox, type DataPoint } from './coords'
+import { expressionMatrixFromLink, expressionMatrixToLink } from './expressionMatrix'
 import type { RoiSelection } from './roiSelection'
 import { accessUrl, hasRememberedAccess, shareableUrl } from '../utils/urlCredentials'
 
@@ -29,6 +30,9 @@ export interface ShareableState {
   // How the collection bar shows its datasets when not in a row:
   // `collectionView=grid` (expanded) or `names` (previews off).
   readonly collectionView?: string
+  // How the bar orders the datasets within each group when not as the
+  // collection lists them: `collectionOrder=expression`.
+  readonly collectionOrder?: string
   // The width of each preview in its grid, in CSS px:
   // `collectionPreviewSize=`.
   readonly collectionPreviewSize?: number
@@ -68,6 +72,10 @@ export interface ShareableState {
   // layers the dataset's manifest opens.
   readonly customImageUrls?: readonly string[]
   readonly customImageOpacities?: readonly number[]
+  // Each custom image layer's zero-based z plane, in their order
+  // (`customImageZ=`): null, written empty, for a layer at the plane its
+  // image opens on or without a z-stack.
+  readonly customImageZPlanes?: readonly (number | null)[]
   // A segmentation imported onto an image (plan 25): `segmentation=` its URL,
   // `segmentationFormat=` when the name does not tell it, and
   // `segmentationUnits=micrometers` for polygons in micrometres.
@@ -75,6 +83,10 @@ export interface ShareableState {
   readonly segmentationFormat?: string
   readonly segmentationUnits?: string
   readonly selectedGenes?: readonly string[]
+  // The AnnData expression matrix the gene numbers are read from, by path
+  // (`/raw/X`, `/layers/counts`), when not /X: `matrix=raw` or
+  // `matrix=layers/counts`.
+  readonly expressionMatrix?: string
   // The gene picker's saved gene sets: `geneSets=`, in the form
   // `formatGeneSetsLink` writes.
   readonly geneSets?: string
@@ -107,6 +119,15 @@ export interface ShareableState {
   // Hidden annotation sets, such as `analysis:leiden` (the set's eye):
   // `hiddenSets=`, written as `hiddenClasses=` is.
   readonly hiddenAnnotationSetIds?: readonly string[]
+  // Annotation class colours changed from those the classes open with, by
+  // class ID: `classColors=` as `id:rrggbb` entries, written as
+  // `hiddenClasses=` is. Values are `#rrggbb`, in lower case.
+  readonly annotationColors?: Readonly<Record<string, string>>
+  // The GeoJSON shapes, drawn or imported: `shapes=`, kept as the compressed
+  // value geometricAnnotationLink.ts writes and reads (reading it is async,
+  // so the link is parsed without it). Written last, so a link cut short by
+  // a chat app loses only the shapes.
+  readonly shapes?: string
   readonly geneExpressionColorScale?: string
   // The Gene scale's range when set: `geneRange=min,max`, an end empty for
   // Auto.
@@ -199,6 +220,7 @@ export function parseShareableState(hash: string): ShareableState {
   const linkVersion = parsePositiveInteger(params.get('xv'))
   const collectionUrl = readAddress(params, 'collection')
   const collectionView = readString(params, 'collectionView')
+  const collectionOrder = readString(params, 'collectionOrder')
   const collectionPreviewSize = parsePositiveInteger(params.get('collectionPreviewSize'))
   const compareUrls = readStrings(params, 'compare')?.map(withAccess)
   const compareLinks = params.getAll('compareLink').map(parsePanelLink)
@@ -219,12 +241,15 @@ export function parseShareableState(hash: string): ShareableState {
     ? (readStrings(params, 'customImageUrl')?.map(withAccess) ?? [])
     : undefined
   const customImageOpacities = readUnitNumbers(params, 'customImageOpacity')
+  const customImageZPlanes = readOptionalIndices(params, 'customImageZ')
   const segmentationUrl = readAddress(params, 'segmentation')
   const segmentationFormat = readString(params, 'segmentationFormat')
   const segmentationUnits = readString(params, 'segmentationUnits')
   // An empty genes= clears a dataset manifest's genes.
   const selectedGenes = readCsvAllowEmpty(params, 'genes')?.map(unescapeCsvEntry)
   const geneSets = readString(params, 'geneSets')
+  // Not trimmed, as a layer's name is written as it is.
+  const expressionMatrix = expressionMatrixFromLink(params.get('matrix') ?? '')
   const viewState = parseViewState(params.get('view'))
   const roiSelection = parseRoiSelection(params.get('roi'))
   const activeTab = readString(params, 'tab')
@@ -237,6 +262,7 @@ export function parseShareableState(hash: string): ShareableState {
   const hiddenAnnotationIds = readEscapedCsv(params, 'hiddenClasses')
   const shownAnnotationIds = readEscapedCsv(params, 'shownClasses')
   const hiddenAnnotationSetIds = readEscapedCsv(params, 'hiddenSets')
+  const annotationColors = parseClassColors(params.get('classColors'))
   const geneExpressionColorScale = readString(params, 'scale')
   const geneExpressionScaleRange = readString(params, 'geneRange')
   const geneExpressionScoreMode = readString(params, 'score')
@@ -291,6 +317,7 @@ export function parseShareableState(hash: string): ShareableState {
   const ateraImage = readString(params, 'aimg')
   const visiumLibrary = readString(params, 'vlib')
   const visiumOffTissue = parseBoolean(params.get('voff'))
+  const shapes = readString(params, 'shapes')
 
   if (linkVersion !== undefined) {
     state.linkVersion = linkVersion
@@ -302,6 +329,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (collectionView !== undefined) {
     state.collectionView = collectionView
+  }
+
+  if (collectionOrder !== undefined) {
+    state.collectionOrder = collectionOrder
   }
 
   if (collectionPreviewSize !== undefined) {
@@ -368,6 +399,10 @@ export function parseShareableState(hash: string): ShareableState {
     state.customImageOpacities = customImageOpacities
   }
 
+  if (customImageZPlanes !== undefined) {
+    state.customImageZPlanes = customImageZPlanes
+  }
+
   if (segmentationUrl !== undefined) {
     state.segmentationUrl = segmentationUrl
 
@@ -385,6 +420,9 @@ export function parseShareableState(hash: string): ShareableState {
   }
   if (geneSets !== undefined) {
     state.geneSets = geneSets
+  }
+  if (expressionMatrix !== undefined) {
+    state.expressionMatrix = expressionMatrix
   }
 
   if (viewState !== undefined) {
@@ -433,6 +471,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (hiddenAnnotationSetIds !== undefined) {
     state.hiddenAnnotationSetIds = hiddenAnnotationSetIds
+  }
+
+  if (annotationColors !== undefined) {
+    state.annotationColors = annotationColors
   }
 
   if (geneExpressionColorScale !== undefined) {
@@ -643,6 +685,10 @@ export function parseShareableState(hash: string): ShareableState {
     state.visiumOffTissue = visiumOffTissue
   }
 
+  if (shapes !== undefined) {
+    state.shapes = shapes
+  }
+
   return state
 }
 
@@ -656,6 +702,7 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'collectionView', state.collectionView)
+  setOptionalString(params, 'collectionOrder', state.collectionOrder)
 
   if (
     state.collectionPreviewSize !== undefined &&
@@ -744,6 +791,21 @@ export function formatShareableState(state: ShareableState): string {
     }
   }
 
+  if (state.customImageZPlanes !== undefined) {
+    const planes = state.customImageZPlanes.map((plane) =>
+      plane !== null && Number.isFinite(plane) ? Math.max(0, Math.floor(plane)) : null,
+    )
+
+    // Layers after the last one off its default need no entry.
+    while (planes.at(-1) === null) {
+      planes.pop()
+    }
+
+    for (const plane of planes) {
+      params.append('customImageZ', plane === null ? '' : plane.toString())
+    }
+  }
+
   if (state.segmentationUrl !== undefined && state.segmentationUrl.trim() !== '') {
     params.set('segmentation', shareableUrl(state.segmentationUrl.trim()))
     setOptionalString(params, 'segmentationFormat', state.segmentationFormat)
@@ -757,6 +819,15 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'geneSets', state.geneSets)
+
+  const matrixLink =
+    state.expressionMatrix === undefined
+      ? undefined
+      : expressionMatrixToLink(state.expressionMatrix)
+
+  if (matrixLink !== undefined) {
+    params.set('matrix', matrixLink)
+  }
 
   if (state.viewState !== undefined) {
     params.set('view', formatViewState(state.viewState))
@@ -784,6 +855,16 @@ export function formatShareableState(state: ShareableState): string {
   setEscapedCsv(params, 'hiddenClasses', state.hiddenAnnotationIds)
   setEscapedCsv(params, 'shownClasses', state.shownAnnotationIds)
   setEscapedCsv(params, 'hiddenSets', state.hiddenAnnotationSetIds)
+
+  // Only well-formed colours, so what is written reads back.
+  const classColors = Object.entries(state.annotationColors ?? {}).flatMap(
+    ([id, color]) =>
+      id.trim() !== '' && /^#[\da-f]{6}$/i.test(color)
+        ? [`${id}:${color.slice(1).toLowerCase()}`]
+        : [],
+  )
+
+  setEscapedCsv(params, 'classColors', classColors)
   setOptionalString(params, 'scale', state.geneExpressionColorScale)
   setOptionalString(params, 'geneRange', state.geneExpressionScaleRange)
   setOptionalString(params, 'score', state.geneExpressionScoreMode)
@@ -977,6 +1058,8 @@ export function formatShareableState(state: ShareableState): string {
     params.set('voff', state.visiumOffTissue ? '1' : '0')
   }
 
+  setOptionalString(params, 'shapes', state.shapes)
+
   const text = params.toString()
   return text === '' ? '' : `#${text}`
 }
@@ -1091,6 +1174,20 @@ function readUnitNumbers(
     .filter((value): value is number => value !== undefined)
 
   return values.length === 0 ? undefined : values
+}
+
+// One entry for each time `name` repeats: a non-negative integer, or null
+// where it is empty or not one, so entries keep their layer's position.
+function readOptionalIndices(
+  params: URLSearchParams,
+  name: string,
+): readonly (number | null)[] | undefined {
+  const values = params
+    .getAll(name)
+    .map((value) => (value.trim() === '' ? null : parseNonNegativeInteger(value)))
+    .map((value) => value ?? null)
+
+  return values.some((value) => value !== null) ? values : undefined
 }
 
 function readCsv(params: URLSearchParams, name: string): readonly string[] | undefined {
@@ -1218,26 +1315,53 @@ function parsePanelImage(value: string): ShareablePanelImage {
 function parseChannelColors(
   value: string | null,
 ): Readonly<Record<string, readonly [number, number, number]>> | undefined {
-  if (value === null) return undefined
-
   const colors: Record<string, readonly [number, number, number]> = {}
+
+  for (const [id, hex] of readIdColorEntries(value)) {
+    colors[id] = [
+      Number.parseInt(hex.slice(0, 2), 16),
+      Number.parseInt(hex.slice(2, 4), 16),
+      Number.parseInt(hex.slice(4, 6), 16),
+    ]
+  }
+
+  return Object.keys(colors).length === 0 ? undefined : colors
+}
+
+// `analysis:leiden:3:ff7f0e`: the same entries by annotation class ID, which
+// holds colons too, as `#rrggbb`.
+function parseClassColors(
+  value: string | null,
+): Readonly<Record<string, string>> | undefined {
+  const colors: Record<string, string> = {}
+
+  for (const [id, hex] of readIdColorEntries(value)) {
+    colors[id] = `#${hex.toLowerCase()}`
+  }
+
+  return Object.keys(colors).length === 0 ? undefined : colors
+}
+
+// The `id:rrggbb` entries of a comma-separated value as each ID and its six
+// hex digits. An entry with no ID or no such colour is skipped.
+function readIdColorEntries(
+  value: string | null,
+): readonly (readonly [id: string, hex: string])[] {
+  if (value === null) return []
+
+  const entries: (readonly [string, string])[] = []
 
   for (const entry of value.split(',')) {
     const unescaped = unescapeCsvEntry(entry.trim())
     const separator = unescaped.lastIndexOf(':')
-    const id = unescaped.slice(0, separator)
     const hex = /^[\da-f]{6}$/i.exec(unescaped.slice(separator + 1))?.[0]
 
     if (separator > 0 && hex !== undefined) {
-      colors[id] = [
-        Number.parseInt(hex.slice(0, 2), 16),
-        Number.parseInt(hex.slice(2, 4), 16),
-        Number.parseInt(hex.slice(4, 6), 16),
-      ]
+      entries.push([unescaped.slice(0, separator), hex])
     }
   }
 
-  return Object.keys(colors).length === 0 ? undefined : colors
+  return entries
 }
 
 function formatHexColor(color: readonly [number, number, number]): string {

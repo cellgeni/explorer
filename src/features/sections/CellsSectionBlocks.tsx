@@ -28,8 +28,10 @@ import {
   formatGeneScaleValue,
   geneSearchColumnLabel,
   geneSearchEmptyMessage,
+  genePanelMissingGenes,
   isGeneExpressionDetailMode,
   roundGeneScaleValue,
+  type ExpressionMatrixState,
   type GeneSearchColumnState,
 } from '../genes/geneControlsModel'
 import {
@@ -300,6 +302,47 @@ function GeneSearchColumnSelect({
   )
 }
 
+// The expression matrix the gene colours, Plots and gene numbers are read
+// from, for an AnnData table with more than one: /X, each layer and raw/X,
+// each named by its path, as files differ in what they hold.
+function ExpressionMatrixSelect({
+  matrices,
+  onChange,
+}: {
+  readonly matrices: ExpressionMatrixState
+  readonly onChange: (matrix: string) => void
+}) {
+  const note =
+    matrices.pending === undefined
+      ? (matrices.error ?? null)
+      : `Reading ${matrices.pending}`
+
+  return (
+    <>
+      <Select<string>
+        className="ui-field--inline"
+        label="Matrix"
+        title="The expression matrix the gene colours, Plots and gene numbers are read from"
+        value={matrices.pending ?? matrices.selected}
+        options={matrices.options.map((matrix) => ({ value: matrix, label: matrix }))}
+        onChange={onChange}
+      />
+      {note === null ? null : (
+        <p
+          className={
+            matrices.error === undefined || matrices.pending !== undefined
+              ? 'gene-search-column-note'
+              : 'gene-set-symbols-notice'
+          }
+          role="status"
+        >
+          {note}
+        </p>
+      )}
+    </>
+  )
+}
+
 // Gene search, the selected-gene chips, typed symbols and saved gene sets.
 export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
   const searchInputId = useId()
@@ -338,9 +381,16 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
   const isPanelReady = genes.panelState.status === 'ready'
   const selectedGenes = genes.selected
   const selectedGeneSet = new Set(selectedGenes)
+  const matrices =
+    genes.panelState.status === 'ready' ? genes.panelState.matrices : undefined
+  // Genes the chosen matrix lacks are said so, not read as zeros.
+  const missingGenes = new Set(genePanelMissingGenes(genes.panelState, selectedGenes))
 
   return (
     <>
+      {matrices === undefined ? null : (
+        <ExpressionMatrixSelect matrices={matrices} onChange={genes.onMatrixChange} />
+      )}
       <label htmlFor={searchInputId}>Gene selection</label>
       <input
         ref={searchRef}
@@ -374,7 +424,11 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
           {selectedGenes.map((gene, index) => (
             <Chip
               key={gene}
-              title={gene}
+              title={
+                missingGenes.has(gene)
+                  ? `${gene} is not in ${matrices?.selected ?? 'the matrix'}`
+                  : gene
+              }
               selected
               removeTitle={`Remove ${gene}`}
               onRemove={() => {
@@ -386,6 +440,13 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
             </Chip>
           ))}
         </div>
+      )}
+
+      {missingGenes.size === 0 ? null : (
+        <p className="gene-set-symbols-notice" role="status">
+          Not in {matrices?.selected ?? 'the matrix'}, so not read:{' '}
+          {[...missingGenes].join(', ')}
+        </p>
       )}
 
       <GeneOptionList

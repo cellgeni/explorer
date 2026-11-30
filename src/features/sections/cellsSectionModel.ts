@@ -76,6 +76,9 @@ export interface GeneSelectionModel {
   // Picks the var column the search matches besides the names (null for
   // none), from the panel's `search`.
   readonly onSearchColumnChange: (column: string | null) => void
+  // Picks the expression matrix the gene numbers are read from, by path,
+  // from the panel's `matrices`.
+  readonly onMatrixChange: (matrix: string) => void
   // Replaces the selection and colours cells by it.
   readonly onApply: (
     genes: readonly string[],
@@ -174,6 +177,7 @@ export interface CellsSectionModelInput {
   readonly setGeneExpressionScaleRange: Dispatch<SetStateAction<GeneScaleRange>>
   readonly setGeneExpressionScoreMode: Dispatch<SetStateAction<GeneExpressionScoreMode>>
   readonly setGeneSearchColumn: (column: string | null) => void
+  readonly setExpressionMatrix: (matrix: string) => void
   readonly setManualTranscriptExactRequestKey: Dispatch<SetStateAction<string | null>>
   readonly setObservationColorMode: Dispatch<SetStateAction<ObservationColorMode>>
   readonly setSavedGeneSets: Dispatch<SetStateAction<readonly SavedGeneSet[]>>
@@ -232,6 +236,7 @@ export function useCellsSectionModel({
   setGeneExpressionScaleRange,
   setGeneExpressionScoreMode,
   setGeneSearchColumn,
+  setExpressionMatrix,
   setManualTranscriptExactRequestKey,
   setObservationColorMode,
   setSavedGeneSets,
@@ -337,6 +342,7 @@ export function useCellsSectionModel({
       scoreMode: geneExpressionScoreMode,
       onToggle: toggleGene,
       onSearchColumnChange: setGeneSearchColumn,
+      onMatrixChange: setExpressionMatrix,
       onApply: applyGenes,
       savedSets: savedGeneSets,
       onSavedSetsChange: setSavedGeneSets,
