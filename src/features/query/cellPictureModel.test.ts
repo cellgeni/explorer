@@ -61,6 +61,22 @@ describe('cell pictures (plan 23-D10)', () => {
     })
   })
 
+  it("draws every part and hole of a dataset's outline", () => {
+    const part = [point(90, 190), point(110, 190), point(110, 210)]
+    const hole = [point(95, 195), point(100, 195), point(100, 200)]
+    const other = [point(120, 190), point(125, 190), point(125, 195)]
+    const outline = cellPictureOutline({
+      id: 'c1',
+      geometry: { kind: 'polygon', rings: [part, hole], parts: [[part, hole], [other]] },
+    })
+
+    expect(outline).toMatchObject({ kind: 'polygon', rings: [part, hole, other] })
+    expect(cellPictureShape(cell(), outline, 40)).toEqual({
+      kind: 'path',
+      d: 'M16 16L48 16L48 48ZM24 24L32 24L32 32ZM64 16L72 16L72 24Z',
+    })
+  })
+
   it('draws circles, squares, and nothing for grid cells', () => {
     expect(
       cellPictureShape(

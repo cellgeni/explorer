@@ -1,4 +1,5 @@
 import * as zarr from 'zarrita'
+import { packLabelIds, type PackedLabelIds } from './spatialDataLabelIds'
 import {
   fixedAxesOffset,
   labelWindow,
@@ -13,6 +14,8 @@ import {
   type Affine2D,
 } from './spatialDataTransforms'
 import type { ImagePyramidPlane } from '../data/imagePyramid'
+import type { ZarrChunkSource } from '../workers/zarrDecodeMessages'
+import { micrometersPerLengthUnit } from '../data/lengthUnits'
 import { sharedZarrDecodePool, type ZarrDecodePool } from '../workers/zarrDecodePool'
 import {
   ZarrChunkUnavailableError,
@@ -48,6 +51,13 @@ export interface LabelLevelGeometry {
   readonly scaleY: number
 }
 
+// The size of a label image's level-0 pixels in micrometres, as the file
+// records it, or why it records none. A mask placed without an image has only
+// this to go by, so no stand-in size is made up for a file that has none.
+export type LabelPixelSize =
+  | { readonly recorded: true; readonly x: number; readonly y: number }
+  | { readonly recorded: false; readonly reason: string }
+
 export interface SpatialDataLabelLevel extends LabelLevelGeometry {
   readonly array: zarr.Array<zarr.DataType, zarr.Readable>
   readonly xAxis: number
@@ -67,6 +77,17 @@ export interface SpatialDataLabelChunkTrace extends PackedLabelTrace {
   readonly level: number
   readonly col: number
   readonly row: number
+  readonly approximateBytes: number
+}
+
+// A chunk of a label level as ids (see spatialDataLabelIds.ts).
+export interface SpatialDataLabelIdChunk extends PackedLabelIds {
+  readonly level: number
+  readonly col: number
+  readonly row: number
+  // The chunk's first pixel in its level.
+  readonly x0: number
+  readonly y0: number
   readonly approximateBytes: number
 }
 
@@ -115,6 +136,9 @@ interface CachedRing {
 
 const DEFAULT_MAX_TRACE_CACHE_BYTES = 192 * 1024 * 1024
 const MAX_CACHED_RINGS = 250_000
+// Id chunks kept for drawing a raster: a pixel is two bytes, so a few chunks of
+// a 4,096-pixel-square level fit.
+const DEFAULT_MAX_ID_CACHE_BYTES = 128 * 1024 * 1024
 // Planes of each level whose joined rings are kept, the most recent; played
 // time points replay without joining their rings again.
 const MAX_RING_PLANES = 8
@@ -163,31 +187,15 @@ export function createWorkerLabelTracer(pool: ZarrDecodePool): SpatialDataLabelT
 
   return async (request) => {
     const { level } = request
-    const arrayMetadata = pool.failed ? null : await zarrArrayMetadata(level.array)
+    const read = await readChunkForWorker(pool, planeChunks, request)
 
-    if (arrayMetadata === null) {
+    if (read === null) {
       return traceLabelChunkOnMainThread(request)
     }
 
-    const chunkKey = zarrChunkKey(arrayMetadata.metadata, request.coords)
-    const arrayPath = level.array.path === '/' ? '' : level.array.path
-    const path = `${arrayPath}/${chunkKey}` as `/${string}`
-    const read = async () =>
-      level.array.store.get(
-        path,
-        request.signal === undefined ? undefined : { signal: request.signal },
-      )
-    const holdsPlanes = request.fixedAxes.some(
-      (fixed) => (level.array.chunks[fixed.axis] ?? 1) > 1,
-    )
-    const bytes = holdsPlanes
-      ? await planeChunks.get(level.array.store, path, read)
-      : await read()
-
     try {
       return await pool.traceLabels({
-        source: { ...arrayMetadata, chunkKey, coords: request.coords },
-        bytes,
+        ...read,
         window: {
           xAxis: level.xAxis,
           yAxis: level.yAxis,
@@ -207,6 +215,105 @@ export function createWorkerLabelTracer(pool: ZarrDecodePool): SpatialDataLabelT
       }
 
       return traceLabelChunkOnMainThread(request)
+    }
+  }
+}
+
+// The chunk's stored bytes, fetched on the main thread, with what a worker
+// needs to decode them; null once the pool's workers have failed.
+async function readChunkForWorker(
+  pool: ZarrDecodePool,
+  planeChunks: PlaneChunkBytes,
+  request: SpatialDataLabelTraceRequest,
+): Promise<{
+  readonly source: ZarrChunkSource
+  readonly bytes: Uint8Array | undefined
+} | null> {
+  const { level } = request
+  const arrayMetadata = pool.failed ? null : await zarrArrayMetadata(level.array)
+
+  if (arrayMetadata === null) {
+    return null
+  }
+
+  const chunkKey = zarrChunkKey(arrayMetadata.metadata, request.coords)
+  const arrayPath = level.array.path === '/' ? '' : level.array.path
+  const path = `${arrayPath}/${chunkKey}` as `/${string}`
+  const read = async () =>
+    level.array.store.get(
+      path,
+      request.signal === undefined ? undefined : { signal: request.signal },
+    )
+  const holdsPlanes = request.fixedAxes.some(
+    (fixed) => (level.array.chunks[fixed.axis] ?? 1) > 1,
+  )
+  const bytes = holdsPlanes
+    ? await planeChunks.get(level.array.store, path, read)
+    : await read()
+
+  return { source: { ...arrayMetadata, chunkKey, coords: request.coords }, bytes }
+}
+
+// Decodes one chunk window into label ids, on the main thread or in a worker.
+export type SpatialDataLabelIdReader = (
+  request: SpatialDataLabelTraceRequest,
+) => Promise<PackedLabelIds>
+
+export const readLabelIdsOnMainThread: SpatialDataLabelIdReader = async (request) => {
+  const { level } = request
+  const chunk = await level.array.getChunk(
+    [...request.coords],
+    request.signal === undefined ? undefined : { signal: request.signal },
+  )
+
+  return packLabelIds(
+    labelWindow(
+      chunk.data as unknown as ArrayLike<number | bigint>,
+      chunk.stride,
+      level.xAxis,
+      level.yAxis,
+      request.width,
+      request.height,
+      fixedAxesOffset(chunk.stride, request.fixedAxes),
+    ),
+    request.width,
+    request.height,
+  )
+}
+
+// As createWorkerLabelTracer, for ids.
+export function createWorkerLabelIdReader(
+  pool: ZarrDecodePool,
+): SpatialDataLabelIdReader {
+  const planeChunks = new PlaneChunkBytes()
+
+  return async (request) => {
+    const { level } = request
+    const read = await readChunkForWorker(pool, planeChunks, request)
+
+    if (read === null) {
+      return readLabelIdsOnMainThread(request)
+    }
+
+    try {
+      return await pool.labelIds({
+        ...read,
+        window: {
+          xAxis: level.xAxis,
+          yAxis: level.yAxis,
+          x0: 0,
+          y0: 0,
+          width: request.width,
+          height: request.height,
+          fixedAxes: request.fixedAxes,
+        },
+      })
+    } catch (error) {
+      if (error instanceof ZarrChunkUnavailableError) {
+        throw error
+      }
+
+      return readLabelIdsOnMainThread(request)
     }
   }
 }
@@ -284,6 +391,11 @@ export function defaultLabelTracer(): SpatialDataLabelTracer {
   return pool === null ? traceLabelChunkOnMainThread : createWorkerLabelTracer(pool)
 }
 
+export function defaultLabelIdReader(): SpatialDataLabelIdReader {
+  const pool = sharedZarrDecodePool()
+  return pool === null ? readLabelIdsOnMainThread : createWorkerLabelIdReader(pool)
+}
+
 // Traces a label raster's chunks into per-label outlines, whatever reads the
 // chunks: a Zarr array (SpatialDataLabelsReader) or a TIFF.
 export class LabelOutlineReader<Level extends LabelLevelGeometry> {
@@ -305,6 +417,8 @@ export class LabelOutlineReader<Level extends LabelLevelGeometry> {
   private readonly planeNoticeFor: (plane: ImagePyramidPlane) => string | undefined
   // The labels follow the image's z plane or time point (plan 28-D9).
   readonly followsPlanes: boolean
+  // What the file records of its pixel size, for readers that look.
+  readonly pixelSize: LabelPixelSize | undefined
   private cachedBytes = 0
 
   constructor(
@@ -318,6 +432,7 @@ export class LabelOutlineReader<Level extends LabelLevelGeometry> {
       readonly planeKey?: (level: Level, plane: ImagePyramidPlane) => string
       readonly followsPlanes?: boolean
       readonly planeNotice?: (plane: ImagePyramidPlane) => string | undefined
+      readonly pixelSize?: LabelPixelSize
     } = {},
   ) {
     if (levels.length === 0) {
@@ -332,6 +447,7 @@ export class LabelOutlineReader<Level extends LabelLevelGeometry> {
     this.planeKeyFor = options.planeKey ?? (() => '')
     this.planeNoticeFor = options.planeNotice ?? (() => undefined)
     this.followsPlanes = options.followsPlanes ?? false
+    this.pixelSize = options.pixelSize
   }
 
   // Says when the labels have fewer planes than `plane` asks for, so the
@@ -706,54 +822,211 @@ export class LabelOutlineReader<Level extends LabelLevelGeometry> {
 // A SpatialData `labels` element, or an OME-Zarr label image: a Zarr array per
 // pyramid level, its chunks traced as they are stored.
 export class SpatialDataLabelsReader extends LabelOutlineReader<SpatialDataLabelLevel> {
+  private readonly readIds: SpatialDataLabelIdReader
+  private readonly maxIdCacheBytes: number
+  private readonly chunkRequest: (
+    request: LabelChunkTraceRequest<SpatialDataLabelLevel>,
+  ) => SpatialDataLabelTraceRequest
+  private readonly planeKeyOf: (
+    level: SpatialDataLabelLevel,
+    plane: ImagePyramidPlane,
+  ) => string
+  // Id chunks by level, chunk and plane, the most recently used last.
+  private readonly idChunks = new Map<string, Promise<SpatialDataLabelIdChunk>>()
+  private readonly idChunkBytes = new Map<string, number>()
+  private cachedIdBytes = 0
+
   constructor(
     levels: readonly SpatialDataLabelLevel[],
     toTarget: Affine2D,
     options: {
       readonly maxTraceCacheBytes?: number
       readonly tracer?: SpatialDataLabelTracer
+      readonly idReader?: SpatialDataLabelIdReader
+      readonly maxIdCacheBytes?: number
+      readonly pixelSize?: LabelPixelSize
     } = {},
   ) {
     const tracer = options.tracer ?? defaultLabelTracer()
     const base = levels[0]
     const planeIndices = (level: SpatialDataLabelLevel, plane: ImagePyramidPlane) =>
       base === undefined ? [] : labelPlaneIndices(level, base, plane)
-    super(
-      levels,
-      toTarget,
-      (request) => {
-        const { level } = request
-        const indices = planeIndices(level, request.plane ?? {})
+    // The chunk a request reads, and the plane's index inside it.
+    const chunkRequest = (
+      request: LabelChunkTraceRequest<SpatialDataLabelLevel>,
+    ): SpatialDataLabelTraceRequest => {
+      const { level } = request
+      const indices = planeIndices(level, request.plane ?? {})
 
-        return tracer({
-          ...request,
-          coords: level.array.shape.map((_size, axis) => {
-            if (axis === level.xAxis) return request.col
-            if (axis === level.yAxis) return request.row
-            const fixed = indices.find((index) => index.axis === axis)
-            return fixed === undefined
-              ? 0
-              : Math.floor(fixed.index / (level.array.chunks[axis] ?? 1))
-          }),
-          fixedAxes: indices.map((fixed) => ({
-            axis: fixed.axis,
-            index: fixed.index % (level.array.chunks[fixed.axis] ?? 1),
-          })),
-        })
+      return {
+        ...request,
+        coords: level.array.shape.map((_size, axis) => {
+          if (axis === level.xAxis) return request.col
+          if (axis === level.yAxis) return request.row
+          const fixed = indices.find((index) => index.axis === axis)
+          return fixed === undefined
+            ? 0
+            : Math.floor(fixed.index / (level.array.chunks[axis] ?? 1))
+        }),
+        fixedAxes: indices.map((fixed) => ({
+          axis: fixed.axis,
+          index: fixed.index % (level.array.chunks[fixed.axis] ?? 1),
+        })),
+      }
+    }
+    const planeKey = (level: SpatialDataLabelLevel, plane: ImagePyramidPlane) =>
+      planeIndices(level, plane)
+        .map((fixed) => `${fixed.axis.toString()}=${fixed.index.toString()}`)
+        .join(',')
+    super(levels, toTarget, (request) => tracer(chunkRequest(request)), {
+      ...(options.maxTraceCacheBytes === undefined
+        ? {}
+        : { maxTraceCacheBytes: options.maxTraceCacheBytes }),
+      planeKey,
+      followsPlanes: base?.zAxis !== undefined || base?.tAxis !== undefined,
+      planeNotice: (plane) =>
+        base === undefined ? undefined : labelPlaneNotice(base, plane),
+      ...(options.pixelSize === undefined ? {} : { pixelSize: options.pixelSize }),
+    })
+    this.readIds = options.idReader ?? defaultLabelIdReader()
+    this.maxIdCacheBytes = options.maxIdCacheBytes ?? DEFAULT_MAX_ID_CACHE_BYTES
+    this.chunkRequest = chunkRequest
+    this.planeKeyOf = planeKey
+  }
+
+  // One chunk of a level as label ids, at the image's `plane` for labels that
+  // follow it. Chunks are kept, so drawing them in another colour reads
+  // nothing again. A read is shared by every caller and runs under the first
+  // one's signal, so, as with traces, one that fails because another caller
+  // cancelled it is made again under this caller's.
+  async ids(
+    level: number,
+    col: number,
+    row: number,
+    options: { readonly signal?: AbortSignal; readonly plane?: ImagePyramidPlane } = {},
+  ): Promise<SpatialDataLabelIdChunk> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.sharedIds(level, col, row, options.signal, options.plane ?? {})
+      } catch (error) {
+        if (
+          (error as { readonly name?: unknown } | null)?.name !== 'AbortError' ||
+          options.signal?.aborted === true ||
+          attempt >= FOREIGN_ABORT_RETRIES
+        ) {
+          throw error
+        }
+      }
+    }
+  }
+
+  // The window of a level's pixels a chunk covers; edge chunks are cut to
+  // the level.
+  chunkWindow(
+    level: number,
+    col: number,
+    row: number,
+  ): {
+    readonly x0: number
+    readonly y0: number
+    readonly width: number
+    readonly height: number
+  } {
+    const meta = this.levels[level]
+
+    if (meta === undefined) {
+      throw new Error(`SpatialData labels level ${level.toString()} does not exist.`)
+    }
+
+    const x0 = col * meta.chunkWidth
+    const y0 = row * meta.chunkHeight
+
+    return {
+      x0,
+      y0,
+      width: Math.max(0, Math.min(meta.chunkWidth, meta.width - x0)),
+      height: Math.max(0, Math.min(meta.chunkHeight, meta.height - y0)),
+    }
+  }
+
+  private sharedIds(
+    level: number,
+    col: number,
+    row: number,
+    signal: AbortSignal | undefined,
+    plane: ImagePyramidPlane,
+  ): Promise<SpatialDataLabelIdChunk> {
+    const meta = this.levels[level]
+
+    if (meta === undefined) {
+      return Promise.reject(
+        new Error(`SpatialData labels level ${level.toString()} does not exist.`),
+      )
+    }
+
+    const planeKey = this.planeKeyOf(meta, plane)
+    const key = `${level.toString()}/${col.toString()}/${row.toString()}@${planeKey}`
+    const existing = this.idChunks.get(key)
+
+    if (existing !== undefined) {
+      // Refresh recency.
+      this.idChunks.delete(key)
+      this.idChunks.set(key, existing)
+      return existing
+    }
+
+    const window = this.chunkWindow(level, col, row)
+    const promise = this.readIds(
+      this.chunkRequest({
+        level: meta,
+        col,
+        row,
+        ...window,
+        ...(signal === undefined ? {} : { signal }),
+        plane,
+      }),
+    ).then(
+      (packed): SpatialDataLabelIdChunk => {
+        const approximateBytes = packed.slots.byteLength + packed.labels.byteLength
+        this.idChunkBytes.set(key, approximateBytes)
+        this.cachedIdBytes += approximateBytes
+        this.evictIdChunks()
+        return {
+          ...packed,
+          level,
+          col,
+          row,
+          x0: window.x0,
+          y0: window.y0,
+          approximateBytes,
+        }
       },
-      {
-        ...(options.maxTraceCacheBytes === undefined
-          ? {}
-          : { maxTraceCacheBytes: options.maxTraceCacheBytes }),
-        planeKey: (level, plane) =>
-          planeIndices(level, plane)
-            .map((fixed) => `${fixed.axis.toString()}=${fixed.index.toString()}`)
-            .join(','),
-        followsPlanes: base?.zAxis !== undefined || base?.tAxis !== undefined,
-        planeNotice: (plane) =>
-          base === undefined ? undefined : labelPlaneNotice(base, plane),
+      (error: unknown) => {
+        this.idChunks.delete(key)
+        throw error
       },
     )
+    this.idChunks.set(key, promise)
+    return promise
+  }
+
+  private evictIdChunks(): void {
+    for (const [key] of this.idChunks) {
+      if (this.cachedIdBytes <= this.maxIdCacheBytes || this.idChunks.size <= 1) {
+        return
+      }
+
+      const bytes = this.idChunkBytes.get(key)
+
+      // Still loading.
+      if (bytes === undefined) {
+        continue
+      }
+
+      this.idChunks.delete(key)
+      this.idChunkBytes.delete(key)
+      this.cachedIdBytes -= bytes
+    }
   }
 
   // `zarrFormat` undefined reads either format.
@@ -763,7 +1036,11 @@ export class SpatialDataLabelsReader extends LabelOutlineReader<SpatialDataLabel
     elementPath: string,
     attrs: Readonly<Record<string, unknown>>,
     toTarget: Affine2D,
-    options: { readonly tracer?: SpatialDataLabelTracer } = {},
+    options: {
+      readonly tracer?: SpatialDataLabelTracer
+      readonly idReader?: SpatialDataLabelIdReader
+      readonly pixelSize?: LabelPixelSize
+    } = {},
   ): Promise<SpatialDataLabelsReader> {
     const multiscale = firstMultiscale(attrs)
     const axes = axisNames(multiscale?.axes)
@@ -878,7 +1155,95 @@ export async function openOmeZarrLabels(
     group.path,
     group.attrs,
     IDENTITY_AFFINE,
-    options.tracer === undefined ? {} : { tracer: options.tracer },
+    {
+      pixelSize: omeZarrLabelPixelSize(group.attrs),
+      ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
+    },
+  )
+}
+
+// The pixel size an OME-Zarr label image records: its x and y axes' length
+// unit times the scale of its first level. Units are needed, since a scale
+// alone says nothing of length (bioformats2raw writes a scale of 1 where it
+// has no pixel size), and a transformation other than a scale means the pixel
+// grid is not simply the size of its pixels, so nothing is read from one.
+export function omeZarrLabelPixelSize(
+  attrs: Readonly<Record<string, unknown>>,
+): LabelPixelSize {
+  const multiscale = firstMultiscale(attrs)
+  const axes = Array.isArray(multiscale?.axes) ? multiscale.axes : []
+  const names = axisNames(axes)
+  const spatial = (['x', 'y'] as const).map((name) => ({
+    name,
+    index: names.indexOf(name),
+  }))
+  const unrecorded = (reason: string): LabelPixelSize => ({ recorded: false, reason })
+  const multipliers: number[] = []
+
+  for (const { name, index } of spatial) {
+    const unit = recordOrNull(axes[index])?.unit
+    const multiplier =
+      typeof unit === 'string' ? micrometersPerLengthUnit(unit) : undefined
+
+    if (multiplier === undefined) {
+      return unrecorded(
+        typeof unit === 'string'
+          ? `its ${name} axis has the unit "${unit}", which is not a known length`
+          : `its ${name} axis declares no unit`,
+      )
+    }
+
+    multipliers.push(multiplier)
+  }
+
+  const first = Array.isArray(multiscale?.datasets) ? multiscale.datasets[0] : undefined
+  const transformations = [
+    multiscale?.coordinateTransformations,
+    recordOrNull(first)?.coordinateTransformations,
+  ]
+    .filter(Array.isArray)
+    .flat() as unknown[]
+  const scale = [1, 1]
+  let scaled = false
+
+  for (const transformation of transformations) {
+    const record = recordOrNull(transformation)
+    const type = record?.type
+
+    if (type === 'scale') {
+      const factors = spatial.map(({ index }) =>
+        Array.isArray(record?.scale) ? record.scale[index] : undefined,
+      )
+
+      if (!factors.every((factor) => typeof factor === 'number' && factor > 0)) {
+        return unrecorded('its scale is not a positive number for x and y')
+      }
+
+      factors.forEach((factor, axis) => {
+        scale[axis] = (scale[axis] ?? 1) * (factor as number)
+      })
+      scaled = true
+    } else if (type !== 'identity' && !isZeroTranslation(record)) {
+      return unrecorded(
+        `it has a coordinate transformation of type "${typeof type === 'string' ? type : 'unnamed'}", which is not applied`,
+      )
+    }
+  }
+
+  return scaled
+    ? {
+        recorded: true,
+        x: (scale[0] ?? 1) * (multipliers[0] ?? 1),
+        y: (scale[1] ?? 1) * (multipliers[1] ?? 1),
+      }
+    : unrecorded('it lists no scale for its pixels')
+}
+
+function isZeroTranslation(record: Record<string, unknown> | null): boolean {
+  return (
+    record?.type === 'translation' &&
+    Array.isArray(record.translation) &&
+    record.translation.every((offset) => offset === 0)
   )
 }
 

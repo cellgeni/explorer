@@ -93,9 +93,18 @@ describe('screenshot deck (plan 27, task D)', () => {
     expect(options).toEqual({
       cellPointPickable: false,
       cellBoundaryPickable: false,
+      cellBoundaryOutlinesDrawn: true,
       cellPointPacking: { ...packing, sampleFraction: 1 },
       transcriptOpacity: 0.5,
     })
+  })
+
+  it('draws the outlines of cells whose labels the view paints as a raster', () => {
+    // The raster is a canvas of its own, which a screenshot does not draw.
+    expect(
+      screenshotLayerOptions({ cellBoundaryOutlinesDrawn: false })
+        .cellBoundaryOutlinesDrawn,
+    ).toBe(true)
   })
 
   it('clones every layer without picking', () => {

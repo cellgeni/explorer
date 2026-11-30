@@ -2,9 +2,12 @@ import type { DisplayWindow, RgbaRenderOptions } from '../codecs/jpeg2000'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import type { ZarrChunkSource, ZarrChunkWindow } from '../workers/zarrDecodeMessages'
 import {
+  isAxisAlignedPlacement,
   micrometers,
   micrometersPerPixelY,
   placeFrameBbox,
+  placedBoundsMeetBbox,
+  unplaceFrameBbox,
   type BBox,
   type ImageFramePlacement,
   type ImagePixelFrame,
@@ -20,9 +23,10 @@ export interface ImagePyramidChannelContrast {
   readonly max: number
 }
 
-// Where one plane of a z-stack is stored: in a TIFF image, or on an OME-Zarr
-// image's z axis.
-export type ImagePyramidPlaneRef = ImagePyramidTiffPlaneRef | ImagePyramidZarrPlaneRef
+// Where one plane of a z-stack is stored: in a TIFF image, on an OME-Zarr
+// image's z axis, or among an NDPI's focal planes.
+export type ImagePyramidPlaneRef =
+  ImagePyramidTiffPlaneRef | ImagePyramidZarrPlaneRef | ImagePyramidFocalPlaneRef
 
 // An IFD of the TIFF image file, or of `fileName` beside it.
 export interface ImagePyramidTiffPlaneRef {
@@ -34,6 +38,13 @@ export interface ImagePyramidTiffPlaneRef {
 // with a `z` hash parameter.
 export interface ImagePyramidZarrPlaneRef {
   readonly zIndex: number
+}
+
+// A focal plane of an NDPI slide, by its place among the planes (lowest Z
+// offset first), which the channel's URL selects with a `z` hash parameter.
+// Each plane has pyramid levels of its own, so it is not one IFD.
+export interface ImagePyramidFocalPlaneRef {
+  readonly focalPlane: number
 }
 
 export interface ImagePyramidChannelInfo {
@@ -65,6 +76,10 @@ export const DEFAULT_CHANNEL_COLORS: readonly (readonly [number, number, number]
 export interface ImagePyramidZStack {
   readonly sizeZ: number
   readonly micrometersPerPlane?: number
+  // Each plane's Z offset as the file records it, in µm, for planes that are
+  // not evenly spaced from the first (NDPI focal planes, from the slide's
+  // centre plane). Replaces `micrometersPerPlane` in the control's label.
+  readonly planeOffsetsMicrometers?: readonly number[]
   // The plane the loader itself reads, which the z-stack opens on unless
   // another is asked for. Unset, it opens on the middle plane.
   readonly defaultZPlane?: number
@@ -233,7 +248,7 @@ export interface ImagePyramidLoader {
   // decoded once for many tiles (NDPI), so a large uncompressed tile is no
   // heavier to load than its neighbours.
   readonly tilesFromSharedReads?: boolean
-  // Set when the image is flipped or its axes swapped in the dataset; tile
+  // Set when the image is flipped, turned or sheared in the dataset; tile
   // bounds stay in the loader's frame. Absent means the frame is the
   // dataset's.
   readonly placement?: ImageFramePlacement
@@ -323,10 +338,60 @@ export interface ImagePyramidLoader {
   // Pictures stored beside the image, such as a slide scanner's label and
   // macro (the whole glass slide), read when asked for.
   associatedImages?(signal?: AbortSignal): Promise<readonly ImagePyramidAssociatedImage[]>
+  // The images of this file that can be shown in place of this one, such as an
+  // NDPI slide and its macro image.
+  readonly imageChoices?: ImagePyramidImageChoices
+}
+
+// The images one slide file holds that are shown one at a time: an NDPI's
+// slide and its macro image, which differ in size and scale. Each opens on its
+// own at its `url`, as a dataset, rather than as a plane of this one.
+export interface ImagePyramidImageChoices {
+  readonly choices: readonly ImagePyramidImageChoice[]
+  // The index in `choices` of the image the loader reads.
+  readonly selected: number
+}
+
+export interface ImagePyramidImageChoice {
+  readonly label: string
+  readonly url: string
+  // What the image shows, for the control's tooltip.
+  readonly title: string
+}
+
+// The tiles of a level that meet a bbox in the dataset. A loader finds tiles in
+// its own frame, so the bbox is taken back through the placement. For a turned
+// image that gives a frame bbox around the view, with tiles in its corners that
+// the view does not reach; those are dropped, so a turned image reads the tiles
+// it shows and none are missing at its edges.
+export function tilesForDataBbox(
+  loader: Pick<ImagePyramidLoader, 'placement' | 'tilesForBbox' | 'tileBounds'>,
+  level: number,
+  bbox: BBox,
+): readonly TileIndex[] {
+  const { placement } = loader
+
+  if (placement === undefined) {
+    return loader.tilesForBbox(level, bbox)
+  }
+
+  const tiles = loader.tilesForBbox(level, unplaceFrameBbox(placement, bbox))
+
+  return isAxisAlignedPlacement(placement)
+    ? tiles
+    : tiles.filter((tile) =>
+        placedBoundsMeetBbox(
+          placement,
+          loader.tileBounds(level, tile.col, tile.row),
+          bbox,
+        ),
+      )
 }
 
 // The image's bounds in the dataset: its level 0 frame from the first tile's
-// origin, turned into place when the image is flipped or its axes swapped.
+// origin, placed when the image is flipped, turned, sheared or has its axes
+// swapped. A turned image's bounds hold the corners its placed frame leaves
+// empty.
 export function placedImageExtent(loader: ImagePyramidLoader): BBox {
   const origin = loader.tileBounds(0, 0, 0)
   const frame: BBox = {

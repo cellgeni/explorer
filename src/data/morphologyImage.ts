@@ -1,5 +1,5 @@
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
-import { openTiff, tiffImageSelectionUrl } from '../tiff/loader'
+import { openTiff, tiffFocalPlaneUrl, tiffImageSelectionUrl } from '../tiff/loader'
 import { readTiffVolume } from '../tiff/tiffVolume'
 import { requireOmeCompanionUrl } from '../tiff/omeCompanion'
 import {
@@ -30,6 +30,7 @@ import {
   type ImagePyramidTiffPlaneRef,
   type ImagePyramidVolume,
   type ImagePyramidVolumeLevel,
+  type ImagePyramidZStack,
   type OpenImagePyramidOptions,
 } from './imagePyramid'
 import { isAbortError } from '../utils/abort'
@@ -78,6 +79,9 @@ export interface MorphologyImageZStack {
   readonly sizeZ: number
   readonly zPlane: number
   readonly micrometersPerPlane?: number
+  // Each plane's Z offset in µm, where the planes are not evenly spaced
+  // (NDPI focal planes, from the slide's centre plane).
+  readonly planeOffsetsMicrometers?: readonly number[]
 }
 
 export interface MorphologyImageTimeSeries {
@@ -372,6 +376,18 @@ export function defaultMorphologyZPlane(sizeZ: number): number {
   return Math.max(0, Math.floor((sizeZ - 1) / 2))
 }
 
+// The plane an image's z-stack opens at when none is asked for: the one the
+// file names (OME-Zarr `defaultZ`), else the middle one. A link leaves a
+// layer's plane out when it is this one.
+export function defaultMorphologyImageZPlane(
+  zStack: Pick<ImagePyramidZStack, 'sizeZ' | 'defaultZPlane'>,
+): number {
+  return clampMorphologyZPlane(
+    zStack.defaultZPlane ?? defaultMorphologyZPlane(zStack.sizeZ),
+    zStack.sizeZ,
+  )
+}
+
 export function clampMorphologyZPlane(zPlane: number, sizeZ: number): number {
   if (!Number.isFinite(zPlane)) {
     return defaultMorphologyZPlane(sizeZ)
@@ -567,9 +583,7 @@ async function createMorphologyImage(
       zStack === undefined
         ? undefined
         : clampMorphologyZPlane(
-            requestedZPlane ??
-              zStack.defaultZPlane ??
-              defaultMorphologyZPlane(zStack.sizeZ),
+            requestedZPlane ?? defaultMorphologyImageZPlane(zStack),
             zStack.sizeZ,
           )
     const timePoint =
@@ -620,6 +634,9 @@ async function createMorphologyImage(
               ...(zStack.micrometersPerPlane === undefined
                 ? {}
                 : { micrometersPerPlane: zStack.micrometersPerPlane }),
+              ...(zStack.planeOffsetsMicrometers === undefined
+                ? {}
+                : { planeOffsetsMicrometers: zStack.planeOffsetsMicrometers }),
             },
           }),
       ...(timeSeries === undefined || timePoint === undefined
@@ -849,6 +866,16 @@ function morphologyChannelImageUrl(
     return plane.zIndex === defaultZPlane
       ? channelUrl
       : omeZarrPlaneSelectionUrl(channelUrl, plane.zIndex)
+  }
+
+  if (plane !== undefined && 'focalPlane' in plane) {
+    const channelUrl = channel.sourceUrl ?? imageUrl
+
+    // The image's own URL reads the default plane, so that plane keeps the
+    // loader it opened with.
+    return plane.focalPlane === defaultZPlane
+      ? channelUrl
+      : tiffFocalPlaneUrl(channelUrl, plane.focalPlane)
   }
 
   if (channel.sourceUrl !== undefined) {

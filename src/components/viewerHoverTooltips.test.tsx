@@ -142,6 +142,38 @@ describe('cell boundary hover', () => {
     )
     expect(screen.getByText('Segmented')).toBeInTheDocument()
   })
+
+  it('counts the corners and the area of every ring of an outline', () => {
+    const square = (x: number, size: number) => [
+      [x, 0],
+      [x + size, 0],
+      [x + size, size],
+      [x, size],
+      [x, 0],
+    ]
+    const boundary = {
+      id: 'tissue',
+      polygon: square(0, 10),
+      // 10 × 10 with a 4 × 4 hole, and a 2 × 2 part beside it.
+      parts: [[square(0, 10), square(3, 4)], [square(20, 2)]],
+      fillColor: [0, 0, 0, 0],
+      lineColor: [0, 0, 0, 0],
+    } as unknown as ViewerCellBoundaryHoverDetail['boundary']
+    render(
+      <CellBoundaryHoverTooltip
+        detail={{
+          boundary,
+          screen: { x: 10, y: 10 } as ViewerCellBoundaryHoverDetail['screen'],
+        }}
+      />,
+    )
+
+    const rows = [...document.querySelectorAll('.transcript-hover-tooltip dl > div')].map(
+      (row) => row.textContent,
+    )
+    expect(rows).toContain('Vertices12')
+    expect(rows).toContain('Area88 µm²')
+  })
 })
 
 // A SpatialData dataset whose units are unknown shows "units" on the scale

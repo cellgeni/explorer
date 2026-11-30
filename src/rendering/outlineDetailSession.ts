@@ -155,10 +155,29 @@ export function createOutlineDetailSession(
           // not serialised (82 ms for 250,000 demo outlines when cloned).
           const positions = rings.positions.slice()
           const startIndices = rings.startIndices.slice()
-          target.postMessage({ type: 'rings', key, positions, startIndices }, [
-            positions.buffer,
-            startIndices.buffer,
-          ])
+          const groups =
+            rings.groups === undefined
+              ? undefined
+              : {
+                  ringStarts: rings.groups.ringStarts.slice(),
+                  holes: rings.groups.holes.slice(),
+                }
+          target.postMessage(
+            {
+              type: 'rings',
+              key,
+              positions,
+              startIndices,
+              ...(groups === undefined ? {} : { groups }),
+            },
+            [
+              positions.buffer,
+              startIndices.buffer,
+              ...(groups === undefined
+                ? []
+                : [groups.ringStarts.buffer, groups.holes.buffer]),
+            ],
+          )
           sent.add(key)
         }
 

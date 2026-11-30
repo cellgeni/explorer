@@ -31,6 +31,13 @@ const view = (target: [number, number], zoom: number): OverviewViewState => ({
 const loader = {
   bestLevel: (deckScale: number) =>
     Math.max(0, Math.min(6, Math.floor(Math.log2(1.5 / deckScale)))),
+  // Tiles are 100 µm squares.
+  tileBounds: (_level: number, col: number, row: number): BBox => ({
+    minX: micrometers(col * 100),
+    maxX: micrometers((col + 1) * 100),
+    minY: micrometers(row * 100),
+    maxY: micrometers((row + 1) * 100),
+  }),
 }
 
 describe('screenshot plan (plan 27, task B)', () => {
@@ -154,6 +161,7 @@ describe('screenshot plan (plan 27, task B)', () => {
   it('finds tiles in the loader’s frame for a flipped image', () => {
     const asked: BBox[] = []
     const flipped = {
+      ...loader,
       // y flipped about 0: the loader's frame runs the other way.
       placement: { a: 1, b: 0, c: micrometers(0), d: 0, e: -1, f: micrometers(0) },
       tilesForBbox: (_level: number, bbox: BBox): readonly TileIndex[] => {

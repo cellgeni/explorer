@@ -7,6 +7,8 @@ import { CollectionPreviewStore, type OpenTrackValues } from './collectionPrevie
 interface PreviewStoreRequestOptions {
   readonly loaders: CollectionPreviewLoaders
   readonly genes: readonly string[]
+  // The AnnData matrix the genes are read from, by path; /X without one.
+  readonly matrix?: string | undefined
   readonly scoreMode: GeneExpressionScoreMode
   // The annotation set the cells are coloured by, in place of the genes.
   readonly annotationGroupId: string | null
@@ -31,6 +33,7 @@ export function useCollectionPreviewStore({
   collection,
   loaders,
   genes,
+  matrix,
   scoreMode,
   annotationGroupId,
   metadataTrackId,
@@ -50,6 +53,7 @@ export function useCollectionPreviewStore({
 
   usePreviewStoreRequest(store, {
     genes,
+    matrix,
     scoreMode,
     annotationGroupId,
     metadataTrackId,
@@ -66,6 +70,7 @@ export function useOpenDatasetPreviewStore({
   url,
   loaders,
   genes,
+  matrix,
   scoreMode,
   annotationGroupId,
   metadataTrackId,
@@ -85,6 +90,7 @@ export function useOpenDatasetPreviewStore({
   }, [store, url])
   usePreviewStoreRequest(store, {
     genes,
+    matrix,
     scoreMode,
     annotationGroupId,
     metadataTrackId,
@@ -98,6 +104,7 @@ function usePreviewStoreRequest(
   store: CollectionPreviewStore | null,
   {
     genes,
+    matrix,
     scoreMode,
     annotationGroupId,
     metadataTrackId,
@@ -117,11 +124,12 @@ function usePreviewStoreRequest(
   useEffect(() => {
     store?.setRequest({
       genes: genesKey === '' ? [] : genesKey.split('\u0000'),
+      matrix,
       scoreMode,
       annotationGroupId,
       metadataTrackId,
     })
-  }, [annotationGroupId, genesKey, metadataTrackId, scoreMode, store])
+  }, [annotationGroupId, genesKey, matrix, metadataTrackId, scoreMode, store])
 
   useEffect(() => {
     store?.setOpenTrack(openTrack)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CellTranscriptZDistribution } from '../../data/cellTranscripts'
-import { micrometers } from '../../data/coords'
+import { micrometers, type DataPoint } from '../../data/coords'
 import type { RoiGeneStats } from '../../data/roiGeneStats'
 import type { SpatialElement } from '../../datasets/spatialDataset'
 import type { CellBoundaryDatum, OverviewCellDatum } from '../../rendering/deckLayers'
@@ -46,6 +46,18 @@ const boundary: SpatialElement = {
       ],
     ],
   },
+}
+
+// The cell without its recorded area, so the outline's gives it.
+function withoutArea(): OverviewCellDatum {
+  return {
+    id: cell.id,
+    position: cell.position,
+    radiusPixels: cell.radiusPixels,
+    radiusMicrometers: 6,
+    fillColor: cell.fillColor,
+    transcriptCount: 12,
+  }
 }
 
 describe('cellDetailModel', () => {
@@ -271,6 +283,73 @@ describe('cellDetailModel', () => {
       boundaryEquivalentDiameterMicrometers: expect.any(Number),
       circularity: expect.closeTo(Math.PI / 4),
     })
+  })
+
+  it('takes holes out of the shape metrics and adds every part to them', () => {
+    const square = (x: number, y: number, size: number): DataPoint[] => [
+      { x: micrometers(x), y: micrometers(y) },
+      { x: micrometers(x + size), y: micrometers(y) },
+      { x: micrometers(x + size), y: micrometers(y + size) },
+      { x: micrometers(x), y: micrometers(y + size) },
+    ]
+    const outer = square(0, 0, 10)
+    // Wound the way the outer ring is, and the other way: both are holes.
+    for (const hole of [square(3, 3, 4), square(3, 3, 4).reverse()]) {
+      const holed: SpatialElement = {
+        id: 'holed',
+        geometry: { kind: 'polygon', rings: [outer, hole], parts: [[outer, hole]] },
+      }
+      const shape = summarizeCellShape(withoutArea(), holed)
+
+      expect(shape).toMatchObject({
+        areaMicrometersSquared: 100 - 16,
+        boundaryAreaMicrometersSquared: 100 - 16,
+        // The hole's edge is a boundary of the region too.
+        perimeterMicrometers: 40 + 16,
+        boundaryPointCount: 8,
+        eccentricity: 0,
+      })
+      // A square with a centred square hole has variance (a² + b²) / 12.
+      expect(shape.majorAxisMicrometers).toBeCloseTo(4 * Math.sqrt((100 + 16) / 12), 6)
+      expect(shape.minorAxisMicrometers).toBeCloseTo(4 * Math.sqrt((100 + 16) / 12), 6)
+    }
+
+    // Two squares 20 apart: the axes follow the pair, not one square.
+    const pair: SpatialElement = {
+      id: 'pair',
+      geometry: {
+        kind: 'polygon',
+        rings: [outer],
+        parts: [[outer], [square(20, 0, 10)]],
+      },
+    }
+    const shape = summarizeCellShape(withoutArea(), pair)
+
+    expect(shape.boundaryAreaMicrometersSquared).toBe(200)
+    expect(shape.perimeterMicrometers).toBe(80)
+    expect(shape.majorAxisMicrometers).toBeCloseTo(4 * Math.sqrt(100 / 12 + 100), 6)
+    expect(shape.minorAxisMicrometers).toBeCloseTo(4 * Math.sqrt(100 / 12), 6)
+  })
+
+  it('summarizes a nucleus with a hole or a second part', () => {
+    const ring = (x: number, size: number): [number, number, number][] => [
+      [x, 0, 0],
+      [x + size, 0, 0],
+      [x + size, -size, 0],
+      [x, -size, 0],
+    ]
+    const nucleus: CellBoundaryDatum = {
+      id: 'cell-1',
+      cellId: 'cell-1',
+      polygon: ring(0, 10),
+      parts: [[ring(0, 10), ring(3, 4)], [ring(20, 2)]],
+      fillColor: [0, 0, 0, 0],
+      lineColor: [0, 0, 0, 0],
+    }
+
+    expect(summarizeNucleusShapes([nucleus])[0]?.areaMicrometersSquared).toBe(
+      100 - 16 + 4,
+    )
   })
 
   it('summarizes each nucleus outline, in deck coordinates', () => {

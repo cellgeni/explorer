@@ -58,6 +58,9 @@ export interface ViewerLegendInput {
     // Cells whose stored value is NaN or infinite, drawn as no expression
     // and left out of the scale and z-scores.
     readonly nonFiniteCount?: number
+    // The AnnData matrix the values are read from, by path, when the table
+    // offers a choice of them.
+    readonly matrix?: string
   }
   // The loaded annotations with their colours, or null when none are loaded.
   readonly annotations: {
@@ -165,6 +168,7 @@ function cellColorLegendSection(input: ViewerLegendInput): ViewerLegendSection |
             : `, relative to ${plural} in view`
       const nonFinite = nonFiniteValuesSkipped(input.genes.nonFiniteCount)
       const skipped = nonFinite === null ? '' : `; ${nonFinite}`
+      const source = input.genes.matrix === undefined ? '' : ` from ${input.genes.matrix}`
 
       return {
         kind: 'continuous',
@@ -176,8 +180,8 @@ function cellColorLegendSection(input: ViewerLegendInput): ViewerLegendSection |
             : status === 'unavailable'
               ? 'Expression unavailable'
               : names.length === 1
-                ? `Expression per ${singular}${skipped}`
-                : `${SCORE_MODE_LABELS[scoreMode]} of ${names.length.toLocaleString()} genes per ${singular}${comparedWith}${skipped}`,
+                ? `Expression per ${singular}${source}${skipped}`
+                : `${SCORE_MODE_LABELS[scoreMode]} of ${names.length.toLocaleString()} genes per ${singular}${source}${comparedWith}${skipped}`,
         gradient: geneExpressionScaleGradient(colorScale),
         min: formatGeneScaleValue(scaleMin),
         max: formatGeneScaleValue(scaleMax),

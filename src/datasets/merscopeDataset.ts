@@ -8,7 +8,7 @@
 // `.vzg` zip, one stain and z plane at a time: each is a deflated pyramid of
 // up to a few hundred MB, read whole. Transcripts are not read.
 
-import { micrometers, type BBox, type DataPoint } from '../data/coords'
+import { micrometers, type BBox } from '../data/coords'
 import type {
   AnalysisEmbedding,
   AnalysisEmbeddingKind,
@@ -61,11 +61,8 @@ import type {
   SpatialElementId,
   DatasetCell,
 } from './spatialDataset'
-import {
-  shapeRing,
-  type SpatialDataShapes,
-  type SpatialDataShapesReader,
-} from './spatialDataShapes'
+import type { SpatialDataShapes, SpatialDataShapesReader } from './spatialDataShapes'
+import { shapePolygonGeometry } from './shapeElementGeometry'
 import { readSpatialDataShapesInWorker } from './spatialDataShapesWorker'
 import { IDENTITY_AFFINE } from './spatialDataTransforms'
 import type {
@@ -730,19 +727,10 @@ function withTranscriptCount<T extends { readonly transcriptCount?: number }>(
 
 function boundaryElement(index: BoundaryIndex, kept: number): SpatialElement {
   const shapeIndex = index.shapeIndexes[kept] ?? 0
-  const ring = shapeRing(index.shapes, shapeIndex)
-  const points: DataPoint[] = []
-
-  for (let offset = 0; offset < ring.length; offset += 2) {
-    points.push({
-      x: micrometers(ring[offset] ?? 0),
-      y: micrometers(ring[offset + 1] ?? 0),
-    })
-  }
 
   return {
     id: index.shapes.ids[shapeIndex] ?? String(shapeIndex),
-    geometry: { kind: 'polygon', rings: [points] },
+    geometry: shapePolygonGeometry(index.shapes, shapeIndex),
   }
 }
 

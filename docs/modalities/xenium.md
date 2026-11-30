@@ -58,6 +58,12 @@ from waiting behind another (see
 when opened ([Run Metrics](../ui-reference.md#run-metrics)). Not read:
 `analysis/clustering/*` CSVs, `cells.zarr.zip`, and `aux_outputs/`.
 
+A run zipped whole does not open as a dataset (see
+[Atera zipped runs](./atera.md#zipped-runs)), but `Browse Store` on the zip
+lists its files, and `Browse File` opens its `cell_feature_matrix.h5` in place
+by range when the zip stores it uncompressed
+([Browsing An HDF5 File](../user-guide.md#browsing-an-hdf5-file)).
+
 XOA does not write `.zchunkstore` sidecars, and none is needed. One can save a
 few requests when opening the focus images; see
 [TIFF tile-offset sidecars](../zchunkstore.md).

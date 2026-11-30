@@ -270,8 +270,13 @@ describe('parseDatasetCollection', () => {
       }),
     ).toBe('collection.json: "datasets[0].coordinates" needs "datasets[0].image".')
     expect(
-      parseError({ version: 1, datasets: [{ dataset: 'a', labels: 'a-label.zarr' }] }),
-    ).toBe('collection.json: "datasets[0].labels" needs "datasets[0].image".')
+      parseError({
+        version: 1,
+        datasets: [
+          { dataset: 'a', labels: 'a.parquet', labelsCoordinates: 'image-pixels' },
+        ],
+      }),
+    ).toBe('collection.json: "datasets[0].labelsCoordinates" needs "datasets[0].image".')
     expect(
       parseError({
         version: 1,
@@ -291,6 +296,44 @@ describe('parseDatasetCollection', () => {
         ],
       }).datasets[0]?.image?.labelColumn,
     ).toBe('cell_labels')
+  })
+
+  it('takes labels without an image, in micrometres', () => {
+    const collection = parse({
+      version: 1,
+      datasets: [
+        { dataset: 'a.zarr', labels: 'outs/cell_boundaries.parquet' },
+        {
+          dataset: 'b.zarr',
+          coordinates: 'micrometers',
+          labels: 'b-labels.zarr',
+          labelsCoordinates: 'micrometers',
+          labelColumn: 'cell_labels',
+        },
+        { dataset: 'c.zarr', coordinates: 'micrometers' },
+      ],
+    })
+
+    // No image: only the labels, with the cells in micrometres.
+    expect(collection.datasets[0]?.image).toEqual({
+      coordinates: 'micrometers',
+      labels: {
+        path: 'outs/cell_boundaries.parquet',
+        url: 'https://example.test/studies/injury/outs/cell_boundaries.parquet',
+      },
+    })
+    expect(collection.datasets[1]?.image).toEqual({
+      coordinates: 'micrometers',
+      labels: {
+        path: 'b-labels.zarr',
+        url: 'https://example.test/studies/injury/b-labels.zarr',
+      },
+      labelsCoordinates: 'micrometers',
+      labelColumn: 'cell_labels',
+    })
+    expect(collection.datasets[0]?.image).not.toHaveProperty('url')
+    // Naming the default coordinates alone attaches nothing.
+    expect(collection.datasets[2]?.image).toBeUndefined()
   })
 
   it('takes polygon labels with their format and units', () => {

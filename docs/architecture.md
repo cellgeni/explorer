@@ -108,22 +108,35 @@ useViewerLayerData → ViewerCore (deck.gl) + MorphologyCanvas (2D canvas)
 `detectSpatialDataset` tries platforms in this order and returns the first
 match:
 
-| Order | Test                                                                                                                                    | Platform                                                           |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 0     | URL path ends in `.json` (not `zarr.json`): read it as a [dataset manifest](./dataset-manifest.md); errors stop here                    | The manifest's `platform`                                          |
-| 1     | URL ends in `.h5ad`, and `HEAD` succeeds                                                                                                | `h5ad`                                                             |
-| 1b    | URL path ends in `.icechunk`: open the repository and read its root group; errors stop here                                             | `h5ad` (AnnData), `spatialdata`, or `image`                        |
-| 1c    | URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a zipped Atera run (`experiment.spatial`); anything else is an error | `spatialdata`, `image`, or `atera`                                 |
-| 2     | URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or names a group inside a `.zarr` store; root metadata `HEAD` succeeds | `spatialdata` or `h5ad` (AnnData) by root attributes, else `image` |
-| 3     | URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`, `.ndpi`, and `HEAD` succeeds                                           | `image`                                                            |
-| 4a    | `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)                                                                  | The manifest's `platform`                                          |
-| 4b    | `HEAD <url>/experiment.xenium` succeeds                                                                                                 | `xenium`                                                           |
-| 4c    | `HEAD <url>/experiment.spatial` succeeds                                                                                                | `atera`                                                            |
-| 5     | `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds                                                                                      | `spatialdata`, `h5ad`, or `image`, as in 2                         |
-| 6     | `spatial/tissue_positions.csv` (or `…_list.csv`), `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`                     | `visium`                                                           |
-| 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                         | `merscope`                                                         |
-| 7     | At least one complete `binned_outputs/square_*um` tier                                                                                  | `visium-hd`                                                        |
-| —     | Nothing matched                                                                                                                         | `unknown` → "Unsupported spatial dataset layout."                  |
+| Order | Test                                                                                                                                     | Platform                                                           |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 0     | URL path ends in `.json` (not `zarr.json`): read it as a [dataset manifest](./dataset-manifest.md); errors stop here                     | The manifest's `platform`                                          |
+| 1     | URL ends in `.h5ad`, and `HEAD` succeeds                                                                                                 | `h5ad`                                                             |
+| 1b    | URL path ends in `.icechunk`: open the repository and read its root group; errors stop here                                              | `h5ad` (AnnData), `spatialdata`, or `image`                        |
+| 1c    | URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a zipped Atera run (`experiment.spatial`); anything else is an error  | `spatialdata`, `h5ad` (AnnData), `image`, or `atera`               |
+| 2     | URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or names a group inside a `.zarr` store; root metadata `HEAD` succeeds  | `spatialdata` or `h5ad` (AnnData) by root attributes, else `image` |
+| 3     | URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`, `.ndpi`, and `HEAD` succeeds                                            | `image`                                                            |
+| 4a    | `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)                                                                   | The manifest's `platform`                                          |
+| 4b    | `HEAD <url>/experiment.xenium` succeeds                                                                                                  | `xenium`                                                           |
+| 4c    | `HEAD <url>/experiment.spatial` succeeds                                                                                                 | `atera`                                                            |
+| 5     | `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds                                                                                       | `spatialdata`, `h5ad`, or `image`, as in 2                         |
+| 6     | `spatial/tissue_positions.csv` (or `…_list.csv`), `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`                      | `visium`                                                           |
+| 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                          | `merscope`                                                         |
+| 7     | At least one complete `binned_outputs/square_*um` tier                                                                                   | `visium-hd`                                                        |
+| 8     | `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before 0.8, which wrote no root metadata), unless a listing lacks `obs/` | `h5ad` (AnnData)                                                   |
+| 9     | Nothing above matched, no trailing slash, no folder listing: the file's first bytes are a TIFF header (see below)                        | `image` (`ndpi` kind if the first IFD has the NDPI format tag)     |
+| —     | Nothing matched                                                                                                                          | `unknown` → "Unsupported spatial dataset layout."                  |
+
+Step 9 is last, so no dataset above it makes the request. It reads the file
+by `Range`: 12 bytes for the TIFF header, then 2 KiB at the first IFD's
+offset, which NanoZoomer writes after the first level's JPEG, so far into the
+file (`sniffTiffKind`, `src/tiff/tiffSniff.ts`). A BigTIFF is taken as a TIFF
+from its header alone. A host that answers 200 instead of 206 is not read on,
+and an address that is not a TIFF is reported as before, with no probe added.
+An NDPI over 4 GB keeps the upper half of the offset in the next 4 header
+bytes, which is tried when the 4-byte offset does not lead to an IFD. The
+loader then opens the file by its format tag, as it opens an NDPI saved under
+a `.tif` name.
 
 Every probe is sent once and gives up after 15 s without bytes, its body
 included (`fetchWithRetry`, see
@@ -376,6 +389,20 @@ lets tests replace them.
   highest rows first, and stay under one limit of requests in flight
   (`TileRequestSlots`). Every `TileCache` decodes in one shared pool of up
   to four workers (`sharedTileDecodePool`), as strip bands do in theirs.
+  Tiles are in the loader's own frame, and a loader's `placement`
+  (`ImageFramePlacement`, `src/data/coords.ts`) is the 2D affine from that
+  frame to the dataset: a signed permutation for the flips and axis swaps
+  of a SpatialData image, a rotation or shear beyond them. Tiles to read are
+  those whose placed bounds meet the view (`tilesForDataBbox`, which takes
+  the view back through the inverse and drops the tiles in the corners of
+  the resulting frame bbox). An axis-aligned placement draws each tile on a
+  snapped rectangle, as an unplaced one; a rotated or sheared one draws the
+  tile's frame rectangle under one canvas transform from its corner
+  (`drawTurnedTile`), unsnapped, which is added per channel so abutting
+  edges sum to one tile. The minimap, compare panels, Cell Query pictures,
+  screenshots, `placedImageExtent` (fit and minimap extent), the pixel
+  frame of QuPath annotations and Cell Query's image columns all use the
+  same placement.
 - `VolumeViewer` (`src/components/VolumeViewer.tsx`) draws an OME-Zarr
   z-stack in 3D over the 2D view, with a deck.gl `OrbitView` and the
   ray-marching `VolumeLayer` (`src/rendering/volumeLayer.ts`).
@@ -733,7 +760,17 @@ the main thread.
 for the file's structure (`walkH5Structure`, `h5StructureCore.ts`), which the
 worker answers with `progress` messages before its reply, then for each
 dataset's first values. That worker ends when the drawer reads another file
-or retries.
+or retries. The file may also be an entry of a zip or a picked local file
+(`H5FileRef`, `h5Structure.ts`). A stored zip entry is opened with a `window`
+on the URL source: the worker's first read starts at the entry's data offset,
+which `readZipEntryDataStart` reads from its local header, and every later
+read is shifted by it, so the entry is read in place and never the archive. A
+deflated entry is inflated whole by `readZipEntryInWorker`, up to 300 MiB
+(`H5_ZIPPED_ENTRY_MAX_BYTES`), and opened as bytes; over that it is refused
+from the zip's directory before any of it is requested. A picked `File` is a
+`file` source: the worker reads it in parts with `FileReaderSync` (a handler
+without that option reads it whole, up to the 300 MiB whole-file limit), so
+the file is neither held whole nor uploaded.
 
 A cells overview worker fetches `cells.parquet` and decodes the overview
 columns from hyparquet's column chunks, without an object per row. The columns
@@ -744,8 +781,9 @@ With an option a worker cannot take (a custom fetcher, an in-memory file, a
 test reader) or no `Worker`, the same reader runs on the main thread.
 
 A SpatialData shapes worker decodes one `shapes.parquet` (WKB points and
-polygons) into columns: instance ids, kinds, centroids, radii, ring areas and
-bounds, and every outer ring in one `Float32Array`, all transferred. It
+polygons) into columns: instance ids, kinds, centroids, radii, areas and
+bounds, and every ring (holes and all parts) in one `Float32Array`, all
+transferred. It
 fetches a plain URL itself; a file inside a zipped store, or one behind a
 custom fetcher, is read on the main thread and handed over slice by slice, so
 the zip store and its byte-range cache stay on the main thread. The worker
@@ -812,13 +850,17 @@ A read copies that column and places the gene's stored values. It holds a
 read to the Plots budget (`plotReadDecision`): over 32 MiB it throws
 `GeneReadTooLarge` unless the call allows large reads, and over 256 MiB
 `GeneReadRefused`. `estimateGeneValuesRead` and `geneValues` take an optional
-`layer`, which Plots never passes. An H5AD (and a SpatialData table) reads
-`layers/<name>`, or `raw/X` for `raw` with `raw/var`'s genes; each is opened
-when first asked for and kept, and a section shares its file's. A file in an
-H5 file worker walks the layers then, with the worker's `tree` request, as
-its load walks only the groups the viewer reads; a file read by range slices
-them per request rather than reading them whole. `geneValuesLayers()` lists
-them. Xenium, Atera and MERSCOPE have one matrix, and say so for any layer.
+`layer`, which the console passes, or `matrix`, a path (`/raw/X`,
+`/layers/counts`) which Plots passes for the matrix chosen under Gene
+selection. An H5AD (and a SpatialData table) reads `layers/<name>`, or `raw/X`
+for `raw` with `raw/var`'s genes; each is opened when first asked for and kept,
+and a section shares its file's. A file in an H5 file worker walks the layers
+then, with the worker's `tree` request, as its load walks only the groups the
+viewer reads, and a walked AnnData Zarr store walks them with `walkMore`
+(`annDataZarrStore.ts`); a file read by range slices them per request rather
+than reading them whole. `geneValuesLayers()` lists them by the console's
+names, and `expressionMatrices()` by path. Xenium, Atera and MERSCOPE have one
+matrix, and say so for any layer.
 
 The Cell Query panel keeps the columns its conditions and table use in its
 own worker (`src/features/query/cellQuery.ts`), started once per dataset and
@@ -889,10 +931,13 @@ Image columns (plan 26) are measured by `CellImageMeasurements`
 A measurement is one channel at one level, z plane, disc radius and
 threshold; a channel's mean and `% above` come from the same pass.
 `planCellImageMeasurement` maps each overview cell into the loader's frame
-(the inverse of its placement) and the level's pixels, as a disc round in
-micrometres: its radius is in pixel widths, and the plan's `yScale` (a
-pixel's height over its width) makes it an ellipse in pixels where pixels
-are not square, as OME-Zarr scales allow. It buckets the cells by the tiles
+(the inverse of its placement, which for a rotation is its transpose and for
+a shear is not) and the level's pixels, as a disc round in micrometres: its
+radius is in pixel widths, and the plan's `yScale` (a pixel's height over its
+width) makes it an ellipse in pixels where pixels are not square, as
+OME-Zarr scales allow. A shear would make the disc an ellipse in the frame
+too, which the plan cannot hold, so a sheared image is measured over the disc
+of the same area. It buckets the cells by the tiles
 their discs touch in two passes over the cells (counts, then rows). `cellImageReadBytes` sizes the read from the TIFF
 tile index (`tileReadBytes`), or as an OME-Zarr level's chunks decoded, an
 upper bound; the store asks above 1 GiB and refuses above 8 GiB.

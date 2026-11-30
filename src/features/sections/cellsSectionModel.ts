@@ -20,6 +20,7 @@ import type {
 } from '../genes/geneControlsModel'
 import type { GeneScaleRange } from '../genes/geneScaleRange'
 import { useGeneControlsWorkflow } from '../genes/useGeneControlsWorkflow'
+import type { LabelRasterControlModel } from './labelRasterModel'
 
 // Cells, spots or bins: how they are drawn, which genes are selected, and
 // what colours them (plan 15.2-A): the Cells section.
@@ -37,6 +38,9 @@ export interface CellAppearanceModel {
   readonly onShowCellBoundariesChange: (enabled: boolean) => void
   readonly showNucleusBoundaries: boolean
   readonly onShowNucleusBoundariesChange: (enabled: boolean) => void
+  // Outlines or a raster, for cells outlined from a labels element; absent
+  // for other cells.
+  readonly labelRaster?: LabelRasterControlModel | null
   // Opacities are 0–1; the controls show percent.
   readonly fillOpacity: number
   readonly onFillOpacityPercentChange: (percent: number) => void
@@ -72,6 +76,9 @@ export interface GeneSelectionModel {
   // Picks the var column the search matches besides the names (null for
   // none), from the panel's `search`.
   readonly onSearchColumnChange: (column: string | null) => void
+  // Picks the expression matrix the gene numbers are read from, by path,
+  // from the panel's `matrices`.
+  readonly onMatrixChange: (matrix: string) => void
   // Replaces the selection and colours cells by it.
   readonly onApply: (
     genes: readonly string[],
@@ -148,6 +155,7 @@ export interface CellsSectionModelInput {
   readonly hasAnnotationColors: boolean
   readonly cellFieldsWithValues?: ReadonlySet<'transcriptCount' | 'cellArea'>
   readonly nucleusBoundaryControlsVisible: boolean
+  readonly labelRaster?: LabelRasterControlModel | null
   readonly observationColorMode: ObservationColorMode
   readonly rememberGeneExpressionScaleMax: (
     key: string,
@@ -169,6 +177,7 @@ export interface CellsSectionModelInput {
   readonly setGeneExpressionScaleRange: Dispatch<SetStateAction<GeneScaleRange>>
   readonly setGeneExpressionScoreMode: Dispatch<SetStateAction<GeneExpressionScoreMode>>
   readonly setGeneSearchColumn: (column: string | null) => void
+  readonly setExpressionMatrix: (matrix: string) => void
   readonly setManualTranscriptExactRequestKey: Dispatch<SetStateAction<string | null>>
   readonly setObservationColorMode: Dispatch<SetStateAction<ObservationColorMode>>
   readonly setSavedGeneSets: Dispatch<SetStateAction<readonly SavedGeneSet[]>>
@@ -211,6 +220,7 @@ export function useCellsSectionModel({
   hasAnnotationColors,
   cellFieldsWithValues,
   nucleusBoundaryControlsVisible,
+  labelRaster,
   observationColorMode,
   rememberGeneExpressionScaleMax,
   resetGeneExpressionSelectionState,
@@ -226,6 +236,7 @@ export function useCellsSectionModel({
   setGeneExpressionScaleRange,
   setGeneExpressionScoreMode,
   setGeneSearchColumn,
+  setExpressionMatrix,
   setManualTranscriptExactRequestKey,
   setObservationColorMode,
   setSavedGeneSets,
@@ -291,6 +302,7 @@ export function useCellsSectionModel({
           { coalesceKey: 'nucleus-boundaries-visible' },
         )
       },
+      ...(labelRaster === undefined ? {} : { labelRaster }),
       fillOpacity: cellFillOpacity,
       onFillOpacityPercentChange: (nextPercent) => {
         setCellFillOpacity(percentToOpacity(nextPercent))
@@ -330,6 +342,7 @@ export function useCellsSectionModel({
       scoreMode: geneExpressionScoreMode,
       onToggle: toggleGene,
       onSearchColumnChange: setGeneSearchColumn,
+      onMatrixChange: setExpressionMatrix,
       onApply: applyGenes,
       savedSets: savedGeneSets,
       onSavedSetsChange: setSavedGeneSets,

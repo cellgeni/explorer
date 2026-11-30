@@ -40,6 +40,8 @@ import {
 } from '../test/annDataZarrFixtures'
 import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechunkFixtures'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
+import { ndpiFixtureFile } from '../test/ndpiFixtures'
+import { buildTiff, rangeResponse } from '../test/tiffFixtures'
 import { clearZipFolders, withZipFolders } from '../data/zipFolder'
 
 afterEach(() => {
@@ -1072,6 +1074,61 @@ describe('spatial dataset detection', () => {
     }
   })
 
+  it('gives an AnnData dataset the labels alone that its entry or manifest names', async () => {
+    const url = 'https://example.test/sections/labels-only.h5ad'
+    const manifestUrl = 'https://example.test/sections/labels-only.json'
+    const manifest = {
+      version: 1,
+      platform: 'h5ad',
+      files: { h5ad: 'labels-only.h5ad', labels: 'a-cells.parquet' },
+      options: { labelColumn: 'cell_id' },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        new URL(String(input)).pathname.endsWith('.json')
+          ? Response.json(manifest)
+          : new Response(null, { headers: { 'content-length': '1000' } }),
+      ),
+    )
+
+    try {
+      const plain = await cachedSpatialDataset(url)
+      expect((plain as AnnDataH5adDataset).attachedImage).toBeUndefined()
+
+      registerCollectionDatasets(
+        parseDatasetCollection(
+          {
+            version: 1,
+            datasets: [{ dataset: 'labels-only.h5ad', labels: 'a-cells.parquet' }],
+          },
+          'https://example.test/sections/collection.json',
+        ),
+      )
+      const fromCollection = await cachedSpatialDataset(url)
+      // The labels make it a different dataset from the plain table, with no
+      // image to open.
+      expect(fromCollection).not.toBe(plain)
+      expect((fromCollection as AnnDataH5adDataset).attachedImage).toEqual({
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/sections/a-cells.parquet',
+      })
+
+      // An H5AD manifest names them the same way.
+      clearCollectionDatasets()
+      const fromManifest = (await cachedSpatialDataset(manifestUrl)) as AnnDataH5adDataset
+      expect(fromManifest.attachedImage).toEqual({
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/sections/a-cells.parquet',
+        labelColumn: 'cell_id',
+      })
+    } finally {
+      clearCollectionDatasets()
+      setDatasetManifest(manifestUrl, undefined)
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("gives an AnnData dataset its manifest's image unless a collection names one", async () => {
     const url = 'https://example.test/sections/a.json'
     const manifest = {
@@ -1548,6 +1605,67 @@ describe('dataset manifests', () => {
       )
       await expect(detectSpatialDataset(urls[2] ?? '', { fetcher })).rejects.toThrow(
         'image-as-h5ad.json: "files.h5ad" (https://example.test/m/raw.zarr) is a Zarr store without AnnData at its root.',
+      )
+    } finally {
+      for (const url of urls) {
+        setDatasetManifest(url, undefined)
+      }
+    }
+  })
+
+  it('reads zipped and pre-0.8 AnnData Zarr stores named by an H5AD manifest', async () => {
+    const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+    const manifest = (h5ad: string) =>
+      json({ version: 1, platform: 'h5ad', files: { h5ad } })
+    const fetcher = byteRangeFetcher(
+      new Map([
+        ['https://example.test/m/zipped.json', manifest('a.zarr.zip')],
+        [
+          'https://example.test/m/a.zarr.zip',
+          zipArchive([
+            { name: 'a.zarr/.zattrs', data: json({ 'encoding-type': 'anndata' }) },
+          ]),
+        ],
+        ['https://example.test/m/legacy.json', manifest('sections/legacy')],
+        [
+          'https://example.test/m/sections/legacy/obs/.zattrs',
+          json({ 'encoding-type': 'dataframe', _index: 'index' }),
+        ],
+        ['https://example.test/m/sdata-zip.json', manifest('s.zip')],
+        [
+          'https://example.test/m/s.zip',
+          zipArchive([
+            {
+              name: 's.zarr/.zattrs',
+              data: json({ spatialdata_attrs: { version: '0.1' } }),
+            },
+          ]),
+        ],
+      ]),
+    )
+    const urls = [
+      'https://example.test/m/zipped.json',
+      'https://example.test/m/legacy.json',
+      'https://example.test/m/sdata-zip.json',
+    ]
+
+    try {
+      await expect(
+        detectSpatialDataset(urls[0] ?? '', { fetcher }),
+      ).resolves.toMatchObject({
+        platform: 'h5ad',
+        h5adUrl: 'https://example.test/m/a.zarr.zip',
+        source: 'zarr',
+      })
+      await expect(
+        detectSpatialDataset(urls[1] ?? '', { fetcher }),
+      ).resolves.toMatchObject({
+        platform: 'h5ad',
+        h5adUrl: 'https://example.test/m/sections/legacy',
+        source: 'zarr',
+      })
+      await expect(detectSpatialDataset(urls[2] ?? '', { fetcher })).rejects.toThrow(
+        'sdata-zip.json: "files.h5ad" (https://example.test/m/s.zip) holds SpatialData, not AnnData.',
       )
     } finally {
       for (const url of urls) {
@@ -2667,6 +2785,24 @@ describe('Icechunk repositories', () => {
             { name: 'table.zarr/.zattrs', data: json({ 'encoding-type': 'anndata' }) },
           ]),
         ],
+        [
+          // Written before anndata 0.8: no root attributes.
+          'https://example.test/zips/legacy.zip',
+          zipArchive([
+            { name: 'legacy.zarr/.zgroup', data: json({ zarr_format: 2 }) },
+            {
+              name: 'legacy.zarr/obs/.zattrs',
+              data: json({ 'encoding-type': 'dataframe', _index: 'index' }),
+            },
+          ]),
+        ],
+        [
+          'https://example.test/zips/other.zarr.zip',
+          zipArchive([
+            { name: 'other.zarr/.zgroup', data: json({ zarr_format: 2 }) },
+            { name: 'other.zarr/.zattrs', data: json({ title: 'Not a dataset' }) },
+          ]),
+        ],
       ]),
     )
 
@@ -2715,8 +2851,29 @@ describe('Icechunk repositories', () => {
     ).resolves.toMatchObject({ platform: 'image', imageKind: 'ome-zarr' })
     await expect(
       detectSpatialDataset('https://example.test/zips/table.zarr.zip', { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'h5ad',
+      h5adUrl: 'https://example.test/zips/table.zarr.zip',
+      source: 'zarr',
+      checked: [
+        expect.objectContaining({ path: 'store.zip', ok: true }),
+        expect.objectContaining({ path: 'table.zarr/.zattrs in the zip (AnnData)' }),
+      ],
+    })
+    await expect(
+      detectSpatialDataset('https://example.test/zips/legacy.zip', { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'h5ad',
+      source: 'zarr',
+      checked: [
+        expect.objectContaining({ path: 'store.zip', ok: true }),
+        expect.objectContaining({ path: 'legacy.zarr/obs/.zattrs in the zip (AnnData)' }),
+      ],
+    })
+    await expect(
+      detectSpatialDataset('https://example.test/zips/other.zarr.zip', { fetcher }),
     ).rejects.toThrow(
-      'holds a Zarr store (table.zarr/.zattrs) that is neither SpatialData nor an OME-Zarr image',
+      'holds a Zarr store (other.zarr/.zattrs) that is neither SpatialData, AnnData nor an OME-Zarr image',
     )
     await expect(
       detectSpatialDataset('https://example.test/zips/missing.zarr.zip', { fetcher }),
@@ -3008,19 +3165,68 @@ describe('AnnData Zarr stores', () => {
     ])
   })
 
-  it('does not look for a pre-0.8 AnnData store in folders not named .zarr', async () => {
+  it('finds a pre-0.8 AnnData store in a folder not named .zarr, after every other platform', async () => {
     const requests: string[] = []
     const fetcher = annDataZarrFixtureFetcher({
       aliases: { '/datasets/heart': '/tiny.zarr' },
       hidden: ['/tiny.zarr/.zmetadata', '/tiny.zarr/.zattrs'],
       requests,
     })
+    const url = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/datasets/heart`
 
-    await detectSpatialDataset(`${ANNDATA_ZARR_FIXTURE_ORIGIN}/datasets/heart/`, {
-      fetcher,
+    await expect(detectSpatialDataset(`${url}/`, { fetcher })).resolves.toMatchObject({
+      platform: 'h5ad',
+      h5adUrl: url,
+      source: 'zarr',
+      checked: expect.arrayContaining([
+        {
+          path: 'obs/.zattrs (AnnData)',
+          url: `${url}/obs/.zattrs`,
+          ok: true,
+          status: 200,
+        },
+      ]),
     })
+    // Looked for once, last.
+    expect(requests.filter((path) => path.endsWith('/obs/.zattrs'))).toEqual([
+      '/datasets/heart/obs/.zattrs',
+    ])
+    expect(requests.at(-1)).toBe('/datasets/heart/obs/.zattrs')
 
-    expect(requests).not.toContain('/datasets/heart/obs/.zattrs')
+    const dataset = await createSpatialDataset(url, { fetcher })
+
+    expect(dataset).toBeInstanceOf(AnnDataH5adDataset)
+    await expect((dataset as AnnDataH5adDataset).genePanel()).resolves.toEqual([
+      'Actb',
+      'Gad1',
+      'Gapdh',
+      'Sst',
+    ])
+  })
+
+  it('finds a pre-0.8 AnnData store by its obs when the root .zattrs is empty', async () => {
+    const fetcher = annDataZarrFixtureFetcher({
+      aliases: { '/datasets/heart': '/tiny.zarr' },
+      hidden: ['/tiny.zarr/.zmetadata'],
+      bodies: { '/tiny.zarr/.zattrs': {} },
+    })
+    const url = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/datasets/heart`
+
+    await expect(detectSpatialDataset(`${url}/`, { fetcher })).resolves.toMatchObject({
+      platform: 'h5ad',
+      source: 'zarr',
+      checked: expect.arrayContaining([
+        expect.objectContaining({ path: 'obs/.zattrs (AnnData)', ok: true }),
+      ]),
+    })
+  })
+
+  it('does not take a folder without an obs dataframe for AnnData', async () => {
+    const fetcher = fetcherForJsonPaths({ '/notes/obs/.zattrs': { title: 'x' } })
+
+    await expect(
+      detectSpatialDataset('https://example.test/notes/', { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
   })
 
   it('detects AnnData from the root attributes of a .zarr URL and creates an AnnData dataset', async () => {
@@ -3069,5 +3275,195 @@ describe('AnnData Zarr stores', () => {
       ok: true,
       status: 200,
     })
+  })
+})
+
+// An address whose name does not say it is an image: after every layout probe
+// has failed, its first bytes are read in case it is a TIFF.
+describe('image files without a recognised name', () => {
+  const origin = 'https://example.test'
+  const plainTiff = buildTiff([
+    { width: 4, height: 4, subfileType: 0, description: '', value: () => 0 },
+  ])
+
+  // Serves `file` at `path` to Range reads (answering the layout probes' HEAD
+  // requests with 200 as a static host does), and 404 elsewhere.
+  function fileFetcher(path: string, file: Uint8Array, status = 206) {
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+
+      if (url.pathname !== path) {
+        return new Response(null, { status: 404 })
+      }
+
+      return init?.method === 'HEAD' || !new Headers(init?.headers).has('Range')
+        ? new Response(null, { status: 200 })
+        : status === 206
+          ? rangeResponse(file, init)
+          : new Response(file.slice(), { status })
+    }) as unknown as typeof fetch
+  }
+
+  function rangeRequests(fetcher: typeof fetch) {
+    return vi
+      .mocked(fetcher)
+      .mock.calls.filter(([, init]) => new Headers(init?.headers).has('Range'))
+  }
+
+  it('detects an NDPI at an address without .ndpi from two small Range reads', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    const detection = await detectSpatialDataset(`${origin}/files/slide`, { fetcher })
+
+    expect(detection).toMatchObject({
+      platform: 'image',
+      baseUrl: `${origin}/files/slide`,
+      imageUrl: `${origin}/files/slide`,
+      imageKind: 'ndpi',
+    })
+    // Every layout probe failed first, and its probe is listed with them.
+    expect(detection.checked.length).toBeGreaterThan(5)
+    expect(detection.checked.at(-1)).toEqual({
+      path: 'slide',
+      url: `${origin}/files/slide`,
+      ok: true,
+      status: 206,
+    })
+    // The header, then the first IFD, which NanoZoomer writes after the
+    // first level's JPEG: a few bytes each, never the file.
+    expect(rangeRequests(fetcher).map(([url]) => String(url))).toEqual([
+      `${origin}/files/slide`,
+      `${origin}/files/slide`,
+    ])
+    const ranges = rangeRequests(fetcher).map(([, init]) =>
+      new Headers(init?.headers).get('Range'),
+    )
+    expect(ranges[0]).toBe('bytes=0-11')
+    const [, start = '', end = ''] = /^bytes=(\d+)-(\d+)$/.exec(ranges[1] ?? '') ?? []
+    expect(Number(end) - Number(start) + 1).toBe(2048)
+  })
+
+  it('opens the sniffed NDPI as an image-only dataset', async () => {
+    const url = `${origin}/files/slide`
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    const dataset = await createSpatialDataset(url, { fetcher })
+
+    expect(dataset).toBeInstanceOf(ImageOnlyDataset)
+    expect((dataset as ImageOnlyDataset).imageUrl).toBe(url)
+  })
+
+  it('detects another TIFF as a TIFF', async () => {
+    const fetcher = fileFetcher('/files/scan', plainTiff)
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/scan?download=1`, { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'image',
+      imageUrl: `${origin}/files/scan?download=1`,
+      imageKind: 'tiff',
+    })
+  })
+
+  it('reads the file, not its #ifd=N view, and keeps the view in the image address', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide#ifd=3`, { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'image',
+      imageUrl: `${origin}/files/slide#ifd=3`,
+      imageKind: 'ndpi',
+    })
+    expect(rangeRequests(fetcher).map(([url]) => String(url))).toEqual([
+      `${origin}/files/slide`,
+      `${origin}/files/slide`,
+    ])
+  })
+
+  it('makes no extra request for a dataset a layout probe finds', async () => {
+    for (const [url, paths] of [
+      [`${origin}/xenium/`, ['/xenium/experiment.xenium']],
+      [`${origin}/atera/`, ['/atera/experiment.spatial']],
+      [`${origin}/store.zarr`, ['/store.zarr/zarr.json']],
+      [`${origin}/sample.h5ad`, ['/sample.h5ad']],
+    ] as const) {
+      const fetcher = fetcherForOkPaths(paths)
+
+      await detectSpatialDataset(url, { fetcher })
+      expect(rangeRequests(fetcher)).toEqual([])
+    }
+  })
+
+  it('does not read a file that names its format by suffix', async () => {
+    const fetcher = fileFetcher('/files/slide.ndpi', ndpiFixtureFile())
+
+    await detectSpatialDataset(`${origin}/files/slide.ndpi`, { fetcher })
+    await detectSpatialDataset(`${origin}/files/scan.tif`, { fetcher })
+    expect(rangeRequests(fetcher)).toEqual([])
+  })
+
+  it('does not read an address whose folder listing shows it is a folder', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+      new URL(String(input)).pathname === '/runs/run-1/'
+        ? new Response(
+            '<html><head><title>Index of /runs/run-1</title></head><body><a href="notes.txt">notes.txt</a></body></html>',
+          )
+        : new Response(null, { status: 404 }),
+    ) as unknown as typeof fetch
+
+    await expect(
+      detectSpatialDataset(`${origin}/runs/run-1`, { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
+    expect(rangeRequests(fetcher)).toEqual([])
+  })
+
+  it('does not read an address with a trailing slash', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide/`, { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
+    expect(rangeRequests(fetcher)).toEqual([])
+  })
+
+  it('leaves a file that is not a TIFF unknown, with the probes it had', async () => {
+    const text = new TextEncoder().encode('<!doctype html><title>Not a slide</title>')
+    const fetcher = fileFetcher('/files/page', text)
+    const without = await detectSpatialDataset(`${origin}/files/page/`, { fetcher })
+
+    const detection = await detectSpatialDataset(`${origin}/files/page`, { fetcher })
+
+    expect(detection.platform).toBe('unknown')
+    expect(detection.checked).toEqual(without.checked)
+    expect(rangeRequests(fetcher)).toHaveLength(1)
+  })
+
+  it('does not read on past a host that ignores Range', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile(), 200)
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide`, { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
+    expect(rangeRequests(fetcher)).toHaveLength(1)
+  })
+
+  it('stops when the detection is cancelled', async () => {
+    const controller = new AbortController()
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (new Headers(init?.headers).has('Range')) {
+        controller.abort()
+        throw new DOMException('Aborted', 'AbortError')
+      }
+
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide`, {
+        fetcher,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow()
   })
 })

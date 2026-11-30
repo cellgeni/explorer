@@ -151,8 +151,18 @@ could be made per level from the number of intervals per row.
       [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)); on hosts that hide
       the file size, such as Zenodo, the open fails with a parse error rather
       than the over-4-GB message.
-- [ ] Other focal planes have no `Z plane` control; the macro image and map
-      show only through `#ifd=N`.
+- [x] Other focal planes had no `Z plane` control, and the macro image and
+      map showed only through `#ifd=N`. Since 2026-11-30 planes are grouped by
+      Z offset (tag 65424, read as nanometres as Bio-Formats does; a tag-less
+      image is 0) and opened as `#z=N`, each read when first shown, and the
+      Image section offers the macro image (`#ifd=N`, its own `XResolution`).
+      The map is still only `#ifd=N`. Checked on a synthetic five-plane
+      fixture only, as no real multi-plane NDPI was at hand.
+- [x] An NDPI at an address without `.ndpi` did not open. Since 2026-11-30
+      detection reads the file's TIFF header and first IFD by range last,
+      once nothing else matched (two requests, as NanoZoomer writes IFD 0
+      after level 0's JPEG), and opens one with tag 65420 as NDPI and any
+      other TIFF as a TIFF (`sniffImageFile`, `src/tiff/tiffSniff.ts`).
 - [ ] Blocks decode with `geotiff`'s JavaScript decoder (about 40 ms for a
       3,584 × 128 block in Node); the browser's decoder, which SVS tiles use,
       would be faster.

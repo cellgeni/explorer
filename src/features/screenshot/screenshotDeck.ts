@@ -32,6 +32,9 @@ export function screenshotLayerOptions(
     ...options,
     cellPointPickable: false,
     cellBoundaryPickable: false,
+    // A labels raster is a canvas of its own, which a screenshot does not
+    // draw, so the cells show as outlines.
+    cellBoundaryOutlinesDrawn: true,
     ...(options.cellPointPacking === undefined
       ? {}
       : { cellPointPacking: { ...options.cellPointPacking, sampleFraction: 1 } }),

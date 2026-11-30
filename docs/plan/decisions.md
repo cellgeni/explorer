@@ -147,8 +147,9 @@ Later additions:
   plain URL itself; a file inside a zipped store, or behind a custom fetcher,
   is read on the main thread and handed over slice by slice, so the zip store
   and its caches stay where they are. Shapes come back as columns
-  (`SpatialDataShapes`): ids, kinds, centroids, radii, ring areas, bounds, and
-  every outer ring in one `Float32Array`, all transferred. The main thread
+  (`SpatialDataShapes`): ids, kinds, centroids, radii, areas, bounds, and
+  every ring (holes and all parts since 2026-11-30) in one `Float32Array`, all
+  transferred. The main thread
   keeps no object or typed array per shape: a table row first tries the shape
   after the last one matched and builds an id `Map` only when that misses,
   coordinates are scaled to µm when used, and outlines are built only for

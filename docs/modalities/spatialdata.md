@@ -50,7 +50,8 @@ example the STHELAR exports) leave root attributes out, when the root holds
 `images`, `labels`, `points`, `shapes`, or `tables` groups and its attributes
 do not mark an image or AnnData. A zipped OME-Zarr image (root
 `multiscales` or `bioformats2raw.layout`) opens as an
-[image](./image.md); a zip holding any other Zarr store is an error.
+[image](./image.md), and a zipped AnnData store as [H5AD](./h5ad.md); a zip
+holding any other Zarr store is an error.
 
 A [dataset manifest](../dataset-manifest.md) with `"platform": "spatialdata"`
 names the store in `files.store` and skips the metadata check. Its
@@ -118,12 +119,16 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    no element placed in any system opens under `global`, and the table's rows
    are placed from `obsm`.
 3. **Region shapes / labels**: region elements placed in that system.
-4. **Image**: images placed with an affine that only scales, flips, or swaps
-   x and y (`axisPermutingAffine`); rotated and sheared images are skipped.
-   Off-axis terms under 1e-4 of the scale are dropped first, so STHELAR's
-   H&E, an x/y swap and flip with a 1.9e-5 rad registration turn, is shown.
-   The one with the smallest pixel (highest resolution) wins unless the View
-   options `Image` select picks another (`sdImage`).
+4. **Image**: every image whose affine can be undone, including rotated and
+   sheared ones. An affine that only scales, flips, or swaps x and y
+   (`axisPermutingAffine`) first drops off-axis terms under 1e-4 of the scale
+   (a turn or shear of under 0.006°), so STHELAR's H&E, an x/y swap and flip
+   with a 1.9e-5 rad registration turn, is drawn as snapped rectangles. Any
+   other affine is kept whole and the image is drawn turned (see
+   [Image](#image)). An affine that collapses the plane (zero determinant, or
+   not finite) cannot be placed, and its image is skipped. The one with the
+   smallest pixel (highest resolution) wins unless the View options `Image`
+   select picks another (`sdImage`).
 5. **Boundary candidates**: non-region shapes whose name matches
    `/(?:^|[_-])cell[_-]?(?:boundar|segmentation|polygon)/i`, for example
    `cell_boundaries`.
@@ -132,7 +137,12 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    example spatialdata-io's Xenium `nucleus_boundaries`. A table that
    annotates the nuclei itself (STHELAR's `table_nuclei`) draws them as its
    cells instead.
-7. Everything else, including images other than the one shown, is reported
+7. **Nucleus label candidates**: non-region labels whose name matches
+   `/(?:^|[_-])nucle(?:us|i)[_-]?(?:label|mask|segmentation)/i`, for example
+   spatialdata-io's Xenium `nucleus_labels`. The first is the nucleus layer
+   when there is no nucleus shapes element (shapes are linked to cells by
+   their index, so they win); a table that annotates it draws it as its cells.
+8. Everything else, including images other than the one shown, is reported
    as `skippedElements` in the activity log.
 
 ### Supported Transforms
@@ -161,7 +171,7 @@ coordinate system.
 | `tables/<table>/obs`, `var`, `X`, `obsm` | `AnnDataH5adDataset` (`readAnnDataZarr`)                        | `zarrita` + decode worker (codecs)                   | Cells, genes, annotations, embeddings       |
 | `shapes/<name>/shapes.parquet`           | `readSpatialDataShapes` (`src/datasets/spatialDataShapes.ts`)   | `hyparquet` in a worker (range reads, or zip slices) | Cell positions, cell and nucleus boundaries |
 | `images/<name>/<level>/…`                | `openOmeZarrImageWithOptions` (`src/zarr/omeZarrLoader.ts`)     | `zarrita`                                            | Morphology layer                            |
-| `labels/<name>/<level>/…`                | `SpatialDataLabelsReader` (`src/datasets/spatialDataLabels.ts`) | `zarrita` + decode worker                            | Cell outlines                               |
+| `labels/<name>/<level>/…`                | `SpatialDataLabelsReader` (`src/datasets/spatialDataLabels.ts`) | `zarrita` + decode worker                            | Cell outlines, raster, nucleus outlines     |
 
 `points` (transcripts), extra images, and extra tables are not read. Label
 chunks in view are decoded and traced into cell outlines in the Zarr decode
@@ -214,22 +224,34 @@ custom fetcher is handled the same way. Without a `Worker`, or if the worker
 fails to start, the file is read on the main thread.
 
 The shapes come back as transferred columns (`SpatialDataShapes`): per shape
-an instance id, a kind (circle or polygon), centroid, radius, ring area, and
-bounds, plus every outer ring in one `Float32Array` with offsets. The main
-thread keeps no object or typed array per shape.
+an instance id, a kind (circle or polygon), centroid, radius, area, and
+bounds, plus every ring in one `Float32Array` with offsets. The main thread
+keeps no object or typed array per shape.
 
 - Geometry column: `geo.primary_column`, else `geometry`. hyparquet's GeoJSON
   decoding is replaced (`WKB_PARSERS`) so the WKB bytes are read straight into
-  typed rings (Point, Polygon, MultiPolygon; ISO and EWKB, 2D to 4D).
-  GeoJSON-shaped values are still accepted.
+  typed rings (Point, Polygon, MultiPolygon; ISO and EWKB, 2D to 4D, either
+  byte order). GeoJSON-shaped values are still accepted.
 - Instance ids: the first pandas `index_columns` entry, or a `RangeIndex`
   start/step.
 - Points become circles whose radius is the `radius` column (default 1)
   times the affine scale.
-- Polygons keep only the outer ring of their largest polygon, as interleaved
-  x, y in the shared ring buffer. A 598,222-cell Xenium `cell_boundaries`
-  (about 15 million vertices) holds about 120 MB.
-- Centroid: area-weighted centroid of the transformed outer ring.
+- Polygons keep every ring of every part: each part's outer ring and then
+  its holes, as interleaved x, y one after the other in the shared ring
+  buffer. A polygon of one ring, nearly every cell, is stored as that ring
+  alone, so a 598,222-cell Xenium `cell_boundaries` (about 15 million
+  vertices) still holds about 120 MB. Only the polygons with holes or several
+  parts have entries in a side table (`parts`: which polygons, each ring's
+  length, and whether it is a hole), found by binary search and sent in the
+  same transfer. A MultiPolygon's parts are kept largest first, so the
+  first ring is the outer ring of the largest part, as it was when only that
+  was kept. A ring of fewer than three points is left out, and so is a part
+  whose outer ring has fewer.
+- Area: the outer rings' area less the holes', summed over the parts.
+  Centroid: the centroid of the rings weighted by those areas, so a hole
+  moves it away from itself. Bounds: around every part. The table's rows are
+  placed on these centroids, and a viewport request finds a shape by those
+  bounds, so a shape is found by any of its parts.
 
 ### Boundaries
 
@@ -248,6 +270,45 @@ thread keeps no object or typed array per shape.
 columns and its bounds in µm; `elements(bbox)` is a linear bounds filter over
 them that builds polygon elements, scaled to µm, only for the cells it
 returns, reusing the previous request's elements for cells still in view.
+
+### Holes And Parts
+
+A shape with holes or several parts, such as a tissue or region annotation,
+is one element with one id (`shapePolygonGeometry`,
+`src/datasets/shapeElementGeometry.ts`). Its geometry is the polygon
+of one ring that a cell has (`rings`) with, only for such a shape, `parts`:
+every part as its rings, the outer ring first and then its holes, the largest
+part first (`rings` is then the first part). The viewer reads that one
+description the same way everywhere:
+
+- **Fill.** The outline's fill is one polygon cut by earcut part by part, each
+  with its holes, so a hole shows what is under it. Which way a ring winds
+  does not matter. The picking layer uses the same triangles, so a hole cannot
+  be hovered or clicked and the cell behind it can.
+- **Lines.** Every ring of every part is drawn as a line of its own, in the
+  outline's colour.
+- **Simplifying.** Large outline sets drawn simplified while zoomed out
+  (`Simplify outlines`) are simplified ring by ring, a hole as much as an
+  outer ring. No ring is dropped, so a hole smaller than the tolerance
+  stays as a triangle, and the fill is cut again from the simplified rings.
+  The rings an outline has travel to the simplifying worker with the set.
+- **Hit tests.** A point is in an outline when it is in an odd number of its
+  rings (`boundaryContains`): in a part, not in a hole, and in a part that
+  sits inside a hole. The click that picks the cell under a point uses it.
+- **Area and shape.** The hover tooltip and the Cell card give the area with
+  the holes taken out and every part added, and count the corners of every
+  ring. The card's perimeter is the length of every ring; its axes and
+  eccentricity come from the second moments of the whole shape, holes
+  subtracted.
+- **Selection and Go to.** A selected outline is outlined along every ring,
+  and Go to fits the box around every part. The Cell Query picture draws
+  every ring.
+
+The common single-ring polygon takes none of these paths: it has no `parts`,
+no extra columns, and is packed and drawn as before. In a 100,000-cell
+synthetic set of 25-vertex cells the shape columns were 27.7 MB before and
+after, decoding them took 118 ms before and 118 ms after (best of five), and
+packing the rings 32 ms before and 34 ms after.
 
 ### Nucleus Boundaries
 
@@ -271,6 +332,87 @@ the other. On STHELAR bone marrow all 225,906 nuclei matched; in one run on
 nuclei 6.8 s later, most of it the 19.4 MB compressed zip entry from
 the BioImage Archive.
 
+### Nucleus Labels
+
+A store with no nucleus shapes element but a nucleus labels element (the first
+nucleus label candidate, such as `nucleus_labels`) offers it behind the same
+`Nucleus boundaries` checkbox. `segmentationElements('nucleus', bbox)` traces
+the nuclei over the view from the raster, as cell outlines are traced
+(`NucleusLabelsLayer`, `src/datasets/spatialDataNucleusLabels.ts`), and
+`meta().segmentations` lists them as a `zarr` nucleus source. The element's
+name picks them; how they belong to cells is read from the data, not guessed
+from their numbers. SpatialData has no standard link between a nucleus and its
+cell, and Xenium's own nucleus mask numbers nuclei, not cells (the demo run
+has 1,414,178 nuclei in 1,414,155 cells, so a cell with two nuclei shifts
+every later number), so the viewer does not match them by number. Nuclei
+numbered as their cells link to the same cells all the same, as the cell
+under them is that one.
+
+- **Linked.** When a labels region the table annotates has the same pixel
+  grid as the nuclei (the same levels, sizes, chunking, and placement,
+  `sameLabelGrid`), each chunk of both is read as ids and a nucleus takes the
+  cell label under most of its pixels (`tallyNucleusCells`); the table's
+  `instance_key` or `cell_labels` values name that cell. Such a nucleus has
+  the id `<cell>#nucleus-<label>` and names its cell (segmentation metadata
+  `cellId`), as nucleus shapes do: hovering shows the cell, a click selects
+  it, and the Cell card lists the cell's nuclei in view. A nucleus over no
+  cell the table lists is left out. The log says which cell labels link them,
+  and how many nuclei of the first view lie in a listed cell.
+- **Unlinked.** When no cell labels region has the nuclei's grid, the table
+  annotates shapes or nothing, or none of the first view's nuclei lies in a
+  listed cell, every nucleus is drawn as `<element>#<label>` with no cell
+  link (hover shows no cell, a click selects none), and the activity log says
+  why.
+- Nucleus labels are read at the first z plane and time point, are outlines
+  only (there is no nucleus raster), and are listed among the skipped
+  elements when the store has nucleus shapes. Diagnose Dataset checks one
+  chunk of their coarsest level.
+
+### Labels As A Raster
+
+Cells outlined from a labels element (a table that annotates labels, such as
+spatialdata-io's Xenium `cell_labels` or one labels element per CosMx field of
+view) can also be drawn as a raster. `SpatialDataDataset.labelRaster()` lists
+those labels elements as regions (`SpatialDataLabelRasterRegion`,
+`src/datasets/spatialDataLabelRaster.ts`); it resolves null where cells are
+outlined from shapes, which have no raster to draw. The Cells section's
+`Draw as` control (Outlines, Raster, Both) shows with `Cell boundaries`, and
+the choice is not kept in the link.
+
+- **Reading.** A chunk of a pyramid level is read as ids
+  (`SpatialDataLabelsReader.ids`, `src/datasets/spatialDataLabelIds.ts`): the
+  distinct labels of the chunk and, for each pixel, a 16-bit (32-bit past
+  65,535 labels) slot into them, so a pixel costs two bytes. Chunks are
+  fetched on the main thread and unpacked in the Zarr decode workers, as
+  traces are, and kept in a 128 MiB cache by level, chunk, and plane. Labels
+  with `z` or `t` axes follow the image's plane. Label numbers are exact up to
+  2^53.
+- **Levels.** The finest level whose pixels over the view fit the screen's
+  pixel count (at least a million) is read, like the outlines' choice. Labels
+  without a coarser level (spatialdata-io writes Xenium `cell_labels` as one
+  level) draw only once the view covers 16 million label pixels or fewer, and
+  the Cells section says to zoom in until then.
+- **Colours.** Each label's pixels take the colour of its cell's point: its
+  class, expression, or metadata colour, or the default fill with no colouring
+  (as outline fills do), and the Python console's layers win. A cell in no
+  shown class (a hidden class) is not painted. A label with no table row gets
+  a colour of its own, the same for the id each time. Colours are looked up
+  per distinct label of a chunk into a palette, so a new colouring paints the
+  chunks already read again and reads nothing.
+- **Drawing.** `LabelRasterCanvas` (`src/components/LabelRasterCanvas.tsx`) is
+  a canvas between the image and the deck.gl layers, so cells, outlines, and
+  points draw over it. Each chunk is painted in 512-pixel tiles, those in view
+  only, and drawn without smoothing, placed by the labels element's affine
+  (any scale, flip, swap, or turn; axis-aligned tiles snap to whole screen
+  pixels so neighbours meet). It takes the `Cell fill opacity`. A view whose
+  chunks are still coming keeps drawing the last whole view, as the image
+  does, and an unreadable chunk is named once in the activity log.
+- **Outlines.** `Raster` alone still reads the outlines, drawn without their
+  lines or fills, so hovering and clicking a cell work and the cell's point is
+  hidden under its outline as before. `Both` draws the outlines over the
+  raster. Screenshots draw the outlines, not the raster, and compare panels do
+  not draw one.
+
 ## Image
 
 The chosen image element is opened with `openOmeZarrImageWithOptions` using
@@ -279,17 +421,70 @@ scales are kept; the affine supplies the base scale and origin. Extra channels
 open as `#c=N` loaders through `openChannelLoader`, and other planes of a
 z-stack as `#z=N` loaders.
 
-A flipped or axis-swapped affine (`planarTransformFromAffine`) gives the
-loader the absolute scales and a `placement`, an `ImageFramePlacement` in
-`src/data/coords.ts`: a signed axis permutation and translation from the
-loader's frame (x along image columns, y along rows) to the coordinate
-system. Tiles keep their frame bounds. The morphology canvas
-(`MorphologyCanvas`, the minimap included) selects and caches tiles for the
-viewport mapped into the frame (`unplaceFrameBbox`), snaps each tile's placed
-bounds to whole pixels, and draws the tile turned into place about its
-centre. The extent uses the placed image bounds. STHELAR's `he` (37,252 ×
-11,024 px) lands landscape over the DAPI `morpho` image, with nuclei on the
-hematoxylin.
+An affine that flips, swaps, turns, or shears (`planarTransformFromAffine`)
+gives the loader the pixel size along each image axis (the lengths of the
+affine's two columns) and a `placement`, an `ImageFramePlacement` in
+`src/data/coords.ts`: the affine without that scale, taking the loader's frame
+(x along image columns, y along rows, in micrometres) to the coordinate
+system. Its columns have length 1, so it is a signed axis permutation for
+flips and swaps, a rotation for a turn, and has non-perpendicular columns for a
+shear. Tiles keep their frame bounds, and the levels' pixel sizes are
+unchanged: a pixel's size along its own axes is the same on screen at any
+angle, so the level for a zoom is chosen as for an unturned image.
+
+Everything that reads an image's position goes through the placement:
+
+- **Flipped and swapped** images stay axis-aligned. The morphology canvas
+  (`MorphologyCanvas`, the minimap included) selects and caches tiles for the
+  viewport mapped into the frame (`unplaceFrameBbox`), snaps each tile's placed
+  bounds to whole pixels, and draws the tile turned into place about its
+  centre. STHELAR's `he` (37,252 × 11,024 px) lands landscape over the DAPI
+  `morpho` image, with nuclei on the hematoxylin.
+- **Rotated and sheared** images have parallelogram tiles on screen.
+  `tilesForDataBbox` (`src/data/imagePyramid.ts`) takes the viewport back
+  through the inverse placement and keeps the tiles whose placed bounds meet
+  it (`placedBoundsMeetBbox`); the frame bbox of a view at 45° holds almost
+  twice as many tiles as it shows, and the rest are not read. The canvas
+  draws each tile with one canvas transform that maps its frame rectangle
+  through the placement and the view (`drawTurnedTile`,
+  `src/rendering/morphologyCanvas.ts`), skipping tiles wholly off the canvas.
+  A turned tile's edges are not on whole pixels, so neighbouring tiles share
+  anti-aliased pixels. Channels are drawn added, so the two shares of an edge
+  pixel sum to one tile's and no seam shows; a single opaque RGB channel
+  draws each tile half a device pixel larger so the shares cover it.
+- The **screenshot** (2× and larger included), **compare panels**, and Cell
+  Query's pictures draw tiles through the same functions, so they agree with
+  the view.
+- The **extent**, used to fit the view and by the minimap, is the bounding box
+  of the placed frame (`placedImageExtent`): a turned image's box includes the
+  corners the image does not cover.
+- **GeoJSON annotations in image pixels** (QuPath) map between pixels and the
+  coordinate system with the placement and its inverse (`imagePixelToData`,
+  `dataToImagePixel`).
+- **Image channel conditions** (Cell Query, `% above` and `mean`) map each
+  cell into the frame with the inverse placement, then into the level's
+  pixels. A rotation or flip keeps the disc a cell is measured over; a shear
+  makes it an ellipse in the image's pixels, which the measurement cannot
+  represent, so it uses the disc of the same area (the radius divided by the
+  square root of the placement's area scale).
+
+Auto-contrast reads the coarsest level's tiles in the image's own frame, so it
+does not depend on the placement. There is no pixel readout under the cursor.
+
+When the image is rotated or sheared by more than 1e-4 rad, the activity log's
+view line says by how much: `image he (rotated 36.9° clockwise, drawn in
+place)`, with `sheared 4.5°` and `mirrored` where they apply. The rotation is
+the angle the image's x axis is turned to, clockwise as drawn (y runs down the
+screen), and the shear is how far the y axis has moved from perpendicular to
+the x axis. Flips, swaps and quarter turns are not mentioned.
+
+An image group of a SpatialData store can also be named as the
+[attached image](./h5ad.md#attached-image) of an AnnData table in a
+collection entry or H5AD manifest (`…/sample.zarr/images/he`). It is then
+placed the way the dataset places it, in the coordinate system shown by
+default and in micrometres from the units the store declares, with the same
+`planarTransformFromAffine`; with no declared length unit it keeps its own
+scale, and the activity log says so.
 
 Native RGB images (exactly three channels with no omero metadata, or channels
 labelled/coloured red, green, blue) keep their 0–255 window: the lifecycle
@@ -352,6 +547,7 @@ nucleus checkbox shown only when `summary().nuclei` names an element
 | `src/datasets/spatialDataCatalog.ts`    | Root check, store opening, catalog, view and table selection                                                       |
 | `src/datasets/spatialDataTransforms.ts` | Transform parsing and affine maths                                                                                 |
 | `src/datasets/spatialDataShapes.ts`     | GeoParquet / WKB shapes reader and shape columns, run in a worker by `spatialDataShapesWorker.ts` (`src/workers/`) |
+| `src/datasets/shapeElementGeometry.ts`  | A polygon shape's rings and parts as an element's geometry                                                         |
 | `src/datasets/spatialDataLabels.ts`     | Label outline tracing and caching (`spatialDataLabelTrace.ts`)                                                     |
 | `src/datasets/spatialDataUnits.ts`      | µm-per-unit override, declared units, and estimates                                                                |
 | `src/datasets/spatialDataDataset.ts`    | `SpatialDataDataset`: coordinates, boundaries, image, delegation to the table                                      |
@@ -369,8 +565,13 @@ nucleus checkbox shown only when `summary().nuclei` names an element
   (`zarr.json` and chunk keys) into the repository's store; tested with
   spatialdata's `blobs` example (labels, image, table).
 - `points` (transcripts), additional images, and additional tables are not
-  shown. Labels elements are shown only as traced cell outlines, not as a
-  raster layer, and nucleus labels (`nucleus_labels`) are not traced.
+  shown. Labels elements are drawn as traced outlines or, for the cells a
+  table annotates, a raster too (see [Labels As A Raster](#labels-as-a-raster)).
+- `Browse Store` reads a points element as one table from the folder of
+  Parquet parts it keeps in `points/<name>/points.parquet`, once the tree lists
+  the parts (a zip's directory, a walk's listing, or a consolidated store's
+  folder listing): the schema (the first part's), the rows summed over the
+  parts, and the rows a page at a time, each page read from one part.
 - `points` could be read by viewport only coarsely. In the 460-plex example
   (503.5 million transcripts, 8.8 GB in 190 Parquet parts, stored in the zip)
   every row group carries x/y min/max: parts are x strips 250-1,000 µm wide
@@ -387,10 +588,20 @@ nucleus checkbox shown only when `summary().nuclei` names an element
   `features_*` embeddings). Those place rows from `obsm` as an H5AD would, so
   they fail to load when `obsm` has none of the
   [coordinate keys](./h5ad.md#coordinates-obsm).
-- Images placed with a rotated or sheared affine are skipped; they are
-  listed only among the skipped elements in the activity log. Flips, x/y
-  swaps, and turns by multiples of 90° are shown, and turns under 1e-4 rad
-  are dropped.
+- Images placed with a rotated or sheared affine are drawn turned, in place,
+  as flips, x/y swaps and turns by multiples of 90° are; turns and shears
+  under 1e-4 rad are dropped. Only an affine that collapses the plane is
+  skipped, and named among the skipped elements in the activity log. No
+  reference store has a rotated image: this is covered by unit tests with
+  synthetic stores and a mocked canvas, and was checked on 2026-11-30 in the
+  browser on a synthetic 1,024 × 768 px store (4 pyramid levels, 128 px
+  chunks) turned 25° and then 15° with a 0.3 shear: the corner markers, an
+  unmirrored letter, the minimap, and the log line were right and the tile
+  edges left no seam. It has not been opened from a real store, and the
+  cells' alignment on it was not looked at. The 3D view of a z-stack
+  (`VolumeViewer`) does not read the placement for any image, so it is not
+  turned either. A sheared image is measured by Cell Query as discs of the
+  same area, not as ellipses.
 - Images open on `omero.rdefs.defaultZ`, else the middle plane, and have
   the `Z plane` control like other z-stacks; an image with a `t` axis has
   `Time point` and `Play time points`. Labels with a `z` or `t` axis follow
@@ -399,8 +610,9 @@ nucleus checkbox shown only when `summary().nuclei` names an element
   tables are the same at every time point. spatialdata 0.9.0 does not write
   a `t` axis, so such a store is written by other tools
   ([Phase 28](../plan/phases/28-time-points.md)).
-- Polygon holes, and every part of a MultiPolygon but the largest, are
-  dropped.
+- Holes and parts are read from SpatialData shapes and MERSCOPE cell
+  boundaries only. Imported segmentations (`vectorSegmentation.ts`, for an
+  AnnData's polygon labels) and Visium HD cells still keep one ring.
 - Shapes are read whole, not by viewport. spatialdata-io writes
   `shapes.parquet` as one row group with no per-shape bounding boxes (598,222
   rows in the 460-plex example), so a range read cannot skip cells out of

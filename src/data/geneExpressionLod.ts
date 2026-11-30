@@ -1,5 +1,6 @@
 import { micrometers } from './coords'
 import type { BBox } from './coords'
+import { DEFAULT_EXPRESSION_MATRIX } from './expressionMatrix'
 import { VISIUM_HD_2UM_EXACT_GRID_ZOOM_MIN } from './visiumHdGridLod'
 import type { VisiumHdBinSizeMicrometers } from '../datasets/visiumHdDataset'
 
@@ -186,16 +187,20 @@ function allCellsPlan(
   }
 }
 
+// `matrix` is the AnnData expression matrix the genes are read from, when not
+// /X: another matrix's values are not the same read.
 export function geneExpressionRequestKey(
   baseUrl: string,
   detail: GeneExpressionViewportDetail,
   plan: Extract<GeneExpressionLodPlan, { readonly kind: 'request' }>,
   genes: readonly string[],
+  matrix: string = DEFAULT_EXPRESSION_MATRIX,
 ): string {
   const visiumBinKey =
     plan.visiumHdBinSizeMicrometers === undefined
       ? 'bin-default'
       : `${plan.visiumHdBinSizeMicrometers}um`
+  const matrixKey = matrix === DEFAULT_EXPRESSION_MATRIX ? [] : [matrix]
 
   if (plan.mode === 'overview-sampled' || plan.mode === 'all-cells') {
     return [
@@ -206,6 +211,7 @@ export function geneExpressionRequestKey(
       plan.cellLimit,
       plan.sampleStride,
       genes.join('|'),
+      ...matrixKey,
     ].join(':')
   }
 
@@ -223,6 +229,7 @@ export function geneExpressionRequestKey(
     plan.cellLimit,
     plan.sampleStride,
     genes.join('|'),
+    ...matrixKey,
   ].join(':')
 }
 

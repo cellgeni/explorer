@@ -97,6 +97,40 @@ describe('OpenDatasetForm', () => {
     )
   })
 
+  it('offers Browse Local File for an HDF5 file on disk, whatever the address', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: 'https://bucket.test/run/' },
+    })
+    render(<OpenDatasetForm open={open} />)
+    const picker = screen.getByLabelText('Browse Local File')
+
+    // HDF5 files by name first; the picker is not a button of the address.
+    expect(picker).toHaveAttribute('type', 'file')
+    expect(picker).toHaveAttribute('accept', '.h5,.h5ad,.hdf5,.loom,.he5')
+    expect(picker).not.toHaveAttribute('multiple')
+    expect(screen.queryByRole('button', { name: 'Browse File' })).not.toBeInTheDocument()
+
+    const file = new File(['HDF'], 'cell_feature_matrix.h5')
+    fireEvent.change(picker, { target: { files: [file] } })
+
+    expect(open.onBrowseLocalFile).toHaveBeenCalledExactlyOnceWith(file)
+    expect(open.onBrowseStructure).not.toHaveBeenCalled()
+    expect(open.onSubmit).not.toHaveBeenCalled()
+    // Cleared, so picking the same file again opens it again.
+    expect((picker as HTMLInputElement).value).toBe('')
+  })
+
+  it('does nothing when the file picker is cancelled', () => {
+    const { open } = testDatasetInfoModel()
+    render(<OpenDatasetForm open={open} />)
+
+    fireEvent.change(screen.getByLabelText('Browse Local File'), {
+      target: { files: [] },
+    })
+
+    expect(open.onBrowseLocalFile).not.toHaveBeenCalled()
+  })
+
   it('leaves the browse buttons out for other addresses', () => {
     render(
       <OpenDatasetForm

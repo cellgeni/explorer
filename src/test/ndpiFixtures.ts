@@ -12,14 +12,19 @@ import type { TestTiffImage, TestTiffTag } from './tiffFixtures'
 import { decodeTiffChunkSamples } from '../codecs/tiffTile'
 
 // src/test/fixtures/ndpi (see make_fixtures.py there): the JPEG streams of
-// a three-level synthetic slide and its macro image.
-export type NdpiFixtureJpeg = 'level0' | 'level1' | 'level2' | 'macro'
+// a three-level synthetic slide and its macro image, and the same three
+// levels with inverted colours for its other focal planes.
+export type NdpiFixtureJpeg =
+  'level0' | 'level1' | 'level2' | 'macro' | 'level0-alt' | 'level1-alt' | 'level2-alt'
 
 export const NDPI_FIXTURE_SIZES: Record<NdpiFixtureJpeg, readonly [number, number]> = {
   level0: [118, 44],
   level1: [59, 22],
   level2: [30, 11],
   macro: [40, 20],
+  'level0-alt': [118, 44],
+  'level1-alt': [59, 22],
+  'level2-alt': [30, 11],
 }
 
 export function ndpiFixtureJpeg(name: NdpiFixtureJpeg): Uint8Array {
@@ -90,6 +95,13 @@ export interface NdpiFixtureOptions {
   readonly withoutLevel2?: boolean
   // A level's JPEG stream as written, its McuStarts read from the original.
   readonly levelStream?: (name: NdpiFixtureJpeg, stream: Uint8Array) => Uint8Array
+  // The slide's focal planes, as Z offsets in nanometres, each with the three
+  // levels (the Z offset tag, 65424). The plane at 0 has the usual image and
+  // the others the inverted one. One plane at 0 without it.
+  readonly focalPlanes?: readonly number[]
+  // How the planes' IFDs follow each other: every level of one plane and then
+  // the next plane (the default), or each level of every plane in turn.
+  readonly planeOrder?: 'by-plane' | 'by-level'
 }
 
 // A NanoZoomer-style NDPI: three levels, each one JPEG strip, then the
@@ -100,13 +112,14 @@ export function ndpiFixtureFile(options: NdpiFixtureOptions = {}): Uint8Array {
     name: NdpiFixtureJpeg,
     magnification: number,
     stream: Uint8Array,
+    zOffset = 0,
   ): TestTiffImage => {
     const [width, height] = NDPI_FIXTURE_SIZES[name]
     const extra = options.levelTags?.(name) ?? []
     const tags: TestTiffTag[] = [
       [65420, TIFF_SHORT, [1]],
       [65421, TIFF_FLOAT, [magnification]],
-      [65424, TIFF_SLONG, [0]],
+      [65424, TIFF_SLONG, [zOffset]],
       // NanoZoomer leaves the tag out of small levels without restart
       // markers.
       ...(magnification > 0 &&
@@ -133,13 +146,27 @@ export function ndpiFixtureFile(options: NdpiFixtureOptions = {}): Uint8Array {
       ],
     }
   }
-  const level0 = withZeroFrameWidth(ndpiFixtureJpeg('level0'))
+  const levelNames = (
+    options.withoutLevel2 === true ? ['level0', 'level1'] : ['level0', 'level1', 'level2']
+  ) as readonly ('level0' | 'level1' | 'level2')[]
+  const magnifications = { level0: 40, level1: 20, level2: 10 }
+  const planeLevel = (name: (typeof levelNames)[number], zOffset: number) => {
+    const stream = ndpiFixtureJpeg(zOffset === 0 ? name : `${name}-alt`)
+
+    return image(
+      name,
+      magnifications[name],
+      name === 'level0' ? withZeroFrameWidth(stream) : stream,
+      zOffset,
+    )
+  }
+  const planes = options.focalPlanes ?? [0]
+  const levelImages =
+    options.planeOrder === 'by-level'
+      ? levelNames.flatMap((name) => planes.map((zOffset) => planeLevel(name, zOffset)))
+      : planes.flatMap((zOffset) => levelNames.map((name) => planeLevel(name, zOffset)))
   const { bytes, ifdOffsets } = buildTiffFile([
-    image('level0', 40, level0),
-    image('level1', 20, ndpiFixtureJpeg('level1')),
-    ...(options.withoutLevel2 === true
-      ? []
-      : [image('level2', 10, ndpiFixtureJpeg('level2'))]),
+    ...levelImages,
     image('macro', -1, ndpiFixtureJpeg('macro')),
     image('macro', -2, ndpiFixtureJpeg('macro')),
   ])

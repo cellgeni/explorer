@@ -3,6 +3,7 @@ import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zip
 import {
   readZipDirectory,
   readZipEntry,
+  readZipEntryDataStart,
   ZIP_MAX_DIRECTORY_BYTES,
   ZipArchiveError,
 } from './zipArchive'
@@ -95,6 +96,49 @@ describe('zip archives', () => {
       expect(requests).toHaveLength(2)
     },
   )
+
+  // The directory's name and extra field lengths are not the local header's,
+  // so an entry's bytes are found from the header, in one 30-byte read.
+  it.each([false, true])(
+    'finds where a stored entry starts from its local header (ZIP64 %s)',
+    async (zip64) => {
+      const requests: ByteRangeRequest[] = []
+      const bytes = zipArchive(
+        [
+          { name: 'before.bin', data: manifest },
+          { name: 'outs/data.h5', data: pyramid, localExtra: new Uint8Array(3000) },
+        ],
+        { zip64 },
+      )
+      const fetcher = byteRangeFetcher(new Map([[URL, bytes]]), requests)
+      const directory = await readZipDirectory(URL, { fetcher })
+      const entry = directory.entries.get('outs/data.h5')!
+      requests.length = 0
+
+      const start = await readZipEntryDataStart(URL, entry, { fetcher })
+
+      expect(bytes.subarray(start, start + entry.size)).toEqual(pyramid)
+      expect(requests.map(({ range }) => range)).toEqual([
+        `bytes=${entry.localHeaderOffset}-${entry.localHeaderOffset + 29}`,
+      ])
+    },
+  )
+
+  it('refuses an entry whose local header is missing', async () => {
+    const bytes = zipArchive([{ name: 'a.bin', data: manifest }])
+    const fetcher = byteRangeFetcher(new Map([[URL, bytes]]))
+    const directory = await readZipDirectory(URL, { fetcher })
+    const entry = directory.entries.get('a.bin')!
+
+    await expect(
+      readZipEntryDataStart(
+        URL,
+        // Pointing into the entry's data, which holds no header signature.
+        { ...entry, localHeaderOffset: entry.localHeaderOffset + 40 },
+        { fetcher },
+      ),
+    ).rejects.toThrow('region_0.vzg: a.bin has no local header.')
+  })
 
   it('finds the end record when the archive comment holds its signature', async () => {
     const comment = new Uint8Array(40)

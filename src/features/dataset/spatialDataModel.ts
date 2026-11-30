@@ -2,6 +2,7 @@ import type {
   SpatialDataSelection,
   SpatialDataSummary,
 } from '../../datasets/spatialDataDataset'
+import { describeAffineTurn } from '../../datasets/spatialDataTransforms'
 import type { SpatialDataUnits } from '../../datasets/spatialDataUnits'
 
 export type SpatialDataControlState =
@@ -21,6 +22,25 @@ export type SpatialDataControlState =
     }
 
 export const IDLE_SPATIALDATA_CONTROL_STATE: SpatialDataControlState = { status: 'idle' }
+
+// The activity log's line for the view a store opened with. An image whose
+// affine rotates or shears it says by how much, since it is drawn turned.
+export function spatialDataViewLogLine(summary: SpatialDataSummary): string {
+  const image =
+    summary.image === undefined
+      ? 'none'
+      : summary.imageTurn === undefined
+        ? summary.image
+        : `${summary.image} (${describeAffineTurn(summary.imageTurn)}, drawn in place)`
+
+  return `SpatialData view: coordinate system ${summary.coordinateSystem}; image ${image}; table ${
+    summary.table ?? 'none'
+  }${
+    summary.skippedElements.length > 0
+      ? `; not shown ${summary.skippedElements.join(', ')}`
+      : ''
+  }`
+}
 
 export function spatialDataControlReady(
   summary: SpatialDataSummary,

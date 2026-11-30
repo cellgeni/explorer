@@ -37,6 +37,9 @@ import type {
   OpenDatasetModel,
 } from './datasetInfoModel'
 
+// The files Browse Local File offers first: HDF5 by name (`isH5FileName`).
+const H5_FILE_ACCEPT = '.h5,.h5ad,.hdf5,.loom,.he5'
+
 // The dataset menu and info drawer put the boundary limit under Advanced (15.2-F), since it
 // rarely changes and Settings has it too.
 export function OpenDatasetForm({
@@ -51,6 +54,7 @@ export function OpenDatasetForm({
   const morphologyInputId = useId()
   const boundaryLimitInputId = useId()
   const simplifyOutlinesInputId = useId()
+  const localFileInputId = useId()
   const datasetInputRef = useRef<HTMLInputElement>(null)
   // Load Dataset turns itself off while the dataset loads; focus goes to the
   // address.
@@ -174,6 +178,27 @@ export function OpenDatasetForm({
             Browse File
           </button>
         ) : null}
+        <span className="file-action">
+          <label
+            className="secondary-file-action dataset-browse"
+            htmlFor={localFileInputId}
+            title="Browse an HDF5 file on this computer without loading it; it is read in place, not uploaded"
+          >
+            Browse Local File
+          </label>
+          <input
+            id={localFileInputId}
+            className="visually-hidden-file"
+            type="file"
+            accept={H5_FILE_ACCEPT}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+
+              if (file !== undefined) open.onBrowseLocalFile(file)
+            }}
+          />
+        </span>
       </div>
     </form>
   )

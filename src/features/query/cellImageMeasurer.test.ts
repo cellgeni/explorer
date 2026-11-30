@@ -184,6 +184,121 @@ describe('cell image measurements', () => {
     expect(values(result.mean)).toEqual([90])
   })
 
+  describe('in a turned image', () => {
+    // The frame turned by cos 0.8, sin 0.6 and moved to (20, 5): frame
+    // (x, y) is at dataset (0.8 x - 0.6 y + 20, 0.6 x + 0.8 y + 5).
+    const turned = {
+      a: 0.8,
+      b: -0.6,
+      c: micrometers(20),
+      d: 0.6,
+      e: 0.8,
+      f: micrometers(5),
+    }
+    const atFramePoint = (x: number, y: number, area?: number) =>
+      cell(0.8 * x - 0.6 * y + 20, 0.6 * x + 0.8 * y + 5, area)
+
+    it('maps cells through the placement’s inverse into the image’s pixels', async () => {
+      const { loader } = fakeImage({
+        width: 8,
+        height: 8,
+        placement: turned,
+        pixel: (x, y) => (x === 5 && y === 2 ? 90 : 10),
+      })
+      // Pixel (5, 2) is the frame square from (5, 2) to (6, 3).
+      const cells = [atFramePoint(5.5, 2.5), atFramePoint(4.5, 2.5)]
+      const plan = planCellImageMeasurement(loader, cells, 0, 0.3)
+      const result = await measure(loader, cells, { radius: 0.3 })
+
+      expect(plan.x[0]).toBeCloseTo(5.5)
+      expect(plan.y[0]).toBeCloseTo(2.5)
+      expect(plan.radius[0]).toBeCloseTo(0.3)
+      expect(values(result.mean)).toEqual([90, 10])
+    })
+
+    it('gives no value to a cell that is in the frame’s bbox but off the image', async () => {
+      const { loader } = fakeImage({
+        width: 8,
+        height: 8,
+        placement: turned,
+        pixel: () => 50,
+      })
+      // Frame (10, 4), two pixels right of the image: the dataset point is
+      // inside the placed frame's bbox but off the turned image.
+      const plan = planCellImageMeasurement(loader, [atFramePoint(10, 4)], 0, 0.3)
+      const result = await measure(loader, [atFramePoint(10, 4)], { radius: 0.3 })
+
+      expect(plan.cellsOutside).toBe(1)
+      expect(values(result.mean)).toEqual([null])
+    })
+
+    it('keeps a disc’s radius, as a turn keeps lengths', () => {
+      const { loader } = fakeImage({
+        width: 8,
+        height: 8,
+        micrometersPerPixel: 0.5,
+        placement: turned,
+        pixel: () => 1,
+      })
+      // A 2 µm radius over 0.5 µm pixels, from an area of 4π µm².
+      const plan = planCellImageMeasurement(
+        loader,
+        [atFramePoint(2, 2, 4 * Math.PI)],
+        0,
+        1,
+      )
+
+      expect(plan.radius[0]).toBeCloseTo(4)
+    })
+
+    it('maps cells through the inverse of a shear, which is not its transpose', async () => {
+      const sheared = {
+        a: 1,
+        b: 0.5,
+        c: micrometers(0),
+        d: 0,
+        e: Math.sqrt(3) / 2,
+        f: micrometers(0),
+      }
+      const { loader } = fakeImage({
+        width: 8,
+        height: 8,
+        placement: sheared,
+        pixel: (x, y) => (x === 5 && y === 2 ? 90 : 10),
+      })
+      // Frame (5.5, 2.5) is at (5.5 + 0.5 · 2.5, 0.866 · 2.5).
+      const result = await measure(loader, [cell(6.75, (Math.sqrt(3) / 2) * 2.5)], {
+        radius: 0.3,
+      })
+
+      expect(values(result.mean)).toEqual([90])
+    })
+
+    it('measures a disc across a shear as the disc of the same area', () => {
+      // The frame's y axis leans 30° from perpendicular to x, so the frame
+      // covers cos 30° = 0.866 of the area its pixels would: a disc of the
+      // dataset reaches over a frame disc of 1 / √0.866 times its radius.
+      const sheared = {
+        a: 1,
+        b: 0.5,
+        c: micrometers(0),
+        d: 0,
+        e: Math.sqrt(3) / 2,
+        f: micrometers(0),
+      }
+      const { loader } = fakeImage({
+        width: 8,
+        height: 8,
+        placement: sheared,
+        pixel: () => 1,
+      })
+      // A 2 µm radius, from an area of 4π µm².
+      const plan = planCellImageMeasurement(loader, [cell(2, 1, Math.PI * 4)], 0, 1)
+
+      expect(plan.radius[0]).toBeCloseTo(2 / Math.sqrt(Math.sqrt(3) / 2))
+    })
+  })
+
   it('reads tiles row by row, naming those that come next, without persisting them', async () => {
     const { loader, fetches } = fakeImage({ width: 12, height: 8, pixel: () => 1 })
     await measure(loader, [cell(1, 1), cell(5, 5), cell(9, 1), cell(1, 5)])

@@ -9,8 +9,11 @@ https://cellgeni.github.io/explorer/?collection=https://host/study/collection.js
 ```
 
 A collection given where a dataset goes (`dataset=`, the dataset form, or a
-folder whose `explorer.json` is a collection) reloads the viewer with it as
-`collection=`.
+folder whose `explorer.json` is a collection) opens as a collection too, as do
+the start screen's example collections and `Open N Sections`: in place,
+without reloading the page, and in place of any collection already open. A
+middle click, or a click with Ctrl, Cmd or Shift, opens their `collection=`
+link in a new tab instead.
 
 An AnnData table that holds several sections opens as a collection too, one
 dataset per section; see [Sections Of One Table](#sections-of-one-table).
@@ -18,7 +21,8 @@ dataset per section; see [Sections Of One Table](#sections-of-one-table).
 The viewer opens the first dataset and lists the collection's datasets in a
 bar under the canvas. Choosing one opens it in place of the current dataset
 and keeps the selected genes, the annotation set and how cells are coloured,
-so you can step through sections with the same gene or cell type. One
+and the AnnData expression matrix the genes are read from, so you can step
+through sections with the same gene or cell type. One
 dataset is open at a time; sections registered to it can be shown
 [side by side](#side-by-side) with it, sharing its view, and serial sections
 with depths can be [stacked in 3D](#3d-stack).
@@ -94,7 +98,10 @@ dataset manifest in
 that opens the section's zipped SpatialData store in the store's `aligned` coordinate system, which registers
 its cells to section 04, and sets the stores' scale, 0.2125 µm per unit.
 Section 04, the reference, opens in `global` over its morphology image. The
-other sections' images are rotated in `aligned`, so they are not shown. In
+other sections' images are rotated in `aligned`; they were skipped until
+SpatialData images with a rotation or shear were drawn turned
+(2026-11-30), and were not opened from these stores afterwards, so the
+timings below are from before. In
 headless Chromium with the GPU, the first section and the previews in view
 settle about 23 s after the link opens (48 MB), and the stack about 17 s
 after `Stack in 3D` (34 MB more).
@@ -122,8 +129,8 @@ Unknown fields are errors, as in a dataset manifest.
 | `name`              | No       | Label in the bar. Without it, the bar shows the last part of the path. The top bar prefers the manifest's own name                                                            |
 | `group`             | No       | Group label, such as a time point or donor                                                                                                                                    |
 | `image`             | No       | An image to show under an AnnData dataset's cells. Relative or http(s). See [Images](#images)                                                                                 |
-| `coordinates`       | No       | `micrometers` (default) or `image-pixels`: what the dataset's cell coordinates are in. Needs `image`                                                                          |
-| `labels`            | No       | A segmentation drawn as cell boundaries: a label mask covering `image` (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels). Needs `image`          |
+| `coordinates`       | No       | `micrometers` (default) or `image-pixels`: what the dataset's cell coordinates are in. `image-pixels` needs `image`                                                           |
+| `labels`            | No       | A segmentation drawn as cell boundaries: a label mask (OME-Zarr or TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels) for when `image` can be left out          |
 | `labelsFormat`      | No       | `label-zarr`, `label-tiff`, `parquet`, `geojson` or `wkt`: the format of `labels` when its name does not tell it. Needs `labels`                                              |
 | `labelsCoordinates` | No       | `micrometers` or `image-pixels`: what polygon coordinates are in. Defaults to `coordinates`. Needs `labels`                                                                   |
 | `labelColumn`       | No       | The obs column holding each cell's label value, or its polygon's ID. See [Labels](#labels). Needs `labels`                                                                    |
@@ -142,7 +149,8 @@ Unknown fields are errors, as in a dataset manifest.
   appear.
 - An entry that points at a manifest gets that manifest's files, options and
   defaults, including an H5AD manifest's image and labels. A collection does
-  not repeat them; an entry that names an image replaces the manifest's.
+  not repeat them; an entry that names an image or labels replaces the
+  manifest's image and labels, both.
 
 ### Images
 
@@ -152,10 +160,19 @@ to show under its cells, as the dataset's image layer: OME-Zarr, including
 `bioformats2raw` stores such as those Bio-Formats and WebAtlas write,
 OME-TIFF, TIFF, QPTIFF, SVS or NDPI. The path resolves like `dataset`.
 An OME-Zarr image needs `.zarr` in its own name or in the name of the store
-it sits in, so an image group such as `sample.zarr/images/he` works. The
-group is read on its own: a SpatialData store's coordinate transformations
-are not, so its coordinates must match the table's as `coordinates` below
-describes. To use them, open the whole store as SpatialData instead.
+it sits in, so an image group such as `sample.zarr/images/he` works.
+
+A group `images/<name>` of a SpatialData store (a store whose root has
+`spatialdata_attrs`, and consolidated metadata) is placed as the SpatialData
+reader places it: by that element's transformation into the coordinate system
+the reader shows by default, so a translation, flips and swapped axes
+count. Its scale is turned into micrometres only by the length unit the store
+declares for that coordinate system. The dataset's log says how the image was
+placed. It keeps the group's own pixel size, as any other image does, when
+the coordinate system declares no length unit or the image has no
+transformation into it, and the log says why. An image its transformation
+rotates or shears is drawn turned, as the SpatialData reader draws it; one
+whose transformation flattens it is refused with an error.
 
 `coordinates` says how the table's `obsm` coordinates relate to the image:
 
@@ -164,7 +181,9 @@ describes. To use them, open the whole store as SpatialData instead.
 - `image-pixels`: they are the image's full-resolution pixels, as WebAtlas
   writes them. The viewer scales them by the image's micrometres per
   pixel, so the scale bar and distances are in micrometres. For SPCOX that is
-  0.2125 µm per pixel.
+  0.2125 µm per pixel. An image group of a SpatialData store is then placed
+  by its transformation's scale only (its pixel size, in micrometres) and
+  stays at the origin, where the cells in its pixels are.
 
 The image then behaves as the dataset's own:
 
@@ -229,6 +248,8 @@ image with its post-Xenium H&E, for example.
 - Like `image`, the list belongs to the collection: the dataset opened on its
   own opens its manifest's layers, until a collection that lists some for it
   has been read in that tab.
+- An entry names no z plane: a layer that is a z-stack opens on its image's
+  default plane, as in a manifest.
 - A section shown beside the main view shows only its own image.
 
 ### Labels
@@ -248,6 +269,23 @@ These are the formats and readers of an image's
 The format comes from the name (`.zarr`, `.tif`, `.parquet`, `.geojson`,
 `.wkt`, `.csv`, …) unless `labelsFormat` sets it. A name that tells none,
 such as `cells.zarr.zip` or `sample.zarr/0`, is read as OME-Zarr.
+
+`labels` does not need an `image`. Without one the cells are in micrometres,
+and the segmentation is placed by what it holds itself (see **Where**
+below): polygons in micrometres are drawn as they are, and a mask by the
+pixel size its file records. Coordinates in image pixels, for the cells or for
+the polygons, need the `image` that gives the pixel size, and an entry with
+`coordinates` or `labelsCoordinates` set to `image-pixels` and no `image` is
+refused. For example, an AnnData table drawn with the outlines of its Xenium
+run, with no image:
+
+```json
+{
+  "dataset": "ovary.h5ad",
+  "labels": "https://example.org/ovary/outs/cell_boundaries.parquet",
+  "name": "Ovary"
+}
+```
 
 For example, a SPCOX section outlined by its Xenium run's
 `cell_boundaries.parquet` instead of the WebAtlas mask, with the polygons in
@@ -301,12 +339,33 @@ micrometres while the cells are in image pixels:
 - **Where.** A mask covers the same area as `image`, so its pixels are scaled
   to the image's extent. A mask on the image's own pixel grid, such as
   SPCOX's, lines up pixel for pixel; a downsampled one is stretched to fit.
-  The mask's own pixel size is not used: bioformats2raw writes 1 when it has
-  none. Polygon coordinates are in `labelsCoordinates`, by default the
+  The mask's own pixel size is not used then: bioformats2raw writes 1 when it
+  has none. Polygon coordinates are in `labelsCoordinates`, by default the
   cells' `coordinates`: micrometres, as Xenium writes them, are used as they
   are, and image pixels are scaled by the image's pixel size. Polygons far
   beyond the image, or only in its top-left part, get a line in the log
   suggesting the other units.
+
+  Without an `image`, polygons in micrometres are read and drawn without
+  opening any image (with one, it only checks where the polygons land, and
+  does not hold them up). A mask has no image to cover, so it is placed by the
+  pixel size its own file records, and only by that:
+
+  - an OME-Zarr label image whose `x` and `y` axes both declare a length unit
+    (`micrometer`, `nanometer`, …) and whose first level has a `scale`: the
+    unit times the scale is the pixel size;
+  - an OME-TIFF whose description has `PhysicalSizeX`, in micrometres or
+    another length unit (a size without a unit is micrometres, as OME-XML
+    says).
+
+  A mask that records no size is not given one. bioformats2raw's scale of 1
+  beside axes without units, a TIFF with no OME pixel size (Cellpose's
+  `_cp_masks.tif`), a unit that is not a length (OME's `pixel`), and a
+  mask with a translation or another transformation than a scale all show as
+  a `Cell boundaries` error when boundaries load: the mask records no pixel
+  size, so it needs an `image` to be placed on. The mask's top-left corner
+  is at 0, 0 µm, as an image's is, so the table's coordinates must be in that
+  frame.
 
 - **Drawing.** `Cell boundaries` starts on, and outlines load for the view as
   for Xenium: once fewer than the Boundary limit's cells (100,000 by default)
@@ -383,7 +442,9 @@ A class keeps its colour from one dataset to the next, including a colour
 you picked. AnnData classes come in the order of their column's categories,
 the order scanpy colours them in, so datasets with the same categories give
 each class the same colour even when opened on their own or from a link. A
-class that only the next dataset has takes the next free colour.
+class that only the next dataset has takes the next free colour. A link
+carries the open set's colours that differ from the ones its classes open
+with on their own, so it shows the colours you see.
 
 Each switch adds a browser history entry, so Back returns to the previous
 dataset of the collection. The first dataset a collection link opens replaces
@@ -441,6 +502,29 @@ read or imported.
   `Gene scale` puts every preview on that one scale instead, to compare
   levels across sections; each preview then shows its highest score
   (`max 92`).
+- **Order.** The bar lists each group's datasets as the collection does.
+  While previews are coloured by genes, `Order by mean expression` (bars of
+  falling length, next to `Previews`) lists each group's datasets by their
+  mean expression of the selected genes, highest first. Groups keep their
+  places and headings; datasets are ordered within each. The mean is per
+  cell over every cell of the section, those with no expression included:
+  the sum of the genes' values over the section's cell count. Readers that
+  list only the cells with expression, or those and a sample of the others,
+  also give how many cells they read, which is the count used, so the mean
+  is the same whichever cells a reader lists. With several genes, the values
+  are summed per cell whatever `Combine genes` says, so the order does not
+  change with the mode. A stored NaN or infinity is left out of the sum and
+  the count, as in the main view's z-score. A mean is never estimated: where
+  the read gives no cell count, or covers fewer cells than the section lists
+  (a capped read), the section has no mean and follows those that have one.
+  Datasets not read yet, and those with no gene colours (images, Visium HD,
+  a read too large to preview), also come last, in the collection's order,
+  and move into place as their reads land. Leave `Read every preview` on to
+  place them all; off, only the sections read so far are ordered. A
+  dataset's title gives its mean (`mean of Aqp4 per cell 2.25`), while the
+  label under its preview still shows its highest score. The button is
+  offered only for gene colours, not for annotation classes or a metadata
+  track, and the link keeps the order as `collectionOrder=expression`.
 - **What is read.** A preview reads every cell's position once per dataset,
   then the selected genes' scores for every cell, the annotation set's
   classes, or the metadata track's values, whenever the selection changes.
@@ -452,6 +536,18 @@ read or imported.
   the main view.
   A preview that could not be read is tried again when it comes back into
   view.
+- **Expression matrix.** An AnnData table with several matrices (`/X`,
+  `/raw/X`, `/layers/<name>`) has a
+  [`Matrix` choice](./ui-reference.md#cells-spots-or-bins) in the main view,
+  and the previews, the panels beside it and the 3D stack follow it: each
+  dataset's genes are read from the matrix of that path, whatever the
+  dataset's own `/X` holds, and the choice is the link's `matrix=`. A dataset
+  without that matrix, or with none of the selected genes in it (`/raw/X` can
+  have other genes than `/X`), draws its cells with a note ("No /raw/X in this
+  dataset", "Sst is not in /raw/X") in place of the colours of its `/X`, which
+  would be numbers of another kind. Xenium and the other sources with one
+  matrix have no layers or raw, so they show the note too. Another matrix is
+  another read: the scores of the last are not reused.
 - **Grid.** `Expand` (the arrows next to "Collection" in the bar) lays the previews out as a grid over the
   view, larger, with groups side by side where they fit, so a collection
   of about twenty sections fits on one screen. The layer panel stays open
@@ -807,15 +903,24 @@ moved, its `Depth` as `sectionDepth=` once it is changed, and the depths of
 the first and last section shown as `sectionRange=` while not all are. It
 keeps the bar's `Expand`
 grid as `collectionView=grid`, with its `Size` as `collectionPreviewSize=`,
-and `Previews` off as `collectionView=names`, so the bar opens the same way. Opening a dataset that is not
+and `Previews` off as `collectionView=names`, so the bar opens the same way.
+`collectionOrder=expression` keeps the order by mean expression, and is left
+out for the collection's order. Opening a dataset that is not
 in the collection, from the dataset menu or `Load Dataset`, closes the
 collection; so does the bar's close button.
 
 A collection link without `dataset=` opens the first dataset. A collection
 that cannot be read shows its error in the bar; without a `dataset=` to
 open, the start screen opens too.
-Opening a collection with `dataset=` instead of `collection=` stops with an
-error that says so.
+
+A collection opened in place gets its `collection=` link as a new history
+entry at once, so Back returns to the dataset or start screen before it; a
+`dataset=` link that named the collection takes the link's place instead of
+adding one. Until its first dataset has opened, the address and Copy Link
+are that link alone, since the view and settings of the dataset it replaces
+are not the collection's. It starts as its own link would: the bar goes back
+to previews in a row, the sections beside and the 3D stack of the collection
+before it close, and a dataset still loading is dropped.
 
 ## Hosting
 
@@ -862,12 +967,14 @@ message naming the entry.
 - The 3D stack shows cells only: no images, boundaries or transcripts, and
   sections are placed only by depth, so registration (rotation, warping)
   must be done before the coordinates are written.
-- Class colours are kept while you switch datasets, not written into the
-  address: a link restores the set, its hidden classes and whether it is
-  hidden, with the dataset's own colours.
-- Previews are listed in the collection's order; they cannot be sorted by
-  expression yet.
-- A collection does not open in place. Given to `Load Dataset`, or picked
-  from the start screen's examples, it reloads the viewer as a
-  `collection=` link.
-- Labels need an image to be placed on.
+- Class colours are kept while you switch datasets. The address carries only
+  the colours you changed from the ones the set's classes open with
+  (`classColors`), and a link restores them with the set, its hidden classes
+  and whether it is hidden.
+- Previews can be ordered by their mean expression of the selected genes,
+  not by an annotation class or a metadata value. A section whose gene read
+  does not give how many cells it covered has no mean and is listed after
+  those that have one.
+- Labels need an image to be placed on, unless they are polygons in
+  micrometres or a mask that records its own pixel size (see
+  [Labels](#labels)).

@@ -19,6 +19,9 @@ export type ViewerSelectionHighlight =
       readonly kind: 'polygon'
       readonly id: string
       readonly polygon: readonly Position[]
+      // Every ring of an outline with holes or several parts, outlined
+      // together; left out for one ring, which is `polygon`.
+      readonly rings?: readonly (readonly Position[])[]
     }
 
 export type SelectionOverlayModel =
@@ -68,16 +71,19 @@ export function selectionOverlayModel(
     }
   }
 
-  if (highlight.polygon.length < 3) {
-    return null
-  }
+  const d = (highlight.rings ?? [highlight.polygon])
+    .filter((ring) => ring.length >= 3)
+    .map((ring) => {
+      const path = ring
+        .map((position, index) => {
+          const point = worldToScreen(position, viewState, viewport)
+          return `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`
+        })
+        .join(' ')
 
-  const d = highlight.polygon
-    .map((position, index) => {
-      const point = worldToScreen(position, viewState, viewport)
-      return `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`
+      return `${path} Z`
     })
     .join(' ')
 
-  return { kind: 'outline', d: `${d} Z` }
+  return d === '' ? null : { kind: 'outline', d }
 }

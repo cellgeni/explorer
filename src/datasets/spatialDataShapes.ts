@@ -26,18 +26,38 @@ export interface SpatialDataShapes {
   readonly centroids: Float64Array
   // Circle radius per shape; 0 for polygons.
   readonly radii: Float64Array
-  // Ring area per shape; NaN for circles.
+  // Polygon area per shape: its outer rings less its holes; NaN for circles.
   readonly areas: Float64Array
-  // minX, minY, maxX, maxY per shape.
+  // minX, minY, maxX, maxY per shape, around every part.
   readonly bounds: Float64Array
-  // Polygon i's outer ring is coords[ringOffsets[i]] up to
-  // coords[ringOffsets[i + 1]], as interleaved x, y; circles have none. Holes,
-  // and all but the largest polygon of a MultiPolygon, are dropped. Float32
-  // keeps a 600,000-cell segmentation (about 25 vertices a cell) near 120 MB.
+  // Polygon i's rings are coords[ringOffsets[i]] up to
+  // coords[ringOffsets[i + 1]], as interleaved x, y, one after the other;
+  // circles have none. A polygon of one ring, nearly every cell, is that ring
+  // and nothing else is stored for it. Float32 keeps a 600,000-cell
+  // segmentation (about 25 vertices a cell) near 120 MB.
   readonly ringOffsets: Uint32Array
   readonly coords: Float32Array
+  // Where those rings begin and end, for the polygons with more than one:
+  // holes, or several parts. Left out when no polygon has any.
+  readonly parts?: SpatialDataShapeParts
   // The plane kept when the file has one row per plane (`planeColumn`).
   readonly plane?: number
+}
+
+// The rings of the polygons that have holes or several parts, kept apart from
+// the columns above so a store of single-ring cells pays nothing for them.
+export interface SpatialDataShapeParts {
+  // The polygons with more than one ring, by index, ascending.
+  readonly shapes: Uint32Array
+  // Polygon shapes[k]'s rings are the entries ringRanges[k] up to
+  // ringRanges[k + 1] of ringLengths and ringHoles.
+  readonly ringRanges: Uint32Array
+  // Each ring's length in `coords` (two per vertex).
+  readonly ringLengths: Uint32Array
+  // 1 for a hole in the part before it, 0 for the outer ring of a part. A
+  // polygon's parts are in order, its largest first, each followed by its
+  // holes.
+  readonly ringHoles: Uint8Array
 }
 
 // How a shapes file other than a SpatialData element is read.
@@ -240,7 +260,7 @@ export function shapesFromRows(
     }
 
     if (parsed.kind === 'polygon') {
-      shapes.addPolygon(id, parsed.ring, affine)
+      shapes.addPolygon(id, parsed.ring, affine, parsed.more)
       return
     }
 
@@ -281,6 +301,12 @@ function middlePlane(
   return sorted[Math.floor((sorted.length - 1) / 2)]
 }
 
+// A ring of a polygon beyond its first, as interleaved x, y before placement.
+export interface PolygonRing {
+  readonly coords: ArrayLike<number>
+  readonly hole: boolean
+}
+
 export class SpatialDataShapesBuilder {
   private readonly ids: string[] = []
   private readonly kinds: number[] = []
@@ -291,6 +317,11 @@ export class SpatialDataShapesBuilder {
   private readonly ringOffsets: number[] = [0]
   private coords = new Float32Array(1024)
   private coordCount = 0
+  // The polygons with more than one ring, as SpatialDataShapeParts holds them.
+  private readonly partShapes: number[] = []
+  private readonly partRingRanges: number[] = [0]
+  private readonly partRingLengths: number[] = []
+  private readonly partRingHoles: number[] = []
 
   addCircle(id: string, x: number, y: number, radius: number): void {
     this.add(id, SHAPE_CIRCLE, x, y, radius, Number.NaN, [
@@ -301,33 +332,65 @@ export class SpatialDataShapesBuilder {
     ])
   }
 
-  // Adds a polygon from its outer ring as interleaved x, y, placed by
-  // `affine`. Rings of fewer than three points are left out.
-  addPolygon(id: string, source: ArrayLike<number>, affine = IDENTITY_AFFINE): void {
+  // Adds a polygon from its first ring as interleaved x, y, placed by
+  // `affine`: the outer ring of its largest part. `more` are its other rings,
+  // in order, each a hole in the part before it or the outer ring of another
+  // part. Rings of fewer than three points are left out, and a polygon whose
+  // first has fewer is too.
+  addPolygon(
+    id: string,
+    source: ArrayLike<number>,
+    affine = IDENTITY_AFFINE,
+    more?: readonly PolygonRing[],
+  ): void {
     if (source.length < 6) {
       return
     }
 
-    const start = this.coordCount
-    this.reserve(source.length)
-    const ring = this.coords.subarray(start, start + source.length)
-
-    for (let index = 0; index < source.length; index += 2) {
-      const point = applyAffine(affine, source[index] ?? 0, source[index + 1] ?? 0)
-      ring[index] = point.x
-      ring[index + 1] = point.y
+    if (more === undefined || more.length === 0) {
+      const start = this.appendRing(source, affine)
+      const ring = this.coords.subarray(start, this.coordCount)
+      const centroid = ringCentroid(ring)
+      this.add(
+        id,
+        SHAPE_POLYGON,
+        centroid.x,
+        centroid.y,
+        0,
+        ringArea(ring),
+        ringBounds(ring),
+      )
+      return
     }
 
-    this.coordCount += source.length
-    const centroid = ringCentroid(ring)
+    const start = this.appendRing(source, affine)
+    const lengths = [source.length]
+    const holes = [0]
+
+    for (const extra of more) {
+      if (extra.coords.length >= 6) {
+        this.appendRing(extra.coords, affine)
+        lengths.push(extra.coords.length)
+        holes.push(extra.hole ? 1 : 0)
+      }
+    }
+
+    if (lengths.length > 1) {
+      this.partShapes.push(this.ids.length)
+      this.partRingLengths.push(...lengths)
+      this.partRingHoles.push(...holes)
+      this.partRingRanges.push(this.partRingLengths.length)
+    }
+
+    const placed = polygonMetrics(this.coords, start, lengths, holes)
     this.add(
       id,
       SHAPE_POLYGON,
-      centroid.x,
-      centroid.y,
+      placed.centroid.x,
+      placed.centroid.y,
       0,
-      ringArea(ring),
-      ringBounds(ring),
+      placed.area,
+      placed.bounds,
     )
   }
 
@@ -341,6 +404,16 @@ export class SpatialDataShapesBuilder {
       bounds: Float64Array.from(this.bounds),
       ringOffsets: Uint32Array.from(this.ringOffsets),
       coords: this.coords.slice(0, this.coordCount),
+      ...(this.partShapes.length === 0
+        ? {}
+        : {
+            parts: {
+              shapes: Uint32Array.from(this.partShapes),
+              ringRanges: Uint32Array.from(this.partRingRanges),
+              ringLengths: Uint32Array.from(this.partRingLengths),
+              ringHoles: Uint8Array.from(this.partRingHoles),
+            },
+          }),
     }
   }
 
@@ -362,6 +435,22 @@ export class SpatialDataShapesBuilder {
     this.ringOffsets.push(this.coordCount)
   }
 
+  // Places a ring after the rings stored; returns where it starts.
+  private appendRing(source: ArrayLike<number>, affine: Affine2D): number {
+    const start = this.coordCount
+    this.reserve(source.length)
+    const ring = this.coords.subarray(start, start + source.length)
+
+    for (let index = 0; index < source.length; index += 2) {
+      const point = applyAffine(affine, source[index] ?? 0, source[index + 1] ?? 0)
+      ring[index] = point.x
+      ring[index + 1] = point.y
+    }
+
+    this.coordCount += source.length
+    return start
+  }
+
   private reserve(length: number): void {
     if (this.coordCount + length <= this.coords.length) {
       return
@@ -375,12 +464,101 @@ export class SpatialDataShapesBuilder {
   }
 }
 
-// Polygon `index`'s outer ring, a view into `coords`; empty for a circle.
+// Polygon `index`'s first ring, a view into `coords`: its outer ring, or for a
+// polygon of several parts the outer ring of the largest. Empty for a circle.
 export function shapeRing(shapes: SpatialDataShapes, index: number): Float32Array {
+  const start = shapes.ringOffsets[index] ?? 0
+  const end = shapes.ringOffsets[index + 1] ?? 0
+  const partIndex = shapes.parts === undefined ? -1 : shapePartIndex(shapes, index)
+
+  if (shapes.parts === undefined || partIndex < 0) {
+    return shapes.coords.subarray(start, end)
+  }
+
   return shapes.coords.subarray(
-    shapes.ringOffsets[index] ?? 0,
-    shapes.ringOffsets[index + 1] ?? 0,
+    start,
+    start + (shapes.parts.ringLengths[shapes.parts.ringRanges[partIndex] ?? 0] ?? 0),
   )
+}
+
+// How many rings polygon `index` has: one for nearly every cell.
+export function shapeRingCount(shapes: SpatialDataShapes, index: number): number {
+  const partIndex = shapes.parts === undefined ? -1 : shapePartIndex(shapes, index)
+
+  if (shapes.parts === undefined || partIndex < 0) {
+    return shapes.ringOffsets[index + 1] === shapes.ringOffsets[index] ? 0 : 1
+  }
+
+  return (
+    (shapes.parts.ringRanges[partIndex + 1] ?? 0) -
+    (shapes.parts.ringRanges[partIndex] ?? 0)
+  )
+}
+
+// Polygon `index`'s parts, largest first, each as views into `coords`: its
+// outer ring, then its holes. Empty for a circle.
+export function shapeParts(
+  shapes: SpatialDataShapes,
+  index: number,
+): readonly (readonly Float32Array[])[] {
+  const start = shapes.ringOffsets[index] ?? 0
+  const end = shapes.ringOffsets[index + 1] ?? 0
+  const partIndex = shapes.parts === undefined ? -1 : shapePartIndex(shapes, index)
+
+  if (shapes.parts === undefined || partIndex < 0) {
+    return end === start ? [] : [[shapes.coords.subarray(start, end)]]
+  }
+
+  const { ringRanges, ringLengths, ringHoles } = shapes.parts
+  const parts: Float32Array[][] = []
+  let offset = start
+
+  for (
+    let ring = ringRanges[partIndex] ?? 0;
+    ring < (ringRanges[partIndex + 1] ?? 0);
+    ring += 1
+  ) {
+    const length = ringLengths[ring] ?? 0
+    const view = shapes.coords.subarray(offset, offset + length)
+    offset += length
+
+    if (ringHoles[ring] === 1 && parts.length > 0) {
+      parts[parts.length - 1]?.push(view)
+    } else {
+      parts.push([view])
+    }
+  }
+
+  return parts
+}
+
+// Where polygon `index` is in `parts.shapes`, or -1: a polygon of one ring.
+function shapePartIndex(shapes: SpatialDataShapes, index: number): number {
+  const listed = shapes.parts?.shapes
+
+  if (listed === undefined) {
+    return -1
+  }
+
+  let low = 0
+  let high = listed.length - 1
+
+  while (low <= high) {
+    const middle = (low + high) >>> 1
+    const value = listed[middle] ?? 0
+
+    if (value === index) {
+      return middle
+    }
+
+    if (value < index) {
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+
+  return -1
 }
 
 // Every column has a buffer of its own.
@@ -393,6 +571,14 @@ export function spatialDataShapesTransferables(shapes: SpatialDataShapes): Array
     shapes.bounds,
     shapes.ringOffsets,
     shapes.coords,
+    ...(shapes.parts === undefined
+      ? []
+      : [
+          shapes.parts.shapes,
+          shapes.parts.ringRanges,
+          shapes.parts.ringLengths,
+          shapes.parts.ringHoles,
+        ]),
   ].map((column) => column.buffer as ArrayBuffer)
 }
 
@@ -412,11 +598,24 @@ export function instanceIdString(value: unknown): string | null {
   return null
 }
 
-// A shape before placement: a point, or one polygon's outer ring as
-// interleaved x, y.
+// A shape before placement: a point, or a polygon. A polygon's `ring` is the
+// outer ring of its largest part as interleaved x, y; `more` holds its other
+// rings in order (that part's holes, then each other part's outer ring and
+// holes), and is left out for the polygon of one ring that cells nearly all
+// are.
 type ParsedGeometry =
   | { readonly kind: 'point'; readonly x: number; readonly y: number }
-  | { readonly kind: 'polygon'; readonly ring: ArrayLike<number> }
+  | {
+      readonly kind: 'polygon'
+      readonly ring: ArrayLike<number>
+      readonly more?: readonly PolygonRing[]
+    }
+
+// One part of a MultiPolygon, or a Polygon: an outer ring and its holes.
+interface ParsedPart {
+  readonly ring: ArrayLike<number>
+  readonly holes: readonly ArrayLike<number>[]
+}
 
 function geoJsonGeometry(geometry: GeoJsonGeometry): ParsedGeometry | null {
   if (geometry.type === 'Point') {
@@ -430,13 +629,59 @@ function geoJsonGeometry(geometry: GeoJsonGeometry): ParsedGeometry | null {
       : geometry.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)
         ? geometry.coordinates
         : []
-  const rings = polygons.flatMap((polygon: unknown) => {
+  const parts = polygons.flatMap((polygon: unknown): ParsedPart[] => {
     const outer = Array.isArray(polygon) ? readRing(polygon[0]) : null
-    return outer === null ? [] : [outer]
-  })
-  const ring = largestRing(rings)
 
-  return ring === null ? null : { kind: 'polygon', ring }
+    if (outer === null || !Array.isArray(polygon)) {
+      return []
+    }
+
+    return [
+      {
+        ring: outer,
+        holes: polygon.slice(1).flatMap((hole: unknown) => {
+          const ring = readRing(hole)
+          return ring === null ? [] : [ring]
+        }),
+      },
+    ]
+  })
+
+  return polygonOfParts(parts)
+}
+
+// The parts as one polygon: the largest part first, every ring of fewer than
+// three points left out, and a part without an outer ring with it.
+function polygonOfParts(parts: ParsedPart[]): ParsedGeometry | null {
+  const kept = parts.filter((part) => part.ring.length >= 6)
+
+  if (kept.length > 1) {
+    kept.sort((left, right) => ringArea(right.ring) - ringArea(left.ring))
+  }
+
+  const first = kept[0]
+
+  if (first === undefined) {
+    return null
+  }
+
+  const more: PolygonRing[] = []
+
+  kept.forEach((part, index) => {
+    if (index > 0) {
+      more.push({ coords: part.ring, hole: false })
+    }
+
+    for (const hole of part.holes) {
+      if (hole.length >= 6) {
+        more.push({ coords: hole, hole: true })
+      }
+    }
+  })
+
+  return more.length === 0
+    ? { kind: 'polygon', ring: first.ring }
+    : { kind: 'polygon', ring: first.ring, more }
 }
 
 function readRing(value: unknown): number[] | null {
@@ -467,22 +712,6 @@ function readPosition(value: unknown): readonly [number, number] | null {
   const x = finiteNumber(value[0])
   const y = finiteNumber(value[1])
   return x === undefined || y === undefined ? null : [x, y]
-}
-
-function largestRing<T extends ArrayLike<number>>(rings: readonly T[]): T | null {
-  let largest: T | null = null
-  let largestArea = -1
-
-  for (const ring of rings) {
-    const area = ringArea(ring)
-
-    if (area > largestArea) {
-      largest = ring
-      largestArea = area
-    }
-  }
-
-  return largest
 }
 
 // Area of an interleaved x, y ring.
@@ -557,6 +786,58 @@ function signedRingArea(ring: ArrayLike<number>): number {
   return area / 2
 }
 
+// Area, centroid and bounds of a polygon whose rings are stored one after the
+// other from `start` in `coords`: the outer rings' area less the holes', and
+// the centroid of the rings weighted by it. A polygon whose holes take all of
+// its area (not a valid one) keeps its first ring's centroid and no area.
+function polygonMetrics(
+  coords: Float32Array,
+  start: number,
+  lengths: readonly number[],
+  holes: readonly number[],
+): {
+  readonly area: number
+  readonly centroid: { readonly x: number; readonly y: number }
+  readonly bounds: readonly number[]
+} {
+  let area = 0
+  let weightedX = 0
+  let weightedY = 0
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  let firstCentroid = { x: 0, y: 0 }
+  let offset = start
+
+  lengths.forEach((length, index) => {
+    const ring = coords.subarray(offset, offset + length)
+    offset += length
+    const size = ringArea(ring)
+    const centroid = ringCentroid(ring)
+    const sign = holes[index] === 1 ? -1 : 1
+    const box = ringBounds(ring)
+
+    if (index === 0) {
+      firstCentroid = centroid
+    }
+
+    area += sign * size
+    weightedX += sign * size * centroid.x
+    weightedY += sign * size * centroid.y
+    minX = Math.min(minX, box[0] ?? minX)
+    minY = Math.min(minY, box[1] ?? minY)
+    maxX = Math.max(maxX, box[2] ?? maxX)
+    maxY = Math.max(maxY, box[3] ?? maxY)
+  })
+
+  return {
+    area: Math.max(area, 0),
+    centroid: area > 1e-12 ? { x: weightedX / area, y: weightedY / area } : firstCentroid,
+    bounds: [minX, minY, maxX, maxY],
+  }
+}
+
 // The outer ring of a GeoJSON Polygon geometry, or of a MultiPolygon's
 // largest polygon, as interleaved x, y; null for anything else.
 export function geoJsonOuterRing(geometry: unknown): ArrayLike<number> | null {
@@ -576,7 +857,8 @@ export function wkbOuterRing(bytes: Uint8Array): ArrayLike<number> | null {
 }
 
 // WKB as GeoParquet stores it (ISO or EWKB, 2D to 4D): Point, Polygon, and
-// MultiPolygon, the types SpatialData shapes use. Only outer rings are read.
+// MultiPolygon, the types SpatialData shapes use. Every ring of every part
+// is read.
 function wkbGeometry(bytes: Uint8Array): ParsedGeometry | null {
   try {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -620,44 +902,55 @@ function readWkbGeometry(
   }
 
   if (type === 3) {
-    const ringCount = readCount()
-    let outer = new Float64Array(0)
+    const rings: Float64Array[] = []
 
-    for (let ringIndex = 0; ringIndex < ringCount; ringIndex += 1) {
-      const pointCount = readCount()
+    for (let count = readCount(), ringIndex = 0; ringIndex < count; ringIndex += 1) {
+      const ring = new Float64Array(readCount() * 2)
 
-      if (ringIndex === 0) {
-        outer = new Float64Array(pointCount * 2)
-
-        for (let point = 0; point < pointCount; point += 1) {
-          outer[point * 2] = view.getFloat64(cursor.offset, littleEndian)
-          outer[point * 2 + 1] = view.getFloat64(cursor.offset + 8, littleEndian)
-          cursor.offset += pointBytes
-        }
-      } else {
-        cursor.offset += pointCount * pointBytes
+      for (let point = 0; point < ring.length; point += 2) {
+        ring[point] = view.getFloat64(cursor.offset, littleEndian)
+        ring[point + 1] = view.getFloat64(cursor.offset + 8, littleEndian)
+        cursor.offset += pointBytes
       }
+
+      rings.push(ring)
     }
 
-    return { kind: 'polygon', ring: outer }
+    return wkbPolygon(rings)
   }
 
   if (type === 6) {
-    const rings: ArrayLike<number>[] = []
+    const parts: ParsedPart[] = []
 
     for (let count = readCount(), index = 0; index < count; index += 1) {
       const polygon = readWkbGeometry(view, cursor)
 
       if (polygon?.kind === 'polygon') {
-        rings.push(polygon.ring)
+        parts.push({
+          ring: polygon.ring,
+          holes: (polygon.more ?? []).map((hole) => hole.coords),
+        })
       }
     }
 
-    const ring = largestRing(rings)
-    return ring === null ? null : { kind: 'polygon', ring }
+    return polygonOfParts(parts)
   }
 
   return null
+}
+
+// A WKB Polygon's rings, the outer ring first, as a polygon.
+function wkbPolygon(rings: readonly Float64Array[]): ParsedGeometry {
+  const [outer = new Float64Array(0), ...holes] = rings
+  const kept = holes.filter((hole) => hole.length >= 6)
+
+  return kept.length === 0
+    ? { kind: 'polygon', ring: outer }
+    : {
+        kind: 'polygon',
+        ring: outer,
+        more: kept.map((hole) => ({ coords: hole, hole: true })),
+      }
 }
 
 function isGeoJsonGeometry(value: unknown): value is GeoJsonGeometry {

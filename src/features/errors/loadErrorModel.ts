@@ -359,7 +359,7 @@ export function createStructuredLoadError(
         title: 'Not an HDF5 file',
         message,
         action:
-          'HDF5 found no file signature in it. Check that the address is the file itself, not a page about it.',
+          'HDF5 found no file signature in it. Check that this is the file itself, not a page about it.',
       },
       detail,
     )

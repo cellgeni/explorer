@@ -18,7 +18,11 @@ import { MorphologyTileStore } from '../rendering/morphologyTileStore'
 import { visibleMorphologyChannels } from './morphologyCanvasChannels'
 import type { DisplayWindow } from '../codecs/jpeg2000'
 import type { CssViewportSize } from '../rendering/morphologyCanvas'
-import type { ImagePyramidLoader, ImagePyramidPlane } from '../data/imagePyramid'
+import {
+  tilesForDataBbox,
+  type ImagePyramidLoader,
+  type ImagePyramidPlane,
+} from '../data/imagePyramid'
 import type {
   MorphologyTileChannel,
   MorphologyTileChannelSpec,
@@ -645,6 +649,8 @@ interface ChannelRequestPlan {
   readonly channel: MorphologyCanvasChannel
   // The viewport in the loader's frame.
   readonly bbox: BBox
+  // The tiles to read lie under this, in the dataset: the viewport, and its
+  // margin while prefetching.
   readonly requestBbox: BBox
   readonly level: number
   readonly maxConcurrentRequests: number
@@ -669,16 +675,16 @@ function planChannelRequest(options: {
     baseMaxCacheTiles: options.maxCacheTiles,
     baseMaxConcurrentRequests: options.baseMaxConcurrentRequests,
   })
-  // Tiles are selected and cached in the loader's frame.
+  // Tiles are cached in the loader's frame.
   const bbox =
     loader.placement === undefined
       ? options.bbox
       : unplaceFrameBbox(loader.placement, options.bbox)
   const requestBbox =
     !options.prefetch || scheduling.prefetchScreenMarginPixels <= 0
-      ? bbox
+      ? options.bbox
       : expandBboxByScreenPixels(
-          bbox,
+          options.bbox,
           options.viewState.zoom,
           scheduling.prefetchScreenMarginPixels,
         )
@@ -735,7 +741,7 @@ function channelRequest(
     level,
     maxConcurrentRequests: plan.maxConcurrentRequests,
     tiles: selectCenteredTiles(
-      loader.tilesForBbox(level, plan.requestBbox),
+      tilesForDataBbox(loader, level, plan.requestBbox),
       Math.min(plan.maxInitialTileRequests, held.maxTiles),
       plan.bbox,
       (tile) => loader.tileBounds(level, tile.col, tile.row),

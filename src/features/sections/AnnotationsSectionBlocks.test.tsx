@@ -6,6 +6,7 @@ import type { AnnotationSetsModel } from './annotationsSectionModel'
 import {
   AnnotationLabelLists,
   AnnotationSetControls,
+  GeometricShapesPanel,
   MetadataTracksPanel,
 } from './AnnotationsSectionBlocks'
 import type { Annotation } from '../../data/annotation'
@@ -45,6 +46,55 @@ describe('AnnotationSetControls', () => {
       'Annotation URL returned HTTP 404.',
     )
     expect(screen.getByRole('button', { name: 'Export Annotations' })).toBeEnabled()
+  })
+
+  it('opens the sections of a table in place, and keeps the link for a new tab', () => {
+    const { sets } = testAnnotationsSectionModel({
+      sets: {
+        sectionSplit: {
+          href: '/?collection=https%3A%2F%2Fexample.test%2Faligned.h5ad%23obs.section',
+          collectionUrl: 'https://example.test/aligned.h5ad#obs.section',
+          column: 'section',
+          sectionCount: 14,
+        },
+      },
+    })
+    render(<AnnotationSetControls sets={sets} />)
+    const link = screen.getByRole('link', { name: 'Open 14 Sections' })
+
+    expect(link).toHaveAttribute('href', sets.sectionSplit?.href)
+
+    // A modified or middle click is left to the browser (a new tab).
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true)
+    expect(fireEvent.click(link, { button: 1 })).toBe(true)
+    expect(sets.onOpenSections).not.toHaveBeenCalled()
+
+    expect(fireEvent.click(link)).toBe(false)
+    expect(sets.onOpenSections).toHaveBeenCalledExactlyOnceWith(
+      'https://example.test/aligned.h5ad#obs.section',
+    )
+  })
+})
+
+describe('GeometricShapesPanel', () => {
+  it('says what the share link leaves out of the shapes, apart from an import message', () => {
+    const { shapes } = testAnnotationsSectionModel({
+      shapes: {
+        importMessage: { tone: 'error', text: 'Could not import a.geojson.' },
+        linkNotice: '3 shapes are too large for the link; export them as GeoJSON.',
+      },
+    })
+    const { rerender } = render(<GeometricShapesPanel shapes={shapes} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not import a.geojson.')
+    expect(screen.getByText(/^3 shapes are too large for the link/)).toHaveAttribute(
+      'role',
+      'status',
+    )
+
+    rerender(<GeometricShapesPanel shapes={{ ...shapes, linkNotice: null }} />)
+
+    expect(screen.queryByText(/too large for the link/)).toBeNull()
   })
 })
 

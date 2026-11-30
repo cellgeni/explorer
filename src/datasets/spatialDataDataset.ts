@@ -36,6 +36,7 @@ import {
   type GeneReadNote,
   type GeneSearchColumns,
   type H5adLoadProgressReporter,
+  type H5adMatrixChoice,
 } from './h5adDataset'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { sharedLoadSlot } from '../utils/sharedLoad'
@@ -54,19 +55,29 @@ import {
   instanceIdString,
   SHAPE_CIRCLE,
   SHAPE_POLYGON,
-  shapeRing,
   type SpatialDataShapes,
   type SpatialDataShapesReader,
 } from './spatialDataShapes'
+import { shapePolygonGeometry } from './shapeElementGeometry'
 import { readSpatialDataShapesInWorker } from './spatialDataShapesWorker'
 import {
   affineScale,
+  affineTurn,
   applyAffine,
-  composeAffine,
+  planarTransformFromAffine,
+  scaleAffine,
   type Affine2D,
+  type AffineTurn,
 } from './spatialDataTransforms'
+import type { LabelRasterDataset, LabelRasterSource } from './labelRaster'
 import { SpatialDataLabelsReader } from './spatialDataLabels'
+import { SpatialDataLabelRasterRegion } from './spatialDataLabelRaster'
 import { LABEL_OUTLINE_MAX_PIXELS } from './spatialDataLabelTrace'
+import {
+  NucleusLabelsLayer,
+  sameLabelGrid,
+  type NucleusLabelCells,
+} from './spatialDataNucleusLabels'
 import {
   declaredSpatialDataUnits,
   estimateUnitsFromAreas,
@@ -83,9 +94,11 @@ import { ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import type {
   DatasetMeta,
   ElementBatch,
+  ElementGeometry,
   ElementReadOptions,
   GeneExpressionBatch,
   ImageSource,
+  MatrixReadOptions,
   SegmentationInfo,
   SpatialDataset,
   SpatialElement,
@@ -145,6 +158,9 @@ export interface SpatialDataSummary {
   readonly coordinateSystem: string
   readonly coordinateSystems: readonly string[]
   readonly image?: string
+  // Set when the image's affine rotates or shears it by more than flips and
+  // axis swaps do; it is then drawn turned, in place.
+  readonly imageTurn?: AffineTurn
   readonly images: readonly string[]
   readonly table?: string
   readonly tables: readonly string[]
@@ -241,7 +257,9 @@ const CIRCLE_BOUNDARY_SEGMENTS = 32
 const AREA_COLUMNS = ['cell_area', 'area'] as const
 const LABEL_COLUMN_PATTERN = /label/i
 
-export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
+export class SpatialDataDataset
+  implements SpatialDataset<SpatialElementId>, LabelRasterDataset
+{
   readonly url: string
   private readonly fetcher: typeof fetch
   // The fetcher passed in, so an Icechunk repository that detection opened
@@ -259,6 +277,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
   private readonly imageLoad = sharedLoadSlot((signal) => this.openImageLoader(signal))
   private boundaryIndexPromise: Promise<BoundaryIndex> | null = null
   private nucleusIndexPromise: Promise<BoundaryIndex> | null = null
+  private nucleusLabelsPromise: Promise<NucleusLabelsLayer> | null = null
   private readonly labelReaders = new Map<string, Promise<SpatialDataLabelsReader>>()
   // Cell elements for cached label rings, so unchanged cells keep the same
   // objects across viewport requests.
@@ -318,10 +337,13 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
       this.units(options),
     ])
 
+    const imageTurn = view.image === undefined ? null : affineTurn(view.image.affine)
+
     return {
       coordinateSystem: view.coordinateSystem,
       coordinateSystems: view.coordinateSystems,
       ...(view.image === undefined ? {} : { image: view.image.element.name }),
+      ...(imageTurn === null ? {} : { imageTurn }),
       images: view.images.map((entry) => entry.element.name),
       ...(view.table === undefined ? {} : { table: view.table.name }),
       tables: view.tables.map((table) => table.name),
@@ -333,9 +355,9 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
         : {
             boundaries: boundaries.entries.map((entry) => entry.element.name).join(', '),
           }),
-      ...(view.nucleusCandidates[0] === undefined
+      ...(nucleusSource(view) === undefined
         ? {}
-        : { nuclei: view.nucleusCandidates[0].element.name }),
+        : { nuclei: nucleusSource(view)?.entry.element.name ?? '' }),
       skippedElements: view.skippedElements.map(
         (element) => `${element.kind}/${element.name}`,
       ),
@@ -378,6 +400,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
     this.imageLoad.clear()
     this.boundaryIndexPromise = null
     this.nucleusIndexPromise = null
+    this.nucleusLabelsPromise = null
     this.labelReaders.clear()
     this.shapeElements = null
     this.nucleusElements = null
@@ -396,7 +419,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
       table === null ? null : table.meta(),
       this.boundarySource(),
     ])
-    const nuclei = view.nucleusCandidates[0]
+    const nuclei = nucleusSource(view)
     const extents: BBox[] = []
 
     if (tableMeta !== null) {
@@ -421,7 +444,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
                 : [segmentationInfo('cell', boundaries.kind, boundaries.entries)]),
               ...(nuclei === undefined
                 ? []
-                : [segmentationInfo('nucleus', 'shapes', [nuclei])]),
+                : [segmentationInfo('nucleus', nuclei.kind, [nuclei.entry])]),
             ],
           }),
       ...(loader === null
@@ -482,6 +505,10 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
       return (await this.elements(bbox)).elements
     }
 
+    if (nucleusSource((await this.state()).view)?.kind === 'labels') {
+      return (await this.nucleusLabels()).outlines(bbox)
+    }
+
     this.nucleusElements = viewportElements(
       await this.nucleusIndex(),
       bbox,
@@ -491,13 +518,42 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
     return Array.from(this.nucleusElements.byCell.values())
   }
 
+  // The labels elements the table annotates, to draw as a raster; null when
+  // cells are outlined from shapes or there is no table.
+  async labelRaster(): Promise<LabelRasterSource | null> {
+    const source = await this.boundarySource()
+
+    if (source?.kind !== 'labels') {
+      return null
+    }
+
+    const { micrometersPerUnit } = await this.units()
+
+    return {
+      regions: await Promise.all(
+        source.entries.map(
+          async (entry) =>
+            new SpatialDataLabelRasterRegion(
+              entry.element.name,
+              await this.labelsReader(entry),
+              micrometersPerUnit,
+              this.labelCellIdsByRegion.get(entry.element.name) ?? new Map(),
+            ),
+        ),
+      ),
+    }
+  }
+
   async overview(
     options: { readonly signal?: AbortSignal } = {},
   ): Promise<readonly CellOverviewPoint[]> {
     return (await this.tableOrNull())?.overview(options) ?? []
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: MatrixReadOptions = {},
+  ): Promise<GexResult<SpatialElementId>> {
     const table = await this.tableOrNull()
 
     return table === null
@@ -505,7 +561,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
           geneNames: [],
           cells: new Map(ids.map((id) => [id, { geneNames: [], counts: [] }])),
         }
-      : table.matrix(ids)
+      : table.matrix(ids, options)
   }
 
   async geneExpression(
@@ -514,6 +570,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
     options: CellFeatureMatrixReadOptions & {
       readonly limit?: number
       readonly sampleStride?: number
+      readonly matrix?: string | undefined
     } = {},
   ): Promise<GeneExpressionBatch> {
     const table = await this.tableOrNull()
@@ -530,7 +587,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
 
   async estimateGeneValuesRead(
     genes: readonly string[],
-    options: { readonly layer?: string | undefined } = {},
+    options: H5adMatrixChoice = {},
   ): Promise<GeneValuesReadEstimate> {
     const table = await this.tableOrNull()
 
@@ -552,10 +609,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
 
   async geneValues(
     genes: readonly string[],
-    options: {
-      readonly signal?: AbortSignal | undefined
-      readonly layer?: string | undefined
-    } = {},
+    options: H5adMatrixChoice & { readonly signal?: AbortSignal | undefined } = {},
   ): Promise<readonly GeneValuesRead[]> {
     const table = await this.tableOrNull()
 
@@ -567,6 +621,29 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
   // The table's layers, and raw.
   async geneValuesLayers(): Promise<readonly string[]> {
     return (await this.tableOrNull())?.geneValuesLayers() ?? []
+  }
+
+  // The matrices the table's gene numbers can be read from, as paths.
+  async expressionMatrices(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<readonly string[]> {
+    return (await this.tableOrNull())?.expressionMatrices(options) ?? []
+  }
+
+  async expressionGenes(
+    matrix: string,
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<{
+    readonly genes: readonly string[]
+    readonly aliases: ReadonlyMap<string, string>
+  }> {
+    const table = await this.tableOrNull()
+
+    if (table === null) {
+      throw new Error(`The SpatialData store has no table, so no ${matrix}.`)
+    }
+
+    return table.expressionGenes(matrix, options)
   }
 
   async annotationGroups(
@@ -1331,6 +1408,73 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
     return this.companionBoundaryIndex(companion) ?? this.regionBoundaryIndex()
   }
 
+  private nucleusLabels(): Promise<NucleusLabelsLayer> {
+    this.nucleusLabelsPromise ??= this.openNucleusLabels().catch((error: unknown) => {
+      this.nucleusLabelsPromise = null
+      throw error
+    })
+
+    return this.nucleusLabelsPromise
+  }
+
+  // The nucleus labels, linked to the table's cells where a cell labels region
+  // shares their pixel grid. Otherwise the activity log says why they have no
+  // cell link, and they are drawn as outlines without one.
+  private async openNucleusLabels(): Promise<NucleusLabelsLayer> {
+    const { view, table } = await this.state()
+    const entry = view.nucleusLabelCandidates[0]
+
+    if (entry === undefined) {
+      throw new Error('SpatialData store has no nucleus labels element.')
+    }
+
+    const name = entry.element.name
+    // Placing the table's rows records which labels are which cells.
+    await table?.cellIds()
+    const [{ micrometersPerUnit }, reader] = await Promise.all([
+      this.units(),
+      this.labelsReader(entry),
+    ])
+    let cells: NucleusLabelCells | undefined
+    let linkedThrough = ''
+    let unlinked =
+      view.table === undefined
+        ? 'the store has no table'
+        : `table ${view.table.name} annotates no labels element`
+
+    for (const region of view.regionLabels) {
+      const cellIds = this.labelCellIdsByRegion.get(region.element.name)
+
+      if (cellIds === undefined || cellIds.size === 0) {
+        continue
+      }
+
+      const regionReader = await this.labelsReader(region)
+
+      if (sameLabelGrid(reader, regionReader)) {
+        cells = { reader: regionReader, cellIds }
+        linkedThrough = region.element.name
+        break
+      }
+
+      unlinked = `its pixel grid differs from that of the cell labels ${region.element.name}, so they cannot be compared pixel by pixel`
+    }
+
+    this.onProgress?.(
+      cells === undefined
+        ? `SpatialData labels ${name}: not linked to table cells (${unlinked}); drawing every nucleus without a cell link`
+        : `SpatialData labels ${name}: nuclei are linked to cells by the cell label ${linkedThrough} under their pixels`,
+    )
+
+    return new NucleusLabelsLayer({
+      name,
+      reader,
+      micrometersPerUnit,
+      cells,
+      onProgress: this.onProgress,
+    })
+  }
+
   private nucleusIndex(): Promise<BoundaryIndex> {
     if (this.nucleusIndexPromise === null) {
       this.nucleusIndexPromise = this.readNucleusIndex().catch((error: unknown) => {
@@ -1530,12 +1674,6 @@ function missingChunksUnder(store: SpatialDataStore, path: string): readonly str
   return store.missingChunkKeys().filter((key) => key.startsWith(prefix))
 }
 
-function scaleAffine(affine: Affine2D, scale: number): Affine2D {
-  return scale === 1
-    ? affine
-    : composeAffine({ a: scale, b: 0, c: 0, d: 0, e: scale, f: 0 }, affine)
-}
-
 // Integer label ids per table row: the instance column when it holds the
 // label values (the SpatialData convention), otherwise an integer obs column
 // named like `cell_labels`.
@@ -1601,35 +1739,6 @@ async function readNumericScalar(
 
 function numericOrNaN(value: string | number | null | undefined): number {
   return typeof value === 'number' ? value : Number.NaN
-}
-
-// The image loader's scale and translation. A flip or axis swap (the catalog
-// keeps only images placed by axis permutations) becomes the loader's frame
-// placement, with the scale left in the loader.
-function planarTransformFromAffine(affine: Affine2D): OmeZarrPlanarTransform {
-  const { a, b, c, d, e, f } = affine
-
-  if (b === 0 && d === 0 && a > 0 && e > 0) {
-    return { scaleX: a, scaleY: e, translateX: c, translateY: f }
-  }
-
-  const swapped = a === 0
-  const sign = (value: number) => Math.sign(value) || 0
-
-  return {
-    scaleX: Math.abs(swapped ? d : a),
-    scaleY: Math.abs(swapped ? b : e),
-    translateX: 0,
-    translateY: 0,
-    placement: {
-      a: sign(a),
-      b: sign(b),
-      c: micrometers(c),
-      d: sign(d),
-      e: sign(e),
-      f: micrometers(f),
-    },
-  }
 }
 
 function boundaryIndexOf(
@@ -1705,14 +1814,27 @@ function boundaryElement(
 
   return {
     id: index.ids[cell] ?? String(cell),
-    geometry: {
-      kind: 'polygon',
-      rings: [
-        source === undefined ? [] : outlinePoints(source, index.shapeIndexes[cell] ?? 0),
-      ],
-    },
+    geometry: outlineGeometry(source, index.shapeIndexes[cell] ?? 0),
     ...(elementMetadata === undefined ? {} : { metadata: elementMetadata }),
   }
+}
+
+// The nucleus layer: nucleus shapes, which link to cells by their index, else
+// a nucleus labels element, which links to cells by their pixels.
+function nucleusSource(view: SpatialDataView):
+  | {
+      readonly kind: 'shapes' | 'labels'
+      readonly entry: SpatialDataPlacedElement
+    }
+  | undefined {
+  const shapes = view.nucleusCandidates[0]
+
+  if (shapes !== undefined) {
+    return { kind: 'shapes', entry: shapes }
+  }
+
+  const labels = view.nucleusLabelCandidates[0]
+  return labels === undefined ? undefined : { kind: 'labels', entry: labels }
 }
 
 function segmentationInfo(
@@ -1737,20 +1859,23 @@ function segmentationInfo(
   }
 }
 
-// A shape's outline in µm; circles become 32-segment polygons.
-function outlinePoints({ shapes, scale }: ScaledShapes, index: number): DataPoint[] {
-  const points: DataPoint[] = []
-
-  if (shapes.kinds[index] === SHAPE_POLYGON) {
-    const ring = shapeRing(shapes, index)
-
-    for (let offset = 0; offset < ring.length; offset += 2) {
-      points.push(dataPoint((ring[offset] ?? 0) * scale, (ring[offset + 1] ?? 0) * scale))
-    }
-
-    return points
+// A shape's outline in µm: a polygon's rings and parts, or a circle as a
+// 32-segment polygon.
+function outlineGeometry(
+  source: ScaledShapes | undefined,
+  index: number,
+): ElementGeometry {
+  if (source === undefined) {
+    return { kind: 'polygon', rings: [[]] }
   }
 
+  return source.shapes.kinds[index] === SHAPE_POLYGON
+    ? shapePolygonGeometry(source.shapes, index, source.scale)
+    : { kind: 'polygon', rings: [circlePoints(source, index)] }
+}
+
+function circlePoints({ shapes, scale }: ScaledShapes, index: number): DataPoint[] {
+  const points: DataPoint[] = []
   const x = (shapes.centroids[index * 2] ?? 0) * scale
   const y = (shapes.centroids[index * 2 + 1] ?? 0) * scale
   const radius = (shapes.radii[index] ?? 0) * scale

@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { micrometers } from '../data/coords'
-import type { ImagePyramidLoader } from '../data/imagePyramid'
+import { micrometers, type BBox } from '../data/coords'
+import {
+  placedImageExtent,
+  tilesForDataBbox,
+  type ImagePyramidLoader,
+} from '../data/imagePyramid'
 import { SpatialDataDataset, type SpatialDataImageRequest } from './spatialDataDataset'
+import type { SpatialElement } from './spatialDataset'
+import { labelIdAt } from './spatialDataLabelIds'
 import {
   shapesFromRows,
   SpatialDataShapesBuilder,
@@ -114,6 +120,47 @@ describe('SpatialDataDataset', () => {
       ),
     })
     await expect(dataset.geneReadNote()).resolves.toBeNull()
+  })
+
+  it("reads the table's layers and raw/X by path, as the AnnData table does", async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ matrices: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/raw/X',
+    ])
+    // raw/var has Sst, which var has not.
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Sst'],
+    })
+    await expect(dataset.expressionGenes('/layers/counts')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1'],
+    })
+    await expect(
+      dataset.matrix(['cell-b'], { matrix: '/layers/counts' }),
+    ).resolves.toMatchObject({
+      cells: new Map([['cell-b', { geneNames: ['Gad1'], counts: [20] }]]),
+    })
+    await expect(dataset.matrix(['cell-b'], { matrix: '/raw/X' })).resolves.toMatchObject(
+      {
+        cells: new Map([['cell-b', { geneNames: ['Sst'], counts: [2] }]]),
+      },
+    )
+    await expect(
+      dataset.geneValues(['Sst', 'Pvalb'], { matrix: '/raw/X' }),
+    ).resolves.toEqual([
+      { gene: 'Sst', rows: Uint32Array.of(1, 2), values: Float32Array.of(2, 4) },
+      { gene: 'Pvalb', error: 'Pvalb is not in /raw/X.' },
+    ])
+    await expect(
+      dataset.geneValues(['Sst'], { matrix: '/layers/counts' }),
+    ).resolves.toEqual([{ gene: 'Sst', error: 'Sst is not in /layers/counts.' }])
   })
 
   it('places table rows on annotated shapes and exposes AnnData readers', async () => {
@@ -253,6 +300,100 @@ describe('SpatialDataDataset', () => {
     expect(meta.extent).toEqual({ minX: 1, minY: 1, maxX: 60, maxY: 60 })
   })
 
+  it('opens a rotated image through a frame placement and says how far it is turned', async () => {
+    const openImage = imageOpenerFixture()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ rotatedImage: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage,
+    })
+
+    const summary = await dataset.summary()
+
+    // The image is shown, not skipped, and the summary says it is turned.
+    expect(summary).toMatchObject({ image: 'he', images: ['he'], skippedElements: [] })
+    expect(summary.imageTurn?.rotationDegrees).toBeCloseTo(36.87, 2)
+    expect(summary.imageTurn?.shearDegrees).toBeCloseTo(0)
+    expect(summary.imageTurn?.mirrored).toBe(false)
+
+    const meta = await dataset.meta()
+    const { transform } = openImage.mock.calls[0]?.[0] ?? {}
+
+    // The loader keeps the 0.5 µm pixels; the placement holds the turn and the
+    // corner.
+    expect(transform).toMatchObject({
+      scaleX: expect.closeTo(0.5, 9),
+      scaleY: expect.closeTo(0.5, 9),
+      translateX: 0,
+      translateY: 0,
+      placement: {
+        a: expect.closeTo(0.8, 9),
+        b: expect.closeTo(-0.6, 9),
+        c: 20,
+        d: expect.closeTo(0.6, 9),
+        e: expect.closeTo(0.8, 9),
+        f: 10,
+      },
+    })
+    // The loader's 50 × 50 µm frame, turned about (20, 10): corners (20, 10),
+    // (60, 40), (-10, 50) and (30, 80), around the table's points.
+    expect(meta.extent).toMatchObject({
+      minX: expect.closeTo(-10, 9),
+      maxX: expect.closeTo(60, 9),
+      minY: 1,
+      maxY: expect.closeTo(80, 9),
+    })
+
+    // Another channel opens with the same placement.
+    const image = await dataset.image()
+    if (image?.kind === 'pyramid') {
+      await image.openChannelLoader?.(`${STORE_URL}/images/he#c=1`)
+    }
+    expect(openImage.mock.lastCall?.[0].transform.placement).toEqual(transform?.placement)
+  })
+
+  it('places the image a real loader opens at the rotated affine, in micrometres', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(
+        storeFixture({ rotatedImage: true, imageArray: true }),
+      ),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+    })
+    const image = await dataset.image()
+
+    expect(image?.kind).toBe('pyramid')
+    if (image?.kind !== 'pyramid') return
+    const { loader } = image
+
+    // 60 × 40 pixels of 0.5 µm: a 30 × 20 µm frame from the origin.
+    expect(loader.tileBounds(0, 0, 0)).toMatchObject({
+      minX: 0,
+      minY: 0,
+      maxX: expect.closeTo(30, 9),
+      maxY: expect.closeTo(20, 9),
+    })
+    // Its corners, (0, 0), (30, 0), (0, 20) and (30, 20) in the frame, are at
+    // (20, 10), (44, 28), (8, 26) and (32, 44).
+    expect(placedImageExtent(loader)).toEqual({
+      minX: expect.closeTo(8, 9),
+      maxX: expect.closeTo(44, 9),
+      minY: expect.closeTo(10, 9),
+      maxY: expect.closeTo(44, 9),
+    })
+    // A view over the corner at (8, 26) meets the tile; one in the empty
+    // corner of the placed frame's bbox, (8, 10), does not.
+    const around = (x: number, y: number): BBox => ({
+      minX: micrometers(x - 1),
+      maxX: micrometers(x + 1),
+      minY: micrometers(y - 1),
+      maxY: micrometers(y + 1),
+    })
+    expect(tilesForDataBbox(loader, 0, around(9, 26))).toHaveLength(1)
+    expect(tilesForDataBbox(loader, 0, around(10, 11))).toEqual([])
+  })
+
   it('loads boundaries when the image cannot be opened', async () => {
     const dataset = new SpatialDataDataset({
       url: STORE_URL,
@@ -311,6 +452,114 @@ describe('SpatialDataDataset', () => {
     expect(outline?.[0]).toEqual({ x: 3, y: 1 })
     // Cells still in view keep their element objects.
     expect((await dataset.elements(bbox)).elements[0]).toBe(elements[0])
+  })
+
+  it('draws every ring and part of a region polygon, and places its row by them', async () => {
+    const ring = (x: number, y: number, size: number) => [
+      [x, y],
+      [x + size, y],
+      [x + size, y + size],
+      [x, y + size],
+      [x, y],
+    ]
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({
+        cells: [
+          {
+            geometry: { type: 'Polygon', coordinates: [ring(0, 0, 4), ring(1, 1, 1)] },
+            id: 10n,
+          },
+          {
+            geometry: {
+              type: 'MultiPolygon',
+              coordinates: [[ring(10, 0, 1)], [ring(20, 0, 6)]],
+            },
+            id: 11n,
+          },
+        ],
+      }),
+      openImage: imageOpenerFixture(),
+    })
+    const at = (minX: number, maxX: number) => ({
+      minX: micrometers(minX),
+      maxX: micrometers(maxX),
+      minY: micrometers(-100),
+      maxY: micrometers(100),
+    })
+
+    // The rows sit on the centroids of the shapes, a hole taking away its
+    // area and a second part adding its own; the shapes' units are 2 µm.
+    const overview = await dataset.overview()
+    const [cellA, cellB] = overview.map((cell) => cell.position)
+    expect(cellA?.x).toBeCloseTo(((16 * 2 - 1.5) / 15) * 2, 6)
+    expect(cellB?.x).toBeCloseTo(((36 * 23 + 10.5) / 37) * 2, 6)
+
+    const { elements } = await dataset.elements(at(0, 100))
+    const [holed, multi] = elements.map((element) => element.geometry)
+    const corners = (points: readonly { x: number; y: number }[] | undefined) =>
+      points?.map(({ x, y }) => [x, y])
+
+    // A hole is a ring of the same part, in µm.
+    expect(holed).toMatchObject({ kind: 'polygon' })
+    expect(holed?.kind === 'polygon' ? holed.parts?.length : undefined).toBe(1)
+    expect(
+      holed?.kind === 'polygon' ? corners(holed.parts?.[0]?.[1]) : undefined,
+    ).toEqual([
+      [2, 2],
+      [4, 2],
+      [4, 4],
+      [2, 4],
+      [2, 2],
+    ])
+    expect(holed?.kind === 'polygon' ? holed.rings : undefined).toHaveLength(2)
+    // The larger part first; the smaller one is a part of its own.
+    expect(multi?.kind === 'polygon' ? multi.parts?.length : undefined).toBe(2)
+    expect(multi?.kind === 'polygon' ? corners(multi.rings[0]) : undefined).toEqual([
+      [40, 0],
+      [52, 0],
+      [52, 12],
+      [40, 12],
+      [40, 0],
+    ])
+    expect(
+      multi?.kind === 'polygon' ? corners(multi.parts?.[1]?.[0]) : undefined,
+    ).toEqual([
+      [20, 0],
+      [22, 0],
+      [22, 2],
+      [20, 2],
+      [20, 0],
+    ])
+
+    // A view of only the smaller part still finds the cell.
+    expect((await dataset.elements(at(19, 23))).elements.map((e) => e.id)).toEqual([
+      'cell-b',
+    ])
+  })
+
+  it('gives a polygon of one ring no parts', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+    })
+    const { elements } = await dataset.elements({
+      minX: micrometers(0),
+      maxX: micrometers(10),
+      minY: micrometers(0),
+      maxY: micrometers(10),
+    })
+
+    expect(elements).toHaveLength(2)
+    for (const element of elements) {
+      expect(element.geometry).not.toHaveProperty('parts')
+      expect(
+        element.geometry.kind === 'polygon' ? element.geometry.rings : [],
+      ).toHaveLength(1)
+    }
   })
 
   it('draws a polygon companion element instead of region circles', async () => {
@@ -749,6 +998,399 @@ describe('SpatialDataDataset labels at a plane (plan 28-D9)', () => {
   })
 })
 
+describe('SpatialDataDataset labels as a raster', () => {
+  const bbox = {
+    minX: micrometers(0),
+    maxX: micrometers(12),
+    minY: micrometers(0),
+    maxY: micrometers(8),
+  }
+
+  it('lists the labels the table annotates, with their cells, in µm', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture()),
+      openImage: imageOpenerFixture(),
+    })
+
+    const source = await dataset.labelRaster()
+    const region = source?.regions[0]
+
+    expect(source?.regions.map((entry) => entry.name)).toEqual(['seg'])
+    if (region === undefined) throw new Error('Expected a region')
+    // The table's rows name labels 1 and 2; any other id has no row.
+    expect([1, 2, 9].map((label) => region.cellIdOf(label))).toEqual([
+      'cell-a',
+      'cell-b',
+      undefined,
+    ])
+    // Label pixels are 2 units, and a unit is a µm here.
+    expect(region.levelToMicrometres(0)).toEqual({ a: 2, b: 0, c: 0, d: 0, e: 2, f: 0 })
+    expect(region.levelForBbox(bbox, 1_000)).toBe(0)
+    expect(region.chunksForBbox(0, bbox)).toEqual([
+      { col: 0, row: 0 },
+      { col: 1, row: 0 },
+    ])
+    // Only the first chunk's columns are over x 0-4.
+    expect(region.chunksForBbox(0, { ...bbox, maxX: micrometers(4) })).toEqual([
+      { col: 0, row: 0 },
+    ])
+
+    // The raster is 1 1 1 | 1 0 0 over 1 1 1 | 1 0 2, and so on.
+    const left = await region.chunk(0, 0, 0)
+    const right = await region.chunk(0, 1, 0)
+
+    expect(region.chunkWindow(0, 1, 0)).toEqual({ x0: 3, y0: 0, width: 3, height: 4 })
+    expect([labelIdAt(left, 2, 1), labelIdAt(left, 0, 2)]).toEqual([1, 0])
+    expect([
+      labelIdAt(right, 0, 0),
+      labelIdAt(right, 2, 1),
+      labelIdAt(right, 2, 2),
+    ]).toEqual([1, 2, 2])
+    // The chunk is kept, so a new colouring reads nothing again.
+    await expect(region.chunk(0, 1, 0)).resolves.toBe(right)
+  })
+
+  it('reads the labels at the image time point', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture({ timeLapse: true })),
+      openImage: imageOpenerFixture(),
+    })
+    const region = (await dataset.labelRaster())?.regions[0]
+    if (region === undefined) throw new Error('Expected a region')
+
+    const first = await region.chunk(0, 1, 0, { plane: { t: 0 } })
+    const second = await region.chunk(0, 1, 0, { plane: { t: 1 } })
+
+    // Label 2 is one pixel further left at the second time point.
+    expect(labelIdAt(first, 2, 1)).toBe(2)
+    expect(labelIdAt(second, 2, 1)).toBe(0)
+    expect(labelIdAt(second, 1, 1)).toBe(2)
+    await expect(region.chunk(0, 1, 0, { plane: { t: 1 } })).resolves.toBe(second)
+  })
+
+  it('has no raster where cells are outlined from shapes', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.labelRaster()).resolves.toBeNull()
+  })
+
+  it('has a region for every labels element the table annotates', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(fieldOfViewLabelsStoreFixture()),
+    })
+
+    const source = await dataset.labelRaster()
+
+    expect(source?.regions.map((region) => region.name)).toEqual(['fov1', 'fov2'])
+    // The second field of view sits 100 units to the right.
+    expect(source?.regions[1]?.levelToMicrometres(0)).toMatchObject({ c: 100, f: 0 })
+  })
+})
+
+describe('SpatialDataDataset nucleus labels', () => {
+  // The cells' labels (see labelsStoreFixture):
+  //   1 1 1 | 1 0 0
+  //   1 1 1 | 1 0 2
+  //   0 0 0 | 0 0 2
+  //   0 0 0 | 0 0 0
+  // Label pixels are 2 units, so a pixel at column c, row r spans x 2c-2c+2.
+  const everywhere = {
+    minX: micrometers(0),
+    maxX: micrometers(12),
+    minY: micrometers(0),
+    maxY: micrometers(8),
+  }
+  const boundsOf = (element: SpatialElement) => {
+    const ring = element.geometry.kind === 'polygon' ? element.geometry.rings[0] : []
+    return [
+      Math.min(...(ring?.map((point) => point.x) ?? [])),
+      Math.max(...(ring?.map((point) => point.x) ?? [])),
+      Math.min(...(ring?.map((point) => point.y) ?? [])),
+      Math.max(...(ring?.map((point) => point.y) ?? [])),
+    ]
+  }
+  // Nuclei numbered as no cell is: 7 and 8 in cell a (8 across the chunk
+  // edge), 9 in cell b, and 5 over no cell.
+  const SHIFTED = [
+    ...[7, 7, 0, 0, 0, 0],
+    ...[0, 0, 8, 8, 0, 0],
+    ...[0, 0, 0, 0, 0, 9],
+    ...[0, 0, 0, 0, 5, 0],
+  ]
+  const open = (
+    nucleusLabels: { readonly pixels: readonly number[]; readonly chunkWidth?: number },
+    progress: string[] = [],
+  ) =>
+    new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture({ nucleusLabels })),
+      openImage: imageOpenerFixture(),
+      onProgress: (message) => {
+        progress.push(message)
+      },
+    })
+  const ids = (elements: readonly SpatialElement[]) =>
+    elements.map((element) => element.id).sort()
+
+  it('offers them as the nucleus layer, named by the element and read from its raster', async () => {
+    const dataset = open({ pixels: SHIFTED })
+
+    await expect(dataset.summary()).resolves.toMatchObject({
+      nuclei: 'nucleus_labels',
+      // The cells' labels stay the cells' layer; nothing is skipped.
+      regions: ['seg'],
+      skippedElements: [],
+    })
+    await expect(dataset.meta()).resolves.toMatchObject({
+      segmentations: [
+        { kind: 'cell', sourceKind: 'zarr', path: 'labels/seg' },
+        {
+          kind: 'nucleus',
+          sourceKind: 'zarr',
+          path: 'labels/nucleus_labels',
+          label: 'Nucleus boundaries (nucleus_labels)',
+        },
+      ],
+    })
+  })
+
+  it("links each nucleus to the cell its pixels lie in, whatever the nucleus's number", async () => {
+    const progress: string[] = []
+    const dataset = open({ pixels: SHIFTED }, progress)
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    // 7 and 8 lie in cell a (8 across two chunks, drawn once) and 9 in cell b;
+    // 5 lies over no cell, so it is left out. No nucleus is numbered as its
+    // cell.
+    expect(ids(nuclei)).toEqual([
+      'cell-a#nucleus-7',
+      'cell-a#nucleus-8',
+      'cell-b#nucleus-9',
+    ])
+    expect(nuclei.find((element) => element.id === 'cell-a#nucleus-8')?.metadata).toEqual(
+      { segmentation: { kind: 'nucleus', cellId: 'cell-a' } },
+    )
+    expect(
+      new Map(nuclei.map((element) => [element.id, boundsOf(element)] as const)),
+    ).toEqual(
+      new Map([
+        ['cell-a#nucleus-7', [0, 4, 0, 2]],
+        ['cell-a#nucleus-8', [4, 8, 2, 4]],
+        ['cell-b#nucleus-9', [10, 12, 4, 6]],
+      ]),
+    )
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: nuclei are linked to cells by the cell label seg under their pixels',
+    )
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: 3 of 4 nuclei in the first view lie in a cell the table lists',
+    )
+
+    // Nuclei still in view keep their element objects.
+    const again = await dataset.segmentationElements('nucleus', everywhere)
+    expect(again.find((element) => element.id === 'cell-b#nucleus-9')).toBe(
+      nuclei.find((element) => element.id === 'cell-b#nucleus-9'),
+    )
+  })
+
+  it('links nuclei numbered as their cells to those cells', async () => {
+    const dataset = open({
+      pixels: [
+        ...[0, 1, 0, 0, 0, 0],
+        ...[0, 1, 0, 0, 0, 0],
+        ...[0, 0, 0, 0, 0, 2],
+        ...[0, 0, 0, 0, 0, 0],
+      ],
+    })
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual(['cell-a#nucleus-1', 'cell-b#nucleus-2'])
+  })
+
+  it('does not link a nucleus by its number alone', async () => {
+    // Nucleus 2 lies in cell a and nucleus 1 in cell b: each numbered as the
+    // other cell, and linked to the cell it lies in.
+    const dataset = open({
+      pixels: [
+        ...[2, 2, 0, 0, 0, 0],
+        ...[0, 0, 0, 0, 0, 1],
+        ...[0, 0, 0, 0, 0, 1],
+        ...[0, 0, 0, 0, 0, 0],
+      ],
+    })
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual(['cell-a#nucleus-2', 'cell-b#nucleus-1'])
+  })
+
+  it('only draws the nuclei over the view', async () => {
+    const dataset = open({ pixels: SHIFTED })
+
+    // Pixels 5 and 6 of the last two rows.
+    const nuclei = await dataset.segmentationElements('nucleus', {
+      ...everywhere,
+      minX: micrometers(10),
+      minY: micrometers(4),
+    })
+
+    expect(ids(nuclei)).toEqual(['cell-b#nucleus-9'])
+  })
+
+  it('draws them without a cell link, and says so, when their pixel grid is not the cells', async () => {
+    const progress: string[] = []
+    const dataset = open({ pixels: SHIFTED, chunkWidth: 2 }, progress)
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual([
+      'nucleus_labels#5',
+      'nucleus_labels#7',
+      'nucleus_labels#8',
+      'nucleus_labels#9',
+    ])
+    expect(nuclei[0]?.metadata).toEqual({ segmentation: { kind: 'nucleus' } })
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: not linked to table cells (its pixel grid differs from that of the cell labels seg, so they cannot be compared pixel by pixel); drawing every nucleus without a cell link',
+    )
+  })
+
+  it('draws every nucleus, and says so, when none lies in a cell the table lists', async () => {
+    const progress: string[] = []
+    // Nuclei 5 and 6 over no cell.
+    const dataset = open(
+      {
+        pixels: [
+          ...[0, 0, 0, 0, 0, 0],
+          ...[0, 0, 0, 0, 0, 0],
+          ...[6, 0, 0, 0, 0, 0],
+          ...[0, 0, 0, 0, 5, 0],
+        ],
+      },
+      progress,
+    )
+
+    const nuclei = await dataset.segmentationElements('nucleus', everywhere)
+
+    expect(ids(nuclei)).toEqual(['nucleus_labels#5', 'nucleus_labels#6'])
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: no nucleus lies in a cell the table lists; drawing every nucleus without a cell link',
+    )
+  })
+
+  it('draws them without a cell link when the table annotates shapes, not labels', async () => {
+    const progress: string[] = []
+    const files = new Map(storeFixture())
+    const consolidated = JSON.parse(
+      new TextDecoder().decode(files.get('/zmetadata')),
+    ) as { metadata: Record<string, unknown> }
+    const yx = { name: 'yx', axes: [{ name: 'y' }, { name: 'x' }] }
+    consolidated.metadata['labels/.zgroup'] = { zarr_format: 2 }
+    consolidated.metadata['labels/nucleus_labels/.zgroup'] = { zarr_format: 2 }
+    consolidated.metadata['labels/nucleus_labels/.zattrs'] = {
+      multiscales: [
+        {
+          axes: yx.axes,
+          datasets: [
+            { path: '0', coordinateTransformations: [{ type: 'scale', scale: [1, 1] }] },
+          ],
+          coordinateTransformations: [
+            {
+              type: 'identity',
+              input: yx,
+              output: { name: 'global', axes: yx.axes },
+            },
+          ],
+        },
+      ],
+    }
+    consolidated.metadata['labels/nucleus_labels/0/.zarray'] = arrayMeta([2, 2], '<i4')
+    files.set('/zmetadata', new TextEncoder().encode(JSON.stringify(consolidated)))
+    files.set('/labels/nucleus_labels/0/0.0', bytes(new Int32Array([3, 3, 0, 4])))
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(files),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+      onProgress: (message) => {
+        progress.push(message)
+      },
+    })
+
+    await expect(dataset.summary()).resolves.toMatchObject({ nuclei: 'nucleus_labels' })
+    const nuclei = await dataset.segmentationElements('nucleus', {
+      minX: micrometers(0),
+      maxX: micrometers(10),
+      minY: micrometers(0),
+      maxY: micrometers(10),
+    })
+
+    expect(ids(nuclei)).toEqual(['nucleus_labels#3', 'nucleus_labels#4'])
+    expect(progress).toContain(
+      'SpatialData labels nucleus_labels: not linked to table cells (table table annotates no labels element); drawing every nucleus without a cell link',
+    )
+  })
+
+  it('prefers a nucleus shapes element, and lists the nucleus labels as skipped', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(
+        labelsStoreFixture({
+          nucleusBoundaries: true,
+          nucleusLabels: { pixels: SHIFTED },
+        }),
+      ),
+      readShapes: shapesReaderFixture({
+        nucleus_boundaries: [
+          {
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [1, 0],
+                  [1.5, 0],
+                  [1.5, 0.5],
+                ],
+              ],
+            },
+            id: 'cell-b',
+          },
+        ],
+      }),
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.summary()).resolves.toMatchObject({
+      nuclei: 'nucleus_boundaries',
+      skippedElements: ['labels/nucleus_labels'],
+    })
+    await expect(dataset.meta()).resolves.toMatchObject({
+      segmentations: [{ kind: 'cell' }, { kind: 'nucleus', sourceKind: 'parquet' }],
+    })
+  })
+
+  it('has no nucleus layer for labels not named like nuclei', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture()),
+      openImage: imageOpenerFixture(),
+    })
+
+    expect((await dataset.summary()).nuclei).toBeUndefined()
+    await expect(dataset.segmentationElements('nucleus', everywhere)).resolves.toEqual([])
+  })
+})
+
 describe('SpatialDataDataset with one labels element per field of view', () => {
   it('traces the outlines of every labels region the table annotates', async () => {
     const dataset = new SpatialDataDataset({
@@ -1016,10 +1658,18 @@ function storeFixture(
     readonly companionBoundaries?: boolean
     // he is placed with its x and y swapped and flipped, as STHELAR's H&E.
     readonly flippedImage?: boolean
+    // he is turned by cos 0.8, sin 0.6 (36.87°) at 0.5 µm per pixel, with its
+    // corner at (20, 10), as a registered image would be.
+    readonly rotatedImage?: boolean
+    // he has its level-0 array (3 channels of 40 × 60 pixels), which a loader
+    // that opens the image reads; its chunks are left out.
+    readonly imageArray?: boolean
     readonly nucleusBoundaries?: boolean
     readonly secondImage?: boolean
     // The table's int64 cell_id values; defaults to 10, 11 and 99.
     readonly cellIds?: readonly bigint[]
+    // A layer `counts` over X's genes, and raw/X over one more gene, Sst.
+    readonly matrices?: boolean
   } = {},
 ): ReadonlyMap<string, Uint8Array> {
   const shapesTransform = (name: string) => ({
@@ -1045,9 +1695,10 @@ function storeFixture(
           axes: CYX.axes,
           datasets: [{ path: '0' }],
           coordinateTransformations: [
-            options.flippedImage === true
+            options.rotatedImage === true
               ? {
-                  // x = 0.5 * y_px + 10, y = -0.5 * x_px + 60.
+                  // x = 0.4 * x_px - 0.3 * y_px + 20, y = 0.3 * x_px + 0.4 *
+                  // y_px + 10: 0.5 µm pixels turned by cos 0.8, sin 0.6.
                   type: 'affine',
                   input: CYX,
                   output: {
@@ -1056,28 +1707,46 @@ function storeFixture(
                   },
                   affine: [
                     [1, 0, 0, 0],
-                    [0, 0.5, 0, 10],
-                    [0, 0, -0.5, 60],
+                    [0, -0.3, 0.4, 20],
+                    [0, 0.4, 0.3, 10],
                   ],
                 }
-              : {
-                  type: 'sequence',
-                  input: CYX,
-                  output: { name: 'global', axes: CYX.axes },
-                  transformations: [
-                    { type: 'scale', scale: [1, 0.5, 0.5], input: CYX, output: CYX },
-                    {
-                      type: 'translation',
-                      translation: [0, 10, 20],
-                      input: CYX,
-                      output: CYX,
+              : options.flippedImage === true
+                ? {
+                    // x = 0.5 * y_px + 10, y = -0.5 * x_px + 60.
+                    type: 'affine',
+                    input: CYX,
+                    output: {
+                      name: 'global',
+                      axes: [{ name: 'c' }, { name: 'x' }, { name: 'y' }],
                     },
-                  ],
-                },
+                    affine: [
+                      [1, 0, 0, 0],
+                      [0, 0.5, 0, 10],
+                      [0, 0, -0.5, 60],
+                    ],
+                  }
+                : {
+                    type: 'sequence',
+                    input: CYX,
+                    output: { name: 'global', axes: CYX.axes },
+                    transformations: [
+                      { type: 'scale', scale: [1, 0.5, 0.5], input: CYX, output: CYX },
+                      {
+                        type: 'translation',
+                        translation: [0, 10, 20],
+                        input: CYX,
+                        output: CYX,
+                      },
+                    ],
+                  },
           ],
         },
       ],
     },
+    ...(options.imageArray === true
+      ? { 'images/he/0/.zarray': arrayMeta([3, 40, 60], '|u1') }
+      : {}),
     ...(options.secondImage === true
       ? {
           'images/if/.zgroup': { zarr_format: 2 },
@@ -1143,6 +1812,33 @@ function storeFixture(
     'tables/table/X/data/.zarray': arrayMeta([4], '<f4'),
     'tables/table/X/indices/.zarray': arrayMeta([4], '<i4'),
     'tables/table/X/indptr/.zarray': arrayMeta([4], '<i4'),
+    ...(options.matrices === true
+      ? {
+          'tables/table/layers/.zgroup': { zarr_format: 2 },
+          'tables/table/layers/.zattrs': { 'encoding-type': 'dict' },
+          'tables/table/layers/counts/.zgroup': { zarr_format: 2 },
+          'tables/table/layers/counts/.zattrs': {
+            'encoding-type': 'csr_matrix',
+            shape: [3, 2],
+          },
+          'tables/table/layers/counts/data/.zarray': arrayMeta([4], '<f4'),
+          'tables/table/layers/counts/indices/.zarray': arrayMeta([4], '<i4'),
+          'tables/table/layers/counts/indptr/.zarray': arrayMeta([4], '<i4'),
+          'tables/table/raw/.zgroup': { zarr_format: 2 },
+          'tables/table/raw/.zattrs': { 'encoding-type': 'raw' },
+          'tables/table/raw/var/.zgroup': { zarr_format: 2 },
+          'tables/table/raw/var/.zattrs': {
+            _index: '_index',
+            'encoding-type': 'dataframe',
+          },
+          'tables/table/raw/var/_index/.zarray': arrayMeta([3], '|S4'),
+          'tables/table/raw/X/.zgroup': { zarr_format: 2 },
+          'tables/table/raw/X/.zattrs': { 'encoding-type': 'csr_matrix', shape: [3, 3] },
+          'tables/table/raw/X/data/.zarray': arrayMeta([4], '<f4'),
+          'tables/table/raw/X/indices/.zarray': arrayMeta([4], '<i4'),
+          'tables/table/raw/X/indptr/.zarray': arrayMeta([4], '<i4'),
+        }
+      : {}),
   }
   const encoder = new TextEncoder()
 
@@ -1162,6 +1858,20 @@ function storeFixture(
     ['/tables/table/X/data/0', bytes(new Float32Array([1, 2, 3, 4]))],
     ['/tables/table/X/indices/0', bytes(new Int32Array([0, 1, 0, 1]))],
     ['/tables/table/X/indptr/0', bytes(new Int32Array([0, 1, 2, 4]))],
+    ...(options.matrices === true
+      ? ([
+          [
+            '/tables/table/layers/counts/data/0',
+            bytes(new Float32Array([10, 20, 30, 40])),
+          ],
+          ['/tables/table/layers/counts/indices/0', bytes(new Int32Array([0, 1, 0, 1]))],
+          ['/tables/table/layers/counts/indptr/0', bytes(new Int32Array([0, 1, 2, 4]))],
+          ['/tables/table/raw/var/_index/0', fixedStrings(['Actb', 'Gad1', 'Sst'], 4)],
+          ['/tables/table/raw/X/data/0', bytes(new Float32Array([1, 2, 3, 4]))],
+          ['/tables/table/raw/X/indices/0', bytes(new Int32Array([0, 2, 0, 2]))],
+          ['/tables/table/raw/X/indptr/0', bytes(new Int32Array([0, 1, 2, 4]))],
+        ] as const)
+      : []),
   ])
 }
 
@@ -1253,7 +1963,16 @@ function longTableFixture(rows: number): ReadonlyMap<string, Uint8Array> {
 // `t` axis of 2 time points, one chunk each; at the second, label 2 is one
 // pixel further left.
 function labelsStoreFixture(
-  options: { readonly nucleusBoundaries?: boolean; readonly timeLapse?: boolean } = {},
+  options: {
+    readonly nucleusBoundaries?: boolean
+    readonly timeLapse?: boolean
+    // A `nucleus_labels` element beside `seg`: its 4 x 6 pixels, row by row,
+    // in chunks of `chunkWidth` columns (the cells' are 3).
+    readonly nucleusLabels?: {
+      readonly pixels: readonly number[]
+      readonly chunkWidth?: number
+    }
+  } = {},
 ): ReadonlyMap<string, Uint8Array> {
   const YX = { name: 'yx', axes: [{ name: 'y' }, { name: 'x' }] }
   const labelAxes =
@@ -1303,6 +2022,37 @@ function labelsStoreFixture(
       options.timeLapse === true
         ? { ...arrayMeta([2, 4, 6], '<i4'), chunks: [1, 4, 3] }
         : { ...arrayMeta([4, 6], '<i4'), chunks: [4, 3] },
+    ...(options.nucleusLabels === undefined
+      ? {}
+      : {
+          'labels/nucleus_labels/.zgroup': { zarr_format: 2 },
+          'labels/nucleus_labels/.zattrs': {
+            'image-label': { version: '0.4' },
+            multiscales: [
+              {
+                axes: YX.axes,
+                datasets: [
+                  {
+                    path: '0',
+                    coordinateTransformations: [{ type: 'scale', scale: [1, 1] }],
+                  },
+                ],
+                coordinateTransformations: [
+                  {
+                    type: 'scale',
+                    scale: [2, 2],
+                    input: YX,
+                    output: { name: 'global', axes: YX.axes },
+                  },
+                ],
+              },
+            ],
+          },
+          'labels/nucleus_labels/0/.zarray': {
+            ...arrayMeta([4, 6], '<i4'),
+            chunks: [4, options.nucleusLabels.chunkWidth ?? 3],
+          },
+        }),
     'tables/.zgroup': { zarr_format: 2 },
     'tables/table/.zgroup': { zarr_format: 2 },
     'tables/table/.zattrs': {
@@ -1358,12 +2108,34 @@ function labelsStoreFixture(
           ['/labels/seg/0/0.1', bytes(rightChunk)],
         ]
 
+  const nucleusChunks: [string, Uint8Array][] = []
+
+  if (options.nucleusLabels !== undefined) {
+    const { pixels, chunkWidth = 3 } = options.nucleusLabels
+
+    for (let column = 0; column * chunkWidth < 6; column += 1) {
+      const chunk: number[] = []
+
+      for (let row = 0; row < 4; row += 1) {
+        for (let x = 0; x < chunkWidth; x += 1) {
+          chunk.push(pixels[row * 6 + column * chunkWidth + x] ?? 0)
+        }
+      }
+
+      nucleusChunks.push([
+        `/labels/nucleus_labels/0/0.${column.toString()}`,
+        bytes(new Int32Array(chunk)),
+      ])
+    }
+  }
+
   return new Map<string, Uint8Array>([
     [
       '/zmetadata',
       encoder.encode(JSON.stringify({ zarr_consolidated_format: 1, metadata })),
     ],
     ...labelChunks,
+    ...nucleusChunks,
     ['/tables/table/obs/_index/0', fixedStrings(['cell-a', 'cell-b'], 6)],
     ['/tables/table/obs/cell_id/0', fixedStrings(['aa', 'bb'], 2)],
     ['/tables/table/obs/cell_labels/0', bytes(new BigInt64Array([1n, 2n]))],

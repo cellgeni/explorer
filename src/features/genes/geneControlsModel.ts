@@ -2,6 +2,10 @@ import type {
   GeneExpressionDetailMode,
   GeneExpressionLoadMode,
 } from '../../data/geneExpressionLod'
+import {
+  DEFAULT_EXPRESSION_MATRIX,
+  RAW_EXPRESSION_MATRIX,
+} from '../../data/expressionMatrix'
 import { escapeLinkPart, unescapeLinkPart } from '../../data/shareableState'
 import type { GeneSearchColumn, GeneSearchColumns } from '../../datasets/h5adDataset'
 import type {
@@ -31,6 +35,9 @@ export type GenePanelState<ErrorType = unknown> =
       readonly aliases?: ReadonlyMap<string, string>
       // The var columns `aliases` can come from (AnnData tables with any).
       readonly search?: GeneSearchColumnState
+      // The expression matrices of an AnnData table with more than one; the
+      // genes above are those of the one selected.
+      readonly matrices?: ExpressionMatrixState
     }
   | { readonly status: 'error'; readonly url: string; readonly error: ErrorType }
 
@@ -40,6 +47,27 @@ export interface GeneSearchColumnState extends GeneSearchColumns {
   readonly pending?: string
   // Why the last column picked could not be read.
   readonly error?: string
+}
+
+// The matrices an AnnData table's gene numbers can come from, by path (see
+// expressionMatrix.ts), with the one they come from.
+export interface ExpressionMatrixState {
+  // /X first, then each layer and /raw/X.
+  readonly options: readonly string[]
+  readonly selected: string
+  // A matrix being read to replace it.
+  readonly pending?: string
+  // Why the last matrix picked could not be read.
+  readonly error?: string
+  // The table's own genes, aliases and search columns while /raw/X, which has
+  // genes of its own, is selected: what the other matrices go back to.
+  readonly table?: TableGenes
+}
+
+interface TableGenes {
+  readonly genes: readonly string[]
+  readonly aliases?: ReadonlyMap<string, string>
+  readonly search?: GeneSearchColumnState
 }
 
 export const IDLE_GENE_PANEL_STATE: GenePanelState<never> = { status: 'idle' }
@@ -115,6 +143,9 @@ export function genePanelLoadReady(
   genes: readonly string[],
   aliases?: ReadonlyMap<string, string>,
   searchColumns?: GeneSearchColumns,
+  // The table's matrices, /X first: the choice is offered when it has more
+  // than one.
+  matrices?: readonly string[],
 ): GenePanelState<never> {
   return {
     status: 'ready',
@@ -124,7 +155,195 @@ export function genePanelLoadReady(
     ...(searchColumns === undefined || searchColumns.columns.length === 0
       ? {}
       : { search: searchColumns }),
+    ...(matrices === undefined || matrices.length < 2
+      ? {}
+      : { matrices: { options: matrices, selected: DEFAULT_EXPRESSION_MATRIX } }),
   }
+}
+
+// The matrices of the table once they are listed, which the load does not wait
+// for: the choice is offered when there is more than /X, and only for the panel
+// they were listed for, once. States for another panel stay as they are.
+export function genePanelMatricesListed<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  url: string,
+  matrices: readonly string[],
+): GenePanelState<ErrorType> {
+  if (
+    state.status !== 'ready' ||
+    state.url !== url ||
+    state.matrices !== undefined ||
+    matrices.length < 2
+  ) {
+    return state
+  }
+
+  return {
+    ...state,
+    matrices: { options: matrices, selected: DEFAULT_EXPRESSION_MATRIX },
+  }
+}
+
+// The matrix the gene colours, Plots, and cell and ROI gene numbers are read
+// from: /X unless the table offers a choice and another is selected.
+export function expressionMatrixOf<ErrorType>(state: GenePanelState<ErrorType>): string {
+  return state.status === 'ready'
+    ? (state.matrices?.selected ?? DEFAULT_EXPRESSION_MATRIX)
+    : DEFAULT_EXPRESSION_MATRIX
+}
+
+// The matrix to name next to gene numbers: its path, when the table offers
+// more than one, else nothing to tell apart.
+export function expressionMatrixLabel<ErrorType>(
+  state: GenePanelState<ErrorType>,
+): string | undefined {
+  return state.status === 'ready' ? state.matrices?.selected : undefined
+}
+
+// The selected genes the selected matrix does not have. Without a choice of
+// matrices, none: a gene a table lacks is not offered to be selected.
+export function genePanelMissingGenes<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  selectedGenes: readonly string[],
+): readonly string[] {
+  if (state.status !== 'ready' || state.matrices === undefined) {
+    return NO_GENES
+  }
+
+  const has = new Set(state.genes)
+  const missing = selectedGenes.filter((gene) => !has.has(gene))
+
+  return missing.length === 0 ? NO_GENES : missing
+}
+
+const NO_GENES: readonly string[] = []
+
+// Picks the matrix the gene numbers are read from: the genes it has, and the
+// numbers, change once it is read, and until then the last one stays. States
+// for another panel stay as they are.
+export function genePanelMatrixStarted<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  url: string,
+  matrix: string,
+): GenePanelState<ErrorType> {
+  if (
+    state.status !== 'ready' ||
+    state.url !== url ||
+    state.matrices === undefined ||
+    !state.matrices.options.includes(matrix)
+  ) {
+    return state
+  }
+
+  const { options, selected, table } = state.matrices
+  const matrices: ExpressionMatrixState =
+    matrix === selected
+      ? { options, selected, ...(table === undefined ? {} : { table }) }
+      : { ...state.matrices, pending: matrix }
+
+  return { ...state, matrices: withoutError(matrices, matrix !== selected) }
+}
+
+function withoutError(
+  matrices: ExpressionMatrixState,
+  keepPending: boolean,
+): ExpressionMatrixState {
+  const { options, selected, pending, table } = matrices
+
+  return {
+    options,
+    selected,
+    ...(keepPending && pending !== undefined ? { pending } : {}),
+    ...(table === undefined ? {} : { table }),
+  }
+}
+
+export function genePanelMatrixReady<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  url: string,
+  matrix: string,
+  read: ExpressionMatrixGenes,
+): GenePanelState<ErrorType> {
+  if (!isMatrixPending(state, url, matrix)) {
+    return state
+  }
+
+  return genePanelWithMatrix(state, matrix, read)
+}
+
+export function genePanelMatrixFailed<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  url: string,
+  matrix: string,
+  error: string,
+): GenePanelState<ErrorType> {
+  if (!isMatrixPending(state, url, matrix)) {
+    return state
+  }
+
+  return {
+    ...state,
+    matrices: { ...withoutError(state.matrices, false), error },
+  }
+}
+
+// What a matrix's genes are, as the dataset gives them.
+export interface ExpressionMatrixGenes {
+  readonly genes: readonly string[]
+  readonly aliases: ReadonlyMap<string, string>
+}
+
+// The panel with `matrix` selected and its genes listed. /X and a layer have
+// the table's genes and the table's search columns; /raw/X has its own, which
+// replace them until another matrix is selected.
+export function genePanelWithMatrix<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  matrix: string,
+  read: ExpressionMatrixGenes,
+): GenePanelState<ErrorType> {
+  if (state.status !== 'ready' || state.matrices === undefined) {
+    return state
+  }
+
+  const { options, table } = state.matrices
+
+  if (matrix !== RAW_EXPRESSION_MATRIX) {
+    const back = table ?? state
+    const { search, aliases } = back
+
+    return {
+      status: 'ready',
+      url: state.url,
+      genes: back.genes,
+      ...(aliases === undefined ? {} : { aliases }),
+      ...(search === undefined ? {} : { search }),
+      matrices: { options, selected: matrix },
+    }
+  }
+
+  const kept: TableGenes = table ?? {
+    genes: state.genes,
+    ...(state.aliases === undefined ? {} : { aliases: state.aliases }),
+    ...(state.search === undefined ? {} : { search: state.search }),
+  }
+
+  return {
+    status: 'ready',
+    url: state.url,
+    genes: [...read.genes].sort((left, right) => left.localeCompare(right)),
+    ...(read.aliases.size === 0 ? {} : { aliases: read.aliases }),
+    matrices: { options, selected: matrix, table: kept },
+  }
+}
+
+function isMatrixPending<ErrorType>(
+  state: GenePanelState<ErrorType>,
+  url: string,
+  matrix: string,
+): state is ReadyGenePanelState & { readonly matrices: ExpressionMatrixState } {
+  return (
+    state.status === 'ready' && state.url === url && state.matrices?.pending === matrix
+  )
 }
 
 // Picks the var column the search matches besides the names: null matches
@@ -198,6 +417,7 @@ function readyGenePanel(
     genes: state.genes,
     ...(aliases === undefined || aliases.size === 0 ? {} : { aliases }),
     search,
+    ...(state.matrices === undefined ? {} : { matrices: state.matrices }),
   }
 }
 
@@ -363,6 +583,12 @@ export function isGeneExpressionDetailMode(
   value: string,
 ): value is GeneExpressionDetailMode {
   return value === 'auto' || value === 'exact-region' || value === 'all-cells'
+}
+
+// What the gene scale is kept for: the dataset, and its expression matrix
+// unless /X, as one matrix's values are not another's.
+export function geneExpressionScaleSource(datasetUrl: string, matrix: string): string {
+  return matrix === DEFAULT_EXPRESSION_MATRIX ? datasetUrl : `${datasetUrl}::${matrix}`
 }
 
 export function geneExpressionScaleKeyFor(

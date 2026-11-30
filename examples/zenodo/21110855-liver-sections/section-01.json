@@ -3,7 +3,7 @@
   "version": 1,
   "platform": "spatialdata",
   "name": "Human liver NIH_F5, section 01 (registered)",
-  "description": "Serial section 01 of human liver sample NIH_F5 in the store's aligned coordinate system, which registers its cells to section 04; the morphology image is rotated in that frame, so it is not shown.",
+  "description": "Serial section 01 of human liver sample NIH_F5 in the store's aligned coordinate system, which registers its cells to section 04; the morphology image is drawn turned into that frame.",
   "source": {
     "repository": "Zenodo",
     "accession": "21110855",

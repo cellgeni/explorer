@@ -468,11 +468,15 @@ describe('runDatasetDiagnostics', () => {
 
     try {
       const first = await runDatasetDiagnostics(h5adUrl, { detectDataset })
-      expect(first.checks.at(-1)).toMatchObject({ id: 'h5ad-file', status: 'pass' })
+      expect(first.checks.find((check) => check.id === 'h5ad-file')).toMatchObject({
+        status: 'pass',
+      })
 
       status.current = 404
       const second = await runDatasetDiagnostics(h5adUrl, { detectDataset })
-      expect(second.checks.at(-1)).toMatchObject({ id: 'h5ad-file', status: 'fail' })
+      expect(second.checks.find((check) => check.id === 'h5ad-file')).toMatchObject({
+        status: 'fail',
+      })
     } finally {
       vi.unstubAllGlobals()
     }
@@ -797,6 +801,10 @@ describe('runDatasetDiagnostics', () => {
             'labels/cell_labels/.zgroup': { zarr_format: 2 },
             'labels/cell_labels/.zattrs': raster(yx, [1, 1]),
             'labels/cell_labels/0/.zarray': array([4, 4], [2, 2]),
+            // Not a region, and no nucleus shapes: the nucleus layer.
+            'labels/nucleus_labels/.zgroup': { zarr_format: 2 },
+            'labels/nucleus_labels/.zattrs': raster(yx, [1, 1]),
+            'labels/nucleus_labels/0/.zarray': array([4, 4], [2, 2]),
             'shapes/cell_circles/.zgroup': { zarr_format: 2 },
             'shapes/cell_circles/.zattrs': shapes,
             'shapes/cell_boundaries/.zgroup': { zarr_format: 2 },
@@ -842,10 +850,15 @@ describe('runDatasetDiagnostics', () => {
         ['spatialdata-labels-cell_labels', 'warning', false],
         ['spatialdata-shapes-cell_circles', 'pass', true],
         ['spatialdata-shapes-cell_boundaries', 'warning', false],
+        ['spatialdata-labels-nucleus_labels', 'warning', false],
       ])
       expect(report.checks[1]?.message).toBe(
         'Coordinate system global; image dapi; table table',
       )
+      expect(report.checks[7]).toMatchObject({
+        label: 'SpatialData labels nucleus_labels',
+        url: `${storeUrl}/labels/nucleus_labels/0/0/0`,
+      })
       expect(report.checks[3]).toMatchObject({
         label: 'SpatialData image dapi',
         url: `${storeUrl}/images/dapi/0/0/0/0`,

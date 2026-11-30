@@ -61,11 +61,14 @@ planned in advance.
 Checked against the code on 2026-11-17. Ordered roughly by how soon they
 matter on real stores.
 
-- [ ] Images whose affine rotates or shears (beyond 1e-4 rad) are skipped
-      and named only in the activity log's skipped elements. Flipped and
-      axis-swapped images are shown since 2026-11-17 (see
-      [Closed Open Items](#closed-open-items)). None of the reference stores
-      has a rotated image.
+- [x] Images whose affine rotates or shears were skipped. Since 2026-11-30
+      any invertible affine is carried to the tiles (`ImageFramePlacement`),
+      tiles are chosen through its inverse and drawn turned
+      (`drawTurnedTile`), and the extent, pixel mapping, Cell Query, minimap,
+      compare panels and screenshots follow; the 1e-4 rad threshold only
+      picks the axis-aligned path. Checked on the LYNX liver sections in
+      their `aligned` frame, whose images turn up to about 95°: nuclei sit in
+      their cells. The 3D view still ignores the placement.
 - [ ] `points` (transcripts) are not read. Checked 2026-11-17 by reading
       every footer of the 460-plex store's `points/transcripts` (190 parts,
       8.8 GB, stored in the zip, 503.5 million rows in 569 row groups of
@@ -91,8 +94,14 @@ matter on real stores.
       2026-11-13 (see
       [4.5](../decisions.md#45-rendering--decision-two-canvases-decode-off-the-main-thread)).
       Nucleus shapes are read the same way, the first time nuclei are shown.
-- [ ] Labels are drawn only as traced outlines, not as a raster layer, and
-      nucleus labels (`nucleus_labels`) are not traced.
+- [x] Labels were drawn only as traced outlines, and nucleus labels were
+      not traced. Since 2026-11-30 `Draw as` (Outlines, Raster, Both) paints
+      the labels the table annotates in their cells' colours, recoloured
+      without rereading tiles; and a labels element named as nuclei is
+      outlined as nucleus boundaries, each nucleus linked to the cell label
+      under most of its pixels (Xenium numbers nuclei apart from cells).
+      Not done: a nucleus raster, the raster in panels, screenshots or the
+      link, and a raster of labels the table does not annotate.
 - [x] Labels show only their first z plane, and neither images nor labels
       have a `t` choice (shared with the OME-Zarr `t` item in
       [Open Items](../open-items.md)). Since 2026-11-14 images open on
@@ -100,9 +109,12 @@ matter on real stores.
       other z-stacks do. Since 2026-11-25 images have `Time point` and
       labels follow the image's z plane and time point
       ([Phase 28](28-time-points.md), PR 431).
-- [ ] Polygons keep only the outer ring of their largest part: holes and the
-      other parts of a MultiPolygon are dropped. Fine for cells, wrong for
-      tissue or region annotations.
+- [x] Polygons kept only the outer ring of their largest part. Since
+      2026-11-30 every ring of every part is read, drawn (holes cut out,
+      each ring simplified) and used for area, centroid, picking and the
+      cell card; a single-ring polygon is stored as before (100k cells: same
+      memory, packing about 2 ms slower). Imported segmentations and Visium
+      HD cells still keep one ring.
 - [ ] Over HTTP, diagnostics send a `HEAD` for at most 2,000 table chunks
       (`SPATIALDATA_MAX_CHECKED_CHUNKS`), so beyond that a missing chunk
       between two probed ones can pass, and they check only the first chunk of

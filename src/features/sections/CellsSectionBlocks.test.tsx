@@ -3,15 +3,21 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   genePanelLoadReady,
+  genePanelMatrixFailed,
+  genePanelMatrixReady,
+  genePanelMatrixStarted,
   genePanelSearchColumnFailed,
   genePanelSearchColumnStarted,
+  genePanelWithMatrix,
   type GenePanelState,
   type SavedGeneSet,
 } from '../genes/geneControlsModel'
 import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { testCellsSectionModel } from '../../test/sectionModels'
 import type { CellColourModel, GeneSelectionModel } from './cellsSectionModel'
+import type { LabelRasterControlModel } from './labelRasterModel'
 import {
+  CellBoundaryDrawControl,
   CellColorControls,
   GeneExpressionControls,
   GenePicker,
@@ -428,6 +434,106 @@ describe('Also search', () => {
   })
 })
 
+describe('Matrix', () => {
+  const url = 'https://example.test/matrices.h5ad'
+  const matrices = ['/X', '/layers/counts', '/raw/X']
+  const ready = genePanelLoadReady(url, ['Actb', 'Gad1'], undefined, undefined, matrices)
+
+  function renderPicker(
+    panelState: GenePanelState<StructuredLoadError>,
+    overrides: Partial<GeneSelectionModel> = {},
+  ) {
+    const { genes } = testCellsSectionModel({
+      genes: { panelState, options: ['Actb', 'Gad1'], ...overrides },
+    })
+    return render(<GenePicker genes={genes} />)
+  }
+
+  it('lists /X, each layer and raw/X by path, and picks the one the numbers come from', () => {
+    const onMatrixChange = vi.fn()
+    renderPicker(ready, { onMatrixChange })
+    const select = screen.getByLabelText('Matrix')
+
+    expect(select).toHaveValue('/X')
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['/X', '/layers/counts', '/raw/X'])
+
+    fireEvent.change(select, { target: { value: '/raw/X' } })
+    expect(onMatrixChange).toHaveBeenLastCalledWith('/raw/X')
+  })
+
+  it('is left out for a table with /X alone', () => {
+    renderPicker(genePanelLoadReady(url, ['Actb', 'Gad1']))
+    expect(screen.queryByLabelText('Matrix')).toBeNull()
+
+    cleanup()
+    renderPicker(genePanelLoadReady(url, ['Actb', 'Gad1'], undefined, undefined, ['/X']))
+    expect(screen.queryByLabelText('Matrix')).toBeNull()
+  })
+
+  it('shows the matrix being read, then why it could not be', () => {
+    const pending = genePanelMatrixStarted(ready, url, '/raw/X')
+    const { rerender } = renderPicker(pending)
+
+    expect(screen.getByLabelText('Matrix')).toHaveValue('/raw/X')
+    expect(screen.getByRole('status')).toHaveTextContent('Reading /raw/X')
+
+    const { genes } = testCellsSectionModel({
+      genes: {
+        panelState: genePanelMatrixFailed(
+          pending,
+          url,
+          '/raw/X',
+          'Could not read /raw/X: Failed to fetch',
+        ),
+        options: ['Actb', 'Gad1'],
+      },
+    })
+    rerender(<GenePicker genes={genes} />)
+
+    expect(screen.getByLabelText('Matrix')).toHaveValue('/X')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Could not read /raw/X: Failed to fetch',
+    )
+  })
+
+  it('says which selected genes the matrix lacks, rather than reading them as zeros', () => {
+    const raw = genePanelMatrixReady(
+      genePanelMatrixStarted(ready, url, '/layers/counts'),
+      url,
+      '/layers/counts',
+      { genes: ['Actb', 'Gad1'], aliases: new Map() },
+    )
+    renderPicker(
+      genePanelWithMatrix(raw, '/raw/X', { genes: ['Actb', 'Sst'], aliases: new Map() }),
+      {
+        selected: ['Actb', 'Gad1'],
+      },
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Not in /raw/X, so not read: Gad1',
+    )
+    expect(screen.getByText('Gad1', { selector: '.ui-chip-label' })).toHaveAttribute(
+      'title',
+      'Gad1 is not in /raw/X',
+    )
+    expect(screen.getByText('Actb', { selector: '.ui-chip-label' })).toHaveAttribute(
+      'title',
+      'Actb',
+    )
+  })
+
+  it('says nothing of genes a table without a choice of matrices lacks', () => {
+    renderPicker(genePanelLoadReady(url, ['Actb']), { selected: ['Gad1'] })
+
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
 describe('Cell color options', () => {
   function modes(
     fields: Parameters<typeof CellColorControls>[0]['colour']['cellFieldsWithValues'],
@@ -469,5 +575,66 @@ describe('Cell color options', () => {
 
   it('offers both until the cells are read', () => {
     expect(modes(undefined)).toEqual(['Transcript count', 'Cell area'])
+  })
+})
+
+describe('CellBoundaryDrawControl', () => {
+  const draw = (
+    labelRaster: LabelRasterControlModel | null | undefined,
+    extra: { readonly showCellBoundaries?: boolean; readonly available?: boolean } = {},
+  ) => {
+    const { appearance } = testCellsSectionModel({
+      appearance: { ...(labelRaster === undefined ? {} : { labelRaster }), ...extra },
+    })
+    render(<CellBoundaryDrawControl appearance={appearance} />)
+  }
+
+  it('offers outlines, a raster or both, with the current one pressed', () => {
+    const onDrawChange = vi.fn()
+    draw({ draw: 'raster', onDrawChange, status: null })
+
+    const group = screen.getByRole('group', { name: 'Cell boundaries drawn as' })
+    expect(within(group).getByRole('button', { name: 'Raster' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(group).getByRole('button', { name: 'Outlines' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Both' }))
+    expect(onDrawChange).toHaveBeenCalledWith('both')
+  })
+
+  it('is left out for cells with no labels raster, hidden boundaries or no cells', () => {
+    draw(undefined)
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+    cleanup()
+    draw(null)
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+    cleanup()
+    draw(
+      { draw: 'outlines', onDrawChange: vi.fn(), status: null },
+      { showCellBoundaries: false },
+    )
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+    cleanup()
+    draw({ draw: 'outlines', onDrawChange: vi.fn(), status: null }, { available: false })
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
+  })
+
+  it('says to zoom in when the labels have no level that fits the view', () => {
+    draw({ draw: 'raster', onDrawChange: vi.fn(), status: 'zoom-in' })
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Zoom in to draw the label raster',
+    )
+  })
+
+  it('says nothing while the raster is loading or drawn', () => {
+    draw({ draw: 'raster', onDrawChange: vi.fn(), status: 'loading' })
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 })

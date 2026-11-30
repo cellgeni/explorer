@@ -1,6 +1,10 @@
 import type { Position } from '@deck.gl/core'
 import type { TiffTileDecodeMetadata } from '../../codecs/tiffTile'
-import type { ImageFramePlacement, TileIndex } from '../../data/coords'
+import {
+  invertPlacement,
+  type ImageFramePlacement,
+  type TileIndex,
+} from '../../data/coords'
 import type { ImagePyramidChunkRead, ImagePyramidLoader } from '../../data/imagePyramid'
 import type { TileCellSums } from '../../data/tileCellMeasure'
 import { TileRequestSlots } from '../../tiff/tileRequestScheduler'
@@ -208,6 +212,7 @@ export function planCellImageMeasurement(
   const radii = new Float64Array(cellCount)
   const yScale = geometry.micrometersPerPixelY / geometry.micrometersPerPixel
   const toFrame = frameMapping(loader.placement)
+  const discScale = frameDiscScale(loader.placement)
 
   for (let cell = 0; cell < cellCount; cell += 1) {
     const datum = cells[cell]
@@ -218,7 +223,7 @@ export function planCellImageMeasurement(
       area !== undefined && area > 0 ? Math.sqrt(area / Math.PI) : radius
     x[cell] = (frameX - geometry.originX) / geometry.micrometersPerPixel
     y[cell] = (frameY - geometry.originY) / geometry.micrometersPerPixelY
-    radii[cell] = micrometres / geometry.micrometersPerPixel
+    radii[cell] = (micrometres * discScale) / geometry.micrometersPerPixel
   }
 
   // Each cell's tiles, as a range of columns and rows; none for a disc that
@@ -305,14 +310,24 @@ export function planCellImageMeasurement(
   }
 }
 
-// Dataset micrometres to the loader's frame: the placement's inverse, a
-// signed permutation's transpose.
+// Dataset micrometres to the loader's frame: the placement's inverse.
 function frameMapping(
   placement: ImageFramePlacement | undefined,
 ): (x: number, y: number) => readonly [number, number] {
   if (placement === undefined) return (x, y) => [x, y]
-  const { a, b, c, d, e, f } = placement
-  return (x, y) => [a * (x - c) + d * (y - f), b * (x - c) + e * (y - f)]
+  const { a, b, c, d, e, f } = invertPlacement(placement)
+  return (x, y) => [a * x + b * y + c, d * x + e * y + f]
+}
+
+// How much a disc's radius grows going from the dataset into the frame. A
+// flip, swap or turn keeps lengths, so a disc stays the same disc (1). A
+// shear turns it into an ellipse, which the plan's discs cannot be: it is
+// measured as the disc of the same area, the radius over the square root of
+// the placement's area scale.
+function frameDiscScale(placement: ImageFramePlacement | undefined): number {
+  if (placement === undefined) return 1
+  const areaScale = Math.abs(placement.a * placement.e - placement.b * placement.d)
+  return areaScale === 1 ? 1 : 1 / Math.sqrt(areaScale)
 }
 
 // What a measurement reads: exact from a TIFF's tile index, otherwise at

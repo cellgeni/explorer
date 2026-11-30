@@ -13,6 +13,7 @@ import {
 import { removeDeckFromTabOrder } from './deckTabOrder'
 import { ReleasingDeck } from './releasingDeck'
 import type { LinkedViewChannel } from './linkedView'
+import { LabelRasterCanvas } from './LabelRasterCanvas'
 import { MorphologyCanvas } from './MorphologyCanvas'
 import { visibleMorphologyChannels } from './morphologyCanvasChannels'
 import { screenshotLayerOptions } from '../features/screenshot/screenshotDeck'
@@ -152,6 +153,7 @@ import {
   overviewCellIndicesNear,
 } from '../rendering/overviewCellIndex'
 import { morphologyViewportBbox } from '../rendering/morphologyCanvas'
+import { createLabelRasterColorizer } from '../rendering/labelRasterColors'
 import {
   snappedViewportClipKey,
   viewportClipBboxFromKey,
@@ -161,7 +163,7 @@ import {
   createElementObservationColorizer,
 } from '../rendering/cellStyling'
 import { scaleFromZoom } from '../data/coords'
-import type { PickingInfo, ViewStateChangeParameters } from '@deck.gl/core'
+import type { Color, PickingInfo, ViewStateChangeParameters } from '@deck.gl/core'
 import type { BBox } from '../data/coords'
 import type { RoiSelection } from '../data/roiSelection'
 import type { CssViewportSize } from '../rendering/morphologyCanvas'
@@ -209,6 +211,7 @@ import type {
   ViewerCoreProps,
   ViewerFocusRequest,
   ViewerGridCellHoverDetail,
+  ViewerLabelRaster,
   ViewerLoadStatus,
   ViewerMagicLensDetail,
   ViewerMagicLensStatus,
@@ -227,6 +230,7 @@ export type {
   ViewerCoreProps,
   ViewerFocusRequest,
   ViewerGridCellHoverDetail,
+  ViewerLabelRaster,
   ViewerLoadStatus,
   ViewerMagicLensDetail,
   ViewerMagicLensGeneSummary,
@@ -283,6 +287,7 @@ export function ViewerCore({
   boundaries = EMPTY_BOUNDARIES,
   nucleusBoundaries = EMPTY_BOUNDARIES,
   cellBoundaryHoverEnabled = false,
+  labelRaster = null,
   hoverTooltipsEnabled = true,
   keyboardFocusable = true,
   overviewCellSourceLabel = 'Xenium',
@@ -416,6 +421,7 @@ export function ViewerCore({
       boundaries={boundaries}
       nucleusBoundaries={nucleusBoundaries}
       cellBoundaryHoverEnabled={cellBoundaryHoverEnabled}
+      labelRaster={labelRaster}
       hoverTooltipsEnabled={hoverTooltipsEnabled}
       keyboardFocusable={keyboardFocusable}
       overviewCellSourceLabel={overviewCellSourceLabel}
@@ -519,6 +525,7 @@ interface ViewerSurfaceProps {
   readonly boundaries: readonly CellBoundaryDatum[]
   readonly nucleusBoundaries: readonly CellBoundaryDatum[]
   readonly cellBoundaryHoverEnabled: boolean
+  readonly labelRaster: ViewerLabelRaster | null
   readonly hoverTooltipsEnabled: boolean
   readonly keyboardFocusable: boolean
   readonly overviewCellSourceLabel: string
@@ -622,6 +629,7 @@ function ViewerSurface({
   boundaries,
   nucleusBoundaries,
   cellBoundaryHoverEnabled,
+  labelRaster,
   hoverTooltipsEnabled,
   keyboardFocusable,
   overviewCellSourceLabel,
@@ -1148,6 +1156,42 @@ function ViewerSurface({
     }),
     [cellPointColors, cellPointFilter, cellPointGeometry, cellPointSample],
   )
+  // Python's layers win over the colour mode, and hide a cell's outline and
+  // raster pixels with it.
+  const cellColorOverride = useMemo(
+    () =>
+      pythonLayers.colors === null && pythonLayers.hidden === null
+        ? undefined
+        : (cellId: string): Color | 'hidden' | undefined => {
+            const index = cellIndexById.get(cellId)
+            if (index === undefined) return undefined
+            if (pythonCellHidden(pythonLayers, index)) return 'hidden'
+            if (pythonLayers.colors === null) return undefined
+            const offset = index * 4
+            return [
+              cellPointColors[offset] ?? 0,
+              cellPointColors[offset + 1] ?? 0,
+              cellPointColors[offset + 2] ?? 0,
+              cellPointColors[offset + 3] ?? 0,
+            ]
+          },
+    [cellIndexById, cellPointColors, pythonLayers],
+  )
+  // A labels raster paints each label in its cell's colour: the colour its
+  // point has (as an outline's fill does when cells are coloured), or one of
+  // its own for a label without a row. A new colouring only paints again.
+  const labelRasterColorizer = useMemo(
+    () =>
+      createLabelRasterColorizer({
+        cellColor: (cellId) => {
+          const cell = cellById.get(cellId)
+
+          return cell === undefined ? undefined : cellPointStyler.fillColor(cell)
+        },
+        ...(cellColorOverride === undefined ? {} : { cellOverride: cellColorOverride }),
+      }),
+    [cellById, cellColorOverride, cellPointStyler],
+  )
   // An outline is coloured as its cell's point, and an expressing cell's by its
   // expression whether the outlines fill or not.
   const boundaryLayerStyle = useMemo(
@@ -1166,36 +1210,19 @@ function ViewerSurface({
             : {}),
           expressionByElementId: geneExpressionPointStyleIndex.expressionByElementId,
           // Python's layers win over both, and hide outlines with their cells.
-          ...(pythonLayers.colors === null && pythonLayers.hidden === null
-            ? {}
-            : {
-                cellOverride: (cellId: string) => {
-                  const index = cellIndexById.get(cellId)
-                  if (index === undefined) return undefined
-                  if (pythonCellHidden(pythonLayers, index)) return 'hidden'
-                  if (pythonLayers.colors === null) return undefined
-                  const offset = index * 4
-                  return [
-                    cellPointColors[offset] ?? 0,
-                    cellPointColors[offset + 1] ?? 0,
-                    cellPointColors[offset + 2] ?? 0,
-                    cellPointColors[offset + 3] ?? 0,
-                  ]
-                },
-              }),
+          ...(cellColorOverride === undefined ? {} : { cellOverride: cellColorOverride }),
         },
       ),
     [
       boundaryCellIds,
       cellBoundaryFillEnabled,
       cellById,
-      cellIndexById,
-      cellPointColors,
+      cellColorOverride,
       cellPointStyler,
       geneExpressionPointStyleIndex,
-      pythonLayers,
     ],
   )
+  const cellBoundaryOutlinesDrawn = labelRaster?.outlines !== false
   const overviewLayerOptions = useMemo<OverviewLayerOptions>(
     () => ({
       cellsVisible: cellLayersVisible,
@@ -1203,6 +1230,7 @@ function ViewerSurface({
       cellBoundaryOpacity,
       cellPointPickable,
       cellBoundaryFillEnabled,
+      cellBoundaryOutlinesDrawn,
       cellBoundaryPickable: cellBoundaryHoverEnabled,
       nucleusBoundaries,
       nucleusBoundaryGeometry: nucleusLayerGeometry,
@@ -1231,6 +1259,7 @@ function ViewerSurface({
       cellFillOpacity,
       cellBoundaryFillEnabled,
       cellBoundaryHoverEnabled,
+      cellBoundaryOutlinesDrawn,
       boundaryLayerGeometry,
       boundaryLayerStyle,
       nucleusBoundaries,
@@ -2471,6 +2500,21 @@ function ViewerSurface({
           {...(onImageTileError === undefined ? {} : { onTileError: onImageTileError })}
           {...(onTileCacheEviction === undefined ? {} : { onTileCacheEviction })}
         />
+        {labelRaster === null || !cellLayersVisible ? null : (
+          <LabelRasterCanvas
+            source={labelRaster.source}
+            colorizer={labelRasterColorizer}
+            opacity={cellFillOpacity}
+            viewState={viewState}
+            {...(labelRaster.plane === undefined ? {} : { plane: labelRaster.plane })}
+            {...(labelRaster.onStatus === undefined
+              ? {}
+              : { onStatus: labelRaster.onStatus })}
+            {...(labelRaster.onError === undefined
+              ? {}
+              : { onError: labelRaster.onError })}
+          />
+        )}
         {hasSpatialData ? (
           <div className="deckgl-host" aria-hidden="true">
             <MemoDeckGL

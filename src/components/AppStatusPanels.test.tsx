@@ -2,10 +2,12 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   DataAccessNotes,
+  DatasetDiagnosticsPanel,
   ErrorSummary,
   LoadingIndicator,
   type LoadingTaskSummary,
 } from './AppStatusPanels'
+import type { DatasetDiagnosticCheck } from '../data/datasetDiagnostics'
 import type { MemoryReport } from '../data/memoryTelemetry'
 
 const TASKS: readonly LoadingTaskSummary[] = [
@@ -176,5 +178,54 @@ describe('DataAccessNotes memory (O20)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('DatasetDiagnosticsPanel', () => {
+  const check = (
+    id: string,
+    status: 'pass' | 'warning' | 'fail',
+    message: string,
+  ): DatasetDiagnosticCheck => ({
+    id,
+    label: `Check ${id}`,
+    url: 'https://example.test/run.h5ad',
+    required: status === 'fail',
+    status,
+    message,
+    durationMs: 1,
+  })
+
+  it('says why a check warned or failed, and gives the others on hover', () => {
+    render(
+      <DatasetDiagnosticsPanel
+        state={{
+          status: 'ready',
+          url: 'https://example.test/run.h5ad',
+          report: {
+            baseUrl: 'https://example.test/run.h5ad',
+            platform: 'h5ad',
+            startedAt: '2026-11-30T00:00:00.000Z',
+            completedAt: '2026-11-30T00:00:01.000Z',
+            checks: [
+              check('a', 'pass', 'Read the first chunk'),
+              check('b', 'warning', 'Walked 60 range requests'),
+              check('c', 'fail', '/X is missing.'),
+            ],
+          },
+        }}
+      />,
+    )
+
+    const checks = screen.getByRole('list', { name: 'Diagnostic checks' })
+
+    expect(within(checks).getByText('Check a')).toHaveAttribute(
+      'title',
+      'Read the first chunk',
+    )
+    expect(within(checks).queryByText('Read the first chunk')).not.toBeInTheDocument()
+    expect(within(checks).getByText('Walked 60 range requests')).toBeVisible()
+    expect(within(checks).getByText('/X is missing.')).toBeVisible()
+    expect(screen.getByText('1 failed, 1 warning')).toBeInTheDocument()
   })
 })

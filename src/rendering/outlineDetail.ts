@@ -27,6 +27,37 @@ export interface OutlineRings {
   readonly positions: Float32Array
   // Where each ring starts, and one past the last vertex.
   readonly startIndices: Uint32Array
+  // Which rings make up each outline, when some outline has more than one:
+  // holes, or several parts. Left out, ring i is outline i.
+  readonly groups?: OutlineGroups
+}
+
+export interface OutlineGroups {
+  // Outline i's rings are rings ringStarts[i] up to ringStarts[i + 1]; one
+  // more entry than outlines.
+  readonly ringStarts: Uint32Array
+  // Per ring: 1 for a hole in the part before it, 0 for the outer ring of a
+  // part. An outline's parts follow one another, each as its outer ring and
+  // then its holes.
+  readonly holes: Uint8Array
+}
+
+// Where each outline's vertices start, and one past the last vertex: the
+// rings' own starts when every outline is one ring.
+export function outlineStartIndices(rings: OutlineRings): Uint32Array {
+  const { startIndices, groups } = rings
+
+  if (groups === undefined) {
+    return startIndices
+  }
+
+  const starts = new Uint32Array(groups.ringStarts.length)
+
+  for (let outline = 0; outline < starts.length; outline += 1) {
+    starts[outline] = startIndices[groups.ringStarts[outline] ?? 0] ?? 0
+  }
+
+  return starts
 }
 
 export interface OutlineRingsWithTriangles extends OutlineRings {
@@ -218,9 +249,15 @@ function segmentDistanceSquared(
 }
 
 // The fills' triangles: each ring cut by earcut, its indices offset to where
-// the ring starts.
+// the ring starts. A part with holes is cut as one polygon, so the holes are
+// left clear.
 export function ringTriangleIndices(rings: OutlineRings): Uint32Array {
   const { positions, startIndices } = rings
+
+  if (rings.groups !== undefined) {
+    return groupedTriangleIndices(positions, startIndices, rings.groups)
+  }
+
   const ringCount = startIndices.length - 1
   const ringTriangles: number[][] = []
   let indexCount = 0
@@ -251,12 +288,70 @@ export function ringTriangleIndices(rings: OutlineRings): Uint32Array {
   return indices
 }
 
-// Simplified rings and their triangles, as the worker answers.
+// Each part (an outer ring and the holes after it) cut by earcut as one
+// polygon, its indices offset to where the part starts.
+function groupedTriangleIndices(
+  positions: Float32Array,
+  startIndices: Uint32Array,
+  groups: OutlineGroups,
+): Uint32Array {
+  const { ringStarts, holes } = groups
+  const partTriangles: { readonly start: number; readonly triangles: number[] }[] = []
+  let indexCount = 0
+
+  for (let outline = 0; outline < ringStarts.length - 1; outline += 1) {
+    const outlineEnd = ringStarts[outline + 1]!
+
+    for (let ring = ringStarts[outline]!; ring < outlineEnd; ring += 1) {
+      if (holes[ring] === 1) {
+        continue
+      }
+
+      // The part runs to the next outer ring, or the end of the outline.
+      const start = startIndices[ring]!
+      const holeVertices: number[] = []
+      let end = ring + 1
+
+      for (; end < outlineEnd && holes[end] === 1; end += 1) {
+        holeVertices.push(startIndices[end]! - start)
+      }
+
+      const triangles = earcut(
+        positions.subarray(start * 3, startIndices[end]! * 3),
+        holeVertices.length === 0 ? undefined : holeVertices,
+        3,
+      )
+
+      partTriangles.push({ start, triangles })
+      indexCount += triangles.length
+    }
+  }
+
+  const indices = new Uint32Array(indexCount)
+  let offset = 0
+
+  for (const { start, triangles } of partTriangles) {
+    for (const index of triangles) {
+      indices[offset] = start + index
+      offset += 1
+    }
+  }
+
+  return indices
+}
+
+// Simplified rings and their triangles, as the worker answers. The rings
+// keep their count and order, so their groups still hold.
 export function simplifiedOutlineRings(
   rings: OutlineRings,
   tolerance: number,
 ): OutlineRingsWithTriangles {
   const simplified = simplifyClosedRings(rings, tolerance)
 
-  return { ...simplified, indices: ringTriangleIndices(simplified) }
+  return {
+    ...simplified,
+    indices: ringTriangleIndices(
+      rings.groups === undefined ? simplified : { ...simplified, groups: rings.groups },
+    ),
+  }
 }

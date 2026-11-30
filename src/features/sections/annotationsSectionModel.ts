@@ -53,8 +53,9 @@ export interface AnnotationSetsModel {
   readonly selectedGroupId: string
   readonly groupOptions: readonly AnnotationGroupOption[]
   readonly onGroupChange: (groupId: string) => void
-  // Opens an AnnData table's sections as a collection.
+  // Opens an AnnData table's sections as a collection, in place.
   readonly sectionSplit: SectionSplitLink | null
+  readonly onOpenSections: (collectionUrl: string) => void
   readonly state: AnnotationState
   readonly groupState: AnnotationGroupState
   readonly onLoad: () => void
@@ -107,6 +108,9 @@ export interface GeometricShapesModel {
   readonly shapes: readonly GeometricAnnotationFeature[]
   // Why the last import added no shapes, or what it left out.
   readonly importMessage: GeometricAnnotationImportMessage | null
+  // What the share link leaves out of the shapes, such as that they are too
+  // large for it; null when it keeps them all.
+  readonly linkNotice: string | null
   // Whether shapes can be read and written in the image's pixels, and the
   // units used until others are chosen.
   readonly pixelCoordinatesAvailable: boolean
@@ -133,6 +137,7 @@ export interface AnnotationsSectionModelInput {
   readonly elementNoun: string
   readonly geometricAnnotationDefaultUnit: GeoJsonCoordinateUnit
   readonly geometricAnnotationImportMessage: GeometricAnnotationImportMessage | null
+  readonly geometricAnnotationLinkNotice: string | null
   readonly geometricAnnotationPixelsAvailable: boolean
   readonly geometricAnnotations: readonly GeometricAnnotationFeature[]
   readonly geometricAnnotationsEnabled: boolean
@@ -173,6 +178,7 @@ export interface AnnotationsSectionModelInput {
   readonly hiddenAnnotationIds: readonly string[]
   readonly hiddenAnnotationSetIds: readonly string[]
   readonly loadEnabled: boolean
+  readonly onOpenSections: (collectionUrl: string) => void
   readonly sectionSplit: SectionSplitLink | null
   readonly selectedAnnotationGroupId: string
   readonly selectionList: SelectionList
@@ -194,6 +200,7 @@ export function useAnnotationsSectionModel({
   elementNoun,
   geometricAnnotationDefaultUnit,
   geometricAnnotationImportMessage,
+  geometricAnnotationLinkNotice,
   geometricAnnotationPixelsAvailable,
   geometricAnnotations,
   geometricAnnotationsEnabled,
@@ -218,6 +225,7 @@ export function useAnnotationsSectionModel({
   hiddenAnnotationIds,
   hiddenAnnotationSetIds,
   loadEnabled,
+  onOpenSections,
   sectionSplit,
   selectedAnnotationGroupId,
   selectionList,
@@ -242,6 +250,7 @@ export function useAnnotationsSectionModel({
       groupOptions: annotationGroupOptions,
       onGroupChange: handleAnnotationGroupChange,
       sectionSplit,
+      onOpenSections,
       state: annotationState,
       groupState: annotationGroupState,
       onLoad: handleLoadAnnotations,
@@ -303,6 +312,7 @@ export function useAnnotationsSectionModel({
       enabled: geometricAnnotationsEnabled,
       shapes: geometricAnnotations,
       importMessage: geometricAnnotationImportMessage,
+      linkNotice: geometricAnnotationLinkNotice,
       pixelCoordinatesAvailable: geometricAnnotationPixelsAvailable,
       defaultCoordinateUnit: geometricAnnotationDefaultUnit,
       onImportFile: (file, unit) => {

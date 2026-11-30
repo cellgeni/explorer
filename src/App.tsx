@@ -34,6 +34,11 @@ import { ateraImageSelectionToShareable } from './features/dataset/ateraImageMod
 import { useAteraImageWorkflow } from './features/app-shell/useAteraImageWorkflow'
 import { useTranscriptWorkflow } from './features/transcripts/useTranscriptWorkflow'
 import { useGeneExpressionLayerTelemetry } from './features/genes/useGeneExpressionLayerTelemetry'
+import { DEFAULT_EXPRESSION_MATRIX } from './data/expressionMatrix'
+import {
+  useExpressionMatrix,
+  type ExpressionGenesLoader,
+} from './features/genes/useExpressionMatrix'
 import {
   useGeneSearchColumn,
   type GeneSearchAliasesLoader,
@@ -133,14 +138,19 @@ import {
   type CollectionBarAnnotations,
 } from './features/collection/CollectionBar'
 import {
+  collectionOrderForLink,
+  collectionOrderFromLink,
   collectionPreviewSizeForLink,
   collectionPreviewSizeFromLink,
   collectionSwitchOpening,
   collectionViewForLink,
   collectionViewFromLink,
+  DEFAULT_COLLECTION_PREVIEW_SIZE,
+  DEFAULT_COLLECTION_VIEW,
   readAllCollectionPreviews,
   writeReadAllCollectionPreviews,
   type CollectionDatasetOpening,
+  type CollectionOrder,
   type CollectionView,
 } from './features/collection/collectionModel'
 import { useDatasetCollection } from './features/collection/useDatasetCollection'
@@ -202,10 +212,7 @@ import {
   sameDatasetUrl,
   type DatasetCollectionEntry,
 } from './datasets/datasetCollection'
-import {
-  collectionLinkHref,
-  type DatasetLibraryModel,
-} from './features/start/datasetLibraryModel'
+import type { DatasetLibraryModel } from './features/start/datasetLibraryModel'
 import { EXAMPLES_INDEX_URL } from './features/start/examplesIndex'
 import { useRecentDatasets } from './features/start/recentDatasets'
 import { useExamplesIndex } from './features/start/useExamplesIndex'
@@ -269,7 +276,14 @@ import {
 } from './features/app-shell/useDatasetLifecycle'
 import { useAppDomainState } from './features/app-shell/useAppDomainState'
 import { useVisiumControlsWorkflow } from './features/app-shell/useVisiumControlsWorkflow'
+import { useLabelRaster } from './features/app-shell/useLabelRaster'
 import { useNucleusSegmentation } from './features/app-shell/useNucleusSegmentation'
+import {
+  outlinesDrawn,
+  rasterDrawn,
+  type CellBoundaryDraw,
+} from './features/sections/labelRasterModel'
+import type { LabelRasterStatus } from './rendering/labelRasterRenderer'
 import { overviewRoiCellsInBbox } from './features/roi/roiOverviewCells'
 import { useVisiumHdBinWorkflow } from './features/app-shell/useVisiumHdBinWorkflow'
 import { useVisiumHdGridLodWorkflow } from './features/app-shell/useVisiumHdGridLodWorkflow'
@@ -323,8 +337,10 @@ import { morphologyVolumeLevels } from './features/morphology/useMorphologyVolum
 import type { VolumeOverlaySources } from './features/morphology/volumeOverlaySources'
 import {
   customMorphologyLayerChannels,
+  customMorphologyLayerLinkZPlane,
   type CustomImagesToOpen,
 } from './features/morphology/customMorphologyLayers'
+import { useCustomLayerPlaneWorkflow } from './features/morphology/useCustomLayerPlaneWorkflow'
 import { useCustomMorphologyLayerWorkflow } from './features/morphology/useCustomMorphologyLayerWorkflow'
 import { useCustomImagesToOpen } from './features/morphology/useCustomImagesToOpen'
 import { magicLensScopeLabel, magicLensStatusCopy } from './features/roi/magicLensModel'
@@ -355,6 +371,7 @@ import { useDatasetDiagnosticsWorkflow } from './features/diagnostics/useDataset
 import {
   annotationLabelsForCell,
   annotationStatusCopy,
+  changedAnnotationColors,
   compactHiddenAnnotationIds,
   filterAnnotationsByVisibleClasses,
   filterAnnotationsByVisibleSets,
@@ -363,6 +380,7 @@ import {
   placedAnnotationCellCount,
   type AnnotationState,
 } from './features/annotations/annotationModel'
+import { decodeShapesLink } from './features/annotations/geometricAnnotationLink'
 import {
   geometricAnnotationFromRoiSelection,
   geometricAnnotationsEmptyMessage,
@@ -376,14 +394,19 @@ import {
   updateGeometricAnnotationVisibility,
 } from './features/annotations/geometricAnnotationModel'
 import { useAnnotationWorkflow } from './features/annotations/useAnnotationWorkflow'
+import { useShapesLink } from './features/annotations/useShapesLink'
 import {
   useCellMetadataTrackValues,
   type CellMetadataTrackValuesLoader,
 } from './features/annotations/useCellMetadataTrackValues'
 import {
   EMPTY_GENE_EXPRESSION_SCALE_DOMAIN,
+  expressionMatrixLabel,
+  expressionMatrixOf,
   geneExpressionBatchScaleKey,
   geneExpressionScaleDomainWith,
+  geneExpressionScaleSource,
+  genePanelMissingGenes,
   IDLE_GENE_EXPRESSION_STATE,
   type GeneExpressionState,
   geneExpressionModeLabel,
@@ -464,6 +487,7 @@ import {
   gridCellById,
 } from './rendering/gridCellColumns'
 import type {
+  ViewerLabelRaster,
   ViewerMagicLensDetail,
   ViewerMagicLensStatus,
   ViewerViewportDetail,
@@ -524,7 +548,6 @@ export function App({ dependencies }: AppProps = {}) {
       loadDatasetOverview,
       loadExamplesIndex,
       loadGenePanel,
-      openCollectionPage,
       retainDataset,
       warmDatasetForRoi,
     },
@@ -570,6 +593,9 @@ export function App({ dependencies }: AppProps = {}) {
   )
   const [collectionView, setCollectionView] = useState<CollectionView>(() =>
     collectionViewFromLink(initialShareableState),
+  )
+  const [collectionOrder, setCollectionOrder] = useState<CollectionOrder>(() =>
+    collectionOrderFromLink(initialShareableState),
   )
   const [collectionPreviewSize, setCollectionPreviewSize] = useState(() =>
     collectionPreviewSizeFromLink(initialShareableState),
@@ -1013,6 +1039,7 @@ export function App({ dependencies }: AppProps = {}) {
           datasetUrl: opening.datasetUrl,
           openUrl: loadedDatasetUrl,
           groupIds: [opening.annotationSet],
+          annotationColors: undefined,
           hiddenAnnotationIds: undefined,
           shownAnnotationIds: undefined,
           hiddenAnnotationSetIds: undefined,
@@ -1303,6 +1330,26 @@ export function App({ dependencies }: AppProps = {}) {
     platformAdapter.kind,
     getSpatialDataset,
   )
+  // SpatialData cells outlined from a labels element can be drawn as a raster
+  // too. The choice is kept for the dataset it was made on, and is not in the
+  // link.
+  const labelRasterSource = useLabelRaster(
+    loadedDatasetUrl,
+    loadState,
+    platformAdapter.kind,
+    getSpatialDataset,
+  )
+  const [cellBoundaryDrawChoice, setCellBoundaryDrawChoice] = useState<{
+    readonly url: string | null
+    readonly draw: CellBoundaryDraw
+  }>({ url: null, draw: 'outlines' })
+  const [labelRasterStatus, setLabelRasterStatus] = useState<LabelRasterStatus | null>(
+    null,
+  )
+  const cellBoundaryDraw: CellBoundaryDraw =
+    labelRasterSource !== null && cellBoundaryDrawChoice.url === loadedDatasetUrl
+      ? cellBoundaryDrawChoice.draw
+      : 'outlines'
   // An image's imported segmentation draws in its own colour (plan 25).
   const [segmentationOutlineColor, setSegmentationOutlineColor] = useState(
     DEFAULT_SEGMENTATION_OUTLINE_COLOR,
@@ -1384,8 +1431,22 @@ export function App({ dependencies }: AppProps = {}) {
   const { add: addRecentDataset } = recentDatasets
   const isVisiumHdDataset = isVisiumHdPlatform(platformAdapter)
   const platformFeatureLoadEnabled = platformAdapter.featureLoadEnabled(loadState)
-  const geneExpressionScaleDatasetUrl =
-    loadState.status === 'ready' ? loadState.url : datasetUrl
+  // The matrix the gene numbers are read from, and its path to name them by
+  // where the table offers a choice.
+  const expressionMatrix = expressionMatrixOf(genePanelState)
+  const expressionMatrixPath = expressionMatrixLabel(genePanelState)
+  // The selected genes the matrix has, which are the ones read and coloured.
+  const readGenes = useMemo(() => {
+    const missing = genePanelMissingGenes(genePanelState, selectedGenes)
+    return missing.length === 0
+      ? selectedGenes
+      : selectedGenes.filter((gene) => !missing.includes(gene))
+  }, [genePanelState, selectedGenes])
+  // What the gene scale has seen belongs to the matrix it was read from.
+  const geneExpressionScaleDatasetUrl = geneExpressionScaleSource(
+    loadState.status === 'ready' ? loadState.url : datasetUrl,
+    expressionMatrix,
+  )
   const selectedCellMetadataTrack = useMemo(
     () =>
       cellMetadataTracks.find((track) => track.id === selectedCellMetadataTrackId) ??
@@ -2174,7 +2235,7 @@ export function App({ dependencies }: AppProps = {}) {
         },
         colorMode: observationColorMode,
         genes: {
-          names: selectedGenes,
+          names: readGenes,
           scoreMode: geneExpressionScoreMode,
           colorScale: geneExpressionColorScale,
           scaleMin: geneExpressionScaleMin,
@@ -2190,6 +2251,7 @@ export function App({ dependencies }: AppProps = {}) {
             ? {}
             : { zScoreCells: geneExpressionZScoreCellsShown }),
           nonFiniteCount: geneExpressionNonFiniteCount,
+          ...(expressionMatrixPath === undefined ? {} : { matrix: expressionMatrixPath }),
         },
         annotations: legendAnnotations,
         metadataTrack:
@@ -2227,6 +2289,7 @@ export function App({ dependencies }: AppProps = {}) {
       activeCellMetadataTrack,
       cellMetadataNonFiniteCount,
       effectiveShowTranscriptOverlay,
+      expressionMatrixPath,
       layerVisibility.cells,
       geneExpressionColorScale,
       geneExpressionScaleMax,
@@ -2239,8 +2302,8 @@ export function App({ dependencies }: AppProps = {}) {
       legendCellAreaMax,
       observationColorMode,
       platformAdapter.labels.embeddingElementPlural,
+      readGenes,
       selectedCellMetadataTrack,
-      selectedGenes,
       transcriptDensityColorScale,
       transcriptDensityContent,
       transcriptDensityScaleLabels,
@@ -2623,6 +2686,26 @@ export function App({ dependencies }: AppProps = {}) {
     loadGeneSearchAliases: loadActiveGeneSearchAliases,
     setGenePanelState,
   })
+  const loadActiveExpressionGenes = useCallback<ExpressionGenesLoader>(
+    async (baseUrl, matrix, options = {}) => {
+      const dataset = await getSpatialDataset(baseUrl)
+
+      if (!isH5adExpressionGenesDataset(dataset)) {
+        throw new Error('Loaded dataset does not expose its expression matrices.')
+      }
+
+      return dataset.expressionGenes(matrix, options)
+    },
+    [getSpatialDataset],
+  )
+  // A matrix read replaces what was read from the last one.
+  const setExpressionMatrix = useExpressionMatrix({
+    appendDebugEvent,
+    genePanelState,
+    loadExpressionGenes: loadActiveExpressionGenes,
+    setGenePanelState,
+    onMatrixChange: resetGeneExpressionSelectionState,
+  })
   const loadActiveAnalysisEmbeddings = useCallback<AnalysisEmbeddingsLoader>(
     async (...args) => {
       const [baseUrl, options = {}] = args
@@ -2727,7 +2810,7 @@ export function App({ dependencies }: AppProps = {}) {
     [getSpatialDataset, platformAdapter],
   )
   const loadActiveGeneExpression = useCallback<GeneExpressionLoader>(
-    (...args) =>
+    (baseUrl, bbox, genes, options = {}) =>
       loadPlatformGeneExpression(
         platformAdapter,
         {
@@ -2735,9 +2818,21 @@ export function App({ dependencies }: AppProps = {}) {
           getSpatialDataset,
           loadGeneExpression,
         },
-        ...args,
+        baseUrl,
+        bbox,
+        genes,
+        // A source with one matrix is not asked for one.
+        expressionMatrix === DEFAULT_EXPRESSION_MATRIX
+          ? options
+          : { ...options, matrix: expressionMatrix },
       ),
-    [activeVisiumHdBinSize, getSpatialDataset, loadGeneExpression, platformAdapter],
+    [
+      activeVisiumHdBinSize,
+      expressionMatrix,
+      getSpatialDataset,
+      loadGeneExpression,
+      platformAdapter,
+    ],
   )
   const loadActiveTranscriptCapabilities = useCallback<TranscriptCapabilitiesLoader>(
     (...args) =>
@@ -2803,7 +2898,14 @@ export function App({ dependencies }: AppProps = {}) {
       const h5adDataset: H5adExpressionDataset = dataset
       const sampledCells = roiGeneStatsCells(cells, options)
       const sampledCellIds = sampledCells.map((cell) => cell.id as SpatialElementId)
-      const matrix = await h5adDataset.matrix(sampledCellIds)
+      // The cell's and the selection's gene numbers come from the matrix the
+      // gene colours do.
+      const matrix = await h5adDataset.matrix(sampledCellIds, {
+        ...(expressionMatrix === DEFAULT_EXPRESSION_MATRIX
+          ? {}
+          : { matrix: expressionMatrix }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      })
 
       return summarizeRoiGeneExpression(matrix, {
         cellCount: cells.length,
@@ -2811,7 +2913,7 @@ export function App({ dependencies }: AppProps = {}) {
         ...(options.geneLimit === undefined ? {} : { geneLimit: options.geneLimit }),
       })
     },
-    [getSpatialDataset, loadRoiGeneStats, platformAdapter],
+    [expressionMatrix, getSpatialDataset, loadRoiGeneStats, platformAdapter],
   )
   // Atera reads transcripts per gene, so its ROI export and cell histogram
   // follow the selected genes; other platforms' loaders do not change with
@@ -3008,6 +3110,37 @@ export function App({ dependencies }: AppProps = {}) {
     (morphologyImage === null && linkImageOpening
       ? initialShareableState.morphologyTimePoint
       : undefined)
+  // The cells' labels drawn as a raster, at the image's plane when the labels
+  // follow it. The outlines are read all the same, so the cells can be hovered.
+  const labelRasterDrawn =
+    labelRasterSource !== null && showCellBoundaries && rasterDrawn(cellBoundaryDraw)
+  const viewerLabelRaster = useMemo<ViewerLabelRaster | null>(() => {
+    if (labelRasterSource === null || !labelRasterDrawn) {
+      return null
+    }
+
+    const plane =
+      morphologyImage === null ||
+      (morphologyImage.zStack === undefined && morphologyImage.timeSeries === undefined)
+        ? undefined
+        : morphologyImagePlane(morphologyImage)
+
+    return {
+      source: labelRasterSource,
+      outlines: outlinesDrawn(cellBoundaryDraw),
+      ...(plane === undefined ? {} : { plane }),
+      onStatus: setLabelRasterStatus,
+      onError: (error) => {
+        appendDebugEvent(`Label raster could not be read: ${error.message}`)
+      },
+    }
+  }, [
+    appendDebugEvent,
+    cellBoundaryDraw,
+    labelRasterDrawn,
+    labelRasterSource,
+    morphologyImage,
+  ])
   const { handleViewportChange } = useViewportDataWorkflow({
     callbacks: {
       appendDebugEvent,
@@ -3019,6 +3152,7 @@ export function App({ dependencies }: AppProps = {}) {
       cellBoundaryLoadingEnabled:
         platformAdapter.cellBoundaryLoadingEnabled(showCellBoundaries),
       geneExpressionDetailMode,
+      geneExpressionMatrix: expressionMatrix,
       geneExpressionScaleKey,
       geneExpressionScoreMode,
       ...(activeVisiumHdBinSize === undefined
@@ -3362,6 +3496,18 @@ export function App({ dependencies }: AppProps = {}) {
       setRoiTranscriptExportState,
     },
   })
+  // Another expression matrix gives the selection other gene numbers, so it
+  // runs again, as when it was drawn.
+  const roiGenesMatrixRef = useRef(expressionMatrix)
+  useEffect(() => {
+    if (roiGenesMatrixRef.current === expressionMatrix) return
+
+    roiGenesMatrixRef.current = expressionMatrix
+
+    if (roiState.status === 'ready' && platformAdapter.kind !== 'visium-hd') {
+      handleRoiComplete(roiState.selection)
+    }
+  }, [expressionMatrix, handleRoiComplete, platformAdapter.kind, roiState])
   const {
     clearVisiumHdRoiState,
     handleClearActiveRoi,
@@ -3401,20 +3547,43 @@ export function App({ dependencies }: AppProps = {}) {
       setVisiumHdRoiState,
     },
   })
-  // A dataset address that turned out to be a collection: the page leaves
-  // for the collection's link, as an example card for one does.
-  const [collectionInPlaceOfDataset, setCollectionInPlaceOfDataset] = useState<{
-    readonly href: string
-    readonly datasetUrl: string
+  // The collection opened in place of what was on screen, for the address
+  // (useShareableUrlHash).
+  const [collectionOpened, setCollectionOpened] = useState<{
+    readonly url: string
+    readonly replacesDatasetUrl: string | null
   } | null>(null)
+  const openCollectionInPlace = datasetCollection.open
+  // Opens a collection as its link would, without reloading the page: the
+  // collection open before goes with what it set up (the sections beside, the
+  // 3D stack, the bar's view), and the address becomes the new link.
+  // `replacesDatasetUrl` is the dataset address that turned out to be it.
+  const openCollection = useCallback(
+    (collectionUrl: string, replacesDatasetUrl: string | null = null) => {
+      const url = collectionUrl.trim()
+      if (url === '') return
+
+      pendingCollectionLayoutRef.current = null
+      setCarriedView(null)
+      setComparePanels([])
+      setSectionStackCollectionUrl(null)
+      setSectionStackView({ stack: null, linkDatasetUrl: null, view: OPENING_STACK_VIEW })
+      setCollectionView(DEFAULT_COLLECTION_VIEW)
+      setCollectionPreviewSize(DEFAULT_COLLECTION_PREVIEW_SIZE)
+      setCollectionOrder('collection')
+      // The start screen stays away while it is read, as for a link's.
+      setDatasetLoadStarted(false)
+      setCollectionOpened({ url, replacesDatasetUrl })
+      openCollectionInPlace(url)
+    },
+    [openCollectionInPlace],
+  )
+  // A dataset address that turned out to be a collection opens as one.
   const handleDatasetIsCollection = useCallback(
     (collectionUrl: string, datasetUrl: string) => {
-      setCollectionInPlaceOfDataset({
-        href: collectionLinkHref(collectionUrl, window.location.pathname),
-        datasetUrl,
-      })
+      openCollection(collectionUrl, datasetUrl)
     },
-    [],
+    [openCollection],
   )
   const handleBeforeDatasetLoad = useCallback(
     (datasetUrl: string) => {
@@ -3732,6 +3901,7 @@ export function App({ dependencies }: AppProps = {}) {
       // The classes the link hides stay hidden once the set loads.
       const load = loadAnnotationGroup(groupId, {
         switchColorMode: pending.switchColorMode,
+        annotationColors: pending.annotationColors,
         hiddenAnnotationIds: pending.hiddenAnnotationIds,
         shownAnnotationIds: pending.shownAnnotationIds,
         hiddenAnnotationSetIds: pending.hiddenAnnotationSetIds,
@@ -4158,6 +4328,16 @@ export function App({ dependencies }: AppProps = {}) {
         setMorphologyChannelSettings,
       },
     })
+  const { requestedZPlanes: requestedCustomLayerZPlanes, selectCustomLayerZPlane } =
+    useCustomLayerPlaneWorkflow({
+      callbacks: { appendDebugEvent },
+      data: { customLayers: customMorphologyLayers },
+      refs: { loadRequestIdRef: loadRequestId },
+      setters: {
+        setCustomLayers: setCustomMorphologyLayers,
+        setCustomLayerLoadState: setCustomMorphologyLayerState,
+      },
+    })
   const handleCustomImageLayerOpacityChange = useCallback(
     (imageUrl: string, opacity: number) => {
       setCustomImageLayerOpacities((current) => ({
@@ -4198,10 +4378,15 @@ export function App({ dependencies }: AppProps = {}) {
     const open = customMorphologyLayers.map((layer) => ({
       url: layer.image.url,
       opacity: normalizeLayerOpacity(customImageLayerOpacities[layer.image.url] ?? 1),
+      zPlane: customMorphologyLayerLinkZPlane(layer),
     }))
     const opening = customImagesStillToOpen
       .filter((image) => !open.some((layer) => layer.url === image.url))
-      .map((image) => ({ url: image.url, opacity: image.opacity ?? 1 }))
+      .map((image) => ({
+        url: image.url,
+        opacity: image.opacity ?? 1,
+        zPlane: image.zPlane ?? null,
+      }))
 
     return [...open, ...opening]
   }, [customImageLayerOpacities, customImagesStillToOpen, customMorphologyLayers])
@@ -4213,6 +4398,12 @@ export function App({ dependencies }: AppProps = {}) {
     const opacities = customImageLayersForLink.map((layer) => layer.opacity)
 
     return opacities.some((opacity) => opacity !== 1) ? opacities : undefined
+  }, [customImageLayersForLink])
+  // Written only while a layer is off the plane its image opens on.
+  const customImageZPlanes = useMemo(() => {
+    const planes = customImageLayersForLink.map((layer) => layer.zPlane)
+
+    return planes.some((plane) => plane !== null) ? planes : undefined
   }, [customImageLayersForLink])
 
   // A segmentation the link names opens over the link's image; otherwise one
@@ -4654,6 +4845,26 @@ export function App({ dependencies }: AppProps = {}) {
     linkAnnotationGroupIds === null
       ? hiddenAnnotationSetIds
       : (initialShareableState.hiddenAnnotationSetIds ?? hiddenAnnotationSetIds)
+  // Class colours: those changed from the ones the set's classes open with,
+  // and until the link's set loads, the link's own.
+  const linkClassColorsPending =
+    linkAnnotationGroupIds !== null &&
+    initialShareableState.annotationColors !== undefined
+  const sharedAnnotationColors = useMemo(
+    () =>
+      linkClassColorsPending
+        ? initialShareableState.annotationColors
+        : changedAnnotationColors(
+            annotationState.status === 'ready' ? annotationState.annotations : [],
+            annotationColors,
+          ),
+    [
+      annotationColors,
+      annotationState,
+      initialShareableState.annotationColors,
+      linkClassColorsPending,
+    ],
+  )
   const sharedPanels = useMemo(
     () => panelsForLink(shellPanels, defaultPanelIds, shellPanelAvailability),
     [defaultPanelIds, shellPanelAvailability, shellPanels],
@@ -4739,14 +4950,64 @@ export function App({ dependencies }: AppProps = {}) {
   const [linkRoiPending, setLinkRoiPending] = useState(
     () => initialShareableState.roiSelection !== undefined,
   )
+  // The link's shapes are read once the dataset it names is ready, in the
+  // frame the load set (a load clears the shapes of the one before), and the
+  // link keeps them until then. Another dataset opening drops them, and so
+  // does a link that names none.
+  const shapesLink = useShapesLink(geometricAnnotations)
+  const [linkShapesPending, setLinkShapesPending] = useState(
+    () => initialShareableState.shapes !== undefined && linkNamesDataset,
+  )
+  if (linkShapesPending && linkDatasetLoaded === false) {
+    setLinkShapesPending(false)
+  }
+  const linkShapes = initialShareableState.shapes
+  const linkShapesReady = linkDatasetLoaded === true && loadState.status === 'ready'
+  useEffect(() => {
+    if (!linkShapesPending || linkShapes === undefined || !linkShapesReady) return
+
+    let cancelled = false
+    void decodeShapesLink(linkShapes).then(({ shapes, message }) => {
+      if (cancelled) return
+
+      setLinkShapesPending(false)
+      setGeometricAnnotations((current) => [...shapes, ...current])
+      setGeometricAnnotationImportMessage(message)
+      appendDebugEvent(
+        message === null
+          ? `Shapes from the link: ${shapes.length.toLocaleString()}`
+          : `Shapes from the link: ${shapes.length.toLocaleString()}. ${message.text}`,
+      )
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    appendDebugEvent,
+    linkShapes,
+    linkShapesPending,
+    linkShapesReady,
+    setGeometricAnnotationImportMessage,
+    setGeometricAnnotations,
+  ])
+  // While a collection opened in place is read and its first dataset opens,
+  // the address keeps the link written for it, as it does for a link's
+  // dataset: the state shown is still the one it replaces.
+  const collectionOpening =
+    collectionOpened !== null &&
+    datasetCollection.state.status !== 'idle' &&
+    datasetCollection.state.url === collectionOpened.url &&
+    (datasetCollection.state.status === 'loading' ||
+      (datasetCollection.state.status === 'ready' && isLoading))
   const currentShareUrl = useShareableUrlHash({
-    linkOpening: linkOpeningStage !== 'done',
-    leaveTo: collectionInPlaceOfDataset,
-    navigate: openCollectionPage,
+    linkOpening: linkOpeningStage !== 'done' || collectionOpening,
+    collectionOpened,
     dataset: {
       annotationUrl: linkedAnnotationUrl ?? '',
       customImageOpacities,
       customImageUrls,
+      customImageZPlanes,
       segmentation: segmentationLinkFor(
         importedSegmentation.state.status === 'idle'
           ? null
@@ -4757,6 +5018,7 @@ export function App({ dependencies }: AppProps = {}) {
         : {
             collectionUrl: datasetCollection.state.url,
             collectionView: collectionViewForLink(collectionView),
+            collectionOrder: collectionOrderForLink(collectionOrder),
             collectionPreviewSize: collectionPreviewSizeForLink(collectionPreviewSize),
             sectionView: linkSectionView,
             // Until the stack is shown, the link's view, as sectionView=.
@@ -4788,6 +5050,9 @@ export function App({ dependencies }: AppProps = {}) {
       // back to the app default is kept, so the manifest does not replace it.
       datasetDefaults: datasetManifestDefaults,
       annotationGroupIds: sharedAnnotationGroupIds,
+      // Until the link's are read, the link keeps the shapes it was opened with.
+      shapes: linkShapesPending ? linkShapes : shapesLink.value,
+      annotationColors: sharedAnnotationColors,
       hiddenAnnotationIds: sharedHiddenAnnotationIds,
       shownAnnotationIds: sharedShownAnnotationIds,
       hiddenAnnotationSetIds: sharedHiddenAnnotationSetIds,
@@ -4802,6 +5067,7 @@ export function App({ dependencies }: AppProps = {}) {
       geneExpressionScaleRange: formatGeneScaleRange(geneExpressionScaleRange),
       geneExpressionScoreMode,
       geneSets: formatGeneSetsLink(savedGeneSets),
+      ...(expressionMatrix === DEFAULT_EXPRESSION_MATRIX ? {} : { expressionMatrix }),
       selectedGenes,
     },
     layers: {
@@ -5026,6 +5292,7 @@ export function App({ dependencies }: AppProps = {}) {
     diagnosticsState,
     fallbackNotices,
     handleBrowseStructure: storeStructure.browse,
+    handleBrowseLocalFile: storeStructure.browseLocalFile,
     handleDatasetSubmit,
     handleDownloadDiagnostics,
     handleRunDatasetDiagnostics,
@@ -5044,6 +5311,7 @@ export function App({ dependencies }: AppProps = {}) {
     setDebugLog,
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
+    shapesLinkNotice: shapesLink.notice,
     shouldLoadMorphology,
     simplifyOutlines,
     spatialDataControlState,
@@ -5054,6 +5322,20 @@ export function App({ dependencies }: AppProps = {}) {
     ateraImageState,
     handleAteraImageChange,
   })
+  // An example collection or a section split opens in place. A load in flight
+  // is dropped first: its dataset is not the collection's, and finishing
+  // would read as the dataset the user opened while the collection is read.
+  const cancelDatasetLoadRef = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    cancelDatasetLoadRef.current = cancelDatasetLoad
+  })
+  const handleOpenCollection = useCallback(
+    (collectionUrl: string) => {
+      cancelDatasetLoadRef.current?.()
+      openCollection(collectionUrl)
+    },
+    [openCollection],
+  )
   // An example or recent dataset opens in place, like Load Dataset, a recent
   // one with the reader it was opened with.
   const handleOpenDataset = useCallback(
@@ -5179,6 +5461,7 @@ export function App({ dependencies }: AppProps = {}) {
     collection: readyCollection,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
+    matrix: expressionMatrix,
     scoreMode: geneExpressionScoreMode,
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
@@ -5232,6 +5515,7 @@ export function App({ dependencies }: AppProps = {}) {
     url: readyCollection === null && linkedSections.length > 0 ? loadedDatasetUrl : null,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
+    matrix: expressionMatrix,
     scoreMode: geneExpressionScoreMode,
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
@@ -5242,6 +5526,7 @@ export function App({ dependencies }: AppProps = {}) {
     url: cellViewShown ? loadedDatasetUrl : null,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
+    matrix: expressionMatrix,
     scoreMode: geneExpressionScoreMode,
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
@@ -5301,6 +5586,7 @@ export function App({ dependencies }: AppProps = {}) {
       entry.url,
       collectionSwitchOpening({
         selectedGenes,
+        expressionMatrix,
         observationColorMode,
         geneExpressionScoreMode,
         annotationGroupId: loadedAnnotationGroupId ?? null,
@@ -5342,11 +5628,13 @@ export function App({ dependencies }: AppProps = {}) {
       recent: recentDatasets.recent,
       onRemoveRecent: recentDatasets.remove,
       onOpen: handleOpenDataset,
+      onOpenCollection: handleOpenCollection,
     }),
     [
       examplesIndex.load,
       examplesIndex.retry,
       examplesIndex.state,
+      handleOpenCollection,
       handleOpenDataset,
       recentDatasets.recent,
       recentDatasets.remove,
@@ -5368,12 +5656,24 @@ export function App({ dependencies }: AppProps = {}) {
     morphologyZStack: morphologyImage?.zStack,
     requestedMorphologyZPlane,
     selectMorphologyZPlane,
+    requestedCustomLayerZPlanes,
+    selectCustomLayerZPlane,
     morphologyTimeSeries: morphologyImage?.timeSeries,
     requestedMorphologyTimePoint,
     selectMorphologyTimePoint,
     morphologyPositions: morphologyImage?.positions,
     requestedMorphologyPosition,
     selectMorphologyPosition,
+    // Another image of the file opens in place of the dataset, which keeps
+    // its manifest's settings only when the dataset is the file itself.
+    morphologyImageChoices:
+      morphologyImage?.loader.imageChoices !== undefined &&
+      loadedDatasetUrl !== null &&
+      sameDatasetUrl(loadedDatasetUrl, morphologyImage.loader.url)
+        ? morphologyImage.loader.imageChoices
+        : undefined,
+    imageChoicesDisabled: isLoading,
+    openImageChoice: handleOpenDataset,
     morphologyFrame,
     shownMorphologyFrame: volumeViewShown ? shownVolumeFrame : shownMorphologyFrame,
     timePointPlayback,
@@ -5443,6 +5743,23 @@ export function App({ dependencies }: AppProps = {}) {
         : spatialDataControlState.nuclei,
       nucleusSegmentation,
     ),
+    labelRaster:
+      labelRasterSource === null
+        ? null
+        : {
+            draw: cellBoundaryDraw,
+            onDrawChange: (draw) => {
+              setCellBoundaryDrawChoice({ url: loadedDatasetUrl, draw })
+              appendDebugEvent(
+                draw === 'outlines'
+                  ? 'Cell boundaries drawn as outlines'
+                  : draw === 'raster'
+                    ? 'Cell boundaries drawn as a raster'
+                    : 'Cell boundaries drawn as a raster and outlines',
+              )
+            },
+            status: labelRasterDrawn ? labelRasterStatus : null,
+          },
     observationColorMode,
     rememberGeneExpressionScaleMax,
     resetGeneExpressionSelectionState,
@@ -5458,6 +5775,7 @@ export function App({ dependencies }: AppProps = {}) {
     setGeneExpressionScaleRange,
     setGeneExpressionScoreMode,
     setGeneSearchColumn,
+    setExpressionMatrix,
     setManualTranscriptExactRequestKey,
     setObservationColorMode,
     setSavedGeneSets,
@@ -5550,6 +5868,7 @@ export function App({ dependencies }: AppProps = {}) {
     geometricAnnotationDefaultUnit:
       platformAdapter.kind === 'image' ? 'pixel' : 'micrometer',
     geometricAnnotationImportMessage,
+    geometricAnnotationLinkNotice: shapesLink.notice,
     geometricAnnotationPixelsAvailable:
       morphologyImage !== null || flatMorphologyImage !== null,
     geometricAnnotations,
@@ -5576,6 +5895,7 @@ export function App({ dependencies }: AppProps = {}) {
     hiddenAnnotationIds,
     hiddenAnnotationSetIds,
     loadEnabled: platformAdapter.capabilities.annotations && loadState.status === 'ready',
+    onOpenSections: handleOpenCollection,
     sectionSplit: sectionSplitLink({
       datasetUrl: loadState.status === 'ready' ? loadedDatasetUrl : null,
       platform: datasetPlatform,
@@ -5784,6 +6104,8 @@ export function App({ dependencies }: AppProps = {}) {
     datasetSets: plotsDatasetSets,
     loadSetAnnotations: loadActiveAnnotations,
     selectedGenes,
+    expressionMatrix,
+    matrixLabel: expressionMatrixPath,
     colorScale: geneExpressionColorScale,
     elementNoun: platformAdapter.labels.embeddingElementPlural,
     appendDebugEvent,
@@ -5975,6 +6297,7 @@ export function App({ dependencies }: AppProps = {}) {
     reference: roiReferenceState,
     selectedGenes,
     onShowGene: showGene,
+    matrixLabel: expressionMatrixPath,
   }
   // The data's length unit: "units" for a SpatialData dataset whose units
   // are unknown (EXP-052), else µm.
@@ -6048,6 +6371,7 @@ export function App({ dependencies }: AppProps = {}) {
         distributionState: cellTranscriptDistributionState,
         distributionVisible: platformAdapter.capabilities.cellTranscriptDistribution,
         variant: isAnnDataPlatform(platformAdapter) ? 'observations' : 'default',
+        matrixLabel: expressionMatrixPath,
       },
       boundary: {
         selected: activeSelectedBoundaryCell,
@@ -6225,6 +6549,7 @@ export function App({ dependencies }: AppProps = {}) {
               geneExpressionOverlayEnabled={geneExpressionOverlayEnabled}
               boundaries={visibleBoundaryLayerData}
               nucleusBoundaries={visibleNucleusBoundaryLayerData}
+              labelRaster={viewerLabelRaster}
               simplifyOutlines={simplifyOutlines}
               cellBoundaryHoverEnabled={platformAdapter.cellBoundaryHoverEnabled(
                 showCellBoundaries,
@@ -6506,6 +6831,7 @@ export function App({ dependencies }: AppProps = {}) {
               onClose={datasetCollection.close}
               view={collectionView}
               onViewChange={setCollectionView}
+              order={{ value: collectionOrder, onChange: setCollectionOrder }}
               previewSize={{
                 value: collectionPreviewSize,
                 onChange: setCollectionPreviewSize,
@@ -6662,7 +6988,10 @@ interface H5adRoiDataset {
 }
 
 interface H5adExpressionDataset {
-  matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>>
+  matrix(
+    ids: readonly SpatialElementId[],
+    options?: { readonly matrix?: string; readonly signal?: AbortSignal },
+  ): Promise<GexResult<SpatialElementId>>
 }
 
 interface H5adAnnotationDataset {
@@ -6693,6 +7022,16 @@ interface H5adGeneSearchDataset {
   ): Promise<ReadonlyMap<string, string>>
 }
 
+interface H5adExpressionGenesDataset {
+  expressionGenes(
+    matrix: string,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<{
+    readonly genes: readonly string[]
+    readonly aliases: ReadonlyMap<string, string>
+  }>
+}
+
 function isH5adRoiDataset(dataset: unknown): dataset is H5adRoiDataset {
   return hasFunction(dataset, 'cells')
 }
@@ -6717,6 +7056,12 @@ function isH5adMetadataTrackDataset(
 
 function isH5adGeneSearchDataset(dataset: unknown): dataset is H5adGeneSearchDataset {
   return hasFunction(dataset, 'geneSearchAliases')
+}
+
+function isH5adExpressionGenesDataset(
+  dataset: unknown,
+): dataset is H5adExpressionGenesDataset {
+  return hasFunction(dataset, 'expressionGenes')
 }
 
 function hasFunction<T extends string>(
@@ -6755,6 +7100,9 @@ interface PendingAnnotationGroups {
   // The dataset open when the sets were kept, shown until the next one loads.
   readonly openUrl: string | null
   readonly groupIds: readonly string[]
+  // A link's class colours (classColors=), which the set's classes take in
+  // place of the ones they open with.
+  readonly annotationColors: Readonly<Record<string, string>> | undefined
   readonly hiddenAnnotationIds: readonly string[] | undefined
   readonly shownAnnotationIds: readonly string[] | undefined
   readonly hiddenAnnotationSetIds: readonly string[] | undefined
@@ -6771,6 +7119,7 @@ function pendingAnnotationGroupsFor(
     datasetUrl: state.datasetUrl?.trim() ?? '',
     openUrl,
     groupIds: state.annotationGroupIds ?? [],
+    annotationColors: state.annotationColors,
     hiddenAnnotationIds: state.hiddenAnnotationIds,
     shownAnnotationIds: state.shownAnnotationIds,
     hiddenAnnotationSetIds: state.hiddenAnnotationSetIds,

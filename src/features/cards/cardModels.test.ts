@@ -404,6 +404,47 @@ describe('cell card', () => {
     })
   })
 
+  it('goes to the whole of an outline with several parts', () => {
+    const cardInput = input({
+      boundary: {
+        id: 'tissue',
+        polygon: [
+          [0, 0, 0],
+          [10, 0, 0],
+          [10, -10, 0],
+        ],
+        parts: [
+          [
+            [
+              [0, 0, 0],
+              [10, 0, 0],
+              [10, -10, 0],
+            ],
+          ],
+          [
+            [
+              [40, -30, 0],
+              [50, -30, 0],
+              [50, -40, 0],
+            ],
+          ],
+        ],
+        fillColor: [0, 0, 0, 0],
+        lineColor: [0, 0, 0, 0],
+      },
+    })
+    const card = cellCard(cardInput)
+
+    if (card?.kind !== 'boundary') throw new Error('Expected a boundary card')
+    card.onGoTo()
+
+    // Data y is deck y negated; the box covers both parts, plus the margin.
+    const [bbox] = vi.mocked(cardInput.zoomToBbox).mock.calls[0] ?? []
+    expect(bbox).toMatchObject({ minX: expect.any(Number) })
+    expect(bbox.maxX - bbox.minX).toBeGreaterThanOrEqual(50)
+    expect(bbox.maxY - bbox.minY).toBeGreaterThanOrEqual(40)
+  })
+
   it('carries the selected cell nuclei to the cell and boundary cards', () => {
     const nuclei = [{ id: 'nucleus-1', cellId: 'cell-1' } as CellBoundaryDatum]
 

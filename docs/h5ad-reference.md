@@ -33,7 +33,8 @@ first (`readH5ad`, `src/datasets/h5adDataset.ts`):
   with `h5wasm`, the HDF5 library compiled to WebAssembly, in a worker.
 - **Over 64 MiB, or of unknown size:** the worker opens the file from its URL
   and reads it by range (`readH5adByRange`): the groups the viewer reads, not
-  tissue images, `raw` or `layers`. `/X` is read whole; in a file over
+  tissue images, `raw` or `layers`, which are opened when one is chosen as the
+  expression matrix. `/X` is read whole; in a file over
   300 MiB, only if it decodes to 300 MiB or less, and otherwise a slice per
   request. A reference next to the file is not read.
 - **When the worker cannot read it by range:** a file up to 300 MiB, or of
