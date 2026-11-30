@@ -29,6 +29,18 @@ export interface OpenedAnnDataZarrStore {
   // The listing that named the obsm and uns/spatial children of a walked
   // store; null when the host has none and obsm was probed by name.
   readonly listing: FolderListingKind | null
+  // Reads the metadata of groups the walk at open left out, such as the
+  // layers and raw, into `store`'s contents. Nothing for a store with
+  // consolidated metadata, which has it all.
+  readonly walkMore: (nodes: readonly AnnDataZarrWalkRequest[]) => Promise<void>
+}
+
+// A node to read the metadata of, and what is below it, as an obsm key's or a
+// sparse matrix's arrays. A shallow node is read alone: for telling what a
+// layer or raw/X is without reading its arrays.
+export interface AnnDataZarrWalkRequest {
+  readonly path: string
+  readonly shallow?: boolean
 }
 
 export interface OpenAnnDataZarrStoreOptions {
@@ -43,6 +55,8 @@ interface WalkNode {
   readonly path: string
   // Set when the parent's encoding fixes it, as for a categorical's codes.
   readonly kind?: NodeKind
+  // Read alone, without what is below it.
+  readonly shallow?: boolean
 }
 
 interface ReadNode {
@@ -52,7 +66,8 @@ interface ReadNode {
 }
 
 // The root groups the viewer reads; a walk leaves out layers, raw, and the
-// pairwise matrices.
+// pairwise matrices, which `walkMore` reads when the viewer is asked for a
+// matrix other than X.
 const WALKED_ROOT_CHILDREN = ['X', 'obs', 'var', 'obsm', 'uns'] as const
 const METADATA_FETCH_CONCURRENCY = 16
 // Compressed X chunks kept so switching genes does not refetch them.
@@ -91,6 +106,7 @@ export async function openAnnDataZarrStore(
       zarrFormat: consolidated.zarrFormat,
       metadata: 'consolidated',
       listing: null,
+      walkMore: async () => undefined,
     }
   }
 
@@ -108,6 +124,19 @@ export async function openAnnDataZarrStore(
     zarrFormat,
     metadata: 'walked',
     listing: lister.kind(),
+    walkMore: async (nodes) => {
+      await walkLevels(
+        base,
+        zarrFormat,
+        lister,
+        options.obsmKeys ?? [],
+        knownMetadata,
+        nodes.map(({ path, shallow }) => ({
+          path,
+          ...(shallow === true ? { shallow } : {}),
+        })),
+      )
+    },
   }
 }
 
@@ -176,7 +205,23 @@ async function walkAnnDataStore(
   obsmKeys: readonly string[],
 ): Promise<Map<string, unknown>> {
   const knownMetadata = new Map<string, unknown>()
-  let level: readonly WalkNode[] = [{ path: '', kind: 'group' }]
+  await walkLevels(base, zarrFormat, lister, obsmKeys, knownMetadata, [
+    { path: '', kind: 'group' },
+  ])
+  return knownMetadata
+}
+
+// Reads the nodes' metadata, and what each one's encoding names below it,
+// into `knownMetadata`.
+async function walkLevels(
+  base: zarr.AsyncReadable,
+  zarrFormat: 2 | 3,
+  lister: ZarrFolderLister,
+  obsmKeys: readonly string[],
+  knownMetadata: Map<string, unknown>,
+  start: readonly WalkNode[],
+): Promise<void> {
+  let level = start
 
   while (level.length > 0) {
     const children = await mapWithConcurrency(
@@ -188,13 +233,13 @@ async function walkAnnDataStore(
             ? await readV3Node(base, node, knownMetadata)
             : await readV2Node(base, node, knownMetadata)
 
-        return read === null ? [] : walkedChildren(read, lister, obsmKeys)
+        return read === null || node.shallow === true
+          ? []
+          : walkedChildren(read, lister, obsmKeys)
       },
     )
     level = children.flat()
   }
-
-  return knownMetadata
 }
 
 // Read one node's metadata outside the walk too: the schema diagnostics look
@@ -268,9 +313,10 @@ async function walkedChildren(
     return []
   }
 
-  const child = (name: string, kind?: NodeKind): WalkNode => ({
+  const child = (name: string, kind?: NodeKind, shallow?: boolean): WalkNode => ({
     path: node.path === '' ? name : `${node.path}/${name}`,
     ...(kind === undefined ? {} : { kind }),
+    ...(shallow === true ? { shallow } : {}),
   })
 
   if (node.path === '') {
@@ -279,6 +325,14 @@ async function walkedChildren(
 
   if (node.path === 'uns') {
     return [child('spatial')]
+  }
+
+  // The layers are named by a listing; each is read alone, to tell a matrix
+  // from other entries, and its arrays only when it is chosen.
+  if (node.path === 'layers') {
+    return ((await lister.list(node.path))?.folders ?? []).map((name) =>
+      child(name, undefined, true),
+    )
   }
 
   // Embeddings are arrays, so names probed without a listing are only

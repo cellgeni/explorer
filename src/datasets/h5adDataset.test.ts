@@ -2,6 +2,7 @@ import type { Group as H5wasmGroup } from 'h5wasm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../data/coords'
 import type { GeneValuesRead } from '../data/geneValues'
+import type { GeneExpressionBatch } from './spatialDataset'
 import { GeneRowReader } from '../data/geneValuesByRow'
 import {
   ICECHUNK_FIXTURE_ORIGIN,
@@ -2436,6 +2437,252 @@ describe('AnnDataH5adDataset layers and raw (plan 29)', () => {
   })
 })
 
+describe('AnnDataH5adDataset expression matrices', () => {
+  // X has genes Actb, Gad1 and Gapdh; raw has Sst too. A layer has X's genes.
+  const MATRICES: TinyH5adOptions = {
+    layers: {
+      counts: { kind: 'csr', x: [10, 0, 50, 20, 30, 0, 0, 40, 60, 70, 0, 80] },
+      scaled: { kind: 'dense', x: [0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1.5, 0] },
+    },
+    raw: {
+      kind: 'csc',
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Sst'],
+      x: [1, 0, 5, 0, 2, 3, 0, 9, 0, 4, 6, 0, 7, 0, 8, 11],
+    },
+  }
+  const extent = {
+    minX: micrometers(0),
+    maxX: micrometers(20),
+    minY: micrometers(0),
+    maxY: micrometers(20),
+  }
+  const counts = (batch: GeneExpressionBatch) =>
+    batch.elements.map((element) => [element.id, element.count])
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists /X, then each layer and raw/X, by path', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+    const plain = new AnnDataH5adDataset({
+      url: 'https://example.test/plain.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('csr')),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/layers/scaled',
+      '/raw/X',
+    ])
+    await expect(plain.expressionMatrices()).resolves.toEqual(['/X'])
+  })
+
+  it('has the genes of each matrix: raw/var for raw/X, the table for the rest', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+
+    await expect(dataset.expressionGenes('/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh'],
+    })
+    await expect(dataset.expressionGenes('/layers/counts')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh'],
+    })
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Sst'],
+    })
+    await expect(dataset.expressionGenes('/layers/spliced')).rejects.toThrow(
+      'The table has no /layers/spliced. It has /layers/counts, /layers/scaled, /raw/X.',
+    )
+    await expect(dataset.expressionGenes('counts')).rejects.toThrow(
+      'counts is not an expression matrix path.',
+    )
+  })
+
+  it("names raw/var's genes by the symbol column and keeps the index as an alias", async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(
+        await createTinyH5ad('dense', {
+          ...MATRICES,
+          raw: { ...MATRICES.raw!, symbols: ['ACTB', 'GAD1', 'GAPDH', 'SST'] },
+        }),
+      ),
+    })
+    const raw = await dataset.expressionGenes('/raw/X')
+
+    expect(raw.genes).toEqual(['ACTB', 'GAD1', 'GAPDH', 'SST'])
+    expect(raw.aliases.get('SST')).toBe('Sst')
+  })
+
+  it('colours cells from a layer and from raw, and leaves out a gene the matrix lacks', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+
+    const fromX = await dataset.geneExpression(extent, ['Gad1'])
+    const fromCounts = await dataset.geneExpression(extent, ['Gad1'], {
+      matrix: '/layers/counts',
+    })
+    const fromRaw = await dataset.geneExpression(extent, ['Sst', 'Gad1'], {
+      matrix: '/raw/X',
+    })
+    const missing = await dataset.geneExpression(extent, ['Sst', 'Gad1'], {
+      matrix: '/layers/counts',
+    })
+
+    expect(counts(fromX)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 3],
+      ['cell-c', 4],
+      ['cell-d', 0],
+    ])
+    expect(counts(fromCounts)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 30],
+      ['cell-c', 40],
+      ['cell-d', 0],
+    ])
+    // Sst and Gad1 summed: raw has both.
+    expect(counts(fromRaw)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 12],
+      ['cell-c', 4],
+      ['cell-d', 11],
+    ])
+    expect(fromRaw.genes).toEqual(['Sst', 'Gad1'])
+    // A layer has no Sst: it adds nothing, and the batch does not list it.
+    expect(counts(missing)).toEqual(counts(fromCounts))
+    expect(missing.genes).toEqual(['Gad1'])
+  })
+
+  it("reads a cell's genes from a layer and from raw", async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+
+    await expect(dataset.matrix(['cell-b'])).resolves.toMatchObject({
+      cells: new Map([['cell-b', { geneNames: ['Actb', 'Gad1'], counts: [2, 3] }]]),
+    })
+    await expect(
+      dataset.matrix(['cell-b'], { matrix: '/layers/counts' }),
+    ).resolves.toMatchObject({
+      cells: new Map([['cell-b', { geneNames: ['Actb', 'Gad1'], counts: [20, 30] }]]),
+    })
+    // raw's genes are four, Sst among them.
+    await expect(dataset.matrix(['cell-b'], { matrix: '/raw/X' })).resolves.toMatchObject(
+      {
+        geneNames: ['Actb', 'Gad1', 'Gapdh', 'Sst'],
+        cells: new Map([
+          ['cell-b', { geneNames: ['Actb', 'Gad1', 'Sst'], counts: [2, 3, 9] }],
+        ]),
+      },
+    )
+  })
+
+  it("reads a section's rows of a layer", async () => {
+    const file = new AnnDataH5adDataset({
+      url: 'https://example.test/sections.h5ad',
+      fetcher: h5adFetcher(
+        await createTinyH5ad('dense', {
+          ...MATRICES,
+          coordinateKey: 'spatial',
+          extraObs: { section: ['s2', 's1', 's2', 's1'] },
+        }),
+      ),
+    })
+    const section = new AnnDataH5adDataset({
+      url: file.url,
+      section: {
+        column: 'section',
+        value: 's1',
+        holdFile: () => ({ dataset: Promise.resolve(file), release: () => undefined }),
+      },
+    })
+
+    await expect(section.expressionMatrices()).resolves.toContain('/raw/X')
+    // cell-b and cell-d, the file's rows 1 and 3.
+    expect(
+      counts(await section.geneExpression(extent, ['Sst'], { matrix: '/raw/X' })),
+    ).toEqual([
+      ['cell-b', 9],
+      ['cell-d', 11],
+    ])
+    await expect(
+      section.matrix(['cell-d'], { matrix: '/layers/counts' }),
+    ).resolves.toMatchObject({
+      cells: new Map([['cell-d', { geneNames: ['Actb', 'Gapdh'], counts: [70, 80] }]]),
+    })
+  })
+
+  it('opens a layer only when it is read, by range from a large file', async () => {
+    const host = stubH5adRangeHost(
+      await createTinyH5ad('csr', { ...MATRICES, padding: 4 * 1024 * 1024 }),
+    )
+    const posted: string[] = []
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      h5WorkerFactory: () => {
+        const worker = host.h5WorkerFactory()
+        const postMessage = worker.postMessage.bind(worker)
+        worker.postMessage = (message, transfer) => {
+          posted.push(
+            message.op === 'read'
+              ? `read ${message.path}${message.slice === undefined ? '' : ' slice'}`
+              : message.op,
+          )
+          postMessage(message, transfer)
+        }
+        return worker
+      },
+    })
+    const readsOf = (path: string) => posted.filter((op) => op.startsWith(`read ${path}`))
+
+    await dataset.overview()
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/layers/scaled',
+      '/raw/X',
+    ])
+    // Listing them reads no values.
+    expect(readsOf('/layers')).toEqual([])
+    expect(readsOf('/raw')).toEqual([])
+
+    // A layer's CSR values stay in the file, read as slices when asked.
+    const fromCounts = await dataset.geneExpression(extent, ['Gad1'], {
+      matrix: '/layers/counts',
+    })
+    expect(counts(fromCounts)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 30],
+      ['cell-c', 40],
+      ['cell-d', 0],
+    ])
+    expect(readsOf('/layers/counts/data').length).toBeGreaterThan(0)
+    expect(readsOf('/layers/counts/data')).toContain('read /layers/counts/data slice')
+    expect(posted).not.toContain('read /layers/counts/data')
+    expect(readsOf('/raw')).toEqual([])
+
+    const fromRaw = await dataset.geneExpression(extent, ['Sst'], { matrix: '/raw/X' })
+    expect(counts(fromRaw)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 9],
+      ['cell-c', 0],
+      ['cell-d', 11],
+    ])
+    expect(readsOf('/raw').length).toBeGreaterThan(0)
+  })
+})
+
 describe('AnnDataH5adDataset read by range', () => {
   const allCells = ['cell-a', 'cell-b', 'cell-c', 'cell-d']
   const wholeExtent = {
@@ -2952,8 +3199,12 @@ interface TinyH5adOptions {
   readonly x?: readonly number[]
   // More matrices of 4 rows by 3 genes, under `layers`.
   readonly layers?: Readonly<Record<string, TinyMatrix>>
-  // raw/X, 4 rows by raw's own genes, which raw/var names.
-  readonly raw?: TinyMatrix & { readonly genes: readonly string[] }
+  // raw/X, 4 rows by raw's own genes, which raw/var names; `symbols` are a
+  // gene_symbols column, which then names them in place of the index.
+  readonly raw?: TinyMatrix & {
+    readonly genes: readonly string[]
+    readonly symbols?: readonly string[]
+  }
 }
 
 interface TinyMatrix {
@@ -3047,6 +3298,12 @@ async function createTinyH5ad(
     const rawVar = raw.create_group('var')
     rawVar.create_attribute('_index', 'gene_ids')
     rawVar.create_dataset({ name: 'gene_ids', data: [...options.raw.genes] })
+
+    if (options.raw.symbols !== undefined) {
+      rawVar.create_attribute('column-order', ['gene_symbols'])
+      rawVar.create_dataset({ name: 'gene_symbols', data: [...options.raw.symbols] })
+    }
+
     writeTinyMatrix(raw, 'X', options.raw, options.raw.genes.length)
   }
 

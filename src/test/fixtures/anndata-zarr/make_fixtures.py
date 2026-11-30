@@ -19,13 +19,18 @@
   layer `lognorm`, a raw X of 5 genes (X has 4), a Visium-style
   `uns/spatial/slide1` with both tissue images and their scale factors, and the
   Visium obs columns in_tissue, array_row and array_col.
+- layers.zarr: tiny.zarr with two layers, `counts` (CSR) and `scaled` (dense,
+  with negative values), and raw/X (CSR) over five genes, one more than var:
+  Pvalb, which only raw has. Consolidated; tests hide .zmetadata to walk it.
+- layers.v3.zarr: the same as Zarr v3 without consolidated metadata, X dense.
 
 All hold obsm `spatial`, `X_umap`, and `X_scvi`; only a listing of obsm finds
 `X_scvi`, as the viewer does not probe for it by name. The obs column
 "stage  " ends in spaces, as some exported sample sheets do.
 
-Usage (from the repository root):
-    uv run --no-project --python 3.12 --with "anndata>=0.12" \
+Usage (from the repository root; pandas 3 would write the indexes as
+nullable arrays, which these fixtures do not):
+    uv run --no-project --python 3.12 --with "anndata>=0.12" --with "pandas<3" \
         python src/test/fixtures/anndata-zarr/make_fixtures.py
 """
 
@@ -62,6 +67,19 @@ def tiny_anndata(x, depths=None):
         var=var,
         obsm={"spatial": spatial, "X_umap": umap, "X_scvi": scvi},
     )
+
+
+def with_layers_and_raw(adata):
+    """Adds two layers and a raw/X with a gene var lacks."""
+    x = matrix()
+    adata.layers["counts"] = sp.csr_matrix(x * 10)
+    adata.layers["scaled"] = x - 2
+    raw_var = pd.DataFrame(index=["Actb", "Gad1", "Gapdh", "Pvalb", "Sst"])
+    raw_x = np.column_stack(
+        [x[:, :3], np.array([1, 0, 2, 0, 3, 0], dtype="float32"), x[:, 3]]
+    )
+    adata.raw = ad.AnnData(X=sp.csr_matrix(raw_x * 100), obs=adata.obs, var=raw_var)
+    return adata
 
 
 def with_empty_category(adata):
@@ -168,6 +186,7 @@ def main():
     )
     rechunk_obsm(HERE / "stack.zarr", "spatial", (4, 2))
     write_rich()
+    write_layers()
 
 
 def write_rich():
@@ -176,6 +195,21 @@ def write_rich():
     write(HERE / "rich.v3.zarr", adata, 3, consolidated=False, chunks=(2, 4))
     (HERE / "rich.h5ad").unlink(missing_ok=True)
     adata.write_h5ad(HERE / "rich.h5ad", compression="gzip")
+
+
+def write_layers():
+    write(
+        HERE / "layers.zarr",
+        with_layers_and_raw(tiny_anndata(matrix())),
+        2,
+        consolidated=True,
+    )
+    write(
+        HERE / "layers.v3.zarr",
+        with_layers_and_raw(tiny_anndata(matrix())),
+        3,
+        consolidated=False,
+    )
 
 
 if __name__ == "__main__":

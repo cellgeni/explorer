@@ -245,6 +245,8 @@ export type GeneExpressionLoader = (
     readonly signal?: AbortSignal
     readonly onStageTiming?: GeneExpressionStageTimingHandler
     readonly visiumHdBinSizeMicrometers?: VisiumHdBinSizeMicrometers
+    // The AnnData matrix to read, by path (`/raw/X`); /X without one.
+    readonly matrix?: string
   },
 ) => Promise<GeneExpressionBatch>
 

@@ -7,6 +7,7 @@ import {
   type IcechunkRepository,
 } from '../zarr/icechunkStore'
 import { icechunkCompanionFileUrl } from '../zarr/icechunkUrl'
+import type { AnnDataZarrWalkRequest, OpenedAnnDataZarrStore } from './annDataZarrStore'
 import { storeWithSignal, ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import { getWholeArray } from '../zarr/zarrWholeArray'
 import {
@@ -16,6 +17,13 @@ import {
   type DataPoint,
 } from '../data/coords'
 import type { CellFeatureMatrixReadOptions, GexResult } from '../data/gex'
+import {
+  DEFAULT_EXPRESSION_MATRIX,
+  expressionMatrixLayerName,
+  isExpressionMatrixPath,
+  layerExpressionMatrix,
+  RAW_EXPRESSION_MATRIX,
+} from '../data/expressionMatrix'
 import {
   normalizeRoiSelection,
   roiSelectionContains,
@@ -526,20 +534,29 @@ type H5adMatrix =
       readonly dataPath: string
     }
 
-// The matrices besides /X, by the name the Python console gives them: each
-// of `layers/*`, and `raw` for raw/X. Each is opened when first read, and
-// kept; a section shares its file's.
+// The matrices besides /X, by path: each of /layers/<name>, then /raw/X. Each
+// is opened when first read, and kept; a section shares its file's.
 interface H5adLayers {
-  names(): Promise<readonly string[]>
-  matrix(layer: string): Promise<H5adLayerMatrix>
+  paths(): Promise<readonly string[]>
+  matrix(path: string): Promise<H5adLayerMatrix>
 }
 
 interface H5adLayerMatrix {
   readonly matrix: H5adMatrix
-  // Its columns' genes: var's for a layer, raw/var's for raw/X.
+  // Its columns' genes: var's for /X and a layer, raw/var's for /raw/X.
   readonly geneNames: readonly string[]
-  // Names the matrix in a gene's error.
-  readonly label: string
+  // Another name for some genes (the var index when a column names them),
+  // as `geneAliases` of the table.
+  readonly geneAliases: ReadonlyMap<string, string>
+  readonly path: string
+}
+
+// Which matrix a read takes. `matrix` is a path (/X, /raw/X, /layers/<name>).
+// `layer` names one as the Python console does: a layer's name, or "raw" for
+// raw/X. Without either, /X.
+export interface H5adMatrixChoice {
+  readonly matrix?: string | undefined
+  readonly layer?: string | undefined
 }
 
 // A 1-D numeric array read in slices when asked: a Zarr array, or a dataset of
@@ -830,6 +847,11 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     readonly cache: H5adCache
     readonly points: readonly CellOverviewPoint[]
   } | null = null
+  // The caches of the other matrices, by the cache they were made from.
+  private readonly matrixCaches = new WeakMap<
+    H5adCache,
+    Map<string, Promise<H5adCache>>
+  >()
   // Per library and image kind.
   private readonly tissueImageUrls = new Map<string, Promise<string>>()
   readonly attachedImage: AnnDataAttachedImage | undefined
@@ -1028,8 +1050,13 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return points
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
-    const cache = await this.cache()
+  // Every gene of the cells in `ids`: those of /X, or of the matrix `matrix`
+  // names (a path, as `expressionMatrices` lists them).
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: { readonly matrix?: string | undefined } = {},
+  ): Promise<GexResult<SpatialElementId>> {
+    const cache = await this.cacheForMatrix(options.matrix)
     return h5adMatrixForCells(cache, ids, cache.geneNames, this.denseCellProfileMaxBytes)
   }
 
@@ -1039,9 +1066,12 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     options: CellFeatureMatrixReadOptions & {
       readonly limit?: number
       readonly sampleStride?: number
+      // The matrix to read, as `matrix` of `expressionMatrices`; /X without
+      // one. The batch then lists only the genes the matrix has.
+      readonly matrix?: string | undefined
     } = {},
   ): Promise<GeneExpressionBatch> {
-    const cache = await this.cache()
+    const cache = await this.cacheForMatrix(options.matrix)
     throwIfAborted(options.signal)
     const selectedRows = h5adRowsInSelection(cache, { kind: 'box', bbox }, options.limit)
     const counts = await h5adExpressionCounts(
@@ -1084,7 +1114,11 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
     return {
       elements,
-      genes,
+      // A gene the chosen matrix lacks is left out, not counted as zero.
+      genes:
+        options.matrix === undefined
+          ? genes
+          : genes.filter((gene) => h5adColumnsByGene(cache.geneNames).has(gene)),
       population: sampleStride > 1 ? 'sampled' : 'all',
       cellCount: selectedRows.length,
       maxCount,
@@ -1098,12 +1132,13 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
   // What reading genes would fetch (22-D7): nothing for a matrix held in
   // memory; for one read over HTTP, the values the layout makes a read take.
-  // `layer` reads layers/<layer>, or raw/X for "raw" (plan 29).
+  // `matrix` names the matrix by path; `layer` reads layers/<layer>, or raw/X
+  // for "raw" (plan 29).
   async estimateGeneValuesRead(
     genes: readonly string[],
-    options: { readonly layer?: string | undefined } = {},
+    options: H5adMatrixChoice = {},
   ): Promise<GeneValuesReadEstimate> {
-    const { matrix, geneNames } = await h5adLayerMatrix(await this.cache(), options.layer)
+    const { matrix, geneNames } = await h5adMatrixFor(await this.cache(), options)
     return h5adGeneValuesEstimate(matrix, geneColumns(geneNames, genes).cols)
   }
 
@@ -1123,13 +1158,10 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   // every gene asked for.
   async geneValues(
     genes: readonly string[],
-    options: {
-      readonly signal?: AbortSignal | undefined
-      readonly layer?: string | undefined
-    } = {},
+    options: H5adMatrixChoice & { readonly signal?: AbortSignal | undefined } = {},
   ): Promise<readonly GeneValuesRead[]> {
     const cache = await this.cache()
-    const { matrix, geneNames, label } = await h5adLayerMatrix(cache, options.layer)
+    const { matrix, geneNames, label } = await h5adMatrixFor(cache, options)
     throwIfAborted(options.signal)
     const { found, cols } = geneColumns(geneNames, genes)
     const columns =
@@ -1148,9 +1180,37 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     })
   }
 
-  // The layers and raw a read can name.
+  // The layers and raw the Python console can name.
   async geneValuesLayers(): Promise<readonly string[]> {
-    return (await this.cache()).layers.names()
+    return (await (await this.cache()).layers.paths()).map(consoleLayerName)
+  }
+
+  // The matrices the table's gene numbers can be read from, as paths: /X,
+  // each /layers/<name>, then /raw/X. A file read through a kerchunk
+  // reference may leave out the layers and raw; a walked AnnData Zarr store
+  // is walked for them here, not at load.
+  async expressionMatrices(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<readonly string[]> {
+    const cache = await this.cache(options.signal)
+    return [DEFAULT_EXPRESSION_MATRIX, ...(await cache.layers.paths())]
+  }
+
+  // The genes a matrix has, and each one's other name: the table's for /X
+  // and a layer, raw/var's for /raw/X. A matrix is read when first asked for.
+  async expressionGenes(
+    matrix: string,
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<{
+    readonly genes: readonly string[]
+    readonly aliases: ReadonlyMap<string, string>
+  }> {
+    const { geneNames, geneAliases } = await h5adMatrixAt(
+      await this.cache(options.signal),
+      matrix,
+    )
+    options.signal?.throwIfAborted()
+    return { genes: geneNames, aliases: geneAliases }
   }
 
   async annotationGroups(
@@ -2025,6 +2085,45 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return this.placedLoad.wait(signal)
   }
 
+  // The cache with the matrix and genes at `path` in place of /X's, so the
+  // reads of /X's cells and genes read that matrix instead. Kept per cache
+  // and path: a read of a layer or raw is the first time it is opened.
+  private async cacheForMatrix(
+    path: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<H5adCache> {
+    const cache = await this.cache(signal)
+
+    if (path === undefined || path === DEFAULT_EXPRESSION_MATRIX) {
+      return cache
+    }
+
+    let byPath = this.matrixCaches.get(cache)
+
+    if (byPath === undefined) {
+      byPath = new Map()
+      this.matrixCaches.set(cache, byPath)
+    }
+
+    let derived = byPath.get(path)
+
+    if (derived === undefined) {
+      const kept = byPath
+      derived = h5adMatrixAt(cache, path).then(({ matrix, geneNames, geneAliases }) => ({
+        ...cache,
+        matrix,
+        geneNames,
+        geneAliases,
+      }))
+      kept.set(path, derived)
+      derived.catch(() => {
+        kept.delete(path)
+      })
+    }
+
+    return derived
+  }
+
   private async readPlacedCache(signal: AbortSignal): Promise<H5adCache> {
     const view = this.visiumView
     const base = await this.baseCache(signal)
@@ -2790,7 +2889,7 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
         hydrateH5WorkerGroup(file),
         undefined,
         undefined,
-        { openPaths: h5WorkerPathOpener(file) },
+        { layerSource: { openPaths: h5WorkerPathOpener(file) } },
       )),
       close: () => file.close(),
     }
@@ -2855,7 +2954,7 @@ async function readH5adByRange(
         ...(lazyMatrixAboveBytes === undefined ? {} : { lazyMatrixAboveBytes }),
         // Read whole, a layer would be fetched before its estimate.
         lazyLayerAboveBytes: 0,
-        openPaths: h5WorkerPathOpener(file),
+        layerSource: { openPaths: h5WorkerPathOpener(file) },
       },
     )
     reportH5adProgress(
@@ -3080,17 +3179,49 @@ async function readAnnDataZarrStore(
             : `(obsm named by the ${opened.listing})`
         }`,
   )
+  const location = { store: opened.store, zarrFormat: opened.zarrFormat, rootPath: '' }
   const root = await hydrateZarrAnnDataGroup(
-    { store: opened.store, zarrFormat: opened.zarrFormat, rootPath: '' },
+    location,
     annDataIndexFromNodes(nodes, ''),
     '',
   )
-  const cache = await readH5adCacheFromGroup(url, root)
+  const cache = await readH5adCacheFromGroup(url, root, undefined, undefined, {
+    // A walked store has no layers or raw yet; with consolidated metadata the
+    // root holds them.
+    ...(opened.metadata === 'walked'
+      ? { layerSource: walkedZarrLayerSource(opened, location) }
+      : {}),
+  })
   reportH5adProgress(
     onProgress,
     `AnnData Zarr store ready: ${cache.cellIds.length.toLocaleString()} cells, ${cache.geneNames.length.toLocaleString()} genes`,
   )
   return cache
+}
+
+// The layers and raw of a store whose metadata was walked at open, which left
+// them out: each is walked when asked for, the names (`layers` and `raw/X`
+// alone) when the table lists its matrices, and a matrix's arrays when it is
+// read.
+function walkedZarrLayerSource(
+  opened: OpenedAnnDataZarrStore,
+  location: ZarrAnnDataLocation,
+): H5adLayerSource {
+  const open = async (
+    requests: readonly AnnDataZarrWalkRequest[],
+  ): Promise<H5GroupLike> => {
+    await opened.walkMore(requests)
+    return hydrateZarrAnnDataPaths(
+      location,
+      annDataIndexFromNodes(opened.store.contents(), ''),
+      requests.map(({ path }) => path),
+    )
+  }
+
+  return {
+    openNames: () => open([{ path: 'layers' }, { path: 'raw/X', shallow: true }]),
+    openPaths: (paths) => open(paths.map((path) => ({ path }))),
+  }
 }
 
 async function readH5adCacheFromIcechunk(
@@ -3547,8 +3678,8 @@ async function readH5adCacheFromGroup(
     readonly lazyMatrixAboveBytes?: number
     // As lazyMatrixAboveBytes, for layers and raw/X.
     readonly lazyLayerAboveBytes?: number
-    // See `H5adPathOpener`.
-    readonly openPaths?: H5adPathOpener
+    // See `H5adLayerSource`.
+    readonly layerSource?: H5adLayerSource
     // Passed to `resolveCoordinates`.
     readonly signal?: AbortSignal
   } = {},
@@ -3642,9 +3773,13 @@ async function readH5adCacheFromGroup(
     continuousTracks: observationTracks.continuousTracks,
     matrix,
     layers: createH5adLayers({
-      openPaths: options.openPaths ?? (async () => file),
+      source: options.layerSource ?? { openPaths: async () => file },
       rows: cellIds.length,
       geneNames,
+      geneAliases:
+        varNames.indexNames === null
+          ? new Map()
+          : geneAliasesByName(geneNames, varNames.indexNames),
       lazyAboveBytes: options.lazyLayerAboveBytes,
     }),
     extent: bboxForPoints(coordinates),
@@ -3658,80 +3793,92 @@ async function readH5adCacheFromGroup(
 // reads. Zarr and in-memory tables hold every path already.
 type H5adPathOpener = (paths: readonly string[]) => Promise<H5GroupLike>
 
-const RAW_LAYER = 'raw'
+// Where the layers and raw/X are looked for. `openNames` returns a root with
+// `layers` and `raw/X` as far as telling what they are takes, and `openPaths`
+// one with these paths whole. A source with every node known, or an H5 file
+// worker that reads a path's tree in one request, needs only `openPaths`.
+interface H5adLayerSource {
+  readonly openPaths: H5adPathOpener
+  readonly openNames?: () => Promise<H5GroupLike>
+}
 
 function createH5adLayers(options: {
-  readonly openPaths: H5adPathOpener
+  readonly source: H5adLayerSource
   readonly rows: number
   readonly geneNames: readonly string[]
+  readonly geneAliases: ReadonlyMap<string, string>
   readonly lazyAboveBytes: number | undefined
 }): H5adLayers {
-  const { openPaths, rows, lazyAboveBytes } = options
-  let names: Promise<readonly string[]> | null = null
+  const { source, rows, lazyAboveBytes } = options
+  let paths: Promise<readonly string[]> | null = null
   const matrices = new Map<string, Promise<H5adLayerMatrix>>()
 
-  const readNames = (): Promise<readonly string[]> => {
-    names ??= openPaths(['layers', 'raw/X'])
-      .then(h5adLayerNames)
+  const readPaths = (): Promise<readonly string[]> => {
+    paths ??= (source.openNames?.() ?? source.openPaths(['layers', 'raw/X']))
+      .then(h5adMatrixPaths)
       .catch((error: unknown) => {
-        names = null
+        paths = null
         throw error
       })
-    return names
+    return paths
   }
 
-  const readLayer = async (layer: string): Promise<H5adLayerMatrix> => {
-    const known = await readNames()
+  const openMatrix = async (path: string): Promise<H5adLayerMatrix> => {
+    const known = await readPaths()
 
-    if (!known.includes(layer)) {
+    if (!known.includes(path)) {
       throw new Error(
         known.length === 0
-          ? `The table has no layer "${layer}": it has no layers or raw.`
-          : `The table has no layer "${layer}". It has ${known.map((name) => `"${name}"`).join(', ')}.`,
+          ? `The table has no ${path}: it has no layers or raw/X.`
+          : `The table has no ${path}. It has ${known.join(', ')}.`,
       )
     }
 
-    if (layer === RAW_LAYER) {
-      const group = await openPaths(['raw/X', 'raw/var'])
+    if (path === RAW_EXPRESSION_MATRIX) {
+      const group = await source.openPaths(['raw/X', 'raw/var'])
       const rawVar = group.get('/raw/var')
       // raw keeps the genes from before filtering, so its own var names them.
-      const geneNames = isGroup(rawVar)
-        ? uniqueNames((await readGeneNames(rawVar)).names, 'raw/var')
-        : options.geneNames
+      const named = isGroup(rawVar) ? await readGeneNames(rawVar) : null
+      const geneNames =
+        named === null ? options.geneNames : uniqueNames(named.names, 'raw/var')
 
       return {
-        matrix: await readMatrix(group, rows, geneNames.length, {
-          path: '/raw/X',
-          lazyAboveBytes,
-        }),
+        matrix: await readMatrix(group, rows, geneNames.length, { path, lazyAboveBytes }),
         geneNames,
-        label: 'raw/X',
+        geneAliases:
+          named === null
+            ? options.geneAliases
+            : named.indexNames === null
+              ? new Map()
+              : geneAliasesByName(geneNames, named.indexNames),
+        path,
       }
     }
 
-    const path = `/layers/${layer}`
+    const group = await source.openPaths([path.slice(1)])
 
     return {
-      matrix: await readMatrix(await openPaths([path]), rows, options.geneNames.length, {
+      matrix: await readMatrix(group, rows, options.geneNames.length, {
         path,
         lazyAboveBytes,
       }),
       geneNames: options.geneNames,
-      label: `layer "${layer}"`,
+      geneAliases: options.geneAliases,
+      path,
     }
   }
 
   return {
-    names: readNames,
-    matrix: (layer) => {
-      let matrix = matrices.get(layer)
+    paths: readPaths,
+    matrix: (path) => {
+      let matrix = matrices.get(path)
 
       if (matrix === undefined) {
-        matrix = readLayer(layer).catch((error: unknown) => {
-          matrices.delete(layer)
+        matrix = openMatrix(path).catch((error: unknown) => {
+          matrices.delete(path)
           throw error
         })
-        matrices.set(layer, matrix)
+        matrices.set(path, matrix)
       }
 
       return matrix
@@ -3739,15 +3886,16 @@ function createH5adLayers(options: {
   }
 }
 
-// The matrices under layers, then raw when raw/X is there. Other entries,
-// such as a 1-D array, are left out.
-function h5adLayerNames(root: H5GroupLike): readonly string[] {
+// The paths of the matrices under layers, then /raw/X when it is there. Other
+// entries, such as a 1-D array, are left out.
+function h5adMatrixPaths(root: H5GroupLike): readonly string[] {
   const layers = root.get('/layers')
   const names = isGroup(layers)
     ? layers.keys().filter((name) => isH5adMatrixNode(layers.get(name)))
     : []
+  const paths = names.map(layerExpressionMatrix)
 
-  return isH5adMatrixNode(root.get('/raw/X')) ? [...names, RAW_LAYER] : names
+  return isH5adMatrixNode(root.get('/raw/X')) ? [...paths, RAW_EXPRESSION_MATRIX] : paths
 }
 
 function isH5adMatrixNode(node: unknown): boolean {
@@ -3757,18 +3905,66 @@ function isH5adMatrixNode(node: unknown): boolean {
   return encoding === 'csr_matrix' || encoding === 'csc_matrix'
 }
 
-// The matrix a gene read names: /X without a layer.
-function h5adLayerMatrix(
-  cache: H5adCache,
-  layer: string | undefined,
-): Promise<H5adLayerMatrix> {
-  return layer === undefined
-    ? Promise.resolve({
+// What the Python console calls raw/X; a layer it names by its own name.
+const RAW_LAYER = 'raw'
+
+function consoleLayerName(path: string): string {
+  return expressionMatrixLayerName(path) ?? RAW_LAYER
+}
+
+// The matrix at `path`: /X, /raw/X or /layers/<name>.
+async function h5adMatrixAt(cache: H5adCache, path: string): Promise<H5adLayerMatrix> {
+  if (!isExpressionMatrixPath(path)) {
+    throw new Error(`${path} is not an expression matrix path.`)
+  }
+
+  return path === DEFAULT_EXPRESSION_MATRIX
+    ? {
         matrix: cache.matrix,
         geneNames: cache.geneNames,
-        label: 'the expression matrix',
-      })
-    : cache.layers.matrix(layer)
+        geneAliases: cache.geneAliases,
+        path,
+      }
+    : cache.layers.matrix(path)
+}
+
+// The matrix a read names, and how a gene error names it: its path, or for
+// the console's `layer` the words it has always used.
+async function h5adMatrixFor(
+  cache: H5adCache,
+  choice: H5adMatrixChoice,
+): Promise<H5adLayerMatrix & { readonly label: string }> {
+  if (choice.matrix !== undefined) {
+    const matrix = await h5adMatrixAt(cache, choice.matrix)
+    return { ...matrix, label: matrix.path }
+  }
+
+  const { layer } = choice
+
+  if (layer === undefined) {
+    return {
+      ...(await h5adMatrixAt(cache, DEFAULT_EXPRESSION_MATRIX)),
+      label: 'the expression matrix',
+    }
+  }
+
+  const path = layer === RAW_LAYER ? RAW_EXPRESSION_MATRIX : layerExpressionMatrix(layer)
+  const known = await cache.layers.paths()
+
+  if (!known.includes(path)) {
+    const names = known.map(consoleLayerName)
+
+    throw new Error(
+      names.length === 0
+        ? `The table has no layer "${layer}": it has no layers or raw.`
+        : `The table has no layer "${layer}". It has ${names.map((name) => `"${name}"`).join(', ')}.`,
+    )
+  }
+
+  return {
+    ...(await cache.layers.matrix(path)),
+    label: layer === RAW_LAYER ? 'raw/X' : `layer "${layer}"`,
+  }
 }
 
 class HydratedH5adGroup implements H5GroupLike {
@@ -3887,6 +4083,50 @@ async function hydrateZarrAnnDataGroup(
   }
 
   return new HydratedH5adGroup(h5AttrsFromRecord(group.attrs), children)
+}
+
+// A root group holding only these paths, each opened from the nodes the index
+// knows: the groups between them and the root are made plain, with no
+// attributes. A path the store does not have is left out.
+async function hydrateZarrAnnDataPaths(
+  location: ZarrAnnDataLocation,
+  index: H5adReferenceIndex,
+  paths: readonly string[],
+): Promise<H5GroupLike> {
+  const root = new Map<string, unknown>()
+  const parents = new Map<string, Map<string, unknown>>()
+
+  for (const path of paths) {
+    const kind = index.nodeKinds.get(path)
+
+    if (kind === undefined) continue
+
+    const node =
+      kind === 'group'
+        ? await hydrateZarrAnnDataGroup(location, index, path)
+        : await hydrateZarrAnnDataDataset(location, path)
+    const parts = path.split('/')
+    const name = parts.pop() ?? path
+    let children = root
+    let parentPath = ''
+
+    for (const part of parts) {
+      parentPath = parentPath === '' ? part : `${parentPath}/${part}`
+      let next = parents.get(parentPath)
+
+      if (next === undefined) {
+        next = new Map()
+        parents.set(parentPath, next)
+        children.set(part, new HydratedH5adGroup({}, next))
+      }
+
+      children = next
+    }
+
+    children.set(name, node)
+  }
+
+  return new HydratedH5adGroup({}, root)
 }
 
 async function hydrateZarrAnnDataDataset(
@@ -5421,11 +5661,13 @@ async function h5adMatrixForCells(
 // The file's row of each cell ID, and the column of each gene name, as
 // h5adMatrixForCells reads them: kept per table rather than built for each
 // read, a Map of every cell in each (O15).
-const h5adLookupsByCache = new WeakMap<
-  H5adCache,
+// The rows are kept by the cell IDs they were made from, which the caches of
+// the table's other matrices share, so each does not build its own.
+const h5adRowLookups = new WeakMap<
+  readonly string[],
   {
+    readonly section: H5adSectionRows | undefined
     readonly rowByCellId: ReadonlyMap<string, number>
-    readonly colByGeneName: ReadonlyMap<string, number>
   }
 >()
 
@@ -5433,18 +5675,21 @@ function h5adLookups(cache: H5adCache): {
   readonly rowByCellId: ReadonlyMap<string, number>
   readonly colByGeneName: ReadonlyMap<string, number>
 } {
-  let lookups = h5adLookupsByCache.get(cache)
+  let rows = h5adRowLookups.get(cache.cellIds)
 
-  if (lookups === undefined) {
+  if (rows === undefined || rows.section !== cache.section) {
     const rowByCellId = new Map<string, number>()
     cache.cellIds.forEach((cellId, row) => {
       rowByCellId.set(cellId, cache.section?.rows[row] ?? row)
     })
-    lookups = { rowByCellId, colByGeneName: h5adColumnsByGene(cache.geneNames) }
-    h5adLookupsByCache.set(cache, lookups)
+    rows = { section: cache.section, rowByCellId }
+    h5adRowLookups.set(cache.cellIds, rows)
   }
 
-  return lookups
+  return {
+    rowByCellId: rows.rowByCellId,
+    colByGeneName: h5adColumnsByGene(cache.geneNames),
+  }
 }
 
 // Each gene name's column; a repeated name keeps its last.

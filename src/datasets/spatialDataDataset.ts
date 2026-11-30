@@ -36,6 +36,7 @@ import {
   type GeneReadNote,
   type GeneSearchColumns,
   type H5adLoadProgressReporter,
+  type H5adMatrixChoice,
 } from './h5adDataset'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { sharedLoadSlot } from '../utils/sharedLoad'
@@ -497,7 +498,10 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
     return (await this.tableOrNull())?.overview(options) ?? []
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: { readonly matrix?: string | undefined } = {},
+  ): Promise<GexResult<SpatialElementId>> {
     const table = await this.tableOrNull()
 
     return table === null
@@ -505,7 +509,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
           geneNames: [],
           cells: new Map(ids.map((id) => [id, { geneNames: [], counts: [] }])),
         }
-      : table.matrix(ids)
+      : table.matrix(ids, options)
   }
 
   async geneExpression(
@@ -514,6 +518,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
     options: CellFeatureMatrixReadOptions & {
       readonly limit?: number
       readonly sampleStride?: number
+      readonly matrix?: string | undefined
     } = {},
   ): Promise<GeneExpressionBatch> {
     const table = await this.tableOrNull()
@@ -530,7 +535,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
 
   async estimateGeneValuesRead(
     genes: readonly string[],
-    options: { readonly layer?: string | undefined } = {},
+    options: H5adMatrixChoice = {},
   ): Promise<GeneValuesReadEstimate> {
     const table = await this.tableOrNull()
 
@@ -552,10 +557,7 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
 
   async geneValues(
     genes: readonly string[],
-    options: {
-      readonly signal?: AbortSignal | undefined
-      readonly layer?: string | undefined
-    } = {},
+    options: H5adMatrixChoice & { readonly signal?: AbortSignal | undefined } = {},
   ): Promise<readonly GeneValuesRead[]> {
     const table = await this.tableOrNull()
 
@@ -567,6 +569,29 @@ export class SpatialDataDataset implements SpatialDataset<SpatialElementId> {
   // The table's layers, and raw.
   async geneValuesLayers(): Promise<readonly string[]> {
     return (await this.tableOrNull())?.geneValuesLayers() ?? []
+  }
+
+  // The matrices the table's gene numbers can be read from, as paths.
+  async expressionMatrices(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<readonly string[]> {
+    return (await this.tableOrNull())?.expressionMatrices(options) ?? []
+  }
+
+  async expressionGenes(
+    matrix: string,
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<{
+    readonly genes: readonly string[]
+    readonly aliases: ReadonlyMap<string, string>
+  }> {
+    const table = await this.tableOrNull()
+
+    if (table === null) {
+      throw new Error(`The SpatialData store has no table, so no ${matrix}.`)
+    }
+
+    return table.expressionGenes(matrix, options)
   }
 
   async annotationGroups(
