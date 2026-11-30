@@ -54,10 +54,10 @@ import {
   instanceIdString,
   SHAPE_CIRCLE,
   SHAPE_POLYGON,
-  shapeRing,
   type SpatialDataShapes,
   type SpatialDataShapesReader,
 } from './spatialDataShapes'
+import { shapePolygonGeometry } from './shapeElementGeometry'
 import { readSpatialDataShapesInWorker } from './spatialDataShapesWorker'
 import {
   affineScale,
@@ -85,6 +85,7 @@ import { ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import type {
   DatasetMeta,
   ElementBatch,
+  ElementGeometry,
   ElementReadOptions,
   GeneExpressionBatch,
   ImageSource,
@@ -1718,12 +1719,7 @@ function boundaryElement(
 
   return {
     id: index.ids[cell] ?? String(cell),
-    geometry: {
-      kind: 'polygon',
-      rings: [
-        source === undefined ? [] : outlinePoints(source, index.shapeIndexes[cell] ?? 0),
-      ],
-    },
+    geometry: outlineGeometry(source, index.shapeIndexes[cell] ?? 0),
     ...(elementMetadata === undefined ? {} : { metadata: elementMetadata }),
   }
 }
@@ -1750,20 +1746,23 @@ function segmentationInfo(
   }
 }
 
-// A shape's outline in µm; circles become 32-segment polygons.
-function outlinePoints({ shapes, scale }: ScaledShapes, index: number): DataPoint[] {
-  const points: DataPoint[] = []
-
-  if (shapes.kinds[index] === SHAPE_POLYGON) {
-    const ring = shapeRing(shapes, index)
-
-    for (let offset = 0; offset < ring.length; offset += 2) {
-      points.push(dataPoint((ring[offset] ?? 0) * scale, (ring[offset + 1] ?? 0) * scale))
-    }
-
-    return points
+// A shape's outline in µm: a polygon's rings and parts, or a circle as a
+// 32-segment polygon.
+function outlineGeometry(
+  source: ScaledShapes | undefined,
+  index: number,
+): ElementGeometry {
+  if (source === undefined) {
+    return { kind: 'polygon', rings: [[]] }
   }
 
+  return source.shapes.kinds[index] === SHAPE_POLYGON
+    ? shapePolygonGeometry(source.shapes, index, source.scale)
+    : { kind: 'polygon', rings: [circlePoints(source, index)] }
+}
+
+function circlePoints({ shapes, scale }: ScaledShapes, index: number): DataPoint[] {
+  const points: DataPoint[] = []
   const x = (shapes.centroids[index * 2] ?? 0) * scale
   const y = (shapes.centroids[index * 2 + 1] ?? 0) * scale
   const radius = (shapes.radii[index] ?? 0) * scale

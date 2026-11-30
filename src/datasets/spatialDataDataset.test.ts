@@ -411,6 +411,114 @@ describe('SpatialDataDataset', () => {
     expect((await dataset.elements(bbox)).elements[0]).toBe(elements[0])
   })
 
+  it('draws every ring and part of a region polygon, and places its row by them', async () => {
+    const ring = (x: number, y: number, size: number) => [
+      [x, y],
+      [x + size, y],
+      [x + size, y + size],
+      [x, y + size],
+      [x, y],
+    ]
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({
+        cells: [
+          {
+            geometry: { type: 'Polygon', coordinates: [ring(0, 0, 4), ring(1, 1, 1)] },
+            id: 10n,
+          },
+          {
+            geometry: {
+              type: 'MultiPolygon',
+              coordinates: [[ring(10, 0, 1)], [ring(20, 0, 6)]],
+            },
+            id: 11n,
+          },
+        ],
+      }),
+      openImage: imageOpenerFixture(),
+    })
+    const at = (minX: number, maxX: number) => ({
+      minX: micrometers(minX),
+      maxX: micrometers(maxX),
+      minY: micrometers(-100),
+      maxY: micrometers(100),
+    })
+
+    // The rows sit on the centroids of the shapes, a hole taking away its
+    // area and a second part adding its own; the shapes' units are 2 µm.
+    const overview = await dataset.overview()
+    const [cellA, cellB] = overview.map((cell) => cell.position)
+    expect(cellA?.x).toBeCloseTo(((16 * 2 - 1.5) / 15) * 2, 6)
+    expect(cellB?.x).toBeCloseTo(((36 * 23 + 10.5) / 37) * 2, 6)
+
+    const { elements } = await dataset.elements(at(0, 100))
+    const [holed, multi] = elements.map((element) => element.geometry)
+    const corners = (points: readonly { x: number; y: number }[] | undefined) =>
+      points?.map(({ x, y }) => [x, y])
+
+    // A hole is a ring of the same part, in µm.
+    expect(holed).toMatchObject({ kind: 'polygon' })
+    expect(holed?.kind === 'polygon' ? holed.parts?.length : undefined).toBe(1)
+    expect(
+      holed?.kind === 'polygon' ? corners(holed.parts?.[0]?.[1]) : undefined,
+    ).toEqual([
+      [2, 2],
+      [4, 2],
+      [4, 4],
+      [2, 4],
+      [2, 2],
+    ])
+    expect(holed?.kind === 'polygon' ? holed.rings : undefined).toHaveLength(2)
+    // The larger part first; the smaller one is a part of its own.
+    expect(multi?.kind === 'polygon' ? multi.parts?.length : undefined).toBe(2)
+    expect(multi?.kind === 'polygon' ? corners(multi.rings[0]) : undefined).toEqual([
+      [40, 0],
+      [52, 0],
+      [52, 12],
+      [40, 12],
+      [40, 0],
+    ])
+    expect(
+      multi?.kind === 'polygon' ? corners(multi.parts?.[1]?.[0]) : undefined,
+    ).toEqual([
+      [20, 0],
+      [22, 0],
+      [22, 2],
+      [20, 2],
+      [20, 0],
+    ])
+
+    // A view of only the smaller part still finds the cell.
+    expect((await dataset.elements(at(19, 23))).elements.map((e) => e.id)).toEqual([
+      'cell-b',
+    ])
+  })
+
+  it('gives a polygon of one ring no parts', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+    })
+    const { elements } = await dataset.elements({
+      minX: micrometers(0),
+      maxX: micrometers(10),
+      minY: micrometers(0),
+      maxY: micrometers(10),
+    })
+
+    expect(elements).toHaveLength(2)
+    for (const element of elements) {
+      expect(element.geometry).not.toHaveProperty('parts')
+      expect(
+        element.geometry.kind === 'polygon' ? element.geometry.rings : [],
+      ).toHaveLength(1)
+    }
+  })
+
   it('draws a polygon companion element instead of region circles', async () => {
     const readShapes = shapesReaderFixture({
       cells: [

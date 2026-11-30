@@ -49,7 +49,16 @@ export interface SpatialGrid {
 }
 
 export type ElementGeometry =
-  | { readonly kind: 'polygon'; readonly rings: readonly (readonly DataPoint[])[] }
+  | {
+      readonly kind: 'polygon'
+      // One polygon's rings: the outer ring, then its holes.
+      readonly rings: readonly (readonly DataPoint[])[]
+      // Only for a polygon with holes or several parts (a SpatialData shape),
+      // and only drawn when set: every part as its rings, the outer ring
+      // first and then its holes, the largest part first. `rings` is then
+      // the first part.
+      readonly parts?: readonly (readonly (readonly DataPoint[])[])[]
+    }
   | {
       readonly kind: 'circle'
       readonly center: DataPoint
