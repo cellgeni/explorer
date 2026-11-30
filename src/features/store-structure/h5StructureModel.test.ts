@@ -6,6 +6,7 @@ import {
   type H5Dtype,
   type H5StructureNode,
 } from '../../data/h5StructureTypes'
+import { withListedFolder } from '../../zarr/zarrStoreFiles'
 import {
   structureFromFlatNodes,
   type ZarrStructure,
@@ -317,6 +318,24 @@ describe('HDF5 files in a store', () => {
         'outs/cell_feature_matrix.h5',
       ),
     ).toEqual({ url: zipUrl, zipPath: 'sample.zarr/outs/cell_feature_matrix.h5' })
+  })
+
+  it('finds an HDF5 file that a consolidated store’s listing found', () => {
+    const consolidated = tree([{ path: '', kind: 'group' }], { source: 'consolidated' })
+    const listed = withListedFolder(consolidated, '', {
+      kind: 'S3 listing',
+      entries: {
+        folders: [],
+        files: [{ name: 'cell_feature_matrix.h5', size: 433_000_000 }, { name: 'a.txt' }],
+      },
+    })
+
+    // The metadata names no files, so there is none to open until it is listed.
+    expect(of(consolidated, 'cell_feature_matrix.h5')).toBeUndefined()
+    expect(of(listed, 'cell_feature_matrix.h5')).toEqual({
+      url: 'https://bucket.test/run/cell_feature_matrix.h5',
+    })
+    expect(of(listed, 'a.txt')).toBeNull()
   })
 
   it('has no file to open where the store lists none', () => {

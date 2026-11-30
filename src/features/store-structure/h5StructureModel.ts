@@ -55,8 +55,9 @@ export function h5FileKey(file: H5FileRef): string {
 }
 
 // The HDF5 file a node is, for Browse File: a file in a zip or in a listed
-// folder, by its name. Consolidated metadata and Icechunk list Zarr nodes
-// only, so they name no files.
+// folder, by its name: a walked store's, or a consolidated store's once its
+// folder has been listed (`withListedFolder`). Consolidated metadata and
+// Icechunk list Zarr nodes only, so before that they name no files.
 export function h5FileOf(
   structure: ZarrStructure,
   node: ZarrStructureNode,

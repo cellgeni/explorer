@@ -138,6 +138,7 @@ function renderStoreView(
   readValues: ReadZarrValues = () => Promise.reject(new Error('Not read in this test.')),
   listFolder: ListStoreFolder = () => Promise.resolve(null),
   onBrowseFile: (file: ParquetFileRef) => void = () => undefined,
+  onBrowseH5File: (file: H5FileRef) => void = () => undefined,
 ) {
   render(
     <StoreStructureView
@@ -146,7 +147,7 @@ function renderStoreView(
       listFolder={listFolder}
       onRetry={() => undefined}
       onBrowseFile={onBrowseFile}
-      onBrowseH5File={() => undefined}
+      onBrowseH5File={onBrowseH5File}
     />,
   )
   return screen.getByRole('tree', { name: 'Store contents' })
@@ -317,6 +318,50 @@ describe('files beside a consolidated store’s nodes', () => {
     fireEvent.click(screen.getByTitle('Collapse cells'))
     fireEvent.click(screen.getByTitle('Expand cells'))
     expect(listFolder).toHaveBeenCalledTimes(1)
+  })
+
+  // The files a listing finds are files like any other: an HDF5 file gets the
+  // HDF5 Browse File, a Parquet file the Parquet one.
+  it('offers Browse File for the HDF5 and Parquet files it lists', async () => {
+    const listFolder = vi.fn<ListStoreFolder>(async () => ({
+      kind: 'S3 listing',
+      entries: {
+        folders: [],
+        files: [
+          { name: 'cell_feature_matrix.h5', size: 433_000_000 },
+          { name: 'cells.parquet', size: 18_900_000 },
+          { name: 'notes.txt', size: 12 },
+        ],
+      },
+    }))
+    const parquet: ParquetFileRef[] = []
+    const h5: H5FileRef[] = []
+    renderStoreView(
+      flatStore([{ path: '', kind: 'group' }]),
+      undefined,
+      listFolder,
+      (file) => parquet.push(file),
+      (file) => h5.push(file),
+    )
+
+    fireEvent.click(row('/'))
+    fireEvent.click(await screen.findByTitle('Show details of cell_feature_matrix.h5'))
+    fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+    expect(h5).toEqual([
+      { url: 'https://bucket.test/sample.zarr/cell_feature_matrix.h5' },
+    ])
+    expect(parquet).toEqual([])
+
+    fireEvent.click(screen.getByTitle('Show details of cells.parquet'))
+    fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+    expect(parquet).toEqual([
+      { url: 'https://bucket.test/sample.zarr/cells.parquet', byteLength: 18_900_000 },
+    ])
+    expect(h5).toHaveLength(1)
+
+    // Neither is offered for a file that is neither.
+    fireEvent.click(screen.getByTitle('Show details of notes.txt'))
+    expect(screen.queryByRole('button', { name: 'Browse File' })).toBeNull()
   })
 
   it('lists a group opened with its chevron, but nothing for Expand All', async () => {
@@ -1197,6 +1242,37 @@ describe('Browse File for an HDF5 file in a store, a zip and on disk', () => {
     fireEvent.click(screen.getByTitle('Show details of outs/stored.h5ad'))
     expect(screen.getByRole('button', { name: 'Browse File' })).toBeEnabled()
     expect(screen.queryByText(/The zip compresses this file/)).toBeNull()
+  })
+
+  // A zipped run's directory names every file, so there is nothing for a
+  // listing to add, and no request to make.
+  it('does not list the folders of a zipped run', () => {
+    const listFolder = vi.fn<ListStoreFolder>(async () => null)
+    render(
+      <StoreStructureView
+        state={{
+          status: 'ready',
+          target: ZIP_URL,
+          value: zipTree([
+            { path: '', kind: 'folder' },
+            { path: 'outs/cell_feature_matrix.h5', kind: 'file', storedBytes: 9 },
+          ]),
+        }}
+        readValues={() => Promise.reject(new Error('Not read in this test.'))}
+        listFolder={listFolder}
+        onRetry={() => undefined}
+        onBrowseFile={() => undefined}
+        onBrowseH5File={() => undefined}
+      />,
+    )
+
+    fireEvent.click(screen.getByTitle('Show details of /'))
+    fireEvent.click(screen.getByTitle('Show details of outs/cell_feature_matrix.h5'))
+
+    expect(listFolder).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Consolidated metadata lists Zarr nodes only/)).toBeNull()
+    // Its HDF5 file is still browsable.
+    expect(screen.getByRole('button', { name: 'Browse File' })).toBeEnabled()
   })
 
   it('opens an HDF5 file a listed folder holds by its address, and goes back', async () => {

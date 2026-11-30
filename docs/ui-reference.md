@@ -1918,6 +1918,9 @@ groups open at first list nothing, and a folder is not listed twice. At most
 "Listed from" reads "Consolidated metadata, and the host's S3 listing for
 files" once a folder is listed, and until then a note says files are listed on
 request. A listed folder without `shapes.parquet` loses the pointer to it.
+The files found are files like a walked store's: an HDF5 file gets the
+`Browse File` for HDF5 and a Parquet file the one for Parquet, whose listed
+size saves the request for it.
 Zips, Icechunk repositories and walked stores are not listed this way: a zip's
 directory and a walk's listing already name their files.
 
@@ -1983,8 +1986,9 @@ hidden button: into the file view, and back to `Browse File`.
 A zip with no Zarr store gets no Parquet `Browse File`, since a Parquet file
 in a zip is opened through the zip's Zarr store.
 
-An HDF5 file in a listed folder or a zip (`.h5`, `.h5ad`, `.hdf5`, `.loom`,
-`.he5`; `h5FileOf`) has `Browse File` too. It opens the file in the drawer,
+An HDF5 file in a listed folder (a consolidated store's once its folder is
+listed) or a zip (`.h5`, `.h5ad`, `.hdf5`, `.loom`, `.he5`; `h5FileOf`) has
+`Browse File` too. It opens the file in the drawer,
 titled "HDF5 file", with `Back to Store` above it, the same way. What a zip's
 compression means for the file is said in its details (`h5ZipEntryNote`):
 
