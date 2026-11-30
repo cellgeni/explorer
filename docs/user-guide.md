@@ -94,7 +94,15 @@ labels, plates and wells, bioformats2raw series, and SpatialData's element
 groups. Groups whose children could not all be found are marked `not listed`.
 Zip directories and folder listings also show files that are not Zarr, such
 as a SpatialData element's Parquet files, and a zip gives the stored size of
-each array's chunks. The walk stops after 5,000 nodes.
+each array's chunks. The walk stops after 5,000 nodes. A store with
+consolidated metadata over HTTP shows Zarr nodes only until you select or open
+a group: if the host lists folders, that folder's other files then appear, with
+their sizes where the host gives them. Nothing else is listed, and a host that
+lists no folders is asked once.
+
+A zip that holds no Zarr store, such as a Xenium or Atera run folder zipped
+whole (`<run>_outs.zip`), is listed too, as a plain folder of its files, so
+you can see what it holds and open its HDF5 files (see below).
 
 ### Browsing A Parquet File
 
@@ -125,17 +133,27 @@ does not list, have `Browse File` in their details. The file opens in the
 drawer in place of the store, and `Back to Store` returns to the tree as it
 was. A file that the zip compresses must be downloaded whole to read its
 footer, and its details say so. SpatialData points are a folder of Parquet
-parts; browse one part from a listed folder.
+parts (`points/<name>/points.parquet/part.0.parquet`, …): once the tree lists
+them, `Browse File` on the folder or the points element opens all the parts as
+one table, with the rows, row groups and statistics of every part (the first
+256 for a larger folder), a note if a part's columns differ from the first
+part's, and `Rows` that read only the part a page is in. A part can still be
+browsed alone from its own row.
 
-`Rows`, beside `Columns` under the summary, shows the file's first 20 rows
-from its first row group that holds rows, with each column's type under its
-name. Nulls show as `null`, WKB geometry as its type and size (`Polygon, 25
-points`, `Point (4131, 4636)`), other binary as its length and first bytes,
-and lists and structs as JSON. Only the first pages of each column are read:
-20 rows of a 14 MB shapes file written by pyarrow take about 1.3 MB. Writers
-that store each column chunk as one page, as fastparquet does, make that the
-whole row group, so when the row group is over 8 MB the view says how much it
-may read and waits for `Read Rows`.
+`Rows`, beside `Columns` under the summary, shows the file's rows 20 at a time,
+with each column's type under its name. It starts with the first 20 rows (or
+the rest of the first row group, if that holds fewer), and `Previous Rows`,
+`Next Rows` and `Go to row` move on; a page never crosses from one row group
+into the next. Nulls show as `null`, WKB geometry as its type and size
+(`Polygon, 25 points`, `Point (4131, 4636)`), other binary as its length and
+first bytes, and lists and structs as JSON. Only the pages of each column up to
+the page shown are read: 20 rows of a 14 MB shapes file written by pyarrow take
+about 1.3 MB. Writers that store each column chunk as one page, as fastparquet
+does, make that the whole row group, so when the row group is over 8 MB the
+view says how much it may read and waits for `Read Rows`, and does the same
+for a page in another row group that large. The columns of such a file are
+kept once decoded, up to 64 MiB for the tab, so the pages that follow in the
+same row group read nothing and the note says "read 0 B".
 
 ### Browsing An HDF5 File
 
@@ -167,6 +185,26 @@ file.
 The walk lists the groups near the root first, stops after 5,000 objects and
 marks the groups it did not finish as `not listed`. A soft link to a group it
 is in is listed, not followed.
+
+An HDF5 file does not have to be at the address in the field:
+
+- **In a store's tree.** An HDF5 file in a listed folder, or in a zip, has
+  `Browse File` in its details, as a Parquet file does. The file opens in the
+  drawer in place of the store, and `Back to Store` returns to the tree as it
+  was.
+- **In a zipped run.** Enter the zip's address, choose `Browse Store`, and
+  select the file, such as `cell_feature_matrix.h5` in a Xenium run's
+  `outs.zip`. A file the zip stores uncompressed is read in place by range,
+  just as at its own address: only the parts read are fetched from the zip, so
+  a 433 MB matrix takes a few MB. A file the zip has deflated can only be
+  inflated from its start, so it is downloaded whole, which the details say.
+  That is done up to 300 MiB; over that, `Browse File` is turned off and the
+  details say to zip the folder without compression (`zip -0 -r`) or host the
+  file unzipped, so a large compressed file is never downloaded whole.
+- **On this computer.** `Browse Local File`, beside `Load Dataset`, picks an
+  HDF5 file from disk. It is read in place in parts, so a large file is not
+  copied into memory to look at its structure, and nothing is uploaded; the
+  drawer says so.
 
 Loading another dataset keeps the current one open until the new one is
 ready. If the new one cannot be opened, for example because the address is

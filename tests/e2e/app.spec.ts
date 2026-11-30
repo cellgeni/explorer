@@ -501,11 +501,12 @@ test('keeps the start screen address form clear of the Store structure drawer @s
     await page.setViewportSize({ width, height: 800 })
     // Retried while the shell switches to or from its narrow layout.
     await expect(async () => {
-      // The form's field and buttons take the presses at their centres.
+      // The form's field and buttons take the presses at their centres; a
+      // file picker's label takes them for its visually hidden input.
       const covered = await start.evaluate((screen) =>
         [
           ...screen.querySelectorAll<HTMLElement>(
-            '.dataset-form input, .dataset-form button',
+            '.dataset-form input:not([type="file"]), .dataset-form button, .dataset-form .secondary-file-action',
           ),
         ]
           .filter((control) => control.offsetParent !== null)

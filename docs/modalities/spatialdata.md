@@ -380,6 +380,11 @@ nucleus checkbox shown only when `summary().nuclei` names an element
 - `points` (transcripts), additional images, and additional tables are not
   shown. Labels elements are shown only as traced cell outlines, not as a
   raster layer, and nucleus labels (`nucleus_labels`) are not traced.
+- `Browse Store` reads a points element as one table from the folder of
+  Parquet parts it keeps in `points/<name>/points.parquet`, once the tree lists
+  the parts (a zip's directory, a walk's listing, or a consolidated store's
+  folder listing): the schema (the first part's), the rows summed over the
+  parts, and the rows a page at a time, each page read from one part.
 - `points` could be read by viewport only coarsely. In the 460-plex example
   (503.5 million transcripts, 8.8 GB in 190 Parquet parts, stored in the zip)
   every row group carries x/y min/max: parts are x strips 250-1,000 µm wide

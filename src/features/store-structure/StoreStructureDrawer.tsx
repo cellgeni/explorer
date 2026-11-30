@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Disclosure, Drawer } from '../../components/ui'
+import type { H5FileRef } from '../../data/h5Structure'
 import type { ParquetFileRef } from '../../data/parquetStructure'
 import type {
   ZarrArraySummary,
@@ -8,6 +9,7 @@ import type {
   ZarrStructureNodeKind,
 } from '../../zarr/zarrStructure'
 import type { ZarrValuePreview } from '../../zarr/zarrValuePreview'
+import { h5FileOf, h5ZipEntryNote } from './h5StructureModel'
 import { H5FileView } from './H5StructureView'
 import { ParquetFileView } from './ParquetStructureView'
 import {
@@ -20,6 +22,7 @@ import {
   nodeRole,
   nodeSummary,
   nodeUrl,
+  parquetDeflatedBytes,
   parquetFileOf,
   parquetNote,
   structureContentsLabel,
@@ -37,6 +40,12 @@ import {
   StructureBrowser,
   type StructureNodeLabel,
 } from './StructureBrowser'
+import { findNode } from './structureTree'
+import {
+  useStoreFolderListing,
+  type FolderListingStatus,
+  type ListStoreFolder,
+} from './useStoreFolderListing'
 import type {
   ReadZarrValues,
   StoreStructureState,
@@ -48,8 +57,8 @@ import { ValuesPanel, ValuesTable } from './ValuesPanel'
 // The drawer of Browse Store and Browse File: the groups and arrays of the
 // Zarr store, the columns of the Parquet file, or the groups and datasets of
 // the HDF5 file, at the address in the dataset field, read without opening it
-// as a dataset. A Parquet file in the store opens in its place, with a way
-// back. It sits over the right of the canvas and is not modal.
+// as a dataset. A Parquet or HDF5 file in the store opens in its place, with a
+// way back. It sits over the right of the canvas and is not modal.
 export function StoreStructureDrawer({ store }: { readonly store: StoreStructureStore }) {
   const storeViewRef = useRef<HTMLDivElement>(null)
   const fileViewRef = useRef<HTMLDivElement>(null)
@@ -103,8 +112,10 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
         <StoreStructureView
           state={store.store}
           readValues={store.readValues}
+          listFolder={store.listFolder}
           onRetry={store.retry}
           onBrowseFile={store.browseFile}
+          onBrowseH5File={store.browseH5File}
         />
       </div>
       <div
@@ -127,7 +138,11 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
         hidden={store.view !== 'h5'}
         tabIndex={-1}
       >
-        <H5FileView state={store.h5} onRetry={store.retry} />
+        <H5FileView
+          state={store.h5}
+          onRetry={store.retry}
+          {...(store.fileFromStore ? { onBack: store.back } : {})}
+        />
       </div>
     </Drawer>
   )
@@ -136,13 +151,17 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
 export function StoreStructureView({
   state,
   readValues,
+  listFolder,
   onRetry,
   onBrowseFile,
+  onBrowseH5File,
 }: {
   readonly state: StoreStructureState
   readonly readValues: ReadZarrValues
+  readonly listFolder: ListStoreFolder
   readonly onRetry: () => void
   readonly onBrowseFile: (file: ParquetFileRef) => void
+  readonly onBrowseH5File: (file: H5FileRef) => void
 }) {
   switch (state.status) {
     case 'idle':
@@ -178,21 +197,30 @@ export function StoreStructureView({
           key={state.target}
           structure={state.value}
           readValues={readValues}
+          listFolder={listFolder}
           onBrowseFile={onBrowseFile}
+          onBrowseH5File={onBrowseH5File}
         />
       )
   }
 }
 
 function ZarrStructureBrowser({
-  structure,
+  structure: read,
   readValues,
+  listFolder,
   onBrowseFile,
+  onBrowseH5File,
 }: {
   readonly structure: ZarrStructure
   readonly readValues: ReadZarrValues
+  readonly listFolder: ListStoreFolder
   readonly onBrowseFile: (file: ParquetFileRef) => void
+  readonly onBrowseH5File: (file: H5FileRef) => void
 }) {
+  // A consolidated store's files are listed as its folders are asked for.
+  const listing = useStoreFolderListing(read, listFolder)
+  const structure = listing.structure
   const notes = structureNotes(structure)
 
   return (
@@ -202,13 +230,26 @@ function ZarrStructureBrowser({
       treeLabel="Store contents"
       filterTitle="Show the groups, arrays and files whose name contains this text, or whose path does when the text has a /"
       describe={describeZarrNode}
+      onOpenNode={(path) => {
+        const node = findNode(structure.root, path)
+
+        if (
+          node !== undefined &&
+          (node.kind === 'group' || node.kind === 'folder') &&
+          node.listed !== true
+        ) {
+          listing.request(path)
+        }
+      }}
       renderDetails={(node) => (
         <NodeDetails
           key={node.path}
           structure={structure}
           node={node}
+          listingStatus={listing.status(node.path)}
           readValues={readValues}
           onBrowseFile={onBrowseFile}
+          onBrowseH5File={onBrowseH5File}
         />
       )}
       header={
@@ -269,19 +310,24 @@ function describeZarrNode(node: ZarrStructureNode): StructureNodeLabel {
 function NodeDetails({
   structure,
   node,
+  listingStatus,
   readValues,
   onBrowseFile,
+  onBrowseH5File,
 }: {
   readonly structure: ZarrStructure
   readonly node: ZarrStructureNode
+  readonly listingStatus: FolderListingStatus | undefined
   readonly readValues: ReadZarrValues
   readonly onBrowseFile: (file: ParquetFileRef) => void
+  readonly onBrowseH5File: (file: H5FileRef) => void
 }) {
   const headingId = useId()
   const role = nodeRole(node)
   const url = nodeUrl(structure, node)
   const note = parquetNote(node)
   const parquetFile = parquetFileOf(structure, node)
+  const h5File = h5FileOf(structure, node)
   const attributes = Object.keys(node.attributes).length === 0 ? null : node.attributes
   const array = node.array
 
@@ -346,8 +392,23 @@ function NodeDetails({
         ) : null}
       </dl>
       {note === null ? null : <p className="store-structure-empty">{note}</p>}
+      {listingStatus === undefined ? null : (
+        <p
+          className="store-structure-empty"
+          role={listingStatus === 'listing' ? 'status' : undefined}
+        >
+          {listingStatus === 'listing'
+            ? 'Listing the files in this folder…'
+            : structure.listing === null
+              ? 'The host does not list folders, so the files beside this node’s Zarr children are not shown.'
+              : 'The host could not list this folder, so the files beside this node’s Zarr children are not shown.'}
+        </p>
+      )}
       {parquetFile === null ? null : (
         <BrowseParquetFile node={node} file={parquetFile} onBrowseFile={onBrowseFile} />
+      )}
+      {h5File === null ? null : (
+        <BrowseH5File node={node} file={h5File} onBrowseFile={onBrowseH5File} />
       )}
       {url === null ? null : <NodeAddress url={url} />}
       {array === undefined ? null : (
@@ -419,23 +480,57 @@ function BrowseParquetFile({
 }) {
   const name = file.zipPath ?? file.url
   const fileName = name.slice(name.lastIndexOf('/') + 1)
+  const deflated = parquetDeflatedBytes(node)
 
   return (
     <div className="store-structure-browse-file">
       <Button
-        title={`Show the columns, row groups and metadata of ${fileName}`}
+        title={
+          file.parts === undefined
+            ? `Show the columns, row groups and metadata of ${fileName}`
+            : `Show the columns, row groups and metadata of the ${formatCount(file.parts.length, 'part')} of ${fileName}, read as one table`
+        }
         onClick={() => {
           onBrowseFile(file)
         }}
       >
         Browse File
       </Button>
-      {node.deflated === true && node.storedBytes !== undefined ? (
+      {deflated === null ? null : (
         <p className="store-structure-empty">
-          The zip compresses this file, so reading its footer means downloading all of it
-          ({formatBytes(node.storedBytes)} uncompressed).
+          {file.parts === undefined
+            ? 'The zip compresses this file, so reading its footer means downloading all of it'
+            : `The zip compresses ${deflated.files.toLocaleString()} of these parts, so reading their footers means downloading all of ${deflated.files === 1 ? 'it' : 'them'}`}{' '}
+          ({formatBytes(deflated.bytes)} uncompressed).
         </p>
-      ) : null}
+      )}
+    </div>
+  )
+}
+
+function BrowseH5File({
+  node,
+  file,
+  onBrowseFile,
+}: {
+  readonly node: ZarrStructureNode
+  readonly file: H5FileRef
+  readonly onBrowseFile: (file: H5FileRef) => void
+}) {
+  const note = h5ZipEntryNote(node)
+
+  return (
+    <div className="store-structure-browse-file">
+      <Button
+        title={`Show the groups, datasets and attributes of ${node.name}`}
+        disabled={note?.blocked === true}
+        onClick={() => {
+          onBrowseFile(file)
+        }}
+      >
+        Browse File
+      </Button>
+      {note === null ? null : <p className="store-structure-empty">{note.text}</p>}
     </div>
   )
 }

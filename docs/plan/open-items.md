@@ -188,20 +188,15 @@ Features:
       Cellpose run over a hosted NDPI (GeoJSON classes and a picked Zarr
       folder since 2026-11-29; see
       [Phase 25](phases/25-imported-segmentations.md#known-gaps)).
-- [ ] Store and file browser: non-Zarr files in consolidated stores read over
-      HTTP, and SpatialData points as one table rather than part by part;
-      also Rows for writers that store a column chunk as one page
-      (fastparquet; since #387, 2026-11-24, Rows reads 40 columns at a time,
-      so such a chunk is read whole for each of the first 40), the drawer
-      covering the info drawer's open-dataset form on a canvas under 660 px
-      (clear of the start screen's since 2026-11-29), HDF5 browsed only from
-      the dataset field (not from a store's tree, a zip or a local file), and
-      HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) with no decoder
-      (see
-      [Phase 21](phases/21-structure-browser.md#known-gaps)). Partly done:
-      Browse File is offered for a SpatialData shapes element's
-      `shapes.parquet` that a consolidated store does not list
-      (`parquetFileOf` in `storeStructureModel.ts`).
+- [ ] Store and file browser: the drawer covering the info drawer's
+      open-dataset form on a canvas under 660 px (clear of the start screen's
+      since 2026-11-29), and HDF5 plugin filters (LZF, Blosc, bitshuffle,
+      Zstandard) with no decoder (see
+      [Phase 21](phases/21-structure-browser.md#known-gaps)). Since
+      2026-11-30 a consolidated store's non-Zarr files are listed from the
+      host's listing, SpatialData points browse as one table, single-page
+      column chunks are kept decoded for Rows, and HDF5 files are browsed
+      from a store's tree, inside a zip and from disk.
 - [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
       per listed file (each file opens on its own now; see
       [Phase 16](phases/16-svs.md#known-gaps)).
