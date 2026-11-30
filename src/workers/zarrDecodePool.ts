@@ -1,6 +1,7 @@
 import type { TileCellSums } from '../data/tileCellMeasure'
 import { registerMemoryReporter } from '../data/memoryTelemetry'
 import type { TileSamples, TileSampling } from '../data/tileSamples'
+import type { PackedLabelIds } from '../datasets/spatialDataLabelIds'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
 import type { TileMeasure } from './tileDecodeMessages'
 import type {
@@ -162,6 +163,35 @@ export class ZarrDecodePool {
 
     throw new Error(
       response.type === 'error' ? response.error : 'Unexpected label trace response.',
+    )
+  }
+
+  // The labels of a chunk's window as ids, to draw them as a raster. The
+  // chunk is decoded for this request alone, as a trace's is.
+  async labelIds(request: {
+    readonly source: ZarrChunkSource
+    readonly bytes: Uint8Array | undefined
+    readonly window: ZarrChunkWindow
+  }): Promise<PackedLabelIds> {
+    const bytes = request.bytes === undefined ? null : transferableCopy(request.bytes)
+    const response = await this.send(
+      this.takeTurn(),
+      (id) => ({
+        type: 'label-ids',
+        id,
+        source: request.source,
+        bytes,
+        window: request.window,
+      }),
+      bytes === null ? [] : [bytes],
+    )
+
+    if (response.type === 'label-ids') {
+      return response.ids
+    }
+
+    throw new Error(
+      response.type === 'error' ? response.error : 'Unexpected label ids response.',
     )
   }
 

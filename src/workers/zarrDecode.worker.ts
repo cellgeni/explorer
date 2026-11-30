@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import type * as zarr from 'zarrita'
+import { packLabelIds } from '../datasets/spatialDataLabelIds'
 import {
   fixedAxesOffset,
   labelWindow,
@@ -19,6 +20,7 @@ import type {
   ZarrDecodeCodecMessage,
   ZarrDecodeRequest,
   ZarrDecodeResponse,
+  ZarrLabelIdsMessage,
   ZarrMeasureChunkMessage,
   ZarrRenderTileMessage,
   ZarrSampleTileMessage,
@@ -62,6 +64,11 @@ workerScope.onmessage = (event: MessageEvent<ZarrDecodeRequest>) => {
 
   if (message.type === 'decode-codec') {
     void decodeCodec(message)
+    return
+  }
+
+  if (message.type === 'label-ids') {
+    void labelIds(message)
     return
   }
 
@@ -202,6 +209,32 @@ async function traceLabels(message: ZarrTraceLabelsMessage): Promise<void> {
       trace.edges.buffer,
       trace.bounds.buffer,
       trace.pixelCounts.buffer,
+    ])
+  } catch (error) {
+    respond({ type: 'error', id: message.id, error: errorMessage(error) })
+  }
+}
+
+async function labelIds(message: ZarrLabelIdsMessage): Promise<void> {
+  try {
+    const chunk = await decodeChunk(message.source, message.bytes)
+    const { window } = message
+    const ids = packLabelIds(
+      labelWindow(
+        chunk.data as unknown as ArrayLike<number | bigint>,
+        chunk.stride,
+        window.xAxis,
+        window.yAxis,
+        window.width,
+        window.height,
+        fixedAxesOffset(chunk.stride, window.fixedAxes),
+      ),
+      window.width,
+      window.height,
+    )
+    respond({ type: 'label-ids', id: message.id, ids }, [
+      ids.labels.buffer,
+      ids.slots.buffer,
     ])
   } catch (error) {
     respond({ type: 'error', id: message.id, error: errorMessage(error) })
