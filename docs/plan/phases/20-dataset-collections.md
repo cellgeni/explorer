@@ -125,17 +125,7 @@ in a cache entry of its own that the main view does not share.
 
 ## Known Gaps
 
-- [ ] Collections do not open in place. Since 2026-11-19 the gallery lists
-      collections in `examples/` (a `collectionUrl` instead of a
-      `manifestUrl` in `index.json`, which older viewers skip), and since
-      #482 (2026-11-27) so does a collection given to `Load Dataset` or as
-      `dataset=`, or a folder whose `explorer.json` is one; each reloads
-      the viewer as a `collection=` link.
-- [ ] No sorting of previews by expression.
-- [ ] Class colours are not written into links.
 - [ ] No embedding docked next to the spatial view.
-- [ ] `labels` needs an `image` to be placed on, and an image group inside a
-      SpatialData store is read without the store's transformations.
 - [ ] Side-by-side panels show cells, their image and cell boundaries only
       (Phase 30): no nucleus boundaries, transcripts or tools, and no
       control for a z plane, time point or position. Visium HD and
@@ -155,6 +145,29 @@ From the Known Gaps above:
 
 - [x] Previews by a metadata column: the 3D views, panels and previews
       colour by a metadata track (#438, 2026-11-25).
+- [x] Collections open in place (2026-11-30): a dataset address that is a
+      collection (`Load Dataset`, `dataset=`, a folder's `explorer.json`),
+      a gallery card and Open N Sections open it without reloading the page
+      (`useDatasetCollection` `open`), with a new history entry for its
+      `collection=` link. A plain left click is taken; the card stays a link
+      for a new tab. Until 2026-11-30 each reloaded the viewer.
+- [x] Previews ordered by expression (2026-11-30): the bar orders a group's
+      previews by the mean of the genes' summed expression over every cell of
+      the section (`previewMeanExpression`), highest first, in the link as
+      `collectionOrder=expression`. A section whose read does not cover
+      exactly its cells has no mean and is listed after those that have one.
+- [x] Class colours in links (2026-11-30): `classColors=` carries the
+      colours changed from the ones a set's classes open with; classes made
+      in the viewer or imported are left out.
+- [x] `labels` without an `image` (2026-11-30): polygons in micrometres are
+      drawn with no image, and a mask is placed by the pixel size it records
+      (OME-Zarr scale with a length unit, OME-TIFF `PhysicalSizeX`); one that
+      records none asks for an `image`. `image-pixels` still needs one.
+- [x] An image group inside a SpatialData store (2026-11-30) is placed by
+      its transformation into the coordinate system the SpatialData reader
+      shows by default, in micrometres only where the store declares a length
+      unit (`openAttachedImage`); otherwise it keeps its own pixel size, and
+      the activity log says why. A rotated or sheared one is not drawn.
 
 Found by the [2026-11-16 review](../open-items.md#found-by-the-2026-11-16-review):
 

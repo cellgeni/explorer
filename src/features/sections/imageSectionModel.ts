@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
+import type { ImagePyramidImageChoices } from '../../data/imagePyramid'
 import type {
   MorphologyImageChannel,
   MorphologyImagePositions,
@@ -34,6 +35,9 @@ export interface ImageSectionModel {
   readonly positions: MorphologyImagePositions | undefined
   readonly requestedPosition: number | null
   readonly onPositionChange: (position: number) => void
+  // The other images of the slide file the dataset image is, such as an NDPI's
+  // macro image; null when it has none, or is not opened from the file itself.
+  readonly imageChoices: ImageChoicesModel | null
   // The image's plane, and the plane the canvas shows (28-D6).
   readonly frame: MorphologyCanvasFrame | undefined
   readonly shownFrame: ShownMorphologyFrame
@@ -51,6 +55,14 @@ export interface ImageSectionModel {
   // Shows the image again in a panel beside the main view (plan 30-D8);
   // null without an image, or in the 3D view.
   readonly beside: ImageBesideModel | null
+}
+
+export interface ImageChoicesModel {
+  readonly choices: ImagePyramidImageChoices['choices']
+  readonly selected: number
+  // A choice opens as a dataset, so the control waits while one is opening.
+  readonly disabled: boolean
+  readonly onChange: (index: number) => void
 }
 
 export interface ImageBesideModel {
@@ -77,6 +89,9 @@ export interface CustomImageLayersModel {
   readonly onLoad: (url: string) => Promise<boolean>
   readonly onRemove: (layerId: string) => void
   readonly onOpacityPercentChange: (imageUrl: string, percent: number) => void
+  // The z plane each layer is opening, by layer ID, while it opens.
+  readonly requestedZPlanes: Readonly<Record<string, number>>
+  readonly onZPlaneChange: (layerId: string, zPlane: number) => void
 }
 
 export interface ImageSectionModelInput {
@@ -95,12 +110,19 @@ export interface ImageSectionModelInput {
   readonly morphologyZStack: MorphologyImageZStack | undefined
   readonly requestedMorphologyZPlane: number | null
   readonly selectMorphologyZPlane: (zPlane: number) => void
+  readonly requestedCustomLayerZPlanes: Readonly<Record<string, number>>
+  readonly selectCustomLayerZPlane: (layerId: string, zPlane: number) => void
   readonly morphologyTimeSeries: MorphologyImageTimeSeries | undefined
   readonly requestedMorphologyTimePoint: number | null
   readonly selectMorphologyTimePoint: (timePoint: number) => void
   readonly morphologyPositions: MorphologyImagePositions | undefined
   readonly requestedMorphologyPosition: number | null
   readonly selectMorphologyPosition: (position: number) => void
+  // Undefined unless the dataset is the slide file itself: another image of
+  // a file a manifest opens would leave the manifest behind.
+  readonly morphologyImageChoices: ImagePyramidImageChoices | undefined
+  readonly imageChoicesDisabled: boolean
+  readonly openImageChoice: (url: string) => void
   readonly morphologyFrame: MorphologyCanvasFrame | undefined
   readonly shownMorphologyFrame: ShownMorphologyFrame
   readonly timePointPlayback: TimePointPlayback
@@ -136,12 +158,17 @@ export function useImageSectionModel({
   morphologyZStack,
   requestedMorphologyZPlane,
   selectMorphologyZPlane,
+  requestedCustomLayerZPlanes,
+  selectCustomLayerZPlane,
   morphologyTimeSeries,
   requestedMorphologyTimePoint,
   selectMorphologyTimePoint,
   morphologyPositions,
   requestedMorphologyPosition,
   selectMorphologyPosition,
+  morphologyImageChoices,
+  imageChoicesDisabled,
+  openImageChoice,
   morphologyFrame,
   shownMorphologyFrame,
   timePointPlayback,
@@ -198,6 +225,24 @@ export function useImageSectionModel({
     positions: morphologyPositions,
     requestedPosition: requestedMorphologyPosition,
     onPositionChange: selectMorphologyPosition,
+    imageChoices:
+      morphologyImageChoices === undefined
+        ? null
+        : {
+            choices: morphologyImageChoices.choices,
+            selected: morphologyImageChoices.selected,
+            disabled: imageChoicesDisabled,
+            onChange: (index) => {
+              const choice = morphologyImageChoices.choices[index]
+
+              if (choice === undefined || index === morphologyImageChoices.selected) {
+                return
+              }
+
+              appendDebugEvent(`Slide image: ${choice.label}`)
+              openImageChoice(choice.url)
+            },
+          },
     frame: morphologyFrame,
     shownFrame: shownMorphologyFrame,
     volumeView: volumeViewAvailable
@@ -221,6 +266,8 @@ export function useImageSectionModel({
       opacities: customLayerOpacities,
       onLoad: handleLoadCustomLayer,
       onRemove: handleRemoveCustomLayer,
+      requestedZPlanes: requestedCustomLayerZPlanes,
+      onZPlaneChange: selectCustomLayerZPlane,
       onOpacityPercentChange: (imageUrl, nextPercent) => {
         setCustomLayerOpacity(imageUrl, percentToOpacity(nextPercent))
         appendDebugEvent(`Custom image opacity: ${nextPercent}%`, {

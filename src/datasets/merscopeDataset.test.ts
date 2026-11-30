@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { micrometers, type BBox } from '../data/coords'
 import { MerscopeDataset, type MerscopeFileUrls } from './merscopeDataset'
 import { MERSCOPE_CSV_MAX_BYTES } from './merscopeFormat'
+import { SpatialDataShapesBuilder } from './spatialDataShapes'
 
 // src/test/fixtures/merscope (see make_fixtures.py there).
 const ROOT = 'https://example.test/region_0'
@@ -222,6 +223,58 @@ describe('MerscopeDataset', () => {
       emptyColumns: [],
       cellBoundaries: { fileName: 'cell_boundaries.parquet', byteLength: 4570 },
     })
+  })
+
+  it('draws the holes and every part of a cell outline', async () => {
+    const square = (size: number, x: number, y: number) => [
+      x,
+      y,
+      x + size,
+      y,
+      x + size,
+      y + size,
+      x,
+      y + size,
+      x,
+      y,
+    ]
+    const merscope = new MerscopeDataset({
+      baseUrl: ROOT,
+      files: FILES,
+      cellBoundariesByteLength: 4570,
+      fetcher: fixtureFetcher(),
+      readShapes: async () => {
+        const shapes = new SpatialDataShapesBuilder()
+        // A cell with a hole, and one in two parts.
+        shapes.addPolygon(ID_A, square(8, 1006, 2006), undefined, [
+          { coords: square(2, 1008, 2008), hole: true },
+        ])
+        shapes.addPolygon(ID_B, square(2, 1100, 2000), undefined, [
+          { coords: square(6, 1200, 2000), hole: false },
+        ])
+        shapes.addPolygon(ID_C, square(4, 1300, 2000))
+        return shapes.build()
+      },
+    })
+
+    const { elements } = await merscope.elements(bbox(0, 0, 5000, 5000))
+    const [holed, parted, plain] = elements.map((element) => element.geometry)
+    const rings = (geometry: typeof holed) =>
+      geometry?.kind === 'polygon'
+        ? (geometry.parts ?? [geometry.rings]).map((part) =>
+            part.map((ring) => ring.length),
+          )
+        : []
+
+    expect(rings(holed)).toEqual([[5, 5]])
+    expect(rings(parted)).toEqual([[5], [5]])
+    expect(plain).not.toHaveProperty('parts')
+    // A view of only the second part of a cell still finds it.
+    expect(
+      (await merscope.elements(bbox(1203, 2002, 1204, 2003))).elements.map(
+        (element) => element.id,
+      ),
+    ).toEqual([ID_B])
   })
 
   it('reads gzipped files whatever their names', async () => {

@@ -1,4 +1,4 @@
-import type { Position } from '@deck.gl/core'
+import { boundaryContains } from '../rendering/boundaryRings'
 import {
   NUCLEUS_BOUNDARY_LAYER_ID,
   type CellBoundaryDatum,
@@ -141,7 +141,7 @@ export function cellForDeckCoordinate(
   for (let index = boundaries.length - 1; index >= 0; index -= 1) {
     const boundary = boundaries[index]
 
-    if (boundary === undefined || !polygonContainsDeckPoint(boundary.polygon, x, y)) {
+    if (boundary === undefined || !boundaryContains(boundary, x, y)) {
       continue
     }
 
@@ -160,44 +160,4 @@ export function cellForDeckCoordinate(
   }
 
   return null
-}
-
-function polygonContainsDeckPoint(
-  polygon: readonly Position[],
-  x: number,
-  y: number,
-): boolean {
-  if (polygon.length < 3) {
-    return false
-  }
-
-  let inside = false
-
-  for (
-    let currentIndex = 0, previousIndex = polygon.length - 1;
-    currentIndex < polygon.length;
-    previousIndex = currentIndex, currentIndex += 1
-  ) {
-    const current = polygon[currentIndex]
-    const previous = polygon[previousIndex]
-
-    if (current === undefined || previous === undefined) {
-      continue
-    }
-
-    const currentX = current[0] ?? 0
-    const currentY = current[1] ?? 0
-    const previousX = previous[0] ?? 0
-    const previousY = previous[1] ?? 0
-    const crossesY = currentY > y !== previousY > y
-
-    if (
-      crossesY &&
-      x < ((previousX - currentX) * (y - currentY)) / (previousY - currentY) + currentX
-    ) {
-      inside = !inside
-    }
-  }
-
-  return inside
 }

@@ -42,8 +42,13 @@ Known gaps:
 - [x] Only one `t` is shown: `omero.rdefs.defaultT`, else 0. Since
       2026-11-25 `Time point` and `Play time points` choose and play time
       points ([Phase 28](28-time-points.md), PR 431).
-- [ ] The 3D view: OME-TIFF z-stacks and custom layers, cells and transcripts
-      drawn with the volume, and its camera in the share link. Since
+- [ ] The 3D view: its camera in the share link. Since 2026-11-30 it shows
+      OME-TIFF z-stacks (`readTiffVolume`) and custom z-stack layers, which
+      share the GPU budget (`planVolumeLevels`) and are drawn additively, and
+      draws cells and transcripts with the volume, in the 2D view's colours,
+      at their own z where the image gives its plane spacing (Xenium cells'
+      `z_centroid` is not read yet), with hover and click as in 2D. The
+      volume writes no depth, so points always show. Since
       2026-11-29 it keeps to the GPU's own 3D texture size, which the main
       view's WebGL context gives, rather than 2,048. The link keeps the view
       itself as `imageView=3d` (2026-11-18), and cells placed in 3D have a

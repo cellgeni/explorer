@@ -21,6 +21,8 @@ export interface DatasetLibraryModel {
   // Opens the dataset in place, as Load Dataset does, with the reader a
   // recent dataset was opened with.
   readonly onOpen: (url: string, reader?: DatasetReader | null) => void
+  // Opens the collection in place, in the place of any collection open.
+  readonly onOpenCollection: (url: string) => void
 }
 
 // The address of a link that opens a dataset, on this deployment: a gallery
@@ -35,10 +37,30 @@ export function datasetLinkHref(
   return reader === null ? href : `${href}&reader=${reader}`
 }
 
-// The address that opens a collection, on this deployment. The viewer reads
-// a collection only from the address, so following it reloads the page.
+// The address that opens a collection, on this deployment. A click in the
+// viewer opens the collection in place (CollectionLink); the address is what
+// a new tab, or a copied link, opens.
 export function collectionLinkHref(collectionUrl: string, pathname: string): string {
   return `${pathname}?collection=${encodeURIComponent(collectionUrl)}`
+}
+
+// Whether a click on a link is the plain one that the app answers itself: a
+// middle or modified click is left to the browser, which opens the link in a
+// new tab or window.
+export function isPlainLeftClick(event: {
+  readonly button: number
+  readonly metaKey: boolean
+  readonly ctrlKey: boolean
+  readonly shiftKey: boolean
+  readonly altKey: boolean
+}): boolean {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  )
 }
 
 // What an example card says it is: its platform, or a collection and its size.

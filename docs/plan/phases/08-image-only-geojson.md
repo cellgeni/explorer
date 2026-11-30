@@ -85,8 +85,13 @@ instead of extending cell-ID annotations. Shipped on 2026-07-09 (`f7ff9c5`,
 - [x] A failed GeoJSON import logs "GeoJSON annotation import failed" without
       the reason. Fixed 2026-11-12: a message under `Import GeoJSON` gives the
       file name and the reason (not JSON, wrong geometry, or no polygons).
-- [ ] Shapes are not saved in the shareable URL. A feature's `id` is kept
-      as its object ID and exported again since #288 (2026-11-22).
+- [x] Shapes are saved in the shareable link since 2026-11-30 (`shapes=`):
+      what the GeoJSON export keeps, vertices as nanometre offsets, deflated
+      and base64url-encoded, up to 16,384 characters (about 200 boxes or 25
+      lasso outlines of 100 vertices). Shapes that do not fit are all left
+      out, and the shapes panel and Share say so; a link restores them once
+      its dataset is ready. A feature's `id` is kept as its object ID and
+      exported again since #288 (2026-11-22).
 - [x] The `visible` property (2026-11-29). `visible: false` imports a shape
       hidden, and export writes each shape's `visible`, so hidden shapes
       stay hidden through a round trip; any other value shows the shape, as

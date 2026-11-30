@@ -292,6 +292,10 @@ function DatasetMenu({
     library.onOpen(url, reader)
     setMenuOpen(false)
   }
+  const openCollectionFromMenu = (url: string) => {
+    library.onOpenCollection(url)
+    setMenuOpen(false)
+  }
 
   return (
     <Popover
@@ -322,6 +326,10 @@ function DatasetMenu({
             open.onBrowseStructure(url)
             setMenuOpen(false)
           },
+          onBrowseLocalFile: (file) => {
+            open.onBrowseLocalFile(file)
+            setMenuOpen(false)
+          },
         }}
       />
       {library.recent.length === 0 ? null : (
@@ -338,7 +346,14 @@ function DatasetMenu({
       )}
       <section className="shell-dataset-menu-section">
         <h2>Examples</h2>
-        <ExampleGallery library={{ ...library, onOpen: openFromMenu }} variant="menu" />
+        <ExampleGallery
+          library={{
+            ...library,
+            onOpen: openFromMenu,
+            onOpenCollection: openCollectionFromMenu,
+          }}
+          variant="menu"
+        />
       </section>
     </Popover>
   )

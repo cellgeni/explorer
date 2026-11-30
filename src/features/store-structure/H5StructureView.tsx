@@ -1,6 +1,6 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Button } from '../../components/ui'
-import type { H5Structure } from '../../data/h5Structure'
+import type { H5FileRef, H5Structure } from '../../data/h5Structure'
 import {
   H5T_CLASS,
   type H5DatasetInfo,
@@ -19,6 +19,7 @@ import {
   h5MaxShapeLabel,
   h5NodeRole,
   h5NodeSummary,
+  h5FileKey,
   h5Notes,
   h5PreviewReadBound,
   h5PreviewUnavailable,
@@ -27,6 +28,7 @@ import {
 } from './h5StructureModel'
 import { formatBytes, formatCount, formatShape } from './storeStructureModel'
 import {
+  BackToStoreButton,
   Fact,
   JsonBlock,
   NodeAddress,
@@ -43,17 +45,28 @@ import { ValuesPanel, ValuesTable } from './ValuesPanel'
 export function H5FileView({
   state,
   onRetry,
+  onBack,
 }: {
   readonly state: H5FileState
   readonly onRetry: () => void
+  // Set when the file was opened from a store's tree.
+  readonly onBack?: () => void
 }) {
+  const back = onBack === undefined ? null : <BackToStoreButton onBack={onBack} />
+
   switch (state.status) {
     case 'idle':
-      return <p className="shell-drawer-empty">No file is open.</p>
+      return (
+        <div className="store-structure-status">
+          {back}
+          <p className="shell-drawer-empty">No file is open.</p>
+        </div>
+      )
     case 'loading':
       return (
         <div className="store-structure-status">
-          <StructureAddress url={state.target} />
+          {back}
+          <FileAddress file={state.target} />
           <p role="status">
             {state.progress === 0
               ? 'Reading the file’s groups and datasets…'
@@ -64,7 +77,8 @@ export function H5FileView({
     case 'error':
       return (
         <div className="store-structure-status">
-          <StructureAddress url={state.target} />
+          {back}
+          <FileAddress file={state.target} />
           <div className="store-structure-error" role="alert">
             <strong>{state.error.title}</strong>
             <p>{state.error.message}</p>
@@ -76,11 +90,49 @@ export function H5FileView({
         </div>
       )
     case 'ready':
-      return <H5StructureBrowser key={state.target} structure={state.value} />
+      return (
+        <H5StructureBrowser
+          key={h5FileKey(state.target)}
+          structure={state.value}
+          back={back}
+        />
+      )
   }
 }
 
-function H5StructureBrowser({ structure }: { readonly structure: H5Structure }) {
+// Where the file is: its address, its path in the zip, or that it is on this
+// computer.
+function FileAddress({ file }: { readonly file: H5FileRef }) {
+  if ('file' in file) {
+    return (
+      <>
+        <StructureAddress url={file.file.name} />
+        <p className="store-structure-zip-path">
+          On this computer, read in place; nothing is uploaded.
+        </p>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <StructureAddress url={file.url} />
+      {file.zipPath === undefined ? null : (
+        <p className="store-structure-zip-path">
+          In the zip at <code>{file.zipPath}</code>
+        </p>
+      )}
+    </>
+  )
+}
+
+function H5StructureBrowser({
+  structure,
+  back,
+}: {
+  readonly structure: H5Structure
+  readonly back: ReactNode
+}) {
   const conventions = h5Conventions(structure)
   const notes = h5Notes(structure)
   const readCost = h5ReadCostLabel(structure)
@@ -97,7 +149,8 @@ function H5StructureBrowser({ structure }: { readonly structure: H5Structure }) 
       )}
       header={
         <>
-          <StructureAddress url={structure.url} />
+          {back}
+          <FileAddress file={structure.ref} />
           <dl className="store-structure-summary">
             <Fact label="Format">HDF5</Fact>
             {conventions.length === 0 ? null : (
@@ -161,6 +214,7 @@ function H5NodeDetails({
   const role = h5NodeRole(node)
   const attributes = Object.keys(node.attributes).length === 0 ? null : node.attributes
   const { dataset } = node
+  const address = addressOf(structure.ref)
 
   return (
     <section className="store-structure-details" aria-labelledby={headingId}>
@@ -199,7 +253,7 @@ function H5NodeDetails({
           </Fact>
         ) : null}
       </dl>
-      {node.path === '' ? <NodeAddress url={structure.url} /> : null}
+      {node.path === '' && address !== null ? <NodeAddress url={address} /> : null}
       {dataset === undefined ? null : (
         <H5ValuesPanel structure={structure} node={node} dataset={dataset} />
       )}
@@ -316,4 +370,10 @@ function H5ValuesPanel({
       )}
     />
   )
+}
+
+// The file's own address, which Copy copies: none for an entry of a zip, which
+// is no address of its own, or a file on this computer.
+function addressOf(file: H5FileRef): string | null {
+  return 'file' in file || file.zipPath !== undefined ? null : file.url
 }

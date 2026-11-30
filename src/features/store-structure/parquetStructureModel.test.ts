@@ -1,8 +1,9 @@
 import type { SchemaElement } from 'hyparquet'
 import { describe, expect, it } from 'vitest'
-import { readParquetStructure } from '../../data/parquetStructure'
+import { readParquetStructure, type ParquetFileRef } from '../../data/parquetStructure'
 import { spatialDataShapesFixtureBytes } from '../../test/spatialDataShapesFixtures'
 import { rangeFetcher, xeniumCellsFixtureBytes } from '../../test/xeniumCellsFixtures'
+import { byteRangeFetcher } from '../../test/zipFixtures'
 import {
   compressionLabel,
   formatPreviewValue,
@@ -15,8 +16,12 @@ import {
   parquetContentsLabel,
   parquetConventions,
   parquetNodeSummary,
+  parquetPartNotes,
+  parquetRootKindLabel,
+  parquetSizeLabel,
   parquetTypeLabel,
   previewReadBound,
+  sameParquetFile,
 } from './parquetStructureModel'
 import { findNode } from './structureTree'
 
@@ -199,5 +204,72 @@ describe('parquet structure model', () => {
         metadata: { ...structure.metadata, row_groups: [] },
       }),
     ).toBeNull()
+  })
+
+  it('tells one file or table from another by its address and its parts', () => {
+    const table = (...names: string[]): ParquetFileRef => ({
+      url: 'https://bucket.test/points.parquet',
+      parts: names.map((name) => ({ url: `https://bucket.test/points.parquet/${name}` })),
+    })
+
+    expect(sameParquetFile({ url: 'a' }, { url: 'a' })).toBe(true)
+    expect(sameParquetFile({ url: 'a' }, { url: 'a', zipPath: 'b' })).toBe(false)
+    expect(sameParquetFile(table('part.0.parquet'), table('part.0.parquet'))).toBe(true)
+    expect(sameParquetFile(table('part.0.parquet'), table('part.1.parquet'))).toBe(false)
+    expect(
+      sameParquetFile(table('part.0.parquet'), table('part.0.parquet', 'part.1.parquet')),
+    ).toBe(false)
+    // The folder is not the file at its address.
+    expect(sameParquetFile(table(), { url: 'https://bucket.test/points.parquet' })).toBe(
+      false,
+    )
+    expect(
+      sameParquetFile(
+        { url: 'a', zipPath: 'p', parts: [{ url: 'a', zipPath: 'p/0' }] },
+        { url: 'a', zipPath: 'p', parts: [{ url: 'a', zipPath: 'p/1' }] },
+      ),
+    ).toBe(false)
+  })
+
+  it('describes a table of parts: its size, its kind and what is off about its parts', async () => {
+    const cells = xeniumCellsFixtureBytes('cells.parquet')
+    const cellsV1 = xeniumCellsFixtureBytes('cells_v1.parquet')
+    const folder = 'https://bucket.test/points.parquet'
+    const files = [cells, cells, cellsV1]
+    const fetcher = byteRangeFetcher(
+      new Map(files.map((bytes, index) => [`${folder}/part.${index}.parquet`, bytes])),
+    )
+    const ref = {
+      url: folder,
+      parts: files.map((_, index) => ({ url: `${folder}/part.${index}.parquet` })),
+    }
+    const structure = await readParquetStructure(ref, { fetcher })
+    const single = await readParquetStructure(
+      { url: `${folder}/part.0.parquet` },
+      { fetcher },
+    )
+
+    expect(parquetRootKindLabel(single)).toBe('File (Parquet)')
+    expect(parquetRootKindLabel(structure)).toBe('Table (Parquet, a folder of 3 parts)')
+    expect(parquetSizeLabel(single)).toMatch(/, of which the footer is /)
+    expect(parquetSizeLabel(structure)).toMatch(/ in 3 parts, of which the footers are /)
+    expect(parquetPartNotes(single)).toEqual([])
+    expect(parquetPartNotes(structure)).toEqual([
+      "The schemas of 1 of 3 parts differ from the first part's, which the columns here are. part.2.parquet: 6 columns where the first part has 8.",
+    ])
+
+    const capped = await readParquetStructure(ref, { fetcher, maxParts: 2 })
+    expect(parquetPartNotes(capped)).toEqual([
+      'The folder holds 3 parts. The first 2 are read, so the rows, sizes and statistics here are theirs.',
+    ])
+    // Only the first few differing parts are named.
+    const many = {
+      ...structure,
+      parts: {
+        ...structure.parts!,
+        differing: ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, detail: 'x' })),
+      },
+    }
+    expect(parquetPartNotes(many)[0]).toMatch(/a: x; b: x; c: x; and 2 more\.$/)
   })
 })

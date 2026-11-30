@@ -11,6 +11,7 @@ import type {
   H5FileRangeStats,
   H5FileSlice,
   H5FileSource,
+  H5FileWindow,
   H5FileWorkerRequest,
   H5FileWorkerResponse,
   H5TreeGroup,
@@ -54,6 +55,9 @@ export interface OpenH5WorkerFileFromUrlOptions extends OpenH5WorkerFileOptions 
   // The file's size from a HEAD already sent, for a host that hides
   // Content-Range from scripts, so the worker need not send another.
   readonly byteLength?: number
+  // The file is these bytes of the URL, such as a stored entry of a zip. It is
+  // read by range only, whatever `rangeOnly` says.
+  readonly window?: H5FileWindow
 }
 
 export interface H5WorkerFileReadOptions {
@@ -198,9 +202,19 @@ export function openH5WorkerFileFromUrl(
       label,
       ...(options.rangeOnly === true ? { rangeOnly: true } : {}),
       ...(options.byteLength === undefined ? {} : { byteLength: options.byteLength }),
+      ...(options.window === undefined ? {} : { window: options.window }),
     },
     options,
   )
+}
+
+// The worker reads a file picked from disk itself, in parts, so only what is
+// read leaves the disk and nothing is uploaded.
+export function openH5WorkerFileFromLocalFile(
+  file: File,
+  options: OpenH5WorkerFileOptions = {},
+): Promise<H5WorkerFile> {
+  return openH5WorkerFileFromSource({ kind: 'file', file, label: file.name }, options)
 }
 
 async function openH5WorkerFileFromSource(

@@ -19,7 +19,11 @@ import {
   prefetchZchunkStores,
 } from './zchunkStore'
 import { openRemoteTiff, remoteTiffVersion } from './remoteTiff'
-import { assertSquareOmePixels, parseOmeTiffMetadata } from './omeMetadata'
+import {
+  assertSquareOmePixels,
+  parseOmeTiffMetadata,
+  recordedPhysicalSizeMicrometersPerPixel,
+} from './omeMetadata'
 import {
   isQptiffDescription,
   isQptiffUrl,
@@ -27,6 +31,7 @@ import {
   qptiffChannelInfos,
   qptiffLayout,
   qptiffMicrometersPerPixel,
+  resolutionMicrometersPerPixel,
 } from './qptiff'
 import {
   isSvsAssociatedImageAfterPyramid,
@@ -53,6 +58,7 @@ import {
   NDPI_DC_LEVEL_MIN_SIZE,
   NDPI_DC_SCALE,
   NDPI_FORMAT_FLAG_TAG,
+  NDPI_MACRO_MAGNIFICATION,
   NDPI_MAGNIFICATION_TAG,
   NDPI_MCU_STARTS_HIGH_BYTES_TAG,
   NDPI_MCU_STARTS_TAG,
@@ -65,7 +71,8 @@ import {
   ndpiBlocksForWindow,
   ndpiBlockWindow,
   ndpiDcWindow,
-  ndpiLayout,
+  ndpiDefaultPlane,
+  ndpiPlanes,
   NdpiHeaderIncompleteError,
   ndpiLevelGeometry,
   ndpiRestartLayout,
@@ -97,17 +104,22 @@ import {
 } from './retiledLevels'
 import type {
   NdpiBlock,
+  NdpiChannelInfo,
   NdpiIfdSummary,
   NdpiLevelGeometry,
   NdpiLevelRead,
   NdpiLevelSource,
+  NdpiPlane,
 } from './ndpi'
 import { omeCompanionUrl, zenodoFilePath } from './omeCompanion'
-import type { OmeTiffZStack, TiffChannelInfo } from './omeMetadata'
+import type { TiffChannelInfo } from './omeMetadata'
 import type {
   ImagePyramidAssociatedImage,
+  ImagePyramidImageChoices,
   ImagePyramidLoader,
+  ImagePyramidZStack,
   ImagePyramidTileFetchOptions,
+  ImagePyramidVolumeLevel,
   OpenImagePyramidOptions,
 } from '../data/imagePyramid'
 import type { QptiffIfdSummary } from './qptiff'
@@ -147,13 +159,16 @@ export interface TiffPyramidLoaderOptions {
   readonly chunkIndex: TiffChunkIndex | ((level: number) => Promise<TiffChunkIndex>)
   readonly levelMeta: ReadonlyMap<number, TiffLevelMeta>
   readonly units: UnitsDescriptor
+  // Whether `units.micrometersPerPixel` is a pixel size the file records (OME
+  // PhysicalSizeX, in a length unit), not a stand-in for a file that has none.
+  readonly pixelSizeRecorded?: boolean
   readonly tileWidth: ImagePixels
   readonly tileHeight: ImagePixels
   readonly numLevels: number
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
-  readonly channels?: readonly TiffChannelInfo[]
-  readonly zStack?: OmeTiffZStack
+  readonly channels?: readonly (TiffChannelInfo | NdpiChannelInfo)[]
+  readonly zStack?: ImagePyramidZStack
   readonly compression?: number
   readonly bitsPerSample?: readonly number[]
   readonly samplesPerPixel?: number
@@ -185,6 +200,8 @@ export interface TiffPyramidLoaderOptions {
   readonly associatedImages?: (
     signal?: AbortSignal,
   ) => Promise<readonly ImagePyramidAssociatedImage[]>
+  // The images of the file that can be shown in place of this one (NDPI).
+  readonly imageChoices?: ImagePyramidImageChoices
 }
 export { parsePhysicalSizeMicrometersPerPixel } from './omeMetadata'
 
@@ -348,12 +365,27 @@ async function openTiffImage(
     return openTopLevelPyramid(url, selection, signal, onFallback, options, SVS_FORMAT)
   }
 
-  // An NDPI saved under another name.
+  // An NDPI saved under another name, or the macro image of one that `#ifd=N`
+  // names. Any other IFD of an NDPI opens as a plain TIFF.
   if (
-    selection.ifdIndex === undefined &&
     (await readOptionalFloatTag(metadataDirectory, NDPI_FORMAT_FLAG_TAG)) !== undefined
   ) {
-    return openNdpi(url, selection, signal, onFallback, options, tiff)
+    if (selection.ifdIndex === undefined) {
+      return openNdpi(url, selection, signal, onFallback, options, tiff)
+    }
+
+    const macro = await openNdpiMacro(
+      url,
+      selection,
+      selection.ifdIndex,
+      tiff,
+      onFallback,
+      options,
+    )
+
+    if (macro !== undefined) {
+      return macro
+    }
   }
 
   if (
@@ -372,6 +404,8 @@ async function openTiffImage(
   }
 
   const omeMetadata = parseOmeTiffMetadata(description)
+  const pixelSizeRecorded =
+    recordedPhysicalSizeMicrometersPerPixel(description) !== undefined
   if (options.bytes === undefined) {
     openOtherChannelFiles(
       selection.sourceUrl,
@@ -432,6 +466,7 @@ async function openTiffImage(
           options.micrometersPerPixel ?? omeMetadata.micrometersPerPixel,
         ),
       },
+      ...(pixelSizeRecorded ? { pixelSizeRecorded } : {}),
       channels: omeMetadata.channels,
       ...(omeMetadata.zStack === undefined ? {} : { zStack: omeMetadata.zStack }),
     })
@@ -572,6 +607,7 @@ async function openTiffImage(
     tileWidth,
     tileHeight,
     numLevels: levelDirectories.length,
+    ...(pixelSizeRecorded ? { pixelSizeRecorded } : {}),
     imageWidth,
     imageHeight,
     channels: omeMetadata.channels,
@@ -963,6 +999,7 @@ function associatedImageLoader(
       'origin' | 'fetcher' | 'byteRangeCache'
     >
     readonly micrometersPerPixel?: number
+    readonly imageChoices?: ImagePyramidImageChoices
   },
 ): Promise<TiffPyramidLoader> {
   return stripImageLoader(tiff, ifd, {
@@ -994,6 +1031,7 @@ async function stripImageLoader(
     readonly units: UnitsDescriptor
     readonly extent?: { readonly width: ImagePixels; readonly height: ImagePixels }
     readonly channel?: TiffChannelInfo | undefined
+    readonly imageChoices?: ImagePyramidImageChoices
   },
 ): Promise<TiffPyramidLoader> {
   const [shape, decodeMetadata, stripTags] = await Promise.all([
@@ -1052,6 +1090,7 @@ async function stripImageLoader(
     imageWidth,
     imageHeight,
     channels: [channel],
+    ...(options.imageChoices === undefined ? {} : { imageChoices: options.imageChoices }),
   })
 }
 
@@ -1102,14 +1141,32 @@ function sharedPyramidFile<T>(
   return file
 }
 
-// An NDPI's levels (see ndpi.ts) as the loader reads them: levels with
-// restart offsets by block, and small levels without them by strip.
+// An NDPI's focal planes (see ndpi.ts), each with its levels as the loader
+// reads them: levels with restart offsets by block, and small levels without
+// them by strip.
 interface NdpiFile {
   readonly sourceVersion: string
+  // Lowest Z offset first.
+  readonly planes: readonly NdpiFilePlane[]
+  // The plane at the slide's centre, else the first.
+  readonly defaultPlane: number
+  // The macro image's IFD, which the walk stops at.
+  readonly macroIfd?: number
+}
+
+interface NdpiFilePlane {
+  // Nanometres from the slide's centre plane.
+  readonly zOffset: number
+  // Reads the plane's levels once, when they are first wanted: the default
+  // plane's at open, the others' when a loader for them is.
+  readonly levels: () => Promise<NdpiPlaneLevels>
+}
+
+interface NdpiPlaneLevels {
   readonly levelMeta: ReadonlyMap<number, TiffLevelMeta>
   readonly ndpiLevels: ReadonlyMap<number, NdpiLevelRead>
   readonly stripLevels: ReadonlyMap<number, TiffStripLevel>
-  readonly channel: TiffChannelInfo
+  readonly channel: Omit<TiffChannelInfo, 'zPlanes'>
   readonly micrometersPerPixel: number
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
@@ -1151,6 +1208,26 @@ async function openNdpi(
     }),
     signal,
   )
+  // `#z=N` names a focal plane; an address without it opens the default one.
+  const planeIndex = selection.zPlane ?? file.defaultPlane
+  const plane = file.planes[planeIndex]
+
+  if (plane === undefined) {
+    throw new Error(
+      `The NDPI has no focal plane ${(planeIndex + 1).toString()}: it has ${file.planes.length.toString()}.`,
+    )
+  }
+
+  const levels = await abortable(plane.levels(), signal)
+  // Other planes open from their addresses, which a file in memory lacks.
+  const planes = options.bytes === undefined && file.planes.length > 1 ? file.planes : []
+  const channel: NdpiChannelInfo = {
+    ...levels.channel,
+    ...(planes.length === 0
+      ? {}
+      : { zPlanes: planes.map((_plane, focalPlane) => ({ focalPlane })) }),
+    ...(options.channelName === undefined ? {} : { name: options.channelName }),
+  }
 
   return new TiffPyramidLoader({
     url,
@@ -1158,29 +1235,110 @@ async function openNdpi(
     sourceVersion: file.sourceVersion,
     ...loaderSourceOptions(options),
     chunkIndex: new Map(),
-    levelMeta: file.levelMeta,
-    ndpiLevels: file.ndpiLevels,
-    stripLevels: file.stripLevels,
+    levelMeta: levels.levelMeta,
+    ndpiLevels: levels.ndpiLevels,
+    stripLevels: levels.stripLevels,
     units: {
       dataUnit: 'micrometer',
       imageUnit: 'pixel',
       micrometersPerPixel: micrometers(
-        options.micrometersPerPixel ?? file.micrometersPerPixel,
+        options.micrometersPerPixel ?? levels.micrometersPerPixel,
       ),
       origin: 'top-left',
       imageYAxis: 'down',
     },
     tileWidth: imagePixels(NDPI_TILE_SIZE),
     tileHeight: imagePixels(NDPI_TILE_SIZE),
-    numLevels: file.numLevels,
-    imageWidth: file.imageWidth,
-    imageHeight: file.imageHeight,
-    channels: [
-      options.channelName === undefined
-        ? file.channel
-        : { ...file.channel, name: options.channelName },
-    ],
+    numLevels: levels.numLevels,
+    imageWidth: levels.imageWidth,
+    imageHeight: levels.imageHeight,
+    channels: [channel],
+    // The planes lie along the Z offsets the file records, which are not
+    // evenly spaced, so each is labelled with its own.
+    ...(planes.length === 0
+      ? {}
+      : {
+          zStack: {
+            sizeZ: planes.length,
+            // The plane this loader reads: the default one, unless the
+            // address names another.
+            defaultZPlane: planeIndex,
+            planeOffsetsMicrometers: planes.map(({ zOffset }) => zOffset / 1000),
+          },
+        }),
+    // A file in memory has no address to open its macro image from.
+    ...(file.macroIfd === undefined || options.bytes !== undefined
+      ? {}
+      : { imageChoices: ndpiImageChoices(selection.sourceUrl, file.macroIfd, 0) }),
   })
+}
+
+// The slide and its macro image, each opened at its own address: the slide at
+// the file's, the macro with `#ifd=N`.
+function ndpiImageChoices(
+  sourceUrl: string,
+  macroIfd: number,
+  selected: 0 | 1,
+): ImagePyramidImageChoices {
+  return {
+    choices: [
+      {
+        label: 'Slide',
+        url: sourceUrl,
+        title: 'The scanned slide, at the scanner’s resolution',
+      },
+      {
+        label: 'Macro',
+        url: tiffImageSelectionUrl(sourceUrl, macroIfd),
+        title: 'The macro image: a photograph of the whole glass slide',
+      },
+    ],
+    selected,
+  }
+}
+
+// The macro image of an NDPI, by its IFD, on its own in its own pixels. The
+// scanner records its resolution in the TIFF tags, as for the slide; without
+// one it is drawn at 1 µm per pixel, as an SVS macro is, so that its scale is
+// not taken for the slide's. Undefined when the IFD is not the macro image.
+async function openNdpiMacro(
+  url: string,
+  selection: TiffImageSelection,
+  ifdIndex: number,
+  tiff: GeoTIFF,
+  onFallback: FallbackNotifier | undefined,
+  options: OpenImagePyramidOptions,
+): Promise<TiffPyramidLoader | undefined> {
+  const directory = (await tiff.getImage(ifdIndex)).getFileDirectory()
+
+  if (
+    (await readOptionalFloatTag(directory, NDPI_MAGNIFICATION_TAG)) !==
+    NDPI_MACRO_MAGNIFICATION
+  ) {
+    return undefined
+  }
+
+  notifyUnusedZchunkStore(onFallback, options, NDPI_FORMAT)
+
+  const [xResolution, resolutionUnit] = await Promise.all([
+    readOptionalRationalTag(directory, 'XResolution'),
+    readOptionalNumberTag(directory, 'ResolutionUnit'),
+  ])
+  const micrometersPerPixel = resolutionMicrometersPerPixel(xResolution, resolutionUnit)
+
+  return associatedImageLoader(
+    tiff,
+    { name: 'macro', index: ifdIndex, directory },
+    {
+      url,
+      sourceUrl: selection.sourceUrl,
+      sourceOptions: loaderSourceOptions(options),
+      ...(micrometersPerPixel === undefined ? {} : { micrometersPerPixel }),
+      ...(options.bytes === undefined
+        ? { imageChoices: ndpiImageChoices(selection.sourceUrl, ifdIndex, 1) }
+        : {}),
+    },
+  )
 }
 
 async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
@@ -1218,9 +1376,66 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
     throw new Error(NDPI_OVER_4GB_MESSAGE)
   }
 
+  const macroIfd = summaries.find(
+    (summary) => summary.magnification === NDPI_MACRO_MAGNIFICATION,
+  )?.index
+  const planes = ndpiPlanes(summaries)
+
+  if (planes.length === 0) {
+    throw new Error('The NDPI has no pyramid images.')
+  }
+
+  const file: NdpiFile = {
+    sourceVersion: remoteTiffVersion(tiff),
+    defaultPlane: ndpiDefaultPlane(planes),
+    planes: planes.map((plane) => ({
+      zOffset: plane.zOffset,
+      levels: readOnce(() =>
+        readNdpiPlaneLevels(tiff, directories, summaries, plane, planes.length > 1),
+      ),
+    })),
+    ...(macroIfd === undefined ? {} : { macroIfd }),
+  }
+
+  // The default plane is read now, so that a slide whose full-resolution
+  // image cannot be read fails to open.
+  await file.planes[file.defaultPlane]?.levels()
+
+  return file
+}
+
+// Runs `read` on the first call and returns its result to every call, until
+// it fails: the next call then tries again.
+function readOnce<T>(read: () => Promise<T>): () => Promise<T> {
+  let reading: Promise<T> | undefined
+
+  return () => {
+    if (reading === undefined) {
+      const started = read()
+      started.catch(() => {
+        if (reading === started) {
+          reading = undefined
+        }
+      })
+      reading = started
+    }
+
+    return reading
+  }
+}
+
+// The levels of one focal plane, from the IFDs that share its Z offset.
+async function readNdpiPlaneLevels(
+  tiff: GeoTIFF,
+  directories: readonly ImageFileDirectory[],
+  summaries: readonly NdpiIfdSummary[],
+  plane: NdpiPlane,
+  // Whether the slide has other planes, for messages.
+  hasOtherPlanes: boolean,
+): Promise<NdpiPlaneLevels> {
   const levels = (
     await Promise.all(
-      ndpiLayout(summaries).map(async (index) => {
+      plane.levels.map(async (index) => {
         const directory = directories[index]
         const summary = summaries[index]
 
@@ -1234,10 +1449,14 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
 
   // A level that cannot be read is left out, unless it is the first.
   if (first === undefined || 'error' in first) {
+    const subject = hasOtherPlanes
+      ? `The NDPI's full-resolution image at ${(plane.zOffset / 1000).toLocaleString()} µm`
+      : "The NDPI's full-resolution image"
+
     throw new Error(
       first === undefined
         ? 'The NDPI has no pyramid images.'
-        : `The NDPI's full-resolution image cannot be read: ${first.error}`,
+        : `${subject} cannot be read: ${first.error}`,
     )
   }
 
@@ -1297,7 +1516,6 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
   }
 
   return {
-    sourceVersion: remoteTiffVersion(tiff),
     levelMeta,
     ndpiLevels,
     stripLevels,
@@ -2087,29 +2305,47 @@ export function tiffImageSelectionUrl(url: string, ifdIndex: number): string {
   return parsedUrl.toString()
 }
 
+// The address of an NDPI's focal plane: its place among the planes, lowest Z
+// offset first (`#z=N`).
+export function tiffFocalPlaneUrl(url: string, focalPlane: number): string {
+  const parsedUrl = new URL(url)
+  parsedUrl.hash = `z=${focalPlane.toString()}`
+  return parsedUrl.toString()
+}
+
 interface TiffImageSelection {
   readonly sourceUrl: string
   readonly ifdIndex?: number
+  // An NDPI's focal plane.
+  readonly zPlane?: number
 }
 
 function parseTiffImageSelection(url: string): TiffImageSelection {
   const parsedUrl = new URL(url)
   const hash = parsedUrl.hash.startsWith('#') ? parsedUrl.hash.slice(1) : parsedUrl.hash
   const params = new URLSearchParams(hash)
-  const rawIfdIndex = params.get('ifd')
+  const ifdIndex = readHashIndex(params, 'ifd')
+  const zPlane = readHashIndex(params, 'z')
   parsedUrl.hash = ''
 
-  if (rawIfdIndex === null) {
-    return { sourceUrl: parsedUrl.toString() }
+  return {
+    sourceUrl: parsedUrl.toString(),
+    ...(ifdIndex === undefined ? {} : { ifdIndex }),
+    ...(zPlane === undefined ? {} : { zPlane }),
+  }
+}
+
+// A whole number of zero or more, undefined for anything else.
+function readHashIndex(params: URLSearchParams, name: string): number | undefined {
+  const raw = params.get(name)
+
+  if (raw === null) {
+    return undefined
   }
 
-  const ifdIndex = Number(rawIfdIndex)
+  const index = Number(raw)
 
-  if (!Number.isInteger(ifdIndex) || ifdIndex < 0) {
-    return { sourceUrl: parsedUrl.toString() }
-  }
-
-  return { sourceUrl: parsedUrl.toString(), ifdIndex }
+  return Number.isInteger(index) && index >= 0 ? index : undefined
 }
 
 // Signed samples would be read as unsigned (-500 as 65036), so an image
@@ -2206,18 +2442,21 @@ async function readTileDecodeMetadata(
 export class TiffPyramidLoader {
   readonly url: string
   readonly units: UnitsDescriptor
+  // See TiffPyramidLoaderOptions.
+  readonly pixelSizeRecorded: boolean
   readonly tileWidth: ImagePixels
   readonly tileHeight: ImagePixels
   readonly numLevels: number
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
-  readonly channels: readonly TiffChannelInfo[]
-  readonly zStack?: OmeTiffZStack
+  readonly channels: readonly (TiffChannelInfo | NdpiChannelInfo)[]
+  readonly zStack?: ImagePyramidZStack
   readonly tilesFromSharedReads: boolean
   readonly overview?: ImagePyramidLoader
   readonly associatedImages?: (
     signal?: AbortSignal,
   ) => Promise<readonly ImagePyramidAssociatedImage[]>
+  readonly imageChoices?: ImagePyramidImageChoices
   private readonly decodeMetadata: TiffTileDecodeMetadata
   private readonly levelDecodeMetadata: readonly TiffTileDecodeMetadata[]
   // The whole tile index, or each level's index once read.
@@ -2257,6 +2496,7 @@ export class TiffPyramidLoader {
     }
     this.levels = options.levelMeta
     this.units = options.units
+    this.pixelSizeRecorded = options.pixelSizeRecorded === true
     this.tileWidth = options.tileWidth
     this.tileHeight = options.tileHeight
     this.numLevels = options.numLevels
@@ -2274,6 +2514,10 @@ export class TiffPyramidLoader {
 
     if (options.associatedImages !== undefined) {
       this.associatedImages = options.associatedImages
+    }
+
+    if (options.imageChoices !== undefined) {
+      this.imageChoices = options.imageChoices
     }
 
     this.decodeMetadata = {
@@ -2360,6 +2604,42 @@ export class TiffPyramidLoader {
   levelSize(level: number): { readonly width: number; readonly height: number } {
     const meta = this.levelMetaFor(level)
     return { width: meta.width, height: meta.height }
+  }
+
+  // The levels of an OME-TIFF z-stack as a volume, finest first: each level's
+  // size at every plane. Empty for anything else, and for a stack of RGB
+  // samples, which the 3D view does not draw. The z spacing is PhysicalSizeZ;
+  // without it `voxelSize.z` is left out, not guessed. The planes are other
+  // loaders (one IFD each), which `MorphologyImage.volume` opens and reads.
+  volumeLevels(): readonly ImagePyramidVolumeLevel[] {
+    const sizeZ = this.zStack?.sizeZ ?? 0
+    const samplesPerPixel =
+      this.decodeMetadata.samplesPerPixel ??
+      this.decodeMetadata.bitsPerSample?.length ??
+      1
+
+    if (sizeZ < 2 || samplesPerPixel !== 1) {
+      return []
+    }
+
+    const micrometersPerPlane = this.zStack?.micrometersPerPlane
+
+    return Array.from({ length: this.numLevels }, (_unused, level) => {
+      const meta = this.levelMetaFor(level)
+      const scale = this.levelScaleFor(meta)
+
+      return {
+        level,
+        width: meta.width,
+        height: meta.height,
+        depth: sizeZ,
+        voxelSize: {
+          x: this.units.micrometersPerPixel * scale.x,
+          y: this.units.micrometersPerPixel * scale.y,
+          ...(micrometersPerPlane === undefined ? {} : { z: micrometersPerPlane }),
+        },
+      }
+    })
   }
 
   tilesForLevel(level: number): readonly TileIndex[] {
@@ -2772,8 +3052,10 @@ export class TiffPyramidLoader {
   ): Promise<Uint8Array> {
     const { source } = read
     const range = ndpiBandByteRange(geometry, block.band)
+    // Keyed by where the level's stream starts, which no other level of any
+    // focal plane shares, rather than by its place in its plane's pyramid.
     const band = await ndpiBands.get(
-      `${this.sourceUrl}|${read.sourceLevel}:${block.band}`,
+      `${this.sourceUrl}|${source.streamOffset}:${block.band}`,
       (bandSignal) =>
         this.readFileRange(
           source.streamOffset + range.start,

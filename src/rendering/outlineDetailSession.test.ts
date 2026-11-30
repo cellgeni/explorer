@@ -63,6 +63,22 @@ function rings(): OutlineRings {
   }
 }
 
+// One outline of a 12-corner circle with a smaller one cut out of it.
+function ringsWithHole(): OutlineRings {
+  const circle = (radius: number) =>
+    Array.from({ length: 13 }, (_, corner) => {
+      const angle = ((corner % 12) / 12) * Math.PI * 2
+      return [radius * Math.cos(angle), radius * Math.sin(angle), 0]
+    })
+  const positions = [...circle(10), ...circle(4)].flat()
+
+  return {
+    positions: Float32Array.from(positions),
+    startIndices: Uint32Array.of(0, 13, 26),
+    groups: { ringStarts: Uint32Array.of(0, 2), holes: Uint8Array.of(0, 1) },
+  }
+}
+
 // jsdom's structuredClone makes typed arrays of another realm, so answers
 // are compared by value.
 function plain(rings: OutlineRingsWithTriangles) {
@@ -89,6 +105,24 @@ describe('outline detail session', () => {
     expect(worker.answerTransfers).toEqual([3, 3])
     // The set itself is copied, so it is still drawn here.
     expect(set.positions.length).toBe(78)
+  })
+
+  it('sends the groups of a set with holes, so the worker cuts them clear', async () => {
+    const worker = new FakeOutlineDetailWorker()
+    const session = createOutlineDetailSession(() => worker)
+    const set = ringsWithHole()
+    const answer = await session.simplify(set, 0.1)
+    const cutAsOneRing = simplifiedOutlineRings(
+      { positions: set.positions, startIndices: set.startIndices },
+      0.1,
+    )
+
+    expect(plain(answer)).toEqual(plain(simplifiedOutlineRings(set, 0.1)))
+    // Cut as two rings alone, the hole would be filled, with other triangles.
+    expect(answer.indices.length).not.toBe(cutAsOneRing.indices.length)
+    // The set's own buffers are copied, not taken.
+    expect(set.groups?.holes).toEqual(Uint8Array.of(0, 1))
+    expect(set.groups?.ringStarts).toEqual(Uint32Array.of(0, 2))
   })
 
   it('sends a released set again', async () => {

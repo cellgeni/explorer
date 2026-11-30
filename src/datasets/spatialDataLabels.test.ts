@@ -3,11 +3,16 @@ import * as zarr from 'zarrita'
 import type { ZarrDecodePool } from '../workers/zarrDecodePool'
 import { localFolderFromFiles, localFolderStore } from '../zarr/localFolderStore'
 import { traceLabelEdges } from './spatialDataLabelTrace'
+import { labelIdAt, packLabelIds } from './spatialDataLabelIds'
 import {
+  createWorkerLabelIdReader,
   createWorkerLabelTracer,
+  omeZarrLabelPixelSize,
   openOmeZarrLabels,
+  readLabelIdsOnMainThread,
   SpatialDataLabelsReader,
   traceLabelChunkOnMainThread,
+  type SpatialDataLabelIdReader,
   type SpatialDataLabelLevel,
   type SpatialDataLabelTracer,
 } from './spatialDataLabels'
@@ -192,6 +197,12 @@ describe('SpatialDataLabelsReader', () => {
       })
 
       expect(reader.levels.map(({ width, height }) => [width, height])).toEqual([[4, 2]])
+      // The scale of 1 bioformats2raw writes is not a pixel size: the axes
+      // have no unit.
+      expect(reader.pixelSize).toEqual({
+        recorded: false,
+        reason: 'its x axis declares no unit',
+      })
       const outlines = await reader.outlines(
         { minX: 0, minY: 0, maxX: 4, maxY: 2 },
         { maxPixels: 100 },
@@ -237,6 +248,144 @@ describe('SpatialDataLabelsReader', () => {
       )
       expect(pickedOutlines.map(({ label }) => label).sort()).toEqual([1, 2])
       expect(vi.mocked(fetch).mock.calls.length).toBe(fetched)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('the pixel size an OME-Zarr label image records', () => {
+  const axes = (unit?: string) =>
+    ['y', 'x'].map((name) => ({ name, type: 'space', ...(unit ? { unit } : {}) }))
+  const scale = (...factors: number[]) => ({ type: 'scale', scale: factors })
+  const attrs = (
+    options: {
+      readonly axes?: readonly unknown[]
+      readonly level?: readonly unknown[]
+      readonly image?: readonly unknown[]
+    } = {},
+  ) => ({
+    multiscales: [
+      {
+        axes: options.axes ?? axes('micrometer'),
+        ...(options.image === undefined
+          ? {}
+          : { coordinateTransformations: options.image }),
+        datasets: [
+          { path: '0', coordinateTransformations: options.level ?? [scale(0.25, 0.5)] },
+          { path: '1', coordinateTransformations: [scale(0.5, 1)] },
+        ],
+      },
+    ],
+  })
+
+  it('is the length unit times the first level scale, on x and y', () => {
+    expect(omeZarrLabelPixelSize(attrs())).toEqual({ recorded: true, x: 0.5, y: 0.25 })
+    // Units convert, and scales of the image and of the level multiply.
+    expect(
+      omeZarrLabelPixelSize(
+        attrs({
+          axes: axes('nanometer'),
+          image: [scale(2, 2)],
+          level: [scale(125, 250), { type: 'identity' }],
+        }),
+      ),
+    ).toEqual({ recorded: true, x: 0.5, y: 0.25 })
+    // OME-Zarr 0.5 keeps its metadata under `ome`.
+    expect(omeZarrLabelPixelSize({ ome: attrs() })).toEqual({
+      recorded: true,
+      x: 0.5,
+      y: 0.25,
+    })
+    // A translation of zero moves nothing.
+    expect(
+      omeZarrLabelPixelSize(
+        attrs({
+          level: [scale(0.25, 0.5), { type: 'translation', translation: [0, 0] }],
+        }),
+      ),
+    ).toMatchObject({ recorded: true })
+  })
+
+  it.each([
+    ['an axis without a unit', attrs({ axes: axes() }), 'its x axis declares no unit'],
+    [
+      'axes that are only names',
+      attrs({ axes: ['y', 'x'] }),
+      'its x axis declares no unit',
+    ],
+    [
+      'a unit that is not a length',
+      attrs({ axes: axes('pixel') }),
+      'its x axis has the unit "pixel", which is not a known length',
+    ],
+    ['no scale', attrs({ level: [] }), 'it lists no scale for its pixels'],
+    [
+      'a scale that is not positive',
+      attrs({ level: [scale(0, 0.5)] }),
+      'its scale is not a positive number for x and y',
+    ],
+    [
+      'a translation',
+      attrs({ level: [scale(0.25, 0.5), { type: 'translation', translation: [10, 0] }] }),
+      'it has a coordinate transformation of type "translation", which is not applied',
+    ],
+    [
+      'an affine',
+      attrs({ level: [{ type: 'affine', affine: [[1, 0, 0]] }] }),
+      'it has a coordinate transformation of type "affine", which is not applied',
+    ],
+    ['no multiscales', {}, 'its x axis declares no unit'],
+  ])('is not recorded with %s', (_name, input, reason) => {
+    expect(omeZarrLabelPixelSize(input)).toEqual({ recorded: false, reason })
+  })
+
+  it('comes with a label image opened from its store', async () => {
+    const root = '/sized-label.zarr'
+    const files = new Map<string, Uint8Array>([
+      [`${root}/.zgroup`, json({ zarr_format: 2 })],
+      [
+        `${root}/.zattrs`,
+        json({
+          multiscales: attrs().multiscales.map((multiscale) => ({
+            ...multiscale,
+            datasets: multiscale.datasets.slice(0, 1),
+          })),
+        }),
+      ],
+      [
+        `${root}/0/.zarray`,
+        json({
+          zarr_format: 2,
+          shape: [2, 4],
+          chunks: [2, 4],
+          dtype: '<u2',
+          compressor: null,
+          fill_value: 0,
+          order: 'C',
+          filters: null,
+          dimension_separator: '/',
+        }),
+      ],
+      [`${root}/0/0.0`, new Uint8Array(16)],
+    ])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input)
+        const bytes = files.get(new URL(url).pathname)
+        return new Response(bytes === undefined ? null : bytes.slice().buffer, {
+          status: bytes === undefined ? 404 : 200,
+        })
+      }),
+    )
+
+    try {
+      const reader = await openOmeZarrLabels(`https://example.test${root}`, {
+        tracer: traceLabelChunkOnMainThread,
+      })
+
+      expect(reader.pixelSize).toEqual({ recorded: true, x: 0.5, y: 0.25 })
     } finally {
       vi.unstubAllGlobals()
     }
@@ -509,6 +658,223 @@ describe('labels at a plane (plan 28-D9)', () => {
     await reader.outlines(view, { maxPixels: 100, plane: { t: 0 } })
     await reader.outlines(view, { maxPixels: 100, plane: { t: 3, z: 2 } })
     expect(tracer).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('label ids for a raster', () => {
+  const twoChunkLevel = (): SpatialDataLabelLevel => ({
+    array: { shape: [2, 12], chunks: [2, 6] } as unknown as zarr.Array<
+      zarr.DataType,
+      zarr.Readable
+    >,
+    width: 12,
+    height: 2,
+    chunkWidth: 6,
+    chunkHeight: 2,
+    xAxis: 1,
+    yAxis: 0,
+    scaleX: 1,
+    scaleY: 1,
+  })
+  const readChunk = (request: { readonly coords: readonly number[] }) =>
+    packLabelIds(CHUNKS[request.coords[1] ?? 0] ?? new Int32Array(0), 6, 2)
+
+  it('reads a chunk once and keeps it for every later colouring', async () => {
+    const idReader = vi.fn<SpatialDataLabelIdReader>(async (request) =>
+      readChunk(request),
+    )
+    const reader = new SpatialDataLabelsReader(
+      [twoChunkLevel()],
+      { a: 2, b: 0, c: 0, d: 0, e: 2, f: 0 },
+      { tracer: vi.fn(), idReader },
+    )
+
+    const second = await reader.ids(0, 1, 0)
+    const again = await reader.ids(0, 1, 0)
+
+    expect(again).toBe(second)
+    expect(idReader).toHaveBeenCalledTimes(1)
+    expect(second).toMatchObject({ level: 0, col: 1, row: 0, x0: 6, y0: 0 })
+    expect(Array.from(second.labels)).toEqual([3, 4])
+    expect(labelIdAt(second, 0, 1)).toBe(3)
+    expect(labelIdAt(second, 4, 0)).toBe(4)
+    expect(labelIdAt(second, 2, 0)).toBe(0)
+  })
+
+  it('cuts edge chunks to the level and finds the chunks over a view', async () => {
+    const reader = new SpatialDataLabelsReader(
+      [{ ...twoChunkLevel(), width: 10 }],
+      { a: 2, b: 0, c: 0, d: 0, e: 2, f: 0 },
+      { tracer: vi.fn(), idReader: vi.fn() },
+    )
+
+    expect(reader.chunkWindow(0, 1, 0)).toEqual({ x0: 6, y0: 0, width: 4, height: 2 })
+    // Target x 13-17 covers level pixels 6.5-8.5, the second chunk only.
+    expect(reader.chunksForBounds(0, { minX: 13, maxX: 17, minY: 0, maxY: 4 })).toEqual([
+      { col: 1, row: 0 },
+    ])
+  })
+
+  it('evicts the chunks used least once past its byte limit', async () => {
+    const idReader = vi.fn<SpatialDataLabelIdReader>(async (request) =>
+      readChunk(request),
+    )
+    const reader = new SpatialDataLabelsReader(
+      [twoChunkLevel()],
+      { a: 1, b: 0, c: 0, d: 0, e: 1, f: 0 },
+      // One chunk is 12 pixels of two bytes, and its labels.
+      { tracer: vi.fn(), idReader, maxIdCacheBytes: 40 },
+    )
+
+    await reader.ids(0, 0, 0)
+    await reader.ids(0, 1, 0)
+    await reader.ids(0, 0, 0)
+
+    expect(idReader).toHaveBeenCalledTimes(3)
+  })
+
+  it('reads a read again when the caller whose signal it ran under cancelled it', async () => {
+    const pending: (() => void)[] = []
+    const idReader = vi.fn<SpatialDataLabelIdReader>(
+      (request) =>
+        new Promise((resolve, reject) => {
+          request.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError')),
+          )
+          pending.push(() => {
+            resolve(readChunk(request))
+          })
+        }),
+    )
+    const reader = new SpatialDataLabelsReader(
+      [twoChunkLevel()],
+      { a: 1, b: 0, c: 0, d: 0, e: 1, f: 0 },
+      { tracer: vi.fn(), idReader },
+    )
+    const earlier = new AbortController()
+    const first = reader.ids(0, 0, 0, { signal: earlier.signal })
+    const second = reader.ids(0, 0, 0, { signal: new AbortController().signal })
+
+    earlier.abort()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(idReader).toHaveBeenCalledTimes(2))
+    pending.at(-1)?.()
+
+    expect(Array.from((await second).labels)).toEqual([1, 2])
+  })
+
+  it("reads the image's plane, and keeps each plane's chunk", async () => {
+    const zarray = {
+      zarr_format: 2,
+      shape: [3, 2, 4],
+      chunks: [2, 2, 4],
+      dtype: '<i4',
+      compressor: null,
+      fill_value: 0,
+      order: 'C',
+      filters: null,
+      dimension_separator: '/',
+    }
+    // Time points 0 to 2 hold label 5, 6 and 7 on their left 2 x 2 pixels.
+    const plane = (label: number) => [label, label, 0, 0, label, label, 0, 0]
+    const files = new Map<string, Uint8Array>([
+      ['/mask/.zarray', json(zarray)],
+      ['/mask/.zattrs', json({})],
+      ['/mask/0/0/0', new Uint8Array(Int32Array.from([...plane(5), ...plane(6)]).buffer)],
+      ['/mask/1/0/0', new Uint8Array(Int32Array.from([...plane(7), ...plane(0)]).buffer)],
+    ])
+    const get = vi.fn((key: string) => Promise.resolve(files.get(key)))
+    const array = await zarr.open.v2(zarr.root({ get }).resolve('/mask'), {
+      kind: 'array',
+    })
+    const reader = new SpatialDataLabelsReader(
+      [
+        {
+          array,
+          width: 4,
+          height: 2,
+          chunkWidth: 4,
+          chunkHeight: 2,
+          xAxis: 2,
+          yAxis: 1,
+          tAxis: 0,
+          scaleX: 1,
+          scaleY: 1,
+        },
+      ],
+      { a: 1, b: 0, c: 0, d: 0, e: 1, f: 0 },
+      { tracer: vi.fn(), idReader: readLabelIdsOnMainThread },
+    )
+
+    const at = async (t: number) =>
+      Array.from((await reader.ids(0, 0, 0, { plane: { t } })).labels)
+
+    expect(await at(0)).toEqual([5])
+    expect(await at(1)).toEqual([6])
+    // The second chunk along t, and a time point past the labels' own.
+    expect(await at(2)).toEqual([7])
+    expect(await at(9)).toEqual([7])
+    expect(await at(1)).toEqual([6])
+    expect(get.mock.calls.filter(([key]) => key === '/mask/0/0/0')).toHaveLength(2)
+  })
+
+  it('has a worker decode the chunk, falling back to the main thread when its pool failed', async () => {
+    const zarray = {
+      zarr_format: 2,
+      shape: [2, 4],
+      chunks: [2, 4],
+      dtype: '<i4',
+      compressor: null,
+      fill_value: 0,
+      order: 'C',
+      filters: null,
+      dimension_separator: '/',
+    }
+    const files = new Map<string, Uint8Array>([
+      ['/mask/.zarray', json(zarray)],
+      ['/mask/0/0', new Uint8Array(Int32Array.from([1, 1, 0, 0, 1, 1, 0, 2]).buffer)],
+    ])
+    const get = vi.fn((key: string) => Promise.resolve(files.get(key)))
+    const array = await zarr.open.v2(zarr.root({ get }).resolve('/mask'), {
+      kind: 'array',
+    })
+    const request = {
+      level: {
+        array,
+        width: 4,
+        height: 2,
+        chunkWidth: 4,
+        chunkHeight: 2,
+        xAxis: 1,
+        yAxis: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+      col: 0,
+      row: 0,
+      x0: 0,
+      y0: 0,
+      width: 4,
+      height: 2,
+      coords: [0, 0],
+      fixedAxes: [],
+    }
+    const packed = packLabelIds([1, 1, 0, 0, 1, 1, 0, 2], 4, 2)
+    const labelIds = vi.fn(async () => packed)
+
+    await expect(
+      createWorkerLabelIdReader({ labelIds } as unknown as ZarrDecodePool)(request),
+    ).resolves.toBe(packed)
+    expect(labelIds).toHaveBeenCalledTimes(1)
+
+    const failed = vi.fn()
+    const onMainThread = await createWorkerLabelIdReader({
+      failed: true,
+      labelIds: failed,
+    } as unknown as ZarrDecodePool)(request)
+
+    expect(failed).not.toHaveBeenCalled()
+    expect(onMainThread).toEqual(packed)
   })
 })
 

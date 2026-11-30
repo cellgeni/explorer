@@ -93,4 +93,47 @@ describe('usePlotsModel', () => {
       })),
     )
   })
+
+  it('reads the chosen matrix and names its values by its path', async () => {
+    const geneValues = vi.fn(source.geneValues)
+    const raw = {
+      ...source,
+      geneValues,
+    } satisfies GeneValuesSource
+    const { result } = renderHook((props: PlotsModelInput) => usePlotsModel(props), {
+      initialProps: {
+        ...input(allClasses),
+        getSpatialDataset: (async () =>
+          raw) as unknown as PlotsModelInput['getSpatialDataset'],
+        expressionMatrix: '/raw/X',
+        matrixLabel: '/raw/X',
+      },
+    })
+
+    await waitFor(() => {
+      expect(result.current.plot).not.toBeNull()
+    })
+
+    expect(geneValues).toHaveBeenCalledWith(['Actb'], {
+      signal: expect.anything(),
+      matrix: '/raw/X',
+    })
+    // Whole numbers would be called counts without a matrix to name.
+    expect(result.current.plot).toMatchObject({
+      kind: 'dot',
+      model: { valueLabel: '/raw/X' },
+    })
+  })
+
+  it('keeps calling the values counts or X where the table has one matrix', async () => {
+    const { result } = renderHook((props: PlotsModelInput) => usePlotsModel(props), {
+      initialProps: input(allClasses),
+    })
+
+    await waitFor(() => {
+      expect(result.current.plot).not.toBeNull()
+    })
+
+    expect(result.current.plot).toMatchObject({ kind: 'dot', model: { valueLabel: 'X' } })
+  })
 })

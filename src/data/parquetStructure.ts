@@ -9,6 +9,7 @@ import {
   type Statistics,
 } from 'hyparquet'
 import { abortable } from '../utils/abortable'
+import { mapWithConcurrency } from '../utils/mapWithConcurrency'
 import { retryingFetch } from './fetchRetry'
 
 // The structure of one Parquet file, for browsing it: the schema as a tree,
@@ -21,6 +22,13 @@ export interface ParquetFileRef {
   readonly url: string
   // The file's path inside the zipped store, from the store's root.
   readonly zipPath?: string
+  // The file's size when a listing gave it, so reading the footer needs no
+  // request for it.
+  readonly byteLength?: number
+  // A table written as a folder of parts, as Dask writes SpatialData points
+  // (`points.parquet/part.0.parquet`, …): the parts, in the order their rows
+  // follow one another. `url`, and `zipPath` in a zip, then name the folder.
+  readonly parts?: readonly ParquetFileRef[]
 }
 
 // Statistics shown as they are; binary values as their bytes.
@@ -59,6 +67,8 @@ export interface ParquetSchemaNode {
 }
 
 export interface ParquetRowGroupSummary {
+  // The part of a table of parts that holds it, by file name.
+  readonly part?: string
   readonly rowCount: number
   readonly compressedBytes: number
   readonly uncompressedBytes: number
@@ -93,11 +103,44 @@ export interface ParquetStructure {
   // whole on its first read, so the rows read uses this one rather than
   // opening, downloading and inflating the entry again.
   readonly zipFile?: AsyncBuffer
+  // For a table of parts: the parts read, from which the schema (the first
+  // part's), the row groups, sizes and statistics above are made. Then
+  // `metadata` is the first part's footer.
+  readonly parts?: ParquetPartsSummary
+}
+
+// One file of a table written as a folder of parts.
+export interface ParquetPart {
+  readonly ref: ParquetFileRef
+  // The file's name, which the row groups name it by.
+  readonly name: string
+  readonly byteLength: number
+  readonly footerBytes: number
+  readonly rowCount: number
+  // Its footer, to read its rows without reading it again.
+  readonly metadata: FileMetaData
+  // In a zip, as opened for the footer (see `ParquetStructure.zipFile`).
+  readonly zipFile?: AsyncBuffer
+}
+
+export interface ParquetPartsSummary {
+  // The parts the folder holds; those read are the first PARQUET_PART_LIMIT.
+  readonly count: number
+  readonly parts: readonly ParquetPart[]
+  // Parts whose schema is not the first part's, and how it differs.
+  readonly differing: readonly {
+    readonly name: string
+    readonly detail: string
+  }[]
 }
 
 export interface ReadParquetStructureOptions {
   readonly fetcher?: typeof fetch
   readonly signal?: AbortSignal
+  // Footers read so far, for a table of parts.
+  readonly onProgress?: (footersRead: number) => void
+  // Parts whose footers are read; PARQUET_PART_LIMIT when left out.
+  readonly maxParts?: number
 }
 
 export class ParquetFileNotFoundError extends Error {
@@ -130,11 +173,37 @@ export function isParquetFileName(name: string): boolean {
   return /\.(?:parquet|parq|pq)$/i.test(name)
 }
 
+// Parts whose footers a table of parts reads: a points folder of the 460-plex
+// has 190, and past this the rest are left unread, and the structure says so.
+export const PARQUET_PART_LIMIT = 256
+// Footers in flight at once. Chromium sends six requests at a time to a host.
+const PARQUET_PART_CONCURRENCY = 6
+
 export async function readParquetStructure(
   ref: ParquetFileRef,
   options: ReadParquetStructureOptions = {},
 ): Promise<ParquetStructure> {
-  const file = await openParquetFile(ref, options)
+  if (ref.parts !== undefined) {
+    return readPartedStructure(ref, ref.parts, options)
+  }
+
+  const { file, metadata } = await readFooter(ref, options)
+  const structure = parquetStructureFromMetadata(metadata, {
+    ref,
+    byteLength: file.byteLength,
+  })
+  return ref.zipPath === undefined ? structure : { ...structure, zipFile: file }
+}
+
+// A file's footer, with the file it was read from.
+async function readFooter(
+  ref: ParquetFileRef,
+  options: ReadParquetStructureOptions & { readonly initialFetchSize?: number },
+): Promise<{ readonly file: AsyncBuffer; readonly metadata: FileMetaData }> {
+  const file = await openParquetFile(ref, {
+    ...options,
+    ...(ref.byteLength === undefined ? {} : { byteLength: ref.byteLength }),
+  })
   let metadata: FileMetaData
 
   // hyparquet reads the footer's last 8 bytes before checking the size.
@@ -152,6 +221,9 @@ export async function readParquetStructure(
       parquetMetadataAsync(file, {
         geoparquet: false,
         parsers: { stringFromBytes: keepStatisticBytes },
+        ...(options.initialFetchSize === undefined
+          ? {}
+          : { initialFetchSize: options.initialFetchSize }),
       }),
       options.signal,
     )
@@ -165,11 +237,147 @@ export async function readParquetStructure(
     throw httpReadError(parquetFileAddress(ref), error) ?? error
   }
 
-  const structure = parquetStructureFromMetadata(metadata, {
-    ref,
+  return { file, metadata }
+}
+
+// A table written as a folder of parts: the footers of its parts, read here
+// at once (a bounded number at a time), since the rows, sizes and statistics
+// summed over them, a page's place in the table and whether the schemas agree
+// all need every one. The first is read alone, which settles the schema and
+// how large a footer is; the others are asked for about that much, so a part
+// costs one request, and none for its size when the listing gave it.
+async function readPartedStructure(
+  ref: ParquetFileRef,
+  all: readonly ParquetFileRef[],
+  options: ReadParquetStructureOptions,
+): Promise<ParquetStructure> {
+  const refs = all.slice(0, options.maxParts ?? PARQUET_PART_LIMIT)
+  const [firstRef, ...otherRefs] = refs
+
+  if (firstRef === undefined) {
+    throw new NotParquetFileError(
+      parquetFileAddress(ref),
+      'the folder holds no Parquet files',
+    )
+  }
+
+  let read = 0
+  const done = () => {
+    read += 1
+    options.onProgress?.(read)
+  }
+  const first = await readFooter(firstRef, options)
+  done()
+  const initialFetchSize = Math.min(
+    HYPARQUET_FOOTER_READ_BYTES,
+    Math.max(MIN_FOOTER_READ_BYTES, 2 * (first.metadata.metadata_length + 8)),
+  )
+  const others = await mapWithConcurrency(
+    otherRefs,
+    PARQUET_PART_CONCURRENCY,
+    async (partRef) => {
+      const footer = await readFooter(partRef, { ...options, initialFetchSize })
+      done()
+      return footer
+    },
+  )
+  const parts: ParquetPart[] = [
+    { ref: firstRef, ...first },
+    ...others.map((footer, index) => ({ ref: otherRefs[index] ?? firstRef, ...footer })),
+  ].map(({ ref: partRef, file, metadata }) => ({
+    ref: partRef,
+    name: fileName(partRef),
     byteLength: file.byteLength,
-  })
-  return ref.zipPath === undefined ? structure : { ...structure, zipFile: file }
+    footerBytes: metadata.metadata_length,
+    rowCount: Number(metadata.num_rows),
+    metadata,
+    ...(partRef.zipPath === undefined ? {} : { zipFile: file }),
+  }))
+  const byteLength = parts.reduce((total, part) => total + part.byteLength, 0)
+  // The row groups of every part, in order, for the sums over the table.
+  const combined: FileMetaData = {
+    ...first.metadata,
+    num_rows: BigInt(parts.reduce((total, part) => total + part.rowCount, 0)),
+    row_groups: parts.flatMap((part) => part.metadata.row_groups),
+  }
+  const structure = parquetStructureFromMetadata(combined, { ref, byteLength })
+  const partOfGroup = parts.flatMap((part) =>
+    part.metadata.row_groups.map(() => part.name),
+  )
+
+  return {
+    ...structure,
+    footerBytes: parts.reduce((total, part) => total + part.footerBytes, 0),
+    rowGroups: structure.rowGroups.map((group, index) => ({
+      ...group,
+      ...(partOfGroup[index] === undefined ? {} : { part: partOfGroup[index] }),
+    })),
+    metadata: first.metadata,
+    parts: {
+      count: all.length,
+      parts,
+      differing: parts.slice(1).flatMap((part) => {
+        const detail = parquetSchemaDifference(first.metadata, part.metadata)
+        return detail === null ? [] : [{ name: part.name, detail }]
+      }),
+    },
+  }
+}
+
+// hyparquet reads this much from the end of a file for its footer, unless
+// told another size, and a footer longer than it takes a second read.
+const HYPARQUET_FOOTER_READ_BYTES = 512 * 1024
+// The least a part's footer is asked for, so a part whose footer is a little
+// longer than the first's is still read in one request.
+const MIN_FOOTER_READ_BYTES = 16 * 1024
+
+// How a part's schema differs from the first part's, as its first difference,
+// or null when they are the same.
+export function parquetSchemaDifference(
+  first: FileMetaData,
+  other: FileMetaData,
+): string | null {
+  const columns = (metadata: FileMetaData) =>
+    metadata.schema.filter((element) => element.type !== undefined).length
+
+  if (first.schema.length !== other.schema.length) {
+    return `${columns(other).toLocaleString()} columns where the first part has ${columns(first).toLocaleString()}`
+  }
+
+  for (const [index, element] of other.schema.entries()) {
+    const expected = first.schema[index]
+
+    if (expected !== undefined && schemaKey(element) !== schemaKey(expected)) {
+      return element.name === expected.name
+        ? `${element.name} is ${elementLabel(element)} where the first part has ${elementLabel(expected)}`
+        : `field ${index.toLocaleString()} is ${element.name} where the first part has ${expected.name}`
+    }
+  }
+
+  return null
+}
+
+function schemaKey(element: SchemaElement): string {
+  return JSON.stringify([
+    element.name,
+    element.type,
+    element.type_length,
+    element.repetition_type,
+    element.converted_type,
+    element.num_children ?? 0,
+    element.logical_type,
+  ])
+}
+
+// A field's type as the file writes it, with its repetition.
+function elementLabel(element: SchemaElement): string {
+  return [
+    element.type ?? 'group',
+    element.logical_type?.type ?? element.converted_type,
+    `(${(element.repetition_type ?? 'REQUIRED').toLowerCase()})`,
+  ]
+    .filter((part) => part !== undefined)
+    .join(' ')
 }
 
 // The leading magic, the footer's length and the trailing magic.

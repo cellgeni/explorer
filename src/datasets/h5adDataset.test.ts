@@ -2,6 +2,7 @@ import type { Group as H5wasmGroup } from 'h5wasm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../data/coords'
 import type { GeneValuesRead } from '../data/geneValues'
+import type { GeneExpressionBatch } from './spatialDataset'
 import { GeneRowReader } from '../data/geneValuesByRow'
 import {
   ICECHUNK_FIXTURE_ORIGIN,
@@ -18,6 +19,11 @@ import {
   uniqueSlugIds,
 } from './h5adDataset'
 import { SpatialDataShapesBuilder } from './spatialDataShapes'
+import {
+  SPATIALDATA_IMAGE,
+  SPATIALDATA_IMAGE_STORE,
+  spatialDataImageStoreFiles,
+} from '../test/spatialDataImageFixtures'
 import {
   readVectorSegmentation,
   type ReadVectorSegmentationOptions,
@@ -1145,6 +1151,278 @@ describe('AnnDataH5adDataset', () => {
     ])
   })
 
+  it('draws attached polygons in micrometres without opening an image', async () => {
+    const readLabelPolygons = vi.fn(async (options: ReadVectorSegmentationOptions) => {
+      const builder = new SpatialDataShapesBuilder()
+      const scale = options.micrometersPerUnit
+      const affine = { a: scale, b: 0, c: 0, d: 0, e: scale, f: 0 }
+      builder.addPolygon('bbbb-1', [0, 0, 4, 0, 4, 4, 0, 4], affine)
+      builder.addPolygon('dddd-1', [20, 0, 24, 0, 24, 4, 20, 4], affine)
+      return builder.build()
+    })
+    const openImage = vi.fn()
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/tiny.h5ad',
+      fetcher: h5adFetcher(
+        await createTinyH5ad('dense', {
+          obsNames: ['1', '2', '3', '4'],
+          extraObs: { barcode: ['aaaa-1', 'bbbb-1', 'cccc-1', 'dddd-1'] },
+        }),
+      ),
+      // Labels alone: no image to open, and the cells are in micrometres.
+      image: {
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/outs/cell_boundaries.parquet',
+      },
+      openImage,
+      readLabelPolygons,
+    })
+    const bbox = {
+      minX: micrometers(0),
+      minY: micrometers(0),
+      maxX: micrometers(50),
+      maxY: micrometers(50),
+    }
+
+    expect((await dataset.meta()).capabilities.cellBoundaries).toBe(true)
+    await expect(dataset.image()).resolves.toBeNull()
+
+    const { elements } = await dataset.elements(bbox)
+
+    expect(elements.map((element) => element.id)).toEqual(['2', '4'])
+    expect(readLabelPolygons).toHaveBeenCalledWith(
+      expect.objectContaining({ micrometersPerUnit: 1 }),
+    )
+    expect(openImage).not.toHaveBeenCalled()
+  })
+
+  it('does not hold micrometre polygons up for an image that is slow or fails', async () => {
+    const readLabelPolygons = async (options: ReadVectorSegmentationOptions) => {
+      const builder = new SpatialDataShapesBuilder()
+      const scale = options.micrometersPerUnit
+      builder.addPolygon('bbbb-1', [0, 0, 4, 0, 4, 4, 0, 4], {
+        a: scale,
+        b: 0,
+        c: 0,
+        d: 0,
+        e: scale,
+        f: 0,
+      })
+      return builder.build()
+    }
+    const bytes = await createTinyH5ad('dense', {
+      obsNames: ['1', '2', '3', '4'],
+      extraObs: { barcode: ['aaaa-1', 'bbbb-1', 'cccc-1', 'dddd-1'] },
+    })
+    const bbox = {
+      minX: micrometers(0),
+      minY: micrometers(0),
+      maxX: micrometers(50),
+      maxY: micrometers(50),
+    }
+
+    for (const openImage of [
+      // Still opening when the polygons are asked for.
+      vi.fn(() => new Promise<ImagePyramidLoader>(() => undefined)),
+      vi.fn().mockRejectedValue(new Error('no such image')),
+    ]) {
+      const dataset = new AnnDataH5adDataset({
+        url: 'https://example.test/tiny.h5ad',
+        fetcher: h5adFetcher(bytes),
+        image: {
+          url: 'https://example.test/section-raw.zarr',
+          coordinates: 'micrometers',
+          labelsUrl: 'https://example.test/outs/cell_boundaries.parquet',
+        },
+        openImage,
+        readLabelPolygons,
+      })
+
+      expect(
+        (await dataset.elements(bbox)).elements.map((element) => element.id),
+      ).toEqual(['2'])
+    }
+  })
+
+  it('places a label mask without an image by the pixel size it records', async () => {
+    // 40 x 20 pixels of 0.5 by 0.25 µm.
+    const ring = new Float64Array([4, 2, 6, 2, 6, 4, 4, 4])
+    const outlines = vi.fn(async () => [{ label: 1, ring }])
+    const openLabels = vi.fn(async () => ({
+      levels: [{ width: 40, height: 20 }],
+      pixelSize: { recorded: true, x: 0.5, y: 0.25 },
+      outlines,
+    })) as unknown as AnnDataLabelsOpener
+    const openImage = vi.fn()
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/tiny.h5ad',
+      fetcher: h5adFetcher(
+        await createTinyH5ad('dense', { obsNames: ['1', '2', '3', 'cell-d'] }),
+      ),
+      image: {
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/section-label.zarr',
+      },
+      openImage,
+      openLabels,
+    })
+
+    const { elements } = await dataset.elements({
+      minX: micrometers(0),
+      minY: micrometers(0),
+      maxX: micrometers(20),
+      maxY: micrometers(5),
+    })
+
+    // The view is asked for in the mask's pixels, and the ring comes back in
+    // micrometres by the recorded size, with no image to cover.
+    expect(outlines).toHaveBeenCalledWith(
+      { minX: 0, minY: 0, maxX: 40, maxY: 20 },
+      expect.anything(),
+    )
+    expect(elements.map((element) => element.id)).toEqual(['1'])
+    expect(elements[0]?.geometry).toEqual({
+      kind: 'polygon',
+      rings: [
+        [
+          { x: micrometers(2), y: micrometers(0.5) },
+          { x: micrometers(3), y: micrometers(0.5) },
+          { x: micrometers(3), y: micrometers(1) },
+          { x: micrometers(2), y: micrometers(1) },
+        ],
+      ],
+    })
+    expect(openImage).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'says why the mask has none',
+      { recorded: false, reason: 'its x axis declares no unit' },
+      'The attached label mask records no pixel size (its x axis declares no unit), so it needs an "image" to be placed on.',
+    ],
+    [
+      'has no word from a reader that does not look',
+      undefined,
+      'The attached label mask records no pixel size (its reader reports none), so it needs an "image" to be placed on.',
+    ],
+  ])(
+    'refuses a label mask without an image when its reader %s',
+    async (_name, pixelSize, message) => {
+      const outlines = vi.fn(async () => [])
+      const dataset = new AnnDataH5adDataset({
+        url: 'https://example.test/tiny.h5ad',
+        fetcher: h5adFetcher(
+          await createTinyH5ad('dense', { obsNames: ['1', '2', '3', 'cell-d'] }),
+        ),
+        image: {
+          coordinates: 'micrometers',
+          labelsUrl: 'https://example.test/section-label.zarr',
+        },
+        openLabels: vi.fn(async () => ({
+          levels: [{ width: 40, height: 20 }],
+          ...(pixelSize === undefined ? {} : { pixelSize }),
+          outlines,
+        })) as unknown as AnnDataLabelsOpener,
+      })
+
+      // Boundaries are offered, and the read says what is missing.
+      expect((await dataset.meta()).capabilities.cellBoundaries).toBe(true)
+      await expect(
+        dataset.elements({
+          minX: micrometers(0),
+          minY: micrometers(0),
+          maxX: micrometers(20),
+          maxY: micrometers(5),
+        }),
+      ).rejects.toThrow(message)
+      expect(outlines).not.toHaveBeenCalled()
+    },
+  )
+
+  it("places an attached SpatialData image group by its store's transformation, and a mask over it", async () => {
+    const files = spatialDataImageStoreFiles({ unit: 'millimeter' })
+    const h5ad = await createTinyH5ad('dense', { obsNames: ['1', '2', '3', 'cell-d'] })
+    const storePrefix = new URL(SPATIALDATA_IMAGE_STORE).pathname
+    // The store's files and the table's bytes from one host.
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input))
+      const stored = pathname.startsWith(storePrefix)
+        ? files.get(pathname.slice(storePrefix.length))
+        : undefined
+
+      return pathname.startsWith(storePrefix)
+        ? new Response(stored === undefined ? null : Uint8Array.from(stored), {
+            status: stored === undefined ? 403 : 200,
+          })
+        : new Response(h5ad.slice(), { status: 200 })
+    }) as typeof fetch
+    // The mask has half the image's 12 x 8 pixels.
+    const outlines = vi.fn(async () => [
+      { label: 1, ring: new Float64Array([0, 0, 6, 0, 6, 4, 0, 4]) },
+    ])
+    const progress: string[] = []
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/tiny.h5ad',
+      fetcher,
+      onProgress: (message) => progress.push(message),
+      image: {
+        url: SPATIALDATA_IMAGE,
+        coordinates: 'micrometers',
+        labelsUrl: 'https://example.test/section-label.zarr',
+      },
+      openLabels: vi.fn(async () => ({
+        levels: [{ width: 6, height: 4 }],
+        outlines,
+      })) as unknown as AnnDataLabelsOpener,
+    })
+
+    const source = await dataset.image()
+
+    // 0.0005 mm per pixel, from 0.02 mm along x and 0.01 mm along y.
+    expect(source?.kind).toBe('pyramid')
+    if (source?.kind !== 'pyramid') return
+    expect(source.loader.units.micrometersPerPixel).toBeCloseTo(0.5)
+    expect(source.loader.tileBounds(0, 0, 0)).toMatchObject({ minX: 20, minY: 10 })
+    // The other channels are placed the same way.
+    const second = await source.openChannelLoader?.(`${SPATIALDATA_IMAGE}#c=1`)
+    expect(second?.tileBounds(0, 0, 0)).toMatchObject({ minX: 20, minY: 10 })
+    expect(progress).toContainEqual(
+      expect.stringContaining(
+        'Attached image images/he placed by its SpatialData transformation into coordinate system global',
+      ),
+    )
+
+    // The mask covers the image where it sits: the view is asked for in mask
+    // pixels from the image's corner, and its ring is drawn from there.
+    const { elements } = await dataset.elements({
+      minX: micrometers(20),
+      minY: micrometers(10),
+      maxX: micrometers(26),
+      maxY: micrometers(14),
+    })
+    const [bounds] = outlines.mock.calls[0] as unknown as [
+      Record<'minX' | 'maxX' | 'minY' | 'maxY', number>,
+    ]
+
+    expect(bounds.minX).toBeCloseTo(0)
+    expect(bounds.maxX).toBeCloseTo(6)
+    expect(bounds.minY).toBeCloseTo(0)
+    expect(bounds.maxY).toBeCloseTo(4)
+    expect(elements.map((element) => element.id)).toEqual(['1'])
+    expect(elements[0]?.geometry).toMatchObject({
+      kind: 'polygon',
+      rings: [
+        [
+          { x: expect.closeTo(20), y: expect.closeTo(10) },
+          { x: expect.closeTo(26), y: expect.closeTo(10) },
+          { x: expect.closeTo(26), y: expect.closeTo(14) },
+          { x: expect.closeTo(20), y: expect.closeTo(14) },
+        ],
+      ],
+    })
+  })
+
   it('has no image without an attached one', async () => {
     const dataset = new AnnDataH5adDataset({
       url: 'https://example.test/tiny.h5ad',
@@ -1827,6 +2105,47 @@ describe('AnnDataH5adDataset', () => {
     )
   })
 
+  it('lists the layers and raw of an Icechunk repository, and reads them when chosen', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: `${ICECHUNK_FIXTURE_ORIGIN}/layers.icechunk`,
+      icechunk: true,
+      fetcher: icechunkFixtureFetcher(),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/layers/scaled',
+      '/raw/X',
+    ])
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Pvalb', 'Sst'],
+    })
+    // raw's Pvalb is not in X, and a layer has X's genes.
+    await expect(
+      dataset.geneValues(['Pvalb', 'Gad1'], { matrix: '/raw/X' }),
+    ).resolves.toEqual([
+      {
+        gene: 'Pvalb',
+        rows: Uint32Array.of(0, 2, 4),
+        values: Float32Array.of(100, 200, 300),
+      },
+      {
+        gene: 'Gad1',
+        rows: Uint32Array.of(1, 2, 5),
+        values: Float32Array.of(300, 400, 100),
+      },
+    ])
+    await expect(
+      dataset.geneValues(['Pvalb'], { matrix: '/layers/counts' }),
+    ).resolves.toEqual([{ gene: 'Pvalb', error: 'Pvalb is not in /layers/counts.' }])
+    const counts = await dataset.matrix(['cell-c'], { matrix: '/layers/counts' })
+    expect(counts.cells.get('cell-c')).toEqual({
+      geneNames: ['Gad1', 'Gapdh', 'Sst'],
+      counts: [40, 60, 10],
+    })
+  })
+
   it('loads AnnData written into an Icechunk repository', async () => {
     const progress: string[] = []
     const dataset = new AnnDataH5adDataset({
@@ -2436,6 +2755,252 @@ describe('AnnDataH5adDataset layers and raw (plan 29)', () => {
   })
 })
 
+describe('AnnDataH5adDataset expression matrices', () => {
+  // X has genes Actb, Gad1 and Gapdh; raw has Sst too. A layer has X's genes.
+  const MATRICES: TinyH5adOptions = {
+    layers: {
+      counts: { kind: 'csr', x: [10, 0, 50, 20, 30, 0, 0, 40, 60, 70, 0, 80] },
+      scaled: { kind: 'dense', x: [0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1.5, 0] },
+    },
+    raw: {
+      kind: 'csc',
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Sst'],
+      x: [1, 0, 5, 0, 2, 3, 0, 9, 0, 4, 6, 0, 7, 0, 8, 11],
+    },
+  }
+  const extent = {
+    minX: micrometers(0),
+    maxX: micrometers(20),
+    minY: micrometers(0),
+    maxY: micrometers(20),
+  }
+  const counts = (batch: GeneExpressionBatch) =>
+    batch.elements.map((element) => [element.id, element.count])
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists /X, then each layer and raw/X, by path', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+    const plain = new AnnDataH5adDataset({
+      url: 'https://example.test/plain.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('csr')),
+    })
+
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/layers/scaled',
+      '/raw/X',
+    ])
+    await expect(plain.expressionMatrices()).resolves.toEqual(['/X'])
+  })
+
+  it('has the genes of each matrix: raw/var for raw/X, the table for the rest', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+
+    await expect(dataset.expressionGenes('/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh'],
+    })
+    await expect(dataset.expressionGenes('/layers/counts')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh'],
+    })
+    await expect(dataset.expressionGenes('/raw/X')).resolves.toMatchObject({
+      genes: ['Actb', 'Gad1', 'Gapdh', 'Sst'],
+    })
+    await expect(dataset.expressionGenes('/layers/spliced')).rejects.toThrow(
+      'The table has no /layers/spliced. It has /layers/counts, /layers/scaled, /raw/X.',
+    )
+    await expect(dataset.expressionGenes('counts')).rejects.toThrow(
+      'counts is not an expression matrix path.',
+    )
+  })
+
+  it("names raw/var's genes by the symbol column and keeps the index as an alias", async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(
+        await createTinyH5ad('dense', {
+          ...MATRICES,
+          raw: { ...MATRICES.raw!, symbols: ['ACTB', 'GAD1', 'GAPDH', 'SST'] },
+        }),
+      ),
+    })
+    const raw = await dataset.expressionGenes('/raw/X')
+
+    expect(raw.genes).toEqual(['ACTB', 'GAD1', 'GAPDH', 'SST'])
+    expect(raw.aliases.get('SST')).toBe('Sst')
+  })
+
+  it('colours cells from a layer and from raw, and leaves out a gene the matrix lacks', async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+
+    const fromX = await dataset.geneExpression(extent, ['Gad1'])
+    const fromCounts = await dataset.geneExpression(extent, ['Gad1'], {
+      matrix: '/layers/counts',
+    })
+    const fromRaw = await dataset.geneExpression(extent, ['Sst', 'Gad1'], {
+      matrix: '/raw/X',
+    })
+    const missing = await dataset.geneExpression(extent, ['Sst', 'Gad1'], {
+      matrix: '/layers/counts',
+    })
+
+    expect(counts(fromX)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 3],
+      ['cell-c', 4],
+      ['cell-d', 0],
+    ])
+    expect(counts(fromCounts)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 30],
+      ['cell-c', 40],
+      ['cell-d', 0],
+    ])
+    // Sst and Gad1 summed: raw has both.
+    expect(counts(fromRaw)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 12],
+      ['cell-c', 4],
+      ['cell-d', 11],
+    ])
+    expect(fromRaw.genes).toEqual(['Sst', 'Gad1'])
+    // A layer has no Sst: it adds nothing, and the batch does not list it.
+    expect(counts(missing)).toEqual(counts(fromCounts))
+    expect(missing.genes).toEqual(['Gad1'])
+  })
+
+  it("reads a cell's genes from a layer and from raw", async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      fetcher: h5adFetcher(await createTinyH5ad('dense', MATRICES)),
+    })
+
+    await expect(dataset.matrix(['cell-b'])).resolves.toMatchObject({
+      cells: new Map([['cell-b', { geneNames: ['Actb', 'Gad1'], counts: [2, 3] }]]),
+    })
+    await expect(
+      dataset.matrix(['cell-b'], { matrix: '/layers/counts' }),
+    ).resolves.toMatchObject({
+      cells: new Map([['cell-b', { geneNames: ['Actb', 'Gad1'], counts: [20, 30] }]]),
+    })
+    // raw's genes are four, Sst among them.
+    await expect(dataset.matrix(['cell-b'], { matrix: '/raw/X' })).resolves.toMatchObject(
+      {
+        geneNames: ['Actb', 'Gad1', 'Gapdh', 'Sst'],
+        cells: new Map([
+          ['cell-b', { geneNames: ['Actb', 'Gad1', 'Sst'], counts: [2, 3, 9] }],
+        ]),
+      },
+    )
+  })
+
+  it("reads a section's rows of a layer", async () => {
+    const file = new AnnDataH5adDataset({
+      url: 'https://example.test/sections.h5ad',
+      fetcher: h5adFetcher(
+        await createTinyH5ad('dense', {
+          ...MATRICES,
+          coordinateKey: 'spatial',
+          extraObs: { section: ['s2', 's1', 's2', 's1'] },
+        }),
+      ),
+    })
+    const section = new AnnDataH5adDataset({
+      url: file.url,
+      section: {
+        column: 'section',
+        value: 's1',
+        holdFile: () => ({ dataset: Promise.resolve(file), release: () => undefined }),
+      },
+    })
+
+    await expect(section.expressionMatrices()).resolves.toContain('/raw/X')
+    // cell-b and cell-d, the file's rows 1 and 3.
+    expect(
+      counts(await section.geneExpression(extent, ['Sst'], { matrix: '/raw/X' })),
+    ).toEqual([
+      ['cell-b', 9],
+      ['cell-d', 11],
+    ])
+    await expect(
+      section.matrix(['cell-d'], { matrix: '/layers/counts' }),
+    ).resolves.toMatchObject({
+      cells: new Map([['cell-d', { geneNames: ['Actb', 'Gapdh'], counts: [70, 80] }]]),
+    })
+  })
+
+  it('opens a layer only when it is read, by range from a large file', async () => {
+    const host = stubH5adRangeHost(
+      await createTinyH5ad('csr', { ...MATRICES, padding: 4 * 1024 * 1024 }),
+    )
+    const posted: string[] = []
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/matrices.h5ad',
+      h5WorkerFactory: () => {
+        const worker = host.h5WorkerFactory()
+        const postMessage = worker.postMessage.bind(worker)
+        worker.postMessage = (message, transfer) => {
+          posted.push(
+            message.op === 'read'
+              ? `read ${message.path}${message.slice === undefined ? '' : ' slice'}`
+              : message.op,
+          )
+          postMessage(message, transfer)
+        }
+        return worker
+      },
+    })
+    const readsOf = (path: string) => posted.filter((op) => op.startsWith(`read ${path}`))
+
+    await dataset.overview()
+    await expect(dataset.expressionMatrices()).resolves.toEqual([
+      '/X',
+      '/layers/counts',
+      '/layers/scaled',
+      '/raw/X',
+    ])
+    // Listing them reads no values.
+    expect(readsOf('/layers')).toEqual([])
+    expect(readsOf('/raw')).toEqual([])
+
+    // A layer's CSR values stay in the file, read as slices when asked.
+    const fromCounts = await dataset.geneExpression(extent, ['Gad1'], {
+      matrix: '/layers/counts',
+    })
+    expect(counts(fromCounts)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 30],
+      ['cell-c', 40],
+      ['cell-d', 0],
+    ])
+    expect(readsOf('/layers/counts/data').length).toBeGreaterThan(0)
+    expect(readsOf('/layers/counts/data')).toContain('read /layers/counts/data slice')
+    expect(posted).not.toContain('read /layers/counts/data')
+    expect(readsOf('/raw')).toEqual([])
+
+    const fromRaw = await dataset.geneExpression(extent, ['Sst'], { matrix: '/raw/X' })
+    expect(counts(fromRaw)).toEqual([
+      ['cell-a', 0],
+      ['cell-b', 9],
+      ['cell-c', 0],
+      ['cell-d', 11],
+    ])
+    expect(readsOf('/raw').length).toBeGreaterThan(0)
+  })
+})
+
 describe('AnnDataH5adDataset read by range', () => {
   const allCells = ['cell-a', 'cell-b', 'cell-c', 'cell-d']
   const wholeExtent = {
@@ -2952,8 +3517,12 @@ interface TinyH5adOptions {
   readonly x?: readonly number[]
   // More matrices of 4 rows by 3 genes, under `layers`.
   readonly layers?: Readonly<Record<string, TinyMatrix>>
-  // raw/X, 4 rows by raw's own genes, which raw/var names.
-  readonly raw?: TinyMatrix & { readonly genes: readonly string[] }
+  // raw/X, 4 rows by raw's own genes, which raw/var names; `symbols` are a
+  // gene_symbols column, which then names them in place of the index.
+  readonly raw?: TinyMatrix & {
+    readonly genes: readonly string[]
+    readonly symbols?: readonly string[]
+  }
 }
 
 interface TinyMatrix {
@@ -3047,6 +3616,12 @@ async function createTinyH5ad(
     const rawVar = raw.create_group('var')
     rawVar.create_attribute('_index', 'gene_ids')
     rawVar.create_dataset({ name: 'gene_ids', data: [...options.raw.genes] })
+
+    if (options.raw.symbols !== undefined) {
+      rawVar.create_attribute('column-order', ['gene_symbols'])
+      rawVar.create_dataset({ name: 'gene_symbols', data: [...options.raw.symbols] })
+    }
+
     writeTinyMatrix(raw, 'X', options.raw, options.raw.genes.length)
   }
 

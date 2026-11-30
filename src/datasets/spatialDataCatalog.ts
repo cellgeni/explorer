@@ -2,6 +2,7 @@ import * as zarr from 'zarrita'
 import {
   affineScale,
   axisPermutingAffine,
+  isInvertibleAffine,
   readElementCoordinateTransforms,
   type Affine2D,
   type SpatialDataCoordinateTransform,
@@ -71,6 +72,10 @@ export interface SpatialDataView {
   // Nucleus outline shapes that are not a region, such as spatialdata-io's
   // Xenium `nucleus_boundaries`; drawn as the nucleus layer.
   readonly nucleusCandidates: readonly SpatialDataPlacedElement[]
+  // Labels elements that are not a region and are named like nucleus masks,
+  // such as spatialdata-io's Xenium `nucleus_labels`. The first is the nucleus
+  // layer when there is no nucleus shapes element.
+  readonly nucleusLabelCandidates: readonly SpatialDataPlacedElement[]
   readonly skippedElements: readonly SpatialDataElement[]
 }
 
@@ -136,6 +141,8 @@ const BOUNDARY_SHAPES_NAME_PATTERN =
   /(?:^|[_-])cell[_-]?(?:boundar|segmentation|polygon)/i
 const NUCLEUS_SHAPES_NAME_PATTERN =
   /(?:^|[_-])nucle(?:us|i)[_-]?(?:boundar|segmentation|polygon)/i
+const NUCLEUS_LABELS_NAME_PATTERN =
+  /(?:^|[_-])nucle(?:us|i)[_-]?(?:label|mask|segmentation)/i
 
 // Root attributes carry `spatialdata_attrs`. Elements (images, labels, shapes,
 // points, tables) can carry it too, so element-only keys rule a group out.
@@ -318,13 +325,22 @@ export function selectSpatialDataView(
   const regionLabels = placed.filter(
     (entry) => entry.element.kind === 'labels' && regionNames.has(entry.element.name),
   )
-  // Images that stay axis-aligned, flipped or with swapped axes included;
-  // rotated and sheared ones are skipped.
+  // Every image whose affine can be undone. One that only scales, flips or
+  // swaps axes keeps just those (its negligible turn is dropped), so it is
+  // drawn as snapped rectangles; a rotated or sheared one keeps its whole
+  // affine and is drawn turned.
   const images = placed
     .flatMap((entry) => {
-      const affine =
-        entry.element.kind === 'images' ? axisPermutingAffine(entry.affine) : null
-      return affine === null ? [] : [{ element: entry.element, affine }]
+      if (entry.element.kind !== 'images' || !isInvertibleAffine(entry.affine)) {
+        return []
+      }
+
+      return [
+        {
+          element: entry.element,
+          affine: axisPermutingAffine(entry.affine) ?? entry.affine,
+        },
+      ]
     })
     .sort((left, right) => affineScale(left.affine) - affineScale(right.affine))
   const image = images.find((entry) => entry.element.name === options.image) ?? images[0]
@@ -340,11 +356,22 @@ export function selectSpatialDataView(
       !regionNames.has(entry.element.name) &&
       NUCLEUS_SHAPES_NAME_PATTERN.test(entry.element.name),
   )
+  const nucleusLabelCandidates = placed.filter(
+    (entry) =>
+      entry.element.kind === 'labels' &&
+      !regionNames.has(entry.element.name) &&
+      NUCLEUS_LABELS_NAME_PATTERN.test(entry.element.name),
+  )
+  // Nucleus shapes, linked to cells by their index, are the nucleus layer when
+  // there are any; the first nucleus labels element is otherwise.
+  const nucleusLabels =
+    nucleusCandidates.length === 0 ? nucleusLabelCandidates[0] : undefined
   const usedElements = new Set<SpatialDataElement>([
     ...regionShapes.map((entry) => entry.element),
     ...regionLabels.map((entry) => entry.element),
     ...boundaryCandidates.map((entry) => entry.element),
     ...nucleusCandidates.map((entry) => entry.element),
+    ...(nucleusLabels === undefined ? [] : [nucleusLabels.element]),
     ...(image === undefined ? [] : [image.element]),
   ])
 
@@ -359,6 +386,7 @@ export function selectSpatialDataView(
     regionLabels,
     boundaryCandidates,
     nucleusCandidates,
+    nucleusLabelCandidates,
     skippedElements: catalog.elements.filter((element) =>
       element.kind === 'tables'
         ? element.name !== table?.name
@@ -452,7 +480,8 @@ function tableInfoFromElement(element: SpatialDataElement): SpatialDataTableInfo
   }
 }
 
-async function readGroupAttrs(
+// A group's attributes; the root's with an empty `path`.
+export async function readGroupAttrs(
   store: SpatialDataStore,
   zarrFormat: 2 | 3,
   path: string,

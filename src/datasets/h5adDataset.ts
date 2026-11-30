@@ -7,15 +7,27 @@ import {
   type IcechunkRepository,
 } from '../zarr/icechunkStore'
 import { icechunkCompanionFileUrl } from '../zarr/icechunkUrl'
+import type { AnnDataZarrWalkRequest, OpenedAnnDataZarrStore } from './annDataZarrStore'
 import { storeWithSignal, ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import { getWholeArray } from '../zarr/zarrWholeArray'
+import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import {
+  dataToImagePixel,
+  imagePixelToData,
   micrometers,
   micrometersPerPixelY,
   type BBox,
   type DataPoint,
+  type ImagePixelFrame,
 } from '../data/coords'
 import type { CellFeatureMatrixReadOptions, GexResult } from '../data/gex'
+import {
+  DEFAULT_EXPRESSION_MATRIX,
+  expressionMatrixLayerName,
+  isExpressionMatrixPath,
+  layerExpressionMatrix,
+  RAW_EXPRESSION_MATRIX,
+} from '../data/expressionMatrix'
 import {
   normalizeRoiSelection,
   roiSelectionContains,
@@ -106,6 +118,7 @@ import type {
   GeneExpressionBatch,
   GeneExpressionElement,
   ImageSource,
+  MatrixReadOptions,
   SpatialDataset,
   SpatialElement,
   SpatialElementId,
@@ -224,12 +237,18 @@ export interface AnnDataSection {
 }
 
 // What cell boundaries need from a label image's reader. Outlines come back
-// in its level-0 pixels.
+// in its level-0 pixels. `pixelSize` is what the file records of their size,
+// which places a mask that has no image to cover.
 export type AnnDataLabelsReader = Pick<
   LabelOutlineReader<LabelLevelGeometry>,
   'levels' | 'outlines'
 > &
-  Partial<Pick<LabelOutlineReader<LabelLevelGeometry>, 'followsPlanes' | 'planeNotice'>>
+  Partial<
+    Pick<
+      LabelOutlineReader<LabelLevelGeometry>,
+      'followsPlanes' | 'planeNotice' | 'pixelSize'
+    >
+  >
 
 export type AnnDataLabelsOpener = (
   url: string,
@@ -237,13 +256,16 @@ export type AnnDataLabelsOpener = (
 ) => Promise<AnnDataLabelsReader>
 
 export interface AnnDataAttachedImage {
-  // OME-Zarr, OME-TIFF or another image the generic opener reads.
-  readonly url: string
+  // OME-Zarr, OME-TIFF or another image the generic opener reads. Without
+  // one, only `labelsUrl` is attached.
+  readonly url?: string
   // With 'image-pixels', the obsm coordinates are the image's full-resolution
-  // pixels and are scaled to micrometres by its pixel size.
+  // pixels and are scaled to micrometres by its pixel size. Micrometres
+  // without an image.
   readonly coordinates: DatasetImageCoordinates
   // A segmentation drawn as cell boundaries: a label mask covering the image
-  // (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT).
+  // (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT). Without an image,
+  // polygons in micrometres, or a mask that records its own pixel size.
   readonly labelsUrl?: string
   // The labels' format; by default as the name tells, else OME-Zarr.
   readonly labelsFormat?: SegmentationFormat
@@ -526,20 +548,29 @@ type H5adMatrix =
       readonly dataPath: string
     }
 
-// The matrices besides /X, by the name the Python console gives them: each
-// of `layers/*`, and `raw` for raw/X. Each is opened when first read, and
-// kept; a section shares its file's.
+// The matrices besides /X, by path: each of /layers/<name>, then /raw/X. Each
+// is opened when first read, and kept; a section shares its file's.
 interface H5adLayers {
-  names(): Promise<readonly string[]>
-  matrix(layer: string): Promise<H5adLayerMatrix>
+  paths(): Promise<readonly string[]>
+  matrix(path: string): Promise<H5adLayerMatrix>
 }
 
 interface H5adLayerMatrix {
   readonly matrix: H5adMatrix
-  // Its columns' genes: var's for a layer, raw/var's for raw/X.
+  // Its columns' genes: var's for /X and a layer, raw/var's for /raw/X.
   readonly geneNames: readonly string[]
-  // Names the matrix in a gene's error.
-  readonly label: string
+  // Another name for some genes (the var index when a column names them),
+  // as `geneAliases` of the table.
+  readonly geneAliases: ReadonlyMap<string, string>
+  readonly path: string
+}
+
+// Which matrix a read takes. `matrix` is a path (/X, /raw/X, /layers/<name>).
+// `layer` names one as the Python console does: a layer's name, or "raw" for
+// raw/X. Without either, /X.
+export interface H5adMatrixChoice {
+  readonly matrix?: string | undefined
+  readonly layer?: string | undefined
 }
 
 // A 1-D numeric array read in slices when asked: a Zarr array, or a dataset of
@@ -668,6 +699,18 @@ const DENSE_ZARR_CELL_PROFILE_MAX_BYTES = 256 * 1024 * 1024
 const DISTINCT_LABEL_COUNT_LIMIT = 10_000
 // Labels compared one by one before a Set (DistinctLabels).
 const FEW_DISTINCT_LABELS = 16
+
+// What the schema diagnostics (src/data/annDataDiagnostics.ts) report of this
+// reader's rules, so they state them rather than repeat them.
+export {
+  DENSE_ZARR_CELL_PROFILE_MAX_BYTES,
+  H5AD_COORDINATE_KEYS,
+  H5AD_EMBEDDING_DISPLAY_KEYS,
+  H5AD_RANGE_MATRIX_MAX_BYTES,
+  H5AD_RANGE_MIN_FILE_BYTES,
+  H5AD_TREE_PATHS,
+  isObsmEmbeddingDataset,
+}
 
 export class H5adFileSizeLimitExceededError extends Error {
   readonly url: string
@@ -818,11 +861,21 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     readonly cache: H5adCache
     readonly points: readonly CellOverviewPoint[]
   } | null = null
+  // The caches of the other matrices, by the cache they were made from.
+  private readonly matrixCaches = new WeakMap<
+    H5adCache,
+    Map<string, Promise<H5adCache>>
+  >()
   // Per library and image kind.
   private readonly tissueImageUrls = new Map<string, Promise<string>>()
   readonly attachedImage: AnnDataAttachedImage | undefined
   private readonly openImage: ImagePyramidOpener | undefined
   private attachedImageLoaderPromise: Promise<ImagePyramidLoader> | null = null
+  // Set with the loader when the image is placed by its SpatialData store's
+  // transformation: opens its channels the same way, and gives where its
+  // pixels sit, which a label mask covering the image follows.
+  private attachedChannelOpener: ImagePyramidOpener | undefined
+  private attachedPixelFrame: ImagePixelFrame | undefined
   private readonly openLabels: AnnDataLabelsOpener | undefined
   private labelsReaderPromise: Promise<AnnDataLabelsReader> | null = null
   private readonly readLabelPolygons: VectorSegmentationReader | undefined
@@ -1016,9 +1069,21 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return points
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
-    const cache = await this.cache()
-    return h5adMatrixForCells(cache, ids, cache.geneNames, this.denseCellProfileMaxBytes)
+  // Every gene of the cells in `ids`: those of /X, or of the matrix `matrix`
+  // names (a path, as `expressionMatrices` lists them).
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: MatrixReadOptions = {},
+  ): Promise<GexResult<SpatialElementId>> {
+    const cache = await this.cacheForMatrix(options.matrix)
+    throwIfAborted(options.signal)
+    return h5adMatrixForCells(
+      cache,
+      ids,
+      cache.geneNames,
+      this.denseCellProfileMaxBytes,
+      options.signal,
+    )
   }
 
   async geneExpression(
@@ -1027,9 +1092,12 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     options: CellFeatureMatrixReadOptions & {
       readonly limit?: number
       readonly sampleStride?: number
+      // The matrix to read, as `matrix` of `expressionMatrices`; /X without
+      // one. The batch then lists only the genes the matrix has.
+      readonly matrix?: string | undefined
     } = {},
   ): Promise<GeneExpressionBatch> {
-    const cache = await this.cache()
+    const cache = await this.cacheForMatrix(options.matrix)
     throwIfAborted(options.signal)
     const selectedRows = h5adRowsInSelection(cache, { kind: 'box', bbox }, options.limit)
     const counts = await h5adExpressionCounts(
@@ -1072,7 +1140,11 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
     return {
       elements,
-      genes,
+      // A gene the chosen matrix lacks is left out, not counted as zero.
+      genes:
+        options.matrix === undefined
+          ? genes
+          : genes.filter((gene) => h5adColumnsByGene(cache.geneNames).has(gene)),
       population: sampleStride > 1 ? 'sampled' : 'all',
       cellCount: selectedRows.length,
       maxCount,
@@ -1086,12 +1158,13 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
   // What reading genes would fetch (22-D7): nothing for a matrix held in
   // memory; for one read over HTTP, the values the layout makes a read take.
-  // `layer` reads layers/<layer>, or raw/X for "raw" (plan 29).
+  // `matrix` names the matrix by path; `layer` reads layers/<layer>, or raw/X
+  // for "raw" (plan 29).
   async estimateGeneValuesRead(
     genes: readonly string[],
-    options: { readonly layer?: string | undefined } = {},
+    options: H5adMatrixChoice = {},
   ): Promise<GeneValuesReadEstimate> {
-    const { matrix, geneNames } = await h5adLayerMatrix(await this.cache(), options.layer)
+    const { matrix, geneNames } = await h5adMatrixFor(await this.cache(), options)
     return h5adGeneValuesEstimate(matrix, geneColumns(geneNames, genes).cols)
   }
 
@@ -1111,13 +1184,10 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   // every gene asked for.
   async geneValues(
     genes: readonly string[],
-    options: {
-      readonly signal?: AbortSignal | undefined
-      readonly layer?: string | undefined
-    } = {},
+    options: H5adMatrixChoice & { readonly signal?: AbortSignal | undefined } = {},
   ): Promise<readonly GeneValuesRead[]> {
     const cache = await this.cache()
-    const { matrix, geneNames, label } = await h5adLayerMatrix(cache, options.layer)
+    const { matrix, geneNames, label } = await h5adMatrixFor(cache, options)
     throwIfAborted(options.signal)
     const { found, cols } = geneColumns(geneNames, genes)
     const columns =
@@ -1136,9 +1206,37 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     })
   }
 
-  // The layers and raw a read can name.
+  // The layers and raw the Python console can name.
   async geneValuesLayers(): Promise<readonly string[]> {
-    return (await this.cache()).layers.names()
+    return (await (await this.cache()).layers.paths()).map(consoleLayerName)
+  }
+
+  // The matrices the table's gene numbers can be read from, as paths: /X,
+  // each /layers/<name>, then /raw/X. A file read through a kerchunk
+  // reference may leave out the layers and raw; a walked AnnData Zarr store
+  // is walked for them here, not at load.
+  async expressionMatrices(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<readonly string[]> {
+    const cache = await this.cache(options.signal)
+    return [DEFAULT_EXPRESSION_MATRIX, ...(await cache.layers.paths())]
+  }
+
+  // The genes a matrix has, and each one's other name: the table's for /X
+  // and a layer, raw/var's for /raw/X. A matrix is read when first asked for.
+  async expressionGenes(
+    matrix: string,
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<{
+    readonly genes: readonly string[]
+    readonly aliases: ReadonlyMap<string, string>
+  }> {
+    const { geneNames, geneAliases } = await h5adMatrixAt(
+      await this.cache(options.signal),
+      matrix,
+    )
+    options.signal?.throwIfAborted()
+    return { genes: geneNames, aliases: geneAliases }
   }
 
   async annotationGroups(
@@ -1470,9 +1568,15 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     const visium = (await this.cache(options.signal)).visium
 
     if (visium === null) {
-      return this.attachedImage === undefined
+      return this.attachedImage?.url === undefined
         ? null
-        : { kind: 'pyramid', loader: await this.attachedImageLoader() }
+        : {
+            kind: 'pyramid',
+            loader: await this.attachedImageLoader(),
+            ...(this.attachedChannelOpener === undefined
+              ? {}
+              : { openChannelLoader: this.attachedChannelOpener }),
+          }
     }
 
     const kind = this.visiumImageKinds(visium)[0]
@@ -1482,16 +1586,31 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   // Opened once; a failed open is tried again by the next caller.
   private attachedImageLoader(): Promise<ImagePyramidLoader> {
     const image = this.attachedImage
+    const url = image?.url
 
-    if (image === undefined) {
+    if (image === undefined || url === undefined) {
       return Promise.reject(new Error('This AnnData dataset has no attached image.'))
     }
 
     if (this.attachedImageLoaderPromise === null) {
       const promise = (async () => {
-        const openImage =
-          this.openImage ?? (await import('../data/morphologyImage')).openImagePyramid
-        return openImage(image.url)
+        if (this.openImage !== undefined) {
+          return this.openImage(url)
+        }
+
+        // An image group of a SpatialData store is placed by the store's
+        // transformation; any other image opens as it is.
+        const { openAttachedImage } = await import('./attachedImage')
+        const opened = await openAttachedImage(url, {
+          inImagePixels:
+            image.coordinates === 'image-pixels' ||
+            image.labelsCoordinates === 'image-pixels',
+          ...(this.storeFetcher === undefined ? {} : { fetcher: this.storeFetcher }),
+          ...(this.onProgress === undefined ? {} : { onProgress: this.onProgress }),
+        })
+        this.attachedChannelOpener = opened.openChannelLoader
+        this.attachedPixelFrame = opened.pixelFrame
+        return opened.loader
       })()
       this.attachedImageLoaderPromise = promise
       promise.catch(() => {
@@ -1505,7 +1624,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   }
 
   private async attachedImageLoaderOrNull(): Promise<ImagePyramidLoader | null> {
-    if (this.attachedImage === undefined) {
+    if (this.attachedImage?.url === undefined) {
       return null
     }
 
@@ -1617,7 +1736,8 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // Outlines of the labelled cells in `bbox`. The label image covers the
-  // attached image, so its pixels are scaled to the image's extent.
+  // attached image, so its pixels are scaled to the image's extent. Without an
+  // image, they are scaled by the pixel size the mask records.
   private async labelElements(
     cache: H5adCache,
     bbox: BBox,
@@ -1636,7 +1756,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
     const [reader, image] = await Promise.all([
       this.labelsReader(format),
-      this.attachedImageLoader(),
+      this.attachedImage?.url === undefined ? null : this.attachedImageLoader(),
     ])
     const labels = reader.levels[0]
 
@@ -1644,21 +1764,20 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       return { elements: [] }
     }
 
-    const scaleX = (image.units.micrometersPerPixel * image.imageWidth) / labels.width
-    const scaleY = (micrometersPerPixelY(image.units) * image.imageHeight) / labels.height
-    const outlines = await reader.outlines(
-      {
-        minX: bbox.minX / scaleX,
-        maxX: bbox.maxX / scaleX,
-        minY: bbox.minY / scaleY,
-        maxY: bbox.maxY / scaleY,
-      },
-      {
-        maxPixels: LABEL_OUTLINE_MAX_PIXELS,
-        include: (label) => cellIds.has(label),
-        plane,
-      },
-    )
+    const placement =
+      image === null
+        ? scaledMaskPlacement(recordedMaskPixelSize(reader))
+        : this.attachedPixelFrame === undefined
+          ? scaledMaskPlacement({
+              x: (image.units.micrometersPerPixel * image.imageWidth) / labels.width,
+              y: (micrometersPerPixelY(image.units) * image.imageHeight) / labels.height,
+            })
+          : framedMaskPlacement(this.attachedPixelFrame, image, labels)
+    const outlines = await reader.outlines(placement.pixelBounds(bbox), {
+      maxPixels: LABEL_OUTLINE_MAX_PIXELS,
+      include: (label) => cellIds.has(label),
+      plane,
+    })
     const notice = reader.followsPlanes === true ? reader.planeNotice?.(plane) : undefined
     const elements = outlines.flatMap((outline) => {
       const cached = this.labelElementsByRing.get(outline.ring)
@@ -1676,10 +1795,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       const ring: DataPoint[] = []
 
       for (let index = 0; index < outline.ring.length; index += 2) {
-        ring.push({
-          x: micrometers((outline.ring[index] ?? 0) * scaleX),
-          y: micrometers((outline.ring[index + 1] ?? 0) * scaleY),
-        })
+        ring.push(placement.point(outline.ring[index] ?? 0, outline.ring[index + 1] ?? 0))
       }
 
       const element: SpatialElement<SpatialElementId> = {
@@ -1782,7 +1898,8 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // The attached polygons in micrometres, read once: in the image's pixels,
-  // they are scaled by its pixel size.
+  // they are scaled by its pixel size. Polygons in micrometres need no image,
+  // which only checks where they land.
   private labelShapes(): Promise<SpatialDataShapes> {
     if (this.labelShapesPromise === null) {
       const promise = this.readLabelShapes()
@@ -1809,28 +1926,45 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       throw new Error('This AnnData dataset has no attached label polygons.')
     }
 
-    const loader = await this.attachedImageLoader()
     const inPixels = (image.labelsCoordinates ?? image.coordinates) === 'image-pixels'
+    // Pixel coordinates cannot be placed without the image, so a failure to
+    // open it fails the read. For micrometres the image only gives the
+    // placement warning, and its failure leaves the polygons as read.
+    const pixelLoader = inPixels ? await this.attachedImageLoader() : null
     const read =
       this.readLabelPolygons ??
       (await import('./vectorSegmentationWorker')).readVectorSegmentationInWorker
     const shapes = await read({
       file: { kind: 'url', url: image.labelsUrl },
       format,
-      micrometersPerUnit: inPixels ? loader.units.micrometersPerPixel : 1,
-      ...(inPixels ? { yMicrometersPerUnit: micrometersPerPixelY(loader.units) } : {}),
+      micrometersPerUnit: pixelLoader?.units.micrometersPerPixel ?? 1,
+      ...(pixelLoader === null
+        ? {}
+        : { yMicrometersPerUnit: micrometersPerPixelY(pixelLoader.units) }),
     })
-    const warning = polygonPlacementWarning(
-      shapes,
-      {
-        width: loader.imageWidth * loader.units.micrometersPerPixel,
-        height: loader.imageHeight * micrometersPerPixelY(loader.units),
-      },
-      inPixels,
-    )
+    const warn = (loader: ImagePyramidLoader) => {
+      const warning = polygonPlacementWarning(
+        shapes,
+        {
+          width: loader.imageWidth * loader.units.micrometersPerPixel,
+          height: loader.imageHeight * micrometersPerPixelY(loader.units),
+        },
+        inPixels,
+      )
 
-    if (warning !== undefined) {
-      this.onProgress?.(warning)
+      if (warning !== undefined) {
+        this.onProgress?.(warning)
+      }
+    }
+
+    if (pixelLoader !== null) {
+      warn(pixelLoader)
+    } else {
+      // Polygons in micrometres are not held up by the image, which may
+      // still be opening; the check is made when it has.
+      void this.attachedImageLoaderOrNull().then((loader) => {
+        if (loader !== null) warn(loader)
+      })
     }
 
     return shapes
@@ -2013,6 +2147,45 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return this.placedLoad.wait(signal)
   }
 
+  // The cache with the matrix and genes at `path` in place of /X's, so the
+  // reads of /X's cells and genes read that matrix instead. Kept per cache
+  // and path: a read of a layer or raw is the first time it is opened.
+  private async cacheForMatrix(
+    path: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<H5adCache> {
+    const cache = await this.cache(signal)
+
+    if (path === undefined || path === DEFAULT_EXPRESSION_MATRIX) {
+      return cache
+    }
+
+    let byPath = this.matrixCaches.get(cache)
+
+    if (byPath === undefined) {
+      byPath = new Map()
+      this.matrixCaches.set(cache, byPath)
+    }
+
+    let derived = byPath.get(path)
+
+    if (derived === undefined) {
+      const kept = byPath
+      derived = h5adMatrixAt(cache, path).then(({ matrix, geneNames, geneAliases }) => ({
+        ...cache,
+        matrix,
+        geneNames,
+        geneAliases,
+      }))
+      kept.set(path, derived)
+      derived.catch(() => {
+        kept.delete(path)
+      })
+    }
+
+    return derived
+  }
+
   private async readPlacedCache(signal: AbortSignal): Promise<H5adCache> {
     const view = this.visiumView
     const base = await this.baseCache(signal)
@@ -2166,6 +2339,85 @@ async function openAttachedLabelMask(
   }
 
   return (await import('./spatialDataLabels')).openOmeZarrLabels(url)
+}
+
+// Where a label mask's level-0 pixels sit in micrometres: each pixel corner,
+// and a view in micrometres as a window of pixels.
+interface MaskPlacement {
+  readonly point: (x: number, y: number) => DataPoint
+  readonly pixelBounds: (bbox: BBox) => {
+    readonly minX: number
+    readonly maxX: number
+    readonly minY: number
+    readonly maxY: number
+  }
+}
+
+// From the data origin, by the size of a pixel.
+function scaledMaskPlacement(scale: {
+  readonly x: number
+  readonly y: number
+}): MaskPlacement {
+  return {
+    point: (x, y) => ({ x: micrometers(x * scale.x), y: micrometers(y * scale.y) }),
+    pixelBounds: (bbox) => ({
+      minX: bbox.minX / scale.x,
+      maxX: bbox.maxX / scale.x,
+      minY: bbox.minY / scale.y,
+      maxY: bbox.maxY / scale.y,
+    }),
+  }
+}
+
+// Covering an image placed by `frame`, its corner, flips and axis swaps
+// included: the mask's pixels are stretched to the image's.
+function framedMaskPlacement(
+  frame: ImagePixelFrame,
+  image: { readonly imageWidth: number; readonly imageHeight: number },
+  labels: { readonly width: number; readonly height: number },
+): MaskPlacement {
+  const imageX = image.imageWidth / labels.width
+  const imageY = image.imageHeight / labels.height
+
+  return {
+    point: (x, y) => imagePixelToData(frame, x * imageX, y * imageY),
+    pixelBounds: (bbox) => {
+      const corners = [
+        { x: bbox.minX, y: bbox.minY },
+        { x: bbox.maxX, y: bbox.minY },
+        { x: bbox.minX, y: bbox.maxY },
+        { x: bbox.maxX, y: bbox.maxY },
+      ].map(({ x, y }) =>
+        dataToImagePixel(frame, { x: micrometers(x), y: micrometers(y) }),
+      )
+      const xs = corners.map((corner) => corner.x / imageX)
+      const ys = corners.map((corner) => corner.y / imageY)
+
+      return {
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      }
+    },
+  }
+}
+
+// Micrometres per level-0 pixel of a label mask placed without an image, from
+// the pixel size its file records. A file that records none is not given one.
+function recordedMaskPixelSize(reader: AnnDataLabelsReader): {
+  readonly x: number
+  readonly y: number
+} {
+  const size = reader.pixelSize
+
+  if (size?.recorded === true) {
+    return size
+  }
+
+  throw new Error(
+    `The attached label mask records no pixel size (${size?.reason ?? 'its reader reports none'}), so it needs an "image" to be placed on.`,
+  )
 }
 
 // Obs columns SpatialData tables commonly keep label values in.
@@ -2778,7 +3030,7 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
         hydrateH5WorkerGroup(file),
         undefined,
         undefined,
-        { openPaths: h5WorkerPathOpener(file) },
+        { layerSource: { openPaths: h5WorkerPathOpener(file) } },
       )),
       close: () => file.close(),
     }
@@ -2843,7 +3095,7 @@ async function readH5adByRange(
         ...(lazyMatrixAboveBytes === undefined ? {} : { lazyMatrixAboveBytes }),
         // Read whole, a layer would be fetched before its estimate.
         lazyLayerAboveBytes: 0,
-        openPaths: h5WorkerPathOpener(file),
+        layerSource: { openPaths: h5WorkerPathOpener(file) },
       },
     )
     reportH5adProgress(
@@ -3046,9 +3298,20 @@ async function readAnnDataZarrStore(
   reportH5adProgress(onProgress, `Opening AnnData Zarr store ${url}`)
   const { openAnnDataZarrStore } = await import('./annDataZarrStore')
   // The store is this read's, and is kept for later reads, which the signal
-  // no longer stops once the read has finished.
+  // no longer stops once the read has finished. A zipped store is shared with
+  // detection, which opened it with the same fetcher, and its reads take no
+  // signal.
   const opened = await openAnnDataZarrStore(url, {
-    fetcher: fetcherWithSignal(fetcher ?? globalThis.fetch.bind(globalThis), signal),
+    ...(isZarrZipUrl(url)
+      ? fetcher === undefined
+        ? {}
+        : { fetcher }
+      : {
+          fetcher: fetcherWithSignal(
+            fetcher ?? globalThis.fetch.bind(globalThis),
+            signal,
+          ),
+        }),
     obsmKeys: Array.from(
       new Set([
         ...(coordinateKeys.has(url) ? [coordinateKeys.get(url) ?? ''] : []),
@@ -3057,6 +3320,7 @@ async function readAnnDataZarrStore(
       ]),
     ),
   })
+  throwIfAborted(signal)
   const nodes = opened.store.contents()
   reportH5adProgress(
     onProgress,
@@ -3068,17 +3332,49 @@ async function readAnnDataZarrStore(
             : `(obsm named by the ${opened.listing})`
         }`,
   )
+  const location = { store: opened.store, zarrFormat: opened.zarrFormat, rootPath: '' }
   const root = await hydrateZarrAnnDataGroup(
-    { store: opened.store, zarrFormat: opened.zarrFormat, rootPath: '' },
+    location,
     annDataIndexFromNodes(nodes, ''),
     '',
   )
-  const cache = await readH5adCacheFromGroup(url, root)
+  const cache = await readH5adCacheFromGroup(url, root, undefined, undefined, {
+    // A walked store has no layers or raw yet; with consolidated metadata the
+    // root holds them.
+    ...(opened.metadata === 'walked'
+      ? { layerSource: walkedZarrLayerSource(opened, location) }
+      : {}),
+  })
   reportH5adProgress(
     onProgress,
     `AnnData Zarr store ready: ${cache.cellIds.length.toLocaleString()} cells, ${cache.geneNames.length.toLocaleString()} genes`,
   )
   return cache
+}
+
+// The layers and raw of a store whose metadata was walked at open, which left
+// them out: each is walked when asked for, the names (`layers` and `raw/X`
+// alone) when the table lists its matrices, and a matrix's arrays when it is
+// read.
+function walkedZarrLayerSource(
+  opened: OpenedAnnDataZarrStore,
+  location: ZarrAnnDataLocation,
+): H5adLayerSource {
+  const open = async (
+    requests: readonly AnnDataZarrWalkRequest[],
+  ): Promise<H5GroupLike> => {
+    await opened.walkMore(requests)
+    return hydrateZarrAnnDataPaths(
+      location,
+      annDataIndexFromNodes(opened.store.contents(), ''),
+      requests.map(({ path }) => path),
+    )
+  }
+
+  return {
+    openNames: () => open([{ path: 'layers' }, { path: 'raw/X', shallow: true }]),
+    openPaths: (paths) => open(paths.map((path) => ({ path }))),
+  }
 }
 
 async function readH5adCacheFromIcechunk(
@@ -3535,8 +3831,8 @@ async function readH5adCacheFromGroup(
     readonly lazyMatrixAboveBytes?: number
     // As lazyMatrixAboveBytes, for layers and raw/X.
     readonly lazyLayerAboveBytes?: number
-    // See `H5adPathOpener`.
-    readonly openPaths?: H5adPathOpener
+    // See `H5adLayerSource`.
+    readonly layerSource?: H5adLayerSource
     // Passed to `resolveCoordinates`.
     readonly signal?: AbortSignal
   } = {},
@@ -3630,9 +3926,13 @@ async function readH5adCacheFromGroup(
     continuousTracks: observationTracks.continuousTracks,
     matrix,
     layers: createH5adLayers({
-      openPaths: options.openPaths ?? (async () => file),
+      source: options.layerSource ?? { openPaths: async () => file },
       rows: cellIds.length,
       geneNames,
+      geneAliases:
+        varNames.indexNames === null
+          ? new Map()
+          : geneAliasesByName(geneNames, varNames.indexNames),
       lazyAboveBytes: options.lazyLayerAboveBytes,
     }),
     extent: bboxForPoints(coordinates),
@@ -3646,80 +3946,92 @@ async function readH5adCacheFromGroup(
 // reads. Zarr and in-memory tables hold every path already.
 type H5adPathOpener = (paths: readonly string[]) => Promise<H5GroupLike>
 
-const RAW_LAYER = 'raw'
+// Where the layers and raw/X are looked for. `openNames` returns a root with
+// `layers` and `raw/X` as far as telling what they are takes, and `openPaths`
+// one with these paths whole. A source with every node known, or an H5 file
+// worker that reads a path's tree in one request, needs only `openPaths`.
+interface H5adLayerSource {
+  readonly openPaths: H5adPathOpener
+  readonly openNames?: () => Promise<H5GroupLike>
+}
 
 function createH5adLayers(options: {
-  readonly openPaths: H5adPathOpener
+  readonly source: H5adLayerSource
   readonly rows: number
   readonly geneNames: readonly string[]
+  readonly geneAliases: ReadonlyMap<string, string>
   readonly lazyAboveBytes: number | undefined
 }): H5adLayers {
-  const { openPaths, rows, lazyAboveBytes } = options
-  let names: Promise<readonly string[]> | null = null
+  const { source, rows, lazyAboveBytes } = options
+  let paths: Promise<readonly string[]> | null = null
   const matrices = new Map<string, Promise<H5adLayerMatrix>>()
 
-  const readNames = (): Promise<readonly string[]> => {
-    names ??= openPaths(['layers', 'raw/X'])
-      .then(h5adLayerNames)
+  const readPaths = (): Promise<readonly string[]> => {
+    paths ??= (source.openNames?.() ?? source.openPaths(['layers', 'raw/X']))
+      .then(h5adMatrixPaths)
       .catch((error: unknown) => {
-        names = null
+        paths = null
         throw error
       })
-    return names
+    return paths
   }
 
-  const readLayer = async (layer: string): Promise<H5adLayerMatrix> => {
-    const known = await readNames()
+  const openMatrix = async (path: string): Promise<H5adLayerMatrix> => {
+    const known = await readPaths()
 
-    if (!known.includes(layer)) {
+    if (!known.includes(path)) {
       throw new Error(
         known.length === 0
-          ? `The table has no layer "${layer}": it has no layers or raw.`
-          : `The table has no layer "${layer}". It has ${known.map((name) => `"${name}"`).join(', ')}.`,
+          ? `The table has no ${path}: it has no layers or raw/X.`
+          : `The table has no ${path}. It has ${known.join(', ')}.`,
       )
     }
 
-    if (layer === RAW_LAYER) {
-      const group = await openPaths(['raw/X', 'raw/var'])
+    if (path === RAW_EXPRESSION_MATRIX) {
+      const group = await source.openPaths(['raw/X', 'raw/var'])
       const rawVar = group.get('/raw/var')
       // raw keeps the genes from before filtering, so its own var names them.
-      const geneNames = isGroup(rawVar)
-        ? uniqueNames((await readGeneNames(rawVar)).names, 'raw/var')
-        : options.geneNames
+      const named = isGroup(rawVar) ? await readGeneNames(rawVar) : null
+      const geneNames =
+        named === null ? options.geneNames : uniqueNames(named.names, 'raw/var')
 
       return {
-        matrix: await readMatrix(group, rows, geneNames.length, {
-          path: '/raw/X',
-          lazyAboveBytes,
-        }),
+        matrix: await readMatrix(group, rows, geneNames.length, { path, lazyAboveBytes }),
         geneNames,
-        label: 'raw/X',
+        geneAliases:
+          named === null
+            ? options.geneAliases
+            : named.indexNames === null
+              ? new Map()
+              : geneAliasesByName(geneNames, named.indexNames),
+        path,
       }
     }
 
-    const path = `/layers/${layer}`
+    const group = await source.openPaths([path.slice(1)])
 
     return {
-      matrix: await readMatrix(await openPaths([path]), rows, options.geneNames.length, {
+      matrix: await readMatrix(group, rows, options.geneNames.length, {
         path,
         lazyAboveBytes,
       }),
       geneNames: options.geneNames,
-      label: `layer "${layer}"`,
+      geneAliases: options.geneAliases,
+      path,
     }
   }
 
   return {
-    names: readNames,
-    matrix: (layer) => {
-      let matrix = matrices.get(layer)
+    paths: readPaths,
+    matrix: (path) => {
+      let matrix = matrices.get(path)
 
       if (matrix === undefined) {
-        matrix = readLayer(layer).catch((error: unknown) => {
-          matrices.delete(layer)
+        matrix = openMatrix(path).catch((error: unknown) => {
+          matrices.delete(path)
           throw error
         })
-        matrices.set(layer, matrix)
+        matrices.set(path, matrix)
       }
 
       return matrix
@@ -3727,15 +4039,16 @@ function createH5adLayers(options: {
   }
 }
 
-// The matrices under layers, then raw when raw/X is there. Other entries,
-// such as a 1-D array, are left out.
-function h5adLayerNames(root: H5GroupLike): readonly string[] {
+// The paths of the matrices under layers, then /raw/X when it is there. Other
+// entries, such as a 1-D array, are left out.
+function h5adMatrixPaths(root: H5GroupLike): readonly string[] {
   const layers = root.get('/layers')
   const names = isGroup(layers)
     ? layers.keys().filter((name) => isH5adMatrixNode(layers.get(name)))
     : []
+  const paths = names.map(layerExpressionMatrix)
 
-  return isH5adMatrixNode(root.get('/raw/X')) ? [...names, RAW_LAYER] : names
+  return isH5adMatrixNode(root.get('/raw/X')) ? [...paths, RAW_EXPRESSION_MATRIX] : paths
 }
 
 function isH5adMatrixNode(node: unknown): boolean {
@@ -3745,18 +4058,66 @@ function isH5adMatrixNode(node: unknown): boolean {
   return encoding === 'csr_matrix' || encoding === 'csc_matrix'
 }
 
-// The matrix a gene read names: /X without a layer.
-function h5adLayerMatrix(
-  cache: H5adCache,
-  layer: string | undefined,
-): Promise<H5adLayerMatrix> {
-  return layer === undefined
-    ? Promise.resolve({
+// What the Python console calls raw/X; a layer it names by its own name.
+const RAW_LAYER = 'raw'
+
+function consoleLayerName(path: string): string {
+  return expressionMatrixLayerName(path) ?? RAW_LAYER
+}
+
+// The matrix at `path`: /X, /raw/X or /layers/<name>.
+async function h5adMatrixAt(cache: H5adCache, path: string): Promise<H5adLayerMatrix> {
+  if (!isExpressionMatrixPath(path)) {
+    throw new Error(`${path} is not an expression matrix path.`)
+  }
+
+  return path === DEFAULT_EXPRESSION_MATRIX
+    ? {
         matrix: cache.matrix,
         geneNames: cache.geneNames,
-        label: 'the expression matrix',
-      })
-    : cache.layers.matrix(layer)
+        geneAliases: cache.geneAliases,
+        path,
+      }
+    : cache.layers.matrix(path)
+}
+
+// The matrix a read names, and how a gene error names it: its path, or for
+// the console's `layer` the words it has always used.
+async function h5adMatrixFor(
+  cache: H5adCache,
+  choice: H5adMatrixChoice,
+): Promise<H5adLayerMatrix & { readonly label: string }> {
+  if (choice.matrix !== undefined) {
+    const matrix = await h5adMatrixAt(cache, choice.matrix)
+    return { ...matrix, label: matrix.path }
+  }
+
+  const { layer } = choice
+
+  if (layer === undefined) {
+    return {
+      ...(await h5adMatrixAt(cache, DEFAULT_EXPRESSION_MATRIX)),
+      label: 'the expression matrix',
+    }
+  }
+
+  const path = layer === RAW_LAYER ? RAW_EXPRESSION_MATRIX : layerExpressionMatrix(layer)
+  const known = await cache.layers.paths()
+
+  if (!known.includes(path)) {
+    const names = known.map(consoleLayerName)
+
+    throw new Error(
+      names.length === 0
+        ? `The table has no layer "${layer}": it has no layers or raw.`
+        : `The table has no layer "${layer}". It has ${names.map((name) => `"${name}"`).join(', ')}.`,
+    )
+  }
+
+  return {
+    ...(await cache.layers.matrix(path)),
+    label: layer === RAW_LAYER ? 'raw/X' : `layer "${layer}"`,
+  }
 }
 
 class HydratedH5adGroup implements H5GroupLike {
@@ -3875,6 +4236,50 @@ async function hydrateZarrAnnDataGroup(
   }
 
   return new HydratedH5adGroup(h5AttrsFromRecord(group.attrs), children)
+}
+
+// A root group holding only these paths, each opened from the nodes the index
+// knows: the groups between them and the root are made plain, with no
+// attributes. A path the store does not have is left out.
+async function hydrateZarrAnnDataPaths(
+  location: ZarrAnnDataLocation,
+  index: H5adReferenceIndex,
+  paths: readonly string[],
+): Promise<H5GroupLike> {
+  const root = new Map<string, unknown>()
+  const parents = new Map<string, Map<string, unknown>>()
+
+  for (const path of paths) {
+    const kind = index.nodeKinds.get(path)
+
+    if (kind === undefined) continue
+
+    const node =
+      kind === 'group'
+        ? await hydrateZarrAnnDataGroup(location, index, path)
+        : await hydrateZarrAnnDataDataset(location, path)
+    const parts = path.split('/')
+    const name = parts.pop() ?? path
+    let children = root
+    let parentPath = ''
+
+    for (const part of parts) {
+      parentPath = parentPath === '' ? part : `${parentPath}/${part}`
+      let next = parents.get(parentPath)
+
+      if (next === undefined) {
+        next = new Map()
+        parents.set(parentPath, next)
+        children.set(part, new HydratedH5adGroup({}, next))
+      }
+
+      children = next
+    }
+
+    children.set(name, node)
+  }
+
+  return new HydratedH5adGroup({}, root)
 }
 
 async function hydrateZarrAnnDataDataset(
@@ -5409,11 +5814,13 @@ async function h5adMatrixForCells(
 // The file's row of each cell ID, and the column of each gene name, as
 // h5adMatrixForCells reads them: kept per table rather than built for each
 // read, a Map of every cell in each (O15).
-const h5adLookupsByCache = new WeakMap<
-  H5adCache,
+// The rows are kept by the cell IDs they were made from, which the caches of
+// the table's other matrices share, so each does not build its own.
+const h5adRowLookups = new WeakMap<
+  readonly string[],
   {
+    readonly section: H5adSectionRows | undefined
     readonly rowByCellId: ReadonlyMap<string, number>
-    readonly colByGeneName: ReadonlyMap<string, number>
   }
 >()
 
@@ -5421,18 +5828,21 @@ function h5adLookups(cache: H5adCache): {
   readonly rowByCellId: ReadonlyMap<string, number>
   readonly colByGeneName: ReadonlyMap<string, number>
 } {
-  let lookups = h5adLookupsByCache.get(cache)
+  let rows = h5adRowLookups.get(cache.cellIds)
 
-  if (lookups === undefined) {
+  if (rows === undefined || rows.section !== cache.section) {
     const rowByCellId = new Map<string, number>()
     cache.cellIds.forEach((cellId, row) => {
       rowByCellId.set(cellId, cache.section?.rows[row] ?? row)
     })
-    lookups = { rowByCellId, colByGeneName: h5adColumnsByGene(cache.geneNames) }
-    h5adLookupsByCache.set(cache, lookups)
+    rows = { section: cache.section, rowByCellId }
+    h5adRowLookups.set(cache.cellIds, rows)
   }
 
-  return lookups
+  return {
+    rowByCellId: rows.rowByCellId,
+    colByGeneName: h5adColumnsByGene(cache.geneNames),
+  }
 }
 
 // Each gene name's column; a repeated name keeps its last.
@@ -5597,6 +6007,7 @@ async function h5adMatrixCellsForRows(
     return denseZarrCellsFromChunks(matrix, rows, requestedCols, geneNames, {
       allGenesRequested,
       includeZeroCounts,
+      signal,
     })
   }
 
@@ -5780,7 +6191,11 @@ async function denseZarrCellsFromChunks(
   rows: readonly { readonly id: SpatialElementId; readonly row: number }[],
   requestedCols: readonly number[],
   geneNames: readonly string[],
-  options: { readonly allGenesRequested: boolean; readonly includeZeroCounts: boolean },
+  options: {
+    readonly allGenesRequested: boolean
+    readonly includeZeroCounts: boolean
+    readonly signal: AbortSignal | undefined
+  },
 ): Promise<ReadonlyMap<SpatialElementId, { geneNames: string[]; counts: number[] }>> {
   const array = matrix.values
   const [chunkRows, chunkCols] = denseZarrChunkShape(matrix)
@@ -5807,7 +6222,11 @@ async function denseZarrCellsFromChunks(
     chunkReads,
     H5AD_REFERENCE_FETCH_CONCURRENCY,
     async ({ rowChunk, colChunk, chunkRowTargets, chunkColTargets }) => {
-      const chunk = await array.getChunk([rowChunk, colChunk])
+      throwIfAborted(options.signal)
+      const chunk = await array.getChunk(
+        [rowChunk, colChunk],
+        options.signal === undefined ? undefined : { signal: options.signal },
+      )
       const values = readNumericArray(zarrChunkValue(chunk), array.path)
       const [rowStride = chunkCols, colStride = 1] = chunk.stride
 

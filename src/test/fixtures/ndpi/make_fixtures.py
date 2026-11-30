@@ -10,6 +10,9 @@ the restart markers, as NanoZoomer scanners write it.
   MCUs: 4 intervals per row.
 - level2.jpg: 30 x 11 RGB without restart markers.
 - macro.jpg: 40 x 20 RGB, the slide overview.
+- level0-alt.jpg, level1-alt.jpg, level2-alt.jpg: the same sizes and
+  encoding as level0 to level2 with the colours inverted, for a slide's
+  other focal planes, so that a tile read from the wrong plane shows.
 
 Usage (from the repository root):
     uv run --no-project --python 3.12 --with numpy --with pillow \\
@@ -48,6 +51,9 @@ def main():
     (HERE / "level1.jpg").write_bytes(encode(pattern(59, 22), 0, 2))
     (HERE / "level2.jpg").write_bytes(encode(pattern(30, 11), 0, 0))
     (HERE / "macro.jpg").write_bytes(encode(pattern(40, 20)[:, ::-1], 0, 0))
+    (HERE / "level0-alt.jpg").write_bytes(encode(255 - pattern(118, 44), 2, 4))
+    (HERE / "level1-alt.jpg").write_bytes(encode(255 - pattern(59, 22), 0, 2))
+    (HERE / "level2-alt.jpg").write_bytes(encode(255 - pattern(30, 11), 0, 0))
 
 
 if __name__ == "__main__":

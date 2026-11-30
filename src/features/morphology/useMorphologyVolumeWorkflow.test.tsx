@@ -5,7 +5,9 @@ import type {
   ImagePyramidVolume,
   ImagePyramidVolumeLevel,
 } from '../../data/imagePyramid'
+import { micrometers } from '../../data/coords'
 import type { MorphologyImage } from '../../data/morphologyImage'
+import type { CustomMorphologyLayer } from './customMorphologyLayers'
 import type { MorphologyChannelSetting } from './morphologyChannels'
 import {
   morphologyVolumeLevels,
@@ -422,6 +424,378 @@ describe('useMorphologyVolumeWorkflow', () => {
     unmount()
 
     expect(reads.map((read) => read.signal?.aborted)).toEqual([true, true])
+  })
+})
+
+// Stacks of `levels`, whose channel reads are recorded with the stack's name.
+interface StackRead extends Read {
+  readonly stack: string
+}
+
+function stackLevel(index: number, width: number, height: number, depth = 3) {
+  return {
+    level: index,
+    width,
+    height,
+    depth,
+    voxelSize: { x: 2 ** index, y: 2 ** index, z: 2 },
+  }
+}
+
+function stack(
+  name: string,
+  reads: StackRead[],
+  levels: readonly ImagePyramidVolumeLevel[],
+  channelIds: readonly string[] = ['A'],
+  origin = { x: 0, y: 0 },
+): MorphologyImage {
+  const loader = (channelId: string) =>
+    ({
+      url: `https://example.test/${name}.ome.zarr`,
+      volumeLevels: () => levels,
+      tileBounds: () => ({
+        minX: micrometers(origin.x),
+        minY: micrometers(origin.y),
+        maxX: micrometers(origin.x + 1),
+        maxY: micrometers(origin.y + 1),
+      }),
+      loadVolume: (
+        level: number,
+        signal?: AbortSignal,
+        onProgress?: (planesRead: number) => void,
+      ) =>
+        new Promise<ImagePyramidVolume>((resolve, reject) => {
+          reads.push({
+            stack: name,
+            channelId,
+            level,
+            signal,
+            onProgress,
+            resolve,
+            reject,
+          })
+        }),
+    }) as unknown as ImagePyramidLoader
+  const channels = channelIds.map((id, index) => ({
+    info: {
+      id,
+      index,
+      name: `${name} ${id}`,
+      color: [255, 255, 255] as const,
+      contrast: { min: 0, max: 255 },
+    },
+    loader: loader(id),
+  }))
+
+  return {
+    url: `https://example.test/${name}.ome.zarr`,
+    loader: channels[0]?.loader ?? loader('A'),
+    channels: channels.map((channel) => channel.info),
+    channelLoaders: channels,
+  }
+}
+
+// A custom layer of the stack, its channel ids prefixed as layers' are.
+function layerOf(id: string, image: MorphologyImage): CustomMorphologyLayer {
+  return {
+    id,
+    label: `${id}.ome.zarr`,
+    image,
+    channels: image.channelLoaders.map((channel) => ({
+      ...channel,
+      info: { ...channel.info, id: `${id}:${channel.info.id}` },
+    })),
+  }
+}
+
+function layerSettings(
+  layers: readonly CustomMorphologyLayer[],
+  enabled = true,
+): readonly MorphologyChannelSetting[] {
+  return layers.flatMap((layer) =>
+    layer.channels.map((channel) => ({
+      id: channel.info.id,
+      enabled,
+      color: [0, 255, 0] as const,
+      contrastMin: 1,
+      contrastMax: 100,
+    })),
+  )
+}
+
+describe('custom image layers in the 3D view', () => {
+  const small = [stackLevel(0, 4, 2)]
+
+  function renderWithLayers(
+    image: MorphologyImage,
+    layers: readonly CustomMorphologyLayer[],
+    settingsOf: readonly MorphologyChannelSetting[] = [
+      ...settings(['A']),
+      ...layerSettings(layers),
+    ],
+  ) {
+    return renderHook(
+      (props: {
+        image: MorphologyImage
+        layers: readonly CustomMorphologyLayer[]
+        settings: readonly MorphologyChannelSetting[]
+      }) => useMorphologyVolumeWorkflow(props),
+      { initialProps: { image, layers, settings: settingsOf } },
+    )
+  }
+
+  it('reads each layer’s channels at its own level, and reports them apart', async () => {
+    const reads: StackRead[] = []
+    const image = stack('image', reads, small)
+    const layer = layerOf('custom-layer:1', stack('layer', reads, small, ['A', 'B']))
+    const { result } = renderWithLayers(image, [layer])
+
+    expect(reads.map((read) => [read.stack, read.channelId])).toEqual([
+      ['image', 'A'],
+      ['layer', 'A'],
+      ['layer', 'B'],
+    ])
+    expect(result.current.layers).toMatchObject([
+      {
+        id: 'custom-layer:1',
+        label: 'custom-layer:1.ome.zarr',
+        level: small[0],
+        enabledChannelCount: 2,
+        progress: { planesRead: 0, planesTotal: 6 },
+        leftOut: null,
+        offset: [0, -0, 0],
+      },
+    ])
+
+    act(() => {
+      reads[1]?.onProgress?.(2)
+    })
+    expect(result.current.layers[0]?.progress).toEqual({ planesRead: 2, planesTotal: 6 })
+    // The image's own progress is its own.
+    expect(result.current.progress).toEqual({ planesRead: 0, planesTotal: 3 })
+
+    await act(async () => {
+      reads[0]?.resolve(volume(1))
+      reads[1]?.resolve(volume(2))
+      reads[2]?.resolve(volume(3))
+      await Promise.resolve()
+    })
+
+    expect(drawnValues(result.current)).toEqual([['A', 1]])
+    expect(drawnValues(result.current.layers[0] ?? { channels: [] })).toEqual([
+      ['custom-layer:1:A', 2],
+      ['custom-layer:1:B', 3],
+    ])
+    expect(result.current.layers[0]).toMatchObject({
+      progress: null,
+      channels: [{ color: [0, 255, 0], contrastMin: 1, contrastMax: 100 }, {}],
+    })
+    expect(result.current.frameShown).toBe(true)
+  })
+
+  it('reports a layer’s failed channel on the layer, not on the image', async () => {
+    const reads: StackRead[] = []
+    const layer = layerOf('custom-layer:1', stack('layer', reads, small))
+    const { result } = renderWithLayers(stack('image', reads, small), [layer])
+
+    await act(async () => {
+      reads[1]?.reject(new Error('403 Forbidden'))
+      await Promise.resolve()
+    })
+
+    expect(result.current.error).toBeNull()
+    expect(result.current.layers[0]?.error).toBe(
+      'Could not read layer A in 3D: 403 Forbidden',
+    )
+  })
+
+  it('does not read a layer with no channel on, nor one that is not a z-stack', () => {
+    const reads: StackRead[] = []
+    const off = layerOf('custom-layer:1', stack('off', reads, small))
+    const flatImage = stack('flat', reads, small)
+    const flat = layerOf('custom-layer:2', {
+      ...flatImage,
+      loader: { url: flatImage.url } as unknown as ImagePyramidLoader,
+    })
+    const { result } = renderWithLayers(
+      stack('image', reads, small),
+      [off, flat],
+      [...settings(['A']), ...layerSettings([off], false), ...layerSettings([flat])],
+    )
+
+    expect(reads.map((read) => read.stack)).toEqual(['image'])
+    expect(result.current.layers.map((layer) => layer.leftOut)).toEqual([
+      null,
+      'not-stack',
+    ])
+  })
+
+  it('reads the image at a coarser level when a layer joins and the two do not fit', () => {
+    const reads: StackRead[] = []
+    // The image is 40 Mi voxels at level 0 and 10 Mi at level 1; the layer
+    // 30 Mi and 7.5 Mi.
+    const image = stack('image', reads, [
+      stackLevel(0, 1000, 1000, 40),
+      stackLevel(1, 500, 500, 40),
+    ])
+    const layer = layerOf(
+      'custom-layer:1',
+      stack('layer', reads, [stackLevel(0, 1000, 750, 40), stackLevel(1, 500, 375, 40)]),
+    )
+    const { result, rerender } = renderWithLayers(image, [])
+
+    expect(reads.map((read) => [read.stack, read.level])).toEqual([['image', 0]])
+    expect(result.current.sharesBudget).toBe(false)
+
+    rerender({
+      image,
+      layers: [layer],
+      settings: [...settings(['A']), ...layerSettings([layer])],
+    })
+
+    // The larger volume, the image, steps coarser; its first read stops.
+    expect(reads.map((read) => [read.stack, read.level, read.signal?.aborted])).toEqual([
+      ['image', 0, true],
+      ['image', 1, false],
+      ['layer', 0, false],
+    ])
+    expect(result.current.sharesBudget).toBe(true)
+    expect(result.current.level?.level).toBe(1)
+    expect(result.current.layers[0]).toMatchObject({
+      level: { level: 0 },
+      sharesBudget: false,
+    })
+  })
+
+  it('stops a layer’s reads and drops its volumes when it is removed', async () => {
+    const reads: StackRead[] = []
+    const image = stack('image', reads, small)
+    const layer = layerOf('custom-layer:1', stack('layer', reads, small))
+    const { result, rerender } = renderWithLayers(image, [layer])
+
+    await act(async () => {
+      reads[0]?.resolve(volume(1))
+      await Promise.resolve()
+    })
+    rerender({ image, layers: [], settings: settings(['A']) })
+
+    expect(reads[1]?.signal?.aborted).toBe(true)
+    expect(reads[0]?.signal?.aborted).toBe(false)
+    expect(result.current.layers).toEqual([])
+    expect(drawnValues(result.current)).toEqual([['A', 1]])
+    expect(reads).toHaveLength(2)
+  })
+
+  it('keeps the image’s drawn channels while a layer’s progress moves', async () => {
+    const reads: StackRead[] = []
+    const layer = layerOf('custom-layer:1', stack('layer', reads, small))
+    const { result } = renderWithLayers(stack('image', reads, small), [layer])
+
+    await act(async () => {
+      reads[0]?.resolve(volume(1))
+      await Promise.resolve()
+    })
+    const drawn = result.current.channels[0]
+
+    act(() => {
+      reads[1]?.onProgress?.(1)
+    })
+
+    expect(result.current.channels[0]).toBe(drawn)
+  })
+
+  it('places a layer against the image by where each starts in the dataset', () => {
+    const reads: StackRead[] = []
+    // The image is 4 x 2 voxels of 1 um with planes 2 um apart, from the
+    // origin: centre (2, 1, 3). The layer is the same from (10, 4): centre
+    // (12, 5, 3).
+    const levels = [{ ...stackLevel(0, 4, 2), voxelSize: { x: 1, y: 1, z: 2 } }]
+    const layer = layerOf(
+      'custom-layer:1',
+      stack('layer', reads, levels, ['A'], { x: 10, y: 4 }),
+    )
+    const { result } = renderWithLayers(stack('image', reads, levels), [layer])
+
+    expect(result.current.layers[0]?.offset).toEqual([10, -4, 0])
+  })
+})
+
+describe('a TIFF z-stack, whose planes are read one IFD at a time', () => {
+  // Channels whose loaders cannot read a volume themselves; the image's
+  // `volume` reads each channel by its index.
+  function tiffStackImage(reads: Read[]): MorphologyImage {
+    const channels = ['A', 'B'].map((id, index) => ({
+      info: {
+        id,
+        index,
+        name: `Channel ${id}`,
+        color: [255, 255, 255] as const,
+        contrast: { min: 0, max: 65_535 },
+      },
+      loader: {
+        url: `https://example.test/stack.ome.tif#ifd=${index.toString()}`,
+      } as unknown as ImagePyramidLoader,
+    }))
+
+    return {
+      url: 'https://example.test/stack.ome.tif#ifd=1',
+      loader: channels[0]?.loader as ImagePyramidLoader,
+      channels: channels.map((channel) => channel.info),
+      channelLoaders: channels,
+      volume: {
+        levels: LEVELS,
+        loadChannel: (index, level, signal, onProgress) =>
+          new Promise<ImagePyramidVolume>((resolve, reject) => {
+            reads.push({
+              channelId: channels[index]?.info.id ?? '?',
+              level,
+              signal,
+              onProgress,
+              resolve,
+              reject,
+            })
+          }),
+      },
+    }
+  }
+
+  it('lists its levels and reads each enabled channel through the image', async () => {
+    const reads: Read[] = []
+    const image = tiffStackImage(reads)
+    const { result } = renderWorkflow({ image, settings: settings(['B']) })
+
+    expect(morphologyVolumeLevels(image)).toBe(LEVELS)
+    expect(reads.map((read) => [read.channelId, read.level])).toEqual([['B', 0]])
+    expect(result.current.progress).toEqual({ planesRead: 0, planesTotal: 3 })
+
+    act(() => {
+      reads[0]?.onProgress?.(1)
+    })
+    expect(result.current.progress).toEqual({ planesRead: 1, planesTotal: 3 })
+
+    await act(async () => {
+      reads[0]?.resolve(volume(5))
+      await Promise.resolve()
+    })
+    expect(drawnValues(result.current)).toEqual([['B', 5]])
+    expect(result.current.progress).toBeNull()
+  })
+
+  it('reports a plane that cannot be read as the channel’s error', async () => {
+    const reads: Read[] = []
+    const { result } = renderWorkflow({
+      image: tiffStackImage(reads),
+      settings: settings(['A']),
+    })
+
+    await act(async () => {
+      reads[0]?.reject(new Error('Could not open z plane 3: HTTP 404'))
+      await Promise.resolve()
+    })
+
+    expect(result.current.error).toBe(
+      'Could not read Channel A in 3D: Could not open z plane 3: HTTP 404',
+    )
   })
 })
 

@@ -4,6 +4,7 @@ import { waitForSharedLoad, type SharedLoad } from '../../utils/sharedLoad'
 import {
   openPreviewSource,
   previewValues,
+  PreviewMatrixUnavailableError,
   PreviewScoresUnavailableError,
   PreviewUnavailableError,
   type CollectionPreviewLoaders,
@@ -45,6 +46,9 @@ export interface PreviewEntry {
 // cells only.
 export interface PreviewRequest {
   readonly genes: readonly string[]
+  // The AnnData matrix the genes are read from, by path; /X without one. A
+  // dataset without it shows a note, not the colours of its /X.
+  readonly matrix?: string | undefined
   readonly scoreMode: GeneExpressionScoreMode
   readonly annotationGroupId: string | null
   readonly metadataTrackId?: string | null
@@ -406,6 +410,7 @@ export class CollectionPreviewStore {
           request.genes,
           request.scoreMode,
           signal,
+          request.matrix,
         )
         if (!signal.aborted) this.scores.set(url, scores)
       }
@@ -414,7 +419,10 @@ export class CollectionPreviewStore {
 
       if (error instanceof PreviewUnavailableError) {
         this.unavailable.set(url, error.message)
-      } else if (error instanceof PreviewScoresUnavailableError) {
+      } else if (
+        error instanceof PreviewScoresUnavailableError ||
+        error instanceof PreviewMatrixUnavailableError
+      ) {
         this.notes.set(url, error.message)
       } else {
         this.errors.set(url, error instanceof Error ? error.message : String(error))
@@ -493,7 +501,7 @@ function scoresKeyOf(request: PreviewRequest): string | null {
     valuesTrackIdOf(request) !== null ||
     request.genes.length === 0
     ? null
-    : `${request.scoreMode}\u0000${request.genes.join('\u0000')}`
+    : `${request.scoreMode}\u0000${request.matrix ?? ''}\u0000${request.genes.join('\u0000')}`
 }
 
 function requestKey(request: PreviewRequest): string {
@@ -502,7 +510,7 @@ function requestKey(request: PreviewRequest): string {
     ? `annotations\u0000${request.annotationGroupId}`
     : trackId !== null
       ? `metadata\u0000${trackId}`
-      : `genes\u0000${request.scoreMode}\u0000${request.genes.join('\u0000')}`
+      : `genes\u0000${request.scoreMode}\u0000${request.matrix ?? ''}\u0000${request.genes.join('\u0000')}`
 }
 
 // The given values by drawn cell, kept per values array and cells read, so

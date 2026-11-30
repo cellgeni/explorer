@@ -21,8 +21,17 @@ URL shape before any Xenium probe:
 | Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi`, or one of these and `/content` (Zenodo) (query/hash allowed) | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
 | Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)                                                                                         | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
 | Any other folder URL                                                                                                                                    | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
+| Any other address, when no dataset layout matched (no trailing slash, and no folder listing)                                                            | `Range` reads of the first bytes: the TIFF header, then the first IFD        | Image (`imageKind: 'ndpi'` with the NDPI format tag in the first IFD, else `'tiff'`)  |
 | Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                                               | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
 | Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                                                 | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
+
+The last row is for a file whose name does not say what it is, such as an
+NDPI slide at `https://host/files/slide` or behind a download link. It is
+tried only after every other layout probe has failed, so datasets make no
+extra request; it reads 12 bytes for the header and 2 KiB at the first IFD
+(NanoZoomer writes it after the first level, far into the file), never the
+file, and gives up when the host ignores `Range`. `openTiff` then sends the
+file to the [NDPI](#ndpi) reader by its format tag.
 
 A group inside a store is a path below a folder named `.zarr` whose last part
 has no dot, such as a SpatialData store's `sample.zarr/images/he` or a
@@ -137,7 +146,9 @@ opens another plane; it keeps the channel loaders of the 8 most recent planes.
 slider: the latest request wins, and channel colours and contrast windows carry
 over (press `Auto` to fit the new plane). Each plane is read like a 2D image,
 so each needs its own `SubIFDs` pyramid; a `.zchunkstore` for a single-channel
-stack lists planes on its channel axis.
+stack lists planes on its channel axis. An NDPI's focal planes have the same
+control, but each plane opens as `#z=N` on the slide's address, a pyramid of
+its own (see [NDPI](#ndpi)).
 
 ### Stripped TIFFs
 
@@ -370,16 +381,16 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
 - **IFD walk.** As for SVS, through 64 KiB blocks, stopping at the macro
   (magnification tag 65421 of −1), so the map's IFD is not read. The Sanger
   slide below opens in 8 range requests.
-- **Layout.** The images with a positive magnification in the focal plane
-  nearest the focus (Z offset tag 65424), largest first, each smaller than
-  the one before. A level with McuStarts is read by block. One without, such
-  as the 2,128 × 1,176 smallest level of the Sanger slide, is read whole as
-  a [stripped level](#stripped-tiffs). A level that can be read neither way
-  is left out, unless it is the first. The first 4 KiB of each level read by
-  block, usually its whole JPEG header (660 bytes), are read at open, and a
-  level whose header is not sequential 8-bit JPEG with restart intervals
-  that divide its MCU rows is left out the same way; on the Sanger slide
-  these lie in the blocks the IFD walk reads.
+- **Layout.** The images with a positive magnification, grouped into focal
+  planes by Z offset (see **Focal planes**), largest first within a plane,
+  each smaller than the one before. A level with McuStarts is read by block.
+  One without, such as the 2,128 × 1,176 smallest level of the Sanger slide,
+  is read whole as a [stripped level](#stripped-tiffs). A level that can be
+  read neither way is left out, unless it is the first. The first 4 KiB of
+  each level read by block, usually its whole JPEG header (660 bytes), are
+  read at open, and a level whose header is not sequential 8-bit JPEG with
+  restart intervals that divide its MCU rows is left out the same way; on the
+  Sanger slide these lie in the blocks the IFD walk reads.
 - **Bands.** A level's McuStarts tag is read with its first tile, and
   checked against its size. MCU rows lie back to back in the file, so a band of
   whole rows is one `Range` request. Bands start at the tile height (512 px)
@@ -405,6 +416,45 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   `tilesFromSharedReads` and gets the normal budget.
 - **Metadata.** The pixel size is `XResolution` in `ResolutionUnit`
   (centimetres). The slide is one channel, `RGB`, drawn as stored.
+- **Focal planes.** A slide scanned at several focal planes has the same
+  levels again at each, told apart by the Z offset tag (65424), which
+  OpenSlide describes as seemingly the offset from the centre focal plane in
+  nanometres and Bio-Formats reads as nanometres. Planes are matched by that
+  offset alone, whatever order their IFDs come in: a plane's levels are the
+  IFDs that share it, and an image with no tag counts as 0, as OpenSlide's
+  focal plane 0. With more than one plane the loader has a `zStack` (see
+  [Z-Stacks](#z-stacks)) ordered lowest offset first, opening on the plane at
+  0, or the first when none is. The `Z plane` slider labels each plane with
+  its offset in µm, as the file records it (1,000 times smaller than the tag),
+  and names the plane at 0 ("0 µm (slide centre)"); the spacing is not assumed
+  even, so there is no `PhysicalSizeZ`. The link keeps the plane as `z=` (from
+  0, in that order).
+  The walk reads every plane's IFDs, which lie through the file as a slide's
+  do, so a slide with many planes costs a request or more for each when it
+  opens. A plane's levels, with their first 4 KiB, are read only when the
+  plane is first shown. The plane at the centre is the loader of the file's
+  address; another opens as `#z=N` on it, as a loader of its own with its own
+  levels. The band and block caches are keyed by where each level's stream
+  starts, so they never mix planes. A plane that cannot be read fails when it
+  is chosen, not the open. A slide in memory (a zip entry) shows its default
+  plane only. No slide with several planes was at hand: the layout follows
+  OpenSlide and Bio-Formats, and the synthetic slide in
+  `src/test/ndpiFixtures.ts`.
+- **Macro image.** The IFD with magnification −1 (the map after it has −2) is
+  a photograph of the whole glass slide, one JPEG strip. The Image section's
+  `Slide image` select offers it as `Macro` beside `Slide`
+  (`ImagePyramidLoader.imageChoices`). The two differ in size and scale, so
+  each opens as a dataset of its own, the slide at the file's address and
+  the macro at `#ifd=N` on it, which is how the link keeps the choice. The
+  macro is opened by the NDPI reader, in its own pixels (a stripped level,
+  drawn as stored), never over the slide. Its scale is its own `XResolution`
+  in `ResolutionUnit`, as for the slide (the Sanger slide's macro states 137
+  pixels per centimetre across and 136 down, about 73 µm; the X value is
+  used). A macro with no resolution is drawn at 1 µm per pixel, as an SVS
+  macro is, rather than at the slide's scale. The choice is offered when the
+  dataset is the file itself, not a manifest's `image` (opening the raw file
+  would leave the manifest's settings behind), and not for a file in memory.
+  `#ifd=N` on any other IFD, the map included, opens as a plain TIFF.
 - **Not read.** Files over 4 GB keep the upper 32 bits of their offsets
   outside the TIFF fields: in 8-byte IFD offsets, an array after each IFD,
   and the McuStartsHighBytes tag (65432). They are refused with a message
@@ -412,10 +462,9 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   enough to show that tag; otherwise, as on Zenodo, which hides
   `Content-Range`, the open fails with a parse error. See
   [Phase 19](../plan/phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb) for the
-  layout, test files, and what support needs. Other focal planes, the macro
-  image, and the map are not shown; `#ifd=N` opens one IFD on its own as a
-  plain TIFF, so `#ifd=6` shows the Sanger slide's macro. Fluorescence NDPI
-  has not been tried.
+  layout, test files, and what support needs. The map shows only through
+  `#ifd=N`, which opens one IFD on its own as a plain TIFF (`#ifd=7` on the
+  Sanger slide). Fluorescence NDPI has not been tried.
 
 Checked against:
 
@@ -744,8 +793,9 @@ standalone read at the same offsets.
 
 ### 3D View
 
-An OME-Zarr z-stack opened as the dataset image can be shown in 3D: `View` ›
-`3D` in the Image section (2026-11-18).
+An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
+3D: `View` › `3D` in the Image section (OME-Zarr 2026-11-18, OME-TIFF
+2026-11-30), with the z-stacks among its custom image layers (2026-11-30).
 
 - **Level.** `volumeLevels()` lists each level's size and voxel size.
   `chooseVolumeLevel` (`src/data/imageVolume.ts`) takes the finest level
@@ -774,6 +824,27 @@ An OME-Zarr z-stack opened as the dataset image can be shown in 3D: `View` ›
   (3 channels, 256 × 256 × 31) takes about 3.6 s per time point (93 chunk
   reads) and idr0051 (333 × 333 × 201, sharded) about 2.6 s (one shard).
   `Play` is 2D only.
+- **OME-TIFF.** Each z plane of an OME-TIFF stack is an IFD with its own
+  `SubIFDs` pyramid, so the stack is read plane by plane
+  (`src/tiff/tiffVolume.ts`). `TiffPyramidLoader.volumeLevels()` lists each
+  pyramid level at every plane, and the level is chosen as for OME-Zarr:
+  the finest within the GPU's 3D texture size and 64 Mi voxels over the
+  enabled channels. A channel's plane at each z is the loader of its IFD:
+  the shown plane's or a recent plane's when the 2D view has it open, else
+  opened for the read, as the `Z plane` slider opens it (the IFD, its
+  pyramid's directories and their tile offsets). The tiles of the level
+  are fetched as the canvas fetches them, 12 at a time across planes, each
+  fetch naming the tiles after it so that tiles stored together share a
+  request, and decoded in the tile decode workers (on the main thread where
+  there are none). Progress counts the planes whose tiles are all read.
+  Turning the channel off or leaving 3D stops the reads. A tile the file
+  leaves out is zeros. A stack of RGB samples (`SamplesPerPixel` 3) has no
+  3D view. A file without `SubIFDs` has one level, which must itself fit,
+  or the status says the image is too large.
+- **Plane spacing.** An OME-TIFF stack's is `PhysicalSizeZ` with its unit.
+  Without it the spacing is unknown, as for an OME-Zarr `z` axis without a
+  length unit: planes are drawn as thick as a pixel is wide, and the status
+  says so rather than showing a spacing the file does not give.
 - **Textures.** An 8-bit volume is uploaded as it is (`r8unorm`). Other dtypes
   are divided by their largest magnitude and uploaded as half floats
   (`r16float`), so the contrast window still applies to raw values.
@@ -790,10 +861,97 @@ An OME-Zarr z-stack opened as the dataset image can be shown in 3D: `View` ›
   when no spatial axis has a unit (the store's own units). Otherwise the
   spacing is unknown, and a plane is drawn as thick as a voxel of the level
   is wide. `Depth` stretches z from ×0.25 to ×16.
+- **Custom layers.** Each custom image layer that is a z-stack (OME-Zarr or
+  OME-TIFF) with a channel turned on is read and drawn with the dataset image
+  as a volume of its own, with its own channels' colours and contrast
+  windows and its own opacity, as in 2D (`morphologyVolumePlan.ts`). The
+  dataset image's volume stays centred on the origin and a layer's box is
+  placed against it as 2D places the layer: from its image's origin in the
+  dataset (a custom layer's is 0, 0), at its own pixel size, so a layer with
+  pixels twice as wide covers twice the extent. Stacks give no z offset
+  (OME-TIFF has none the viewer reads; an OME-Zarr `translation` is ignored
+  as in 2D), so every stack starts at z = 0, and `Depth` stretches all of
+  them. The layers' pictures are added to the image's, as 2D adds channels,
+  so a volume does not hide another; each is scaled by its opacity (the
+  Image section's `Dataset image opacity`, or the layer's `opacity` slider;
+  0 hides it, and so does unchecking the Image section). In `Translucent`
+  mode each volume is composited on its own and then added, so a bright
+  volume does not hide one behind it. The view fits every volume. A layer
+  draws at most six channels, like the image.
+- **Sharing memory.** All the volumes together keep to the 64 Mi voxel
+  budget, and each to the GPU's 3D texture size (`planVolumeLevels`,
+  `src/data/imageVolume.ts`). The dataset image and then the layers, in the
+  order of the Layers panel, are planned in priority order. A volume whose
+  coarsest level does not fit alone is left out ("even its coarsest level is
+  too large"), and so is one whose coarsest level does not fit beside the
+  coarsest levels of those before it ("leave no room"). Otherwise the volume
+  holding the most voxels (channels counted) is stepped to its next coarser
+  level, the later one first when two are equal, until all fit. A layer
+  with no channel on takes no memory and is not read. Adding a layer can
+  therefore make the image, or another layer, read at a coarser level and
+  read again; turning a channel on or off does the same, as it does for a
+  single image. The status says each volume's level, and "Coarser than it
+  would be alone, as the volumes share the 3D view's memory" when it is
+  coarser than it would get with the memory to itself.
+- **Layers not drawn.** A layer that is not a z-stack is left out with a
+  note under the status, not shown as one plane: a 2D image has no z to
+  put a plane at, and the viewer does not choose one. The same note covers a
+  stack the 3D view cannot read (RGB TIFF samples). A layer, or a dataset
+  image, whose axes are flipped or swapped in the dataset
+  (`ImageFramePlacement`) is left out too, since volumes are not turned to
+  follow; custom layers opened from a URL are not placed that way. While the
+  dataset image itself is too large to draw, layers are not read. The 3D
+  view still opens only for a dataset image that is a z-stack.
+- **Cells and transcripts.** The cells and transcripts of the main view are
+  drawn with the volume (`volumeOverlay.ts` and `volumeOverlayLayers.ts` in
+  `src/rendering`), in the volume's own frame, so `Depth` stretches them with
+  it. They are what the 2D view already holds: the 3D view reads nothing for
+  them.
+  - **Frame.** The points are placed in the dataset image's volume (the one
+    centred on the origin that custom layers are placed against), never in a
+    layer's. x and y are the dataset's micrometres, taken as a share of the
+    way across the image (its corner and size), so the volume's edges are the
+    image's edges at every level. The volume is drawn as stored, so any flip
+    or swap of axes the dataset places the image by is undone for the points;
+    a placement that cannot be undone draws none and says so.
+  - **z.** A cell is at its own z when the data gives one (a third column of
+    obsm `spatial`), and a transcript at its z location, in micrometres from
+    the first plane's near face, as x and y are from the image's corner. That
+    is assumed, not read: the image's metadata gives no z origin. A cell or
+    transcript with no z, and every one when the image gives no plane
+    spacing, is drawn on the z plane the 2D view shows, which `Z plane`
+    moves. The status names it ("Cells: 900, on z plane 5 of 8 (the cells
+    have no z)."). Xenium cells have no z: `z_centroid` is not read.
+  - **Cells.** The `Cells` checkbox, `Cell fill opacity`, `Cell point size`
+    and `Cell color` apply as in 2D, through the same colouring
+    (`useCellPointColors`): genes, clusters, metadata and the Python
+    console's layers. A cell the colouring fades back (an unchecked class,
+    which 2D draws at a sliver of its opacity) or Python hides is left out.
+    A ball's radius is the 2D view's, in micrometres. More cells than the main
+    view draws at rest (the performance budget's `overviewRenderCellLimit`;
+    AnnData has none) are drawn as the same even sample, and the status says
+    so. Outlines and the Python console's rings are not drawn.
+  - **Transcripts.** `Show transcripts` applies. They are the exact points the
+    2D view read for its region, so its limits are the limits: the selected
+    genes, `Min QV`, `Gene-only calls`, the `Exact budget` (the status says
+    when the read stopped at it), gene colours and eyes, `Transcript opacity`
+    and `Point size`. The region is the 2D view's, which stays while the 3D
+    view covers it: to draw others, return to 2D, zoom or change genes there,
+    and open 3D again. Where the 2D view shows density squares, which have no
+    z, none are drawn and the status says so.
+  - **Depth testing.** Cells and transcripts are balls that face the camera,
+    drawn after the volume. The volume writes no depth, having no surface (it
+    is rays marched through a texture), so it never hides a point: a point
+    blends over it by its own alpha, and a transcript behind a bright
+    structure is still seen. Points hide one another by depth, so a transcript
+    in front of a cell covers it, and a cell shows through by the fill opacity.
+  - **Hover and click.** A cell or transcript shows the 2D view's tooltip, and
+    a click opens the same Cell card or pins the transcript, as in 2D.
 - **Link and manifest.** The share link carries `imageView=3d` while the 3D
   view is open, and a dataset manifest's `"imageView": "3d"` default opens it
   (`imageView=2d` in a link undoes that). Either applies once the image is
-  read; an image that is not an OME-Zarr z-stack opens in 2D.
+  read; an image that is not an OME-Zarr or OME-TIFF z-stack opens in 2D.
+  Custom layers are in the link as always.
 
 ## Rendering
 
@@ -867,8 +1025,20 @@ fails, tiles are decoded and sampled on the main thread.
 - Channels are prefixed with the layer name (the file name, decoded unless it
   holds a `%` that is not an escape). A layer without channel metadata gets one
   white channel.
+- A layer whose image is a z-stack (an OME-TIFF, OME-Zarr or ND2 with more
+  than one z plane) gets its own `Z plane` slider in its row, named for the
+  layer. It opens on the middle plane, or the `defaultZ` an OME-Zarr names,
+  like the dataset image, and the physical depth shows where the file gives
+  a plane spacing. The slider moves that layer alone
+  (`useCustomLayerPlaneWorkflow`): the layer's image is replaced by its
+  `openPlane` at the new plane, with its channel IDs, colours and contrast
+  windows kept, and its tiles are cached under that plane's own loader
+  URLs, so none cross planes. Tiles fill in as they load; only the dataset
+  image holds its old plane until the new one is whole.
 - Layers are saved in the share URL as repeated `customImageUrl` and
-  `customImageOpacity` parameters.
+  `customImageOpacity` parameters, and `customImageZ` for a layer's z plane:
+  one entry per layer in the same order, empty for a layer on the plane its
+  image opens on, and none at all while every layer is.
 - A dataset manifest's `defaults.customImages`, or a collection entry's
   `customImages`, opens layers with the dataset (`useCustomImagesToOpen`), as
   a link's list does; see
@@ -927,13 +1097,23 @@ fails, tiles are decoded and sampled on the main thread.
 - Only `t = 0` of OME-TIFFs is shown. OME-Zarr and ND2 time points play in
   2D only ([Phase 28](../plan/phases/28-time-points.md)). Label TIFFs and polygon
   segmentations are the same at every plane.
-- Custom image layers open a z-stack at its middle plane but have no `Z plane`
-  control.
-- The 3D view shows OME-Zarr dataset images only, not OME-TIFF z-stacks or
-  custom layers, and only the image: cells, outlines, transcripts, ROI and
-  measurement are 2D. It assumes the GPU takes 3D textures of 2,048 voxels a
-  side; WebGL2 only promises 256. The link keeps only whether the 3D view is
-  open, not its camera, rendering, depth or opacity.
+- Custom image layers have a `Z plane` slider but no `Time point` or
+  `Position` control: they open at the image's own time point and position.
+  A manifest or collection entry's `customImages` cannot name a plane, and
+  a layer's plane change does not wait for the whole view as the dataset
+  image's does.
+- The 3D view shows OME-Zarr and OME-TIFF z-stacks, as the dataset image and
+  as custom layers. It draws the cells and transcripts of the main view as
+  points ([3D View](#3d-view)), but no outlines, ROI or measurement. A custom
+  layer that is not a z-stack is not drawn, and layers are placed by their
+  pixel size and origin in x and y only: stacks are aligned at z = 0, since
+  neither format gives the viewer an offset. It keeps to the 3D texture size
+  the GPU reports (2,048 voxels a side until it does; WebGL2 only promises
+  256). The link keeps only whether the 3D view is open, not its camera,
+  rendering, depth or opacity. Opening each plane of an OME-TIFF stack reads
+  all of its pyramid's tile offsets, level 0's too (12 to 16 bytes a tile),
+  though only one level is drawn, so a stack of many planes takes a few
+  requests and some of that per plane to start.
 - Switching to a plane not opened recently reads its IFD, `SubIFDs`, and tile
   offset arrays (a few sequential range requests) before its tiles load.
 - QPTIFF: the stripped smallest pyramid level is not shown. A QPTIFF whose
@@ -949,10 +1129,12 @@ fails, tiles are decoded and sampled on the main thread.
   been seen.
 - NDPI: files over 4 GB are not read, and on hosts that hide
   `Content-Range` (Zenodo) they fail with a parse error rather than the
-  over-4-GB message. An NDPI URL without a `.ndpi` suffix (or `.ndpi/content`
-  on Zenodo) is not detected as an image.
-  Only the focal plane nearest the focus
-  is shown, without a `Z plane` control, and the macro image and map only
-  through `#ifd=N`. Full-resolution views read whole MCU rows, many times
-  the bytes of the intervals in view. Blocks decode in JavaScript (`geotiff`),
-  not with the browser's JPEG decoder that SVS tiles use.
+  over-4-GB message. The map shows only through `#ifd=N`. A slide with focal
+  planes could not be tested on a real file, a plane's levels are not
+  borrowed from another's when it has fewer, and each plane's IFD costs a
+  request to find when the slide opens. Choosing the macro
+  image opens it as another dataset, as opening another address does, so
+  shapes drawn on the slide are cleared. Full-resolution views read whole MCU
+  rows, many times the bytes of the intervals in view. Blocks decode in
+  JavaScript (`geotiff`), not with the browser's JPEG decoder that SVS tiles
+  use.

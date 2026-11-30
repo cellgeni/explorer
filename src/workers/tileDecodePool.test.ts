@@ -58,7 +58,8 @@ describe('TileDecodeWorkerPool', () => {
       !('sampling' in posted) &&
       !('measure' in posted) &&
       !('stripRows' in posted) &&
-      !('labelTrace' in posted)
+      !('labelTrace' in posted) &&
+      !('pixels' in posted)
         ? posted
         : undefined
 
@@ -195,6 +196,42 @@ describe('TileDecodeWorkerPool', () => {
     })
 
     await expect(promise).resolves.toEqual(Uint8Array.from([1, 2, 3, 4]))
+  })
+
+  it('decodes a tile into its pixels as stored, for a volume', async () => {
+    const { pool, workers } = makePool({ size: 1 })
+    const promise = pool.decodePixels(new Uint8Array([9, 8, 7]), {
+      compression: 8,
+      bitsPerSample: [16],
+      tileWidth: 2,
+      tileHeight: 1,
+    })
+    const request = workers[0]?.posted[0]
+
+    expect(request).toMatchObject({
+      pixels: true,
+      compression: 8,
+      bitsPerSample: [16],
+      tileWidth: 2,
+      tileHeight: 1,
+    })
+    expect(request?.bytes.byteLength).toBe(3)
+
+    workers[0]?.resolve({
+      id: request?.id ?? -1,
+      ok: true,
+      pixels: Uint16Array.from([400, 500]),
+      width: 2,
+      height: 1,
+      samplesPerPixel: 1,
+    })
+
+    await expect(promise).resolves.toEqual({
+      pixels: Uint16Array.from([400, 500]),
+      width: 2,
+      height: 1,
+      samplesPerPixel: 1,
+    })
   })
 
   it('rejects pending work when the pool terminates', async () => {

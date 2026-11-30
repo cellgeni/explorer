@@ -3,6 +3,7 @@ import { mapWithConcurrency } from '../utils/mapWithConcurrency'
 import {
   createZarrFolderLister,
   type FolderListingKind,
+  type ListedFile,
   type ZarrFolderLister,
 } from '../zarr/zarrFolderLister'
 import {
@@ -12,14 +13,16 @@ import {
   readConsolidatedZarrMetadata,
   type ConsolidatedZarrStore,
 } from '../zarr/zarrStores'
+import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 
-// An AnnData store as `adata.write_zarr` writes it, read over HTTP. Zarr has
-// no listing of its own, so its groups and arrays come from consolidated
-// metadata or, for stores written without it, from walking the groups the
-// viewer reads. AnnData names the children of dataframes, categoricals,
-// nullable arrays, and sparse matrices in their attributes; the children of
-// obsm and uns/spatial come from the host's listing (S3 ListObjectsV2 or an
-// index page) or, without one, from well-known obsm names.
+// An AnnData store as `adata.write_zarr` writes it, read over HTTP, as a
+// folder or zipped (a `.zip` URL). Zarr has no listing of its own, so its
+// groups and arrays come from consolidated metadata or, for stores written
+// without it, from walking the groups the viewer reads. AnnData names the
+// children of dataframes, categoricals, nullable arrays, and sparse matrices
+// in their attributes; the children of obsm and uns/spatial come from the
+// zip's directory, the host's listing (S3 ListObjectsV2 or an index page) or,
+// without one, from well-known obsm names.
 
 export interface OpenedAnnDataZarrStore {
   readonly store: ConsolidatedZarrStore
@@ -28,7 +31,19 @@ export interface OpenedAnnDataZarrStore {
   readonly metadata: 'consolidated' | 'walked'
   // The listing that named the obsm and uns/spatial children of a walked
   // store; null when the host has none and obsm was probed by name.
-  readonly listing: FolderListingKind | null
+  readonly listing: FolderListingKind | 'zip directory' | null
+  // Reads the metadata of groups the walk at open left out, such as the
+  // layers and raw, into `store`'s contents. Nothing for a store with
+  // consolidated metadata, which has it all.
+  readonly walkMore: (nodes: readonly AnnDataZarrWalkRequest[]) => Promise<void>
+}
+
+// A node to read the metadata of, and what is below it, as an obsm key's or a
+// sparse matrix's arrays. A shallow node is read alone: for telling what a
+// layer or raw/X is without reading its arrays.
+export interface AnnDataZarrWalkRequest {
+  readonly path: string
+  readonly shallow?: boolean
 }
 
 export interface OpenAnnDataZarrStoreOptions {
@@ -43,6 +58,8 @@ interface WalkNode {
   readonly path: string
   // Set when the parent's encoding fixes it, as for a categorical's codes.
   readonly kind?: NodeKind
+  // Read alone, without what is below it.
+  readonly shallow?: boolean
 }
 
 interface ReadNode {
@@ -52,7 +69,8 @@ interface ReadNode {
 }
 
 // The root groups the viewer reads; a walk leaves out layers, raw, and the
-// pairwise matrices.
+// pairwise matrices, which `walkMore` reads when the viewer is asked for a
+// matrix other than X.
 const WALKED_ROOT_CHILDREN = ['X', 'obs', 'var', 'obsm', 'uns'] as const
 const METADATA_FETCH_CONCURRENCY = 16
 // Compressed X chunks kept so switching genes does not refetch them.
@@ -77,6 +95,10 @@ export async function openAnnDataZarrStore(
   url: string,
   options: OpenAnnDataZarrStoreOptions = {},
 ): Promise<OpenedAnnDataZarrStore> {
+  if (isZarrZipUrl(url)) {
+    return openZippedAnnDataZarrStore(url, options)
+  }
+
   const base = memoizedMetadataStore(
     createZarrFetchStore(
       url,
@@ -91,6 +113,7 @@ export async function openAnnDataZarrStore(
       zarrFormat: consolidated.zarrFormat,
       metadata: 'consolidated',
       listing: null,
+      walkMore: async () => undefined,
     }
   }
 
@@ -108,6 +131,107 @@ export async function openAnnDataZarrStore(
     zarrFormat,
     metadata: 'walked',
     listing: lister.kind(),
+    walkMore: async (nodes) => {
+      await walkLevels(
+        base,
+        zarrFormat,
+        lister,
+        options.obsmKeys ?? [],
+        knownMetadata,
+        nodes.map(({ path, shallow }) => ({
+          path,
+          ...(shallow === true ? { shallow } : {}),
+        })),
+      )
+    },
+  }
+}
+
+// A zipped store, read in place by range. The zip's directory lists every
+// file, so a store without consolidated metadata is walked with it, and keys
+// it lacks cost no request.
+async function openZippedAnnDataZarrStore(
+  url: string,
+  options: OpenAnnDataZarrStoreOptions,
+): Promise<OpenedAnnDataZarrStore> {
+  const { openZippedZarrStore } = await import('../zarr/zarrZipStore')
+  const zip = await openZippedZarrStore(
+    url,
+    options.fetcher === undefined ? {} : { fetcher: options.fetcher },
+  )
+  const base = memoizedMetadataStore(zip.store)
+  const consolidated = await readConsolidatedZarrMetadata(base)
+
+  if (consolidated !== null) {
+    return {
+      store: annDataZarrStore(base, consolidated.knownMetadata),
+      zarrFormat: consolidated.zarrFormat,
+      metadata: 'consolidated',
+      listing: null,
+      walkMore: async () => undefined,
+    }
+  }
+
+  const zarrFormat = await rootZarrFormat(base, url)
+  const lister = zipFolderLister(zip.paths())
+  const knownMetadata = await walkAnnDataStore(
+    base,
+    zarrFormat,
+    lister,
+    options.obsmKeys ?? [],
+  )
+
+  return {
+    store: annDataZarrStore(base, knownMetadata),
+    zarrFormat,
+    metadata: 'walked',
+    listing: 'zip directory',
+    walkMore: async (nodes) => {
+      await walkLevels(
+        base,
+        zarrFormat,
+        lister,
+        options.obsmKeys ?? [],
+        knownMetadata,
+        nodes.map(({ path, shallow }) => ({
+          path,
+          ...(shallow === true ? { shallow } : {}),
+        })),
+      )
+    },
+  }
+}
+
+// The folders and files under `path` in a zip's list of paths, which are
+// relative to the store root, sorted as an S3 listing names them.
+function zipFolderLister(paths: readonly string[]): ZarrFolderLister {
+  return {
+    list: async (path) => {
+      const prefix = path === '' ? '' : `${path}/`
+      const folders = new Set<string>()
+      const files: ListedFile[] = []
+
+      for (const name of paths) {
+        if (!name.startsWith(prefix)) {
+          continue
+        }
+
+        const rest = name.slice(prefix.length)
+        const slash = rest.indexOf('/')
+
+        if (slash === -1) {
+          files.push({ name: rest })
+        } else {
+          folders.add(rest.slice(0, slash))
+        }
+      }
+
+      return {
+        folders: [...folders].sort(),
+        files: files.sort((left, right) => (left.name < right.name ? -1 : 1)),
+      }
+    },
+    kind: () => null,
   }
 }
 
@@ -123,7 +247,9 @@ function annDataZarrStore(
 
 // Opening requests the root metadata more than once (consolidated metadata,
 // format, root attributes); each key is fetched once.
-function memoizedMetadataStore(base: zarr.FetchStore): Required<zarr.AsyncReadable> {
+function memoizedMetadataStore(
+  base: Required<zarr.AsyncReadable>,
+): Required<zarr.AsyncReadable> {
   const metadata = new Map<string, Promise<Uint8Array | undefined>>()
 
   return {
@@ -176,7 +302,23 @@ async function walkAnnDataStore(
   obsmKeys: readonly string[],
 ): Promise<Map<string, unknown>> {
   const knownMetadata = new Map<string, unknown>()
-  let level: readonly WalkNode[] = [{ path: '', kind: 'group' }]
+  await walkLevels(base, zarrFormat, lister, obsmKeys, knownMetadata, [
+    { path: '', kind: 'group' },
+  ])
+  return knownMetadata
+}
+
+// Reads the nodes' metadata, and what each one's encoding names below it,
+// into `knownMetadata`.
+async function walkLevels(
+  base: zarr.AsyncReadable,
+  zarrFormat: 2 | 3,
+  lister: ZarrFolderLister,
+  obsmKeys: readonly string[],
+  knownMetadata: Map<string, unknown>,
+  start: readonly WalkNode[],
+): Promise<void> {
+  let level = start
 
   while (level.length > 0) {
     const children = await mapWithConcurrency(
@@ -188,16 +330,18 @@ async function walkAnnDataStore(
             ? await readV3Node(base, node, knownMetadata)
             : await readV2Node(base, node, knownMetadata)
 
-        return read === null ? [] : walkedChildren(read, lister, obsmKeys)
+        return read === null || node.shallow === true
+          ? []
+          : walkedChildren(read, lister, obsmKeys)
       },
     )
     level = children.flat()
   }
-
-  return knownMetadata
 }
 
-async function readV3Node(
+// Read one node's metadata outside the walk too: the schema diagnostics look
+// for the groups the walk leaves out (src/data/annDataDiagnostics.ts).
+export async function readV3Node(
   base: zarr.AsyncReadable,
   node: WalkNode,
   knownMetadata: Map<string, unknown>,
@@ -221,7 +365,7 @@ async function readV3Node(
 // A node's AnnData encoding in .zattrs names its kind, so only .zarray or
 // .zgroup is requested, not both. A kind the parent fixes is requested
 // alongside .zattrs.
-async function readV2Node(
+export async function readV2Node(
   base: zarr.AsyncReadable,
   node: WalkNode,
   knownMetadata: Map<string, unknown>,
@@ -266,9 +410,10 @@ async function walkedChildren(
     return []
   }
 
-  const child = (name: string, kind?: NodeKind): WalkNode => ({
+  const child = (name: string, kind?: NodeKind, shallow?: boolean): WalkNode => ({
     path: node.path === '' ? name : `${node.path}/${name}`,
     ...(kind === undefined ? {} : { kind }),
+    ...(shallow === true ? { shallow } : {}),
   })
 
   if (node.path === '') {
@@ -277,6 +422,14 @@ async function walkedChildren(
 
   if (node.path === 'uns') {
     return [child('spatial')]
+  }
+
+  // The layers are named by a listing; each is read alone, to tell a matrix
+  // from other entries, and its arrays only when it is chosen.
+  if (node.path === 'layers') {
+    return ((await lister.list(node.path))?.folders ?? []).map((name) =>
+      child(name, undefined, true),
+    )
   }
 
   // Embeddings are arrays, so names probed without a listing are only

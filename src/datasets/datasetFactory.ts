@@ -40,6 +40,7 @@ import { isNd2Url } from '../nd2/nd2Url'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
 import { isSvsUrl } from '../tiff/svs'
+import { sniffTiffKind, type ReadSniffRange } from '../tiff/tiffSniff'
 import { folderFileUrl } from '../utils/folderUrl'
 import {
   DATASET_MANIFEST_FILE,
@@ -390,7 +391,13 @@ export async function detectSpatialDataset(
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
 
   try {
-    const detection = await detectSpatialDatasetLayout(normalizedBaseUrl, options)
+    const detection = await detectSpatialDatasetLayout(
+      normalizedBaseUrl,
+      options,
+      // A trailing slash names a folder, which is not a file to read the
+      // first bytes of.
+      !/\/$/.test(baseUrl.split(/[?#]/)[0] ?? baseUrl),
+    )
     // A cancelled detection leaves the last one's registrations (EXP-206).
     options.signal?.throwIfAborted()
     setDatasetManifest(
@@ -440,6 +447,9 @@ export function clearDatasetDetections(): void {
 async function detectSpatialDatasetLayout(
   normalizedBaseUrl: string,
   options: DetectSpatialDatasetOptions,
+  // Whether the address may be a file whose name hides its format, which
+  // detection then reads the first bytes of (sniffImageFile).
+  mayBeFile = false,
 ): Promise<SpatialDatasetDetection> {
   const checked: DatasetProbeResult[] = []
   const section = parseAnnDataSectionUrl(normalizedBaseUrl)
@@ -679,10 +689,91 @@ async function detectSpatialDatasetLayout(
     )
   }
 
+  // An AnnData store written before anndata 0.8 has no root metadata the Zarr
+  // probes find, so a folder that is nothing else is looked at for an obs
+  // dataframe after the platforms above (a `.zarr` folder was looked at with
+  // the Zarr probes).
+  const legacyAnnData = isZarrStoreUrl(normalizedBaseUrl)
+    ? null
+    : await probeLegacyAnnDataRoot(normalizedBaseUrl, options)
+
+  if (legacyAnnData !== null) {
+    checked.push(legacyAnnData.probe)
+    return zarrStoreDetection(normalizedBaseUrl, normalizedBaseUrl, 'AnnData', checked)
+  }
+
+  // Last, so no dataset above makes the request: a file whose name does not
+  // say what it is, unless the folder's index page shows the address is a
+  // folder.
+  const image =
+    mayBeFile && folderListingFor(normalizedBaseUrl) === undefined
+      ? await sniffImageFile(normalizedBaseUrl, options, checked)
+      : null
+
+  if (image !== null) {
+    return image
+  }
+
   return {
     platform: 'unknown',
     baseUrl: normalizedBaseUrl,
     checked,
+  }
+}
+
+// Reads the first bytes of an address that matched no dataset layout, in case
+// it is a TIFF saved without a name that says so: an NDPI slide, or another
+// TIFF (which the loader tells apart, an SVS or QPTIFF by their descriptions).
+// The probe joins `checked` only when a TIFF is found, so an address that is
+// not one is reported as before.
+async function sniffImageFile(
+  url: string,
+  options: DetectSpatialDatasetOptions,
+  checked: readonly DatasetProbeResult[],
+): Promise<SpatialDatasetDetection | null> {
+  // The fragment names a view of the file (`#ifd=N`), not the file.
+  const fileUrl = url.split('#')[0] ?? url
+  const fetcher = options.fetcher ?? fetch
+  const read: ReadSniffRange = async (start, length) => {
+    const response = await fetchWithTimeout(
+      fetcher,
+      fileUrl,
+      { headers: { Range: `bytes=${start}-${start + length - 1}` } },
+      options.signal,
+      DATASET_PROBE_TIMEOUT_MS,
+    )
+
+    noteReadableResponse(fileUrl, response.status)
+
+    // A host that ignores Range answers 200 with the whole file, which is
+    // not read.
+    if (response.status !== 206) {
+      await response.body?.cancel().catch(() => undefined)
+      return null
+    }
+
+    return new Uint8Array(await response.arrayBuffer()).subarray(0, length)
+  }
+
+  try {
+    const kind = await sniffTiffKind(read)
+
+    return kind === null
+      ? null
+      : {
+          platform: 'image',
+          baseUrl: url,
+          imageUrl: url,
+          imageKind: kind,
+          checked: [
+            ...checked,
+            { path: imagePathLabel(url), url: fileUrl, ok: true, status: 206 },
+          ],
+        }
+  } catch {
+    // A read that failed leaves detection as it would be without the read.
+    options.signal?.throwIfAborted()
+    return null
   }
 }
 
@@ -878,9 +969,9 @@ async function detectIcechunkRepository(
   }
 }
 
-// Routes a zipped Zarr store: SpatialData or an OME-Zarr image. A zip with no
-// Zarr store may be a zipped Atera run folder; anything else throws, since a
-// file URL has no folder to probe further.
+// Routes a zipped Zarr store: SpatialData, AnnData or an OME-Zarr image. A zip
+// with no Zarr store may be a zipped Atera run folder; anything else throws,
+// since a file URL has no folder to probe further.
 async function detectZarrZip(
   url: string,
   options: DetectSpatialDatasetOptions,
@@ -961,9 +1052,40 @@ async function detectZarrZip(
     }
   }
 
+  const annData = await zippedAnnDataRoot(zip, rootAttributes, rootLabel)
+
+  if (annData !== null) {
+    checked.push({ path: `${annData} in the zip (AnnData)`, url, ok: true })
+    return { platform: 'h5ad', baseUrl: url, h5adUrl: url, source: 'zarr', checked }
+  }
+
   throw new UnsupportedZipError(
-    `The zip at ${url} holds a Zarr store (${rootLabel}) that is neither SpatialData nor an OME-Zarr image. Only those are read from a zip; unzip other stores and host them as folders.`,
+    `The zip at ${url} holds a Zarr store (${rootLabel}) that is neither SpatialData, AnnData nor an OME-Zarr image. Only those are read from a zip; unzip other stores and host them as folders.`,
   )
+}
+
+// The metadata that makes a zipped store AnnData: its root attributes, or,
+// for a store written before anndata 0.8, which has none, an obs dataframe.
+async function zippedAnnDataRoot(
+  zip: Awaited<
+    ReturnType<(typeof import('../zarr/zarrZipStore'))['openZippedZarrStore']>
+  >,
+  rootAttributes: Readonly<Record<string, unknown>>,
+  rootLabel: string,
+): Promise<string | null> {
+  if (rootAttributes['encoding-type'] === 'anndata') {
+    return rootLabel
+  }
+
+  if (Object.keys(rootAttributes).length > 0 || zip.entry('obs/.zattrs') === undefined) {
+    return null
+  }
+
+  const bytes = await zip.store.get('/obs/.zattrs')
+  const attrs =
+    bytes === undefined ? null : objectOrNull(jsonOrNull(new TextDecoder().decode(bytes)))
+
+  return attrs?.['encoding-type'] === 'dataframe' ? `${zip.root}obs/.zattrs` : null
 }
 
 // An Atera run folder zipped whole, such as `<run>_outs.zip`, with
@@ -981,7 +1103,7 @@ async function detectZippedRun(
   if (root.atera === undefined) {
     throw new UnsupportedZipError(
       root.xenium === undefined
-        ? `${noStoreMessage} Nor does it hold an Atera run (${ATERA_EXPERIMENT_FILE}). A zip can hold a SpatialData store, an OME-Zarr image, or an Atera run folder.`
+        ? `${noStoreMessage} Nor does it hold an Atera run (${ATERA_EXPERIMENT_FILE}). A zip can hold a SpatialData or AnnData Zarr store, an OME-Zarr image, or an Atera run folder.`
         : `The zip at ${url} holds a Xenium run (${root.xenium}experiment.xenium). Only Atera runs can be opened from a zip; unzip the run and host its folder.`,
     )
   }
@@ -1295,26 +1417,42 @@ async function detectManifestAnnData(
       cause === undefined ? undefined : { cause },
     )
 
-  if (isIcechunkUrl(url)) {
+  if (isIcechunkUrl(url) || isZarrZipUrl(url)) {
+    const icechunk = isIcechunkUrl(url)
     let detection: SpatialDatasetDetection
 
     try {
-      detection = await detectIcechunkRepository(url, options, checked)
+      detection = icechunk
+        ? await detectIcechunkRepository(url, options, checked)
+        : await detectZarrZip(url, options, checked)
     } catch (error) {
       if (options.signal?.aborted === true) throw error
       throw invalid(
-        `is not a readable Icechunk repository (${error instanceof Error ? error.message : String(error)})`,
+        `is not a readable ${icechunk ? 'Icechunk repository' : 'zipped AnnData Zarr store'} (${error instanceof Error ? error.message : String(error)})`,
         error,
+      )
+    }
+
+    if (detection.platform === 'unknown') {
+      const probe = checked.at(-1)
+      throw invalid(
+        `is not readable${probe === undefined ? '' : ` (${probeFailure(probe)})`}`,
       )
     }
 
     if (detection.platform !== 'h5ad') {
       throw invalid(
-        `holds ${detection.platform === 'spatialdata' ? 'SpatialData' : 'an image'}, not AnnData`,
+        `holds ${
+          detection.platform === 'spatialdata'
+            ? 'SpatialData'
+            : detection.platform === 'atera'
+              ? 'an Atera run'
+              : 'an image'
+        }, not AnnData`,
       )
     }
 
-    return { h5adUrl: url, source: 'icechunk' }
+    return { h5adUrl: url, source: icechunk ? 'icechunk' : 'zarr' }
   }
 
   if (!isH5adUrl(url)) {
@@ -1341,6 +1479,14 @@ async function detectManifestAnnData(
   checked.push(probe)
 
   if (!probe.ok) {
+    // Nor a store written before anndata 0.8, which has no root metadata.
+    const legacy = isH5adUrl(url) ? null : await probeLegacyAnnDataRoot(url, options)
+
+    if (legacy !== null) {
+      checked.push(legacy.probe)
+      return { h5adUrl: url, source: 'zarr' }
+    }
+
     throw invalid(`is not readable (${probeFailure(probe)})`)
   }
 
@@ -2043,7 +2189,7 @@ export async function createSpatialDataset(
         ? {}
         : {
             image: {
-              url: image.url,
+              ...(image.url === undefined ? {} : { url: image.url }),
               coordinates: image.coordinates,
               ...(image.labels === undefined ? {} : { labelsUrl: image.labels.url }),
               ...(image.labelsFormat === undefined
@@ -2335,8 +2481,10 @@ type ZarrStoreContent = 'SpatialData' | 'AnnData'
 
 // Reads the root metadata the probes found and names the store's content when
 // it is SpatialData or AnnData. Other Zarr roots are taken as OME-Zarr images.
-// AnnData before 0.8 wrote no root attributes, so a `.zarr` store without them
-// is AnnData when obs is a dataframe.
+// AnnData before 0.8 wrote no root attributes, so a store without them is
+// AnnData when obs is a dataframe: one whose root `.zattrs` is there but
+// empty, or any at a `.zarr` URL. Folder detection looks for one that answered
+// neither probe last (legacyAnnDataFolder).
 async function probeZarrRootContent(
   rootUrl: string,
   metadataProbes: readonly DatasetProbeResult[],
@@ -2386,9 +2534,14 @@ async function probeZarrRootContent(
     }
   }
 
-  return rootAttributes || !/\.zarr\/*$/i.test(new URL(rootUrl).pathname)
+  return rootAttributes ||
+    (!metadataProbes.some((probe) => probe.ok) && !isZarrStoreUrl(rootUrl))
     ? null
     : probeLegacyAnnDataRoot(rootUrl, options)
+}
+
+function isZarrStoreUrl(url: string): boolean {
+  return /\.zarr\/*$/i.test(new URL(url).pathname)
 }
 
 async function probeLegacyAnnDataRoot(
@@ -2400,6 +2553,11 @@ async function probeLegacyAnnDataRoot(
 } | null> {
   const path = 'obs/.zattrs'
   const url = joinUrl(rootUrl, path)
+
+  // A folder listing without obs/ shows there is none.
+  if (folderListingMissing(url) !== undefined) {
+    return null
+  }
 
   try {
     const response = await fetchWithTimeout(
@@ -2653,5 +2811,5 @@ function spatialDatasetCacheKey(
   image: DatasetImageAttachment | undefined,
   boundedRead = false,
 ): string {
-  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}${boundedRead ? '\nboundedRead' : ''}`
+  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url ?? ''} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}${boundedRead ? '\nboundedRead' : ''}`
 }

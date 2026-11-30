@@ -712,6 +712,7 @@ Answered by the user on 2026-11-25 and folded into the decisions.
 - Real time stamps from OME-XML `Plane DeltaT` (bioformats2raw's
   `OME/METADATA.ome.xml`).
 - An OME-Zarr image's own `labels/` group shown without importing it.
-- A `Time point` and `Z plane` control for custom image layers.
+- A `Time point` control for custom image layers (their `Z plane` control
+  came on 2026-11-30, in the link as `customImageZ`).
 - A manifest default time point.
 - A keyboard shortcut for Play.

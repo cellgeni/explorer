@@ -1,5 +1,6 @@
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
-import { openTiff, tiffImageSelectionUrl } from '../tiff/loader'
+import { openTiff, tiffFocalPlaneUrl, tiffImageSelectionUrl } from '../tiff/loader'
+import { readTiffVolume } from '../tiff/tiffVolume'
 import { requireOmeCompanionUrl } from '../tiff/omeCompanion'
 import {
   omeZarrImageRootUrl,
@@ -27,6 +28,9 @@ import {
   type ImagePyramidOpener,
   type ImagePyramidPlane,
   type ImagePyramidTiffPlaneRef,
+  type ImagePyramidVolume,
+  type ImagePyramidVolumeLevel,
+  type ImagePyramidZStack,
   type OpenImagePyramidOptions,
 } from './imagePyramid'
 import { isAbortError } from '../utils/abort'
@@ -51,12 +55,33 @@ export interface MorphologyImage {
     plane: ImagePyramidPlane,
     signal?: AbortSignal,
   ) => Promise<MorphologyImage>
+  // Set for a z-stack whose planes are loaders of their own (an OME-TIFF):
+  // what the 3D view reads. A loader that reads the whole stack itself
+  // (OME-Zarr's `loadVolume`) has no use for it.
+  readonly volume?: MorphologyImageVolume
+}
+
+// The planes of a TIFF z-stack read as volumes, one channel at a time.
+export interface MorphologyImageVolume {
+  // The levels `loadChannel` reads, finest first.
+  readonly levels: readonly ImagePyramidVolumeLevel[]
+  // The channel `channelIndex` (an index into `channelLoaders`) at every
+  // plane of a level. `onProgress` gets the planes read so far.
+  readonly loadChannel: (
+    channelIndex: number,
+    level: number,
+    signal?: AbortSignal,
+    onProgress?: (planesRead: number) => void,
+  ) => Promise<ImagePyramidVolume>
 }
 
 export interface MorphologyImageZStack {
   readonly sizeZ: number
   readonly zPlane: number
   readonly micrometersPerPlane?: number
+  // Each plane's Z offset in µm, where the planes are not evenly spaced
+  // (NDPI focal planes, from the slide's centre plane).
+  readonly planeOffsetsMicrometers?: readonly number[]
 }
 
 export interface MorphologyImageTimeSeries {
@@ -351,6 +376,18 @@ export function defaultMorphologyZPlane(sizeZ: number): number {
   return Math.max(0, Math.floor((sizeZ - 1) / 2))
 }
 
+// The plane an image's z-stack opens at when none is asked for: the one the
+// file names (OME-Zarr `defaultZ`), else the middle one. A link leaves a
+// layer's plane out when it is this one.
+export function defaultMorphologyImageZPlane(
+  zStack: Pick<ImagePyramidZStack, 'sizeZ' | 'defaultZPlane'>,
+): number {
+  return clampMorphologyZPlane(
+    zStack.defaultZPlane ?? defaultMorphologyZPlane(zStack.sizeZ),
+    zStack.sizeZ,
+  )
+}
+
 export function clampMorphologyZPlane(zPlane: number, sizeZ: number): number {
   if (!Number.isFinite(zPlane)) {
     return defaultMorphologyZPlane(sizeZ)
@@ -530,6 +567,12 @@ async function createMorphologyImage(
   }
   // Most recent last.
   const planeChannelLoaders = new Map<string, readonly MorphologyImageChannel[]>()
+  const volume = planeVolume({
+    ...loaderOptions,
+    channels,
+    zStack,
+    planeChannelLoaders,
+  })
   const openPlane = async (
     requestedZPlane: number | undefined,
     requestedTimePoint: number | undefined,
@@ -540,9 +583,7 @@ async function createMorphologyImage(
       zStack === undefined
         ? undefined
         : clampMorphologyZPlane(
-            requestedZPlane ??
-              zStack.defaultZPlane ??
-              defaultMorphologyZPlane(zStack.sizeZ),
+            requestedZPlane ?? defaultMorphologyImageZPlane(zStack),
             zStack.sizeZ,
           )
     const timePoint =
@@ -593,6 +634,9 @@ async function createMorphologyImage(
               ...(zStack.micrometersPerPlane === undefined
                 ? {}
                 : { micrometersPerPlane: zStack.micrometersPerPlane }),
+              ...(zStack.planeOffsetsMicrometers === undefined
+                ? {}
+                : { planeOffsetsMicrometers: zStack.planeOffsetsMicrometers }),
             },
           }),
       ...(timeSeries === undefined || timePoint === undefined
@@ -615,6 +659,7 @@ async function createMorphologyImage(
               ...(positions.names === undefined ? {} : { names: positions.names }),
             },
           }),
+      ...(volume === undefined ? {} : { volume }),
       openPlane: (plane, planeSignal) =>
         openPlane(
           plane.z ?? zPlane,
@@ -626,6 +671,76 @@ async function createMorphologyImage(
   }
 
   return openPlane(options.zPlane, options.timePoint, options.position, options.signal)
+}
+
+// The 3D view's way into a TIFF z-stack: a channel at every plane, each plane
+// opened as the loader of its own IFD. Not for a loader that makes its other
+// planes itself (it reads the stack whole), nor for a stack the loader cannot
+// give levels of.
+function planeVolume(options: {
+  readonly imageUrl: string
+  readonly loader: ImagePyramidLoader
+  readonly openImage: ImagePyramidOpener
+  readonly onFallback: FallbackNotifier | undefined
+  readonly zchunkStoreUrl?: string
+  readonly channels: readonly ImagePyramidChannelInfo[]
+  readonly zStack: ImagePyramidLoader['zStack']
+  readonly planeChannelLoaders: ReadonlyMap<string, readonly MorphologyImageChannel[]>
+}): MorphologyImageVolume | undefined {
+  const { imageUrl, loader, channels, zStack } = options
+  const levels = loader.atPlane === undefined ? (loader.volumeLevels?.() ?? []) : []
+
+  if (levels.length === 0 || zStack === undefined) {
+    return undefined
+  }
+
+  // The channel's loader at plane z: the shown plane's, a recent plane's, or
+  // one opened from the plane's IFD (one request round for its directory, its
+  // pyramid's directories and tile offsets).
+  const openChannelPlane = async (
+    channelIndex: number,
+    z: number,
+    signal: AbortSignal,
+  ): Promise<ImagePyramidLoader> => {
+    const recent = options.planeChannelLoaders.get(imagePlaneKey({ z }))?.[channelIndex]
+    const channel = channels[channelIndex]
+
+    if (recent !== undefined) {
+      return recent.loader
+    }
+
+    if (channel === undefined) {
+      throw new Error(`The image has no channel ${channelIndex.toString()}.`)
+    }
+
+    const planeUrl = morphologyChannelImageUrl(imageUrl, channel, z, zStack.defaultZPlane)
+
+    return planeUrl === imageUrl
+      ? loader
+      : openMorphologyImageLoader(options.openImage, planeUrl, {
+          onFallback: options.onFallback,
+          signal,
+          zchunkStoreUrl: options.zchunkStoreUrl,
+        })
+  }
+
+  return {
+    levels,
+    loadChannel: async (channelIndex, level, signal, onProgress) => {
+      const volumeLevel = levels.find((candidate) => candidate.level === level)
+
+      if (volumeLevel === undefined) {
+        throw new Error(`The image has no level ${level.toString()} to show in 3D.`)
+      }
+
+      return readTiffVolume({
+        level: volumeLevel,
+        openPlane: (z, planeSignal) => openChannelPlane(channelIndex, z, planeSignal),
+        ...(signal === undefined ? {} : { signal }),
+        ...(onProgress === undefined ? {} : { onProgress }),
+      })
+    },
+  }
 }
 
 async function loadMorphologyChannelLoaders(
@@ -751,6 +866,16 @@ function morphologyChannelImageUrl(
     return plane.zIndex === defaultZPlane
       ? channelUrl
       : omeZarrPlaneSelectionUrl(channelUrl, plane.zIndex)
+  }
+
+  if (plane !== undefined && 'focalPlane' in plane) {
+    const channelUrl = channel.sourceUrl ?? imageUrl
+
+    // The image's own URL reads the default plane, so that plane keeps the
+    // loader it opened with.
+    return plane.focalPlane === defaultZPlane
+      ? channelUrl
+      : tiffFocalPlaneUrl(channelUrl, plane.focalPlane)
   }
 
   if (channel.sourceUrl !== undefined) {

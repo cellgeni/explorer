@@ -74,7 +74,20 @@ export type H5FileSource =
       // The file's size, when the caller has it, for a host whose range
       // replies hide Content-Range.
       readonly byteLength?: number
+      // The file is these bytes of the URL, such as a stored entry of a zip,
+      // whose data starts at `offset` in the archive. It is only ever read by
+      // range: a host that ignores Range would send the whole archive.
+      readonly window?: H5FileWindow
     }
+  // A file the user picked from disk. The worker reads it in parts with
+  // synchronous reads of the File, so it never reaches the main thread whole
+  // and is not uploaded. `label` is its name.
+  | { readonly kind: 'file'; readonly file: File; readonly label: string }
+
+export interface H5FileWindow {
+  readonly offset: number
+  readonly byteLength: number
+}
 
 // The error name of a `rangeOnly` open the server's replies cannot serve: it
 // ignores Range, or hides the file's size, which HDF5 needs.

@@ -49,7 +49,16 @@ export interface SpatialGrid {
 }
 
 export type ElementGeometry =
-  | { readonly kind: 'polygon'; readonly rings: readonly (readonly DataPoint[])[] }
+  | {
+      readonly kind: 'polygon'
+      // One polygon's rings: the outer ring, then its holes.
+      readonly rings: readonly (readonly DataPoint[])[]
+      // Only for a polygon with holes or several parts (a SpatialData shape),
+      // and only drawn when set: every part as its rings, the outer ring
+      // first and then its holes, the largest part first. `rings` is then
+      // the first part.
+      readonly parts?: readonly (readonly (readonly DataPoint[])[])[]
+    }
   | {
       readonly kind: 'circle'
       readonly center: DataPoint
@@ -112,6 +121,16 @@ export interface ElementBatch<ElementId extends SpatialElementId = SpatialElemen
 export interface ElementReadOptions {
   // The dataset image's plane, for label outlines that follow it.
   readonly plane?: ImagePyramidPlane
+}
+
+// For the readers whose matrix() takes them (AnnData tables, and SpatialData
+// through its table).
+export interface MatrixReadOptions {
+  // Stops the read where the reader can, as when another cell is chosen.
+  readonly signal?: AbortSignal
+  // The matrix to read, a path as `expressionMatrices` lists them (an AnnData
+  // layer or raw/X); /X when left out.
+  readonly matrix?: string | undefined
 }
 
 export interface ChannelInfo {

@@ -130,6 +130,43 @@ describe('Zarr decode worker', () => {
     expect(Array.from(trace.labels)).toEqual([7])
     expect(Array.from(trace.pixelCounts)).toEqual([3])
   })
+
+  it("packs the labels of the window's plane as ids", async () => {
+    const pool = new ZarrDecodePool({ size: 1, workerFactory: () => worker })
+    // As above: label 1 at the first time point, 7 at the second.
+    const chunk = Int32Array.from([1, 1, 1, 0, 7, 0, 7, 7])
+    const ids = await pool.labelIds({
+      source: {
+        metadataKey: '.zarray',
+        metadata: {
+          zarr_format: 2,
+          shape: [2, 2, 2],
+          chunks: [2, 2, 2],
+          dtype: '<i4',
+          compressor: null,
+          fill_value: 0,
+          order: 'C',
+          filters: null,
+          dimension_separator: '/',
+        },
+        chunkKey: '0/0/0',
+        coords: [0, 0, 0],
+      },
+      bytes: new Uint8Array(chunk.buffer),
+      window: {
+        xAxis: 2,
+        yAxis: 1,
+        x0: 0,
+        y0: 0,
+        width: 2,
+        height: 2,
+        fixedAxes: [{ axis: 0, index: 1 }],
+      },
+    })
+
+    expect(Array.from(ids.labels)).toEqual([7])
+    expect(Array.from(ids.slots)).toEqual([1, 0, 1, 1])
+  })
 })
 
 // The top-left 2 x 2 pixels of a chunk of rows by columns, and every pixel

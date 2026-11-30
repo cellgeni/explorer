@@ -52,6 +52,127 @@ export function chooseVolumeLevel(
   )
 }
 
+// How the volumes of several z-stacks (the dataset image and the custom
+// layers) share the 3D view's memory.
+export interface VolumePlanSource {
+  readonly levels: readonly ImagePyramidVolumeLevel[]
+  // Channels read; at least one counts, as for chooseVolumeLevel.
+  readonly channelCount: number
+}
+
+// Why a custom layer's volume is not drawn in the 3D view.
+export type VolumeLeftOut =
+  // It is not a z-stack, or not one the 3D view can read. A 2D image has no z
+  // to put a single plane at, and none is guessed.
+  | 'not-stack'
+  // Its axes, or the dataset image's, are flipped or swapped in the dataset,
+  // which volumes are not turned to follow, so it cannot be placed.
+  | 'placement'
+  // Even its coarsest level is larger than the GPU's 3D textures or the
+  // voxel budget allow, on its own.
+  | 'too-large'
+  // The volumes before it leave no room for its coarsest level.
+  | 'no-room'
+
+export interface PlannedVolume {
+  // The level to read, or null when the source is left out.
+  readonly level: ImagePyramidVolumeLevel | null
+  // The level it would get with the memory to itself. `level` is coarser
+  // when the volumes share it.
+  readonly aloneLevel: ImagePyramidVolumeLevel | null
+  readonly leftOut: Extract<VolumeLeftOut, 'too-large' | 'no-room'> | null
+}
+
+// Picks each source's level so that all the volumes fit the voxel budget
+// together and each fits the GPU's 3D texture size. Sources are in priority
+// order. One that cannot fit even at its coarsest level alone is left out, and
+// so is one whose coarsest level does not fit beside the coarsest levels of
+// those before it. Then the source that holds the most is stepped to its next
+// coarser level, again and again (the later one on a tie), until the volumes
+// fit, so volumes of a size lose resolution alike. A single source gets what
+// chooseVolumeLevel gives.
+export function planVolumeLevels(
+  sources: readonly VolumePlanSource[],
+  options: { readonly voxelBudget?: number; readonly maxTextureSize?: number } = {},
+): readonly PlannedVolume[] {
+  const voxelBudget = options.voxelBudget ?? VOLUME_VOXEL_BUDGET
+  const maxTextureSize =
+    options.maxTextureSize ?? gpuMax3dTextureSize ?? DEFAULT_MAX_3D_TEXTURE_SIZE
+  // Each source's levels that the GPU takes, finest first.
+  const candidates = sources.map((source) =>
+    [...source.levels]
+      .filter(
+        (level) =>
+          level.width <= maxTextureSize &&
+          level.height <= maxTextureSize &&
+          level.depth <= maxTextureSize,
+      )
+      .sort((left, right) => volumeVoxels(right) - volumeVoxels(left)),
+  )
+  const cost = (index: number, level: ImagePyramidVolumeLevel) =>
+    volumeVoxels(level) * Math.max(1, sources[index]?.channelCount ?? 1)
+  const alone = candidates.map(
+    (levels, index) => levels.find((level) => cost(index, level) <= voxelBudget) ?? null,
+  )
+  const leftOut = new Map<number, 'too-large' | 'no-room'>()
+  // The coarsest level each source could be read at.
+  const coarsestCost = (index: number) => {
+    const level = candidates[index]?.at(-1)
+    return level === undefined ? 0 : cost(index, level)
+  }
+  const kept: number[] = []
+  let coarsestTotal = 0
+
+  // In priority order, a source is kept if its coarsest level fits beside
+  // those kept before it.
+  alone.forEach((level, index) => {
+    if (level === null) {
+      leftOut.set(index, 'too-large')
+    } else if (coarsestTotal + coarsestCost(index) <= voxelBudget) {
+      coarsestTotal += coarsestCost(index)
+      kept.push(index)
+    } else {
+      leftOut.set(index, 'no-room')
+    }
+  })
+
+  const step = new Map<number, number>(kept.map((index) => [index, 0]))
+  const currentCost = (index: number) => {
+    const level = candidates[index]?.[step.get(index) ?? 0]
+    return level === undefined ? 0 : cost(index, level)
+  }
+
+  for (;;) {
+    const total = kept.reduce((sum, index) => sum + currentCost(index), 0)
+
+    if (total <= voxelBudget) {
+      break
+    }
+
+    let largest: number | null = null
+
+    for (const index of kept) {
+      const canStep = (step.get(index) ?? 0) + 1 < (candidates[index]?.length ?? 0)
+
+      if (canStep && (largest === null || currentCost(index) >= currentCost(largest))) {
+        largest = index
+      }
+    }
+
+    if (largest === null) {
+      break
+    }
+
+    step.set(largest, (step.get(largest) ?? 0) + 1)
+  }
+
+  return sources.map((_source, index) => ({
+    level: step.has(index) ? (candidates[index]?.[step.get(index) ?? 0] ?? null) : null,
+    aloneLevel: alone[index] ?? null,
+    leftOut: leftOut.get(index) ?? null,
+  }))
+}
+
 export function volumeVoxels(
   level: Pick<ImagePyramidVolumeLevel, 'width' | 'height' | 'depth'>,
 ): number {
@@ -69,6 +190,38 @@ export function volumeExtent(
   const z = level.voxelSize.z ?? x
 
   return [level.width * x, level.height * y, level.depth * z * depthScale]
+}
+
+// Where a custom layer's volume sits against the dataset image's in the 3D
+// view's world, which has the dataset image's volume centred on the origin:
+// the offset of its centre from the image's, in the images' units (before
+// `Depth`, which scales z). Each volume spans the image's extent from its
+// origin in the dataset (x and y, as 2D places it) and from z = 0 (a stack
+// gives no z offset), so the stacks start together. x and z grow with columns
+// and planes, and world y falls as rows go down, as in VolumeLayer.
+export function volumeOffset(
+  layer: { readonly level: VolumeBoxLevel; readonly origin: VolumeOrigin },
+  image: { readonly level: VolumeBoxLevel; readonly origin: VolumeOrigin },
+): readonly [number, number, number] {
+  const [layerX, layerY, layerZ] = volumeCentre(layer.level, layer.origin)
+  const [imageX, imageY, imageZ] = volumeCentre(image.level, image.origin)
+
+  return [layerX - imageX, -(layerY - imageY), layerZ - imageZ]
+}
+
+type VolumeBoxLevel = Pick<
+  ImagePyramidVolumeLevel,
+  'width' | 'height' | 'depth' | 'voxelSize'
+>
+// A volume's top-left corner in the dataset, in the same units.
+type VolumeOrigin = { readonly x: number; readonly y: number }
+
+function volumeCentre(
+  level: VolumeBoxLevel,
+  origin: VolumeOrigin,
+): readonly [number, number, number] {
+  const [width, height, depth] = volumeExtent(level)
+  return [origin.x + width / 2, origin.y + height / 2, depth / 2]
 }
 
 // A volume as 3D texture data. 8-bit images upload as they are; others as

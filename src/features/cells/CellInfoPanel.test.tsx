@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CellInfoPanel } from './CellInfoPanel'
+import { cellDetailReady, summarizeCellShape } from './cellDetailModel'
 import type { CellBoundaryDatum, OverviewCellDatum } from '../../rendering/deckLayers'
 
 describe('CellInfoPanel', () => {
@@ -318,6 +319,34 @@ describe('CellInfoPanel', () => {
     expect(screen.getByText('Astrocyte')).toBeInTheDocument()
     expect(screen.getByText('812')).toBeInTheDocument()
     expect(readMetadata).toHaveBeenCalled()
+  })
+
+  it('names the matrix the gene numbers are read from, where the table offers a choice', () => {
+    const state = cellDetailReady({
+      url: 'https://example.test/matrices.h5ad',
+      cellId: 'cell-1',
+      expression: {
+        genes: [{ gene: 'Sst', count: 9, percentTotal: 100 }],
+        totalCount: 9,
+        hitGeneLimit: false,
+      },
+      shape: summarizeCellShape(cellDatum(), null),
+      boundary: null,
+    })
+    const props = {
+      cell: cellDatum(),
+      state,
+      transcriptDistributionState: { status: 'idle' },
+    } as const
+    const { rerender } = render(<CellInfoPanel {...props} />)
+
+    // Without a choice, as it always was.
+    expect(screen.getByText('9 counts')).toBeInTheDocument()
+
+    // Whole numbers do not say what a layer holds, so the path is named.
+    rerender(<CellInfoPanel {...props} matrixLabel="/layers/scaled" />)
+    expect(screen.queryByText('9 counts')).toBeNull()
+    expect(screen.getByText('9 in /layers/scaled')).toBeInTheDocument()
   })
 })
 

@@ -152,6 +152,18 @@ export function qptiffMicrometersPerPixel(
   xResolution: number | undefined,
   resolutionUnit: number | undefined,
 ): number {
+  return (
+    resolutionMicrometersPerPixel(xResolution, resolutionUnit) ??
+    DEFAULT_MICROMETERS_PER_PIXEL
+  )
+}
+
+// The same, undefined when the file gives no resolution in inches or
+// centimetres, for images that must not be given another scale.
+export function resolutionMicrometersPerPixel(
+  xResolution: number | undefined,
+  resolutionUnit: number | undefined,
+): number | undefined {
   const micrometersPerUnit =
     resolutionUnit === 2 ? 25_400 : resolutionUnit === 3 ? 10_000 : undefined
 
@@ -160,14 +172,12 @@ export function qptiffMicrometersPerPixel(
     xResolution === undefined ||
     !(xResolution > 0)
   ) {
-    return DEFAULT_MICROMETERS_PER_PIXEL
+    return undefined
   }
 
   const micrometersPerPixel = micrometersPerUnit / xResolution
 
-  return Number.isFinite(micrometersPerPixel)
-    ? micrometersPerPixel
-    : DEFAULT_MICROMETERS_PER_PIXEL
+  return Number.isFinite(micrometersPerPixel) ? micrometersPerPixel : undefined
 }
 
 function qptiffChannelName(description: QptiffDescription): string | undefined {

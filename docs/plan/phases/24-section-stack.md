@@ -158,9 +158,11 @@ dev server, data from Sanger's bucket, coloured by Aqp4:
 Known gaps:
 
 - [ ] One coarse image level per section, read whole when switched on and
-      blended in section order rather than nearest first. A SpatialData
-      image turned into the registering coordinate system (the LYNX sections
-      but 04) is named as having no image.
+      blended in section order rather than nearest first. When measured, a
+      SpatialData image turned into the registering coordinate system (the
+      LYNX sections but 04) had no image in the stack; such images are drawn
+      turned since #531, through the compositor the stack's planes use, which
+      has not been checked in the stack.
 - [ ] Outlines and transcripts are drawn in their section's plane, over the
       cells of every section; a transcript's own z is not used. SpatialData
       points are not read, and platforms other than Xenium and Atera have

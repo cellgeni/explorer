@@ -99,6 +99,16 @@ describe('RoiPanels', () => {
     expect(screen.getByText('Actb')).toBeInTheDocument()
   })
 
+  it('names the matrix the counts are read from, where the table offers a choice', () => {
+    const state = { status: 'ready', url: URL, stats: INSIDE } as const
+    const { rerender } = render(<RoiGeneStatsPanel copy="" state={state} />)
+
+    expect(screen.getByText('Top ROI genes')).toBeInTheDocument()
+
+    rerender(<RoiGeneStatsPanel copy="" state={state} matrixLabel="/raw/X" />)
+    expect(screen.getByText('Top ROI genes in /raw/X')).toBeInTheDocument()
+  })
+
   it('ranks enriched genes over the cells outside, and switches to most abundant', () => {
     const onShowGene = vi.fn()
     render(

@@ -68,16 +68,16 @@
         },
         "image": {
           "$ref": "#/$defs/path",
-          "description": "An image to show under an AnnData dataset's cells: OME-Zarr, OME-TIFF, TIFF, QPTIFF, SVS or NDPI. Resolved like `dataset`. Other datasets keep their own image."
+          "description": "An image to show under an AnnData dataset's cells: OME-Zarr, OME-TIFF, TIFF, QPTIFF, SVS or NDPI. An image group of a SpatialData store (`sample.zarr/images/he`) is placed by that element's transformation into the store's default coordinate system, in micrometres from the length unit the store declares there. Resolved like `dataset`. Other datasets keep their own image."
         },
         "coordinates": {
           "enum": ["micrometers", "image-pixels"],
           "default": "micrometers",
-          "description": "What the dataset's cell coordinates are in: micrometres, or the image's full-resolution pixels, which are scaled to micrometres by the image's pixel size. Needs `image`."
+          "description": "What the dataset's cell coordinates are in: micrometres, or the image's full-resolution pixels, which are scaled to micrometres by the image's pixel size. `image-pixels` needs `image`."
         },
         "labels": {
           "$ref": "#/$defs/path",
-          "description": "A segmentation drawn as cell boundaries: a label mask covering `image` (OME-Zarr or TIFF), where label N outlines the cell whose label value is N, or polygons (Parquet, including Xenium's cell_boundaries.parquet, GeoJSON or WKT), each outlining the cell its ID names (see `labelColumn`). The format comes from the name unless `labelsFormat` sets it; a name that tells none is read as OME-Zarr. Resolved like `dataset`. Needs `image`."
+          "description": "A segmentation drawn as cell boundaries: a label mask (OME-Zarr or TIFF), where label N outlines the cell whose label value is N, or polygons (Parquet, including Xenium's cell_boundaries.parquet, GeoJSON or WKT), each outlining the cell its ID names (see `labelColumn`). A mask covers `image`. Without an `image`, polygons in micrometres are drawn as they are, and a mask is placed by the pixel size it records itself (length units on an OME-Zarr's x and y axes with their scale, or an OME-TIFF's PhysicalSizeX); a mask that records none fails when boundaries load. The format comes from the name unless `labelsFormat` sets it; a name that tells none is read as OME-Zarr. Resolved like `dataset`."
         },
         "labelsFormat": {
           "enum": ["label-tiff", "label-zarr", "geojson", "wkt", "parquet"],
@@ -85,7 +85,7 @@
         },
         "labelsCoordinates": {
           "enum": ["micrometers", "image-pixels"],
-          "description": "What the polygon coordinates of `labels` are in: micrometres, as Xenium writes them, or the image's full-resolution pixels. Defaults to `coordinates`. Label masks are placed over the image whatever this says. Needs `labels`."
+          "description": "What the polygon coordinates of `labels` are in: micrometres, as Xenium writes them, or the image's full-resolution pixels, which need `image`. Defaults to `coordinates`. Label masks are placed over the image whatever this says. Needs `labels`."
         },
         "labelColumn": {
           "type": "string",
@@ -133,14 +133,29 @@
         }
       },
       "dependentRequired": {
-        "coordinates": ["image"],
-        "labels": ["image"],
         "labelsFormat": ["labels"],
         "labelsCoordinates": ["labels"],
         "labelColumn": ["labels"],
         "z": ["coordinateSystem"],
         "transform": ["coordinateSystem"]
       },
+      "$comment": "Coordinates in image pixels, for the cells or the polygons, need the image that gives the pixel size.",
+      "allOf": [
+        {
+          "if": {
+            "required": ["coordinates"],
+            "properties": { "coordinates": { "const": "image-pixels" } }
+          },
+          "then": { "required": ["image"] }
+        },
+        {
+          "if": {
+            "required": ["labelsCoordinates"],
+            "properties": { "labelsCoordinates": { "const": "image-pixels" } }
+          },
+          "then": { "required": ["image"] }
+        }
+      ],
       "additionalProperties": false
     },
     "source": {

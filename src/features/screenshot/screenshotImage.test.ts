@@ -94,6 +94,8 @@ function recordingContext() {
     readonly target: readonly number[]
     readonly transformed: boolean
   }[] = []
+  // The arguments of each transform call.
+  const transforms: number[][] = []
   let transformed = false
   const context = {
     globalAlpha: 1,
@@ -108,7 +110,9 @@ function recordingContext() {
       transformed = false
     }),
     translate: vi.fn(),
-    transform: vi.fn(),
+    transform: vi.fn((...args: number[]) => {
+      transforms.push(args)
+    }),
     drawImage: vi.fn(function (
       this: { globalCompositeOperation: string; globalAlpha: number },
       image: { key?: string },
@@ -124,7 +128,11 @@ function recordingContext() {
     }),
   }
 
-  return { context: context as unknown as CanvasRenderingContext2D, draws }
+  return {
+    context: context as unknown as CanvasRenderingContext2D,
+    draws,
+    transforms,
+  }
 }
 
 // The frame is 200 × 100 CSS px at zoom 0 over x 0–200, y 0–100 µm.
@@ -247,6 +255,48 @@ describe('screenshot image (plan 27, task C)', () => {
 
     expect(draws.length).toBeGreaterThan(0)
     expect(draws.every((draw) => draw.transformed)).toBe(true)
+  })
+
+  it('reads and draws only the tiles a turned image has under the frame, at 2×', async () => {
+    // The 400 × 400 µm frame turned by cos 0.8, sin 0.6, its corner at
+    // (100, 0): frame (x, y) is at (0.8 x - 0.6 y + 100, 0.6 x + 0.8 y). The
+    // screenshot's frame is x 0–200, y 0–100 µm.
+    const dapi = fakeLoader({
+      placement: {
+        a: 0.8,
+        b: -0.6,
+        c: micrometers(100),
+        d: 0.6,
+        e: 0.8,
+        f: micrometers(0),
+      },
+    })
+    const { context, draws, transforms } = recordingContext()
+    const image = composer([channel(dapi.loader, [255, 0, 0])], { scale: 2 })
+
+    // Tiles (0, 0), (1, 0) and (0, 1) have a corner or more in it; the
+    // frame's bbox in the image's frame would add (1, 1), (2, 0) and more.
+    expect(image.tileCount(whole)).toBe(3)
+    await image.drawTile(context, whole)
+
+    expect(dapi.reads.sort()).toEqual(['0:0:0', '0:0:1', '0:1:0'])
+    expect(draws.map((draw) => draw.target)).toEqual([
+      [0, 0, 100, 100],
+      [0, 0, 100, 100],
+      [0, 0, 100, 100],
+    ])
+    // Each tile is drawn from its own corner, 2 PNG pixels to the µm: the
+    // corners (frame (100, 0), (0, 0) and (0, 100)) are at data (180, 60),
+    // (100, 0) and (40, 80).
+    expect(
+      transforms
+        .map((transform) => transform.map((value) => Math.round(value * 1e6) / 1e6))
+        .sort((a, b) => (a[4] ?? 0) - (b[4] ?? 0)),
+    ).toEqual([
+      [1.6, 1.2, -1.2, 1.6, 80, 160],
+      [1.6, 1.2, -1.2, 1.6, 200, 0],
+      [1.6, 1.2, -1.2, 1.6, 360, 120],
+    ])
   })
 
   it('draws a flat image (Visium) over the frame', async () => {

@@ -2,6 +2,7 @@ import type { ViewerTranscriptHoverDetail } from '../../components/ViewerCore'
 import { micrometers, type BBox } from '../../data/coords'
 import { roiSelectionArea, type RoiSelection } from '../../data/roiSelection'
 import { formatArea, MICROMETERS, withMicrometers } from '../../data/units'
+import { boundaryRings } from '../../rendering/boundaryRings'
 import type {
   CellBoundaryDatum,
   GridCellDatum,
@@ -59,6 +60,9 @@ export interface SelectionGenesModel {
   readonly elementPlural: string
   // Visium HD says so when a ready selection has no expression.
   readonly emptyMessage: string | null
+  // The expression matrix the numbers are read from, by path, when the table
+  // offers a choice of them.
+  readonly matrixLabel?: string | undefined
 }
 
 export interface SelectionExport {
@@ -194,7 +198,7 @@ interface SelectionNameInput {
 
 type SelectionGenesInput = Pick<
   SelectionGenesModel,
-  'copy' | 'state' | 'reference' | 'selectedGenes' | 'onShowGene'
+  'copy' | 'state' | 'reference' | 'selectedGenes' | 'onShowGene' | 'matrixLabel'
 >
 
 interface SelectionLensInput {
@@ -504,6 +508,7 @@ export type CellCardModel =
       readonly distributionState: CellTranscriptDistributionState
       readonly distributionVisible: boolean
       readonly variant: CellInfoPanelVariant
+      readonly matrixLabel?: string | undefined
     })
   | (CellCardBase & {
       readonly kind: 'boundary'
@@ -541,6 +546,7 @@ export function cellCard({
     readonly distributionState: CellTranscriptDistributionState
     readonly distributionVisible: boolean
     readonly variant: CellInfoPanelVariant
+    readonly matrixLabel?: string | undefined
   }
   // Visium HD: a cell boundary, which wins over the bin under it.
   readonly boundary: {
@@ -568,7 +574,13 @@ export function cellCard({
       status: 'Selected cell',
       loading: false,
       onGoTo: () => {
-        zoomToBbox(bboxAroundDeckPolygon(boundary.selected?.polygon ?? [], GO_TO_MARGIN))
+        // Around every part of an outline that has several.
+        zoomToBbox(
+          bboxAroundDeckPolygon(
+            boundary.selected === null ? [] : boundaryRings(boundary.selected).flat(),
+            GO_TO_MARGIN,
+          ),
+        )
       },
       onClose,
       cell: boundary.selected,
@@ -616,6 +628,7 @@ export function cellCard({
     distributionState: cell.distributionState,
     distributionVisible: cell.distributionVisible,
     variant: cell.variant,
+    ...(cell.matrixLabel === undefined ? {} : { matrixLabel: cell.matrixLabel }),
   }
 }
 

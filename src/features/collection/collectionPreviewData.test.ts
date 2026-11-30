@@ -3,11 +3,17 @@ import { asAnyCellId } from '../../data/cellid'
 import { micrometers } from '../../data/coords'
 import type { CellOverviewPoint } from '../../data/hyparquetCells'
 import type { SpatialDatasetDetection } from '../../datasets/datasetFactory'
+import type {
+  GeneExpressionBatch,
+  GeneExpressionElement,
+} from '../../datasets/spatialDataset'
 import {
   openPreviewSource,
   PREVIEW_MAX_WHOLE_FILE_BYTES,
+  PreviewMatrixUnavailableError,
   PreviewScoresUnavailableError,
   PreviewUnavailableError,
+  previewMeanExpression,
   shownClassOf,
   type CollectionPreviewLoaders,
   type PreviewClasses,
@@ -128,6 +134,134 @@ describe('openPreviewSource', () => {
     expect(bbox.minX).toBeLessThan(0)
     expect(bbox.maxX).toBeGreaterThan(10)
     expect(bbox.maxY).toBeGreaterThan(4)
+  })
+
+  it('gives the mean over every cell of the section, whichever cells the reader lists', async () => {
+    // A section of four cells, one with 6 of the gene, one with 2.
+    const cellOf = (index: number, count: number): GeneExpressionElement => ({
+      id: `c${index.toString()}`,
+      position: { x: micrometers(index), y: micrometers(0) },
+      count,
+    })
+    const read = async (batch: Partial<GeneExpressionBatch>) => {
+      const dataset = {
+        meta: vi.fn(),
+        overview: vi.fn(async () => [
+          point(0, 0, 'c0'),
+          point(1, 0, 'c1'),
+          point(2, 0, 'c2'),
+          point(3, 0, 'c3'),
+        ]),
+        geneExpression: vi.fn(async () => ({
+          genes: ['Aqp4'],
+          maxCount: 6,
+          population: 'all' as const,
+          elements: [],
+          ...batch,
+        })),
+      }
+      const source = await openPreviewSource(
+        URL_A,
+        loaders(
+          { platform: 'h5ad', h5adUrl: URL_A, source: 'zarr' },
+          { getSpatialDataset: vi.fn(async () => dataset as never) },
+        ),
+      )
+      return source.scores(await source.cells(), ['Aqp4'], 'sum')
+    }
+
+    // Every cell listed, zeros included: (6 + 0 + 2 + 0) / 4.
+    expect(
+      (
+        await read({
+          elements: [cellOf(0, 6), cellOf(1, 0), cellOf(2, 2), cellOf(3, 0)],
+          cellCount: 4,
+        })
+      ).meanExpression,
+    ).toBe(2)
+    // Only the cells with expression listed, as Xenium's reader does: the
+    // other two count as 0, so the mean is not that of the two listed (4).
+    expect(
+      (
+        await read({
+          population: 'expressing',
+          elements: [cellOf(0, 6), cellOf(2, 2)],
+          cellCount: 4,
+        })
+      ).meanExpression,
+    ).toBe(2)
+    // The cells with expression and a sample of the others.
+    expect(
+      (
+        await read({
+          population: 'sampled',
+          elements: [cellOf(0, 6), cellOf(1, 0), cellOf(2, 2)],
+          cellCount: 4,
+        })
+      ).meanExpression,
+    ).toBe(2)
+    // The score mode does not change it: two genes, a mean of their counts.
+    const mean = await read({
+      genes: ['Aqp4', 'Gfap'],
+      population: 'expressing',
+      elements: [cellOf(0, 6), cellOf(2, 2)],
+      cellCount: 4,
+    })
+    expect(mean.meanExpression).toBe(2)
+    expect([...mean.scores]).toEqual([6, 2])
+  })
+
+  it('gives no mean where the read does not cover the section, or does not say what it covers', async () => {
+    const element = (index: number, count: number): GeneExpressionElement => ({
+      id: `c${index.toString()}`,
+      position: { x: micrometers(index), y: micrometers(0) },
+      count,
+    })
+    const batch = (overrides: Partial<GeneExpressionBatch>): GeneExpressionBatch => ({
+      genes: ['Aqp4'],
+      maxCount: 6,
+      population: 'expressing',
+      elements: [element(0, 6), element(2, 2)],
+      ...overrides,
+    })
+
+    expect(previewMeanExpression(batch({ cellCount: 4 }), 4)).toBe(2)
+    // A read capped at 3 of the section's 4 cells has a partial sum.
+    expect(previewMeanExpression(batch({ cellCount: 3 }), 4)).toBeUndefined()
+    // Cells it read are not those of the section, or more than it read.
+    expect(previewMeanExpression(batch({ cellCount: 5 }), 4)).toBeUndefined()
+    expect(previewMeanExpression(batch({ cellCount: 1 }), 1)).toBeUndefined()
+    // Only the cells with expression, and no count of the others: the total
+    // is not known, so it is not guessed from the cells listed.
+    expect(previewMeanExpression(batch({}), 2)).toBeUndefined()
+    expect(previewMeanExpression(batch({ population: 'sampled' }), 2)).toBeUndefined()
+    // A batch that lists every cell says how many it read.
+    expect(previewMeanExpression(batch({ population: 'all' }), 2)).toBe(4)
+    expect(previewMeanExpression(batch({ population: 'all' }), 4)).toBeUndefined()
+    // It says every cell, but lists fewer than it read.
+    expect(
+      previewMeanExpression(batch({ population: 'all', cellCount: 4 }), 4),
+    ).toBeUndefined()
+  })
+
+  it('leaves a stored NaN or infinity out of the mean, with its cell', () => {
+    const element = (index: number, count: number): GeneExpressionElement => ({
+      id: `c${index.toString()}`,
+      position: { x: micrometers(index), y: micrometers(0) },
+      count,
+    })
+    const batch = (counts: readonly number[]): GeneExpressionBatch => ({
+      genes: ['Aqp4'],
+      maxCount: 6,
+      population: 'all',
+      cellCount: counts.length,
+      elements: counts.map((count, index) => element(index, count)),
+    })
+
+    // (6 + 2 + 0) / 3 cells with a value.
+    expect(previewMeanExpression(batch([6, Number.NaN, 2, 0]), 4)).toBe(8 / 3)
+    expect(previewMeanExpression(batch([6, Number.POSITIVE_INFINITY, 0]), 3)).toBe(3)
+    expect(previewMeanExpression(batch([Number.NaN]), 1)).toBeUndefined()
   })
 
   it('keeps the z of cells placed in 3D, for the cells and their scores', async () => {
@@ -652,6 +786,125 @@ describe('openPreviewSource', () => {
     )
     expect(estimate).toHaveBeenCalledWith(['Aqp4'])
     expect(dataset.geneExpression).not.toHaveBeenCalled()
+  })
+
+  describe('an expression matrix other than /X', () => {
+    const url = 'https://example.test/matrices.h5ad'
+
+    function openedWith(matrices: readonly string[] | undefined) {
+      const dataset = {
+        overview: vi.fn(async () => [point(0, 0, 'a'), point(10, 4, 'b')]),
+        ...(matrices === undefined
+          ? {}
+          : { expressionMatrices: vi.fn(async () => matrices) }),
+        estimateGeneValuesRead: vi.fn(async () => ({ kind: 'read' as const, bytes: 0 })),
+        geneExpression: vi.fn(
+          async (
+            _bbox: unknown,
+            genes: readonly string[],
+            options: { readonly matrix?: string },
+          ) => ({
+            // raw has Sst only.
+            genes:
+              options.matrix === '/raw/X'
+                ? genes.filter((gene) => gene === 'Sst')
+                : genes,
+            maxCount: 4,
+            elements: [
+              { id: 'a', position: { x: micrometers(0), y: micrometers(0) }, count: 0 },
+              { id: 'b', position: { x: micrometers(10), y: micrometers(4) }, count: 4 },
+            ],
+          }),
+        ),
+      }
+      const sourceLoaders = loaders(
+        { platform: 'h5ad', h5adUrl: url },
+        { getSpatialDataset: vi.fn(async () => dataset as never) },
+      )
+
+      return { dataset, sourceLoaders }
+    }
+
+    it('reads the genes from the matrix the main view reads', async () => {
+      const { dataset, sourceLoaders } = openedWith(['/X', '/layers/counts', '/raw/X'])
+      const source = await openPreviewSource(url, sourceLoaders)
+      const cells = await source.cells()
+
+      const scores = await source.scores(cells, ['Sst'], 'sum', undefined, '/raw/X')
+
+      expect([...scores.scores]).toEqual([0, 4])
+      expect(dataset.geneExpression).toHaveBeenLastCalledWith(
+        expect.anything(),
+        ['Sst'],
+        { matrix: '/raw/X' },
+      )
+    })
+
+    it('reads /X as it always has, with no matrix named', async () => {
+      const { dataset, sourceLoaders } = openedWith(['/X', '/raw/X'])
+      const source = await openPreviewSource(url, sourceLoaders)
+      const cells = await source.cells()
+
+      await source.scores(cells, ['Sst'], 'sum')
+      await source.scores(cells, ['Sst'], 'sum', undefined, '/X')
+
+      expect(dataset.geneExpression).toHaveBeenCalledTimes(2)
+      for (const call of dataset.geneExpression.mock.calls) {
+        expect(call[2]).toEqual({})
+      }
+    })
+
+    it('says a dataset lacks the matrix, rather than colouring by its /X', async () => {
+      const { dataset, sourceLoaders } = openedWith(['/X', '/layers/counts'])
+      const source = await openPreviewSource(url, sourceLoaders)
+      const cells = await source.cells()
+
+      await expect(
+        source.scores(cells, ['Sst'], 'sum', undefined, '/raw/X'),
+      ).rejects.toThrow('No /raw/X in this dataset')
+      await expect(
+        source.scores(cells, ['Sst'], 'sum', undefined, '/raw/X'),
+      ).rejects.toBeInstanceOf(PreviewMatrixUnavailableError)
+      expect(dataset.geneExpression).not.toHaveBeenCalled()
+    })
+
+    it('says so for a dataset with one matrix, as Xenium and a table without a list are', async () => {
+      const { dataset, sourceLoaders } = openedWith(undefined)
+      const source = await openPreviewSource(url, sourceLoaders)
+
+      await expect(
+        source.scores(await source.cells(), ['Sst'], 'sum', undefined, '/layers/counts'),
+      ).rejects.toThrow('No /layers/counts in this dataset')
+      expect(dataset.geneExpression).not.toHaveBeenCalled()
+
+      const xeniumLoaders = loaders({ platform: 'xenium', baseUrl: URL_A })
+      const xenium = await openPreviewSource(URL_A, xeniumLoaders)
+
+      await expect(
+        xenium.scores(
+          {
+            positions: new Float32Array(),
+            cellIds: [],
+            bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1 },
+          },
+          ['Sst'],
+          'sum',
+          undefined,
+          '/raw/X',
+        ),
+      ).rejects.toThrow('No /raw/X in this dataset')
+      expect(xeniumLoaders.loadGeneExpression).not.toHaveBeenCalled()
+    })
+
+    it('says when the matrix has none of the genes, which raw/var can differ in', async () => {
+      const { sourceLoaders } = openedWith(['/X', '/raw/X'])
+      const source = await openPreviewSource(url, sourceLoaders)
+      const cells = await source.cells()
+
+      await expect(
+        source.scores(cells, ['Gad1'], 'sum', undefined, '/raw/X'),
+      ).rejects.toThrow('Gad1 is not in /raw/X')
+    })
   })
 
   it('reads the genes of a large .h5ad within the Plots panel budget', async () => {

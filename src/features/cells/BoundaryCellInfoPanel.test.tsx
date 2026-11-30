@@ -55,6 +55,28 @@ describe('BoundaryCellInfoPanel', () => {
     expect(valueOf('Area')).toBe('100 units²')
   })
 
+  it('counts the corners of every ring, and takes holes out of the area', () => {
+    const square = (x: number, size: number): [number, number][] => [
+      [x, 0],
+      [x + size, 0],
+      [x + size, size],
+      [x, size],
+      [x, 0],
+    ]
+    render(
+      <BoundaryCellInfoPanel
+        cell={boundaryCell({
+          polygon: square(0, 10),
+          // A 10 × 10 square with a 4 × 4 hole, and a 2 × 2 square beside it.
+          parts: [[square(0, 10), square(3, 4)], [square(20, 2)]],
+        })}
+      />,
+    )
+
+    expect(valueOf('Vertices')).toBe('12')
+    expect(valueOf('Area')).toBe('88 µm²')
+  })
+
   it('lists the nuclei drawn for the cell', () => {
     render(
       <BoundaryCellInfoPanel
