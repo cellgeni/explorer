@@ -160,13 +160,11 @@ Features:
       waits for the region shapes; it could open at 1 µm per unit and be
       rescaled. The cells wait for the region shapes even when
       `obsm/spatial` could place them.
-- [ ] Collections: open them in place (a start-screen gallery card since
-      2026-11-19, and a collection given to `Load Dataset` since #482,
-      2026-11-27, reload the viewer as a `collection=` link), previews
-      sorted by expression (they colour by a metadata track since #438,
-      2026-11-25), class colours in links, an embedding beside the view,
-      `labels` without an `image`, and the transformations of an image group
-      inside a SpatialData store.
+- [ ] Collections: an embedding beside the view. Since 2026-11-30 they open
+      in place, previews can be ordered by mean expression, class colours are
+      in links, `labels` need no `image` when polygons are in micrometres or
+      a mask records its pixel size, and an image group inside a SpatialData
+      store is placed by the store's transformation.
       Side-by-side panels show cells, their image and cell boundaries only
       (no nucleus boundaries, transcripts or tools, and no control for a z
       plane, time point or position, none of them in the link); a Visium HD
