@@ -1512,7 +1512,11 @@ stack says what it could not draw, and for which sections.
 The planes are drawn under every cell and write no depth, so they hide none;
 outlines and transcripts are drawn over the cells of every section, nearer or
 not. Outlines and transcripts are read for the part of each section the
-camera sees, once it rests, as a panel's outlines are. While transcripts are
+camera sees, once it rests, as a panel's outlines are. A section that a
+collection [`transform`](./dataset-collections.md#transforms) moves has its
+image, outlines and transcripts drawn through it, turned and shifted with its
+cells, unlike a panel beside the open dataset, whose image and outline buttons
+are off for a moved section. While transcripts are
 drawn, the genes with points are listed beside the switch, each by its
 colour, up to four and then a count.
 

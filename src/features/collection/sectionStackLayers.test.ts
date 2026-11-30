@@ -19,6 +19,7 @@ import {
   type StackSectionInput,
 } from './sectionStackLayers'
 import { linkedSectionOutlines } from './linkedSectionLayers'
+import { sectionModelMatrix, type StackFrame } from './sectionStackModel'
 import { DEFAULT_STACK_IMAGE_OPACITY } from './stackImageModel'
 import type { StackImagePlane } from './stackImageTexture'
 import { stackTranscripts } from './stackTranscriptsModel'
@@ -621,5 +622,74 @@ describe('sectionStackLayers section images, outlines and transcripts', () => {
     ).layers
 
     expect(props(second[1]).data).toBe(props(first[1]).data)
+  })
+
+  // A section's collection `transform` is in its model matrix, which places
+  // every layer it draws (the sibling branch's per-section transforms).
+  describe('through a section’s transform', () => {
+    const FRAME: StackFrame = {
+      centerX: 0,
+      centerY: 0,
+      centerZ: 0,
+      width: 100,
+      height: 100,
+      depth: 0,
+    }
+    // A quarter turn: x' = −y, y' = x, in the data's coordinates.
+    const turned = {
+      entry: {
+        path: 's.zarr',
+        url: 'https://example.test/s.zarr',
+        name: 's',
+        coordinateSystem: 'block',
+        transform: { a: 0, b: -1, c: 0, d: 1, e: 0, f: 0 },
+      },
+      z: 0,
+    }
+    // Where the matrix puts a point drawn at (x, y) in the section's own
+    // coordinates, as deck.gl gives it, (x, −y).
+    const placed = (matrix: Float32Array, x: number, y: number) => {
+      const [m0 = 0, m1 = 0, , , m4 = 0, m5 = 0, , , , , , , tx = 0, ty = 0] = matrix
+      return [m0 * x + m4 * y + tx + 0, m1 * x + m5 * y + ty + 0]
+    }
+
+    it('turns the image plane, the outlines and the transcripts with the cells', () => {
+      const matrix = sectionModelMatrix(FRAME, turned, 1)
+      const { layers } = sectionStackLayers(
+        [
+          section({
+            modelMatrix: matrix,
+            image: PLANE,
+            outlines: OUTLINES,
+            transcripts: TRANSCRIPTS,
+          }),
+        ],
+        OPTIONS,
+      )
+
+      // One matrix places the cells and all that is drawn beside them.
+      expect(layers.map((layer) => props(layer).id)).toEqual([
+        'section-stack-0-image',
+        'section-stack-0-cells',
+        'section-stack-0-outlines-cell-boundary-paths',
+        'section-stack-0-transcripts',
+      ])
+      for (const layer of layers) expect(props(layer).modelMatrix).toBe(matrix)
+
+      // The matrix turns: the data point (10, 20) of the section is at (−20,
+      // 10) in the frame, which deck.gl draws at (−20, −10), and the plane's
+      // corners and the cell's outline turn with it.
+      expect(placed(matrix, 10, -20)).toEqual([-20, -10])
+      const [left = 0, bottom = 0, right = 0, top = 0] = PLANE.bounds
+      expect(placed(matrix, left, bottom)).toEqual([-50, 0])
+      expect(placed(matrix, right, top)).toEqual([0, -100])
+      // The same plane in a section without a transform stays as read.
+      const plain = {
+        ...turned.entry,
+        transform: undefined,
+      } as unknown as typeof turned.entry
+      const upright = sectionModelMatrix(FRAME, { ...turned, entry: plain }, 1)
+      expect(placed(upright, right, top)).toEqual([100, 0])
+    })
   })
 })

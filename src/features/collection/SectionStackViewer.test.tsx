@@ -1045,6 +1045,41 @@ describe('SectionStackViewer images, boundaries and transcripts', () => {
     expect(layerIds().some((id) => id.includes('-outlines-'))).toBe(false)
   })
 
+  it('draws a section a transform turns with its image and outlines turned too', async () => {
+    // A quarter turn: x' = −y, y' = x. Unlike a panel beside the open dataset,
+    // whose image and outlines are off for a moved section, the stack draws
+    // them through the transform, as it draws the cells.
+    const turned = {
+      ...sections[1]!.entry,
+      transform: { a: 0, b: -1, c: 0, d: 1, e: 0, f: 0 },
+    }
+    render(
+      <Stack
+        sections={[sections[0]!, { entry: turned, z: 10 }, sections[2]!]}
+        imageLoaders={imageLoaders()}
+        boundaryLoaders={boundaryLoaders()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('switch', { name: 'Images' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Boundaries' }))
+    await waitFor(() => {
+      expect(layerIds()).toContain('section-stack-1-image')
+      expect(layerIds()).toContain('section-stack-1-outlines-cell-boundary-paths')
+    })
+
+    const turn = (id: string) => [...(layerProps(id)?.modelMatrix as Float32Array)]
+    const cells = turn('section-stack-1-cells')
+    // The 2 × 2 part turns (x' = −y, y' = x, with deck.gl's y negated).
+    expect(cells.slice(0, 6)).toEqual([0, -1, 0, 0, 1, 0])
+    expect(turn('section-stack-1-image')).toEqual(cells)
+    expect(turn('section-stack-1-outlines-cell-boundary-paths')).toEqual(cells)
+    // A section without one stays as read.
+    expect(turn('section-stack-0-image').slice(0, 6)).toEqual([1, 0, 0, 0, 0, 1])
+    expect(turn('section-stack-0-outlines-cell-boundary-paths').slice(0, 6)).toEqual([
+      1, 0, 0, 0, 0, 1,
+    ])
+  })
+
   it('shares the Boundary limit among the sections still shown', async () => {
     const loaders = boundaryLoaders()
     render(<Stack boundaryLoaders={loaders} boundaryCellLimit={30} />)

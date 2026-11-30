@@ -1,5 +1,6 @@
 import type { OrbitViewState } from '@deck.gl/core'
 import { describe, expect, it } from 'vitest'
+import { deckMatrix } from './sectionTransform'
 import { sectionFootprint } from './stackFootprint'
 
 const SIZE = { width: 100, height: 80 }
@@ -63,6 +64,27 @@ describe('sectionFootprint', () => {
     const box = sectionFootprint(ALONG, SIZE, placed(0, 200, 30), WHOLE)
 
     expect(rounded(box)).toEqual([-250, -150, -10, 70])
+  })
+
+  it('follows a transform that turns the section, in its own coordinates', () => {
+    // A quarter turn, x' = −y and y' = x in the data's coordinates, as a
+    // collection `transform` gives the placement.
+    const turned = deckMatrix({ a: 0, b: -1, c: 0, d: 1, e: 0, f: 0 })
+
+    // The 100 × 80 µm the screen shows is 80 wide and 100 tall in the section.
+    expect(rounded(sectionFootprint(ALONG, SIZE, turned, WHOLE))).toEqual([
+      -40, 40, -50, 50,
+    ])
+    // Shifted by the transform and then by the stack's centring. The
+    // section's point (46, 120) is at (10, 4) in the frame, which the
+    // centring (−10 along x, +4 along deck y) puts at the camera's target:
+    // the centre of the part in view.
+    const moved = deckMatrix(
+      { a: 0, b: -1, c: 130, d: 1, e: 0, f: -42 },
+      { shiftX: -10, shiftY: 4 },
+    )
+
+    expect(rounded(sectionFootprint(ALONG, SIZE, moved, WHOLE))).toEqual([6, 86, 70, 170])
   })
 
   it('stays within the section’s cells, and is null where none is in view', () => {
