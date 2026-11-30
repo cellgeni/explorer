@@ -1927,7 +1927,11 @@ test('saves a tiled screenshot of the 3D section stack that matches the screen @
   const frame = page.getByRole('img', { name: '3D section stack canvas area' })
   const box = await frame.boundingBox()
   if (box === null) throw new Error('The stack has no box.')
-  const screen = await frame.screenshot()
+  // Without the settings over the canvas, which the saved PNG leaves out and
+  // which reach into the part compared.
+  const screen = await frame.screenshot({
+    style: '.volume-viewer-toolbar { visibility: hidden; }',
+  })
 
   await page.getByRole('button', { name: 'Screenshot' }).click()
   const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
