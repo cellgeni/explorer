@@ -1,0 +1,27 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-manifest.v1.json",
+  "version": 1,
+  "platform": "cosmx",
+  "name": "Human synovium, rheumatoid arthritis (CosMx)",
+  "description": "CosMx spatial molecular imaging of synovial biopsies on a 960-gene panel: 27,427 cells with their outlines in 19 fields of view, 13 from a patient with active rheumatoid arthritis and 6 from one in sustained remission (colour cells by fov), from a study of synovial dendritic cell niches; opens on CD74 (antigen-presenting cells). The legacy export records no pixel size, so positions are scaled at 0.168 µm per pixel, the size at which every field-of-view position falls on a whole micrometre.",
+  "source": {
+    "repository": "BioStudies",
+    "accession": "S-BSST1483",
+    "url": "https://www.ebi.ac.uk/biostudies/studies/S-BSST1483",
+    "license": "CC0 1.0",
+    "citation": "MacDonald L et al. (2024) Synovial tissue myeloid dendritic cell subsets exhibit distinct tissue-niche localization and function in health and rheumatoid arthritis. Immunity 57:2843-2862. doi:10.1016/j.immuni.2024.11.004"
+  },
+  "root": "https://ftp.ebi.ac.uk/biostudies/fire/S-BSST/483/S-BSST1483/Files",
+  "files": {
+    "exprMat": "Run5654_399G0_32G77_exprMat_file.csv",
+    "metadata": "Run5654_399G0_32G77_metadata_file.csv",
+    "polygons": "Run5654_399G0_32G77-polygons.csv",
+    "fovPositions": "Run5654_399G0_32G77_fov_positions_file.csv"
+  },
+  "options": {
+    "micronsPerPixel": 0.168
+  },
+  "defaults": {
+    "genes": ["CD74"]
+  }
+}
