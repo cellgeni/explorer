@@ -64,10 +64,13 @@ the input, such as `(5210.4, 3180.9)`.
 
 ### What the matrix holds
 
-`cells.gene` reads the matrix the app reads: counts on Xenium, Atera and
-MERSCOPE, and `X` in an H5AD file or a SpatialData table, which is often
-normalised. There, `layer="counts"` (or whichever layers the file has) reads
-the counts. Other platforms have one matrix and raise an error naming it.
+`cells.gene` reads counts on Xenium, Atera and MERSCOPE, and `X` in an H5AD
+file or a SpatialData table, which is often normalised. There, `layer="counts"`
+(or whichever layers the file has) reads the counts, and `layer="raw"` reads
+`raw/X`. It does not follow the `Matrix` choice under Gene selection, which
+sets what the colours, Plots and the cell and selection gene numbers read, so
+a script reads the same matrix whatever the viewer shows. Other platforms have
+one matrix and raise an error naming it.
 
 Gene reads keep the Plots panel's budget. Up to 32 MiB of matrix a read goes
 ahead. Up to 256 MiB it raises `ReadTooLarge`, with the size and the call to

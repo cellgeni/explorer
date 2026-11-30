@@ -30,7 +30,10 @@ Two other addresses open as `h5ad` without the suffix (see the
   `openAnnDataZarrStore` (`src/datasets/annDataZarrStore.ts`) takes the
   store's groups and arrays from consolidated metadata or, without it, walks
   only the groups the viewer reads, with the host's folder listing for the
-  children of `obsm` and `uns/spatial`. Column and key names may hold any
+  children of `obsm` and `uns/spatial`. Its `layers` and `raw` are walked
+  later, when the table's
+  [expression matrices](#other-expression-matrices) are listed or read.
+  Column and key names may hold any
   character, `%`, `#` and `?` included: the store escapes them in URLs
   (`createZarrFetchStore`), and zarrita's `Location.resolve` is patched to
   encode a node's path before resolving inside it
@@ -168,12 +171,13 @@ metadata, and the snapshot serves the same purpose.
 | `/X`    | Yes      | Dense dataset, or a CSR/CSC sparse group             |
 
 `/varm` and `/obsp` are not read, and the tree walk leaves `/layers` and
-`/raw` alone at load. `/layers/<name>` and `/raw/X` (with `/raw/var`'s genes)
-are opened when the Python console asks for one, with
-`cells.gene("…", layer="…")`; the gene colours, Plots and collection previews
-read `/X` only. A file read through a kerchunk reference has neither, as the
-reference skips them. `/uns` is read only for `uns/spatial`
-([Standard Visium](./visium.md#h5ad-layout-read)).
+`/raw` alone at load. Their matrices, `/layers/<name>` and `/raw/X` (with
+`/raw/var`'s genes), are
+[other expression matrices](#other-expression-matrices): looked for beside the
+load, and opened when one is chosen under `Gene selection` or the Python
+console asks for one, with `cells.gene("…", layer="…")`. A file read through a
+kerchunk reference has neither, as the reference skips them. `/uns` is read
+only for `uns/spatial` ([Standard Visium](./visium.md#h5ad-layout-read)).
 
 ### Index And Gene Names
 
@@ -312,6 +316,56 @@ datasets. `indptr` is always read in full. On the reference backend `data` and
 `indices` stay lazy; CSR row reads are merged into batches of up to 4,000,000
 values with gaps up to 262,144 values (`csrLazyRowBatches`).
 
+### Other Expression Matrices
+
+A table can hold more matrices than `/X`: `/layers/<name>`, of `/X`'s shape
+and genes, and `/raw/X`, the matrix from before filtering, whose genes
+`/raw/var` names and can differ from `/var`'s. A matrix is named by its path
+(`/X`, `/raw/X`, `/layers/counts`) here and in the viewer, which does not say
+what one holds (counts, normalised, scaled), as files differ.
+
+- **Listing** (`expressionMatrices`): `/X`, then each `/layers/<name>` that is
+  a 2-D dataset or a CSR/CSC group, then `/raw/X` when it is one. Other
+  entries, such as a 1-D array, are left out. The load asks for the list
+  beside the other reads, and a table that cannot list them (a failed read)
+  has `/X` alone. With more than one, the Cells section offers the
+  [`Matrix` choice](../ui-reference.md#cells-spots-or-bins). Python's
+  `cells.gene(…, layer=…)` names the same matrices by `<name>` and `raw`.
+- **Reading** (`layers.matrix`, per path): a matrix is opened the first time it
+  is read, and kept. It is classified as `/X` is (the table above), so the
+  budgets and read paths above apply to it as to `/X`: a layer in a file read
+  by range is sliced per request, whatever its size; one in a downloaded file
+  is held in the worker or the page, as `/X` is; a Zarr, reference or Icechunk
+  layer is sliced per request. A section of a table reads its rows of the
+  table's matrix.
+- **Genes** (`expressionGenes`): `/X` and a layer have the table's genes, from
+  `/var`. `/raw/X` has `/raw/var`'s, named as `/var`'s are (a symbol column
+  replaces the index, which becomes an alias); the `Also search` picker
+  belongs to `/var`, so it is left out while `/raw/X` is chosen. A gene the
+  chosen matrix lacks is not read as zero: Plots and `matrix()` name it
+  ("Sst is not in /raw/X."), the colours leave it out, and the Cells section
+  lists it under the chips. A matrix with the wrong shape for `/obs` or `/var`
+  fails when it is opened, and the choice stays on the last matrix.
+- **What follows the choice.** The
+  [feature read paths](#feature-read-paths) below read the chosen matrix: the
+  gene colours, a selected cell's gene list, the selection's gene stats, the
+  Plots panel and collection previews. A cell's
+  and a selection's numbers are from the same matrix as the colours, so every
+  gene number shown comes from one, named by its path where shown. The Python
+  console reads `/X` unless `layer=` says otherwise.
+- **AnnData Zarr.** A store with consolidated metadata, an Icechunk
+  repository and a SpatialData table know every node, so their layers and raw
+  are listed from it. A store without consolidated metadata is walked at open
+  for the groups the viewer reads only, so `layers` and `raw` are walked when
+  asked: listing reads the folder listing of `layers` (which names the layers)
+  and each layer's and `raw/X`'s own metadata, to tell a matrix from another
+  entry; a layer's arrays, or `/raw/X`'s with `/raw/var` and its columns, are
+  walked when it is chosen. A host with no folder listing
+  cannot name a walked store's layers, so it offers `/raw/X` alone.
+- **Reference and Icechunk companions.** `scripts/make_h5ad_reference.py` skips
+  `layers` and `raw`, so a large file read through its reference or companion
+  repository has no choice.
+
 ## Load Sequence
 
 `useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`) runs
@@ -324,6 +378,10 @@ values with gaps up to 262,144 values (`csrLazyRowBatches`).
 | `annotationGroups()` | One `analysis:<column>` option per categorical obs column                                |
 | `embeddingOptions()` | obsm keys usable as embeddings; the first one is selected                                |
 | `metadataTracks()`   | One `h5ad:<column>` `Metadata` track per continuous obs column, without per-cell values  |
+
+For an AnnData table with other matrices, `expressionMatrices()` runs beside
+these and lists them without reading any (see
+[Other Expression Matrices](#other-expression-matrices)).
 
 The `<column>` in these IDs, and the `<class>` in a class's
 `analysis:<column>:<class>`, are slugs: lowercase, with every run of other
@@ -433,6 +491,10 @@ and the image row shows about 2.7 s after the link opens.
 | ROI cells               | `cells(bbox)` bbox scan plus point-in-polygon for lassos                                                                                                                                                                                                                                                                                                                                                                                   |
 | ROI gene stats          | 32-cell preview, then up to 10,000 cells (an even sample of a larger ROI)                                                                                                                                                                                                                                                                                                                                                                  |
 | Plots panel             | `geneValues(genes)`: every cell of each gene. In memory, one scan; over HTTP or by range, a CSC column per gene, the dense chunks that hold the gene (all of a dense `.h5ad` `/X`, in bands of whole cells), or all of a CSR `X`                                                                                                                                                                                                           |
+
+Gene colouring, the selected-cell profile, ROI gene stats and the Plots panel
+read the [chosen matrix](#other-expression-matrices): `/X` unless the table
+has more and another is chosen.
 
 Transcripts, Magic Lens, nucleus boundaries, and ROI transcript export are
 disabled by `H5AD_PLATFORM_ADAPTER` (`src/features/app-shell/platformAdapter.ts`).
@@ -605,6 +667,7 @@ costs, and warns where it is out of line with the files measured.
 | `H5adAllGeneCscMatrixUnsupportedError`       | All-gene read (selected-cell profile, ROI gene stats) on a CSC matrix read lazily      |
 | `H5adDenseCellProfileOverBudgetError`        | All-gene read on a dense Zarr `/X` whose chunks put one cell in over 256 MiB of values |
 | "Expected H5AD /obs/... to contain strings." | An obs dataset is neither numeric nor string                                           |
+| "The table has no /raw/X. It has …"          | A read names a matrix the table lacks; "has no layers or raw/X" when it has none       |
 
 ## Known Limitations
 

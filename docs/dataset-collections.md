@@ -452,6 +452,18 @@ read or imported.
   the main view.
   A preview that could not be read is tried again when it comes back into
   view.
+- **Expression matrix.** An AnnData table with several matrices (`/X`,
+  `/raw/X`, `/layers/<name>`) has a
+  [`Matrix` choice](./ui-reference.md#cells-spots-or-bins) in the main view,
+  and the previews, the panels beside it and the 3D stack follow it: each
+  dataset's genes are read from the matrix of that path, whatever the
+  dataset's own `/X` holds, and the choice is the link's `matrix=`. A dataset
+  without that matrix, or with none of the selected genes in it (`/raw/X` can
+  have other genes than `/X`), draws its cells with a note ("No /raw/X in this
+  dataset", "Sst is not in /raw/X") in place of the colours of its `/X`, which
+  would be numbers of another kind. Xenium and the other sources with one
+  matrix have no layers or raw, so they show the note too. Another matrix is
+  another read: the scores of the last are not reused.
 - **Grid.** `Expand` (the arrows next to "Collection" in the bar) lays the previews out as a grid over the
   view, larger, with groups side by side where they fit, so a collection
   of about twenty sections fits on one screen. The layer panel stays open
