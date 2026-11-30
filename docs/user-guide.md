@@ -96,6 +96,10 @@ Zip directories and folder listings also show files that are not Zarr, such
 as a SpatialData element's Parquet files, and a zip gives the stored size of
 each array's chunks. The walk stops after 5,000 nodes.
 
+A zip that holds no Zarr store, such as a Xenium or Atera run folder zipped
+whole (`<run>_outs.zip`), is listed too, as a plain folder of its files, so
+you can see what it holds and open its HDF5 files (see below).
+
 ### Browsing A Parquet File
 
 When the address is a Parquet file (ending in `.parquet`, `.parq` or `.pq`),
@@ -167,6 +171,26 @@ file.
 The walk lists the groups near the root first, stops after 5,000 objects and
 marks the groups it did not finish as `not listed`. A soft link to a group it
 is in is listed, not followed.
+
+An HDF5 file does not have to be at the address in the field:
+
+- **In a store's tree.** An HDF5 file in a listed folder, or in a zip, has
+  `Browse File` in its details, as a Parquet file does. The file opens in the
+  drawer in place of the store, and `Back to Store` returns to the tree as it
+  was.
+- **In a zipped run.** Enter the zip's address, choose `Browse Store`, and
+  select the file, such as `cell_feature_matrix.h5` in a Xenium run's
+  `outs.zip`. A file the zip stores uncompressed is read in place by range,
+  just as at its own address: only the parts read are fetched from the zip, so
+  a 433 MB matrix takes a few MB. A file the zip has deflated can only be
+  inflated from its start, so it is downloaded whole, which the details say.
+  That is done up to 300 MiB; over that, `Browse File` is turned off and the
+  details say to zip the folder without compression (`zip -0 -r`) or host the
+  file unzipped, so a large compressed file is never downloaded whole.
+- **On this computer.** `Browse Local File`, beside `Load Dataset`, picks an
+  HDF5 file from disk. It is read in place in parts, so a large file is not
+  copied into memory to look at its structure, and nothing is uploaded; the
+  drawer says so.
 
 Loading another dataset keeps the current one open until the new one is
 ready. If the new one cannot be opened, for example because the address is

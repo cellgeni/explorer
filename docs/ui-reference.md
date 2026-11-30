@@ -74,8 +74,9 @@ Until a dataset opens, the canvas shows the start screen
 (`src/features/start/StartScreen.tsx`, 15.3-A), "Open a dataset":
 
 - The `Dataset or image URL` field, `Morphology image` and `Load Dataset`,
-  with `Browse Store` beside it for a Zarr store address, or `Browse File`
-  for a Parquet or HDF5 file. The field starts
+  with `Browse Store` beside it for a Zarr store or zip address, or
+  `Browse File` for a Parquet or HDF5 file, and `Browse Local File` for an
+  HDF5 file on this computer. The field starts
   empty. The boundary limit is in Settings.
 - "What can I open?", a link to [Loading data](user-guide.md#loading-data)
   in the user guide.
@@ -1858,8 +1859,9 @@ Examples below it, and shows on the [start screen](#start-screen)
 | `Boundary limit` (under Advanced)                            | Number    | As in [Settings](#settings)                            | Not on the start screen                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Simplify outlines` (under Advanced)                         | Checkbox  | On, as in [Settings](#settings)                        | Not on the start screen                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Load Dataset`                                               | Submit    |                                                        | Resets genes, annotations, embeddings, ROI, selections, and Magic Lens results once the new dataset is ready; shows `Loading…` and is disabled until then, or until the load is cancelled                                                                                                                                                                                                                                 |
-| `Browse Store`                                               | Button    |                                                        | Only for a Zarr store address (`isZarrStoreUrl`). Opens the [Store structure drawer](#store-structure-drawer) on it without loading it; from the dataset menu, the menu closes                                                                                                                                                                                                                                            |
+| `Browse Store`                                               | Button    |                                                        | Only for a Zarr store address or a `.zip` (`isZarrStoreUrl`). Opens the [Store structure drawer](#store-structure-drawer) on it without loading it; from the dataset menu, the menu closes                                                                                                                                                                                                                                |
 | `Browse File`                                                | Button    |                                                        | Only for a Parquet file address (`isParquetUrl`) or an HDF5 file address (`isH5Url`). Opens the drawer on the file, as [Parquet file](#parquet-file-view) or [HDF5 file](#hdf5-file-view)                                                                                                                                                                                                                                 |
+| `Browse Local File`                                          | Picker    | `.h5`, `.h5ad`, `.hdf5`, `.loom`, `.he5` first         | Always shown, whatever the address. Opens the drawer as [HDF5 file](#hdf5-file-view) on a file picked from this computer, which the H5 worker reads in place, in parts. Nothing is uploaded. From the dataset menu, the menu closes                                                                                                                                                                                       |
 
 The app checks the address itself rather than the browser, so a path on the
 viewer's own site (`/data/run.h5ad`, `./run-1`) loads, and an address without
@@ -1892,12 +1894,12 @@ the same address shows the same tree, and another address reads that store.
 Closing it during a read stops the read. `readZarrStructure`
 (`src/zarr/zarrStructure.ts`) reads the store:
 
-| Source                | Lists                                                                                                                                                                                                                                                                                           |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Consolidated metadata | Every group and array (v2 `.zmetadata` or `zmetadata`, v3 `consolidated_metadata`)                                                                                                                                                                                                              |
-| Zip directory         | Every file: metadata comes from the consolidated metadata or the zip's metadata files; chunk files add up to each array's stored size; other files show as files                                                                                                                                |
-| Icechunk snapshot     | Every group and array on `main`                                                                                                                                                                                                                                                                 |
-| Walked from the root  | Each group's children from the host's listing (S3 ListObjectsV2, also at a bucket's root, or index pages, `createZarrFolderLister`), or else from its attributes; an S3 listing that leaves out the node's own metadata file is not used; groups whose children may be missing are `not listed` |
+| Source                | Lists                                                                                                                                                                                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consolidated metadata | Every group and array (v2 `.zmetadata` or `zmetadata`, v3 `consolidated_metadata`)                                                                                                                                                                                                                                     |
+| Zip directory         | Every file: metadata comes from the consolidated metadata or the zip's metadata files; chunk files add up to each array's stored size; other files show as files. A zip with no Zarr store, such as a Xenium or Atera run zipped whole, lists its files from the top of the zip as a folder, with Format `Zip archive` |
+| Icechunk snapshot     | Every group and array on `main`                                                                                                                                                                                                                                                                                        |
+| Walked from the root  | Each group's children from the host's listing (S3 ListObjectsV2, also at a bucket's root, or index pages, `createZarrFolderLister`), or else from its attributes; an S3 listing that leaves out the node's own metadata file is not used; groups whose children may be missing are `not listed`                        |
 
 While reading, it says how many nodes it has read (`role="status"`). A
 failure shows the error's title, message and next step (`role="alert"`), as
@@ -1955,6 +1957,20 @@ views stay mounted, so going back keeps the store's open groups and
 selection. Focus moves with the view, which would otherwise be left on a
 hidden button: into the file view, and back to `Browse File`.
 
+A zip with no Zarr store gets no Parquet `Browse File`, since a Parquet file
+in a zip is opened through the zip's Zarr store.
+
+An HDF5 file in a listed folder or a zip (`.h5`, `.h5ad`, `.hdf5`, `.loom`,
+`.he5`; `h5FileOf`) has `Browse File` too. It opens the file in the drawer,
+titled "HDF5 file", with `Back to Store` above it, the same way. What a zip's
+compression means for the file is said in its details (`h5ZipEntryNote`):
+
+| Entry in the zip    | Browse File                                                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stored              | Reads the file in place by range, whatever its size, with no note                                                                                              |
+| Deflated, ≤ 300 MiB | Reads the whole entry and inflates it, which the note says ("The zip compresses this file, so browsing it means downloading all of it")                        |
+| Deflated, > 300 MiB | Turned off, with a note that it is over the 315 MB limit for reading a compressed file whole, and `zip -0 -r` or hosting the file unzipped as the way round it |
+
 #### Parquet File View
 
 "Parquet file" (`ParquetStructureView.tsx`) shows one file, from
@@ -2002,7 +2018,8 @@ Store` stops a read, and `Read Rows` offers it again.
 #### HDF5 File View
 
 "HDF5 file" (`H5StructureView.tsx`) shows an `.h5`, `.h5ad`, `.hdf5`,
-`.loom` or `.he5` file from `Browse File` on the start screen.
+`.loom` or `.he5` file from `Browse File` on the start screen or in a store's
+tree (a listed folder, or a zip), or from `Browse Local File`.
 `readH5Structure` (`src/data/h5Structure.ts`) opens the file in an H5 file
 worker that reads it by range (`rangeOnly`), and the worker walks it
 (`walkH5Structure`, `src/workers/h5StructureCore.ts`), sending progress as it
@@ -2013,11 +2030,26 @@ level by level, so the groups near the root are listed first, and stops after
 The worker stays open for `Values`
 until another file or a retry replaces it. While reading, it says "Reading
 the file's groups and datasets… N objects read". Failures show "No HDF5 file
-at this address" (HTTP 403, 404 or 410, as for Browse Store and Parquet),
-another HTTP error by its status (401 "Access denied", 429 "Too many
-requests", "HTTP 503 response"), "Not an HDF5 file", or "The file cannot be
-read in parts" (the server ignores Range or hides the file's size), with
-`Retry`. Once read, it has the same filter, `Expand All`, `Collapse All` and
+at this address" (HTTP 403, 404 or 410, as for Browse Store and Parquet, or
+a file the zip does not hold), another HTTP error by its status (401
+"Access denied", 429 "Too many requests", "HTTP 503 response"), "Not an HDF5
+file", or "The file cannot be read in parts" (the server ignores Range or
+hides the file's size), with `Retry`. Where the file is decides how it is read,
+and what the view says of it above its summary:
+
+| File                      | Read, and shown                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| At an address             | By range from the host; the address, which `Copy` copies from the root's details                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| An entry of a zip         | The zip's directory is read first (`readZipDirectory`). A stored entry is read by range at its data offset in the archive (its local header, `readZipEntryDataStart`), so the worker asks the zip for the entry's bytes only, and the file's size is the entry's. A deflated entry is inflated whole in a short-lived worker (`readZipEntryInWorker`) and opened from its bytes, so the summary has no "Size" or "Read" line. Shown as the zip's address and "In the zip at" the entry's path, with no `Copy` |
+| A file from this computer | In parts by the worker, with synchronous reads of the `File` (`FileReaderSync`); nothing is fetched or uploaded. Shown as its name and "On this computer, read in place; nothing is uploaded.", with no `Copy`. Picking the same file again reads it again                                                                                                                                                                                                                                                    |
+
+A deflated entry is read only up to 300 MiB (`H5_ZIPPED_ENTRY_MAX_BYTES`, the
+limit on any whole-file HDF5 read), checked against the directory before any
+of it is requested. Over that the read fails with "Zip directory or entry too
+large" and the entry's size, the limit and `zip -0 -r` as the way round it. A
+file opened from a store's tree has `Back to Store` above its address.
+
+Once read, it has the same filter, `Expand All`, `Collapse All` and
 tree as the store view:
 
 | Part    | Shows                                                                                                                                                                                                                                                        |

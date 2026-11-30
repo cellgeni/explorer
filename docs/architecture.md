@@ -733,7 +733,17 @@ the main thread.
 for the file's structure (`walkH5Structure`, `h5StructureCore.ts`), which the
 worker answers with `progress` messages before its reply, then for each
 dataset's first values. That worker ends when the drawer reads another file
-or retries.
+or retries. The file may also be an entry of a zip or a picked local file
+(`H5FileRef`, `h5Structure.ts`). A stored zip entry is opened with a `window`
+on the URL source: the worker's first read starts at the entry's data offset,
+which `readZipEntryDataStart` reads from its local header, and every later
+read is shifted by it, so the entry is read in place and never the archive. A
+deflated entry is inflated whole by `readZipEntryInWorker`, up to 300 MiB
+(`H5_ZIPPED_ENTRY_MAX_BYTES`), and opened as bytes; over that it is refused
+from the zip's directory before any of it is requested. A picked `File` is a
+`file` source: the worker reads it in parts with `FileReaderSync` (a handler
+without that option reads it whole, up to the 300 MiB whole-file limit), so
+the file is neither held whole nor uploaded.
 
 A cells overview worker fetches `cells.parquet` and decodes the overview
 columns from hyparquet's column chunks, without an object per row. The columns
