@@ -266,9 +266,14 @@ annotation sets, those naming cells under `More columns`), `Show the cell bounda
 tooltip says why none are drawn: the section has none, or they could not be
 read), `More layers of {label}` (a cell and its nucleus; not on a section
 without cells: a popover named `Layers of {label}`, placed as the image's,
-with `Nucleus boundaries` and `Transcripts`), `Measure in {label}` (a ruler,
-`aria-pressed`: drag in the panel for a distance, drawn as the main view's
-Measure draws it), `Link {label} to the main view` (a chain,
+with `Nucleus boundaries` and `Transcripts`), `Tools of {label}` (the
+panel's tool's icon, accented while it is not Pan: a popover named `Tools
+of {label}: {tool}`, placed as the image's, with a `Tool in {label}` group
+of the top bar's narrow tool menu items, `Pan`, `Box selection`, `Lasso
+selection`, `Measure` and `Magic Lens`, the active one pressed and one that
+cannot be used disabled with its reason: "Not offered here", "Show the
+cells of {label} to select them", or the main view's Magic Lens reason, as
+"Unavailable for H5AD"), `Link {label} to the main view` (a chain,
 `aria-pressed`; a broken chain unlinked), `Reset the offset of {label}` (target; disabled with no offset)
 while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×). Instead of cells: "Loading…", the reason it has no
 preview, or "Could not be read"; over its cells, "Genes: {size} MiB to read,
@@ -278,17 +283,38 @@ panel's foot (`.linked-section-note`) says "Zoom in for cell boundaries:
 {n} cells in view, over the Boundary limit of {limit}" (zoomed out; a pan
 over the limit keeps the outlines drawn and shows none), "{label} has no
 cell boundaries" or "The cell boundaries could not be read", and likewise
-for nucleus boundaries; with transcripts on, "Select genes to show their
-transcripts", "No transcripts: {reason}", "Zoom in for transcripts: more
-than {n} in view" (or "… more than {n} cells in view" where the tiles'
-counts are not known), "Transcripts stop at {n} points; zoom in for the
-rest" or "The transcripts could not be read"; "That plane of the image
-could not be opened"; and, for a panel's own annotation set, "No {set} in
-{label}" or "{set} could not be read". Several are joined by " · ". Hovering a
+for nucleus boundaries; "Magic Lens: {error}"; with transcripts on, "Select
+genes to show their transcripts", "No transcripts: {reason}", "Zoom in for
+transcripts: more than {n} in view" (or "… more than {n} cells in view"
+where the tiles' counts are not known), "Transcripts stop at {n} points;
+zoom in for the rest" or "The transcripts could not be read"; "That plane
+of the image could not be opened"; and, for a panel's own annotation set,
+"No {set} in {label}" or "{set} could not be read". Several are joined by
+" · ". Hovering a
 cell or its outline shows a small label with its ID and class, or the gene
 and score. Closing a panel, or opening its section,
 hands keyboard focus back to the control that showed it, or else to the
 canvas.
+
+A panel's tools act on it alone (`panelTools.ts`), and its tool starts at
+Pan. Box and Lasso selection draw as the main view's (`PanelToolLayer.tsx`),
+then return to Pan, the selection outlined in the panel; Measure draws as
+the main view's Measure; the Magic Lens's circle and summary follow the
+pointer over the panel, in place of its tooltips, at the main view's
+`Radius`. With Pan, a click on a cell marks it with the main view's ring
+and shows its card; a click beside the cells clears it. The card
+(`PanelToolCard.tsx`, `.linked-section-cards`, at the panel's top left
+under its header, at most 320 px wide and scrolling where the panel is
+short) is the selection's or the cell's, whichever was picked last:
+`Selection in {label}`, with "{n} cells · {area} µm²" and the Selection
+card's Genes tab (`Clear the selection in {label}`), or `Cell in {label}`,
+with the main view's cell card for the section's platform, without its
+z-axis histogram (`Clear the selected cell in {label}`). Escape in the
+panel leaves its tool for Pan, else clears its cell. Each reads the
+section's dataset, opened as its preview opens it (`previewDatasetOptions`),
+by the main view's own reads (`platformRoiLoaders.ts`), with genes from the
+matrix the main view colours by; a section a transform moves has what is
+drawn over it taken back into its own coordinates first.
 
 A panel coloured by an annotation set of its own (plan 30-D10: niche in the
 main view, cell state beside it, in one section or two) draws its cells in

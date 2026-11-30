@@ -798,21 +798,33 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   `Position` controls, as the main view's Image section has: the panel
   opens that plane of its image alone, keeping its channel settings, and
   its outlines follow it.
-- **Measure.** The ruler button in a panel's header measures a distance
-  there, as the main view's Measure tool does: drag in the panel, and the
-  line and its length stay while the button is on. A section a transform
-  moves is measured in the open dataset's coordinates, where it is drawn.
+- **Tools.** The Tools button in a panel's header chooses its own tool, as
+  the main view's tool buttons choose that view's: Pan, Box selection, Lasso
+  selection, Measure or the Magic Lens. With Pan, a click on a cell shows
+  its card inside the panel: its ID, position and class, its observations
+  for an AnnData table, and its genes. A box or lasso shows a Selection card
+  there: how many cells it holds and its area, then its genes, Enriched over
+  cells outside it or Most abundant, as the main view's Selection card shows
+  them; a gene's name colours every view by it. The Magic Lens follows the
+  pointer over the panel and summarises the cells under it, at the main
+  view's lens radius, where the main view offers it (Xenium and Atera
+  sections). Each is read from the section's own dataset, by the reads the
+  main view makes of its own, so the counts and limits are the same; a
+  panel shows one card at a time, the selection or cell picked last.
+  Measure draws its line while it is on. A section a transform moves is
+  measured in the open dataset's coordinates, where it is drawn; what is
+  selected over it is taken back into the section's own before it is read.
 - **The open dataset beside itself.** The Image section's `Show beside`
   opens the open dataset's own image in a panel, linked, with channels of
   its own, to compare channel sets of one image. It takes the image the
   main view has open rather than reading it again. It works with or without
   a collection, and closes when another dataset opens outside the
   collection.
-- **What a panel does not show.** Selection, the Magic Lens and the cards
-  are the main view's only. To use them on a section, choose `Open` in its
-  panel: it swaps places with the main view's dataset, which takes the
-  panel's image, cell and nucleus boundaries and transcripts if the panel
-  showed them.
+- **What a panel does not show.** A panel's selections are not saved as
+  annotations or exported, and it has no Cell Query, Plots or transcript
+  card of its own. To use them on a section, choose `Open` in its panel: it
+  swaps places with the main view's dataset, which takes the panel's image,
+  cell and nucleus boundaries and transcripts if the panel showed them.
 - **Linked and unlinked.** A section registered to the open one (the same
   `coordinateSystem`) opens linked: it shows the same point at its centre at
   the same scale, and pan or zoom any linked viewer and the others follow.
@@ -1145,13 +1157,13 @@ the entry.
 
 ## Known Limitations
 
-- Panels beside the open dataset have no selection, Magic Lens or cards,
-  and no embedding of their own (the open dataset's can be docked beside
-  the view). A section a transform moves draws only its cells. Sections
-  that are not registered are lined up by hand, by moving and zooming only.
+- A panel's selection cannot be saved, renamed or exported, and a panel has
+  no embedding of its own (the open dataset's can be docked beside the
+  view). A section a transform moves draws only its cells. Sections that are
+  not registered are lined up by hand, by moving and zooming only.
 - A panel's transcripts are Xenium's and Atera's only, read where the
-  panels' share of the exact point limit allows, and its Measure line is
-  not kept in the link or drawn in screenshots.
+  panels' share of the exact point limit allows. Its tool, selection, cell
+  and Measure line are not kept in the link or drawn in screenshots.
 - Panels colour cells by genes, annotation classes or metadata tracks, not
   by transcript count, cell area or Python layers, and the genes' scores
   come from `X`: a panel cannot read an H5AD layer.
