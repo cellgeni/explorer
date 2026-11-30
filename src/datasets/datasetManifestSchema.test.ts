@@ -50,6 +50,7 @@ interface SchemaNode {
   readonly if?: SchemaNode
   readonly then?: SchemaNode
   readonly const?: unknown
+  readonly dependentRequired?: Readonly<Record<string, readonly string[]>>
 }
 
 function keys(node: SchemaNode | undefined): readonly string[] {
@@ -125,6 +126,44 @@ describe('dataset manifest JSON Schema', () => {
     expect(
       definition('visiumHdFiles')?.properties?.bins?.items?.properties?.size?.enum,
     ).toEqual([...VISIUM_HD_MANIFEST_BIN_SIZES])
+  })
+
+  // Labels stand without an image, so editors must not flag them; only
+  // coordinates in image pixels need the image that gives the pixel size.
+  it('needs an H5AD image for image-pixel coordinates only, as the parser does', () => {
+    const h5adPlatform = schema.allOf?.find(
+      (node) => node.if?.properties?.platform?.const === 'h5ad',
+    )
+    expect(h5adPlatform?.then?.properties?.files?.dependentRequired).toBeUndefined()
+    expect(
+      h5adPlatform?.then?.allOf?.flatMap((rule) => {
+        const options = rule.if?.properties?.options
+        const [field] = Object.keys(options?.properties ?? {})
+
+        return field === undefined
+          ? []
+          : [[field, options?.properties?.[field]?.const, rule.then?.properties?.files]]
+      }),
+    ).toEqual([
+      ['coordinates', 'image-pixels', { required: ['image'] }],
+      ['labelsCoordinates', 'image-pixels', { required: ['image'] }],
+    ])
+
+    const parse = (files: object, options?: object) =>
+      parseDatasetManifest(
+        {
+          version: 1,
+          platform: 'h5ad',
+          files: { h5ad: 'a.h5ad', ...files },
+          ...(options === undefined ? {} : { options }),
+        },
+        'https://example.test/explorer.json',
+      )
+    expect(() => parse({ labels: 'cells.parquet' })).not.toThrow()
+    expect(() => parse({}, { coordinates: 'image-pixels' })).toThrow(DatasetManifestError)
+    expect(() =>
+      parse({ labels: 'cells.parquet' }, { labelsCoordinates: 'image-pixels' }),
+    ).toThrow(DatasetManifestError)
   })
 
   it('allows null for the files the parser lets a manifest declare absent', () => {

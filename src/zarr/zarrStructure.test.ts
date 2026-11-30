@@ -464,6 +464,84 @@ describe('Zarr store structure', () => {
     expect(find(structure.root, 'labels/seg/0')).not.toHaveProperty('deflated')
   })
 
+  // A run folder zipped whole (Xenium or Atera outs) holds no Zarr metadata of
+  // its own; its files are listed from the zip's directory.
+  it('lists a zip that holds no Zarr store as a folder of files', async () => {
+    const url = `${STORE_ORIGIN}/structure/Xenium_outs.zip`
+    const fetcher = byteRangeFetcher(
+      new Map([
+        [
+          url,
+          zipArchive([
+            { name: 'outs/', data: new Uint8Array(0) },
+            { name: 'outs/experiment.xenium', data: new Uint8Array(50) },
+            { name: 'outs/cell_feature_matrix.h5', data: new Uint8Array(4000) },
+            {
+              name: 'outs/analysis/summary.csv',
+              data: new Uint8Array(70),
+              deflate: true,
+            },
+            { name: '__MACOSX/outs/._experiment.xenium', data: new Uint8Array(5) },
+            { name: 'outs/.DS_Store', data: new Uint8Array(5) },
+          ]),
+        ],
+      ]),
+    )
+    const structure = await readZarrStructure(url, { fetcher })
+
+    expect(structure).toMatchObject({
+      source: 'zip',
+      zarrFormat: null,
+      groupCount: 0,
+      arrayCount: 0,
+      fileCount: 3,
+      truncated: false,
+      // From the top of the zip, so entry paths are the zip's own.
+      zip: { fileCount: 3, root: '', bytes: 4120, zarr: false },
+    })
+    expect(outline(structure.root)).toEqual([
+      '/ (folder)',
+      'outs (folder)',
+      'outs/analysis (folder)',
+      'outs/analysis/summary.csv (file)',
+      'outs/cell_feature_matrix.h5 (file)',
+      'outs/experiment.xenium (file)',
+    ])
+    expect(find(structure.root, 'outs/cell_feature_matrix.h5')).toMatchObject({
+      storedBytes: 4000,
+    })
+    expect(find(structure.root, 'outs/cell_feature_matrix.h5')).not.toHaveProperty(
+      'deflated',
+    )
+    expect(find(structure.root, 'outs/analysis/summary.csv')).toMatchObject({
+      deflated: true,
+    })
+  })
+
+  it('stops listing a zip with no Zarr store at the node limit', async () => {
+    const url = `${STORE_ORIGIN}/structure/many.zip`
+    const fetcher = byteRangeFetcher(
+      new Map([
+        [
+          url,
+          zipArchive(
+            Array.from({ length: 5 }, (_, index) => ({
+              name: `f${index}.bin`,
+              data: new Uint8Array(1),
+            })),
+          ),
+        ],
+      ]),
+    )
+    const structure = await readZarrStructure(url, { fetcher, maxNodes: 3 })
+
+    expect(structure).toMatchObject({
+      fileCount: 3,
+      truncated: true,
+      zip: { fileCount: 5, zarr: false },
+    })
+  })
+
   it('lists an Icechunk snapshot', async () => {
     const structure = await readZarrStructure(
       `${ICECHUNK_FIXTURE_ORIGIN}/anndata.icechunk`,

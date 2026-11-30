@@ -63,6 +63,9 @@ export interface H5FileHandlerOptions {
   // Synchronous range reads, which only a worker can make. Without them a URL
   // source is fetched whole.
   readonly createRangeRead?: (url: string, label: string) => SyncRangeRead
+  // Synchronous reads of a File picked from disk. Without them a local file is
+  // read whole, within H5_WHOLE_FILE_MAX_BYTES.
+  readonly createFileRead?: (file: File) => SyncRangeRead
   readonly maxKeptMatrixBarcodes?: number
 }
 
@@ -113,6 +116,7 @@ interface H5wasmFs extends RangeFileSystem {
 }
 
 type UrlSource = Extract<H5FileSource, { readonly kind: 'url' }>
+type LocalFileSource = Extract<H5FileSource, { readonly kind: 'file' }>
 
 type MatrixReader = ReturnType<typeof featureBarcodeMatrixH5Reader>
 
@@ -475,8 +479,12 @@ async function openSource(
     return openH5File(source.bytes)
   }
 
+  if (source.kind === 'file') {
+    return openLocalFile(source, options)
+  }
+
   if (options.createRangeRead === undefined) {
-    if (source.rangeOnly === true) {
+    if (source.rangeOnly === true || source.window !== undefined) {
       throw rangeUnsupportedError(`${source.label} cannot be read by range here.`)
     }
 
@@ -577,17 +585,32 @@ async function openUrlByRange(
   source: UrlSource,
   createRangeRead: (url: string, label: string) => SyncRangeRead,
 ): Promise<OpenH5File> {
+  const { window } = source
+  const offset = window?.offset ?? 0
+  // A window is a stored entry of a zip, which may be shorter than the first
+  // read.
+  const firstBytes =
+    window === undefined
+      ? RANGE_FIRST_FETCH_BYTES
+      : Math.min(RANGE_FIRST_FETCH_BYTES, window.byteLength)
+
+  // An empty entry is no HDF5 file; opening it says so.
+  if (firstBytes === 0) {
+    return openH5File(new Uint8Array(0))
+  }
+
   const response = await fetchWithRetry(source.url, {
-    headers: { Range: `bytes=0-${RANGE_FIRST_FETCH_BYTES - 1}` },
+    headers: { Range: `bytes=${offset}-${offset + firstBytes - 1}` },
   })
 
   if (!response.ok) {
     throw new Error(`${source.label} returned HTTP ${response.status}.`)
   }
 
-  // A server that ignores Range sends the whole file.
+  // A server that ignores Range sends the whole file, which for a window is
+  // the whole archive.
   if (response.status !== 206) {
-    if (source.rangeOnly === true) {
+    if (source.rangeOnly === true || window !== undefined) {
       await response.body?.cancel().catch(() => undefined)
       throw rangeUnsupportedError(
         `${source.label} ignored a range request (HTTP ${response.status}).`,
@@ -604,7 +627,9 @@ async function openUrlByRange(
   }
 
   const head = new Uint8Array(await response.arrayBuffer())
+  // Content-Range gives a window's archive, not the entry in it.
   const size =
+    window?.byteLength ??
     contentRangeSize(response.headers.get('content-range')) ??
     source.byteLength ??
     (await headContentLength(source.url))
@@ -628,14 +653,56 @@ async function openUrlByRange(
     )
   }
 
-  const cache = new RangeBlockCache(size, createRangeRead(source.url, source.label), {
+  const read = createRangeRead(source.url, source.label)
+
+  return openRangeFile(
+    size,
+    offset === 0 ? read : (start, end) => read(offset + start, offset + end),
     head,
-  })
+  )
+}
+
+// Mounts a file that `read` serves by range, `head` being its first bytes.
+async function openRangeFile(
+  size: number,
+  read: SyncRangeRead,
+  head: Uint8Array,
+): Promise<OpenH5File> {
+  const cache = new RangeBlockCache(size, read, { head })
   const { h5wasm, fs } = await loadH5wasm()
   const fileName = nextFileName()
   const range = mountRangeFile(fs, fileName.slice(1), cache)
 
   return openFileSystemEntry(h5wasm, fs, fileName, range)
+}
+
+// A file from disk is read in parts the way a URL is, so a multi-gigabyte
+// matrix is not copied into h5wasm's memory to browse its structure.
+async function openLocalFile(
+  source: LocalFileSource,
+  options: H5FileHandlerOptions,
+): Promise<OpenH5File> {
+  const { file, label } = source
+
+  if (options.createFileRead === undefined) {
+    // No synchronous reads here (the main thread, where there is no Worker).
+    if (file.size > H5_WHOLE_FILE_MAX_BYTES) {
+      throw new Error(
+        `${label} is ${formatMebibytes(file.size)}, over the ${formatMebibytes(H5_WHOLE_FILE_MAX_BYTES)} limit for a local file read whole, which is how it must be read here.`,
+      )
+    }
+
+    return openH5File(new Uint8Array(await file.arrayBuffer()))
+  }
+
+  const read = options.createFileRead(file)
+  const head = read(0, Math.min(RANGE_FIRST_FETCH_BYTES, file.size))
+
+  if (head.byteLength >= file.size) {
+    return openH5File(head)
+  }
+
+  return openRangeFile(file.size, read, head)
 }
 
 // Content-Length is readable under CORS where Content-Range often is not. A

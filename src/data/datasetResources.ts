@@ -49,7 +49,7 @@ export function closeSharedFile(load: SharedLoad<{ close(): void }>): void {
 
 // Whether the dataset at `datasetUrl` may read `fileUrl`: the dataset's own
 // file, one under its folder or under its manifest's root, one its manifest
-// names, or the image a collection or manifest pairs with it.
+// names, or the image and labels a collection or manifest pairs with it.
 export function datasetReadsFile(datasetUrl: string, fileUrl: string): boolean {
   const url = normalizeDatasetUrl(datasetUrl)
 
@@ -67,7 +67,11 @@ export function datasetReadsFile(datasetUrl: string, fileUrl: string): boolean {
 
   const image = datasetImageFor(url)
 
-  return image !== undefined && isAtOrUnder(fileUrl, image.url)
+  return (
+    image !== undefined &&
+    ((image.url !== undefined && isAtOrUnder(fileUrl, image.url)) ||
+      (image.labels !== undefined && isAtOrUnder(fileUrl, image.labels.url)))
+  )
 }
 
 // `fileUrl` is `url` itself, a file below it, or it with a query or fragment.

@@ -130,13 +130,11 @@ Features:
       classes and tracks; its gene colours are read only where one read of
       the genes is within the Plots panel's budget
       ([Phase 20](phases/20-dataset-collections.md#large-h5ad-previews-2026-11-28)).
-- [ ] AnnData Zarr: zipped stores, stores written before anndata 0.8 (no
-      root `encoding-type`) at a URL that does not end in `.zarr`, and an
-      abort signal for `matrix()` (see
-      [Phase 7](phases/07-h5ad.md#anndata-zarr-stores-2026-11-14)). Partly
-      done: pre-0.8 stores at a `.zarr` URL open by their `obs` dataframe
-      (#170, 2026-11-18), and node names with `%`, `#` or `?` open (#274,
-      2026-11-21).
+- [x] AnnData Zarr: zipped stores, stores written before anndata 0.8 (no
+      root `encoding-type`) at any URL, and an abort signal for `matrix()`,
+      2026-11-29 (see
+      [Phase 7](phases/07-h5ad.md#anndata-zarr-stores-2026-11-14)). A zipped
+      store's reads still take no abort signal.
 - [ ] SpatialData: rotated or sheared images, `points` (transcripts), Magic
       Lens, and viewport-scoped shape reads; also labels drawn as a raster
       rather than traced outlines, nucleus labels,
@@ -160,13 +158,11 @@ Features:
       waits for the region shapes; it could open at 1 µm per unit and be
       rescaled. The cells wait for the region shapes even when
       `obsm/spatial` could place them.
-- [ ] Collections: open them in place (a start-screen gallery card since
-      2026-11-19, and a collection given to `Load Dataset` since #482,
-      2026-11-27, reload the viewer as a `collection=` link), previews
-      sorted by expression (they colour by a metadata track since #438,
-      2026-11-25), class colours in links, an embedding beside the view,
-      `labels` without an `image`, and the transformations of an image group
-      inside a SpatialData store.
+- [ ] Collections: an embedding beside the view. Since 2026-11-30 they open
+      in place, previews can be ordered by mean expression, class colours are
+      in links, `labels` need no `image` when polygons are in micrometres or
+      a mask records its pixel size, and an image group inside a SpatialData
+      store is placed by the store's transformation.
       Side-by-side panels show cells, their image and cell boundaries only
       (no nucleus boundaries, transcripts or tools, and no control for a z
       plane, time point or position, none of them in the link); a Visium HD
@@ -192,20 +188,15 @@ Features:
       Cellpose run over a hosted NDPI (GeoJSON classes and a picked Zarr
       folder since 2026-11-29; see
       [Phase 25](phases/25-imported-segmentations.md#known-gaps)).
-- [ ] Store and file browser: non-Zarr files in consolidated stores read over
-      HTTP, and SpatialData points as one table rather than part by part;
-      also Rows for writers that store a column chunk as one page
-      (fastparquet; since #387, 2026-11-24, Rows reads 40 columns at a time,
-      so such a chunk is read whole for each of the first 40), the drawer
-      covering the info drawer's open-dataset form on a canvas under 660 px
-      (clear of the start screen's since 2026-11-29), HDF5 browsed only from
-      the dataset field (not from a store's tree, a zip or a local file), and
-      HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) with no decoder
-      (see
-      [Phase 21](phases/21-structure-browser.md#known-gaps)). Partly done:
-      Browse File is offered for a SpatialData shapes element's
-      `shapes.parquet` that a consolidated store does not list
-      (`parquetFileOf` in `storeStructureModel.ts`).
+- [ ] Store and file browser: the drawer covering the info drawer's
+      open-dataset form on a canvas under 660 px (clear of the start screen's
+      since 2026-11-29), and HDF5 plugin filters (LZF, Blosc, bitshuffle,
+      Zstandard) with no decoder (see
+      [Phase 21](phases/21-structure-browser.md#known-gaps)). Since
+      2026-11-30 a consolidated store's non-Zarr files are listed from the
+      host's listing, SpatialData points browse as one table, single-page
+      column chunks are kept decoded for Rows, and HDF5 files are browsed
+      from a store's tree, inside a zip and from disk.
 - [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
       per listed file (each file opens on its own now; see
       [Phase 16](phases/16-svs.md#known-gaps)).

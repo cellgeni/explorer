@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { parseOmeTiffMetadata, parsePhysicalSizeMicrometersPerPixel } from './omeMetadata'
+import {
+  parseOmeTiffMetadata,
+  parsePhysicalSizeMicrometersPerPixel,
+  recordedPhysicalSizeMicrometersPerPixel,
+} from './omeMetadata'
 
 describe('OME-TIFF metadata parsing', () => {
   it('extracts Xenium focus channel names, file names, colors, and contrast', () => {
@@ -248,6 +252,31 @@ describe('OME-TIFF metadata parsing', () => {
       channels: [],
     })
     expect(parsePhysicalSizeMicrometersPerPixel('PhysicalSizeX="-1"')).toBe(0.2125)
+  })
+
+  it('reports a pixel size only when the description records one', () => {
+    // No stand-in: the Xenium default is not a recorded size.
+    expect(recordedPhysicalSizeMicrometersPerPixel(undefined)).toBeUndefined()
+    expect(recordedPhysicalSizeMicrometersPerPixel('<OME><Image/></OME>')).toBeUndefined()
+    expect(recordedPhysicalSizeMicrometersPerPixel('PhysicalSizeX="-1"')).toBeUndefined()
+    // A size without a unit is in micrometres, as OME-XML defaults it.
+    expect(recordedPhysicalSizeMicrometersPerPixel('PhysicalSizeX="0.5"')).toBe(0.5)
+    expect(
+      recordedPhysicalSizeMicrometersPerPixel(
+        'PhysicalSizeX="500" PhysicalSizeXUnit="nm" PhysicalSizeY="500"',
+      ),
+    ).toBeCloseTo(0.5)
+    // A unit that is not a length, or not known, is not read as micrometres.
+    expect(
+      recordedPhysicalSizeMicrometersPerPixel(
+        'PhysicalSizeX="1" PhysicalSizeXUnit="pixel"',
+      ),
+    ).toBeUndefined()
+    expect(
+      recordedPhysicalSizeMicrometersPerPixel(
+        'PhysicalSizeX="1" PhysicalSizeXUnit="furlong-ish"',
+      ),
+    ).toBeUndefined()
   })
 
   it('converts OME physical size units to micrometers per pixel', () => {

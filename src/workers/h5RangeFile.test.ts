@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   featureBarcodeMatrixH5Reader,
   type H5FileLike,
@@ -6,6 +6,7 @@ import {
 import { createH5Bytes, writeLargeFeatureBarcodeMatrix } from '../test/h5Fixtures'
 import {
   contentRangeSize,
+  createFileReaderSyncRead,
   createXhrRangeRead,
   mountRangeFile,
   type RangeFileSystem,
@@ -328,6 +329,50 @@ describe('createXhrRangeRead', () => {
 
     readLarge(0, 16 * 1024 * 1024)
     expect(largeTimeout).toBe(30_000 + 65_536)
+  })
+})
+
+describe('createFileReaderSyncRead', () => {
+  const content = Uint8Array.from({ length: 100 }, (_, index) => index)
+  // What each slice of the file holds, which a worker's FileReaderSync reads
+  // from the disk and jsdom, which has none, cannot.
+  const slices = new WeakMap<Blob, Uint8Array>()
+  const sliced: Blob[] = []
+
+  class FakeFileReaderSync {
+    readAsArrayBuffer(blob: Blob): ArrayBuffer {
+      const bytes = slices.get(blob)
+      if (bytes === undefined) throw new Error('A slice that was never cut.')
+      return bytes.buffer as ArrayBuffer
+    }
+  }
+
+  function pickedFile(): File {
+    const file = new File([content], 'matrix.h5')
+    file.slice = (start = 0, end = content.length) => {
+      const slice = new Blob()
+      slices.set(slice, content.slice(start, end))
+      sliced.push(slice)
+      return slice
+    }
+    return file
+  }
+
+  it('reads just the slice asked for, and refuses a short read', () => {
+    vi.stubGlobal('FileReaderSync', FakeFileReaderSync)
+
+    try {
+      const read = createFileReaderSyncRead(pickedFile())
+
+      expect(read(10, 14)).toEqual(Uint8Array.of(10, 11, 12, 13))
+      expect(sliced).toHaveLength(1)
+      // Past the end of a file that has shrunk since it was picked.
+      expect(() => read(98, 104)).toThrow(
+        'matrix.h5 returned 2 bytes for bytes 98-103 (6 expected); it may have changed since it was picked.',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

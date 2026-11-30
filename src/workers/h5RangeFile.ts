@@ -188,6 +188,26 @@ export function createXhrRangeRead(
   }
 }
 
+// Synchronous reads of a File picked from disk, allowed in workers only. Each
+// read takes just its slice, so the file is never held whole. A file that has
+// shrunk since it was picked gives a short read, which is an error rather than
+// bytes that HDF5 would take for the file's.
+export function createFileReaderSyncRead(file: File): SyncRangeRead {
+  const reader = new FileReaderSync()
+
+  return (start, end) => {
+    const bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(start, end)))
+
+    if (bytes.byteLength !== end - start) {
+      throw new Error(
+        `${file.name} returned ${bytes.byteLength} bytes for bytes ${start}-${end - 1} (${end - start} expected); it may have changed since it was picked.`,
+      )
+    }
+
+    return bytes
+  }
+}
+
 // Whether a Content-Range header (`bytes 0-1023/4096`) names the bytes `start`
 // to `end` (exclusive).
 function namesRange(header: string, start: number, end: number): boolean {

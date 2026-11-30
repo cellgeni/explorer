@@ -226,6 +226,7 @@ export function testDatasetInfoModel(
         event.preventDefault()
       }),
       onBrowseStructure: vi.fn(),
+      onBrowseLocalFile: vi.fn(),
       ...overrides.open,
     },
     share: {
@@ -368,6 +369,7 @@ export function testAnnotationsSectionModel(
       groupOptions: [],
       onGroupChange: vi.fn(),
       sectionSplit: null,
+      onOpenSections: vi.fn(),
       state: { status: 'idle' },
       groupState: { status: 'idle' },
       onLoad: vi.fn(),
@@ -601,6 +603,7 @@ export function testDatasetLibraryModel(
     recent: [],
     onRemoveRecent: vi.fn(),
     onOpen: vi.fn(),
+    onOpenCollection: vi.fn(),
     ...overrides,
   }
 }

@@ -1,3 +1,5 @@
+import { readdir, readFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../data/coords'
 import {
@@ -5,6 +7,7 @@ import {
   annDataZarrFixtureFetcher,
 } from '../test/annDataZarrFixtures'
 import { withCellMetadata } from '../test/cellMetadataFixtures'
+import { byteRangeFetcher, zipArchive } from '../test/zipFixtures'
 import { openAnnDataZarrStore } from './annDataZarrStore'
 import { AnnDataH5adDataset } from './h5adDataset'
 
@@ -32,6 +35,75 @@ describe('AnnData Zarr stores', () => {
       'AnnData Zarr store opened from consolidated metadata: 27 groups and arrays',
     )
     expect(progress.at(-1)).toBe('AnnData Zarr store ready: 6 cells, 4 genes')
+  })
+
+  // A URL each, since opened zips and their bytes are kept by URL.
+  it.each([
+    ['with consolidated metadata', 'consolidated.zarr.zip', [], 'consolidated', null],
+    [
+      'without consolidated metadata, walked with the zip directory',
+      'walked.zip',
+      ['.zmetadata'],
+      'walked',
+      'zip directory',
+    ],
+  ] as const)('reads a zipped store %s', async (_, name, leftOut, metadata, listing) => {
+    const url = `https://zips.test/${name}`
+    const fetcher = byteRangeFetcher(
+      new Map([[url, await zippedFixture('tiny.zarr', leftOut)]]),
+    )
+
+    await expect(
+      openAnnDataZarrStore(url, { fetcher, obsmKeys: OBSM_KEYS }),
+    ).resolves.toMatchObject({ metadata, listing })
+
+    const dataset = new AnnDataH5adDataset({ url, zarr: true, fetcher })
+
+    await expectTinyAnnData(dataset)
+    // obsm is named by the zip, not probed by name.
+    await expect(embeddingKinds(dataset)).resolves.toContain('X_scvi')
+  })
+
+  it('stops a profile read when its signal is aborted', async () => {
+    const base = annDataZarrFixtureFetcher()
+    const matrixSignals: AbortSignal[] = []
+    let holdMatrix = false
+    const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+
+      if (!holdMatrix || !new URL(request.url).pathname.startsWith('/tiny.zarr/X/')) {
+        return base(input, init)
+      }
+
+      const signal = init?.signal ?? request.signal
+      matrixSignals.push(signal)
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            reject(new DOMException('The request was aborted.', 'AbortError'))
+          },
+          { once: true },
+        )
+      })
+    }) as typeof fetch
+    const dataset = new AnnDataH5adDataset({
+      url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/tiny.zarr`,
+      zarr: true,
+      fetcher,
+    })
+    await dataset.genePanel()
+    holdMatrix = true
+    const controller = new AbortController()
+    const profile = dataset.matrix(['cell-d'], { signal: controller.signal })
+
+    await vi.waitFor(() => {
+      expect(matrixSignals.length).toBeGreaterThan(0)
+    })
+    controller.abort()
+
+    await expect(profile).rejects.toMatchObject({ name: 'AbortError' })
+    expect(matrixSignals.every((signal) => signal.aborted)).toBe(true)
   })
 
   it('stops its first read once every load waiting on it is cancelled', async () => {
@@ -334,6 +406,28 @@ async function expectTinyAnnData(dataset: AnnDataH5adDataset): Promise<void> {
     geneNames: ['Actb', 'Gapdh'],
     counts: [7, 8],
   })
+}
+
+// A fixture store zipped as `store/...`, as zipping its folder writes it,
+// less the files named relative to it.
+async function zippedFixture(
+  store: string,
+  leftOut: readonly string[],
+): Promise<Uint8Array> {
+  const folder = join(process.cwd(), 'src/test/fixtures/anndata-zarr', store)
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true })
+  const files = await Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(folder, join(entry.parentPath, entry.name)))
+      .filter((path) => !leftOut.includes(path))
+      .map(async (path) => ({
+        name: `${store}/${path}`,
+        data: new Uint8Array(await readFile(join(folder, path))),
+      })),
+  )
+
+  return zipArchive(files)
 }
 
 async function embeddingKinds(dataset: AnnDataH5adDataset): Promise<string[]> {

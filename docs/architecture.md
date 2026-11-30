@@ -108,25 +108,26 @@ useViewerLayerData → ViewerCore (deck.gl) + MorphologyCanvas (2D canvas)
 `detectSpatialDataset` tries platforms in this order and returns the first
 match:
 
-| Order | Test                                                                                                                                    | Platform                                                           |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 0     | URL path ends in `.json` (not `zarr.json`): read it as a [dataset manifest](./dataset-manifest.md); errors stop here                    | The manifest's `platform`                                          |
-| 1     | URL ends in `.h5ad`, and `HEAD` succeeds                                                                                                | `h5ad`                                                             |
-| 1b    | URL path ends in `.icechunk`: open the repository and read its root group; errors stop here                                             | `h5ad` (AnnData), `spatialdata`, or `image`                        |
-| 1c    | URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a zipped Atera run (`experiment.spatial`); anything else is an error | `spatialdata`, `image`, or `atera`                                 |
-| 2     | URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or names a group inside a `.zarr` store; root metadata `HEAD` succeeds | `spatialdata` or `h5ad` (AnnData) by root attributes, else `image` |
-| 3     | URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`, `.ndpi`, and `HEAD` succeeds                                           | `image`                                                            |
-| 4a    | `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)                                                                  | The manifest's `platform`                                          |
-| 4b    | `HEAD <url>/experiment.xenium` succeeds                                                                                                 | `xenium`                                                           |
-| 4c    | `HEAD <url>/experiment.spatial` succeeds                                                                                                | `atera`                                                            |
-| 5     | `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds                                                                                      | `spatialdata`, `h5ad`, or `image`, as in 2                         |
-| 6     | `spatial/tissue_positions.csv` (or `…_list.csv`), `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`                     | `visium`                                                           |
-| 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                         | `merscope`                                                         |
-| 7     | At least one complete `binned_outputs/square_*um` tier                                                                                  | `visium-hd`                                                        |
-| 8     | Nothing above matched, no trailing slash, no folder listing: the file's first bytes are a TIFF header (see below)                       | `image` (`ndpi` kind if the first IFD has the NDPI format tag)     |
-| —     | Nothing matched                                                                                                                         | `unknown` → "Unsupported spatial dataset layout."                  |
+| Order | Test                                                                                                                                     | Platform                                                           |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 0     | URL path ends in `.json` (not `zarr.json`): read it as a [dataset manifest](./dataset-manifest.md); errors stop here                     | The manifest's `platform`                                          |
+| 1     | URL ends in `.h5ad`, and `HEAD` succeeds                                                                                                 | `h5ad`                                                             |
+| 1b    | URL path ends in `.icechunk`: open the repository and read its root group; errors stop here                                              | `h5ad` (AnnData), `spatialdata`, or `image`                        |
+| 1c    | URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a zipped Atera run (`experiment.spatial`); anything else is an error  | `spatialdata`, `h5ad` (AnnData), `image`, or `atera`               |
+| 2     | URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or names a group inside a `.zarr` store; root metadata `HEAD` succeeds  | `spatialdata` or `h5ad` (AnnData) by root attributes, else `image` |
+| 3     | URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`, `.ndpi`, and `HEAD` succeeds                                            | `image`                                                            |
+| 4a    | `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)                                                                   | The manifest's `platform`                                          |
+| 4b    | `HEAD <url>/experiment.xenium` succeeds                                                                                                  | `xenium`                                                           |
+| 4c    | `HEAD <url>/experiment.spatial` succeeds                                                                                                 | `atera`                                                            |
+| 5     | `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds                                                                                       | `spatialdata`, `h5ad`, or `image`, as in 2                         |
+| 6     | `spatial/tissue_positions.csv` (or `…_list.csv`), `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`                      | `visium`                                                           |
+| 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                          | `merscope`                                                         |
+| 7     | At least one complete `binned_outputs/square_*um` tier                                                                                   | `visium-hd`                                                        |
+| 8     | `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before 0.8, which wrote no root metadata), unless a listing lacks `obs/` | `h5ad` (AnnData)                                                   |
+| 9     | Nothing above matched, no trailing slash, no folder listing: the file's first bytes are a TIFF header (see below)                        | `image` (`ndpi` kind if the first IFD has the NDPI format tag)     |
+| —     | Nothing matched                                                                                                                          | `unknown` → "Unsupported spatial dataset layout."                  |
 
-Step 8 is last, so no dataset above it makes the request. It reads the file
+Step 9 is last, so no dataset above it makes the request. It reads the file
 by `Range`: 12 bytes for the TIFF header, then 2 KiB at the first IFD's
 offset, which NanoZoomer writes after the first level's JPEG, so far into the
 file (`sniffTiffKind`, `src/tiff/tiffSniff.ts`). A BigTIFF is taken as a TIFF
@@ -745,7 +746,17 @@ the main thread.
 for the file's structure (`walkH5Structure`, `h5StructureCore.ts`), which the
 worker answers with `progress` messages before its reply, then for each
 dataset's first values. That worker ends when the drawer reads another file
-or retries.
+or retries. The file may also be an entry of a zip or a picked local file
+(`H5FileRef`, `h5Structure.ts`). A stored zip entry is opened with a `window`
+on the URL source: the worker's first read starts at the entry's data offset,
+which `readZipEntryDataStart` reads from its local header, and every later
+read is shifted by it, so the entry is read in place and never the archive. A
+deflated entry is inflated whole by `readZipEntryInWorker`, up to 300 MiB
+(`H5_ZIPPED_ENTRY_MAX_BYTES`), and opened as bytes; over that it is refused
+from the zip's directory before any of it is requested. A picked `File` is a
+`file` source: the worker reads it in parts with `FileReaderSync` (a handler
+without that option reads it whole, up to the 300 MiB whole-file limit), so
+the file is neither held whole nor uploaded.
 
 A cells overview worker fetches `cells.parquet` and decodes the overview
 columns from hyparquet's column chunks, without an object per row. The columns
