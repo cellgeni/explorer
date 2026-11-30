@@ -68,6 +68,10 @@ export interface ShareableState {
   // layers the dataset's manifest opens.
   readonly customImageUrls?: readonly string[]
   readonly customImageOpacities?: readonly number[]
+  // Each custom image layer's zero-based z plane, in their order
+  // (`customImageZ=`): null, written empty, for a layer at the plane its
+  // image opens on or without a z-stack.
+  readonly customImageZPlanes?: readonly (number | null)[]
   // A segmentation imported onto an image (plan 25): `segmentation=` its URL,
   // `segmentationFormat=` when the name does not tell it, and
   // `segmentationUnits=micrometers` for polygons in micrometres.
@@ -219,6 +223,7 @@ export function parseShareableState(hash: string): ShareableState {
     ? (readStrings(params, 'customImageUrl')?.map(withAccess) ?? [])
     : undefined
   const customImageOpacities = readUnitNumbers(params, 'customImageOpacity')
+  const customImageZPlanes = readOptionalIndices(params, 'customImageZ')
   const segmentationUrl = readAddress(params, 'segmentation')
   const segmentationFormat = readString(params, 'segmentationFormat')
   const segmentationUnits = readString(params, 'segmentationUnits')
@@ -366,6 +371,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (customImageOpacities !== undefined) {
     state.customImageOpacities = customImageOpacities
+  }
+
+  if (customImageZPlanes !== undefined) {
+    state.customImageZPlanes = customImageZPlanes
   }
 
   if (segmentationUrl !== undefined) {
@@ -744,6 +753,21 @@ export function formatShareableState(state: ShareableState): string {
     }
   }
 
+  if (state.customImageZPlanes !== undefined) {
+    const planes = state.customImageZPlanes.map((plane) =>
+      plane !== null && Number.isFinite(plane) ? Math.max(0, Math.floor(plane)) : null,
+    )
+
+    // Layers after the last one off its default need no entry.
+    while (planes.at(-1) === null) {
+      planes.pop()
+    }
+
+    for (const plane of planes) {
+      params.append('customImageZ', plane === null ? '' : plane.toString())
+    }
+  }
+
   if (state.segmentationUrl !== undefined && state.segmentationUrl.trim() !== '') {
     params.set('segmentation', shareableUrl(state.segmentationUrl.trim()))
     setOptionalString(params, 'segmentationFormat', state.segmentationFormat)
@@ -1091,6 +1115,20 @@ function readUnitNumbers(
     .filter((value): value is number => value !== undefined)
 
   return values.length === 0 ? undefined : values
+}
+
+// One entry for each time `name` repeats: a non-negative integer, or null
+// where it is empty or not one, so entries keep their layer's position.
+function readOptionalIndices(
+  params: URLSearchParams,
+  name: string,
+): readonly (number | null)[] | undefined {
+  const values = params
+    .getAll(name)
+    .map((value) => (value.trim() === '' ? null : parseNonNegativeInteger(value)))
+    .map((value) => value ?? null)
+
+  return values.some((value) => value !== null) ? values : undefined
 }
 
 function readCsv(params: URLSearchParams, name: string): readonly string[] | undefined {
