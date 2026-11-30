@@ -761,6 +761,9 @@ the button again, returns to them.
   share, shown beside `Depth`. Cells that score for the genes, are in a shown class,
   or have a value of the track are solid. The others are a faint outline of
   the tissue that never hides a coloured cell; `Other cells` turns it off.
+  A stack with over 250,000 such cells leaves them out while the camera
+  moves and draws them again when it rests: blending 1.9 million took about
+  0.1 s of a Mac laptop's GPU a frame, against 22 ms without them.
   Without genes, an annotation set or a metadata track, every cell is grey.
   `Cell point size` sizes the cells.
 - **Images.** `Images` draws each section's image as a translucent plane at

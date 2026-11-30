@@ -10,6 +10,7 @@ import {
   type PreviewValues,
 } from './collectionPreviewData'
 import {
+  contextPointCount,
   sectionStackLayers,
   stackPick,
   stackPickDepth,
@@ -100,6 +101,7 @@ interface LayerProps {
   readonly bounds?: readonly number[]
   readonly opacity?: number
   readonly radiusMinPixels?: number
+  readonly visible?: boolean
 }
 
 function props(layer: unknown): LayerProps {
@@ -586,6 +588,39 @@ describe('sectionStackLayers section images, outlines and transcripts', () => {
     expect(
       sectionStackLayers([section({ transcripts: none })], OPTIONS).layers,
     ).toHaveLength(1)
+  })
+
+  it('leaves the faint cells out while asked to, and keeps the solid ones', () => {
+    const input = section({ overlay: { kind: 'scores', scores: SCORES } })
+    const visible = (contextVisible: boolean | undefined) =>
+      sectionStackLayers([input], {
+        ...OPTIONS,
+        ...(contextVisible === undefined ? {} : { contextVisible }),
+      }).layers.map((layer) => [props(layer).id, props(layer).visible])
+
+    expect(visible(undefined)).toEqual([
+      ['section-stack-0-scored', true],
+      ['section-stack-0-context', true],
+    ])
+    // Hidden, not removed, so the cells stay on the GPU for the camera's rest.
+    expect(visible(false)).toEqual([
+      ['section-stack-0-scored', true],
+      ['section-stack-0-context', false],
+    ])
+  })
+
+  it('counts the cells a stack blends as its faint outline', () => {
+    const scored = section({ overlay: { kind: 'scores', scores: SCORES } })
+    const classed = section({
+      classes: CLASSES,
+      overlay: { kind: 'classes', classOf: CLASSES.classOf, colors: ['#ff0000', null] },
+    })
+
+    // Every cell of a section coloured by scores, classes or values; none for
+    // cells drawn solid without colouring, or without the outline.
+    expect(contextPointCount([scored, classed, section(), null], true)).toBe(6)
+    expect(contextPointCount([scored, classed], false)).toBe(0)
+    expect(contextPointCount([section()], true)).toBe(0)
   })
 
   it('draws images under everything, outlines and transcripts over it, faint cells last', () => {

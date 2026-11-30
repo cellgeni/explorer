@@ -93,6 +93,10 @@ export interface SectionStackLayerOptions {
   readonly radiusScale: number
   // Whether to draw the cells a section is not coloured for.
   readonly showContext: boolean
+  // False leaves them out while the camera moves, for a stack heavy enough
+  // that blending them costs more than a frame (contextPointCount); they come
+  // back at rest. Drawn when not given.
+  readonly contextVisible?: boolean
   // How opaque the section images are (the Image opacity), 0 to 1.
   readonly imageOpacity?: number
   // The main view's Boundary opacity, for the outlines.
@@ -125,6 +129,7 @@ export function sectionStackLayers(
 ): SectionStackLayers {
   const layers: Layer[] = []
   const targets = new Map<string, PickTarget>()
+  const contextVisible = options.contextVisible ?? true
   const radius = {
     radiusUnits: 'common',
     radiusScale: options.radiusScale,
@@ -191,7 +196,15 @@ export function sectionStackLayers(
       const split = pythonSplit(cells, python)
 
       if (options.showContext && split.faded.positions.length > 0) {
-        context.push(contextLayer(id('context'), split.faded, modelMatrix, cellRadius))
+        context.push(
+          contextLayer(
+            id('context'),
+            split.faded,
+            modelMatrix,
+            cellRadius,
+            contextVisible,
+          ),
+        )
       }
 
       if (split.shown.index.length > 0) {
@@ -237,7 +250,9 @@ export function sectionStackLayers(
       })
 
       if (options.showContext) {
-        context.push(contextLayer(id('context'), points, modelMatrix, cellRadius))
+        context.push(
+          contextLayer(id('context'), points, modelMatrix, cellRadius, contextVisible),
+        )
       }
 
       if (scored.order.length > 0) {
@@ -261,7 +276,9 @@ export function sectionStackLayers(
       overlay.kind === 'classes' ? classSplit(cells, overlay) : valueSplit(cells, overlay)
 
     if (options.showContext && split.faded.positions.length > 0) {
-      context.push(contextLayer(id('context'), split.faded, modelMatrix, cellRadius))
+      context.push(
+        contextLayer(id('context'), split.faded, modelMatrix, cellRadius, contextVisible),
+      )
     }
 
     if (split.shown.index.length > 0) {
@@ -489,6 +506,7 @@ function contextLayer(
   points: DeckPoints,
   modelMatrix: Float32Array,
   radius: object,
+  visible: boolean,
 ): Layer {
   return new ScatterplotLayer({
     id,
@@ -497,8 +515,35 @@ function contextLayer(
     modelMatrix,
     parameters: CONTEXT_PARAMETERS,
     pickable: false,
+    visible,
     ...radius,
   }) as Layer
+}
+
+// Cells blended as the faint outline of the tissue, over every section: a
+// section coloured by scores, classes, values or Python draws all its cells
+// once for it. Blending a million of them costs a frame tens of
+// milliseconds on a laptop GPU, where the solid cells hide behind the depth
+// test, so the faint ones are what a heavy stack drops while it moves.
+export const MOVING_CONTEXT_POINT_LIMIT = 250_000
+
+export function contextPointCount(
+  sections: readonly (StackSectionInput | null)[],
+  showContext: boolean,
+): number {
+  if (!showContext) return 0
+
+  let count = 0
+
+  for (const section of sections) {
+    const python = section?.python ?? null
+    const coloured =
+      section?.overlay != null ||
+      (python !== null && (python.colors !== null || python.hidden !== null))
+    if (section !== null && coloured) count += section.cells.cellIds.length
+  }
+
+  return count
 }
 
 // Positions as deck.gl takes them: (x, -y), or (x, -y, z) for cells with

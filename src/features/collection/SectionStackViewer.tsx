@@ -1,4 +1,4 @@
-import type { Layer, OrbitViewState, PickingInfo } from '@deck.gl/core'
+import type { InteractionState, Layer, OrbitViewState, PickingInfo } from '@deck.gl/core'
 import { DeckGL } from '@deck.gl/react'
 import {
   memo,
@@ -61,6 +61,8 @@ import type {
   ScreenshotRunner,
 } from '../screenshot/screenshotRunner'
 import {
+  contextPointCount,
+  MOVING_CONTEXT_POINT_LIMIT,
   SECTION_STACK_VIEW,
   sectionStackLayers,
   stackPick,
@@ -199,6 +201,17 @@ export function SectionStackViewer({
     initialView.depthScaleLog2,
   )
   const [showContext, setShowContext] = useState(true)
+  // Whether the camera is moving, for a stack heavy enough to draw less then.
+  const [moving, setMoving] = useState(false)
+  const handleInteractionState = useCallback((state: InteractionState) => {
+    setMoving(
+      state.isDragging === true ||
+        state.isPanning === true ||
+        state.isRotating === true ||
+        state.isZooming === true ||
+        state.inTransition === true,
+    )
+  }, [])
   // What each section draws beside its cells: all off, so a stack of many
   // large sections reads nothing more until asked.
   const [showImages, setShowImages] = useState(false)
@@ -323,15 +336,30 @@ export function SectionStackViewer({
         : baseInputs,
     [baseInputs, details, reports, showBoundaries, showImages, showTranscripts],
   )
+  // The faint cells of a stack too heavy to blend at every frame are left out
+  // while the camera moves.
+  const heavy = useMemo(
+    () => contextPointCount(inputs, showContext) > MOVING_CONTEXT_POINT_LIMIT,
+    [inputs, showContext],
+  )
+  const contextVisible = !(moving && heavy)
   const stackOptions = useMemo(
     () => ({
       colorScale,
       radiusScale: cellPointScale,
       showContext,
+      contextVisible,
       imageOpacity,
       outlineOpacity: cellBoundaryOpacity,
     }),
-    [cellBoundaryOpacity, cellPointScale, colorScale, imageOpacity, showContext],
+    [
+      cellBoundaryOpacity,
+      cellPointScale,
+      colorScale,
+      contextVisible,
+      imageOpacity,
+      showContext,
+    ],
   )
   const stack = useMemo(
     () => sectionStackLayers(inputs, stackOptions),
@@ -556,7 +584,10 @@ export function SectionStackViewer({
         orbit: { view: SECTION_STACK_VIEW, viewState: shownViewState },
         viewport: { width: placed.width, height: placed.height },
         origin: { x: placed.left, y: placed.top },
-        layers: () => [...sectionStackLayers(inputs, stackOptions).layers],
+        // Every cell, whatever the camera is doing.
+        layers: () => [
+          ...sectionStackLayers(inputs, { ...stackOptions, contextVisible: true }).layers,
+        ],
         overlays: {
           scaleBar: null,
           axes: null,
@@ -622,6 +653,7 @@ export function SectionStackViewer({
           viewState={shownViewState}
           onViewStateChange={handleViewStateChange}
           onHover={handleHover}
+          onInteractionStateChange={handleInteractionState}
           {...(opensSections ? { onClick: handleClick } : {})}
           pickingRadius={PICKING_RADIUS_PIXELS}
           controller

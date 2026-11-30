@@ -23,6 +23,11 @@ interface DeckProps {
   readonly views?: { readonly id?: string }
   readonly onHover?: (info: unknown) => void
   readonly onClick?: (info: unknown) => void
+  readonly onInteractionStateChange?: (state: {
+    readonly isDragging?: boolean
+    readonly isRotating?: boolean
+    readonly inTransition?: boolean
+  }) => void
   readonly viewState?: {
     readonly target?: readonly number[]
     readonly zoom?: number
@@ -1206,5 +1211,97 @@ describe('SectionStackViewer images, boundaries and transcripts', () => {
     } finally {
       rect.mockRestore()
     }
+  })
+})
+
+// A stack of a million cells blends them as the faint tissue at every frame,
+// which is most of a frame (0.1 s a frame for 1.9 million cells on an M3), so
+// one that heavy leaves them out while the camera moves.
+describe('SectionStackViewer while the camera moves', () => {
+  function cellsOf(count: number): PreviewCells {
+    const positions = new Float32Array(count * 2)
+    for (let index = 0; index < count; index += 1) {
+      positions[index * 2] = index % 1000
+      positions[index * 2 + 1] = Math.floor(index / 1000)
+    }
+    const bounds = previewBounds(positions)
+    if (bounds === null) throw new Error('Expected cells.')
+    return {
+      positions,
+      cellIds: Array.from({ length: count }, (_c, i) => `c${i}`),
+      bounds,
+    }
+  }
+  // Scores for the first two cells only: the rest are the faint outline.
+  function scoresOf(cells: PreviewCells) {
+    return {
+      positions: cells.positions.slice(0, 4),
+      scores: Float32Array.of(3, 5),
+      ids: ['c0', 'c1'],
+      maxScore: 5,
+    }
+  }
+  const stackRender = () =>
+    deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)?.props
+  const contextVisible = () =>
+    (
+      stackRender()?.layers?.find(({ id }) => id.endsWith('-context')) as unknown as {
+        readonly props: { readonly visible: boolean }
+      }
+    ).props.visible
+
+  function renderStack(cellCount: number) {
+    deck.renders.length = 0
+    const sections = [0, 10].map((z, index) => ({ entry: entryFor(`m${index}`), z }))
+    const cells = cellsOf(cellCount)
+    render(
+      <SectionStackViewer
+        sections={sections}
+        store={fakeStore(
+          Object.fromEntries(
+            sections.map(({ entry }) => [entry.url, { cells, scores: scoresOf(cells) }]),
+          ),
+        )}
+        coloring={{ ...COLORING, genes: ['Aqp4'] }}
+        cellPointScale={1}
+        hoverTooltips
+        onClose={vi.fn()}
+      />,
+    )
+  }
+
+  it('leaves out the faint cells of a heavy stack while it moves, and draws them at rest', () => {
+    // Two sections of 130,001 cells: over 250,000 drawn as the outline.
+    renderStack(130_001)
+
+    expect(contextVisible()).toBe(true)
+    act(() => {
+      stackRender()?.onInteractionStateChange?.({ isDragging: true, isRotating: true })
+    })
+    expect(contextVisible()).toBe(false)
+    // The solid cells stay.
+    expect(
+      stackRender()?.layers?.filter(({ id }) => id.endsWith('-scored')),
+    ).toHaveLength(2)
+
+    // A transition (looking along an axis) is movement too.
+    act(() => {
+      stackRender()?.onInteractionStateChange?.({ inTransition: true })
+    })
+    expect(contextVisible()).toBe(false)
+    act(() => {
+      stackRender()?.onInteractionStateChange?.({})
+    })
+    expect(contextVisible()).toBe(true)
+  })
+
+  it('draws every cell while a lighter stack moves', () => {
+    renderStack(1_000)
+
+    act(() => {
+      stackRender()?.onInteractionStateChange?.({ isDragging: true, isRotating: true })
+    })
+
+    expect(contextVisible()).toBe(true)
   })
 })
