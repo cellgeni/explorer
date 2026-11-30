@@ -211,8 +211,8 @@ matrices.
 - Nuclei: a non-region shapes element named like `nucleus_boundaries`,
   matched to table rows through the region shapes' instance ids.
 - Shapes: `shapes.parquet` (GeoParquet or WKB; Point, Polygon, MultiPolygon).
-  Points become circles from the `radius` column. Polygons keep the outer ring
-  of their largest polygon, read from WKB into a `Float32Array`.
+  Points become circles from the `radius` column. Polygons keep every ring of
+  every part (outer rings and holes), read from WKB into a `Float32Array`.
 - Labels: rows are placed from `obsm` through the labels transform, and cell
   outlines are traced from the label raster on demand.
 - Not read: `points` (transcripts), extra images, extra tables, and nucleus

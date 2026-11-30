@@ -758,8 +758,9 @@ With an option a worker cannot take (a custom fetcher, an in-memory file, a
 test reader) or no `Worker`, the same reader runs on the main thread.
 
 A SpatialData shapes worker decodes one `shapes.parquet` (WKB points and
-polygons) into columns: instance ids, kinds, centroids, radii, ring areas and
-bounds, and every outer ring in one `Float32Array`, all transferred. It
+polygons) into columns: instance ids, kinds, centroids, radii, areas and
+bounds, and every ring (holes and all parts) in one `Float32Array`, all
+transferred. It
 fetches a plain URL itself; a file inside a zipped store, or one behind a
 custom fetcher, is read on the main thread and handed over slice by slice, so
 the zip store and its byte-range cache stay on the main thread. The worker

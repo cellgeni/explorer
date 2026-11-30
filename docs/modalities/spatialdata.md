@@ -218,22 +218,34 @@ custom fetcher is handled the same way. Without a `Worker`, or if the worker
 fails to start, the file is read on the main thread.
 
 The shapes come back as transferred columns (`SpatialDataShapes`): per shape
-an instance id, a kind (circle or polygon), centroid, radius, ring area, and
-bounds, plus every outer ring in one `Float32Array` with offsets. The main
-thread keeps no object or typed array per shape.
+an instance id, a kind (circle or polygon), centroid, radius, area, and
+bounds, plus every ring in one `Float32Array` with offsets. The main thread
+keeps no object or typed array per shape.
 
 - Geometry column: `geo.primary_column`, else `geometry`. hyparquet's GeoJSON
   decoding is replaced (`WKB_PARSERS`) so the WKB bytes are read straight into
-  typed rings (Point, Polygon, MultiPolygon; ISO and EWKB, 2D to 4D).
-  GeoJSON-shaped values are still accepted.
+  typed rings (Point, Polygon, MultiPolygon; ISO and EWKB, 2D to 4D, either
+  byte order). GeoJSON-shaped values are still accepted.
 - Instance ids: the first pandas `index_columns` entry, or a `RangeIndex`
   start/step.
 - Points become circles whose radius is the `radius` column (default 1)
   times the affine scale.
-- Polygons keep only the outer ring of their largest polygon, as interleaved
-  x, y in the shared ring buffer. A 598,222-cell Xenium `cell_boundaries`
-  (about 15 million vertices) holds about 120 MB.
-- Centroid: area-weighted centroid of the transformed outer ring.
+- Polygons keep every ring of every part: each part's outer ring and then
+  its holes, as interleaved x, y one after the other in the shared ring
+  buffer. A polygon of one ring, nearly every cell, is stored as that ring
+  alone, so a 598,222-cell Xenium `cell_boundaries` (about 15 million
+  vertices) still holds about 120 MB. Only the polygons with holes or several
+  parts have entries in a side table (`parts`: which polygons, each ring's
+  length, and whether it is a hole), found by binary search and sent in the
+  same transfer. A MultiPolygon's parts are kept largest first, so the
+  first ring is the outer ring of the largest part, as it was when only that
+  was kept. A ring of fewer than three points is left out, and so is a part
+  whose outer ring has fewer.
+- Area: the outer rings' area less the holes', summed over the parts.
+  Centroid: the centroid of the rings weighted by those areas, so a hole
+  moves it away from itself. Bounds: around every part. The table's rows are
+  placed on these centroids, and a viewport request finds a shape by those
+  bounds, so a shape is found by any of its parts.
 
 ### Boundaries
 
@@ -252,6 +264,45 @@ thread keeps no object or typed array per shape.
 columns and its bounds in µm; `elements(bbox)` is a linear bounds filter over
 them that builds polygon elements, scaled to µm, only for the cells it
 returns, reusing the previous request's elements for cells still in view.
+
+### Holes And Parts
+
+A shape with holes or several parts, such as a tissue or region annotation,
+is one element with one id (`shapePolygonGeometry`,
+`src/datasets/shapeElementGeometry.ts`). Its geometry is the polygon
+of one ring that a cell has (`rings`) with, only for such a shape, `parts`:
+every part as its rings, the outer ring first and then its holes, the largest
+part first (`rings` is then the first part). The viewer reads that one
+description the same way everywhere:
+
+- **Fill.** The outline's fill is one polygon cut by earcut part by part, each
+  with its holes, so a hole shows what is under it. Which way a ring winds
+  does not matter. The picking layer uses the same triangles, so a hole cannot
+  be hovered or clicked and the cell behind it can.
+- **Lines.** Every ring of every part is drawn as a line of its own, in the
+  outline's colour.
+- **Simplifying.** Large outline sets drawn simplified while zoomed out
+  (`Simplify outlines`) are simplified ring by ring, a hole as much as an
+  outer ring. No ring is dropped, so a hole smaller than the tolerance
+  stays as a triangle, and the fill is cut again from the simplified rings.
+  The rings an outline has travel to the simplifying worker with the set.
+- **Hit tests.** A point is in an outline when it is in an odd number of its
+  rings (`boundaryContains`): in a part, not in a hole, and in a part that
+  sits inside a hole. The click that picks the cell under a point uses it.
+- **Area and shape.** The hover tooltip and the Cell card give the area with
+  the holes taken out and every part added, and count the corners of every
+  ring. The card's perimeter is the length of every ring; its axes and
+  eccentricity come from the second moments of the whole shape, holes
+  subtracted.
+- **Selection and Go to.** A selected outline is outlined along every ring,
+  and Go to fits the box around every part. The Cell Query picture draws
+  every ring.
+
+The common single-ring polygon takes none of these paths: it has no `parts`,
+no extra columns, and is packed and drawn as before. In a 100,000-cell
+synthetic set of 25-vertex cells the shape columns were 27.7 MB before and
+after, decoding them took 118 ms before and 118 ms after (best of five), and
+packing the rings 32 ms before and 34 ms after.
 
 ### Nucleus Boundaries
 
@@ -401,6 +452,7 @@ nucleus checkbox shown only when `summary().nuclei` names an element
 | `src/datasets/spatialDataCatalog.ts`    | Root check, store opening, catalog, view and table selection                                                       |
 | `src/datasets/spatialDataTransforms.ts` | Transform parsing and affine maths                                                                                 |
 | `src/datasets/spatialDataShapes.ts`     | GeoParquet / WKB shapes reader and shape columns, run in a worker by `spatialDataShapesWorker.ts` (`src/workers/`) |
+| `src/datasets/shapeElementGeometry.ts`  | A polygon shape's rings and parts as an element's geometry                                                         |
 | `src/datasets/spatialDataLabels.ts`     | Label outline tracing and caching (`spatialDataLabelTrace.ts`)                                                     |
 | `src/datasets/spatialDataUnits.ts`      | µm-per-unit override, declared units, and estimates                                                                |
 | `src/datasets/spatialDataDataset.ts`    | `SpatialDataDataset`: coordinates, boundaries, image, delegation to the table                                      |
@@ -458,8 +510,9 @@ nucleus checkbox shown only when `summary().nuclei` names an element
   tables are the same at every time point. spatialdata 0.9.0 does not write
   a `t` axis, so such a store is written by other tools
   ([Phase 28](../plan/phases/28-time-points.md)).
-- Polygon holes, and every part of a MultiPolygon but the largest, are
-  dropped.
+- Holes and parts are read from SpatialData shapes and MERSCOPE cell
+  boundaries only. Imported segmentations (`vectorSegmentation.ts`, for an
+  AnnData's polygon labels) and Visium HD cells still keep one ring.
 - Shapes are read whole, not by viewport. spatialdata-io writes
   `shapes.parquet` as one row group with no per-shape bounding boxes (598,222
   rows in the 460-plex example), so a range read cannot skip cells out of
