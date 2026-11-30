@@ -197,7 +197,9 @@ async function walkAnnDataStore(
   return knownMetadata
 }
 
-async function readV3Node(
+// Read one node's metadata outside the walk too: the schema diagnostics look
+// for the groups the walk leaves out (src/data/annDataDiagnostics.ts).
+export async function readV3Node(
   base: zarr.AsyncReadable,
   node: WalkNode,
   knownMetadata: Map<string, unknown>,
@@ -221,7 +223,7 @@ async function readV3Node(
 // A node's AnnData encoding in .zattrs names its kind, so only .zarray or
 // .zgroup is requested, not both. A kind the parent fixes is requested
 // alongside .zattrs.
-async function readV2Node(
+export async function readV2Node(
   base: zarr.AsyncReadable,
   node: WalkNode,
   knownMetadata: Map<string, unknown>,

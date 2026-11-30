@@ -669,6 +669,18 @@ const DISTINCT_LABEL_COUNT_LIMIT = 10_000
 // Labels compared one by one before a Set (DistinctLabels).
 const FEW_DISTINCT_LABELS = 16
 
+// What the schema diagnostics (src/data/annDataDiagnostics.ts) report of this
+// reader's rules, so they state them rather than repeat them.
+export {
+  DENSE_ZARR_CELL_PROFILE_MAX_BYTES,
+  H5AD_COORDINATE_KEYS,
+  H5AD_EMBEDDING_DISPLAY_KEYS,
+  H5AD_RANGE_MATRIX_MAX_BYTES,
+  H5AD_RANGE_MIN_FILE_BYTES,
+  H5AD_TREE_PATHS,
+  isObsmEmbeddingDataset,
+}
+
 export class H5adFileSizeLimitExceededError extends Error {
   readonly url: string
   readonly byteLength: number
