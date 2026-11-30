@@ -5,18 +5,23 @@ import type { MorphologyCanvasProps } from '../../components/MorphologyCanvas'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
+import type { Affine2D } from '../../datasets/spatialDataTransforms'
 import { previewBounds, type PreviewCells } from './collectionPreviewData'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import { LinkedSections, type LinkedSectionsColoring } from './LinkedSections'
 import { LINKED, type PanelLink } from './linkedSectionsModel'
 import type { PanelImage } from './panelImage'
+import type { PanelBoundaryLoaders } from './panelBoundaries'
 import type { PanelImageLoaders } from './usePanelImage'
 
 interface DeckProps {
   readonly viewState?: { readonly target: readonly number[]; readonly zoom: number }
   readonly layers?: readonly {
     readonly id: string
-    readonly props: { readonly radiusMaxPixels?: number }
+    readonly props: {
+      readonly radiusMaxPixels?: number
+      readonly modelMatrix?: Float32Array | null
+    }
   }[]
   readonly onError?: (error: Error) => void
 }
@@ -134,11 +139,17 @@ async function renderPanel(
     readonly image?: PanelImage
     readonly imageOpacity?: number
     readonly pointSizeFullViewScale?: number
+    // Where a collection transform places the section in the open dataset's
+    // coordinates.
+    readonly placement?: Affine2D
+    // Draws the section's cell boundaries, read by these loaders.
+    readonly boundaryLoaders?: PanelBoundaryLoaders
   } = {},
 ) {
   rendered.decks.length = 0
   rendered.canvases.length = 0
-  const { image, imageOpacity, pointSizeFullViewScale } = options
+  const { image, imageOpacity, pointSizeFullViewScale, placement, boundaryLoaders } =
+    options
 
   render(
     <LinkedSections
@@ -149,7 +160,9 @@ async function renderPanel(
             url: SECTION.url,
             link: LINKED,
             ...(image === undefined ? {} : { image: 'cells' as const }),
+            ...(boundaryLoaders === undefined ? {} : { boundaries: true }),
           },
+          ...(placement === undefined ? {} : { placement }),
         },
       ]}
       store={fakeStore(SECTION.url, { cells: options.cells ?? cellsAt() })}
@@ -159,6 +172,7 @@ async function renderPanel(
       {...(pointSizeFullViewScale === undefined ? {} : { pointSizeFullViewScale })}
       {...(imageOpacity === undefined ? {} : { imageOpacity })}
       {...(image === undefined ? {} : { imageLoaders: imageLoaders(image) })}
+      {...(boundaryLoaders === undefined ? {} : { boundaryLoaders })}
       hoverTooltips
       onOpen={vi.fn()}
       onClose={vi.fn()}
@@ -217,6 +231,82 @@ describe('a panel beside the main view', () => {
 
     const status = screen.getByText('Some of the image could not be read')
     expect(status).toHaveAttribute('title', 'Tile 3/4 returned HTTP 403')
+  })
+})
+
+describe('a section a collection transform places beside the open dataset', () => {
+  // A quarter of a turn (x' = -y, y' = x) and a shift of (1000, 0) µm.
+  const TURNED: Affine2D = { a: 0, b: -1, c: 1000, d: 1, e: 0, f: 0 }
+  const layerMatrix = (id: string) =>
+    rendered.decks.at(-1)?.layers?.find((layer) => layer.id === id)?.props.modelMatrix
+
+  it('draws its cells through the placement, in deck.gl’s coordinates', async () => {
+    await renderPanel({ placement: TURNED })
+
+    // Drawn at (x, -y): x' = 1000 - y and y' = x make deck.gl's y -x.
+    expect([...(layerMatrix('linked-section-cells') ?? [])]).toEqual([
+      0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1000, 0, 0, 1,
+    ])
+  })
+
+  it('fits the section where the placement puts it', async () => {
+    // The panel is linked and the main view has not published a view, so it
+    // is fitted: cells from (0, 0) to (10, 10) are at x 990 to 1000 and y 0 to
+    // 10 once placed, so centred on (995, -5).
+    await renderPanel({ placement: TURNED })
+
+    expect(rendered.decks.at(-1)?.viewState?.target).toEqual([995, -5, 0])
+  })
+
+  it('draws a section nothing moves as it is read', async () => {
+    await renderPanel()
+
+    expect(layerMatrix('linked-section-cells')).toBeNull()
+    expect(rendered.decks.at(-1)?.viewState?.target).toEqual([5, -5, 0])
+  })
+
+  it('draws no image, and says why its buttons are off', async () => {
+    await renderPanel({ image: PYRAMID, placement: TURNED })
+
+    expect(canvases()).toHaveLength(0)
+    expect(layerMatrix('linked-section-cells')).not.toBeNull()
+    const reason =
+      's2 is placed by its collection transform, which an image or outlines cannot follow, so they are not drawn'
+    expect(screen.getByRole('button', { name: 'Show the image of s2' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Show the image of s2' })).toHaveAttribute(
+      'title',
+      reason,
+    )
+  })
+
+  it('reads no outlines, and says why their button is off', async () => {
+    const boundaryLoaders: PanelBoundaryLoaders = {
+      hasCellBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadBoundaryElements: vi.fn(() => Promise.resolve({ elements: [] })),
+      retainDataset: vi.fn(() => () => undefined),
+    }
+    await renderPanel({ placement: TURNED, boundaryLoaders })
+
+    expect(boundaryLoaders.hasCellBoundaries).not.toHaveBeenCalled()
+    const button = screen.getByRole('button', {
+      name: 'Show the cell boundaries of s2',
+    })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute(
+      'title',
+      's2 is placed by its collection transform, which an image or outlines cannot follow, so they are not drawn',
+    )
+
+    // Nothing moves it: its outlines are read.
+    await renderPanel({ boundaryLoaders })
+    expect(boundaryLoaders.hasCellBoundaries).toHaveBeenCalled()
+  })
+
+  it('draws the image of a section nothing moves', async () => {
+    await renderPanel({ image: PYRAMID })
+
+    expect(canvases()).not.toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Show the image of s2' })).toBeEnabled()
   })
 })
 

@@ -107,6 +107,9 @@ export interface LinkedSectionLayerOptions {
   // The largest a point gets on screen, before radiusScale
   // (UNCAPPED_RADIUS_PIXELS for points that keep their physical size).
   readonly radiusMaxPixels: number
+  // Places the section's cells in the open dataset's coordinates, when the
+  // collection's transforms move it; null, or left out, draws them as read.
+  readonly modelMatrix?: Float32Array | null
 }
 
 // The scored cells drawn over the others, highest last so they stay on top.
@@ -217,6 +220,7 @@ export function linkedSectionLayers(
       },
       ...radius,
       ...radiusProp(cellRadius),
+      modelMatrix: options.modelMatrix ?? null,
       radiusMinPixels: CELL_RADIUS_MIN_PIXELS * options.radiusScale,
       ...(classColors === null
         ? { getFillColor: overlay?.kind === 'scores' ? UNSCORED_CELL_RGBA : CELL_RGBA }
@@ -252,6 +256,7 @@ export function linkedSectionLayers(
           },
           ...radius,
           ...radiusProp(scored.radius),
+          modelMatrix: options.modelMatrix ?? null,
           radiusMinPixels: SCORED_CELL_RADIUS_MIN_PIXELS * options.radiusScale,
           ...filter,
           pickable: true,

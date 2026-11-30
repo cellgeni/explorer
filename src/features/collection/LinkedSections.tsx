@@ -43,6 +43,7 @@ import {
   useOutlineDetail,
 } from '../../components/useOutlineDetail'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
+import type { Affine2D } from '../../datasets/spatialDataTransforms'
 import { BOUNDARY_VIEWPORT_CELL_LIMIT } from '../../rendering/boundaryViewport'
 import {
   CELL_BOUNDARY_HIT_AREA_LAYER_ID,
@@ -109,6 +110,7 @@ import {
   type LinkedSectionsScreenshot,
 } from './panelScreenshot'
 import type { ScreenshotPanelSource } from '../screenshot/screenshotRunner'
+import { deckMatrix, placedBounds } from './sectionTransform'
 import { useCollectionPreviewUpdates } from './useCollectionPreviews'
 import { useFocusHandOff } from './useFocusHandOff'
 import { usePanelBoundaries, type PanelBoundaryState } from './usePanelBoundaries'
@@ -127,7 +129,9 @@ import {
 // the annotation set's classes, or by a metadata track. Each panel's image
 // channels are its own. A panel draws its section's cell boundaries when
 // asked (plan 30-D9), read for its own view by the main view's rules. Each
-// panel is drawn in the main view's screenshots, where it lies beside it.
+// panel is drawn in the main view's screenshots, where it lies beside it. A
+// section the collection's transforms move relative to the open dataset has
+// its cells drawn through that placement; its image and outlines are not.
 
 export interface LinkedSectionsColoring {
   // The genes cells are coloured by; none draws the cells only.
@@ -255,7 +259,7 @@ export function LinkedSections({
 
   return (
     <>
-      {panels.map(({ entry, panel }) => {
+      {panels.map(({ entry, panel, placement = null }) => {
         const own = openUrl !== null && sameDatasetUrl(entry.url, openUrl)
         const ownNumber = own ? ++ownCount : 0
         const label = collectionEntryLabel(entry)
@@ -265,6 +269,7 @@ export function LinkedSections({
             key={own ? `own:${ownNumber}` : entry.url}
             entry={entry}
             panel={panel}
+            placement={placement}
             label={
               own ? `${label}, beside${ownNumber > 1 ? ` ${ownNumber}` : ''}` : label
             }
@@ -343,6 +348,9 @@ export function MainSectionHeader({ name, image }: MainSectionHeaderProps) {
 interface LinkedSectionPanelProps {
   readonly entry: DatasetCollectionEntry
   readonly panel: ResolvedPanel
+  // Where the section lies in the open dataset's coordinates; null when no
+  // transform moves it.
+  readonly placement: Affine2D | null
   readonly label: string
   // A panel of the open dataset itself.
   readonly isOwn: boolean
@@ -381,6 +389,7 @@ interface PanelHover {
 function LinkedSectionPanel({
   entry,
   panel,
+  placement,
   label,
   isOwn,
   link,
@@ -428,9 +437,16 @@ function LinkedSectionPanel({
   const { annotations, metadata, colorScale, scaleRange } = coloring
   const showsGenes =
     annotations === null && metadata === null && coloring.genes.length > 0
+  // The cells are drawn through the placement. An image or outlines are in
+  // the section's own coordinates and cannot follow it, so they are not drawn.
+  const moved = placement !== null
+  const modelMatrix = useMemo(
+    () => (placement === null ? null : deckMatrix(placement)),
+    [placement],
+  )
   // A section without cells has only its image to show, so it loads at once.
   const noCells = preview !== null && preview.unavailable !== null && cells === null
-  const imageMode: PanelImageMode = noCells ? 'only' : image
+  const imageMode: PanelImageMode = moved ? null : noCells ? 'only' : image
   const panelImage = usePanelImage({
     url: entry.url,
     enabled: imageMode !== null && imageLoaders !== null,
@@ -509,12 +525,16 @@ function LinkedSectionPanel({
       maxY: (flat.size[1] / flat.scaleFactor) * flat.micrometersPerPixel,
     }
   }, [cells, flat, pyramid])
-  const sectionBounds = cells?.bounds ?? imageBounds
+  const cellBounds = useMemo(
+    () => (cells === null ? null : placedBounds(cells.bounds, placement)),
+    [cells, placement],
+  )
+  const sectionBounds = cellBounds ?? imageBounds
   // The zoom at which the section fills a 720 px canvas, from which the main
   // view sizes its points.
   const fittedZoom = useMemo(
-    () => (cells === null ? 0 : fitExtentViewState(deckExtent(cells.bounds)).zoom),
-    [cells],
+    () => (cellBounds === null ? 0 : fitExtentViewState(deckExtent(cellBounds)).zoom),
+    [cellBounds],
   )
   const fittedView = useMemo(
     () =>
@@ -561,7 +581,8 @@ function LinkedSectionPanel({
         )
   const showsCells = imageMode !== 'only'
   // Outlines are read while they can be drawn: over the cells.
-  const boundariesShown = boundaries && boundaryLoaders !== null && !noCells && showsCells
+  const boundariesShown =
+    boundaries && boundaryLoaders !== null && !noCells && showsCells && !moved
   // Outlines that follow the image's z plane and time point are read at the
   // plane the panel's image shows, as the main view reads its own.
   const boundaryPlane = useMemo(
@@ -659,6 +680,7 @@ function LinkedSectionPanel({
                 scaleMax,
                 radiusScale: cellPointScale,
                 radiusMaxPixels,
+                modelMatrix,
               },
               outlineLayers === null || scale === undefined
                 ? outlineLayers
@@ -676,6 +698,7 @@ function LinkedSectionPanel({
       cellPointScale,
       cells,
       colorScale,
+      modelMatrix,
       outlineLayers,
       outlineZoom,
       overlay,
@@ -801,7 +824,9 @@ function LinkedSectionPanel({
   // The image is a 2D canvas, so only the cells and their outlines go when the
   // browser gives no WebGL 2.
   const status = noCells
-    ? (imageStatus ?? tileErrorStatus)
+    ? moved
+      ? 'Its image is not drawn: the collection transform places the section, which an image cannot follow'
+      : (imageStatus ?? tileErrorStatus)
     : webgl2.unavailable
       ? noWebgl2Notice('The cells')
       : preview === null
@@ -811,19 +836,19 @@ function LinkedSectionPanel({
           (cells === null ? 'Loading…' : null) ??
           preview.note ??
           tileErrorStatus)
-  const imageTitle =
-    panelImage.status === 'none'
+  const movedTitle = `${label} is placed by its collection transform, which an image or outlines cannot follow, so they are not drawn`
+  const imageTitle = moved
+    ? movedTitle
+    : panelImage.status === 'none'
       ? `${label} has no image. Click to stop showing it`
       : panelImage.status === 'error'
         ? `The image of ${label} could not be read: ${panelImage.error ?? ''}. Click to stop showing it`
         : imageMode === null
           ? `Show the image of ${label} under its cells, without opening it`
           : `Hide the image of ${label}`
-  const boundaryTitle = panelBoundaryTitle(
-    label,
-    boundariesShown ? boundaryState : null,
-    boundaryCellLimit,
-  )
+  const boundaryTitle = moved
+    ? movedTitle
+    : panelBoundaryTitle(label, boundariesShown ? boundaryState : null, boundaryCellLimit)
   const boundaryNote = boundariesShown
     ? panelBoundaryNote(label, boundaryState, boundaryCellLimit)
     : null
@@ -949,6 +974,7 @@ function LinkedSectionPanel({
             title={imageTitle}
             aria-label={`Show the image of ${label}`}
             aria-pressed={imageMode !== null}
+            disabled={moved}
             icon={<ImageIcon />}
             onClick={() => {
               onPanelChange(panel, { image: imageMode === null ? 'cells' : null })
@@ -991,6 +1017,7 @@ function LinkedSectionPanel({
             title={boundaryTitle}
             aria-label={`Show the cell boundaries of ${label}`}
             aria-pressed={boundaries}
+            disabled={moved}
             icon={<BoundariesIcon />}
             onClick={() => {
               onPanelChange(panel, { boundaries: !boundaries })

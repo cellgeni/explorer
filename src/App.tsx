@@ -1213,7 +1213,7 @@ export function App({ dependencies }: AppProps = {}) {
     return panel.link.linked || !panelViewReports.has(panel.link)
       ? shown
       : {
-          entry: shown.entry,
+          ...shown,
           panel: {
             ...panel,
             link: {
