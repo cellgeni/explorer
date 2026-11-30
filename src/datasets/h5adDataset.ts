@@ -106,6 +106,7 @@ import type {
   GeneExpressionBatch,
   GeneExpressionElement,
   ImageSource,
+  MatrixReadOptions,
   SpatialDataset,
   SpatialElement,
   SpatialElementId,
@@ -1016,9 +1017,19 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return points
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: MatrixReadOptions = {},
+  ): Promise<GexResult<SpatialElementId>> {
     const cache = await this.cache()
-    return h5adMatrixForCells(cache, ids, cache.geneNames, this.denseCellProfileMaxBytes)
+    throwIfAborted(options.signal)
+    return h5adMatrixForCells(
+      cache,
+      ids,
+      cache.geneNames,
+      this.denseCellProfileMaxBytes,
+      options.signal,
+    )
   }
 
   async geneExpression(
@@ -5597,6 +5608,7 @@ async function h5adMatrixCellsForRows(
     return denseZarrCellsFromChunks(matrix, rows, requestedCols, geneNames, {
       allGenesRequested,
       includeZeroCounts,
+      signal,
     })
   }
 
@@ -5780,7 +5792,11 @@ async function denseZarrCellsFromChunks(
   rows: readonly { readonly id: SpatialElementId; readonly row: number }[],
   requestedCols: readonly number[],
   geneNames: readonly string[],
-  options: { readonly allGenesRequested: boolean; readonly includeZeroCounts: boolean },
+  options: {
+    readonly allGenesRequested: boolean
+    readonly includeZeroCounts: boolean
+    readonly signal: AbortSignal | undefined
+  },
 ): Promise<ReadonlyMap<SpatialElementId, { geneNames: string[]; counts: number[] }>> {
   const array = matrix.values
   const [chunkRows, chunkCols] = denseZarrChunkShape(matrix)
@@ -5807,7 +5823,11 @@ async function denseZarrCellsFromChunks(
     chunkReads,
     H5AD_REFERENCE_FETCH_CONCURRENCY,
     async ({ rowChunk, colChunk, chunkRowTargets, chunkColTargets }) => {
-      const chunk = await array.getChunk([rowChunk, colChunk])
+      throwIfAborted(options.signal)
+      const chunk = await array.getChunk(
+        [rowChunk, colChunk],
+        options.signal === undefined ? undefined : { signal: options.signal },
+      )
       const values = readNumericArray(zarrChunkValue(chunk), array.path)
       const [rowStride = chunkCols, colStride = 1] = chunk.stride
 

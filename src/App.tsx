@@ -2802,7 +2802,10 @@ export function App({ dependencies }: AppProps = {}) {
       const h5adDataset: H5adExpressionDataset = dataset
       const sampledCells = roiGeneStatsCells(cells, options)
       const sampledCellIds = sampledCells.map((cell) => cell.id as SpatialElementId)
-      const matrix = await h5adDataset.matrix(sampledCellIds)
+      const matrix = await h5adDataset.matrix(
+        sampledCellIds,
+        options.signal === undefined ? {} : { signal: options.signal },
+      )
 
       return summarizeRoiGeneExpression(matrix, {
         cellCount: cells.length,
@@ -6602,7 +6605,10 @@ interface H5adRoiDataset {
 }
 
 interface H5adExpressionDataset {
-  matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>>
+  matrix(
+    ids: readonly SpatialElementId[],
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<GexResult<SpatialElementId>>
 }
 
 interface H5adAnnotationDataset {

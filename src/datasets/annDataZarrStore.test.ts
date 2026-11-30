@@ -34,6 +34,48 @@ describe('AnnData Zarr stores', () => {
     expect(progress.at(-1)).toBe('AnnData Zarr store ready: 6 cells, 4 genes')
   })
 
+  it('stops a profile read when its signal is aborted', async () => {
+    const base = annDataZarrFixtureFetcher()
+    const matrixSignals: AbortSignal[] = []
+    let holdMatrix = false
+    const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+
+      if (!holdMatrix || !new URL(request.url).pathname.startsWith('/tiny.zarr/X/')) {
+        return base(input, init)
+      }
+
+      const signal = init?.signal ?? request.signal
+      matrixSignals.push(signal)
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            reject(new DOMException('The request was aborted.', 'AbortError'))
+          },
+          { once: true },
+        )
+      })
+    }) as typeof fetch
+    const dataset = new AnnDataH5adDataset({
+      url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/tiny.zarr`,
+      zarr: true,
+      fetcher,
+    })
+    await dataset.genePanel()
+    holdMatrix = true
+    const controller = new AbortController()
+    const profile = dataset.matrix(['cell-d'], { signal: controller.signal })
+
+    await vi.waitFor(() => {
+      expect(matrixSignals.length).toBeGreaterThan(0)
+    })
+    controller.abort()
+
+    await expect(profile).rejects.toMatchObject({ name: 'AbortError' })
+    expect(matrixSignals.every((signal) => signal.aborted)).toBe(true)
+  })
+
   it('stops its first read once every load waiting on it is cancelled', async () => {
     const host = heldFetcher(annDataZarrFixtureFetcher())
     const dataset = new AnnDataH5adDataset({

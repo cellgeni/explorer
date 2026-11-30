@@ -304,7 +304,9 @@ profile, ROI gene stats) is refused when the chunks holding one cell's genes
 decode to more than 256 MiB (`denseCellProfileMaxBytes`). zarr's default
 chunks for a 125,955 × 12,963 float32 `/X` put a cell in 98 MiB; `/X` chunked
 by gene, `[n_obs, 10]` as Vitessce recommends, puts every cell in all of `/X`.
-Selected genes read only their own chunks either way.
+Selected genes read only their own chunks either way. A selected-cell
+profile or ROI gene stats read stops at the next chunk once its signal is
+aborted, as when another cell is clicked (`matrix(ids, { signal })`).
 
 Sparse groups need a `shape` attribute and `data`, `indices`, `indptr`
 datasets. `indptr` is always read in full. On the reference backend `data` and

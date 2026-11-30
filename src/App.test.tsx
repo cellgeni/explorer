@@ -5231,7 +5231,10 @@ describe('App', () => {
 
       const cellInfoSection = screen.getByRole('region', { name: 'Cell' })
       await waitFor(() => {
-        expect(h5adDataset.matrix).toHaveBeenCalledWith(['cell-a'])
+        // With the cell's signal, so choosing another cell stops the read.
+        expect(h5adDataset.matrix).toHaveBeenCalledWith(['cell-a'], {
+          signal: expect.any(AbortSignal),
+        })
       })
 
       expect(within(cellInfoSection).getByText('BARCODE_SAMPLE_CROP')).toBeInTheDocument()
