@@ -227,12 +227,20 @@ const CUBE_POSITIONS = new Float32Array(
   ].flat(),
 )
 
-// How a volume is drawn: its box's back faces, whatever is behind, with no
-// depth test.
+// How a volume is drawn: the box's back faces, whatever is behind, with no
+// depth test and no depth written. Flipping y mirrors the cube, so its faces
+// wind clockwise seen from outside: the default counter-clockwise front faces
+// are the ones turned away, and culling "back" leaves those. A volume has no
+// surface, so it writes no depth: what is drawn after it (cells and
+// transcripts) would otherwise be hidden behind the box's own faces.
+//
+// Deck.gl sets a layer's `parameters` prop on its models before every draw,
+// replacing any a model was made with, so these are the layer's default
+// `parameters` and not the model's. They are given to the pipeline as
+// WebGPU-style parameters: deck.gl also reads the prop as WebGL ones, which
+// take no `frontFace: 'cw'` and log an invalid enum for it.
 const DRAW_PARAMETERS = {
-  // Flipping y mirrors the cube, so its outward faces wind clockwise.
-  frontFace: 'cw',
-  cullMode: 'front',
+  cullMode: 'back',
   depthWriteEnabled: false,
   depthCompare: 'always',
 } as const
@@ -240,8 +248,8 @@ const DRAW_PARAMETERS = {
 // For each of several volumes drawn together: their pictures are added, as the
 // 2D view adds channels. A volume's picture is its colours over black, so a
 // volume behind another shows through it as it does in 2D; nothing hides what
-// is behind it. Deck.gl hands a layer's `parameters` to its model, so the
-// box's own parameters are repeated.
+// is behind it. A `parameters` prop replaces the default, so the box's own are
+// repeated.
 export const ADDED_VOLUME_PARAMETERS = {
   ...DRAW_PARAMETERS,
   blend: true,
@@ -253,12 +261,13 @@ export const ADDED_VOLUME_PARAMETERS = {
   blendAlphaDstFactor: 'one',
 } as const
 
-const defaultProps: DefaultProps<VolumeLayerOwnProps> = {
+const defaultProps: DefaultProps<VolumeLayerOwnProps & LayerProps> = {
   channels: { type: 'array', value: [], compare: true },
   extent: { type: 'array', value: [1, 1, 1], compare: true },
   offset: { type: 'array', value: [0, 0, 0], compare: true },
   renderMode: 'mip',
   density: { type: 'number', min: 0, max: 1, value: 0.5 },
+  parameters: DRAW_PARAMETERS,
 }
 
 export class VolumeLayer extends Layer<Required<VolumeLayerOwnProps> & LayerProps> {
@@ -432,7 +441,6 @@ export class VolumeLayer extends Layer<Required<VolumeLayerOwnProps> & LayerProp
         },
       }),
       vertexCount: CUBE_POSITIONS.length / 3,
-      parameters: DRAW_PARAMETERS,
     })
   }
 }

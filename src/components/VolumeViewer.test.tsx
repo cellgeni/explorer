@@ -168,13 +168,16 @@ describe('VolumeViewer', () => {
         opacity: 0.5,
       })
       // Both are added to what is already drawn, so a volume does not hide
-      // another; a single volume is drawn without.
+      // another; a single volume is drawn without. Either way no volume
+      // writes depth, which would hide the cells and transcripts after them.
       expect(image?.props.parameters).toMatchObject({ blend: true })
       expect(layer?.props.parameters).toMatchObject({
         blend: true,
         blendColorSrcFactor: 'one',
         blendColorDstFactor: 'one',
-        cullMode: 'front',
+        cullMode: 'back',
+        depthWriteEnabled: false,
+        depthCompare: 'always',
       })
     })
 
@@ -182,7 +185,11 @@ describe('VolumeViewer', () => {
       renderViewer({ layers: [] })
 
       expect(drawnVolumes()).toHaveLength(1)
-      expect(volumeLayer().props.parameters).toEqual({})
+      expect(volumeLayer().props.parameters).toEqual({
+        cullMode: 'back',
+        depthWriteEnabled: false,
+        depthCompare: 'always',
+      })
       expect(volumeLayer().props.opacity).toBe(1)
     })
 
@@ -240,8 +247,8 @@ describe('VolumeViewer', () => {
       expect(drawnVolumes().map((layer) => layer.props.id)).toEqual([
         'volume:custom-layer:1',
       ])
-      // Alone, so drawn as a single volume is.
-      expect(drawnVolumes()[0]?.props.parameters).toEqual({})
+      // Alone, so drawn as a single volume is: not added to anything.
+      expect(drawnVolumes()[0]?.props.parameters).not.toHaveProperty('blend')
     })
 
     it('says each layer’s level, and why a layer is left out', () => {
