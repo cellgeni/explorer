@@ -1865,6 +1865,56 @@ test('colours a panel by an annotation set of its own @smoke', async ({
   await expect(legend).toHaveCount(0)
 })
 
+test('selects cells in a panel beside the view, and shows their genes in its card @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+  const panel = page.getByRole('region', { name: 's2' })
+  const tools = panel.getByRole('button', { name: 'Tools of s2' })
+  await tools.click()
+  await page
+    .getByRole('group', { name: 'Tool in s2' })
+    .getByRole('button', { name: /^Box selection/ })
+    .click()
+  await expect(tools).toHaveClass(/is-active/)
+
+  // A box over the panel's view, below its header: the cells of s2 it shows.
+  const box = await panel.boundingBox()
+  if (box === null) throw new Error('Expected the panel on screen.')
+  await page.mouse.move(box.x + box.width * 0.04, box.y + box.height * 0.12)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.96, box.y + box.height * 0.96, {
+    steps: 8,
+  })
+  await page.mouse.up()
+
+  const card = panel.getByRole('region', { name: 'Selection in s2' })
+  await expect(card).toContainText(/^Selection in s2\d+ cells · [\d,.]+ µm²/)
+  await expect(card.locator('.roi-gene-list li').first()).toContainText(/Gene[AB]/)
+  // Drawn, the panel is back at Pan, its selection outlined.
+  await expect(tools).not.toHaveClass(/is-active/)
+  await expect(panel.locator('.linked-section-selection')).toHaveCount(1)
+
+  await card.getByRole('button', { name: 'Clear the selection in s2' }).click()
+  await expect(card).toHaveCount(0)
+  await expect(panel.locator('.linked-section-selection')).toHaveCount(0)
+})
+
 test('says why the 3D views and side-by-side sections are not drawn without WebGL 2 @smoke', async ({
   baseURL,
   page,
