@@ -146,7 +146,9 @@ opens another plane; it keeps the channel loaders of the 8 most recent planes.
 slider: the latest request wins, and channel colours and contrast windows carry
 over (press `Auto` to fit the new plane). Each plane is read like a 2D image,
 so each needs its own `SubIFDs` pyramid; a `.zchunkstore` for a single-channel
-stack lists planes on its channel axis.
+stack lists planes on its channel axis. An NDPI's focal planes have the same
+control, but each plane opens as `#z=N` on the slide's address, a pyramid of
+its own (see [NDPI](#ndpi)).
 
 ### Stripped TIFFs
 
@@ -379,16 +381,16 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
 - **IFD walk.** As for SVS, through 64 KiB blocks, stopping at the macro
   (magnification tag 65421 of −1), so the map's IFD is not read. The Sanger
   slide below opens in 8 range requests.
-- **Layout.** The images with a positive magnification in the focal plane
-  nearest the focus (Z offset tag 65424), largest first, each smaller than
-  the one before. A level with McuStarts is read by block. One without, such
-  as the 2,128 × 1,176 smallest level of the Sanger slide, is read whole as
-  a [stripped level](#stripped-tiffs). A level that can be read neither way
-  is left out, unless it is the first. The first 4 KiB of each level read by
-  block, usually its whole JPEG header (660 bytes), are read at open, and a
-  level whose header is not sequential 8-bit JPEG with restart intervals
-  that divide its MCU rows is left out the same way; on the Sanger slide
-  these lie in the blocks the IFD walk reads.
+- **Layout.** The images with a positive magnification, grouped into focal
+  planes by Z offset (see **Focal planes**), largest first within a plane,
+  each smaller than the one before. A level with McuStarts is read by block.
+  One without, such as the 2,128 × 1,176 smallest level of the Sanger slide,
+  is read whole as a [stripped level](#stripped-tiffs). A level that can be
+  read neither way is left out, unless it is the first. The first 4 KiB of
+  each level read by block, usually its whole JPEG header (660 bytes), are
+  read at open, and a level whose header is not sequential 8-bit JPEG with
+  restart intervals that divide its MCU rows is left out the same way; on the
+  Sanger slide these lie in the blocks the IFD walk reads.
 - **Bands.** A level's McuStarts tag is read with its first tile, and
   checked against its size. MCU rows lie back to back in the file, so a band of
   whole rows is one `Range` request. Bands start at the tile height (512 px)
@@ -414,6 +416,30 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   `tilesFromSharedReads` and gets the normal budget.
 - **Metadata.** The pixel size is `XResolution` in `ResolutionUnit`
   (centimetres). The slide is one channel, `RGB`, drawn as stored.
+- **Focal planes.** A slide scanned at several focal planes has the same
+  levels again at each, told apart by the Z offset tag (65424), which
+  OpenSlide describes as seemingly the offset from the centre focal plane in
+  nanometres and Bio-Formats reads as nanometres. Planes are matched by that
+  offset alone, whatever order their IFDs come in: a plane's levels are the
+  IFDs that share it, and an image with no tag counts as 0, as OpenSlide's
+  focal plane 0. With more than one plane the loader has a `zStack` (see
+  [Z-Stacks](#z-stacks)) ordered lowest offset first, opening on the plane at
+  0, or the first when none is. The `Z plane` slider labels each plane with
+  its offset in µm, as the file records it (1,000 times smaller than the tag),
+  and names the plane at 0 ("0 µm (slide centre)"); the spacing is not assumed
+  even, so there is no `PhysicalSizeZ`. The link keeps the plane as `z=` (from
+  0, in that order).
+  The walk reads every plane's IFDs, which lie through the file as a slide's
+  do, so a slide with many planes costs a request or more for each when it
+  opens. A plane's levels, with their first 4 KiB, are read only when the
+  plane is first shown. The plane at the centre is the loader of the file's
+  address; another opens as `#z=N` on it, as a loader of its own with its own
+  levels. The band and block caches are keyed by where each level's stream
+  starts, so they never mix planes. A plane that cannot be read fails when it
+  is chosen, not the open. A slide in memory (a zip entry) shows its default
+  plane only. No slide with several planes was at hand: the layout follows
+  OpenSlide and Bio-Formats, and the synthetic slide in
+  `src/test/ndpiFixtures.ts`.
 - **Macro image.** The IFD with magnification −1 (the map after it has −2) is
   a photograph of the whole glass slide, one JPEG strip. The Image section's
   `Slide image` select offers it as `Macro` beside `Slide`
@@ -436,10 +462,9 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   enough to show that tag; otherwise, as on Zenodo, which hides
   `Content-Range`, the open fails with a parse error. See
   [Phase 19](../plan/phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb) for the
-  layout, test files, and what support needs. Other focal planes are not
-  shown, and the map shows only through `#ifd=N`, which opens one IFD on its
-  own as a plain TIFF (`#ifd=7` on the Sanger slide). Fluorescence NDPI has
-  not been tried.
+  layout, test files, and what support needs. The map shows only through
+  `#ifd=N`, which opens one IFD on its own as a plain TIFF (`#ifd=7` on the
+  Sanger slide). Fluorescence NDPI has not been tried.
 
 Checked against:
 
@@ -973,8 +998,10 @@ fails, tiles are decoded and sampled on the main thread.
   been seen.
 - NDPI: files over 4 GB are not read, and on hosts that hide
   `Content-Range` (Zenodo) they fail with a parse error rather than the
-  over-4-GB message. Only the focal plane nearest the focus is shown, without
-  a `Z plane` control, and the map only through `#ifd=N`. Choosing the macro
+  over-4-GB message. The map shows only through `#ifd=N`. A slide with focal
+  planes could not be tested on a real file, a plane's levels are not
+  borrowed from another's when it has fewer, and each plane's IFD costs a
+  request to find when the slide opens. Choosing the macro
   image opens it as another dataset, as opening another address does, so
   shapes drawn on the slide are cleared. Full-resolution views read whole MCU
   rows, many times the bytes of the intervals in view. Blocks decode in

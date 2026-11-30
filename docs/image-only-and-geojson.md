@@ -60,8 +60,9 @@ NDPI tags. Files over 4 GB are not read; convert them to pyramidal OME-TIFF
 (for example with `bfconvert`, or `bioformats2raw` and `raw2ometiff`). The
 Image section's `Slide image` switches between the slide and its macro image
 (a photograph of the whole glass slide, opened on its own with its own
-scale); other focal planes are not shown. See
-[NDPI](./modalities/image.md#ndpi).
+scale). A slide scanned at several focal planes opens on the one at the
+slide's centre, and `Z plane` shows the others, each labelled with its Z
+offset. See [NDPI](./modalities/image.md#ndpi).
 
 ND2 files from NIS-Elements (format versions 2 and 3) open as they were
 saved, with their channel names, colours, and pixel size, and with

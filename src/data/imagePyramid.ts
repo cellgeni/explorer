@@ -20,9 +20,10 @@ export interface ImagePyramidChannelContrast {
   readonly max: number
 }
 
-// Where one plane of a z-stack is stored: in a TIFF image, or on an OME-Zarr
-// image's z axis.
-export type ImagePyramidPlaneRef = ImagePyramidTiffPlaneRef | ImagePyramidZarrPlaneRef
+// Where one plane of a z-stack is stored: in a TIFF image, on an OME-Zarr
+// image's z axis, or among an NDPI's focal planes.
+export type ImagePyramidPlaneRef =
+  ImagePyramidTiffPlaneRef | ImagePyramidZarrPlaneRef | ImagePyramidFocalPlaneRef
 
 // An IFD of the TIFF image file, or of `fileName` beside it.
 export interface ImagePyramidTiffPlaneRef {
@@ -34,6 +35,13 @@ export interface ImagePyramidTiffPlaneRef {
 // with a `z` hash parameter.
 export interface ImagePyramidZarrPlaneRef {
   readonly zIndex: number
+}
+
+// A focal plane of an NDPI slide, by its place among the planes (lowest Z
+// offset first), which the channel's URL selects with a `z` hash parameter.
+// Each plane has pyramid levels of its own, so it is not one IFD.
+export interface ImagePyramidFocalPlaneRef {
+  readonly focalPlane: number
 }
 
 export interface ImagePyramidChannelInfo {
@@ -65,6 +73,10 @@ export const DEFAULT_CHANNEL_COLORS: readonly (readonly [number, number, number]
 export interface ImagePyramidZStack {
   readonly sizeZ: number
   readonly micrometersPerPlane?: number
+  // Each plane's Z offset as the file records it, in µm, for planes that are
+  // not evenly spaced from the first (NDPI focal planes, from the slide's
+  // centre plane). Replaces `micrometersPerPlane` in the control's label.
+  readonly planeOffsetsMicrometers?: readonly number[]
   // The plane the loader itself reads, which the z-stack opens on unless
   // another is asked for. Unset, it opens on the middle plane.
   readonly defaultZPlane?: number
