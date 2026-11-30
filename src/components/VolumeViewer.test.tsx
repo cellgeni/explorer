@@ -92,6 +92,24 @@ describe('VolumeViewer', () => {
     expect(within(view).getByText('Level 2 of 3, 256 × 128 × 64 voxels')).toBeTruthy()
   })
 
+  it('says when the image gives no spacing between planes', () => {
+    const { view } = renderViewer()
+
+    expect(
+      within(view).getByText(
+        'The image gives no spacing between planes, so each plane is drawn as thick as a pixel is wide.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('does not, when it does', () => {
+    const { view } = renderViewer({
+      level: { ...LEVEL, voxelSize: { x: 2, y: 2, z: 5 } },
+    })
+
+    expect(within(view).queryByText(/gives no spacing between planes/)).toBeNull()
+  })
+
   it('switches to translucent rendering, with an opacity control', () => {
     const { view } = renderViewer()
 

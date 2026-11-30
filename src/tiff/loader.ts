@@ -108,6 +108,7 @@ import type {
   ImagePyramidAssociatedImage,
   ImagePyramidLoader,
   ImagePyramidTileFetchOptions,
+  ImagePyramidVolumeLevel,
   OpenImagePyramidOptions,
 } from '../data/imagePyramid'
 import type { QptiffIfdSummary } from './qptiff'
@@ -2360,6 +2361,42 @@ export class TiffPyramidLoader {
   levelSize(level: number): { readonly width: number; readonly height: number } {
     const meta = this.levelMetaFor(level)
     return { width: meta.width, height: meta.height }
+  }
+
+  // The levels of an OME-TIFF z-stack as a volume, finest first: each level's
+  // size at every plane. Empty for anything else, and for a stack of RGB
+  // samples, which the 3D view does not draw. The z spacing is PhysicalSizeZ;
+  // without it `voxelSize.z` is left out, not guessed. The planes are other
+  // loaders (one IFD each), which `MorphologyImage.volume` opens and reads.
+  volumeLevels(): readonly ImagePyramidVolumeLevel[] {
+    const sizeZ = this.zStack?.sizeZ ?? 0
+    const samplesPerPixel =
+      this.decodeMetadata.samplesPerPixel ??
+      this.decodeMetadata.bitsPerSample?.length ??
+      1
+
+    if (sizeZ < 2 || samplesPerPixel !== 1) {
+      return []
+    }
+
+    const micrometersPerPlane = this.zStack?.micrometersPerPlane
+
+    return Array.from({ length: this.numLevels }, (_unused, level) => {
+      const meta = this.levelMetaFor(level)
+      const scale = this.levelScaleFor(meta)
+
+      return {
+        level,
+        width: meta.width,
+        height: meta.height,
+        depth: sizeZ,
+        voxelSize: {
+          x: this.units.micrometersPerPixel * scale.x,
+          y: this.units.micrometersPerPixel * scale.y,
+          ...(micrometersPerPlane === undefined ? {} : { z: micrometersPerPlane }),
+        },
+      }
+    })
   }
 
   tilesForLevel(level: number): readonly TileIndex[] {

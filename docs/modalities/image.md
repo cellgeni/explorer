@@ -744,8 +744,9 @@ standalone read at the same offsets.
 
 ### 3D View
 
-An OME-Zarr z-stack opened as the dataset image can be shown in 3D: `View` ›
-`3D` in the Image section (2026-11-18).
+An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
+3D: `View` › `3D` in the Image section (OME-Zarr 2026-11-18, OME-TIFF
+2026-11-30).
 
 - **Level.** `volumeLevels()` lists each level's size and voxel size.
   `chooseVolumeLevel` (`src/data/imageVolume.ts`) takes the finest level
@@ -774,6 +775,27 @@ An OME-Zarr z-stack opened as the dataset image can be shown in 3D: `View` ›
   (3 channels, 256 × 256 × 31) takes about 3.6 s per time point (93 chunk
   reads) and idr0051 (333 × 333 × 201, sharded) about 2.6 s (one shard).
   `Play` is 2D only.
+- **OME-TIFF.** Each z plane of an OME-TIFF stack is an IFD with its own
+  `SubIFDs` pyramid, so the stack is read plane by plane
+  (`src/tiff/tiffVolume.ts`). `TiffPyramidLoader.volumeLevels()` lists each
+  pyramid level at every plane, and the level is chosen as for OME-Zarr:
+  the finest within the GPU's 3D texture size and 64 Mi voxels over the
+  enabled channels. A channel's plane at each z is the loader of its IFD:
+  the shown plane's or a recent plane's when the 2D view has it open, else
+  opened for the read, as the `Z plane` slider opens it (the IFD, its
+  pyramid's directories and their tile offsets). The tiles of the level
+  are fetched as the canvas fetches them, 12 at a time across planes, each
+  fetch naming the tiles after it so that tiles stored together share a
+  request, and decoded in the tile decode workers (on the main thread where
+  there are none). Progress counts the planes whose tiles are all read.
+  Turning the channel off or leaving 3D stops the reads. A tile the file
+  leaves out is zeros. A stack of RGB samples (`SamplesPerPixel` 3) has no
+  3D view. A file without `SubIFDs` has one level, which must itself fit,
+  or the status says the image is too large.
+- **Plane spacing.** An OME-TIFF stack's is `PhysicalSizeZ` with its unit.
+  Without it the spacing is unknown, as for an OME-Zarr `z` axis without a
+  length unit: planes are drawn as thick as a pixel is wide, and the status
+  says so rather than showing a spacing the file does not give.
 - **Textures.** An 8-bit volume is uploaded as it is (`r8unorm`). Other dtypes
   are divided by their largest magnitude and uploaded as half floats
   (`r16float`), so the contrast window still applies to raw values.
@@ -929,11 +951,15 @@ fails, tiles are decoded and sampled on the main thread.
   segmentations are the same at every plane.
 - Custom image layers open a z-stack at its middle plane but have no `Z plane`
   control.
-- The 3D view shows OME-Zarr dataset images only, not OME-TIFF z-stacks or
-  custom layers, and only the image: cells, outlines, transcripts, ROI and
-  measurement are 2D. It assumes the GPU takes 3D textures of 2,048 voxels a
-  side; WebGL2 only promises 256. The link keeps only whether the 3D view is
-  open, not its camera, rendering, depth or opacity.
+- The 3D view shows OME-Zarr and OME-TIFF dataset images only, not custom
+  layers, and only the image: cells, outlines, transcripts, ROI and
+  measurement are 2D. It keeps to the 3D texture size the GPU reports
+  (2,048 voxels a side until it does; WebGL2 only promises 256). The link
+  keeps only whether the 3D view is open, not its camera, rendering, depth
+  or opacity. Opening each plane of an OME-TIFF stack reads all of its
+  pyramid's tile offsets, level 0's too (12 to 16 bytes a tile), though
+  only one level is drawn, so a stack of many planes takes a few requests
+  and some of that per plane to start.
 - Switching to a plane not opened recently reads its IFD, `SubIFDs`, and tile
   offset arrays (a few sequential range requests) before its tiles load.
 - QPTIFF: the stripped smallest pyramid level is not shown. A QPTIFF whose

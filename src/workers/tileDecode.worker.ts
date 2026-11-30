@@ -9,6 +9,7 @@ import type {
   TileDecodeResponse,
   TileDecodeWorkerRequest,
   TileLabelTraceRequest,
+  TilePixelsRequest,
   TileStripBandRequest,
   WorkerDecodedTile,
 } from './tileDecodeMessages'
@@ -45,6 +46,11 @@ workerScope.onmessage = (event: MessageEvent<TileDecodeWorkerRequest>) => {
     return
   }
 
+  if ('pixels' in request) {
+    void decodePixels(request)
+    return
+  }
+
   void decodeTile(request)
 }
 
@@ -54,6 +60,30 @@ async function decodeStripBand(request: TileStripBandRequest): Promise<void> {
     const response: TileDecodeResponse = { id: request.id, ok: true, band: band.buffer }
 
     workerScope.postMessage(response, [band.buffer])
+  } catch (cause) {
+    const response: TileDecodeResponse = {
+      id: request.id,
+      ok: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+    }
+
+    workerScope.postMessage(response)
+  }
+}
+
+async function decodePixels(request: TilePixelsRequest): Promise<void> {
+  try {
+    const decoded = await decodeTiffTilePixels(new Uint8Array(request.bytes), request)
+    const response: TileDecodeResponse = {
+      id: request.id,
+      ok: true,
+      pixels: decoded.pixels,
+      width: decoded.width,
+      height: decoded.height,
+      samplesPerPixel: decoded.samplesPerPixel ?? 1,
+    }
+
+    workerScope.postMessage(response, [decoded.pixels.buffer])
   } catch (cause) {
     const response: TileDecodeResponse = {
       id: request.id,

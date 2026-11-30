@@ -23,7 +23,11 @@ import { handleOrbitKey, orbitCanvasProps } from './orbitKeyboard'
 import { ReleasingDeck } from './releasingDeck'
 import { noWebgl2Notice, useDeckWebgl2 } from './useDeckDeviceLoss'
 import { Button, FitIcon, IconButton, Segmented, Slider } from './ui'
-import { fittedVolumeViewState, volumeStatus } from './volumeViewerModel'
+import {
+  fittedVolumeViewState,
+  volumeSpacingNote,
+  volumeStatus,
+} from './volumeViewerModel'
 import { VolumeViewerHint } from './VolumeViewerHint'
 import type {
   ScreenshotCoverSource,
@@ -151,6 +155,7 @@ export function VolumeViewer({
     enabledChannelCount,
     progress,
   })
+  const spacingNote = volumeSpacingNote(level)
   // Screenshots draw the volume as it is when one is taken. The runner never
   // changes, so connecting it redraws nothing.
   const viewChangedAtRef = useRef(0)
@@ -279,6 +284,7 @@ export function VolumeViewer({
             {status}
           </p>
         )}
+        {spacingNote === null ? null : <p className="viewport-message">{spacingNote}</p>}
         {error === null ? null : (
           <p className="viewport-message viewport-message-error" aria-live="assertive">
             {error}

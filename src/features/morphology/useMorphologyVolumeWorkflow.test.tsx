@@ -425,6 +425,85 @@ describe('useMorphologyVolumeWorkflow', () => {
   })
 })
 
+describe('a TIFF z-stack, whose planes are read one IFD at a time', () => {
+  // Channels whose loaders cannot read a volume themselves; the image's
+  // `volume` reads each channel by its index.
+  function tiffStackImage(reads: Read[]): MorphologyImage {
+    const channels = ['A', 'B'].map((id, index) => ({
+      info: {
+        id,
+        index,
+        name: `Channel ${id}`,
+        color: [255, 255, 255] as const,
+        contrast: { min: 0, max: 65_535 },
+      },
+      loader: {
+        url: `https://example.test/stack.ome.tif#ifd=${index.toString()}`,
+      } as unknown as ImagePyramidLoader,
+    }))
+
+    return {
+      url: 'https://example.test/stack.ome.tif#ifd=1',
+      loader: channels[0]?.loader as ImagePyramidLoader,
+      channels: channels.map((channel) => channel.info),
+      channelLoaders: channels,
+      volume: {
+        levels: LEVELS,
+        loadChannel: (index, level, signal, onProgress) =>
+          new Promise<ImagePyramidVolume>((resolve, reject) => {
+            reads.push({
+              channelId: channels[index]?.info.id ?? '?',
+              level,
+              signal,
+              onProgress,
+              resolve,
+              reject,
+            })
+          }),
+      },
+    }
+  }
+
+  it('lists its levels and reads each enabled channel through the image', async () => {
+    const reads: Read[] = []
+    const image = tiffStackImage(reads)
+    const { result } = renderWorkflow({ image, settings: settings(['B']) })
+
+    expect(morphologyVolumeLevels(image)).toBe(LEVELS)
+    expect(reads.map((read) => [read.channelId, read.level])).toEqual([['B', 0]])
+    expect(result.current.progress).toEqual({ planesRead: 0, planesTotal: 3 })
+
+    act(() => {
+      reads[0]?.onProgress?.(1)
+    })
+    expect(result.current.progress).toEqual({ planesRead: 1, planesTotal: 3 })
+
+    await act(async () => {
+      reads[0]?.resolve(volume(5))
+      await Promise.resolve()
+    })
+    expect(drawnValues(result.current)).toEqual([['B', 5]])
+    expect(result.current.progress).toBeNull()
+  })
+
+  it('reports a plane that cannot be read as the channel’s error', async () => {
+    const reads: Read[] = []
+    const { result } = renderWorkflow({
+      image: tiffStackImage(reads),
+      settings: settings(['A']),
+    })
+
+    await act(async () => {
+      reads[0]?.reject(new Error('Could not open z plane 3: HTTP 404'))
+      await Promise.resolve()
+    })
+
+    expect(result.current.error).toBe(
+      'Could not read Channel A in 3D: Could not open z plane 3: HTTP 404',
+    )
+  })
+})
+
 describe('morphologyVolumeLevels', () => {
   it('lists levels only for loaders that read volumes', () => {
     const image = volumeImage('https://example.test/stack.ome.zarr', [])

@@ -1,5 +1,6 @@
 import { workerFailureError } from './workerStartError'
 import { registerMemoryReporter } from '../data/memoryTelemetry'
+import type { DecodedJpeg2000 } from '../codecs/jpeg2000'
 import type { TiffStripBandDecodeOptions } from '../codecs/tiffStrips'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import type { TileCellSums } from '../data/tileCellMeasure'
@@ -14,6 +15,7 @@ import type {
   TileLabelTraceSuccess,
   TileMeasure,
   TileMeasureSuccess,
+  TilePixelsSuccess,
   TileSamplesSuccess,
   TileStripBandSuccess,
   WorkerDecodedTile,
@@ -44,6 +46,7 @@ type TileDecodeWorkerSuccess =
   | TileMeasureSuccess
   | TileStripBandSuccess
   | TileLabelTraceSuccess
+  | TilePixelsSuccess
 
 interface PendingDecode {
   readonly resolve: (response: TileDecodeWorkerSuccess) => void
@@ -163,6 +166,31 @@ export class TileDecodeWorkerPool {
     }
 
     return response.trace
+  }
+
+  // Decodes a tile and returns its pixels as stored (see decodeTiffTilePixels),
+  // for a volume.
+  async decodePixels(
+    bytes: Uint8Array,
+    options: TiffTileDecodeMetadata,
+  ): Promise<DecodedJpeg2000> {
+    const response = await this.post(bytes, (id, payload) => ({
+      id,
+      bytes: payload,
+      ...options,
+      pixels: true,
+    }))
+
+    if (!('pixels' in response)) {
+      throw new Error('Tile decode worker did not return pixels.')
+    }
+
+    return {
+      pixels: response.pixels,
+      width: response.width,
+      height: response.height,
+      samplesPerPixel: response.samplesPerPixel,
+    }
   }
 
   // Workers started and not ended.

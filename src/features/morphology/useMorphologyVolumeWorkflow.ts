@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ImagePyramidVolumeLevel } from '../../data/imagePyramid'
+import type { ImagePyramidVolume, ImagePyramidVolumeLevel } from '../../data/imagePyramid'
 import {
   chooseVolumeLevel,
   MAX_VOLUME_CHANNELS,
@@ -32,13 +32,57 @@ export interface MorphologyVolumeState {
   readonly frameShown: boolean
 }
 
-// The dataset image's levels the 3D view can read: an OME-Zarr z-stack's.
+// How the 3D view reads an image's channels as volumes.
+export interface MorphologyVolumeSource {
+  // The levels it reads, finest first.
+  readonly levels: readonly ImagePyramidVolumeLevel[]
+  // The channel at every plane of a level.
+  readonly load: (
+    channel: MorphologyImageChannel,
+    level: number,
+    signal?: AbortSignal,
+    onProgress?: (planesRead: number) => void,
+  ) => Promise<ImagePyramidVolume>
+}
+
+// An OME-Zarr z-stack's channel loaders read the stack themselves; a TIFF
+// z-stack's planes are read one IFD at a time (`MorphologyImage.volume`).
+// Null for an image that is not a z-stack the 3D view can read.
+export function morphologyVolumeSource(
+  image: MorphologyImage | null,
+): MorphologyVolumeSource | null {
+  if (image === null) {
+    return null
+  }
+
+  const { volume } = image
+
+  if (volume !== undefined) {
+    return {
+      levels: volume.levels,
+      load: (channel, level, signal, onProgress) =>
+        volume.loadChannel(channel.info.index, level, signal, onProgress),
+    }
+  }
+
+  const levels =
+    image.loader.loadVolume === undefined ? [] : (image.loader.volumeLevels?.() ?? [])
+
+  return levels.length === 0
+    ? null
+    : {
+        levels,
+        load: (channel, level, signal, onProgress) =>
+          channel.loader.loadVolume?.(level, signal, onProgress) ??
+          Promise.reject(new Error(`${channel.info.name} cannot be read in 3D.`)),
+      }
+}
+
+// The dataset image's levels the 3D view can read: a z-stack's.
 export function morphologyVolumeLevels(
   image: MorphologyImage | null,
 ): readonly ImagePyramidVolumeLevel[] {
-  return image === null || image.loader.loadVolume === undefined
-    ? []
-    : (image.loader.volumeLevels?.() ?? [])
+  return morphologyVolumeSource(image)?.levels ?? []
 }
 
 // The enabled channels of the dataset image, in channel order. The 3D view
@@ -88,7 +132,8 @@ export function useMorphologyVolumeWorkflow({
   readonly image: MorphologyImage | null
   readonly settings: readonly MorphologyChannelSetting[]
 }): MorphologyVolumeState {
-  const levels = useMemo(() => morphologyVolumeLevels(image), [image])
+  const source = useMemo(() => morphologyVolumeSource(image), [image])
+  const levels = useMemo(() => source?.levels ?? [], [source])
   const enabledChannels = useMemo(
     () => enabledMorphologyChannels(image, settings),
     [image, settings],
@@ -158,9 +203,8 @@ export function useMorphologyVolumeWorkflow({
 
     for (const channel of channels) {
       const id = channel.info.id
-      const loadVolume = channel.loader.loadVolume?.bind(channel.loader)
 
-      if (!missing.has(id) || reads.controllers.has(id) || loadVolume === undefined) {
+      if (!missing.has(id) || reads.controllers.has(id) || source === null) {
         continue
       }
 
@@ -188,45 +232,47 @@ export function useMorphologyVolumeWorkflow({
       }
 
       reads.controllers.set(id, controller)
-      loadVolume(level.level, controller.signal, (planesRead) => {
-        update((state) => ({
-          ...state,
-          progress: withEntry(state.progress, id, planesRead),
-        }))
-      }).then(
-        (volume) => {
-          if (!inFlight()) {
-            return
-          }
-
-          const texture = volumeTextureData(volume)
-
+      source
+        .load(channel, level.level, controller.signal, (planesRead) => {
           update((state) => ({
             ...state,
-            volumes: withEntry(state.volumes, id, texture),
-            progress: withoutEntry(state.progress, id),
+            progress: withEntry(state.progress, id, planesRead),
           }))
-          forgetRead()
-        },
-        (error: unknown) => {
-          if (!inFlight()) {
-            return
-          }
+        })
+        .then(
+          (volume) => {
+            if (!inFlight()) {
+              return
+            }
 
-          update((state) => ({
-            ...state,
-            progress: withoutEntry(state.progress, id),
-            errors: withEntry(
-              state.errors,
-              id,
-              `Could not read ${channel.info.name} in 3D: ${errorMessage(error)}`,
-            ),
-          }))
-          forgetRead()
-        },
-      )
+            const texture = volumeTextureData(volume)
+
+            update((state) => ({
+              ...state,
+              volumes: withEntry(state.volumes, id, texture),
+              progress: withoutEntry(state.progress, id),
+            }))
+            forgetRead()
+          },
+          (error: unknown) => {
+            if (!inFlight()) {
+              return
+            }
+
+            update((state) => ({
+              ...state,
+              progress: withoutEntry(state.progress, id),
+              errors: withEntry(
+                state.errors,
+                id,
+                `Could not read ${channel.info.name} in 3D: ${errorMessage(error)}`,
+              ),
+            }))
+            forgetRead()
+          },
+        )
     }
-  }, [channels, level, missingKey, sourceKey])
+  }, [channels, level, missingKey, source, sourceKey])
 
   useEffect(() => {
     const reads = readsRef.current

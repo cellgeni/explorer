@@ -58,6 +58,16 @@ export function volumeStatus({
   return status === null ? shown : `${status}. ${shown}`
 }
 
+// Said under the status when the image gives no spacing between its planes,
+// so the depth the volume is drawn at is not taken for a measurement.
+export function volumeSpacingNote(
+  level: Pick<ImagePyramidVolumeLevel, 'voxelSize'> | null,
+): string | null {
+  return level === null || level.voxelSize.z !== undefined
+    ? null
+    : 'The image gives no spacing between planes, so each plane is drawn as thick as a pixel is wide.'
+}
+
 function volumeReadStatus(
   level: ImagePyramidVolumeLevel,
   levelCount: number,
