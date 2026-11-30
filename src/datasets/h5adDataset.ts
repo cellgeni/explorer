@@ -9,6 +9,7 @@ import {
 import { icechunkCompanionFileUrl } from '../zarr/icechunkUrl'
 import { storeWithSignal, ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import { getWholeArray } from '../zarr/zarrWholeArray'
+import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import {
   micrometers,
   micrometersPerPixelY,
@@ -3057,9 +3058,20 @@ async function readAnnDataZarrStore(
   reportH5adProgress(onProgress, `Opening AnnData Zarr store ${url}`)
   const { openAnnDataZarrStore } = await import('./annDataZarrStore')
   // The store is this read's, and is kept for later reads, which the signal
-  // no longer stops once the read has finished.
+  // no longer stops once the read has finished. A zipped store is shared with
+  // detection, which opened it with the same fetcher, and its reads take no
+  // signal.
   const opened = await openAnnDataZarrStore(url, {
-    fetcher: fetcherWithSignal(fetcher ?? globalThis.fetch.bind(globalThis), signal),
+    ...(isZarrZipUrl(url)
+      ? fetcher === undefined
+        ? {}
+        : { fetcher }
+      : {
+          fetcher: fetcherWithSignal(
+            fetcher ?? globalThis.fetch.bind(globalThis),
+            signal,
+          ),
+        }),
     obsmKeys: Array.from(
       new Set([
         ...(coordinateKeys.has(url) ? [coordinateKeys.get(url) ?? ''] : []),
@@ -3068,6 +3080,7 @@ async function readAnnDataZarrStore(
       ]),
     ),
   })
+  throwIfAborted(signal)
   const nodes = opened.store.contents()
   reportH5adProgress(
     onProgress,
