@@ -376,6 +376,14 @@ export function useShareableUrlHash({
 
     const url = `${window.location.pathname}${searchWithoutLinkState(window.location.search)}${formatShareableState({ collectionUrl: collectionOpened.url })}`
 
+    // Opened again before anything else was written, as by a double click.
+    if (
+      url ===
+      `${window.location.pathname}${window.location.search}${window.location.hash}`
+    ) {
+      return
+    }
+
     // The link that named the collection as a dataset is replaced, so Back
     // does not return to an address that only leads here again; the entry of
     // a dataset open before stays for Back.

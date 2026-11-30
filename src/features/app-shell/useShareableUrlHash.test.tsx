@@ -742,23 +742,48 @@ describe('useShareableUrlHash', () => {
       expect(window.history.length).toBe(entries)
     })
 
-    it('opens the same collection again with another entry, and reads it back from its link', () => {
+    it('opens the collection that is open again, with another entry', () => {
       const { rerender } = render(
-        <ShareableUrlHashProbe
-          datasetUrl={FIRST}
-          collectionUrl={COLLECTION_JSON}
-          collectionOpened={{ url: COLLECTION_JSON, replacesDatasetUrl: null }}
-        />,
+        <ShareableUrlHashProbe datasetUrl={FIRST} collectionUrl={COLLECTION_JSON} />,
       )
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
       const entries = window.history.length
+      expect(collectionHash().datasetUrl).toBe(FIRST)
 
       rerender(
         <ShareableUrlHashProbe
           datasetUrl={FIRST}
           collectionUrl={COLLECTION_JSON}
           collectionOpened={{ url: COLLECTION_JSON, replacesDatasetUrl: null }}
+          linkOpening
         />,
       )
+
+      expect(window.history.length).toBe(entries + 1)
+      expect(collectionHash().datasetUrl).toBeUndefined()
+    })
+
+    it('adds one entry when it is opened twice before anything else is written', () => {
+      const { rerender } = render(
+        <ShareableUrlHashProbe datasetUrl="https://example.test/a" />,
+      )
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
+      const entries = window.history.length
+
+      for (let click = 0; click < 2; click += 1) {
+        rerender(
+          <ShareableUrlHashProbe
+            datasetUrl="https://example.test/a"
+            collectionOpened={{ url: COLLECTION_JSON, replacesDatasetUrl: null }}
+            collectionUrl={COLLECTION_JSON}
+            linkOpening
+          />,
+        )
+      }
 
       expect(window.history.length).toBe(entries + 1)
     })
