@@ -6,11 +6,18 @@ import { TOOL_ORDER } from './shortcuts'
 
 // The shell's part of a share link (plan 15.2-H, D7):
 // `panel=` lists the open layer sections, `info` (the info drawer),
-// `embedding`, `plots` (plan 22-D8), `query` (23-D9) and `python` (29-D11); `tool=` the active tool; `card=` a card to restore; `hidden=`
+// `embedding` (and `embedding-docked` when it is docked beside the view),
+// `plots` (plan 22-D8), `query` (23-D9) and `python` (29-D11); `tool=` the active tool; `card=` a card to restore; `hidden=`
 // the hidden layers. Each is left out at its default.
 
 export type ShellPanelId =
-  LayerSectionId | 'info' | 'embedding' | 'plots' | 'query' | 'python'
+  | LayerSectionId
+  | 'info'
+  | 'embedding'
+  | 'embedding-docked'
+  | 'plots'
+  | 'query'
+  | 'python'
 
 const LAYER_SECTION_IDS: readonly LayerSectionId[] = [
   'image',
@@ -30,6 +37,9 @@ export interface ShellPanelState {
   readonly expanded: readonly LayerSectionId[] | null
   readonly infoOpen: boolean
   readonly embeddingOpen: boolean
+  // The embedding docked beside the view, which narrows to make room, rather
+  // than floating over it.
+  readonly embeddingDocked?: boolean
   readonly plotsOpen: boolean
   readonly queryOpen: boolean
   readonly pythonOpen: boolean
@@ -121,6 +131,7 @@ export function panelsFromLink(state: ShareableState): ShellPanelState {
     expanded: LAYER_SECTION_IDS.filter((id) => state.panels?.includes(id)),
     infoOpen: state.panels.includes('info'),
     embeddingOpen: state.panels.includes('embedding'),
+    ...(state.panels.includes('embedding-docked') ? { embeddingDocked: true } : {}),
     plotsOpen: state.panels.includes('plots'),
     queryOpen: state.panels.includes('query'),
     pythonOpen: state.panels.includes('python'),
@@ -206,6 +217,9 @@ export function panelsForLink(
     ...expanded,
     ...(panels.infoOpen ? (['info'] as const) : []),
     ...(embeddingOpen ? (['embedding'] as const) : []),
+    ...(embeddingOpen && panels.embeddingDocked === true
+      ? (['embedding-docked'] as const)
+      : []),
     ...(plotsOpen ? (['plots'] as const) : []),
     ...(queryOpen ? (['query'] as const) : []),
     ...(pythonOpen ? (['python'] as const) : []),

@@ -777,19 +777,42 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   cells (`Cells` in its channels popover) hides its outlines too. Outlines
   are read at the plane the panel's image shows, as the main view reads
   its own (without the image, or for an image without planes, a label
-  image's first); a panel has no `Z plane` or `Time point` control of its
-  own.
+  image's first).
+- **Nucleus boundaries and transcripts.** The layers button (a cell and
+  its nucleus) in a panel's header opens `Layers of {label}`:
+  `Nucleus boundaries` draws the section's nucleus outlines, read for the
+  panel's view by the same rules and limit as its cell boundaries and drawn
+  as the main view draws them; `Transcripts` draws the selected genes'
+  transcripts in the panel's view, as exact points in each gene's colour,
+  for Xenium and Atera sections (others say they have none). Transcripts are
+  read as the [3D stack](#3d-stack) reads a section's: once the view rests,
+  where the tiles in view hold fewer transcripts than the panel's share of
+  the exact point limit (Settings › Transcripts), which the panels drawing
+  them share; past it, a note at the panel's foot says to zoom in. On the
+  Xenium demo beside itself, a 440 × 850 px panel at zoom 4.5 read its
+  nuclei and the transcripts of SNAP25 and AQP4 within 12 s of opening,
+  from Sanger's bucket; at zoom 2 the transcripts in view were over the
+  limit.
+- **Planes.** For an image with z planes, time points or stage positions,
+  the panel's channels popover has its own `Z plane`, `Time point` and
+  `Position` controls, as the main view's Image section has: the panel
+  opens that plane of its image alone, keeping its channel settings, and
+  its outlines follow it.
+- **Measure.** The ruler button in a panel's header measures a distance
+  there, as the main view's Measure tool does: drag in the panel, and the
+  line and its length stay while the button is on. A section a transform
+  moves is measured in the open dataset's coordinates, where it is drawn.
 - **The open dataset beside itself.** The Image section's `Show beside`
   opens the open dataset's own image in a panel, linked, with channels of
   its own, to compare channel sets of one image. It takes the image the
   main view has open rather than reading it again. It works with or without
   a collection, and closes when another dataset opens outside the
   collection.
-- **What a panel does not show.** Nucleus boundaries, transcripts and the
-  tools (selection, Magic Lens, measuring, cards) are the main view's only.
-  To use them on a section, choose `Open` in its panel: it swaps places
-  with the main view's dataset, which takes the panel's image and cell
-  boundaries if the panel showed them.
+- **What a panel does not show.** Selection, the Magic Lens and the cards
+  are the main view's only. To use them on a section, choose `Open` in its
+  panel: it swaps places with the main view's dataset, which takes the
+  panel's image, cell and nucleus boundaries and transcripts if the panel
+  showed them.
 - **Linked and unlinked.** A section registered to the open one (the same
   `coordinateSystem`) opens linked: it shows the same point at its centre at
   the same scale, and pan or zoom any linked viewer and the others follow.
@@ -1053,24 +1076,26 @@ names, groups and depths, or to list only some:
 ## The Address
 
 The address keeps `collection=` next to `dataset=`, so a copied link reopens
-the collection with the same dataset and view, a `compare=` for each
-section shown side by side, in order, with a `compareLink=` each when any
-panel is not linked or unlinked as it opens by default (`1` linked or `0`
-unlinked, then its offset or its own view as x, y and zoom), a
-`compareImage=` each when any panel shows its image (`1` under its cells,
-`only` alone) with its shown channels as `compareChannels=` (`-` for none),
-a `compareBoundaries=` each when any panel draws its cell boundaries (`1`
-for those that do), and `sectionView=3d` while the sections
-are stacked in 3D, with the stack's camera as `sectionCamera=` once it is
-moved, its `Depth` as `sectionDepth=` once it is changed, and the depths of
-the first and last section shown as `sectionRange=` while not all are. It
-keeps the bar's `Expand`
-grid as `collectionView=grid`, with its `Size` as `collectionPreviewSize=`,
-and `Previews` off as `collectionView=names`, so the bar opens the same way.
-`collectionOrder=expression` keeps the order by mean expression, and is left
-out for the collection's order. Opening a dataset that is not
-in the collection, from the dataset menu or `Load Dataset`, closes the
-collection; so does the bar's close button.
+the collection with the same dataset and view, a `compare=` for each section
+shown side by side, in order, with a `compareLink=` each when any panel is
+not linked or unlinked as it opens by default (`1` linked or `0` unlinked,
+then its offset or its own view as x, y and zoom), a `compareImage=` each
+when any panel shows its image (`1` under its cells, `only` alone) with its
+shown channels as `compareChannels=` (`-` for none), a `compareBoundaries=`
+each when any panel draws its cell boundaries (`1` for those that do), as
+`compareNuclei=` and `compareTranscripts=` are for nucleus boundaries and
+transcripts, a `comparePlane=` each when any panel's image shows a plane of
+its own (`z,t,p`, zero-based, a part left empty for the image's own: `3,,`
+is the fourth z plane), and `sectionView=3d` while the sections are stacked
+in 3D, with the stack's camera as `sectionCamera=` once it is moved, its
+`Depth` as `sectionDepth=` once it is changed, and the depths of the first
+and last section shown as `sectionRange=` while not all are. It keeps the
+bar's `Expand` grid as `collectionView=grid`, with its `Size` as
+`collectionPreviewSize=`, and `Previews` off as `collectionView=names`, so
+the bar opens the same way. `collectionOrder=expression` keeps the order by
+mean expression, and is left out for the collection's order. Opening a
+dataset that is not in the collection, from the dataset menu or `Load
+Dataset`, closes the collection; so does the bar's close button.
 
 A collection link without `dataset=` opens the first dataset. A collection
 that cannot be read shows its error in the bar; without a `dataset=` to
@@ -1117,12 +1142,13 @@ the entry.
 
 ## Known Limitations
 
-- Panels beside the open dataset show their cells, image and cell
-  boundaries only: no nucleus boundaries or transcripts, and no
-  side-by-side embedding views. A panel's image is at the plane its file
-  opens at (the one its metadata names, else the middle one), with no
-  control for another and nothing about it in the link. Sections
+- Panels beside the open dataset have no selection, Magic Lens or cards,
+  and no embedding of their own (the open dataset's can be docked beside
+  the view). A section a transform moves draws only its cells. Sections
   that are not registered are lined up by hand, by moving and zooming only.
+- A panel's transcripts are Xenium's and Atera's only, read where the
+  panels' share of the exact point limit allows, and its Measure line is
+  not kept in the link or drawn in screenshots.
 - Panels colour cells by genes, annotation classes or metadata tracks, not
   by transcript count, cell area or Python layers, and the genes' scores
   come from `X`: a panel cannot read an H5AD layer.

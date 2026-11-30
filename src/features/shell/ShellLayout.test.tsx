@@ -844,6 +844,103 @@ describe('ShellLayout', () => {
     })
   })
 
+  describe('the embedding docked beside the view', () => {
+    it('narrows the view by its width, and floats again from its title bar', () => {
+      stubScreenWidth(false)
+      const onPanelsChange = vi.fn()
+      const props = {
+        topBar: testTopBarModel(),
+        info: testDatasetInfoModel(),
+        library: testDatasetLibraryModel(),
+        settings: testViewSettingsModel(),
+        layerPanel: { sections: [] },
+        image: testImageSectionModel(),
+        cells: testCellsSectionModel(),
+        transcripts: testTranscriptsSectionModel(),
+        annotations: testAnnotationsSectionModel(),
+        cards: NO_CARDS,
+        embedding: testEmbeddingModel(),
+        onPanelsChange,
+      }
+      const { rerender } = render(
+        <ShellLayout {...props} panels={{ ...DEFAULT_SHELL_PANELS, embeddingOpen: true }}>
+          <section className="viewer-region">view</section>
+        </ShellLayout>,
+      )
+      const embeddingWindow = screen.getByRole('region', { name: 'Embedding' })
+      const canvas = document.querySelector('.shell-canvas') as HTMLElement
+      const dock = screen.getByRole('button', {
+        name: 'Dock the embedding beside the view',
+      })
+
+      expect(dock).toHaveAttribute('aria-pressed', 'false')
+      expect(canvas).not.toHaveClass('has-docked-embedding')
+      fireEvent.click(dock)
+      expect(onPanelsChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ embeddingOpen: true, embeddingDocked: true }),
+      )
+
+      rerender(
+        <ShellLayout
+          {...props}
+          panels={{ ...DEFAULT_SHELL_PANELS, embeddingOpen: true, embeddingDocked: true }}
+        >
+          <section className="viewer-region">view</section>
+        </ShellLayout>,
+      )
+      expect(embeddingWindow).toHaveClass('is-docked')
+      expect(canvas).toHaveClass('has-docked-embedding')
+      expect(canvas.style.getPropertyValue('--docked-embedding-width')).toBe('360px')
+      // It does not move, and its grip sets only its width.
+      expect(
+        screen.queryByRole('button', { name: 'Move the embedding panel' }),
+      ).not.toBeInTheDocument()
+      const grip = screen.getByRole('button', { name: 'Resize the embedding panel' })
+      fireEvent.keyDown(grip, { key: 'ArrowDown' })
+      fireEvent.keyDown(grip, { key: 'ArrowLeft' })
+      expect(embeddingWindow.style.width).toBe('380px')
+      expect(embeddingWindow.style.height).toBe('')
+      expect(canvas.style.getPropertyValue('--docked-embedding-width')).toBe('380px')
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Dock the embedding beside the view' }),
+      )
+      expect(onPanelsChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ embeddingDocked: false }),
+      )
+    })
+
+    it('spans the canvas under 860 px, docked or not', () => {
+      stubScreenWidth(true)
+      render(
+        <ShellLayout
+          topBar={testTopBarModel()}
+          info={testDatasetInfoModel()}
+          library={testDatasetLibraryModel()}
+          settings={testViewSettingsModel()}
+          layerPanel={{ sections: [] }}
+          image={testImageSectionModel()}
+          cells={testCellsSectionModel()}
+          transcripts={testTranscriptsSectionModel()}
+          annotations={testAnnotationsSectionModel()}
+          cards={NO_CARDS}
+          embedding={testEmbeddingModel()}
+          panels={{ ...DEFAULT_SHELL_PANELS, embeddingOpen: true, embeddingDocked: true }}
+          onPanelsChange={vi.fn()}
+        >
+          <div>canvas</div>
+        </ShellLayout>,
+      )
+
+      expect(document.querySelector('.shell-canvas')).not.toHaveClass(
+        'has-docked-embedding',
+      )
+      expect(
+        screen.queryByRole('button', { name: 'Dock the embedding beside the view' }),
+      ).not.toBeInTheDocument()
+    })
+  })
+
   describe('the Cell Query window (plan 23-D9)', () => {
     function QueryHarness({
       initial,

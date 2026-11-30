@@ -660,6 +660,48 @@ test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cros
   ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
 })
 
+test('docks the embedding beside the view, which narrows to make room @smoke', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 860 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  const embedding = await openControls(page, 'embedding')
+  await embedding.getByRole('button', { name: 'Load Embeddings' }).click()
+  const plot = embedding.getByRole('img', { name: 'UMAP embedding, 4 cells' })
+  await expect(plot).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const viewer = page.locator('.viewer-region')
+  const floatingWidth = (await viewer.boundingBox())?.width ?? 0
+
+  const dock = page.getByRole('button', { name: 'Dock the embedding beside the view' })
+  await dock.click()
+  await expect(dock).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL(/panel=[^&]*embedding-docked/)
+  await expect(plot).toBeVisible()
+  // Beside the view, not over it: the view ends where the embedding starts,
+  // narrower by the embedding's width.
+  await expect
+    .poll(async () => {
+      const [view, docked] = await Promise.all([
+        viewer.boundingBox(),
+        page.locator('.shell-embedding').boundingBox(),
+      ])
+      return view === null || docked === null
+        ? null
+        : {
+            touching: Math.round(view.x + view.width) <= Math.round(docked.x),
+            narrower: Math.round(floatingWidth - view.width - docked.width),
+          }
+    })
+    .toEqual({ touching: true, narrower: 0 })
+
+  await dock.click()
+  await expect(dock).toHaveAttribute('aria-pressed', 'false')
+  await expect
+    .poll(async () => Math.round((await viewer.boundingBox())?.width ?? 0))
+    .toBe(Math.round(floatingWidth))
+})
+
 test('has no accessibility violations beyond the axe baseline @smoke', async ({
   page,
 }) => {

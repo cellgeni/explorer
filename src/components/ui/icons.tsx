@@ -286,6 +286,18 @@ export function BoundariesIcon() {
   )
 }
 
+// More of a panel's layers: a cell with its nucleus, and transcripts.
+export function NucleiIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M2.5 7l2-3.5h5l2 3.5-1.5 4.5h-6z" />
+      <circle cx="6.5" cy="7.5" r="1.75" />
+      <circle cx="13" cy="11.5" r="0.75" />
+      <circle cx="12.5" cy="3.5" r="0.75" />
+    </svg>
+  )
+}
+
 // A panel beside the main view with a view of its own: the link icon broken.
 export function UnlinkIcon() {
   return (

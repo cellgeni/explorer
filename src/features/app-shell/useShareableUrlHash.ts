@@ -4,6 +4,7 @@ import {
   formatShareableState,
   parseShareableState,
   type ShareablePanelImage,
+  type ShareablePanelPlane,
   type ShareablePanelLink,
   type ShareableState,
   type ShareableViewState,
@@ -55,8 +56,13 @@ interface ShareableDatasetHashOptions {
   // compareChannels=).
   readonly compareImages?: readonly ShareablePanelImage[] | undefined
   readonly compareChannels?: readonly (readonly string[] | null)[] | undefined
-  // Whether each draws its cell boundaries (compareBoundaries=).
+  // Whether each draws its cell boundaries (compareBoundaries=), nucleus
+  // boundaries (compareNuclei=) and transcripts (compareTranscripts=), and
+  // the plane its image shows (comparePlane=).
   readonly compareBoundaries?: readonly boolean[] | undefined
+  readonly compareNuclei?: readonly boolean[] | undefined
+  readonly compareTranscripts?: readonly boolean[] | undefined
+  readonly comparePlanes?: readonly (ShareablePanelPlane | null)[] | undefined
   // `3d` while its serial sections are stacked in 3D (sectionView=), and
   // the stack's camera, Depth and sections shown (sectionCamera=,
   // sectionDepth=, sectionRange=).
@@ -295,6 +301,11 @@ export function useShareableUrlHash({
     dataset.compareBoundaries === undefined
       ? ''
       : JSON.stringify(dataset.compareBoundaries)
+  const comparePanelExtrasKey = JSON.stringify({
+    nuclei: dataset.compareNuclei,
+    transcripts: dataset.compareTranscripts,
+    planes: dataset.comparePlanes,
+  })
   const spatialDataTable = dataset.spatialDataSelection?.spatialDataTable
   const spatialDataCoordinateSystem =
     dataset.spatialDataSelection?.spatialDataCoordinateSystem
@@ -482,6 +493,7 @@ export function useShareableUrlHash({
             : {
                 compareBoundaries: JSON.parse(compareBoundariesKey) as readonly boolean[],
               }),
+          ...comparePanelExtras(comparePanelExtrasKey),
           ...(sectionView === undefined ? {} : { sectionView }),
           ...(sectionCamera === undefined ? {} : { sectionCamera }),
           ...(sectionDepth === undefined ? {} : { sectionDepth }),
@@ -623,6 +635,7 @@ export function useShareableUrlHash({
     compareImagesKey,
     compareChannelsKey,
     compareBoundariesKey,
+    comparePanelExtrasKey,
     sectionView,
     sectionCamera,
     sectionDepth,
@@ -703,4 +716,24 @@ export function useShareableUrlHash({
       ? `${origin}${pathname}${withShareableAddresses(search)}${withShareableAddresses(hash)}`
       : `${origin}${pathname}${searchWithoutLinkState(search)}${hashRef.current}`
   }, [])
+}
+
+// The panels' nucleus boundaries, transcripts and planes, from the key that
+// keeps them while they stay the same.
+function comparePanelExtras(
+  key: string,
+): Pick<ShareableState, 'compareNuclei' | 'compareTranscripts' | 'comparePlanes'> {
+  const extras = JSON.parse(key) as {
+    readonly nuclei?: readonly boolean[]
+    readonly transcripts?: readonly boolean[]
+    readonly planes?: readonly (ShareablePanelPlane | null)[]
+  }
+
+  return {
+    ...(extras.nuclei === undefined ? {} : { compareNuclei: extras.nuclei }),
+    ...(extras.transcripts === undefined
+      ? {}
+      : { compareTranscripts: extras.transcripts }),
+    ...(extras.planes === undefined ? {} : { comparePlanes: extras.planes }),
+  }
 }

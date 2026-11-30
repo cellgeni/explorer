@@ -1994,6 +1994,29 @@
   max-width: none;
 }
 
+/* The embedding docked beside the view: a column at the canvas's right
+   edge, its full height, and the view narrowed by its width (ShellLayout's
+   --docked-embedding-width), so it covers nothing. Its grip, at its bottom
+   left, sets the width. */
+.shell-floating.is-docked {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  height: auto;
+  max-height: none;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.shell-floating.is-docked .shell-floating-resize {
+  cursor: ew-resize;
+}
+
+.shell-canvas.has-docked-embedding > .viewer-region {
+  width: calc(100% - var(--docked-embedding-width, 0px));
+}
+
 .shell-tool-menu-trigger {
   gap: 2px;
 }

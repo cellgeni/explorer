@@ -1,4 +1,4 @@
-import type { Color, Layer } from '@deck.gl/core'
+import type { Color, Layer, LayerData } from '@deck.gl/core'
 import { OrthographicView } from '@deck.gl/core'
 import { DataFilterExtension } from '@deck.gl/extensions'
 import { ScatterplotLayer } from '@deck.gl/layers'
@@ -8,6 +8,7 @@ import {
   createCellBoundaryLayerGeometry,
   createCellBoundaryLayers,
   createCellBoundaryLayerStyle,
+  createNucleusBoundaryLayers,
   EMPTY_CELL_BOUNDARY_LAYER_STYLE,
 } from '../../rendering/cellBoundaryRenderer'
 import { metadataColor } from '../../rendering/cellStyling'
@@ -35,6 +36,7 @@ import {
 } from './collectionPreviewData'
 import { hexRgb, type PreviewOverlay } from './collectionPreviewRaster'
 import type { PreviewEntry } from './collectionPreviewStore'
+import type { StackTranscripts } from './stackTranscriptsModel'
 
 // The layers of a panel beside the main view: a registered section's cells
 // from its collection preview, coloured as the main view colours them. Each
@@ -55,6 +57,29 @@ const SCORED_CELL_RADIUS_MIN_PIXELS = 1
 
 export const LINKED_CELLS_LAYER_ID = 'linked-section-cells'
 export const LINKED_SCORES_LAYER_ID = 'linked-section-scores'
+export const LINKED_TRANSCRIPTS_LAYER_ID = 'linked-section-transcripts'
+// A transcript is a ball 3 µm across, at least a few pixels on screen, as in
+// the 3D stack.
+const TRANSCRIPT_RADIUS_MICROMETERS = 1.5
+const TRANSCRIPT_RADIUS_MIN_PIXELS = 1.5
+const TRANSCRIPT_RADIUS_MAX_PIXELS = 6
+// One data object per read, so a redraw at another zoom uploads nothing.
+const transcriptDataCache = new WeakMap<StackTranscripts, LayerData<unknown>>()
+
+function transcriptData(transcripts: StackTranscripts): LayerData<unknown> {
+  const cached = transcriptDataCache.get(transcripts)
+  if (cached !== undefined) return cached
+
+  const data: LayerData<unknown> = {
+    length: transcripts.count,
+    attributes: {
+      getPosition: { value: transcripts.positions, size: 2 },
+      getFillColor: { value: transcripts.colors, size: 4, type: 'unorm8' },
+    },
+  }
+  transcriptDataCache.set(transcripts, data)
+  return data
+}
 
 // Cells without a score or class, as the main view draws them.
 const CELL_RGBA = [...DEFAULT_OVERVIEW_CELL_FILL_RGB, 200] as const
@@ -161,11 +186,20 @@ export function sectionOverlay(
   return coloring.genes.length > 0 && scores !== null ? { kind: 'scores', scores } : null
 }
 
+// What a panel draws over its cells beside their outlines: its section's
+// nucleus outlines (as the main view draws them) and the selected genes'
+// transcripts in view.
+export interface LinkedSectionDetailLayers {
+  readonly nuclei: CellBoundaryLayerGeometry | null
+  readonly transcripts: StackTranscripts | null
+}
+
 export function linkedSectionLayers(
   cells: PreviewCells,
   overlay: PreviewOverlay | null,
   options: LinkedSectionLayerOptions,
   outlineLayers: LinkedSectionOutlineLayers | null = null,
+  details: LinkedSectionDetailLayers | null = null,
 ): Layer[] {
   const radius = {
     radiusUnits: 'common',
@@ -198,6 +232,16 @@ export function linkedSectionLayers(
           cellBoundaryOpacity: outlineLayers.lineOpacity,
           pickable: true,
         }) as Layer[])
+
+  // Nuclei as the main view draws them, not picked: a pointer over one
+  // names its cell, from the outline or point under it.
+  if (details?.nuclei != null) {
+    layers.push(
+      ...(createNucleusBoundaryLayers(details.nuclei, undefined) as Layer[]).map(
+        (layer) => layer.clone({ pickable: false }),
+      ),
+    )
+  }
 
   layers.push(
     new ScatterplotLayer({
@@ -265,6 +309,23 @@ export function linkedSectionLayers(
         }) as Layer,
       )
     }
+  }
+
+  if (details?.transcripts != null && details.transcripts.count > 0) {
+    layers.push(
+      new ScatterplotLayer({
+        id: LINKED_TRANSCRIPTS_LAYER_ID,
+        data: transcriptData(details.transcripts),
+        modelMatrix: options.modelMatrix ?? null,
+        pickable: false,
+        radiusUnits: 'common',
+        getRadius: TRANSCRIPT_RADIUS_MICROMETERS,
+        radiusMinPixels: TRANSCRIPT_RADIUS_MIN_PIXELS,
+        radiusMaxPixels: TRANSCRIPT_RADIUS_MAX_PIXELS,
+        stroked: false,
+        filled: true,
+      }) as Layer,
+    )
   }
 
   return layers

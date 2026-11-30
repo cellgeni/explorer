@@ -125,14 +125,16 @@ in a cache entry of its own that the main view does not share.
 
 ## Known Gaps
 
-- [ ] No embedding docked next to the spatial view.
-- [ ] Side-by-side panels show cells, their image and cell boundaries only
-      (Phase 30): no nucleus boundaries, transcripts or tools, and no
-      control for a z plane, time point or position. Visium HD and
-      image-only datasets have no preview, so a panel of one shows its image
-      alone. (Panels drew every cell 10 µm across until 2026-11-27; they
-      size each by its area, by its platform's full-view scale since
-      2026-11-28.)
+- [x] An embedding docked next to the spatial view (2026-11-30): the
+      Embedding window's Dock button makes it a column beside the view,
+      which narrows to make room
+      ([Phase 30](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)).
+- [ ] Side-by-side panels have no selection, Magic Lens or cards (Phase 30;
+      nucleus boundaries, transcripts, Measure and plane controls since
+      2026-11-30). Visium HD and image-only datasets have no preview, so a
+      panel of one shows its image alone. (Panels drew every cell 10 µm
+      across until 2026-11-27; they size each by its area, by its platform's
+      full-view scale since 2026-11-28.)
 - [ ] Side by side's E2E smoke tests check the drawn pixels of panel images
       only, on local two-channel OME-Zarr fixtures (Phase 30 B6, #490), not
       the cells or boundaries a panel draws, and side by side has been

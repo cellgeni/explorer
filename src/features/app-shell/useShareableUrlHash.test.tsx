@@ -19,6 +19,7 @@ function ShareableUrlHashProbe({
   linkOpening,
   selectedGenes = ['Actb', 'Gad1'],
   shapes,
+  comparePanelExtras,
   onHistoryDatasetChange,
   onShareUrl,
 }: {
@@ -37,6 +38,11 @@ function ShareableUrlHashProbe({
   readonly linkOpening?: boolean
   readonly selectedGenes?: readonly string[]
   readonly shapes?: string
+  readonly comparePanelExtras?: {
+    readonly compareNuclei?: readonly boolean[]
+    readonly compareTranscripts?: readonly boolean[]
+    readonly comparePlanes?: readonly ({ readonly z?: number } | null)[]
+  }
   readonly onHistoryDatasetChange?: () => void
   readonly onShareUrl?: (shareUrl: () => string) => void
 }) {
@@ -53,6 +59,7 @@ function ShareableUrlHashProbe({
       annotationColors,
       hiddenAnnotationIds,
       shapes,
+      ...comparePanelExtras,
     },
     genes: {
       geneExpressionColorScale: 'plasma',
@@ -290,6 +297,36 @@ describe('useShareableUrlHash', () => {
     })
 
     expect(window.location.hash).not.toContain('classColors=')
+  })
+
+  it("writes the panels' nuclei, transcripts and planes while any is set", () => {
+    const { rerender } = render(
+      <ShareableUrlHashProbe
+        comparePanelExtras={{
+          compareNuclei: [true],
+          compareTranscripts: [true],
+          comparePlanes: [{ z: 2 }],
+        }}
+      />,
+    )
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(readShareableStateFromLocation()).toMatchObject({
+      compareNuclei: [true],
+      compareTranscripts: [true],
+      comparePlanes: [{ z: 2 }],
+    })
+
+    rerender(<ShareableUrlHashProbe />)
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+
+    expect(window.location.hash).not.toMatch(
+      /compareNuclei|compareTranscripts|comparePlane/,
+    )
   })
 
   it('writes the saved gene sets while there are any', () => {

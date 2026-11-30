@@ -17,6 +17,14 @@ export interface ShareablePanelLink {
 
 export type ShareablePanelImage = 'cells' | 'only' | null
 
+// The plane a panel's image shows: its z plane, time point and position,
+// each left out for the image's own.
+export interface ShareablePanelPlane {
+  readonly z?: number
+  readonly t?: number
+  readonly p?: number
+}
+
 export interface ShareableViewState {
   readonly target: readonly [number, number, number]
   readonly zoom: number
@@ -49,9 +57,15 @@ export interface ShareableState {
   // Each one's shown channels (`compareChannels=`), as `channels=` gives the
   // main view's: `-` for none, empty (null) for the image's defaults.
   readonly compareChannels?: readonly (readonly string[] | null)[]
-  // Whether each draws its cell boundaries (`compareBoundaries=`): `1` for
-  // yes, empty for no.
+  // Whether each draws its cell boundaries (`compareBoundaries=`), its
+  // nucleus boundaries (`compareNuclei=`) and the selected genes'
+  // transcripts (`compareTranscripts=`): `1` for yes, empty for no.
   readonly compareBoundaries?: readonly boolean[]
+  readonly compareNuclei?: readonly boolean[]
+  readonly compareTranscripts?: readonly boolean[]
+  // The plane each one's image shows (`comparePlane=`): `z,t,p`, zero-based,
+  // a part empty for the image's own, and empty (null) for all three.
+  readonly comparePlanes?: readonly (ShareablePanelPlane | null)[]
   // `3d` when the collection's serial sections are stacked in 3D:
   // `sectionView=`.
   readonly sectionView?: string
@@ -229,6 +243,13 @@ export function parseShareableState(hash: string): ShareableState {
   const compareBoundaries = params
     .getAll('compareBoundaries')
     .map((value) => value.trim() === '1')
+  const compareNuclei = params
+    .getAll('compareNuclei')
+    .map((value) => value.trim() === '1')
+  const compareTranscripts = params
+    .getAll('compareTranscripts')
+    .map((value) => value.trim() === '1')
+  const comparePlanes = params.getAll('comparePlane').map(parsePanelPlane)
   const sectionView = readString(params, 'sectionView')
   const sectionCamera = readString(params, 'sectionCamera')
   const sectionDepth = readString(params, 'sectionDepth')
@@ -357,6 +378,18 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (compareBoundaries.some(Boolean)) {
     state.compareBoundaries = compareBoundaries
+  }
+
+  if (compareNuclei.some(Boolean)) {
+    state.compareNuclei = compareNuclei
+  }
+
+  if (compareTranscripts.some(Boolean)) {
+    state.compareTranscripts = compareTranscripts
+  }
+
+  if (comparePlanes.some((plane) => plane !== null)) {
+    state.comparePlanes = comparePlanes
   }
 
   if (sectionView !== undefined) {
@@ -751,9 +784,21 @@ export function formatShareableState(state: ShareableState): string {
     }
   }
 
-  if (state.compareBoundaries?.some(Boolean) === true) {
-    for (const boundaries of state.compareBoundaries) {
-      params.append('compareBoundaries', boundaries ? '1' : '')
+  for (const [key, flags] of [
+    ['compareBoundaries', state.compareBoundaries],
+    ['compareNuclei', state.compareNuclei],
+    ['compareTranscripts', state.compareTranscripts],
+  ] as const) {
+    if (flags?.some(Boolean) !== true) continue
+
+    for (const flag of flags) {
+      params.append(key, flag ? '1' : '')
+    }
+  }
+
+  if (state.comparePlanes?.some((plane) => plane !== null) === true) {
+    for (const plane of state.comparePlanes) {
+      params.append('comparePlane', plane === null ? '' : formatPanelPlane(plane))
     }
   }
 
@@ -1384,6 +1429,28 @@ function parsePanelChannels(value: string): readonly string[] | null {
     .split(',')
     .map((entry) => unescapeCsvEntry(entry.trim()))
     .filter((entry) => entry.length > 0)
+}
+
+// `z,t,p`, a part empty for the image's own; null when none is given.
+function parsePanelPlane(value: string): ShareablePanelPlane | null {
+  const [z, t, p] = value.split(',').map((part) => {
+    const trimmed = part.trim()
+    return /^\d+$/.test(trimmed) ? Number(trimmed) : undefined
+  })
+  const plane = {
+    ...(z === undefined ? {} : { z }),
+    ...(t === undefined ? {} : { t }),
+    ...(p === undefined ? {} : { p }),
+  }
+
+  return Object.keys(plane).length === 0 ? null : plane
+}
+
+function formatPanelPlane(plane: ShareablePanelPlane): string {
+  const part = (value: number | undefined) =>
+    value === undefined ? '' : value.toString()
+
+  return `${part(plane.z)},${part(plane.t)},${part(plane.p)}`
 }
 
 function formatPanelLink(link: ShareablePanelLink): string {

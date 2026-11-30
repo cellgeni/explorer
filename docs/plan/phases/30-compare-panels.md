@@ -284,6 +284,55 @@ Asked and answered 2026-11-27:
 4. _Where is the same image side by side offered?_ For any dataset with an
    image (D8).
 
+## Follow-Up (2026-11-30): Nuclei, Transcripts, Planes, Measure
+
+Asked for on 2026-11-30 ("nucleus boundaries, transcripts, tools and plane
+controls; the embedding docked beside the view"). **DECISION:** of the
+tools, Measure only: selection, the Magic Lens and the cards need the
+panel's dataset opened as the main view's is (its table, matrix and
+selection state), which `Open` already does.
+
+Delivered:
+
+- [x] `Nucleus boundaries` in a panel's `Layers of {label}` popover:
+      `nucleusBoundaryLoaders` hands `usePanelBoundaries` the nucleus
+      loaders (`loadPlatformNucleusBoundaryElements`), so they are read by
+      the cell outlines' rules and limit; drawn by
+      `createNucleusBoundaryLayers`, not picked.
+- [x] `Transcripts` there: `useStackTranscripts` over the panel's view
+      (`panelViewBbox`), the panels drawing them sharing the exact point
+      limit (`panelTranscriptShare`); notes by `panelTranscriptNote`.
+- [x] `Z plane`, `Time point` and `Position` in the image popover:
+      `usePanelPlane` opens the plane through `MorphologyImage.openPlane`,
+      keeping the last plane drawn while the next opens; outlines follow it.
+- [x] `Measure in {label}`: `PanelMeasureLayer`, the main view's
+      measurement overlay and model.
+- [x] The link: `compareNuclei=`, `compareTranscripts=`, `comparePlane=`
+      (`z,t,p`); `panelsAfterOpening` carries nuclei and transcripts.
+- [x] The embedding docked beside the view: `FloatingWindow`'s `docked`,
+      the Dock button in the Embedding window's title bar, the view narrowed
+      by `--docked-embedding-width`, `panel=embedding-docked`.
+
+Checked on the Xenium demo beside itself (production build, headless
+Chromium on the Mac's GPU, 1,600 × 900, data from Sanger's bucket,
+SNAP25 and AQP4): at zoom 4.5 the 440 px panel drew its cell and nucleus
+outlines and three transcripts, settling 12 s after the link opened; at
+zoom 2 it said "Zoom in for transcripts: more than 100,000 in view". With
+the embedding docked the view was 880 px and the embedding 360 px beside
+it, with no overlap; a drag in the panel measured 33 µm. An e2e smoke test
+docks the embedding and checks the view narrows by its width.
+
+Known gaps:
+
+- [ ] No selection, Magic Lens or cards in a panel; no embedding of its
+      own.
+- [ ] A section a transform moves draws only its cells: its image, outlines
+      and transcripts are in its own coordinates.
+- [ ] Transcripts for Xenium and Atera only. A panel's Measure line is not
+      in the link or in screenshots.
+- [ ] No e2e test draws a panel's nuclei or transcripts: the local fixtures
+      have neither, so unit tests and the check above cover them.
+
 ## Later
 
 - The dataset load opening its image through `loadDatasetMorphology`.

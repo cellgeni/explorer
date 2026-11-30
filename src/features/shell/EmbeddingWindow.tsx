@@ -1,10 +1,12 @@
+import { IconButton, SideBySideIcon } from '../../components/ui'
 import { EmbeddingControls, EmbeddingPlot } from '../sections/EmbeddingBlocks'
 import type { EmbeddingModel } from '../sections/embeddingModel'
 import { FloatingWindow, type FloatingWindowSize } from './FloatingWindow'
 import { EMBEDDING_WINDOW_MIN_SIZE, EMBEDDING_WINDOW_SIZE } from './floatingWindowModel'
 
 // The embedding beside the tissue (plan 15.2-G, F23): a window at the top
-// right of the canvas, opened from the top bar's Embedding toggle. Closing
+// right of the canvas, opened from the top bar's Embedding toggle, or docked
+// as a column at its right edge, the view narrowed beside it. Closing
 // returns focus to the toggle (15.5-D).
 export function EmbeddingWindow({
   embedding,
@@ -14,6 +16,8 @@ export function EmbeddingWindow({
   onSizeChange,
   front = false,
   onActivate,
+  docked = false,
+  onDockedChange,
 }: {
   readonly embedding: EmbeddingModel
   readonly open: boolean
@@ -25,6 +29,10 @@ export function EmbeddingWindow({
   // Drawn over the other windows; pressed or focused, it asks to be.
   readonly front?: boolean | undefined
   readonly onActivate?: (() => void) | undefined
+  // Docked beside the view rather than over it; without onDockedChange (and
+  // full width) it cannot be docked.
+  readonly docked?: boolean | undefined
+  readonly onDockedChange?: ((docked: boolean) => void) | undefined
 }) {
   return (
     <FloatingWindow
@@ -43,6 +51,24 @@ export function EmbeddingWindow({
       onSizeChange={onSizeChange}
       front={front}
       onActivate={onActivate}
+      docked={docked}
+      headerActions={
+        onDockedChange === undefined || fullWidth ? null : (
+          <IconButton
+            title={
+              docked
+                ? 'Float the embedding over the view'
+                : 'Dock the embedding beside the view, which narrows to make room'
+            }
+            aria-label="Dock the embedding beside the view"
+            aria-pressed={docked}
+            icon={<SideBySideIcon />}
+            onClick={() => {
+              onDockedChange(!docked)
+            }}
+          />
+        )
+      }
     >
       <EmbeddingControls embedding={embedding} />
       <EmbeddingPlot embedding={embedding} />

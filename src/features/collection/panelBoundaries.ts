@@ -15,6 +15,26 @@ export interface PanelBoundaryLoaders {
   readonly hasCellBoundaries: (url: string, signal: AbortSignal) => Promise<boolean>
   readonly loadBoundaryElements: BoundaryElementsLoader
   readonly retainDataset: DatasetRetainer
+  // Whether it has nucleus outlines, and reads them, as the main view's
+  // Nucleus boundaries does; without them, panels offer none.
+  readonly hasNucleusBoundaries?: (url: string, signal: AbortSignal) => Promise<boolean>
+  readonly loadNucleusBoundaryElements?: BoundaryElementsLoader
+}
+
+// The loaders a panel reads its nucleus outlines with, as the hook for cell
+// outlines takes them; null when there are none.
+export function nucleusBoundaryLoaders(
+  loaders: PanelBoundaryLoaders,
+): PanelBoundaryLoaders | null {
+  const { hasNucleusBoundaries, loadNucleusBoundaryElements } = loaders
+
+  return hasNucleusBoundaries === undefined || loadNucleusBoundaryElements === undefined
+    ? null
+    : {
+        hasCellBoundaries: hasNucleusBoundaries,
+        loadBoundaryElements: loadNucleusBoundaryElements,
+        retainDataset: loaders.retainDataset,
+      }
 }
 
 // A panel's size on screen, in CSS pixels.

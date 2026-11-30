@@ -39,6 +39,7 @@ export {
   LensIcon,
   LinkIcon,
   MinusIcon,
+  NucleiIcon,
   PanelsIcon,
   PanIcon,
   PauseIcon,
