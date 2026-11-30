@@ -2,8 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
 import { imagePixels, micrometers } from '../../data/coords'
-import { clearCollectionDatasets } from '../../data/datasetFiles'
+import { clearCollectionDatasets, setDatasetManifest } from '../../data/datasetFiles'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import type { MorphologyImage } from '../../data/morphologyImage'
+import type { VolumeLayer } from '../../rendering/volumeLayer'
 import {
   parseDatasetManifest,
   type DatasetManifest,
@@ -14,20 +16,41 @@ import {
   createSpatialDatasetLoaderMock,
   type AppTestDependencyProps,
 } from '../../test/appTestHarness'
-import type { SpatialDatasetDetector } from '../app-shell/appDependencies'
+import type {
+  CustomMorphologyLayerLoader,
+  SpatialDatasetDetector,
+} from '../app-shell/appDependencies'
+
+const deck = vi.hoisted(() => ({ layers: [] as readonly unknown[] }))
+
+// What the 3D view alone hands deck.gl, to see what it draws.
+const deckGl = vi.hoisted(() => ({
+  volumeLayers: [] as readonly { readonly id: string }[],
+}))
 
 vi.mock('@deck.gl/react', () => ({
-  DeckGL: () => <div data-testid="deckgl" />,
+  DeckGL: ({
+    views,
+    layers,
+  }: {
+    readonly views?: { readonly id?: string }
+    readonly layers?: readonly { readonly id: string }[]
+  }) => {
+    deck.layers = layers ?? []
+    if (views?.id === 'volume') deckGl.volumeLayers = layers ?? []
+    return <div data-testid="deckgl" />
+  },
 }))
 
 const IMAGE_URL = 'https://example.test/images/embryo.ome.zarr'
+const CELLS_URL = 'https://example.test/images/cells.h5ad'
 
 function TestApp(props: AppTestDependencyProps) {
   return <App dependencies={appTestDependencies(props)} />
 }
 
 // A one-channel OME-Zarr z-stack whose 3D view reads a 2 × 2 × 2 volume.
-function zStackLoader(): ImagePyramidLoader {
+function zStackLoader(stack = true): ImagePyramidLoader {
   return {
     url: IMAGE_URL,
     imageWidth: imagePixels(160),
@@ -36,6 +59,12 @@ function zStackLoader(): ImagePyramidLoader {
     tileHeight: imagePixels(256),
     numLevels: 1,
     tilesForLevel: () => [{ col: 0, row: 0 }],
+    tileBounds: () => ({
+      minX: micrometers(0),
+      maxX: micrometers(80),
+      minY: micrometers(0),
+      maxY: micrometers(40),
+    }),
     units: {
       dataUnit: 'micrometer',
       imageUnit: 'pixel',
@@ -52,15 +81,19 @@ function zStackLoader(): ImagePyramidLoader {
         contrast: { min: 0, max: 255 },
       },
     ],
-    volumeLevels: () => [
-      { level: 0, width: 2, height: 2, depth: 2, voxelSize: { x: 0.5, y: 0.5 } },
-    ],
-    loadVolume: vi.fn(async () => ({
-      data: new Uint8Array(8),
-      width: 2,
-      height: 2,
-      depth: 2,
-    })),
+    ...(stack
+      ? {
+          volumeLevels: () => [
+            { level: 0, width: 2, height: 2, depth: 2, voxelSize: { x: 0.5, y: 0.5 } },
+          ],
+          loadVolume: vi.fn(async () => ({
+            data: new Uint8Array(8),
+            width: 2,
+            height: 2,
+            depth: 2,
+          })),
+        }
+      : {}),
   } as unknown as ImagePyramidLoader
 }
 
@@ -186,5 +219,304 @@ describe('App with a z-stack image', () => {
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: '3D view' })).not.toBeInTheDocument()
     })
+  })
+
+  it('draws a custom layer’s z-stack with the image, placed and at its own opacity', async () => {
+    const layerUrl = 'https://example.test/images/stain.ome.zarr'
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&imageView=3d&customImageUrl=${encodeURIComponent(layerUrl)}&customImageOpacity=0.5`,
+    )
+    // The stain is a 2 x 2 x 2 stack of 1 um voxels, twice the image's 0.5.
+    const stackLayer = async (url: string): Promise<MorphologyImage> => {
+      const loader = {
+        ...zStackLoader(),
+        url,
+        volumeLevels: () => [
+          { level: 0, width: 2, height: 2, depth: 2, voxelSize: { x: 1, y: 1, z: 1 } },
+        ],
+      } as unknown as ImagePyramidLoader
+      const channel = {
+        id: 'Channel:0',
+        index: 0,
+        name: 'Stain',
+        color: [255, 255, 255] as const,
+        contrast: { min: 0, max: 255 },
+      }
+
+      return {
+        url,
+        loader,
+        channels: [channel],
+        channelLoaders: [{ info: channel, loader }],
+      }
+    }
+    const loadCustomMorphologyLayer = vi.fn<CustomMorphologyLayerLoader>(stackLayer)
+
+    render(
+      <TestApp
+        detectSpatialDataset={detectImage()}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset())}
+        loadCustomMorphologyLayer={loadCustomMorphologyLayer}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+
+    await waitFor(() => {
+      expect(deck.layers).toHaveLength(2)
+    })
+
+    const [image, layer] = deck.layers as readonly VolumeLayer[]
+
+    expect(image?.props).toMatchObject({ id: 'volume', opacity: 1 })
+    // Both start at the dataset's origin: the image is 1 x 1 x 1 um, the stain
+    // 2 x 2 x 2, so its centre is half a micrometre further along x and z and
+    // up, with world y falling as rows go down.
+    expect(layer?.props).toMatchObject({
+      id: 'volume:custom-layer:1',
+      extent: [2, 2, 2],
+      offset: [0.5, -0.5, 0.5],
+      opacity: 0.5,
+    })
+    expect(within(view).getByText('stain.ome.zarr: 2 × 2 × 2 voxels')).toBeInTheDocument()
+  })
+
+  it('says a custom layer that is not a z-stack is left out of the 3D view', async () => {
+    const flatUrl = 'https://example.test/images/he.ome.tif'
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&imageView=3d&customImageUrl=${encodeURIComponent(flatUrl)}`,
+    )
+    const loadCustomMorphologyLayer = vi.fn<CustomMorphologyLayerLoader>(async (url) => {
+      const loader = { ...zStackLoader(false), url } as unknown as ImagePyramidLoader
+      const channel = {
+        id: 'Channel:0',
+        index: 0,
+        name: 'Stain',
+        color: [255, 255, 255] as const,
+        contrast: { min: 0, max: 255 },
+      }
+
+      return {
+        url,
+        loader,
+        channels: [channel],
+        channelLoaders: [{ info: channel, loader }],
+      }
+    })
+
+    render(
+      <TestApp
+        detectSpatialDataset={detectImage()}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset())}
+        loadCustomMorphologyLayer={loadCustomMorphologyLayer}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+
+    expect(
+      await within(view).findByText(
+        'he.ome.tif is not a z-stack, so it is left out of the 3D view.',
+      ),
+    ).toBeInTheDocument()
+    expect(deck.layers).toHaveLength(1)
+  })
+})
+
+// An AnnData table placing three cells in 3D, with a z-stack as its image.
+function cellsDataset() {
+  const loader = {
+    ...zStackLoader(),
+    // Planes 1 µm apart, so a cell's z has a place in the volume.
+    volumeLevels: () => [
+      { level: 0, width: 2, height: 2, depth: 2, voxelSize: { x: 0.5, y: 0.5, z: 1 } },
+    ],
+  } as unknown as ImagePyramidLoader
+
+  return {
+    meta: vi.fn(async () => ({
+      platform: 'h5ad' as const,
+      units: loader.units,
+      extent: {
+        minX: micrometers(0),
+        maxX: micrometers(80),
+        minY: micrometers(0),
+        maxY: micrometers(40),
+      },
+      capabilities: { cellBoundaries: false },
+      channels: loader.channels,
+    })),
+    overview: vi.fn(async () => [
+      {
+        cellId: 'cell-a',
+        position: { x: micrometers(10), y: micrometers(10) },
+        z: 0.5,
+        transcriptCount: 0,
+      },
+      {
+        cellId: 'cell-b',
+        position: { x: micrometers(40), y: micrometers(20) },
+        z: 1,
+        transcriptCount: 0,
+      },
+      {
+        cellId: 'cell-c',
+        position: { x: micrometers(70), y: micrometers(30) },
+        z: 1.5,
+        transcriptCount: 0,
+      },
+    ]),
+    genePanel: vi.fn(async () => []),
+    annotationGroups: vi.fn(async () => []),
+    annotations: vi.fn(async () => []),
+    metadataTracks: vi.fn(async () => []),
+    embeddingOptions: vi.fn(async () => []),
+    embeddings: vi.fn(async () => []),
+    image: vi.fn(async () => ({ kind: 'pyramid' as const, loader })),
+  }
+}
+
+describe('App with cells and a z-stack image', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    useViewerStore.setState(initialViewerState)
+    deckGl.volumeLayers = []
+  })
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    setDatasetManifest(CELLS_URL, undefined)
+    clearCollectionDatasets()
+  })
+
+  it('draws the cells with the volume, at their own z, and the Cells checkbox hides them', async () => {
+    // The table's manifest names the image, as detection records it.
+    const manifest = parseDatasetManifest(
+      {
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: CELLS_URL, image: IMAGE_URL },
+      },
+      'https://example.test/cells.json',
+    )
+    setDatasetManifest(CELLS_URL, manifest)
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(CELLS_URL)}&imageView=3d`,
+    )
+
+    render(
+      <TestApp
+        detectSpatialDataset={async (baseUrl) => ({
+          platform: 'h5ad',
+          baseUrl,
+          h5adUrl: baseUrl,
+          manifest,
+          checked: [],
+        })}
+        getSpatialDataset={createSpatialDatasetLoaderMock(cellsDataset())}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+
+    expect(await within(view).findByText('Cells: 3, at their own z.')).toBeTruthy()
+    await waitFor(() => {
+      expect(deckGl.volumeLayers.map((layer) => layer.id)).toContain('volume-cells')
+    })
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cells' }))
+    await waitFor(() => {
+      expect(deckGl.volumeLayers.map((layer) => layer.id)).not.toContain('volume-cells')
+    })
+    expect(within(view).queryByText(/^Cells: /)).toBeNull()
+  })
+
+  it("places the cells in the dataset image's volume, whatever a custom layer's offset", async () => {
+    const layerUrl = 'https://example.test/images/stain.ome.zarr'
+    const manifest = parseDatasetManifest(
+      {
+        version: 1,
+        platform: 'h5ad',
+        files: { h5ad: CELLS_URL, image: IMAGE_URL },
+      },
+      'https://example.test/cells.json',
+    )
+    setDatasetManifest(CELLS_URL, manifest)
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(CELLS_URL)}&imageView=3d&customImageUrl=${encodeURIComponent(layerUrl)}`,
+    )
+    // A 2 x 2 x 2 stack of 1 um voxels against the image's 0.5 um by 0.5 um by 1 um
+    // planes, so its box is centred away from the image's.
+    const stackLayer = async (url: string): Promise<MorphologyImage> => {
+      const loader = {
+        ...zStackLoader(),
+        url,
+        volumeLevels: () => [
+          { level: 0, width: 2, height: 2, depth: 2, voxelSize: { x: 1, y: 1, z: 1 } },
+        ],
+      } as unknown as ImagePyramidLoader
+      const channel = {
+        id: 'Channel:0',
+        index: 0,
+        name: 'Stain',
+        color: [255, 255, 255] as const,
+        contrast: { min: 0, max: 255 },
+      }
+
+      return {
+        url,
+        loader,
+        channels: [channel],
+        channelLoaders: [{ info: channel, loader }],
+      }
+    }
+
+    render(
+      <TestApp
+        detectSpatialDataset={async (baseUrl) => ({
+          platform: 'h5ad',
+          baseUrl,
+          h5adUrl: baseUrl,
+          manifest,
+          checked: [],
+        })}
+        getSpatialDataset={createSpatialDatasetLoaderMock(cellsDataset())}
+        loadCustomMorphologyLayer={vi.fn<CustomMorphologyLayerLoader>(stackLayer)}
+      />,
+    )
+
+    await screen.findByRole('region', { name: '3D view' })
+    await waitFor(() => {
+      expect(deckGl.volumeLayers.map((layer) => layer.id)).toEqual([
+        'volume',
+        'volume:custom-layer:1',
+        'volume-cells',
+      ])
+    })
+
+    const layers = deckGl.volumeLayers as readonly VolumeLayer[]
+
+    // The layer's box is offset from the image's, which stays centred.
+    expect(layers[1]?.props.offset).toEqual([0.5, -0.5, 0])
+    // The cells' x, y and z are in the image's box (1 x 1 x 2 um): cell-a at
+    // (10, 10) um of 80 x 40 um is 1/8 across and 1/4 down, and its own z of
+    // 0.5 um is half a micrometre from the near face of a 2 um box.
+    const positions = (
+      layers[2]?.props as unknown as {
+        readonly data: {
+          readonly attributes: { readonly getPosition: { readonly value: Float32Array } }
+        }
+      }
+    ).data.attributes.getPosition.value
+
+    expect(Array.from(positions.slice(0, 3))).toEqual([-0.375, 0.25, -0.5])
   })
 })

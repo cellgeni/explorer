@@ -1,36 +1,69 @@
 import { useEffect, useMemo } from 'react'
 import { VolumeViewer } from '../../components/VolumeViewer'
-import type { MorphologyImage } from '../../data/morphologyImage'
+import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { ScreenshotRunner } from '../screenshot/screenshotRunner'
+import type { CustomMorphologyLayer } from './customMorphologyLayers'
 import type { MorphologyChannelSetting } from './morphologyChannels'
 import { morphologyImageFrame, type ShownMorphologyFrame } from './morphologyFrame'
 import { useMorphologyVolumeWorkflow } from './useMorphologyVolumeWorkflow'
+import { useVolumeOverlay } from './useVolumeOverlay'
+import type { VolumeOverlaySources } from './volumeOverlaySources'
 
-// The dataset image's z-stack in 3D. The volumes it reads live as long as it
-// does, and reading them re-renders only this view. `shownFrame` learns when
-// the image's time point is drawn, for the plane controls (plan 28-D11).
+const NO_LAYERS: readonly CustomMorphologyLayer[] = []
+
+// The dataset image's z-stack in 3D, with the z-stacks of the custom image
+// layers. The volumes it reads live as long as it does, and reading them
+// re-renders only this view. `shownFrame` learns when the image's time point
+// is drawn, for the plane controls (plan 28-D11). Each volume is as opaque as
+// 2D draws its channels: `channelOpacities` is by channel id. The cells and
+// transcripts it draws with the volumes come from `overlay`, which is what
+// the main view holds; they are placed in the dataset image's volume.
 export function MorphologyVolumeView({
   image,
   settings,
+  layers = NO_LAYERS,
+  channelOpacities,
   shownFrame,
+  overlay,
   screenshot = null,
   onClose,
 }: {
   readonly image: MorphologyImage | null
   readonly settings: readonly MorphologyChannelSetting[]
+  readonly layers?: readonly CustomMorphologyLayer[]
+  readonly channelOpacities?: ReadonlyMap<string, number>
   readonly shownFrame: ShownMorphologyFrame
+  readonly overlay: VolumeOverlaySources
   // Takes screenshots of the views (plan 27).
   readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }) {
-  const volume = useMorphologyVolumeWorkflow({ image, settings })
+  const volume = useMorphologyVolumeWorkflow({ image, settings, layers })
   const frame = useMemo(() => morphologyImageFrame(image), [image])
+  const volumeOverlay = useVolumeOverlay({ image, level: volume.level, sources: overlay })
 
   useEffect(() => {
     if (volume.frameShown && frame !== undefined) {
       shownFrame.show(frame)
     }
   }, [frame, shownFrame, volume.frameShown])
+
+  // Each volume is as opaque as 2D draws its first channel.
+  const imageOpacity = useMemo(
+    () => opacityOf(image?.channelLoaders ?? [], channelOpacities),
+    [channelOpacities, image],
+  )
+  const viewerLayers = useMemo(
+    () =>
+      volume.layers.map((layer) => ({
+        ...layer,
+        opacity: opacityOf(
+          layers.find((candidate) => candidate.id === layer.id)?.channels ?? [],
+          channelOpacities,
+        ),
+      })),
+    [channelOpacities, layers, volume.layers],
+  )
 
   return (
     <VolumeViewer
@@ -40,8 +73,21 @@ export function MorphologyVolumeView({
       enabledChannelCount={volume.enabledChannelCount}
       progress={volume.progress}
       error={volume.error}
+      imageOpacity={imageOpacity}
+      sharesBudget={volume.sharesBudget}
+      layers={viewerLayers}
+      overlay={volumeOverlay}
       screenshot={screenshot}
       onClose={onClose}
     />
   )
+}
+
+// The opacity 2D draws the first of these channels at, else fully opaque.
+function opacityOf(
+  channels: readonly MorphologyImageChannel[],
+  opacities: ReadonlyMap<string, number> | undefined,
+): number {
+  const first = channels[0]
+  return first === undefined ? 1 : (opacities?.get(first.info.id) ?? 1)
 }

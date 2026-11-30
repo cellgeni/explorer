@@ -500,7 +500,7 @@ section stack have a legend of their colouring as their settings show it:
 the genes' scale (to each section's percentile, `p99`, or the typed top),
 the metadata track's range, or the annotation set's classes across the
 sections. Under a 3D view the size line has no µm per pixel and the 2D
-view's notes are left out.
+view's notes are left out. The z-stack's cells and transcripts are drawn in it.
 
 The file is `{dataset}-screenshot.png`, named as plot exports are. It records
 its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release and
@@ -531,7 +531,7 @@ field.
 | Section             | Shown for     | Header state                                         | The checkbox hides                                      |
 | ------------------- | ------------- | ---------------------------------------------------- | ------------------------------------------------------- |
 | Image               | All           | "3 of 27 channels · z 8 of 15 · +1 layer", or "80%"  | The image and custom layers                             |
-| Cells (Spots, Bins) | All but Image | What colours them: "graphclust", "SNAP25", "4 genes" | Cells, boundaries and bins, and their legend            |
+| Cells (Spots, Bins) | All but Image | What colours them: "graphclust", "SNAP25", "4 genes" | Cells, boundaries, bins, legend and 3D-view cells       |
 | Segmentation        | Image         | "312,456 outlines", "Label mask", "Reading", "None"  | The imported outlines (disabled until one is imported)  |
 | Transcripts         | Xenium, Atera | "SNAP25 · density", "All features · points", "Off"   | The transcript overlay (the same as `Show transcripts`) |
 | Annotations         | All           | "2 shapes"                                           | GeoJSON shapes                                          |
@@ -557,7 +557,7 @@ Enter on the checkbox, the keyboard's route.
 | `Play time points`                | Icon button left of `Time point`; `Pause time points` while playing        | Paused                                                   | 2D only. Each time point shows once whole; stops on a slider move, 3D or a screenshot                                             |
 | `Speed`                           | Select: 1, 2, 5, 10 or 20 per second                                       | 5 per second                                             | Under `Time point` in 2D; a slow time point waits, and none is skipped                                                            |
 | `Loop`                            | Checkbox                                                                   | On                                                       | Under `Time point` in 2D; off stops at the last time point                                                                        |
-| `View`                            | Segmented: 2D, 3D                                                          | 2D                                                       | OME-Zarr z-stacks. 3D shows the [3D view](#3d-view) over the canvas; `imageView`                                                  |
+| `View`                            | Segmented: 2D, 3D                                                          | 2D                                                       | OME-Zarr and OME-TIFF z-stacks. 3D shows the [3D view](#3d-view) over the canvas; `imageView`                                     |
 | `Show beside`                     | Button (two columns); `Show beside again` once shown                       |                                                          | 2D with an image. A [panel](#sections-side-by-side) of this image, linked, with its own channels; disabled with three panels      |
 | `Tissue image`                    | Select: High-res, Low-res, None                                            | High-res if present, else Low-res                        | Visium. Lists the images the dataset can place; switches in place; `vimg`                                                         |
 | `Stain`, `Plane`                  | Selects: the `.vzg` stains and None; the stain's z planes with their sizes | DAPI at the middle plane when at most 100 MiB, else None | MERSCOPE with a `.vzg`. Each image is read whole; a change reloads the dataset; `mimg`                                            |
@@ -822,7 +822,7 @@ Atera stores transcripts per gene (see
 
 | Control              | Type             | Range / default                                          | Notes                                                                                             |
 | -------------------- | ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `Show transcripts`   | Checkbox         | Off                                                      | Enables the overlay                                                                               |
+| `Show transcripts`   | Checkbox         | Off                                                      | Enables the overlay, and exact points in the 3D view                                              |
 | `Detail`             | Select           | **Auto**, Density, Exact                                 | Auto shows exact points when the visible estimate fits the budget, else density                   |
 | `Exact points`       | Meter            | "{estimate} of {budget} points"                          | Fills with the view's transcripts; warning colour over the budget                                 |
 | `Edit Max`           | Button           | Shows `Exact budget`                                     | `Exact budget`: number, 1–1,000,000, step 1,000; 100,000; commits on Enter or blur                |
@@ -1511,7 +1511,12 @@ field.
 `VolumeViewer` (`src/components/VolumeViewer.tsx`) covers the canvas when
 the Image section's `View` is `3D`. It draws the dataset image's enabled
 channels (the first six, in channel order) as a volume on black, with their
-colours and contrast windows; channel changes apply at once. For an image
+colours and contrast windows; channel changes apply at once. The z-stacks
+among the custom image layers are drawn with it, each as a volume of its own
+(its first six enabled channels, with their colours and contrast windows,
+at the layer's opacity), added to the others and placed by the layer's own
+pixel size and origin against the image's; `Dataset image opacity` and a
+layer's `opacity` slider apply as they do in 2D. For an image
 with time points, a `Time point` step reads that time point's volume while
 the last one stays drawn, then draws it whole; the slider shows the time point
 as loading until then, and `Play` is hidden. Drag rotates, Shift-drag pans, and
@@ -1543,7 +1548,42 @@ The status at the bottom left gives the level read ("Level 4 of 7, 1,097 ×
 281 × 41 voxels"), planes read while loading, why nothing is drawn (no
 channel on, or no level small enough), or a channel that could not be read.
 With more than six channels on, it adds "Showing the first 6 of 9 enabled
-channels".
+channels". When the image gives no spacing between its planes (no
+`PhysicalSizeZ` in an OME-TIFF), a second line says each plane is drawn as
+thick as a pixel is wide. An OME-TIFF stack's planes are read one IFD at a
+time, so the count of planes read moves as each plane's tiles arrive.
+
+Each custom layer drawn adds a line to the status, starting with its file
+name: its level and planes read ("stain.ome.tif: Level 2 of 4, 512 × 512 × 40
+voxels"), and "Coarser than it would be alone, as the volumes share the 3D
+view's memory" when the volumes share the memory and it, or the image, is read
+at a coarser level than it would be alone. A layer that is left out says why
+instead: it is not a z-stack, its axes are flipped or swapped in the dataset,
+or the memory has no room for even its coarsest level. A layer with no channel
+on adds nothing, and a layer's read error appears under its name.
+
+Where the dataset has cells or transcripts, the view draws them with the
+volumes, from what the 2D view holds, in the dataset image's volume
+(micrometres, z stretched by `Depth`; never a custom layer's): see
+[Image sources](./modalities/image.md#3d-view) for how they are placed. The
+`Cells` checkbox in the Layers tab and `Show transcripts` turn them on and off,
+as in 2D. Balls face the camera and hide one another by depth; no volume hides
+one. Under the status, a line each says what is drawn:
+
+- **Cells**: how many, at their own z or on which z plane ("Cells: 900, on z
+  plane 5 of 8 (the cells have no z)."), with the cells the colouring fades
+  back or Python hides left out, and a sample when the 2D view's cell limit
+  is over. `Cell color`, `Cell fill opacity` and `Cell point size` apply as
+  in 2D.
+- **Transcripts**: how many, the `Min QV`, at their own z or on which plane,
+  and whether the read stopped at the exact budget. They are the 2D view's
+  exact points for its region, so the 3D view reads none: where the 2D view
+  shows density squares (no z), or waits for genes, the line says so and
+  nothing is drawn; return to 2D, zoom in or choose genes there, and open 3D
+  again.
+- Hovering a cell or a transcript shows the 2D view's tooltip (Settings's
+  `Hover tooltips` applies to cells, as in 2D), and clicking opens the same
+  Cell card, or pins the transcript in the Transcripts section.
 
 ### 3D Cell View
 

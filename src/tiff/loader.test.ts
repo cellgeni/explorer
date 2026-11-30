@@ -1277,6 +1277,73 @@ describe('TiffPyramidLoader', () => {
     expect(loader.bestLevel(0.1)).toBe(3)
   })
 
+  describe('as a volume for the 3D view', () => {
+    // A 3-plane stack of 800 x 600 pixels at 0.5 um, with levels of 400 and
+    // 200 wide.
+    const stackLoader = (
+      options: {
+        // Null leaves the stack out.
+        readonly zStack?: {
+          readonly sizeZ: number
+          readonly micrometersPerPlane?: number
+        } | null
+        readonly samplesPerPixel?: number
+        readonly bitsPerSample?: readonly number[]
+      } = {},
+    ) =>
+      new TiffPyramidLoader({
+        url: 'https://example.test/stack.ome.tif',
+        chunkIndex: new Map<string, TiffChunk>(),
+        levelMeta: new Map<number, TiffLevelMeta>([
+          [0, { width: imagePixels(800), height: imagePixels(600), nCols: 4, nRows: 3 }],
+          [1, { width: imagePixels(400), height: imagePixels(300), nCols: 2, nRows: 2 }],
+          [2, { width: imagePixels(200), height: imagePixels(150), nCols: 1, nRows: 1 }],
+        ]),
+        units: { ...units, micrometersPerPixel: micrometers(0.5) },
+        tileWidth: imagePixels(256),
+        tileHeight: imagePixels(256),
+        numLevels: 3,
+        imageWidth: imagePixels(800),
+        imageHeight: imagePixels(600),
+        ...(options.zStack === null
+          ? {}
+          : { zStack: options.zStack ?? { sizeZ: 3, micrometersPerPlane: 2 } }),
+        samplesPerPixel: options.samplesPerPixel ?? 1,
+        ...(options.bitsPerSample === undefined
+          ? {}
+          : { bitsPerSample: options.bitsPerSample }),
+      })
+
+    it('lists each level at every plane, with the pixel and plane sizes', () => {
+      expect(stackLoader().volumeLevels()).toEqual([
+        {
+          level: 0,
+          width: 800,
+          height: 600,
+          depth: 3,
+          voxelSize: { x: 0.5, y: 0.5, z: 2 },
+        },
+        { level: 1, width: 400, height: 300, depth: 3, voxelSize: { x: 1, y: 1, z: 2 } },
+        { level: 2, width: 200, height: 150, depth: 3, voxelSize: { x: 2, y: 2, z: 2 } },
+      ])
+    })
+
+    it('leaves the plane spacing out when the file gives none', () => {
+      const levels = stackLoader({ zStack: { sizeZ: 3 } }).volumeLevels()
+
+      expect(levels).toHaveLength(3)
+      expect(levels[0]?.voxelSize).toEqual({ x: 0.5, y: 0.5 })
+    })
+
+    it('lists nothing for an image that is not a z-stack, or is RGB', () => {
+      expect(stackLoader({ zStack: null }).volumeLevels()).toEqual([])
+      expect(stackLoader({ zStack: { sizeZ: 1 } }).volumeLevels()).toEqual([])
+      expect(
+        stackLoader({ samplesPerPixel: 3, bitsPerSample: [8, 8, 8] }).volumeLevels(),
+      ).toEqual([])
+    })
+  })
+
   it('selects no tiles for a bbox that misses the image', () => {
     const loader = new TiffPyramidLoader({
       url: 'https://example.test/partial.ome.tif',

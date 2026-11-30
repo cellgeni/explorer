@@ -47,12 +47,20 @@ export interface TileLabelTraceRequest extends TiffLabelTraceOptions {
   readonly labelTrace: true
 }
 
+// Decodes a tile and returns its pixels as stored, for a volume (3D view).
+export interface TilePixelsRequest extends TiffTileDecodeMetadata {
+  readonly id: number
+  readonly bytes: ArrayBuffer
+  readonly pixels: true
+}
+
 export type TileDecodeWorkerRequest =
   | TileDecodeRequest
   | TileSamplesRequest
   | TileMeasureRequest
   | TileStripBandRequest
   | TileLabelTraceRequest
+  | TilePixelsRequest
 
 export type TileDecodeResponse =
   | TileDecodeSuccess
@@ -60,6 +68,7 @@ export type TileDecodeResponse =
   | TileMeasureSuccess
   | TileStripBandSuccess
   | TileLabelTraceSuccess
+  | TilePixelsSuccess
   | TileDecodeFailure
 
 export interface TileDecodeSuccess {
@@ -97,6 +106,16 @@ export interface TileLabelTraceSuccess {
   readonly id: number
   readonly ok: true
   readonly trace: PackedLabelTrace
+}
+
+export interface TilePixelsSuccess {
+  readonly id: number
+  readonly ok: true
+  // 8- or 16-bit samples, `samplesPerPixel` of them per pixel.
+  readonly pixels: Uint8Array | Uint16Array
+  readonly width: number
+  readonly height: number
+  readonly samplesPerPixel: number
 }
 
 export interface TileDecodeFailure {

@@ -102,9 +102,9 @@ Features:
 - [ ] A `Time point` control for custom image layers (OME-Zarr and ND2
       dataset images have one, OME-Zarr's since Phase 28 M1, 2026-11-25;
       custom layers have had a `Z plane` control since 2026-11-30, in the link
-      as `customImageZ`, but no `Time point`). The 3D view does
-      not show OME-TIFF z-stacks or custom layers, nor cells and transcripts
-      with the volume, and does not keep its camera in the link (see
+      as `customImageZ`, but no `Time point`). The 3D view does not keep its
+      camera in the link (it shows OME-TIFF z-stacks, custom layers, cells and
+      transcripts since 2026-11-30) (see
       [Phase 9](phases/09-ome-zarr.md)). The link keeps the view itself
       (`imageView=3d`), and cells placed in 3D have a 3D view of their own
       (`cellView=3d`, Phase 24). Time points, Play and labels that

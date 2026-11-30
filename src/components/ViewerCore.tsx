@@ -34,6 +34,7 @@ import { ViewerMinimap } from './ViewerMinimap'
 import { ViewerAxes } from './ViewerAxes'
 import { viewerAxesModel } from './viewerAxesModel'
 import { cloneLayers, noWebgl2Notice, useDeckDeviceLoss } from './useDeckDeviceLoss'
+import { useCellPointColors } from './useCellPointColors'
 import { outlineGeometryForPixels, useOutlineDetail } from './useOutlineDetail'
 import {
   minimapDrawsImage,
@@ -115,7 +116,6 @@ import { readViewportMessage, viewportErrorTexts } from './viewerStatus'
 import {
   createCellBoundaryLayerGeometry,
   createCellBoundaryLayerStyle,
-  createGeneExpressionElementStyleIndex,
   createOverviewLayers,
   expressingElementsByScore,
   spatialOverviewView,
@@ -138,16 +138,11 @@ import {
   cellPointFilterValues,
   cellPointRanks,
   cellPointSampleFraction,
-  createCellPointStyler,
-  expressionCellPointColors,
-  packCellPointColors,
   packCellPointGeometry,
 } from '../rendering/cellPointStyle'
 import {
-  composePythonOverlay,
   EMPTY_PYTHON_OVERLAY,
   hidePythonCells,
-  overlayCellPointColors,
   pythonCellHidden,
   type PythonOverlay,
 } from '../rendering/pythonOverlay'
@@ -166,10 +161,8 @@ import {
 import {
   annotationMembership,
   createElementObservationColorizer,
-  createObservationColorizer,
 } from '../rendering/cellStyling'
 import { scaleFromZoom } from '../data/coords'
-import { lazyIdLookup } from '../data/lazyIdLookup'
 import type { Color, PickingInfo, ViewStateChangeParameters } from '@deck.gl/core'
 import type { BBox } from '../data/coords'
 import type { RoiSelection } from '../data/roiSelection'
@@ -273,7 +266,6 @@ const DECK_EVENT_RECOGNIZER_OPTIONS = { click: { time: Infinity } }
 
 const EMPTY_ANNOTATION_STYLE_COLORS: readonly AnnotationColorStyle[] = []
 const EMPTY_OVERVIEW_CELLS: readonly OverviewCellDatum[] = []
-const EMPTY_GENE_EXPRESSION_STYLE_INDEX = createGeneExpressionElementStyleIndex([])
 const EMPTY_GEOMETRIC_ANNOTATIONS: readonly GeometricAnnotationDatum[] = []
 const EMPTY_SELECTION_OUTLINES: readonly ViewerSelectionOutline[] = []
 const NO_MINIMAP_POINTS: readonly (readonly [number, number])[] = []
@@ -1010,82 +1002,21 @@ function ViewerSurface({
           cells.length,
           overviewRenderCellLimit ?? DEFAULT_OVERVIEW_RENDER_CELL_LIMIT,
         )
-  const observationColorizer = useMemo(
-    () =>
-      observationColorMode === 'transcript-count'
-        ? null
-        : createObservationColorizer(cells, observationColorMode, {
-            annotations: annotationStyleColors,
-            metadataTrack: cellMetadataTrack,
-          }),
-    [annotationStyleColors, cellMetadataTrack, cells, observationColorMode],
-  )
-  const geneExpressionPointStyleIndex = useMemo(
-    () => createGeneExpressionElementStyleIndex(expressionElements),
-    [expressionElements],
-  )
-  const cellPointStyler = useMemo(
-    () =>
-      createCellPointStyler({
-        observationColor: observationColorizer,
-        expressionIndex: geneExpressionPointStyleIndex,
-        styleUnmatchedCells: geneExpressionActive,
-      }),
-    [geneExpressionActive, geneExpressionPointStyleIndex, observationColorizer],
-  )
-  // The colours without expression, which an expression batch writes its
-  // cells over (O3).
-  const observationCellPointColors = useMemo(
-    () =>
-      packCellPointColors(
-        cells,
-        createCellPointStyler({
-          observationColor: observationColorizer,
-          expressionIndex: EMPTY_GENE_EXPRESSION_STYLE_INDEX,
-          styleUnmatchedCells: false,
-        }),
-      ),
-    [cells, observationColorizer],
-  )
-  // Built on first use (a hover, a click, outlines or expression), not on
-  // load (O5).
-  const cellIndexById = useMemo(
-    () =>
-      lazyIdLookup(
-        cells,
-        (cell) => cell.id,
-        (_, index) => index,
-      ),
-    [cells],
-  )
-  const modeCellPointColors = useMemo(
-    () =>
-      expressionCellPointColors({
-        cells,
-        styler: cellPointStyler,
-        expressionIndex: geneExpressionPointStyleIndex,
-        styleUnmatchedCells: geneExpressionActive,
-        observationColors: observationCellPointColors,
-        cellIndexById,
-      }),
-    [
-      cellIndexById,
-      cellPointStyler,
-      cells,
-      geneExpressionActive,
-      geneExpressionPointStyleIndex,
-      observationCellPointColors,
-    ],
-  )
-  // The Python console's layers over the colour mode (plan 29-D7).
-  const pythonLayers = useMemo(
-    () => composePythonOverlay(pythonOverlay, cells.length),
-    [cells.length, pythonOverlay],
-  )
-  const cellPointColors = useMemo(
-    () => overlayCellPointColors(modeCellPointColors, pythonLayers),
-    [modeCellPointColors, pythonLayers],
-  )
+  const {
+    cellIndexById,
+    cellPointColors,
+    cellPointStyler,
+    geneExpressionPointStyleIndex,
+    pythonLayers,
+  } = useCellPointColors({
+    cells,
+    observationColorMode,
+    annotationStyleColors,
+    cellMetadataTrack,
+    expressionElements,
+    geneExpressionActive,
+    pythonOverlay,
+  })
   const cellPointRankValues = useMemo(() => cellPointRanks(cells.length), [cells.length])
   const cellPointGeometry = useMemo(() => packCellPointGeometry(cells), [cells])
   // Bins take an annotation or metadata colour by their barcode, as cells do
