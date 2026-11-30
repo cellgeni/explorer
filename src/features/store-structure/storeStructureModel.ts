@@ -83,10 +83,14 @@ export function structureSourceLabel(structure: ZarrStructure): string {
 }
 
 export function structureFormatLabel(structure: ZarrStructure): string {
+  if (structure.zip?.zarr === false) return 'Zip archive'
   return structure.zarrFormat === null ? 'Zarr' : `Zarr v${structure.zarrFormat}`
 }
 
 export function structureContentsLabel(structure: ZarrStructure): string {
+  // Counts of groups and arrays would read "0 groups · 0 arrays".
+  if (structure.zip?.zarr === false) return formatCount(structure.fileCount, 'file')
+
   return [
     formatCount(structure.groupCount, 'group'),
     formatCount(structure.arrayCount, 'array'),
@@ -97,6 +101,12 @@ export function structureContentsLabel(structure: ZarrStructure): string {
 // Why the tree may be incomplete, if it may be.
 export function structureNotes(structure: ZarrStructure): readonly string[] {
   const notes: string[] = []
+
+  if (structure.zip?.zarr === false) {
+    notes.push(
+      'The zip holds no Zarr store, so its files are listed as a folder. An HDF5 file in it can be browsed.',
+    )
+  }
 
   if (structure.truncated) {
     const shown = structure.groupCount + structure.arrayCount + structure.fileCount
@@ -242,6 +252,9 @@ export function parquetFileOf(
   node: ZarrStructureNode,
 ): ParquetFileRef | null {
   if (node.kind === 'file' && isParquetFileName(node.name)) {
+    // A Parquet file in a zip is opened through the zip's Zarr store, which a
+    // zip without one does not have.
+    if (structure.zip?.zarr === false) return null
     if (structure.source === 'zip') return { url: structure.url, zipPath: node.path }
     const url = nodeUrl(structure, node)
     return url === null ? null : { url }

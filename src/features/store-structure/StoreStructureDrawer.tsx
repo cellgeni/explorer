@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Disclosure, Drawer } from '../../components/ui'
+import type { H5FileRef } from '../../data/h5Structure'
 import type { ParquetFileRef } from '../../data/parquetStructure'
 import type {
   ZarrArraySummary,
@@ -8,6 +9,7 @@ import type {
   ZarrStructureNodeKind,
 } from '../../zarr/zarrStructure'
 import type { ZarrValuePreview } from '../../zarr/zarrValuePreview'
+import { h5FileOf, h5ZipEntryNote } from './h5StructureModel'
 import { H5FileView } from './H5StructureView'
 import { ParquetFileView } from './ParquetStructureView'
 import {
@@ -48,8 +50,8 @@ import { ValuesPanel, ValuesTable } from './ValuesPanel'
 // The drawer of Browse Store and Browse File: the groups and arrays of the
 // Zarr store, the columns of the Parquet file, or the groups and datasets of
 // the HDF5 file, at the address in the dataset field, read without opening it
-// as a dataset. A Parquet file in the store opens in its place, with a way
-// back. It sits over the right of the canvas and is not modal.
+// as a dataset. A Parquet or HDF5 file in the store opens in its place, with a
+// way back. It sits over the right of the canvas and is not modal.
 export function StoreStructureDrawer({ store }: { readonly store: StoreStructureStore }) {
   const storeViewRef = useRef<HTMLDivElement>(null)
   const fileViewRef = useRef<HTMLDivElement>(null)
@@ -105,6 +107,7 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
           readValues={store.readValues}
           onRetry={store.retry}
           onBrowseFile={store.browseFile}
+          onBrowseH5File={store.browseH5File}
         />
       </div>
       <div
@@ -127,7 +130,11 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
         hidden={store.view !== 'h5'}
         tabIndex={-1}
       >
-        <H5FileView state={store.h5} onRetry={store.retry} />
+        <H5FileView
+          state={store.h5}
+          onRetry={store.retry}
+          {...(store.fileFromStore ? { onBack: store.back } : {})}
+        />
       </div>
     </Drawer>
   )
@@ -138,11 +145,13 @@ export function StoreStructureView({
   readValues,
   onRetry,
   onBrowseFile,
+  onBrowseH5File,
 }: {
   readonly state: StoreStructureState
   readonly readValues: ReadZarrValues
   readonly onRetry: () => void
   readonly onBrowseFile: (file: ParquetFileRef) => void
+  readonly onBrowseH5File: (file: H5FileRef) => void
 }) {
   switch (state.status) {
     case 'idle':
@@ -179,6 +188,7 @@ export function StoreStructureView({
           structure={state.value}
           readValues={readValues}
           onBrowseFile={onBrowseFile}
+          onBrowseH5File={onBrowseH5File}
         />
       )
   }
@@ -188,10 +198,12 @@ function ZarrStructureBrowser({
   structure,
   readValues,
   onBrowseFile,
+  onBrowseH5File,
 }: {
   readonly structure: ZarrStructure
   readonly readValues: ReadZarrValues
   readonly onBrowseFile: (file: ParquetFileRef) => void
+  readonly onBrowseH5File: (file: H5FileRef) => void
 }) {
   const notes = structureNotes(structure)
 
@@ -209,6 +221,7 @@ function ZarrStructureBrowser({
           node={node}
           readValues={readValues}
           onBrowseFile={onBrowseFile}
+          onBrowseH5File={onBrowseH5File}
         />
       )}
       header={
@@ -271,17 +284,20 @@ function NodeDetails({
   node,
   readValues,
   onBrowseFile,
+  onBrowseH5File,
 }: {
   readonly structure: ZarrStructure
   readonly node: ZarrStructureNode
   readonly readValues: ReadZarrValues
   readonly onBrowseFile: (file: ParquetFileRef) => void
+  readonly onBrowseH5File: (file: H5FileRef) => void
 }) {
   const headingId = useId()
   const role = nodeRole(node)
   const url = nodeUrl(structure, node)
   const note = parquetNote(node)
   const parquetFile = parquetFileOf(structure, node)
+  const h5File = h5FileOf(structure, node)
   const attributes = Object.keys(node.attributes).length === 0 ? null : node.attributes
   const array = node.array
 
@@ -348,6 +364,9 @@ function NodeDetails({
       {note === null ? null : <p className="store-structure-empty">{note}</p>}
       {parquetFile === null ? null : (
         <BrowseParquetFile node={node} file={parquetFile} onBrowseFile={onBrowseFile} />
+      )}
+      {h5File === null ? null : (
+        <BrowseH5File node={node} file={h5File} onBrowseFile={onBrowseH5File} />
       )}
       {url === null ? null : <NodeAddress url={url} />}
       {array === undefined ? null : (
@@ -436,6 +455,33 @@ function BrowseParquetFile({
           ({formatBytes(node.storedBytes)} uncompressed).
         </p>
       ) : null}
+    </div>
+  )
+}
+
+function BrowseH5File({
+  node,
+  file,
+  onBrowseFile,
+}: {
+  readonly node: ZarrStructureNode
+  readonly file: H5FileRef
+  readonly onBrowseFile: (file: H5FileRef) => void
+}) {
+  const note = h5ZipEntryNote(node)
+
+  return (
+    <div className="store-structure-browse-file">
+      <Button
+        title={`Show the groups, datasets and attributes of ${node.name}`}
+        disabled={note?.blocked === true}
+        onClick={() => {
+          onBrowseFile(file)
+        }}
+      >
+        Browse File
+      </Button>
+      {note === null ? null : <p className="store-structure-empty">{note.text}</p>}
     </div>
   )
 }

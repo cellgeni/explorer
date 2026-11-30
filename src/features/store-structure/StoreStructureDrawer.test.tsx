@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ANNDATA_ZARR_FIXTURE_ORIGIN,
   annDataZarrFixtureFetcher,
@@ -11,8 +11,13 @@ import {
   type ReadH5StructureOptions,
 } from '../../data/h5Structure'
 import { H5T_CLASS, type H5ValuePreview } from '../../data/h5StructureTypes'
-import { openH5WorkerFile } from '../../data/h5WorkerFile'
-import { createH5Bytes, writeBrowsableH5ad } from '../../test/h5Fixtures'
+import { createInProcessH5Worker, openH5WorkerFile } from '../../data/h5WorkerFile'
+import {
+  createH5Bytes,
+  writeBrowsableH5ad,
+  writeLargeFeatureBarcodeMatrix,
+} from '../../test/h5Fixtures'
+import { byteRangeFetcher, zipArchive } from '../../test/zipFixtures'
 import {
   readParquetStructure,
   type ParquetFileRef,
@@ -34,6 +39,7 @@ import {
 import type { ZarrValuePreview } from '../../zarr/zarrValuePreview'
 import { H5FileView } from './H5StructureView'
 import { StoreStructureDrawer, StoreStructureView } from './StoreStructureDrawer'
+import { formatBytes } from './storeStructureModel'
 import { useStoreStructure, type ReadZarrValues } from './useStoreStructure'
 
 const STORE_URL = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/tiny.zarr`
@@ -53,19 +59,21 @@ type H5Reader = (file: H5FileRef, options: ReadH5StructureOptions) => Promise<H5
 
 function Harness({
   url = STORE_URL,
+  fetcher = fixtureFetcher,
   read,
   readParquet,
   readParquetRows,
   readH5,
 }: {
   readonly url?: string
+  readonly fetcher?: typeof fetch
   readonly read?: Reader
   readonly readParquet?: ParquetReader
   readonly readParquetRows?: RowsReader
   readonly readH5?: H5Reader
 }) {
   const store = useStoreStructure({
-    fetcher: fixtureFetcher,
+    fetcher,
     ...(read === undefined ? {} : { read }),
     ...(readParquet === undefined ? {} : { readParquet }),
     ...(readParquetRows === undefined ? {} : { readParquetRows }),
@@ -113,6 +121,7 @@ function renderStoreView(
       readValues={readValues}
       onRetry={() => undefined}
       onBrowseFile={() => undefined}
+      onBrowseH5File={() => undefined}
     />,
   )
   return screen.getByRole('tree', { name: 'Store contents' })
@@ -574,6 +583,238 @@ describe('StoreStructureDrawer', () => {
     unmount()
     expect(closes).toHaveLength(1)
     expect(closes[0]).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Browse File for an HDF5 file in a store, a zip and on disk', () => {
+  const ZIP_URL = 'https://bucket.test/Xenium_outs.zip'
+  const ENTRY = 'outs/cell_feature_matrix.h5'
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // A run folder zipped whole, with a matrix of over 2 MiB, read as the H5
+  // worker reads it: by range, from the archive.
+  async function zippedRun(deflate: boolean) {
+    const bytes = await createH5Bytes((file) => {
+      writeLargeFeatureBarcodeMatrix(file)
+    })
+    const zip = zipArchive([
+      { name: 'outs/experiment.xenium', data: new Uint8Array(50) },
+      { name: ENTRY, data: bytes, deflate },
+    ])
+    const fetcher = byteRangeFetcher(new Map([[ZIP_URL, zip]]))
+    // The worker's first request goes to the page's fetch.
+    vi.stubGlobal('fetch', fetcher)
+    const readH5 = (
+      file: H5FileRef,
+      options: ReadH5StructureOptions,
+      limits: Partial<ReadH5StructureOptions> = {},
+    ) =>
+      readH5Structure(file, {
+        ...options,
+        ...limits,
+        workerFactory: () =>
+          createInProcessH5Worker({
+            createRangeRead: () => (start, end) => zip.slice(start, end),
+          }),
+      })
+
+    return { bytes, fetcher, readH5 }
+  }
+
+  function zipTree(
+    flat: Parameters<typeof structureFromFlatNodes>[0]['flat'],
+  ): ZarrStructure {
+    return {
+      ...structureFromFlatNodes({
+        url: ZIP_URL,
+        source: 'zip',
+        zarrFormat: null,
+        listing: null,
+        truncated: false,
+        flat,
+      }),
+      zip: { fileCount: flat.length, root: '', bytes: 10, zarr: false },
+    }
+  }
+
+  it('lists a zipped run, browses its stored HDF5 entry in place, and goes back', async () => {
+    const { bytes, fetcher, readH5 } = await zippedRun(false)
+    render(<Harness url={ZIP_URL} fetcher={fetcher} readH5={readH5} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
+
+    expect(await within(drawer()).findByText('Zip archive')).toBeInTheDocument()
+    expect(within(drawer()).getByText('2 files')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle(`Show details of ${ENTRY}`))
+    const browseFile = screen.getByRole('button', { name: 'Browse File' })
+    expect(browseFile).toBeEnabled()
+    // Stored, so there is nothing to say about the zip's compression.
+    expect(screen.queryByText(/The zip compresses this file/)).toBeNull()
+    browseFile.focus()
+    fireEvent.click(browseFile)
+
+    const dialog = screen.getByRole('dialog', { name: 'HDF5 file' })
+    expect(
+      await within(dialog).findByText('10x feature-barcode matrix'),
+    ).toBeInTheDocument()
+    // Where it is, with no address of its own to copy.
+    expect(within(dialog).getByText(ENTRY)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Copy' })).toBeNull()
+    // The entry's size, read in parts rather than whole.
+    const shown = dialog.querySelector<HTMLElement>('.store-structure-view:not([hidden])')
+    expect(shown).not.toBeNull()
+    expect(
+      within(shown as HTMLElement).getByText(formatBytes(bytes.byteLength)),
+    ).toBeVisible()
+    expect(within(shown as HTMLElement).getByText(/ in \d+ requests?$/)).toBeVisible()
+
+    const back = within(dialog).getByRole('button', { name: 'Back to Store' })
+    back.focus()
+    fireEvent.click(back)
+    expect(drawer()).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Browse File' })).toHaveFocus()
+    expect(screen.getByTitle(`Show details of ${ENTRY}`)).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('says why a compressed entry over the limit is not browsed', async () => {
+    const { fetcher, readH5 } = await zippedRun(true)
+    render(
+      <Harness
+        url={ZIP_URL}
+        fetcher={fetcher}
+        // The entry is under the limit the tree knows, so Browse File is
+        // offered; the read holds it to this one.
+        readH5={(file, options) =>
+          readH5(file, options, { maxInflatedBytes: 1024 * 1024 })
+        }
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
+    await within(drawer()).findByText('Zip archive')
+    fireEvent.click(screen.getByTitle(`Show details of ${ENTRY}`))
+    expect(
+      screen.getByText(/The zip compresses this file, so browsing it means/),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'HDF5 file' })
+    const alert = await within(dialog).findByRole('alert')
+    expect(
+      within(alert).getByText('Zip directory or entry too large'),
+    ).toBeInTheDocument()
+    expect(alert).toHaveTextContent(
+      /^Zip directory or entry too largeXenium_outs\.zip: outs\/cell_feature_matrix\.h5 is compressed in the zip, so browsing it means downloading and inflating all of it, and at \d+ MiB uncompressed it is over the 1 MiB limit for that\. Zip the folder without compression \(zip -0 -r\), or host the file unzipped, to browse it in parts\./,
+    )
+    // Nothing of the entry was shown, and the zip's files are a click away.
+    expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', { name: 'Back to Store' }),
+    ).toBeInTheDocument()
+  })
+
+  it('does not offer a compressed entry over the limit', () => {
+    const onBrowseH5File = vi.fn()
+    render(
+      <StoreStructureView
+        state={{
+          status: 'ready',
+          target: ZIP_URL,
+          value: zipTree([
+            { path: '', kind: 'folder' },
+            {
+              path: 'outs/big.h5',
+              kind: 'file',
+              storedBytes: 400_000_000,
+              deflated: true,
+            },
+            {
+              path: 'outs/small.h5',
+              kind: 'file',
+              storedBytes: 5_000_000,
+              deflated: true,
+            },
+            { path: 'outs/stored.h5ad', kind: 'file', storedBytes: 9_000_000_000 },
+          ]),
+        }}
+        readValues={() => Promise.reject(new Error('Not read in this test.'))}
+        onRetry={() => undefined}
+        onBrowseFile={() => undefined}
+        onBrowseH5File={onBrowseH5File}
+      />,
+    )
+
+    fireEvent.click(screen.getByTitle('Show details of outs/big.h5'))
+    expect(screen.getByRole('button', { name: 'Browse File' })).toBeDisabled()
+    expect(
+      screen.getByText(
+        'The zip compresses this file, and at 400 MB uncompressed it is over the 315 MB limit for reading a compressed file whole, so it cannot be browsed. Zip the folder without compression (zip -0 -r), or host the file unzipped, to browse it in parts.',
+      ),
+    ).toBeInTheDocument()
+
+    // Within the limit it is read whole, and the note says so.
+    fireEvent.click(screen.getByTitle('Show details of outs/small.h5'))
+    expect(
+      screen.getByText(
+        'The zip compresses this file, so browsing it means downloading all of it (5 MB uncompressed).',
+      ),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+    expect(onBrowseH5File).toHaveBeenCalledWith({
+      url: ZIP_URL,
+      zipPath: 'outs/small.h5',
+    })
+
+    // Stored, a file of any size is read in parts.
+    fireEvent.click(screen.getByTitle('Show details of outs/stored.h5ad'))
+    expect(screen.getByRole('button', { name: 'Browse File' })).toBeEnabled()
+    expect(screen.queryByText(/The zip compresses this file/)).toBeNull()
+  })
+
+  it('opens an HDF5 file a listed folder holds by its address, and goes back', async () => {
+    const bytes = await createH5Bytes(writeBrowsableH5ad)
+    const storeUrl = 'https://bucket.test/run.zarr'
+    const read = vi.fn<Reader>(async () =>
+      structureFromFlatNodes({
+        url: storeUrl,
+        source: 'walked',
+        zarrFormat: 2,
+        listing: 'S3 listing',
+        truncated: false,
+        flat: [
+          { path: '', kind: 'group' },
+          { path: 'sample.h5ad', kind: 'file', storedBytes: bytes.byteLength },
+        ],
+      }),
+    )
+    const readH5 = vi.fn<H5Reader>((file, options) =>
+      readH5Structure(file, { ...options, open: () => openH5WorkerFile(bytes.slice()) }),
+    )
+    render(<Harness url={storeUrl} read={read} readH5={readH5} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
+    await within(drawer()).findByText('Contents')
+
+    fireEvent.click(screen.getByTitle('Show details of sample.h5ad'))
+    fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'HDF5 file' })
+    expect(readH5).toHaveBeenCalledWith(
+      { url: `${storeUrl}/sample.h5ad` },
+      expect.anything(),
+    )
+    expect(
+      await within(dialog).findByText('AnnData (encoding 0.1.0)'),
+    ).toBeInTheDocument()
+    // It has an address of its own to copy.
+    expect(within(dialog).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to Store' }))
+    expect(screen.getByTitle('Show details of sample.h5ad')).toBeVisible()
+    expect(read).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -97,6 +97,9 @@ export interface ZarrStructure {
     // Folder inside the zip that holds the store, or ''.
     readonly root: string
     readonly bytes: number
+    // False for a zip that holds no Zarr store, such as a zipped run folder,
+    // whose files are listed from the top as a plain folder.
+    readonly zarr?: false
   }
 }
 
@@ -125,6 +128,8 @@ const METADATA_FETCH_CONCURRENCY = 16
 const METADATA_FILE_NAMES = new Set(['zarr.json', '.zarray', '.zgroup', '.zattrs'])
 // Consolidated metadata and macOS zip folders are not part of the hierarchy.
 const IGNORED_FILE_NAMES = new Set(['.zmetadata', 'zmetadata', '.DS_Store'])
+// Folders macOS adds when it zips a folder; never part of the store.
+const IGNORED_ZIP_FOLDER = '__MACOSX/'
 const STORE_METADATA_FILE = /\/(?:zarr\.json|\.zattrs|\.zgroup|\.zarray|\.?zmetadata)$/i
 // obsm keys looked for by name when nothing lists them.
 const WELL_KNOWN_OBSM_KEYS = ['spatial', 'X_spatial', 'X_umap', 'X_tsne', 'X_pca']
@@ -272,14 +277,26 @@ async function readZipStructure(
   url: string,
   options: ReadZarrStructureOptions,
 ): Promise<ZarrStructure> {
-  const { openZippedZarrStore } = await import('./zarrZipStore')
-  const zip = await abortable(
-    openZippedZarrStore(
-      url,
-      options.fetcher === undefined ? {} : { fetcher: options.fetcher },
-    ),
-    options.signal,
-  )
+  const { openZippedZarrStore, ZarrZipRootError } = await import('./zarrZipStore')
+  let zip: Awaited<ReturnType<typeof openZippedZarrStore>>
+
+  try {
+    zip = await abortable(
+      openZippedZarrStore(
+        url,
+        options.fetcher === undefined ? {} : { fetcher: options.fetcher },
+      ),
+      options.signal,
+    )
+  } catch (error) {
+    // A zipped run folder (Xenium or Atera outs) holds files, not a store.
+    if (error instanceof ZarrZipRootError && error.stores === 'none') {
+      return readZipFolderStructure(url, options)
+    }
+
+    throw error
+  }
+
   const maxNodes = options.maxNodes ?? DEFAULT_MAX_STRUCTURE_NODES
   const paths = zip.paths()
   const consolidated = await readConsolidatedZarrMetadata(
@@ -373,6 +390,56 @@ async function readZipStructure(
       truncated,
     }),
     zip: { fileCount: zip.fileCount, root: zip.root, bytes },
+  }
+}
+
+// A zip with no Zarr store, listed as a folder of files from its directory, so
+// that an HDF5 or Parquet file in a zipped run can be browsed from it.
+async function readZipFolderStructure(
+  url: string,
+  options: ReadZarrStructureOptions,
+): Promise<ZarrStructure> {
+  const { readZipDirectory, ZIP_METHOD_STORED } = await import('../data/zipArchive')
+  const directory = await readZipDirectory(url, {
+    ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  })
+  const maxNodes = options.maxNodes ?? DEFAULT_MAX_STRUCTURE_NODES
+  const files: FlatNode[] = []
+  let fileCount = 0
+  let bytes = 0
+
+  for (const entry of directory.entries.values()) {
+    if (
+      entry.name.startsWith(IGNORED_ZIP_FOLDER) ||
+      IGNORED_FILE_NAMES.has(baseName(entry.name))
+    ) {
+      continue
+    }
+
+    fileCount += 1
+    bytes += entry.size
+
+    if (files.length < maxNodes) {
+      files.push({
+        path: entry.name,
+        kind: 'file',
+        storedBytes: entry.size,
+        ...(entry.method === ZIP_METHOD_STORED ? {} : { deflated: true }),
+      })
+    }
+  }
+
+  return {
+    ...structureFromFlatNodes({
+      url,
+      source: 'zip',
+      zarrFormat: null,
+      listing: null,
+      flat: files,
+      truncated: files.length < fileCount,
+    }),
+    zip: { fileCount, root: '', bytes, zarr: false },
   }
 }
 

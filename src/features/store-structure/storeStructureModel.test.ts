@@ -15,6 +15,8 @@ import {
   nodeUrl,
   parquetFileOf,
   parquetNote,
+  structureContentsLabel,
+  structureFormatLabel,
   structureNotes,
   zarrPreviewReadBound,
   zarrPreviewUnavailable,
@@ -241,6 +243,38 @@ describe('store structure model', () => {
       url: 'https://bucket.test/sample.zarr.zip',
       zipPath: 'shapes/cells/shapes.parquet',
     })
+  })
+
+  it('describes a zip with no Zarr store as a folder of files', () => {
+    const run = {
+      ...structure(
+        [
+          { path: '', kind: 'folder' },
+          { path: 'outs/cell_feature_matrix.h5', kind: 'file' },
+          { path: 'outs/cells.parquet', kind: 'file' },
+        ],
+        { source: 'zip', url: 'https://bucket.test/Xenium_outs.zip', zarrFormat: null },
+      ),
+      zip: { fileCount: 2, root: '', bytes: 10, zarr: false as const },
+    }
+
+    expect(structureFormatLabel(run)).toBe('Zip archive')
+    // Not "0 groups · 0 arrays · 2 files".
+    expect(structureContentsLabel(run)).toBe('2 files')
+    expect(structureNotes(run)).toEqual([
+      'The zip holds no Zarr store, so its files are listed as a folder. An HDF5 file in it can be browsed.',
+    ])
+    // A Parquet file is opened through a Zarr store, which this zip lacks.
+    const parquet = findNode(run.root, 'outs/cells.parquet')
+    expect(parquet === undefined ? undefined : parquetFileOf(run, parquet)).toBeNull()
+    // A zipped Zarr store is as it was.
+    const zarr = structure([{ path: '', kind: 'group' }], {
+      source: 'zip',
+      url: 'https://bucket.test/sample.zarr.zip',
+    })
+    expect(structureFormatLabel(zarr)).toBe('Zarr v2')
+    expect(structureContentsLabel(zarr)).toBe('1 group · 0 arrays')
+    expect(structureNotes(zarr)).toEqual([])
   })
 
   it('says when the tree may be incomplete', () => {
