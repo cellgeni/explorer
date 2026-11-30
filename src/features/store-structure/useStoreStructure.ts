@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   readH5Structure,
+  type H5FileRef,
   type H5Structure,
   type ReadH5StructureOptions,
 } from '../../data/h5Structure'
@@ -15,6 +16,11 @@ import {
   type ParquetStructure,
   type ReadParquetStructureOptions,
 } from '../../data/parquetStructure'
+import {
+  listStoreFolder,
+  type ListStoreFolderOptions,
+  type StoreFolderListing,
+} from '../../zarr/zarrStoreFiles'
 import {
   readZarrStructure,
   type ReadZarrStructureOptions,
@@ -32,6 +38,8 @@ import {
 } from '../errors/loadErrorModel'
 import { isH5Url, sameH5File } from './h5StructureModel'
 import { isParquetUrl, sameParquetFile } from './parquetStructureModel'
+import type { ParquetRowsReader } from './useParquetRows'
+import type { ListStoreFolder } from './useStoreFolderListing'
 
 export type StructureReadState<Target, Value> =
   | { readonly status: 'idle' }
@@ -45,9 +53,12 @@ export type StructureReadState<Target, Value> =
 
 // A Zarr store by address; progress counts the nodes read.
 export type StoreStructureState = StructureReadState<string, ZarrStructure>
+// A Parquet file or table of parts; progress counts the parts whose footers
+// are read.
 export type ParquetFileState = StructureReadState<ParquetFileRef, ParquetStructure>
-// An HDF5 file by address; progress counts the objects read.
-export type H5FileState = StructureReadState<string, H5Structure>
+// An HDF5 file by address, zip entry or picked File; progress counts the
+// objects read.
+export type H5FileState = StructureReadState<H5FileRef, H5Structure>
 
 export type StructureView = 'store' | 'file' | 'h5'
 
@@ -59,8 +70,8 @@ export type ReadZarrValues = (
 ) => Promise<ZarrValuePreview>
 
 // The structure drawer: Browse Store or Browse File opens it on an address,
-// and Browse File in the store's tree opens a Parquet file the store holds.
-// It keeps what it read while closed, so reopening it on the same address
+// Browse File in the store's tree opens a Parquet or HDF5 file the store
+// holds, and a picked local HDF5 file opens it too. It keeps what it read while closed, so reopening it on the same address
 // shows the same tree; an HDF5 file's worker stays open for its values until
 // another file replaces it.
 export interface StoreStructureStore {
@@ -69,7 +80,8 @@ export interface StoreStructureStore {
   readonly h5: H5FileState
   // What the drawer shows.
   readonly view: StructureView
-  // The file was opened from the store's tree, so Back returns there.
+  // The Parquet or HDF5 file shown was opened from the store's tree, so Back
+  // returns there.
   readonly fileFromStore: boolean
   readonly open: boolean
   // Opens the drawer on a Zarr store, a Parquet file or an HDF5 file, and
@@ -77,13 +89,18 @@ export interface StoreStructureStore {
   readonly browse: (url: string) => void
   // Opens a Parquet file from the store's tree.
   readonly browseFile: (file: ParquetFileRef) => void
+  // Opens an HDF5 file from the store's tree, in a zip or a listed folder.
+  readonly browseH5File: (file: H5FileRef) => void
+  // Opens an HDF5 file picked from disk. It is read in place, not uploaded.
+  readonly browseLocalFile: (file: File) => void
   readonly back: () => void
-  // Reads the first rows of a file that has been read.
-  readonly readRows: (
-    structure: ParquetStructure,
-    signal: AbortSignal,
-  ) => Promise<ParquetRowPreview>
+  // Reads rows of a file that has been read: the first page of its first
+  // columns unless the request says otherwise.
+  readonly readRows: ParquetRowsReader
   readonly readValues: ReadZarrValues
+  // Lists a folder of a consolidated store for the files its metadata leaves
+  // out.
+  readonly listFolder: ListStoreFolder
   // Closes the drawer; a read under way stops.
   readonly close: () => void
   readonly retry: () => void
@@ -107,7 +124,15 @@ interface UseStoreStructureOptions {
     node: ZarrStructureNode,
     options: ReadZarrValuesOptions,
   ) => Promise<ZarrValuePreview>
-  readonly readH5?: (url: string, options: ReadH5StructureOptions) => Promise<H5Structure>
+  readonly readH5?: (
+    file: H5FileRef,
+    options: ReadH5StructureOptions,
+  ) => Promise<H5Structure>
+  readonly listFolder?: (
+    structure: ZarrStructure,
+    path: string,
+    options: ListStoreFolderOptions,
+  ) => Promise<StoreFolderListing | null>
   readonly fetcher?: typeof fetch
 }
 
@@ -117,6 +142,7 @@ export function useStoreStructure({
   readParquetRows: readRowsOf = readParquetRows,
   readZarrValues: readValuesOf = readZarrValues,
   readH5 = readH5Structure,
+  listFolder: listFolderOf = listStoreFolder,
   fetcher,
 }: UseStoreStructureOptions = {}): StoreStructureStore {
   const [open, setOpen] = useState(false)
@@ -128,15 +154,19 @@ export function useStoreStructure({
     [fetcher, read],
   )
   const readFile = useCallback(
-    (file: ParquetFileRef, signal: AbortSignal) =>
-      readParquet(file, { signal, ...(fetcher === undefined ? {} : { fetcher }) }),
+    (file: ParquetFileRef, signal: AbortSignal, onProgress: (count: number) => void) =>
+      readParquet(file, {
+        signal,
+        onProgress,
+        ...(fetcher === undefined ? {} : { fetcher }),
+      }),
     [fetcher, readParquet],
   )
-  const readRows = useCallback(
-    (structure: ParquetStructure, signal: AbortSignal, columns?: readonly string[]) =>
+  const readRows = useCallback<ParquetRowsReader>(
+    (structure, signal, request = {}) =>
       readRowsOf(structure, {
         signal,
-        ...(columns === undefined ? {} : { columns }),
+        ...request,
         ...(fetcher === undefined ? {} : { fetcher }),
       }),
     [fetcher, readRowsOf],
@@ -149,11 +179,24 @@ export function useStoreStructure({
       }),
     [fetcher, readValuesOf],
   )
-  // The worker reads the file itself, so `fetcher` does not apply.
+  const listFolder = useCallback<ListStoreFolder>(
+    (structure, path, signal) =>
+      listFolderOf(structure, path, {
+        signal,
+        ...(fetcher === undefined ? {} : { fetcher }),
+      }),
+    [fetcher, listFolderOf],
+  )
+  // The worker reads the file itself, so `fetcher` applies only to the zip
+  // directory a zipped file is looked up in.
   const readH5File = useCallback(
-    (url: string, signal: AbortSignal, onProgress: (count: number) => void) =>
-      readH5(url, { signal, onProgress }),
-    [readH5],
+    (file: H5FileRef, signal: AbortSignal, onProgress: (count: number) => void) =>
+      readH5(file, {
+        signal,
+        onProgress,
+        ...(fetcher === undefined ? {} : { fetcher }),
+      }),
+    [fetcher, readH5],
   )
   const store = useStructureRead(readStore, sameStore)
   const file = useStructureRead(readFile, sameParquetFile)
@@ -172,6 +215,16 @@ export function useStoreStructure({
     [ensureFile],
   )
 
+  const openH5 = useCallback(
+    (target: H5FileRef, fromStore: boolean) => {
+      setFileFromStore(fromStore)
+      setOpen(true)
+      setView('h5')
+      ensureH5(target)
+    },
+    [ensureH5],
+  )
+
   const browse = useCallback(
     (url: string) => {
       if (isParquetUrl(url)) {
@@ -181,9 +234,7 @@ export function useStoreStructure({
       }
 
       if (isH5Url(url)) {
-        setOpen(true)
-        setView('h5')
-        ensureH5(url)
+        openH5({ url }, false)
         return
       }
 
@@ -191,7 +242,7 @@ export function useStoreStructure({
       setView('store')
       ensureStore(url)
     },
-    [ensureH5, ensureStore, openFile],
+    [ensureStore, openFile, openH5],
   )
 
   const browseFile = useCallback(
@@ -200,6 +251,20 @@ export function useStoreStructure({
       openFile(target)
     },
     [openFile],
+  )
+
+  const browseH5File = useCallback(
+    (target: H5FileRef) => {
+      openH5(target, true)
+    },
+    [openH5],
+  )
+
+  const browseLocalFile = useCallback(
+    (file: File) => {
+      openH5({ file }, false)
+    },
+    [openH5],
   )
 
   const back = useCallback(() => {
@@ -228,9 +293,12 @@ export function useStoreStructure({
     open,
     browse,
     browseFile,
+    browseH5File,
+    browseLocalFile,
     back,
     readRows,
     readValues,
+    listFolder,
     close,
     retry,
   }

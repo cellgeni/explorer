@@ -78,22 +78,32 @@ Measured live:
 
 ## Known Gaps
 
-- [ ] For consolidated stores read over HTTP, non-Zarr files are not listed;
-      the details point at `shapes.parquet` and `points.parquet` instead.
-- [ ] SpatialData points are a folder of Parquet parts, browsed one part at a
-      time.
+- [x] For consolidated stores read over HTTP, non-Zarr files were not
+      listed. Since 2026-11-30 a folder is listed from the host's listing (S3
+      or an index page) when it is selected or opened, once, up to 5,000
+      entries (`listStoreFolder`, `src/zarr/zarrStoreFiles.ts`); a host with
+      none keeps the pointers at `shapes.parquet` and `points.parquet`.
+- [x] SpatialData points were browsed one Parquet part at a time. Since
+      2026-11-30 a points folder opens as one table: up to 256 footers read,
+      six at a time, rows summed, schemas compared, and Rows paged across
+      parts, each page reading only its part.
 - [x] Min and max were left out for binary columns, because hyparquet
       decodes every `BYTE_ARRAY` statistic as UTF-8. Since 2026-11-29 the
       footer is read with a parser that keeps a statistic's bytes: text
       columns are decoded as before, and plain binary columns show their
       size and first 8 bytes in hex, compared byte by byte, unsigned, as
       Parquet orders them.
-- [ ] Writers that store each column chunk as one page (fastparquet) cost a
-      whole row group for Rows.
+- [x] Writers that store each column chunk as one page (fastparquet) cost a
+      whole row group for each Rows page. Since 2026-11-30 a chunk decoded
+      whole is kept, up to 64 MiB a tab (`parquetChunkCache.ts`): three pages
+      of the one-page fixture took 12 requests and 9.8 KB, now 4 and 3.3 KB.
 - [ ] On a canvas under 660 px the info drawer is as wide as the canvas or
       nearly, so the drawer covers its open-dataset form until one is closed
       or pressed to the front.
-- [ ] HDF5 files are browsed from the dataset field only: not from a store's
-      tree, inside a zip (Xenium and Atera outs), or as a local file.
+- [x] HDF5 files were browsed from the dataset field only. Since 2026-11-30
+      a listed `.h5`, `.h5ad`, `.hdf5`, `.loom` or `.he5` file has Browse
+      File, a zip without a Zarr store is listed as a folder, a stored zip
+      entry is read by range and a deflated one whole up to 300 MiB, and
+      Browse Local File reads a picked file in place, uploading nothing.
 - [ ] HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) have no
       decoder here, so those datasets show no values.

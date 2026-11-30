@@ -340,6 +340,30 @@ describe('parseDatasetManifest', () => {
         }),
       ),
     ).toMatchObject({ coordinates: 'micrometers' })
+    // Labels without an image: polygons in micrometres, or a mask that places
+    // itself.
+    const labelsOnly = parse({
+      version: 1,
+      platform: 'h5ad',
+      files: { h5ad: 'a.h5ad', labels: 'outs/cell_boundaries.parquet' },
+      options: { coordinates: 'micrometers', labelColumn: 'cell_id' },
+    })
+    expect(labelsOnly.files).toEqual({
+      h5ad: expect.objectContaining({ path: 'a.h5ad' }),
+      labels: expect.objectContaining({ path: 'outs/cell_boundaries.parquet' }),
+    })
+    expect(labelsOnly).toHaveProperty('options', {
+      coordinates: 'micrometers',
+      labelColumn: 'cell_id',
+    })
+    const labelsAttachment = manifestImageAttachment(labelsOnly)
+    expect(labelsAttachment).toMatchObject({
+      coordinates: 'micrometers',
+      labels: { path: 'outs/cell_boundaries.parquet' },
+      labelColumn: 'cell_id',
+    })
+    expect(labelsAttachment).not.toHaveProperty('url')
+    expect(labelsAttachment).not.toHaveProperty('path')
     // Polygons, with their format and units.
     const polygons = parse({
       version: 1,
@@ -369,11 +393,11 @@ describe('parseDatasetManifest', () => {
         files: { h5ad: 'a.h5ad', ...files },
         ...(options === undefined ? {} : { options }),
       })
-    expect(h5ad({ labels: 'a-label.zarr' })).toBe(
-      'explorer.json: "files.labels" needs "files.image".',
-    )
     expect(h5ad({}, { coordinates: 'image-pixels' })).toBe(
       'explorer.json: "options.coordinates" needs "files.image".',
+    )
+    expect(h5ad({ labels: 'a.parquet' }, { labelsCoordinates: 'image-pixels' })).toBe(
+      'explorer.json: "options.labelsCoordinates" needs "files.image".',
     )
     expect(h5ad({ image: 'a.zarr' }, { coordinates: 'pixels' })).toBe(
       'explorer.json: "options.coordinates" must be one of "micrometers", "image-pixels".',

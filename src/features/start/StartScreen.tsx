@@ -12,11 +12,12 @@ import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { OpenDatasetForm } from '../sections/DatasetInfoBlocks'
 import type { OpenDatasetModel } from '../sections/datasetInfoModel'
 import { USER_GUIDE_LOADING_DATA_URL } from '../shell/docLinks'
+import { CollectionLink } from './CollectionLink'
 import {
-  collectionLinkHref,
   datasetLinkHref,
   exampleKindLabel,
   examplesUnavailableMessage,
+  isPlainLeftClick,
   platformDisplayName,
   type DatasetLibraryModel,
 } from './datasetLibraryModel'
@@ -135,15 +136,7 @@ export function DatasetLink({
   readonly children: ReactNode
 }) {
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    if (
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return
-    }
+    if (!isPlainLeftClick(event)) return
 
     event.preventDefault()
     if (reader === null) {
@@ -225,7 +218,12 @@ export function ExampleGallery({
           </Button>
         </div>
         <ul className={listClassName} aria-label="Demo dataset">
-          <ExampleItem example={DEMO_EXAMPLE} variant={variant} onOpen={library.onOpen} />
+          <ExampleItem
+            example={DEMO_EXAMPLE}
+            variant={variant}
+            onOpen={library.onOpen}
+            onOpenCollection={library.onOpenCollection}
+          />
         </ul>
       </>
     )
@@ -241,31 +239,35 @@ export function ExampleGallery({
           example={example}
           variant={variant}
           onOpen={library.onOpen}
+          onOpenCollection={library.onOpenCollection}
         />
       ))}
     </ul>
   )
 }
 
-// A dataset opens in place. A collection is a plain link, since the viewer
-// opens a collection only from the address.
+// A dataset or a collection opens in place; a middle or modified click opens
+// the link in a new tab.
 function ExampleLink({
   example,
   onOpen,
+  onOpenCollection,
   className,
 }: {
   readonly example: Example
   readonly onOpen: (url: string) => void
+  readonly onOpenCollection: (url: string) => void
   readonly className?: string
 }) {
   if (isCollectionExample(example)) {
     return (
-      <a
+      <CollectionLink
         className={className}
-        href={collectionLinkHref(example.collectionUrl, window.location.pathname)}
+        url={example.collectionUrl}
+        onOpen={onOpenCollection}
       >
         {example.name}
-      </a>
+      </CollectionLink>
     )
   }
 
@@ -280,17 +282,23 @@ function ExampleItem({
   example,
   variant,
   onOpen,
+  onOpenCollection,
 }: {
   readonly example: Example
   readonly variant: 'gallery' | 'menu'
   readonly onOpen: (url: string) => void
+  readonly onOpenCollection: (url: string) => void
 }) {
   const kind = exampleKindLabel(example)
 
   if (variant === 'menu') {
     return (
       <li>
-        <ExampleLink example={example} onOpen={onOpen} />
+        <ExampleLink
+          example={example}
+          onOpen={onOpen}
+          onOpenCollection={onOpenCollection}
+        />
         {kind === null ? null : <small>{kind}</small>}
       </li>
     )
@@ -298,7 +306,12 @@ function ExampleItem({
 
   return (
     <li className="start-example">
-      <ExampleLink className="start-example-name" example={example} onOpen={onOpen} />
+      <ExampleLink
+        className="start-example-name"
+        example={example}
+        onOpen={onOpen}
+        onOpenCollection={onOpenCollection}
+      />
       {kind === null ? null : <p className="start-example-platform">{kind}</p>}
       {example.description === undefined ? null : <p>{example.description}</p>}
       {example.source === undefined ? null : (

@@ -19,6 +19,8 @@ export interface AnnDataZarrFixtureFetcherOptions {
   readonly aliases?: Readonly<Record<string, string>>
   // Fixture paths answered as missing, for example `/tiny.zarr/.zmetadata`.
   readonly hidden?: readonly string[]
+  // Fixture paths answered with this JSON in place of the file.
+  readonly bodies?: Readonly<Record<string, unknown>>
   // Status for missing paths: 404, or 403 like an S3 bucket that denies
   // listing.
   readonly missingStatus?: number
@@ -69,7 +71,10 @@ export function annDataZarrFixtureFetcher(
     let bytes: Uint8Array<ArrayBuffer>
 
     try {
-      bytes = new Uint8Array(await readFile(join(FIXTURE_DIR, path)))
+      bytes =
+        options.bodies !== undefined && path in options.bodies
+          ? new TextEncoder().encode(JSON.stringify(options.bodies[path]))
+          : new Uint8Array(await readFile(join(FIXTURE_DIR, path)))
     } catch {
       return missing()
     }

@@ -419,6 +419,58 @@ export function colorsForAnnotations(
   return nextColors
 }
 
+// Classes made in the viewer (Save ROI, Save As Class) or imported from a
+// file or URL are not the dataset's, so a link cannot bring them back.
+function isDatasetAnnotation(annotation: Pick<Annotation, 'id'>): boolean {
+  return !/^(roi|query|custom):/.test(annotation.id)
+}
+
+// The colours a link carries: those of the dataset's loaded classes that
+// differ from the ones they open with (`colorsForAnnotations` from none), so
+// a link of an untouched set carries none.
+export function changedAnnotationColors(
+  annotations: readonly Annotation[],
+  colors: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> | undefined {
+  const datasetClasses = annotations.filter(isDatasetAnnotation)
+  const opening = colorsForAnnotations(datasetClasses, {})
+  const changed: Record<string, string> = {}
+
+  for (const { id } of datasetClasses) {
+    const color = normalizeAnnotationColor(colors[id] ?? '')
+
+    if (color !== null && color !== opening[id]) {
+      changed[id] = color
+    }
+  }
+
+  return Object.keys(changed).length === 0 ? undefined : changed
+}
+
+// The colours of newly loaded classes when a link carries some. A class the
+// link names has its colour; the others open as they would without the link,
+// so a colour the link gives one class does not move another class off the
+// palette colour it would have.
+export function colorsForLinkedAnnotations(
+  annotations: readonly Annotation[],
+  currentColors: Readonly<Record<string, string>>,
+  linkColors: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> {
+  if (linkColors === undefined) {
+    return colorsForAnnotations(annotations, currentColors)
+  }
+
+  const ownColors: Record<string, string> = {}
+
+  for (const [id, color] of Object.entries(currentColors)) {
+    if (linkColors[id] === undefined) {
+      ownColors[id] = color
+    }
+  }
+
+  return { ...colorsForAnnotations(annotations, ownColors), ...linkColors }
+}
+
 // One new class's colour (Save ROI, Save As Class).
 export function nextAnnotationColor(colors: Readonly<Record<string, string>>): string {
   return unusedAnnotationPaletteColors(

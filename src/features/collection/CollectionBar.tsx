@@ -15,6 +15,7 @@ import {
   IconButton,
   ImageIcon,
   SideBySideIcon,
+  SortIcon,
   StackIcon,
 } from '../../components/ui'
 import {
@@ -39,6 +40,8 @@ import {
   collectionEntryLabel,
   MAX_COLLECTION_PREVIEW_SIZE,
   MIN_COLLECTION_PREVIEW_SIZE,
+  orderedByMeanExpression,
+  type CollectionOrder,
   type CollectionState,
   type CollectionView,
 } from './collectionModel'
@@ -72,6 +75,14 @@ export interface CollectionBarPreviews {
   readonly annotations: CollectionBarAnnotations | null
   // The metadata track the cells are coloured by, in place of the genes.
   readonly metadata?: PreviewMetadataTrack | null
+}
+
+// How the datasets of each group are ordered: as the collection lists them, or
+// by the mean expression of the genes the previews are coloured by. Offered
+// only while they are.
+export interface CollectionBarOrder {
+  readonly value: CollectionOrder
+  readonly onChange: (order: CollectionOrder) => void
 }
 
 // The width of each preview in the grid, in CSS px, set by its Size slider.
@@ -120,6 +131,8 @@ interface CollectionBarProps {
   // Previews in a row, in a grid, or names only; kept in the link.
   readonly view: CollectionView
   readonly onViewChange: (view: CollectionView) => void
+  // Without it, each group lists its datasets as the collection does.
+  readonly order?: CollectionBarOrder
   // Without it, the bar lists names only.
   readonly previews?: CollectionBarPreviews
   // Without it, the grid's previews keep their default size.
@@ -146,6 +159,7 @@ export function CollectionBar({
   onClose,
   view,
   onViewChange,
+  order,
   previews,
   previewSize,
   previewReading,
@@ -191,6 +205,12 @@ export function CollectionBar({
   const metadata = track === null ? null : (store?.valueRange(track) ?? track)
   const genes =
     annotations === null && metadata === null ? (previews?.genes ?? NO_GENES) : NO_GENES
+
+  // Datasets are ordered by the genes the previews show, so only while they
+  // show genes.
+  const canOrder = order !== undefined && previewsShown && genes.length > 0
+  const orderedByExpression = canOrder && order.value === 'expression'
+  const meanPhrase = meanExpressionPhrase(genes)
 
   const readAll = previewReading?.all ?? true
 
@@ -300,6 +320,22 @@ export function CollectionBar({
                   onViewChange(showPreviews ? 'names' : 'row')
                 }}
               />
+              {canOrder ? (
+                <IconButton
+                  className="collection-bar-action"
+                  title={
+                    orderedByExpression
+                      ? `Ordered by mean expression: in each group, the datasets with the highest ${meanPhrase} first, over every cell of the section, those without expression included. Datasets not read yet, or whose read gives no mean, come last. Click to list them as the collection does`
+                      : `Mean expression: click to order each group's datasets by ${meanPhrase}, highest first`
+                  }
+                  aria-label="Order by mean expression"
+                  aria-pressed={orderedByExpression}
+                  icon={<SortIcon />}
+                  onClick={() => {
+                    order.onChange(orderedByExpression ? 'collection' : 'expression')
+                  }}
+                />
+              ) : null}
               {previewReading === undefined ? null : (
                 <IconButton
                   className="collection-bar-action"
@@ -355,7 +391,7 @@ export function CollectionBar({
             }
           >
             <span className="collection-bar-scale-genes">
-              {genes.length === 1 ? genes[0] : `${genes.length.toLocaleString()} genes`}
+              {geneSelectionLabel(genes)}
             </span>
             <span className="collection-bar-scale-range">
               <span>{formatGeneScaleValue(scaleMin)}</span>
@@ -445,7 +481,13 @@ export function CollectionBar({
                   {group.name}
                 </span>
               )}
-              {group.datasets.map((entry) => {
+              {(orderedByExpression
+                ? orderedByMeanExpression(
+                    group.datasets,
+                    (entry) => store?.entry(entry.url).scores?.meanExpression,
+                  )
+                : group.datasets
+              ).map((entry) => {
                 const label = collectionEntryLabel(entry)
                 const isLoaded = entry === loadedEntry
                 const isPending = entry === pendingEntry && !isLoaded
@@ -474,6 +516,15 @@ export function CollectionBar({
                         }
                       : null
 
+                const scores = preview?.scores ?? null
+                // What the order is by, for a dataset whose genes are read.
+                const meanTitle =
+                  !orderedByExpression || scores === null
+                    ? ''
+                    : scores.meanExpression === undefined
+                      ? `; no ${meanPhrase}: the read did not cover every cell of the section`
+                      : `; ${meanPhrase} ${formatGeneScaleValue(scores.meanExpression)}`
+
                 const canBeside =
                   beside !== undefined && canShowBeside(loadedEntry, entry)
                 const isBeside = canBeside && shownBeside.includes(entry)
@@ -488,7 +539,7 @@ export function CollectionBar({
                       className="collection-bar-dataset"
                       title={`${isLoaded ? `${label} is open` : `Open ${label}`}${
                         stat === null ? '' : `; ${stat.title}`
-                      }`}
+                      }${meanTitle}`}
                       aria-label={label}
                       aria-current={isLoaded ? 'true' : undefined}
                       aria-busy={isPending || undefined}
@@ -735,6 +786,20 @@ function shownClassCellCount(
     if (classIndex >= 0) count += 1
   }
   return count
+}
+
+// The genes the previews are coloured by, as the scale names them.
+function geneSelectionLabel(genes: readonly string[]): string {
+  return genes.length === 1 ? (genes[0] ?? '') : `${genes.length.toLocaleString()} genes`
+}
+
+// What the mean in each section is of. Several genes are summed per cell, as
+// a preview's Sum mode does, so the order does not change with the mode
+// (PreviewScores.meanExpression).
+function meanExpressionPhrase(genes: readonly string[]): string {
+  return genes.length === 1
+    ? `mean of ${genes[0] ?? ''} per cell`
+    : `mean of the summed expression of ${genes.length.toLocaleString()} genes per cell`
 }
 
 function cellCountText(count: number): string {

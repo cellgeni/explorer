@@ -18,6 +18,7 @@ import {
   datasetLinkHref,
   exampleKindLabel,
   examplesUnavailableMessage,
+  isPlainLeftClick,
   platformDisplayName,
 } from './datasetLibraryModel'
 import {
@@ -27,7 +28,7 @@ import {
   type DatasetExample,
 } from './examplesIndex'
 import type { RecentDataset } from './recentDatasets'
-import { StartScreen } from './StartScreen'
+import { ExampleGallery, StartScreen } from './StartScreen'
 import { useExamplesIndex } from './useExamplesIndex'
 
 const SKIN: DatasetExample = {
@@ -83,6 +84,23 @@ describe('datasetLibraryModel', () => {
     expect(collectionLinkHref(LIVER.collectionUrl, '/explorer/')).toBe(
       `/explorer/?collection=${encodeURIComponent(LIVER.collectionUrl)}`,
     )
+  })
+
+  it('answers only a plain left click itself', () => {
+    const plain = {
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    }
+
+    expect(isPlainLeftClick(plain)).toBe(true)
+    expect(isPlainLeftClick({ ...plain, button: 1 })).toBe(false)
+    expect(isPlainLeftClick({ ...plain, metaKey: true })).toBe(false)
+    expect(isPlainLeftClick({ ...plain, ctrlKey: true })).toBe(false)
+    expect(isPlainLeftClick({ ...plain, shiftKey: true })).toBe(false)
+    expect(isPlainLeftClick({ ...plain, altKey: true })).toBe(false)
   })
 
   it('says what an example is', () => {
@@ -164,7 +182,7 @@ describe('StartScreen', () => {
     expect(library.onOpen).toHaveBeenCalledWith(SKIN.manifestUrl)
   })
 
-  it('links a collection card to the collection, which reloads the viewer', () => {
+  it('opens a collection card in place, and keeps its link for a new tab', () => {
     const library = testDatasetLibraryModel({
       examples: { status: 'ready', examples: [LIVER] },
     })
@@ -181,8 +199,32 @@ describe('StartScreen', () => {
       'href',
       `/?collection=${encodeURIComponent(LIVER.collectionUrl)}`,
     )
-    fireEvent.click(link)
+
+    // A modified or middle click is left to the browser (a new tab).
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true)
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true)
+    expect(fireEvent.click(link, { shiftKey: true })).toBe(true)
+    expect(fireEvent.click(link, { button: 1 })).toBe(true)
+    expect(library.onOpenCollection).not.toHaveBeenCalled()
+
+    // A plain click opens it here, not by following the link.
+    expect(fireEvent.click(link)).toBe(false)
+    expect(library.onOpenCollection).toHaveBeenCalledExactlyOnceWith(LIVER.collectionUrl)
     expect(library.onOpen).not.toHaveBeenCalled()
+  })
+
+  it('opens a collection in place from the menu list too', () => {
+    const library = testDatasetLibraryModel({
+      examples: { status: 'ready', examples: [LIVER, SKIN] },
+    })
+    render(<ExampleGallery library={library} variant="menu" />)
+
+    fireEvent.click(screen.getByRole('link', { name: LIVER.name }))
+    expect(library.onOpenCollection).toHaveBeenCalledExactlyOnceWith(LIVER.collectionUrl)
+
+    fireEvent.click(screen.getByRole('link', { name: SKIN.name }))
+    expect(library.onOpen).toHaveBeenCalledExactlyOnceWith(SKIN.manifestUrl)
+    expect(library.onOpenCollection).toHaveBeenCalledOnce()
   })
 
   it('offers Retry and the demo when the examples cannot be loaded', () => {

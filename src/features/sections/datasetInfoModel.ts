@@ -249,8 +249,11 @@ export interface OpenDatasetModel {
   readonly onSimplifyOutlinesChange: (enabled: boolean) => void
   readonly isLoading: boolean
   readonly onSubmit: FormEventHandler<HTMLFormElement>
-  // Opens the structure drawer on a Zarr store's or a Parquet file's address.
+  // Opens the structure drawer on a Zarr store's, a Parquet file's or an HDF5
+  // file's address.
   readonly onBrowseStructure: (url: string) => void
+  // Opens it on an HDF5 file picked from disk, which is read in place.
+  readonly onBrowseLocalFile: (file: File) => void
 }
 
 // `copied-without-access` when the link leaves out credentials this tab
@@ -337,6 +340,7 @@ export interface DatasetInfoModelInput {
   readonly diagnosticsState: DatasetDiagnosticsState<StructuredLoadError>
   readonly fallbackNotices: readonly FallbackNoticeEntry[]
   readonly handleBrowseStructure: (url: string) => void
+  readonly handleBrowseLocalFile: (file: File) => void
   readonly handleDatasetSubmit: FormEventHandler<HTMLFormElement>
   readonly handleDownloadDiagnostics: () => void
   readonly handleRunDatasetDiagnostics: () => Promise<void>
@@ -387,6 +391,7 @@ export function useDatasetInfoModel({
   diagnosticsState,
   fallbackNotices,
   handleBrowseStructure,
+  handleBrowseLocalFile,
   handleDatasetSubmit,
   handleDownloadDiagnostics,
   handleRunDatasetDiagnostics,
@@ -467,6 +472,7 @@ export function useDatasetInfoModel({
       isLoading,
       onSubmit: handleDatasetSubmit,
       onBrowseStructure: handleBrowseStructure,
+      onBrowseLocalFile: handleBrowseLocalFile,
     },
     share: {
       canCopyLink: isDatasetLoaded,

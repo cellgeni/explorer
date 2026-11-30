@@ -50,7 +50,8 @@ example the STHELAR exports) leave root attributes out, when the root holds
 `images`, `labels`, `points`, `shapes`, or `tables` groups and its attributes
 do not mark an image or AnnData. A zipped OME-Zarr image (root
 `multiscales` or `bioformats2raw.layout`) opens as an
-[image](./image.md); a zip holding any other Zarr store is an error.
+[image](./image.md), and a zipped AnnData store as [H5AD](./h5ad.md); a zip
+holding any other Zarr store is an error.
 
 A [dataset manifest](../dataset-manifest.md) with `"platform": "spatialdata"`
 names the store in `files.store` and skips the metadata check. Its
@@ -291,6 +292,14 @@ centre. The extent uses the placed image bounds. STHELAR's `he` (37,252 ×
 11,024 px) lands landscape over the DAPI `morpho` image, with nuclei on the
 hematoxylin.
 
+An image group of a SpatialData store can also be named as the
+[attached image](./h5ad.md#attached-image) of an AnnData table in a
+collection entry or H5AD manifest (`…/sample.zarr/images/he`). It is then
+placed the way the dataset places it, in the coordinate system shown by
+default and in micrometres from the units the store declares, with the same
+`planarTransformFromAffine`; with no declared length unit it keeps its own
+scale, and the activity log says so.
+
 Native RGB images (exactly three channels with no omero metadata, or channels
 labelled/coloured red, green, blue) keep their 0–255 window: the lifecycle
 passes `skipNativeRgbAutoContrast` and enables all channels. Other images
@@ -371,6 +380,11 @@ nucleus checkbox shown only when `summary().nuclei` names an element
 - `points` (transcripts), additional images, and additional tables are not
   shown. Labels elements are shown only as traced cell outlines, not as a
   raster layer, and nucleus labels (`nucleus_labels`) are not traced.
+- `Browse Store` reads a points element as one table from the folder of
+  Parquet parts it keeps in `points/<name>/points.parquet`, once the tree lists
+  the parts (a zip's directory, a walk's listing, or a consolidated store's
+  folder listing): the schema (the first part's), the rows summed over the
+  parts, and the rows a page at a time, each page read from one part.
 - `points` could be read by viewport only coarsely. In the 460-plex example
   (503.5 million transcripts, 8.8 GB in 190 Parquet parts, stored in the zip)
   every row group carries x/y min/max: parts are x strips 250-1,000 µm wide

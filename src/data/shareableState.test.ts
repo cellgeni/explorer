@@ -388,6 +388,37 @@ describe('shareableState', () => {
     })
   })
 
+  it("round-trips the collection bar's order of its datasets", () => {
+    const hash = formatShareableState({
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+    })
+
+    expect(hash).toBe(
+      '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&collectionOrder=expression',
+    )
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+    })
+    // The order follows the view, before the preview width.
+    expect(
+      formatShareableState({
+        collectionUrl: 'https://example.test/c.json',
+        collectionView: 'grid',
+        collectionOrder: 'expression',
+        collectionPreviewSize: 320,
+      }),
+    ).toBe(
+      '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&collectionView=grid&collectionOrder=expression&collectionPreviewSize=320',
+    )
+    expect(
+      formatShareableState({ collectionUrl: 'https://example.test/c.json' }),
+    ).not.toContain('collectionOrder')
+    expect(parseShareableState('#collectionOrder=')).toEqual({})
+  })
+
   it("round-trips the collection grid's preview width", () => {
     const hash = formatShareableState({
       collectionUrl: 'https://example.test/c.json',
@@ -699,6 +730,59 @@ describe('shareableState', () => {
     expect(
       parseShareableState('#hiddenClasses=a%252Cb,100%').hiddenAnnotationIds,
     ).toEqual(['a,b', '100%'])
+  })
+
+  it('writes and reads changed class colours by class ID', () => {
+    const colors = { 'analysis:leiden:3': '#ff7f0e', 'analysis:leiden:10': '#00ff00' }
+    const hash = formatShareableState({
+      annotationGroupIds: ['analysis:leiden'],
+      annotationColors: colors,
+    })
+
+    expect(new URLSearchParams(hash.slice(1)).get('classColors')).toBe(
+      'analysis:leiden:3:ff7f0e,analysis:leiden:10:00ff00',
+    )
+    expect(parseShareableState(hash).annotationColors).toEqual(colors)
+    // None changed, no parameter: untouched links stay as they were.
+    expect(formatShareableState({ annotationColors: {} })).toBe('#xv=2')
+    expect(parseShareableState('#xv=2')).not.toHaveProperty('annotationColors')
+    expect(parseShareableState('#classColors=').annotationColors).toBeUndefined()
+  })
+
+  it('escapes commas, percent signs and colons in class IDs of class colours', () => {
+    const colors = {
+      'analysis:CD4+, naive:1': '#112233',
+      'custom:100%:a b': '#abcdef',
+      'roi:1:%2C': '#010203',
+      'obs:a:b:c:': '#ff0000',
+    }
+    const hash = formatShareableState({ annotationColors: colors })
+
+    expect(new URLSearchParams(hash.slice(1)).get('classColors')).toBe(
+      'analysis:CD4+%2C naive:1:112233,custom:100%25:a b:abcdef,roi:1:%252C:010203,obs:a:b:c::ff0000',
+    )
+    expect(parseShareableState(hash).annotationColors).toEqual(colors)
+  })
+
+  it('skips malformed class colours and reads upper-case hex as lower case', () => {
+    expect(
+      parseShareableState(
+        '#classColors=analysis:leiden:1:FF7F0E,ff0000,analysis:leiden:2:red,' +
+          ':abcdef,analysis:leiden:3:12345,analysis:leiden:4:1234567,analysis:leiden:5:#aabbcc',
+      ).annotationColors,
+    ).toEqual({ 'analysis:leiden:1': '#ff7f0e' })
+    expect(parseShareableState('#classColors=red,,:').annotationColors).toBeUndefined()
+    // Only a well-formed colour is written, so what is written reads back.
+    expect(
+      formatShareableState({
+        annotationColors: {
+          'analysis:leiden:1': '#FF7F0E',
+          'analysis:leiden:2': 'red',
+          'analysis:leiden:3': '#12345',
+          '': '#aabbcc',
+        },
+      }),
+    ).toBe('#xv=2&classColors=analysis%3Aleiden%3A1%3Aff7f0e')
   })
 
   it('keeps a gene, channel or set ID with a comma in one piece', () => {

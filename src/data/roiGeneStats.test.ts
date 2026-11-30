@@ -113,6 +113,7 @@ describe('ROI gene stats', () => {
     )
     expect(dataset.matrix).toHaveBeenCalledWith(
       expect.arrayContaining([intToCellId(1, 1), intToCellId(1, 2)]),
+      {},
     )
     expect(stats.sampledCellCount).toBe(ROI_GENE_STATS_CELL_LIMIT)
     expect(stats.cellCount).toBe(ROI_GENE_STATS_CELL_LIMIT + 1)
@@ -135,14 +136,19 @@ describe('ROI gene stats', () => {
       matrix: vi.fn(async () => matrix),
     }
 
+    const { signal } = new AbortController()
     const stats = await loadDatasetRoiGeneStats('https://example.test/xenium', cells, {
       cellLimit: 2,
       getDataset: () => dataset,
       sampleStrategy: 'head',
+      signal,
       validateRangeSupport: vi.fn(async () => undefined),
     })
 
-    expect(dataset.matrix).toHaveBeenCalledWith([intToCellId(1, 1), intToCellId(1, 2)])
+    // With the read's signal, so a newer selection stops it.
+    expect(dataset.matrix).toHaveBeenCalledWith([intToCellId(1, 1), intToCellId(1, 2)], {
+      signal,
+    })
     expect(stats.sampledCellCount).toBe(2)
     expect(stats.hitCellLimit).toBe(true)
   })
@@ -222,7 +228,7 @@ describe('ROI gene stats', () => {
       'ROI gene stats need native CSC arrays in cell_feature_matrix.zarr.zip or a readable cell_feature_matrix.h5 fallback',
     )
 
-    expect(dataset.matrix).toHaveBeenCalledWith([cellId])
+    expect(dataset.matrix).toHaveBeenCalledWith([cellId], {})
     expect(readH5Matrix).toHaveBeenCalledWith(
       'https://example.test/xenium/cell_feature_matrix.h5',
       [cellId],

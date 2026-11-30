@@ -39,6 +39,7 @@ import {
   annotationSetIdForAnnotation,
   annotationsToCsv,
   colorsForAnnotations,
+  colorsForLinkedAnnotations,
   customAnnotationFilePrefix,
   importedFileIdName,
   hasReadyAnnotationsAfterRemove,
@@ -123,6 +124,12 @@ interface LinkHiddenAnnotationOptions {
   readonly switchColorMode?: boolean
 }
 
+interface LoadAnnotationGroupOptions extends LinkHiddenAnnotationOptions {
+  // The class colours a link carries (classColors=), which the set's classes
+  // take in place of the ones they open with.
+  readonly annotationColors?: Readonly<Record<string, string>> | undefined
+}
+
 interface UseAnnotationWorkflowResult {
   // Imported cells that are not on the map, as "N of M imported cells are
   // not on the map."; null when they all are.
@@ -146,11 +153,12 @@ interface UseAnnotationWorkflowResult {
   readonly handleLoadAnnotations: () => void
   // Loads one of the dataset's annotation sets, such as one named by a link.
   // Loading a set colours cells by it, unless switchColorMode is false (a
-  // link's set, under the link's own colour mode). Settles once the labels
-  // are shown or the load has failed.
+  // link's set, under the link's own colour mode). A link's classColors=
+  // are given as annotationColors. Settles once the labels are shown or the
+  // load has failed.
   readonly loadAnnotationGroup: (
     groupId: string,
-    options?: { readonly switchColorMode?: boolean } & LinkHiddenAnnotationOptions,
+    options?: LoadAnnotationGroupOptions,
   ) => Promise<void>
   readonly handleRemoveCellMetadataTrack: (trackId: string) => void
   readonly handleRemoveAnnotation: (annotationId: string) => void
@@ -228,11 +236,12 @@ export function useAnnotationWorkflow({
     (
       selectedGroupId: string,
       {
+        annotationColors: linkAnnotationColors,
         hiddenAnnotationIds = [],
         hiddenAnnotationSetIds = [],
         shownAnnotationIds = [],
         switchColorMode = true,
-      }: { readonly switchColorMode?: boolean } & LinkHiddenAnnotationOptions = {},
+      }: LoadAnnotationGroupOptions = {},
     ): Promise<void> => {
       if (loadState.status !== 'ready' || annotationState.status === 'loading') {
         return Promise.resolve()
@@ -263,7 +272,9 @@ export function useAnnotationWorkflow({
           setAnnotationState(
             annotationLoadReady(loadState.url, annotations, selectedGroupId),
           )
-          setAnnotationColors((current) => colorsForAnnotations(annotations, current))
+          setAnnotationColors((current) =>
+            colorsForLinkedAnnotations(annotations, current, linkAnnotationColors),
+          )
           setHiddenAnnotationIds(
             annotationIdsHiddenByLink(
               annotations,

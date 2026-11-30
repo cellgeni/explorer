@@ -23,6 +23,11 @@ A Zenodo file URL, which ends in `/content` after the file name
 (`https://zenodo.org/api/records/<id>/files/<name>/content`), opens as the
 file it names: a TIFF, QPTIFF, SVS, NDPI or ND2.
 
+A TIFF or NDPI at an address whose name does not say so (`.../files/slide`, or
+a download link) opens too, once no other dataset layout matches: the viewer
+then reads the file's first bytes, never the whole file, and needs the host
+to answer `Range` requests. An address ending in `/` is taken for a folder.
+
 A Zarr root whose attributes contain `spatialdata_attrs` loads as
 [SpatialData](./modalities/spatialdata.md) instead of as an image.
 
@@ -50,10 +55,14 @@ is one large JPEG, which the viewer reads in bands of rows and decodes in
 blocks, using the restart offsets the scanner writes. The pixel size comes
 from the TIFF resolution tags, and a slide whose smallest level is still
 large gets an extra level an eighth its size for the whole-slide view. An
-NDPI saved under a `.tif` name is recognized from its NDPI tags. Files over
-4 GB are not read; convert them to pyramidal OME-TIFF (for example with
-`bfconvert`, or `bioformats2raw` and `raw2ometiff`). The macro image and
-other focal planes are not shown. See [NDPI](./modalities/image.md#ndpi).
+NDPI saved under a `.tif` name, or one with no suffix, is recognized from its
+NDPI tags. Files over 4 GB are not read; convert them to pyramidal OME-TIFF
+(for example with `bfconvert`, or `bioformats2raw` and `raw2ometiff`). The
+Image section's `Slide image` switches between the slide and its macro image
+(a photograph of the whole glass slide, opened on its own with its own
+scale). A slide scanned at several focal planes opens on the one at the
+slide's centre, and `Z plane` shows the others, each labelled with its Z
+offset. See [NDPI](./modalities/image.md#ndpi).
 
 ND2 files from NIS-Elements (format versions 2 and 3) open as they were
 saved, with their channel names, colours, and pixel size, and with

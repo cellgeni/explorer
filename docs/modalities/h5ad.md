@@ -26,11 +26,19 @@ Two other addresses open as `h5ad` without the suffix (see the
   `zarr.json` or `.zattrs` has `encoding-type: anndata` (`zarrStoreContent`),
   at a URL whose path ends in `.zarr` or names that metadata file, or at a
   folder URL where no manifest, `experiment.xenium` or `experiment.spatial` is
-  found. Other Zarr roots open as SpatialData or as an image.
-  `openAnnDataZarrStore` (`src/datasets/annDataZarrStore.ts`) takes the
-  store's groups and arrays from consolidated metadata or, without it, walks
-  only the groups the viewer reads, with the host's folder listing for the
-  children of `obsm` and `uns/spatial`. Column and key names may hold any
+  found. Other Zarr roots open as SpatialData or as an image. A store written
+  before anndata 0.8 has no root attributes, so it is AnnData when
+  `obs/.zattrs` has `encoding-type: dataframe`: looked for with the root
+  probes at a `.zarr` URL or where the root `.zattrs` is empty, and at any
+  other folder URL last, once no other platform matched
+  (`probeLegacyAnnDataRoot`). A store zipped whole, at a URL ending in `.zip`,
+  is AnnData by the same tests, read from the zip's directory
+  (`detectZarrZip`). `openAnnDataZarrStore` (`src/datasets/annDataZarrStore.ts`)
+  takes the store's groups and arrays from consolidated metadata or, without
+  it, walks only the groups the viewer reads, with the zip's directory or the
+  host's folder listing for the children of `obsm` and `uns/spatial`. A zipped
+  store's reads are not cancelled with the load, since the zip reader takes no
+  abort signal. Column and key names may hold any
   character, `%`, `#` and `?` included: the store escapes them in URLs
   (`createZarrFetchStore`), and zarrita's `Location.resolve` is patched to
   encode a node's path before resolving inside it
@@ -42,8 +50,10 @@ Two other addresses open as `h5ad` without the suffix (see the
 An `h5ad` [dataset manifest](../dataset-manifest.md) names the table in
 `files.h5ad` (`detectManifestAnnData`): an `.h5ad` file gets the same `HEAD`
 check; an AnnData Zarr store must have `encoding-type: anndata` in its root
-`.zattrs` or `zarr.json`, and an Icechunk repository must hold AnnData. A
-path that has no Zarr metadata is checked as an `.h5ad` file.
+`.zattrs` or `zarr.json` (or, written before anndata 0.8, an `obs` dataframe),
+a zipped store must hold AnnData, and an Icechunk repository must hold
+AnnData. A path that has no Zarr metadata is checked as an `.h5ad` file, and,
+when that fails and its name does not end in `.h5ad`, for an `obs` dataframe.
 
 `createSpatialDataset` then lazy-imports `AnnDataH5adDataset`
 (`src/datasets/h5adDataset.ts`). Instances are memoized per URL by
@@ -304,7 +314,9 @@ profile, ROI gene stats) is refused when the chunks holding one cell's genes
 decode to more than 256 MiB (`denseCellProfileMaxBytes`). zarr's default
 chunks for a 125,955 × 12,963 float32 `/X` put a cell in 98 MiB; `/X` chunked
 by gene, `[n_obs, 10]` as Vitessce recommends, puts every cell in all of `/X`.
-Selected genes read only their own chunks either way.
+Selected genes read only their own chunks either way. A selected-cell
+profile or ROI gene stats read stops at the next chunk once its signal is
+aborted, as when another cell is clicked (`matrix(ids, { signal })`).
 
 Sparse groups need a `shape` attribute and `data`, `indices`, `indptr`
 datasets. `indptr` is always read in full. On the reference backend `data` and
@@ -353,6 +365,8 @@ image that WebAtlas publishes next to each section's AnnData Zarr store. Any
 image the [generic opener](./image.md) reads works: OME-Zarr (including
 `bioformats2raw` stores and image groups inside a `.zarr` store, such as a
 SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
+An entry or manifest can also name only [labels](#attached-image), with no
+image, where those need none to be placed.
 
 - **Registration.** `useDatasetCollection` calls `registerCollectionDatasets`
   (`src/data/datasetFiles.ts`) when the collection is read, before any of its
@@ -364,6 +378,32 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   manifest belongs to the URL, so the key needs no part of it. A link that
   names both a collection and a dataset holds the dataset's load until the
   collection is read.
+- **SpatialData image groups.** A URL ending in `<store>.zarr/images/<name>`
+  goes to `openAttachedImage` (`src/datasets/attachedImage.ts`) instead of
+  the generic opener. It opens the store root as SpatialData
+  (`openSpatialDataStore`, whose consolidated metadata a plain OME-Zarr
+  folder lacks, which ends the probe quietly) and goes on only when the root
+  has `spatialdata_attrs` (`isSpatialDataRootMetadata`). The coordinate
+  system is the one `selectSpatialDataView` shows by default, so the image
+  lands where the SpatialData reader puts it. The element's affine is scaled
+  to micrometres by `declaredSpatialDataUnits`, which reads the length unit
+  the store's elements declare for that coordinate system; no override,
+  estimate or Xenium pixel size is used, as those need the table. The loader
+  is `openOmeZarrImageWithOptions` over the store's own location with the
+  `planarTransform` the SpatialData reader builds (`planarTransformFromAffine`,
+  `src/datasets/spatialDataTransforms.ts`), and `image()` hands the same
+  opener over as `openChannelLoader`, so other channels, and the panels
+  beside the main view, which also read `image()`, are placed the same way.
+  An image the affine rotates or shears (`axisPermutingAffine`) is refused
+  with an error, as the SpatialData reader skips it. Where the store gives no
+  placement, the group opens by itself as before, and `onProgress` says why:
+  no length unit declared for the coordinate system, no transformation into
+  it, or a store that cannot be read. With cells or polygons in
+  `image-pixels` (`labelsCoordinates` too), only the scale is used and the
+  image stays at the origin, since those coordinates are in its own pixels.
+  Otherwise a label mask covering the image follows the placed image
+  (`framedMaskPlacement`, from `imagePixelFrame`): its pixels are stretched to
+  the image's and then placed by its corner, flips and axis swaps.
 - **Placement.** With `coordinates: "image-pixels"`, the dataset opens the
   image (`attachedImageLoader`, once per instance) before placing its cells
   and multiplies the obsm coordinates by the image's micrometres per pixel
@@ -377,6 +417,22 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   pyramid in the background: channels, contrast, opacity
   and the minimap work as for any image, and `meta()` reports the image's
   units.
+- **Labels without an image.** The attachment's `url` is then absent
+  (`DatasetImageAttachment`, `AnnDataAttachedImage`): the cells are in
+  micrometres (`image-pixels` without an image is a parse error, for the
+  cells and for polygons), `image()` returns `null`, no image row loads, and
+  the log says the boundaries come from the labels. Polygons in micrometres
+  need no image to be read (below). A mask is placed by the pixel size its
+  reader reports (`LabelOutlineReader.pixelSize`, a `LabelPixelSize`), which
+  is only what the file records: `omeZarrLabelPixelSize` reads the length
+  unit of the x and y axes with the first level's `scale`, and the TIFF
+  loader's `pixelSizeRecorded` is true only for an OME `PhysicalSizeX` in a
+  length unit, since the loader's own `micrometersPerPixel` falls back to the
+  Xenium size without one. A mask whose file records none, or has a
+  translation or another transformation than a scale, throws from
+  `elements(bbox)` (`recordedMaskPixelSize`), saying the mask records no pixel
+  size and needs an `image`; `meta()` still offers boundaries, as the reader
+  is not opened until they load.
 - **Labels.** With `labels`, `labelCellsFor` maps label values to cells, once
   per placed table: from `labelColumn`; else the SpatialData instance key
   (`readSpatialDataInstanceKey`: the root's `instance_key` attribute, else
@@ -391,7 +447,8 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   SpatialData labels use: chunks are traced in the Zarr decode workers and
   joined across chunk edges, and rings are cached while their chunks are. The
   view's bbox is converted to label pixels by the image's extent over the
-  label image's (`labelElements`), and the rings back to micrometres. Labels
+  label image's (`labelElements`), or by the pixel size the mask records
+  when there is no image, and the rings back to micrometres. Labels
   no cell has are skipped before rings are joined. A label TIFF opens with
   `openTiffLabelLoader` and `tiffLabelOutlineReader`
   (`src/datasets/tiffLabels.ts`) and is read the same way. The format comes
@@ -401,7 +458,10 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   by the imported-segmentation reader in its worker
   (`readVectorSegmentationInWorker`), in micrometres: with
   `labelsCoordinates` (by default `coordinates`) `image-pixels`, scaled by
-  the image's pixel size. `resolveLabelPolygons` then matches polygon IDs to
+  the image's pixel size, so the read waits for the image to open and fails
+  with it. Polygons already in micrometres do not wait: the image, when there
+  is one, only gives the placement warning, once it has opened.
+  `resolveLabelPolygons` then matches polygon IDs to
   cells (`matchPolygonCells`, `src/datasets/annDataLabelPolygons.ts`): by
   `labelColumn`, else by whichever of the obs names, the instance key and the
   obs columns named like labels or IDs holds the most IDs, compared as text

@@ -9,11 +9,15 @@ import {
 import { icechunkCompanionFileUrl } from '../zarr/icechunkUrl'
 import { storeWithSignal, ZarrChunkUnavailableError } from '../zarr/zarrStores'
 import { getWholeArray } from '../zarr/zarrWholeArray'
+import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import {
+  dataToImagePixel,
+  imagePixelToData,
   micrometers,
   micrometersPerPixelY,
   type BBox,
   type DataPoint,
+  type ImagePixelFrame,
 } from '../data/coords'
 import type { CellFeatureMatrixReadOptions, GexResult } from '../data/gex'
 import {
@@ -106,6 +110,7 @@ import type {
   GeneExpressionBatch,
   GeneExpressionElement,
   ImageSource,
+  MatrixReadOptions,
   SpatialDataset,
   SpatialElement,
   SpatialElementId,
@@ -224,12 +229,18 @@ export interface AnnDataSection {
 }
 
 // What cell boundaries need from a label image's reader. Outlines come back
-// in its level-0 pixels.
+// in its level-0 pixels. `pixelSize` is what the file records of their size,
+// which places a mask that has no image to cover.
 export type AnnDataLabelsReader = Pick<
   LabelOutlineReader<LabelLevelGeometry>,
   'levels' | 'outlines'
 > &
-  Partial<Pick<LabelOutlineReader<LabelLevelGeometry>, 'followsPlanes' | 'planeNotice'>>
+  Partial<
+    Pick<
+      LabelOutlineReader<LabelLevelGeometry>,
+      'followsPlanes' | 'planeNotice' | 'pixelSize'
+    >
+  >
 
 export type AnnDataLabelsOpener = (
   url: string,
@@ -237,13 +248,16 @@ export type AnnDataLabelsOpener = (
 ) => Promise<AnnDataLabelsReader>
 
 export interface AnnDataAttachedImage {
-  // OME-Zarr, OME-TIFF or another image the generic opener reads.
-  readonly url: string
+  // OME-Zarr, OME-TIFF or another image the generic opener reads. Without
+  // one, only `labelsUrl` is attached.
+  readonly url?: string
   // With 'image-pixels', the obsm coordinates are the image's full-resolution
-  // pixels and are scaled to micrometres by its pixel size.
+  // pixels and are scaled to micrometres by its pixel size. Micrometres
+  // without an image.
   readonly coordinates: DatasetImageCoordinates
   // A segmentation drawn as cell boundaries: a label mask covering the image
-  // (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT).
+  // (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT). Without an image,
+  // polygons in micrometres, or a mask that records its own pixel size.
   readonly labelsUrl?: string
   // The labels' format; by default as the name tells, else OME-Zarr.
   readonly labelsFormat?: SegmentationFormat
@@ -823,6 +837,11 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   readonly attachedImage: AnnDataAttachedImage | undefined
   private readonly openImage: ImagePyramidOpener | undefined
   private attachedImageLoaderPromise: Promise<ImagePyramidLoader> | null = null
+  // Set with the loader when the image is placed by its SpatialData store's
+  // transformation: opens its channels the same way, and gives where its
+  // pixels sit, which a label mask covering the image follows.
+  private attachedChannelOpener: ImagePyramidOpener | undefined
+  private attachedPixelFrame: ImagePixelFrame | undefined
   private readonly openLabels: AnnDataLabelsOpener | undefined
   private labelsReaderPromise: Promise<AnnDataLabelsReader> | null = null
   private readonly readLabelPolygons: VectorSegmentationReader | undefined
@@ -1016,9 +1035,19 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return points
   }
 
-  async matrix(ids: readonly SpatialElementId[]): Promise<GexResult<SpatialElementId>> {
+  async matrix(
+    ids: readonly SpatialElementId[],
+    options: MatrixReadOptions = {},
+  ): Promise<GexResult<SpatialElementId>> {
     const cache = await this.cache()
-    return h5adMatrixForCells(cache, ids, cache.geneNames, this.denseCellProfileMaxBytes)
+    throwIfAborted(options.signal)
+    return h5adMatrixForCells(
+      cache,
+      ids,
+      cache.geneNames,
+      this.denseCellProfileMaxBytes,
+      options.signal,
+    )
   }
 
   async geneExpression(
@@ -1470,9 +1499,15 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     const visium = (await this.cache(options.signal)).visium
 
     if (visium === null) {
-      return this.attachedImage === undefined
+      return this.attachedImage?.url === undefined
         ? null
-        : { kind: 'pyramid', loader: await this.attachedImageLoader() }
+        : {
+            kind: 'pyramid',
+            loader: await this.attachedImageLoader(),
+            ...(this.attachedChannelOpener === undefined
+              ? {}
+              : { openChannelLoader: this.attachedChannelOpener }),
+          }
     }
 
     const kind = this.visiumImageKinds(visium)[0]
@@ -1482,16 +1517,31 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   // Opened once; a failed open is tried again by the next caller.
   private attachedImageLoader(): Promise<ImagePyramidLoader> {
     const image = this.attachedImage
+    const url = image?.url
 
-    if (image === undefined) {
+    if (image === undefined || url === undefined) {
       return Promise.reject(new Error('This AnnData dataset has no attached image.'))
     }
 
     if (this.attachedImageLoaderPromise === null) {
       const promise = (async () => {
-        const openImage =
-          this.openImage ?? (await import('../data/morphologyImage')).openImagePyramid
-        return openImage(image.url)
+        if (this.openImage !== undefined) {
+          return this.openImage(url)
+        }
+
+        // An image group of a SpatialData store is placed by the store's
+        // transformation; any other image opens as it is.
+        const { openAttachedImage } = await import('./attachedImage')
+        const opened = await openAttachedImage(url, {
+          inImagePixels:
+            image.coordinates === 'image-pixels' ||
+            image.labelsCoordinates === 'image-pixels',
+          ...(this.storeFetcher === undefined ? {} : { fetcher: this.storeFetcher }),
+          ...(this.onProgress === undefined ? {} : { onProgress: this.onProgress }),
+        })
+        this.attachedChannelOpener = opened.openChannelLoader
+        this.attachedPixelFrame = opened.pixelFrame
+        return opened.loader
       })()
       this.attachedImageLoaderPromise = promise
       promise.catch(() => {
@@ -1505,7 +1555,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   }
 
   private async attachedImageLoaderOrNull(): Promise<ImagePyramidLoader | null> {
-    if (this.attachedImage === undefined) {
+    if (this.attachedImage?.url === undefined) {
       return null
     }
 
@@ -1617,7 +1667,8 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // Outlines of the labelled cells in `bbox`. The label image covers the
-  // attached image, so its pixels are scaled to the image's extent.
+  // attached image, so its pixels are scaled to the image's extent. Without an
+  // image, they are scaled by the pixel size the mask records.
   private async labelElements(
     cache: H5adCache,
     bbox: BBox,
@@ -1636,7 +1687,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
     const [reader, image] = await Promise.all([
       this.labelsReader(format),
-      this.attachedImageLoader(),
+      this.attachedImage?.url === undefined ? null : this.attachedImageLoader(),
     ])
     const labels = reader.levels[0]
 
@@ -1644,21 +1695,20 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       return { elements: [] }
     }
 
-    const scaleX = (image.units.micrometersPerPixel * image.imageWidth) / labels.width
-    const scaleY = (micrometersPerPixelY(image.units) * image.imageHeight) / labels.height
-    const outlines = await reader.outlines(
-      {
-        minX: bbox.minX / scaleX,
-        maxX: bbox.maxX / scaleX,
-        minY: bbox.minY / scaleY,
-        maxY: bbox.maxY / scaleY,
-      },
-      {
-        maxPixels: LABEL_OUTLINE_MAX_PIXELS,
-        include: (label) => cellIds.has(label),
-        plane,
-      },
-    )
+    const placement =
+      image === null
+        ? scaledMaskPlacement(recordedMaskPixelSize(reader))
+        : this.attachedPixelFrame === undefined
+          ? scaledMaskPlacement({
+              x: (image.units.micrometersPerPixel * image.imageWidth) / labels.width,
+              y: (micrometersPerPixelY(image.units) * image.imageHeight) / labels.height,
+            })
+          : framedMaskPlacement(this.attachedPixelFrame, image, labels)
+    const outlines = await reader.outlines(placement.pixelBounds(bbox), {
+      maxPixels: LABEL_OUTLINE_MAX_PIXELS,
+      include: (label) => cellIds.has(label),
+      plane,
+    })
     const notice = reader.followsPlanes === true ? reader.planeNotice?.(plane) : undefined
     const elements = outlines.flatMap((outline) => {
       const cached = this.labelElementsByRing.get(outline.ring)
@@ -1676,10 +1726,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       const ring: DataPoint[] = []
 
       for (let index = 0; index < outline.ring.length; index += 2) {
-        ring.push({
-          x: micrometers((outline.ring[index] ?? 0) * scaleX),
-          y: micrometers((outline.ring[index + 1] ?? 0) * scaleY),
-        })
+        ring.push(placement.point(outline.ring[index] ?? 0, outline.ring[index + 1] ?? 0))
       }
 
       const element: SpatialElement<SpatialElementId> = {
@@ -1782,7 +1829,8 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   }
 
   // The attached polygons in micrometres, read once: in the image's pixels,
-  // they are scaled by its pixel size.
+  // they are scaled by its pixel size. Polygons in micrometres need no image,
+  // which only checks where they land.
   private labelShapes(): Promise<SpatialDataShapes> {
     if (this.labelShapesPromise === null) {
       const promise = this.readLabelShapes()
@@ -1809,28 +1857,45 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
       throw new Error('This AnnData dataset has no attached label polygons.')
     }
 
-    const loader = await this.attachedImageLoader()
     const inPixels = (image.labelsCoordinates ?? image.coordinates) === 'image-pixels'
+    // Pixel coordinates cannot be placed without the image, so a failure to
+    // open it fails the read. For micrometres the image only gives the
+    // placement warning, and its failure leaves the polygons as read.
+    const pixelLoader = inPixels ? await this.attachedImageLoader() : null
     const read =
       this.readLabelPolygons ??
       (await import('./vectorSegmentationWorker')).readVectorSegmentationInWorker
     const shapes = await read({
       file: { kind: 'url', url: image.labelsUrl },
       format,
-      micrometersPerUnit: inPixels ? loader.units.micrometersPerPixel : 1,
-      ...(inPixels ? { yMicrometersPerUnit: micrometersPerPixelY(loader.units) } : {}),
+      micrometersPerUnit: pixelLoader?.units.micrometersPerPixel ?? 1,
+      ...(pixelLoader === null
+        ? {}
+        : { yMicrometersPerUnit: micrometersPerPixelY(pixelLoader.units) }),
     })
-    const warning = polygonPlacementWarning(
-      shapes,
-      {
-        width: loader.imageWidth * loader.units.micrometersPerPixel,
-        height: loader.imageHeight * micrometersPerPixelY(loader.units),
-      },
-      inPixels,
-    )
+    const warn = (loader: ImagePyramidLoader) => {
+      const warning = polygonPlacementWarning(
+        shapes,
+        {
+          width: loader.imageWidth * loader.units.micrometersPerPixel,
+          height: loader.imageHeight * micrometersPerPixelY(loader.units),
+        },
+        inPixels,
+      )
 
-    if (warning !== undefined) {
-      this.onProgress?.(warning)
+      if (warning !== undefined) {
+        this.onProgress?.(warning)
+      }
+    }
+
+    if (pixelLoader !== null) {
+      warn(pixelLoader)
+    } else {
+      // Polygons in micrometres are not held up by the image, which may
+      // still be opening; the check is made when it has.
+      void this.attachedImageLoaderOrNull().then((loader) => {
+        if (loader !== null) warn(loader)
+      })
     }
 
     return shapes
@@ -2166,6 +2231,85 @@ async function openAttachedLabelMask(
   }
 
   return (await import('./spatialDataLabels')).openOmeZarrLabels(url)
+}
+
+// Where a label mask's level-0 pixels sit in micrometres: each pixel corner,
+// and a view in micrometres as a window of pixels.
+interface MaskPlacement {
+  readonly point: (x: number, y: number) => DataPoint
+  readonly pixelBounds: (bbox: BBox) => {
+    readonly minX: number
+    readonly maxX: number
+    readonly minY: number
+    readonly maxY: number
+  }
+}
+
+// From the data origin, by the size of a pixel.
+function scaledMaskPlacement(scale: {
+  readonly x: number
+  readonly y: number
+}): MaskPlacement {
+  return {
+    point: (x, y) => ({ x: micrometers(x * scale.x), y: micrometers(y * scale.y) }),
+    pixelBounds: (bbox) => ({
+      minX: bbox.minX / scale.x,
+      maxX: bbox.maxX / scale.x,
+      minY: bbox.minY / scale.y,
+      maxY: bbox.maxY / scale.y,
+    }),
+  }
+}
+
+// Covering an image placed by `frame`, its corner, flips and axis swaps
+// included: the mask's pixels are stretched to the image's.
+function framedMaskPlacement(
+  frame: ImagePixelFrame,
+  image: { readonly imageWidth: number; readonly imageHeight: number },
+  labels: { readonly width: number; readonly height: number },
+): MaskPlacement {
+  const imageX = image.imageWidth / labels.width
+  const imageY = image.imageHeight / labels.height
+
+  return {
+    point: (x, y) => imagePixelToData(frame, x * imageX, y * imageY),
+    pixelBounds: (bbox) => {
+      const corners = [
+        { x: bbox.minX, y: bbox.minY },
+        { x: bbox.maxX, y: bbox.minY },
+        { x: bbox.minX, y: bbox.maxY },
+        { x: bbox.maxX, y: bbox.maxY },
+      ].map(({ x, y }) =>
+        dataToImagePixel(frame, { x: micrometers(x), y: micrometers(y) }),
+      )
+      const xs = corners.map((corner) => corner.x / imageX)
+      const ys = corners.map((corner) => corner.y / imageY)
+
+      return {
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      }
+    },
+  }
+}
+
+// Micrometres per level-0 pixel of a label mask placed without an image, from
+// the pixel size its file records. A file that records none is not given one.
+function recordedMaskPixelSize(reader: AnnDataLabelsReader): {
+  readonly x: number
+  readonly y: number
+} {
+  const size = reader.pixelSize
+
+  if (size?.recorded === true) {
+    return size
+  }
+
+  throw new Error(
+    `The attached label mask records no pixel size (${size?.reason ?? 'its reader reports none'}), so it needs an "image" to be placed on.`,
+  )
 }
 
 // Obs columns SpatialData tables commonly keep label values in.
@@ -3046,9 +3190,20 @@ async function readAnnDataZarrStore(
   reportH5adProgress(onProgress, `Opening AnnData Zarr store ${url}`)
   const { openAnnDataZarrStore } = await import('./annDataZarrStore')
   // The store is this read's, and is kept for later reads, which the signal
-  // no longer stops once the read has finished.
+  // no longer stops once the read has finished. A zipped store is shared with
+  // detection, which opened it with the same fetcher, and its reads take no
+  // signal.
   const opened = await openAnnDataZarrStore(url, {
-    fetcher: fetcherWithSignal(fetcher ?? globalThis.fetch.bind(globalThis), signal),
+    ...(isZarrZipUrl(url)
+      ? fetcher === undefined
+        ? {}
+        : { fetcher }
+      : {
+          fetcher: fetcherWithSignal(
+            fetcher ?? globalThis.fetch.bind(globalThis),
+            signal,
+          ),
+        }),
     obsmKeys: Array.from(
       new Set([
         ...(coordinateKeys.has(url) ? [coordinateKeys.get(url) ?? ''] : []),
@@ -3057,6 +3212,7 @@ async function readAnnDataZarrStore(
       ]),
     ),
   })
+  throwIfAborted(signal)
   const nodes = opened.store.contents()
   reportH5adProgress(
     onProgress,
@@ -5597,6 +5753,7 @@ async function h5adMatrixCellsForRows(
     return denseZarrCellsFromChunks(matrix, rows, requestedCols, geneNames, {
       allGenesRequested,
       includeZeroCounts,
+      signal,
     })
   }
 
@@ -5780,7 +5937,11 @@ async function denseZarrCellsFromChunks(
   rows: readonly { readonly id: SpatialElementId; readonly row: number }[],
   requestedCols: readonly number[],
   geneNames: readonly string[],
-  options: { readonly allGenesRequested: boolean; readonly includeZeroCounts: boolean },
+  options: {
+    readonly allGenesRequested: boolean
+    readonly includeZeroCounts: boolean
+    readonly signal: AbortSignal | undefined
+  },
 ): Promise<ReadonlyMap<SpatialElementId, { geneNames: string[]; counts: number[] }>> {
   const array = matrix.values
   const [chunkRows, chunkCols] = denseZarrChunkShape(matrix)
@@ -5807,7 +5968,11 @@ async function denseZarrCellsFromChunks(
     chunkReads,
     H5AD_REFERENCE_FETCH_CONCURRENCY,
     async ({ rowChunk, colChunk, chunkRowTargets, chunkColTargets }) => {
-      const chunk = await array.getChunk([rowChunk, colChunk])
+      throwIfAborted(options.signal)
+      const chunk = await array.getChunk(
+        [rowChunk, colChunk],
+        options.signal === undefined ? undefined : { signal: options.signal },
+      )
       const values = readNumericArray(zarrChunkValue(chunk), array.path)
       const [rowStride = chunkCols, colStride = 1] = chunk.stride
 

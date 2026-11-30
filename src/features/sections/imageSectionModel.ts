@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
+import type { ImagePyramidImageChoices } from '../../data/imagePyramid'
 import type {
   MorphologyImageChannel,
   MorphologyImagePositions,
@@ -34,6 +35,9 @@ export interface ImageSectionModel {
   readonly positions: MorphologyImagePositions | undefined
   readonly requestedPosition: number | null
   readonly onPositionChange: (position: number) => void
+  // The other images of the slide file the dataset image is, such as an NDPI's
+  // macro image; null when it has none, or is not opened from the file itself.
+  readonly imageChoices: ImageChoicesModel | null
   // The image's plane, and the plane the canvas shows (28-D6).
   readonly frame: MorphologyCanvasFrame | undefined
   readonly shownFrame: ShownMorphologyFrame
@@ -51,6 +55,14 @@ export interface ImageSectionModel {
   // Shows the image again in a panel beside the main view (plan 30-D8);
   // null without an image, or in the 3D view.
   readonly beside: ImageBesideModel | null
+}
+
+export interface ImageChoicesModel {
+  readonly choices: ImagePyramidImageChoices['choices']
+  readonly selected: number
+  // A choice opens as a dataset, so the control waits while one is opening.
+  readonly disabled: boolean
+  readonly onChange: (index: number) => void
 }
 
 export interface ImageBesideModel {
@@ -106,6 +118,11 @@ export interface ImageSectionModelInput {
   readonly morphologyPositions: MorphologyImagePositions | undefined
   readonly requestedMorphologyPosition: number | null
   readonly selectMorphologyPosition: (position: number) => void
+  // Undefined unless the dataset is the slide file itself: another image of
+  // a file a manifest opens would leave the manifest behind.
+  readonly morphologyImageChoices: ImagePyramidImageChoices | undefined
+  readonly imageChoicesDisabled: boolean
+  readonly openImageChoice: (url: string) => void
   readonly morphologyFrame: MorphologyCanvasFrame | undefined
   readonly shownMorphologyFrame: ShownMorphologyFrame
   readonly timePointPlayback: TimePointPlayback
@@ -149,6 +166,9 @@ export function useImageSectionModel({
   morphologyPositions,
   requestedMorphologyPosition,
   selectMorphologyPosition,
+  morphologyImageChoices,
+  imageChoicesDisabled,
+  openImageChoice,
   morphologyFrame,
   shownMorphologyFrame,
   timePointPlayback,
@@ -205,6 +225,24 @@ export function useImageSectionModel({
     positions: morphologyPositions,
     requestedPosition: requestedMorphologyPosition,
     onPositionChange: selectMorphologyPosition,
+    imageChoices:
+      morphologyImageChoices === undefined
+        ? null
+        : {
+            choices: morphologyImageChoices.choices,
+            selected: morphologyImageChoices.selected,
+            disabled: imageChoicesDisabled,
+            onChange: (index) => {
+              const choice = morphologyImageChoices.choices[index]
+
+              if (choice === undefined || index === morphologyImageChoices.selected) {
+                return
+              }
+
+              appendDebugEvent(`Slide image: ${choice.label}`)
+              openImageChoice(choice.url)
+            },
+          },
     frame: morphologyFrame,
     shownFrame: shownMorphologyFrame,
     volumeView: volumeViewAvailable

@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react'
-import { Button, Segmented, SideBySideIcon } from '../../components/ui'
+import { Button, Segmented, Select, SideBySideIcon } from '../../components/ui'
 import { opacityToPercent } from '../../rendering/layerOpacity'
 import { MorphologyChannelControls } from '../morphology/MorphologyChannelControls'
 import { MorphologyPositionControl } from '../morphology/MorphologyPositionControl'
@@ -48,6 +48,33 @@ export function ImagePositionControl({ image }: { readonly image: ImageSectionMo
       requestedPosition={image.requestedPosition}
       frameShown={frameShown}
       onPositionChange={image.onPositionChange}
+    />
+  )
+}
+
+// The slide or its macro image, for a slide file that holds both (NDPI). Each
+// opens as a dataset of its own, so the choice reloads the dataset.
+export function ImageChoiceSelect({ image }: { readonly image: ImageSectionModel }) {
+  const model = image.imageChoices
+
+  if (model === null) {
+    return null
+  }
+
+  return (
+    <Select<string>
+      className="ui-field--inline"
+      label="Slide image"
+      title="Show the slide, or its macro image (a photograph of the whole glass slide). Each opens as a dataset of its own."
+      value={String(model.selected)}
+      disabled={model.disabled}
+      options={model.choices.map((choice, index) => ({
+        value: String(index),
+        label: choice.label,
+      }))}
+      onChange={(value) => {
+        model.onChange(Number(value))
+      }}
     />
   )
 }

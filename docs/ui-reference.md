@@ -74,8 +74,9 @@ Until a dataset opens, the canvas shows the start screen
 (`src/features/start/StartScreen.tsx`, 15.3-A), "Open a dataset":
 
 - The `Dataset or image URL` field, `Morphology image` and `Load Dataset`,
-  with `Browse Store` beside it for a Zarr store address, or `Browse File`
-  for a Parquet or HDF5 file. The field starts
+  with `Browse Store` beside it for a Zarr store or zip address, or
+  `Browse File` for a Parquet or HDF5 file, and `Browse Local File` for an
+  HDF5 file on this computer. The field starts
   empty. The boundary limit is in Settings.
 - "What can I open?", a link to [Loading data](user-guide.md#loading-data)
   in the user guide.
@@ -96,8 +97,9 @@ from recent datasets`), which moves focus to the next entry's ×, or to the
 - **Examples**: a card per entry of `examples/index.json` with name,
   platform, description, and source and licence (the source links to the
   repository). A collection's card says `Collection of {n} datasets` in place
-  of the platform, and its name is a `collection=` link, which reloads the
-  viewer. The index is read when the start screen or the dataset menu
+  of the platform, and its name is a `collection=` link: a plain click opens
+  the collection in place, and a middle or modified click opens the link in a
+  new tab. The index is read when the start screen or the dataset menu
   first opens, from `EXAMPLES_INDEX_URL`
   (`src/features/start/examplesIndex.ts`): GitHub's raw `main` unless the
   build sets `VITE_EXAMPLES_INDEX_URL`. The request gives up after 5 s, and
@@ -177,6 +179,18 @@ the canvas, a `nav` named "Collection":
 - `Previews` (picture icon, `aria-pressed`, pressed by default) turns the
   previews off, leaving the labels, and back on in the row. Its tooltip
   says what it does. The link keeps it as `collectionView=names`.
+- `Order by mean expression` (bars of falling length, `aria-pressed`,
+  unpressed by default), next to `Previews`, only while `Cell color` is gene
+  expression and previews are on. Pressed, each group lists its datasets by
+  the mean of the selected genes per cell over every cell of the section,
+  highest first; the groups and their headings stay. A dataset not read yet,
+  with no preview, or whose read gives no mean (no cell count, or fewer cells
+  than the section lists) comes last in the collection's order, and each
+  dataset moves into place as its read lands. A dataset's title adds its mean
+  (`mean of Aqp4 per cell 2.25`), or says it has none; the `top` or `max`
+  under its preview is unchanged. Several genes are summed per cell, whatever
+  `Combine genes` says. Its tooltip says what it does. The link keeps it as
+  `collectionOrder=expression`.
 - `Read every preview` (arrow into a tray, `aria-pressed`, pressed by
   default) reads the previews out of view too, after those in view.
   Unpressed, only the previews in view and just beyond are read, as on a
@@ -191,10 +205,10 @@ the canvas, a `nav` named "Collection":
   tooltip saying so, while three are shown. A shown section's button has an
   accent border.
 - `Close Collection` (×) removes the bar, `collection=`,
-  `collectionView=`, `collectionPreviewSize=`, `compare=`, `compareLink=`,
-  `compareImage=`, `compareChannels=`, `compareBoundaries=`, `sectionView=`,
-  `sectionCamera=`, `sectionDepth=` and `sectionRange=` from the address;
-  the open dataset stays.
+  `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
+  `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
+  `compareBoundaries=`, `sectionView=`, `sectionCamera=`, `sectionDepth=` and
+  `sectionRange=` from the address; the open dataset stays.
 - While the collection is read: "Reading the collection…". If it cannot be
   read: "The collection could not be opened." with the reason
   (`role="alert"`).
@@ -537,7 +551,8 @@ Enter on the checkbox, the keyboard's route.
 | --------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `Dataset image opacity`           | Slider 0–100%, step 5                                                      | 100%                                                     | With channel controls present, opacity is applied per channel                                                                     |
 | `Position`                        | Select of the stage positions, by name or number; shows "position / count" | The first, or `#p=N` on the image URL                    | When the dataset image is an ND2 taken at several stage positions; keeps the time point and z plane                               |
-| `Z plane`                         | Slider over the planes; shows "plane / count · depth"                      | Middle plane or `defaultZ`                               | When the dataset image is an OME-TIFF, OME-Zarr or ND2 z-stack                                                                    |
+| `Slide image`                     | Select: Slide, Macro                                                       | Slide, or the `#ifd=N` the address names                 | An NDPI opened from its file. Opens the choice as a dataset (the macro as `#ifd=N`); disabled while one opens                     |
+| `Z plane`                         | Slider over the planes; shows "plane / count · depth"                      | Middle plane or `defaultZ`; NDPI: the plane at 0         | OME-TIFF, OME-Zarr or ND2 z-stack, or NDPI focal planes (depth is the Z offset, `0 µm (slide centre)`)                            |
 | `Time point`                      | Slider over the time points; shows "point / count · time"                  | `defaultT`, else the first                               | When the dataset image is an OME-Zarr with a `t` axis or an ND2 time-lapse; the time when `t` has a unit or the ND2 loop a period |
 | `Play time points`                | Icon button left of `Time point`; `Pause time points` while playing        | Paused                                                   | 2D only. Each time point shows once whole; stops on a slider move, 3D or a screenshot                                             |
 | `Speed`                           | Select: 1, 2, 5, 10 or 20 per second                                       | 5 per second                                             | Under `Time point` in 2D; a slow time point waits, and none is skipped                                                            |
@@ -670,7 +685,7 @@ legend and in the collection bar write two significant digits below 1
 | Control                         | Type                                         | Values / default                                                                                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Annotation set`                | Select                                       | None, All, dataset groups; **graphclust** or the first group (Xenium, Atera, Visium HD), **None** (H5AD/SpatialData) | Groups come from `analysis.zarr.zip`, categorical `obs` columns, or a Visium HD bin size's `analysis/clustering/*/clusters.csv`. Columns that identify cells (`*_ontology_term_id`, `observation_joinid`, or more than 500 categories) are listed under "More columns", and All leaves them out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `Open N Sections`               | Link                                         |                                                                                                                      | H5AD with an obs column named like a section column (`section`, `sample`, `library_id`, …) of 2 to 500 labels or numbers, or a Visium H5AD with several libraries and an obs column naming each spot's library, opened whole outside a collection. Reloads the viewer with the table split into one dataset per section; see [Sections Of One Table](./dataset-collections.md#sections-of-one-table)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Open N Sections`               | Link                                         |                                                                                                                      | H5AD with an obs column named like a section column (`section`, `sample`, `library_id`, …) of 2 to 500 labels or numbers, or a Visium H5AD with several libraries and an obs column naming each spot's library, opened whole outside a collection. A plain click opens the table split into one dataset per section as a collection, in place; a middle or modified click opens the link in a new tab. See [Sections Of One Table](./dataset-collections.md#sections-of-one-table)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Load Annotations`              | Button                                       |                                                                                                                      | Loads the selected set and switches `Cell color` to Annotations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `Clear Annotations`             | Button                                       |                                                                                                                      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `Export Annotations`            | Button                                       |                                                                                                                      | Downloads `annotations.csv`; a field a spreadsheet would run as a formula starts with `'` (see [Selection](#selection))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -703,7 +718,9 @@ Loaded state:
   unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours, else the first palette colour no other class has, so a removed class's colour is used again), a visibility checkbox, the label without the set prefix, a bar of
-  its size, its cell count and share of the set, and `×`. An unchecked
+  its size, its cell count and share of the set, and `×`. A colour picked is
+  kept in the link (`classColors`) until it is set back to the one the class
+  opens with. An unchecked
   class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar
   dims. With the eye shut,
   cells, previews and the legend go back to the default colouring, the set's
@@ -1870,8 +1887,9 @@ Examples below it, and shows on the [start screen](#start-screen)
 | `Boundary limit` (under Advanced)                            | Number    | As in [Settings](#settings)                            | Not on the start screen                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Simplify outlines` (under Advanced)                         | Checkbox  | On, as in [Settings](#settings)                        | Not on the start screen                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Load Dataset`                                               | Submit    |                                                        | Resets genes, annotations, embeddings, ROI, selections, and Magic Lens results once the new dataset is ready; shows `Loading…` and is disabled until then, or until the load is cancelled                                                                                                                                                                                                                                 |
-| `Browse Store`                                               | Button    |                                                        | Only for a Zarr store address (`isZarrStoreUrl`). Opens the [Store structure drawer](#store-structure-drawer) on it without loading it; from the dataset menu, the menu closes                                                                                                                                                                                                                                            |
+| `Browse Store`                                               | Button    |                                                        | Only for a Zarr store address or a `.zip` (`isZarrStoreUrl`). Opens the [Store structure drawer](#store-structure-drawer) on it without loading it; from the dataset menu, the menu closes                                                                                                                                                                                                                                |
 | `Browse File`                                                | Button    |                                                        | Only for a Parquet file address (`isParquetUrl`) or an HDF5 file address (`isH5Url`). Opens the drawer on the file, as [Parquet file](#parquet-file-view) or [HDF5 file](#hdf5-file-view)                                                                                                                                                                                                                                 |
+| `Browse Local File`                                          | Picker    | `.h5`, `.h5ad`, `.hdf5`, `.loom`, `.he5` first         | Always shown, whatever the address. Opens the drawer as [HDF5 file](#hdf5-file-view) on a file picked from this computer, which the H5 worker reads in place, in parts. Nothing is uploaded. From the dataset menu, the menu closes                                                                                                                                                                                       |
 
 The app checks the address itself rather than the browser, so a path on the
 viewer's own site (`/data/run.h5ad`, `./run-1`) loads, and an address without
@@ -1904,12 +1922,35 @@ the same address shows the same tree, and another address reads that store.
 Closing it during a read stops the read. `readZarrStructure`
 (`src/zarr/zarrStructure.ts`) reads the store:
 
-| Source                | Lists                                                                                                                                                                                                                                                                                           |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Consolidated metadata | Every group and array (v2 `.zmetadata` or `zmetadata`, v3 `consolidated_metadata`)                                                                                                                                                                                                              |
-| Zip directory         | Every file: metadata comes from the consolidated metadata or the zip's metadata files; chunk files add up to each array's stored size; other files show as files                                                                                                                                |
-| Icechunk snapshot     | Every group and array on `main`                                                                                                                                                                                                                                                                 |
-| Walked from the root  | Each group's children from the host's listing (S3 ListObjectsV2, also at a bucket's root, or index pages, `createZarrFolderLister`), or else from its attributes; an S3 listing that leaves out the node's own metadata file is not used; groups whose children may be missing are `not listed` |
+| Source                | Lists                                                                                                                                                                                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consolidated metadata | Every group and array (v2 `.zmetadata` or `zmetadata`, v3 `consolidated_metadata`); over HTTP, other files as folders are asked for (below)                                                                                                                                                                            |
+| Zip directory         | Every file: metadata comes from the consolidated metadata or the zip's metadata files; chunk files add up to each array's stored size; other files show as files. A zip with no Zarr store, such as a Xenium or Atera run zipped whole, lists its files from the top of the zip as a folder, with Format `Zip archive` |
+| Icechunk snapshot     | Every group and array on `main`                                                                                                                                                                                                                                                                                        |
+| Walked from the root  | Each group's children from the host's listing (S3 ListObjectsV2, also at a bucket's root, or index pages, `createZarrFolderLister`), or else from its attributes; an S3 listing that leaves out the node's own metadata file is not used; groups whose children may be missing are `not listed`                        |
+
+A consolidated store lists Zarr nodes only, so over HTTP the files beside
+them are read as folders are asked for (`listStoreFolder` and
+`withListedFolder`, `src/zarr/zarrStoreFiles.ts`). Selecting a group or
+folder, or opening it with its chevron or Right, lists it once with the host's
+S3 listing or index page. That is one request, and the first folder asked
+settles which kind the host offers. A host that offers none costs at most
+three requests and none after that: the folder says "The host does not list
+folders, so the files beside this node's Zarr children are not shown", and
+the pointer to `shapes.parquet` stays. Listed files show with their sizes
+where the listing gives them (S3 does), and other folders, such as a points
+element's `points.parquet`, as folders that list in turn when selected. Zarr's
+own files are left out. Nothing is listed up front: `Expand All` and the
+groups open at first list nothing, and a folder is not listed twice. At most
+5,000 entries are added to a folder, and the tree then says it stopped.
+"Listed from" reads "Consolidated metadata, and the host's S3 listing for
+files" once a folder is listed, and until then a note says files are listed on
+request. A listed folder without `shapes.parquet` loses the pointer to it.
+The files found are files like a walked store's: an HDF5 file gets the
+`Browse File` for HDF5 and a Parquet file the one for Parquet, whose listed
+size saves the request for it.
+Zips, Icechunk repositories and walked stores are not listed this way: a zip's
+directory and a walk's listing already name their files.
 
 While reading, it says how many nodes it has read (`role="status"`). A
 failure shows the error's title, message and next step (`role="alert"`), as
@@ -1961,11 +2002,29 @@ scroll it; one that fits is not.
 
 A Parquet file in a zip or a listed folder, and a SpatialData shapes group
 whose `shapes.parquet` is not listed (`parquetFileOf`), have `Browse File` in
-their details, with a note when the zip deflates the file. It opens the file
+their details, with a note when the zip deflates the file. So does a folder of
+Parquet parts, such as a points element's `points.parquet`, and the points
+element that holds it, which open the parts as one table (see
+[Parquet File View](#parquet-file-view)). It opens the file
 in the drawer, titled "Parquet file", with `Back to Store` above it. Both
 views stay mounted, so going back keeps the store's open groups and
 selection. Focus moves with the view, which would otherwise be left on a
 hidden button: into the file view, and back to `Browse File`.
+
+A zip with no Zarr store gets no Parquet `Browse File`, since a Parquet file
+in a zip is opened through the zip's Zarr store.
+
+An HDF5 file in a listed folder (a consolidated store's once its folder is
+listed) or a zip (`.h5`, `.h5ad`, `.hdf5`, `.loom`, `.he5`; `h5FileOf`) has
+`Browse File` too. It opens the file in the drawer,
+titled "HDF5 file", with `Back to Store` above it, the same way. What a zip's
+compression means for the file is said in its details (`h5ZipEntryNote`):
+
+| Entry in the zip    | Browse File                                                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stored              | Reads the file in place by range, whatever its size, with no note                                                                                              |
+| Deflated, ≤ 300 MiB | Reads the whole entry and inflates it, which the note says ("The zip compresses this file, so browsing it means downloading all of it")                        |
+| Deflated, > 300 MiB | Turned off, with a note that it is over the 315 MB limit for reading a compressed file whole, and `zip -0 -r` or hosting the file unzipped as the way round it |
 
 #### Parquet File View
 
@@ -1992,29 +2051,95 @@ it. A statistic below 0.001 keeps six significant digits (`2.5e-7`), so a
 small p-value is not written as 0.
 
 `Columns` / `Rows` (a segmented control under the summary) switch between
-the tree and the file's first rows; the tree stays mounted, so its selection
-survives. `readParquetRows` (`src/data/parquetRows.ts`) reads up to 20 rows
-from the first row group that holds rows. Flat columns are read from the
-start of their chunk page by page, from the page headers, until the pages hold
-enough values, and decoded with hyparquet's `readColumn`; nested columns go
-through `parquetReadObjects` with `useOffsetIndex`. The ranges are fetched in
-parallel with `cache: 'no-store'`, and the footer is not read again; a file
-in a zip is read through the entry opened for its footer, so a deflated entry
-is downloaded and inflated once. Columns are read 40 at a time
-(`PARQUET_PREVIEW_COLUMNS`), each a request. Closing the drawer or `Back to
-Store` stops a read, and `Read Rows` offers it again.
+the tree and the file's rows, a page at a time; the tree stays mounted, so its
+selection survives. `readParquetRows` (`src/data/parquetRows.ts`) reads a page
+of up to 20 rows: the first, or the one that starts at a row. A page lies
+within one row group, so one that would cross into the next ends where its row
+group does, and the next page starts the next row group (`rowPageAt`,
+`nextRowPage`, `previousRowPage`). Flat columns are read from the start of
+their chunk page by page, from the page headers, until the pages hold enough
+values, and decoded with hyparquet's `readColumn`; a page that starts partway
+in also fetches the pages before it, which are skipped by their headers and not
+decoded, since without an offset index only the headers tell where a page
+begins. Nested columns go through `parquetReadObjects` with `useOffsetIndex`.
+The ranges are fetched in parallel with `cache: 'no-store'`, and the footer is
+not read again; a file in a zip is read through the entry opened for its
+footer, so a deflated entry is downloaded and inflated once. Columns are read
+40 at a time (`PARQUET_PREVIEW_COLUMNS`), each a request. Closing the drawer or
+`Back to Store` stops a read, and `Read Rows` offers it again.
 
-| State   | Shows                                                                                                                                                                                                                                                                                                                                          |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Asking  | When the row group's compressed size is over 8 MB (`AUTO_READ_ROWS_BYTES`): which row group, that only first pages are read, the most it can read, and `Read Rows`. Smaller files read on opening `Rows`                                                                                                                                       |
-| Reading | "Reading the first rows…" (`role="status"`)                                                                                                                                                                                                                                                                                                    |
-| Failed  | The error's title, message and next step (`role="alert"`), with `Retry`                                                                                                                                                                                                                                                                        |
-| Read    | "First 20 rows of N, from row group G; read B", and a table "First rows": row numbers in the file, column names with their types, values (`null`, WKB as `Polygon, 25 points`, bytes, JSON). Text is cut at 60 characters; its tooltip holds up to 2,000. A file of more columns says "Columns 1 to 40 of N" and offers `Read 40 More Columns` |
+`Previous Rows` and `Next Rows` move by a page: the one before ends where the
+one shown starts, and `Go to row` (a number field that applies on Enter or
+blur, counting from 0 as the `Row` column does) starts a page at a row. They
+read the columns shown again, 40 at a time, and are disabled while a read is
+under way. A page in a row group other than the one shown asks first when that
+row group's compressed size is over 8 MB, as opening `Rows` does.
+
+A column chunk decoded from its first row to its last, which is every chunk of
+one page (fastparquet writes no more), is kept for the pages that follow in its
+row group (`src/data/parquetChunkCache.ts`), so they read and decode nothing
+for it and say "read 0 B". Without an offset index hyparquet's own row reader
+takes whole chunks off the file whatever rows are asked for and keeps nothing
+between calls, so it could not do this. A chunk of many pages is not kept,
+since a page of it costs a few small pages. The cache holds 64 MiB of decoded
+values for the tab, across files and drawer closes (8 MB for a million rows of
+a numeric column), and takes out the least recently used to make room. What
+the read in hand used is not taken out for its own columns, so a page of more
+columns than fit keeps the ones that fit, and the next page finds them. A
+chunk larger than the cache, and the columns that do not fit, are read again
+for each page, and the page says how much it read. On the fastparquet fixture
+(two row groups of 1,000 rows, four columns, 3,270 bytes a row group) three
+pages of the first row group took 12 requests and 9.8 KB, and now take 4
+requests and 3.3 KB.
+
+| State   | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Asking  | When the row group's compressed size is over 8 MB (`AUTO_READ_ROWS_BYTES`): which row group, that only first pages are read, the most it can read, and `Read Rows`. Smaller files read on opening `Rows`. A later page in another row group over 8 MB asks the same, with the row it starts at                                                                                                                                                                                  |
+| Reading | "Reading the first rows…" (`role="status"`); for a later page, "Reading the rows from N…" under the buttons                                                                                                                                                                                                                                                                                                                                                                     |
+| Failed  | The error's title, message and next step (`role="alert"`), with `Retry`; a page that fails leaves the one shown and says so under the buttons                                                                                                                                                                                                                                                                                                                                   |
+| Read    | "First 20 rows of N, from row group G; read B" (later pages "Rows A to B of N", or "Row A of N" for one row), `Previous Rows`, `Next Rows` and `Go to row`, and a table "First rows" (later pages "Rows"): row numbers in the file, column names with their types, values (`null`, WKB as `Polygon, 25 points`, bytes, JSON). Text is cut at 60 characters; its tooltip holds up to 2,000. A file of more columns says "Columns 1 to 40 of N" and offers `Read 40 More Columns` |
+
+A table written as a folder of parts, as Dask writes SpatialData points
+(`points/<name>/points.parquet/part.0.parquet`, …), opens as one table from
+`Browse File` on the folder or on its points element, once the tree lists the
+parts: from a zip's directory, a walk's listing or a consolidated store's
+folder listing. A folder named as a Parquet file is taken for one; separate
+Parquet files in an ordinary folder are not parts of a table, and a part is
+still browsed alone from its own row. Parts are in name order with numbers
+read as numbers (`part.2` before `part.10`), and names that start with `.` or
+`_` (`_metadata`) are not parts. `readParquetStructure` reads the footer of
+every part, up to 256 (`PARQUET_PART_LIMIT`), six at a time: the first alone,
+which gives the schema and how long a footer is, then the rest, each asked for
+about twice that, so a part costs one request, and none for its size when the
+listing gave it (S3's does). While reading, it says "Reading the parts'
+footers… N of M". Every footer is read before the table shows, and not as the
+rows need them, because the total number of rows, the place of any row in the
+table (a jump to row 5,000,000 needs the rows of every part before it) and
+whether the schemas agree each need every part's footer, and a footer is the
+size of the schema and row group statistics, not of the data. The Rows of a
+table read only the page's part. A folder of more than 256 parts is read from
+its first 256, and a note says so.
+
+The schema, and so the columns, are the first part's. The rows, row groups,
+sizes and each column's statistics are summed over the parts, and the row
+group table has a `Part` column. "Schemas" in the summary says whether the
+other parts' schemas are the same; each that is not is named in a note with its
+first difference ("part.3.parquet: 12 columns where the first part has 13", or
+a column's type or repetition). Its rows are read by its own schema under the
+first part's column names, so a column it lacks shows `null`. `Rows` names the
+part, as "Rows 10 to 13 of 20, from row group 3 (part.1.parquet)"; row groups
+count over the whole table, part after part. A page lies within one row group,
+so it reads from one part. A zip that
+compresses its parts must be downloaded whole to read their footers, so the
+details say how many parts and how much. The file view has no address to copy
+for a table, and the dataset field takes a Parquet file, not a folder of
+parts.
 
 #### HDF5 File View
 
 "HDF5 file" (`H5StructureView.tsx`) shows an `.h5`, `.h5ad`, `.hdf5`,
-`.loom` or `.he5` file from `Browse File` on the start screen.
+`.loom` or `.he5` file from `Browse File` on the start screen or in a store's
+tree (a listed folder, or a zip), or from `Browse Local File`.
 `readH5Structure` (`src/data/h5Structure.ts`) opens the file in an H5 file
 worker that reads it by range (`rangeOnly`), and the worker walks it
 (`walkH5Structure`, `src/workers/h5StructureCore.ts`), sending progress as it
@@ -2025,11 +2150,26 @@ level by level, so the groups near the root are listed first, and stops after
 The worker stays open for `Values`
 until another file or a retry replaces it. While reading, it says "Reading
 the file's groups and datasets… N objects read". Failures show "No HDF5 file
-at this address" (HTTP 403, 404 or 410, as for Browse Store and Parquet),
-another HTTP error by its status (401 "Access denied", 429 "Too many
-requests", "HTTP 503 response"), "Not an HDF5 file", or "The file cannot be
-read in parts" (the server ignores Range or hides the file's size), with
-`Retry`. Once read, it has the same filter, `Expand All`, `Collapse All` and
+at this address" (HTTP 403, 404 or 410, as for Browse Store and Parquet, or
+a file the zip does not hold), another HTTP error by its status (401
+"Access denied", 429 "Too many requests", "HTTP 503 response"), "Not an HDF5
+file", or "The file cannot be read in parts" (the server ignores Range or
+hides the file's size), with `Retry`. Where the file is decides how it is read,
+and what the view says of it above its summary:
+
+| File                      | Read, and shown                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| At an address             | By range from the host; the address, which `Copy` copies from the root's details                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| An entry of a zip         | The zip's directory is read first (`readZipDirectory`). A stored entry is read by range at its data offset in the archive (its local header, `readZipEntryDataStart`), so the worker asks the zip for the entry's bytes only, and the file's size is the entry's. A deflated entry is inflated whole in a short-lived worker (`readZipEntryInWorker`) and opened from its bytes, so the summary has no "Size" or "Read" line. Shown as the zip's address and "In the zip at" the entry's path, with no `Copy` |
+| A file from this computer | In parts by the worker, with synchronous reads of the `File` (`FileReaderSync`); nothing is fetched or uploaded. Shown as its name and "On this computer, read in place; nothing is uploaded.", with no `Copy`. Picking the same file again reads it again                                                                                                                                                                                                                                                    |
+
+A deflated entry is read only up to 300 MiB (`H5_ZIPPED_ENTRY_MAX_BYTES`, the
+limit on any whole-file HDF5 read), checked against the directory before any
+of it is requested. Over that the read fails with "Zip directory or entry too
+large" and the entry's size, the limit and `zip -0 -r` as the way round it. A
+file opened from a store's tree has `Back to Store` above its address.
+
+Once read, it has the same filter, `Expand All`, `Collapse All` and
 tree as the store view:
 
 | Part    | Shows                                                                                                                                                                                                                                                        |
@@ -2239,6 +2379,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `collection`                                                                                              | The open [dataset collection](./dataset-collections.md)'s URL                                                                                                                                                                                                                                                                                                                          |
 | `collectionView`                                                                                          | How the collection bar shows its datasets: `grid` (`Expand`) or `names` (`Previews` off). Left out for the previews in a row. Written only with `collection`                                                                                                                                                                                                                           |
+| `collectionOrder`                                                                                         | How the collection bar orders each group's datasets: `expression` (`Order by mean expression`, by the mean of the selected genes per cell, highest first). Left out for the collection's own order. Written only with `collection`                                                                                                                                                     |
 | `collectionPreviewSize`                                                                                   | The width of each preview in the collection grid, in CSS px, from its `Size` slider: 100 to 600. Left out at 150. Written only with `collection`                                                                                                                                                                                                                                       |
 | `compare`                                                                                                 | A section shown [side by side](#sections-side-by-side) with the open dataset, by its URL as in `dataset`; repeatable, in the panels' order. Once the collection is read and its dataset open, only the first three other sections in the open dataset's `coordinateSystem` stay. Written only with `collection`                                                                        |
 | `sectionView`                                                                                             | `3d` while the collection's serial sections are stacked in 3D (the collection bar's `Stack in 3D`; see [3D Stack](dataset-collections.md#3d-stack))                                                                                                                                                                                                                                    |
@@ -2266,6 +2407,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `hiddenClasses`                                                                                           | Hidden annotation classes: comma-separated class IDs such as `analysis:leiden:3`; `%` and `,` inside an ID are written `%25` and `%2C`. Applied once the set loads. A set with more classes hidden than shown is written by its shown classes in `shownClasses` instead                                                                                                                |
 | `shownClasses`                                                                                            | For a set with more classes hidden than shown, such as after "only this class": the shown class IDs, written as `hiddenClasses` is; the set's other classes are hidden once it loads                                                                                                                                                                                                   |
 | `hiddenSets`                                                                                              | Hidden annotation sets, as the set's eye hides them: comma-separated set IDs such as `analysis:leiden`, written as in `hiddenClasses`. Applied once the set loads                                                                                                                                                                                                                      |
+| `classColors`                                                                                             | Annotation class colours changed from those the set's classes open with (the dataset's own, else the palette): `id:rrggbb` entries by class ID, comma-separated and written as `hiddenClasses` is, such as `analysis:leiden:3:ff7f0e`. A colour set back is left out. Applied once the set loads. Only the dataset's classes, not ROI, query or imported ones                          |
 | `shapes`                                                                                                  | The GeoJSON shapes, drawn or imported: compact JSON of what `Export GeoJSON` keeps, deflated and written as base64url, in micrometres. Written last, and left out above 16,384 characters, with a notice. Restored once the dataset is ready; a bad value is ignored with a message. See [Shapes in the share link](./image-only-and-geojson.md#shapes-in-the-share-link)              |
 | `scale`, `score`, `detail`, `cellColor`                                                                   | Gene scale, signature score, expression detail, cell colour mode. A version 1 link with `genes` opens in Gene expression whatever `cellColor` says, as such links looked before that mode existed                                                                                                                                                                                      |
 | `geneRange`                                                                                               | The Gene scale's range when set: `min,max`, an end left empty for Auto, such as `,10`. The max may be a percentile of each dataset's scores above 0, such as `,p95`, which follows the data like Auto at that percentile. `,` is Auto, written only to undo a dataset manifest's `geneRange`                                                                                           |
@@ -2279,7 +2421,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `cellSize`                                                                                                | Cell point size multiplier; snapped to the nearest slider step                                                                                                                                                                                                                                                                                                                         |
 | `channels`                                                                                                | Enabled image channel IDs, comma-separated and written as `genes` is                                                                                                                                                                                                                                                                                                                   |
 | `channelColors`                                                                                           | Image channel colours changed from those the channels open with (the image's own, or a [manifest's or collection's](./dataset-manifest.md#defaults) `channelSettings`): `id:rrggbb` entries by channel ID, comma-separated and written as `genes` is, such as `Channel:0:ff00ff`. A colour set back is left out. Contrast windows are not in the link                                  |
-| `z`                                                                                                       | Zero-based z plane of an OME-TIFF, OME-Zarr or ND2 z-stack dataset image                                                                                                                                                                                                                                                                                                               |
+| `z`                                                                                                       | Zero-based z plane of an OME-TIFF, OME-Zarr, ND2 or NDPI (focal plane) z-stack dataset image                                                                                                                                                                                                                                                                                           |
 | `t`                                                                                                       | Zero-based time point of an OME-Zarr dataset image with a `t` axis, or of an ND2 time-lapse; while Play runs, the time point it started from until it stops                                                                                                                                                                                                                            |
 | `p`                                                                                                       | Zero-based stage position of an ND2 dataset image taken at several                                                                                                                                                                                                                                                                                                                     |
 | `imageView`                                                                                               | `3d` while the [3D view](#3d-view) is open; `2d` only to undo a manifest's `3d`                                                                                                                                                                                                                                                                                                        |
@@ -2304,11 +2446,12 @@ dataset preparation, or once Visium HD bins load); a saved selection with the
 same outline is shown instead, as after a Visium off-tissue toggle.
 
 Hidden annotation classes and sets are saved (`hiddenClasses`, `hiddenSets`)
-and applied when the link loads those annotations; GeoJSON shapes are saved
-as `shapes`, unless they are too large for the link. Not saved: the layer panel
-collapse, the measurement line, a pinned transcript, annotation colours,
-annotation labels made or imported in the viewer, and selections other than
-the card's.
+and applied when the link loads those annotations. So are the colours of the
+set's classes changed from the ones they open with (`classColors`): the other
+classes open with their usual colours. GeoJSON shapes are saved as `shapes`,
+unless they are too large for the link. Not saved: the layer panel collapse,
+the measurement line, a pinned transcript, annotation labels made or imported
+in the viewer and their colours, and selections other than the card's.
 
 ## State
 

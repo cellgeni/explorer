@@ -47,6 +47,7 @@ function input(
     hiddenAnnotationIds: [],
     hiddenAnnotationSetIds: [],
     loadEnabled: true,
+    onOpenSections: vi.fn(),
     sectionSplit: null,
     selectedAnnotationGroupId: '',
     selectionList: {

@@ -15,6 +15,8 @@ import { withoutShareableDefaults } from './shareableDefaults'
 interface ShareableDatasetHashOptions {
   readonly annotationUrl: string
   readonly annotationGroupIds?: readonly string[] | undefined
+  // Class colours changed from those the classes open with (classColors=).
+  readonly annotationColors?: Readonly<Record<string, string>> | undefined
   // Hidden annotation classes (hiddenClasses=).
   readonly hiddenAnnotationIds?: readonly string[] | undefined
   // A set's shown classes when most of it is hidden (shownClasses=).
@@ -39,6 +41,9 @@ interface ShareableDatasetHashOptions {
   readonly collectionUrl?: string | undefined
   // How its bar shows the datasets, when not in a row (collectionView=).
   readonly collectionView?: string | undefined
+  // How it orders the datasets within each group, when not as the collection
+  // lists them (collectionOrder=).
+  readonly collectionOrder?: string | undefined
   // The width of each preview in its grid, when not the default
   // (collectionPreviewSize=).
   readonly collectionPreviewSize?: number | undefined
@@ -172,27 +177,20 @@ interface UseShareableUrlHashOptions {
   // link's card, ROI, channels and z plane later, so until then the address
   // keeps the link, and so does Copy Link.
   readonly linkOpening?: boolean
-  // An address to open in place of this page: the collection link for a
-  // dataset address (`datasetUrl`) that turned out to be a collection.
-  // Nothing more is written once it is set.
-  readonly leaveTo?: {
-    readonly href: string
-    readonly datasetUrl: string
+  // A collection opened in place of what is on screen. The address becomes
+  // its link as the collection is set, as a new history entry, or in place of
+  // the entry that named it as a dataset (`replacesDatasetUrl`: a dataset
+  // address that turned out to be a collection). Meanwhile `linkOpening`
+  // holds the rest of the state back, since the old view's would not be the
+  // collection's.
+  readonly collectionOpened?: {
+    readonly url: string
+    readonly replacesDatasetUrl: string | null
   } | null
-  // Opens an address, replacing the current history entry or after it.
-  readonly navigate?: (href: string, replace: boolean) => void
 }
 
 function reloadPage(): void {
   window.location.reload()
-}
-
-export function navigatePage(href: string, replace: boolean): void {
-  if (replace) {
-    window.location.replace(href)
-  } else {
-    window.location.assign(href)
-  }
 }
 
 // The dataset the address names: the hash's, or else the query string's.
@@ -254,12 +252,13 @@ export function useShareableUrlHash({
   view,
   onHistoryDatasetChange = reloadPage,
   linkOpening = false,
-  leaveTo = null,
-  navigate = navigatePage,
+  collectionOpened = null,
 }: UseShareableUrlHashOptions): () => string {
   const {
+    annotationColors,
     annotationGroupIds,
     annotationUrl,
+    collectionOrder,
     collectionPreviewSize,
     collectionUrl,
     collectionView,
@@ -379,14 +378,31 @@ export function useShareableUrlHash({
   }, [datasetUrl])
 
   useEffect(() => {
-    if (leaveTo === null || leavingRef.current) return
+    if (collectionOpened === null || leavingRef.current) return
 
-    leavingRef.current = true
+    const url = `${window.location.pathname}${searchWithoutLinkState(window.location.search)}${formatShareableState({ collectionUrl: collectionOpened.url })}`
+
+    // Opened again before anything else was written, as by a double click.
+    if (
+      url ===
+      `${window.location.pathname}${window.location.search}${window.location.hash}`
+    ) {
+      return
+    }
+
     // The link that named the collection as a dataset is replaced, so Back
     // does not return to an address that only leads here again; the entry of
     // a dataset open before stays for Back.
-    navigate(leaveTo.href, linkedDatasetUrl() === leaveTo.datasetUrl.trim())
-  }, [leaveTo, navigate])
+    if (
+      collectionOpened.replacesDatasetUrl !== null &&
+      linkedDatasetUrl() === collectionOpened.replacesDatasetUrl.trim()
+    ) {
+      window.history.replaceState(null, '', url)
+    } else {
+      window.history.pushState(null, '', url)
+    }
+    addressHashRef.current = window.location.hash
+  }, [collectionOpened])
 
   useEffect(() => {
     // Back, Forward, or a link typed or pasted into the address bar.
@@ -433,6 +449,7 @@ export function useShareableUrlHash({
         {
           ...(collectionUrl === undefined ? {} : { collectionUrl }),
           ...(collectionView === undefined ? {} : { collectionView }),
+          ...(collectionOrder === undefined ? {} : { collectionOrder }),
           ...(collectionPreviewSize === undefined ? {} : { collectionPreviewSize }),
           ...(compareKey === '' ? {} : { compareUrls: compareKey.split('\n') }),
           ...(compareLinksKey === ''
@@ -489,6 +506,7 @@ export function useShareableUrlHash({
           plot,
           ...(query === undefined ? {} : { query }),
           hiddenLayers,
+          ...(annotationColors === undefined ? {} : { annotationColors }),
           ...(hiddenAnnotationIds === undefined ? {} : { hiddenAnnotationIds }),
           ...(shownAnnotationIds === undefined ? {} : { shownAnnotationIds }),
           ...(hiddenAnnotationSetIds === undefined ? {} : { hiddenAnnotationSetIds }),
@@ -579,6 +597,7 @@ export function useShareableUrlHash({
     }
   }, [
     activeRoiSelection,
+    annotationColors,
     annotationGroupIds,
     card,
     hiddenAnnotationIds,
@@ -592,6 +611,7 @@ export function useShareableUrlHash({
     annotationUrl,
     collectionUrl,
     collectionView,
+    collectionOrder,
     collectionPreviewSize,
     compareKey,
     compareLinksKey,

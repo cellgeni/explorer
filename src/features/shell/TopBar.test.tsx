@@ -143,6 +143,31 @@ describe('TopBar', () => {
     expect(screen.queryByRole('dialog', { name: 'Open dataset' })).not.toBeInTheDocument()
   })
 
+  it('opens an example collection in place from the name menu and closes it', () => {
+    const library = testDatasetLibraryModel({
+      examples: {
+        status: 'ready',
+        examples: [
+          {
+            id: 'zenodo/liver',
+            name: 'Liver serial sections',
+            collectionUrl: 'https://example.test/liver/collection.json',
+          },
+        ],
+      },
+    })
+    renderTopBar({ library })
+
+    fireEvent.click(screen.getByRole('button', { name: /Sob23 brain/ }))
+    const menu = screen.getByRole('dialog', { name: 'Open dataset' })
+    fireEvent.click(within(menu).getByRole('link', { name: 'Liver serial sections' }))
+
+    expect(library.onOpenCollection).toHaveBeenCalledExactlyOnceWith(
+      'https://example.test/liver/collection.json',
+    )
+    expect(screen.queryByRole('dialog', { name: 'Open dataset' })).not.toBeInTheDocument()
+  })
+
   it('toggles the info drawer', () => {
     const onInfoOpenChange = vi.fn()
     renderTopBar({ onInfoOpenChange })
