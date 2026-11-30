@@ -38,6 +38,7 @@ import {
 } from '../errors/loadErrorModel'
 import { isH5Url, sameH5File } from './h5StructureModel'
 import { isParquetUrl, sameParquetFile } from './parquetStructureModel'
+import type { ParquetRowsReader } from './useParquetRows'
 import type { ListStoreFolder } from './useStoreFolderListing'
 
 export type StructureReadState<Target, Value> =
@@ -91,11 +92,9 @@ export interface StoreStructureStore {
   // Opens an HDF5 file picked from disk. It is read in place, not uploaded.
   readonly browseLocalFile: (file: File) => void
   readonly back: () => void
-  // Reads the first rows of a file that has been read.
-  readonly readRows: (
-    structure: ParquetStructure,
-    signal: AbortSignal,
-  ) => Promise<ParquetRowPreview>
+  // Reads rows of a file that has been read: the first page of its first
+  // columns unless the request says otherwise.
+  readonly readRows: ParquetRowsReader
   readonly readValues: ReadZarrValues
   // Lists a folder of a consolidated store for the files its metadata leaves
   // out.
@@ -157,11 +156,11 @@ export function useStoreStructure({
       readParquet(file, { signal, ...(fetcher === undefined ? {} : { fetcher }) }),
     [fetcher, readParquet],
   )
-  const readRows = useCallback(
-    (structure: ParquetStructure, signal: AbortSignal, columns?: readonly string[]) =>
+  const readRows = useCallback<ParquetRowsReader>(
+    (structure, signal, request = {}) =>
       readRowsOf(structure, {
         signal,
-        ...(columns === undefined ? {} : { columns }),
+        ...request,
         ...(fetcher === undefined ? {} : { fetcher }),
       }),
     [fetcher, readRowsOf],

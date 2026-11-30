@@ -558,6 +558,31 @@
   font-size: var(--font-control);
 }
 
+/* Previous and next rows, and the row to go to. */
+.store-structure-rows-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+
+.store-structure-rows-pager .ui-number-field {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.store-structure-rows-pager .ui-number-field input {
+  width: 9ch;
+}
+
+.store-structure-rows-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
 .store-structure-rows {
   flex: 1 1 0;
   align-self: stretch;

@@ -668,6 +668,62 @@ describe('StoreStructureDrawer', () => {
     expect(readParquetRows).toHaveBeenCalledTimes(1)
   })
 
+  it('pages through the rows of a file, from one row group to the next', async () => {
+    const fetcher = rangeFetcher(xeniumCellsFixtureBytes('cells.parquet'))
+    const readParquetRows = vi.fn<RowsReader>((structure, options) =>
+      readRows(structure, { ...options, fetcher }),
+    )
+    render(
+      <Harness
+        url="https://bucket.test/cells.parquet"
+        readParquet={(file, options) =>
+          readParquetStructure(file, { ...options, fetcher })
+        }
+        readParquetRows={readParquetRows}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
+    const dialog = screen.getByRole('dialog', { name: 'Parquet file' })
+    await within(dialog).findByText('10 rows · 8 columns · 3 row groups')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rows' }))
+    await within(dialog).findByRole('table', { name: 'First rows' })
+    expect(
+      within(dialog).getByText(/^First 4 rows of 10, from row group 0;/),
+    ).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Previous Rows' })).toBeDisabled()
+
+    // The next page holds the second row group's rows, numbered from the file's start.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next Rows' }))
+    const table = await within(dialog).findByRole('table', { name: 'Rows' })
+    expect(
+      within(dialog).getByText(/^Rows 4 to 7 of 10, from row group 1;/),
+    ).toBeVisible()
+    const rowNumbers = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.firstElementChild?.textContent)
+    expect(rowNumbers).toEqual(['4', '5', '6', '7'])
+    expect(readParquetRows.mock.lastCall?.[1]).toMatchObject({ rowStart: 4, rows: 4 })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next Rows' }))
+    await within(dialog).findByText(/^Rows 8 to 9 of 10, from row group 2;/)
+    expect(within(dialog).getByRole('button', { name: 'Next Rows' })).toBeDisabled()
+
+    // A row typed in starts the page there; the control counts from 0.
+    const field = within(dialog).getByRole('spinbutton', { name: 'Go to row' })
+    fireEvent.change(field, { target: { value: '5' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await within(dialog).findByText(/^Rows 5 to 7 of 10, from row group 1;/)
+
+    // Back, a page ends where the one shown starts: first in the same row
+    // group, then in the one before it.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Previous Rows' }))
+    await within(dialog).findByText(/^Row 4 of 10, from row group 1;/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Previous Rows' }))
+    await within(dialog).findByText(/^First 4 rows of 10, from row group 0;/)
+    expect(within(dialog).getByRole('table', { name: 'First rows' })).toBeVisible()
+  })
+
   it('asks before reading rows that may cost a large row group', async () => {
     const fetcher = rangeFetcher(xeniumCellsFixtureBytes('cells.parquet'))
     const readParquetRows = vi.fn<RowsReader>((structure, options) =>

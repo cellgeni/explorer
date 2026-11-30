@@ -2016,24 +2016,36 @@ it. A statistic below 0.001 keeps six significant digits (`2.5e-7`), so a
 small p-value is not written as 0.
 
 `Columns` / `Rows` (a segmented control under the summary) switch between
-the tree and the file's first rows; the tree stays mounted, so its selection
-survives. `readParquetRows` (`src/data/parquetRows.ts`) reads up to 20 rows
-from the first row group that holds rows. Flat columns are read from the
-start of their chunk page by page, from the page headers, until the pages hold
-enough values, and decoded with hyparquet's `readColumn`; nested columns go
-through `parquetReadObjects` with `useOffsetIndex`. The ranges are fetched in
-parallel with `cache: 'no-store'`, and the footer is not read again; a file
-in a zip is read through the entry opened for its footer, so a deflated entry
-is downloaded and inflated once. Columns are read 40 at a time
-(`PARQUET_PREVIEW_COLUMNS`), each a request. Closing the drawer or `Back to
-Store` stops a read, and `Read Rows` offers it again.
+the tree and the file's rows, a page at a time; the tree stays mounted, so its
+selection survives. `readParquetRows` (`src/data/parquetRows.ts`) reads a page
+of up to 20 rows: the first, or the one that starts at a row. A page lies
+within one row group, so one that would cross into the next ends where its row
+group does, and the next page starts the next row group (`rowPageAt`,
+`nextRowPage`, `previousRowPage`). Flat columns are read from the start of
+their chunk page by page, from the page headers, until the pages hold enough
+values, and decoded with hyparquet's `readColumn`; a page that starts partway
+in also fetches the pages before it, which are skipped by their headers and not
+decoded, since without an offset index only the headers tell where a page
+begins. Nested columns go through `parquetReadObjects` with `useOffsetIndex`.
+The ranges are fetched in parallel with `cache: 'no-store'`, and the footer is
+not read again; a file in a zip is read through the entry opened for its
+footer, so a deflated entry is downloaded and inflated once. Columns are read
+40 at a time (`PARQUET_PREVIEW_COLUMNS`), each a request. Closing the drawer or
+`Back to Store` stops a read, and `Read Rows` offers it again.
 
-| State   | Shows                                                                                                                                                                                                                                                                                                                                          |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Asking  | When the row group's compressed size is over 8 MB (`AUTO_READ_ROWS_BYTES`): which row group, that only first pages are read, the most it can read, and `Read Rows`. Smaller files read on opening `Rows`                                                                                                                                       |
-| Reading | "Reading the first rows…" (`role="status"`)                                                                                                                                                                                                                                                                                                    |
-| Failed  | The error's title, message and next step (`role="alert"`), with `Retry`                                                                                                                                                                                                                                                                        |
-| Read    | "First 20 rows of N, from row group G; read B", and a table "First rows": row numbers in the file, column names with their types, values (`null`, WKB as `Polygon, 25 points`, bytes, JSON). Text is cut at 60 characters; its tooltip holds up to 2,000. A file of more columns says "Columns 1 to 40 of N" and offers `Read 40 More Columns` |
+`Previous Rows` and `Next Rows` move by a page: the one before ends where the
+one shown starts, and `Go to row` (a number field that applies on Enter or
+blur, counting from 0 as the `Row` column does) starts a page at a row. They
+read the columns shown again, 40 at a time, and are disabled while a read is
+under way. A page in a row group other than the one shown asks first when that
+row group's compressed size is over 8 MB, as opening `Rows` does.
+
+| State   | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Asking  | When the row group's compressed size is over 8 MB (`AUTO_READ_ROWS_BYTES`): which row group, that only first pages are read, the most it can read, and `Read Rows`. Smaller files read on opening `Rows`. A later page in another row group over 8 MB asks the same, with the row it starts at                                                                                                                                                                                  |
+| Reading | "Reading the first rows…" (`role="status"`); for a later page, "Reading the rows from N…" under the buttons                                                                                                                                                                                                                                                                                                                                                                     |
+| Failed  | The error's title, message and next step (`role="alert"`), with `Retry`; a page that fails leaves the one shown and says so under the buttons                                                                                                                                                                                                                                                                                                                                   |
+| Read    | "First 20 rows of N, from row group G; read B" (later pages "Rows A to B of N", or "Row A of N" for one row), `Previous Rows`, `Next Rows` and `Go to row`, and a table "First rows" (later pages "Rows"): row numbers in the file, column names with their types, values (`null`, WKB as `Polygon, 25 points`, bytes, JSON). Text is cut at 60 characters; its tooltip holds up to 2,000. A file of more columns says "Columns 1 to 40 of N" and offers `Read 40 More Columns` |
 
 #### HDF5 File View
 

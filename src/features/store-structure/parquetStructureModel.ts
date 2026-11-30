@@ -1,6 +1,6 @@
 import type { SchemaElement } from 'hyparquet'
 import { wkbToGeojson } from 'hyparquet/src/wkb.js'
-import { previewRowGroup } from '../../data/parquetRows'
+import { parquetRowGroups, type ParquetRowGroupSpan } from '../../data/parquetRows'
 import {
   isParquetFileName,
   type ParquetFileRef,
@@ -407,11 +407,16 @@ function recordOrNull(value: unknown): Readonly<Record<string, unknown>> | null 
     : null
 }
 
-// The most a row preview can read: the row group it reads from, when every
-// column chunk is one page. Null when the file has no rows.
-export function previewReadBound(structure: ParquetStructure): number | null {
-  const group = previewRowGroup(structure.metadata)
-  return group === null ? null : (structure.rowGroups[group.index]?.compressedBytes ?? 0)
+// The most a page of rows can read from a row group (by default the first
+// that holds rows): the row group, when every column chunk is one page. Null
+// when the file has no rows.
+export function previewReadBound(
+  structure: ParquetStructure,
+  group: ParquetRowGroupSpan | undefined = parquetRowGroups(structure)[0],
+): number | null {
+  return group === undefined
+    ? null
+    : (structure.rowGroups[group.index]?.compressedBytes ?? 0)
 }
 
 // Whether a top-level column holds GeoParquet WKB geometry.

@@ -44,7 +44,7 @@ import type { ParquetFileState } from './useStoreStructure'
 
 // The structure drawer's view of one Parquet file: its schema as a tree, and
 // for the selected column its type, compression and statistics, all from the
-// file's footer; or its first rows, read on request.
+// file's footer; or its rows a page at a time, read on request.
 export function ParquetFileView({
   state,
   readRows,
@@ -127,7 +127,7 @@ const FILE_TABS = [
     label: 'Columns',
     title: "Show the file's schema, column by column",
   },
-  { value: 'rows', label: 'Rows', title: "Show the file's first rows" },
+  { value: 'rows', label: 'Rows', title: "Show the file's rows, a page at a time" },
 ] as const
 
 function ParquetStructureBrowser({
@@ -166,7 +166,7 @@ function ParquetStructureBrowser({
           </Fact>
         </dl>
         <Segmented
-          title="Show the file's columns or its first rows"
+          title="Show the file's columns or its rows"
           label="File view"
           className="store-structure-tabs"
           value={tab}
@@ -209,6 +209,9 @@ function ParquetStructureBrowser({
           state={rows.state}
           onRead={rows.read}
           onReadMore={rows.readMore}
+          onPrevious={rows.previous}
+          onNext={rows.next}
+          onGoToRow={rows.goToRow}
         />
       ) : null}
     </div>

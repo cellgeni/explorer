@@ -4,7 +4,14 @@ import { describe, expect, it } from 'vitest'
 import { spatialDataShapesFixtureBytes } from '../test/spatialDataShapesFixtures'
 import { rangeFetcher, xeniumCellsFixtureBytes } from '../test/xeniumCellsFixtures'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
-import { readParquetRows } from './parquetRows'
+import {
+  nextRowPage,
+  parquetRowGroups,
+  previousRowPage,
+  readParquetRows,
+  rowPageAt,
+  type ParquetRowGroupSpan,
+} from './parquetRows'
 import { readParquetStructure } from './parquetStructure'
 
 // src/test/fixtures/parquet (see make_fixtures.py there).
@@ -14,18 +21,82 @@ function parquetFixture(name: 'pages.parquet' | 'nested.parquet'): Uint8Array {
   )
 }
 
-async function preview(bytes: Uint8Array, rows?: number) {
+async function preview(bytes: Uint8Array, rows?: number, rowStart?: number) {
   const fetcher = rangeFetcher(bytes)
   const structure = await readParquetStructure(
     { url: 'https://bucket.test/file.parquet' },
     { fetcher },
   )
-  return readParquetRows(structure, { fetcher, ...(rows === undefined ? {} : { rows }) })
+  return readParquetRows(structure, {
+    fetcher,
+    ...(rows === undefined ? {} : { rows }),
+    ...(rowStart === undefined ? {} : { rowStart }),
+  })
 }
 
 function values(rows: Awaited<ReturnType<typeof preview>>, name: string) {
   return rows.columns.find((column) => column.name === name)?.values
 }
+
+// Row groups of 4, 4 and 2 rows, with an empty one between the first two.
+const GROUPS: readonly ParquetRowGroupSpan[] = [
+  { index: 0, rowStart: 0, rows: 4 },
+  { index: 2, rowStart: 4, rows: 4 },
+  { index: 3, rowStart: 8, rows: 2 },
+]
+
+describe('row pages', () => {
+  it('lists the row groups that hold rows, with their first rows', async () => {
+    const structure = await readParquetStructure(
+      { url: 'https://bucket.test/cells.parquet' },
+      { fetcher: rangeFetcher(xeniumCellsFixtureBytes('cells.parquet')) },
+    )
+
+    // Row groups of 4, 4 and 2 cells.
+    expect(parquetRowGroups(structure)).toEqual([
+      { index: 0, rowStart: 0, rows: 4 },
+      { index: 1, rowStart: 4, rows: 4 },
+      { index: 2, rowStart: 8, rows: 2 },
+    ])
+  })
+
+  it('starts a page at a row, within its row group', () => {
+    expect(rowPageAt(GROUPS, 0)).toEqual({ rowStart: 0, rows: 4, group: GROUPS[0] })
+    expect(rowPageAt(GROUPS, 6, 20)).toEqual({ rowStart: 6, rows: 2, group: GROUPS[1] })
+    expect(rowPageAt(GROUPS, 4, 3)).toEqual({ rowStart: 4, rows: 3, group: GROUPS[1] })
+    expect(rowPageAt(GROUPS, 9)).toEqual({ rowStart: 9, rows: 1, group: GROUPS[2] })
+    // No such row.
+    expect(rowPageAt(GROUPS, 10)).toBeNull()
+    expect(rowPageAt(GROUPS, -1)).toBeNull()
+    expect(rowPageAt(GROUPS, 1.5)).toBeNull()
+    expect(rowPageAt([], 0)).toBeNull()
+  })
+
+  it('goes on to the next row group, and back to the end of the one before', () => {
+    const first = rowPageAt(GROUPS, 0, 3)!
+    const second = nextRowPage(GROUPS, first, 3)!
+    // Rows 3 and 4 are in different row groups, so a page does not hold both.
+    expect(second).toMatchObject({ rowStart: 3, rows: 1 })
+    const third = nextRowPage(GROUPS, second, 3)!
+    expect(third).toMatchObject({ rowStart: 4, rows: 3, group: GROUPS[1] })
+  })
+
+  it('ends after the last row and before the first', () => {
+    expect(nextRowPage(GROUPS, rowPageAt(GROUPS, 8)!)).toBeNull()
+    expect(previousRowPage(GROUPS, rowPageAt(GROUPS, 0)!)).toBeNull()
+    // The page before the second row group's start is the end of the first.
+    expect(previousRowPage(GROUPS, rowPageAt(GROUPS, 4)!, 3)).toEqual({
+      rowStart: 1,
+      rows: 3,
+      group: GROUPS[0],
+    })
+    expect(previousRowPage(GROUPS, rowPageAt(GROUPS, 6)!, 3)).toEqual({
+      rowStart: 4,
+      rows: 2,
+      group: GROUPS[1],
+    })
+  })
+})
 
 describe('readParquetRows', () => {
   it('reads the first rows of each top-level column', async () => {
@@ -79,6 +150,91 @@ describe('readParquetRows', () => {
     expect(values(rows, 'id')).toHaveLength(1_200)
     expect(values(rows, 'id')?.[1_199]).toBe(1_199n)
     expect(values(rows, 'score')?.[1_199]).toBe(1_199 / 4)
+  })
+
+  it('reads a page from the middle of a column chunk', async () => {
+    const rows = await preview(parquetFixture('pages.parquet'), 20, 1_200)
+
+    expect(rows).toMatchObject({ rowCount: 20, rowStart: 1_200, rowGroup: 0 })
+    expect(values(rows, 'id')?.slice(0, 2)).toEqual([1_200n, 1_201n])
+    expect(values(rows, 'id')).toHaveLength(20)
+    expect(values(rows, 'name')?.[0]).toBe('cell-01200')
+    // Every 7th score is missing, from row 0.
+    expect(values(rows, 'score')?.slice(0, 3)).toEqual([1_200 / 4, 1_201 / 4, 1_202 / 4])
+    expect(values(rows, 'flag')?.slice(0, 2)).toEqual([true, false])
+  })
+
+  it('fetches the pages before a page, and none after it', async () => {
+    const bytes = parquetFixture('pages.parquet')
+    const url = 'https://bucket.test/pages.parquet'
+    const requests: ByteRangeRequest[] = []
+    const fetcher = byteRangeFetcher(new Map([[url, bytes]]), requests)
+    const structure = await readParquetStructure({ url }, { fetcher })
+    const id = structure.metadata.row_groups[0]?.columns[0]?.meta_data
+    const start = Number(id?.data_page_offset)
+    const end = start + Number(id?.total_compressed_size)
+    requests.length = 0
+
+    await readParquetRows(structure, { fetcher, rowStart: 200 })
+
+    // 220 of 5,000 rows are 1 KB pages into a ~20 KB chunk.
+    const fetched = requests
+      .map((request) => /^bytes=(\d+)-(\d+)$/.exec(request.range ?? ''))
+      .filter(
+        (match) => match !== null && Number(match[1]) >= start && Number(match[1]) < end,
+      )
+      .reduce((total, match) => total + Number(match?.[2]) - Number(match?.[1]) + 1, 0)
+    expect(fetched).toBeGreaterThan(0)
+    expect(fetched).toBeLessThan((end - start) * 0.6)
+  })
+
+  it('reads a page in a later row group, and a short last page', async () => {
+    const cells = await preview(xeniumCellsFixtureBytes('cells.parquet'))
+    const fetcher = rangeFetcher(xeniumCellsFixtureBytes('cells.parquet'))
+    const structure = await readParquetStructure(
+      { url: 'https://bucket.test/cells.parquet' },
+      { fetcher },
+    )
+
+    // Rows 5 to 7 end the second row group of 4.
+    const middle = await readParquetRows(structure, { fetcher, rowStart: 5 })
+    expect(middle).toMatchObject({ rowCount: 3, rowStart: 5, rowGroup: 1 })
+    expect(values(middle, 'cell_area')).toEqual([35, 36, 37])
+    expect(values(middle, 'cell_id')?.[0]).not.toBe(values(cells, 'cell_id')?.[0])
+
+    const last = await readParquetRows(structure, { fetcher, rowStart: 8, rows: 5 })
+    expect(last).toMatchObject({ rowCount: 2, rowStart: 8, rowGroup: 2 })
+    expect(values(last, 'cell_area')).toEqual([38, 39])
+  })
+
+  it('reads a page of nested columns from a row', async () => {
+    const bytes = parquetFixture('nested.parquet')
+    const fetcher = rangeFetcher(bytes)
+    const structure = await readParquetStructure(
+      { url: 'https://bucket.test/file.parquet' },
+      { fetcher },
+    )
+    const rows = await readParquetRows(structure, { fetcher, rowStart: 1 })
+
+    expect(rows).toMatchObject({ rowCount: 2, rowStart: 1 })
+    expect(values(rows, 'id')).toEqual([2, 3])
+    expect(values(rows, 'tags')).toEqual([[], null])
+    expect(values(rows, 'point')).toEqual([{ x: 3, y: 4 }, null])
+  })
+
+  it('reads nothing for a row the file does not have', async () => {
+    const bytes = parquetFixture('nested.parquet')
+    const requests: ByteRangeRequest[] = []
+    const url = 'https://bucket.test/file.parquet'
+    const fetcher = byteRangeFetcher(new Map([[url, bytes]]), requests)
+    const structure = await readParquetStructure({ url }, { fetcher })
+    requests.length = 0
+
+    const rows = await readParquetRows(structure, { fetcher, rowStart: 3 })
+
+    expect(rows).toMatchObject({ rowCount: 0, rowStart: 3, rowGroup: null })
+    expect(rows.columns.map((column) => column.values)).toEqual([[], [], []])
+    expect(requests).toEqual([])
   })
 
   it('fails when a read inside a column chunk comes back empty', async () => {

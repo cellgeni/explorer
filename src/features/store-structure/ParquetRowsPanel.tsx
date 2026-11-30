@@ -1,8 +1,8 @@
-import { Button } from '../../components/ui'
+import { Button, NumberField } from '../../components/ui'
 import {
   PARQUET_PREVIEW_COLUMNS,
   PARQUET_PREVIEW_ROWS,
-  previewRowGroup,
+  parquetRowGroups,
   type ParquetRowPreview,
 } from '../../data/parquetRows'
 import type { ParquetStructure } from '../../data/parquetStructure'
@@ -14,23 +14,34 @@ import {
   previewReadBound,
 } from './parquetStructureModel'
 import { formatBytes, formatCount } from './storeStructureModel'
-import type { ParquetMoreColumnsState, ParquetRowsState } from './useParquetRows'
+import type {
+  ParquetMoreColumnsState,
+  ParquetPageState,
+  ParquetRowsState,
+} from './useParquetRows'
 
 export function ParquetRowsPanel({
   structure,
   state,
   onRead,
   onReadMore,
+  onPrevious,
+  onNext,
+  onGoToRow,
 }: {
   readonly structure: ParquetStructure
   readonly state: ParquetRowsState
   readonly onRead: () => void
   readonly onReadMore: () => void
+  readonly onPrevious: () => void
+  readonly onNext: () => void
+  // Reads the page that starts at a row; `confirmed` once it has asked.
+  readonly onGoToRow: (row: number, confirmed?: boolean) => void
 }) {
-  const group = previewRowGroup(structure.metadata)
+  const group = parquetRowGroups(structure)[0]
   const bound = previewReadBound(structure)
 
-  if (group === null || bound === null) {
+  if (group === undefined || bound === null) {
     return (
       <div className="store-structure-rows-panel">
         <p className="store-structure-empty">The file holds no rows.</p>
@@ -77,9 +88,12 @@ export function ParquetRowsPanel({
         <RowTable
           structure={structure}
           preview={state.preview}
-          rowStart={group.rowStart}
           more={state.more}
+          page={state.page}
           onReadMore={onReadMore}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          onGoToRow={onGoToRow}
         />
       )
   }
@@ -88,15 +102,21 @@ export function ParquetRowsPanel({
 function RowTable({
   structure,
   preview,
-  rowStart,
   more,
+  page,
   onReadMore,
+  onPrevious,
+  onNext,
+  onGoToRow,
 }: {
   readonly structure: ParquetStructure
   readonly preview: ParquetRowPreview
-  readonly rowStart: number
   readonly more: ParquetMoreColumnsState
+  readonly page: ParquetPageState
   readonly onReadMore: () => void
+  readonly onPrevious: () => void
+  readonly onNext: () => void
+  readonly onGoToRow: (row: number, confirmed?: boolean) => void
 }) {
   const columnCount = structure.root.children.length
   const nextColumns = Math.min(
@@ -112,24 +132,88 @@ function RowTable({
     }
   })
   const rows = Array.from({ length: preview.rowCount }, (_, index) => index)
+  const reading = more.status === 'loading' || page.status === 'loading'
+  const lastRow = preview.rowStart + preview.rowCount
+  const first = preview.rowStart === 0
 
   return (
     <div className="store-structure-rows-panel">
       <p className="store-structure-rows-note">
-        First {formatCount(preview.rowCount, 'row')} of{' '}
-        {structure.rowCount.toLocaleString()}, from row group {preview.rowGroup}; read{' '}
+        {first
+          ? `First ${formatCount(preview.rowCount, 'row')}`
+          : preview.rowCount === 1
+            ? `Row ${preview.rowStart.toLocaleString()}`
+            : `Rows ${preview.rowStart.toLocaleString()} to ${(lastRow - 1).toLocaleString()}`}{' '}
+        of {structure.rowCount.toLocaleString()}, from row group {preview.rowGroup}; read{' '}
         {formatBytes(preview.bytesRead)}.
         {nextColumns > 0
           ? ` Columns 1 to ${preview.columns.length.toLocaleString()} of ${columnCount.toLocaleString()}.`
           : null}
       </p>
+      <div className="store-structure-rows-pager">
+        <Button
+          title="Show the rows before these"
+          disabled={reading || first}
+          onClick={onPrevious}
+        >
+          Previous Rows
+        </Button>
+        <Button
+          title="Show the rows after these"
+          disabled={reading || lastRow >= structure.rowCount}
+          onClick={onNext}
+        >
+          Next Rows
+        </Button>
+        <NumberField
+          title="Show the rows from this row number, which the Row column counts from 0"
+          label="Go to row"
+          value={preview.rowStart}
+          min={0}
+          max={Math.max(0, structure.rowCount - 1)}
+          step={1}
+          disabled={reading}
+          onChange={(row) => {
+            onGoToRow(Math.round(row))
+          }}
+        />
+      </div>
+      {page.status === 'loading' ? (
+        <p role="status">Reading the rows from {page.rowStart.toLocaleString()}…</p>
+      ) : null}
+      {page.status === 'asking' ? (
+        <div className="store-structure-rows-ask">
+          <p className="store-structure-rows-note">
+            The rows from {page.rowStart.toLocaleString()} come from row group{' '}
+            {page.rowGroup}. Only the first pages of each column are read, but a writer
+            that stores each column chunk as one page makes that the whole row group: up
+            to {formatBytes(page.bound)}.
+          </p>
+          <Button
+            title="Read the rows from this row"
+            onClick={() => {
+              onGoToRow(page.rowStart, true)
+            }}
+          >
+            Read Rows
+          </Button>
+        </div>
+      ) : null}
+      {page.status === 'error' ? (
+        <div className="store-structure-error" role="alert">
+          <strong>{page.error.title}</strong>
+          <p>{page.error.message}</p>
+          <p>{page.error.action}</p>
+        </div>
+      ) : null}
       {nextColumns > 0 ? (
         <div className="store-structure-rows-more">
           {more.status === 'loading' ? (
             <p role="status">Reading the next columns…</p>
           ) : (
             <Button
-              title={`Read the next ${formatCount(nextColumns, 'column')} of the first rows`}
+              title={`Read the next ${formatCount(nextColumns, 'column')} of the rows shown`}
+              disabled={page.status === 'loading'}
               onClick={onReadMore}
             >
               {more.status === 'error'
@@ -147,7 +231,7 @@ function RowTable({
       <div className="store-structure-rows">
         <table
           className="store-structure-table store-structure-rows-table"
-          aria-label="First rows"
+          aria-label={first ? 'First rows' : 'Rows'}
         >
           <thead>
             <tr>
@@ -163,7 +247,7 @@ function RowTable({
           <tbody>
             {rows.map((row) => (
               <tr key={row}>
-                <th scope="row">{(rowStart + row).toLocaleString()}</th>
+                <th scope="row">{(preview.rowStart + row).toLocaleString()}</th>
                 {columns.map((column) => {
                   const value = column.values[row]
                   const text = formatPreviewValue(value, { wkb: column.wkb })
