@@ -113,23 +113,18 @@ Features:
       fixture, end-to-end, axe and nightly live tests
       ([M4 Status](phases/28-time-points.md#m4-status-2026-11-25)). Only the
       3D view at a time point, the docs and two gallery examples were done.
-- [ ] H5AD: `/layers/*` and `/raw/X` as a source for the main view's gene
-      colours, Plots and previews, and richer schema diagnostics. Only the
-      Python console reads them, with `cells.gene(…, layer=…)` (Phase 29);
-      everything else reads `/X`. Worker-backed lazy Range reads are done
-      (2026-11-17): a plain `.h5ad` over 64 MiB is read by range in the H5
-      worker, walking only the groups the viewer reads, and one over 300 MiB
-      opens without a companion, which is read only when the file cannot be
-      read by range ([Phase 7](phases/07-h5ad.md#range-reads-2026-11-17)).
-      Diagnostics check that the file answers Range requests (a warning, not
-      a failure, for a file of up to 300 MiB, which is downloaded whole; #370,
-      2026-11-23), or, for an Icechunk repository or an AnnData Zarr store,
-      read the first `/X` chunk; they do not check that the walk stays small.
-      Since 2026-11-28 a collection preview reads a plain `.h5ad` over 64 MiB
-      by range too, with its `/X` sliced per request, and draws its cells,
-      classes and tracks; its gene colours are read only where one read of
-      the genes is within the Plots panel's budget
-      ([Phase 20](phases/20-dataset-collections.md#large-h5ad-previews-2026-11-28)).
+- [x] H5AD: `/layers/*` and `/raw/X` as a gene source, and richer schema
+      diagnostics, 2026-11-30. A `Matrix` choice under Genes (`/X`,
+      `/raw/X`, `/layers/<name>`, in the link as `matrix=`) drives gene
+      colours, Plots, collection previews, the cell card and ROI gene stats,
+      each labelled with the matrix's path; `/raw/X` lists `raw/var`'s genes,
+      and a gene the matrix lacks is named, not shown as zeros. The Python
+      console still reads `/X` unless given `layer=`. Diagnostics add rows for
+      the schema, `/X`, dimensions, index, raw, layers, coordinates, the
+      Visium layout and the walk's size (`src/data/annDataDiagnostics.ts`).
+      Not done: Kerchunk references and `.h5ad.icechunk` companions skip
+      `layers` and `raw`, so they offer no choice
+      ([Phase 7](phases/07-h5ad.md), `docs/modalities/h5ad.md`).
 - [ ] AnnData Zarr: zipped stores, stores written before anndata 0.8 (no
       root `encoding-type`) at a URL that does not end in `.zarr`, and an
       abort signal for `matrix()` (see
