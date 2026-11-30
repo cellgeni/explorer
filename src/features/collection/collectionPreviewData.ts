@@ -661,10 +661,14 @@ export function previewMeanExpression(
   // Without a count, only a batch that lists every cell says how many it read.
   const cellsRead =
     batch.cellCount ?? (batch.population === 'all' ? batch.elements.length : undefined)
-  if (cellsRead !== sectionCellCount) return undefined
+
+  if (cellsRead !== sectionCellCount) {
+    return undefined
+  }
 
   // 'all' lists every cell it read; the others, no more than that.
   const listed = batch.elements.length
+
   if (listed > cellsRead || (batch.population === 'all' && listed < cellsRead)) {
     return undefined
   }
@@ -673,8 +677,11 @@ export function previewMeanExpression(
   let counted = cellsRead
 
   for (const { count } of batch.elements) {
-    if (Number.isFinite(count)) sum += count
-    else counted -= 1
+    if (Number.isFinite(count)) {
+      sum += count
+    } else {
+      counted -= 1
+    }
   }
 
   const mean = counted > 0 ? sum / counted : Number.NaN
