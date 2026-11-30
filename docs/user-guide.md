@@ -133,7 +133,12 @@ does not list, have `Browse File` in their details. The file opens in the
 drawer in place of the store, and `Back to Store` returns to the tree as it
 was. A file that the zip compresses must be downloaded whole to read its
 footer, and its details say so. SpatialData points are a folder of Parquet
-parts; browse one part from a listed folder.
+parts (`points/<name>/points.parquet/part.0.parquet`, …): once the tree lists
+them, `Browse File` on the folder or the points element opens all the parts as
+one table, with the rows, row groups and statistics of every part (the first
+256 for a larger folder), a note if a part's columns differ from the first
+part's, and `Rows` that read only the part a page is in. A part can still be
+browsed alone from its own row.
 
 `Rows`, beside `Columns` under the summary, shows the file's rows 20 at a time,
 with each column's type under its name. It starts with the first 20 rows (or

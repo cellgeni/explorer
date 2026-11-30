@@ -258,26 +258,70 @@ export function nodeUrl(
   return url.toString()
 }
 
-// The Parquet file a node is, or holds, for Browse File: a `.parquet` file
-// in a zip or a listed folder, or the shapes.parquet of a SpatialData shapes
-// element that the store's metadata does not list. Points are written as a
-// folder of parts, which only a listing names.
+// The folder of Parquet parts a node is, or holds as its points: a folder
+// named as a Parquet file, which is how Dask writes a table
+// (`points.parquet/part.0.parquet`, …), or a SpatialData points element's
+// `points.parquet` that a listing found beside its metadata. Null when the
+// folder is not in the tree or holds no part.
+export function parquetPartsFolder(node: ZarrStructureNode): ZarrStructureNode | null {
+  const folder =
+    node.kind === 'folder' && isParquetFileName(node.name)
+      ? node
+      : node.attributes['encoding-type'] === 'ngff:points'
+        ? node.children.find(
+            (child) => child.kind === 'folder' && child.name === 'points.parquet',
+          )
+        : undefined
+
+  return folder !== undefined && parquetPartNodes(folder).length > 0 ? folder : null
+}
+
+// The Parquet files a folder holds, in the tree's order, which numbers
+// `part.2` before `part.10`. Names that start with `.` or `_` are not data to
+// Dask or Spark (`_metadata`, `_SUCCESS`), whatever they are called.
+function parquetPartNodes(folder: ZarrStructureNode): readonly ZarrStructureNode[] {
+  return folder.children.filter(
+    (child) =>
+      child.kind === 'file' && isParquetFileName(child.name) && !/^[._]/.test(child.name),
+  )
+}
+
+// The Parquet file or table a node is, or holds, for Browse File: a `.parquet`
+// file in a zip or a listed folder, a folder of parts (see
+// `parquetPartsFolder`) as one table, or the shapes.parquet of a SpatialData
+// shapes element that the store's metadata does not list.
 export function parquetFileOf(
   structure: ZarrStructure,
   node: ZarrStructureNode,
 ): ParquetFileRef | null {
-  if (node.kind === 'file' && isParquetFileName(node.name)) {
-    // A Parquet file in a zip is opened through the zip's Zarr store, which a
-    // zip without one does not have.
-    if (structure.zip?.zarr === false) return null
-    if (structure.source === 'zip') return { url: structure.url, zipPath: node.path }
-    const url = nodeUrl(structure, node)
-    return url === null
+  // A Parquet file in a zip is opened through the zip's Zarr store, which a
+  // zip without one does not have, so neither is a table of parts in one.
+  if (structure.zip?.zarr === false) return null
+
+  const folder = parquetPartsFolder(node)
+
+  if (folder !== null) {
+    const parts = parquetPartNodes(folder)
+
+    if (structure.source === 'zip') {
+      return {
+        url: structure.url,
+        zipPath: folder.path,
+        parts: parts.map((part) => ({ url: structure.url, zipPath: part.path })),
+      }
+    }
+
+    const folderUrl = nodeUrl(structure, folder)
+    const partRefs = parts.map((part) => fileRef(structure, part))
+    return folderUrl === null || partRefs.some((ref) => ref === null)
       ? null
-      : {
-          url,
-          ...(node.storedBytes === undefined ? {} : { byteLength: node.storedBytes }),
-        }
+      : { url: folderUrl, parts: partRefs.filter((ref) => ref !== null) }
+  }
+
+  if (node.kind === 'file' && isParquetFileName(node.name)) {
+    return structure.source === 'zip'
+      ? { url: structure.url, zipPath: node.path }
+      : fileRef(structure, node)
   }
 
   const url = nodeUrl(structure, node)
@@ -294,6 +338,37 @@ export function parquetFileOf(
 
   // Into the path, before a query that grants the store (a signed address).
   return { url: folderFileUrl(url, 'shapes.parquet') }
+}
+
+// A file of a store read over HTTP, with its size when a listing gave it.
+function fileRef(
+  structure: ZarrStructure,
+  node: ZarrStructureNode,
+): ParquetFileRef | null {
+  const url = nodeUrl(structure, node)
+
+  return url === null
+    ? null
+    : { url, ...(node.storedBytes === undefined ? {} : { byteLength: node.storedBytes }) }
+}
+
+// What reading the footers of the file, or of every part of the table, a node
+// opens costs when its zip compresses them, since an entry deflated in a zip
+// is downloaded whole to read any of it; null when none is.
+export function parquetDeflatedBytes(
+  node: ZarrStructureNode,
+): { readonly files: number; readonly bytes: number } | null {
+  const folder = parquetPartsFolder(node)
+  const files = (folder === null ? [node] : parquetPartNodes(folder)).filter(
+    (file) => file.deflated === true && file.storedBytes !== undefined,
+  )
+
+  return files.length === 0
+    ? null
+    : {
+        files: files.length,
+        bytes: files.reduce((total, file) => total + (file.storedBytes ?? 0), 0),
+      }
 }
 
 // Values are read as soon as an array or dataset is selected when their read

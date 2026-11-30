@@ -40,6 +40,8 @@ export function ParquetRowsPanel({
 }) {
   const group = parquetRowGroups(structure)[0]
   const bound = previewReadBound(structure)
+  const part =
+    group?.part === undefined ? undefined : structure.parts?.parts[group.part]?.name
 
   if (group === undefined || bound === null) {
     return (
@@ -55,9 +57,10 @@ export function ParquetRowsPanel({
         <div className="store-structure-rows-panel">
           <p className="store-structure-rows-note">
             The first {Math.min(PARQUET_PREVIEW_ROWS, group.rows).toLocaleString()} rows
-            come from row group {group.index}. Only the first pages of each column are
-            read, but a writer that stores each column chunk as one page makes that the
-            whole row group: up to {formatBytes(bound)}.
+            come from row group {group.index}
+            {partLabel(part)}. Only the first pages of each column are read, but a writer
+            that stores each column chunk as one page makes that the whole row group: up
+            to {formatBytes(bound)}.
           </p>
           <Button title="Read the first rows of the file" onClick={onRead}>
             Read Rows
@@ -97,6 +100,11 @@ export function ParquetRowsPanel({
         />
       )
   }
+}
+
+// A row group's part, after its number: " (part.3.parquet)".
+function partLabel(part: string | undefined): string {
+  return part === undefined ? '' : ` (${part})`
 }
 
 function RowTable({
@@ -144,8 +152,8 @@ function RowTable({
           : preview.rowCount === 1
             ? `Row ${preview.rowStart.toLocaleString()}`
             : `Rows ${preview.rowStart.toLocaleString()} to ${(lastRow - 1).toLocaleString()}`}{' '}
-        of {structure.rowCount.toLocaleString()}, from row group {preview.rowGroup}; read{' '}
-        {formatBytes(preview.bytesRead)}.
+        of {structure.rowCount.toLocaleString()}, from row group {preview.rowGroup}
+        {partLabel(preview.part)}; read {formatBytes(preview.bytesRead)}.
         {nextColumns > 0
           ? ` Columns 1 to ${preview.columns.length.toLocaleString()} of ${columnCount.toLocaleString()}.`
           : null}
@@ -185,9 +193,10 @@ function RowTable({
         <div className="store-structure-rows-ask">
           <p className="store-structure-rows-note">
             The rows from {page.rowStart.toLocaleString()} come from row group{' '}
-            {page.rowGroup}. Only the first pages of each column are read, but a writer
-            that stores each column chunk as one page makes that the whole row group: up
-            to {formatBytes(page.bound)}.
+            {page.rowGroup}
+            {partLabel(page.part)}. Only the first pages of each column are read, but a
+            writer that stores each column chunk as one page makes that the whole row
+            group: up to {formatBytes(page.bound)}.
           </p>
           <Button
             title="Read the rows from this row"

@@ -13,8 +13,10 @@ import {
   nodeRole,
   nodeSummary,
   nodeUrl,
+  parquetDeflatedBytes,
   parquetFileOf,
   parquetNote,
+  parquetPartsFolder,
   structureContentsLabel,
   structureFormatLabel,
   structureNotes,
@@ -326,6 +328,122 @@ describe('store structure model', () => {
     expect(structureSourceLabel(listed)).toBe(
       "Consolidated metadata, and the host's S3 listing for files",
     )
+  })
+
+  describe('a folder of Parquet parts', () => {
+    const points = { 'encoding-type': 'ngff:points' }
+    const flat = [
+      { path: '', kind: 'group' },
+      { path: 'points/tx', kind: 'group', attributes: points },
+      // Out of order, and with files that are not parts.
+      { path: 'points/tx/points.parquet/part.10.parquet', kind: 'file', storedBytes: 30 },
+      { path: 'points/tx/points.parquet/part.2.parquet', kind: 'file', storedBytes: 20 },
+      { path: 'points/tx/points.parquet/part.0.parquet', kind: 'file', storedBytes: 10 },
+      { path: 'points/tx/points.parquet/_common_metadata', kind: 'file' },
+      { path: 'points/tx/points.parquet/.part.0.parquet.crc', kind: 'file' },
+      { path: 'points/tx/points.parquet/_hidden.parquet', kind: 'file' },
+      { path: 'notes/a.parquet', kind: 'file' },
+      { path: 'notes/b.parquet', kind: 'file' },
+    ] as const
+    const of = (tree: ZarrStructure, path: string) => {
+      const node = findNode(tree.root, path)
+      return node === undefined ? undefined : parquetFileOf(tree, node)
+    }
+
+    it('opens as one table from the folder or its points element, parts in natural order', () => {
+      const walked = structure([...flat], { source: 'walked' })
+      const table = {
+        url: 'https://bucket.test/sample.zarr/points/tx/points.parquet',
+        parts: [
+          {
+            url: 'https://bucket.test/sample.zarr/points/tx/points.parquet/part.0.parquet',
+            byteLength: 10,
+          },
+          {
+            url: 'https://bucket.test/sample.zarr/points/tx/points.parquet/part.2.parquet',
+            byteLength: 20,
+          },
+          {
+            url: 'https://bucket.test/sample.zarr/points/tx/points.parquet/part.10.parquet',
+            byteLength: 30,
+          },
+        ],
+      }
+
+      expect(of(walked, 'points/tx/points.parquet')).toEqual(table)
+      expect(of(walked, 'points/tx')).toEqual(table)
+      // A part is still a file of its own.
+      expect(of(walked, 'points/tx/points.parquet/part.2.parquet')).toEqual(
+        table.parts[1],
+      )
+    })
+
+    it('keeps a zip’s parts at their paths in the zip', () => {
+      const zipped = structure([...flat], {
+        source: 'zip',
+        url: 'https://bucket.test/sample.zarr.zip',
+      })
+
+      expect(of(zipped, 'points/tx')).toEqual({
+        url: 'https://bucket.test/sample.zarr.zip',
+        zipPath: 'points/tx/points.parquet',
+        parts: [
+          {
+            url: 'https://bucket.test/sample.zarr.zip',
+            zipPath: 'points/tx/points.parquet/part.0.parquet',
+          },
+          {
+            url: 'https://bucket.test/sample.zarr.zip',
+            zipPath: 'points/tx/points.parquet/part.2.parquet',
+          },
+          {
+            url: 'https://bucket.test/sample.zarr.zip',
+            zipPath: 'points/tx/points.parquet/part.10.parquet',
+          },
+        ],
+      })
+    })
+
+    it('is not offered for the files of a folder that is not a parquet table', () => {
+      const walked = structure([...flat], { source: 'walked' })
+
+      // Separate files in an ordinary folder are not parts of one table.
+      expect(of(walked, 'notes')).toBeNull()
+      expect(parquetPartsFolder(findNode(walked.root, 'notes')!)).toBeNull()
+      // Nor is a points element whose folder is not in the tree.
+      const unlisted = structure(
+        [
+          { path: '', kind: 'group' },
+          { path: 'points/tx', kind: 'group', attributes: points },
+        ],
+        { source: 'walked' },
+      )
+      expect(of(unlisted, 'points/tx')).toBeNull()
+      expect(of({ ...walked, source: 'icechunk' }, 'points/tx')).toBeNull()
+    })
+
+    it('adds up what a zip that compresses its parts makes a read download', () => {
+      const compressed = structure(
+        flat.map((entry) =>
+          entry.path.endsWith('part.2.parquet') || entry.path.endsWith('part.10.parquet')
+            ? { ...entry, deflated: true }
+            : entry,
+        ),
+        { source: 'zip', url: 'https://bucket.test/sample.zarr.zip' },
+      )
+      const node = (path: string) => findNode(compressed.root, path)!
+
+      expect(parquetDeflatedBytes(node('points/tx'))).toEqual({ files: 2, bytes: 50 })
+      expect(
+        parquetDeflatedBytes(node('points/tx/points.parquet/part.2.parquet')),
+      ).toEqual({
+        files: 1,
+        bytes: 20,
+      })
+      expect(
+        parquetDeflatedBytes(node('points/tx/points.parquet/part.0.parquet')),
+      ).toBeNull()
+    })
   })
 
   it('says when the tree may be incomplete', () => {

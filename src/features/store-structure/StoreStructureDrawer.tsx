@@ -22,6 +22,7 @@ import {
   nodeRole,
   nodeSummary,
   nodeUrl,
+  parquetDeflatedBytes,
   parquetFileOf,
   parquetNote,
   structureContentsLabel,
@@ -479,23 +480,30 @@ function BrowseParquetFile({
 }) {
   const name = file.zipPath ?? file.url
   const fileName = name.slice(name.lastIndexOf('/') + 1)
+  const deflated = parquetDeflatedBytes(node)
 
   return (
     <div className="store-structure-browse-file">
       <Button
-        title={`Show the columns, row groups and metadata of ${fileName}`}
+        title={
+          file.parts === undefined
+            ? `Show the columns, row groups and metadata of ${fileName}`
+            : `Show the columns, row groups and metadata of the ${formatCount(file.parts.length, 'part')} of ${fileName}, read as one table`
+        }
         onClick={() => {
           onBrowseFile(file)
         }}
       >
         Browse File
       </Button>
-      {node.deflated === true && node.storedBytes !== undefined ? (
+      {deflated === null ? null : (
         <p className="store-structure-empty">
-          The zip compresses this file, so reading its footer means downloading all of it
-          ({formatBytes(node.storedBytes)} uncompressed).
+          {file.parts === undefined
+            ? 'The zip compresses this file, so reading its footer means downloading all of it'
+            : `The zip compresses ${deflated.files.toLocaleString()} of these parts, so reading their footers means downloading all of ${deflated.files === 1 ? 'it' : 'them'}`}{' '}
+          ({formatBytes(deflated.bytes)} uncompressed).
         </p>
-      ) : null}
+      )}
     </div>
   )
 }

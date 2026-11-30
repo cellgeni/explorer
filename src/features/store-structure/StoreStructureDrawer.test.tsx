@@ -32,6 +32,7 @@ import {
 } from '../../data/parquetRows'
 import { spatialDataShapesFixtureBytes } from '../../test/spatialDataShapesFixtures'
 import { rangeFetcher, xeniumCellsFixtureBytes } from '../../test/xeniumCellsFixtures'
+import { byteRangeFetcher } from '../../test/zipFixtures'
 import {
   structureFromFlatNodes,
   type ReadZarrStructureOptions,
@@ -625,6 +626,199 @@ describe('StoreStructureDrawer', () => {
       screen.getByTitle('Show details of shapes/cells/shapes.parquet'),
     ).toHaveAttribute('aria-selected', 'true')
     expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  describe('a points folder of Parquet parts', () => {
+    const storeUrl = 'https://bucket.test/sample.zarr'
+    const partUrl = (index: number) =>
+      `${storeUrl}/points/tx/points.parquet/part.${index}.parquet`
+    const cells = xeniumCellsFixtureBytes('cells.parquet')
+    const cellsV1 = xeniumCellsFixtureBytes('cells_v1.parquet')
+
+    // A listed store whose points element holds `files` as parts.
+    function renderPoints(files: readonly Uint8Array[]) {
+      const fetcher = byteRangeFetcher(
+        new Map(files.map((bytes, index) => [partUrl(index), bytes])),
+      )
+      const read = vi.fn<Reader>(async () =>
+        structureFromFlatNodes({
+          url: storeUrl,
+          source: 'walked',
+          zarrFormat: 2,
+          listing: 'S3 listing',
+          truncated: false,
+          flat: [
+            { path: '', kind: 'group' },
+            { path: 'points', kind: 'group' },
+            {
+              path: 'points/tx',
+              kind: 'group',
+              attributes: { 'encoding-type': 'ngff:points' },
+            },
+            ...files.map((bytes, index) => ({
+              path: `points/tx/points.parquet/part.${index}.parquet`,
+              kind: 'file' as const,
+              storedBytes: bytes.byteLength,
+            })),
+          ],
+        }),
+      )
+      const readParquet = vi.fn<ParquetReader>((file, options) =>
+        readParquetStructure(file, { ...options, fetcher }),
+      )
+      const readParquetRows = vi.fn<RowsReader>((structure, options) =>
+        readRows(structure, { ...options, fetcher }),
+      )
+      render(
+        <Harness
+          url={storeUrl}
+          read={read}
+          readParquet={readParquet}
+          readParquetRows={readParquetRows}
+        />,
+      )
+      return { readParquet, readParquetRows }
+    }
+
+    async function openTable() {
+      fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
+      await within(drawer()).findByText('Contents')
+      fireEvent.click(screen.getByTitle('Expand tx'))
+      fireEvent.click(screen.getByTitle('Show details of points/tx'))
+      fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+      return screen.getByRole('dialog', { name: 'Parquet file' })
+    }
+
+    it('opens as one table: its rows, parts, schema and row groups', async () => {
+      const { readParquet } = renderPoints([cells, cells, cells])
+      const dialog = await openTable()
+
+      expect(
+        await within(dialog).findByText('30 rows · 8 columns · 9 row groups'),
+      ).toBeInTheDocument()
+      expect(readParquet).toHaveBeenCalledWith(
+        {
+          url: `${storeUrl}/points/tx/points.parquet`,
+          parts: [0, 1, 2].map((index) => ({
+            url: partUrl(index),
+            byteLength: cells.byteLength,
+          })),
+        },
+        expect.anything(),
+      )
+      expect(
+        within(dialog).getByText(/ in 3 parts, of which the footers are /),
+      ).toBeVisible()
+      expect(within(dialog).getByText('The same in all 3 parts')).toBeVisible()
+      const file = screen.getByRole('region', { name: 'points.parquet' })
+      expect(within(file).getByText('Table (Parquet, a folder of 3 parts)')).toBeVisible()
+      // The row groups say which part holds each.
+      const groups = within(file).getByRole('table', { name: 'Row groups' })
+      expect(
+        within(groups)
+          .getAllByRole('columnheader')
+          .map((header) => header.textContent),
+      ).toEqual(['Group', 'Part', 'Rows', 'Compressed', 'Uncompressed'])
+      expect(within(groups).getAllByRole('row')).toHaveLength(10)
+      expect(
+        within(groups).getAllByText('part.2.parquet', { selector: 'td' }),
+      ).toHaveLength(3)
+      // There is no one address for a folder of parts to copy.
+      expect(within(file).queryByRole('button', { name: 'Copy' })).toBeNull()
+    })
+
+    it('says which parts have another schema than the first', async () => {
+      renderPoints([cells, cells, cellsV1])
+      const dialog = await openTable()
+
+      expect(
+        await within(dialog).findByText('1 part differ from the first'),
+      ).toBeVisible()
+      expect(
+        within(dialog).getByText(
+          /part\.2\.parquet: 6 columns where the first part has 8/,
+        ),
+      ).toBeVisible()
+    })
+
+    it('pages through the rows from one part to the next', async () => {
+      const { readParquetRows } = renderPoints([cells, cells])
+      const dialog = await openTable()
+      await within(dialog).findByText('20 rows · 8 columns · 6 row groups')
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Rows' }))
+      await within(dialog).findByRole('table', { name: 'First rows' })
+      expect(
+        within(dialog).getByText(
+          /^First 4 rows of 20, from row group 0 \(part\.0\.parquet\);/,
+        ),
+      ).toBeVisible()
+
+      // The last rows of the first part, then the first of the second.
+      const field = within(dialog).getByRole('spinbutton', { name: 'Go to row' })
+      fireEvent.change(field, { target: { value: '8' } })
+      fireEvent.keyDown(field, { key: 'Enter' })
+      await within(dialog).findByText(
+        /^Rows 8 to 9 of 20, from row group 2 \(part\.0\.parquet\);/,
+      )
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Next Rows' }))
+      await within(dialog).findByText(
+        /^Rows 10 to 13 of 20, from row group 3 \(part\.1\.parquet\);/,
+      )
+      expect(readParquetRows.mock.lastCall?.[1]).toMatchObject({ rowStart: 10, rows: 4 })
+    })
+
+    it('says when the zip compresses the parts that Browse File would read', async () => {
+      const storeZip = 'https://bucket.test/sample.zarr.zip'
+      const read = vi.fn<Reader>(async () =>
+        structureFromFlatNodes({
+          url: storeZip,
+          source: 'zip',
+          zarrFormat: 2,
+          listing: null,
+          truncated: false,
+          flat: [
+            { path: '', kind: 'group' },
+            {
+              path: 'points/tx',
+              kind: 'group',
+              attributes: { 'encoding-type': 'ngff:points' },
+            },
+            ...[0, 1].map((index) => ({
+              path: `points/tx/points.parquet/part.${index}.parquet`,
+              kind: 'file' as const,
+              storedBytes: 2_000_000,
+              deflated: true,
+            })),
+          ],
+        }),
+      )
+      const readParquet = vi.fn<ParquetReader>(() => new Promise(() => undefined))
+      render(<Harness url={storeZip} read={read} readParquet={readParquet} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
+      await within(drawer()).findByText('Contents')
+      fireEvent.click(screen.getByTitle('Expand tx'))
+      fireEvent.click(screen.getByTitle('Show details of points/tx'))
+
+      expect(
+        screen.getByText(
+          'The zip compresses 2 of these parts, so reading their footers means downloading all of them (4 MB uncompressed).',
+        ),
+      ).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+      // Each part's path is in the zip, and the footers are counted as they come.
+      expect(readParquet.mock.calls[0]?.[0]).toEqual({
+        url: storeZip,
+        zipPath: 'points/tx/points.parquet',
+        parts: [0, 1].map((index) => ({
+          url: storeZip,
+          zipPath: `points/tx/points.parquet/part.${index}.parquet`,
+        })),
+      })
+      expect(
+        within(screen.getByRole('dialog', { name: 'Parquet file' })).getByRole('status'),
+      ).toHaveTextContent('Reading the parts’ footers… 0 of 2')
+    })
   })
 
   it('shows the first rows of a file, read as soon as they are cheap', async () => {

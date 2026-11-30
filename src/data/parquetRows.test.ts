@@ -40,9 +40,9 @@ function values(rows: Awaited<ReturnType<typeof preview>>, name: string) {
 
 // Row groups of 4, 4 and 2 rows, with an empty one between the first two.
 const GROUPS: readonly ParquetRowGroupSpan[] = [
-  { index: 0, rowStart: 0, rows: 4 },
-  { index: 2, rowStart: 4, rows: 4 },
-  { index: 3, rowStart: 8, rows: 2 },
+  { index: 0, rowStart: 0, rows: 4, fileIndex: 0, fileRowStart: 0 },
+  { index: 2, rowStart: 4, rows: 4, fileIndex: 2, fileRowStart: 4 },
+  { index: 3, rowStart: 8, rows: 2, fileIndex: 3, fileRowStart: 8 },
 ]
 
 describe('row pages', () => {
@@ -54,9 +54,9 @@ describe('row pages', () => {
 
     // Row groups of 4, 4 and 2 cells.
     expect(parquetRowGroups(structure)).toEqual([
-      { index: 0, rowStart: 0, rows: 4 },
-      { index: 1, rowStart: 4, rows: 4 },
-      { index: 2, rowStart: 8, rows: 2 },
+      { index: 0, rowStart: 0, rows: 4, fileIndex: 0, fileRowStart: 0 },
+      { index: 1, rowStart: 4, rows: 4, fileIndex: 1, fileRowStart: 4 },
+      { index: 2, rowStart: 8, rows: 2, fileIndex: 2, fileRowStart: 8 },
     ])
   })
 

@@ -43,6 +43,8 @@ export type ParquetPageState =
       readonly status: 'asking'
       readonly rowStart: number
       readonly rowGroup: number
+      // The part that holds the row group, for a table of parts.
+      readonly part?: string
       readonly bound: number
     }
   | { readonly status: 'error'; readonly error: StructuredLoadError }
@@ -203,9 +205,19 @@ export function useParquetRows(
         bound !== null &&
         bound > AUTO_READ_ROWS_BYTES
       ) {
+        const part =
+          page.group.part === undefined
+            ? undefined
+            : structure.parts?.parts[page.group.part]?.name
         setState({
           ...state,
-          page: { status: 'asking', rowStart: page.rowStart, rowGroup: group, bound },
+          page: {
+            status: 'asking',
+            rowStart: page.rowStart,
+            rowGroup: group,
+            ...(part === undefined ? {} : { part }),
+            bound,
+          },
         })
         return
       }

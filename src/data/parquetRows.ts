@@ -43,6 +43,8 @@ export interface ParquetRowPreview {
   readonly rowStart: number
   // The row group the rows come from, or null when there are no such rows.
   readonly rowGroup: number | null
+  // For a table of parts, the part that holds them, by file name.
+  readonly part?: string
   readonly bytesRead: number
 }
 
@@ -59,30 +61,59 @@ export interface ReadParquetRowsOptions {
   readonly signal?: AbortSignal
 }
 
-// A row group that holds rows, with where its rows sit in the file.
+// A row group that holds rows, with where its rows sit in the file, or in a
+// table of parts, in the table.
 export interface ParquetRowGroupSpan {
-  // Its place among all of the file's row groups, which `rowGroups` of the
-  // structure lists.
+  // Its place among all the row groups, which `rowGroups` of the structure
+  // lists.
   readonly index: number
-  // The file's row number of its first row.
+  // The row number of its first row.
   readonly rowStart: number
   readonly rows: number
+  // For a table of parts: the part that holds it, among `parts.parts`.
+  readonly part?: number
+  // Its place among its own file's row groups, and the file's row number of
+  // its first row; as `index` and `rowStart` unless the file is a part.
+  readonly fileIndex: number
+  readonly fileRowStart: number
 }
 
-// The row groups that hold rows, in order. Row groups without rows have no
-// row numbers.
+// The row groups that hold rows, in order, part after part for a table of
+// parts. Row groups without rows have no row numbers.
 export function parquetRowGroups(
   structure: ParquetStructure,
 ): readonly ParquetRowGroupSpan[] {
   const spans: ParquetRowGroupSpan[] = []
+  const files =
+    structure.parts === undefined
+      ? [{ groups: structure.metadata.row_groups, part: undefined }]
+      : structure.parts.parts.map((part, index) => ({
+          groups: part.metadata.row_groups,
+          part: index,
+        }))
+  let index = 0
   let rowStart = 0
 
-  for (const [index, group] of structure.metadata.row_groups.entries()) {
-    const rows = Number(group.num_rows)
+  for (const file of files) {
+    let fileRowStart = 0
 
-    if (rows > 0) {
-      spans.push({ index, rowStart, rows })
-      rowStart += rows
+    for (const [fileIndex, group] of file.groups.entries()) {
+      const rows = Number(group.num_rows)
+
+      if (rows > 0) {
+        spans.push({
+          index,
+          rowStart,
+          rows,
+          ...(file.part === undefined ? {} : { part: file.part }),
+          fileIndex,
+          fileRowStart,
+        })
+        rowStart += rows
+        fileRowStart += rows
+      }
+
+      index += 1
     }
   }
 
@@ -160,7 +191,6 @@ export async function readParquetRows(
   structure: ParquetStructure,
   options: ReadParquetRowsOptions = {},
 ): Promise<ParquetRowPreview> {
-  const { metadata } = structure
   const names =
     options.columns ??
     structure.root.children.slice(0, PARQUET_PREVIEW_COLUMNS).map((child) => child.name)
@@ -187,10 +217,14 @@ export async function readParquetRows(
   const end = first + page.rows
   const { signal } = options
   let bytesRead = 0
+  // The file the row group is in: the structure's, or one part's.
+  const part = group.part === undefined ? undefined : structure.parts?.parts[group.part]
+  const source = part ?? structure
+  const { metadata } = source
   const opened =
-    structure.zipFile ??
-    (await openParquetFile(structure.ref, {
-      byteLength: structure.byteLength,
+    (part === undefined ? structure.zipFile : part.zipFile) ??
+    (await openParquetFile(part === undefined ? structure.ref : part.ref, {
+      byteLength: source.byteLength,
       parallel: true,
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(signal === undefined ? {} : { signal }),
@@ -205,11 +239,12 @@ export async function readParquetRows(
     },
   }
   const { compressors } = await import('hyparquet-compressors')
-  const rowGroup = metadata.row_groups[group.index]
-  const flat = names.filter((name) =>
-    isFlatColumn(getSchemaPath(metadata.schema, [name])),
-  )
-  const nested = names.filter((name) => !flat.includes(name))
+  const rowGroup = metadata.row_groups[group.fileIndex]
+  // A part may lack a field that the first part, whose schema names the
+  // columns, has: its values are then none.
+  const kinds = new Map(names.map((name) => [name, columnKind(metadata, name)]))
+  const flat = names.filter((name) => kinds.get(name) === 'flat')
+  const nested = names.filter((name) => kinds.get(name) === 'nested')
 
   const [flatValues, nestedRows] = await abortable(
     Promise.all([
@@ -257,8 +292,8 @@ export async function readParquetRows(
             file,
             metadata,
             columns: nested,
-            rowStart: page.rowStart,
-            rowEnd: page.rowStart + page.rows,
+            rowStart: group.fileRowStart + first,
+            rowEnd: group.fileRowStart + end,
             useOffsetIndex: true,
             compressors,
             utf8: false,
@@ -280,7 +315,19 @@ export async function readParquetRows(
     rowCount: page.rows,
     rowStart: page.rowStart,
     rowGroup: group.index,
+    ...(part === undefined ? {} : { part: part.name }),
     bytesRead,
+  }
+}
+
+// How a file reads a top-level field: whole pages for a flat column, through
+// hyparquet's row reader for a nested one.
+function columnKind(metadata: FileMetaData, name: string): 'flat' | 'nested' | 'missing' {
+  try {
+    return isFlatColumn(getSchemaPath(metadata.schema, [name])) ? 'flat' : 'nested'
+  } catch {
+    // hyparquet throws for a field the schema does not have.
+    return 'missing'
   }
 }
 

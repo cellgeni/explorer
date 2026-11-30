@@ -53,6 +53,8 @@ export type StructureReadState<Target, Value> =
 
 // A Zarr store by address; progress counts the nodes read.
 export type StoreStructureState = StructureReadState<string, ZarrStructure>
+// A Parquet file or table of parts; progress counts the parts whose footers
+// are read.
 export type ParquetFileState = StructureReadState<ParquetFileRef, ParquetStructure>
 // An HDF5 file by address, zip entry or picked File; progress counts the
 // objects read.
@@ -152,8 +154,12 @@ export function useStoreStructure({
     [fetcher, read],
   )
   const readFile = useCallback(
-    (file: ParquetFileRef, signal: AbortSignal) =>
-      readParquet(file, { signal, ...(fetcher === undefined ? {} : { fetcher }) }),
+    (file: ParquetFileRef, signal: AbortSignal, onProgress: (count: number) => void) =>
+      readParquet(file, {
+        signal,
+        onProgress,
+        ...(fetcher === undefined ? {} : { fetcher }),
+      }),
     [fetcher, readParquet],
   )
   const readRows = useCallback<ParquetRowsReader>(

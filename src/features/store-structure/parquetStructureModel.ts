@@ -20,8 +20,24 @@ export function isParquetUrl(value: string): boolean {
   }
 }
 
+// The same file, or the same table of parts: the same address, and parts at
+// the same addresses.
 export function sameParquetFile(a: ParquetFileRef, b: ParquetFileRef): boolean {
-  return a.url === b.url && a.zipPath === b.zipPath
+  if (a.url !== b.url || a.zipPath !== b.zipPath) return false
+
+  const aParts = a.parts ?? []
+  const bParts = b.parts ?? []
+
+  return (
+    aParts.length === bParts.length &&
+    (a.parts === undefined) === (b.parts === undefined) &&
+    aParts.every((part, index) => {
+      const other = bParts[index]
+      return (
+        other !== undefined && part.url === other.url && part.zipPath === other.zipPath
+      )
+    })
+  )
 }
 
 const TIME_UNITS: Readonly<Record<string, string>> = {
@@ -193,6 +209,52 @@ export function parquetContentsLabel(structure: ParquetStructure): string {
     formatCount(structure.rowGroups.length, 'row group'),
   ].join(' · ')
 }
+
+// The file's size, and its footer's; a table's, over its parts.
+export function parquetSizeLabel(structure: ParquetStructure): string {
+  return structure.parts === undefined
+    ? `${formatBytes(structure.byteLength)}, of which the footer is ${formatBytes(structure.footerBytes)}`
+    : `${formatBytes(structure.byteLength)} in ${formatCount(structure.parts.parts.length, 'part')}, of which the footers are ${formatBytes(structure.footerBytes)}`
+}
+
+// What the root of the schema tree is: a file, or a folder of parts.
+export function parquetRootKindLabel(structure: ParquetStructure): string {
+  return structure.parts === undefined
+    ? 'File (Parquet)'
+    : `Table (Parquet, a folder of ${formatCount(structure.parts.count, 'part')})`
+}
+
+// What a table of parts says about its parts: those left unread, and any whose
+// schema is not the first part's.
+export function parquetPartNotes(structure: ParquetStructure): readonly string[] {
+  const { parts } = structure
+
+  if (parts === undefined) return []
+
+  const notes: string[] = []
+  const read = parts.parts.length
+
+  if (parts.count > read) {
+    notes.push(
+      `The folder holds ${parts.count.toLocaleString()} parts. The first ${read.toLocaleString()} are read, so the rows, sizes and statistics here are theirs.`,
+    )
+  }
+
+  if (parts.differing.length > 0) {
+    const shown = parts.differing
+      .slice(0, PART_NOTE_LIMIT)
+      .map((part) => `${part.name}: ${part.detail}`)
+    const more = parts.differing.length - shown.length
+    notes.push(
+      `The schemas of ${parts.differing.length.toLocaleString()} of ${read.toLocaleString()} parts differ from the first part's, which the columns here are. ${shown.join('; ')}${more > 0 ? `; and ${more.toLocaleString()} more` : ''}.`,
+    )
+  }
+
+  return notes
+}
+
+// Parts named in a note about schemas.
+const PART_NOTE_LIMIT = 3
 
 export function parquetFormatLabel(structure: ParquetStructure): string {
   return `Parquet, format version ${structure.formatVersion}`

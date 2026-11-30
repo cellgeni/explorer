@@ -1,10 +1,11 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Button, Segmented } from '../../components/ui'
-import type {
-  ParquetFileRef,
-  ParquetRowGroupSummary,
-  ParquetSchemaNode,
-  ParquetStructure,
+import {
+  PARQUET_PART_LIMIT,
+  type ParquetFileRef,
+  type ParquetRowGroupSummary,
+  type ParquetSchemaNode,
+  type ParquetStructure,
 } from '../../data/parquetStructure'
 import {
   compressionLabel,
@@ -20,7 +21,10 @@ import {
   parquetFormatLabel,
   parquetKindLabel,
   parquetNodeSummary,
+  parquetPartNotes,
   parquetPhysicalLabel,
+  parquetRootKindLabel,
+  parquetSizeLabel,
   parquetTypeLabel,
   previewReadBound,
 } from './parquetStructureModel'
@@ -75,7 +79,11 @@ export function ParquetFileView({
         <div className="store-structure-status">
           {back}
           <FileAddress file={state.target} />
-          <p role="status">Reading the file’s footer…</p>
+          <p role="status">
+            {state.target.parts === undefined
+              ? 'Reading the file’s footer…'
+              : `Reading the parts’ footers… ${state.progress.toLocaleString()} of ${Math.min(state.target.parts.length, PARQUET_PART_LIMIT).toLocaleString()}`}
+          </p>
         </div>
       )
     case 'error':
@@ -96,7 +104,7 @@ export function ParquetFileView({
     case 'ready':
       return (
         <ParquetStructureBrowser
-          key={`${state.target.url}\n${state.target.zipPath ?? ''}`}
+          key={`${state.target.url}\n${state.target.zipPath ?? ''}\n${state.target.parts?.length ?? ''}`}
           structure={state.value}
           readRows={readRows}
           active={active}
@@ -142,6 +150,7 @@ function ParquetStructureBrowser({
   readonly back: ReactNode
 }) {
   const conventions = parquetConventions(structure)
+  const partNotes = parquetPartNotes(structure)
   const [tab, setTab] = useState<FileTab>('columns')
   const rows = useParquetRows(structure, readRows, active)
   const bound = previewReadBound(structure)
@@ -160,11 +169,20 @@ function ParquetStructureBrowser({
             <Fact label="Written as">{conventions.join(', ')}</Fact>
           )}
           <Fact label="Contents">{parquetContentsLabel(structure)}</Fact>
-          <Fact label="Size">
-            {formatBytes(structure.byteLength)}, of which the footer is{' '}
-            {formatBytes(structure.footerBytes)}
-          </Fact>
+          <Fact label="Size">{parquetSizeLabel(structure)}</Fact>
+          {structure.parts === undefined ? null : (
+            <Fact label="Schemas">
+              {structure.parts.differing.length === 0
+                ? `The same in all ${formatCount(structure.parts.parts.length, 'part')}`
+                : `${formatCount(structure.parts.differing.length, 'part')} differ from the first`}
+            </Fact>
+          )}
         </dl>
+        {partNotes.map((note) => (
+          <p key={note} className="store-structure-note">
+            {note}
+          </p>
+        ))}
         <Segmented
           title="Show the file's columns or its rows"
           label="File view"
@@ -226,7 +244,7 @@ function describeParquetNode(
 
   return {
     icon: node.path === '' ? 'file' : node.children.length > 0 ? 'group' : 'column',
-    kind: parquetKindLabel(node),
+    kind: node.path === '' ? parquetRootKindLabel(structure) : parquetKindLabel(node),
     badges: role === null ? [] : [{ text: role }],
     meta: parquetNodeSummary(node),
   }
@@ -241,7 +259,7 @@ function FileDetails({ structure }: { readonly structure: ParquetStructure }) {
     <section className="store-structure-details" aria-labelledby={headingId}>
       <h3 id={headingId}>{root.name}</h3>
       <dl className="store-structure-facts">
-        <Fact label="Kind">{parquetKindLabel(root)}</Fact>
+        <Fact label="Kind">{parquetRootKindLabel(structure)}</Fact>
         <Fact label="Schema root">
           <code>{root.element.name}</code>
         </Fact>
@@ -254,7 +272,7 @@ function FileDetails({ structure }: { readonly structure: ParquetStructure }) {
           {compressionLabel(structure.compressedBytes, structure.uncompressedBytes)}
         </Fact>
       </dl>
-      {structure.ref.zipPath === undefined ? (
+      {structure.ref.zipPath === undefined && structure.parts === undefined ? (
         <NodeAddress url={structure.ref.url} />
       ) : null}
       <RowGroupTable rowGroups={structure.rowGroups} />
@@ -292,6 +310,7 @@ function RowGroupTable({
 }: {
   readonly rowGroups: readonly ParquetRowGroupSummary[]
 }) {
+  const parted = rowGroups.some((group) => group.part !== undefined)
   const headingId = useId()
   const [limit, setLimit] = useState(ROW_GROUP_PAGE_SIZE)
   const shown = rowGroups.slice(0, limit)
@@ -306,6 +325,7 @@ function RowGroupTable({
           <thead>
             <tr>
               <th scope="col">Group</th>
+              {parted ? <th scope="col">Part</th> : null}
               <th scope="col">Rows</th>
               <th scope="col">Compressed</th>
               <th scope="col">Uncompressed</th>
@@ -315,6 +335,7 @@ function RowGroupTable({
             {shown.map((group, index) => (
               <tr key={index}>
                 <td>{index}</td>
+                {parted ? <td>{group.part}</td> : null}
                 <td>{group.rowCount.toLocaleString()}</td>
                 <td>{formatBytes(group.compressedBytes)}</td>
                 <td>{formatBytes(group.uncompressedBytes)}</td>

@@ -1971,7 +1971,10 @@ scroll it; one that fits is not.
 
 A Parquet file in a zip or a listed folder, and a SpatialData shapes group
 whose `shapes.parquet` is not listed (`parquetFileOf`), have `Browse File` in
-their details, with a note when the zip deflates the file. It opens the file
+their details, with a note when the zip deflates the file. So does a folder of
+Parquet parts, such as a points element's `points.parquet`, and the points
+element that holds it, which open the parts as one table (see
+[Parquet File View](#parquet-file-view)). It opens the file
 in the drawer, titled "Parquet file", with `Back to Store` above it. Both
 views stay mounted, so going back keeps the store's open groups and
 selection. Focus moves with the view, which would otherwise be left on a
@@ -2046,6 +2049,42 @@ row group's compressed size is over 8 MB, as opening `Rows` does.
 | Reading | "Reading the first rows…" (`role="status"`); for a later page, "Reading the rows from N…" under the buttons                                                                                                                                                                                                                                                                                                                                                                     |
 | Failed  | The error's title, message and next step (`role="alert"`), with `Retry`; a page that fails leaves the one shown and says so under the buttons                                                                                                                                                                                                                                                                                                                                   |
 | Read    | "First 20 rows of N, from row group G; read B" (later pages "Rows A to B of N", or "Row A of N" for one row), `Previous Rows`, `Next Rows` and `Go to row`, and a table "First rows" (later pages "Rows"): row numbers in the file, column names with their types, values (`null`, WKB as `Polygon, 25 points`, bytes, JSON). Text is cut at 60 characters; its tooltip holds up to 2,000. A file of more columns says "Columns 1 to 40 of N" and offers `Read 40 More Columns` |
+
+A table written as a folder of parts, as Dask writes SpatialData points
+(`points/<name>/points.parquet/part.0.parquet`, …), opens as one table from
+`Browse File` on the folder or on its points element, once the tree lists the
+parts: from a zip's directory, a walk's listing or a consolidated store's
+folder listing. A folder named as a Parquet file is taken for one; separate
+Parquet files in an ordinary folder are not parts of a table, and a part is
+still browsed alone from its own row. Parts are in name order with numbers
+read as numbers (`part.2` before `part.10`), and names that start with `.` or
+`_` (`_metadata`) are not parts. `readParquetStructure` reads the footer of
+every part, up to 256 (`PARQUET_PART_LIMIT`), six at a time: the first alone,
+which gives the schema and how long a footer is, then the rest, each asked for
+about twice that, so a part costs one request, and none for its size when the
+listing gave it (S3's does). While reading, it says "Reading the parts'
+footers… N of M". Every footer is read before the table shows, and not as the
+rows need them, because the total number of rows, the place of any row in the
+table (a jump to row 5,000,000 needs the rows of every part before it) and
+whether the schemas agree each need every part's footer, and a footer is the
+size of the schema and row group statistics, not of the data. The Rows of a
+table read only the page's part. A folder of more than 256 parts is read from
+its first 256, and a note says so.
+
+The schema, and so the columns, are the first part's. The rows, row groups,
+sizes and each column's statistics are summed over the parts, and the row
+group table has a `Part` column. "Schemas" in the summary says whether the
+other parts' schemas are the same; each that is not is named in a note with its
+first difference ("part.3.parquet: 12 columns where the first part has 13", or
+a column's type or repetition). Its rows are read by its own schema under the
+first part's column names, so a column it lacks shows `null`. `Rows` names the
+part, as "Rows 10 to 13 of 20, from row group 3 (part.1.parquet)"; row groups
+count over the whole table, part after part. A page lies within one row group,
+so it reads from one part. A zip that
+compresses its parts must be downloaded whole to read their footers, so the
+details say how many parts and how much. The file view has no address to copy
+for a table, and the dataset field takes a Parquet file, not a folder of
+parts.
 
 #### HDF5 File View
 
