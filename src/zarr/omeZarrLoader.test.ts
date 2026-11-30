@@ -2,7 +2,11 @@ import type * as zarr from 'zarrita'
 import { describe, expect, it, vi } from 'vitest'
 import { micrometers, type BBox } from '../data/coords'
 import { placedImageExtent, type ImagePyramidLoader } from '../data/imagePyramid'
-import { morphologyImageFromPyramidLoader } from '../data/morphologyImage'
+import {
+  defaultMorphologyImageZPlane,
+  loadCustomMorphologyLayer,
+  morphologyImageFromPyramidLoader,
+} from '../data/morphologyImage'
 import { ImageOnlyDataset } from '../datasets/imageOnlyDataset'
 import { sampleDecodedTile } from '../data/tileSamples'
 import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechunkFixtures'
@@ -1136,6 +1140,47 @@ describe('OME-Zarr image loader', () => {
     })
 
     await expect(channelFirstPixels(restored.channelLoaders)).resolves.toEqual([2, 12])
+  })
+
+  it('opens a custom layer’s z-stack at its default plane, or the plane a link names', async () => {
+    const rootUrl = 'https://example.test/images/stack.ome.zarr'
+    const open = (omero: unknown, zPlane?: number) => {
+      const fetcher = fetcherForFiles(
+        zStackOmeZarrFiles('/images/stack.ome.zarr', { omero }),
+      )
+
+      return loadCustomMorphologyLayer(rootUrl, {
+        openImage: (url) => openOmeZarrImageWithOptions(url, { fetcher }),
+        ...(zPlane === undefined ? {} : { zPlane }),
+      })
+    }
+
+    // The plane the file names is the layer's default, else the middle one.
+    const named = await open({ rdefs: { defaultZ: 2 } })
+    const unnamed = await open(undefined)
+
+    expect(named.zStack?.zPlane).toBe(2)
+    expect(unnamed.zStack?.zPlane).toBe(1)
+    expect(defaultMorphologyImageZPlane(named.loader.zStack!)).toBe(2)
+    expect(defaultMorphologyImageZPlane(unnamed.loader.zStack!)).toBe(1)
+
+    const linked = await open({ rdefs: { defaultZ: 2 } }, 0)
+
+    expect(linked.zStack?.zPlane).toBe(0)
+    // The plane is in the loaders' URLs, so its tiles are cached on their own.
+    expect(linked.channelLoaders.map((channel) => channel.loader.url)).toEqual([
+      `${rootUrl}#z=0`,
+      `${rootUrl}#c=1&z=0`,
+    ])
+    expect(named.channelLoaders.map((channel) => channel.loader.url)).toEqual([
+      rootUrl,
+      `${rootUrl}#c=1`,
+    ])
+    await expect(channelFirstPixels(linked.channelLoaders)).resolves.toEqual([1, 11])
+    await expect(channelFirstPixels(named.channelLoaders)).resolves.toEqual([3, 13])
+
+    // A plane past the stack's end is its last.
+    expect((await open(undefined, 99)).zStack?.zPlane).toBe(2)
   })
 
   // Plan 28-D5.
