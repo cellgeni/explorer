@@ -107,6 +107,10 @@ export interface ShareableState {
   // Hidden annotation sets, such as `analysis:leiden` (the set's eye):
   // `hiddenSets=`, written as `hiddenClasses=` is.
   readonly hiddenAnnotationSetIds?: readonly string[]
+  // Annotation class colours changed from those the classes open with, by
+  // class ID: `classColors=` as `id:rrggbb` entries, written as
+  // `hiddenClasses=` is. Values are `#rrggbb`, in lower case.
+  readonly annotationColors?: Readonly<Record<string, string>>
   readonly geneExpressionColorScale?: string
   // The Gene scale's range when set: `geneRange=min,max`, an end empty for
   // Auto.
@@ -237,6 +241,7 @@ export function parseShareableState(hash: string): ShareableState {
   const hiddenAnnotationIds = readEscapedCsv(params, 'hiddenClasses')
   const shownAnnotationIds = readEscapedCsv(params, 'shownClasses')
   const hiddenAnnotationSetIds = readEscapedCsv(params, 'hiddenSets')
+  const annotationColors = parseClassColors(params.get('classColors'))
   const geneExpressionColorScale = readString(params, 'scale')
   const geneExpressionScaleRange = readString(params, 'geneRange')
   const geneExpressionScoreMode = readString(params, 'score')
@@ -433,6 +438,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (hiddenAnnotationSetIds !== undefined) {
     state.hiddenAnnotationSetIds = hiddenAnnotationSetIds
+  }
+
+  if (annotationColors !== undefined) {
+    state.annotationColors = annotationColors
   }
 
   if (geneExpressionColorScale !== undefined) {
@@ -784,6 +793,16 @@ export function formatShareableState(state: ShareableState): string {
   setEscapedCsv(params, 'hiddenClasses', state.hiddenAnnotationIds)
   setEscapedCsv(params, 'shownClasses', state.shownAnnotationIds)
   setEscapedCsv(params, 'hiddenSets', state.hiddenAnnotationSetIds)
+
+  // Only well-formed colours, so what is written reads back.
+  const classColors = Object.entries(state.annotationColors ?? {}).flatMap(
+    ([id, color]) =>
+      id.trim() !== '' && /^#[\da-f]{6}$/i.test(color)
+        ? [`${id}:${color.slice(1).toLowerCase()}`]
+        : [],
+  )
+
+  setEscapedCsv(params, 'classColors', classColors)
   setOptionalString(params, 'scale', state.geneExpressionColorScale)
   setOptionalString(params, 'geneRange', state.geneExpressionScaleRange)
   setOptionalString(params, 'score', state.geneExpressionScoreMode)
@@ -1218,26 +1237,53 @@ function parsePanelImage(value: string): ShareablePanelImage {
 function parseChannelColors(
   value: string | null,
 ): Readonly<Record<string, readonly [number, number, number]>> | undefined {
-  if (value === null) return undefined
-
   const colors: Record<string, readonly [number, number, number]> = {}
+
+  for (const [id, hex] of readIdColorEntries(value)) {
+    colors[id] = [
+      Number.parseInt(hex.slice(0, 2), 16),
+      Number.parseInt(hex.slice(2, 4), 16),
+      Number.parseInt(hex.slice(4, 6), 16),
+    ]
+  }
+
+  return Object.keys(colors).length === 0 ? undefined : colors
+}
+
+// `analysis:leiden:3:ff7f0e`: the same entries by annotation class ID, which
+// holds colons too, as `#rrggbb`.
+function parseClassColors(
+  value: string | null,
+): Readonly<Record<string, string>> | undefined {
+  const colors: Record<string, string> = {}
+
+  for (const [id, hex] of readIdColorEntries(value)) {
+    colors[id] = `#${hex.toLowerCase()}`
+  }
+
+  return Object.keys(colors).length === 0 ? undefined : colors
+}
+
+// The `id:rrggbb` entries of a comma-separated value as each ID and its six
+// hex digits. An entry with no ID or no such colour is skipped.
+function readIdColorEntries(
+  value: string | null,
+): readonly (readonly [id: string, hex: string])[] {
+  if (value === null) return []
+
+  const entries: (readonly [string, string])[] = []
 
   for (const entry of value.split(',')) {
     const unescaped = unescapeCsvEntry(entry.trim())
     const separator = unescaped.lastIndexOf(':')
-    const id = unescaped.slice(0, separator)
     const hex = /^[\da-f]{6}$/i.exec(unescaped.slice(separator + 1))?.[0]
 
     if (separator > 0 && hex !== undefined) {
-      colors[id] = [
-        Number.parseInt(hex.slice(0, 2), 16),
-        Number.parseInt(hex.slice(2, 4), 16),
-        Number.parseInt(hex.slice(4, 6), 16),
-      ]
+      entries.push([unescaped.slice(0, separator), hex])
     }
   }
 
-  return Object.keys(colors).length === 0 ? undefined : colors
+  return entries
 }
 
 function formatHexColor(color: readonly [number, number, number]): string {
