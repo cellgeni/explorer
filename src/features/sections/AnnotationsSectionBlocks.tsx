@@ -383,6 +383,11 @@ export function GeometricShapesPanel({
           {model.importMessage.text}
         </p>
       )}
+      {model.linkNotice === null ? null : (
+        <p className="annotation-import-notice" role="status">
+          {model.linkNotice}
+        </p>
+      )}
       {shapes.length > 0 ? (
         <GeometricAnnotationList
           annotations={shapes}

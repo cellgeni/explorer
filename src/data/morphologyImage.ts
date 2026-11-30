@@ -27,6 +27,7 @@ import {
   type ImagePyramidOpener,
   type ImagePyramidPlane,
   type ImagePyramidTiffPlaneRef,
+  type ImagePyramidZStack,
   type OpenImagePyramidOptions,
 } from './imagePyramid'
 import { isAbortError } from '../utils/abort'
@@ -354,6 +355,18 @@ export function defaultMorphologyZPlane(sizeZ: number): number {
   return Math.max(0, Math.floor((sizeZ - 1) / 2))
 }
 
+// The plane an image's z-stack opens at when none is asked for: the one the
+// file names (OME-Zarr `defaultZ`), else the middle one. A link leaves a
+// layer's plane out when it is this one.
+export function defaultMorphologyImageZPlane(
+  zStack: Pick<ImagePyramidZStack, 'sizeZ' | 'defaultZPlane'>,
+): number {
+  return clampMorphologyZPlane(
+    zStack.defaultZPlane ?? defaultMorphologyZPlane(zStack.sizeZ),
+    zStack.sizeZ,
+  )
+}
+
 export function clampMorphologyZPlane(zPlane: number, sizeZ: number): number {
   if (!Number.isFinite(zPlane)) {
     return defaultMorphologyZPlane(sizeZ)
@@ -543,9 +556,7 @@ async function createMorphologyImage(
       zStack === undefined
         ? undefined
         : clampMorphologyZPlane(
-            requestedZPlane ??
-              zStack.defaultZPlane ??
-              defaultMorphologyZPlane(zStack.sizeZ),
+            requestedZPlane ?? defaultMorphologyImageZPlane(zStack),
             zStack.sizeZ,
           )
     const timePoint =

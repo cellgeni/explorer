@@ -108,6 +108,9 @@ export interface GeometricShapesModel {
   readonly shapes: readonly GeometricAnnotationFeature[]
   // Why the last import added no shapes, or what it left out.
   readonly importMessage: GeometricAnnotationImportMessage | null
+  // What the share link leaves out of the shapes, such as that they are too
+  // large for it; null when it keeps them all.
+  readonly linkNotice: string | null
   // Whether shapes can be read and written in the image's pixels, and the
   // units used until others are chosen.
   readonly pixelCoordinatesAvailable: boolean
@@ -134,6 +137,7 @@ export interface AnnotationsSectionModelInput {
   readonly elementNoun: string
   readonly geometricAnnotationDefaultUnit: GeoJsonCoordinateUnit
   readonly geometricAnnotationImportMessage: GeometricAnnotationImportMessage | null
+  readonly geometricAnnotationLinkNotice: string | null
   readonly geometricAnnotationPixelsAvailable: boolean
   readonly geometricAnnotations: readonly GeometricAnnotationFeature[]
   readonly geometricAnnotationsEnabled: boolean
@@ -196,6 +200,7 @@ export function useAnnotationsSectionModel({
   elementNoun,
   geometricAnnotationDefaultUnit,
   geometricAnnotationImportMessage,
+  geometricAnnotationLinkNotice,
   geometricAnnotationPixelsAvailable,
   geometricAnnotations,
   geometricAnnotationsEnabled,
@@ -307,6 +312,7 @@ export function useAnnotationsSectionModel({
       enabled: geometricAnnotationsEnabled,
       shapes: geometricAnnotations,
       importMessage: geometricAnnotationImportMessage,
+      linkNotice: geometricAnnotationLinkNotice,
       pixelCoordinatesAvailable: geometricAnnotationPixelsAvailable,
       defaultCoordinateUnit: geometricAnnotationDefaultUnit,
       onImportFile: (file, unit) => {

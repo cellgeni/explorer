@@ -312,3 +312,37 @@ shape's UUID as the feature `id`, `objectType: "annotation"`, the label as
 requires), and its colour as `color` `[r, g, b]` unless it is the class
 colour. Exported in Image pixels, the file opens in QuPath over the same
 image.
+
+## Shapes In The Share Link
+
+`Share` and the address bar keep the shapes of the Annotations section, drawn
+or imported, in the link's `shapes` value (see
+[Shareable URL](./ui-reference.md#shareable-url)), so the link opens with them.
+A shape keeps what `Export GeoJSON` writes: its object ID, name, class,
+colour, visibility, its geometry (holes and MultiPolygons included) and the
+other properties it was imported with, such as QuPath's measurements. A
+shape opened from a link exports as the shape it came from.
+
+- **Coordinates** are the viewer's micrometres, whatever `Shape coordinates`
+  says, rounded to the nearest nanometre: under 1/100 of the finest pixel
+  size the docs measure (0.0645 µm), and half a screen pixel at the greatest
+  zoom.
+- **Encoding** is compact JSON, each vertex written as its offset from the
+  one before, deflated (`deflate-raw`) and written as base64url, so the
+  value is made and read with the browser's `CompressionStream` and
+  `DecompressionStream`, with no new library. It comes last in the link.
+- **Size**: the value holds up to 16,384 characters, which a link can carry
+  through chat and email. That is about 200 boxes, or 25 lasso outlines of
+  100 vertices each. Above it the link leaves out every shape, none of them
+  silently: the shapes panel says "N shapes are too large for the link;
+  export them as GeoJSON", and `Share` says so after "Link copied". A
+  browser that cannot compress says that it cannot, in the same places.
+- **Opening**: the shapes are added once the dataset the link names is ready,
+  as they were drawn in its frame (a SpatialData coordinate system or Visium
+  library the link names), and the link keeps them as it was opened until
+  then. Another dataset opening drops them. A value that is not shapes, such
+  as a link cut short, adds none and says so under `Import GeoJSON`; a shape
+  in it that cannot be read is left out and counted there.
+
+To share shapes a link cannot hold, export them with `Export GeoJSON` and
+send the file; the other side opens it with `Import GeoJSON`.

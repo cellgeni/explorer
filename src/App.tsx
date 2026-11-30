@@ -324,8 +324,10 @@ import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView
 import { morphologyVolumeLevels } from './features/morphology/useMorphologyVolumeWorkflow'
 import {
   customMorphologyLayerChannels,
+  customMorphologyLayerLinkZPlane,
   type CustomImagesToOpen,
 } from './features/morphology/customMorphologyLayers'
+import { useCustomLayerPlaneWorkflow } from './features/morphology/useCustomLayerPlaneWorkflow'
 import { useCustomMorphologyLayerWorkflow } from './features/morphology/useCustomMorphologyLayerWorkflow'
 import { useCustomImagesToOpen } from './features/morphology/useCustomImagesToOpen'
 import { magicLensScopeLabel, magicLensStatusCopy } from './features/roi/magicLensModel'
@@ -365,6 +367,7 @@ import {
   placedAnnotationCellCount,
   type AnnotationState,
 } from './features/annotations/annotationModel'
+import { decodeShapesLink } from './features/annotations/geometricAnnotationLink'
 import {
   geometricAnnotationFromRoiSelection,
   geometricAnnotationsEmptyMessage,
@@ -378,6 +381,7 @@ import {
   updateGeometricAnnotationVisibility,
 } from './features/annotations/geometricAnnotationModel'
 import { useAnnotationWorkflow } from './features/annotations/useAnnotationWorkflow'
+import { useShapesLink } from './features/annotations/useShapesLink'
 import {
   useCellMetadataTrackValues,
   type CellMetadataTrackValuesLoader,
@@ -4190,6 +4194,16 @@ export function App({ dependencies }: AppProps = {}) {
         setMorphologyChannelSettings,
       },
     })
+  const { requestedZPlanes: requestedCustomLayerZPlanes, selectCustomLayerZPlane } =
+    useCustomLayerPlaneWorkflow({
+      callbacks: { appendDebugEvent },
+      data: { customLayers: customMorphologyLayers },
+      refs: { loadRequestIdRef: loadRequestId },
+      setters: {
+        setCustomLayers: setCustomMorphologyLayers,
+        setCustomLayerLoadState: setCustomMorphologyLayerState,
+      },
+    })
   const handleCustomImageLayerOpacityChange = useCallback(
     (imageUrl: string, opacity: number) => {
       setCustomImageLayerOpacities((current) => ({
@@ -4230,10 +4244,15 @@ export function App({ dependencies }: AppProps = {}) {
     const open = customMorphologyLayers.map((layer) => ({
       url: layer.image.url,
       opacity: normalizeLayerOpacity(customImageLayerOpacities[layer.image.url] ?? 1),
+      zPlane: customMorphologyLayerLinkZPlane(layer),
     }))
     const opening = customImagesStillToOpen
       .filter((image) => !open.some((layer) => layer.url === image.url))
-      .map((image) => ({ url: image.url, opacity: image.opacity ?? 1 }))
+      .map((image) => ({
+        url: image.url,
+        opacity: image.opacity ?? 1,
+        zPlane: image.zPlane ?? null,
+      }))
 
     return [...open, ...opening]
   }, [customImageLayerOpacities, customImagesStillToOpen, customMorphologyLayers])
@@ -4245,6 +4264,12 @@ export function App({ dependencies }: AppProps = {}) {
     const opacities = customImageLayersForLink.map((layer) => layer.opacity)
 
     return opacities.some((opacity) => opacity !== 1) ? opacities : undefined
+  }, [customImageLayersForLink])
+  // Written only while a layer is off the plane its image opens on.
+  const customImageZPlanes = useMemo(() => {
+    const planes = customImageLayersForLink.map((layer) => layer.zPlane)
+
+    return planes.some((plane) => plane !== null) ? planes : undefined
   }, [customImageLayersForLink])
 
   // A segmentation the link names opens over the link's image; otherwise one
@@ -4791,6 +4816,47 @@ export function App({ dependencies }: AppProps = {}) {
   const [linkRoiPending, setLinkRoiPending] = useState(
     () => initialShareableState.roiSelection !== undefined,
   )
+  // The link's shapes are read once the dataset it names is ready, in the
+  // frame the load set (a load clears the shapes of the one before), and the
+  // link keeps them until then. Another dataset opening drops them, and so
+  // does a link that names none.
+  const shapesLink = useShapesLink(geometricAnnotations)
+  const [linkShapesPending, setLinkShapesPending] = useState(
+    () => initialShareableState.shapes !== undefined && linkNamesDataset,
+  )
+  if (linkShapesPending && linkDatasetLoaded === false) {
+    setLinkShapesPending(false)
+  }
+  const linkShapes = initialShareableState.shapes
+  const linkShapesReady = linkDatasetLoaded === true && loadState.status === 'ready'
+  useEffect(() => {
+    if (!linkShapesPending || linkShapes === undefined || !linkShapesReady) return
+
+    let cancelled = false
+    void decodeShapesLink(linkShapes).then(({ shapes, message }) => {
+      if (cancelled) return
+
+      setLinkShapesPending(false)
+      setGeometricAnnotations((current) => [...shapes, ...current])
+      setGeometricAnnotationImportMessage(message)
+      appendDebugEvent(
+        message === null
+          ? `Shapes from the link: ${shapes.length.toLocaleString()}`
+          : `Shapes from the link: ${shapes.length.toLocaleString()}. ${message.text}`,
+      )
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    appendDebugEvent,
+    linkShapes,
+    linkShapesPending,
+    linkShapesReady,
+    setGeometricAnnotationImportMessage,
+    setGeometricAnnotations,
+  ])
   // While a collection opened in place is read and its first dataset opens,
   // the address keeps the link written for it, as it does for a link's
   // dataset: the state shown is still the one it replaces.
@@ -4807,6 +4873,7 @@ export function App({ dependencies }: AppProps = {}) {
       annotationUrl: linkedAnnotationUrl ?? '',
       customImageOpacities,
       customImageUrls,
+      customImageZPlanes,
       segmentation: segmentationLinkFor(
         importedSegmentation.state.status === 'idle'
           ? null
@@ -4849,6 +4916,8 @@ export function App({ dependencies }: AppProps = {}) {
       // back to the app default is kept, so the manifest does not replace it.
       datasetDefaults: datasetManifestDefaults,
       annotationGroupIds: sharedAnnotationGroupIds,
+      // Until the link's are read, the link keeps the shapes it was opened with.
+      shapes: linkShapesPending ? linkShapes : shapesLink.value,
       annotationColors: sharedAnnotationColors,
       hiddenAnnotationIds: sharedHiddenAnnotationIds,
       shownAnnotationIds: sharedShownAnnotationIds,
@@ -5107,6 +5176,7 @@ export function App({ dependencies }: AppProps = {}) {
     setDebugLog,
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
+    shapesLinkNotice: shapesLink.notice,
     shouldLoadMorphology,
     simplifyOutlines,
     spatialDataControlState,
@@ -5447,6 +5517,8 @@ export function App({ dependencies }: AppProps = {}) {
     morphologyZStack: morphologyImage?.zStack,
     requestedMorphologyZPlane,
     selectMorphologyZPlane,
+    requestedCustomLayerZPlanes,
+    selectCustomLayerZPlane,
     morphologyTimeSeries: morphologyImage?.timeSeries,
     requestedMorphologyTimePoint,
     selectMorphologyTimePoint,
@@ -5639,6 +5711,7 @@ export function App({ dependencies }: AppProps = {}) {
     geometricAnnotationDefaultUnit:
       platformAdapter.kind === 'image' ? 'pixel' : 'micrometer',
     geometricAnnotationImportMessage,
+    geometricAnnotationLinkNotice: shapesLink.notice,
     geometricAnnotationPixelsAvailable:
       morphologyImage !== null || flatMorphologyImage !== null,
     geometricAnnotations,

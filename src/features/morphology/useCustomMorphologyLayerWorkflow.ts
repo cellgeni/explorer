@@ -71,7 +71,11 @@ interface UseCustomMorphologyLayerWorkflowOptions {
 }
 
 interface UseCustomMorphologyLayerWorkflowResult {
-  readonly handleLoadCustomLayer: (url: string) => Promise<boolean>
+  // `zPlane` opens a z-stack at that plane, as a link's layer names it.
+  readonly handleLoadCustomLayer: (
+    url: string,
+    options?: { readonly zPlane?: number },
+  ) => Promise<boolean>
   readonly handleRemoveCustomLayer: (layerId: string) => void
 }
 
@@ -95,7 +99,7 @@ export function useCustomMorphologyLayerWorkflow({
     setters
 
   const handleLoadCustomLayer = useCallback(
-    async (url: string) => {
+    async (url: string, options: { readonly zPlane?: number } = {}) => {
       let normalizedUrl: string
 
       try {
@@ -130,6 +134,7 @@ export function useCustomMorphologyLayerWorkflow({
       try {
         const image = await loadCustomMorphologyLayer(normalizedUrl, {
           signal: request.signal,
+          ...(options.zPlane === undefined ? {} : { zPlane: options.zPlane }),
           ...(appendFallbackNotice === undefined
             ? {}
             : { onFallback: appendFallbackNotice }),

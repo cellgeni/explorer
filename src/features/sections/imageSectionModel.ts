@@ -89,6 +89,9 @@ export interface CustomImageLayersModel {
   readonly onLoad: (url: string) => Promise<boolean>
   readonly onRemove: (layerId: string) => void
   readonly onOpacityPercentChange: (imageUrl: string, percent: number) => void
+  // The z plane each layer is opening, by layer ID, while it opens.
+  readonly requestedZPlanes: Readonly<Record<string, number>>
+  readonly onZPlaneChange: (layerId: string, zPlane: number) => void
 }
 
 export interface ImageSectionModelInput {
@@ -107,6 +110,8 @@ export interface ImageSectionModelInput {
   readonly morphologyZStack: MorphologyImageZStack | undefined
   readonly requestedMorphologyZPlane: number | null
   readonly selectMorphologyZPlane: (zPlane: number) => void
+  readonly requestedCustomLayerZPlanes: Readonly<Record<string, number>>
+  readonly selectCustomLayerZPlane: (layerId: string, zPlane: number) => void
   readonly morphologyTimeSeries: MorphologyImageTimeSeries | undefined
   readonly requestedMorphologyTimePoint: number | null
   readonly selectMorphologyTimePoint: (timePoint: number) => void
@@ -153,6 +158,8 @@ export function useImageSectionModel({
   morphologyZStack,
   requestedMorphologyZPlane,
   selectMorphologyZPlane,
+  requestedCustomLayerZPlanes,
+  selectCustomLayerZPlane,
   morphologyTimeSeries,
   requestedMorphologyTimePoint,
   selectMorphologyTimePoint,
@@ -259,6 +266,8 @@ export function useImageSectionModel({
       opacities: customLayerOpacities,
       onLoad: handleLoadCustomLayer,
       onRemove: handleRemoveCustomLayer,
+      requestedZPlanes: requestedCustomLayerZPlanes,
+      onZPlaneChange: selectCustomLayerZPlane,
       onOpacityPercentChange: (imageUrl, nextPercent) => {
         setCustomLayerOpacity(imageUrl, percentToOpacity(nextPercent))
         appendDebugEvent(`Custom image opacity: ${nextPercent}%`, {

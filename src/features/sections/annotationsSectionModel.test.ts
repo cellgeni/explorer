@@ -22,6 +22,7 @@ function input(
     elementNoun: 'cells',
     geometricAnnotationDefaultUnit: 'micrometer',
     geometricAnnotationImportMessage: null,
+    geometricAnnotationLinkNotice: null,
     geometricAnnotationPixelsAvailable: false,
     geometricAnnotations: [],
     geometricAnnotationsEnabled: false,
@@ -161,6 +162,15 @@ describe('useAnnotationsSectionModel', () => {
     expect(result.current.shapes.importMessage).toBe(message)
     expect(result.current.shapes.defaultCoordinateUnit).toBe('pixel')
     expect(result.current.shapes.pixelCoordinatesAvailable).toBe(true)
+  })
+
+  it('passes what the share link leaves out of the shapes', () => {
+    const notice = '2 shapes are too large for the link; export them as GeoJSON.'
+    const { result } = renderHook(() =>
+      useAnnotationsSectionModel(input({ geometricAnnotationLinkNotice: notice })),
+    )
+
+    expect(result.current.shapes.linkNotice).toBe(notice)
   })
 
   it('passes file imports to the async handlers', () => {

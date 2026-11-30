@@ -266,6 +266,9 @@ export interface ShareLinkModel {
   readonly canCopyLink: boolean
   // Resolves `failed` when the clipboard refused.
   readonly onCopyLink: () => Promise<CopyLinkResult>
+  // What the link leaves out of the GeoJSON shapes, such as that they are too
+  // large for it; null when it keeps them all.
+  readonly shapesNotice: string | null
 }
 
 // Platform view choices. Visium HD bin size is in the Bins
@@ -360,6 +363,8 @@ export interface DatasetInfoModelInput {
   // The link for the current state, which the address shows up to 160 ms
   // later (useShareableUrlHash).
   readonly shareUrl: () => string
+  // What that link leaves out of the GeoJSON shapes (ShareLinkModel).
+  readonly shapesLinkNotice: string | null
   readonly shouldLoadMorphology: boolean
   readonly simplifyOutlines: boolean
   readonly spatialDataControlState: SpatialDataControlState
@@ -405,6 +410,7 @@ export function useDatasetInfoModel({
   setDebugLog,
   setShouldLoadMorphology,
   shareUrl,
+  shapesLinkNotice,
   shouldLoadMorphology,
   simplifyOutlines,
   spatialDataControlState,
@@ -485,6 +491,7 @@ export function useDatasetInfoModel({
           return 'failed'
         }
       },
+      shapesNotice: shapesLinkNotice,
     },
     about: datasetAbout,
     runMetrics: runMetricsSource(datasetFactsInput, visiumControlState),

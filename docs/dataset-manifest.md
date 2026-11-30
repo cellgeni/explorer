@@ -576,7 +576,11 @@ with a post-Xenium H&E, for example.
   manifest's layers out while they are what is shown, list the layers when
   the user adds or removes one, and write `customImageUrl=` alone when none
   are left, so the manifest's do not return. A link that leaves the layers
-  out may still set their opacities (`customImageOpacity=`).
+  out may still set their opacities (`customImageOpacity=`) and z planes
+  (`customImageZ=`), by position.
+- An entry names no z plane. A layer that is a z-stack opens on its image's
+  default plane, the middle one or the `defaultZ` an OME-Zarr names, and has
+  its own `Z plane` slider in the Image section.
 - A collection entry that names the manifest opens its layers too, unless
   the entry lists its own
   ([`customImages`](./dataset-collections.md#custom-image-layers)), which

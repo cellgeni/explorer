@@ -99,9 +99,10 @@ Added 2026-11-26:
 
 Features:
 
-- [ ] A `Z plane` control for custom image layers (OME-TIFF, OME-Zarr and
-      ND2 dataset images have one, and OME-Zarr and ND2 a `Time point`
-      control, OME-Zarr's since Phase 28 M1, 2026-11-25). The 3D view does
+- [ ] A `Time point` control for custom image layers (OME-Zarr and ND2
+      dataset images have one, OME-Zarr's since Phase 28 M1, 2026-11-25;
+      custom layers have had a `Z plane` control since 2026-11-30, in the link
+      as `customImageZ`, but no `Time point`). The 3D view does
       not show OME-TIFF z-stacks or custom layers, nor cells and transcripts
       with the volume, and does not keep its camera in the link (see
       [Phase 9](phases/09-ome-zarr.md)). The link keeps the view itself
@@ -296,10 +297,6 @@ Open items that only their phase files listed, indexed on 2026-11-16. The
 phase files hold the details; gaps that belong with an item above were added
 to it.
 
-- [ ] GeoJSON: shapes are not saved in the shareable URL
-      ([Phase 8](phases/08-image-only-geojson.md#known-gaps)). Partly done: a
-      feature's `id` is kept as its object ID and exported again (#288,
-      2026-11-22), and `visible` is imported and exported (2026-11-29).
 - [ ] QPTIFF: a QPTIFF added over Xenium as a custom image layer is placed
       by its pixel size only, not registered
       ([Phase 13](phases/13-qptiff.md#known-gaps)).

@@ -63,6 +63,21 @@ describe('useCustomImagesToOpen', () => {
     expect(loadCustomLayer).toHaveBeenCalledTimes(2)
   })
 
+  it('opens a layer at the z plane its request names, plane 0 included', async () => {
+    const { hook, pending, loadCustomLayer } = setup({
+      datasetUrl: DATASET,
+      images: [{ url: HE, zPlane: 0 }, { url: FLUORESCENCE }],
+    })
+
+    hook.rerender({ loadedDatasetUrl: DATASET })
+    await act(async () => {
+      pending.get(HE)!.resolve(true)
+    })
+
+    expect(loadCustomLayer).toHaveBeenNthCalledWith(1, HE, { zPlane: 0 })
+    expect(loadCustomLayer).toHaveBeenNthCalledWith(2, FLUORESCENCE)
+  })
+
   it('moves on past a layer that fails, without its opacity', async () => {
     const { hook, pending, loadCustomLayer, setLayerOpacity } = setup({
       datasetUrl: DATASET,

@@ -271,6 +271,55 @@ describe('shareableState', () => {
     ).toBeUndefined()
   })
 
+  it('round-trips each custom image layer’s z plane, empty for a layer at its default', () => {
+    const hash = formatShareableState({
+      datasetUrl: 'https://example.test/output',
+      customImageUrls: [
+        'https://example.test/images/he.ome.tif',
+        'https://example.test/images/stack.ome.zarr',
+        'https://example.test/images/if.ome.tif',
+      ],
+      customImageZPlanes: [null, 4, null],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    // The trailing default needs no entry.
+    expect(params.getAll('customImageZ')).toEqual(['', '4'])
+    expect(parseShareableState(hash).customImageZPlanes).toEqual([null, 4])
+    expect(parseShareableState(hash).customImageUrls).toHaveLength(3)
+
+    // Plane 0 is a plane, not a default.
+    expect(
+      parseShareableState(
+        formatShareableState({ customImageUrls: ['x'], customImageZPlanes: [0] }),
+      ).customImageZPlanes,
+    ).toEqual([0])
+  })
+
+  it('writes no z plane for custom image layers that are all at their defaults', () => {
+    const hash = formatShareableState({
+      customImageUrls: ['https://example.test/images/he.ome.tif'],
+      customImageZPlanes: [null],
+    })
+
+    expect(hash).not.toContain('customImageZ')
+    expect(parseShareableState(hash).customImageZPlanes).toBeUndefined()
+    expect(
+      parseShareableState('#customImageUrl=https%3A%2F%2Fexample.test%2Fa.tif')
+        .customImageZPlanes,
+    ).toBeUndefined()
+  })
+
+  it('keeps a custom image layer’s z plane at its position, and skips a malformed one', () => {
+    expect(
+      parseShareableState('#customImageZ=&customImageZ=-1&customImageZ=x&customImageZ=7')
+        .customImageZPlanes,
+    ).toEqual([null, null, null, 7])
+    expect(parseShareableState('#customImageZ=&customImageZ=1.5')).not.toHaveProperty(
+      'customImageZPlanes',
+    )
+  })
+
   it('round-trips the Visium image, library, and off-tissue choice', () => {
     const hash = formatShareableState({
       visiumImage: 'lowres',
@@ -646,6 +695,27 @@ describe('shareableState', () => {
     ])
     expect(formatShareableState({ hiddenAnnotationSetIds: [' '] })).toBe('#xv=2')
     expect(parseShareableState('#hiddenSets=').hiddenAnnotationSetIds).toBeUndefined()
+  })
+
+  it('writes and reads the shapes last, as the compressed value they are kept in', () => {
+    // base64url: it passes through a link without escapes.
+    const value =
+      'tZLNbsIwEIVfBeW7o2Qm_vFPFKigBQHtDvYCF6ZpTMDGQUhPXydQRaQqTeumq9H4nO_MPXOMXpOeLZk'
+    const hash = formatShareableState({
+      datasetUrl: 'https://example.test/image.ome.tif',
+      shapes: value,
+      shouldLoadMorphology: true,
+    })
+
+    expect(hash.endsWith(`&shapes=${value}`)).toBe(true)
+    expect(parseShareableState(hash).shapes).toBe(value)
+    expect(parseShareableState(hash).datasetUrl).toBe(
+      'https://example.test/image.ome.tif',
+    )
+    // No shapes, no parameter; an empty one is none.
+    expect(formatShareableState({ shapes: ' ' })).toBe('#xv=2')
+    expect(parseShareableState('#xv=2').shapes).toBeUndefined()
+    expect(parseShareableState('#shapes=').shapes).toBeUndefined()
   })
 
   it('escapes commas and percent signs in hidden class IDs', () => {

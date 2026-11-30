@@ -82,6 +82,8 @@ export function testImageSectionModel(
       onLoad: vi.fn(async () => true),
       onRemove: vi.fn(),
       onOpacityPercentChange: vi.fn(),
+      requestedZPlanes: {},
+      onZPlaneChange: vi.fn(),
       ...customLayers,
     },
   }
@@ -232,6 +234,7 @@ export function testDatasetInfoModel(
     share: {
       canCopyLink: false,
       onCopyLink: vi.fn(async () => 'copied' as const),
+      shapesNotice: null,
       ...overrides.share,
     },
     about: overrides.about ?? null,
@@ -418,6 +421,7 @@ export function testAnnotationsSectionModel(
       enabled: true,
       shapes: [],
       importMessage: null,
+      linkNotice: null,
       pixelCoordinatesAvailable: false,
       defaultCoordinateUnit: 'micrometer',
       onImportFile: vi.fn(),

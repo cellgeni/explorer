@@ -564,7 +564,18 @@ Enter on the checkbox, the keyboard's route.
 | `Morphology`                      | Select: 2D (all stains), 3D DAPI stack                                     | 2D                                                       | Atera with both images. A change reloads the dataset; the stack gets `Z plane`; `aimg`                                            |
 | Image channels                    | `MorphologyChannelControls`                                                | See below                                                | When the image has channels                                                                                                       |
 | `Custom image URL` + `Load Layer` | URL form                                                                   |                                                          | Once a dataset is ready                                                                                                           |
-| Custom layer rows                 | Name, channel count, `x` remove, opacity slider (100%)                     |                                                          | Per loaded custom layer                                                                                                           |
+| Custom layer rows                 | Name, channel count, `x` remove, opacity slider (100%), `Z plane` slider   | Middle plane or `defaultZ`                               | Per loaded custom layer; `Z plane` only for an OME-TIFF, OME-Zarr or ND2 z-stack, and moves that layer alone                      |
+
+A custom layer's `Z plane` works as the dataset image's does, on that
+layer's image alone. It shows "plane / count", with the depth from the first
+plane where the file gives a plane spacing, and opens on the middle plane,
+or the `defaultZ` an OME-Zarr names. The dataset image and the other layers
+keep their planes. A screen reader names the slider for its layer
+("he.ome.tif Z plane"), because several can be open. The new plane fills in
+tile by tile, where the dataset image's waits until the view is whole.
+`Time point` and `Position` have no custom layer control: a layer opens at
+its image's own time point and position. The share link records the plane as
+`customImageZ`; a manifest or collection entry cannot name one.
 
 #### Image Channel Controls
 
@@ -942,6 +953,7 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
 | `Shape coordinates` | Image pixels or Micrometres, for export and for imported features without `coordinate_unit`. Shown with an image; Image pixels on Image, Micrometres otherwise   |
 | Shape rows          | Colour, visible, label, class (QuPath's classification) and polygon count, `x`                                                                                   |
 | Import message      | When an import adds no shapes, the file name and the reason (not JSON, no polygons); when it skips features, how many of each (points, lines, QuPath detections) |
+| Link notice         | When the share link leaves the shapes out ([`shapes`](#shareable-url): too large for the link), how many, and to export them as GeoJSON                          |
 
 Import rules are in [Image-only and GeoJSON](./image-only-and-geojson.md).
 
@@ -2334,16 +2346,18 @@ and `boundaryLimit` only when it differs from the device's own limit, so each
 reader keeps theirs. Version 1 links, which wrote every value, still open as
 before. `Share` in the top bar copies the link for the current state, which
 the address shows up to 160 ms later, and says "Link copied" for 2.5 s after
-the latest copy.
+the latest copy. When the link leaves out GeoJSON shapes that are too large
+for it, the message goes on to say so and stays for 6 s.
 Until the dataset a link names has opened, failed or been cancelled, or
 another dataset is opening, the address and the copied link stay the link it
 was opened with: the load applies its `card`, `roi`, `channels`,
-`channelColors`, `z`, `t` and `p` later. After that the link keeps those until they
-apply: `channels`, `channelColors`, `z`, `t` and `p` while the image opens, a bin or outline `card` until it loads in view, and
-`roi` until ROI queries can run. Another selection or dataset drops them. A
-link names the dataset's full address, so the link to a presigned dataset
-carries its signature or token: anyone with the link can read the dataset
-until the signature expires.
+`channelColors`, `z`, `t`, `p` and `shapes` later. After that the link keeps
+those until they apply: `channels`, `channelColors`, `z`, `t` and `p` while
+the image opens, a bin or outline `card` until it loads in view, `roi` until
+ROI queries can run, and `shapes` until the dataset is ready. Another
+selection or dataset drops them. A link names the dataset's full address, so
+the link to a presigned dataset carries its signature or token: anyone with
+the link can read the dataset until the signature expires.
 
 The query string is read on startup too, except under a version 2 hash,
 which is the whole link; under any other hash, the hash's values win. Once the
@@ -2377,6 +2391,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `annotationUrl`                                                                                           | The URL of labels imported by URL into the open dataset, while they are shown; imported automatically into the link's dataset (with `groups`, after the set loads, whose labels it adds to), keeping the link's `cellColor`                                                                                                                                                            |
 | `groups`                                                                                                  | The dataset's own annotation set that was loaded, such as `analysis:0` (loaded automatically, keeping the link's `cellColor`; a hand-written link without `xv` or `cellColor` colours cells by it). Until it loads, a link for the same dataset keeps the opening link's `groups`; another dataset's link leaves it out                                                                |
 | `customImageUrl`, `customImageOpacity`                                                                    | Custom image layers (repeatable, in order). Left out while they are the ones the dataset's [manifest](./dataset-manifest.md#custom-image-layers) or [collection entry](./dataset-collections.md#custom-image-layers) opens, `customImageOpacity` then giving their opacities if changed; `customImageUrl=` alone when the user removed those                                           |
+| `customImageZ`                                                                                            | A z-stack custom image layer's zero-based z plane (repeatable, in the order of `customImageUrl`): empty for a layer on the plane its image opens on, and left out when every layer is. Without `customImageUrl` it sets the planes of the manifest's or collection entry's layers, by position                                                                                         |
 | `segmentation`, `segmentationFormat`, `segmentationUnits`                                                 | An image's [imported segmentation](./image-only-and-geojson.md#imported-segmentations), by URL (a picked file is not written). `segmentationFormat` (`label-tiff`, `label-zarr`, `geojson`, `wkt`, `parquet`) only when the name does not tell it; `segmentationUnits=micrometers` for polygons in micrometres. Opened over the link's dataset in place of a manifest's segmentation   |
 | `genes`                                                                                                   | Selected genes (comma-separated; `%` and `,` inside a name are written `%25` and `%2C`, as for `hiddenClasses`). Empty (`genes=`) when the user removed a manifest's default genes                                                                                                                                                                                                     |
 | `geneSets`                                                                                                | Saved gene sets in their listed order, `;`-separated: name, score and genes joined by `\|`, the genes by `,`. `%`, `;`, `\|`, `,` in a name or gene are written `%25`, `%3B`, `%7C`, `%2C`. Restored with the dataset the link names                                                                                                                                                   |
@@ -2393,6 +2408,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `shownClasses`                                                                                            | For a set with more classes hidden than shown, such as after "only this class": the shown class IDs, written as `hiddenClasses` is; the set's other classes are hidden once it loads                                                                                                                                                                                                   |
 | `hiddenSets`                                                                                              | Hidden annotation sets, as the set's eye hides them: comma-separated set IDs such as `analysis:leiden`, written as in `hiddenClasses`. Applied once the set loads                                                                                                                                                                                                                      |
 | `classColors`                                                                                             | Annotation class colours changed from those the set's classes open with (the dataset's own, else the palette): `id:rrggbb` entries by class ID, comma-separated and written as `hiddenClasses` is, such as `analysis:leiden:3:ff7f0e`. A colour set back is left out. Applied once the set loads. Only the dataset's classes, not ROI, query or imported ones                          |
+| `shapes`                                                                                                  | The GeoJSON shapes, drawn or imported: compact JSON of what `Export GeoJSON` keeps, deflated and written as base64url, in micrometres. Written last, and left out above 16,384 characters, with a notice. Restored once the dataset is ready; a bad value is ignored with a message. See [Shapes in the share link](./image-only-and-geojson.md#shapes-in-the-share-link)              |
 | `scale`, `score`, `detail`, `cellColor`                                                                   | Gene scale, signature score, expression detail, cell colour mode. A version 1 link with `genes` opens in Gene expression whatever `cellColor` says, as such links looked before that mode existed                                                                                                                                                                                      |
 | `geneRange`                                                                                               | The Gene scale's range when set: `min,max`, an end left empty for Auto, such as `,10`. The max may be a percentile of each dataset's scores above 0, such as `,p95`, which follows the data like Auto at that percentile. `,` is Auto, written only to undo a dataset manifest's `geneRange`                                                                                           |
 | `cellTrack`                                                                                               | Selected `Metadata` track id; written only when `cellColor=metadata`                                                                                                                                                                                                                                                                                                                   |
@@ -2422,8 +2438,8 @@ A `geneRange` whose top is not above its bottom, 0 when the bottom is
 empty (`,0`, `,-3`), is ignored.
 
 A link with `dataset` skips the [start screen](#start-screen).
-Dataset-specific values (genes, saved gene sets, ROI, channels, z plane,
-boundaries, colour modes, lens, SpatialData view)
+Dataset-specific values (genes, saved gene sets, ROI, GeoJSON shapes, channels,
+z plane, boundaries, colour modes, lens, SpatialData view)
 are restored only when the loaded URL matches the shared `dataset`. A restored
 ROI is added to the selections as "Shared ROI" once ROI queries can run (after
 dataset preparation, or once Visium HD bins load); a saved selection with the
@@ -2432,10 +2448,10 @@ same outline is shown instead, as after a Visium off-tissue toggle.
 Hidden annotation classes and sets are saved (`hiddenClasses`, `hiddenSets`)
 and applied when the link loads those annotations. So are the colours of the
 set's classes changed from the ones they open with (`classColors`): the other
-classes open with their usual colours. Not saved: the layer panel collapse,
-the measurement line, a pinned transcript, annotations made or imported in the
-viewer and their colours, selections other than the card's, and GeoJSON
-shapes.
+classes open with their usual colours. GeoJSON shapes are saved as `shapes`,
+unless they are too large for the link. Not saved: the layer panel collapse,
+the measurement line, a pinned transcript, annotation labels made or imported
+in the viewer and their colours, and selections other than the card's.
 
 ## State
 

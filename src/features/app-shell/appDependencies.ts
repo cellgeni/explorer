@@ -109,7 +109,12 @@ export type MorphologyImageLoader = (
 
 export type CustomMorphologyLayerLoader = (
   imageUrl: string,
-  options?: { readonly onFallback?: FallbackNotifier; readonly signal?: AbortSignal },
+  options?: {
+    readonly onFallback?: FallbackNotifier
+    readonly signal?: AbortSignal
+    // The z plane to open a z-stack at; the image's default by default.
+    readonly zPlane?: number
+  },
 ) => Promise<MorphologyImage>
 
 export type BoundaryElementsLoader = (
