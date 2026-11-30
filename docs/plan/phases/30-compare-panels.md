@@ -343,14 +343,81 @@ docks the embedding and checks the view narrows by its width.
 
 Known gaps:
 
-- [ ] No selection, Magic Lens or cards in a panel; no embedding of its
-      own.
+- [x] No selection, Magic Lens or cards in a panel (done 2026-11-30: see
+      [Panel Tools](#follow-up-2026-11-30-panel-tools)). No embedding of
+      its own.
 - [ ] A section a transform moves draws only its cells: its image, outlines
       and transcripts are in its own coordinates.
 - [ ] Transcripts for Xenium and Atera only. A panel's Measure line is not
       in the link or in screenshots.
 - [ ] No e2e test draws a panel's nuclei or transcripts: the local fixtures
       have neither, so unit tests and the check above cover them.
+
+## Follow-Up (2026-11-30): Panel Tools
+
+Asked for on 2026-11-30 ("do the Side-by-side panels tools"), after the
+follow-up above kept Measure alone. **DECISION:** each panel has its own
+tool, from a `Tools of {label}` menu in its header (the top bar's narrow
+tool menu, in place of the Measure toggle): Pan, Box selection, Lasso
+selection, Measure, Magic Lens. What they pick is read from the section's
+own dataset by the main view's reads, and shown in one card inside the
+panel, the selection's or the clicked cell's, whichever was picked last:
+the main view's card stack belongs to the open dataset. **DECISION:** the
+section's dataset is opened as its preview opens it
+(`previewDatasetOptions`), so a large plain `.h5ad` is still read by range,
+never downloaded whole for a selection; the open dataset's own panels use
+the main view's dataset. Genes come from the matrix the main view colours
+by, as the panels' gene colours do.
+
+Delivered:
+
+- [x] `platformRoiLoaders.ts`: the main view's per-platform reads of a
+      selection's cells and of given cells' genes (Xenium's loaders, or the
+      AnnData table's `cells` and `matrix`), moved out of `App.tsx` so a
+      panel calls them with its section's platform.
+- [x] `panelTools.ts`: the tool list; `panelToolLoaders`, those reads for a
+      section's URL, plus one cell's row (the AnnData overview's, with its
+      observations; Xenium's whole `cells.parquet` row, `readXeniumCellRow`,
+      since the selection query leaves out `nucleus_count` and
+      `segmentation_method`); `sectionSelection` and `panelLensQuery`, which
+      take what is drawn over a placed section back into its coordinates (a
+      box stays a box under a scale and move; a lens stays a circle under an
+      even turn or scale, and is read as a 48-sided lasso under a shear);
+      `panelReferenceCells`, the Enriched comparison's sample, as the main
+      view takes its own.
+- [x] `usePanelTools.ts`: `usePanelSelection` (cells, then a 32-cell first
+      look at their genes, then the reference outside, then up to the
+      10,000-cell sample, as `useRoiWorkflow` reads), `usePanelLens` (once
+      the cursor rests 320 ms, as `useMagicLensWorkflow`), `usePanelCell`
+      and `usePanelPlatform`. Each read stops when what asked for it
+      changes.
+- [x] `PanelToolLayer.tsx` (box and lasso drawing, the selection's outline)
+      and `PanelToolCard.tsx` (`Selection in {label}` with the Genes tab's
+      `RoiGeneStatsPanel`; `Cell in {label}` with `CellInfoPanel`). The
+      Magic Lens draws the main view's `MagicLensOverlay`; the clicked cell
+      the main view's ring. Escape leaves the tool, else clears the cell.
+
+Checked on the Xenium demo beside itself (production build, headless
+Chromium on the Mac's GPU, 1,600 × 900, data from Sanger's bucket, view
+`1303,-1920,0,1`): a box over the middle of the 620 px panel read 394 cells
+and 11,876 µm², its genes 2.3–6 s after it was drawn, ranked PLS3, TMEM123,
+ASCL1, CHD7, SMOC1, SOX2, ARX, SOX1 against 503 reference cells outside;
+the same box in the linked main view gave the same count, area, reference
+and ranking. A clicked cell's card showed its 420 transcripts, 2 nuclei,
+segmentation method, 55.4 µm² and genes; the lens summarised 651 cells and
+151,066 transcripts 0.8–1.4 s after the cursor stopped. An e2e smoke test
+draws a box in a panel of the two-section `.h5ad` fixture and reads its
+card.
+
+Known gaps:
+
+- [ ] A panel's selection is not listed in Annotations, saved, renamed or
+      exported, and its card has no Cells or Transcripts tab; its cell card
+      has no outline shape metrics or z-axis histogram.
+- [ ] A panel's tool, selection, cell and lens are not in the link or in
+      screenshots.
+- [ ] Areas are in µm², as the panel's Measure gives lengths: a SpatialData
+      section whose units are unknown is not told apart.
 
 ## Later
 

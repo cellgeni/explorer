@@ -22,6 +22,11 @@ import {
 } from './linkedSectionsModel'
 import type { PanelImage } from './panelImage'
 import type { PanelBoundaryLoaders } from './panelBoundaries'
+import type { PanelCellPick, PanelToolLoaders } from './panelTools'
+import type { CellId } from '../../data/cellid'
+import type { RoiGeneStats } from '../../data/roiGeneStats'
+import type { RoiSelection } from '../../data/roiSelection'
+import type { DatasetCell, Platform } from '../../datasets/spatialDataset'
 import type { PanelImageLoaders } from './usePanelImage'
 import type { StackTranscriptLoaders } from './useStackTranscripts'
 
@@ -35,6 +40,8 @@ interface DeckProps {
     }
   }[]
   readonly onError?: (error: Error) => void
+  readonly onClick?: (info: unknown) => void
+  readonly onHover?: (info: unknown) => void
 }
 
 // deck.gl has no WebGL, and the image canvas no 2D context, in jsdom: each
@@ -161,6 +168,8 @@ async function renderPanel(
     readonly transcriptLoaders?: StackTranscriptLoaders
     readonly genes?: readonly string[]
     readonly onPanelChange?: (panel: ResolvedPanel, patch: PanelPatch) => void
+    // What the panel's selection, lens and clicked cell read.
+    readonly toolLoaders?: PanelToolLoaders
   } = {},
 ) {
   rendered.decks.length = 0
@@ -199,6 +208,7 @@ async function renderPanel(
       {...(imageOpacity === undefined ? {} : { imageOpacity })}
       {...(image === undefined ? {} : { imageLoaders: imageLoaders(image) })}
       {...(boundaryLoaders === undefined ? {} : { boundaryLoaders })}
+      {...(options.toolLoaders === undefined ? {} : { toolLoaders: options.toolLoaders })}
       hoverTooltips
       onOpen={vi.fn()}
       onClose={vi.fn()}
@@ -207,6 +217,12 @@ async function renderPanel(
     />,
   )
   await act(async () => {})
+}
+
+// Chooses a tool from the panel's Tools menu.
+function choosePanelTool(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Tools of s2' }))
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }))
 }
 
 function cellsLayerRadius(): number | undefined {
@@ -697,11 +713,11 @@ describe('a panel’s nuclei, transcripts, planes and Measure tool', () => {
 
   it('measures a distance where it is dragged, while Measure is on', async () => {
     await renderPanel()
-    const measure = screen.getByRole('button', { name: 'Measure in s2' })
+    const tools = screen.getByRole('button', { name: 'Tools of s2' })
     expect(document.querySelector('.measurement-draw-layer')).toBeNull()
 
-    fireEvent.click(measure)
-    expect(measure).toHaveAttribute('aria-pressed', 'true')
+    choosePanelTool('Measure')
+    expect(tools).toHaveClass('is-active')
     const layer = document.querySelector('.measurement-draw-layer')
     if (layer === null) throw new Error('Expected the Measure layer.')
     fireEvent.pointerDown(layer, { button: 0, clientX: 100, clientY: 100, pointerId: 1 })
@@ -711,7 +727,8 @@ describe('a panel’s nuclei, transcripts, planes and Measure tool', () => {
     expect(document.querySelector('.measurement-label')?.textContent).toMatch(/µm$/)
 
     // Off, the line goes.
-    fireEvent.click(measure)
+    choosePanelTool('Pan')
+    expect(tools).not.toHaveClass('is-active')
     expect(document.querySelector('.measurement-label')).toBeNull()
   })
 })
@@ -885,5 +902,217 @@ describe('a panel coloured by an annotation set of its own', () => {
       error: 'HTTP 503',
     })
     expect(screen.getAllByText('Cell state could not be read')).not.toHaveLength(0)
+  })
+})
+
+describe('a panel’s selection, Magic Lens and cell card', () => {
+  // A panel 400 × 300 px, with its view and pointer layers.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(
+          private readonly callback: (
+            entries: readonly { readonly contentRect: DOMRectReadOnly }[],
+          ) => void,
+        ) {}
+        observe() {
+          this.callback([{ contentRect: { width: 400, height: 300 } as DOMRectReadOnly }])
+        }
+        disconnect() {}
+      },
+    )
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const STATS: RoiGeneStats = {
+    genes: [
+      {
+        gene: 'CD3E',
+        count: 12,
+        detectedCells: 2,
+        percentCells: 100,
+        meanPerCell: 6,
+        percentTotal: 60,
+      },
+      {
+        gene: 'MS4A1',
+        count: 8,
+        detectedCells: 1,
+        percentCells: 50,
+        meanPerCell: 4,
+        percentTotal: 40,
+      },
+    ],
+    cellCount: 2,
+    sampledCellCount: 2,
+    totalCount: 20,
+    hitCellLimit: false,
+  }
+  const CELLS: readonly DatasetCell[] = [
+    { id: 'a' as CellId, position: { x: micrometers(0), y: micrometers(0) } },
+    { id: 'b' as CellId, position: { x: micrometers(10), y: micrometers(10) } },
+  ]
+
+  function toolLoaders(platform: Platform = 'h5ad') {
+    return {
+      platform: vi.fn(() => Promise.resolve(platform)),
+      loadRoiCells: vi.fn<PanelToolLoaders['loadRoiCells']>(() => Promise.resolve(CELLS)),
+      loadRoiGeneStats: vi.fn(() => Promise.resolve(STATS)),
+      loadCell: vi.fn((_url: string, pick: PanelCellPick) =>
+        Promise.resolve({
+          id: pick.id,
+          position: [pick.position.x, -pick.position.y] as [number, number],
+          radiusPixels: 0,
+          fillColor: [0, 0, 0, 0] as [number, number, number, number],
+          readMetadata: () => ({ leiden: '3' }),
+        }),
+      ),
+    } satisfies PanelToolLoaders
+  }
+
+  function drag(from: [number, number], to: [number, number]) {
+    const layer = document.querySelector('.roi-draw-layer.active')
+    if (layer === null) throw new Error('Expected the selection layer.')
+    fireEvent.pointerDown(layer, { button: 0, clientX: from[0], clientY: from[1] })
+    fireEvent.pointerMove(layer, { clientX: to[0], clientY: to[1] })
+    fireEvent.pointerUp(layer, { clientX: to[0], clientY: to[1] })
+  }
+
+  it('selects the cells in a box drawn in it, and shows their genes in a card', async () => {
+    const loaders = toolLoaders()
+    await renderPanel({ toolLoaders: loaders })
+
+    choosePanelTool('Box selection')
+    drag([100, 100], [300, 250])
+
+    const card = await screen.findByRole('region', { name: 'Selection in s2' })
+    expect(loaders.loadRoiCells).toHaveBeenCalledWith(
+      SECTION.url,
+      expect.objectContaining({ kind: 'box' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+    await waitFor(() => {
+      expect(card).toHaveTextContent('CD3E')
+    })
+    expect(card).toHaveTextContent(/2 cells · [\d,.]+ µm²/)
+    // Drawn, the box returns the panel to Pan and stays outlined.
+    expect(document.querySelector('.roi-draw-layer.active')).toBeNull()
+    expect(document.querySelector('.linked-section-selection')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the selection in s2' }))
+    expect(screen.queryByRole('region', { name: 'Selection in s2' })).toBeNull()
+    expect(document.querySelector('.linked-section-selection')).toBeNull()
+  })
+
+  it('reads a selection drawn over a turned section in the section’s coordinates', async () => {
+    const loaders = toolLoaders()
+    // A quarter turn: a box drawn over it covers a turned box of the section.
+    await renderPanel({
+      toolLoaders: loaders,
+      placement: { a: 0, b: -1, c: 0, d: 1, e: 0, f: 0 },
+    })
+
+    choosePanelTool('Lasso selection')
+    const layer = document.querySelector('.roi-draw-layer.active')
+    if (layer === null) throw new Error('Expected the selection layer.')
+    fireEvent.pointerDown(layer, { button: 0, clientX: 100, clientY: 100 })
+    for (const [x, y] of [
+      [300, 100],
+      [300, 250],
+      [100, 250],
+    ]) {
+      fireEvent.pointerMove(layer, { clientX: x, clientY: y })
+    }
+    fireEvent.pointerUp(layer, { clientX: 100, clientY: 110 })
+
+    await screen.findByRole('region', { name: 'Selection in s2' })
+    // Read turned back (panelTools.test.ts checks the points), drawn as
+    // drawn.
+    const selection = loaders.loadRoiCells.mock.calls[0]?.[1] as RoiSelection | undefined
+    expect(selection?.kind).toBe('lasso')
+    expect(document.querySelector('.linked-section-selection')).not.toBeNull()
+  })
+
+  it('shows a clicked cell’s card, with its observations and genes', async () => {
+    const loaders = toolLoaders()
+    await renderPanel({ toolLoaders: loaders })
+
+    act(() => {
+      rendered.decks.at(-1)?.onClick?.({
+        index: 1,
+        layer: { id: 'linked-section-cells' },
+        x: 200,
+        y: 150,
+      })
+    })
+
+    const card = await screen.findByRole('region', { name: 'Cell in s2' })
+    expect(loaders.loadCell).toHaveBeenCalledWith(
+      SECTION.url,
+      { index: 1, id: 'b', position: { x: 10, y: 10 } },
+      expect.any(AbortSignal),
+    )
+    await waitFor(() => {
+      expect(card).toHaveTextContent('leiden')
+    })
+    expect(card).toHaveTextContent('CD3E')
+    expect(document.querySelector('.viewer-selection-overlay')).not.toBeNull()
+
+    // Escape clears it, as on the main view's canvas.
+    fireEvent.keyDown(screen.getByRole('img', { name: 's2 view' }), { key: 'Escape' })
+    expect(screen.queryByRole('region', { name: 'Cell in s2' })).toBeNull()
+  })
+
+  it('summarises the cells under its Magic Lens, for a Xenium section', async () => {
+    const loaders = toolLoaders('xenium')
+    await renderPanel({ toolLoaders: loaders })
+
+    choosePanelTool('Magic Lens')
+    act(() => {
+      rendered.decks.at(-1)?.onHover?.({ index: -1, coordinate: [5, -5], x: 200, y: 150 })
+    })
+    expect(document.querySelector('.viewer-magic-lens-circle')).not.toBeNull()
+
+    await waitFor(() => {
+      expect(document.querySelector('.viewer-magic-lens-hud')).toHaveTextContent(
+        /2 cells/,
+      )
+    })
+    expect(loaders.loadRoiCells).toHaveBeenCalledWith(
+      SECTION.url,
+      expect.objectContaining({ minX: -75, maxX: 85, minY: -75, maxY: 85 }),
+      expect.objectContaining({ limit: expect.any(Number) }),
+    )
+    expect(document.querySelector('.viewer-magic-lens-hud')).toHaveTextContent('CD3E')
+  })
+
+  it('offers the Magic Lens only for the platforms the main view offers it on', async () => {
+    await renderPanel({ toolLoaders: toolLoaders('h5ad') })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tools of s2' }))
+    expect(screen.getByRole('button', { name: /^Magic Lens/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: /^Magic Lens/ })).toHaveTextContent(
+      'Unavailable for H5AD',
+    )
+  })
+
+  it('offers Measure alone without what reads its section', async () => {
+    await renderPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tools of s2' }))
+    expect(screen.getByRole('button', { name: /^Box selection/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: /^Measure/ })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    )
   })
 })

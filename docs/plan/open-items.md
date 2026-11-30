@@ -154,18 +154,22 @@ Features:
       waits for the region shapes; it could open at 1 µm per unit and be
       rescaled. The cells wait for the region shapes even when
       `obsm/spatial` could place them.
-- [ ] Collections: side-by-side panels have no selection, Magic Lens or
-      cards, and a section a transform moves draws only its cells; a Visium
+- [ ] Collections: a side-by-side panel's selection is not saved or
+      exported, and a section a transform moves draws only its cells; a Visium
       HD or image-only section shows its image alone, with no cells. Since
       2026-11-30 collections open in place, previews can be ordered by mean
       expression, class colours are in links, `labels` need no `image` when
       polygons are in micrometres or a mask records its pixel size, an image
       group inside a SpatialData store is placed by the store's
       transformation, panels draw nucleus boundaries and transcripts (Xenium,
-      Atera), measure, and show their image's own z plane, time point and
-      position (all in the link), and the embedding docks beside the view (see
-      [Phase 20](phases/20-dataset-collections.md#known-gaps) and
-      [Phase 30](phases/30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)).
+      Atera), have their own Box and Lasso selection, Measure, Magic Lens and
+      cell card, and show their image's own z plane, time point and
+      position (all but the tools in the link), and the embedding docks
+      beside the view (see
+      [Phase 20](phases/20-dataset-collections.md#known-gaps),
+      [Phase 30](phases/30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)
+      and its
+      [Panel Tools](phases/30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
 - [ ] 3D section stack: one coarse image level per section, blended in
       section order, and a SpatialData image turned into the registering
       coordinate system (drawn since #531) not checked in the stack; outlines

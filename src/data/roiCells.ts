@@ -1,5 +1,6 @@
 import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import { assertHttpRangeSupport } from './rangeSupport'
+import type { BBox } from './coords'
 import type { RoiSelectionInput } from './roiSelection'
 import { cachedXeniumDataset } from './xeniumDatasetCache'
 import type { DatasetRangeValidator } from './datasetOverview'
@@ -31,6 +32,26 @@ export interface LoadDatasetRoiCellsOptions {
   readonly validateRangeSupport?: DatasetRangeValidator
   readonly signal?: AbortSignal
   readonly limit?: number
+}
+
+// One Xenium cell's row, with every column cells.parquet has (the nucleus
+// count and segmentation method a selection's read leaves out), by its ID
+// within `bbox`; null when it is not there. A panel's cell card reads it.
+export async function loadDatasetCellRow(
+  baseUrl: string,
+  cellId: string,
+  bbox: BBox,
+  options: Pick<LoadDatasetRoiCellsOptions, 'getDataset' | 'signal'> = {},
+): Promise<DatasetCell | null> {
+  const dataset =
+    options.getDataset === undefined
+      ? await cachedXeniumDataset(baseUrl)
+      : await options.getDataset(baseUrl)
+  throwIfAborted(options.signal)
+
+  const cell = await dataset.cellRow(cellId, bbox)
+  throwIfAborted(options.signal)
+  return cell
 }
 
 export async function loadDatasetRoiCells(

@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from 'react'
 import type { LinkedViewChannel, LinkedViewState } from '../../components/linkedView'
@@ -27,15 +28,26 @@ import {
   CloseIcon,
   FitIcon,
   IconButton,
+  BoxSelectIcon,
   ImageIcon,
+  LassoIcon,
+  LensIcon,
   LinkIcon,
   NucleiIcon,
+  PanIcon,
   Popover,
   RulerIcon,
   Select,
   TargetIcon,
   UnlinkIcon,
 } from '../../components/ui'
+import { MagicLensOverlay } from '../../components/viewerMagicLensOverlay'
+import { magicLensOverlayModel } from '../../components/viewerMagicLensModel'
+import { ViewerSelectionOverlay } from '../../components/ViewerSelectionOverlay'
+import { selectionOverlayModel } from '../../components/viewerSelectionModel'
+import type { ScreenPoint } from '../../components/viewerMeasurements'
+import { micrometers, type DataPoint } from '../../data/coords'
+import type { RoiSelection } from '../../data/roiSelection'
 import { placedImageExtent } from '../../data/imagePyramid'
 import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
 import { viewStateFromKeyboardEvent } from '../../components/viewerNavigation'
@@ -55,7 +67,11 @@ import {
   useOutlineDetail,
 } from '../../components/useOutlineDetail'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
-import type { Affine2D } from '../../datasets/spatialDataTransforms'
+import { affineScale, type Affine2D } from '../../datasets/spatialDataTransforms'
+import {
+  isAnnDataPlatform,
+  platformAdapterForPlatform,
+} from '../app-shell/platformAdapter'
 import { BOUNDARY_VIEWPORT_CELL_LIMIT } from '../../rendering/boundaryViewport'
 import {
   boundaryElementsToLayerData,
@@ -91,10 +107,12 @@ import {
 import type { CollectionBarAnnotations } from './CollectionBar'
 import { sameDatasetUrl } from '../../datasets/datasetCollection'
 import { collectionEntryLabel } from './collectionModel'
-import type {
-  PreviewBounds,
-  PreviewClasses,
-  PreviewMetadataTrack,
+import {
+  PREVIEW_CELL_RADIUS_MICROMETERS,
+  type PreviewBounds,
+  type PreviewCells,
+  type PreviewClasses,
+  type PreviewMetadataTrack,
 } from './collectionPreviewData'
 import type { PreviewOverlay } from './collectionPreviewRaster'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
@@ -133,6 +151,25 @@ import {
   type PanelSize,
 } from './panelBoundaries'
 import { PanelMeasureLayer } from './PanelMeasureLayer'
+import { PanelCellCard, PanelSelectionCard } from './PanelToolCard'
+import { PanelSelectionOutline, PanelSelectLayer } from './PanelToolLayer'
+import {
+  PANEL_TOOLS,
+  panelLensQuery,
+  panelLensUnavailable,
+  panelReferenceCells,
+  sectionSelection,
+  shownPoint,
+  type PanelCellPick,
+  type PanelTool,
+  type PanelToolLoaders,
+} from './panelTools'
+import {
+  usePanelCell,
+  usePanelLens,
+  usePanelPlatform,
+  usePanelSelection,
+} from './usePanelTools'
 import {
   annotationSetLabel,
   panelClassesLegend,
@@ -172,7 +209,9 @@ import {
 // asked (plan 30-D9), read for its own view by the main view's rules, and
 // its nucleus outlines and the selected genes' transcripts in view too (from
 // its Layers popover). Its image's z plane, time point and position are its
-// own, and so is a Measure tool. Each panel is drawn in the main view's
+// own, and so are its tools (panelTools.ts): Box and Lasso selection,
+// Measure and the Magic Lens, with a click on a cell for its card, each read
+// from the section's own dataset. Each panel is drawn in the main view's
 // screenshots, where it lies beside it. A section the collection's transforms
 // move relative to the open dataset has its cells drawn through that
 // placement; its image, outlines and transcripts are not.
@@ -241,6 +280,17 @@ interface LinkedSectionsProps {
   // The open dataset's annotation sets, which a panel can colour its cells
   // by in place of the main view's colouring.
   readonly annotationSets?: readonly AnnotationGroupOption[]
+  // Read what a panel's Box and Lasso selection, Magic Lens and clicked cell
+  // pick, from its section; without them, panels offer Measure alone.
+  readonly toolLoaders?: PanelToolLoaders | null
+  // The main view's Magic Lens radius, in µm, which a panel's lens takes.
+  readonly lensRadius?: number
+  // Colours every view by a gene from a panel's Selection card, as the main
+  // view's card does.
+  readonly onShowGene?: (gene: string) => void
+  // The AnnData matrix the genes are read from, by path, when the open
+  // dataset's table offers a choice of them.
+  readonly matrixLabel?: string | undefined
 }
 
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
@@ -271,6 +321,10 @@ const NO_ANNOTATION_SETS: readonly AnnotationGroupOption[] = []
 const NO_HIDDEN_CLASSES: ReadonlySet<string> = new Set()
 // The Select's value for colouring as the main view does.
 const MAIN_COLORING = ''
+const NO_REFERENCE_CELLS: readonly never[] = []
+const NO_LABELS: readonly string[] = []
+// The Magic Lens popover's radius until it is set.
+const DEFAULT_LENS_RADIUS_MICROMETERS = 80
 const NO_TRANSCRIPT_LOADERS: StackTranscriptLoaders = {
   transcriptSupport: () =>
     Promise.resolve({ available: false, reason: 'Transcripts are not offered.' }),
@@ -303,6 +357,10 @@ export function LinkedSections({
   openUrl = null,
   screenshot = null,
   annotationSets = NO_ANNOTATION_SETS,
+  toolLoaders = null,
+  lensRadius = DEFAULT_LENS_RADIUS_MICROMETERS,
+  onShowGene,
+  matrixLabel,
 }: LinkedSectionsProps) {
   useCollectionPreviewUpdates(store)
   // The sets panels colour their cells by, read with their previews.
@@ -401,6 +459,10 @@ export function LinkedSections({
             cellBoundaryOpacity={cellBoundaryOpacity}
             simplifyOutlines={simplifyOutlines}
             screenshot={screenshot}
+            toolLoaders={toolLoaders}
+            lensRadius={lensRadius}
+            onShowGene={onShowGene}
+            matrixLabel={matrixLabel}
           />
         )
       })}
@@ -494,6 +556,10 @@ interface LinkedSectionPanelProps {
   readonly cellBoundaryOpacity: number
   readonly simplifyOutlines: boolean
   readonly screenshot: LinkedSectionsScreenshot | null
+  readonly toolLoaders: PanelToolLoaders | null
+  readonly lensRadius: number
+  readonly onShowGene: ((gene: string) => void) | undefined
+  readonly matrixLabel: string | undefined
 }
 
 interface PanelHover {
@@ -542,6 +608,10 @@ function LinkedSectionPanel({
   cellBoundaryOpacity,
   simplifyOutlines,
   screenshot,
+  toolLoaders,
+  lensRadius,
+  onShowGene,
+  matrixLabel,
 }: LinkedSectionPanelProps) {
   const source = useId()
   const panelRef = useRef<HTMLElement>(null)
@@ -1021,9 +1091,88 @@ function LinkedSectionPanel({
       })
     }
   }
+  // The panel's tools (panelTools.ts). Selecting reads the section's cells,
+  // so a panel showing none, or without loaders, offers Measure alone. They
+  // start again for another dataset in the panel.
+  const [tools, setTools] = useState<PanelToolsState>(() => noTools(entry.url))
+  if (tools.url !== entry.url) {
+    setTools(noTools(entry.url))
+  }
+  const showsSectionCells = cells !== null && showsCells
+  const platform = usePanelPlatform(entry.url, toolLoaders, showsSectionCells)
+  const selectUnavailable =
+    toolLoaders === null
+      ? 'Not offered here'
+      : showsSectionCells
+        ? null
+        : `Show the cells of ${label} to select them`
+  const lensUnavailable = selectUnavailable ?? panelLensUnavailable(entry.url, platform)
+  const toolUnavailable = (value: PanelTool): string | null =>
+    value === 'box' || value === 'lasso'
+      ? selectUnavailable
+      : value === 'magic-lens'
+        ? lensUnavailable
+        : null
+  const tool = toolUnavailable(tools.tool) === null ? tools.tool : 'pan'
+  const chooseTool = (value: PanelTool) => {
+    setTools((current) => ({ ...current, tool: value, lens: null }))
+  }
+  const reference = useMemo(
+    () => (cells === null ? NO_REFERENCE_CELLS : panelReferenceCells(cells)),
+    [cells],
+  )
+  const selectionState = usePanelSelection({
+    url: entry.url,
+    loaders: toolLoaders,
+    selection: tools.selection?.section ?? null,
+    reference,
+  })
+  const lensQuery =
+    tool !== 'magic-lens' || tools.lens === null
+      ? null
+      : panelLensQuery(tools.lens.center, lensRadius, placement)
+  const lensState = usePanelLens({
+    url: entry.url,
+    loaders: toolLoaders,
+    query: lensQuery,
+    genes: coloring.genes,
+  })
+  const cellState = usePanelCell({
+    url: entry.url,
+    loaders: toolLoaders,
+    pick: tools.pick,
+  })
+  const handleSelect = useCallback(
+    (shown: RoiSelection) => {
+      // Finishing a box or lasso returns to Pan, as in the main view.
+      setTools((current) => ({
+        ...current,
+        tool: 'pan',
+        selection: { shown, section: sectionSelection(shown, placement) },
+        pick: null,
+      }))
+    },
+    [placement],
+  )
   const [hover, setHover] = useState<PanelHover | null>(null)
   const handleHover = useCallback(
     (info: PickingInfo) => {
+      // The lens follows the pointer, in place of the tooltips.
+      if (tool === 'magic-lens') {
+        const [x, deckY] = info.coordinate ?? []
+        setTools((current) => ({
+          ...current,
+          lens:
+            x === undefined || deckY === undefined || info.x < 0
+              ? null
+              : {
+                  screen: { x: info.x, y: info.y },
+                  center: { x: micrometers(x), y: micrometers(-deckY) },
+                },
+        }))
+        setHover(null)
+        return
+      }
       if (!hoverTooltips) return
 
       const text = hoverText(
@@ -1048,7 +1197,29 @@ function LinkedSectionPanel({
       scaleMax,
       scaleMin,
       showsGenes,
+      tool,
     ],
+  )
+  // With Pan on, a click on a cell shows its card in the panel; one beside
+  // the cells clears it.
+  const handleClick = useCallback(
+    (info: PickingInfo) => {
+      if (tool !== 'pan' || toolLoaders === null) return
+
+      const pick = pickedCell(
+        info,
+        cells,
+        overlay,
+        { colorScale, scaleMin, scaleMax },
+        outlineLayers,
+      )
+      setTools((current) =>
+        pick === null && current.pick === null
+          ? current
+          : { ...current, pick, selection: pick === null ? current.selection : null },
+      )
+    },
+    [cells, colorScale, outlineLayers, overlay, scaleMax, scaleMin, tool, toolLoaders],
   )
   const imageStatus =
     panelImage.status === 'loading'
@@ -1098,6 +1269,7 @@ function LinkedSectionPanel({
         ? panelTranscriptNote(transcriptState, coloring.genes, transcriptShare)
         : null,
       planeState.error === null ? null : 'That plane of the image could not be opened',
+      lensState.status === 'error' ? `Magic Lens: ${lensState.error.title}` : null,
       ownSet === null
         ? null
         : ownClassesError !== null
@@ -1108,7 +1280,62 @@ function LinkedSectionPanel({
     ]
       .filter((note) => note !== null)
       .join(' · ') || null
-  const [measuring, setMeasuring] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  // The clicked cell, marked where the panel draws it.
+  const pickMark = useMemo(() => {
+    if (tools.pick === null || viewState === null || size === null) return null
+
+    const shown = shownPoint(tools.pick.position, placement)
+    const radius =
+      cells?.radius === undefined
+        ? PREVIEW_CELL_RADIUS_MICROMETERS
+        : typeof cells.radius === 'number'
+          ? cells.radius
+          : (cells.radius[tools.pick.index] ?? PREVIEW_CELL_RADIUS_MICROMETERS)
+
+    return selectionOverlayModel(
+      {
+        kind: 'point',
+        id: tools.pick.id,
+        position: [shown.x, -shown.y],
+        radius: radius * (placement === null ? 1 : affineScale(placement)),
+      },
+      viewState,
+      size,
+    )
+  }, [cells, placement, size, tools.pick, viewState])
+  const lensSummary = lensState.status === 'ready' ? lensState.summary : null
+  const lensStatus = lensState.status === 'error' ? 'idle' : lensState.status
+  const sectionTable =
+    platform !== null && isAnnDataPlatform(platformAdapterForPlatform(platform))
+  const pickClass =
+    tools.pick === null ? undefined : pickedClassLabel(classes, tools.pick.index)
+  const card =
+    tools.selection !== null ? (
+      <PanelSelectionCard
+        label={label}
+        selection={tools.selection.section}
+        state={selectionState}
+        selectedGenes={coloring.genes}
+        matrixLabel={sectionTable ? matrixLabel : undefined}
+        onShowGene={onShowGene}
+        onClose={() => {
+          setTools((current) => ({ ...current, selection: null }))
+        }}
+      />
+    ) : tools.pick !== null && cellState.cell !== null ? (
+      <PanelCellCard
+        label={label}
+        cell={cellState.cell}
+        detail={cellState.detail}
+        annotationLabels={pickClass === undefined ? NO_LABELS : [pickClass]}
+        observations={sectionTable}
+        matrixLabel={sectionTable ? matrixLabel : undefined}
+        onClose={() => {
+          setTools((current) => ({ ...current, pick: null }))
+        }}
+      />
+    ) : null
   const stat =
     ownSetLabel !== null
       ? ownSetLabel
@@ -1179,6 +1406,22 @@ function LinkedSectionPanel({
       data-loading={loading || undefined}
       onPointerLeave={() => {
         setHover(null)
+        if (tools.lens !== null) {
+          setTools((current) => ({ ...current, lens: null }))
+        }
+      }}
+      onKeyDown={(event) => {
+        // Escape leaves the panel's tool for Pan, else clears its cell, as
+        // in the main view; not in a text field, or once a popover took it.
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        if (isTextField(event.target)) return
+        if (tool !== 'pan') {
+          event.preventDefault()
+          chooseTool('pan')
+        } else if (tools.pick !== null) {
+          event.preventDefault()
+          setTools((current) => ({ ...current, pick: null }))
+        }
       }}
     >
       {viewState === null || (cells === null && panelImage.status !== 'ready') ? null : (
@@ -1216,6 +1459,7 @@ function LinkedSectionPanel({
               viewState={viewState}
               onViewStateChange={handleViewStateChange}
               onHover={handleHover}
+              onClick={handleClick}
               pickingRadius={PICKING_RADIUS_PIXELS}
               controller
               layers={layers}
@@ -1224,9 +1468,44 @@ function LinkedSectionPanel({
               onError={webgl2.onError}
             />
           </div>
-          <PanelMeasureLayer enabled={measuring} viewState={viewState} size={size} />
+          {tools.selection === null ? null : (
+            <PanelSelectionOutline
+              selection={tools.selection.shown}
+              viewState={viewState}
+              size={size}
+            />
+          )}
+          {pickMark === null ? null : <ViewerSelectionOverlay model={pickMark} />}
+          {tool === 'box' || tool === 'lasso' ? (
+            <PanelSelectLayer
+              mode={tool}
+              viewState={viewState}
+              size={size}
+              onSelect={handleSelect}
+            />
+          ) : null}
+          <PanelMeasureLayer
+            enabled={tool === 'measure'}
+            viewState={viewState}
+            size={size}
+          />
+          {tool !== 'magic-lens' || tools.lens === null || size === null ? null : (
+            <MagicLensOverlay
+              model={magicLensOverlayModel(
+                tools.lens.screen,
+                lensRadius,
+                viewState,
+                size,
+                lensStatus,
+                lensSummary,
+              )}
+              status={lensStatus}
+              summary={lensSummary}
+            />
+          )}
         </div>
       )}
+      {card === null ? null : <div className="linked-section-cards">{card}</div>}
       {legend.length === 0 || !showsCells ? null : (
         <div className="linked-section-legend">
           <ViewerLegend
@@ -1407,20 +1686,52 @@ function LinkedSectionPanel({
           </Popover>
         )}
         {viewState === null ? null : (
-          <IconButton
-            className="viewer-tile-action"
-            title={
-              measuring
-                ? `Stop measuring in ${label}`
-                : `Measure a distance in ${label}: drag in the panel`
-            }
-            aria-label={`Measure in ${label}`}
-            aria-pressed={measuring}
-            icon={<RulerIcon />}
-            onClick={() => {
-              setMeasuring(!measuring)
-            }}
-          />
+          <Popover
+            title={`Tools of ${label}: ${panelToolLabel(tool)}`}
+            triggerLabel={`Tools of ${label}`}
+            trigger={PANEL_TOOL_ICONS[tool]}
+            triggerClassName={`ui-icon-button viewer-tile-action${tool === 'pan' ? '' : ' is-active'}`}
+            align="end"
+            className="shell-tool-menu linked-section-tools"
+            open={toolsOpen}
+            onOpenChange={setToolsOpen}
+          >
+            <div
+              role="group"
+              aria-label={`Tool in ${label}`}
+              className="shell-tool-menu-list"
+            >
+              {PANEL_TOOLS.map((option) => {
+                const reason = toolUnavailable(option.value)
+
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className="shell-tool-menu-item"
+                    title={
+                      reason === null
+                        ? `${option.label}: ${option.title}`
+                        : `${option.label}: ${reason}`
+                    }
+                    aria-pressed={tool === option.value}
+                    aria-disabled={reason !== null}
+                    onClick={() => {
+                      if (reason !== null) return
+                      chooseTool(option.value)
+                      setToolsOpen(false)
+                    }}
+                  >
+                    {PANEL_TOOL_ICONS[option.value]}
+                    <span>{option.label}</span>
+                    {reason === null ? null : (
+                      <small className="shell-tool-menu-reason">{reason}</small>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </Popover>
         )}
         <IconButton
           className="viewer-tile-action"
@@ -1504,6 +1815,88 @@ function LinkedSectionPanel({
 
 function unlinkedView(link: PanelLink): LinkedViewState | null {
   return link.linked ? null : link.view
+}
+
+interface PanelToolsState {
+  // The dataset they were used on.
+  readonly url: string
+  readonly tool: PanelTool
+  // The selection as drawn, and in the section's coordinates.
+  readonly selection: {
+    readonly shown: RoiSelection
+    readonly section: RoiSelection
+  } | null
+  readonly pick: PanelCellPick | null
+  // Where the lens is: the pointer in the panel and the point under it.
+  readonly lens: { readonly screen: ScreenPoint; readonly center: DataPoint } | null
+}
+
+function noTools(url: string): PanelToolsState {
+  return { url, tool: 'pan', selection: null, pick: null, lens: null }
+}
+
+const PANEL_TOOL_ICONS: Readonly<Record<PanelTool, ReactNode>> = {
+  pan: <PanIcon />,
+  box: <BoxSelectIcon />,
+  lasso: <LassoIcon />,
+  measure: <RulerIcon />,
+  'magic-lens': <LensIcon />,
+}
+
+function panelToolLabel(tool: PanelTool): string {
+  return PANEL_TOOLS.find((option) => option.value === tool)?.label ?? 'Pan'
+}
+
+function isTextField(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLElement &&
+    target.closest('input, textarea, select, [contenteditable="true"]') !== null
+  )
+}
+
+// The cell under a click: on its point, its score's point or its outline.
+function pickedCell(
+  info: PickingInfo,
+  cells: PreviewCells | null,
+  overlay: PreviewOverlay | null,
+  scale: Parameters<typeof scoredCells>[1],
+  outlineLayers: LinkedSectionOutlineLayers | null,
+): PanelCellPick | null {
+  if (info.index < 0 || cells === null) return null
+
+  const layerId = info.layer?.id
+  let index: number | undefined
+
+  if (layerId === CELL_BOUNDARY_HIT_AREA_LAYER_ID) {
+    const id = (info.object as CellBoundaryDatum | undefined)?.id
+    index = id === undefined ? undefined : outlineLayers?.outlines.cellIndexById.get(id)
+  } else if (layerId === LINKED_SCORES_LAYER_ID && overlay?.kind === 'scores') {
+    const scoreIndex = scoredCells(overlay.scores, scale).order[info.index]
+    const id = scoreIndex === undefined ? undefined : overlay.scores.ids[scoreIndex]
+    index = id === undefined || id === '' ? undefined : cells.cellIds.indexOf(id)
+  } else if (layerId === LINKED_CELLS_LAYER_ID) {
+    index = info.index
+  }
+
+  const id = index === undefined || index < 0 ? undefined : cells.cellIds[index]
+  if (index === undefined || id === undefined || id === '') return null
+
+  return {
+    index,
+    id,
+    position: {
+      x: micrometers(cells.positions[index * 2] ?? 0),
+      y: micrometers(cells.positions[index * 2 + 1] ?? 0),
+    },
+  }
+}
+
+function pickedClassLabel(
+  classes: PreviewClasses | null,
+  index: number,
+): string | undefined {
+  const classIndex = classes?.classOf[index] ?? -1
+  return classIndex < 0 ? undefined : classes?.classes[classIndex]?.label
 }
 
 function deckExtent(bounds: PreviewBounds) {

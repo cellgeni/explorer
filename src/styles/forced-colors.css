@@ -54,6 +54,7 @@
   .shell-tool[aria-pressed='true'],
   .shell-panel-toggle[aria-pressed='true'],
   .shell-tool-menu-item[aria-pressed='true'],
+  .viewer-tile-action.is-active,
   .ui-segmented button[aria-pressed='true'],
   .coordinate-unit-segmented button[aria-pressed='true'],
   .visium-bin-segmented button[aria-pressed='true'],

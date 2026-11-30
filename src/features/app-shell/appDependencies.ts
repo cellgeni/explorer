@@ -21,7 +21,11 @@ import {
   loadCustomMorphologyLayer,
   loadMorphologyImage,
 } from '../../data/morphologyImage'
-import { loadDatasetRoiCells, type RoiCells } from '../../data/roiCells'
+import {
+  loadDatasetCellRow,
+  loadDatasetRoiCells,
+  type RoiCells,
+} from '../../data/roiCells'
 import {
   loadDatasetRoiGeneStats,
   type RoiGeneStats,
@@ -163,6 +167,15 @@ export type RoiCellsLoader = (
   selection: RoiSelectionInput,
   options?: { readonly signal?: AbortSignal; readonly limit?: number },
 ) => Promise<RoiCells>
+
+// One cell's row with every column its dataset has, by its ID within a box
+// (Xenium's cells.parquet); null when it is not there.
+export type CellRowLoader = (
+  baseUrl: string,
+  cellId: string,
+  bbox: BBox,
+  options?: { readonly signal?: AbortSignal },
+) => Promise<DatasetCell | null>
 
 export type RoiGeneStatsLoader = (
   baseUrl: string,
@@ -309,6 +322,7 @@ export interface AppDependencies {
     readonly loadRoiCells: RoiCellsLoader
     readonly loadRoiGeneStats: RoiGeneStatsLoader
     readonly loadRoiTranscripts: RoiTranscriptsLoader
+    readonly loadCellRow: CellRowLoader
   }
   readonly transcripts: {
     readonly loadCellTranscriptDistribution: CellTranscriptDistributionLoader
@@ -343,6 +357,7 @@ export type AppDependencySlotOverrides = Partial<{
   readonly loadRoiCells: RoiCellsLoader
   readonly loadRoiGeneStats: RoiGeneStatsLoader
   readonly loadRoiTranscripts: RoiTranscriptsLoader
+  readonly loadCellRow: CellRowLoader
   readonly loadCellTranscriptDistribution: CellTranscriptDistributionLoader
   readonly loadTranscriptCapabilities: TranscriptCapabilitiesLoader
   readonly loadTranscriptAggregates: TranscriptAggregateLoader
@@ -400,6 +415,7 @@ export const defaultAppDependencies = {
     loadRoiCells: loadDatasetRoiCells,
     loadRoiGeneStats: loadDatasetRoiGeneStats,
     loadRoiTranscripts: loadDatasetRoiTranscripts,
+    loadCellRow: loadDatasetCellRow,
   },
   transcripts: {
     loadCellTranscriptDistribution: loadDatasetCellTranscriptDistribution,
