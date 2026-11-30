@@ -1,10 +1,12 @@
 import type { TiffPyramidLoader } from '../tiff/loader'
 import { sharedStripDecodePool } from '../workers/tileDecodePool'
 import { traceTiffLabelTile } from '../workers/tiffLabelTraceCore'
+import { micrometersPerPixelY } from '../data/coords'
 import {
   LabelOutlineReader,
   type LabelChunkTracer,
   type LabelLevelGeometry,
+  type LabelPixelSize,
 } from './spatialDataLabels'
 import type { Affine2D } from './spatialDataTransforms'
 
@@ -57,7 +59,25 @@ export function tiffLabelOutlineReader(
     })
   }
 
-  return new LabelOutlineReader(levels, toTarget, tiffLabelTracer(loader))
+  return new LabelOutlineReader(levels, toTarget, tiffLabelTracer(loader), {
+    pixelSize: tiffLabelPixelSize(loader),
+  })
+}
+
+// The size of the mask's pixels, when the TIFF records it: the OME
+// PhysicalSizeX of its description. A plain TIFF, or one in another format,
+// records none the loader can use; its pixel size would be a stand-in.
+function tiffLabelPixelSize(loader: TiffPyramidLoader): LabelPixelSize {
+  return loader.pixelSizeRecorded
+    ? {
+        recorded: true,
+        x: loader.units.micrometersPerPixel,
+        y: micrometersPerPixelY(loader.units),
+      }
+    : {
+        recorded: false,
+        reason: 'the TIFF has no OME PhysicalSizeX in micrometres or another length unit',
+      }
 }
 
 // Fetches a tile here (so the loader's byte-range cache and strip bands

@@ -322,15 +322,18 @@ export const DATASET_IMAGE_COORDINATES = ['micrometers', 'image-pixels'] as cons
 
 export type DatasetImageCoordinates = (typeof DATASET_IMAGE_COORDINATES)[number]
 
-// An image shown under an AnnData dataset's cells, named by an H5AD manifest
-// or a collection entry.
+// An image shown under an AnnData dataset's cells, and the segmentation drawn
+// as their boundaries, named by an H5AD manifest or a collection entry. A
+// segmentation may be named without an image, when it needs none to be placed.
 export interface DatasetImageAttachment {
-  // As written.
-  readonly path: string
-  readonly url: string
+  // The image as written, and resolved. Absent when only labels are named.
+  readonly path?: string
+  readonly url?: string
+  // Micrometres without an image.
   readonly coordinates: DatasetImageCoordinates
   // A segmentation drawn as cell boundaries: a label mask covering the image
-  // (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT).
+  // (OME-Zarr or TIFF), or polygons (Parquet, GeoJSON, WKT). Without an image,
+  // polygons in micrometres, or a mask that records its own pixel size.
   readonly labels?: DatasetManifestFile
   // The format of `labels` when its name does not tell it.
   readonly labelsFormat?: SegmentationFormat
@@ -716,7 +719,7 @@ export function parseDatasetManifest(
       platform,
       files: {
         h5ad,
-        ...(attachment === undefined
+        ...(attachment?.path === undefined || attachment.url === undefined
           ? {}
           : { image: { path: attachment.path, url: attachment.url } }),
         ...(attachment?.labels === undefined ? {} : { labels: attachment.labels }),
@@ -871,8 +874,10 @@ export function parseDatasetManifest(
 }
 
 // An image, labels and coordinates read from `fields`; `names` say where each
-// is written, for errors. `coordinates` and `labels` need an image, and the
-// labels' own settings need labels.
+// is written, for errors. Coordinates in image pixels need an image, which
+// gives the pixel size; labels may stand without one, since polygons in
+// micrometres need none and a mask may record its own pixel size. The labels'
+// own settings need labels.
 export function parseImageAttachment(
   fields: {
     readonly image: string | undefined
@@ -930,22 +935,7 @@ export function parseImageAttachment(
     )
   }
 
-  if (image === undefined) {
-    const without =
-      coordinates !== undefined
-        ? names.coordinates
-        : labels !== undefined
-          ? names.labels
-          : undefined
-    return without === undefined
-      ? undefined
-      : fail(`"${without}" needs "${names.image}".`)
-  }
-
-  return {
-    path: image,
-    url: resolve(rootUrl, image),
-    coordinates: (coordinates as DatasetImageCoordinates | undefined) ?? 'micrometers',
+  const labelFields = {
     ...(labels === undefined
       ? {}
       : { labels: { path: labels, url: resolve(rootUrl, labels) } }),
@@ -957,17 +947,46 @@ export function parseImageAttachment(
       : { labelsCoordinates: labelsCoordinates as DatasetImageCoordinates }),
     ...(labelColumn === undefined ? {} : { labelColumn }),
   }
+
+  if (image === undefined) {
+    const inPixels =
+      coordinates === 'image-pixels'
+        ? names.coordinates
+        : labelsCoordinates === 'image-pixels'
+          ? names.labelsCoordinates
+          : undefined
+
+    if (inPixels !== undefined) {
+      return fail(`"${inPixels}" needs "${names.image}".`)
+    }
+
+    return labels === undefined
+      ? undefined
+      : { coordinates: 'micrometers', ...labelFields }
+  }
+
+  return {
+    path: image,
+    url: resolve(rootUrl, image),
+    coordinates: (coordinates as DatasetImageCoordinates | undefined) ?? 'micrometers',
+    ...labelFields,
+  }
 }
 
-// The image an H5AD manifest pairs with its table.
+// The image, or the labels alone, that an H5AD manifest pairs with its table.
 export function manifestImageAttachment(
   manifest: DatasetManifest | undefined,
 ): DatasetImageAttachment | undefined {
-  if (manifest?.platform !== 'h5ad' || manifest.files.image === undefined) {
+  if (manifest?.platform !== 'h5ad') {
     return undefined
   }
 
   const { image, labels } = manifest.files
+
+  if (image === undefined && labels === undefined) {
+    return undefined
+  }
+
   const { coordinates, labelsFormat, labelsCoordinates, labelColumn } = manifest.options
 
   return {

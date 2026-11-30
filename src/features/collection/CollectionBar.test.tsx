@@ -13,7 +13,7 @@ import { micrometers } from '../../data/coords'
 import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import type { GeneExpressionScoreMode } from '../../rendering/deckLayerTypes'
 import { CollectionBar, type CollectionBarPreviews } from './CollectionBar'
-import type { CollectionView } from './collectionModel'
+import type { CollectionOrder, CollectionView } from './collectionModel'
 import type { CollectionPreviewLoaders } from './collectionPreviewData'
 import { useCollectionPreviewStore } from './useCollectionPreviews'
 import { useDatasetCollection } from './useDatasetCollection'
@@ -48,10 +48,12 @@ type TestPreviews = Omit<CollectionBarPreviews, 'store'> & {
 
 type BarProps = Omit<
   ComponentProps<typeof CollectionBar>,
-  'view' | 'onViewChange' | 'previews' | 'previewSize'
+  'view' | 'onViewChange' | 'order' | 'previews' | 'previewSize'
 > & {
   readonly initialView?: CollectionView
   readonly onViewChange?: (view: CollectionView) => void
+  readonly initialOrder?: CollectionOrder
+  readonly onOrderChange?: (order: CollectionOrder) => void
   readonly previews?: TestPreviews
   readonly initialPreviewSize?: number
   readonly onPreviewSizeChange?: (size: number) => void
@@ -60,11 +62,13 @@ type BarProps = Omit<
 
 const NO_LOADERS = {} as CollectionPreviewLoaders
 
-// The bar with its view, preview size and previews' store in state, as App
-// keeps them.
+// The bar with its view, order, preview size and previews' store in state, as
+// App keeps them.
 function Bar({
   initialView = 'row',
   onViewChange,
+  initialOrder = 'collection',
+  onOrderChange,
   previews,
   initialPreviewSize = 150,
   onPreviewSizeChange,
@@ -72,6 +76,7 @@ function Bar({
   ...props
 }: BarProps) {
   const [view, setView] = useState(initialView)
+  const [order, setOrder] = useState(initialOrder)
   const [previewSize, setPreviewSize] = useState(initialPreviewSize)
   const [readAll, setReadAll] = useState(initialReadAll)
   const store = useCollectionPreviewStore({
@@ -95,6 +100,13 @@ function Bar({
       onViewChange={(next) => {
         setView(next)
         onViewChange?.(next)
+      }}
+      order={{
+        value: order,
+        onChange: (next) => {
+          setOrder(next)
+          onOrderChange?.(next)
+        },
       }}
       previewSize={{
         value: previewSize,
@@ -764,6 +776,314 @@ describe('CollectionBar previews', () => {
       />,
     )
     expect(await screen.findByText('top 3')).toBeInTheDocument()
+  })
+})
+
+describe('CollectionBar order by mean expression', () => {
+  const ROOT = 'https://example.test/cortex/'
+  const COLLECTION_FILE = `${ROOT}collection.json`
+  const urlOf = (name: string) => `${ROOT}${name}.zarr`
+  const nameOf = (url: string) => url.slice(ROOT.length).replace('.zarr', '')
+  const cortex = parseDatasetCollection(
+    {
+      version: 1,
+      name: 'Cortex',
+      datasets: [
+        { dataset: 'c1.zarr', name: 'C1', group: 'Cortex' },
+        { dataset: 'c2.zarr', name: 'C2', group: 'Cortex' },
+        { dataset: 'c3.zarr', name: 'C3', group: 'Cortex' },
+        { dataset: 'c4.zarr', name: 'C4', group: 'Cortex' },
+        { dataset: 'c5.zarr', name: 'C5', group: 'Cortex' },
+        { dataset: 's1.zarr', name: 'S1', group: 'Spinal cord' },
+        { dataset: 's2.zarr', name: 'S2', group: 'Spinal cord' },
+      ],
+    },
+    COLLECTION_FILE,
+  )
+
+  // What a dataset's read of the gene gives, for a section of four cells: the
+  // counts of the cells it lists as expressing, and the cells it says it read.
+  interface Read {
+    readonly counts: readonly number[]
+    readonly cells?: number
+  }
+
+  // The loaders, where each dataset reads as `reads` says, once the promise
+  // in `gates` for it, if any, settles. C3 is an image.
+  function loaders(
+    reads: Readonly<Record<string, Read>>,
+    gates: Readonly<Record<string, Promise<void>>> = {},
+  ): CollectionPreviewLoaders {
+    return {
+      detectSpatialDataset: vi.fn(async (baseUrl: string) =>
+        nameOf(baseUrl) === 'c3'
+          ? { platform: 'image' as const, baseUrl, imageUrl: baseUrl, checked: [] }
+          : {
+              platform: 'h5ad' as const,
+              baseUrl,
+              h5adUrl: baseUrl,
+              source: 'zarr' as const,
+              checked: [],
+            },
+      ),
+      getSpatialDataset: vi.fn(async (url: string) => ({
+        overview: async () =>
+          [0, 1, 2, 3].map((index) => ({
+            cellId: `cell${index.toString()}`,
+            position: { x: micrometers(index), y: micrometers(0) },
+            transcriptCount: 0,
+          })),
+        geneExpression: async (_bbox: unknown, genes: readonly string[]) => {
+          await gates[nameOf(url)]
+          const read = reads[nameOf(url)] ?? { counts: [] }
+
+          return {
+            genes,
+            maxCount: Math.max(0, ...read.counts),
+            population: 'expressing' as const,
+            ...(read.cells === undefined ? {} : { cellCount: read.cells }),
+            elements: read.counts.map((count, index) => ({
+              id: `cell${index.toString()}`,
+              position: { x: micrometers(index), y: micrometers(0) },
+              count,
+            })),
+          }
+        },
+      })) as unknown as CollectionPreviewLoaders['getSpatialDataset'],
+      loadDatasetOverview: vi.fn(),
+      loadGeneExpression: vi.fn(),
+      loadAnnotations: vi.fn(),
+    }
+  }
+
+  function bar(
+    previewLoaders: CollectionPreviewLoaders,
+    props: Partial<BarProps> = {},
+    preview: Partial<TestPreviews> = {},
+    collection = cortex,
+  ) {
+    return (
+      <Bar
+        state={{ status: 'ready', url: COLLECTION_FILE, collection }}
+        loadedUrl={urlOf('c1')}
+        pendingUrl={null}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        previews={{
+          loaders: previewLoaders,
+          genes: ['Aqp4'],
+          scoreMode: 'sum',
+          colorScale: 'plasma',
+          annotations: null,
+          paused: false,
+          ...preview,
+        }}
+        {...props}
+      />
+    )
+  }
+
+  const orderButton = (container: HTMLElement) =>
+    within(container).queryByRole('button', { name: 'Order by mean expression' })
+
+  // The datasets of a group, in the order the bar lists them.
+  const listed = (container: HTMLElement, group: string) =>
+    within(within(container).getByRole('group', { name: group }))
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'))
+
+  it('orders each group by the mean over all its cells, and keeps the groups', async () => {
+    const onOrderChange = vi.fn()
+    render(
+      bar(
+        loaders({
+          // 8 over 4 cells (2) and 9 over 4 (2.25): the mean of the cells with
+          // expression alone would rank C1 (8) over C2 (3).
+          c1: { counts: [8], cells: 4 },
+          c2: { counts: [3, 3, 3], cells: 4 },
+          c4: { counts: [4, 4, 4, 4], cells: 4 },
+          // Reads without saying how many cells: no mean, however high.
+          c5: { counts: [100] },
+          s1: { counts: [8], cells: 4 },
+          s2: { counts: [36], cells: 4 },
+        }),
+        { onOrderChange },
+      ),
+    )
+    const nav = screen.getByRole('navigation', { name: 'Collection' })
+
+    // Five sections have their genes read; C3 is an image.
+    await waitFor(() => {
+      expect(within(nav).getAllByText(/^(top|max) /)).toHaveLength(6)
+    })
+    expect(within(nav).getByText('No cells to preview')).toBeInTheDocument()
+
+    // In the collection's order until asked.
+    expect(listed(nav, 'Cortex')).toEqual(['C1', 'C2', 'C3', 'C4', 'C5'])
+    expect(listed(nav, 'Spinal cord')).toEqual(['S1', 'S2'])
+    const order = orderButton(nav)!
+    expect(order).toHaveAttribute('aria-pressed', 'false')
+    expect(order).toHaveAttribute(
+      'title',
+      "Mean expression: click to order each group's datasets by mean of Aqp4 per cell, highest first",
+    )
+
+    fireEvent.click(order)
+
+    expect(onOrderChange).toHaveBeenLastCalledWith('expression')
+    expect(order).toHaveAttribute('aria-pressed', 'true')
+    // C4 (4), C2 (2.25), C1 (2); then C3, an image, and C5, whose read gave
+    // no mean, in the collection's order.
+    expect(listed(nav, 'Cortex')).toEqual(['C4', 'C2', 'C1', 'C3', 'C5'])
+    // Each group is ordered within itself: S2 (9) before S1 (2).
+    expect(listed(nav, 'Spinal cord')).toEqual(['S2', 'S1'])
+    expect(
+      within(nav)
+        .getAllByRole('group')
+        .map((g) => g.getAttribute('aria-label')),
+    ).toEqual(['Cortex', 'Spinal cord'])
+
+    // The mean a dataset is ordered by is in its tooltip, beside the highest
+    // score its label shows, which is as before.
+    const c2 = within(nav).getByRole('button', { name: 'C2' })
+    expect(c2).toHaveAttribute(
+      'title',
+      expect.stringMatching(/highest score 3; mean of Aqp4 per cell 2\.25$/),
+    )
+    expect(within(c2).getByText(/^(top|max) 3$/)).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: 'C5' })).toHaveAttribute(
+      'title',
+      expect.stringMatching(
+        /; no mean of Aqp4 per cell: the read did not cover every cell of the section$/,
+      ),
+    )
+    expect(within(nav).getByRole('button', { name: 'C3' })).toHaveAttribute(
+      'title',
+      'Open C3',
+    )
+
+    fireEvent.click(order)
+
+    expect(onOrderChange).toHaveBeenLastCalledWith('collection')
+    expect(order).toHaveAttribute('aria-pressed', 'false')
+    expect(listed(nav, 'Cortex')).toEqual(['C1', 'C2', 'C3', 'C4', 'C5'])
+  })
+
+  it('puts datasets not read yet last, and orders again as their reads land', async () => {
+    const trio = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: ['t1', 't2', 't3'].map((name) => ({
+          dataset: `${name}.zarr`,
+          name: name.toUpperCase(),
+          group: 'Cortex',
+        })),
+      },
+      COLLECTION_FILE,
+    )
+    // Each dataset's genes are read when its gate opens.
+    const open: Record<string, () => void> = {}
+    const gates = Object.fromEntries(
+      ['t1', 't2', 't3'].map((name) => [
+        name,
+        new Promise<void>((resolve) => {
+          open[name] = resolve
+        }),
+      ]),
+    )
+    render(
+      bar(
+        loaders(
+          {
+            t1: { counts: [20], cells: 4 },
+            t2: { counts: [8], cells: 4 },
+            t3: { counts: [28], cells: 4 },
+          },
+          gates,
+        ),
+        { initialOrder: 'expression' },
+        {},
+        trio,
+      ),
+    )
+    const nav = screen.getByRole('navigation', { name: 'Collection' })
+
+    // Nothing is scored yet, so the collection's order stands.
+    await act(async () => {})
+    expect(listed(nav, 'Cortex')).toEqual(['T1', 'T2', 'T3'])
+
+    // T2 (2) is the only one scored, so it comes first.
+    await act(async () => {
+      open.t2?.()
+    })
+    await waitFor(() => {
+      expect(listed(nav, 'Cortex')).toEqual(['T2', 'T1', 'T3'])
+    })
+
+    // T3 (7) takes the lead, T2 stays above T1, which is not read yet...
+    await act(async () => {
+      open.t3?.()
+    })
+    await waitFor(() => {
+      expect(listed(nav, 'Cortex')).toEqual(['T3', 'T2', 'T1'])
+    })
+
+    // ...until T1 (5) is read.
+    await act(async () => {
+      open.t1?.()
+    })
+    await waitFor(() => {
+      expect(listed(nav, 'Cortex')).toEqual(['T3', 'T1', 'T2'])
+    })
+  })
+
+  it('is offered only while the previews are coloured by genes', async () => {
+    const previewLoaders = loaders({ c1: { counts: [8], cells: 4 } })
+    const { rerender } = render(bar(previewLoaders, { initialOrder: 'expression' }))
+    const nav = screen.getByRole('navigation', { name: 'Collection' })
+    expect(orderButton(nav)).toHaveAttribute('aria-pressed', 'true')
+
+    // Tissue only: no genes to take a mean of.
+    rerender(bar(previewLoaders, { initialOrder: 'expression' }, { genes: [] }))
+    expect(orderButton(nav)).toBe(null)
+
+    // The classes of an annotation set colour the cells.
+    rerender(
+      bar(
+        previewLoaders,
+        { initialOrder: 'expression' },
+        {
+          annotations: {
+            groupId: 'analysis:type',
+            label: 'type',
+            colors: {},
+            hiddenIds: new Set(),
+          },
+        },
+      ),
+    )
+    expect(orderButton(nav)).toBe(null)
+    // Where it is not offered, the datasets are listed as the collection does.
+    expect(listed(nav, 'Cortex')).toEqual(['C1', 'C2', 'C3', 'C4', 'C5'])
+
+    rerender(bar(previewLoaders, { initialOrder: 'expression' }))
+    expect(orderButton(nav)).toHaveAttribute('aria-pressed', 'true')
+
+    // Previews off.
+    fireEvent.click(within(nav).getByRole('button', { name: 'Previews' }))
+    expect(orderButton(nav)).toBe(null)
+    await act(async () => {})
+  })
+
+  it('says what several genes are the mean of', async () => {
+    render(bar(loaders({}), {}, { genes: ['Aqp4', 'Gfap'] }))
+    const nav = screen.getByRole('navigation', { name: 'Collection' })
+
+    expect(orderButton(nav)).toHaveAttribute(
+      'title',
+      "Mean expression: click to order each group's datasets by mean of the summed expression of 2 genes per cell, highest first",
+    )
+    await act(async () => {})
   })
 })
 

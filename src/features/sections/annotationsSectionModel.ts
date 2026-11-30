@@ -53,8 +53,9 @@ export interface AnnotationSetsModel {
   readonly selectedGroupId: string
   readonly groupOptions: readonly AnnotationGroupOption[]
   readonly onGroupChange: (groupId: string) => void
-  // Opens an AnnData table's sections as a collection.
+  // Opens an AnnData table's sections as a collection, in place.
   readonly sectionSplit: SectionSplitLink | null
+  readonly onOpenSections: (collectionUrl: string) => void
   readonly state: AnnotationState
   readonly groupState: AnnotationGroupState
   readonly onLoad: () => void
@@ -173,6 +174,7 @@ export interface AnnotationsSectionModelInput {
   readonly hiddenAnnotationIds: readonly string[]
   readonly hiddenAnnotationSetIds: readonly string[]
   readonly loadEnabled: boolean
+  readonly onOpenSections: (collectionUrl: string) => void
   readonly sectionSplit: SectionSplitLink | null
   readonly selectedAnnotationGroupId: string
   readonly selectionList: SelectionList
@@ -218,6 +220,7 @@ export function useAnnotationsSectionModel({
   hiddenAnnotationIds,
   hiddenAnnotationSetIds,
   loadEnabled,
+  onOpenSections,
   sectionSplit,
   selectedAnnotationGroupId,
   selectionList,
@@ -242,6 +245,7 @@ export function useAnnotationsSectionModel({
       groupOptions: annotationGroupOptions,
       onGroupChange: handleAnnotationGroupChange,
       sectionSplit,
+      onOpenSections,
       state: annotationState,
       groupState: annotationGroupState,
       onLoad: handleLoadAnnotations,

@@ -16,7 +16,10 @@ import { shareableUrl } from '../../utils/urlCredentials'
 // numbers. Offered for a table opened whole, outside a collection; a Visium
 // table's sections are its libraries, by its library column.
 export interface SectionSplitLink {
+  // What a new tab opens, without a signature, which this tab remembers (S1).
   readonly href: string
+  // What a click opens in place, with the table's own address.
+  readonly collectionUrl: string
   readonly column: string
   readonly sectionCount: number
 }
@@ -50,15 +53,14 @@ export function sectionSplitLink({
       sectionCount <= MAX_COLLECTION_DATASETS,
   )
 
-  return split === undefined
-    ? null
-    : {
-        // Without a signature, which this tab remembers (S1).
-        href: collectionLinkHref(
-          shareableUrl(annDataSectionUrl(datasetUrl, split.column)),
-          pathname,
-        ),
-        column: split.column,
-        sectionCount: split.sectionCount,
-      }
+  if (split === undefined) return null
+
+  const collectionUrl = annDataSectionUrl(datasetUrl, split.column)
+
+  return {
+    href: collectionLinkHref(shareableUrl(collectionUrl), pathname),
+    collectionUrl,
+    column: split.column,
+    sectionCount: split.sectionCount,
+  }
 }

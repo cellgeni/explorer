@@ -62,7 +62,8 @@ import { readSpatialDataShapesInWorker } from './spatialDataShapesWorker'
 import {
   affineScale,
   applyAffine,
-  composeAffine,
+  planarTransformFromAffine,
+  scaleAffine,
   type Affine2D,
 } from './spatialDataTransforms'
 import { SpatialDataLabelsReader } from './spatialDataLabels'
@@ -1534,12 +1535,6 @@ function missingChunksUnder(store: SpatialDataStore, path: string): readonly str
   return store.missingChunkKeys().filter((key) => key.startsWith(prefix))
 }
 
-function scaleAffine(affine: Affine2D, scale: number): Affine2D {
-  return scale === 1
-    ? affine
-    : composeAffine({ a: scale, b: 0, c: 0, d: 0, e: scale, f: 0 }, affine)
-}
-
 // Integer label ids per table row: the instance column when it holds the
 // label values (the SpatialData convention), otherwise an integer obs column
 // named like `cell_labels`.
@@ -1605,35 +1600,6 @@ async function readNumericScalar(
 
 function numericOrNaN(value: string | number | null | undefined): number {
   return typeof value === 'number' ? value : Number.NaN
-}
-
-// The image loader's scale and translation. A flip or axis swap (the catalog
-// keeps only images placed by axis permutations) becomes the loader's frame
-// placement, with the scale left in the loader.
-function planarTransformFromAffine(affine: Affine2D): OmeZarrPlanarTransform {
-  const { a, b, c, d, e, f } = affine
-
-  if (b === 0 && d === 0 && a > 0 && e > 0) {
-    return { scaleX: a, scaleY: e, translateX: c, translateY: f }
-  }
-
-  const swapped = a === 0
-  const sign = (value: number) => Math.sign(value) || 0
-
-  return {
-    scaleX: Math.abs(swapped ? d : a),
-    scaleY: Math.abs(swapped ? b : e),
-    translateX: 0,
-    translateY: 0,
-    placement: {
-      a: sign(a),
-      b: sign(b),
-      c: micrometers(c),
-      d: sign(d),
-      e: sign(e),
-      f: micrometers(f),
-    },
-  }
 }
 
 function boundaryIndexOf(

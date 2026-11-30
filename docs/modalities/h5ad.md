@@ -365,6 +365,8 @@ image that WebAtlas publishes next to each section's AnnData Zarr store. Any
 image the [generic opener](./image.md) reads works: OME-Zarr (including
 `bioformats2raw` stores and image groups inside a `.zarr` store, such as a
 SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
+An entry or manifest can also name only [labels](#attached-image), with no
+image, where those need none to be placed.
 
 - **Registration.** `useDatasetCollection` calls `registerCollectionDatasets`
   (`src/data/datasetFiles.ts`) when the collection is read, before any of its
@@ -376,6 +378,32 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   manifest belongs to the URL, so the key needs no part of it. A link that
   names both a collection and a dataset holds the dataset's load until the
   collection is read.
+- **SpatialData image groups.** A URL ending in `<store>.zarr/images/<name>`
+  goes to `openAttachedImage` (`src/datasets/attachedImage.ts`) instead of
+  the generic opener. It opens the store root as SpatialData
+  (`openSpatialDataStore`, whose consolidated metadata a plain OME-Zarr
+  folder lacks, which ends the probe quietly) and goes on only when the root
+  has `spatialdata_attrs` (`isSpatialDataRootMetadata`). The coordinate
+  system is the one `selectSpatialDataView` shows by default, so the image
+  lands where the SpatialData reader puts it. The element's affine is scaled
+  to micrometres by `declaredSpatialDataUnits`, which reads the length unit
+  the store's elements declare for that coordinate system; no override,
+  estimate or Xenium pixel size is used, as those need the table. The loader
+  is `openOmeZarrImageWithOptions` over the store's own location with the
+  `planarTransform` the SpatialData reader builds (`planarTransformFromAffine`,
+  `src/datasets/spatialDataTransforms.ts`), and `image()` hands the same
+  opener over as `openChannelLoader`, so other channels, and the panels
+  beside the main view, which also read `image()`, are placed the same way.
+  An image the affine rotates or shears (`axisPermutingAffine`) is refused
+  with an error, as the SpatialData reader skips it. Where the store gives no
+  placement, the group opens by itself as before, and `onProgress` says why:
+  no length unit declared for the coordinate system, no transformation into
+  it, or a store that cannot be read. With cells or polygons in
+  `image-pixels` (`labelsCoordinates` too), only the scale is used and the
+  image stays at the origin, since those coordinates are in its own pixels.
+  Otherwise a label mask covering the image follows the placed image
+  (`framedMaskPlacement`, from `imagePixelFrame`): its pixels are stretched to
+  the image's and then placed by its corner, flips and axis swaps.
 - **Placement.** With `coordinates: "image-pixels"`, the dataset opens the
   image (`attachedImageLoader`, once per instance) before placing its cells
   and multiplies the obsm coordinates by the image's micrometres per pixel
@@ -389,6 +417,22 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   pyramid in the background: channels, contrast, opacity
   and the minimap work as for any image, and `meta()` reports the image's
   units.
+- **Labels without an image.** The attachment's `url` is then absent
+  (`DatasetImageAttachment`, `AnnDataAttachedImage`): the cells are in
+  micrometres (`image-pixels` without an image is a parse error, for the
+  cells and for polygons), `image()` returns `null`, no image row loads, and
+  the log says the boundaries come from the labels. Polygons in micrometres
+  need no image to be read (below). A mask is placed by the pixel size its
+  reader reports (`LabelOutlineReader.pixelSize`, a `LabelPixelSize`), which
+  is only what the file records: `omeZarrLabelPixelSize` reads the length
+  unit of the x and y axes with the first level's `scale`, and the TIFF
+  loader's `pixelSizeRecorded` is true only for an OME `PhysicalSizeX` in a
+  length unit, since the loader's own `micrometersPerPixel` falls back to the
+  Xenium size without one. A mask whose file records none, or has a
+  translation or another transformation than a scale, throws from
+  `elements(bbox)` (`recordedMaskPixelSize`), saying the mask records no pixel
+  size and needs an `image`; `meta()` still offers boundaries, as the reader
+  is not opened until they load.
 - **Labels.** With `labels`, `labelCellsFor` maps label values to cells, once
   per placed table: from `labelColumn`; else the SpatialData instance key
   (`readSpatialDataInstanceKey`: the root's `instance_key` attribute, else
@@ -403,7 +447,8 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   SpatialData labels use: chunks are traced in the Zarr decode workers and
   joined across chunk edges, and rings are cached while their chunks are. The
   view's bbox is converted to label pixels by the image's extent over the
-  label image's (`labelElements`), and the rings back to micrometres. Labels
+  label image's (`labelElements`), or by the pixel size the mask records
+  when there is no image, and the rings back to micrometres. Labels
   no cell has are skipped before rings are joined. A label TIFF opens with
   `openTiffLabelLoader` and `tiffLabelOutlineReader`
   (`src/datasets/tiffLabels.ts`) and is read the same way. The format comes
@@ -413,7 +458,10 @@ SpatialData store's `images/he`), OME-TIFF, TIFF, QPTIFF, SVS or NDPI.
   by the imported-segmentation reader in its worker
   (`readVectorSegmentationInWorker`), in micrometres: with
   `labelsCoordinates` (by default `coordinates`) `image-pixels`, scaled by
-  the image's pixel size. `resolveLabelPolygons` then matches polygon IDs to
+  the image's pixel size, so the read waits for the image to open and fails
+  with it. Polygons already in micrometres do not wait: the image, when there
+  is one, only gives the placement warning, once it has opened.
+  `resolveLabelPolygons` then matches polygon IDs to
   cells (`matchPolygonCells`, `src/datasets/annDataLabelPolygons.ts`): by
   `labelColumn`, else by whichever of the obs names, the instance key and the
   obs columns named like labels or IDs holds the most IDs, compared as text

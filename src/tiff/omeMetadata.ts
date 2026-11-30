@@ -137,6 +137,24 @@ export function parsePhysicalSizeMicrometersPerPixel(
   return physicalSizeMicrometers(description, 'X') ?? DEFAULT_MICROMETERS_PER_PIXEL
 }
 
+// The pixel width an OME-XML description records, in micrometres, or undefined
+// when it records none: no stand-in is used, and a size whose unit is not a
+// length (OME's `pixel`) or not known is not read as micrometres. A size
+// without a unit is in micrometres, OME-XML's default.
+export function recordedPhysicalSizeMicrometersPerPixel(
+  description: string | undefined,
+): number | undefined {
+  const unit = normalizePhysicalSizeUnit(
+    description === undefined
+      ? undefined
+      : readXmlAttributeFromText(description, 'PhysicalSizeXUnit'),
+  )
+
+  return micrometersPerUnitFor(unit) === undefined
+    ? undefined
+    : physicalSizeMicrometers(description, 'X')
+}
+
 // The viewer draws square pixels, so an image whose OME PhysicalSizeY differs
 // from its PhysicalSizeX is refused rather than drawn at the wrong height
 // (EXP-015). Either size missing counts as square.

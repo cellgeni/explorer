@@ -51,6 +51,7 @@ export {
   RulerIcon,
   SettingsIcon,
   SideBySideIcon,
+  SortIcon,
   StackIcon,
   TargetIcon,
   UnlinkIcon,

@@ -88,6 +88,10 @@ export interface PreviewScores {
   // Each scored cell's ID, for the outline of the cell a panel draws.
   readonly ids: readonly string[]
   readonly maxScore: number
+  // The mean over every cell of the section, those with no expression
+  // included, of the genes' summed expression (previewMeanExpression), which
+  // orders the previews. Absent when the read does not give it.
+  readonly meanExpression?: number
   // Each scored cell's z, for cells placed in 3D.
   readonly depths?: Float32Array
   // Each scored cell's radius, as PreviewCells.radius.
@@ -626,15 +630,62 @@ function previewScores(
     batch.elements.length,
     (index) => batch.elements[index]?.cellArea,
   )
+  const meanExpression = previewMeanExpression(batch, cells.cellIds.length)
 
   return {
     positions,
     scores: values,
     ids,
     maxScore,
+    ...(meanExpression === undefined ? {} : { meanExpression }),
     ...(depths === null ? {} : { depths }),
     ...(radius === undefined ? {} : { radius }),
   }
+}
+
+// The mean of the genes' summed expression over every cell of the section, the
+// cells with no expression included: the sum of the values over the cells the
+// read covered. A reader may list only the cells with expression, or those and
+// a sample of the others (`population`); the sum is the same either way, and
+// `cellCount` says how many cells it covers. No mean is estimated where the
+// read does not cover the section's cells: it gives no count, or fewer cells
+// than the section lists (a limit on the read, a box that left some out). The
+// mean is of the summed expression whatever the score mode, as a z-score's mean
+// is 0 in every section, so the order does not change with the mode. A stored
+// NaN or infinity is no value: its cell is left out of the sum and the count,
+// as in the main view's z-score.
+export function previewMeanExpression(
+  batch: GeneExpressionBatch,
+  sectionCellCount: number,
+): number | undefined {
+  // Without a count, only a batch that lists every cell says how many it read.
+  const cellsRead =
+    batch.cellCount ?? (batch.population === 'all' ? batch.elements.length : undefined)
+
+  if (cellsRead !== sectionCellCount) {
+    return undefined
+  }
+
+  // 'all' lists every cell it read; the others, no more than that.
+  const listed = batch.elements.length
+
+  if (listed > cellsRead || (batch.population === 'all' && listed < cellsRead)) {
+    return undefined
+  }
+
+  let sum = 0
+  let counted = cellsRead
+
+  for (const { count } of batch.elements) {
+    if (Number.isFinite(count)) {
+      sum += count
+    } else {
+      counted -= 1
+    }
+  }
+
+  const mean = counted > 0 ? sum / counted : Number.NaN
+  return Number.isFinite(mean) ? mean : undefined
 }
 
 // Cell ID -> index in PreviewCells, built once per cells read.
