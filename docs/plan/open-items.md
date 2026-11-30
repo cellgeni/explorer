@@ -211,11 +211,11 @@ Features:
       [Phase 16](phases/16-svs.md#known-gaps)).
 - [ ] NDPI: files over 4 GB (64-bit offsets; test files and what support
       needs in [Phase 19](phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb)),
-      NDPI URLs without a `.ndpi` suffix (a manifest image under 4 GB is
-      recognised by its format tag), a `Z plane` control for other focal
-      planes, the macro image, and decoding blocks with the browser's JPEG
-      decoder (see [Phase 19](phases/19-ndpi.md#known-gaps)). Also: no
-      fluorescence NDPI has been tried.
+      and decoding blocks with the browser's JPEG decoder (see
+      [Phase 19](phases/19-ndpi.md#known-gaps)). Since 2026-11-30 an NDPI at
+      an address without `.ndpi` opens, the macro image is a choice, and
+      other focal planes have a `Z plane` control. Also: no fluorescence or
+      real multi-plane NDPI has been tried.
 - [ ] ND2: reduced levels for large stitched images (and compressed frames
       over 128 MB), binary layers and ROIs, the 3D view, positions placed at
       their stage coordinates (M3). See
