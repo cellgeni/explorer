@@ -63,6 +63,7 @@ export function testImageSectionModel(
     positions: undefined,
     requestedPosition: null,
     onPositionChange: vi.fn(),
+    imageChoices: null,
     playback: null,
     frame: undefined,
     shownFrame: new ShownMorphologyFrame(),

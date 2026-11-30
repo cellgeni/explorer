@@ -31,6 +31,7 @@ import {
   CustomImageLayers,
   ImageBesideControl,
   ImageChannelControls,
+  ImageChoiceSelect,
   ImageOpacityControl,
   ImagePositionControl,
   ImageTimePointControl,
@@ -359,6 +360,7 @@ function ImageSection({
         <ImageVolumeViewControl image={image} />
       </div>
       <ImageBesideControl image={image} />
+      <ImageChoiceSelect image={image} />
       <VisiumTissueImageSelect visium={viewOptions.visium} />
       <MerscopeImageSelect merscope={viewOptions.merscope} />
       <AteraImageSelect atera={viewOptions.atera} />

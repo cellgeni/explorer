@@ -124,7 +124,19 @@ match:
 | 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                          | `merscope`                                                         |
 | 7     | At least one complete `binned_outputs/square_*um` tier                                                                                   | `visium-hd`                                                        |
 | 8     | `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before 0.8, which wrote no root metadata), unless a listing lacks `obs/` | `h5ad` (AnnData)                                                   |
+| 9     | Nothing above matched, no trailing slash, no folder listing: the file's first bytes are a TIFF header (see below)                        | `image` (`ndpi` kind if the first IFD has the NDPI format tag)     |
 | —     | Nothing matched                                                                                                                          | `unknown` → "Unsupported spatial dataset layout."                  |
+
+Step 9 is last, so no dataset above it makes the request. It reads the file
+by `Range`: 12 bytes for the TIFF header, then 2 KiB at the first IFD's
+offset, which NanoZoomer writes after the first level's JPEG, so far into the
+file (`sniffTiffKind`, `src/tiff/tiffSniff.ts`). A BigTIFF is taken as a TIFF
+from its header alone. A host that answers 200 instead of 206 is not read on,
+and an address that is not a TIFF is reported as before, with no probe added.
+An NDPI over 4 GB keeps the upper half of the offset in the next 4 header
+bytes, which is tried when the 4-byte offset does not lead to an IFD. The
+loader then opens the file by its format tag, as it opens an NDPI saved under
+a `.tif` name.
 
 Every probe is sent once and gives up after 15 s without bytes, its body
 included (`fetchWithRetry`, see

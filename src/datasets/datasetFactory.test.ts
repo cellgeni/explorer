@@ -40,6 +40,8 @@ import {
 } from '../test/annDataZarrFixtures'
 import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechunkFixtures'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
+import { ndpiFixtureFile } from '../test/ndpiFixtures'
+import { buildTiff, rangeResponse } from '../test/tiffFixtures'
 import { clearZipFolders, withZipFolders } from '../data/zipFolder'
 
 afterEach(() => {
@@ -3273,5 +3275,195 @@ describe('AnnData Zarr stores', () => {
       ok: true,
       status: 200,
     })
+  })
+})
+
+// An address whose name does not say it is an image: after every layout probe
+// has failed, its first bytes are read in case it is a TIFF.
+describe('image files without a recognised name', () => {
+  const origin = 'https://example.test'
+  const plainTiff = buildTiff([
+    { width: 4, height: 4, subfileType: 0, description: '', value: () => 0 },
+  ])
+
+  // Serves `file` at `path` to Range reads (answering the layout probes' HEAD
+  // requests with 200 as a static host does), and 404 elsewhere.
+  function fileFetcher(path: string, file: Uint8Array, status = 206) {
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+
+      if (url.pathname !== path) {
+        return new Response(null, { status: 404 })
+      }
+
+      return init?.method === 'HEAD' || !new Headers(init?.headers).has('Range')
+        ? new Response(null, { status: 200 })
+        : status === 206
+          ? rangeResponse(file, init)
+          : new Response(file.slice(), { status })
+    }) as unknown as typeof fetch
+  }
+
+  function rangeRequests(fetcher: typeof fetch) {
+    return vi
+      .mocked(fetcher)
+      .mock.calls.filter(([, init]) => new Headers(init?.headers).has('Range'))
+  }
+
+  it('detects an NDPI at an address without .ndpi from two small Range reads', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    const detection = await detectSpatialDataset(`${origin}/files/slide`, { fetcher })
+
+    expect(detection).toMatchObject({
+      platform: 'image',
+      baseUrl: `${origin}/files/slide`,
+      imageUrl: `${origin}/files/slide`,
+      imageKind: 'ndpi',
+    })
+    // Every layout probe failed first, and its probe is listed with them.
+    expect(detection.checked.length).toBeGreaterThan(5)
+    expect(detection.checked.at(-1)).toEqual({
+      path: 'slide',
+      url: `${origin}/files/slide`,
+      ok: true,
+      status: 206,
+    })
+    // The header, then the first IFD, which NanoZoomer writes after the
+    // first level's JPEG: a few bytes each, never the file.
+    expect(rangeRequests(fetcher).map(([url]) => String(url))).toEqual([
+      `${origin}/files/slide`,
+      `${origin}/files/slide`,
+    ])
+    const ranges = rangeRequests(fetcher).map(([, init]) =>
+      new Headers(init?.headers).get('Range'),
+    )
+    expect(ranges[0]).toBe('bytes=0-11')
+    const [, start = '', end = ''] = /^bytes=(\d+)-(\d+)$/.exec(ranges[1] ?? '') ?? []
+    expect(Number(end) - Number(start) + 1).toBe(2048)
+  })
+
+  it('opens the sniffed NDPI as an image-only dataset', async () => {
+    const url = `${origin}/files/slide`
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    const dataset = await createSpatialDataset(url, { fetcher })
+
+    expect(dataset).toBeInstanceOf(ImageOnlyDataset)
+    expect((dataset as ImageOnlyDataset).imageUrl).toBe(url)
+  })
+
+  it('detects another TIFF as a TIFF', async () => {
+    const fetcher = fileFetcher('/files/scan', plainTiff)
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/scan?download=1`, { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'image',
+      imageUrl: `${origin}/files/scan?download=1`,
+      imageKind: 'tiff',
+    })
+  })
+
+  it('reads the file, not its #ifd=N view, and keeps the view in the image address', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide#ifd=3`, { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'image',
+      imageUrl: `${origin}/files/slide#ifd=3`,
+      imageKind: 'ndpi',
+    })
+    expect(rangeRequests(fetcher).map(([url]) => String(url))).toEqual([
+      `${origin}/files/slide`,
+      `${origin}/files/slide`,
+    ])
+  })
+
+  it('makes no extra request for a dataset a layout probe finds', async () => {
+    for (const [url, paths] of [
+      [`${origin}/xenium/`, ['/xenium/experiment.xenium']],
+      [`${origin}/atera/`, ['/atera/experiment.spatial']],
+      [`${origin}/store.zarr`, ['/store.zarr/zarr.json']],
+      [`${origin}/sample.h5ad`, ['/sample.h5ad']],
+    ] as const) {
+      const fetcher = fetcherForOkPaths(paths)
+
+      await detectSpatialDataset(url, { fetcher })
+      expect(rangeRequests(fetcher)).toEqual([])
+    }
+  })
+
+  it('does not read a file that names its format by suffix', async () => {
+    const fetcher = fileFetcher('/files/slide.ndpi', ndpiFixtureFile())
+
+    await detectSpatialDataset(`${origin}/files/slide.ndpi`, { fetcher })
+    await detectSpatialDataset(`${origin}/files/scan.tif`, { fetcher })
+    expect(rangeRequests(fetcher)).toEqual([])
+  })
+
+  it('does not read an address whose folder listing shows it is a folder', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+      new URL(String(input)).pathname === '/runs/run-1/'
+        ? new Response(
+            '<html><head><title>Index of /runs/run-1</title></head><body><a href="notes.txt">notes.txt</a></body></html>',
+          )
+        : new Response(null, { status: 404 }),
+    ) as unknown as typeof fetch
+
+    await expect(
+      detectSpatialDataset(`${origin}/runs/run-1`, { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
+    expect(rangeRequests(fetcher)).toEqual([])
+  })
+
+  it('does not read an address with a trailing slash', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile())
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide/`, { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
+    expect(rangeRequests(fetcher)).toEqual([])
+  })
+
+  it('leaves a file that is not a TIFF unknown, with the probes it had', async () => {
+    const text = new TextEncoder().encode('<!doctype html><title>Not a slide</title>')
+    const fetcher = fileFetcher('/files/page', text)
+    const without = await detectSpatialDataset(`${origin}/files/page/`, { fetcher })
+
+    const detection = await detectSpatialDataset(`${origin}/files/page`, { fetcher })
+
+    expect(detection.platform).toBe('unknown')
+    expect(detection.checked).toEqual(without.checked)
+    expect(rangeRequests(fetcher)).toHaveLength(1)
+  })
+
+  it('does not read on past a host that ignores Range', async () => {
+    const fetcher = fileFetcher('/files/slide', ndpiFixtureFile(), 200)
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide`, { fetcher }),
+    ).resolves.toMatchObject({ platform: 'unknown' })
+    expect(rangeRequests(fetcher)).toHaveLength(1)
+  })
+
+  it('stops when the detection is cancelled', async () => {
+    const controller = new AbortController()
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (new Headers(init?.headers).has('Range')) {
+        controller.abort()
+        throw new DOMException('Aborted', 'AbortError')
+      }
+
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    await expect(
+      detectSpatialDataset(`${origin}/files/slide`, {
+        fetcher,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow()
   })
 })

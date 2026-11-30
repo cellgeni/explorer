@@ -5453,6 +5453,16 @@ export function App({ dependencies }: AppProps = {}) {
     morphologyPositions: morphologyImage?.positions,
     requestedMorphologyPosition,
     selectMorphologyPosition,
+    // Another image of the file opens in place of the dataset, which keeps
+    // its manifest's settings only when the dataset is the file itself.
+    morphologyImageChoices:
+      morphologyImage?.loader.imageChoices !== undefined &&
+      loadedDatasetUrl !== null &&
+      sameDatasetUrl(loadedDatasetUrl, morphologyImage.loader.url)
+        ? morphologyImage.loader.imageChoices
+        : undefined,
+    imageChoicesDisabled: isLoading,
+    openImageChoice: handleOpenDataset,
     morphologyFrame,
     shownMorphologyFrame: volumeViewShown ? shownVolumeFrame : shownMorphologyFrame,
     timePointPlayback,
