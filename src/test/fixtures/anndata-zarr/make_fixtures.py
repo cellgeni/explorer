@@ -23,6 +23,11 @@
   with negative values), and raw/X (CSR) over five genes, one more than var:
   Pvalb, which only raw has. Consolidated; tests hide .zmetadata to walk it.
 - layers.v3.zarr: the same as Zarr v3 without consolidated metadata, X dense.
+- colors.zarr, colors.v3.zarr: tiny.zarr with scanpy's category colours in
+  `uns/cluster_colors` (upper-case hex) and `uns/stage  _colors` (a hex colour
+  and a matplotlib name), and an unrelated `uns/neighbors` group. Both
+  consolidated, as the Burnside SCI stores are (v3); tests hide colors.zarr's
+  .zmetadata to walk it.
 
 All hold obsm `spatial`, `X_umap`, and `X_scvi`; only a listing of obsm finds
 `X_scvi`, as the viewer does not probe for it by name. The obs column
@@ -84,6 +89,14 @@ def with_layers_and_raw(adata):
 
 def with_empty_category(adata):
     adata.obs["sex"] = pd.Categorical([None] * adata.n_obs, categories=pd.Index([], dtype=str))
+    return adata
+
+
+def with_colors(adata):
+    """Adds scanpy's uns colours for the categorical obs columns."""
+    adata.uns["cluster_colors"] = np.array(["#C44727", "#97B43C"], dtype=object)
+    adata.uns["stage  _colors"] = np.array(["#F1CB4C", "red"], dtype=object)
+    adata.uns["neighbors"] = {"params": {"n_neighbors": 15}}
     return adata
 
 
@@ -187,6 +200,7 @@ def main():
     rechunk_obsm(HERE / "stack.zarr", "spatial", (4, 2))
     write_rich()
     write_layers()
+    write_colors()
 
 
 def write_rich():
@@ -209,6 +223,16 @@ def write_layers():
         with_layers_and_raw(tiny_anndata(matrix())),
         3,
         consolidated=False,
+    )
+
+
+def write_colors():
+    write(HERE / "colors.zarr", with_colors(tiny_anndata(matrix())), 2, consolidated=True)
+    write(
+        HERE / "colors.v3.zarr",
+        with_colors(tiny_anndata(sp.csr_matrix(matrix()))),
+        3,
+        consolidated=True,
     )
 
 

@@ -389,7 +389,7 @@ micrometres while the cells are in image pixels:
 
 The dataset manifest's cross-dataset display settings: `genes`,
 `colorCellsBy`, `geneColorScale`, `geneRange`, `geneScoreMode`,
-`cellPointScale`, and `channelSettings`, with the
+`cellPointScale`, `channelSettings`, and `annotationSet`, with the
 [same values](./dataset-manifest.md#defaults). `geneRange` puts every
 section's colours and previews on one fixed scale. With a percentile top,
 such as `[null, "p95"]`, each section, open or previewed, tops out at that
@@ -399,6 +399,8 @@ manifest.
 
 ```json
 "defaults": {
+  "annotationSet": "Cell state",
+  "colorCellsBy": "annotations",
   "channelSettings": {
     "DAPI": { "color": "#5890FF", "contrast": [0, 828] },
     "ATP1A1/CD45/E-Cadherin": { "color": "#20A67A" }
@@ -408,6 +410,11 @@ manifest.
 
 - The defaults apply to the first dataset opened from the collection, over
   that dataset's own manifest defaults.
+- `annotationSet` loads that set in the first dataset, by its name (an
+  AnnData obs column, any case) or ID, and switching keeps it, as it keeps a
+  set you load. Without `genes` or `colorCellsBy` it colours cells by the
+  set; with `genes`, add `"colorCellsBy": "annotations"` to open on the set.
+  A name that matches no set adds a notice under Fallbacks.
 - `channelSettings` applies to every dataset opened from the collection, and
   to the panels beside it, so sections stained alike show their channels in
   the same colours and compare on one window. A link keeps them too, as it
@@ -440,9 +447,12 @@ place shows in the next section.
 ### Class Colours
 
 A class keeps its colour from one dataset to the next, including a colour
-you picked. AnnData classes come in the order of their column's categories,
-the order scanpy colours them in, so datasets with the same categories give
-each class the same colour even when opened on their own or from a link. A
+you picked. An AnnData class opens in the colour its dataset stores for it,
+scanpy's `uns/<column>_colors`, so a palette set for a paper shows as it
+was set. Without stored colours, classes come in the order of their
+column's categories, the order scanpy colours them in, so datasets with the
+same categories give each class the same colour even when opened on their
+own or from a link. A
 class that only the next dataset has takes the next free colour. A link
 carries the open set's colours that differ from the ones its classes open
 with on their own, so it shows the colours you see.

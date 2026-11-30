@@ -249,7 +249,15 @@ describe('the reader rules the analysis states', () => {
   it('come from the reader', () => {
     expect(rules).toMatchObject({
       coordinateKeys: expect.arrayContaining(['X_spatial', 'spatial', 'X_umap']),
-      treePaths: ['X', 'obs', 'var', 'obsm', 'uns/spatial', 'uns/spatialdata_attrs'],
+      treePaths: [
+        'X',
+        'obs',
+        'var',
+        'obsm',
+        'uns/spatial',
+        'uns/spatialdata_attrs',
+        'uns/*_colors',
+      ],
       fileMaxBytes: 300 * MIB,
       rangeMinFileBytes: 64 * MIB,
       rangeMatrixMaxBytes: 300 * MIB,
@@ -1096,7 +1104,7 @@ describe('the open walk', () => {
       status: 'pass',
       required: false,
       message:
-        'Walked 13 groups and 24 datasets (X, obs, var, obsm, uns/spatial, uns/spatialdata_attrs) in 17 range requests (4.1 MiB) of a 226 MiB file. Looking for layers and raw took 4 more requests (300 KiB).',
+        'Walked 13 groups and 24 datasets (X, obs, var, obsm, uns/spatial, uns/spatialdata_attrs, uns/*_colors) in 17 range requests (4.1 MiB) of a 226 MiB file. Looking for layers and raw took 4 more requests (300 KiB).',
     })
   })
 
@@ -1144,7 +1152,7 @@ describe('the open walk', () => {
     })
 
     expect(rows.get('anndata-walk')?.message).toBe(
-      'Walked 13 groups and 24 datasets (X, obs, var, obsm, uns/spatial, uns/spatialdata_attrs), with the whole file (48.1 KiB) read in the first request.',
+      'Walked 13 groups and 24 datasets (X, obs, var, obsm, uns/spatial, uns/spatialdata_attrs, uns/*_colors), with the whole file (48.1 KiB) read in the first request.',
     )
   })
 

@@ -1508,6 +1508,50 @@ describe('AnnDataH5adDataset', () => {
     ).resolves.toEqual(['analysis:cluster:a', 'analysis:cluster:b'])
   })
 
+  it("colours classes with scanpy's uns/<column>_colors, as lower-case hex", async () => {
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/colors.h5ad',
+      // Alpha is dropped; an extra colour goes unused, as in scanpy.
+      fetcher: h5adFetcher(
+        await createTinyH5ad('dense', {
+          clusterColors: ['#C44727', '#97b43cff', '#000000'],
+        }),
+      ),
+    })
+
+    await expect(dataset.annotations()).resolves.toEqual([
+      {
+        id: 'analysis:cluster:a',
+        label: 'cluster: A',
+        cellIds: ['cell-a', 'cell-c'],
+        color: '#c44727',
+      },
+      {
+        id: 'analysis:cluster:b',
+        label: 'cluster: B',
+        cellIds: ['cell-b', 'cell-d'],
+        color: '#97b43c',
+      },
+    ])
+  })
+
+  it.each([
+    // Fewer colours than categories, which scanpy replaces with its palette.
+    ['too few', ['#c44727'], [undefined, undefined]],
+    // A matplotlib name is not read; its class takes a palette colour.
+    ['named', ['red', '#97B43C'], [undefined, '#97b43c']],
+  ] as const)(
+    'leaves classes without a usable uns colour to the palette (%s)',
+    async (_name, clusterColors, expected) => {
+      const dataset = new AnnDataH5adDataset({
+        url: `https://example.test/colors-${_name.replace(' ', '-')}.h5ad`,
+        fetcher: h5adFetcher(await createTinyH5ad('dense', { clusterColors })),
+      })
+
+      expect((await dataset.annotations()).map(({ color }) => color)).toEqual(expected)
+    },
+  )
+
   it('keeps the var index as gene names without an alias', async () => {
     const dataset = new AnnDataH5adDataset({
       url: 'https://example.test/index.h5ad',
@@ -3508,6 +3552,8 @@ interface TinyH5adOptions {
   // Codes of the categorical obs `cluster` column (categories A and B); -1
   // marks a missing label.
   readonly clusterCodes?: readonly number[]
+  // Written as `uns/cluster_colors`, scanpy's colours for those categories.
+  readonly clusterColors?: readonly string[]
   // More obsm matrices, by name, with as many columns as their values allow.
   readonly extraObsm?: Readonly<Record<string, readonly number[]>>
   // Bytes of a `layers/padding` dataset written before the groups the viewer
@@ -3664,16 +3710,26 @@ async function createTinyH5ad(
     })
   }
 
+  const uns =
+    (options.spatialDataInstanceKey !== undefined &&
+      options.spatialDataInstanceKeyIn !== 'attributes') ||
+    options.clusterColors !== undefined
+      ? file.create_group('uns')
+      : null
+
   if (
     options.spatialDataInstanceKey !== undefined &&
     options.spatialDataInstanceKeyIn === 'attributes'
   ) {
     file.create_attribute('instance_key', options.spatialDataInstanceKey)
   } else if (options.spatialDataInstanceKey !== undefined) {
-    file
-      .create_group('uns')
-      .create_group('spatialdata_attrs')
+    uns
+      ?.create_group('spatialdata_attrs')
       .create_dataset({ name: 'instance_key', data: options.spatialDataInstanceKey })
+  }
+
+  if (options.clusterColors !== undefined) {
+    uns?.create_dataset({ name: 'cluster_colors', data: [...options.clusterColors] })
   }
   if (categoricalEncoding === 'group') {
     const cluster = obs.create_group('cluster')

@@ -36,7 +36,8 @@ Two other addresses open as `h5ad` without the suffix (see the
   (`detectZarrZip`). `openAnnDataZarrStore` (`src/datasets/annDataZarrStore.ts`)
   takes the store's groups and arrays from consolidated metadata or, without
   it, walks only the groups the viewer reads, with the zip's directory or the
-  host's folder listing for the children of `obsm` and `uns/spatial`. Its
+  host's folder listing for the children of `obsm`, `uns` (its `spatial` and
+  `*_colors` arrays) and `uns/spatial`. Its
   `layers` and `raw` are walked later, when the table's
   [expression matrices](#other-expression-matrices) are listed or read. A
   zipped store's reads are not cancelled with the load, since the zip reader
@@ -80,8 +81,10 @@ by range (`H5AD_MAX_FILE_BYTES` = 300 MiB = 314,572,800 bytes):
 
 - **HDF5 (`h5wasm`).** An H5 file worker (`src/workers/h5File.worker.ts`)
   opens the file with `h5wasm.File` and sends back its groups, datasets and
-  attributes under `X`, `obs`, `var`, `obsm`, `uns/spatial` and
-  `uns/spatialdata_attrs` (`H5AD_TREE_PATHS`), then each dataset as it is
+  attributes under `X`, `obs`, `var`, `obsm`, `uns/spatial`,
+  `uns/spatialdata_attrs` and `uns/*_colors` (`H5AD_TREE_PATHS`; a part
+  starting with `*` takes every child ending in the rest), then each dataset
+  as it is
   read. How the worker gets the file:
   - **Up to 64 MiB** (`H5AD_RANGE_MIN_FILE_BYTES`): downloaded whole on the
     main thread with one plain `GET` and transferred to the worker.
@@ -186,7 +189,8 @@ metadata, and the snapshot serves the same purpose.
 load, and opened when one is chosen under `Gene selection` or the Python
 console asks for one, with `cells.gene("…", layer="…")`. A file read through a
 kerchunk reference has neither, as the reference skips them. `/uns` is read
-only for `uns/spatial` ([Standard Visium](./visium.md#h5ad-layout-read)).
+only for `uns/spatial` ([Standard Visium](./visium.md#h5ad-layout-read)) and
+the category colours (`uns/<column>_colors`).
 
 ### Index And Gene Names
 
@@ -240,6 +244,12 @@ columns, since from a Zarr store each array is a request of its own.
 
 - Categorical groups (`codes` + `categories`) become **annotation sets**.
   Negative codes are treated as missing; numeric categories are stringified.
+  Their classes take the colours scanpy keeps in `uns/<column>_colors`, one
+  hex string per category in the categories' order, read beside the codes. A
+  list shorter than the categories is not used, as scanpy replaces it with
+  its default palette; extra colours go unused. A colour given by a
+  matplotlib name rather than hex leaves its class to the palette. Atera's
+  `obs/<column>/color` integers come first.
 - Legacy `/obs/__categories/<key>` sidecars with integer codes are also
   treated as categorical.
 - Numeric datasets become continuous tracks (skipped if no value is finite).
@@ -652,7 +662,8 @@ all-gene read (a selected cell's profile, ROI gene statistics):
 - **An `.h5ad` file** is opened by range in an H5 file worker
   (`h5adSchemaRows`, `src/data/annDataSchemaSources.ts`), as the viewer does
   for a file over 64 MiB, walking the paths the reader walks (`X`, `obs`,
-  `var`, `obsm`, `uns/spatial`, `uns/spatialdata_attrs`). It then walks
+  `var`, `obsm`, `uns/spatial`, `uns/spatialdata_attrs`, `uns/*_colors`). It
+  then walks
   `layers`, `raw/X` and `raw/var` (as the viewer does when one is asked for),
   reads one value of `/X` (of `/X/data` when sparse) for its element type,
   which the HDF5 tree does not hold (not for a dense `/X` over 300 MiB, which
@@ -692,7 +703,7 @@ costs, and warns where it is out of line with the files measured.
   request.
 - **An AnnData Zarr store** reports whether its groups and arrays came from
   consolidated metadata, in the requests counted, or from a walk, with the
-  folder listing that named `obsm` and `uns/spatial` or, with none, the names
+  folder listing that named `obsm`, `uns` and `uns/spatial` or, with none, the names
   probed. It adds the arrays the viewer reads at load (obs and var columns, the
   coordinates it picks, `/X/indptr` and the Visium scale factors) and their
   chunks, from the array metadata: an upper bound, as not every var column is

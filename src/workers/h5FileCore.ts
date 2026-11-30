@@ -774,8 +774,8 @@ function openFileSystemEntry(
   }
 }
 
-// The children a walk visits below a group: by name, each with its own scope.
-// Null visits every child, and theirs.
+// The children a walk visits below a group: by name (or `*` and a suffix),
+// each with its own scope. Null visits every child, and theirs.
 type H5TreeScope = ReadonlyMap<string, H5TreeScope> | null
 
 type H5TreeScopeBuilder = Map<string, H5TreeScopeBuilder | null>
@@ -821,11 +821,13 @@ function h5TreeGroup(
   const children: (readonly [string, H5TreeNode])[] = []
 
   for (const name of group.keys()) {
-    if (scope !== null && !scope.has(name)) {
+    const childScope = scope === null ? null : h5TreeScopeChild(scope, name)
+
+    if (childScope === undefined) {
       continue
     }
 
-    const child = h5TreeNode(h5wasm, group.get(name), scope?.get(name) ?? null)
+    const child = h5TreeNode(h5wasm, group.get(name), childScope)
 
     if (child !== null) {
       children.push([name, child])
@@ -833,6 +835,26 @@ function h5TreeGroup(
   }
 
   return { kind: 'group', attrs: h5TreeAttrs(group), children }
+}
+
+// A child's scope, or undefined for a child the walk leaves out. A part of a
+// tree path may be `*` and a suffix, for each child whose name ends with it,
+// such as `uns/*_colors`.
+function h5TreeScopeChild(
+  scope: ReadonlyMap<string, H5TreeScope>,
+  name: string,
+): H5TreeScope | undefined {
+  if (scope.has(name)) {
+    return scope.get(name) ?? null
+  }
+
+  for (const [part, childScope] of scope) {
+    if (part.startsWith('*') && name.endsWith(part.slice(1))) {
+      return childScope
+    }
+  }
+
+  return undefined
 }
 
 // Links, committed datatypes and references are left out, as the readers only

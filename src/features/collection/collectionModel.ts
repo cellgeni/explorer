@@ -161,6 +161,10 @@ export interface CollectionDatasetOpening {
   // Class colours from the dataset before, so each class keeps its colour.
   // A link carries only those changed from the ones classes open with.
   readonly annotationColors?: Readonly<Record<string, string>>
+  // The collection's `defaults.annotationSet`, by the set's ID or name, loaded
+  // once the first dataset lists its sets. A link's groups= is an ID, so the
+  // set is not in `linkState`.
+  readonly annotationSet?: string
   // Defaults the collection sets to values the controls do not have.
   readonly ignored: readonly string[]
 }
@@ -174,8 +178,14 @@ export function collectionFirstOpening(
   defaults: DatasetCollectionDefaults | undefined,
 ): CollectionDatasetOpening {
   const { state, ignored } = manifestDefaultsToShareableState(defaults)
+  const { annotationGroupIds, ...linkState } = state
+  const annotationSet = annotationGroupIds?.[0]
 
-  return { linkState: { ...state, linkVersion: 2 }, ignored }
+  return {
+    linkState: { ...linkState, linkVersion: 2 },
+    ...(annotationSet === undefined ? {} : { annotationSet }),
+    ignored,
+  }
 }
 
 // The datasets of a collection share their genes and annotations, so every
