@@ -339,6 +339,37 @@ describe('shareableState', () => {
     })
   })
 
+  it("round-trips the collection bar's order of its datasets", () => {
+    const hash = formatShareableState({
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+    })
+
+    expect(hash).toBe(
+      '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&collectionOrder=expression',
+    )
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+    })
+    // The order follows the view, before the preview width.
+    expect(
+      formatShareableState({
+        collectionUrl: 'https://example.test/c.json',
+        collectionView: 'grid',
+        collectionOrder: 'expression',
+        collectionPreviewSize: 320,
+      }),
+    ).toBe(
+      '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&collectionView=grid&collectionOrder=expression&collectionPreviewSize=320',
+    )
+    expect(
+      formatShareableState({ collectionUrl: 'https://example.test/c.json' }),
+    ).not.toContain('collectionOrder')
+    expect(parseShareableState('#collectionOrder=')).toEqual({})
+  })
+
   it("round-trips the collection grid's preview width", () => {
     const hash = formatShareableState({
       collectionUrl: 'https://example.test/c.json',

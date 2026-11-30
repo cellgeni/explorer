@@ -29,6 +29,9 @@ export interface ShareableState {
   // How the collection bar shows its datasets when not in a row:
   // `collectionView=grid` (expanded) or `names` (previews off).
   readonly collectionView?: string
+  // How the bar orders the datasets within each group when not as the
+  // collection lists them: `collectionOrder=expression`.
+  readonly collectionOrder?: string
   // The width of each preview in its grid, in CSS px:
   // `collectionPreviewSize=`.
   readonly collectionPreviewSize?: number
@@ -203,6 +206,7 @@ export function parseShareableState(hash: string): ShareableState {
   const linkVersion = parsePositiveInteger(params.get('xv'))
   const collectionUrl = readAddress(params, 'collection')
   const collectionView = readString(params, 'collectionView')
+  const collectionOrder = readString(params, 'collectionOrder')
   const collectionPreviewSize = parsePositiveInteger(params.get('collectionPreviewSize'))
   const compareUrls = readStrings(params, 'compare')?.map(withAccess)
   const compareLinks = params.getAll('compareLink').map(parsePanelLink)
@@ -307,6 +311,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (collectionView !== undefined) {
     state.collectionView = collectionView
+  }
+
+  if (collectionOrder !== undefined) {
+    state.collectionOrder = collectionOrder
   }
 
   if (collectionPreviewSize !== undefined) {
@@ -665,6 +673,7 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'collectionView', state.collectionView)
+  setOptionalString(params, 'collectionOrder', state.collectionOrder)
 
   if (
     state.collectionPreviewSize !== undefined &&

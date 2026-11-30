@@ -38,6 +38,45 @@ export function collectionViewForLink(view: CollectionView): string | undefined 
   return view === 'row' ? undefined : view
 }
 
+// The order of the datasets within each group: as the collection lists them,
+// or, where the previews are coloured by genes, by the mean expression of
+// those genes in each section, highest first.
+export type CollectionOrder = 'collection' | 'expression'
+
+const COLLECTION_ORDERS: readonly CollectionOrder[] = ['collection', 'expression']
+
+// The link's collectionOrder=; the collection's own order when it has none.
+export function collectionOrderFromLink(state: ShareableState): CollectionOrder {
+  return (
+    COLLECTION_ORDERS.find((order) => order === state.collectionOrder) ?? 'collection'
+  )
+}
+
+// Left out for the collection's order, the default.
+export function collectionOrderForLink(order: CollectionOrder): string | undefined {
+  return order === 'collection' ? undefined : order
+}
+
+// The entries with a mean first, the highest first, then those without one in
+// the order given: a section not read yet, one with no preview or genes to
+// read, or one whose read gives no mean (PreviewScores.meanExpression). Equal
+// means keep the order given, so a section never moves for no difference.
+export function orderedByMeanExpression<T>(
+  entries: readonly T[],
+  meanOf: (entry: T) => number | undefined,
+): readonly T[] {
+  const means = new Map(entries.map((entry) => [entry, meanOf(entry)]))
+
+  return [...entries].sort((first, second) => {
+    const firstMean = means.get(first)
+    const secondMean = means.get(second)
+    if (firstMean === undefined || secondMean === undefined) {
+      return Number(firstMean === undefined) - Number(secondMean === undefined)
+    }
+    return secondMean - firstMean
+  })
+}
+
 // The width of each preview in the grid, in CSS px, which its Size slider
 // sets. A preview never grows wider than the grid.
 export const DEFAULT_COLLECTION_PREVIEW_SIZE = 150

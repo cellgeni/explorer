@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import {
   collectionEntryLabel,
   collectionFirstOpening,
+  collectionOrderForLink,
+  collectionOrderFromLink,
   collectionPreviewSizeForLink,
   collectionPreviewSizeFromLink,
   collectionSwitchOpening,
   collectionViewForLink,
   collectionViewFromLink,
   COLLECTION_PREVIEW_READING_KEY,
+  orderedByMeanExpression,
   readAllCollectionPreviews,
   writeReadAllCollectionPreviews,
 } from './collectionModel'
@@ -42,6 +45,55 @@ describe('collectionViewFromLink', () => {
     expect(collectionViewForLink('row')).toBeUndefined()
     expect(collectionViewForLink('grid')).toBe('grid')
     expect(collectionViewForLink('names')).toBe('names')
+  })
+})
+
+describe('collectionOrderFromLink', () => {
+  it('reads the order from the link, the collection order without one', () => {
+    expect(collectionOrderFromLink({ collectionOrder: 'expression' })).toBe('expression')
+    expect(collectionOrderFromLink({ collectionOrder: 'collection' })).toBe('collection')
+    expect(collectionOrderFromLink({ collectionOrder: 'alphabetical' })).toBe(
+      'collection',
+    )
+    expect(collectionOrderFromLink({})).toBe('collection')
+  })
+
+  it('leaves the collection order out of the link', () => {
+    expect(collectionOrderForLink('collection')).toBeUndefined()
+    expect(collectionOrderForLink('expression')).toBe('expression')
+  })
+})
+
+describe('orderedByMeanExpression', () => {
+  const means: Record<string, number | undefined> = {
+    a: 1,
+    b: 5,
+    c: undefined,
+    d: 3,
+    e: undefined,
+    f: 5,
+    g: 0,
+    h: -2,
+  }
+  const order = (entries: readonly string[]) =>
+    orderedByMeanExpression(entries, (entry) => means[entry])
+
+  it('puts the highest mean first, and entries without one last in their order', () => {
+    expect(order(['a', 'b', 'c', 'd', 'e'])).toEqual(['b', 'd', 'a', 'c', 'e'])
+    expect(order(['e', 'c', 'a'])).toEqual(['a', 'e', 'c'])
+  })
+
+  it('keeps the order given for equal means, and ranks 0 and below as means', () => {
+    expect(order(['f', 'b'])).toEqual(['f', 'b'])
+    expect(order(['b', 'f'])).toEqual(['b', 'f'])
+    expect(order(['c', 'h', 'g', 'a'])).toEqual(['a', 'g', 'h', 'c'])
+  })
+
+  it('leaves the entries it is given as they were', () => {
+    const entries = ['a', 'b']
+    expect(order(entries)).toEqual(['b', 'a'])
+    expect(entries).toEqual(['a', 'b'])
+    expect(order([])).toEqual([])
   })
 })
 
