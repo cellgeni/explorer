@@ -41,6 +41,10 @@ interface StructureBrowserProps<N extends StructureTreeNode<N>> {
   readonly filterTitle: string
   readonly describe: (node: N) => StructureNodeLabel
   readonly renderDetails: (node: N) => ReactNode
+  // A row was selected, or a group was opened with its chevron or Right: for
+  // a tree whose nodes are read as they are asked for. Expand All and the
+  // groups open at first do not call it.
+  readonly onOpenNode?: (path: string) => void
 }
 
 // Children shown at first under one group; more on request.
@@ -54,6 +58,7 @@ export function StructureBrowser<N extends StructureTreeNode<N>>({
   filterTitle,
   describe,
   renderDetails,
+  onOpenNode,
 }: StructureBrowserProps<N>) {
   const filterId = useId()
   const treeRef = useRef<HTMLUListElement>(null)
@@ -76,6 +81,8 @@ export function StructureBrowser<N extends StructureTreeNode<N>>({
     filter?.expanded.has(path) === true ? !filterCollapsed.has(path) : expanded.has(path)
 
   const toggle = (path: string) => {
+    if (!isExpanded(path)) onOpenNode?.(path)
+
     if (filter?.expanded.has(path) === true) {
       setFilterCollapsed((current) => toggled(current, path))
       return
@@ -226,7 +233,10 @@ export function StructureBrowser<N extends StructureTreeNode<N>>({
             childLimits={childLimits}
             describe={describe}
             onToggle={toggle}
-            onSelect={setSelectedPath}
+            onSelect={(path) => {
+              setSelectedPath(path)
+              onOpenNode?.(path)
+            }}
             onShowMore={(path, limit, firstAdded) => {
               pendingFocusKeyRef.current = firstAdded
               setChildLimits((current) => new Map(current).set(path, limit))

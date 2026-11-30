@@ -69,6 +69,9 @@ export interface ZarrStructureNode {
   readonly implicit?: boolean
   // A group whose children could not all be listed.
   readonly unlisted?: boolean
+  // A group or folder whose files were read from the host's listing after
+  // the tree was built (see zarrStoreFiles.ts).
+  readonly listed?: boolean
   // A file's size; for an array in a zip, its chunk files' total.
   readonly storedBytes?: number
   // Chunk files stored, for an array in a zip.
@@ -966,7 +969,7 @@ export function structureFromFlatNodes(input: AssembleInput): ZarrStructure {
       node.kind === 'array' && flat?.metadata !== undefined
         ? summarizeZarrArray(flat.metadata)
         : undefined
-    const children = node.children.sort(compareNodes).map(freeze)
+    const children = node.children.sort(compareStructureNodes).map(freeze)
 
     return {
       path: node.path,
@@ -1007,13 +1010,24 @@ const KIND_ORDER: Readonly<Record<ZarrStructureNodeKind, number>> = {
   file: 3,
 }
 
-function compareNodes(left: MutableNode, right: MutableNode): number {
+// The tree's order: groups, folders, arrays, then files, each by natural name
+// order.
+export function compareStructureNodes(
+  left: { readonly kind: ZarrStructureNodeKind; readonly path: string },
+  right: { readonly kind: ZarrStructureNodeKind; readonly path: string },
+): number {
   return (
     KIND_ORDER[left.kind] - KIND_ORDER[right.kind] ||
     baseName(left.path).localeCompare(baseName(right.path), undefined, {
       numeric: true,
     })
   )
+}
+
+// Zarr's own files and ones that are not part of the store, which a listing
+// names but the tree leaves out.
+export function isHiddenStoreFile(name: string): boolean {
+  return METADATA_FILE_NAMES.has(name) || IGNORED_FILE_NAMES.has(name)
 }
 
 // What the root's attributes say the store is.

@@ -18,6 +18,7 @@ import {
   structureContentsLabel,
   structureFormatLabel,
   structureNotes,
+  structureSourceLabel,
   zarrPreviewReadBound,
   zarrPreviewUnavailable,
 } from './storeStructureModel'
@@ -277,8 +278,67 @@ describe('store structure model', () => {
     expect(structureNotes(zarr)).toEqual([])
   })
 
+  it('does not point at a Parquet file a listing did not find', () => {
+    const consolidated = structure([
+      { path: '', kind: 'group' },
+      {
+        path: 'shapes/cells',
+        kind: 'group',
+        attributes: { 'encoding-type': 'ngff:shapes' },
+      },
+    ])
+    const cells = findNode(consolidated.root, 'shapes/cells')!
+    const listed = { ...cells, listed: true }
+
+    expect(parquetNote(cells)).toContain('Its geometry is in shapes.parquet')
+    expect(parquetFileOf(consolidated, cells)).not.toBeNull()
+    // The folder was listed and holds no such file.
+    expect(parquetNote(listed)).toBeNull()
+    expect(parquetFileOf(consolidated, listed)).toBeNull()
+  })
+
+  it('hands a listed file’s size on, so its footer needs no size request', () => {
+    const tree = structure(
+      [
+        { path: '', kind: 'group' },
+        { path: 'cells.parquet', kind: 'file', storedBytes: 1_492 },
+        { path: 'other.parquet', kind: 'file' },
+      ],
+      { source: 'walked' },
+    )
+    const of = (path: string) => parquetFileOf(tree, findNode(tree.root, path)!)
+
+    expect(of('cells.parquet')).toEqual({
+      url: 'https://bucket.test/sample.zarr/cells.parquet',
+      byteLength: 1_492,
+    })
+    expect(of('other.parquet')).toEqual({
+      url: 'https://bucket.test/sample.zarr/other.parquet',
+    })
+  })
+
+  it('says where a consolidated store’s files come from, once it has listed some', () => {
+    const listed = structure([{ path: '', kind: 'group' }], { listing: 'S3 listing' })
+
+    expect(structureSourceLabel(structure([{ path: '', kind: 'group' }]))).toBe(
+      'Consolidated metadata',
+    )
+    expect(structureSourceLabel(listed)).toBe(
+      "Consolidated metadata, and the host's S3 listing for files",
+    )
+  })
+
   it('says when the tree may be incomplete', () => {
-    expect(structureNotes(structure([{ path: '', kind: 'group' }]))).toEqual([])
+    expect(
+      structureNotes(structure([{ path: '', kind: 'group' }], { source: 'walked' })),
+    ).toEqual([])
+    // A consolidated store's files are for a listing to find, until one does.
+    expect(structureNotes(structure([{ path: '', kind: 'group' }]))).toEqual([
+      expect.stringContaining('Select or open a group to list the files'),
+    ])
+    expect(
+      structureNotes(structure([{ path: '', kind: 'group' }], { listing: 'S3 listing' })),
+    ).toEqual([])
     expect(
       structureNotes(
         structure([{ path: '', kind: 'group', unlisted: true }], {

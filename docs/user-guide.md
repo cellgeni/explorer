@@ -94,7 +94,11 @@ labels, plates and wells, bioformats2raw series, and SpatialData's element
 groups. Groups whose children could not all be found are marked `not listed`.
 Zip directories and folder listings also show files that are not Zarr, such
 as a SpatialData element's Parquet files, and a zip gives the stored size of
-each array's chunks. The walk stops after 5,000 nodes.
+each array's chunks. The walk stops after 5,000 nodes. A store with
+consolidated metadata over HTTP shows Zarr nodes only until you select or open
+a group: if the host lists folders, that folder's other files then appear, with
+their sizes where the host gives them. Nothing else is listed, and a host that
+lists no folders is asked once.
 
 A zip that holds no Zarr store, such as a Xenium or Atera run folder zipped
 whole (`<run>_outs.zip`), is listed too, as a plain folder of its files, so

@@ -7,6 +7,7 @@ import type {
   ZarrStructure,
   ZarrStructureNode,
 } from '../../zarr/zarrStructure'
+import { canListStoreFiles } from '../../zarr/zarrStoreFiles'
 import { isZarrZipUrl } from '../../zarr/zarrZipUrl'
 import { folderFileUrl } from '../../utils/folderUrl'
 
@@ -70,7 +71,10 @@ export function formatCount(count: number, noun: string, plural = `${noun}s`): s
 export function structureSourceLabel(structure: ZarrStructure): string {
   switch (structure.source) {
     case 'consolidated':
-      return 'Consolidated metadata'
+      // Files come from the host's listing, folder by folder, once asked for.
+      return structure.listing === null
+        ? 'Consolidated metadata'
+        : `Consolidated metadata, and the host's ${structure.listing} for files`
     case 'zip':
       return 'Zip directory'
     case 'icechunk':
@@ -111,6 +115,12 @@ export function structureNotes(structure: ZarrStructure): readonly string[] {
   if (structure.truncated) {
     const shown = structure.groupCount + structure.arrayCount + structure.fileCount
     notes.push(`Stopped after ${formatCount(shown, 'node')}; the store holds more.`)
+  }
+
+  if (canListStoreFiles(structure) && structure.listing === null) {
+    notes.push(
+      'Consolidated metadata lists Zarr nodes only. Select or open a group to list the files beside its nodes, where the host lists folders.',
+    )
   }
 
   if (hasUnlisted(structure.root)) {
@@ -209,12 +219,17 @@ const SPATIALDATA_PARQUET: Readonly<Record<string, string>> = {
 
 // Where a SpatialData shapes or points element keeps its geometry, when the
 // tree cannot show it: consolidated metadata and Icechunk list Zarr nodes
-// only.
+// only, and a consolidated store's folder not yet listed (or not listable)
+// shows none of its other files.
 export function parquetNote(node: ZarrStructureNode): string | null {
   const encoding = node.attributes['encoding-type']
   const file = typeof encoding === 'string' ? SPATIALDATA_PARQUET[encoding] : undefined
 
-  if (file === undefined || node.children.some((child) => child.name === file)) {
+  if (
+    file === undefined ||
+    node.listed === true ||
+    node.children.some((child) => child.name === file)
+  ) {
     return null
   }
 
@@ -257,7 +272,12 @@ export function parquetFileOf(
     if (structure.zip?.zarr === false) return null
     if (structure.source === 'zip') return { url: structure.url, zipPath: node.path }
     const url = nodeUrl(structure, node)
-    return url === null ? null : { url }
+    return url === null
+      ? null
+      : {
+          url,
+          ...(node.storedBytes === undefined ? {} : { byteLength: node.storedBytes }),
+        }
   }
 
   const url = nodeUrl(structure, node)
@@ -265,6 +285,8 @@ export function parquetFileOf(
   if (
     url === null ||
     node.attributes['encoding-type'] !== 'ngff:shapes' ||
+    // A listed folder without it has none.
+    node.listed === true ||
     node.children.some((child) => child.name === 'shapes.parquet')
   ) {
     return null

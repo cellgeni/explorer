@@ -1896,10 +1896,30 @@ Closing it during a read stops the read. `readZarrStructure`
 
 | Source                | Lists                                                                                                                                                                                                                                                                                                                  |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Consolidated metadata | Every group and array (v2 `.zmetadata` or `zmetadata`, v3 `consolidated_metadata`)                                                                                                                                                                                                                                     |
+| Consolidated metadata | Every group and array (v2 `.zmetadata` or `zmetadata`, v3 `consolidated_metadata`); over HTTP, other files as folders are asked for (below)                                                                                                                                                                            |
 | Zip directory         | Every file: metadata comes from the consolidated metadata or the zip's metadata files; chunk files add up to each array's stored size; other files show as files. A zip with no Zarr store, such as a Xenium or Atera run zipped whole, lists its files from the top of the zip as a folder, with Format `Zip archive` |
 | Icechunk snapshot     | Every group and array on `main`                                                                                                                                                                                                                                                                                        |
 | Walked from the root  | Each group's children from the host's listing (S3 ListObjectsV2, also at a bucket's root, or index pages, `createZarrFolderLister`), or else from its attributes; an S3 listing that leaves out the node's own metadata file is not used; groups whose children may be missing are `not listed`                        |
+
+A consolidated store lists Zarr nodes only, so over HTTP the files beside
+them are read as folders are asked for (`listStoreFolder` and
+`withListedFolder`, `src/zarr/zarrStoreFiles.ts`). Selecting a group or
+folder, or opening it with its chevron or Right, lists it once with the host's
+S3 listing or index page. That is one request, and the first folder asked
+settles which kind the host offers. A host that offers none costs at most
+three requests and none after that: the folder says "The host does not list
+folders, so the files beside this node's Zarr children are not shown", and
+the pointer to `shapes.parquet` stays. Listed files show with their sizes
+where the listing gives them (S3 does), and other folders, such as a points
+element's `points.parquet`, as folders that list in turn when selected. Zarr's
+own files are left out. Nothing is listed up front: `Expand All` and the
+groups open at first list nothing, and a folder is not listed twice. At most
+5,000 entries are added to a folder, and the tree then says it stopped.
+"Listed from" reads "Consolidated metadata, and the host's S3 listing for
+files" once a folder is listed, and until then a note says files are listed on
+request. A listed folder without `shapes.parquet` loses the pointer to it.
+Zips, Icechunk repositories and walked stores are not listed this way: a zip's
+directory and a walk's listing already name their files.
 
 While reading, it says how many nodes it has read (`role="status"`). A
 failure shows the error's title, message and next step (`role="alert"`), as

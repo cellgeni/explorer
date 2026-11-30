@@ -17,6 +17,11 @@ import {
   type ReadParquetStructureOptions,
 } from '../../data/parquetStructure'
 import {
+  listStoreFolder,
+  type ListStoreFolderOptions,
+  type StoreFolderListing,
+} from '../../zarr/zarrStoreFiles'
+import {
   readZarrStructure,
   type ReadZarrStructureOptions,
   type ZarrStructure,
@@ -33,6 +38,7 @@ import {
 } from '../errors/loadErrorModel'
 import { isH5Url, sameH5File } from './h5StructureModel'
 import { isParquetUrl, sameParquetFile } from './parquetStructureModel'
+import type { ListStoreFolder } from './useStoreFolderListing'
 
 export type StructureReadState<Target, Value> =
   | { readonly status: 'idle' }
@@ -91,6 +97,9 @@ export interface StoreStructureStore {
     signal: AbortSignal,
   ) => Promise<ParquetRowPreview>
   readonly readValues: ReadZarrValues
+  // Lists a folder of a consolidated store for the files its metadata leaves
+  // out.
+  readonly listFolder: ListStoreFolder
   // Closes the drawer; a read under way stops.
   readonly close: () => void
   readonly retry: () => void
@@ -118,6 +127,11 @@ interface UseStoreStructureOptions {
     file: H5FileRef,
     options: ReadH5StructureOptions,
   ) => Promise<H5Structure>
+  readonly listFolder?: (
+    structure: ZarrStructure,
+    path: string,
+    options: ListStoreFolderOptions,
+  ) => Promise<StoreFolderListing | null>
   readonly fetcher?: typeof fetch
 }
 
@@ -127,6 +141,7 @@ export function useStoreStructure({
   readParquetRows: readRowsOf = readParquetRows,
   readZarrValues: readValuesOf = readZarrValues,
   readH5 = readH5Structure,
+  listFolder: listFolderOf = listStoreFolder,
   fetcher,
 }: UseStoreStructureOptions = {}): StoreStructureStore {
   const [open, setOpen] = useState(false)
@@ -158,6 +173,14 @@ export function useStoreStructure({
         ...(fetcher === undefined ? {} : { fetcher }),
       }),
     [fetcher, readValuesOf],
+  )
+  const listFolder = useCallback<ListStoreFolder>(
+    (structure, path, signal) =>
+      listFolderOf(structure, path, {
+        signal,
+        ...(fetcher === undefined ? {} : { fetcher }),
+      }),
+    [fetcher, listFolderOf],
   )
   // The worker reads the file itself, so `fetcher` applies only to the zip
   // directory a zipped file is looked up in.
@@ -270,6 +293,7 @@ export function useStoreStructure({
     back,
     readRows,
     readValues,
+    listFolder,
     close,
     retry,
   }

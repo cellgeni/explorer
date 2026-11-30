@@ -39,6 +39,12 @@ import {
   StructureBrowser,
   type StructureNodeLabel,
 } from './StructureBrowser'
+import { findNode } from './structureTree'
+import {
+  useStoreFolderListing,
+  type FolderListingStatus,
+  type ListStoreFolder,
+} from './useStoreFolderListing'
 import type {
   ReadZarrValues,
   StoreStructureState,
@@ -105,6 +111,7 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
         <StoreStructureView
           state={store.store}
           readValues={store.readValues}
+          listFolder={store.listFolder}
           onRetry={store.retry}
           onBrowseFile={store.browseFile}
           onBrowseH5File={store.browseH5File}
@@ -143,12 +150,14 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
 export function StoreStructureView({
   state,
   readValues,
+  listFolder,
   onRetry,
   onBrowseFile,
   onBrowseH5File,
 }: {
   readonly state: StoreStructureState
   readonly readValues: ReadZarrValues
+  readonly listFolder: ListStoreFolder
   readonly onRetry: () => void
   readonly onBrowseFile: (file: ParquetFileRef) => void
   readonly onBrowseH5File: (file: H5FileRef) => void
@@ -187,6 +196,7 @@ export function StoreStructureView({
           key={state.target}
           structure={state.value}
           readValues={readValues}
+          listFolder={listFolder}
           onBrowseFile={onBrowseFile}
           onBrowseH5File={onBrowseH5File}
         />
@@ -195,16 +205,21 @@ export function StoreStructureView({
 }
 
 function ZarrStructureBrowser({
-  structure,
+  structure: read,
   readValues,
+  listFolder,
   onBrowseFile,
   onBrowseH5File,
 }: {
   readonly structure: ZarrStructure
   readonly readValues: ReadZarrValues
+  readonly listFolder: ListStoreFolder
   readonly onBrowseFile: (file: ParquetFileRef) => void
   readonly onBrowseH5File: (file: H5FileRef) => void
 }) {
+  // A consolidated store's files are listed as its folders are asked for.
+  const listing = useStoreFolderListing(read, listFolder)
+  const structure = listing.structure
   const notes = structureNotes(structure)
 
   return (
@@ -214,11 +229,23 @@ function ZarrStructureBrowser({
       treeLabel="Store contents"
       filterTitle="Show the groups, arrays and files whose name contains this text, or whose path does when the text has a /"
       describe={describeZarrNode}
+      onOpenNode={(path) => {
+        const node = findNode(structure.root, path)
+
+        if (
+          node !== undefined &&
+          (node.kind === 'group' || node.kind === 'folder') &&
+          node.listed !== true
+        ) {
+          listing.request(path)
+        }
+      }}
       renderDetails={(node) => (
         <NodeDetails
           key={node.path}
           structure={structure}
           node={node}
+          listingStatus={listing.status(node.path)}
           readValues={readValues}
           onBrowseFile={onBrowseFile}
           onBrowseH5File={onBrowseH5File}
@@ -282,12 +309,14 @@ function describeZarrNode(node: ZarrStructureNode): StructureNodeLabel {
 function NodeDetails({
   structure,
   node,
+  listingStatus,
   readValues,
   onBrowseFile,
   onBrowseH5File,
 }: {
   readonly structure: ZarrStructure
   readonly node: ZarrStructureNode
+  readonly listingStatus: FolderListingStatus | undefined
   readonly readValues: ReadZarrValues
   readonly onBrowseFile: (file: ParquetFileRef) => void
   readonly onBrowseH5File: (file: H5FileRef) => void
@@ -362,6 +391,18 @@ function NodeDetails({
         ) : null}
       </dl>
       {note === null ? null : <p className="store-structure-empty">{note}</p>}
+      {listingStatus === undefined ? null : (
+        <p
+          className="store-structure-empty"
+          role={listingStatus === 'listing' ? 'status' : undefined}
+        >
+          {listingStatus === 'listing'
+            ? 'Listing the files in this folder…'
+            : structure.listing === null
+              ? 'The host does not list folders, so the files beside this node’s Zarr children are not shown.'
+              : 'The host could not list this folder, so the files beside this node’s Zarr children are not shown.'}
+        </p>
+      )}
       {parquetFile === null ? null : (
         <BrowseParquetFile node={node} file={parquetFile} onBrowseFile={onBrowseFile} />
       )}

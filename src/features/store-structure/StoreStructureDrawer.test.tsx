@@ -41,6 +41,7 @@ import type { ZarrValuePreview } from '../../zarr/zarrValuePreview'
 import { H5FileView } from './H5StructureView'
 import { StoreStructureDrawer, StoreStructureView } from './StoreStructureDrawer'
 import { formatBytes } from './storeStructureModel'
+import type { ListStoreFolder } from './useStoreFolderListing'
 import { useStoreStructure, type ReadZarrValues } from './useStoreStructure'
 
 const STORE_URL = `${ANNDATA_ZARR_FIXTURE_ORIGIN}/tiny.zarr`
@@ -129,13 +130,16 @@ function flatStore(flat: Parameters<typeof structureFromFlatNodes>[0]['flat']) {
 function renderStoreView(
   structure: ZarrStructure,
   readValues: ReadZarrValues = () => Promise.reject(new Error('Not read in this test.')),
+  listFolder: ListStoreFolder = () => Promise.resolve(null),
+  onBrowseFile: (file: ParquetFileRef) => void = () => undefined,
 ) {
   render(
     <StoreStructureView
       state={{ status: 'ready', target: structure.url, value: structure }}
       readValues={readValues}
+      listFolder={listFolder}
       onRetry={() => undefined}
-      onBrowseFile={() => undefined}
+      onBrowseFile={onBrowseFile}
       onBrowseH5File={() => undefined}
     />,
   )
@@ -237,6 +241,153 @@ describe('the structure tree', () => {
     expect(screen.queryByTitle('Show more of the 450 items in the root')).toBeNull()
     expect(row('item200')).toHaveFocus()
     expect(row('item200')).toHaveAttribute('tabindex', '0')
+  })
+})
+
+// A consolidated SpatialData store over HTTP: its metadata names the elements'
+// groups, and the Parquet files beside them are for a listing to find.
+const SPATIALDATA_STORE = [
+  { path: '', kind: 'group' },
+  { path: 'points', kind: 'group' },
+  {
+    path: 'points/transcripts',
+    kind: 'group',
+    attributes: { 'encoding-type': 'ngff:points' },
+  },
+  { path: 'shapes', kind: 'group' },
+  {
+    path: 'shapes/cells',
+    kind: 'group',
+    attributes: { 'encoding-type': 'ngff:shapes' },
+  },
+] as const
+
+describe('files beside a consolidated store’s nodes', () => {
+  const row = (path: string) => screen.getByTitle(`Show details of ${path}`)
+
+  it('lists a folder when it is selected, once, and offers the files it finds', async () => {
+    const listFolder = vi.fn<ListStoreFolder>(async () => ({
+      kind: 'S3 listing',
+      entries: { folders: [], files: [{ name: 'shapes.parquet', size: 1_492 }] },
+    }))
+    const browsed: ParquetFileRef[] = []
+    renderStoreView(flatStore([...SPATIALDATA_STORE]), undefined, listFolder, (file) =>
+      browsed.push(file),
+    )
+    expect(listFolder).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(/Consolidated metadata lists Zarr nodes only\./),
+    ).toBeInTheDocument()
+
+    fireEvent.click(row('shapes/cells'))
+    // Until the listing arrives the pointer to the file stays.
+    expect(screen.getByText(/Its geometry is in shapes\.parquet/)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Listing the files in this folder…',
+    )
+    expect(await screen.findByTitle('Expand cells')).toBeInTheDocument()
+    expect(listFolder).toHaveBeenCalledTimes(1)
+    expect(listFolder.mock.calls[0]?.[1]).toBe('shapes/cells')
+    expect(screen.queryByText(/Its geometry is in shapes\.parquet/)).toBeNull()
+    expect(screen.queryByText(/Consolidated metadata lists Zarr nodes only/)).toBeNull()
+    expect(
+      screen.getByText("Consolidated metadata, and the host's S3 listing for files"),
+    ).toBeInTheDocument()
+
+    // The file is in the tree, with its size, and has Browse File of its own.
+    fireEvent.click(screen.getByTitle('Expand cells'))
+    expect(row('shapes/cells/shapes.parquet')).toHaveTextContent('1.49 KB')
+    fireEvent.click(row('shapes/cells/shapes.parquet'))
+    fireEvent.click(screen.getByRole('button', { name: 'Browse File' }))
+    expect(browsed).toEqual([
+      {
+        url: 'https://bucket.test/sample.zarr/shapes/cells/shapes.parquet',
+        byteLength: 1_492,
+      },
+    ])
+
+    // Opened again, a folder is not listed again.
+    fireEvent.click(row('shapes/cells'))
+    fireEvent.click(screen.getByTitle('Collapse cells'))
+    fireEvent.click(screen.getByTitle('Expand cells'))
+    expect(listFolder).toHaveBeenCalledTimes(1)
+  })
+
+  it('lists a group opened with its chevron, but nothing for Expand All', async () => {
+    const listFolder = vi.fn<ListStoreFolder>(async () => ({
+      kind: 'index page',
+      entries: { folders: ['points.parquet'], files: [] },
+    }))
+    renderStoreView(flatStore([...SPATIALDATA_STORE]), undefined, listFolder)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand All' }))
+    expect(listFolder).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTitle('Collapse points'))
+    fireEvent.click(screen.getByTitle('Expand points'))
+    await waitFor(() => {
+      expect(listFolder).toHaveBeenCalledTimes(1)
+    })
+    expect(listFolder.mock.calls[0]?.[1]).toBe('points')
+  })
+
+  it('says so, and asks no more folders, when the host lists none', async () => {
+    const listFolder = vi.fn<ListStoreFolder>(async () => null)
+    renderStoreView(flatStore([...SPATIALDATA_STORE]), undefined, listFolder)
+
+    fireEvent.click(row('shapes/cells'))
+    expect(
+      await screen.findByText(/The host does not list folders, so the files beside/),
+    ).toBeInTheDocument()
+    // Today's pointer to the file stays.
+    expect(screen.getByText(/Its geometry is in shapes\.parquet/)).toBeInTheDocument()
+
+    fireEvent.click(row('points/transcripts'))
+    expect(
+      await screen.findByText(/The host does not list folders, so the files beside/),
+    ).toBeInTheDocument()
+    expect(listFolder).toHaveBeenCalledTimes(1)
+  })
+
+  it('says when one folder cannot be listed although the host lists', async () => {
+    const listFolder = vi
+      .fn<ListStoreFolder>()
+      .mockResolvedValueOnce({
+        kind: 'S3 listing',
+        entries: { folders: [], files: [{ name: 'shapes.parquet' }] },
+      })
+      .mockResolvedValueOnce(null)
+    renderStoreView(flatStore([...SPATIALDATA_STORE]), undefined, listFolder)
+
+    fireEvent.click(row('shapes/cells'))
+    await screen.findByTitle('Expand cells')
+    fireEvent.click(row('points/transcripts'))
+
+    expect(
+      await screen.findByText(/The host could not list this folder/),
+    ).toBeInTheDocument()
+    expect(listFolder).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not list a walked store, which has its files already', () => {
+    const listFolder = vi.fn<ListStoreFolder>(async () => null)
+    renderStoreView(
+      structureFromFlatNodes({
+        url: 'https://bucket.test/sample.zarr',
+        source: 'walked',
+        zarrFormat: 2,
+        listing: 'S3 listing',
+        truncated: false,
+        flat: [...SPATIALDATA_STORE],
+      }),
+      undefined,
+      listFolder,
+    )
+
+    fireEvent.click(row('shapes/cells'))
+
+    expect(listFolder).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Consolidated metadata lists Zarr nodes only/)).toBeNull()
   })
 })
 
@@ -428,7 +579,8 @@ describe('StoreStructureDrawer', () => {
             kind: 'group',
             attributes: { 'encoding-type': 'ngff:shapes' },
           },
-          { path: 'shapes/cells/shapes.parquet', kind: 'file', storedBytes: 1_492 },
+          // The fixture's size, which the footer is read by.
+          { path: 'shapes/cells/shapes.parquet', kind: 'file', storedBytes: 2_068 },
         ],
       }),
     )
@@ -455,8 +607,9 @@ describe('StoreStructureDrawer', () => {
     expect(
       await within(dialog).findByText('GeoParquet 1.1.0, pandas, Arrow schema'),
     ).toBeInTheDocument()
+    // Its listed size goes with it, so no request is spent finding it out.
     expect(readParquet).toHaveBeenCalledWith(
-      { url: `${storeUrl}/shapes/cells/shapes.parquet` },
+      { url: `${storeUrl}/shapes/cells/shapes.parquet`, byteLength: 2_068 },
       expect.anything(),
     )
     expect(within(dialog).getByText('WKB geometry')).toBeInTheDocument()
@@ -757,6 +910,7 @@ describe('Browse File for an HDF5 file in a store, a zip and on disk', () => {
           ]),
         }}
         readValues={() => Promise.reject(new Error('Not read in this test.'))}
+        listFolder={() => Promise.resolve(null)}
         onRetry={() => undefined}
         onBrowseFile={() => undefined}
         onBrowseH5File={onBrowseH5File}

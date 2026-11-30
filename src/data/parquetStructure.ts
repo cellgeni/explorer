@@ -21,6 +21,9 @@ export interface ParquetFileRef {
   readonly url: string
   // The file's path inside the zipped store, from the store's root.
   readonly zipPath?: string
+  // The file's size when a listing gave it, so reading the footer needs no
+  // request for it.
+  readonly byteLength?: number
 }
 
 // Statistics shown as they are; binary values as their bytes.
@@ -134,7 +137,10 @@ export async function readParquetStructure(
   ref: ParquetFileRef,
   options: ReadParquetStructureOptions = {},
 ): Promise<ParquetStructure> {
-  const file = await openParquetFile(ref, options)
+  const file = await openParquetFile(ref, {
+    ...options,
+    ...(ref.byteLength === undefined ? {} : { byteLength: ref.byteLength }),
+  })
   let metadata: FileMetaData
 
   // hyparquet reads the footer's last 8 bytes before checking the size.
