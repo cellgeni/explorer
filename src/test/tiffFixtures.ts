@@ -42,6 +42,7 @@ const ASCII = 2
 const UNDEFINED = 7
 export const TIFF_SHORT = SHORT
 export const TIFF_LONG = LONG
+export const TIFF_RATIONAL = RATIONAL
 export const TIFF_SLONG = 9
 export const TIFF_FLOAT = 11
 

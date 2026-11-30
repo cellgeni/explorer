@@ -27,6 +27,7 @@ import {
   qptiffChannelInfos,
   qptiffLayout,
   qptiffMicrometersPerPixel,
+  resolutionMicrometersPerPixel,
 } from './qptiff'
 import {
   isSvsAssociatedImageAfterPyramid,
@@ -53,6 +54,7 @@ import {
   NDPI_DC_LEVEL_MIN_SIZE,
   NDPI_DC_SCALE,
   NDPI_FORMAT_FLAG_TAG,
+  NDPI_MACRO_MAGNIFICATION,
   NDPI_MAGNIFICATION_TAG,
   NDPI_MCU_STARTS_HIGH_BYTES_TAG,
   NDPI_MCU_STARTS_TAG,
@@ -106,6 +108,7 @@ import { omeCompanionUrl, zenodoFilePath } from './omeCompanion'
 import type { OmeTiffZStack, TiffChannelInfo } from './omeMetadata'
 import type {
   ImagePyramidAssociatedImage,
+  ImagePyramidImageChoices,
   ImagePyramidLoader,
   ImagePyramidTileFetchOptions,
   OpenImagePyramidOptions,
@@ -185,6 +188,8 @@ export interface TiffPyramidLoaderOptions {
   readonly associatedImages?: (
     signal?: AbortSignal,
   ) => Promise<readonly ImagePyramidAssociatedImage[]>
+  // The images of the file that can be shown in place of this one (NDPI).
+  readonly imageChoices?: ImagePyramidImageChoices
 }
 export { parsePhysicalSizeMicrometersPerPixel } from './omeMetadata'
 
@@ -348,12 +353,27 @@ async function openTiffImage(
     return openTopLevelPyramid(url, selection, signal, onFallback, options, SVS_FORMAT)
   }
 
-  // An NDPI saved under another name.
+  // An NDPI saved under another name, or the macro image of one that `#ifd=N`
+  // names. Any other IFD of an NDPI opens as a plain TIFF.
   if (
-    selection.ifdIndex === undefined &&
     (await readOptionalFloatTag(metadataDirectory, NDPI_FORMAT_FLAG_TAG)) !== undefined
   ) {
-    return openNdpi(url, selection, signal, onFallback, options, tiff)
+    if (selection.ifdIndex === undefined) {
+      return openNdpi(url, selection, signal, onFallback, options, tiff)
+    }
+
+    const macro = await openNdpiMacro(
+      url,
+      selection,
+      selection.ifdIndex,
+      tiff,
+      onFallback,
+      options,
+    )
+
+    if (macro !== undefined) {
+      return macro
+    }
   }
 
   if (
@@ -963,6 +983,7 @@ function associatedImageLoader(
       'origin' | 'fetcher' | 'byteRangeCache'
     >
     readonly micrometersPerPixel?: number
+    readonly imageChoices?: ImagePyramidImageChoices
   },
 ): Promise<TiffPyramidLoader> {
   return stripImageLoader(tiff, ifd, {
@@ -994,6 +1015,7 @@ async function stripImageLoader(
     readonly units: UnitsDescriptor
     readonly extent?: { readonly width: ImagePixels; readonly height: ImagePixels }
     readonly channel?: TiffChannelInfo | undefined
+    readonly imageChoices?: ImagePyramidImageChoices
   },
 ): Promise<TiffPyramidLoader> {
   const [shape, decodeMetadata, stripTags] = await Promise.all([
@@ -1052,6 +1074,7 @@ async function stripImageLoader(
     imageWidth,
     imageHeight,
     channels: [channel],
+    ...(options.imageChoices === undefined ? {} : { imageChoices: options.imageChoices }),
   })
 }
 
@@ -1114,6 +1137,8 @@ interface NdpiFile {
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
   readonly numLevels: number
+  // The macro image's IFD, which the walk stops at.
+  readonly macroIfd?: number
 }
 
 const ndpiFiles = new Map<string, Promise<NdpiFile>>()
@@ -1180,7 +1205,79 @@ async function openNdpi(
         ? file.channel
         : { ...file.channel, name: options.channelName },
     ],
+    // A file in memory has no address to open its macro image from.
+    ...(file.macroIfd === undefined || options.bytes !== undefined
+      ? {}
+      : { imageChoices: ndpiImageChoices(selection.sourceUrl, file.macroIfd, 0) }),
   })
+}
+
+// The slide and its macro image, each opened at its own address: the slide at
+// the file's, the macro with `#ifd=N`.
+function ndpiImageChoices(
+  sourceUrl: string,
+  macroIfd: number,
+  selected: 0 | 1,
+): ImagePyramidImageChoices {
+  return {
+    choices: [
+      {
+        label: 'Slide',
+        url: sourceUrl,
+        title: 'The scanned slide, at the scanner’s resolution',
+      },
+      {
+        label: 'Macro',
+        url: tiffImageSelectionUrl(sourceUrl, macroIfd),
+        title: 'The macro image: a photograph of the whole glass slide',
+      },
+    ],
+    selected,
+  }
+}
+
+// The macro image of an NDPI, by its IFD, on its own in its own pixels. The
+// scanner records its resolution in the TIFF tags, as for the slide; without
+// one it is drawn at 1 µm per pixel, as an SVS macro is, so that its scale is
+// not taken for the slide's. Undefined when the IFD is not the macro image.
+async function openNdpiMacro(
+  url: string,
+  selection: TiffImageSelection,
+  ifdIndex: number,
+  tiff: GeoTIFF,
+  onFallback: FallbackNotifier | undefined,
+  options: OpenImagePyramidOptions,
+): Promise<TiffPyramidLoader | undefined> {
+  const directory = (await tiff.getImage(ifdIndex)).getFileDirectory()
+
+  if (
+    (await readOptionalFloatTag(directory, NDPI_MAGNIFICATION_TAG)) !==
+    NDPI_MACRO_MAGNIFICATION
+  ) {
+    return undefined
+  }
+
+  notifyUnusedZchunkStore(onFallback, options, NDPI_FORMAT)
+
+  const [xResolution, resolutionUnit] = await Promise.all([
+    readOptionalRationalTag(directory, 'XResolution'),
+    readOptionalNumberTag(directory, 'ResolutionUnit'),
+  ])
+  const micrometersPerPixel = resolutionMicrometersPerPixel(xResolution, resolutionUnit)
+
+  return associatedImageLoader(
+    tiff,
+    { name: 'macro', index: ifdIndex, directory },
+    {
+      url,
+      sourceUrl: selection.sourceUrl,
+      sourceOptions: loaderSourceOptions(options),
+      ...(micrometersPerPixel === undefined ? {} : { micrometersPerPixel }),
+      ...(options.bytes === undefined
+        ? { imageChoices: ndpiImageChoices(selection.sourceUrl, ifdIndex, 1) }
+        : {}),
+    },
+  )
 }
 
 async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
@@ -1218,6 +1315,9 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
     throw new Error(NDPI_OVER_4GB_MESSAGE)
   }
 
+  const macroIfd = summaries.find(
+    (summary) => summary.magnification === NDPI_MACRO_MAGNIFICATION,
+  )?.index
   const levels = (
     await Promise.all(
       ndpiLayout(summaries).map(async (index) => {
@@ -1309,6 +1409,7 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
     imageWidth,
     imageHeight,
     numLevels: levelMeta.size,
+    ...(macroIfd === undefined ? {} : { macroIfd }),
   }
 }
 
@@ -2218,6 +2319,7 @@ export class TiffPyramidLoader {
   readonly associatedImages?: (
     signal?: AbortSignal,
   ) => Promise<readonly ImagePyramidAssociatedImage[]>
+  readonly imageChoices?: ImagePyramidImageChoices
   private readonly decodeMetadata: TiffTileDecodeMetadata
   private readonly levelDecodeMetadata: readonly TiffTileDecodeMetadata[]
   // The whole tile index, or each level's index once read.
@@ -2274,6 +2376,10 @@ export class TiffPyramidLoader {
 
     if (options.associatedImages !== undefined) {
       this.associatedImages = options.associatedImages
+    }
+
+    if (options.imageChoices !== undefined) {
+      this.imageChoices = options.imageChoices
     }
 
     this.decodeMetadata = {

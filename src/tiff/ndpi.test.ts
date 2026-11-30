@@ -26,7 +26,12 @@ import {
   withZeroFrameWidth,
 } from '../test/ndpiFixtures'
 import type { NdpiFixtureJpeg } from '../test/ndpiFixtures'
-import { stubRangeFetch, TIFF_LONG } from '../test/tiffFixtures'
+import {
+  stubRangeFetch,
+  TIFF_LONG,
+  TIFF_RATIONAL,
+  TIFF_SHORT,
+} from '../test/tiffFixtures'
 
 beforeEach(() => {
   clearOpenTiffFiles()
@@ -432,6 +437,81 @@ describe('openTiff with an NDPI', () => {
 
     const macro = await openTiff(`${url}#ifd=3`)
     expect([macro.numLevels, macro.imageWidth, macro.imageHeight]).toEqual([1, 40, 20])
+  })
+
+  it('lists the slide and its macro image as choices of one file', async () => {
+    const url = 'https://example.test/slides/choices.ndpi'
+    stubRangeFetch(url, ndpiFixtureFile())
+
+    const slide = await openTiff(url)
+
+    expect(slide.imageChoices).toEqual({
+      selected: 0,
+      choices: [
+        expect.objectContaining({ label: 'Slide', url }),
+        expect.objectContaining({ label: 'Macro', url: `${url}#ifd=3` }),
+      ],
+    })
+
+    // The same list from the macro, so the slide can be chosen again.
+    const macro = await openTiff(`${url}#ifd=3`)
+    expect(macro.imageChoices).toEqual({ ...slide.imageChoices, selected: 1 })
+
+    // A pyramid IFD opened on its own is a plain TIFF with no choices.
+    expect((await openTiff(`${url}#ifd=1`)).imageChoices).toBeUndefined()
+  })
+
+  it('names no choices for a file in memory, which has no address to open them from', async () => {
+    const bytes = Uint8Array.from(ndpiFixtureFile())
+    const url = 'https://example.test/slides/inflated.ndpi'
+
+    expect((await openTiff(url, undefined, undefined, { bytes })).imageChoices).toBe(
+      undefined,
+    )
+    expect(
+      (await openTiff(`${url}#ifd=3`, undefined, undefined, { bytes })).imageChoices,
+    ).toBe(undefined)
+  })
+
+  it('opens the macro image on its own, in the pixel size the file records for it', async () => {
+    const url = 'https://example.test/slides/macro-scale.ndpi'
+    // The macro and map are 137 pixels per centimetre, as on the Sanger slide.
+    stubRangeFetch(
+      url,
+      ndpiFixtureFile({
+        levelTags: (name) => (name === 'macro' ? [[282, TIFF_RATIONAL, [137, 1]]] : []),
+      }),
+    )
+
+    const macro = await openTiff(`${url}#ifd=3`)
+
+    expect([macro.numLevels, macro.imageWidth, macro.imageHeight]).toEqual([1, 40, 20])
+    expect(macro.units.micrometersPerPixel).toBeCloseTo(10_000 / 137, 6)
+    // The slide keeps its own scale.
+    expect((await openTiff(url)).units.micrometersPerPixel).toBe(0.5)
+    expect(macro.channels).toHaveLength(1)
+    expect(macro.channels[0]).toMatchObject({ name: 'RGB', samplesPerPixel: 3 })
+    expect(
+      crop(await macro.fetchTileBytes(0, 0, 0), 256, {
+        left: 0,
+        top: 0,
+        width: 40,
+        height: 20,
+      }),
+    ).toEqual(await decodeWholeJpeg('macro'))
+  })
+
+  it('draws a macro image with no recorded resolution at 1 µm per pixel, not at the slide’s', async () => {
+    const url = 'https://example.test/slides/macro-no-scale.ndpi'
+    // ResolutionUnit 1: no unit, so XResolution is not a length.
+    stubRangeFetch(
+      url,
+      ndpiFixtureFile({
+        levelTags: (name) => (name === 'macro' ? [[296, TIFF_SHORT, [1]]] : []),
+      }),
+    )
+
+    expect((await openTiff(`${url}#ifd=3`)).units.micrometersPerPixel).toBe(1)
   })
 
   it('leaves out a level it cannot read, but not the first', async () => {

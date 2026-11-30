@@ -321,6 +321,25 @@ export interface ImagePyramidLoader {
   // Pictures stored beside the image, such as a slide scanner's label and
   // macro (the whole glass slide), read when asked for.
   associatedImages?(signal?: AbortSignal): Promise<readonly ImagePyramidAssociatedImage[]>
+  // The images of this file that can be shown in place of this one, such as an
+  // NDPI slide and its macro image.
+  readonly imageChoices?: ImagePyramidImageChoices
+}
+
+// The images one slide file holds that are shown one at a time: an NDPI's
+// slide and its macro image, which differ in size and scale. Each opens on its
+// own at its `url`, as a dataset, rather than as a plane of this one.
+export interface ImagePyramidImageChoices {
+  readonly choices: readonly ImagePyramidImageChoice[]
+  // The index in `choices` of the image the loader reads.
+  readonly selected: number
+}
+
+export interface ImagePyramidImageChoice {
+  readonly label: string
+  readonly url: string
+  // What the image shows, for the control's tooltip.
+  readonly title: string
 }
 
 // The image's bounds in the dataset: its level 0 frame from the first tile's

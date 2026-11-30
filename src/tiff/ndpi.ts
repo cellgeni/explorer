@@ -20,6 +20,7 @@ export const NDPI_FORMAT_FLAG_TAG = 65420
 // The level's objective magnification; -1 marks the macro image and -2 the
 // map of scanned areas.
 export const NDPI_MAGNIFICATION_TAG = 65421
+export const NDPI_MACRO_MAGNIFICATION = -1
 // The focal plane, in nanometres from the slide's focus.
 export const NDPI_Z_OFFSET_TAG = 65424
 export const NDPI_MCU_STARTS_TAG = 65426

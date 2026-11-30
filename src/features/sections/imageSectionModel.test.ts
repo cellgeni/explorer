@@ -44,6 +44,9 @@ function input(overrides: Partial<ImageSectionModelInput> = {}): ImageSectionMod
     morphologyPositions: undefined,
     requestedMorphologyPosition: null,
     selectMorphologyPosition: vi.fn(),
+    morphologyImageChoices: undefined,
+    imageChoicesDisabled: false,
+    openImageChoice: vi.fn(),
     morphologyFrame: undefined,
     shownMorphologyFrame: new ShownMorphologyFrame(),
     timePointPlayback: testTimePointPlayback(),
@@ -113,6 +116,34 @@ describe('useImageSectionModel', () => {
     result.current.volumeView?.onOpenChange(false)
     expect(options.setVolumeViewOpen).toHaveBeenCalledWith(false)
     expect(options.appendDebugEvent).toHaveBeenCalledWith('Image view: 2D')
+  })
+
+  it('offers a slide’s other images, and opens the one chosen as a dataset', () => {
+    expect(
+      renderHook(() => useImageSectionModel(input())).result.current.imageChoices,
+    ).toBe(null)
+
+    const choices = {
+      choices: [
+        { label: 'Slide', url: 'https://example.test/s.ndpi', title: 'The slide' },
+        { label: 'Macro', url: 'https://example.test/s.ndpi#ifd=6', title: 'The macro' },
+      ],
+      selected: 0,
+    }
+    const options = input({ morphologyImageChoices: choices, imageChoicesDisabled: true })
+    const { result } = renderHook(() => useImageSectionModel(options))
+
+    expect(result.current.imageChoices).toMatchObject({ selected: 0, disabled: true })
+
+    // The image on screen is not opened again.
+    result.current.imageChoices?.onChange(0)
+    expect(options.openImageChoice).not.toHaveBeenCalled()
+
+    result.current.imageChoices?.onChange(1)
+    expect(options.openImageChoice).toHaveBeenCalledWith(
+      'https://example.test/s.ndpi#ifd=6',
+    )
+    expect(options.appendDebugEvent).toHaveBeenCalledWith('Slide image: Macro')
   })
 
   it('stops Play when the slider moves, and offers no Play in 3D (plan 28)', () => {

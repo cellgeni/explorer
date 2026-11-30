@@ -414,6 +414,21 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   `tilesFromSharedReads` and gets the normal budget.
 - **Metadata.** The pixel size is `XResolution` in `ResolutionUnit`
   (centimetres). The slide is one channel, `RGB`, drawn as stored.
+- **Macro image.** The IFD with magnification −1 (the map after it has −2) is
+  a photograph of the whole glass slide, one JPEG strip. The Image section's
+  `Slide image` select offers it as `Macro` beside `Slide`
+  (`ImagePyramidLoader.imageChoices`). The two differ in size and scale, so
+  each opens as a dataset of its own, the slide at the file's address and
+  the macro at `#ifd=N` on it, which is how the link keeps the choice. The
+  macro is opened by the NDPI reader, in its own pixels (a stripped level,
+  drawn as stored), never over the slide. Its scale is its own `XResolution`
+  in `ResolutionUnit`, as for the slide (the Sanger slide's macro states 137
+  pixels per centimetre across and 136 down, about 73 µm; the X value is
+  used). A macro with no resolution is drawn at 1 µm per pixel, as an SVS
+  macro is, rather than at the slide's scale. The choice is offered when the
+  dataset is the file itself, not a manifest's `image` (opening the raw file
+  would leave the manifest's settings behind), and not for a file in memory.
+  `#ifd=N` on any other IFD, the map included, opens as a plain TIFF.
 - **Not read.** Files over 4 GB keep the upper 32 bits of their offsets
   outside the TIFF fields: in 8-byte IFD offsets, an array after each IFD,
   and the McuStartsHighBytes tag (65432). They are refused with a message
@@ -421,10 +436,10 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   enough to show that tag; otherwise, as on Zenodo, which hides
   `Content-Range`, the open fails with a parse error. See
   [Phase 19](../plan/phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb) for the
-  layout, test files, and what support needs. Other focal planes, the macro
-  image, and the map are not shown; `#ifd=N` opens one IFD on its own as a
-  plain TIFF, so `#ifd=6` shows the Sanger slide's macro. Fluorescence NDPI
-  has not been tried.
+  layout, test files, and what support needs. Other focal planes are not
+  shown, and the map shows only through `#ifd=N`, which opens one IFD on its
+  own as a plain TIFF (`#ifd=7` on the Sanger slide). Fluorescence NDPI has
+  not been tried.
 
 Checked against:
 
@@ -958,8 +973,10 @@ fails, tiles are decoded and sampled on the main thread.
   been seen.
 - NDPI: files over 4 GB are not read, and on hosts that hide
   `Content-Range` (Zenodo) they fail with a parse error rather than the
-  over-4-GB message. Only the focal plane nearest the focus
-  is shown, without a `Z plane` control, and the macro image and map only
-  through `#ifd=N`. Full-resolution views read whole MCU rows, many times
-  the bytes of the intervals in view. Blocks decode in JavaScript (`geotiff`),
-  not with the browser's JPEG decoder that SVS tiles use.
+  over-4-GB message. Only the focal plane nearest the focus is shown, without
+  a `Z plane` control, and the map only through `#ifd=N`. Choosing the macro
+  image opens it as another dataset, as opening another address does, so
+  shapes drawn on the slide are cleared. Full-resolution views read whole MCU
+  rows, many times the bytes of the intervals in view. Blocks decode in
+  JavaScript (`geotiff`), not with the browser's JPEG decoder that SVS tiles
+  use.

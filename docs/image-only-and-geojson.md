@@ -58,7 +58,9 @@ large gets an extra level an eighth its size for the whole-slide view. An
 NDPI saved under a `.tif` name, or one with no suffix, is recognized from its
 NDPI tags. Files over 4 GB are not read; convert them to pyramidal OME-TIFF
 (for example with `bfconvert`, or `bioformats2raw` and `raw2ometiff`). The
-macro image and other focal planes are not shown. See
+Image section's `Slide image` switches between the slide and its macro image
+(a photograph of the whole glass slide, opened on its own with its own
+scale); other focal planes are not shown. See
 [NDPI](./modalities/image.md#ndpi).
 
 ND2 files from NIS-Elements (format versions 2 and 3) open as they were
