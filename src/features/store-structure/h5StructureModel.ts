@@ -1,5 +1,9 @@
-import type { H5Structure } from '../../data/h5Structure'
-import { isH5FileName } from '../../data/h5Structure'
+import {
+  H5_ZIPPED_ENTRY_MAX_BYTES,
+  isH5FileName,
+  type H5FileRef,
+  type H5Structure,
+} from '../../data/h5Structure'
 import {
   H5T_CLASS,
   MAX_WHOLE_VLEN_PREVIEW_ELEMENTS,
@@ -12,6 +16,7 @@ import {
   type H5StructureNode,
   type H5StructureNodeKind,
 } from '../../data/h5StructureTypes'
+import type { ZarrStructure, ZarrStructureNode } from '../../zarr/zarrStructure'
 import {
   clipValueText,
   float32Text,
@@ -19,6 +24,7 @@ import {
   formatCount,
   formatShape,
   nodeRole,
+  nodeUrl,
 } from './storeStructureModel'
 
 // Addresses whose structure Browse File can show as HDF5: by name.
@@ -30,8 +36,61 @@ export function isH5Url(value: string): boolean {
   }
 }
 
-export function sameH5File(a: string, b: string): boolean {
-  return a === b
+// A picked file is the same file only as the very File: picking it again reads
+// it again, as the disk may have changed it.
+export function sameH5File(a: H5FileRef, b: H5FileRef): boolean {
+  if ('file' in a || 'file' in b) {
+    return 'file' in a && 'file' in b && a.file === b.file
+  }
+
+  return a.url === b.url && a.zipPath === b.zipPath
+}
+
+// Names the file a view shows, so another file starts a view afresh: the
+// address and zip path, or a picked file's name, size and date.
+export function h5FileKey(file: H5FileRef): string {
+  return 'file' in file
+    ? `${file.file.name}\n${file.file.size}\n${file.file.lastModified}`
+    : `${file.url}\n${file.zipPath ?? ''}`
+}
+
+// The HDF5 file a node is, for Browse File: a file in a zip or in a listed
+// folder, by its name. Consolidated metadata and Icechunk list Zarr nodes
+// only, so they name no files.
+export function h5FileOf(
+  structure: ZarrStructure,
+  node: ZarrStructureNode,
+): H5FileRef | null {
+  if (node.kind !== 'file' || !isH5FileName(node.name)) return null
+
+  if (structure.source === 'zip') {
+    // The node's path starts at the Zarr root, which may be a folder in the zip.
+    return { url: structure.url, zipPath: `${structure.zip?.root ?? ''}${node.path}` }
+  }
+
+  const url = nodeUrl(structure, node)
+  return url === null ? null : { url }
+}
+
+// What the zip's compression of an HDF5 file means for browsing it, or null
+// for one that is stored, which is browsed in place by range. A deflated file
+// is read whole when it is within the limit (`openZippedFile`).
+export function h5ZipEntryNote(
+  node: ZarrStructureNode,
+): { readonly text: string; readonly blocked: boolean } | null {
+  if (node.deflated !== true || node.storedBytes === undefined) return null
+
+  if (node.storedBytes > H5_ZIPPED_ENTRY_MAX_BYTES) {
+    return {
+      text: `The zip compresses this file, and at ${formatBytes(node.storedBytes)} uncompressed it is over the ${formatBytes(H5_ZIPPED_ENTRY_MAX_BYTES)} limit for reading a compressed file whole, so it cannot be browsed. Zip the folder without compression (zip -0 -r), or host the file unzipped, to browse it in parts.`,
+      blocked: true,
+    }
+  }
+
+  return {
+    text: `The zip compresses this file, so browsing it means downloading all of it (${formatBytes(node.storedBytes)} uncompressed).`,
+    blocked: false,
+  }
 }
 
 const KIND_LABELS: Readonly<Record<H5StructureNodeKind, string>> = {

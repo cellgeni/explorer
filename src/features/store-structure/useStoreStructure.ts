@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   readH5Structure,
+  type H5FileRef,
   type H5Structure,
   type ReadH5StructureOptions,
 } from '../../data/h5Structure'
@@ -46,8 +47,9 @@ export type StructureReadState<Target, Value> =
 // A Zarr store by address; progress counts the nodes read.
 export type StoreStructureState = StructureReadState<string, ZarrStructure>
 export type ParquetFileState = StructureReadState<ParquetFileRef, ParquetStructure>
-// An HDF5 file by address; progress counts the objects read.
-export type H5FileState = StructureReadState<string, H5Structure>
+// An HDF5 file by address, zip entry or picked File; progress counts the
+// objects read.
+export type H5FileState = StructureReadState<H5FileRef, H5Structure>
 
 export type StructureView = 'store' | 'file' | 'h5'
 
@@ -59,8 +61,8 @@ export type ReadZarrValues = (
 ) => Promise<ZarrValuePreview>
 
 // The structure drawer: Browse Store or Browse File opens it on an address,
-// and Browse File in the store's tree opens a Parquet file the store holds.
-// It keeps what it read while closed, so reopening it on the same address
+// Browse File in the store's tree opens a Parquet or HDF5 file the store
+// holds, and a picked local HDF5 file opens it too. It keeps what it read while closed, so reopening it on the same address
 // shows the same tree; an HDF5 file's worker stays open for its values until
 // another file replaces it.
 export interface StoreStructureStore {
@@ -69,7 +71,8 @@ export interface StoreStructureStore {
   readonly h5: H5FileState
   // What the drawer shows.
   readonly view: StructureView
-  // The file was opened from the store's tree, so Back returns there.
+  // The Parquet or HDF5 file shown was opened from the store's tree, so Back
+  // returns there.
   readonly fileFromStore: boolean
   readonly open: boolean
   // Opens the drawer on a Zarr store, a Parquet file or an HDF5 file, and
@@ -77,6 +80,10 @@ export interface StoreStructureStore {
   readonly browse: (url: string) => void
   // Opens a Parquet file from the store's tree.
   readonly browseFile: (file: ParquetFileRef) => void
+  // Opens an HDF5 file from the store's tree, in a zip or a listed folder.
+  readonly browseH5File: (file: H5FileRef) => void
+  // Opens an HDF5 file picked from disk. It is read in place, not uploaded.
+  readonly browseLocalFile: (file: File) => void
   readonly back: () => void
   // Reads the first rows of a file that has been read.
   readonly readRows: (
@@ -107,7 +114,10 @@ interface UseStoreStructureOptions {
     node: ZarrStructureNode,
     options: ReadZarrValuesOptions,
   ) => Promise<ZarrValuePreview>
-  readonly readH5?: (url: string, options: ReadH5StructureOptions) => Promise<H5Structure>
+  readonly readH5?: (
+    file: H5FileRef,
+    options: ReadH5StructureOptions,
+  ) => Promise<H5Structure>
   readonly fetcher?: typeof fetch
 }
 
@@ -149,11 +159,16 @@ export function useStoreStructure({
       }),
     [fetcher, readValuesOf],
   )
-  // The worker reads the file itself, so `fetcher` does not apply.
+  // The worker reads the file itself, so `fetcher` applies only to the zip
+  // directory a zipped file is looked up in.
   const readH5File = useCallback(
-    (url: string, signal: AbortSignal, onProgress: (count: number) => void) =>
-      readH5(url, { signal, onProgress }),
-    [readH5],
+    (file: H5FileRef, signal: AbortSignal, onProgress: (count: number) => void) =>
+      readH5(file, {
+        signal,
+        onProgress,
+        ...(fetcher === undefined ? {} : { fetcher }),
+      }),
+    [fetcher, readH5],
   )
   const store = useStructureRead(readStore, sameStore)
   const file = useStructureRead(readFile, sameParquetFile)
@@ -172,6 +187,16 @@ export function useStoreStructure({
     [ensureFile],
   )
 
+  const openH5 = useCallback(
+    (target: H5FileRef, fromStore: boolean) => {
+      setFileFromStore(fromStore)
+      setOpen(true)
+      setView('h5')
+      ensureH5(target)
+    },
+    [ensureH5],
+  )
+
   const browse = useCallback(
     (url: string) => {
       if (isParquetUrl(url)) {
@@ -181,9 +206,7 @@ export function useStoreStructure({
       }
 
       if (isH5Url(url)) {
-        setOpen(true)
-        setView('h5')
-        ensureH5(url)
+        openH5({ url }, false)
         return
       }
 
@@ -191,7 +214,7 @@ export function useStoreStructure({
       setView('store')
       ensureStore(url)
     },
-    [ensureH5, ensureStore, openFile],
+    [ensureStore, openFile, openH5],
   )
 
   const browseFile = useCallback(
@@ -200,6 +223,20 @@ export function useStoreStructure({
       openFile(target)
     },
     [openFile],
+  )
+
+  const browseH5File = useCallback(
+    (target: H5FileRef) => {
+      openH5(target, true)
+    },
+    [openH5],
+  )
+
+  const browseLocalFile = useCallback(
+    (file: File) => {
+      openH5({ file }, false)
+    },
+    [openH5],
   )
 
   const back = useCallback(() => {
@@ -228,6 +265,8 @@ export function useStoreStructure({
     open,
     browse,
     browseFile,
+    browseH5File,
+    browseLocalFile,
     back,
     readRows,
     readValues,

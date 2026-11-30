@@ -18,6 +18,7 @@ import {
 } from './h5FileMessages'
 import { unpackGexResult } from './h5MatrixCellsPayload'
 import { clearHostResponses } from '../data/hostResponses'
+import { zipArchive } from '../test/zipFixtures'
 
 type RequestWithoutId = H5FileWorkerRequest extends infer Request
   ? Request extends H5FileWorkerRequest
@@ -1025,6 +1026,304 @@ describe('createH5FileHandler', () => {
       harness.send({ op: 'matrix-cells', elementIds: ['a'] }),
     ).resolves.toMatchObject({
       response: { ok: false, error: 'Expected /matrix/barcodes to be an HDF5 dataset.' },
+    })
+  })
+})
+
+// A matrix in a zip, as Browse File reads an entry of a zipped run, and on
+// disk, as it reads a picked file.
+describe('createH5FileHandler for a zip entry and a local file', () => {
+  const ZIP_URL = 'https://example.test/outs.zip'
+
+  // Where an entry's bytes start in the archive: the one place that holds the
+  // start of the file.
+  function entryOffset(zip: Uint8Array, bytes: Uint8Array): number {
+    const probe = bytes.subarray(0, 64)
+
+    for (let start = 0; start <= zip.length - probe.length; start += 1) {
+      if (probe.every((byte, index) => zip[start + index] === byte)) return start
+    }
+
+    throw new Error('The entry is not in the archive.')
+  }
+
+  async function zipWithMatrix() {
+    const { bytes, matrix } = await createLargeMatrixFile()
+    const zip = zipArchive([
+      { name: 'outs/experiment.xenium', data: new Uint8Array(1000) },
+      { name: 'outs/cell_feature_matrix.h5', data: bytes },
+    ])
+
+    return { bytes, matrix, zip, offset: entryOffset(zip, bytes) }
+  }
+
+  function zipRangeReads(zip: Uint8Array, label = 'cell_feature_matrix.h5') {
+    const reads: (readonly [number, number])[] = []
+    const options: H5FileHandlerOptions = {
+      createRangeRead: (url, readLabel) => {
+        expect([url, readLabel]).toEqual([ZIP_URL, label])
+
+        return (start, end) => {
+          reads.push([start, end])
+          return zip.slice(start, end)
+        }
+      },
+    }
+
+    return { reads, options }
+  }
+
+  it('reads a stored zip entry in place, asking for its bytes of the archive', async () => {
+    const { bytes, matrix, zip, offset } = await zipWithMatrix()
+    const requests = stubRangeServer(zip)
+    const { reads, options } = zipRangeReads(zip)
+    const source = {
+      kind: 'url',
+      url: ZIP_URL,
+      label: 'cell_feature_matrix.h5',
+      rangeOnly: true,
+      window: { offset, byteLength: bytes.byteLength },
+    } as const
+
+    try {
+      const harness = createHarness(options)
+      const opened = await harness.send({ op: 'open', source, tree: false })
+      const id = matrix.barcodes[77] ?? ''
+      const cells = cellsOf(await harness.send({ op: 'matrix-cells', elementIds: [id] }))
+
+      expect(cells.get(id)).toEqual(matrix.cell(77))
+      // The first read starts at the entry, not at the archive's start.
+      expect(requests).toEqual([
+        { method: 'GET', range: `bytes=${offset}-${offset + 1024 * 1024 - 1}` },
+      ])
+      expect(reads.length).toBeGreaterThan(0)
+
+      for (const [start, end] of reads) {
+        expect(start).toBeGreaterThanOrEqual(offset)
+        expect(end).toBeLessThanOrEqual(offset + bytes.byteLength)
+      }
+
+      // The file's size is the entry's, not the archive's.
+      expect(opened.response).toMatchObject({
+        ok: true,
+        op: 'open',
+        range: { size: bytes.byteLength },
+      })
+      expect(
+        1024 * 1024 + reads.reduce((sum, [start, end]) => sum + end - start, 0),
+      ).toBeLessThan(bytes.byteLength)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('opens a small entry from the one read of it', async () => {
+    const bytes = await createAnnDataLikeFile()
+    const zip = zipArchive([{ name: 'tiny.h5ad', data: bytes }])
+    const offset = entryOffset(zip, bytes)
+    const requests = stubRangeServer(zip)
+    const source = {
+      kind: 'url',
+      url: ZIP_URL,
+      label: 'tiny.h5ad',
+      rangeOnly: true,
+      window: { offset, byteLength: bytes.byteLength },
+    } as const
+
+    try {
+      const harness = createHarness(zipRangeReads(zip, 'tiny.h5ad').options)
+      await harness.send({ op: 'open', source, tree: false })
+      const read = await harness.send({ op: 'read', path: '/obs/score' })
+
+      expect(read.response).toMatchObject({
+        ok: true,
+        value: new Float32Array([0.5, 1.5, 2.5]),
+      })
+      // Only the entry's bytes, clipped to its length.
+      expect(requests).toEqual([
+        { method: 'GET', range: `bytes=${offset}-${offset + bytes.byteLength - 1}` },
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('never downloads the archive for a zip entry', async () => {
+    const { bytes, zip, offset } = await zipWithMatrix()
+    const source = {
+      kind: 'url',
+      url: ZIP_URL,
+      label: 'cell_feature_matrix.h5',
+      window: { offset, byteLength: bytes.byteLength },
+    } as const
+
+    try {
+      // No synchronous range reads: nothing is fetched, though without
+      // `rangeOnly` a URL would be read whole.
+      let requests = stubRangeServer(zip)
+      await expect(
+        createHarness().send({ op: 'open', source, tree: false }),
+      ).resolves.toMatchObject({
+        response: { ok: false, errorName: H5_RANGE_UNSUPPORTED_ERROR },
+      })
+      expect(requests).toEqual([])
+
+      // A host that ignores Range sends the archive: one request, abandoned.
+      requests = stubRangeServer(zip, { answersRange: false })
+      await expect(
+        createHarness(zipRangeReads(zip).options).send({
+          op: 'open',
+          source,
+          tree: false,
+        }),
+      ).resolves.toMatchObject({
+        response: {
+          ok: false,
+          errorName: H5_RANGE_UNSUPPORTED_ERROR,
+          error: 'cell_feature_matrix.h5 ignored a range request (HTTP 200).',
+        },
+      })
+      expect(requests).toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('says an empty zip entry is not an HDF5 file', async () => {
+    const source = {
+      kind: 'url',
+      url: ZIP_URL,
+      label: 'empty.h5',
+      rangeOnly: true,
+      window: { offset: 100, byteLength: 0 },
+    } as const
+
+    await expect(
+      createHarness({ createRangeRead: () => () => new Uint8Array(0) }).send({
+        op: 'open',
+        source,
+        tree: false,
+      }),
+    ).resolves.toMatchObject({
+      response: { ok: false, error: 'The file is not a readable HDF5 file.' },
+    })
+  })
+
+  it('reads a local file in parts, without fetching anything', async () => {
+    const { bytes, matrix } = await createLargeMatrixFile()
+    const file = new File([bytes.slice()], 'cell_feature_matrix.h5')
+    const reads: (readonly [number, number])[] = []
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+
+    try {
+      const harness = createHarness({
+        createFileRead: (picked) => {
+          expect(picked).toBe(file)
+
+          return (start, end) => {
+            reads.push([start, end])
+            return bytes.slice(start, end)
+          }
+        },
+      })
+      const opened = await harness.send({
+        op: 'open',
+        source: { kind: 'file', file, label: file.name },
+        tree: false,
+      })
+      const id = matrix.barcodes[9] ?? ''
+      const cells = cellsOf(await harness.send({ op: 'matrix-cells', elementIds: [id] }))
+
+      expect(cells.get(id)).toEqual(matrix.cell(9))
+      expect(opened.response).toMatchObject({
+        ok: true,
+        op: 'open',
+        range: { size: bytes.byteLength },
+      })
+      // The first megabyte, then what the reads asked for, short of the file.
+      expect(reads[0]).toEqual([0, 1024 * 1024])
+      expect(reads.reduce((sum, [start, end]) => sum + end - start, 0)).toBeLessThan(
+        bytes.byteLength,
+      )
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('opens a small local file from its one read', async () => {
+    const bytes = await createAnnDataLikeFile()
+    const reads: (readonly [number, number])[] = []
+    const harness = createHarness({
+      createFileRead: () => (start, end) => {
+        reads.push([start, end])
+        return bytes.slice(start, end)
+      },
+    })
+
+    await harness.send({
+      op: 'open',
+      source: {
+        kind: 'file',
+        file: new File([bytes.slice()], 'tiny.h5ad'),
+        label: 'tiny.h5ad',
+      },
+      tree: false,
+    })
+
+    expect(reads).toEqual([[0, bytes.byteLength]])
+  })
+
+  it('reads a local file whole where it cannot be read in parts, within the limit', async () => {
+    const bytes = await createAnnDataLikeFile()
+    const opened = await createHarness().send({
+      op: 'open',
+      source: {
+        kind: 'file',
+        file: new File([bytes.slice()], 'tiny.h5ad'),
+        label: 'tiny.h5ad',
+      },
+      tree: false,
+    })
+
+    expect(opened.response).toMatchObject({ ok: true, op: 'open', range: null })
+
+    const big = new File([bytes.slice()], 'big.h5ad')
+    Object.defineProperty(big, 'size', { value: H5_WHOLE_FILE_MAX_BYTES + 1 })
+
+    await expect(
+      createHarness().send({
+        op: 'open',
+        source: { kind: 'file', file: big, label: 'big.h5ad' },
+        tree: false,
+      }),
+    ).resolves.toMatchObject({
+      response: {
+        ok: false,
+        error: expect.stringMatching(/^big\.h5ad is 300 MiB, over the 300 MiB limit/),
+      },
+    })
+  })
+
+  it('says a local file that is not HDF5 is not', async () => {
+    const content = new Uint8Array(2000).fill(7)
+    const harness = createHarness({
+      createFileRead: () => (start, end) => content.slice(start, end),
+    })
+
+    await expect(
+      harness.send({
+        op: 'open',
+        source: {
+          kind: 'file',
+          file: new File([content], 'notes.h5'),
+          label: 'notes.h5',
+        },
+        tree: false,
+      }),
+    ).resolves.toMatchObject({
+      response: { ok: false, error: 'The file is not a readable HDF5 file.' },
     })
   })
 })

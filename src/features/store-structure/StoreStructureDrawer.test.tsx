@@ -6,6 +6,7 @@ import {
 } from '../../test/annDataZarrFixtures'
 import {
   readH5Structure,
+  type H5FileRef,
   type H5Structure,
   type ReadH5StructureOptions,
 } from '../../data/h5Structure'
@@ -48,7 +49,7 @@ type ParquetReader = (
   options: ReadParquetStructureOptions,
 ) => Promise<ParquetStructure>
 
-type H5Reader = (url: string, options: ReadH5StructureOptions) => Promise<H5Structure>
+type H5Reader = (file: H5FileRef, options: ReadH5StructureOptions) => Promise<H5Structure>
 
 function Harness({
   url = STORE_URL,
@@ -725,7 +726,7 @@ describe('HDF5 Read Values', () => {
       datasetCount: 1,
       otherCount: 0,
       truncated: false,
-      url: 'https://bucket.test/m.h5',
+      ref: { url: 'https://bucket.test/m.h5' },
       range: { size: 120_000_000, requests: 1, fetchedBytes: 1_000_000 },
       readValues,
       close: () => undefined,
@@ -745,7 +746,7 @@ describe('HDF5 Read Values', () => {
     )
     render(
       <H5FileView
-        state={{ status: 'ready', target: structure.url, value: structure }}
+        state={{ status: 'ready', target: structure.ref, value: structure }}
         onRetry={() => undefined}
       />,
     )

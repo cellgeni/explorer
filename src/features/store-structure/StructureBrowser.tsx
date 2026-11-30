@@ -453,6 +453,20 @@ export function StructureAddress({ url }: { readonly url: string }) {
   )
 }
 
+// Above a file the store's tree opened, to return to the tree.
+export function BackToStoreButton({ onBack }: { readonly onBack: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      className="store-structure-back"
+      title="Return to the store's groups and arrays"
+      onClick={onBack}
+    >
+      Back to Store
+    </Button>
+  )
+}
+
 export function Fact({
   label,
   children,

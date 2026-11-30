@@ -27,6 +27,7 @@ import {
 import { ParquetRowsPanel } from './ParquetRowsPanel'
 import { formatBytes, formatCount } from './storeStructureModel'
 import {
+  BackToStoreButton,
   Fact,
   JsonBlock,
   NodeAddress,
@@ -59,17 +60,7 @@ export function ParquetFileView({
   // Set when the file was opened from a store's tree.
   readonly onBack?: () => void
 }) {
-  const back =
-    onBack === undefined ? null : (
-      <Button
-        variant="ghost"
-        className="store-structure-back"
-        title="Return to the store's groups and arrays"
-        onClick={onBack}
-      >
-        Back to Store
-      </Button>
-    )
+  const back = onBack === undefined ? null : <BackToStoreButton onBack={onBack} />
 
   switch (state.status) {
     case 'idle':

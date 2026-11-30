@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createStructuredLoadError } from '../features/errors/loadErrorModel'
-import { createH5Bytes, writeBrowsableH5ad } from '../test/h5Fixtures'
+import {
+  createH5Bytes,
+  writeBrowsableH5ad,
+  writeLargeFeatureBarcodeMatrix,
+} from '../test/h5Fixtures'
+import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
 import { H5_RANGE_UNSUPPORTED_ERROR } from '../workers/h5FileMessages'
 import {
+  H5_ZIPPED_ENTRY_MAX_BYTES,
   H5FileNotFoundError,
   H5RangeRequiredError,
   NotH5FileError,
@@ -12,7 +18,12 @@ import {
   type H5Structure,
 } from './h5Structure'
 import { H5T_CLASS, type H5StructureNode } from './h5StructureTypes'
-import { openH5WorkerFile, type H5WorkerFile } from './h5WorkerFile'
+import {
+  createInProcessH5Worker,
+  openH5WorkerFile,
+  type H5WorkerFile,
+} from './h5WorkerFile'
+import { readZipDirectory } from './zipArchive'
 
 const URL_ = 'https://bucket.test/run/sample.h5ad'
 
@@ -377,5 +388,205 @@ describe('readH5Structure attributes', () => {
     } finally {
       structure.close()
     }
+  })
+})
+
+// An HDF5 file in a zip, as an Xenium or Atera run folder zipped whole holds
+// its matrix.
+describe('readH5Structure of a zip entry', () => {
+  const ZIP_URL = 'https://bucket.test/Xenium_outs.zip'
+  const ENTRY = 'outs/cell_feature_matrix.h5'
+  const REF = { url: ZIP_URL, zipPath: ENTRY }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // A matrix over 2 MiB, most of it never read, so a read by range is told
+  // from a read of the whole entry.
+  async function matrixZip(deflate: boolean) {
+    const bytes = await createH5Bytes((file) => {
+      writeLargeFeatureBarcodeMatrix(file)
+    })
+    const zip = zipArchive([
+      { name: 'outs/experiment.xenium', data: new Uint8Array(100) },
+      { name: ENTRY, data: bytes, deflate },
+    ])
+    const requests: ByteRangeRequest[] = []
+    const fetcher = byteRangeFetcher(new Map([[ZIP_URL, zip]]), requests)
+    // The worker's own first request goes to the page's fetch.
+    vi.stubGlobal('fetch', fetcher)
+
+    return { bytes, zip, requests, fetcher }
+  }
+
+  it('browses a stored entry in place, by range, in a worker that reads the zip', async () => {
+    const { bytes, zip, requests, fetcher } = await matrixZip(false)
+    const reads: (readonly [number, number])[] = []
+    const structure = await readH5Structure(REF, {
+      fetcher,
+      workerFactory: () =>
+        createInProcessH5Worker({
+          createRangeRead: () => (start, end) => {
+            reads.push([start, end])
+            return zip.slice(start, end)
+          },
+        }),
+    })
+
+    try {
+      expect(structure.ref).toEqual(REF)
+      expect(structure.root.name).toBe('cell_feature_matrix.h5')
+      expect(structure.root.children.map((child) => child.name)).toEqual([
+        'matrix',
+        'padding',
+      ])
+      // The entry's size, and less than the entry fetched.
+      expect(structure.range?.size).toBe(bytes.byteLength)
+      expect(structure.range?.fetchedBytes).toBeLessThan(bytes.byteLength)
+
+      const barcodes = await structure.readValues(
+        'matrix/barcodes',
+        new AbortController().signal,
+      )
+      expect(barcodes.values.slice(0, 2)).toEqual(['cell000000-1', 'cell000001-1'])
+
+      // Only parts of the zip were asked for, never all of it.
+      expect(
+        requests.every(({ method, range }) => method === 'HEAD' || range !== null),
+      ).toBe(true)
+      expect(reads.length).toBeGreaterThan(0)
+    } finally {
+      structure.close()
+    }
+  })
+
+  it('reads a deflated entry whole, within the limit, and browses it', async () => {
+    const { fetcher } = await matrixZip(true)
+    const structure = await readH5Structure(REF, {
+      fetcher,
+      workerFactory: () => createInProcessH5Worker(),
+    })
+
+    try {
+      expect(structure.root.children.map((child) => child.name)).toEqual([
+        'matrix',
+        'padding',
+      ])
+      // Opened from its bytes, so there is no range read to report.
+      expect(structure.range).toBeNull()
+      const values = await structure.readValues(
+        'matrix/barcodes',
+        new AbortController().signal,
+      )
+      expect(values.values[0]).toBe('cell000000-1')
+    } finally {
+      structure.close()
+    }
+  })
+
+  it('refuses a deflated entry over the limit before downloading any of it', async () => {
+    const { bytes, requests, fetcher } = await matrixZip(true)
+    await readZipDirectory(ZIP_URL, { fetcher })
+    // What listing the zip takes, which a refusal needs and no more.
+    const directoryRequests = requests.length
+    requests.length = 0
+
+    const error = await readH5Structure(REF, {
+      fetcher,
+      maxInflatedBytes: bytes.byteLength - 1,
+      workerFactory: () => createInProcessH5Worker(),
+    }).catch((thrown: unknown) => thrown)
+
+    expect(error).toMatchObject({ name: 'ZipArchiveError', kind: 'too-large' })
+    expect(requests).toHaveLength(directoryRequests)
+    expect((error as Error).message).toMatch(
+      /^Xenium_outs\.zip: outs\/cell_feature_matrix\.h5 is compressed in the zip, so browsing it means downloading and inflating all of it, and at \d+ MiB uncompressed it is over the \d+ MiB limit for that\. Zip the folder without compression \(zip -0 -r\)/,
+    )
+    // What the drawer shows: a title, and the message with its advice.
+    expect(createStructuredLoadError('Store structure', error)).toMatchObject({
+      title: 'Zip directory or entry too large',
+      message: (error as Error).message,
+    })
+  })
+
+  it('holds a compressed entry to the whole-file limit of an H5AD by default', () => {
+    expect(H5_ZIPPED_ENTRY_MAX_BYTES).toBe(300 * 1024 * 1024)
+  })
+
+  it('says a file the zip does not hold is not there', async () => {
+    const { fetcher } = await matrixZip(false)
+
+    const error = await readH5Structure(
+      { url: ZIP_URL, zipPath: 'outs/missing.h5' },
+      { fetcher },
+    ).catch((thrown: unknown) => thrown)
+
+    expect(error).toBeInstanceOf(H5FileNotFoundError)
+    expect((error as Error).message).toBe(
+      `No file was found at outs/missing.h5 in ${ZIP_URL}.`,
+    )
+  })
+
+  it('says a zip that is not there is not', async () => {
+    const error = await readH5Structure(REF, {
+      fetcher: byteRangeFetcher(new Map()),
+    }).catch((thrown: unknown) => thrown)
+
+    expect(error).toBeInstanceOf(H5FileNotFoundError)
+  })
+})
+
+describe('readH5Structure of a local file', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reads the picked file in parts, from the disk, and fetches nothing', async () => {
+    const bytes = await createH5Bytes((file) => {
+      writeLargeFeatureBarcodeMatrix(file)
+    })
+    const file = new File([bytes.slice()], 'cell_feature_matrix.h5')
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const structure = await readH5Structure(
+      { file },
+      {
+        workerFactory: () =>
+          createInProcessH5Worker({
+            createFileRead: () => (start, end) => bytes.slice(start, end),
+          }),
+      },
+    )
+
+    try {
+      expect(structure.ref).toEqual({ file })
+      expect(structure.root.name).toBe('cell_feature_matrix.h5')
+      expect(structure.root.children.map((child) => child.name)).toEqual([
+        'matrix',
+        'padding',
+      ])
+      expect(structure.range?.size).toBe(bytes.byteLength)
+      expect(structure.range?.fetchedBytes).toBeLessThan(bytes.byteLength)
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      structure.close()
+    }
+  })
+
+  it('says a file that is not HDF5 is not, by its name', async () => {
+    const content = new Uint8Array(3000).fill(1)
+    const error = await readH5Structure(
+      { file: new File([content], 'notes.h5') },
+      {
+        workerFactory: () =>
+          createInProcessH5Worker({
+            createFileRead: () => (start, end) => content.slice(start, end),
+          }),
+      },
+    ).catch((thrown: unknown) => thrown)
+
+    expect(error).toBeInstanceOf(NotH5FileError)
+    expect((error as Error).message).toBe('notes.h5 is not an HDF5 file h5wasm can open.')
   })
 })
