@@ -120,6 +120,29 @@ describe('panels in the link', () => {
         cells,
       ),
     ).toEqual(['cells', 'transcripts', 'embedding'])
+    // Docked beside the view, while it is open.
+    const docked = {
+      expanded: ['cells' as const],
+      infoOpen: false,
+      embeddingOpen: true,
+      embeddingDocked: true,
+      plotsOpen: false,
+      queryOpen: false,
+      pythonOpen: false,
+    }
+    expect(panelsForLink(docked, cells)).toEqual([
+      'cells',
+      'embedding',
+      'embedding-docked',
+    ])
+    expect(panelsForLink({ ...docked, embeddingOpen: false }, cells)).toBeUndefined()
+    expect(panelsFromLink({ panels: ['embedding', 'embedding-docked'] })).toMatchObject({
+      embeddingOpen: true,
+      embeddingDocked: true,
+    })
+    expect(panelsFromLink({ panels: ['embedding'] })).not.toHaveProperty(
+      'embeddingDocked',
+    )
     expect(
       panelsForLink(
         {

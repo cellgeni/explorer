@@ -4,9 +4,11 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react'
+import { classNames } from '../../components/ui/classNames'
 import { isTextEntryTarget } from '../app-shell/activeToolModel'
 import { CardStack } from '../cards/CardStack'
 import type { CardStackModel } from '../cards/cardModels'
@@ -187,6 +189,9 @@ export function ShellLayout({
   const queryVisible = narrow ? narrowWindow === 'query' : queryOpen
   const pythonVisible = narrow ? narrowWindow === 'python' : pythonOpen
   const embeddingShown = embedding !== null && embeddingVisible
+  // Docked, the embedding is a column beside the view, which narrows to make
+  // room; under 860 px it spans the canvas as before.
+  const embeddingDocked = embeddingShown && !narrow && panels.embeddingDocked === true
   const plotsShown = plots !== null && plotsVisible
   const plotsRightOffset = plotsWindowRightOffset(embeddingShown, embeddingWidth, narrow)
   const queryRightOffset = queryWindowRightOffset(
@@ -408,7 +413,16 @@ export function ShellLayout({
         <div className="shell-main">
           <div
             ref={canvasRef}
-            className={infoOpen ? 'shell-canvas has-info-drawer' : 'shell-canvas'}
+            className={classNames(
+              'shell-canvas',
+              infoOpen && 'has-info-drawer',
+              embeddingDocked && 'has-docked-embedding',
+            )}
+            style={
+              embeddingDocked
+                ? ({ '--docked-embedding-width': `${embeddingWidth}px` } as CSSProperties)
+                : undefined
+            }
           >
             <InfoDrawer
               info={info}
@@ -433,6 +447,10 @@ export function ShellLayout({
                   setFrontWindow('embedding')
                 }}
                 onSizeChange={handleEmbeddingSizeChange}
+                docked={embeddingDocked}
+                onDockedChange={(docked) => {
+                  onPanelsChange({ ...panels, embeddingDocked: docked })
+                }}
               />
             )}
             {plots === null ? null : (

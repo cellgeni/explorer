@@ -30,6 +30,8 @@ interface FloatingWindowPosition {
 const RIGHT_INSET = 12
 const TOP_INSET = 12
 const KEY_STEP = 20
+// What a docked window leaves of the canvas for the view beside it.
+const DOCKED_VIEW_MIN_WIDTH = 320
 // How far the pointer travels before the title bar moves the window, so a
 // click that only brings a window to the front leaves it where it is.
 const MOVE_THRESHOLD = 3
@@ -110,6 +112,12 @@ export interface FloatingWindowProps {
   readonly front?: boolean | undefined
   // Pressed or focused, so it can come to the front.
   readonly onActivate?: (() => void) | undefined
+  // A column at the canvas's right edge, the view narrowed beside it, rather
+  // than floating over the view: it does not move, and only its width
+  // changes.
+  readonly docked?: boolean | undefined
+  // Buttons before the Move and Close buttons in its title bar.
+  readonly headerActions?: ReactNode
   readonly children: ReactNode
 }
 
@@ -136,6 +144,8 @@ export function FloatingWindow({
   onSizeChange,
   front = false,
   onActivate,
+  docked = false,
+  headerActions = null,
   children,
 }: FloatingWindowProps) {
   const headingId = useId()
@@ -156,8 +166,11 @@ export function FloatingWindow({
   const [position, setPosition] = useState<FloatingWindowPosition | null>(null)
   useFocusReturn(open, panelRef, returnFocusRef, closeRef)
   const offset = fullWidth ? undefined : rightOffset
+  // Docked, it is a column at the canvas's right edge, as wide as it is set;
+  // full width ignores docking.
+  const isDocked = docked && !fullWidth
   // Under 860 px the window spans the canvas and stays at the top.
-  const moved = fullWidth ? null : position
+  const moved = fullWidth || isDocked ? null : position
   const placed = moved ?? { right: offset ?? RIGHT_INSET, top: TOP_INSET }
 
   // The canvas's size while open, so the move grip can say where the window
@@ -214,6 +227,12 @@ export function FloatingWindow({
     if (canvas === null) {
       return { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY }
     }
+    if (isDocked) {
+      return {
+        width: canvas.width - DOCKED_VIEW_MIN_WIDTH,
+        height: Number.POSITIVE_INFINITY,
+      }
+    }
     // Up to the canvas's left and bottom insets, from where it sits.
     const { right, top } = currentPosition()
     return {
@@ -245,7 +264,7 @@ export function FloatingWindow({
     // A full-width window keeps the width it has on wide screens (EXP-302).
     resize(() => ({
       width: fullWidth ? drag.size.width : drag.size.width + (drag.x - event.clientX),
-      height: drag.size.height + (event.clientY - drag.y),
+      height: isDocked ? drag.size.height : drag.size.height + (event.clientY - drag.y),
     }))
   }
 
@@ -262,8 +281,15 @@ export function FloatingWindow({
       ArrowUp: { width: 0, height: -KEY_STEP },
     }
     const step = delta[event.key]
-    // Full width, only the height changes; Left and Right are left alone.
-    if (step === undefined || (fullWidth && step.width !== 0)) return
+    // Full width, only the height changes, and docked only the width; the
+    // other keys are left alone.
+    if (
+      step === undefined ||
+      (fullWidth && step.width !== 0) ||
+      (isDocked && step.height !== 0)
+    ) {
+      return
+    }
 
     event.preventDefault()
     pinPlace()
@@ -275,7 +301,7 @@ export function FloatingWindow({
 
   // The title bar moves the window, but its Close button does not.
   function handleTitlePointerDown(event: PointerEvent<HTMLElement>) {
-    if (fullWidth || event.button !== 0) return
+    if (fullWidth || isDocked || event.button !== 0) return
     if (
       event.target instanceof Element &&
       event.target.closest('button:not(.shell-floating-move)') !== null
@@ -327,6 +353,8 @@ export function FloatingWindow({
 
   function windowStyle(): CSSProperties {
     if (fullWidth) return { height: size.height }
+    // Docked, .shell-floating.is-docked gives it the canvas's height.
+    if (isDocked) return { width: size.width }
     // .shell-floating keeps it inside the canvas from these.
     return {
       width: size.width,
@@ -345,6 +373,7 @@ export function FloatingWindow({
         'shell-floating',
         className,
         fullWidth && 'is-full-width',
+        isDocked && 'is-docked',
         front && 'is-front',
       )}
       aria-labelledby={headingId}
@@ -367,7 +396,10 @@ export function FloatingWindow({
       }}
     >
       <header
-        className={classNames('ui-card-header', !fullWidth && 'shell-floating-title')}
+        className={classNames(
+          'ui-card-header',
+          !fullWidth && !isDocked && 'shell-floating-title',
+        )}
         onPointerDown={handleTitlePointerDown}
         onPointerMove={handleTitlePointerMove}
         onPointerUp={handleTitlePointerUp}
@@ -377,7 +409,8 @@ export function FloatingWindow({
           <h2 id={headingId}>{title}</h2>
           <p className={loading ? 'shell-card-status is-loading' : undefined}>{status}</p>
         </div>
-        {fullWidth ? null : (
+        {headerActions}
+        {fullWidth || isDocked ? null : (
           <IconButton
             className="shell-floating-move"
             title={`Move the ${controlName}: drag its title bar, or use the arrow keys`}
@@ -401,7 +434,9 @@ export function FloatingWindow({
         title={
           fullWidth
             ? `Resize the ${controlName}'s height: drag, or use the up and down arrow keys`
-            : `Resize the ${controlName}: drag, or use the arrow keys`
+            : isDocked
+              ? `Resize the ${controlName}'s width: drag, or use the left and right arrow keys`
+              : `Resize the ${controlName}: drag, or use the arrow keys`
         }
         aria-label={`Resize the ${controlName}`}
         aria-describedby={sizeId}
@@ -417,9 +452,13 @@ export function FloatingWindow({
       </button>
       {/* The grips' values: read with them, and again after each change. */}
       <span id={sizeId} className="visually-hidden" aria-live="polite">
-        {fullWidth ? `${size.height} px high` : `${size.width} by ${size.height} px`}
+        {fullWidth
+          ? `${size.height} px high`
+          : isDocked
+            ? `${size.width} px wide`
+            : `${size.width} by ${size.height} px`}
       </span>
-      {fullWidth ? null : (
+      {fullWidth || isDocked ? null : (
         <span id={positionId} className="visually-hidden" aria-live="polite">
           {`${drawn.top} px from the top, ${drawn.right} px from the right`}
         </span>
