@@ -155,7 +155,8 @@ metadata, and the snapshot serves the same purpose.
   flight. Missing objects may answer `403` (buckets that deny listing) or
   `404`. The repository needs no listing.
 - Diagnose dataset opens the repository and reads the first chunk of `/X`
-  (`/X/data` when sparse), which shows a referenced file without CORS or Range.
+  (`/X/data` when sparse), which shows a referenced file without CORS or Range,
+  then checks the table's [schema](#diagnostics).
 
 ## HDF5 Layout Read
 
@@ -484,6 +485,100 @@ several: the rows whose obs `column` holds `value`
 - **Visium.** A table with a Visium layout is refused: its sections are its
   libraries.
 
+## Diagnostics
+
+`Diagnose Dataset` (`runDatasetDiagnostics`, `src/data/datasetDiagnostics.ts`)
+checks an AnnData table in rows of their own. The first is the file or store:
+`h5ad-file` (the host answers Range requests; a warning, not a failure, for a
+file of up to 300 MiB, which is downloaded whole), `anndata-zarr-store` or
+`icechunk-repository` (the store opens and the first chunk of `/X` reads). The
+schema rows follow (`src/data/annDataDiagnostics.ts`). A row that did not pass
+shows its message in the Diagnostics panel, and every row's is in the
+downloaded report. A row that could not be made says "Not checked": it passes
+where the host had nothing to read (no folder listing), and warns where an error
+stopped it.
+
+| Row                   | Reports                                                                                                                                                                   | Warns or fails                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `anndata-schema`      | Where the table was read, and the root `encoding-type` and `encoding-version`                                                                                             | Warns for a root encoded as anything but `anndata`. A root with no `encoding-type` (anndata before 0.8) passes                                                                          |
+| `anndata-matrix`      | `/X`: dense, CSR or CSC, shape, element type, stored values and their share, chunks of a dense Zarr array, and whether it is read whole at load or sliced per request     | Fails when `/X` is missing, not a matrix, a sparse group without `shape`, `data`, `indices` or `indptr`, or has an `indptr` of the wrong length. Warns for the two cases below it       |
+| `anndata-dimensions`  | The rows and columns of `/obs` and `/var`, and that `/X` is observations × variables                                                                                      | Fails when a dataframe has no index the reader finds, or the shapes differ                                                                                                              |
+| `anndata-index`       | Whether the obs and var names are unique, for up to 20,000 each; a larger index is "not checked"                                                                          | Warns for repeated or empty names, which the viewer renames (`-2`, `-3`, `obs-<row>`), so the IDs it shows differ from the file's                                                       |
+| `anndata-raw`         | `/raw/X`: encoding, shape, and its var count, against `/var`'s                                                                                                            | Warns when its rows are not the table's, `/raw/var` does not match its columns, or is missing and the table's gene names do not fit                                                     |
+| `anndata-layers`      | Each layer under `/layers` with its encoding and shape (the first 10)                                                                                                     | Warns for a layer that is not observations × variables                                                                                                                                  |
+| `anndata-coordinates` | The `obsm` matrices, which one places the cells (the manifest's `coordinateKey`, else the first of `X_spatial`, `spatial`, `X_umap`, …), and a third column read as depth | Fails when none fits (a matrix named like an embedding with the wrong rows is named as skipped), or the manifest's key is missing or the wrong shape. Cells placed by an embedding pass |
+| `anndata-visium`      | Only with `uns/spatial`: each library's images and scale factors, the obs columns `in_tissue`, `array_row`, `array_col`, and how the spot scale is found                  | Warns for an image with no `tissue_<kind>_scalef`, several libraries with no library column, or coordinates that are not `spatial` or `X_spatial`, so `uns/spatial` is not read         |
+| `anndata-walk`        | What the open reads: groups, arrays, requests and bytes                                                                                                                   | Warns above the limits [below](#walk-size)                                                                                                                                              |
+
+The two warnings of `anndata-matrix` are the viewer's own refusals of an
+all-gene read (a selected cell's profile, ROI gene statistics):
+
+- A dense Zarr or Icechunk `/X` whose chunks put one cell in over 256 MiB of
+  values (`DENSE_ZARR_CELL_PROFILE_MAX_BYTES`), counted as
+  `throwIfDenseCellProfileOverBudget` does. The hindlimb atlas, 125,955 cells
+  by 12,963 genes in chunks of every cell by 10 genes, reads 1,297 chunks and
+  6.1 GiB for one cell; chunked by cell it reads one chunk. The message names
+  the chunk shape and the `write_zarr` chunks that allow profiles.
+- A CSC `/X` read in slices: any Zarr or Icechunk one, and an `.h5ad` over 300
+  MiB whose `/X` decodes to more than 300 MiB. A CSC `.h5ad` read whole is
+  fine.
+
+### What Is Read
+
+- **An `.h5ad` file** is opened by range in an H5 file worker
+  (`h5adSchemaRows`, `src/data/annDataSchemaSources.ts`), as the viewer does
+  for a file over 64 MiB, walking the paths the reader walks (`X`, `obs`,
+  `var`, `obsm`, `uns/spatial`, `uns/spatialdata_attrs`). It then walks
+  `layers`, `raw/X` and `raw/var` (as the viewer does when one is asked for),
+  reads one value of `/X` (of `/X/data` when sparse) for its element type,
+  which the HDF5 tree does not hold, and the names of an index of up to
+  20,000. A host that does not answer Range requests leaves the schema
+  unchecked, since reading it would download the file; the `h5ad-file` row has
+  already said so. A file over 64 MiB that cannot be opened by range fails, as
+  the viewer's read would; a smaller one warns, as the viewer downloads it
+  instead.
+- **An AnnData Zarr store** is read from the store the check opened, with the
+  obsm names the viewer probes for, and nothing beyond its metadata and an
+  index of up to 20,000 names. A store with consolidated metadata holds every
+  group and array. One without is walked as the viewer walks it, which leaves
+  out `raw` and `layers`, so they are looked for with about four requests each,
+  up to 8 layers, named by the host's folder listing; with no listing the
+  layers row says "Not checked", as does the Visium row for the libraries
+  under `uns/spatial`.
+- **An Icechunk repository** is read from its snapshot, which holds every
+  node's metadata, so there are no requests. An index of virtual chunks is read
+  through them.
+
+### Walk Size
+
+`anndata-walk` says how many groups and arrays the open visits and what it
+costs, and warns where it is out of line with the files measured.
+
+- **An `.h5ad` file** reports the groups and datasets walked, the range
+  requests (the first, which reads the start of the file, included) and bytes
+  the walk took, and the requests that looked for layers and raw. It warns
+  above 50 requests or 32 MiB. The whole loads of the files measured, `/X` and
+  the obs columns included, took 14 to 23 requests and 8.4 to 26.7 MB
+  ([Range Reads](../plan/phases/07-h5ad.md#range-reads-2026-11-17)), so a walk
+  alone above twice the requests or the largest bytes is slow for another
+  reason: many objects, or object headers spread through the file. A file up
+  to 64 MiB is downloaded whole by the viewer; the row then gives what a range
+  read of it would take. A file of up to 1 MiB is read whole in the first
+  request.
+- **An AnnData Zarr store** reports whether its groups and arrays came from
+  consolidated metadata, in the requests counted, or from a walk, with the
+  folder listing that named `obsm` and `uns/spatial` or, with none, the names
+  probed. It adds the arrays the viewer reads at load (obs and var columns, the
+  coordinates it picks, `/X/indptr` and the Visium scale factors) and their
+  chunks, from the array metadata: an upper bound, as not every var column is
+  read. It warns when the walk's requests and those chunks together are over
+  500, about twice the 230 requests or so that walking the hindlimb store's 110
+  groups and arrays took (1.2 to 1.8 s,
+  [Zarr stores](../plan/phases/07-h5ad.md#anndata-zarr-stores-2026-11-14)).
+- **An Icechunk repository** reports the nodes its snapshot lists, and the
+  same arrays and chunks, each array through a chunk manifest, with the same
+  limit.
+
 ## Source Files
 
 | File                                            | Role                                                                |
@@ -497,7 +592,9 @@ several: the rows whose obs `column` holds `value`
 | `src/features/cells/useCellDetailWorkflow.ts`   | Selected-cell gene profile                                          |
 | `src/features/roi/useRoiWorkflow.ts`            | ROI cells and gene statistics                                       |
 | `src/features/errors/loadErrorModel.ts`         | User-facing messages for H5AD errors                                |
-| `src/data/datasetDiagnostics.ts`                | Diagnostics: detection plus a range check on the `.h5ad` file       |
+| `src/data/datasetDiagnostics.ts`                | Diagnostics: detection, the file or store check, then the schema    |
+| `src/data/annDataDiagnostics.ts`                | Schema rows: what each reports, warns on and counts                 |
+| `src/data/annDataSchemaSources.ts`              | The table's tree by range, from Zarr or Icechunk; request counts    |
 
 ## Errors
 
@@ -512,6 +609,7 @@ several: the rows whose obs `column` holds `value`
 
 - `Clear Annotations`, or a metadata track's `x`, also drops the tracks read
   from `obs`; reload the dataset to get them back.
-- Diagnostics do not check the `.h5ad.json` reference.
+- Diagnostics do not check the `.h5ad.json` reference, and read an `.h5ad`
+  file's schema only by range, so not on a host without Range support.
 - A file up to 64 MiB, or on a host without Range support, is downloaded
   whole before anything renders.
