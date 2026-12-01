@@ -7,8 +7,11 @@ import {
   PLOT_DENSITY_STEPS,
   plotGroupMean,
   plotGroupPercentExpressing,
+  plotGroupValues,
+  plotStatsOfGroupValues,
   PlotStatsStore,
   type PlotDistribution,
+  type PlotGeneStats,
   type PlotGroupStats,
 } from './plotStats'
 
@@ -443,6 +446,136 @@ describe('plot statistics (plan 22-B, 22-C)', () => {
         },
       ),
       { numRuns: 80 },
+    )
+  })
+})
+
+describe('plot statistics of whole datasets (Group by › Datasets)', () => {
+  it('keeps a dataset’s finite values other than 0, in order, within its rows', () => {
+    const values = plotGroupValues(
+      gene('Actb', [
+        [3, 2.5],
+        [0, 0],
+        [1, Number.NaN],
+        [2, -1],
+        [9, 4],
+      ]),
+      5,
+    )
+
+    expect([...values.sorted]).toEqual([-1, 2.5])
+    expect(values).toMatchObject({
+      cells: 4,
+      nonFinite: 1,
+      wholeNumbers: false,
+      negative: true,
+    })
+  })
+
+  it('leaves a dataset the gene was not read in as an empty group', () => {
+    const stats = plotStatsOfGroupValues('Actb', [
+      plotGroupValues(gene('Actb', [[0, 2]]), 2),
+      null,
+    ])
+
+    expect(stats.groups).toEqual([
+      { cells: 2, expressing: 1, sum: 2, sumLog1p: Math.log1p(2) },
+      { cells: 0, expressing: 0, sum: 0, sumLog1p: 0 },
+    ])
+    expect(stats.distributions.stored.all[1]).toBeNull()
+    expect(plotGroupMean(stats.groups[1] as PlotGroupStats, 'stored')).toBeNull()
+  })
+
+  it('gives the numbers one table would give with each dataset a class', () => {
+    const value = fc.oneof(
+      fc.integer({ min: 0, max: 6 }),
+      fc.float({ min: Math.fround(-2), max: Math.fround(9), noNaN: true }),
+      fc.constant(Number.NaN),
+    )
+    const dataset = fc.integer({ min: 0, max: 7 }).chain((rows) =>
+      fc.record({
+        rows: fc.constant(rows),
+        entries: fc.uniqueArray(fc.tuple(fc.integer({ min: 0, max: rows + 1 }), value), {
+          selector: ([row]) => row,
+          maxLength: rows + 2,
+        }),
+      }),
+    )
+
+    fc.assert(
+      fc.property(fc.array(dataset, { minLength: 1, maxLength: 4 }), (datasets) => {
+        // Every dataset's rows one after another, each dataset a class.
+        const offsets = datasets.map((_, index) =>
+          datasets.slice(0, index).reduce((total, { rows }) => total + rows, 0),
+        )
+        const rowCount = datasets.reduce((total, { rows }) => total + rows, 0)
+        const store = new PlotStatsStore()
+        store.setRows(Array.from({ length: rowCount }, (_, row) => `r${row}`))
+        store.setGroups({
+          classes: datasets.map(({ rows }, index) =>
+            Array.from({ length: rows }, (_, row) => `r${(offsets[index] ?? 0) + row}`),
+          ),
+          selection: null,
+        })
+        store.addGene(
+          gene(
+            'Actb',
+            datasets.flatMap(({ rows, entries }, index) =>
+              entries
+                .filter(([row]) => row < rows)
+                .map(([row, stored]) => [(offsets[index] ?? 0) + row, stored] as const),
+            ),
+          ),
+        )
+        const expected = store.stats(['Actb']).stats[0] as PlotGeneStats
+        const actual = plotStatsOfGroupValues(
+          'Actb',
+          datasets.map(({ rows, entries }) =>
+            plotGroupValues(gene('Actb', entries), rows),
+          ),
+        )
+
+        expect(actual.groups.length).toBe(expected.groups.length)
+        actual.groups.forEach((group, index) => {
+          const other = expected.groups[index] as PlotGroupStats
+          expect(group.cells).toBe(other.cells)
+          expect(group.expressing).toBe(other.expressing)
+          expect(group.sum).toBeCloseTo(other.sum, 4)
+          if (Number.isNaN(other.sumLog1p)) expect(group.sumLog1p).toBeNaN()
+          else expect(group.sumLog1p).toBeCloseTo(other.sumLog1p, 4)
+        })
+        expect(actual.negative).toBe(expected.negative)
+        expect(actual.nonFinite).toBe(expected.nonFinite)
+        expect(actual.distributions.log1p === null).toBe(
+          expected.distributions.log1p === null,
+        )
+        for (const scale of ['stored', 'log1p'] as const) {
+          const mine = actual.distributions[scale]
+          const theirs = expected.distributions[scale]
+          if (mine === null || theirs === null) continue
+          expect(mine.low).toBeCloseTo(theirs.low, 5)
+          expect(mine.high).toBeCloseTo(theirs.high, 5)
+          for (const kind of ['all', 'expressing'] as const) {
+            mine[kind].forEach((distribution, index) => {
+              const other = theirs[kind][index] ?? null
+              if (other === null) {
+                expect(distribution).toBeNull()
+                return
+              }
+              expect(distribution?.count).toBe(other.count)
+              expect(distribution?.median).toBeCloseTo(other.median, 5)
+              expect(distribution?.q1).toBeCloseTo(other.q1, 5)
+              expect(distribution?.q3).toBeCloseTo(other.q3, 5)
+              const density = distribution?.density ?? new Float32Array()
+              const otherDensity = other.density ?? new Float32Array()
+              density.forEach((share, step) => {
+                expect(share).toBeCloseTo(otherDensity[step] ?? 0, 4)
+              })
+            })
+          }
+        }
+      }),
+      { numRuns: 120 },
     )
   })
 })

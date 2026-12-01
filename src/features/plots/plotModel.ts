@@ -125,7 +125,8 @@ function intensityIn(mean: number | null, range: PlotRange | null): number | nul
   return span > 0 ? Math.min(1, Math.max(0, (mean - range.low) / span)) : 0
 }
 
-// "Dot plot of Actb and Gad1 across 2 groups of cell_type".
+// "Dot plot of Actb and Gad1 across 2 groups of cell_type", or "across 12
+// datasets" for a collection's datasets.
 export function plotSummary(
   name: string,
   { genes, groups, setLabel }: PlotInput,
@@ -135,9 +136,12 @@ export function plotSummary(
     geneNames.length <= 3
       ? listText(geneNames)
       : `${geneNames.slice(0, 2).join(', ')} and ${geneNames.length - 2} more genes`
-  const groupText = `${groups.length.toLocaleString()} ${groups.length === 1 ? 'group' : 'groups'}`
+  const datasets = groups.length > 0 && groups.every((group) => group.kind === 'dataset')
+  const noun = datasets ? 'dataset' : 'group'
+  const groupText = `${groups.length.toLocaleString()} ${groups.length === 1 ? noun : `${noun}s`}`
+  const ofSet = setLabel === null || datasets ? '' : ` of ${setLabel}`
 
-  return `${name} of ${geneText} across ${groupText}${setLabel === null ? '' : ` of ${setLabel}`}`
+  return `${name} of ${geneText} across ${groupText}${ofSet}`
 }
 
 function listText(items: readonly string[]): string {

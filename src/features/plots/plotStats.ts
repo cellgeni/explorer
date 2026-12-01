@@ -264,6 +264,94 @@ function geneValuesBytes(values: GeneValues): number {
   return values.rows.byteLength + values.values.byteLength
 }
 
+// One gene's values in a group that is a whole dataset (Group by ›
+// Datasets): its stored values, apart from the rows they are in, which no
+// other group shares.
+export interface PlotGroupValues {
+  // Every cell of the dataset, those with no stored value included, less
+  // those whose value is NaN or infinite.
+  readonly cells: number
+  // The finite stored values other than 0, ascending.
+  readonly sorted: Float32Array
+  readonly nonFinite: number
+  readonly wholeNumbers: boolean
+  readonly negative: boolean
+}
+
+// A dataset's values of one gene, from a read of its `rowCount` rows.
+export function plotGroupValues(values: GeneValues, rowCount: number): PlotGroupValues {
+  const kept = new Float32Array(values.values.length)
+  let count = 0
+  let nonFinite = 0
+  let wholeNumbers = true
+  let negative = false
+
+  for (let index = 0; index < values.rows.length; index += 1) {
+    if ((values.rows[index] ?? rowCount) >= rowCount) continue
+    const value = values.values[index] ?? 0
+    if (!Number.isFinite(value)) {
+      nonFinite += 1
+      continue
+    }
+    if (value === 0) continue
+    if (wholeNumbers && !Number.isInteger(value)) wholeNumbers = false
+    if (value < 0) negative = true
+    kept[count] = value
+    count += 1
+  }
+
+  return {
+    cells: rowCount - nonFinite,
+    sorted: kept.slice(0, count).sort(),
+    nonFinite,
+    wholeNumbers,
+    negative,
+  }
+}
+
+export function plotGroupValuesBytes(values: PlotGroupValues): number {
+  return values.sorted.byteLength
+}
+
+// A gene's numbers with each group one dataset's values, as geneStats gives
+// them for classes. A dataset the gene was not read in is null: an empty
+// group, left blank.
+export function plotStatsOfGroupValues(
+  gene: string,
+  groups: readonly (PlotGroupValues | null)[],
+): PlotGeneStats {
+  const read = groups.filter((group): group is PlotGroupValues => group !== null)
+  const sorted = groups.map((group) => group?.sorted ?? new Float32Array(0))
+  const sizes = groups.map((group) => group?.cells ?? 0)
+  const negative = read.some((group) => group.negative)
+  const withDensities = groups.length <= PLOT_DENSITY_MAX_GROUPS
+
+  return {
+    gene,
+    groups: groups.map((group) => {
+      if (group === null) return { cells: 0, expressing: 0, sum: 0, sumLog1p: 0 }
+      let sum = 0
+      let sumLog1p = 0
+      let expressing = 0
+      for (const value of group.sorted) {
+        sum += value
+        sumLog1p += value > -1 ? Math.log1p(value) : Number.NaN
+        if (value > 0) expressing += 1
+      }
+      return { cells: group.cells, expressing, sum, sumLog1p }
+    }),
+    wholeNumbers: read.every((group) => group.wholeNumbers),
+    negative,
+    nonFinite: read.reduce((total, group) => total + group.nonFinite, 0),
+    distributions: {
+      stored: scaleDistributions(sorted, sizes, (value) => value, withDensities),
+      log1p: negative
+        ? null
+        : scaleDistributions(sorted, sizes, Math.log1p, withDensities),
+    },
+  }
+}
+
 function geneStats(
   values: GeneValues,
   groups: PlotGroups,

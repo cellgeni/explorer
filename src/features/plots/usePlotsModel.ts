@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
 import type { AnnotationColorStyle } from '../../rendering/cellStyling'
 import type { SavedSelection } from '../roi/selectionListModel'
 import type { GeneExpressionColorScale } from '../../rendering/deckLayerTypes'
@@ -12,11 +13,25 @@ import {
   downloadTextFile,
   type AppendDebugEvent,
 } from '../app-shell/appRuntimeModel'
+import type { CollectionPreviewLoaders } from '../collection/collectionPreviewData'
+import {
+  collectionPlotsMessage,
+  collectionPlotsStatus,
+  collectionPlotsView,
+  collectionReadTitle,
+  type CollectionPlotsView,
+} from './collectionPlotsModel'
 import { dotPlotModel } from './dotPlot'
 import { heatmapModel } from './heatmap'
-import { documentPlotPaint, plotFileName, plotStatsCsv, svgPngBlob } from './plotExport'
+import {
+  documentPlotPaint,
+  plotFileName,
+  plotFileNameForName,
+  plotStatsCsv,
+  svgPngBlob,
+} from './plotExport'
 import type { PlotColourMode, PlotGene, PlotKind } from './plotModel'
-import type { PlotScale } from './plotStats'
+import type { PlotGroupsSummary, PlotScale } from './plotStats'
 import {
   formatReadSize,
   PLOT_MAX_GENES,
@@ -29,12 +44,14 @@ import {
   plotsPanelGroups,
   resolvePlotSetId,
   SELECTIONS_SET_ID,
+  type PlotCollectionDataset,
   type PlotDatasetSet,
   type PlotSetOption,
   type PlotsSelectionInput,
 } from './plotsPanelModel'
 import { plotViewSvg, svgSize, type PlotView } from './plotViews'
 import { svgDocument } from './svgMarkup'
+import { useCollectionPlots } from './useCollectionPlots'
 import { useDatasetSetAnnotations } from './useDatasetSetAnnotations'
 import { useSelectionCells } from './useSelectionCells'
 import { openPlotsSource, usePlotsWorkflow, type PlotsData } from './usePlotsWorkflow'
@@ -112,7 +129,16 @@ export interface PlotsModelInput {
   readonly colorScale: GeneExpressionColorScale
   readonly elementNoun: string
   readonly appendDebugEvent: AppendDebugEvent
+  // The open collection's datasets, for Group by › Datasets, and how they
+  // are opened: as their previews are. None without a collection.
+  readonly collectionDatasets?: readonly PlotCollectionDataset[]
+  readonly collectionLoaders?: CollectionPreviewLoaders | null
+  // The collection's name, which names exported files in place of the
+  // dataset's while the plot is of its datasets.
+  readonly collectionFileStem?: string | null
 }
+
+const NO_COLLECTION_DATASETS: readonly PlotCollectionDataset[] = []
 
 // Ids for objects, so a key changes when a class's or the selection's cell
 // list is replaced.
@@ -151,6 +177,9 @@ export function usePlotsModel({
   colorScale,
   elementNoun,
   appendDebugEvent,
+  collectionDatasets = NO_COLLECTION_DATASETS,
+  collectionLoaders = null,
+  collectionFileStem = null,
 }: PlotsModelInput): PlotsModel {
   const [chosenSetId, setChosenSetId] = useState<string | null>(null)
   const [chosenScale, setChosenScale] = useState<PlotScale | null>(null)
@@ -166,6 +195,7 @@ export function usePlotsModel({
     savedSelectionCount: savedSelectionList.length,
     datasetSets,
     datasetSet: null,
+    collectionDatasetCount: collectionDatasets.length,
   }
   const baseSetId = resolvePlotSetId(baseSources, chosenSetId)
   const datasetSet = useDatasetSetAnnotations({
@@ -197,12 +227,14 @@ export function usePlotsModel({
         savedSelections,
         datasetSets,
         datasetSet,
+        collectionDatasets,
         selectedGenes,
         maxClasses: kindInfo.maxClasses,
       }),
     [
       annotations,
       chosenSetId,
+      collectionDatasets,
       datasetSet,
       datasetSets,
       kindInfo.maxClasses,
@@ -212,9 +244,12 @@ export function usePlotsModel({
       visibleClasses,
     ],
   )
+  // Group by › Datasets reads each dataset of the collection, not the open
+  // dataset's groups.
+  const collectionMode = panel.setKind === 'collection'
   const groupsRequest = useMemo(
     () =>
-      panel.groups.length === 0
+      panel.groups.length === 0 || collectionMode
         ? null
         : {
             key: panel.groups
@@ -222,14 +257,14 @@ export function usePlotsModel({
               .join('|'),
             input: plotGroupsInput(panel.groups),
           },
-    [panel.groups],
+    [collectionMode, panel.groups],
   )
   const openSource = useCallback(
     (url: string) => openPlotsSource(getSpatialDataset, url, platformLabel),
     [getSpatialDataset, platformLabel],
   )
   const data = usePlotsWorkflow({
-    enabled: open && available && datasetReady,
+    enabled: active && !collectionMode,
     datasetUrl,
     openSource,
     ...(expressionMatrix === undefined ? {} : { matrix: expressionMatrix }),
@@ -237,22 +272,46 @@ export function usePlotsModel({
     groups: groupsRequest,
     appendDebugEvent,
   })
+  const collectionUrls = useMemo(
+    () => (collectionMode ? panel.groups.map((group) => group.id) : []),
+    [collectionMode, panel.groups],
+  )
+  const collectionPlots = useCollectionPlots({
+    enabled: active && collectionMode,
+    loaders: collectionLoaders,
+    urls: collectionUrls,
+    genes: panel.genes,
+    matrix: expressionMatrix ?? DEFAULT_EXPRESSION_MATRIX,
+    openUrl: datasetUrl,
+    appendDebugEvent,
+  })
+  const collectionView = useMemo(
+    (): CollectionPlotsView | null =>
+      collectionMode
+        ? collectionPlotsView(collectionPlots.snapshot, panel.groups, panel.genes)
+        : null,
+    [collectionMode, collectionPlots.snapshot, panel.genes, panel.groups],
+  )
+  // The groups plotted: the datasets read so far, or the set's.
+  const plotGroups = collectionView?.groups ?? panel.groups
+  const statsByGene = collectionMode ? collectionPlots.snapshot.stats : data.stats
 
   // Stats for these groups, in the genes' order.
-  const current = data.groupsKey !== null && data.groupsKey === groupsRequest?.key
+  const current =
+    collectionMode || (data.groupsKey !== null && data.groupsKey === groupsRequest?.key)
   const genes = useMemo<readonly PlotGene[]>(
     () =>
       panel.genes.map((gene) => ({
         gene,
-        stats: current ? (data.stats.get(gene) ?? null) : null,
+        stats: current ? (statsByGene.get(gene) ?? null) : null,
       })),
-    [current, data.stats, panel.genes],
+    [current, panel.genes, statsByGene],
   )
   const loadedStats = genes.flatMap(({ stats }) => (stats === null ? [] : [stats]))
   // While new groups are sent to the worker, the genes' last statistics
   // still say how their values look, which no group changes.
   const knownStats = panel.genes.flatMap((gene) => {
-    const stats = data.stats.get(gene)
+    const stats = statsByGene.get(gene)
     return stats === undefined ? [] : [stats]
   })
   const regrouping =
@@ -272,7 +331,7 @@ export function usePlotsModel({
     if (genes.every(({ stats }) => stats === null)) return null
 
     const input = {
-      groups: panel.groups,
+      groups: plotGroups,
       genes,
       scale,
       valueLabel,
@@ -291,24 +350,32 @@ export function usePlotsModel({
     colour,
     genes,
     includeZeros,
-    panel.groups,
     panel.setLabel,
+    plotGroups,
     plotKind,
     scale,
     valueLabel,
   ])
   const fileName = (extension: string) =>
-    datasetUrl === null
-      ? null
-      : plotFileName(datasetUrl, kindInfo.fileName, panel.setLabel, extension)
+    collectionMode && collectionFileStem !== null
+      ? plotFileNameForName(
+          collectionFileStem,
+          kindInfo.fileName,
+          panel.setLabel,
+          extension,
+        )
+      : datasetUrl === null
+        ? null
+        : plotFileName(datasetUrl, kindInfo.fileName, panel.setLabel, extension)
   const plotName = kindInfo.label.toLowerCase()
 
   // A PNG that could not be drawn, until the next export.
   const [exportError, setExportError] = useState<string | null>(null)
-  const largeRead = largeReadNotice(data)
+  const largeRead = collectionMode ? null : largeReadNotice(data)
   const message = plotsMessage({
     available,
     datasetReady,
+    collection: collectionView,
     data,
     hasGenes: panel.genes.length > 0,
     hasGroups: panel.groups.length > 0,
@@ -327,18 +394,33 @@ export function usePlotsModel({
   // With genes already plotted, the large read is a note under the plot.
   const notes = [
     ...(plot !== null && largeRead !== null ? [largeRead] : []),
-    ...plotsNotes(panel, data, elementNoun, log1pAvailable, plotKind),
+    ...plotsNotes(
+      panel,
+      collectionMode ? null : data.summary,
+      elementNoun,
+      log1pAvailable,
+      plotKind,
+    ),
+    ...(collectionView?.notes ?? []),
     ...plotNonFiniteNotes(loadedStats, elementNoun),
     ...(exportError === null ? [] : [exportError]),
   ]
-  const geneErrors = panel.genes.flatMap((gene) => {
-    const error = data.geneErrors.get(gene)
-    return error === undefined ? [] : [error]
-  })
-  const reading = data.status === 'reading' || data.status === 'preparing'
+  // A dataset of the collection that could not read a gene says so in the
+  // notes, by dataset.
+  const geneErrors = collectionMode
+    ? []
+    : panel.genes.flatMap((gene) => {
+        const error = data.geneErrors.get(gene)
+        return error === undefined ? [] : [error]
+      })
+  const reading =
+    collectionView?.reading ?? (data.status === 'reading' || data.status === 'preparing')
 
   return {
-    status: plotsStatus(panel, data),
+    status:
+      collectionView === null
+        ? plotsStatus(panel, data)
+        : collectionPlotsStatus(collectionView, panel.genes.length),
     loading:
       reading || regrouping || panel.pendingSelectionCount > 0 || panel.pendingDatasetSet,
     plotKind,
@@ -366,21 +448,31 @@ export function usePlotsModel({
     notes,
     geneErrors,
     reading,
-    onCancel: data.cancel,
+    onCancel: collectionMode ? collectionPlots.cancel : data.cancel,
     confirmReadTitle:
-      data.status === 'confirm' && data.largeRead !== null
-        ? `Read ${plotGenesPhrase(data.largeRead.genes)}: about ${formatReadSize(data.largeRead.bytes)} of the matrix, uncompressed`
-        : null,
+      collectionView !== null
+        ? collectionView.confirm === null
+          ? null
+          : collectionReadTitle(collectionView.confirm, panel.genes)
+        : data.status === 'confirm' && data.largeRead !== null
+          ? `Read ${plotGenesPhrase(data.largeRead.genes)}: about ${formatReadSize(data.largeRead.bytes)} of the matrix, uncompressed`
+          : null,
     onConfirmRead: () => {
-      data.confirmRead()
+      if (collectionMode) collectionPlots.confirmRead()
+      else data.confirmRead()
       appendDebugEvent('Plots: read allowed')
     },
     canRetry:
-      data.status === 'cancelled' ||
-      data.status === 'error' ||
-      geneErrors.length > 0 ||
-      savedSelections.some((saved) => saved.cells.status === 'error'),
+      collectionView?.canRetry ??
+      (data.status === 'cancelled' ||
+        data.status === 'error' ||
+        geneErrors.length > 0 ||
+        savedSelections.some((saved) => saved.cells.status === 'error')),
     onRetry: () => {
+      if (collectionMode) {
+        collectionPlots.retry()
+        return
+      }
       data.retry()
       setSelectionRetryCount((count) => count + 1)
     },
@@ -421,7 +513,7 @@ export function usePlotsModel({
         name,
         plotStatsCsv({
           setLabel: panel.setLabel,
-          groups: panel.groups,
+          groups: plotGroups,
           genes,
           scale,
           valueLabel,
@@ -461,6 +553,7 @@ function plotsStatus(
 function plotsMessage({
   available,
   datasetReady,
+  collection,
   data,
   hasGenes,
   hasGroups,
@@ -475,6 +568,8 @@ function plotsMessage({
 }: {
   readonly available: boolean
   readonly datasetReady: boolean
+  // Group by › Datasets: how far the reads of the collection are.
+  readonly collection: CollectionPlotsView | null
   readonly data: PlotsData
   readonly hasGenes: boolean
   readonly hasGroups: boolean
@@ -493,6 +588,10 @@ function plotsMessage({
     return `${platformLabel} ${elementNoun} have no annotation sets to group by.`
   }
   if (!datasetReady) return 'Plots show once the dataset has loaded.'
+  if (collection !== null) {
+    if (!hasGenes) return 'Select genes in Cells › Genes to plot them.'
+    return hasPlot ? null : collectionPlotsMessage(collection)
+  }
   if (data.status === 'unavailable') return data.message
   if (!hasGenes) return 'Select genes in Cells › Genes to plot them.'
   if (pendingSetLabel !== null) return `Reading the classes of ${pendingSetLabel}…`
@@ -531,13 +630,12 @@ function largeReadNotice(data: PlotsData): string | null {
 
 function plotsNotes(
   panel: ReturnType<typeof plotsPanelGroups>,
-  data: PlotsData,
+  summary: PlotGroupsSummary | null,
   elementNoun: string,
   log1pAvailable: boolean,
   plotKind: PlotKind,
 ): readonly string[] {
   const notes: string[] = []
-  const summary = data.summary
 
   if (panel.omittedGeneCount > 0) {
     notes.push(
@@ -549,9 +647,13 @@ function plotsNotes(
       ? count === 1
         ? 'selection'
         : 'selections'
-      : count === 1
-        ? 'class'
-        : 'classes'
+      : panel.groupNoun === 'dataset'
+        ? count === 1
+          ? 'dataset'
+          : 'datasets'
+        : count === 1
+          ? 'class'
+          : 'classes'
 
   if (panel.hiddenClassCount > 0) {
     notes.push(
@@ -559,13 +661,15 @@ function plotsNotes(
     )
   }
   if (panel.omittedClassCount > 0) {
-    const shown = panel.groups.filter((group) => group.kind === 'class').length
+    const shown = panel.groups.filter((group) => group.kind !== 'selection').length
     const showing = `Showing the first ${shown.toLocaleString()} of ${(shown + panel.omittedClassCount).toLocaleString()} ${groupNouns(2)}`
     // A set read for the plot alone has no legend to hide classes in.
     notes.push(
-      panel.setKind === 'dataset'
-        ? `${showing}; load ${panel.setLabel ?? 'the set'} in Cells › Clusters to choose classes${plotKind === 'heatmap' ? '' : ', or use the heatmap'}.`
-        : `${showing}; hide ${groupNouns(2)} to choose others.`,
+      panel.setKind === 'collection'
+        ? `${showing}${plotKind === 'heatmap' ? '.' : '; the heatmap plots more.'}`
+        : panel.setKind === 'dataset'
+          ? `${showing}; load ${panel.setLabel ?? 'the set'} in Cells › Clusters to choose classes${plotKind === 'heatmap' ? '' : ', or use the heatmap'}.`
+          : `${showing}; hide ${groupNouns(2)} to choose others.`,
     )
   }
   for (const name of panel.limitedSelections) {
