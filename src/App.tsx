@@ -2861,6 +2861,9 @@ export function App({ dependencies }: AppProps = {}) {
             : { yMicrometersPerPixel: loader.units.yMicrometersPerPixel }),
           imageWidth: loader.imageWidth,
           imageHeight: loader.imageHeight,
+          ...(morphologyImage?.zStack === undefined
+            ? {}
+            : { imageZPlanes: morphologyImage.zStack.sizeZ }),
         }
   }, [morphologyImage, platformAdapter.kind])
   const handleSegmentationReady = useCallback(() => {

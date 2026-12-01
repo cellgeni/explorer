@@ -259,6 +259,12 @@ same day; the others stand as proposed.
   - The index is mapped as the loader maps a downsampled axis.
   - If a label axis's length differs from the image's, the index is
     clamped, and the activity log says so once.
+  - Amended 2026-12-01: an imported Zarr segmentation's z planes are
+    stretched over the image's, as the mask is in x and y, so an image
+    plane reads the label plane at its middle. The Allen Institute's
+    nuc-morph segmentation has 108 planes of 0.29 µm under an image of 42
+    planes of 0.76 µm; matched by index, image plane 22 read label plane 22,
+    below the colony. Time points are still matched by index.
   - TIFF labels and polygons do not change.
 - **D10. When Play stops.**
   - It stops when the user moves the time slider (arrow keys included),

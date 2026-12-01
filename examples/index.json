@@ -2,6 +2,22 @@
   "version": 1,
   "examples": [
     {
+      "id": "allencell/20200323_05_large",
+      "path": "allencell/20200323_05_large.json",
+      "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/allencell/20200323_05_large.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/allencell/20200323_05_large.json",
+      "platform": "image",
+      "name": "Human iPS cell colony, nuclear lamina time-lapse",
+      "description": "Spinning-disk confocal time-lapse of a growing colony of WTC-11 human induced pluripotent stem cells whose nuclear envelopes carry mEGFP-tagged lamin B1: 570 time points 5 minutes apart (47.5 hours), each a 42-plane z-stack, read directly from the Allen Institute's 102 GB OME-Zarr store. The study's 3D nuclear segmentation is drawn as outlines that follow the z plane and time point. It opens at the first time point, and Play under Time point shows the colony fill the 494 µm field as its cells divide; the bright-field channel (Bright) is under Image.",
+      "source": {
+        "repository": "Allen Institute for Cell Science",
+        "accession": "20200323_05_large",
+        "url": "https://open.quiltdata.com/b/allencell/tree/aics/nuc-morph-dataset/hipsc_fov_nuclei_timelapse_dataset/hipsc_fov_nuclei_timelapse_data_used_for_analysis/baseline_colonies_fov_timelapse_dataset/20200323_05_large/",
+        "license": "Allen Institute Terms of Use",
+        "citation": "Dixon JC et al. (2025) Colony context and size-dependent compensation mechanisms give rise to variations in nuclear growth trajectories. Cell Systems 16(5):101265. doi:10.1016/j.cels.2025.101265. Data: Allen Institute for Cell Science, WTC-11 hiPSC FOV-nuclei timelapse dataset V1 (nuc-morph-dataset)."
+      }
+    },
+    {
       "id": "bia/S-BIAD2214",
       "path": "bia/S-BIAD2214.json",
       "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD2214.json",

@@ -231,7 +231,9 @@ label value, or for polygons the first of these that the file has:
 - **Label masks** cover the image. A mask on the image's own pixel grid
   lines up pixel for pixel; a smaller one, such as Cellpose run on a
   downsampled image, is stretched to fit. The section says so when the mask
-  is not the image's shape.
+  is not the image's shape. An OME-Zarr mask's z planes cover the image's
+  z-stack the same way: with as many planes they match one for one, and
+  with more or fewer each image plane shows the mask plane at its middle.
 - **Polygons** are in full-resolution image pixels by default, as Cellpose,
   QuPath and StarDist write them, and placed by the image's pixel size: its
   width for x and its height for y, which differ for some OME-Zarr images.

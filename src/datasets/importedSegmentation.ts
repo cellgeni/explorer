@@ -28,6 +28,8 @@ export interface SegmentationPlacement {
   // Full-resolution size in pixels.
   readonly imageWidth: number
   readonly imageHeight: number
+  // Z planes, for a z-stack: a Zarr mask's z planes are stretched over them.
+  readonly imageZPlanes?: number
 }
 
 export interface ImportedSegmentation {
@@ -175,6 +177,9 @@ async function openLabelSegmentation(
     reader = new SpatialDataLabelsReader(
       opened.levels,
       maskToMicrometers(placement, base.width, base.height),
+      placement.imageZPlanes === undefined
+        ? {}
+        : { imageZPlanes: placement.imageZPlanes },
     )
   }
 
