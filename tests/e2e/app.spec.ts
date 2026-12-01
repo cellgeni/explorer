@@ -1866,6 +1866,58 @@ test('colours a panel by an annotation set of its own @smoke', async ({
   await expect(legend).toHaveCount(0)
 })
 
+// Plots › Group by › Datasets: the selected genes in each section of a
+// collection, each section one group of all its cells. GeneA is 1 in every
+// cell; GeneB is the section's index, 0 in s1.
+test('plots the selected genes across the datasets of a collection @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'GeneA', exact: true }).click()
+  await genesPanel.getByRole('button', { name: 'GeneB', exact: true }).click()
+  const plots = await openControls(page, 'plots')
+  await plots.getByRole('combobox', { name: 'Group by' }).selectOption({
+    label: 'Datasets (2)',
+  })
+  await expect(
+    plots.getByRole('img', { name: /^Dot plot of GeneA and GeneB across 2 datasets/ }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  await plots.getByRole('switch', { name: 'Show numbers' }).click()
+  await expect(plots.getByRole('table').getByRole('row')).toHaveText([
+    'GroupGeneCells% expressingMean log1p(counts)',
+    's1GeneA20100%0.693',
+    's2GeneA20100%0.693',
+    's1GeneB200%0',
+    's2GeneB20100%0.693',
+  ])
+
+  const download = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export CSV' }).click()
+  const csv = await readFile(await (await download).path(), 'utf8')
+  expect((await download).suggestedFilename()).toBe(
+    'sections-3d-h5ad-by-section-dot-plot-datasets.csv',
+  )
+  expect(csv.split('\n')[3]).toBe(
+    'Datasets,s1,dataset,GeneB,log1p(counts),20,0,0,0,0,0,0,0,0,,,',
+  )
+})
+
 test('selects cells in a panel beside the view, and shows their genes in its card @smoke', async ({
   baseURL,
   page,

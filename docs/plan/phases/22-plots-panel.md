@@ -53,6 +53,9 @@ Non-goals:
   (`visiumHdDataset.ts:159`) and `capabilities.annotations` is `false`
   (`platformAdapter.ts:194`). See [Later](#later).
 - Image-only datasets, and collections (one dataset at a time).
+  **Changed 2026-12-01:** `Group by` › `Datasets` plots the datasets of an
+  open collection, each dataset one group; see
+  [Datasets Of A Collection](#datasets-of-a-collection).
 - Plots beyond the three above. Candidates are under [Later](#later).
 
 ## Current State
@@ -509,6 +512,64 @@ Changed from the plan while building:
 - **Labels on the canvas side are DOM text, the canvas is `aria-hidden`**,
   and the figure around it is the labelled image, so the canvas has no
   native title competing with the hover text.
+
+## Datasets Of A Collection
+
+Added 2026-12-01 (branch `claude/gene-expression-datasets-plot-d491f8`). The
+user asked to plot a collection's genes against its datasets, to see how the
+selected genes are expressed in each. `Group by` lists `Datasets` under a
+`Collection` heading when a collection with two or more datasets is open;
+each dataset is a group of all its cells, and the dot plot, violin, heatmap,
+`Show numbers` and the exports work on them as on classes.
+
+- **D-C1. Every cell of a dataset is one group.** Its cells are its matrix
+  rows, zeros counted, as for a class (D5). The datasets keep the
+  collection's order and the bar's names, whatever order the bar shows
+  them in. They have no class colour, so their swatches are grey. The
+  selection is the open dataset's alone, so it is no group here. Dataset ×
+  class (a cell type in each section) is not built.
+- **D-C2. Datasets open as their previews do** (`previewDatasetOptions`), so
+  a file a preview would not download whole is not downloaded whole here
+  either; the open dataset as the main view opened it. Images and Visium HD
+  are left out before they are opened. Two datasets are read at a time, each
+  kept open (`retainDataset`) while it is read.
+- **D-C3. The budget applies to each dataset** (D7). Up to 32 MiB a dataset
+  is read at once; between 32 and 256 MiB it waits, and one `Read` allows
+  every dataset waiting, its title giving their total; over 256 MiB it is
+  not read. A dataset allowed once is not asked again for as much.
+- **D-C4. The same matrix in each dataset.** The genes come from the matrix
+  chosen under `Gene selection` (`/X` by default). A dataset without it, or
+  without a gene, is noted by name rather than read from `/X`, which would
+  be numbers of another kind; a gene a dataset lacks leaves its place blank.
+- **D-C5. Statistics from each dataset's values.** A dataset's stored values
+  of a gene are kept sorted, apart from their rows, which no other group
+  shares (`plotGroupValues`); `plotStatsOfGroupValues` gives the same numbers
+  `PlotStatsStore` gives a class, quartiles and violin shapes included (a
+  property test checks one against the other). They are worked out on the
+  page's thread: no rows are joined to IDs, so the work is a sort and a pass
+  over the stored values. Values are kept up to 128 MiB, those of the genes
+  and datasets plotted always, so switching back to `Datasets`, `Plot` or
+  `Scale` reads nothing again.
+- **D-C6. Datasets join the plot as they are read.** The status line says
+  "Reading 5 of 12 datasets"; notes name the datasets waiting for `Read`,
+  those not read and why, and genes a dataset lacks. `Cancel` and
+  `Try again` act on the datasets. Exports are named after the collection
+  (`{collection}-dot-plot-datasets.svg`). `Group by` is not kept in the link,
+  as for the other sets.
+
+Checked live in the dev build:
+
+- SPCOX (`docs/collections/spcox.json`, 18 Xenium sections as dense AnnData
+  Zarr and a 167,493-cell snRNA-seq atlas), Aqp4, Gfap, Cd68 and Snap25:
+  the 18 sections read in 14 s from the start of the page; the atlas's dense
+  matrix (51 MiB for four genes) waited for `Read`. Snap25, not on the Xenium
+  panel, was noted for the 18 sections. Sham-A's numbers under `Datasets`
+  matched `Group by` › `timepoint` (one class, every cell) exactly: 16,597
+  cells, 68.9% expressing Aqp4, mean log1p 1.17.
+- Burnside human Xenium (12 sections, CSR AnnData Zarr on the sciatlas
+  bucket), AQP4: three sections read at once; nine waited for one `Read`
+  (833 MiB of values and indices to decode, as each CSR read takes all of
+  `X`), then read in 19 s.
 
 ## Testing
 

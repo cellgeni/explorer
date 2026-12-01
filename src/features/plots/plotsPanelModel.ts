@@ -13,7 +13,8 @@ import type { Annotation } from '../../data/annotation'
 // grouped by the classes of one annotation set, with the active selection
 // as an extra group first. Group by › Selections makes each saved
 // selection a group instead, and the dataset's other sets are read for the
-// plot alone.
+// plot alone. With a collection open, Group by › Datasets makes each of its
+// datasets a group of all its cells.
 
 // The Xenium reader's limit, kept for every platform (22-D1).
 export const PLOT_MAX_GENES = 32
@@ -64,9 +65,9 @@ export function plotKindInfo(kind: PlotKind): PlotKindInfo {
 }
 
 // Where a Group by set comes from: loaded in Cells › Clusters (or imported,
-// or kept with Save ROI), listed by the dataset and read by Plots alone, or
-// the saved selections.
-export type PlotSetKind = 'loaded' | 'dataset' | 'selections'
+// or kept with Save ROI), listed by the dataset and read by Plots alone, the
+// saved selections, or the datasets of the open collection.
+export type PlotSetKind = 'loaded' | 'dataset' | 'selections' | 'collection'
 
 export interface PlotSetOption {
   readonly id: string
@@ -79,7 +80,9 @@ export interface PlotGroup {
   readonly id: string
   readonly label: string
   readonly color: string
-  readonly kind: 'selection' | 'class'
+  // A dataset of the collection is a group of all its cells, read from its
+  // own matrix; `cellIds` is empty.
+  readonly kind: 'selection' | 'class' | 'dataset'
   readonly cellIds: readonly string[]
 }
 
@@ -95,6 +98,18 @@ export interface PlotsSelectionInput {
 // lists them.
 export const SELECTIONS_SET_ID = 'saved-selections'
 const SELECTIONS_SET_LABEL = 'Selections'
+
+// Group by › Datasets: each dataset of the open collection, in the
+// collection's order.
+export const DATASETS_SET_ID = 'collection-datasets'
+const DATASETS_SET_LABEL = 'Datasets'
+// Datasets have no class colour; their swatches are neutral.
+export const DATASET_GROUP_COLOR = '#888888'
+
+export interface PlotCollectionDataset {
+  readonly url: string
+  readonly label: string
+}
 
 export type PlotSelectionCells =
   | { readonly status: 'loading' }
@@ -174,6 +189,8 @@ export interface PlotSetSources {
   // The set Plots read for the plot alone, whose set id follows the choice
   // once Clusters loads the same set.
   readonly datasetSet: PlotDatasetSetState | null
+  // The open collection's datasets; Datasets is offered for two or more.
+  readonly collectionDatasetCount?: number
 }
 
 export interface PlotsPanelInput {
@@ -187,6 +204,8 @@ export interface PlotsPanelInput {
   readonly savedSelections?: readonly PlotSavedSelection[]
   readonly datasetSets?: readonly PlotDatasetSet[]
   readonly datasetSet?: PlotDatasetSetState | null
+  // The open collection's datasets, for Group by › Datasets.
+  readonly collectionDatasets?: readonly PlotCollectionDataset[]
   readonly selectedGenes: readonly string[]
   readonly maxClasses?: number
 }
@@ -204,8 +223,8 @@ export interface PlotsPanelGroups {
   readonly genes: readonly string[]
   readonly omittedGeneCount: number
   readonly selectionHitCellLimit: boolean
-  // What the set's groups are: classes, or saved selections.
-  readonly groupNoun: 'class' | 'selection'
+  // What the set's groups are: classes, saved selections, or datasets.
+  readonly groupNoun: 'class' | 'selection' | 'dataset'
   // Selections whose cells are still being looked up; the groups wait.
   readonly pendingSelectionCount: number
   // Selections that stopped at the cell limit, and those that failed.
@@ -224,6 +243,7 @@ export function plotsPanelGroups({
   savedSelections = [],
   datasetSets = [],
   datasetSet = null,
+  collectionDatasets = [],
   selectedGenes,
   maxClasses = DOT_PLOT_MAX_CLASSES,
 }: PlotsPanelInput): PlotsPanelGroups {
@@ -232,6 +252,7 @@ export function plotsPanelGroups({
     savedSelectionCount: savedSelections.length,
     datasetSets,
     datasetSet,
+    collectionDatasetCount: collectionDatasets.length,
   }
   const setOptions = plotSetOptions(sources)
   const setId = resolvePlotSetId(sources, chosenSetId)
@@ -253,6 +274,26 @@ export function plotsPanelGroups({
 
   if (setId === SELECTIONS_SET_ID) {
     return { ...base, ...selectionsPanelGroups(savedSelections, maxClasses) }
+  }
+
+  // The selection is the open dataset's alone, so it is no group here.
+  if (setId === DATASETS_SET_ID) {
+    const kept = collectionDatasets.slice(0, maxClasses)
+
+    return {
+      ...base,
+      groups: kept.map(({ url, label }) => ({
+        id: url,
+        label,
+        color: DATASET_GROUP_COLOR,
+        kind: 'dataset' as const,
+        cellIds: [],
+      })),
+      hiddenClassCount: 0,
+      omittedClassCount: collectionDatasets.length - kept.length,
+      selectionHitCellLimit: false,
+      groupNoun: 'dataset',
+    }
   }
 
   const groupId = datasetSetGroupId(setId)
@@ -380,7 +421,7 @@ function selectionsPanelGroups(
 
 // The set Group by shows: the chosen one while it is listed, else the
 // dataset's loaded set, else the saved selections, else a dataset set read
-// for the plot.
+// for the plot, else the collection's datasets.
 export function resolvePlotSetId(
   sources: PlotSetSources,
   chosenSetId: string | null,
@@ -406,8 +447,13 @@ export function resolvePlotSetId(
   return (
     defaultPlotSetId(sources.annotations) ??
     (sources.savedSelectionCount > 0 ? SELECTIONS_SET_ID : null) ??
-    (fallback === undefined ? null : datasetSetOptionId(fallback.groupId))
+    (fallback === undefined ? null : datasetSetOptionId(fallback.groupId)) ??
+    (offersDatasets(sources) ? DATASETS_SET_ID : null)
   )
+}
+
+function offersDatasets(sources: PlotSetSources): boolean {
+  return (sources.collectionDatasetCount ?? 0) >= 2
 }
 
 // graphclust, as Clusters picks for Xenium, else the first set that groups
@@ -424,7 +470,8 @@ function defaultDatasetSet(sets: readonly PlotDatasetSet[]): PlotDatasetSet | un
 
 // The sets as the Clusters lists group them: the dataset's set, each
 // imported file's sets, and selections kept with Save ROI together; then
-// the dataset's other sets; then the saved selections, when there are any.
+// the dataset's other sets; then the saved selections, when there are any;
+// then the collection's datasets, when it has two or more.
 export function plotSetOptions(sources: PlotSetSources): readonly PlotSetOption[] {
   const options = new Map<string, { label: string; classCount: number }>()
 
@@ -453,6 +500,16 @@ export function plotSetOptions(sources: PlotSetSources): readonly PlotSetOption[
             kind: 'selections' as const,
           },
         ]),
+    ...(offersDatasets(sources)
+      ? [
+          {
+            id: DATASETS_SET_ID,
+            label: DATASETS_SET_LABEL,
+            classCount: sources.collectionDatasetCount ?? 0,
+            kind: 'collection' as const,
+          },
+        ]
+      : []),
   ]
 }
 

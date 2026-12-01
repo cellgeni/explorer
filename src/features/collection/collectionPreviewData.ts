@@ -411,21 +411,27 @@ export async function openPreviewSource(
 // How the dataset at `url` is opened for its preview: a plain .h5ad over the
 // whole-read size by range, in a cache entry of its own (planWholeFileReads).
 // A panel's tools open it so too, so they never download a file whole that
-// its preview would not. `open` as for openPreviewSource.
+// its preview would not. `open` as for openPreviewSource; `detection`, the
+// dataset's detection where the caller has made it already.
 export async function previewDatasetOptions(
   url: string,
   loaders: CollectionPreviewLoaders,
   signal?: AbortSignal,
-  options: { readonly open?: boolean } = {},
+  options: {
+    readonly open?: boolean
+    readonly detection?: SpatialDatasetDetection
+  } = {},
 ): Promise<{
   readonly boundedRead?: true
   readonly detection?: SpatialDatasetDetection
 }> {
   if (options.open === true) return {}
 
-  const detection = await loaders.detectSpatialDataset(url, {
-    ...(signal === undefined ? {} : { signal }),
-  })
+  const detection =
+    options.detection ??
+    (await loaders.detectSpatialDataset(url, {
+      ...(signal === undefined ? {} : { signal }),
+    }))
   throwIfAborted(signal)
   const plan = await planWholeFileReads(detection, loaders.fetchImpl, signal)
 

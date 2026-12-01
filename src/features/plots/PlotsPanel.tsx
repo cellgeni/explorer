@@ -53,12 +53,13 @@ const COLOUR_OPTIONS: readonly {
 
 const PLOT_KIND_OPTIONS = PLOT_KINDS.map(({ value, label }) => ({ value, label }))
 
-// Group by's headings: sets Clusters has loaded, and the dataset's others,
-// which Plots reads for the plot alone.
+// Group by's headings: sets Clusters has loaded, the dataset's others,
+// which Plots reads for the plot alone, and the open collection's datasets.
 const SET_GROUPS: Readonly<Record<PlotSetKind, string | undefined>> = {
   loaded: 'Loaded',
   dataset: 'In the dataset',
   selections: undefined,
+  collection: 'Collection',
 }
 
 function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
@@ -72,7 +73,7 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
         onChange={plots.onPlotKindChange}
       />
       <Select
-        title="The annotation set whose classes group the cells"
+        title="The annotation set whose classes group the cells, or the collection's datasets"
         label="Group by"
         value={plots.setId ?? ''}
         options={

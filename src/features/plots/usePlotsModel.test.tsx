@@ -2,6 +2,9 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Annotation } from '../../data/annotation'
 import type { GeneValuesSource } from '../../data/geneValues'
+import type { SpatialDatasetDetection } from '../../datasets/datasetFactory'
+import type { CollectionPreviewLoaders } from '../collection/collectionPreviewData'
+import { DATASETS_SET_ID } from './plotsPanelModel'
 import { usePlotsModel, type PlotsModelInput } from './usePlotsModel'
 
 const ROW_IDS = ['a', 'b', 'c', 'd']
@@ -135,5 +138,70 @@ describe('usePlotsModel', () => {
     })
 
     expect(result.current.plot).toMatchObject({ kind: 'dot', model: { valueLabel: 'X' } })
+  })
+
+  it('plots each dataset of the collection as a group under Group by › Datasets', async () => {
+    // Two sections whose every cell holds Actb at its section's number.
+    const section = (rows: number, value: number): GeneValuesSource => ({
+      geneValuesRowIds: async () => Array.from({ length: rows }, (_, row) => `c${row}`),
+      estimateGeneValuesRead: async () => ({ kind: 'read', bytes: 0 }),
+      geneValues: async (genes) =>
+        genes.map((gene) => ({
+          gene,
+          rows: Uint32Array.from({ length: rows }, (_, row) => row),
+          values: new Float32Array(rows).fill(value),
+        })),
+    })
+    const sections: Readonly<Record<string, GeneValuesSource>> = {
+      'https://example.test/a.zarr': section(2, 1),
+      'https://example.test/b.zarr': section(3, 3),
+    }
+    const mainDataset = vi.fn(getSpatialDataset)
+    const collectionLoaders = {
+      detectSpatialDataset: async () =>
+        ({ platform: 'xenium' }) as unknown as SpatialDatasetDetection,
+      getSpatialDataset: async (url: string) => sections[url],
+      loadDatasetOverview: vi.fn(),
+      loadGeneExpression: vi.fn(),
+      loadAnnotations: vi.fn(),
+    } as unknown as CollectionPreviewLoaders
+    const { result } = renderHook((props: PlotsModelInput) => usePlotsModel(props), {
+      initialProps: {
+        ...input(allClasses),
+        getSpatialDataset: mainDataset as unknown as PlotsModelInput['getSpatialDataset'],
+        collectionDatasets: [
+          { url: 'https://example.test/a.zarr', label: 'A' },
+          { url: 'https://example.test/b.zarr', label: 'B' },
+        ],
+        collectionLoaders,
+        collectionFileStem: 'Study',
+      },
+    })
+
+    act(() => {
+      result.current.onSetChange(DATASETS_SET_ID)
+    })
+    await waitFor(() => {
+      expect(result.current.status).toBe('1 gene across 2 datasets')
+    })
+
+    expect(result.current.plot).toMatchObject({
+      kind: 'dot',
+      model: {
+        groups: [
+          { label: 'A', kind: 'dataset' },
+          { label: 'B', kind: 'dataset' },
+        ],
+        valueLabel: 'log1p(counts)',
+        summary: 'Dot plot of Actb across 2 datasets',
+      },
+    })
+    expect(
+      result.current.plot?.kind === 'dot' ? result.current.plot.model.cells : [],
+    ).toMatchObject([
+      { groupIndex: 0, cells: 2, expressing: 2, mean: Math.log1p(1) },
+      { groupIndex: 1, cells: 3, expressing: 3, mean: Math.log1p(3) },
+    ])
+    expect(result.current.notes).toEqual([])
   })
 })

@@ -20,6 +20,8 @@ import {
   plotsPanelGroups,
   resolvePlotSetId,
   SELECTIONS_SET_ID,
+  DATASET_GROUP_COLOR,
+  DATASETS_SET_ID,
   type PlotDatasetSet,
   type PlotSavedSelection,
   type PlotSetSources,
@@ -354,6 +356,77 @@ describe('Group by › a set Clusters has not loaded', () => {
         datasetSetOptionId('obs:leiden'),
       ),
     ).toBe('analysis:leiden')
+  })
+})
+
+describe('Group by › Datasets', () => {
+  const collectionDatasets = [
+    { url: 'https://host/a.zarr', label: 'Sham-A' },
+    { url: 'https://host/b.zarr', label: 'Sham-B' },
+    { url: 'https://host/c.zarr', label: '1dpi-A' },
+  ]
+  const input = {
+    annotations,
+    visibleClasses: styles,
+    selection: {
+      name: 'ROI 1',
+      color: '#ff00ff',
+      cellIds: ['a'],
+      hitCellLimit: false,
+    },
+    collectionDatasets,
+    selectedGenes: ['Actb'],
+  }
+
+  it('is offered last, under Collection, for two or more datasets', () => {
+    expect(plotSetOptions(sources({ collectionDatasetCount: 3 })).at(-1)).toEqual({
+      id: DATASETS_SET_ID,
+      label: 'Datasets',
+      classCount: 3,
+      kind: 'collection',
+    })
+    expect(
+      plotSetOptions(sources({ collectionDatasetCount: 1 })).some(
+        (option) => option.id === DATASETS_SET_ID,
+      ),
+    ).toBe(false)
+  })
+
+  it('is the default only when nothing else groups the cells', () => {
+    expect(resolvePlotSetId(sources({ collectionDatasetCount: 3 }), null)).toBe(
+      'analysis:cluster',
+    )
+    expect(
+      resolvePlotSetId(sources({ annotations: [], collectionDatasetCount: 3 }), null),
+    ).toBe(DATASETS_SET_ID)
+  })
+
+  it('makes each dataset a group in the collection’s order, without the selection', () => {
+    const panel = plotsPanelGroups({ ...input, setId: DATASETS_SET_ID })
+
+    expect(panel).toMatchObject({
+      setId: DATASETS_SET_ID,
+      setLabel: 'Datasets',
+      setKind: 'collection',
+      groupNoun: 'dataset',
+      omittedClassCount: 0,
+    })
+    expect(panel.groups).toEqual(
+      collectionDatasets.map(({ url, label }) => ({
+        id: url,
+        label,
+        color: DATASET_GROUP_COLOR,
+        kind: 'dataset',
+        cellIds: [],
+      })),
+    )
+  })
+
+  it('caps the datasets as it caps classes', () => {
+    const panel = plotsPanelGroups({ ...input, setId: DATASETS_SET_ID, maxClasses: 2 })
+
+    expect(panel.groups.map((group) => group.label)).toEqual(['Sham-A', 'Sham-B'])
+    expect(panel.omittedClassCount).toBe(1)
   })
 })
 

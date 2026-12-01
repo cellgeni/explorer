@@ -89,6 +89,10 @@ import { useCardStackModel } from './features/cards/cardModels'
 import { useEmbeddingModel } from './features/sections/embeddingModel'
 import type { PlotKind } from './features/plots/plotModel'
 import { parsePlotKind, plotDatasetSets } from './features/plots/plotsPanelModel'
+import {
+  collectionFileStem,
+  collectionPlotDatasets,
+} from './features/plots/collectionPlotsModel'
 import { usePlotsModel } from './features/plots/usePlotsModel'
 import type { CellQueryCondition } from './features/query/cellQuery'
 import type { CellQueryPictureImage } from './features/query/CellPicture'
@@ -6178,6 +6182,11 @@ export function App({ dependencies }: AppProps = {}) {
       ),
     [annotationGroupState, loadedAnnotationGroupId],
   )
+  // Group by › Datasets: the open collection's datasets.
+  const plotsCollectionDatasets = useMemo(
+    () => (readyCollection === null ? [] : collectionPlotDatasets(readyCollection)),
+    [readyCollection],
+  )
   const plots = usePlotsModel({
     open: shellPanels.plotsOpen,
     plotKind,
@@ -6203,6 +6212,12 @@ export function App({ dependencies }: AppProps = {}) {
     colorScale: geneExpressionColorScale,
     elementNoun: platformAdapter.labels.embeddingElementPlural,
     appendDebugEvent,
+    collectionDatasets: plotsCollectionDatasets,
+    collectionLoaders: collectionPreviewLoaders,
+    collectionFileStem:
+      readyCollection === null
+        ? null
+        : collectionFileStem(readyCollection.url, readyCollection.name),
   })
 
   // The Cell Query window (plan 23): the cells matching conditions on their

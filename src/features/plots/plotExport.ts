@@ -136,8 +136,19 @@ export function plotFileName(
   setLabel: string | null,
   extension: string,
 ): string {
+  return plotFileNameForName(datasetStem(datasetUrl), plot, setLabel, extension)
+}
+
+// The same with the first part named, as a collection's plot of its
+// datasets names it after the collection.
+export function plotFileNameForName(
+  name: string,
+  plot: string,
+  setLabel: string | null,
+  extension: string,
+): string {
   const parts = [
-    fileNamePart(datasetStem(datasetUrl), 'dataset'),
+    fileNamePart(name, 'dataset'),
     fileNamePart(plot, 'plot'),
     ...(setLabel === null ? [] : [fileNamePart(setLabel, 'set')]),
   ]

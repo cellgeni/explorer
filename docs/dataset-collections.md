@@ -25,7 +25,9 @@ and the AnnData expression matrix the genes are read from, so you can step
 through sections with the same gene or cell type. One
 dataset is open at a time; sections registered to it can be shown
 [side by side](#side-by-side) with it, sharing its view, and serial sections
-with depths can be [stacked in 3D](#3d-stack).
+with depths can be [stacked in 3D](#3d-stack). The Plots panel can
+[plot the selected genes in every dataset](#plots-across-datasets), with
+the datasets as its groups.
 
 The datasets of a collection are expected to share their genes and their
 annotation and metadata columns, such as one `cell_type` column with the
@@ -600,6 +602,42 @@ For SPCOX, a dataset's first preview reads about 1 MB in 55 requests, mostly
 its cell table, and the eight previews in view fill about 5 s after the
 first dataset opens. A new gene then reads 100 to 500 KB per section, about
 2.7 s for the eight.
+
+## Plots Across Datasets
+
+`Plots` › `Group by` › `Datasets` plots the selected genes against the
+collection's datasets: genes across, datasets down, each dataset one group
+of all its cells. The dot plot shows the share of each dataset's cells
+expressing each gene and their mean; the heatmap the means; the violin each
+dataset's spread. The numbers are those the panel gives a class
+([Plots Panel](./ui-reference.md#plots-panel)): every cell counts, zeros
+included, and nothing is normalised between datasets, so datasets whose
+matrices hold different kinds of values (counts in one, normalised values in
+another) do not compare.
+
+- **Which datasets.** Every dataset of the collection, in its order and with
+  the bar's names, up to 60 in the dot plot and violin and 500 in the
+  heatmap. Images and Visium HD datasets have no cells to plot and are
+  named in a note, as are datasets without the matrix chosen under
+  `Gene selection` and those whose read failed. A gene a dataset lacks
+  leaves its place blank, with a note.
+- **What is read.** Each dataset's genes, from its own matrix, opened as its
+  preview opens it: a file its preview would not download whole is not
+  downloaded whole for the plot either. Two datasets are read at a time, and
+  each joins the plot when it is read. The panel's read budget applies to
+  each dataset: one whose genes take more than 32 MiB of its matrix waits,
+  and one `Read` reads every dataset waiting; over 256 MiB it is not read.
+  A matrix stored by cell (CSR) is read whole for any gene, as for
+  [previews](#previews).
+- **What is kept.** The values read, so switching `Group by` back,
+  `Plot` or `Scale` reads nothing again, and a gene added reads only that
+  gene.
+
+On SPCOX, Aqp4, Gfap, Cd68 and Snap25 were plotted for the 18 Xenium
+sections 14 s after the page opened; the snRNA-seq atlas's dense matrix (51
+MiB for the four genes) waited for `Read`. On the Burnside human Xenium
+collection, whose 12 sections are stored by cell, three sections were
+plotted at once and the other nine read in 19 s after `Read`.
 
 ## Side by Side
 
@@ -1184,6 +1222,8 @@ the entry.
   the colours you changed from the ones the set's classes open with
   (`classColors`), and a link restores them with the set, its hidden classes
   and whether it is hidden.
+- The Plots panel groups by whole datasets, not by a class within each
+  dataset (a cell type in every section).
 - Previews can be ordered by their mean expression of the selected genes,
   not by an annotation class or a metadata value. A section whose gene read
   does not give how many cells it covered has no mean and is listed after
