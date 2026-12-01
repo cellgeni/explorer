@@ -220,8 +220,8 @@ file, `Browse File` shows its schema, row groups, metadata and first rows, read
 from the footer and the first pages. For an HDF5 file (`.h5`, `.h5ad`, `.loom`), it shows the groups,
 datasets, filters and attributes, and each dataset's first values, read by
 range; the file can be at the address, in a store's tree or a zipped run
-folder, or picked from disk with `Browse Local File`. None of these loads the
-dataset, so they work for stores and files the viewer cannot open.
+folder. None of these loads the dataset, so they work for stores and files the
+viewer cannot open.
 
 ## Examples
 

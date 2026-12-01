@@ -207,10 +207,6 @@ An HDF5 file does not have to be at the address in the field:
   That is done up to 300 MiB; over that, `Browse File` is turned off and the
   details say to zip the folder without compression (`zip -0 -r`) or host the
   file unzipped, so a large compressed file is never downloaded whole.
-- **On this computer.** `Browse Local File`, beside `Load Dataset`, picks an
-  HDF5 file from disk. It is read in place in parts, so a large file is not
-  copied into memory to look at its structure, and nothing is uploaded; the
-  drawer says so.
 
 Loading another dataset keeps the current one open until the new one is
 ready. If the new one cannot be opened, for example because the address is
