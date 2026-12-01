@@ -97,11 +97,17 @@ describe('OpenDatasetForm', () => {
     )
   })
 
+  it('hides Browse Local File for now', () => {
+    render(<OpenDatasetForm open={testDatasetInfoModel().open} />)
+
+    expect(screen.queryByLabelText('Browse Local File')).not.toBeInTheDocument()
+  })
+
   it('offers Browse Local File for an HDF5 file on disk, whatever the address', () => {
     const { open } = testDatasetInfoModel({
       open: { datasetUrl: 'https://bucket.test/run/' },
     })
-    render(<OpenDatasetForm open={open} />)
+    render(<OpenDatasetForm open={open} browseLocalFile />)
     const picker = screen.getByLabelText('Browse Local File')
 
     // HDF5 files by name first; the picker is not a button of the address.
@@ -122,7 +128,7 @@ describe('OpenDatasetForm', () => {
 
   it('does nothing when the file picker is cancelled', () => {
     const { open } = testDatasetInfoModel()
-    render(<OpenDatasetForm open={open} />)
+    render(<OpenDatasetForm open={open} browseLocalFile />)
 
     fireEvent.change(screen.getByLabelText('Browse Local File'), {
       target: { files: [] },

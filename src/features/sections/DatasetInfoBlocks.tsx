@@ -45,10 +45,13 @@ const H5_FILE_ACCEPT = '.h5,.h5ad,.hdf5,.loom,.he5'
 export function OpenDatasetForm({
   open,
   boundaryLimit = 'inline',
+  browseLocalFile = false,
 }: {
   readonly open: OpenDatasetModel
   // The start screen leaves it to Settings.
   readonly boundaryLimit?: 'inline' | 'advanced' | 'none' | undefined
+  // Browse Local File is hidden for now; the picker still works when shown.
+  readonly browseLocalFile?: boolean | undefined
 }) {
   const datasetInputId = useId()
   const morphologyInputId = useId()
@@ -178,27 +181,29 @@ export function OpenDatasetForm({
             Browse File
           </button>
         ) : null}
-        <span className="file-action">
-          <label
-            className="secondary-file-action dataset-browse"
-            htmlFor={localFileInputId}
-            title="Browse an HDF5 file on this computer without loading it; it is read in place, not uploaded"
-          >
-            Browse Local File
-          </label>
-          <input
-            id={localFileInputId}
-            className="visually-hidden-file"
-            type="file"
-            accept={H5_FILE_ACCEPT}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0]
-              event.currentTarget.value = ''
+        {browseLocalFile ? (
+          <span className="file-action">
+            <label
+              className="secondary-file-action dataset-browse"
+              htmlFor={localFileInputId}
+              title="Browse an HDF5 file on this computer without loading it; it is read in place, not uploaded"
+            >
+              Browse Local File
+            </label>
+            <input
+              id={localFileInputId}
+              className="visually-hidden-file"
+              type="file"
+              accept={H5_FILE_ACCEPT}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
 
-              if (file !== undefined) open.onBrowseLocalFile(file)
-            }}
-          />
-        </span>
+                if (file !== undefined) open.onBrowseLocalFile(file)
+              }}
+            />
+          </span>
+        ) : null}
       </div>
     </form>
   )

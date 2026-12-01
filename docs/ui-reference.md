@@ -75,8 +75,7 @@ Until a dataset opens, the canvas shows the start screen
 
 - The `Dataset or image URL` field, `Morphology image` and `Load Dataset`,
   with `Browse Store` beside it for a Zarr store or zip address, or
-  `Browse File` for a Parquet or HDF5 file, and `Browse Local File` for an
-  HDF5 file on this computer. The field starts
+  `Browse File` for a Parquet or HDF5 file. The field starts
   empty. The boundary limit is in Settings.
 - "What can I open?", a link to [Loading data](user-guide.md#loading-data)
   in the user guide.
@@ -2088,7 +2087,7 @@ Examples below it, and shows on the [start screen](#start-screen)
 | `Load Dataset`                                               | Submit    |                                                        | Resets genes, annotations, embeddings, ROI, selections, and Magic Lens results once the new dataset is ready; shows `Loading…` and is disabled until then, or until the load is cancelled                                                                                                                                                                                                                                 |
 | `Browse Store`                                               | Button    |                                                        | Only for a Zarr store address or a `.zip` (`isZarrStoreUrl`). Opens the [Store structure drawer](#store-structure-drawer) on it without loading it; from the dataset menu, the menu closes                                                                                                                                                                                                                                |
 | `Browse File`                                                | Button    |                                                        | Only for a Parquet file address (`isParquetUrl`) or an HDF5 file address (`isH5Url`). Opens the drawer on the file, as [Parquet file](#parquet-file-view) or [HDF5 file](#hdf5-file-view)                                                                                                                                                                                                                                 |
-| `Browse Local File`                                          | Picker    | `.h5`, `.h5ad`, `.hdf5`, `.loom`, `.he5` first         | Always shown, whatever the address. Opens the drawer as [HDF5 file](#hdf5-file-view) on a file picked from this computer, which the H5 worker reads in place, in parts. Nothing is uploaded. From the dataset menu, the menu closes                                                                                                                                                                                       |
+| `Browse Local File`                                          | Picker    | `.h5`, `.h5ad`, `.hdf5`, `.loom`, `.he5` first         | Hidden for now (`OpenDatasetForm`'s `browseLocalFile`); when shown, whatever the address. Opens the drawer as [HDF5 file](#hdf5-file-view) on a file picked from this computer, which the H5 worker reads in place, in parts. Nothing is uploaded. From the dataset menu, the menu closes                                                                                                                                 |
 
 The app checks the address itself rather than the browser, so a path on the
 viewer's own site (`/data/run.h5ad`, `./run-1`) loads, and an address without
@@ -2338,7 +2337,7 @@ parts.
 
 "HDF5 file" (`H5StructureView.tsx`) shows an `.h5`, `.h5ad`, `.hdf5`,
 `.loom` or `.he5` file from `Browse File` on the start screen or in a store's
-tree (a listed folder, or a zip), or from `Browse Local File`.
+tree (a listed folder, or a zip), or from `Browse Local File` (hidden for now).
 `readH5Structure` (`src/data/h5Structure.ts`) opens the file in an H5 file
 worker that reads it by range (`rangeOnly`), and the worker walks it
 (`walkH5Structure`, `src/workers/h5StructureCore.ts`), sending progress as it
