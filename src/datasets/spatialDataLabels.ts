@@ -845,12 +845,16 @@ export class SpatialDataLabelsReader extends LabelOutlineReader<SpatialDataLabel
       readonly idReader?: SpatialDataLabelIdReader
       readonly maxIdCacheBytes?: number
       readonly pixelSize?: LabelPixelSize
+      // The image's z planes, for labels stretched along z to cover them, as
+      // an imported mask is in x and y; otherwise z planes match by index.
+      readonly imageZPlanes?: number
     } = {},
   ) {
     const tracer = options.tracer ?? defaultLabelTracer()
     const base = levels[0]
+    const { imageZPlanes } = options
     const planeIndices = (level: SpatialDataLabelLevel, plane: ImagePyramidPlane) =>
-      base === undefined ? [] : labelPlaneIndices(level, base, plane)
+      base === undefined ? [] : labelPlaneIndices(level, base, plane, imageZPlanes)
     // The chunk a request reads, and the plane's index inside it.
     const chunkRequest = (
       request: LabelChunkTraceRequest<SpatialDataLabelLevel>,
@@ -885,7 +889,7 @@ export class SpatialDataLabelsReader extends LabelOutlineReader<SpatialDataLabel
       planeKey,
       followsPlanes: base?.zAxis !== undefined || base?.tAxis !== undefined,
       planeNotice: (plane) =>
-        base === undefined ? undefined : labelPlaneNotice(base, plane),
+        base === undefined ? undefined : labelPlaneNotice(base, plane, imageZPlanes),
       ...(options.pixelSize === undefined ? {} : { pixelSize: options.pixelSize }),
     })
     this.readIds = options.idReader ?? defaultLabelIdReader()
@@ -1314,14 +1318,19 @@ function axisTypeNames(value: unknown): readonly (string | undefined)[] {
 }
 
 // Says when the labels have fewer time points or z planes than `plane` asks
-// for (plan 28-D9).
+// for (plan 28-D9). Z planes stretched over the image's are never short.
 function labelPlaneNotice(
   base: SpatialDataLabelLevel,
   plane: ImagePyramidPlane,
+  imageZPlanes: number | undefined,
 ): string | undefined {
   const notices = [
     { axis: base.tAxis, index: plane.t, name: 'time points' },
-    { axis: base.zAxis, index: plane.z, name: 'z planes' },
+    {
+      axis: imageZPlanes === undefined ? base.zAxis : undefined,
+      index: plane.z,
+      name: 'z planes',
+    },
   ].flatMap(({ axis, index, name }) => {
     const size = axis === undefined ? undefined : base.array.shape[axis]
     return size === undefined || index === undefined || index < size
@@ -1335,17 +1344,20 @@ function labelPlaneNotice(
 // The index on each of a level's z and t axes for an image plane (plan
 // 28-D9): clamped to the labels' own planes, and scaled on a level
 // downsampled along the axis, as the image loader does. An axis the image
-// does not give reads its first plane.
+// does not give reads its first plane. With `imageZPlanes`, the labels' z
+// planes cover the image's as a mask covers it in x and y, so an image plane
+// reads the label plane at its middle.
 function labelPlaneIndices(
   level: SpatialDataLabelLevel,
   base: SpatialDataLabelLevel,
   plane: ImagePyramidPlane,
+  imageZPlanes: number | undefined,
 ): readonly LabelFixedAxis[] {
   const indices: LabelFixedAxis[] = []
 
-  for (const [axis, requested] of [
-    [level.tAxis, plane.t],
-    [level.zAxis, plane.z],
+  for (const [axis, requested, imagePlanes] of [
+    [level.tAxis, plane.t, undefined],
+    [level.zAxis, plane.z, imageZPlanes],
   ] as const) {
     if (axis === undefined) {
       continue
@@ -1353,7 +1365,16 @@ function labelPlaneIndices(
 
     const baseSize = base.array.shape[axis] ?? 1
     const size = level.array.shape[axis] ?? 1
-    const index = Math.min(Math.max(0, Math.round(requested ?? 0)), baseSize - 1)
+    const rounded = Math.max(0, Math.round(requested ?? 0))
+    const index =
+      imagePlanes === undefined || imagePlanes === baseSize
+        ? Math.min(rounded, baseSize - 1)
+        : Math.min(
+            baseSize - 1,
+            Math.floor(
+              ((Math.min(rounded, imagePlanes - 1) + 0.5) * baseSize) / imagePlanes,
+            ),
+          )
 
     indices.push({
       axis,

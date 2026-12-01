@@ -490,6 +490,42 @@ describe('labels at a plane (plan 28-D9)', () => {
     }
   })
 
+  it("stretches its z planes over the image's", async () => {
+    try {
+      const opened = await openReader()
+      const stretched = (imageZPlanes: number) =>
+        new SpatialDataLabelsReader(
+          opened.levels,
+          { a: 1, b: 0, c: 0, d: 0, e: 1, f: 0 },
+          { tracer: traceLabelChunkOnMainThread, imageZPlanes },
+        )
+      const labelsAt = async (
+        reader: SpatialDataLabelsReader,
+        at: { readonly t?: number; readonly z?: number },
+      ) =>
+        (await reader.outlines(bounds, { maxPixels: 100, plane: at })).map(
+          (outline) => outline.label,
+        )
+
+      // 4 image planes over the labels' 2: each label plane covers two.
+      const deeper = stretched(4)
+      expect(await labelsAt(deeper, { t: 1, z: 1 })).toEqual([11])
+      expect(await labelsAt(deeper, { t: 1, z: 2 })).toEqual([12])
+      expect(await labelsAt(deeper, { t: 1, z: 3 })).toEqual([12])
+      expect(deeper.planeNotice({ t: 1, z: 3 })).toBeUndefined()
+      // Time points still match by index.
+      expect(deeper.planeNotice({ t: 5, z: 3 })).toBe(
+        'The labels have 3 time points; later ones show the last.',
+      )
+      // One image plane reads the labels' middle one.
+      expect(await labelsAt(stretched(1), { t: 0, z: 0 })).toEqual([2])
+      // As many image planes as label planes match by index.
+      expect(await labelsAt(stretched(2), { t: 0, z: 1 })).toEqual([2])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps each plane its own traces and rings', async () => {
     try {
       const reader = await openReader()
