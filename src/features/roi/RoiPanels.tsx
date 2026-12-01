@@ -52,20 +52,25 @@ export function MagicLensPanel({ state }: { readonly state: MagicLensState }) {
           <dt>Scope</dt>
           <dd>{magicLensScopeLabel(state.scope)}</dd>
         </div>
-        <div>
-          <dt>{magicLensPrimaryMetricLabel(state.summary)}</dt>
-          <dd>
-            {state.summary.transcriptCount.toLocaleString()}
-            {state.summary.hitLimit ? '+' : ''}
-          </dd>
-        </div>
+        {state.summary.transcriptCount === undefined ? null : (
+          <div>
+            <dt>{magicLensPrimaryMetricLabel(state.summary)}</dt>
+            <dd>
+              {state.summary.transcriptCount.toLocaleString()}
+              {state.summary.hitLimit ? '+' : ''}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{magicLensElementLabel(state.summary)}</dt>
           <dd>{state.summary.cellCount.toLocaleString()}</dd>
         </div>
         <div>
           <dt>Genes</dt>
-          <dd>{state.summary.geneCount.toLocaleString()}</dd>
+          <dd>
+            {state.summary.geneCount.toLocaleString()}
+            {state.summary.hitGeneLimit === true ? '+' : ''}
+          </dd>
         </div>
         <div>
           <dt>Selected</dt>

@@ -1,4 +1,5 @@
 import type { BBox, DataPoint } from '../../data/coords'
+import { withMicrometers } from '../../data/units'
 import type { RoiGeneStats } from '../../data/roiGeneStats'
 import type { RoiSelectionInput } from '../../data/roiSelection'
 import type { GeneExpressionBatch, DatasetCell } from '../../datasets/spatialDataset'
@@ -12,9 +13,15 @@ export type MagicLensSummaryKind = 'transcripts' | 'expression'
 
 export interface MagicLensSummary {
   readonly kind?: MagicLensSummaryKind
-  readonly transcriptCount: number
+  // Left out when no cell in the lens has a transcript count, as in most
+  // AnnData tables.
+  readonly transcriptCount?: number
+  // What the lens holds, plural, when not cells (Visium spots).
+  readonly elementPlural?: string
   readonly cellCount: number
   readonly geneCount: number
+  // The genes were cut at MAGIC_LENS_GENE_STATS_LIMIT, so there are more.
+  readonly hitGeneLimit?: boolean
   readonly selectedGeneTranscriptCount: number
   readonly topGenes: readonly MagicLensGeneSummary[]
   readonly hitLimit: boolean
@@ -138,14 +145,17 @@ export function summarizeMagicLensCells(
   selectedGenes: readonly string[],
   options: {
     readonly hitLimit?: boolean
+    readonly elementPlural?: string
   },
 ): MagicLensSummary {
   const selectedGeneKeys = new Set(selectedGenes.map((gene) => gene.toLocaleLowerCase()))
   let selectedGeneTranscriptCount = 0
-  let transcriptCount = 0
+  let transcriptCount: number | undefined
 
   for (const cell of cells) {
-    transcriptCount += cell.transcriptCount ?? 0
+    if (cell.transcriptCount !== undefined) {
+      transcriptCount = (transcriptCount ?? 0) + cell.transcriptCount
+    }
   }
 
   for (const gene of stats.genes) {
@@ -164,9 +174,13 @@ export function summarizeMagicLensCells(
     .slice(0, MAGIC_LENS_TOP_GENE_LIMIT)
 
   return {
-    transcriptCount,
+    ...(transcriptCount === undefined ? {} : { transcriptCount }),
+    ...(options.elementPlural === undefined || options.elementPlural === 'cells'
+      ? {}
+      : { elementPlural: options.elementPlural }),
     cellCount: cells.length,
     geneCount: stats.genes.length,
+    ...(stats.genes.length >= MAGIC_LENS_GENE_STATS_LIMIT ? { hitGeneLimit: true } : {}),
     selectedGeneTranscriptCount,
     topGenes,
     hitLimit: options.hitLimit ?? false,
@@ -278,7 +292,9 @@ export function magicLensStatusCopy<ErrorType extends MagicLensLoadErrorSummary>
   }
 
   if (state.status === 'ready') {
-    return `${state.summary.transcriptCount.toLocaleString()} ${magicLensPrimaryMetricNoun(state.summary)}`
+    return state.summary.transcriptCount === undefined
+      ? `${state.summary.cellCount.toLocaleString()} ${magicLensElementLabel(state.summary).toLowerCase()}`
+      : `${state.summary.transcriptCount.toLocaleString()} ${magicLensPrimaryMetricNoun(state.summary)}`
   }
 
   if (state.status === 'error') {
@@ -349,23 +365,29 @@ export function magicLensPrimaryMetricNoun(summary: MagicLensSummary): string {
 }
 
 export function magicLensElementLabel(summary: MagicLensSummary): string {
-  return summary.kind === 'expression' ? 'Bins' : 'Cells'
+  if (summary.kind === 'expression') {
+    return 'Bins'
+  }
+
+  const plural = summary.elementPlural ?? 'cells'
+  return plural.charAt(0).toUpperCase() + plural.slice(1)
 }
 
 export function magicLensEmptyGeneMessage(summary: MagicLensSummary): string {
-  return summary.kind === 'expression'
+  return summary.kind === 'expression' || summary.transcriptCount === undefined
     ? 'No detected expression'
     : 'No detected gene transcripts'
 }
 
 // The lens is scanned again once its centre moves by a twentieth of its
-// radius (at least 0.5 µm): a fixed 4 µm step left a 10 µm lens's summary for
-// a circle shifted by up to 38% of its radius.
+// radius: a fixed 4 µm step left a 10 µm lens's summary for a circle shifted
+// by up to 38% of its radius. A lens over a UMAP can be a fraction of a unit,
+// so neither the step nor the radius is rounded to whole units.
 export function magicLensDetailQueryKey(
   detail: MagicLensQueryDetail,
   selectedGenes: readonly string[],
 ): string {
-  const step = Math.max(0.5, detail.radiusMicrometers / 20)
+  const step = detail.radiusMicrometers / 20
   const roundedX = Math.round(detail.center.x / step)
   const roundedY = Math.round(detail.center.y / step)
   const selectedGeneKey = selectedGenes
@@ -373,9 +395,44 @@ export function magicLensDetailQueryKey(
     .sort()
     .join(',')
 
-  return [roundedX, roundedY, Math.round(detail.radiusMicrometers), selectedGeneKey].join(
-    ':',
+  return [
+    roundedX,
+    roundedY,
+    Number(detail.radiusMicrometers.toPrecision(3)),
+    selectedGeneKey,
+  ].join(':')
+}
+
+// The lens radius in the data's own coordinates per step of its control (10
+// to 500, 80 by default). Steps are micrometres, but over coordinates without
+// a length unit (a UMAP, t-SNE or PCA drawn as the main view) they are
+// thousandths of the embedding's longer side, so the default lens is 8% of
+// it: in micrometres the smallest lens covered a whole UMAP.
+export function magicLensRadiusScale(unitlessExtent: BBox | null): number {
+  if (unitlessExtent === null) {
+    return 1
+  }
+
+  const side = Math.max(
+    unitlessExtent.maxX - unitlessExtent.minX,
+    unitlessExtent.maxY - unitlessExtent.minY,
   )
+
+  return Number.isFinite(side) && side > 0 ? side / 1000 : 1
+}
+
+// The radius as its control shows it: "80 µm", or in the embedding's units
+// ("1.6 units").
+export function formatMagicLensRadius(
+  value: number,
+  scale: number,
+  unitless: boolean,
+): string {
+  if (!unitless) {
+    return withMicrometers(value.toLocaleString())
+  }
+
+  return `${Number((value * scale).toPrecision(2)).toLocaleString()} units`
 }
 
 export function normalizeMagicLensRadius(value: number): number {

@@ -455,7 +455,9 @@ function MagicLensOptions({ lens }: { readonly lens: MagicLensToolModel }) {
         max={500}
         step={10}
         value={lens.radiusMicrometers}
-        formatValue={(value) => withMicrometers(value.toLocaleString())}
+        formatValue={
+          lens.formatRadius ?? ((value) => withMicrometers(value.toLocaleString()))
+        }
         onChange={lens.onRadiusChange}
       />
       <Button

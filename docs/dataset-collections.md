@@ -845,8 +845,8 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   cells outside it or Most abundant, as the main view's Selection card shows
   them; a gene's name colours every view by it. The Magic Lens follows the
   pointer over the panel and summarises the cells under it, at the main
-  view's lens radius, where the main view offers it (Xenium and Atera
-  sections). Each is read from the section's own dataset, by the reads the
+  view's lens radius, where the main view offers it (every platform with
+  cells but Visium HD, whose sections show no cells beside the main view). Each is read from the section's own dataset, by the reads the
   main view makes of its own, so the counts and limits are the same; a
   panel shows one card at a time, the selection or cell picked last.
   Measure draws its line while it is on. A section a transform moves is

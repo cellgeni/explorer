@@ -284,6 +284,11 @@ is shown (see [Feature Read Paths](#feature-read-paths)).
   [manifest](../dataset-manifest.md#options) can name another key, such as
   `spatial_aligned`, in `options.coordinateKey`; the load fails if the file
   lacks it, and a third column is a depth as for `spatial`.
+- A key named like a UMAP, t-SNE or PCA (`X_umap`, `tsne`, `X_pca_harmony`)
+  has no length unit. `meta()` names it as `coordinateEmbedding`, and the app
+  shows lengths in "units" and sizes the Magic Lens radius by the
+  embedding's extent (`magicLensRadiusScale`). Any other key is taken as
+  micrometres.
 - Columns 0 and 1 are x and y. Any non-finite value fails the load.
 - A third column of `X_spatial` or `spatial` is each cell's z, in the same
   units, and the Cells section offers the
@@ -568,8 +573,12 @@ Gene colouring, the selected-cell profile, ROI gene stats and the Plots panel
 read the [chosen matrix](#other-expression-matrices): `/X` unless the table
 has more and another is chosen.
 
-Transcripts, Magic Lens, nucleus boundaries, and ROI transcript export are
+Transcripts, nucleus boundaries, and ROI transcript export are
 disabled by `H5AD_PLATFORM_ADAPTER` (`src/features/app-shell/platformAdapter.ts`).
+The Magic Lens reads the ROI cells and ROI gene stats rows above for the
+cells under it (up to 25,000). Its card counts up to 10,000 genes ("10,000+"
+when there are more) and has no transcript total, as the table has no
+transcript count per cell.
 
 The Plots panel holds reads over HTTP to a budget ([plan 22-D7](../plan/phases/22-plots-panel.md)),
 counted as the values and indices a read decodes. A CSR `X` reads all of

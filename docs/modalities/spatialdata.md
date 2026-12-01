@@ -537,7 +537,8 @@ Gating is in `SPATIALDATA_PLATFORM_ADAPTER`
 (`src/features/app-shell/platformAdapter.ts`): boundaries come from
 `dataset.elements(bbox)` and nuclei from `segmentationElements`, with the
 nucleus checkbox shown only when `summary().nuclei` names an element
-(`nucleusBoundaryControlsVisibleFor`); transcripts and Magic Lens are off.
+(`nucleusBoundaryControlsVisibleFor`); transcripts are off. The Magic Lens
+reads the table's cells and expression rows, as for H5AD.
 
 ## Source Files
 

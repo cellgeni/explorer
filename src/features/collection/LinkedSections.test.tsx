@@ -1089,8 +1089,23 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     expect(document.querySelector('.viewer-magic-lens-hud')).toHaveTextContent('CD3E')
   })
 
+  it('summarises the spots under its Magic Lens, for a Visium section', async () => {
+    await renderPanel({ toolLoaders: toolLoaders('visium') })
+
+    choosePanelTool('Magic Lens')
+    act(() => {
+      rendered.decks.at(-1)?.onHover?.({ index: -1, coordinate: [5, -5], x: 200, y: 150 })
+    })
+
+    await waitFor(() => {
+      expect(document.querySelector('.viewer-magic-lens-hud')).toHaveTextContent(
+        /2 spots/,
+      )
+    })
+  })
+
   it('offers the Magic Lens only for the platforms the main view offers it on', async () => {
-    await renderPanel({ toolLoaders: toolLoaders('h5ad') })
+    await renderPanel({ toolLoaders: toolLoaders('visium-hd') })
 
     fireEvent.click(screen.getByRole('button', { name: 'Tools of s2' }))
     expect(screen.getByRole('button', { name: /^Magic Lens/ })).toHaveAttribute(
@@ -1098,7 +1113,7 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
       'true',
     )
     expect(screen.getByRole('button', { name: /^Magic Lens/ })).toHaveTextContent(
-      'Unavailable for H5AD',
+      'Bins pending',
     )
   })
 

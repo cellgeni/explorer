@@ -82,12 +82,14 @@ matter on real stores.
       with rows run-sorted by gene (about 10 KB a row group). STHELAR's
       `points/st` is one deflated zip entry (156 MB) whose row groups are
       1,250-wide x strips over the full y range, so it would be read whole.
-- [ ] Magic Lens is unavailable (`magicLensAvailability` says "Unavailable
-      for SpatialData"), although the capability is on and, since
+- [x] Magic Lens (2026-12-01). `magicLensAvailability` said "Unavailable
+      for SpatialData", although the capability was on and, since
       [Phase 12](12-atera.md#closed-open-items) (PR #157), the lens reads
       cells and expression through the AnnData ROI loaders on every AnnData
-      platform. H5AD, Visium, and MERSCOPE are gated the same way. Found by
-      reading the code on 2026-11-17; not tried in a browser.
+      platform. It is now on for SpatialData, H5AD, Visium, MERSCOPE and
+      CosMx. Lens cells without a transcript count (H5AD, Visium,
+      SpatialData) leave the transcript total out, and Visium counts
+      spots.
 - [ ] Shapes are read whole, not by viewport: spatialdata-io writes one row
       group with no per-shape bounding boxes, so a viewport-scoped read needs
       a spatially sorted companion file. Parsing moved to a worker on

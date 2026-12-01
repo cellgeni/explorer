@@ -362,7 +362,7 @@ before the main view's colouring (`setPanelSets`), and a panel's outlines by
 | `Dataset info` | ⓘ: opens the [info drawer](#info-drawer). A badge counts load issues, and the name says so: "Dataset info (2 issues)"                                                                                          |
 | Tools          | Pan `P`, Box selection `R`, Lasso selection `L`, Measure `M`, Magic Lens `O`; the active one is pressed. A tool that cannot be used says why                                                                   |
 | Measure ▾      | While measuring: `Measure unit` (µm or px, starting at the mouse coordinate unit) and `Clear Measurement`                                                                                                      |
-| Magic Lens ▾   | `Radius` (10–500 µm, step 10; 80 µm) and `Summarise View`, which scans the whole view into the Magic Lens card                                                                                                 |
+| Magic Lens ▾   | `Radius` (10–500 µm, step 10; 80 µm; over a UMAP, t-SNE or PCA, thousandths of its longer side, in units) and `Summarise View`, which scans the whole view into the Magic Lens card                            |
 | Panels         | `Embedding`, `Plots`, `Query` and `Python` open and close the [Embedding](#embedding-panel), [Plots](#plots-panel), [Cell Query](#cell-query-panel) and [Python](#python-panel) panels; an open one is pressed |
 | `Screenshot`   | A camera: saves the spatial view as a PNG at 1×, 2×, 4× or 8× its size; see [Screenshot](#screenshot)                                                                                                          |
 | `Share`        | Copies the link (the address, which holds the view) and says "Link copied"                                                                                                                                     |
@@ -447,9 +447,8 @@ shown tooltip does only that, and the tool stays.
 - **Magic Lens** is the cursor lens (D14): a circle follows the mouse (a
   light rim with a dark line inside it, for bright and dark images) and the
   Magic Lens card summarises the transcripts (Xenium, Atera) or expression
-  (Visium HD) under it; queries are debounced by 320 ms. It is not offered on
-  images, and says "Unavailable" where the platform cannot scan (Visium,
-  MERSCOPE, H5AD, SpatialData). It has no QV filter: the `Min QV` setting
+  (Visium HD, and the other AnnData platforms) under it; queries are
+  debounced by 320 ms. It is not offered on images. It has no QV filter: the `Min QV` setting
   changed nothing (F21) and was removed in 15.5-C. Any other tool (Pan, Box
   selection, Lasso selection, Measure) leaves it: a pending or running scan
   stops and its card closes.
@@ -1216,8 +1215,11 @@ source, bin size, selected and hidden counts, and its top genes.
 ### Magic Lens
 
 "Move the cursor over the tissue…" while the cursor lens waits; then the scope,
-transcripts (or UMIs), cells (or bins), gene count, selected-gene count and the
-top 8 genes with bars (`src/features/roi/RoiPanels.tsx`). With the cursor lens
+transcripts (or UMIs), cells (or bins, or Visium spots), gene count,
+selected-gene count and the top 8 genes with bars
+(`src/features/roi/RoiPanels.tsx`). Transcripts are left out where the lens
+cells have no transcript count (H5AD, Visium and SpatialData tables), and a
+gene count cut at 10,000 shows as "10,000+". With the cursor lens
 on, a circle and a compact summary also follow the mouse
 (`src/components/viewerMagicLensOverlay.tsx`).
 
@@ -1895,7 +1897,8 @@ With the setting off and no transcripts drawn, ViewerCore gives deck.gl
 handler left out would stay, still showing the tooltips.
 
 Positions, lengths and areas are in the scale bar's unit: µm and µm², or
-"units" and "units²" for a SpatialData dataset whose units are unknown.
+"units" and "units²" for a SpatialData dataset whose units are unknown and
+for an H5AD table drawn by a UMAP, t-SNE or PCA (`useCoordinateEmbedding`).
 
 | Target           | Fields                                                                               |
 | ---------------- | ------------------------------------------------------------------------------------ |
@@ -2518,7 +2521,7 @@ From the capabilities in `src/features/app-shell/platformAdapter.ts`:
 | Transcripts section                            | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                | —                |
 | All-feature transcripts                        | Native density + exact  | Cell summary                                | —             | —                 | —                | —                | —                | —                | —                |
 | ROI transcript export                          | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                | —                |
-| Magic Lens                                     | ✓                       | ✓                                           | Unavailable   | ✓                 | Unavailable      | Unavailable      | Unavailable      | Unavailable      | —                |
+| Magic Lens                                     | ✓                       | ✓                                           | Spots         | ✓                 | ✓                | ✓                | ✓                | ✓                | —                |
 | Cell card                                      | Cell Info + Z histogram | Observations + Z histogram (selected genes) | Observations  | Bin Info          | Observations     | Observations     | Observations     | Observations     | —                |
 | Cell-id annotations                            | ✓                       | ✓                                           | ✓             | —                 | ✓                | ✓                | ✓                | ✓                | —                |
 | GeoJSON shapes                                 | ✓                       | ✓                                           | ✓             | ✓                 | ✓                | ✓                | ✓                | ✓                | ✓                |

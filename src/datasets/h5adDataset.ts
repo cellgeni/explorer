@@ -388,6 +388,9 @@ interface H5adCache {
   readonly geneAliases: ReadonlyMap<string, string>
   readonly geneSearchColumns: GeneSearchColumns
   readonly coordinates: readonly DataPoint[]
+  // The obsm key of a UMAP, t-SNE or PCA the coordinates come from, which has
+  // no length unit; null for spatial coordinates (DatasetMeta).
+  readonly coordinateEmbedding: string | null
   // Each row's z, in the units of its coordinates, from a third column of
   // obsm `spatial`; null for cells in a plane.
   readonly depths: Float32Array | null
@@ -641,6 +644,13 @@ const H5AD_COORDINATE_KEYS = [
 // The coordinate matrices whose third column, when there is one, places
 // cells in 3D. A third UMAP or PCA column is not a depth.
 const H5AD_SPATIAL_KEYS: ReadonlySet<string> = new Set(['X_spatial', 'spatial'])
+
+// An obsm key naming a UMAP, t-SNE or PCA (`X_umap`, `tsne`,
+// `X_pca_harmony`), whose coordinates have no length unit. Any other key a
+// table is placed by is taken as spatial.
+function isUnitlessEmbeddingKey(key: string): boolean {
+  return /^(x_)?(umap|tsne|pca)/i.test(key)
+}
 
 // The obsm key a manifest names for a table's coordinates, by the table's
 // URL: the read paths that build its cache are given only the URL, as
@@ -942,6 +952,9 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
             }
           : (imageLoader?.units ?? DEFAULT_H5AD_UNITS),
       extent: cache.extent,
+      ...(cache.coordinateEmbedding === null
+        ? {}
+        : { coordinateEmbedding: cache.coordinateEmbedding }),
       capabilities: {
         // A label column that gives no cells is reported when boundaries
         // load, so it is not mistaken for a table without labels. Polygons
@@ -3926,6 +3939,13 @@ async function readH5adCacheFromGroup(
         : geneAliasesByName(geneNames, varNames.indexNames),
     geneSearchColumns: geneSearchColumnsOf(varGroup, varNames, geneNames.length),
     coordinates,
+    coordinateEmbedding:
+      resolvedCoordinates === null &&
+      visiumPlacement === null &&
+      coordinateEmbedding !== null &&
+      isUnitlessEmbeddingKey(coordinateEmbedding.kind)
+        ? coordinateEmbedding.kind
+        : null,
     // Visium spots are placed on their slide, in 2D.
     depths: visiumPlacement === null ? (obsmCoordinates?.depths ?? null) : null,
     root: file,

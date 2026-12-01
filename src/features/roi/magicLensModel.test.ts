@@ -5,7 +5,10 @@ import type { RoiGeneStats } from '../../data/roiGeneStats'
 import type { RoiSelectionInput } from '../../data/roiSelection'
 import {
   IDLE_MAGIC_LENS_STATE,
+  MAGIC_LENS_GENE_STATS_LIMIT,
   filterCellsForCircle,
+  formatMagicLensRadius,
+  magicLensRadiusScale,
   magicLensFailed,
   magicLensLoadStarted,
   magicLensReady,
@@ -130,6 +133,78 @@ describe('magicLensModel', () => {
     ).toEqual([cells[0]])
   })
 
+  it('summarizes AnnData cells without transcript counts by their own name', () => {
+    const spots = cells.map(({ id, position }) => ({ id, position }))
+    const summary = summarizeMagicLensCells(spots, stats, ['actb'], {
+      elementPlural: 'spots',
+    })
+
+    expect(summary).not.toHaveProperty('transcriptCount')
+    expect(summary).toMatchObject({
+      elementPlural: 'spots',
+      cellCount: 2,
+      geneCount: 2,
+      selectedGeneTranscriptCount: 7,
+    })
+    expect(magicLensElementLabel(summary)).toBe('Spots')
+    expect(
+      magicLensStatusCopy(
+        { status: 'ready', url: 'https://example.test/a.h5ad', scope: 'cursor', summary },
+        'cursor',
+        'ready',
+        true,
+        true,
+      ),
+    ).toBe('2 spots')
+    // Genes cut at the lens's gene limit are marked as more.
+    const manyGenes: RoiGeneStats = {
+      ...stats,
+      genes: Array.from({ length: MAGIC_LENS_GENE_STATS_LIMIT }, (_, index) => ({
+        gene: `G${index}`,
+        count: 1,
+        detectedCells: 1,
+        percentCells: 50,
+        meanPerCell: 1,
+        percentTotal: 0.01,
+      })),
+    }
+    expect(summarizeMagicLensCells(spots, manyGenes, [], {})).toMatchObject({
+      geneCount: MAGIC_LENS_GENE_STATS_LIMIT,
+      hitGeneLimit: true,
+    })
+    expect(summary).not.toHaveProperty('hitGeneLimit')
+    // Cells are not named again.
+    expect(
+      summarizeMagicLensCells(spots, stats, [], { elementPlural: 'cells' }),
+    ).not.toHaveProperty('elementPlural')
+  })
+
+  it('sizes the lens by the embedding over coordinates without a length unit', () => {
+    expect(magicLensRadiusScale(null)).toBe(1)
+    expect(formatMagicLensRadius(80, 1, false)).toBe('80 µm')
+    // A UMAP 20 wide and 15 high: steps are thousandths of 20.
+    const umap = {
+      minX: micrometers(-5),
+      maxX: micrometers(15),
+      minY: micrometers(0),
+      maxY: micrometers(15),
+    }
+    const scale = magicLensRadiusScale(umap)
+    expect(scale).toBeCloseTo(0.02)
+    expect(80 * scale).toBeCloseTo(1.6)
+    expect(formatMagicLensRadius(80, scale, true)).toBe('1.6 units')
+    expect(formatMagicLensRadius(10, scale, true)).toBe('0.2 units')
+    // A single point has no extent to size by.
+    expect(
+      magicLensRadiusScale({
+        minX: micrometers(1),
+        maxX: micrometers(1),
+        minY: micrometers(1),
+        maxY: micrometers(1),
+      }),
+    ).toBe(1)
+  })
+
   it('formats status, query keys, and normalized controls', () => {
     expect(
       magicLensStatusCopy(
@@ -159,7 +234,7 @@ describe('magicLensModel', () => {
         },
         ['Gad1', 'actb'],
       ),
-    ).toBe('4:8:44:actb,gad1')
+    ).toBe('4:8:44.4:actb,gad1')
     // A 10 µm lens moved 3.8 µm is scanned again.
     const key = (x: number) =>
       magicLensDetailQueryKey(
@@ -168,6 +243,14 @@ describe('magicLensModel', () => {
       )
     expect(key(1.9)).not.toBe(key(-1.9))
     expect(key(1.9)).toBe(key(2.1))
+    // A lens over a UMAP a fraction of a unit wide moves and resizes too.
+    const umapKey = (x: number, radius: number) =>
+      magicLensDetailQueryKey(
+        { center: { x: micrometers(x), y: micrometers(0) }, radiusMicrometers: radius },
+        [],
+      )
+    expect(umapKey(0, 0.4)).not.toBe(umapKey(0.05, 0.4))
+    expect(umapKey(0, 0.4)).not.toBe(umapKey(0, 0.5))
     expect(normalizeMagicLensRadius(Number.NaN)).toBe(80)
     expect(normalizeMagicLensRadius(1_000)).toBe(500)
   })

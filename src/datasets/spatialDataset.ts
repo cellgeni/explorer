@@ -160,6 +160,10 @@ export interface DatasetMeta {
   readonly platform: Platform
   readonly units: UnitsDescriptor
   readonly extent: BBox
+  // The obsm key of the UMAP, t-SNE or PCA the cells are placed by, when the
+  // table has no spatial coordinates or a manifest names one: lengths in it
+  // have no unit. Left out for spatial coordinates.
+  readonly coordinateEmbedding?: string
   // What the app offers is decided by the platform's adapter
   // (appPlatformAdapterFor); the one thing a dataset says for itself is
   // whether it has cell outlines to read.

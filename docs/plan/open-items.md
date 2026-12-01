@@ -131,7 +131,7 @@ Features:
       2026-11-29 (see
       [Phase 7](phases/07-h5ad.md#anndata-zarr-stores-2026-11-14)). A zipped
       store's reads still take no abort signal.
-- [ ] SpatialData: `points` (transcripts), Magic Lens, and viewport-scoped
+- [ ] SpatialData: `points` (transcripts) and viewport-scoped
       shape reads; also HTTP diagnostics that probe at most 2,000
       table chunks (spread over every array since 2026-11-29) and only the
       first chunk of the coarsest level (see

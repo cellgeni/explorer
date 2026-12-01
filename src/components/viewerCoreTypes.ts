@@ -207,7 +207,10 @@ export interface ViewerMagicLensDetail {
 
 export interface ViewerMagicLensSummary {
   readonly kind?: 'transcripts' | 'expression'
-  readonly transcriptCount: number
+  // Left out when the lens cells have no transcript counts.
+  readonly transcriptCount?: number
+  // What the lens holds, plural, when not cells (Visium spots).
+  readonly elementPlural?: string
   readonly cellCount: number
   readonly geneCount: number
   readonly selectedGeneTranscriptCount: number

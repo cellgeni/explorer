@@ -132,6 +132,33 @@ describe('platformAdapter', () => {
     expect(isVisiumHdPlatform(visiumHd)).toBe(true)
   })
 
+  it('offers the Magic Lens on every AnnData platform once its dataset is ready', () => {
+    const annDataPlatforms = [
+      'h5ad',
+      'visium',
+      'spatialdata',
+      'atera',
+      'merscope',
+      'cosmx',
+    ] as const
+
+    for (const platform of annDataPlatforms) {
+      const adapter = appPlatformAdapterFor(readyLoadState, platform)
+
+      expect(isAnnDataPlatform(adapter)).toBe(true)
+      expect(adapter.capabilities.magicLens).toBe(true)
+      expect(adapter.magicLensAvailability(readyLoadState, 0)).toEqual({
+        loadEnabled: true,
+      })
+      expect(
+        adapter.magicLensAvailability(
+          { status: 'loading', url: 'https://example.test/a.h5ad' },
+          0,
+        ),
+      ).toEqual({ loadEnabled: false })
+    }
+  })
+
   it('disables spatial transcriptomics workflows for image-only datasets', async () => {
     const adapter = appPlatformAdapterFor(readyLoadState, 'image')
     const handlers = {
@@ -745,8 +772,7 @@ describe('platformAdapter', () => {
     expect(adapter.cellBoundaryLoadingEnabled(true)).toBe(true)
     expect(adapter.cellBoundaryLoadingEnabled(false)).toBe(false)
     expect(adapter.magicLensAvailability(readyLoadState, 0)).toEqual({
-      loadEnabled: false,
-      unavailableReason: 'Unavailable for SpatialData',
+      loadEnabled: true,
     })
     await expect(
       loadPlatformBoundaryElements(
@@ -785,8 +811,7 @@ describe('platformAdapter', () => {
     expect(adapter.cellBoundaryLoadingEnabled(true)).toBe(true)
     expect(adapter.effectiveTranscriptOverlay(true)).toBe(false)
     expect(adapter.magicLensAvailability(readyLoadState, 0)).toEqual({
-      loadEnabled: false,
-      unavailableReason: 'Unavailable for MERSCOPE',
+      loadEnabled: true,
     })
     await loadPlatformBoundaryElements(
       adapter,
@@ -835,8 +860,7 @@ describe('platformAdapter', () => {
     expect(adapter.cellBoundaryLoadingEnabled(false)).toBe(false)
     expect(adapter.geneExpressionOverlayEnabled(0)).toBe(true)
     expect(adapter.magicLensAvailability(readyLoadState, 0)).toEqual({
-      loadEnabled: false,
-      unavailableReason: 'Unavailable for Visium',
+      loadEnabled: true,
     })
     await expect(
       loadPlatformBoundaryElements(
