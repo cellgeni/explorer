@@ -608,11 +608,18 @@ choosing a name shows that selection in the card again, and each row has
 drawn geometry is saved as GeoJSON shapes in the Annotations section instead
 of querying cells or genes.
 
-The Magic Lens tool (`O`) is available for Xenium and Visium HD. It shows a
-lens at the cursor; its options set the `Radius`, and `Summarise View` scans
-the whole view. Results appear in the Magic Lens card. Xenium lens scans
-summarize cells, their transcript counts, and top genes from the cell-feature
-matrix. Visium HD lens scans summarize UMIs and bins.
+The Magic Lens tool (`O`) is available for every dataset with cells. It
+shows a lens at the cursor; its options set the `Radius`, and `Summarise View`
+scans the whole view. Results appear in the Magic Lens card. Xenium lens
+scans summarize cells, their transcript counts, and top genes from the
+cell-feature matrix. Visium HD lens scans summarize UMIs and bins. AnnData
+datasets (H5AD, AnnData Zarr, standard Visium, SpatialData, Atera, MERSCOPE
+and CosMx) summarize the cells (or Visium spots) under the lens and their top
+genes from the expression matrix; the transcript total shows only where the
+table has a count per cell (Atera, MERSCOPE and CosMx). An H5AD table without
+spatial coordinates is drawn by its UMAP, t-SNE or PCA, whose coordinates
+have no length unit: lengths there are in "units", and the lens `Radius`
+is sized by the embedding, so the default lens covers 8% of its longer side.
 
 Removing something — deleting a selection, a class, a metadata track, all
 annotations, a GeoJSON shape or a saved gene set — shows a toast with `Undo`
@@ -819,7 +826,7 @@ Images that are flipped or have x and y swapped (such as the H&E in the
 STHELAR stores), or that their transformation rotates or shears, are shown in
 place under the cells; the activity log says by how much a rotated or sheared
 image is turned. Transcripts
-(`points`) and Magic Lens are not available for SpatialData yet. See [SpatialData](./modalities/spatialdata.md) for how the
+(`points`) are not available for SpatialData yet. See [SpatialData](./modalities/spatialdata.md) for how the
 coordinate system, table, shapes, labels, and image are chosen.
 
 ## Image-Only Sources

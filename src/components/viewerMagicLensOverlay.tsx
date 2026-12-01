@@ -22,7 +22,9 @@ export function MagicLensOverlay({
           <p>
             {summary === null
               ? 'Scanning lens'
-              : `${summary.cellCount.toLocaleString()} ${magicLensElementShortLabel(summary)} - ${summary.transcriptCount.toLocaleString()} ${magicLensPrimaryMetricShortLabel(summary)}`}
+              : summary.transcriptCount === undefined
+                ? `${summary.cellCount.toLocaleString()} ${magicLensElementShortLabel(summary)}`
+                : `${summary.cellCount.toLocaleString()} ${magicLensElementShortLabel(summary)} - ${summary.transcriptCount.toLocaleString()} ${magicLensPrimaryMetricShortLabel(summary)}`}
           </p>
           {status === 'loading' ? <small>Loading expression…</small> : null}
           {topGenes.length === 0 && status !== 'loading' ? (
@@ -57,7 +59,7 @@ export function MagicLensOverlay({
 }
 
 function magicLensElementShortLabel(summary: ViewerMagicLensSummary): string {
-  return summary.kind === 'expression' ? 'bins' : 'cells'
+  return summary.kind === 'expression' ? 'bins' : (summary.elementPlural ?? 'cells')
 }
 
 function magicLensPrimaryMetricShortLabel(summary: ViewerMagicLensSummary): string {

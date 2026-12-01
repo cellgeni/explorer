@@ -262,7 +262,8 @@ per pixel`.
 Gating is in `VISIUM_PLATFORM_ADAPTER`
 (`src/features/app-shell/platformAdapter.ts`): AnnData workflows, spot
 outlines from `dataset.elements(bbox)`, true-size points, embeddings labelled
-`spots`; transcripts, nucleus boundaries, and Magic Lens are off.
+`spots`, and the Magic Lens, which counts spots; transcripts and nucleus
+boundaries are off.
 
 ## Diagnostics
 
@@ -308,4 +309,3 @@ diagnostics.
   clusterings and differential expression are not.
 - Antibody Capture features are listed with genes; a name shared with a gene
   gets a `-2` suffix.
-- Magic Lens is unavailable, as for H5AD.

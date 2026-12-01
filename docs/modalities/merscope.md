@@ -113,8 +113,8 @@ micrometre.
 
 Gating is in `MERSCOPE_PLATFORM_ADAPTER`
 (`src/features/app-shell/platformAdapter.ts`): AnnData workflows and cell
-boundaries from `dataset.elements(bbox)`; transcripts, nucleus boundaries,
-and Magic Lens are off.
+boundaries from `dataset.elements(bbox)`, and the Magic Lens; transcripts
+and nucleus boundaries are off.
 
 ## Image
 
@@ -222,4 +222,3 @@ support: they are read whole. `detected_transcripts.csv` and
 - The older per-FOV HDF5 boundaries (`cell_boundaries/feature_data_<fov>.hdf5`)
   are not read.
 - One plane's outlines are drawn; 3D cell shapes are not.
-- Magic Lens is unavailable, as for H5AD.

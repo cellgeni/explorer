@@ -288,6 +288,7 @@ import { useAppDomainState } from './features/app-shell/useAppDomainState'
 import { useVisiumControlsWorkflow } from './features/app-shell/useVisiumControlsWorkflow'
 import { useLabelRaster } from './features/app-shell/useLabelRaster'
 import { useNucleusSegmentation } from './features/app-shell/useNucleusSegmentation'
+import { useCoordinateEmbedding } from './features/app-shell/useCoordinateEmbedding'
 import {
   outlinesDrawn,
   rasterDrawn,
@@ -353,7 +354,12 @@ import {
 import { useCustomLayerPlaneWorkflow } from './features/morphology/useCustomLayerPlaneWorkflow'
 import { useCustomMorphologyLayerWorkflow } from './features/morphology/useCustomMorphologyLayerWorkflow'
 import { useCustomImagesToOpen } from './features/morphology/useCustomImagesToOpen'
-import { magicLensScopeLabel, magicLensStatusCopy } from './features/roi/magicLensModel'
+import {
+  formatMagicLensRadius,
+  magicLensRadiusScale,
+  magicLensScopeLabel,
+  magicLensStatusCopy,
+} from './features/roi/magicLensModel'
 import { useMagicLensWorkflow } from './features/roi/useMagicLensWorkflow'
 import { useVisiumHdMagicLensSummary } from './features/roi/useVisiumHdMagicLensSummary'
 import { useRoiWorkflow } from './features/roi/useRoiWorkflow'
@@ -1435,6 +1441,14 @@ export function App({ dependencies }: AppProps = {}) {
     platformAdapter.kind,
     getSpatialDataset,
   )
+  // A UMAP, t-SNE or PCA drawn as the main view has no length unit: lengths
+  // are in "units" and the Magic Lens is sized by the embedding.
+  const coordinateEmbedding = useCoordinateEmbedding(
+    loadState.status === 'ready' ? loadState.url : null,
+    platformAdapter.kind,
+    getSpatialDataset,
+  )
+  const lensRadiusScale = magicLensRadiusScale(coordinateEmbedding?.extent ?? null)
   // SpatialData cells outlined from a labels element can be drawn as a raster
   // too. The choice is kept for the dataset it was made on, and is not in the
   // link.
@@ -4226,6 +4240,7 @@ export function App({ dependencies }: AppProps = {}) {
     data: {
       activeRoiSelection,
       currentViewportDetail,
+      elementPlural: platformAdapter.labels.embeddingElementPlural,
       loadState,
       selectedGenes,
     },
@@ -6104,6 +6119,8 @@ export function App({ dependencies }: AppProps = {}) {
       currentViewportDetail !== null && magicLensState.status !== 'loading',
     magicLensEnabled: magicLensLoadEnabled,
     magicLensRadiusMicrometers,
+    magicLensFormatRadius: (radius: number) =>
+      formatMagicLensRadius(radius, lensRadiusScale, coordinateEmbedding !== null),
     magicLensReason: magicLensAvailability.unavailableReason,
     magicLensScope,
     onMagicLensCursorActiveChange: handleMagicLensCursorActiveChange,
@@ -6409,10 +6426,12 @@ export function App({ dependencies }: AppProps = {}) {
     matrixLabel: expressionMatrixPath,
   }
   // The data's length unit: "units" for a SpatialData dataset whose units
-  // are unknown (EXP-052), else µm.
+  // are unknown (EXP-052) and for a UMAP, t-SNE or PCA drawn as the main
+  // view, else µm.
   const dataUnitLabel =
-    spatialDataControlState.status !== 'idle' &&
-    spatialDataControlState.units.source === 'unknown'
+    coordinateEmbedding !== null ||
+    (spatialDataControlState.status !== 'idle' &&
+      spatialDataControlState.units.source === 'unknown')
       ? 'units'
       : MICROMETERS
   const cards = useCardStackModel({
@@ -6730,7 +6749,7 @@ export function App({ dependencies }: AppProps = {}) {
               roiSelection={activeRoiSelection}
               selectionOutlines={viewerSelectionOutlines}
               magicLensActive={magicLensIsCursorActive}
-              magicLensRadiusMicrometers={magicLensRadiusMicrometers}
+              magicLensRadiusMicrometers={magicLensRadiusMicrometers * lensRadiusScale}
               magicLensStatus={magicLensViewerStatus}
               magicLensSummary={magicLensViewerSummary}
               viewResetKey={viewerViewResetKey}

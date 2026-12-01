@@ -404,6 +404,11 @@ describe('AnnDataH5adDataset', () => {
         sourcePath: '/obsm/X_pca',
       },
     ])
+    // A UMAP's coordinates have no length unit.
+    await expect(dataset.meta()).resolves.toMatchObject({
+      platform: 'h5ad',
+      coordinateEmbedding: 'X_umap',
+    })
   })
 
   it('places cells in 3D by a third column of obsm spatial', async () => {
@@ -477,6 +482,15 @@ describe('AnnDataH5adDataset', () => {
       [110, 10, 20],
     ])
     expect((await open()).map((point) => point.position.x)).toEqual([0, 10, 0, 10])
+    // Spatial matrices, the standard one or a manifest's, are in micrometres.
+    for (const coordinateKey of [undefined, 'spatial_aligned']) {
+      const meta = await new AnnDataH5adDataset({
+        url: 'https://example.test/aligned.h5ad',
+        fetcher: h5adFetcher(bytes),
+        ...(coordinateKey === undefined ? {} : { coordinateKey }),
+      }).meta()
+      expect(meta).not.toHaveProperty('coordinateEmbedding')
+    }
     await expect(open('spatial_registered')).rejects.toThrow(
       'H5AD file has no 2D coordinate matrix at /obsm/spatial_registered, which the dataset manifest names as options.coordinateKey.',
     )

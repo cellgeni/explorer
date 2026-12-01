@@ -111,8 +111,12 @@ describe('a panel’s Magic Lens', () => {
     )
     expect(panelLensUnavailable('https://example.test/x', 'xenium')).toBeNull()
     expect(panelLensUnavailable('https://example.test/x', 'atera')).toBeNull()
-    expect(panelLensUnavailable('https://example.test/x', 'h5ad')).toBe(
-      'Unavailable for H5AD',
+    expect(panelLensUnavailable('https://example.test/x', 'h5ad')).toBeNull()
+    expect(panelLensUnavailable('https://example.test/x', 'visium-hd')).toBe(
+      'Bins pending',
+    )
+    expect(panelLensUnavailable('https://example.test/x', 'image')).toBe(
+      'Unavailable for image-only sources',
     )
   })
 })

@@ -56,6 +56,8 @@ interface MagicLensWorkflowControls {
 interface MagicLensWorkflowData {
   readonly activeRoiSelection: RoiSelectionInput | null
   readonly currentViewportDetail: ViewerViewportDetail | null
+  // What the platform calls its cells, plural (Visium spots).
+  readonly elementPlural?: string
   readonly loadState: DatasetLoadState<StructuredLoadError>
   readonly selectedGenes: readonly string[]
 }
@@ -128,7 +130,13 @@ export function useMagicLensWorkflow({
 }: UseMagicLensWorkflowOptions): UseMagicLensWorkflowResult {
   const { appendDebugEvent, appendFallbackNotice } = callbacks
   const { magicLensActive, magicLensScope } = controls
-  const { activeRoiSelection, currentViewportDetail, loadState, selectedGenes } = data
+  const {
+    activeRoiSelection,
+    currentViewportDetail,
+    elementPlural,
+    loadState,
+    selectedGenes,
+  } = data
   const { loadMagicLensSummary, loadRoiCells, loadRoiGeneStats } = loaders
   const {
     magicLensAbortRef,
@@ -225,6 +233,7 @@ export function useMagicLensWorkflow({
                 scope,
                 summarizeMagicLensCells(lensCells, emptyRoiGeneStats(), selectedGenes, {
                   hitLimit: cells.length >= MAGIC_LENS_CELL_LIMIT,
+                  ...(elementPlural === undefined ? {} : { elementPlural }),
                 }),
               ),
             )
@@ -251,6 +260,7 @@ export function useMagicLensWorkflow({
                 scope,
                 summarizeMagicLensCells(lensCells, stats, selectedGenes, {
                   hitLimit: cells.length >= MAGIC_LENS_CELL_LIMIT || stats.hitCellLimit,
+                  ...(elementPlural === undefined ? {} : { elementPlural }),
                 }),
               ),
             )
@@ -281,6 +291,7 @@ export function useMagicLensWorkflow({
     [
       appendDebugEvent,
       appendFallbackNotice,
+      elementPlural,
       loadMagicLensSummary,
       loadRoiCells,
       loadRoiGeneStats,

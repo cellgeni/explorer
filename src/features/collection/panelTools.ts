@@ -68,9 +68,9 @@ export const PANEL_TOOLS: readonly PanelToolOption[] = [
 ]
 
 // Why a section's panel offers no Magic Lens: the main view offers it only
-// where the section's platform does, once its dataset is open (Xenium and
-// Atera here; a Visium HD section shows no cells beside the main view). Its
-// reason is the main view's.
+// where the section's platform does, once its dataset is open (every
+// platform with cells but Visium HD, whose sections show no cells beside the
+// main view). Its reason is the main view's.
 export function panelLensUnavailable(
   url: string,
   platform: Platform | null,

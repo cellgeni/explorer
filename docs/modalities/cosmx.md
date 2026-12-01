@@ -136,8 +136,8 @@ CosMx pixels.
 
 Gating is in `COSMX_PLATFORM_ADAPTER`
 (`src/features/app-shell/platformAdapter.ts`), MERSCOPE's with its own name:
-AnnData workflows and cell boundaries; transcripts, nucleus boundaries, and
-Magic Lens are off.
+AnnData workflows, cell boundaries and the Magic Lens; transcripts and
+nucleus boundaries are off.
 
 ## Cell Boundaries
 
@@ -198,4 +198,3 @@ as an empty folder, so that run opens without outlines.
   hundreds of MB.
 - The polygons file is read whole; files over 100 MiB start with boundaries
   off.
-- Magic Lens is unavailable, as for H5AD and MERSCOPE.

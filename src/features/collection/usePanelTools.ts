@@ -249,13 +249,16 @@ export function usePanelLens({
   loaders,
   query,
   genes,
+  elementPlural,
 }: {
   readonly url: string
   readonly loaders: PanelToolLoaders | null
   readonly query: PanelLensQuery | null
   readonly genes: readonly string[]
+  // What the section's platform calls its cells, plural (Visium spots).
+  readonly elementPlural?: string | undefined
 }): MagicLensState {
-  const key = query === null ? null : JSON.stringify([url, query, genes])
+  const key = query === null ? null : JSON.stringify([url, query, genes, elementPlural])
   const [read, setRead] = useState<{ key: string; state: MagicLensState } | null>(null)
 
   useEffect(() => {
@@ -289,6 +292,7 @@ export function usePanelLens({
             'cursor',
             summarizeMagicLensCells(lensCells, stats, genes, {
               hitLimit: hitLimit || stats.hitCellLimit,
+              ...(elementPlural === undefined ? {} : { elementPlural }),
             }),
           ),
         })
@@ -309,7 +313,7 @@ export function usePanelLens({
       clearTimeout(timer)
       controller.abort()
     }
-    // `query` and `genes` are named by `key`.
+    // `query`, `genes` and `elementPlural` are named by `key`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, loaders])
 

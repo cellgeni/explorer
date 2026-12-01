@@ -1136,6 +1136,10 @@ function LinkedSectionPanel({
     loaders: toolLoaders,
     query: lensQuery,
     genes: coloring.genes,
+    elementPlural:
+      platform === null
+        ? undefined
+        : platformAdapterForPlatform(platform).labels.embeddingElementPlural,
   })
   const cellState = usePanelCell({
     url: entry.url,

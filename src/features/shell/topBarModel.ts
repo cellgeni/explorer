@@ -45,6 +45,9 @@ export interface PanelToggle {
 // The lens radius, and Summarise View, which scans the whole view (D14).
 export interface MagicLensToolModel {
   readonly radiusMicrometers: number
+  // The radius as its control shows it; micrometres without it. Over a UMAP
+  // drawn as the main view it is in the embedding's units (magicLensModel).
+  readonly formatRadius?: (radius: number) => string
   readonly onRadiusChange: (radiusMicrometers: number) => void
   readonly canSummariseView: boolean
   readonly onSummariseView: () => void
@@ -167,6 +170,7 @@ export interface TopBarModelInput {
   readonly magicLensCanSummariseView: boolean
   readonly magicLensEnabled: boolean
   readonly magicLensRadiusMicrometers: number
+  readonly magicLensFormatRadius?: (radius: number) => string
   readonly magicLensReason: string | undefined
   readonly magicLensScope: MagicLensScope
   readonly onMagicLensCursorActiveChange: (active: boolean) => void
@@ -196,6 +200,7 @@ export function useTopBarModel({
   magicLensCanSummariseView,
   magicLensEnabled,
   magicLensRadiusMicrometers,
+  magicLensFormatRadius,
   magicLensReason,
   magicLensScope,
   onMagicLensCursorActiveChange,
@@ -267,6 +272,9 @@ export function useTopBarModel({
     magicLens: magicLensAvailable
       ? {
           radiusMicrometers: magicLensRadiusMicrometers,
+          ...(magicLensFormatRadius === undefined
+            ? {}
+            : { formatRadius: magicLensFormatRadius }),
           onRadiusChange: onMagicLensRadiusChange,
           canSummariseView: magicLensEnabled && magicLensCanSummariseView,
           onSummariseView: onMagicLensSummariseView,

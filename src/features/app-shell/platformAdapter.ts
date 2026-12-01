@@ -227,9 +227,8 @@ const H5AD_PLATFORM_ADAPTER: AppPlatformAdapter = {
   cellBoundaryLoadingEnabled: (showCellBoundaries) => showCellBoundaries,
   geneExpressionOverlayEnabled: () => true,
   cellBoundaryHoverEnabled: (showCellBoundaries) => showCellBoundaries,
-  magicLensAvailability: () => ({
-    loadEnabled: false,
-    unavailableReason: 'Unavailable for H5AD',
+  magicLensAvailability: (loadState) => ({
+    loadEnabled: loadState.status === 'ready',
   }),
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
 }
@@ -258,9 +257,8 @@ const VISIUM_PLATFORM_ADAPTER: AppPlatformAdapter = {
   cellBoundaryLoadingEnabled: (showCellBoundaries) => showCellBoundaries,
   geneExpressionOverlayEnabled: () => true,
   cellBoundaryHoverEnabled: (showCellBoundaries) => showCellBoundaries,
-  magicLensAvailability: () => ({
-    loadEnabled: false,
-    unavailableReason: 'Unavailable for Visium',
+  magicLensAvailability: (loadState) => ({
+    loadEnabled: loadState.status === 'ready',
   }),
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
 }
@@ -289,9 +287,8 @@ const MERSCOPE_PLATFORM_ADAPTER: AppPlatformAdapter = {
   cellBoundaryLoadingEnabled: (showCellBoundaries) => showCellBoundaries,
   geneExpressionOverlayEnabled: () => true,
   cellBoundaryHoverEnabled: (showCellBoundaries) => showCellBoundaries,
-  magicLensAvailability: () => ({
-    loadEnabled: false,
-    unavailableReason: 'Unavailable for MERSCOPE',
+  magicLensAvailability: (loadState) => ({
+    loadEnabled: loadState.status === 'ready',
   }),
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
 }
@@ -302,10 +299,6 @@ const MERSCOPE_PLATFORM_ADAPTER: AppPlatformAdapter = {
 const COSMX_PLATFORM_ADAPTER: AppPlatformAdapter = {
   ...MERSCOPE_PLATFORM_ADAPTER,
   kind: 'cosmx',
-  magicLensAvailability: () => ({
-    loadEnabled: false,
-    unavailableReason: 'Unavailable for CosMx',
-  }),
 }
 
 // Nuclei come from a nucleus shapes element (`nucleus_boundaries`); the
@@ -333,9 +326,8 @@ const SPATIALDATA_PLATFORM_ADAPTER: AppPlatformAdapter = {
   cellBoundaryLoadingEnabled: (showCellBoundaries) => showCellBoundaries,
   geneExpressionOverlayEnabled: () => true,
   cellBoundaryHoverEnabled: (showCellBoundaries) => showCellBoundaries,
-  magicLensAvailability: () => ({
-    loadEnabled: false,
-    unavailableReason: 'Unavailable for SpatialData',
+  magicLensAvailability: (loadState) => ({
+    loadEnabled: loadState.status === 'ready',
   }),
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
 }
