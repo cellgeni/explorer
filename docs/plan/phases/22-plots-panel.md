@@ -571,6 +571,47 @@ Checked live in the dev build:
   (833 MiB of values and indices to decode, as each CSR read takes all of
   `X`), then read in 19 s.
 
+## Diagonal Gene Order
+
+Added 2026-12-01 (branch `claude/plots-diagonal-gene-order`). The user asked
+what ordering rows and columns by dendrograms would look like, then asked for
+a sort that clusters nothing: `Gene order` › `Diagonal`, beside `Colour`.
+Ordering by a dendrogram stays a non-goal ([above](#goals-and-non-goals)).
+
+- **D-O1. Genes move; groups do not.** Each gene goes to the group where its
+  mean, on the plot's scale, is highest, so a marker panel reads as a
+  diagonal. The groups keep the legend's order (or the collection's, or the
+  selections list's), so a curated order stays and numbered clusters stay
+  in number order. Genes whose highest group is the same keep the chips'
+  order, and a tie goes to the earlier group (`orderPlotGenes`).
+- **D-O2. What has no place goes last.** The selection overlaps the classes,
+  so it is no gene's highest group. A gene still being read, one that
+  failed, and one with the same mean in every group go last, in the chips'
+  order; genes move into place as their reads arrive.
+- **D-O3. Every plot and its numbers.** The order applies to the dot plot,
+  the violin's rows and the heatmap, to `Show numbers` and to `Export CSV`.
+  The plot's description ends "Genes are ordered by the group where their
+  mean is highest." `Gene order` is not kept in the link, as `Colour` is
+  not.
+- **Not built: moving the groups.** Each group under its brightest gene on
+  the per-gene scale, with the genes in the chips' order, was drawn from the
+  Xenium demo's numbers (below). It scrambled the cluster numbers and still
+  left a staircase, since each group's other markers stay where the chips
+  put them, and it kept related clusters apart (23, highest in CD68, away
+  from 20 and 22). `Diagonal` kept clusters 1–24 and gave each marker group
+  its block, so moving the groups adds nothing for unnamed clusters.
+- **Not built: dendrograms.** Hierarchical clustering of the groups' and
+  genes' means, with drawn trees, was weighed and left out: with at most 32
+  genes it is little more than a sort, and trees invite reading lineage into
+  the plot.
+
+Checked live in the dev build: the Xenium demo, `graphclust` (24 clusters
+shown), 12 genes chosen in a jumbled order, ACTA2 and GFAP not on the panel.
+`Diagonal` gave SLC17A7, OLIG2, SNAP25, GAD1, PECAM1, CLDN5, PDGFRA, AQP4,
+P2RY12 and CD68, then ACTA2 and GFAP: clusters 16, 17 and 21 under PECAM1 and
+CLDN5, 18 under PDGFRA, 19 under AQP4, and 20, 22 and 23 under P2RY12 and
+CD68.
+
 ## Testing
 
 - **Unit.** Pure tests for `plotStats`, `groupCodes`, `plotsPanelModel`, each
@@ -625,5 +666,6 @@ Not in this phase. None of these is differential expression or clustering.
 - Class shares per selection or section.
 - Gene against gene, coloured by class.
 - Clicking a group to show it on the canvas.
-- Reordering genes in the panel.
+- Reordering genes by hand in the panel; `Gene order` › `Diagonal` sorts
+  them ([Diagonal Gene Order](#diagonal-gene-order)).
 - Visium HD, once its bins have classes.
