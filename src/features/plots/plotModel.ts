@@ -18,6 +18,10 @@ export type PlotKind = 'dot' | 'violin' | 'heatmap'
 // highest mean, like Scanpy's standard_scale='var' (22-D8).
 export type PlotColourMode = 'shared' | 'per-gene'
 
+// The genes' order: the gene chips', or each gene under the group where
+// its mean is highest, so markers read as a diagonal (22-D-O1).
+export type PlotGeneOrder = 'listed' | 'diagonal'
+
 export interface PlotGene {
   readonly gene: string
   // Null while the gene is read, or after it failed.
@@ -31,6 +35,17 @@ export interface PlotInput {
   // What the values are, for titles: "log1p(counts)", "X".
   readonly valueLabel: string
   readonly setLabel: string | null
+  // How `genes` were ordered, for the description; the chips' order when
+  // left out.
+  readonly geneOrder?: PlotGeneOrder
+}
+
+// The sentence a plot's description ends with when the genes are not in
+// the chips' order.
+export function geneOrderSentence(order: PlotGeneOrder | undefined): string {
+  return order === 'diagonal'
+    ? ' Genes are ordered by the group where their mean is highest.'
+    : ''
 }
 
 export interface PlotRange {

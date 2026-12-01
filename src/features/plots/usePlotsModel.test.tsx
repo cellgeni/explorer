@@ -140,6 +140,44 @@ describe('usePlotsModel', () => {
     expect(result.current.plot).toMatchObject({ kind: 'dot', model: { valueLabel: 'X' } })
   })
 
+  it('orders the genes by the class where their mean is highest under Gene order › Diagonal', async () => {
+    // Gad1 is highest in class B (rows c and d), Actb in class A (a and b).
+    const markers: GeneValuesSource = {
+      ...source,
+      geneValues: async (genes) =>
+        genes.map((gene) => ({
+          gene,
+          rows: gene === 'Gad1' ? new Uint32Array([2, 3]) : new Uint32Array([0, 1]),
+          values: new Float32Array([3, 3]),
+        })),
+    }
+    const { result } = renderHook((props: PlotsModelInput) => usePlotsModel(props), {
+      initialProps: {
+        ...input(allClasses),
+        getSpatialDataset: (async () =>
+          markers) as unknown as PlotsModelInput['getSpatialDataset'],
+        selectedGenes: ['Gad1', 'Actb'],
+      },
+    })
+    const plottedGenes = () =>
+      result.current.plot?.kind === 'dot'
+        ? result.current.plot.model.genes.map(({ gene }) => gene)
+        : []
+
+    await waitFor(() => {
+      expect(plottedGenes()).toEqual(['Gad1', 'Actb'])
+    })
+    act(() => {
+      result.current.onGeneOrderChange('diagonal')
+    })
+
+    expect(result.current.geneOrder).toBe('diagonal')
+    expect(plottedGenes()).toEqual(['Actb', 'Gad1'])
+    expect(result.current.plot?.model.description).toMatch(
+      /Genes are ordered by the group where their mean is highest\.$/,
+    )
+  })
+
   it('plots each dataset of the collection as a group under Group by › Datasets', async () => {
     // Two sections whose every cell holds Actb at its section's number.
     const section = (rows: number, value: number): GeneValuesSource => ({

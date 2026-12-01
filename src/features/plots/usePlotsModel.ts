@@ -30,7 +30,8 @@ import {
   plotStatsCsv,
   svgPngBlob,
 } from './plotExport'
-import type { PlotColourMode, PlotGene, PlotKind } from './plotModel'
+import { orderPlotGenes } from './plotGeneOrder'
+import type { PlotColourMode, PlotGene, PlotGeneOrder, PlotKind } from './plotModel'
 import type { PlotGroupsSummary, PlotScale } from './plotStats'
 import {
   formatReadSize,
@@ -75,6 +76,9 @@ export interface PlotsModel {
   readonly onScaleChange: (scale: PlotScale) => void
   readonly colour: PlotColourMode
   readonly onColourChange: (colour: PlotColourMode) => void
+  // The chips' order, or each gene under its highest group (22-D-O1).
+  readonly geneOrder: PlotGeneOrder
+  readonly onGeneOrderChange: (order: PlotGeneOrder) => void
   // The violin shows every cell, or the expressing cells only (22-F).
   readonly includeZeros: boolean
   readonly onIncludeZerosChange: (include: boolean) => void
@@ -184,6 +188,7 @@ export function usePlotsModel({
   const [chosenSetId, setChosenSetId] = useState<string | null>(null)
   const [chosenScale, setChosenScale] = useState<PlotScale | null>(null)
   const [colour, setColour] = useState<PlotColourMode>('shared')
+  const [geneOrder, setGeneOrder] = useState<PlotGeneOrder>('listed')
   const [includeZeros, setIncludeZeros] = useState(true)
   const [showNumbers, setShowNumbers] = useState(false)
   const kindInfo = plotKindInfo(plotKind)
@@ -326,16 +331,22 @@ export function usePlotsModel({
   const storedLabel =
     matrixLabel ?? (wholeNumbers && knownStats.length > 0 ? 'counts' : 'X')
   const valueLabel = scale === 'log1p' ? `log1p(${storedLabel})` : storedLabel
+  // The genes in the plot's order, which its table and CSV follow.
+  const orderedGenes = useMemo(
+    () => orderPlotGenes(geneOrder, plotGroups, genes, scale),
+    [geneOrder, genes, plotGroups, scale],
+  )
 
   const plot = useMemo((): PlotView | null => {
     if (genes.every(({ stats }) => stats === null)) return null
 
     const input = {
       groups: plotGroups,
-      genes,
+      genes: orderedGenes,
       scale,
       valueLabel,
       setLabel: panel.setLabel,
+      geneOrder,
     }
     switch (plotKind) {
       case 'dot':
@@ -348,8 +359,10 @@ export function usePlotsModel({
   }, [
     colorScale,
     colour,
+    geneOrder,
     genes,
     includeZeros,
+    orderedGenes,
     panel.setLabel,
     plotGroups,
     plotKind,
@@ -439,6 +452,8 @@ export function usePlotsModel({
     onScaleChange: setChosenScale,
     colour,
     onColourChange: setColour,
+    geneOrder,
+    onGeneOrderChange: setGeneOrder,
     includeZeros,
     onIncludeZerosChange: setIncludeZeros,
     showNumbers,
@@ -514,7 +529,7 @@ export function usePlotsModel({
         plotStatsCsv({
           setLabel: panel.setLabel,
           groups: plotGroups,
-          genes,
+          genes: orderedGenes,
           scale,
           valueLabel,
         }),
