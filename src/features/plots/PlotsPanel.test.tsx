@@ -65,7 +65,7 @@ describe('PlotsPanel (plan 22-D to 22-G)', () => {
     ])
   })
 
-  it('changes the set, scale and colour, and turns log1p off for scaled values', () => {
+  it('changes the set, scale, colour and gene order, and turns log1p off for scaled values', () => {
     const plots = testPlotsModel({
       setOptions: [
         { id: 'analysis:cluster', label: 'cluster', classCount: 3, kind: 'loaded' },
@@ -88,9 +88,13 @@ describe('PlotsPanel (plan 22-D to 22-G)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Colour' }), {
       target: { value: 'per-gene' },
     })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Gene order' }), {
+      target: { value: 'diagonal' },
+    })
 
     expect(plots.onSetChange).toHaveBeenCalledWith('loaded-annotations')
     expect(plots.onColourChange).toHaveBeenCalledWith('per-gene')
+    expect(plots.onGeneOrderChange).toHaveBeenCalledWith('diagonal')
     expect(screen.getByRole('option', { name: 'log1p' })).toBeDisabled()
   })
 

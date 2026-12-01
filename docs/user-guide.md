@@ -657,6 +657,9 @@ by the classes of one of the dataset's sets, or by your selections:
 5. Draw a selection to add it as the first group. `Scale` switches between
    log1p and the stored values,
    and `Colour` between one range for every gene and one per gene.
+   `Gene order` › `Diagonal` moves each gene to the class where its mean is
+   highest, so the markers of each class sit together, as a diagonal, while
+   the classes keep the legend's order.
 6. `Show numbers` lists the numbers; `Export SVG` and `Export PNG` save the
    figure and `Export CSV` the numbers behind it.
 

@@ -1284,6 +1284,7 @@ Embedding panel's do.
 | `Group by`            | Under `Loaded`, the sets loaded in Cells › Clusters, as the lists there group them: the dataset's set, each imported file's sets, and selections kept with `Save ROI` ("Loaded annotations"). Under `In the dataset`, the dataset's other sets, read for the plot alone. Then `Selections`, every saved selection as a group. Under `Collection`, `Datasets`: each dataset of the open collection, when it has two or more (below). The default is the loaded dataset set, else `Selections`, else graphclust or the dataset's first set, else `Datasets` |
 | `Scale`               | `log1p` or `As stored`. `log1p` is the default when every value read is a whole number, as counts are; it is off when the matrix holds negative values, which look scaled                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Colour`              | Dot plot and heatmap. `Shared across genes`: one range for every mean. `Per gene`: each gene from its lowest to its highest mean, like Scanpy's `standard_scale='var'`, so a gene with the same mean in every group takes the lowest colour. Shared starts at 0 unless a mean is lower                                                                                                                                                                                                                                                                    |
+| `Gene order`          | Every plot. `As listed`, the default: the gene chips' order. `Diagonal`: each gene moves to the group where its mean is highest, while the groups keep their order (below). Not kept in the link, as `Colour` is not                                                                                                                                                                                                                                                                                                                                      |
 | `Include zeros`       | Violin, on by default: every cell, with the cells at 0. Off: only the cells expressing the gene, which the axis caption says                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Show numbers`        | Swaps the plot for a table of each group and gene: cells, % expressing and the mean (dot plot, heatmap) or the median and quartiles shown (violin). It is also the plot's text alternative                                                                                                                                                                                                                                                                                                                                                                |
 | `Cancel`, `Try again` | Stop reading genes; read again what failed or was cancelled, and look up again the saved selections whose cells could not be found                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -1314,9 +1315,22 @@ is drawn on a canvas so that hundreds of classes stay quick, with the labels
 as text beside it and the colour bar under it. Hovering a tile gives its
 numbers.
 
+`Gene order` › `Diagonal` moves each gene to the group where its mean, on the
+plot's scale, is highest, so a marker panel reads as a diagonal; in the violin
+the genes are rows, so the rows move. The groups keep the legend's
+order (or the collection's, or the selections list's), so numbered clusters
+stay in number order. Genes whose highest group is the same keep the chips'
+order, and a tie goes to the earlier group. The selection is no gene's highest
+group, as its cells are in the classes too. A gene still being read, one that
+failed, and one with the same mean in every group go last, in the chips'
+order. The plot's description ends "Genes are ordered by the group where their
+mean is highest."; `Show numbers` and `Export CSV` follow the order. Nothing is
+clustered ([plan 22](plan/phases/22-plots-panel.md#diagonal-gene-order)).
+
 What it plots:
 
-- Up to 32 selected genes, in the order of the gene chips, each on its own;
+- Up to 32 selected genes, in the order of the gene chips (or by the group
+  where each is highest, under `Gene order` › `Diagonal`), each on its own;
   `Combine genes` does not apply. More are left out, with a note.
 - The set's shown classes in the legend's order and colours: up to 60 in the
   dot plot and violin, 500 in the heatmap. Hidden classes are left out, with

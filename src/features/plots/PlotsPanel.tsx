@@ -1,7 +1,12 @@
 import { memo, useId, useMemo } from 'react'
 import { Button, Select, Switch } from '../../components/ui'
 import { HeatmapFigure } from './HeatmapFigure'
-import { PANEL_PLOT_PAINT, type PlotColourMode, type PlotKind } from './plotModel'
+import {
+  PANEL_PLOT_PAINT,
+  type PlotColourMode,
+  type PlotGeneOrder,
+  type PlotKind,
+} from './plotModel'
 import type { PlotScale } from './plotStats'
 import { PLOT_KINDS, type PlotSetKind } from './plotsPanelModel'
 import { plotViewSvg, plotViewTable, type PlotView } from './plotViews'
@@ -49,6 +54,14 @@ const COLOUR_OPTIONS: readonly {
 }[] = [
   { value: 'shared', label: 'Shared across genes' },
   { value: 'per-gene', label: 'Per gene' },
+]
+
+const GENE_ORDER_OPTIONS: readonly {
+  readonly value: PlotGeneOrder
+  readonly label: string
+}[] = [
+  { value: 'listed', label: 'As listed' },
+  { value: 'diagonal', label: 'Diagonal' },
 ]
 
 const PLOT_KIND_OPTIONS = PLOT_KINDS.map(({ value, label }) => ({ value, label }))
@@ -118,6 +131,13 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
           onChange={plots.onColourChange}
         />
       )}
+      <Select<PlotGeneOrder>
+        title="The genes in the gene chips' order, or each under the group where its mean is highest, so markers read as a diagonal"
+        label="Gene order"
+        value={plots.geneOrder}
+        options={GENE_ORDER_OPTIONS}
+        onChange={plots.onGeneOrderChange}
+      />
       <Switch
         title="Show the plot's numbers as a table"
         label="Show numbers"

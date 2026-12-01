@@ -1,5 +1,11 @@
 import { meansGridSvg, type MeansPlotModel } from './dotPlot'
-import { plotMeans, plotSummary, type PlotMeansInput, type PlotPaint } from './plotModel'
+import {
+  geneOrderSentence,
+  plotMeans,
+  plotSummary,
+  type PlotMeansInput,
+  type PlotPaint,
+} from './plotModel'
 import { DOT_PLOT_MAX_CLASSES } from './plotsPanelModel'
 import type { SvgNode } from './svgMarkup'
 
@@ -15,7 +21,7 @@ export function heatmapModel(input: PlotMeansInput): HeatmapModel {
     ...input,
     ...plotMeans(input),
     summary: plotSummary('Heatmap', input),
-    description: `Colour is the mean ${input.valueLabel} over all the group's cells${input.colour === 'per-gene' ? ', scaled from each gene’s lowest to highest mean' : ''}. Groups with no cells are left blank.`,
+    description: `Colour is the mean ${input.valueLabel} over all the group's cells${input.colour === 'per-gene' ? ', scaled from each gene’s lowest to highest mean' : ''}. Groups with no cells are left blank.${geneOrderSentence(input.geneOrder)}`,
   }
 }
 

@@ -781,6 +781,15 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
   await plots.getByRole('switch', { name: 'Show numbers' }).click()
   await collectAxeFindings(page, 'H5AD fixture, dot plot numbers', findings)
   await plots.getByRole('switch', { name: 'Show numbers' }).click()
+  // Gene order › Diagonal, which the plot's description names (plan 22-D-O1).
+  await plots
+    .getByRole('combobox', { name: 'Gene order' })
+    .selectOption({ label: 'Diagonal' })
+  await expect(
+    plots.getByRole('img', {
+      name: /Genes are ordered by the group where their mean is highest\.$/,
+    }),
+  ).toBeVisible()
 
   // The violin and the heatmap (plan 22-F, 22-G).
   for (const [option, name] of [

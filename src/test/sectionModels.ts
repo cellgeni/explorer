@@ -504,6 +504,8 @@ export function testPlotsModel(overrides: Partial<PlotsModel> = {}): PlotsModel 
     onScaleChange: vi.fn(),
     colour: 'shared',
     onColourChange: vi.fn(),
+    geneOrder: 'listed',
+    onGeneOrderChange: vi.fn(),
     includeZeros: true,
     onIncludeZerosChange: vi.fn(),
     showNumbers: false,

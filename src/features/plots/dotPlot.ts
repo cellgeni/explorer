@@ -1,5 +1,6 @@
 import {
   formatPlotNumber,
+  geneOrderSentence,
   intensityColour,
   meanCellTitle,
   plotMeans,
@@ -40,7 +41,7 @@ export function dotPlotModel(input: DotPlotInput): DotPlotModel {
     ...input,
     ...plotMeans(input),
     summary: plotSummary('Dot plot', input),
-    description: `Dot size is the share of each group's cells with the gene above 0. Colour is the mean ${input.valueLabel} over all the group's cells${input.colour === 'per-gene' ? ', scaled from each gene’s lowest to highest mean' : ''}.`,
+    description: `Dot size is the share of each group's cells with the gene above 0. Colour is the mean ${input.valueLabel} over all the group's cells${input.colour === 'per-gene' ? ', scaled from each gene’s lowest to highest mean' : ''}.${geneOrderSentence(input.geneOrder)}`,
   }
 }
 

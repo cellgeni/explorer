@@ -2,6 +2,7 @@ import {
   formatCellCount,
   formatPercent,
   formatPlotNumber,
+  geneOrderSentence,
   plotSummary,
   plotTableGroupLabel,
   selectionGroupTitle,
@@ -76,7 +77,7 @@ export function violinPlotModel(input: ViolinPlotInput): ViolinPlotModel {
     ranges,
     distributionLabel,
     summary: plotSummary('Violin plot', input),
-    description: `Each violin is the spread of ${distributionLabel} in a group, as wide as the others at its widest. The box spans the quartiles and the line is the median.${input.includeZeros ? ' Cells that store no value count as 0.' : ' Cells at 0 are left out.'}`,
+    description: `Each violin is the spread of ${distributionLabel} in a group, as wide as the others at its widest. The box spans the quartiles and the line is the median.${input.includeZeros ? ' Cells that store no value count as 0.' : ' Cells at 0 are left out.'}${geneOrderSentence(input.geneOrder)}`,
   }
 }
 
