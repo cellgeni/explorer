@@ -68,6 +68,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 | [Phase 32](docs/plan/phases/32-cosmx.md)                                                  | CosMx flat files: cells, genes, metadata, outlines                                  | M1 built 2026-11-30; M2 (transcripts) not built                              |
 | [Phase 33](docs/plan/phases/33-neighbourhood-analysis.md)                                 | Neighbourhoods: distances to classes in Cell Query, an enrichment matrix in Plots   | M1 and M2 built 2026-12-02; checked against squidpy                          |
 | [Phase 34](docs/plan/phases/34-cells-from-segmentations.md)                               | Cells from an imported segmentation: outlines or mask labels measured into a table  | M1–M3 built 2026-12-02; checked against Python on the 24-plex and the tonsil |
+| [Phase 35](docs/plan/phases/35-expression-gating.md)                                      | Expression gating: gene conditions in Cell Query, gene vs gene with a gate in Plots | M1 and M2 built 2026-12-02; checked against NumPy on the Xenium demo         |
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; [Open Items](docs/plan/open-items.md)

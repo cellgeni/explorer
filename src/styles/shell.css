@@ -2115,3 +2115,48 @@
     flex: 0 0 auto;
   }
 }
+
+/* Gene against gene (plan 35-D8): the plot area takes a drag as the gate's
+   box, drawn while dragging. */
+.plots-scatter {
+  position: relative;
+}
+
+.plots-scatter-area {
+  position: absolute;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.plots-scatter-drag {
+  position: absolute;
+  border: 1.5px dashed var(--text-1);
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  pointer-events: none;
+}
+
+/* The gate's bounds, count and actions, under the plot. */
+.plots-gate {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.plots-gate-bounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.plots-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.plots-gate-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-caption);
+}

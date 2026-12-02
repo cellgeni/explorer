@@ -724,6 +724,19 @@ class` for the set the class is in, and tick the class (or several).
    you can remove in Annotations; `Export CSV` saves the distances with the
    table.
 
+To find cells by gene expression, such as the cells with at least 2 counts
+of CD3E and at least 1 of CD8A:
+
+1. Select the genes in Cells › Genes. They are listed under
+   `Add condition` › `Genes`.
+2. Choose a gene: the condition starts at `At least` 1, the cells expressing
+   it. Set `From` to 2, then add CD8A the same way. Values are the matrix's
+   own, counts on Xenium and Atera; a cell the matrix does not list never
+   matches.
+3. A gene costs a read of the matrix, as in Plots. A large read waits for
+   `Read` under the conditions; after that, genes of the same size read
+   without asking.
+
 The conditions go into the link, so a shared link opens with the same query,
 measuring its image channels as it opens. The panel works on every platform
 except Visium HD and image-only datasets. See the
@@ -738,6 +751,21 @@ less often. `Value` switches between the z-score, as squidpy's
 `Shuffles` trades time for steadier numbers. It reads no gene, and on the
 Xenium demo's 1.4 million cells takes about 10 s. See the
 [UI reference](ui-reference.md#plots-panel).
+
+To gate cells on two genes by eye, choose `Plot` › `Gene vs gene` in the
+Plots panel. It plots the first two selected genes against each other
+(change them in `X gene` and `Y gene`), every cell coloured by its class in
+`Group by`:
+
+1. Drag a box around the cells you want. A side dragged to the plot's edge
+   stays open, so a box from CD3E 2 to the right edge means "CD3E at least
+   2". The bounds appear in the fields under the plot, in counts, where you
+   can also type them; the line under them says how many cells are inside.
+2. `Save As Class` adds those cells as a class ("Gate 1"), as Cell Query's
+   `Save As Class` does, and colours the canvas by it.
+3. `Add To Query` puts the gate in Cell Query as conditions on the two genes
+   and opens it, so you can narrow it further, say to one class, or export
+   the cells.
 
 ## Standard Visium
 

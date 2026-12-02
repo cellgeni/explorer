@@ -63,13 +63,17 @@ const CLASS_SEARCH_THRESHOLD = 12
 // Classes listed at once; a search finds the others.
 const CLASS_LIST_LIMIT = 200
 
-// The image's note (plan 26-D1) stands in for its channels.
+// The image's note (plan 26-D1) stands in for its channels, and the genes'
+// (plan 35-D1) for the genes while none is chosen.
 const IMAGE_NOTE_OPTION = 'image-note'
+const GENE_NOTE_OPTION = 'gene-note'
+const NOTE_OPTIONS = new Set(['', IMAGE_NOTE_OPTION, GENE_NOTE_OPTION])
 
 function columnSelectOptions(
   columns: readonly CellQueryColumn[],
   placeholder: string,
   imageNote: string | null,
+  geneNote: string | null,
 ): readonly SelectOption<string>[] {
   return [
     { value: '', label: placeholder },
@@ -84,6 +88,9 @@ function columnSelectOptions(
       group: column.group,
       disabled: column.disabled !== undefined,
     })),
+    ...(geneNote === null
+      ? []
+      : [{ value: GENE_NOTE_OPTION, label: geneNote, group: 'Genes', disabled: true }]),
     ...(imageNote === null
       ? []
       : [{ value: IMAGE_NOTE_OPTION, label: imageNote, group: 'Image', disabled: true }]),
@@ -117,7 +124,7 @@ function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
         </ol>
       )}
       <Select
-        title="Filter on a column: the cells' own values, a class set, a metadata track, the distance to a class or an image channel"
+        title="Filter on a column: the cells' own values, a class set, a gene, a metadata track, the distance to a class or an image channel"
         label="Add condition"
         hideLabel
         className="cell-query-add"
@@ -126,12 +133,11 @@ function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
           query.columnOptions,
           'Add condition…',
           query.imageNote,
+          query.geneNote,
         )}
         disabled={query.columnOptions.length === 0}
         onChange={(columnId) => {
-          if (columnId !== '' && columnId !== IMAGE_NOTE_OPTION) {
-            query.onAddCondition(columnId)
-          }
+          if (!NOTE_OPTIONS.has(columnId)) query.onAddCondition(columnId)
         }}
       />
     </div>
@@ -207,6 +213,10 @@ function ConditionEditor({
       )}
       {view.image !== null ? (
         <MeasurementStatus measurement={view.image.measurement} progress={progress} />
+      ) : view.pending !== null ? (
+        <p className="cell-query-condition-note" role="status">
+          {view.pending}
+        </p>
       ) : view.status === 'loading' ? (
         <p className="cell-query-condition-note" role="status">
           Reading {label}…
@@ -635,6 +645,20 @@ function CellQueryActions({ query }: { readonly query: CellQueryModel }) {
           {error}
         </p>
       ))}
+      {query.geneRead === null ? null : (
+        <div className="cell-query-measurement">
+          <p className="cell-query-condition-note" role="status">
+            {query.geneRead.message}
+          </p>
+          <Button
+            variant="primary"
+            title={query.geneRead.title}
+            onClick={query.geneRead.onRead}
+          >
+            Read
+          </Button>
+        </div>
+      )}
       <div className="cell-query-actions">
         <div className="cell-query-name">
           <label htmlFor={nameId} className="visually-hidden">
@@ -677,12 +701,11 @@ function CellQueryActions({ query }: { readonly query: CellQueryModel }) {
             query.table.addColumnOptions,
             'Add column…',
             query.imageNote,
+            query.geneNote,
           )}
           disabled={query.table.addColumnOptions.length === 0}
           onChange={(columnId) => {
-            if (columnId !== '' && columnId !== IMAGE_NOTE_OPTION) {
-              query.table.onAddColumn(columnId)
-            }
+            if (!NOTE_OPTIONS.has(columnId)) query.table.onAddColumn(columnId)
           }}
         />
         <Select

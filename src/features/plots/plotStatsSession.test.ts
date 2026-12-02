@@ -40,6 +40,53 @@ function values(gene: string) {
 }
 
 describe('plot statistics session (plan 22-D6)', () => {
+  it('plots gene against gene and gates it in the worker, then on this thread', async () => {
+    const worker = new FakePlotStatsWorker()
+    const session = createPlotStatsSession(() => worker)
+    session.setRows(['a', 'b', 'c'])
+    await session.setGroups({ classes: [['a'], ['c']], selection: null })
+    session.addGene(values('CD3E'))
+    session.addGene({
+      gene: 'CD8A',
+      rows: new Uint32Array([1, 2]),
+      values: new Float32Array([5, 2]),
+    })
+    const request = {
+      x: 'CD3E',
+      y: 'CD8A',
+      scale: 'stored',
+      columns: 2,
+      rows: 2,
+      classColours: [0xff0000, 0x0000ff],
+      otherColour: 0x808080,
+    } as const
+    const gate = { x: 'CD3E', y: 'CD8A', gate: { xMin: 1, xMax: 3, yMin: 0, yMax: 2 } }
+
+    const scatter = await session.scatter(request)
+    expect(scatter.kind === 'result' ? scatter.result.cells : null).toBe(3)
+    expect(
+      scatter.kind === 'result'
+        ? scatter.result.groups.map((group) => group.cells)
+        : null,
+    ).toEqual([1, 1, 1])
+    expect(await session.gate(gate)).toEqual({
+      kind: 'result',
+      count: { cells: 2, groups: [1, 1, 0] },
+    })
+    expect(await session.gateCellIds(gate)).toEqual({
+      kind: 'result',
+      cellIds: ['a', 'c'],
+    })
+    expect(await session.scatter({ ...request, y: 'MS4A1' })).toEqual({
+      kind: 'missing',
+      genes: ['MS4A1'],
+    })
+
+    // The store on this thread holds no genes: they are read again.
+    worker.fail()
+    expect(await session.gate(gate)).toEqual({ kind: 'missing', genes: ['CD3E', 'CD8A'] })
+  })
+
   it('runs groups and stats in the worker, transferring gene values', async () => {
     const worker = new FakePlotStatsWorker()
     const session = createPlotStatsSession(() => worker)

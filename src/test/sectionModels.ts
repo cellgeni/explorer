@@ -524,6 +524,7 @@ export function testPlotsModel(overrides: Partial<PlotsModel> = {}): PlotsModel 
     onExportPng: vi.fn(),
     onExportCsv: vi.fn(),
     neighbourhood: null,
+    scatter: null,
     ...overrides,
   }
 }
@@ -590,12 +591,14 @@ export function testCellQueryModel(
     canExport: rowCount > 0,
     onExportCsv: vi.fn(),
     imageNote: null,
+    geneNote: null,
     tableMeasurements: [],
     imageProgress: {
       subscribeProgress: () => () => undefined,
       getProgressVersion: () => 0,
       progress: () => null,
     },
+    geneRead: null,
     ...rest,
   }
 }

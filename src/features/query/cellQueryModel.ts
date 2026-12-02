@@ -32,9 +32,11 @@ export type CellQueryColumnSource =
       readonly setId: string
       readonly classIds: readonly string[]
     }
+  // A gene's stored values in the expression matrix (plan 35-D1, D2).
+  | { readonly kind: 'gene'; readonly gene: string }
 
 export type CellQueryColumnGroup =
-  'Cell' | 'Classes' | 'Metadata' | 'Image' | 'Neighbourhood'
+  'Cell' | 'Classes' | 'Genes' | 'Metadata' | 'Image' | 'Neighbourhood'
 
 // What an image column measures (plan 26-D1, D9): the mean of each cell's
 // pixels in a channel, or the share of them at or above a threshold.
@@ -196,6 +198,33 @@ export function setColumnId(setId: string): string {
 
 export function trackColumnId(trackId: string): string {
   return `track:${trackId}`
+}
+
+const GENE_COLUMN_PREFIX = 'gene:'
+
+// A gene condition's first bound (35-D4): at least one count.
+export const DEFAULT_GENE_THRESHOLD = 1
+
+// `gene:{name}`, the name whole: a gene's name may hold colons.
+export function geneColumnId(gene: string): string {
+  return `${GENE_COLUMN_PREFIX}${gene}`
+}
+
+export function parseGeneColumnId(columnId: string): string | null {
+  if (!columnId.startsWith(GENE_COLUMN_PREFIX)) return null
+  const gene = columnId.slice(GENE_COLUMN_PREFIX.length)
+  return gene === '' ? null : gene
+}
+
+export function geneColumn(gene: string, range?: CellQueryRange): CellQueryColumn {
+  return {
+    id: geneColumnId(gene),
+    label: gene,
+    kind: 'number',
+    group: 'Genes',
+    source: { kind: 'gene', gene },
+    ...(range === undefined ? {} : { range }),
+  }
 }
 
 const NEIGHBOURHOOD_COLUMN_PREFIX = 'near:'
@@ -469,15 +498,18 @@ function listPhrase(items: readonly string[]): string {
 }
 
 // Every column, grouped as the Add menus list them: the cell's own, then
-// classes, then metadata.
+// classes, then genes, then metadata.
 export function cellQueryColumns({
   cellColumns,
   setOptions,
+  genes = [],
   tracks,
   neighbourhoodUnit = null,
 }: {
   readonly cellColumns: OverviewCellColumns
   readonly setOptions: readonly PlotSetOption[]
+  // The genes chosen in Cells › Genes that the matrix holds (35-D1).
+  readonly genes?: readonly string[]
   readonly tracks: readonly ContinuousCellMetadataTrack[]
   // The length unit of the cells' positions, or null when they are not
   // placed in space (a UMAP), which leaves out the Neighbourhood group.
@@ -521,6 +553,8 @@ export function cellQueryColumns({
     })
   }
 
+  for (const gene of genes) columns.push(geneColumn(gene))
+
   for (const track of tracks) {
     columns.push({
       id: trackColumnId(track.id),
@@ -548,7 +582,7 @@ export function cellQueryColumns({
 // A new condition on a column: every class to choose from, or the column's
 // whole range, which matches every cell with a value. An image column is
 // not measured yet: half its pixels above the threshold, or a mean at
-// least the threshold.
+// least the threshold. A gene: at least one count (35-D4).
 export function defaultCellQueryCondition(
   column: CellQueryColumn,
   imageThreshold?: number,
@@ -564,6 +598,16 @@ export function defaultCellQueryCondition(
       operator: 'at-most',
       min: -Infinity,
       max: DEFAULT_NEIGHBOURHOOD_DISTANCE,
+    }
+  }
+
+  if (column.source.kind === 'gene') {
+    return {
+      kind: 'number',
+      columnId: column.id,
+      operator: 'at-least',
+      min: DEFAULT_GENE_THRESHOLD,
+      max: Infinity,
     }
   }
 

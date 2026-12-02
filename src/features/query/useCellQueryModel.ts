@@ -26,6 +26,7 @@ import { plotFileName } from '../plots/plotExport'
 import {
   datasetSetOptionId,
   formatReadSize,
+  plotGenesPhrase,
   plotSetOptions,
   SELECTIONS_SET_ID,
   type PlotDatasetSet,
@@ -41,6 +42,7 @@ import {
 import { CellOutlineReader } from './cellOutlineReader'
 import { defaultCellPictureField, type CellPictureOutline } from './cellPictureModel'
 import type { CellQueryPictureImage } from './CellPicture'
+import type { GeneSourceOpener } from './cellGeneColumns'
 import {
   cellColumnNeeds,
   CellColumnReader,
@@ -73,6 +75,7 @@ import {
   defaultCellQueryCondition,
   defaultQueryClassName,
   formatCellQueryNumber,
+  geneColumn,
   imageColumn,
   isConditionComplete,
   isImageColumnId,
@@ -80,6 +83,7 @@ import {
   neighbourhoodColumn,
   neighbourhoodColumnId,
   overviewCellColumns,
+  parseGeneColumnId,
   parseImageColumnId,
   parseNeighbourhoodColumnId,
   setColumnId,
@@ -120,6 +124,9 @@ export interface CellQueryConditionView {
   readonly image: CellQueryConditionImage | null
   // For a distance column (plan 33-D3, D4).
   readonly neighbourhood: CellQueryConditionNeighbourhood | null
+  // Why the column waits, in place of "Reading…": a gene read waiting for
+  // Read (plan 35-D3).
+  readonly pending: string | null
 }
 
 export interface CellQueryConditionNeighbourhood {
@@ -218,9 +225,21 @@ export interface CellQueryModel {
   readonly onExportCsv: () => void
   // Why the image's channels are not listed, or null (plan 26-D1).
   readonly imageNote: string | null
+  // Where genes are chosen, while none is (plan 35-D1), or null.
+  readonly geneNote: string | null
   // Measurements for table columns no condition shows.
   readonly tableMeasurements: readonly CellQueryMeasurementView[]
   readonly imageProgress: CellQueryImageProgress
+  // Genes whose read waits for Read (plan 35-D3), or null.
+  readonly geneRead: CellQueryGeneRead | null
+}
+
+export interface CellQueryGeneRead {
+  // What the read fetches, under the conditions.
+  readonly message: string
+  // The Read button's title.
+  readonly title: string
+  readonly onRead: () => void
 }
 
 export interface CellQueryModelInput {
@@ -242,6 +261,14 @@ export interface CellQueryModelInput {
   readonly loadSelectionCells: RoiCellsLoader
   readonly metadataTracks: readonly ContinuousCellMetadataTrack[]
   readonly loadMetadataTrackValues: CellMetadataTrackValuesLoader
+  // Gene columns (plan 35-D1): the genes chosen in Cells › Genes that the
+  // matrix holds, listed under Add condition; every gene the dataset lists,
+  // which a condition from a link may name, or null while they load; the
+  // expression matrix, and which of its matrices to read.
+  readonly genes?: readonly string[]
+  readonly geneNames?: readonly string[] | null
+  readonly openGeneSource?: GeneSourceOpener | null
+  readonly expressionMatrix?: string
   // Kept by App for the link (query=).
   readonly conditions: readonly CellQueryCondition[]
   readonly onConditionsChange: (conditions: readonly CellQueryCondition[]) => void
@@ -281,6 +308,8 @@ interface SessionEntry {
   readonly sent: Map<string, string>
   // The positions go once, before the first distance column (33-D3).
   positionsSent: boolean
+  // The matrix's cells go before the first gene column (35-D5).
+  matrixRowsSent: object | null
 }
 
 interface QueryResult {
@@ -302,6 +331,7 @@ const NO_RANGES: ReadonlyMap<
   { readonly min: number; readonly max: number } | null
 > = new Map()
 const NO_TRACK_SAVE = (): void => undefined
+const NO_GENES: readonly string[] = []
 
 function createCellImageMeasurements(): CellImageMeasurements {
   return new CellImageMeasurements()
@@ -322,6 +352,10 @@ export function useCellQueryModel({
   loadSelectionCells,
   metadataTracks,
   loadMetadataTrackValues,
+  genes = NO_GENES,
+  geneNames = NO_GENES,
+  openGeneSource = null,
+  expressionMatrix,
   conditions,
   onConditionsChange,
   selectedCellId,
@@ -390,6 +424,8 @@ export function useCellQueryModel({
         loadSetAnnotations,
         loadMetadataTrackValues,
         appendDebugEvent,
+        openGeneSource,
+        ...(expressionMatrix === undefined ? {} : { geneMatrix: expressionMatrix }),
       }),
     own: sharedColumnReader === undefined,
   }))
@@ -430,16 +466,22 @@ export function useCellQueryModel({
       cellQueryColumns({
         cellColumns,
         setOptions,
+        genes,
         tracks: metadataTracks,
         neighbourhoodUnit,
       }),
-    [cellColumns, metadataTracks, neighbourhoodUnit, setOptions],
+    [cellColumns, genes, metadataTracks, neighbourhoodUnit, setOptions],
+  )
+  // The dataset's genes, which a gene condition may name (35-D1).
+  const geneNameSet = useMemo(
+    () => (geneNames === null ? null : new Set(geneNames)),
+    [geneNames],
   )
   // The rows the results are for: the dataset's cells as drawn.
   const rowsKey = `${datasetUrl ?? ''}|${objectId(cells)}`
-  // Distance columns (plan 33-D3): the ranges the worker found, and the
-  // names of each set's classes for their labels.
-  const [distanceRanges, setDistanceRanges] = useState<{
+  // Distance and gene columns (plans 33-D3, 35-D2): the ranges the worker
+  // found; and the names of each set's classes for distances' labels.
+  const [columnRanges, setColumnRanges] = useState<{
     readonly rowsKey: string
     readonly ranges: ReadonlyMap<
       string,
@@ -457,6 +499,15 @@ export function useCellQueryModel({
   )
   const resolveColumn = useCallback(
     (columnId: string): CellQueryColumn | null => {
+      const gene = parseGeneColumnId(columnId)
+      if (gene !== null) {
+        if (geneNameSet === null || !geneNameSet.has(gene)) return null
+        const range =
+          (columnRanges.rowsKey === rowsKey
+            ? columnRanges.ranges.get(columnId)
+            : undefined) ?? undefined
+        return geneColumn(gene, range)
+      }
       const near = parseNeighbourhoodColumnId(columnId)
       if (near !== null) {
         if (neighbourhoodUnit === null) return null
@@ -465,8 +516,8 @@ export function useCellQueryModel({
           nonImageColumns.find((column) => column.id === setId) ??
           unlistedDatasetSetColumn(setId, annotationGroups)
         const range =
-          (distanceRanges.rowsKey === rowsKey
-            ? distanceRanges.ranges.get(columnId)
+          (columnRanges.rowsKey === rowsKey
+            ? columnRanges.ranges.get(columnId)
             : undefined) ?? undefined
         const column =
           setColumn === null
@@ -490,7 +541,8 @@ export function useCellQueryModel({
     [
       annotationGroups,
       classLabels,
-      distanceRanges,
+      columnRanges,
+      geneNameSet,
       neighbourhoodUnit,
       nonImageColumns,
       resolveImageColumn,
@@ -621,8 +673,17 @@ export function useCellQueryModel({
       loadSetAnnotations,
       loadMetadataTrackValues,
       appendDebugEvent,
+      openGeneSource,
+      ...(expressionMatrix === undefined ? {} : { geneMatrix: expressionMatrix }),
     })
-  }, [appendDebugEvent, columnReader, loadMetadataTrackValues, loadSetAnnotations])
+  }, [
+    appendDebugEvent,
+    columnReader,
+    expressionMatrix,
+    loadMetadataTrackValues,
+    loadSetAnnotations,
+    openGeneSource,
+  ])
   useEffect(() => {
     columnReader.sync(datasetUrl, columnNeeds, active)
   }, [active, columnNeeds, columnReader, datasetUrl])
@@ -761,10 +822,13 @@ export function useCellQueryModel({
       })
     }
 
-    // A distance column per choice of classes: those no longer used go, as
-    // each holds a value per cell (33-D3).
+    // A distance column per choice of classes, and a gene column per gene:
+    // those no longer used go, as each holds a value per cell (33-D3, 35-D5).
     for (const columnId of [...entry.sent.keys()]) {
-      if (isNeighbourhoodColumnId(columnId) && !latest.columnInputs.has(columnId)) {
+      if (
+        (isNeighbourhoodColumnId(columnId) || parseGeneColumnId(columnId) !== null) &&
+        !latest.columnInputs.has(columnId)
+      ) {
         entry.sent.delete(columnId)
         entry.session.deleteColumn(columnId)
       }
@@ -775,6 +839,10 @@ export function useCellQueryModel({
       if (isNeighbourhoodColumnId(columnId) && !entry.positionsSent) {
         entry.session.setPositions(cellPositions(cells))
         entry.positionsSent = true
+      }
+      if (input.matrixRows !== undefined && entry.matrixRowsSent !== input.matrixRows) {
+        entry.session.setMatrixRows(input.matrixRows)
+        entry.matrixRowsSent = input.matrixRows
       }
       entry.sent.set(columnId, input.key)
       const startedAt = performance.now()
@@ -787,14 +855,18 @@ export function useCellQueryModel({
           })
           if (summary.range !== undefined) {
             const range = summary.range
-            setDistanceRanges((current) => {
+            setColumnRanges((current) => {
               const same = current.rowsKey === entry.rowsKey
               const ranges = new Map(same ? current.ranges : [])
               ranges.set(columnId, range)
               return { rowsKey: entry.rowsKey, ranges }
             })
+            const elapsed = Math.round(performance.now() - startedAt).toLocaleString()
+            const gene = parseGeneColumnId(columnId)
             appendDebugEvent(
-              `Cell query: distances worked out in ${Math.round(performance.now() - startedAt).toLocaleString()} ms`,
+              gene === null
+                ? `Cell query: distances worked out in ${elapsed} ms`
+                : `Cell query: ${gene} placed on the ${elementNoun} in ${elapsed} ms`,
             )
           }
         },
@@ -845,7 +917,17 @@ export function useCellQueryModel({
     return () => {
       clearTimeout(timer)
     }
-  }, [active, appendDebugEvent, cells, datasetUrl, readyKey, rowsKey, runKey, runnable])
+  }, [
+    active,
+    appendDebugEvent,
+    cells,
+    datasetUrl,
+    elementNoun,
+    readyKey,
+    rowsKey,
+    runKey,
+    runnable,
+  ])
 
   // The worker goes with the dataset and the window's owner.
   useEffect(
@@ -1135,7 +1217,7 @@ export function useCellQueryModel({
     const { setId, classIds } = column.source
     const setLabel = resolveColumn(setColumnId(setId))?.label ?? setId
     const computed =
-      distanceRanges.rowsKey === rowsKey && distanceRanges.ranges.has(condition.columnId)
+      columnRanges.rowsKey === rowsKey && columnRanges.ranges.has(condition.columnId)
     return {
       setLabel,
       classIds,
@@ -1207,12 +1289,20 @@ export function useCellQueryModel({
         column === null
           ? isImageColumnWaiting(condition.columnId, imageChannels)
             ? 'Waiting for the image.'
-            : 'The dataset no longer lists this column.'
+            : parseGeneColumnId(condition.columnId) !== null
+              ? geneNameSet === null
+                ? 'Waiting for the gene list.'
+                : `The matrix has no gene ${parseGeneColumnId(condition.columnId) ?? ''}.`
+              : 'The dataset no longer lists this column.'
           : (error ?? (input?.status === 'error' ? input.message : null)),
       classes: input?.status === 'ready' ? input.classes : EMPTY_CLASSES,
       complete: isConditionComplete(condition),
       image: conditionImage(column),
       neighbourhood: conditionNeighbourhood(index, condition, column),
+      pending:
+        column?.source.kind === 'gene' && input?.status === 'waiting'
+          ? `Waiting for Read: reading ${column.label} is large.`
+          : null,
     }
   })
   const tableMeasurements = tableColumnIds.flatMap((id) => {
@@ -1274,6 +1364,34 @@ export function useCellQueryModel({
   const matching = runnable && !resultIsCurrent
   const waitingColumns = usedColumnIds.some(
     (id) => columnInputs.get(id)?.status === 'waiting',
+  )
+  // Genes whose read waits for Read (35-D3): one Read allows them all, and
+  // later reads of that size.
+  const geneLoads =
+    columnLoads.genes.url === datasetUrl ? columnLoads.genes.genes : new Map()
+  const neededGenes = columnNeeds.genes ?? []
+  const askedGenes = neededGenes.flatMap((gene) => {
+    const load = geneLoads.get(gene)
+    return load?.status === 'ask'
+      ? [{ gene, bytes: load.bytes, detail: load.detail }]
+      : []
+  })
+  const askedBytes = Math.max(0, ...askedGenes.map((asked) => asked.bytes))
+  const askedDetail = askedGenes.find((asked) => asked.detail !== null)?.detail ?? null
+  const askedPhrase = plotGenesPhrase(askedGenes.map((asked) => asked.gene))
+  const geneRead: CellQueryGeneRead | null =
+    active && askedGenes.length > 0
+      ? {
+          message: `Reading ${askedPhrase} reads about ${formatReadSize(askedBytes)} of the matrix, uncompressed.${askedDetail === null ? '' : ` ${askedDetail}`} Read to go ahead.`,
+          title: `Read ${askedPhrase}: about ${formatReadSize(askedBytes)} of the matrix, uncompressed`,
+          onRead: () => {
+            columnReader.approveGeneRead()
+            appendDebugEvent('Cell query: read allowed')
+          },
+        }
+      : null
+  const waitingForRead = usedColumnIds.some(
+    (id) => parseGeneColumnId(id) !== null && columnInputs.get(id)?.status === 'waiting',
   )
   // The count waits for a measurement (plan 26-D3) rather than showing the
   // last one.
@@ -1346,16 +1464,18 @@ export function useCellQueryModel({
         : 'No dataset'
       : blocked
         ? 'A condition could not be read'
-        : waitingColumns
-          ? 'Waiting to measure'
-          : measuringColumns
-            ? 'Measuring'
-            : matching || matchCount === null
-              ? // The status line adds "…" while loading.
-                'Matching'
-              : activeConditions.length === 0
-                ? `${totalCount.toLocaleString()} ${elementNoun}, no conditions`
-                : cellQueryCountCopy(matchCount, totalCount, elementNoun),
+        : waitingForRead
+          ? 'Waiting for Read'
+          : waitingColumns
+            ? 'Waiting to measure'
+            : measuringColumns
+              ? 'Measuring'
+              : matching || matchCount === null
+                ? // The status line adds "…" while loading.
+                  'Matching'
+                : activeConditions.length === 0
+                  ? `${totalCount.toLocaleString()} ${elementNoun}, no conditions`
+                  : cellQueryCountCopy(matchCount, totalCount, elementNoun),
     loading: matching || loadingColumns || exporting,
     elementNoun,
     columnOptions,
@@ -1399,9 +1519,14 @@ export function useCellQueryModel({
     canExport,
     onExportCsv: handleExportCsv,
     imageNote: active ? imageGroupNote(imageChannels) : null,
+    geneNote:
+      active && genes.length === 0 && geneNames !== null && geneNames.length > 0
+        ? 'Choose genes in Cells › Genes to filter on them'
+        : null,
     tableMeasurements:
       tableMeasurements.length === 0 ? NO_MEASUREMENTS : tableMeasurements,
     imageProgress: measurements,
+    geneRead,
   }
 }
 
@@ -1425,6 +1550,7 @@ function sessionEntry(
     session,
     sent: new Map(),
     positionsSent: false,
+    matrixRowsSent: null,
   }
   entryRef.current = entry
   return entry

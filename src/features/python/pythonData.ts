@@ -155,7 +155,9 @@ function pythonColumnInfo(column: CellQueryColumn): PythonColumnInfo {
     label: column.label,
     kind: column.kind,
     group:
-      column.group === 'Image' || column.group === 'Neighbourhood'
+      column.group === 'Image' ||
+      column.group === 'Neighbourhood' ||
+      column.group === 'Genes'
         ? 'Metadata'
         : column.group,
   }
