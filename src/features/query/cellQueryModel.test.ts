@@ -11,12 +11,15 @@ import {
   imageColumn,
   imageColumnId,
   isConditionComplete,
+  neighbourhoodColumnId,
+  neighbourhoodColumnLabel,
   overviewCellColumns,
   overviewFieldsWithValues,
   overviewNumberColumn,
   overviewSegmentationColumn,
   parseCellQueryLink,
   parseImageColumnId,
+  parseNeighbourhoodColumnId,
   queryClassId,
   withNumberOperator,
   type CellQueryImageChannelOption,
@@ -419,5 +422,95 @@ describe('cell query text', () => {
     })
     expect(defaultQueryClassName(annotations)).toBe('Query 3')
     expect(defaultQueryClassName([])).toBe('Query 1')
+  })
+})
+
+describe('distance columns (plan 33-D3)', () => {
+  const setOptions = [
+    { id: 'analysis:leiden', label: 'leiden', classCount: 8, kind: 'loaded' as const },
+  ]
+
+  it('offers a distance to each class set where cells are placed in space', () => {
+    const columns = (unit: string | null) =>
+      cellQueryColumns({
+        cellColumns: overviewCellColumns([]),
+        setOptions,
+        tracks: [],
+        neighbourhoodUnit: unit,
+      })
+
+    expect(columns(null).map((column) => column.id)).toEqual(['set:analysis:leiden'])
+    expect(columns('µm')[1]).toMatchObject({
+      id: 'near:analysis%3Aleiden:',
+      label: 'Distance to a leiden class',
+      group: 'Neighbourhood',
+      kind: 'number',
+      unit: 'µm',
+      classCount: 8,
+      source: {
+        kind: 'neighbourhood',
+        setKind: 'loaded',
+        setId: 'analysis:leiden',
+        classIds: [],
+      },
+    })
+  })
+
+  it('reads the set and classes back from the ID, with separators in them', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 1 }),
+        fc.array(fc.string({ minLength: 1 }), { maxLength: 4 }),
+        (setId, classIds) => {
+          expect(
+            parseNeighbourhoodColumnId(neighbourhoodColumnId(setId, classIds)),
+          ).toEqual({
+            setId,
+            classIds,
+          })
+        },
+      ),
+    )
+    expect(parseNeighbourhoodColumnId('set:leiden')).toBeNull()
+    expect(parseNeighbourhoodColumnId('near::a')).toBeNull()
+  })
+
+  it('names one or two classes, and counts more', () => {
+    expect(neighbourhoodColumnLabel('leiden', ['T cells'])).toBe(
+      'Distance to T cells (leiden)',
+    )
+    expect(neighbourhoodColumnLabel('leiden', ['T cells', 'B cells'])).toBe(
+      'Distance to T cells or B cells (leiden)',
+    )
+    expect(neighbourhoodColumnLabel('leiden', ['a', 'b', 'c'])).toBe(
+      'Distance to 3 classes of leiden',
+    )
+  })
+
+  it('starts within 20 and waits for a class', () => {
+    const column = cellQueryColumns({
+      cellColumns: overviewCellColumns([]),
+      setOptions,
+      tracks: [],
+      neighbourhoodUnit: 'µm',
+    })[1]
+    if (column === undefined) throw new Error('No distance column')
+    const condition = defaultCellQueryCondition(column)
+
+    expect(condition).toEqual({
+      kind: 'number',
+      columnId: 'near:analysis%3Aleiden:',
+      operator: 'at-most',
+      min: -Infinity,
+      max: 20,
+    })
+    expect(isConditionComplete(condition)).toBe(false)
+    const chosen = {
+      ...condition,
+      columnId: neighbourhoodColumnId('analysis:leiden', ['analysis:leiden:T, NK']),
+    }
+    expect(isConditionComplete(chosen)).toBe(true)
+    // The link keeps the classes, commas and colons in them included.
+    expect(parseCellQueryLink(formatCellQueryLink([chosen]))).toEqual([chosen])
   })
 })

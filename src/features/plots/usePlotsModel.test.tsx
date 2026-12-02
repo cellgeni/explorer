@@ -242,4 +242,93 @@ describe('usePlotsModel', () => {
     ])
     expect(result.current.notes).toEqual([])
   })
+
+  it('finds which classes sit together under Plot › Neighbourhoods, reading no gene', async () => {
+    const geneValues = vi.fn(source.geneValues)
+    const cells = [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ].map(([x = 0, y = 0], row) => ({
+      id: ROW_IDS[row] ?? '',
+      position: [x, y] as [number, number],
+      radiusPixels: 1,
+      fillColor: [0, 0, 0, 255] as [number, number, number, number],
+    }))
+    const props: PlotsModelInput = {
+      ...input(allClasses),
+      plotKind: 'neighbourhood',
+      getSpatialDataset: (async () => ({
+        ...source,
+        geneValues,
+      })) as unknown as PlotsModelInput['getSpatialDataset'],
+      cells,
+      neighbourhoodUnit: 'µm',
+      neighbourhoodLimits: { pairLimit: 100, maxPermutations: 200 },
+    }
+    const { result, rerender } = renderHook(
+      (current: PlotsModelInput) => usePlotsModel(current),
+      { initialProps: props },
+    )
+
+    expect(result.current.neighbourhood).toMatchObject({
+      unit: 'µm',
+      radius: 20,
+      permutations: 100,
+      permutationOptions: [100, 200],
+      value: 'z-score',
+    })
+    await waitFor(() => {
+      expect(result.current.plot?.kind).toBe('neighbourhood')
+    })
+    const plot = result.current.plot
+    if (plot?.kind !== 'neighbourhood') throw new Error('No neighbourhood plot')
+    // Every cell is within 20 of every other: 6 pairs, 2 within each class.
+    expect(Array.from(plot.model.result.observed)).toEqual([2, 4, 4, 2])
+    expect(plot.model.groups.map((group) => group.label)).toEqual(['A', 'B'])
+    expect(result.current.status).toBe('Neighbourhoods of 2 classes of cluster')
+    expect(geneValues).not.toHaveBeenCalled()
+
+    // A radius no pair is within: every count is 0.
+    act(() => {
+      result.current.neighbourhood?.onRadiusChange(0.5)
+    })
+    await waitFor(() => {
+      const next = result.current.plot
+      expect(next?.kind === 'neighbourhood' && next.model.result.pairs).toBe(0)
+    })
+
+    // Cells placed by an embedding have no neighbourhoods.
+    rerender({ ...props, neighbourhoodUnit: null })
+    expect(result.current.neighbourhood).toBeNull()
+    expect(result.current.message).toBe(
+      'Neighbourhoods need cells placed in space; these are placed by an embedding.',
+    )
+  })
+
+  it('says when the pairs are over the device’s limit', async () => {
+    const cells = ROW_IDS.map((id) => ({
+      id,
+      position: [0, 0] as [number, number],
+      radiusPixels: 1,
+      fillColor: [0, 0, 0, 255] as [number, number, number, number],
+    }))
+    const { result } = renderHook((props: PlotsModelInput) => usePlotsModel(props), {
+      initialProps: {
+        ...input(allClasses),
+        plotKind: 'neighbourhood',
+        cells,
+        neighbourhoodUnit: 'µm',
+        neighbourhoodLimits: { pairLimit: 5, maxPermutations: 1_000 },
+      },
+    })
+
+    await waitFor(() => {
+      expect(result.current.message).toBe(
+        'Within 20 µm the cells make 6 neighbour pairs, over the 5 this device holds. Use a smaller radius.',
+      )
+    })
+    expect(result.current.plot).toBeNull()
+  })
 })

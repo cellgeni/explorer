@@ -318,6 +318,12 @@ to it.
       and `baysor_*` variants need a manifest; and per-FOV HDF5 boundaries are
       not read ([Phase 18](phases/18-merscope.md#later)).
 
+- [ ] Neighbourhoods: one worker shuffles (1,000 shuffles of the Xenium
+      demo take about a minute); distances are to centres, not outlines;
+      neither spans a collection's sections; the matrix's radius, shuffles
+      and value are not in the link
+      ([Phase 33](phases/33-neighbourhood-analysis.md#known-gaps)).
+
 ## Found By The 2026-11-16 Review
 
 A read of the code at `bea26d2` against the conventions in

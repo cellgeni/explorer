@@ -103,7 +103,8 @@ export function cellColumnNeeds(
 ): CellColumnNeeds {
   return {
     setGroupIds: columns.flatMap((column) =>
-      column.source.kind === 'set' && column.source.setKind === 'dataset'
+      (column.source.kind === 'set' || column.source.kind === 'neighbourhood') &&
+      column.source.setKind === 'dataset'
         ? [datasetSetGroupId(column.source.setId) ?? '']
         : [],
     ),
@@ -450,6 +451,40 @@ export function cellColumnState(
     }
   }
 
+  const classes = setClassInputs(source, context, loads)
+  if (classes.status !== 'ready') return classes
+
+  if (source.kind === 'neighbourhood') {
+    const chosen = new Set(source.classIds)
+    const targets = classes.classes.filter((queryClass) => chosen.has(queryClass.id))
+    const listed = classesState(column.id, context.placedCellIds, classes.classes)
+    return {
+      ...listed,
+      key: `near:${listed.key}`,
+      // The worker reads each target's ID; a class listing a cell twice
+      // makes no difference.
+      request: () => ({
+        type: 'nearest-distance-column',
+        columnId: column.id,
+        targetIds: targets.flatMap((queryClass) => queryClass.cellIds),
+      }),
+    }
+  }
+
+  return classesState(column.id, context.placedCellIds, classes.classes)
+}
+
+type SetClassesState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'ready'; readonly classes: readonly CellQueryClassInput[] }
+
+// A set's classes: loaded, read from the dataset, or the saved selections.
+function setClassInputs(
+  source: { readonly setKind: string; readonly setId: string },
+  context: CellColumnContext,
+  loads: CellColumnLoads | null,
+): SetClassesState {
   if (source.setKind === 'selections') {
     const pending = context.savedSelections.some(
       (saved) => saved.cells.status === 'loading',
@@ -460,10 +495,9 @@ export function cellColumnState(
     )
     if (failed.length > 0) return { status: 'error', message: failed.join('; ') }
 
-    return classesState(
-      column.id,
-      context.placedCellIds,
-      context.savedSelections.flatMap((saved) =>
+    return {
+      status: 'ready',
+      classes: context.savedSelections.flatMap((saved) =>
         saved.cells.status === 'ready'
           ? [
               {
@@ -474,7 +508,7 @@ export function cellColumnState(
             ]
           : [],
       ),
-    )
+    }
   }
 
   if (source.setKind === 'dataset') {
@@ -482,18 +516,17 @@ export function cellColumnState(
     const load = loads?.sets.get(groupId)
     if (load === undefined || load.status === 'loading') return { status: 'loading' }
     if (load.status === 'error') return { status: 'error', message: load.message }
-    return classesState(column.id, context.placedCellIds, setClasses(load.value))
+    return { status: 'ready', classes: setClasses(load.value) }
   }
 
-  return classesState(
-    column.id,
-    context.placedCellIds,
-    setClasses(
+  return {
+    status: 'ready',
+    classes: setClasses(
       context.annotations.filter(
         (annotation) => annotationSetGrouping(annotation).id === source.setId,
       ),
     ),
-  )
+  }
 }
 
 function setClasses(
@@ -512,7 +545,7 @@ function classesState(
   columnId: string,
   placedCellIds: PlacedCellIds,
   classes: readonly CellQueryClassInput[],
-): CellColumnState {
+): Extract<CellColumnState, { readonly status: 'ready' }> {
   return {
     status: 'ready',
     key: classes
@@ -524,16 +557,35 @@ function classesState(
     classes: classes.map((queryClass) => ({
       id: queryClass.id,
       label: queryClass.label,
-      count:
-        placedCellIds.size === 0
-          ? queryClass.cellIds.length
-          : queryClass.cellIds.reduce(
-              (count, cellId) => (placedCellIds.has(cellId) ? count + 1 : count),
-              0,
-            ),
+      count: placedCount(placedCellIds, queryClass.cellIds),
     })),
     request: () => ({ type: 'category-column', columnId, classes }),
   }
+}
+
+// Each class's count, kept for its cell list: columns' states are worked
+// out again on every change of the columns in use, and a set of a million
+// cells takes a tenth of a second to count (plan 33).
+const placedCounts = new WeakMap<PlacedCellIds, WeakMap<readonly string[], number>>()
+
+function placedCount(placedCellIds: PlacedCellIds, cellIds: readonly string[]): number {
+  let counts = placedCounts.get(placedCellIds)
+  if (counts === undefined) {
+    counts = new WeakMap()
+    placedCounts.set(placedCellIds, counts)
+  }
+  let count = counts.get(cellIds)
+  if (count === undefined) {
+    count =
+      placedCellIds.size === 0
+        ? cellIds.length
+        : cellIds.reduce(
+            (total, cellId) => (placedCellIds.has(cellId) ? total + 1 : total),
+            0,
+          )
+    counts.set(cellIds, count)
+  }
+  return count
 }
 
 // Ids for objects, so a key changes when a list is replaced.

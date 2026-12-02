@@ -66,6 +66,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 | [Phase 30](docs/plan/phases/30-compare-panels.md)                                         | Compare panels: links and offsets, images, same image                               | M1–M4 built 2026-11-27: links, offsets, images, same image, boundaries     |
 | [Phase 31](docs/plan/phases/31-nd2.md)                                                    | ND2 (Nikon) images: versions 2 and 3, lossless frames, channels, time, z, positions | M1 and M2 built 2026-11-28; M3 not built                                   |
 | [Phase 32](docs/plan/phases/32-cosmx.md)                                                  | CosMx flat files: cells, genes, metadata, outlines                                  | M1 built 2026-11-30; M2 (transcripts) not built                            |
+| [Phase 33](docs/plan/phases/33-neighbourhood-analysis.md)                                 | Neighbourhoods: distances to classes in Cell Query, an enrichment matrix in Plots   | M1 and M2 built 2026-12-02; checked against squidpy                        |
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; [Open Items](docs/plan/open-items.md)

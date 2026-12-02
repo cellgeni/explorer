@@ -15,6 +15,10 @@ export interface PerformanceBudget {
   // Time points read ahead while Play runs (plan 28-D8).
   readonly timePointPrefetch: number
   readonly telemetryEventLimit: number
+  // Neighbour pairs held for the neighbourhood matrix, 4 bytes each, and
+  // the most shuffles offered (plan 33-D7, D8).
+  readonly neighbourPairLimit: number
+  readonly neighbourPermutationLimit: number
 }
 
 const COMPACT_BUDGET: PerformanceBudget = {
@@ -25,6 +29,8 @@ const COMPACT_BUDGET: PerformanceBudget = {
   tileCacheMaxTiles: 72,
   timePointPrefetch: 1,
   telemetryEventLimit: 80,
+  neighbourPairLimit: 16_000_000,
+  neighbourPermutationLimit: 200,
 }
 
 const BALANCED_BUDGET: PerformanceBudget = {
@@ -38,6 +44,8 @@ const BALANCED_BUDGET: PerformanceBudget = {
   tileCacheMaxTiles: 120,
   timePointPrefetch: 2,
   telemetryEventLimit: 120,
+  neighbourPairLimit: 40_000_000,
+  neighbourPermutationLimit: 1_000,
 }
 
 const EXPANDED_BUDGET: PerformanceBudget = {
@@ -48,6 +56,8 @@ const EXPANDED_BUDGET: PerformanceBudget = {
   tileCacheMaxTiles: 180,
   timePointPrefetch: 3,
   telemetryEventLimit: 160,
+  neighbourPairLimit: 80_000_000,
+  neighbourPermutationLimit: 1_000,
 }
 
 export function detectPerformanceBudget(

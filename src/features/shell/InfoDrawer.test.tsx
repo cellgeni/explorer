@@ -139,6 +139,8 @@ describe('InfoDrawer', () => {
                 tileCacheMaxTiles: 120,
                 timePointPrefetch: 2,
                 telemetryEventLimit: 120,
+                neighbourPairLimit: 40_000_000,
+                neighbourPermutationLimit: 1_000,
               },
             },
           },

@@ -172,3 +172,96 @@ describe('Cell Query columns', () => {
     ])
   })
 })
+
+describe('Cell Query distances (plan 33-D3, D4)', () => {
+  // c1 and c2 are T cells 3 apart; c3 is 5 from c1; c4 is far away.
+  const cells = CELL_QUERY_TEST_CELLS.map((cell, index) => ({
+    ...cell,
+    position: [
+      [0, 0, 0],
+      [3, 0, 0],
+      [0, 5, 0],
+      [100, 0, 0],
+    ][index] as [number, number, number],
+  }))
+  const annotations: readonly Annotation<string>[] = [
+    { id: 'analysis:leiden:t', label: 'leiden: T cells', cellIds: ids('c1', 'c2') },
+    { id: 'analysis:leiden:b', label: 'leiden: B cells', cellIds: ids('c3', 'c4') },
+  ]
+
+  it('finds the cells within a distance of a class, and colours by it', async () => {
+    const onSaveTrack = vi.fn()
+    const { result } = renderHook(
+      (props: CellQueryHarnessProps) => useCellQueryHarness(props),
+      {
+        initialProps: {
+          overrides: { cells, annotations, neighbourhoodUnit: 'µm', onSaveTrack },
+        } as CellQueryHarnessProps,
+      },
+    )
+    const option = result.current.columnOptions.find(
+      (column) => column.group === 'Neighbourhood',
+    )
+    expect(option?.label).toBe('Distance to a leiden class')
+    act(() => {
+      result.current.onAddCondition(option?.id ?? '')
+    })
+    await waitFor(() => {
+      expect(result.current.conditions[0]?.classes.map((item) => item.label)).toEqual([
+        'T cells',
+        'B cells',
+      ])
+    })
+    // Left out until a class is chosen.
+    expect(result.current.conditions[0]?.complete).toBe(false)
+
+    act(() => {
+      result.current.conditions[0]?.neighbourhood?.onClassesChange(['analysis:leiden:t'])
+    })
+    // Within 20 of another T cell: c1 and c2 (3 apart) and c3 (5 from c1).
+    await waitFor(() => {
+      expect(result.current.status).toBe('3 of 4 cells match')
+    })
+    expect(result.current.conditions[0]?.column).toMatchObject({
+      label: 'Distance to T cells (leiden)',
+      unit: 'µm',
+      range: { min: 3, max: 97 },
+    })
+    expect(result.current.table.columns.at(-1)?.label).toBe(
+      'Distance to T cells (leiden)',
+    )
+
+    await waitFor(() => {
+      expect(result.current.conditions[0]?.neighbourhood?.onColourCells).not.toBeNull()
+    })
+    act(() => {
+      result.current.conditions[0]?.neighbourhood?.onColourCells?.()
+    })
+    await waitFor(() => {
+      expect(onSaveTrack).toHaveBeenCalledTimes(1)
+    })
+    expect(onSaveTrack.mock.calls[0]?.[0]).toEqual({
+      id: 'neighbourhood:distance-to-t-cells-leiden',
+      label: 'Distance to T cells (leiden), µm',
+      values: [
+        { cellId: 'c1', value: 3 },
+        { cellId: 'c2', value: 3 },
+        { cellId: 'c3', value: 5 },
+        { cellId: 'c4', value: 97 },
+      ],
+      cellCount: 4,
+      min: 3,
+      max: 97,
+    })
+  })
+
+  it('lists no distances for cells placed by an embedding', () => {
+    const { result } = renderHook(
+      (props: CellQueryHarnessProps) => useCellQueryHarness(props),
+      { initialProps: { overrides: { cells, annotations } } as CellQueryHarnessProps },
+    )
+    expect(
+      result.current.columnOptions.some((column) => column.group === 'Neighbourhood'),
+    ).toBe(false)
+  })
+})

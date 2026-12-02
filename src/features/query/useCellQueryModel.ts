@@ -8,7 +8,11 @@ import {
 } from 'react'
 import { slug } from '../../utils/slug'
 import { lazyIdLookup } from '../../data/lazyIdLookup'
-import type { ContinuousCellMetadataTrack } from '../../data/customAnnotations'
+import type {
+  ContinuousCellMetadataTrack,
+  ContinuousCellMetadataValue,
+} from '../../data/customAnnotations'
+import { annotationSetGrouping } from '../annotations/annotationModel'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import { formatCsv } from '../../utils/csv'
 import type { CellMetadataTrackValuesLoader } from '../annotations/useCellMetadataTrackValues'
@@ -72,8 +76,12 @@ import {
   imageColumn,
   isConditionComplete,
   isImageColumnId,
+  isNeighbourhoodColumnId,
+  neighbourhoodColumn,
+  neighbourhoodColumnId,
   overviewCellColumns,
   parseImageColumnId,
+  parseNeighbourhoodColumnId,
   setColumnId,
   type CellQueryColumn,
   type CellQueryImageChannelOption,
@@ -84,6 +92,7 @@ import {
   type CellQueryValues,
 } from './cellQuerySession'
 import type { Annotation } from '../../data/annotation'
+import type { CellId } from '../../data/cellid'
 
 // The Cell Query window (plan 23-B to 23-E): conditions on the dataset's
 // columns, the cells that match them in a table, and saving them as a class.
@@ -109,6 +118,20 @@ export interface CellQueryConditionView {
   readonly complete: boolean
   // For an image column (plan 26): its settings and measurement.
   readonly image: CellQueryConditionImage | null
+  // For a distance column (plan 33-D3, D4).
+  readonly neighbourhood: CellQueryConditionNeighbourhood | null
+}
+
+export interface CellQueryConditionNeighbourhood {
+  readonly setLabel: string
+  readonly classIds: readonly string[]
+  // The classes measured to: a new column, so the distances are worked out
+  // again.
+  readonly onClassesChange: (classIds: readonly string[]) => void
+  // Adds the distances as a metadata track and colours the cells by it
+  // (33-D4); null until they are worked out.
+  readonly onColourCells: (() => void) | null
+  readonly colouring: boolean
 }
 
 export interface CellQueryTableColumn {
@@ -235,6 +258,11 @@ export interface CellQueryModelInput {
   readonly imageZPlane: number | null
   // The time point the canvas shows of a time series, or null (plan 28).
   readonly imageTimePoint?: number | null
+  // The length unit of the cells' positions, or null when they are not
+  // placed in space, which leaves out distances (plan 33).
+  readonly neighbourhoodUnit?: string | null
+  // Adds a worked-out column as a metadata track and colours by it (33-D4).
+  readonly onSaveTrack?: (track: ContinuousCellMetadataTrack) => void
   readonly appendDebugEvent: AppendDebugEvent
   readonly createSession?: () => CellQuerySession
   readonly createImageMeasurements?: () => CellImageMeasurements
@@ -251,6 +279,8 @@ interface SessionEntry {
   readonly session: CellQuerySession
   // Each column's key as last sent.
   readonly sent: Map<string, string>
+  // The positions go once, before the first distance column (33-D3).
+  positionsSent: boolean
 }
 
 interface QueryResult {
@@ -267,6 +297,11 @@ const EMPTY_CLASSES: readonly CellQueryClassOption[] = []
 const NO_MEASUREMENTS: readonly CellQueryMeasurementView[] = []
 const NO_ERRORS: ReadonlyMap<string, string> = new Map()
 const NO_COUNTS: ReadonlyMap<string, number> = new Map()
+const NO_RANGES: ReadonlyMap<
+  string,
+  { readonly min: number; readonly max: number } | null
+> = new Map()
+const NO_TRACK_SAVE = (): void => undefined
 
 function createCellImageMeasurements(): CellImageMeasurements {
   return new CellImageMeasurements()
@@ -297,6 +332,8 @@ export function useCellQueryModel({
   imageChannels,
   imageZPlane,
   imageTimePoint = null,
+  neighbourhoodUnit = null,
+  onSaveTrack = NO_TRACK_SAVE,
   appendDebugEvent,
   createSession = createCellQuerySession,
   createImageMeasurements = createCellImageMeasurements,
@@ -343,6 +380,25 @@ export function useCellQueryModel({
     () => (active ? imageChannelOptions(imageChannels, imageSnapshot) : []),
     [active, imageChannels, imageSnapshot],
   )
+  // Values read on demand: dataset sets and metadata tracks by the column
+  // reader, kept for the dataset, and the saved selections' cells.
+  // A reader of its own is stopped with the model; a shared one is not.
+  const [readerHeld] = useState(() => ({
+    reader:
+      sharedColumnReader ??
+      new CellColumnReader({
+        loadSetAnnotations,
+        loadMetadataTrackValues,
+        appendDebugEvent,
+      }),
+    own: sharedColumnReader === undefined,
+  }))
+  const columnReader = readerHeld.reader
+  const columnLoads = useSyncExternalStore(
+    columnReader.subscribe,
+    columnReader.getSnapshot,
+    columnReader.getSnapshot,
+  )
   // Cells without an area are discs of a radius set in the condition (26-D4).
   const imageRadius =
     cellColumns.numbers.cellArea === undefined ? DEFAULT_CELL_IMAGE_RADIUS : undefined
@@ -370,15 +426,76 @@ export function useCellQueryModel({
     [imageChannelList, imageSnapshot],
   )
   const nonImageColumns = useMemo(
-    () => cellQueryColumns({ cellColumns, setOptions, tracks: metadataTracks }),
-    [cellColumns, metadataTracks, setOptions],
+    () =>
+      cellQueryColumns({
+        cellColumns,
+        setOptions,
+        tracks: metadataTracks,
+        neighbourhoodUnit,
+      }),
+    [cellColumns, metadataTracks, neighbourhoodUnit, setOptions],
+  )
+  // The rows the results are for: the dataset's cells as drawn.
+  const rowsKey = `${datasetUrl ?? ''}|${objectId(cells)}`
+  // Distance columns (plan 33-D3): the ranges the worker found, and the
+  // names of each set's classes for their labels.
+  const [distanceRanges, setDistanceRanges] = useState<{
+    readonly rowsKey: string
+    readonly ranges: ReadonlyMap<
+      string,
+      { readonly min: number; readonly max: number } | null
+    >
+  }>({ rowsKey: '', ranges: NO_RANGES })
+  const classLabels = useMemo(
+    () =>
+      setClassLabels(
+        annotations,
+        columnLoads.url === datasetUrl ? columnLoads.sets : new Map(),
+        savedSelectionList,
+      ),
+    [annotations, columnLoads, datasetUrl, savedSelectionList],
   )
   const resolveColumn = useCallback(
-    (columnId: string): CellQueryColumn | null =>
-      resolveImageColumn(columnId) ??
-      nonImageColumns.find((column) => column.id === columnId) ??
-      unlistedDatasetSetColumn(columnId, annotationGroups),
-    [annotationGroups, nonImageColumns, resolveImageColumn],
+    (columnId: string): CellQueryColumn | null => {
+      const near = parseNeighbourhoodColumnId(columnId)
+      if (near !== null) {
+        if (neighbourhoodUnit === null) return null
+        const setId = setColumnId(near.setId)
+        const setColumn =
+          nonImageColumns.find((column) => column.id === setId) ??
+          unlistedDatasetSetColumn(setId, annotationGroups)
+        const range =
+          (distanceRanges.rowsKey === rowsKey
+            ? distanceRanges.ranges.get(columnId)
+            : undefined) ?? undefined
+        const column =
+          setColumn === null
+            ? null
+            : neighbourhoodColumn(
+                setColumn,
+                near.classIds,
+                (classId) => classLabels.get(classId) ?? classId,
+                neighbourhoodUnit,
+                range,
+              )
+        // The condition's own ID, kept when its set is read another way.
+        return column === null ? null : { ...column, id: columnId }
+      }
+      return (
+        resolveImageColumn(columnId) ??
+        nonImageColumns.find((column) => column.id === columnId) ??
+        unlistedDatasetSetColumn(columnId, annotationGroups)
+      )
+    },
+    [
+      annotationGroups,
+      classLabels,
+      distanceRanges,
+      neighbourhoodUnit,
+      nonImageColumns,
+      resolveImageColumn,
+      rowsKey,
+    ],
   )
   // The sort, while the dataset lists its column: one kept from another
   // dataset is left out until it does, as conditions are, rather than
@@ -495,25 +612,6 @@ export function useCellQueryModel({
     [measurements],
   )
 
-  // Values read on demand: dataset sets and metadata tracks by the column
-  // reader, kept for the dataset, and the saved selections' cells.
-  // A reader of its own is stopped with the model; a shared one is not.
-  const [readerHeld] = useState(() => ({
-    reader:
-      sharedColumnReader ??
-      new CellColumnReader({
-        loadSetAnnotations,
-        loadMetadataTrackValues,
-        appendDebugEvent,
-      }),
-    own: sharedColumnReader === undefined,
-  }))
-  const columnReader = readerHeld.reader
-  const columnLoads = useSyncExternalStore(
-    columnReader.subscribe,
-    columnReader.getSnapshot,
-    columnReader.getSnapshot,
-  )
   const columnNeeds = useMemo(
     () => cellColumnNeeds(neededColumns, metadataTracks),
     [metadataTracks, neededColumns],
@@ -614,8 +712,6 @@ export function useCellQueryModel({
   const readyKey = [...columnInputs]
     .map(([id, input]) => (input.status === 'ready' ? `${id}=${input.key}` : ''))
     .join('\u0000')
-  // The rows the results are for: the dataset's cells as drawn.
-  const rowsKey = `${datasetUrl ?? ''}|${objectId(cells)}`
   const runKey = `${rowsKey}|${JSON.stringify(activeConditions, numbersInJson)}|${JSON.stringify(
     activeSort,
   )}|${readyKey}`
@@ -665,9 +761,23 @@ export function useCellQueryModel({
       })
     }
 
+    // A distance column per choice of classes: those no longer used go, as
+    // each holds a value per cell (33-D3).
+    for (const columnId of [...entry.sent.keys()]) {
+      if (isNeighbourhoodColumnId(columnId) && !latest.columnInputs.has(columnId)) {
+        entry.sent.delete(columnId)
+        entry.session.deleteColumn(columnId)
+      }
+    }
+
     for (const [columnId, input] of latest.columnInputs) {
       if (input.status !== 'ready' || entry.sent.get(columnId) === input.key) continue
+      if (isNeighbourhoodColumnId(columnId) && !entry.positionsSent) {
+        entry.session.setPositions(cellPositions(cells))
+        entry.positionsSent = true
+      }
       entry.sent.set(columnId, input.key)
+      const startedAt = performance.now()
       entry.session.setColumn(input.request()).then(
         (summary) => {
           if (entryRef.current !== entry) return
@@ -675,6 +785,18 @@ export function useCellQueryModel({
             unmatchedIds.set(columnId, summary.unmatchedIds)
             errors.delete(columnId)
           })
+          if (summary.range !== undefined) {
+            const range = summary.range
+            setDistanceRanges((current) => {
+              const same = current.rowsKey === entry.rowsKey
+              const ranges = new Map(same ? current.ranges : [])
+              ranges.set(columnId, range)
+              return { rowsKey: entry.rowsKey, ranges }
+            })
+            appendDebugEvent(
+              `Cell query: distances worked out in ${Math.round(performance.now() - startedAt).toLocaleString()} ms`,
+            )
+          }
         },
         (error: unknown) => {
           if (entryRef.current !== entry || isAbort(error)) return
@@ -946,6 +1068,93 @@ export function useCellQueryModel({
     [conditions, extraColumnIds, onConditionsChange],
   )
 
+  // Colour cells by a distance (33-D4): every cell's value, read from the
+  // worker, as a metadata track.
+  const [colouringColumnId, setColouringColumnId] = useState<string | null>(null)
+  // A failed colouring, for the dataset it was of.
+  const [colourError, setColourError] = useState<{
+    readonly url: string
+    readonly message: string
+  } | null>(null)
+  const colourByColumn = useCallback(
+    (columnId: string) => {
+      const entry = entryRef.current
+      const column = resolveColumn(columnId)
+      if (entry === null || column === null) return
+      setColouringColumnId(columnId)
+      setColourError(null)
+      const allRows = new Uint32Array(cells.length)
+      for (let row = 0; row < allRows.length; row += 1) allRows[row] = row
+      const unit = column.unit === undefined ? '' : `, ${column.unit}`
+      entry.session.values(allRows, [columnId]).then(
+        (values) => {
+          setColouringColumnId(null)
+          const columnValues = values[columnId]
+          if (entryRef.current !== entry || columnValues?.kind !== 'number') return
+          const trackValues: ContinuousCellMetadataValue[] = []
+          let min = Infinity
+          let max = -Infinity
+          cells.forEach((cell, row) => {
+            const value = columnValues.values[row] ?? Number.NaN
+            if (!Number.isFinite(value)) return
+            trackValues.push({ cellId: cell.id as CellId, value })
+            if (value < min) min = value
+            if (value > max) max = value
+          })
+          onSaveTrack({
+            id: `neighbourhood:${slug(column.label)}`,
+            label: `${column.label}${unit}`,
+            values: trackValues,
+            cellCount: trackValues.length,
+            min: trackValues.length === 0 ? 0 : min,
+            max: trackValues.length === 0 ? 0 : max,
+          })
+          appendDebugEvent(
+            `Cell query: coloured ${trackValues.length.toLocaleString()} ${elementNoun} by ${column.label}`,
+          )
+        },
+        (error: unknown) => {
+          setColouringColumnId(null)
+          if (entryRef.current !== entry || isAbort(error)) return
+          setColourError({
+            url: entry.url,
+            message: `The cells could not be coloured by ${column.label}: ${errorMessage(error)}`,
+          })
+        },
+      )
+    },
+    [appendDebugEvent, cells, elementNoun, onSaveTrack, resolveColumn],
+  )
+
+  const conditionNeighbourhood = (
+    index: number,
+    condition: CellQueryCondition,
+    column: CellQueryColumn | null,
+  ): CellQueryConditionNeighbourhood | null => {
+    if (column?.source.kind !== 'neighbourhood') return null
+    const { setId, classIds } = column.source
+    const setLabel = resolveColumn(setColumnId(setId))?.label ?? setId
+    const computed =
+      distanceRanges.rowsKey === rowsKey && distanceRanges.ranges.has(condition.columnId)
+    return {
+      setLabel,
+      classIds,
+      onClassesChange: (next) => {
+        onConditionChange(index, {
+          ...condition,
+          columnId: neighbourhoodColumnId(setId, next),
+        })
+      },
+      onColourCells:
+        computed && classIds.length > 0 && colouringColumnId === null
+          ? () => {
+              colourByColumn(condition.columnId)
+            }
+          : null,
+      colouring: colouringColumnId === condition.columnId,
+    }
+  }
+
   const imageMeasurementView = (
     column: CellQueryColumn,
   ): CellQueryMeasurementView | null => {
@@ -1003,6 +1212,7 @@ export function useCellQueryModel({
       classes: input?.status === 'ready' ? input.classes : EMPTY_CLASSES,
       complete: isConditionComplete(condition),
       image: conditionImage(column),
+      neighbourhood: conditionNeighbourhood(index, condition, column),
     }
   })
   const tableMeasurements = tableColumnIds.flatMap((id) => {
@@ -1124,6 +1334,9 @@ export function useCellQueryModel({
     ...(exportError === null || exportError.url !== datasetUrl
       ? []
       : [exportError.message]),
+    ...(colourError === null || colourError.url !== datasetUrl
+      ? []
+      : [colourError.message]),
   ]
 
   return {
@@ -1164,8 +1377,10 @@ export function useCellQueryModel({
       selectedCellId,
       onSelectRow,
       onSort,
+      // A distance needs its classes chosen, in a condition.
       addColumnOptions: columnOptions.filter(
-        (column) => !tableColumnIds.includes(column.id),
+        (column) =>
+          !tableColumnIds.includes(column.id) && column.source.kind !== 'neighbourhood',
       ),
       onAddColumn,
       onRemoveColumn,
@@ -1203,9 +1418,52 @@ function sessionEntry(
   current?.session.dispose()
   const session = createSession()
   session.setRows(cells.map((cell) => cell.id))
-  const entry: SessionEntry = { url, cells, rowsKey, session, sent: new Map() }
+  const entry: SessionEntry = {
+    url,
+    cells,
+    rowsKey,
+    session,
+    sent: new Map(),
+    positionsSent: false,
+  }
   entryRef.current = entry
   return entry
+}
+
+// The cells' centres as drawn, by row.
+function cellPositions(cells: readonly OverviewCellDatum[]) {
+  const xs = new Float64Array(cells.length)
+  const ys = new Float64Array(cells.length)
+  cells.forEach((cell, row) => {
+    xs[row] = cell.position[0]
+    ys[row] = cell.position[1]
+  })
+  return { xs, ys }
+}
+
+// Each class's name by its ID, for the sets a distance can be to: loaded,
+// read for the query, and the saved selections.
+function setClassLabels(
+  annotations: readonly Annotation<string>[],
+  datasetSets: ReadonlyMap<
+    string,
+    { readonly status: string; readonly value?: readonly Annotation<string>[] }
+  >,
+  selections: readonly SavedSelection[],
+): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>()
+  const add = (list: readonly Annotation<string>[]) => {
+    for (const annotation of list) {
+      labels.set(annotation.id, annotationSetGrouping(annotation).rowLabel)
+    }
+  }
+  add(annotations)
+  for (const load of datasetSets.values()) {
+    if (load.status === 'ready' && load.value !== undefined) add(load.value)
+  }
+  for (const selection of selections)
+    labels.set(`selection:${selection.id}`, selection.name)
+  return labels
 }
 
 // A condition's dataset set that Clusters has since loaded keeps reading it

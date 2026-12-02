@@ -1,8 +1,14 @@
+import {
+  nearestTargetDistances,
+  type CellPositions,
+} from '../neighbourhood/neighbourSearch'
+
 // The Cell Query window's columns and matching (plan 23-A, 23-D4). A store
 // holds one dataset's columns by overview row: numbers as `Float64Array`
 // with NaN where a cell has no value, and classes as each row's first class
 // with a map of further ones, as the plot store keeps them. It runs in the
-// query worker, or on the main thread without one.
+// query worker, or on the main thread without one. Given the cells'
+// positions, it also works out distances to classes (plan 33-D3).
 
 export type CellQueryNumberOperator = 'between' | 'at-least' | 'at-most'
 export type CellQueryCategoryOperator = 'in' | 'not-in'
@@ -40,9 +46,11 @@ export interface CellQueryClassInput {
 }
 
 // A column read by cell ID: how many of its IDs name no row, so the window
-// can say so.
+// can say so. A column worked out in the store gives its range, unknown
+// before.
 export interface CellQueryColumnSummary {
   readonly unmatchedIds: number
+  readonly range?: { readonly min: number; readonly max: number } | null
 }
 
 export interface CellQueryResult {
@@ -84,6 +92,7 @@ const labelCollator = new Intl.Collator(undefined, { numeric: true, sensitivity:
 export class CellQueryStore {
   private rowIds: readonly string[] = []
   private rowById: Map<string, number> | null = null
+  private positions: CellPositions | null = null
   private readonly columns = new Map<string, Column>()
 
   get rowCount(): number {
@@ -94,7 +103,45 @@ export class CellQueryStore {
   setRows(ids: readonly string[]): void {
     this.rowIds = ids
     this.rowById = null
+    this.positions = null
     this.columns.clear()
+  }
+
+  // Each row's position, for distances (33-D3).
+  setPositions(positions: CellPositions): void {
+    if (positions.xs.length !== this.rowCount || positions.ys.length !== this.rowCount) {
+      throw new Error(
+        `${positions.xs.length.toLocaleString()} positions for ${this.rowCount.toLocaleString()} cells.`,
+      )
+    }
+    this.positions = positions
+  }
+
+  // Each row's distance to the nearest other cell listed by `targetIds`
+  // (33-D2); NaN where there is none.
+  setNearestDistanceColumn(
+    columnId: string,
+    targetIds: readonly string[],
+  ): CellQueryColumnSummary {
+    if (this.positions === null) throw new Error('The cells have no positions.')
+    const rowById = this.rowsById()
+    const targets = new Uint8Array(this.rowCount)
+    let unmatchedIds = 0
+    for (const cellId of targetIds) {
+      const row = rowById.get(cellId)
+      if (row === undefined) unmatchedIds += 1
+      else targets[row] = 1
+    }
+    const values = nearestTargetDistances(this.positions, (row) => targets[row] === 1)
+    this.columns.set(columnId, { kind: 'number', values })
+
+    let min = Infinity
+    let max = -Infinity
+    for (const value of values) {
+      if (value < min) min = value
+      if (value > max) max = value
+    }
+    return { unmatchedIds, range: min <= max ? { min, max } : null }
   }
 
   hasColumn(columnId: string): boolean {

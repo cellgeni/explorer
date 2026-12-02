@@ -33,6 +33,7 @@ import { CellQueryTable } from './CellQueryTable'
 import { CELL_PICTURE_FIELDS } from './cellPictureModel'
 import type {
   CellQueryClassOption,
+  CellQueryConditionNeighbourhood,
   CellQueryConditionView,
   CellQueryModel,
 } from './useCellQueryModel'
@@ -116,7 +117,7 @@ function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
         </ol>
       )}
       <Select
-        title="Filter on a column: the cells' own values, a class set, a metadata track or an image channel"
+        title="Filter on a column: the cells' own values, a class set, a metadata track, the distance to a class or an image channel"
         label="Add condition"
         hideLabel
         className="cell-query-add"
@@ -216,6 +217,14 @@ function ConditionEditor({
           {view.message}
         </p>
       )}
+      {view.neighbourhood !== null && view.status === 'ready' ? (
+        <NeighbourhoodSettings
+          neighbourhood={view.neighbourhood}
+          label={label}
+          noun={noun}
+          classes={view.classes}
+        />
+      ) : null}
       {condition.kind === 'category' && view.status === 'ready' ? (
         <ClassPicker
           label={label}
@@ -235,6 +244,46 @@ function ConditionEditor({
           onChange={onChange}
         />
       ) : null}
+    </div>
+  )
+}
+
+// A distance condition's classes, and colouring the cells by the distance
+// (plan 33-D3, D4).
+function NeighbourhoodSettings({
+  neighbourhood,
+  label,
+  noun,
+  classes,
+}: {
+  readonly neighbourhood: CellQueryConditionNeighbourhood
+  readonly label: string
+  readonly noun: string
+  readonly classes: readonly CellQueryClassOption[]
+}) {
+  const { setLabel } = neighbourhood
+  return (
+    <div
+      className="cell-query-neighbourhood"
+      role="group"
+      aria-label={`${label} classes`}
+    >
+      <ClassPicker
+        label={setLabel}
+        noun={noun}
+        classes={classes}
+        chosen={neighbourhood.classIds}
+        onChange={neighbourhood.onClassesChange}
+      />
+      <Button
+        title={`Add each ${noun.replace(/s$/, '')}'s distance as a metadata track and colour the ${noun} by it`}
+        disabled={neighbourhood.onColourCells === null}
+        onClick={() => {
+          neighbourhood.onColourCells?.()
+        }}
+      >
+        {neighbourhood.colouring ? 'Colouring…' : 'Colour Cells'}
+      </Button>
     </div>
   )
 }

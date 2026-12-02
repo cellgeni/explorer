@@ -262,12 +262,13 @@
   align-items: flex-end;
 }
 
-/* Read from the bottom up, as the dot plot's gene labels are. */
+/* Read from the bottom up, as the dot plot's gene labels are. The
+   neighbourhood matrix's columns are classes, as narrow as its rows. */
 .plots-heatmap-genes li {
-  width: 22px;
+  width: var(--heatmap-column, 22px);
   max-height: 16ch;
   overflow: hidden;
-  line-height: 22px;
+  line-height: var(--heatmap-column, 22px);
   text-overflow: ellipsis;
   white-space: nowrap;
   transform: rotate(180deg);
@@ -711,6 +712,17 @@
 
 .cell-query-bounds .ui-number-field {
   width: 136px;
+}
+
+/* A distance condition's classes and Colour Cells (plan 33). */
+.cell-query-neighbourhood {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.cell-query-neighbourhood > .cell-query-classes {
+  justify-self: stretch;
 }
 
 /* An image condition's resolution, threshold and radius (plan 26). */

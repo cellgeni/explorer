@@ -13,6 +13,7 @@ import {
   type CellQueryResult,
   type CellQuerySort,
 } from './cellQuery'
+import type { CellPositions } from '../neighbourhood/neighbourSearch'
 
 // The session's worker, for the memory table (O20).
 const cellQueryWorkers = workerTally('Cell Query')
@@ -27,6 +28,8 @@ export type CellQueryValues = Readonly<Record<string, CellQueryColumnValues>>
 
 export interface CellQuerySession {
   setRows(ids: readonly string[]): void
+  // After the rows, before a distance column (plan 33-D3).
+  setPositions(positions: CellPositions): void
   setColumn(request: CellQueryColumnRequest): Promise<CellQueryColumnSummary>
   deleteColumn(columnId: string): void
   run(
@@ -80,6 +83,7 @@ export function createCellQuerySession(
   const pending = new Map<number, PendingRequest>()
   // What the store needs again if the worker fails.
   let rows: readonly string[] | null = null
+  let positions: CellPositions | null = null
   const columns = new Map<string, CellQueryColumnRequest>()
 
   function startWorker(factory: CellQueryWorkerFactory): CellQueryWorkerLike | null {
@@ -125,6 +129,7 @@ export function createCellQuerySession(
     const local = new CellQueryStore()
     store = local
     if (rows !== null) local.setRows(rows)
+    if (positions !== null) local.setPositions(positions)
     for (const column of columns.values()) {
       try {
         applyColumnRequest(local, column)
@@ -195,9 +200,15 @@ export function createCellQuerySession(
   return {
     setRows(ids) {
       rows = ids
+      positions = null
       columns.clear()
       if (worker === null) store?.setRows(ids)
       else worker.postMessage({ type: 'rows', ids })
+    },
+    setPositions(next) {
+      positions = next
+      if (worker === null) store?.setPositions(next)
+      else worker.postMessage({ type: 'positions', xs: next.xs, ys: next.ys })
     },
     setColumn(request) {
       columns.set(request.columnId, request)

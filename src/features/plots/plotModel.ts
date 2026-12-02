@@ -12,7 +12,9 @@ import type { PlotGroup } from './plotsPanelModel'
 // input, the group means with their colours, labels and numbers, the table
 // Show numbers swaps in, and the paints for the panel and for files.
 
-export type PlotKind = 'dot' | 'violin' | 'heatmap'
+// The neighbourhood matrix (plan 33) groups no genes: its classes are
+// both its rows and its columns.
+export type PlotKind = 'dot' | 'violin' | 'heatmap' | 'neighbourhood'
 
 // Mean colours: one range for every gene, or each gene's own lowest to
 // highest mean, like Scanpy's standard_scale='var' (22-D8).

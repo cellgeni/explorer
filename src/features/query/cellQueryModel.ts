@@ -24,8 +24,17 @@ export type CellQueryColumnSource =
   | { readonly kind: 'track'; readonly trackId: string }
   // An image channel measured under each cell (plan 26).
   | { readonly kind: 'image'; readonly spec: CellQueryImageColumnSpec }
+  // The distance to the nearest other cell of chosen classes of a set
+  // (plan 33-D3).
+  | {
+      readonly kind: 'neighbourhood'
+      readonly setKind: PlotSetKind
+      readonly setId: string
+      readonly classIds: readonly string[]
+    }
 
-export type CellQueryColumnGroup = 'Cell' | 'Classes' | 'Metadata' | 'Image'
+export type CellQueryColumnGroup =
+  'Cell' | 'Classes' | 'Metadata' | 'Image' | 'Neighbourhood'
 
 // What an image column measures (plan 26-D1, D9): the mean of each cell's
 // pixels in a channel, or the share of them at or above a threshold.
@@ -187,6 +196,90 @@ export function setColumnId(setId: string): string {
 
 export function trackColumnId(trackId: string): string {
   return `track:${trackId}`
+}
+
+const NEIGHBOURHOOD_COLUMN_PREFIX = 'near:'
+
+// A distance column's default bound and the radius Plots starts at
+// (plan 33-D6), in the dataset's length unit.
+export const DEFAULT_NEIGHBOURHOOD_DISTANCE = 20
+
+// `near:{set}:{class},{class}`, each part with `%`, `:` and `,` escaped, so
+// sets and classes may hold them (`analysis:graphclust`).
+export function neighbourhoodColumnId(
+  setId: string,
+  classIds: readonly string[],
+): string {
+  return `${NEIGHBOURHOOD_COLUMN_PREFIX}${escapeColumnPart(setId)}:${classIds
+    .map(escapeColumnPart)
+    .join(',')}`
+}
+
+export function isNeighbourhoodColumnId(columnId: string): boolean {
+  return columnId.startsWith(NEIGHBOURHOOD_COLUMN_PREFIX)
+}
+
+export function parseNeighbourhoodColumnId(columnId: string): {
+  readonly setId: string
+  readonly classIds: readonly string[]
+} | null {
+  if (!isNeighbourhoodColumnId(columnId)) return null
+  const parts = columnId.slice(NEIGHBOURHOOD_COLUMN_PREFIX.length).split(':')
+  const [set = '', classes = ''] = parts
+  if (parts.length !== 2 || set === '') return null
+  return {
+    setId: unescapeColumnPart(set),
+    classIds: classes === '' ? [] : classes.split(',').map(unescapeColumnPart),
+  }
+}
+
+function escapeColumnPart(value: string): string {
+  return value.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C')
+}
+
+function unescapeColumnPart(value: string): string {
+  return value.replace(/%(25|3A|2C)/gi, (_, code: string) =>
+    String.fromCharCode(Number.parseInt(code, 16)),
+  )
+}
+
+// "Distance to T cells (graphclust)", "Distance to 3 classes of
+// graphclust"; "Distance to a graphclust class" before one is chosen.
+export function neighbourhoodColumnLabel(
+  setLabel: string,
+  classLabels: readonly string[],
+): string {
+  if (classLabels.length === 0) return `Distance to a ${setLabel} class`
+  if (classLabels.length <= 2)
+    return `Distance to ${classLabels.join(' or ')} (${setLabel})`
+  return `Distance to ${classLabels.length.toLocaleString()} classes of ${setLabel}`
+}
+
+// The distance column on a set's chosen classes, from the set's column.
+export function neighbourhoodColumn(
+  setColumn: CellQueryColumn,
+  classIds: readonly string[],
+  classLabel: (classId: string) => string,
+  unit: string,
+  range?: CellQueryRange,
+): CellQueryColumn | null {
+  if (setColumn.source.kind !== 'set') return null
+  const setId = setColumn.source.setId
+  return {
+    id: neighbourhoodColumnId(setId, classIds),
+    label: neighbourhoodColumnLabel(setColumn.label, classIds.map(classLabel)),
+    kind: 'number',
+    group: 'Neighbourhood',
+    source: {
+      kind: 'neighbourhood',
+      setKind: setColumn.source.setKind,
+      setId,
+      classIds,
+    },
+    unit,
+    ...(range === undefined ? {} : { range }),
+    ...(setColumn.classCount === undefined ? {} : { classCount: setColumn.classCount }),
+  }
 }
 
 const IMAGE_COLUMN_PREFIX = 'image:'
@@ -381,10 +474,14 @@ export function cellQueryColumns({
   cellColumns,
   setOptions,
   tracks,
+  neighbourhoodUnit = null,
 }: {
   readonly cellColumns: OverviewCellColumns
   readonly setOptions: readonly PlotSetOption[]
   readonly tracks: readonly ContinuousCellMetadataTrack[]
+  // The length unit of the cells' positions, or null when they are not
+  // placed in space (a UMAP), which leaves out the Neighbourhood group.
+  readonly neighbourhoodUnit?: string | null
 }): readonly CellQueryColumn[] {
   const columns: CellQueryColumn[] = []
 
@@ -437,6 +534,14 @@ export function cellQueryColumns({
     })
   }
 
+  // A distance to each set's classes, chosen in the condition (33-D3).
+  if (neighbourhoodUnit !== null) {
+    for (const column of columns.filter((candidate) => candidate.group === 'Classes')) {
+      const distance = neighbourhoodColumn(column, [], () => '', neighbourhoodUnit)
+      if (distance !== null) columns.push(distance)
+    }
+  }
+
   return columns
 }
 
@@ -450,6 +555,16 @@ export function defaultCellQueryCondition(
 ): CellQueryCondition {
   if (column.kind === 'category') {
     return { kind: 'category', columnId: column.id, operator: 'in', classIds: [] }
+  }
+
+  if (column.source.kind === 'neighbourhood') {
+    return {
+      kind: 'number',
+      columnId: column.id,
+      operator: 'at-most',
+      min: -Infinity,
+      max: DEFAULT_NEIGHBOURHOOD_DISTANCE,
+    }
   }
 
   if (column.source.kind === 'image' && column.range === undefined) {
@@ -475,6 +590,8 @@ export function defaultCellQueryCondition(
 // of the query until a class is.
 export function isConditionComplete(condition: CellQueryCondition): boolean {
   if (condition.kind === 'category') return condition.classIds.length > 0
+  // A distance needs a class to measure to (33-D3).
+  if (parseNeighbourhoodColumnId(condition.columnId)?.classIds.length === 0) return false
 
   switch (condition.operator) {
     case 'between':

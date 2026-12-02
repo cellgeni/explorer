@@ -1,6 +1,8 @@
 import { memo, useId, useMemo } from 'react'
-import { Button, Select, Switch } from '../../components/ui'
+import { Button, NumberField, Select, Switch } from '../../components/ui'
 import { HeatmapFigure } from './HeatmapFigure'
+import { NeighbourhoodFigure } from './NeighbourhoodFigure'
+import { NEIGHBOURHOOD_VALUE_LABELS, type NeighbourhoodValue } from './neighbourhoodPlot'
 import {
   PANEL_PLOT_PAINT,
   type PlotColourMode,
@@ -11,7 +13,7 @@ import type { PlotScale } from './plotStats'
 import { PLOT_KINDS, type PlotSetKind } from './plotsPanelModel'
 import { plotViewSvg, plotViewTable, type PlotView } from './plotViews'
 import { SvgTree } from './SvgTree'
-import type { PlotsModel } from './usePlotsModel'
+import type { PlotsModel, PlotsNeighbourhoodControls } from './usePlotsModel'
 
 // The Plots panel's body (plan 22-D, 22-E to 22-G): Plot, Group by, Scale
 // and the plot's own controls, the plot or a table of its numbers, notes,
@@ -79,7 +81,7 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
   return (
     <div className="plots-controls">
       <Select<PlotKind>
-        title="The plot: dot plot, violin or group-mean heatmap"
+        title="The plot: dot plot, violin, group-mean heatmap, or which classes sit next to which"
         label="Plot"
         value={plots.plotKind}
         options={PLOT_KIND_OPTIONS}
@@ -101,6 +103,27 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
         disabled={plots.setOptions.length === 0}
         onChange={plots.onSetChange}
       />
+      {plots.plotKind === 'neighbourhood' ? (
+        plots.neighbourhood === null ? null : (
+          <NeighbourhoodControls controls={plots.neighbourhood} />
+        )
+      ) : (
+        <GeneControls plots={plots} />
+      )}
+      <Switch
+        title="Show the plot's numbers as a table"
+        label="Show numbers"
+        checked={plots.showNumbers}
+        onChange={plots.onShowNumbersChange}
+      />
+    </div>
+  )
+}
+
+// Scale, the colours and the genes' order, for the plots of genes.
+function GeneControls({ plots }: { readonly plots: PlotsModel }) {
+  return (
+    <>
       <Select<PlotScale>
         title={
           plots.log1pAvailable
@@ -138,13 +161,52 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
         options={GENE_ORDER_OPTIONS}
         onChange={plots.onGeneOrderChange}
       />
-      <Switch
-        title="Show the plot's numbers as a table"
-        label="Show numbers"
-        checked={plots.showNumbers}
-        onChange={plots.onShowNumbersChange}
+    </>
+  )
+}
+
+const VALUE_OPTIONS = (['z-score', 'log2-ratio'] as const).map((value) => ({
+  value,
+  label: NEIGHBOURHOOD_VALUE_LABELS[value],
+}))
+
+// The neighbourhood matrix's radius, shuffles and value (plan 33-D6, D7).
+function NeighbourhoodControls({
+  controls,
+}: {
+  readonly controls: PlotsNeighbourhoodControls
+}) {
+  return (
+    <>
+      <NumberField
+        title="Cells whose centres are this close or closer are neighbours"
+        label="Radius"
+        className="plots-radius"
+        value={controls.radius}
+        min={0.1}
+        unit={controls.unit}
+        onChange={controls.onRadiusChange}
       />
-    </div>
+      <Select
+        title="How often the classes are shuffled among the cells to find the pairs expected by chance: more is steadier and slower"
+        label="Shuffles"
+        value={controls.permutations.toString()}
+        options={controls.permutationOptions.map((count) => ({
+          value: count.toString(),
+          label: count.toLocaleString(),
+        }))}
+        onChange={(value) => {
+          controls.onPermutationsChange(Number(value))
+        }}
+      />
+      <Select<NeighbourhoodValue>
+        title="Colour each pair by its z-score against the shuffles, or by log2 of the pairs seen over those expected"
+        label="Value"
+        value={controls.value}
+        options={VALUE_OPTIONS}
+        onChange={controls.onValueChange}
+      />
+    </>
   )
 }
 
@@ -155,13 +217,14 @@ const PlotFigure = memo(function PlotFigure({ plot }: { readonly plot: PlotView 
   const idPrefix = useId().replaceAll(':', '')
   const node = useMemo(
     () =>
-      plot.kind === 'heatmap'
+      plot.kind === 'heatmap' || plot.kind === 'neighbourhood'
         ? null
         : plotViewSvg(plot, PANEL_PLOT_PAINT, `${plot.kind}-plot-${idPrefix}`),
     [idPrefix, plot],
   )
 
   if (plot.kind === 'heatmap') return <HeatmapFigure plot={plot.model} />
+  if (plot.kind === 'neighbourhood') return <NeighbourhoodFigure plot={plot.model} />
 
   return (
     <div className="plots-figure">{node === null ? null : <SvgTree node={node} />}</div>
@@ -223,13 +286,24 @@ function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
           </Button>
         )}
         {plots.reading ? (
-          <Button title="Stop reading the selected genes" onClick={plots.onCancel}>
+          <Button
+            title={
+              plots.plotKind === 'neighbourhood'
+                ? 'Stop finding the neighbourhoods'
+                : 'Stop reading the selected genes'
+            }
+            onClick={plots.onCancel}
+          >
             Cancel
           </Button>
         ) : null}
         {plots.canRetry && !plots.reading ? (
           <Button
-            title="Read the genes that failed or were cancelled"
+            title={
+              plots.plotKind === 'neighbourhood'
+                ? 'Find the neighbourhoods again'
+                : 'Read the genes that failed or were cancelled'
+            }
             onClick={plots.onRetry}
           >
             Try again
@@ -250,7 +324,11 @@ function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
           Export PNG
         </Button>
         <Button
-          title="Download each group's numbers for each gene as CSV"
+          title={
+            plots.plotKind === 'neighbourhood'
+              ? "Download each pair of classes' numbers as CSV"
+              : "Download each group's numbers for each gene as CSV"
+          }
           disabled={plots.plot === null}
           onClick={plots.onExportCsv}
         >

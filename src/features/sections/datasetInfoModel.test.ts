@@ -45,6 +45,8 @@ function input(overrides: Partial<DatasetInfoModelInput> = {}): DatasetInfoModel
       tileCacheMaxTiles: 120,
       timePointPrefetch: 2,
       telemetryEventLimit: 120,
+      neighbourPairLimit: 40_000_000,
+      neighbourPermutationLimit: 1_000,
     },
     setBoundaryCellLimit: vi.fn(),
     setSimplifyOutlines: vi.fn(),

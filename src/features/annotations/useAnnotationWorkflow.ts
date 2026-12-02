@@ -166,6 +166,9 @@ interface UseAnnotationWorkflowResult {
   // Cell Query's Save As Class (plan 23-D7): the cells as one class of the
   // Queries set, first, coloured by annotations as Save ROI does.
   readonly handleSaveQueryAnnotation: (name: string, cellIds: readonly string[]) => void
+  // A track worked out in the app, such as a distance (plan 33-D4): added,
+  // or replacing one of its id, and shown.
+  readonly handleSaveCellMetadataTrack: (track: ContinuousCellMetadataTrack) => void
 }
 
 interface AnnotationImportUrl {
@@ -824,6 +827,29 @@ export function useAnnotationWorkflow({
     ],
   )
 
+  const handleSaveCellMetadataTrack = useCallback(
+    (track: ContinuousCellMetadataTrack) => {
+      if (loadState.status !== 'ready') return
+
+      setCellMetadataTracks((current) => {
+        const at = current.findIndex((candidate) => candidate.id === track.id)
+        return at < 0
+          ? [...current, track]
+          : current.map((candidate, index) => (index === at ? track : candidate))
+      })
+      setSelectedCellMetadataTrackId(track.id)
+      setObservationColorMode('metadata')
+      appendDebugEvent(`Saved metadata track ${track.label}`)
+    },
+    [
+      appendDebugEvent,
+      loadState,
+      setCellMetadataTracks,
+      setObservationColorMode,
+      setSelectedCellMetadataTrackId,
+    ],
+  )
+
   // Shown while the dataset it was imported into is open and the labels or
   // tracks it brought are loaded, not other labels loaded after a reopen.
   const annotationImportNotice =
@@ -874,6 +900,7 @@ export function useAnnotationWorkflow({
     handleRemoveAnnotation,
     handleSaveRoiAnnotation,
     handleSaveQueryAnnotation,
+    handleSaveCellMetadataTrack,
   }
 }
 

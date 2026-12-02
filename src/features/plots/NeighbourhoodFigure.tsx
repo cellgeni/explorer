@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { formatPlotNumber } from './plotModel'
+import {
+  divergingColour,
+  isDarkColour,
+  NEIGHBOURHOOD_VALUE_LABELS,
+  neighbourhoodCellTitle,
+  neighbourhoodTileSize,
+  type NeighbourhoodCell,
+  type NeighbourhoodPlotModel,
+} from './neighbourhoodPlot'
+
+// The neighbourhood matrix in the panel (plan 33-D5, D10), drawn as the
+// heatmap is: tiles on a canvas, class labels as text down the side and
+// along the top, a tip for the tile under the pointer. The table under Show
+// numbers is its text alternative.
+export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlotModel }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [hovered, setHovered] = useState<NeighbourhoodCell | null>(null)
+  const count = plot.groups.length
+  const tile = neighbourhoodTileSize(count)
+  const size = count * tile
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d') ?? null
+    if (canvas === null || context === null) return
+    const pixelRatio = Math.max(1, window.devicePixelRatio || 1)
+    canvas.width = Math.round(size * pixelRatio)
+    canvas.height = Math.round(size * pixelRatio)
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+    context.clearRect(0, 0, size, size)
+    const dark = isDarkColour(
+      getComputedStyle(canvas).getPropertyValue('--surface-1').trim() || '#161614',
+    )
+    for (const cell of plot.cells) {
+      if (cell.position === null) continue
+      context.fillStyle = divergingColour(cell.position, dark)
+      context.fillRect(cell.columnIndex * tile, cell.rowIndex * tile, tile, tile)
+    }
+  }, [plot, size, tile])
+
+  const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const columnIndex = Math.floor((event.clientX - rect.left) / tile)
+    const rowIndex = Math.floor((event.clientY - rect.top) / tile)
+    const cell =
+      rowIndex >= 0 && rowIndex < count && columnIndex >= 0 && columnIndex < count
+        ? (plot.cells[rowIndex * count + columnIndex] ?? null)
+        : null
+    if (cell !== hovered) setHovered(cell)
+  }
+
+  const range = formatPlotNumber(plot.range)
+
+  return (
+    <div
+      className={`plots-heatmap${tile < 16 ? ' plots-heatmap--compact' : ''}`}
+      style={
+        {
+          '--heatmap-row': `${tile}px`,
+          '--heatmap-column': `${tile}px`,
+        } as CSSProperties
+      }
+    >
+      <ol className="plots-heatmap-genes" aria-hidden="true">
+        {plot.groups.map((group) => (
+          <li key={group.id} title={group.label}>
+            {group.label}
+          </li>
+        ))}
+      </ol>
+      <ol className="plots-heatmap-groups" aria-hidden="true">
+        {plot.groups.map((group) => (
+          <li key={group.id} title={group.label}>
+            <span className="plots-heatmap-label">{group.label}</span>
+            <span className="plots-heatmap-swatch" style={{ background: group.color }} />
+          </li>
+        ))}
+      </ol>
+      <div className="plots-heatmap-grid" role="img" aria-label={plot.summary}>
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          style={{ width: size, height: size }}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={() => {
+            setHovered(null)
+          }}
+        />
+        {hovered === null ? null : (
+          <p
+            className="plots-heatmap-tip"
+            aria-hidden="true"
+            style={
+              hovered.columnIndex < count / 2
+                ? {
+                    top: hovered.rowIndex * tile,
+                    left: (hovered.columnIndex + 1) * tile + 6,
+                  }
+                : {
+                    top: hovered.rowIndex * tile,
+                    right: (count - hovered.columnIndex) * tile + 6,
+                  }
+            }
+          >
+            {neighbourhoodCellTitle(plot, hovered)}
+          </p>
+        )}
+      </div>
+      <div className="plots-heatmap-legend">
+        <span>{NEIGHBOURHOOD_VALUE_LABELS[plot.value]}</span>
+        <span
+          className="plots-heatmap-bar plots-heatmap-bar--diverging"
+          ref={(bar) => {
+            if (bar === null) return
+            const dark = isDarkColour(
+              getComputedStyle(bar).getPropertyValue('--surface-1').trim() || '#161614',
+            )
+            bar.style.background = `linear-gradient(to right, ${[-1, -0.5, 0, 0.5, 1]
+              .map((position) => divergingColour(position, dark))
+              .join(', ')})`
+          }}
+        />
+        <span className="plots-heatmap-ends plots-heatmap-ends--diverging">
+          <span>{plot.range > 0 ? `−${range}` : ''}</span>
+          <span>0</span>
+          <span>{plot.range > 0 ? range : ''}</span>
+        </span>
+      </div>
+    </div>
+  )
+}

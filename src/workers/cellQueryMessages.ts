@@ -34,9 +34,17 @@ export type CellQueryColumnRequest =
       readonly codes: Int32Array
       readonly labels: readonly string[]
     }
+  // Worked out from the positions (plan 33-D3): each cell's distance to the
+  // nearest other of these cells.
+  | {
+      readonly type: 'nearest-distance-column'
+      readonly columnId: string
+      readonly targetIds: readonly string[]
+    }
 
 export type CellQueryWorkerRequest =
   | { readonly type: 'rows'; readonly ids: readonly string[] }
+  | { readonly type: 'positions'; readonly xs: Float64Array; readonly ys: Float64Array }
   | (CellQueryColumnRequest & { readonly id: number })
   | { readonly type: 'delete-column'; readonly columnId: string }
   | {
