@@ -142,7 +142,7 @@ bucketing the cells to the last tile.
 - **Task A2 switched the app to the fast build**
   ([PR #192](https://github.com/cellgeni/explorer/pull/192), merged
   2026-11-19). Its record is in the
-  [optimization pass](optimization-pass.md#jpeg-2000-decode-only-wasm-build-2026-11-19).
+  [optimization pass](optimization-pass/2026-11-19-jpeg-2000-decode-only-wasm-build.md).
   Zooming and panning the demo, the canvas's 1024² tiles took 130–141 ms
   at the median from request to reply, against 1.20–1.51 s, and a decode
   took 91–112 ms of worker CPU, against 866–1,127 ms. Auto-contrast samples
@@ -648,19 +648,46 @@ D5 and D6 after the spike; the others stand as proposed.
 
 ## Risks
 
-| Risk                                        | Effect                                                      | Mitigation                                                                                              |
-| ------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| A slow host (BioImage Archive, 3–10 MB/s)   | A measurement takes minutes                                 | The estimate and question first (D7), a coarser level, `Cancel`                                         |
-| The app's slow JPEG 2000 decoder            | Decoding, not the network, sets the pace: 156 s per channel | Done: task A2 switched to the decode-only wasm build (PR #192)                                          |
-| A threshold of 0 by default                 | `% above` is 100 for every cell on the demo                 | Otsu's threshold, leaving out zeros (D6)                                                                |
-| A disc is not the cell                      | Membrane markers are missed, neighbours' signal is included | Docs say so; nearest-centre pixels (D4); outlines and masks later; the spike compares with a reference  |
-| Values depend on the level                  | Numbers differ from a pipeline's, and between levels        | The level is in the column's label, the CSV header and the link (D5, D9)                                |
-| A pyramid made by subsampling               | Noisier means at coarse levels                              | Level 1 averages; level 2 is within 1.6% of level 0 at the median, 7.9% at p99; level 1 in `Resolution` |
-| The measurement competes with the canvas    | The canvas stutters while measuring                         | A separate pool of `cores − 2` workers; the spike measures the frame rate                               |
-| The pass evicts the byte-range cache        | The canvas and the readers lose their cached bytes          | No writes for measurement reads (D8)                                                                    |
-| Large typed arrays in React props           | React 19's dev build walks them; dev tabs crash             | Sums and columns stay in the measurer's private fields and the query worker                             |
-| Many cells × many channels                  | Tab memory                                                  | Three channels (D2): 16 bytes per cell per channel while measuring; a column is 8 bytes per cell        |
-| A threshold or radius change measures again | About 20 s per channel on the demo at level 2               | Per-cell histograms later; a default from the image's own histogram (D6)                                |
+- A slow host (BioImage Archive, 3–10 MB/s)
+  - Effect: A measurement takes minutes
+  - Mitigation: The estimate and question first (D7), a coarser level, `Cancel`
+- The app's slow JPEG 2000 decoder
+  - Effect: Decoding, not the network, sets the pace: 156 s per channel
+  - Mitigation: Done: task A2 switched to the decode-only wasm build (PR #192)
+- A threshold of 0 by default
+  - Effect: `% above` is 100 for every cell on the demo
+  - Mitigation: Otsu's threshold, leaving out zeros (D6)
+- A disc is not the cell
+  - Effect: Membrane markers are missed, neighbours' signal is included
+  - Mitigation: Docs say so; nearest-centre pixels (D4); outlines and masks
+    later; the spike compares with a reference
+- Values depend on the level
+  - Effect: Numbers differ from a pipeline's, and between levels
+  - Mitigation: The level is in the column's label, the CSV header and the link
+    (D5, D9)
+- A pyramid made by subsampling
+  - Effect: Noisier means at coarse levels
+  - Mitigation: Level 1 averages; level 2 is within 1.6% of level 0 at the
+    median, 7.9% at p99; level 1 in `Resolution`
+- The measurement competes with the canvas
+  - Effect: The canvas stutters while measuring
+  - Mitigation: A separate pool of `cores − 2` workers; the spike measures the
+    frame rate
+- The pass evicts the byte-range cache
+  - Effect: The canvas and the readers lose their cached bytes
+  - Mitigation: No writes for measurement reads (D8)
+- Large typed arrays in React props
+  - Effect: React 19's dev build walks them; dev tabs crash
+  - Mitigation: Sums and columns stay in the measurer's private fields and the
+    query worker
+- Many cells × many channels
+  - Effect: Tab memory
+  - Mitigation: Three channels (D2): 16 bytes per cell per channel while
+    measuring; a column is 8 bytes per cell
+- A threshold or radius change measures again
+  - Effect: About 20 s per channel on the demo at level 2
+  - Mitigation: Per-cell histograms later; a default from the image's own
+    histogram (D6)
 
 ## Docs To Update
 

@@ -127,7 +127,7 @@ hyparquet:
       the optimization pass's O12 (2026-11-26) and not adopted: the cells
       then shared the host with the nuclei and arrived later. Both outline
       types arrive sooner since, the nuclei about 7 s after the cells: see
-      [Xenium Outline Queries In Less Memory](optimization-pass.md#xenium-outline-queries-in-less-memory-2026-11-26).
+      [Xenium Outline Queries In Less Memory](optimization-pass/2026-11-26-xenium-outline-queries-in-less-memory.md).
 - [ ] On Visium HD, bins are drawn above cell and nucleus outlines and take
       the pointer, so outlines cannot be hovered or clicked where bins are
       drawn. The nucleus-to-cell link is in place for when they can.
@@ -207,7 +207,7 @@ Xenium demo and against BioImage Archive S-BIAD1426, an XOA 1.7.1 run whose
       view is reported 180 ms after it stops changing, so a drag clears
       them when it ends over the limit, or mid-drag when a frame stalls that
       long; the drags there and back in
-      [Outlines Simplified For The Zoom](optimization-pass.md#outlines-simplified-for-the-zoom-2026-11-29)
+      [Outlines Simplified For The Zoom](optimization-pass/2026-11-29-outlines-simplified-for-the-zoom.md)
       ended under it, so only main's slow frames at 100,000 cells with
       nuclei showed it. **DECISION:** over the limit, a view
       at the zoom its outlines were read at, or closer, keeps them and any
@@ -226,7 +226,7 @@ Xenium demo and against BioImage Archive S-BIAD1426, an XOA 1.7.1 run whose
       rule the same day
       ([30 › Closed Open Items](30-compare-panels.md#closed-open-items)).
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Original-brief items with no outcome:
 

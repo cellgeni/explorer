@@ -253,19 +253,37 @@ On CloudFront, put it in the response headers policy as a custom
 `Content-Security-Policy-Report-Only` first and watch the browser console, as
 datasets and platforms the tests did not cover may need more.
 
-| Directive                          | What it is for                                                                                                                                                                                                                                                                            |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `default-src 'none'`               | Everything not listed below is refused (fonts, media, frames, manifests): the viewer uses system fonts and loads none.                                                                                                                                                                    |
-| `script-src 'self'`                | Only the app's own bundles run: no inline scripts, no CDN. Pyodide and its NumPy wheel are served from the same origin (`pyodide/`), not a CDN.                                                                                                                                           |
-| `'wasm-unsafe-eval'`               | WebAssembly compiles: h5wasm (inlined in its chunk), DuckDB-WASM, OpenJPEG and Pyodide. It does not allow `eval`.                                                                                                                                                                         |
-| `'unsafe-eval'`                    | Needed by the Blosc, LZ4 and Zstandard Zarr codecs (`numcodecs`, built with Emscripten's embind, which makes functions with `new Function`), on the main thread and in the Zarr decode workers. Without it those chunks do not decode (see below). It is the weakest directive here.      |
-| `worker-src 'self'`                | The app's workers and DuckDB's are files under `assets/` on the same origin. No `blob:` workers are made.                                                                                                                                                                                 |
-| `style-src 'self' 'unsafe-inline'` | The Python console's editor (CodeMirror) adds `<style>` elements when it starts. React's inline styles are set through the style object, which the policy allows. Without `'unsafe-inline'` the editor loses its own styles.                                                              |
-| `img-src … blob: https:`           | Screenshots, plot exports and some H5AD images are shown from `blob:` URLs, and a flat image dataset is an `<img>` from the address typed. `http://localhost:*` and `http://127.0.0.1:*` are for [data served from your computer](./host-your-own-data.md#serve-data-from-your-computer). |
-| `connect-src 'self' https: …`      | Datasets are read from any address the user enters, so any `https:` host must be reachable, including `raw.githubusercontent.com` (the examples list) and `extensions.duckdb.org` (DuckDB's extensions, below).                                                                           |
-| `object-src`, `base-uri`           | No plug-ins, and no `<base>` tag can redirect relative addresses.                                                                                                                                                                                                                         |
-| `form-action 'self'`               | The viewer's forms never submit anywhere else.                                                                                                                                                                                                                                            |
-| `frame-ancestors 'none'`           | No other site can frame the viewer (clickjacking). Header only.                                                                                                                                                                                                                           |
+- `default-src 'none'`: Everything not listed below is refused (fonts, media,
+  frames, manifests): the viewer uses system fonts and loads none.
+- `script-src 'self'`: Only the app's own bundles run: no inline scripts, no
+  CDN. Pyodide and its NumPy wheel are served from the same origin (`pyodide/`),
+  not a CDN.
+- `'wasm-unsafe-eval'`: WebAssembly compiles: h5wasm (inlined in its chunk),
+  DuckDB-WASM, OpenJPEG and Pyodide. It does not allow `eval`.
+- `'unsafe-eval'`: Needed by the Blosc, LZ4 and Zstandard Zarr codecs
+  (`numcodecs`, built with Emscripten's embind, which makes functions with
+  `new Function`), on the main thread and in the Zarr decode workers. Without it
+  those chunks do not decode (see below). It is the weakest directive here.
+- `worker-src 'self'`: The app's workers and DuckDB's are files under `assets/`
+  on the same origin. No `blob:` workers are made.
+- `style-src 'self' 'unsafe-inline'`: The Python console's editor (CodeMirror)
+  adds `<style>` elements when it starts. React's inline styles are set through
+  the style object, which the policy allows. Without `'unsafe-inline'` the
+  editor loses its own styles.
+- `img-src … blob: https:`: Screenshots, plot exports and some H5AD images are
+  shown from `blob:` URLs, and a flat image dataset is an `<img>` from the
+  address typed. `http://localhost:*` and `http://127.0.0.1:*` are for [data
+  served from your
+  computer](./host-your-own-data.md#serve-data-from-your-computer).
+- `connect-src 'self' https: …`: Datasets are read from any address the user
+  enters, so any `https:` host must be reachable, including
+  `raw.githubusercontent.com` (the examples list) and `extensions.duckdb.org`
+  (DuckDB's extensions, below).
+- `object-src`, `base-uri`: No plug-ins, and no `<base>` tag can redirect
+  relative addresses.
+- `form-action 'self'`: The viewer's forms never submit anywhere else.
+- `frame-ancestors 'none'`: No other site can frame the viewer (clickjacking).
+  Header only.
 
 Drop `localhost` and `127.0.0.1` where nobody serves data from a computer. A
 deployment that reads only a few known hosts can replace `https:` in

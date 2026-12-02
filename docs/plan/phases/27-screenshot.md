@@ -606,19 +606,44 @@ buffers. The spike chooses (task A).
 
 ## Risks
 
-| Risk                                           | Effect                                                                                                         | Mitigation                                                                                 |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| A second WebGL context with the cells' buffers | GPU memory doubles for a moment; a lost context on small GPUs                                                  | The spike measures it; the framebuffer alternative; the context lost as soon as it is done |
-| Chromium's 16 live contexts                    | The oldest context, another view's, is dropped; the main view draws again, which counts toward its 3 (PR #420) | One off-screen Deck at a time, lost right after; the spike checks which context goes       |
-| WebGL shrinks a large drawing buffer silently  | A tile drawn small and stretched                                                                               | Tiles of at most 4,096 px (D9); check `drawingBufferWidth` and fail rather than stretch    |
-| Many image tiles at 4× and 8×                  | Minutes on a slow host (BioImage Archive, 3–10 MB/s)                                                           | The estimate and the question (D4), progress, `Cancel`                                     |
-| The read evicts the byte-range cache           | The canvas and the readers lose their cached bytes                                                             | `persist: false` (D4)                                                                      |
-| The read evicts the canvas's decoded tiles     | The canvas fetches and decodes its tiles again                                                                 | The screenshot's own caches (D4)                                                           |
-| Seams at tile edges                            | Lines across the PNG                                                                                           | Tiles on whole device pixels (D3, D9); the spike checks                                    |
-| A hidden tab                                   | No animation frames; the Deck may not draw                                                                     | `redraw` called directly; the spike checks                                                 |
-| A large PNG                                    | Seconds to encode; 512 MiB of pixels at the limit                                                              | The size limit (D10); `toBlob` is asynchronous                                             |
-| Every cell drawn (D5)                          | Denser than the screen, which samples                                                                          | The popover says so, with both counts                                                      |
-| Large typed arrays in React props              | React 19's dev build walks them; dev tabs crash                                                                | The snapshot and the plan stay out of props, in the runner's private fields                |
+- A second WebGL context with the cells' buffers
+  - Effect: GPU memory doubles for a moment; a lost context on small GPUs
+  - Mitigation: The spike measures it; the framebuffer alternative; the context
+    lost as soon as it is done
+- Chromium's 16 live contexts
+  - Effect: The oldest context, another view's, is dropped; the main view draws
+    again, which counts toward its 3 (PR #420)
+  - Mitigation: One off-screen Deck at a time, lost right after; the spike
+    checks which context goes
+- WebGL shrinks a large drawing buffer silently
+  - Effect: A tile drawn small and stretched
+  - Mitigation: Tiles of at most 4,096 px (D9); check `drawingBufferWidth` and
+    fail rather than stretch
+- Many image tiles at 4× and 8×
+  - Effect: Minutes on a slow host (BioImage Archive, 3–10 MB/s)
+  - Mitigation: The estimate and the question (D4), progress, `Cancel`
+- The read evicts the byte-range cache
+  - Effect: The canvas and the readers lose their cached bytes
+  - Mitigation: `persist: false` (D4)
+- The read evicts the canvas's decoded tiles
+  - Effect: The canvas fetches and decodes its tiles again
+  - Mitigation: The screenshot's own caches (D4)
+- Seams at tile edges
+  - Effect: Lines across the PNG
+  - Mitigation: Tiles on whole device pixels (D3, D9); the spike checks
+- A hidden tab
+  - Effect: No animation frames; the Deck may not draw
+  - Mitigation: `redraw` called directly; the spike checks
+- A large PNG
+  - Effect: Seconds to encode; 512 MiB of pixels at the limit
+  - Mitigation: The size limit (D10); `toBlob` is asynchronous
+- Every cell drawn (D5)
+  - Effect: Denser than the screen, which samples
+  - Mitigation: The popover says so, with both counts
+- Large typed arrays in React props
+  - Effect: React 19's dev build walks them; dev tabs crash
+  - Mitigation: The snapshot and the plan stay out of props, in the runner's
+    private fields
 
 ## Docs To Update
 

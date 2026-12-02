@@ -101,7 +101,7 @@ instead of extending cell-ID annotations. Shipped on 2026-07-09 (`f7ff9c5`,
 
 ## Closed Open Items
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Other gaps found in the review:
 

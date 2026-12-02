@@ -44,9 +44,22 @@ Definition of done: feature parity with the POC; 60 fps pan/zoom with the image
 on; zero `any` in the data layer; deck.gl pinned; `cellid`, `coords`, and `gex`
 unit-tested; runs against the demo dataset.
 
+## Known Gaps
+
+- [ ] Xenium runs zipped whole. A `.zip` holding `experiment.xenium` is
+      detected as a Xenium run and refused, because only the main thread's
+      `fetch` answers `<zip url>/<path>` from the zip (`zipFolder.ts`), and
+      Xenium reads in workers: DuckDB, the H5 matrix and the Parquet
+      workers. Atera runs open from a zip since 2026-11-18 (see
+      [Phase 12](12-atera.md#zipped-runs)). The workers would need the
+      zip's directory to turn inner paths into byte ranges themselves. The
+      one public Xenium zip found, GEO GSM7780153 (XOA 1.0.1, 9.9 GB), stores
+      its four `*.zarr.zip` but deflates everything else, the morphology
+      TIFFs (628 MB to 5.2 GB) included, so its image cannot be read by tile.
+
 ## Closed Open Items
 
-Moved from [Open Items](../open-items.md) on 2026-11-14.
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) on 2026-11-14.
 
 Other gaps found in the review:
 
@@ -59,7 +72,7 @@ Other gaps found in the review:
       Checking this found that dataset instances are never released, now an
       open item.
 
-Moved from [Open Items](../open-items.md) on 2026-11-16.
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) on 2026-11-16.
 
 Original-brief items with no outcome:
 

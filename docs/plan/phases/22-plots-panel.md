@@ -108,12 +108,33 @@ What is missing:
 Readers that already read one gene across the whole dataset, inside the
 platforms:
 
-| Platform                                                 | Reader to build on                                                                                                                              | Matrix layout                                        | One gene, every cell                                                                                                                                                                       |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Xenium                                                   | `selectedGeneRowsFromCellFeatureMatrixZarr` (`gex.ts:519`): each gene's expressing rows and counts, by matrix row. Up to 32 genes (`gex.ts:96`) | Feature-major `cell_features`, in every XOA version  | SNAP25 on the 1.4M-cell demo: 2.1 s cold ([optimization pass](optimization-pass.md)). Graph clusters are also stored by matrix row (`analysisAnnotations.ts:92`)                           |
-| Atera                                                    | private `geneColumn` (`ateraDataset.ts:710`), last 64 genes cached                                                                              | CSC `csc_cell_feature_matrix.zarr.zip`               | About 1.7 MB for a typical gene ([Atera](../../modalities/atera.md))                                                                                                                       |
-| Standard Visium, MERSCOPE, H5AD up to 300 MiB            | `h5adMatrixForCells` (`h5adDataset.ts:3307`), which keeps values per gene                                                                       | In memory after load: CSR, CSC or dense              | No reads. A CSR scan over every non-zero on the main thread: 230–270 ms per gene on the SpatialData Visium table ([open items](../open-items.md))                                          |
-| H5AD by reference or Icechunk, AnnData Zarr, SpatialData | The same code, as `csc-zarr`, `csr-zarr` or dense Zarr                                                                                          | `indptr` in memory; `data` and `indices` read lazily | CSC: one column slice. CSR: all of `/X`. Heart file, MYH7: CSC 2 requests, 0.04 MB, 0.17 s; CSR 770 requests, 4.6 MB, 19.6 s ([H5AD reference](../../h5ad-reference.md)). Dense: see below |
+- Xenium
+  - Reader to build on: `selectedGeneRowsFromCellFeatureMatrixZarr`
+    (`gex.ts:519`): each gene's expressing rows and counts, by matrix row. Up to
+    32 genes (`gex.ts:96`)
+  - Matrix layout: Feature-major `cell_features`, in every XOA version
+  - One gene, every cell: SNAP25 on the 1.4M-cell demo: 2.1 s cold
+    ([optimization pass](optimization-pass.md)). Graph clusters are also stored
+    by matrix row (`analysisAnnotations.ts:92`)
+- Atera
+  - Reader to build on: private `geneColumn` (`ateraDataset.ts:710`), last 64
+    genes cached
+  - Matrix layout: CSC `csc_cell_feature_matrix.zarr.zip`
+  - One gene, every cell: About 1.7 MB for a typical gene
+    ([Atera](../../modalities/atera.md))
+- Standard Visium, MERSCOPE, H5AD up to 300 MiB
+  - Reader to build on: `h5adMatrixForCells` (`h5adDataset.ts:3307`), which
+    keeps values per gene
+  - Matrix layout: In memory after load: CSR, CSC or dense
+  - One gene, every cell: No reads. A CSR scan over every non-zero on the main
+    thread: 230–270 ms per gene on the SpatialData Visium table ([open
+    items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02))
+- H5AD by reference or Icechunk, AnnData Zarr, SpatialData
+  - Reader to build on: The same code, as `csc-zarr`, `csr-zarr` or dense Zarr
+  - Matrix layout: `indptr` in memory; `data` and `indices` read lazily
+  - One gene, every cell: CSC: one column slice. CSR: all of `/X`. Heart file,
+    MYH7: CSC 2 requests, 0.04 MB, 0.17 s; CSR 770 requests, 4.6 MB, 19.6 s
+    ([H5AD reference](../../h5ad-reference.md)). Dense: see below
 
 Dense Zarr depends on the chunks. The hindlimb store, chunked by gene, reads one
 4.8 MiB chunk per gene. Zarr's default chunks for the same shape (1,969 × 406)
@@ -646,15 +667,33 @@ CD68.
 
 ## Risks
 
-| Risk                                                               | Effect                                             | Mitigation                                                                                |
-| ------------------------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Plots read as differential expression                              | Users draw conclusions the plots do not support    | The method note; no p-values or ranking; the selection group says it overlaps the classes |
-| AnnData scans and zarrita reads run on the main thread (open item) | Stutter while 32 genes are read on a large table   | One pass for all genes (task A); yield between chunks; statistics in the worker           |
-| Gene values use too much memory                                    | A dense or scaled `X` holds a value for every cell | 128 MiB LRU per dataset; statistics kept after values are evicted                         |
-| CSR over HTTP is slow under the budget too                         | A 200 MiB read can take minutes from a slow host   | Over 32 MiB the panel shows the estimate and waits for `Read` (D7)                        |
-| Matrix rows and `cells.parquet` rows disagree on Xenium            | Cells land in the wrong groups                     | Reuse the overlay's row-alignment check; on a mismatch, map by cell ID in the worker      |
-| The panel and the legend disagree on classes                       | Confusing counts                                   | Both take `visibleAnnotationState`; the panel says how many classes are hidden            |
-| A second floating window crowds the canvas                         | The Plots and Embedding windows cover each other   | D8 placement; one at a time under 860 px                                                  |
+- Plots read as differential expression
+  - Effect: Users draw conclusions the plots do not support
+  - Mitigation: The method note; no p-values or ranking; the selection group
+    says it overlaps the classes
+- AnnData scans and zarrita reads run on the main thread (open item)
+  - Effect: Stutter while 32 genes are read on a large table
+  - Mitigation: One pass for all genes (task A); yield between chunks;
+    statistics in the worker
+- Gene values use too much memory
+  - Effect: A dense or scaled `X` holds a value for every cell
+  - Mitigation: 128 MiB LRU per dataset; statistics kept after values are
+    evicted
+- CSR over HTTP is slow under the budget too
+  - Effect: A 200 MiB read can take minutes from a slow host
+  - Mitigation: Over 32 MiB the panel shows the estimate and waits for `Read`
+    (D7)
+- Matrix rows and `cells.parquet` rows disagree on Xenium
+  - Effect: Cells land in the wrong groups
+  - Mitigation: Reuse the overlay's row-alignment check; on a mismatch, map by
+    cell ID in the worker
+- The panel and the legend disagree on classes
+  - Effect: Confusing counts
+  - Mitigation: Both take `visibleAnnotationState`; the panel says how many
+    classes are hidden
+- A second floating window crowds the canvas
+  - Effect: The Plots and Embedding windows cover each other
+  - Mitigation: D8 placement; one at a time under 860 px
 
 ## Later
 

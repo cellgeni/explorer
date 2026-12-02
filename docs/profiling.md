@@ -3,7 +3,7 @@
 How to measure where the main thread spends its time while the viewer loads a
 dataset, and how to compare two builds. The measurements in the plan (for
 example the
-[worker moves](plan/phases/optimization-pass.md#worker-moves-2026-11-13) in
+[worker moves](plan/phases/optimization-pass/2026-11-13-worker-moves.md) in
 the optimization pass) were made this way.
 
 ## Profile A Build
@@ -37,21 +37,28 @@ element that appears when the scenario is done.
 
 Other options:
 
-| Option                   | Effect                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `--runs <n>`             | Repeat each app URL n times                                                                              |
-| `--steps <keys>`         | After the load (and `--gene`), press each key on the spatial view, or click a button, one profile each   |
-| `--step-settle <s>`      | Profile each step this many seconds (default 2)                                                          |
-| `--then <urls>`          | Then open each of these datasets (comma-separated) in turn from the dataset field, with one profile each |
-| `--then-gene <symbol>`   | Also colour each of the `--then` datasets by this gene, with a profile of its own                        |
-| `--hash <params>`        | Add these parameters to the link's hash, for example `cellBounds=0` to start with cell outlines off      |
-| `--requests <text>`      | Count each phase's requests whose URL contains `<text>`, their megabytes, and the slowest five           |
-| `--memory`               | After each phase, report the JavaScript heap and ArrayBuffer memory of the page and of each live worker  |
-| `--caches`               | At the end, open Data access notes and print its memory table: what each cache and worker pool holds     |
-| `--gpu`                  | Draw with the Mac's GPU (Metal through ANGLE) instead of SwiftShader                                     |
-| `--throttle <mbit>,<ms>` | Limit the bandwidth to `<mbit>` megabits per second and add `<ms>` of latency to every request           |
-| `--raw <prefix>`         | Save each profile as `.cpuprofile`, which Chrome DevTools' Performance panel can open                    |
-| `--json`                 | Print one JSON line per profile instead of text                                                          |
+- `--runs <n>`: Repeat each app URL n times
+- `--steps <keys>`: After the load (and `--gene`), press each key on the spatial
+  view, or click a button, one profile each
+- `--step-settle <s>`: Profile each step this many seconds (default 2)
+- `--then <urls>`: Then open each of these datasets (comma-separated) in turn
+  from the dataset field, with one profile each
+- `--then-gene <symbol>`: Also colour each of the `--then` datasets by this
+  gene, with a profile of its own
+- `--hash <params>`: Add these parameters to the link's hash, for example
+  `cellBounds=0` to start with cell outlines off
+- `--requests <text>`: Count each phase's requests whose URL contains `<text>`,
+  their megabytes, and the slowest five
+- `--memory`: After each phase, report the JavaScript heap and ArrayBuffer
+  memory of the page and of each live worker
+- `--caches`: At the end, open Data access notes and print its memory table:
+  what each cache and worker pool holds
+- `--gpu`: Draw with the Mac's GPU (Metal through ANGLE) instead of SwiftShader
+- `--throttle <mbit>,<ms>`: Limit the bandwidth to `<mbit>` megabits per second
+  and add `<ms>` of latency to every request
+- `--raw <prefix>`: Save each profile as `.cpuprofile`, which Chrome DevTools'
+  Performance panel can open
+- `--json`: Print one JSON line per profile instead of text
 
 A dataset URL of `none` profiles the start screen until the dataset field
 shows. With `--throttle 10,150 --requests <app port>` it gives the
@@ -151,14 +158,18 @@ see how many requests a load makes one after another.
 
 Other options, for testing how the viewer copes with a host that misbehaves:
 
-| Option                        | Effect                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------ |
-| `--log`                       | Print a line per request: method, path, range, status, bytes, time, and any fault    |
-| `--fail <share>[:<status>]`   | Answer this share of range requests (0 to 1) with `<status>` (default 503)           |
-| `--stall <share>[:<ms>]`      | Hold this share of range requests for `<ms>` (default 90,000) before answering       |
-| `--stall-body <share>[:<ms>]` | Send the headers and half the body of this share of range requests, then wait `<ms>` |
-| `--seed <n>`                  | Seed the choice of failed and stalled requests (default 1), so a run can be repeated |
-| `--validators`                | Send `ETag` and `Last-Modified`, and answer a request that matches them with 304     |
+- `--log`: Print a line per request: method, path, range, status, bytes, time,
+  and any fault
+- `--fail <share>[:<status>]`: Answer this share of range requests (0 to 1) with
+  `<status>` (default 503)
+- `--stall <share>[:<ms>]`: Hold this share of range requests for `<ms>`
+  (default 90,000) before answering
+- `--stall-body <share>[:<ms>]`: Send the headers and half the body of this
+  share of range requests, then wait `<ms>`
+- `--seed <n>`: Seed the choice of failed and stalled requests (default 1), so a
+  run can be repeated
+- `--validators`: Send `ETag` and `Last-Modified`, and answer a request that
+  matches them with 304
 
 Without `--validators`, responses carry no validators, so Chromium's HTTP
 cache cannot reuse them: a second load reads everything again, which few real

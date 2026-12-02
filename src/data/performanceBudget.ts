@@ -38,7 +38,8 @@ const BALANCED_BUDGET: PerformanceBudget = {
   overviewRenderCellLimit: 150_000,
   // Outlines drawn simplified pan at 24 ms a frame at 100,000 on the Xenium
   // demo (40 ms with nuclei), quicker than every vertex at 50,000 (40 and
-  // 77 ms; Outlines Simplified For The Zoom, optimization-pass.md).
+  // 77 ms; docs/plan/phases/optimization-pass/
+  // 2026-11-29-outlines-simplified-for-the-zoom.md).
   boundaryCellLimit: 100_000,
   maxConcurrentTileRequests: 4,
   tileCacheMaxTiles: 120,

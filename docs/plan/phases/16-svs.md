@@ -139,6 +139,8 @@ see Known Gaps.
 
 ## Known Gaps
 
+- [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
+      per listed file (each file opens on its own now).
 - [ ] An Aperio FL scan's `.afi` file is not read, so its channels open one
       file at a time.
 - [x] Zenodo's CORS-enabled `/api/records/…/content` URLs (2026-11-29).
@@ -151,11 +153,11 @@ see Known Gaps.
       requests (IFD, SubIFDs, tag arrays) before its first tile: 11 s at 300
       ms per request for the Xenium file above. Closed by the optimization
       pass's O9 (2026-11-26): see
-      [TIFF Opens In Fewer Rounds](optimization-pass.md#tiff-opens-in-fewer-rounds-2026-11-26).
+      [TIFF Opens In Fewer Rounds](optimization-pass/2026-11-26-tiff-opens-in-fewer-rounds.md).
 
 ## Closed Open Items
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Features:
 

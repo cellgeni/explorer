@@ -52,12 +52,32 @@ and missing boundaries are left out. Three layouts need one:
 
 ## Files Read
 
-| File                                                         | Required | Library                                                              | What is read                                                                                                                                      | Used for                           |
-| ------------------------------------------------------------ | -------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `cell_by_gene.csv`                                           | Yes      | fetch whole, gunzip when gzipped, parsed in a worker (up to 300 MiB) | Cell ID (first column), one column per gene, `Blank-*` columns                                                                                    | Cells, genes, expression           |
-| `cell_metadata.csv`                                          | Yes      | fetch whole, gunzip when gzipped, parsed in a worker (up to 300 MiB) | Cell ID (first column), `center_x`, `center_y`, `fov`, `volume`, `transcript_count`, shape columns, `<stain>_raw` and `<stain>_high_pass`, others | Positions, metadata tracks, counts |
-| `cell_boundaries.parquet` or `<method>_micron_space.parquet` | No       | fetch whole, gunzip when gzipped, `hyparquet` in the shapes worker   | `Geometry` (WKB MultiPolygon in µm), `EntityID`, `ZIndex`                                                                                         | Cell boundaries                    |
-| `<run>_region_<n>.vzg` (zip)                                 | No       | byte ranges; one entry inflated in a worker; `geotiff` from memory   | Central directory, `pictures/manifest.json`, `pictures/micron_to_mosaic_pixel_transform.csv`, one `pictures/pyrmosaic_<stain>_z<k>.tif`           | Image                              |
+- `cell_by_gene.csv`
+  - Required: Yes
+  - Library: fetch whole, gunzip when gzipped, parsed in a worker (up to 300
+    MiB)
+  - What is read: Cell ID (first column), one column per gene, `Blank-*` columns
+  - Used for: Cells, genes, expression
+- `cell_metadata.csv`
+  - Required: Yes
+  - Library: fetch whole, gunzip when gzipped, parsed in a worker (up to 300
+    MiB)
+  - What is read: Cell ID (first column), `center_x`, `center_y`, `fov`,
+    `volume`, `transcript_count`, shape columns, `<stain>_raw` and
+    `<stain>_high_pass`, others
+  - Used for: Positions, metadata tracks, counts
+- `cell_boundaries.parquet` or `<method>_micron_space.parquet`
+  - Required: No
+  - Library: fetch whole, gunzip when gzipped, `hyparquet` in the shapes worker
+  - What is read: `Geometry` (WKB MultiPolygon in µm), `EntityID`, `ZIndex`
+  - Used for: Cell boundaries
+- `<run>_region_<n>.vzg` (zip)
+  - Required: No
+  - Library: byte ranges; one entry inflated in a worker; `geotiff` from memory
+  - What is read: Central directory, `pictures/manifest.json`,
+    `pictures/micron_to_mosaic_pixel_transform.csv`, one
+    `pictures/pyrmosaic_<stain>_z<k>.tif`
+  - Used for: Image
 
 Both CSVs are fetched and parsed in one worker (`merscopeTable.worker.ts`):
 the parser scans the text once and writes counts straight into CSR arrays,
@@ -188,20 +208,27 @@ support: they are read whole. `detected_transcripts.csv` and
 
 ## Source Files
 
-| File                                                                                      | Role                                                          |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `src/datasets/merscopeFormat.ts`                                                          | File names, limits, CSV parsers, join into the table          |
-| `src/datasets/merscopeTableReader.ts`, `merscopeTableWorker.ts`                           | Fetch and gunzip, worker client                               |
-| `src/workers/merscopeTable.worker.ts`, `merscopeTableCore.ts`, `merscopeTableMessages.ts` | Table worker                                                  |
-| `src/datasets/merscopeDataset.ts`                                                         | `MerscopeDataset`: AnnData table, boundaries, overview, image |
-| `src/data/zipArchive.ts`, `zipEntryWorker.ts`, `src/workers/zipEntry*.ts`                 | ZIP64 directory, one entry fetched and inflated in a worker   |
-| `src/tiff/loader.ts`, `src/codecs/jpegSequential.ts`                                      | Page pyramids from memory with an origin; 12-bit JPEG         |
-| `src/features/dataset/merscopeImageModel.ts`, `useMerscopeImageWorkflow.ts`               | Stain and plane controls, link value, reload                  |
-| `src/datasets/spatialDataShapes.ts`, `spatialDataShapesWorker.ts`                         | GeoParquet outlines, ID column, plane filter, whole reads     |
-| `src/datasets/datasetFactory.ts`                                                          | Folder and manifest detection, construction                   |
-| `src/features/app-shell/useDatasetLifecycle.ts`                                           | Load sequence, boundary size rule, notices                    |
-| `src/features/app-shell/platformAdapter.ts`                                               | `MERSCOPE_PLATFORM_ADAPTER`                                   |
-| `src/data/datasetDiagnostics.ts`                                                          | `runMerscopeDiagnostics`                                      |
+- `src/datasets/merscopeFormat.ts`: File names, limits, CSV parsers, join into
+  the table
+- `src/datasets/merscopeTableReader.ts`, `merscopeTableWorker.ts`: Fetch and
+  gunzip, worker client
+- `src/workers/merscopeTable.worker.ts`, `merscopeTableCore.ts`,
+  `merscopeTableMessages.ts`: Table worker
+- `src/datasets/merscopeDataset.ts`: `MerscopeDataset`: AnnData table,
+  boundaries, overview, image
+- `src/data/zipArchive.ts`, `zipEntryWorker.ts`, `src/workers/zipEntry*.ts`:
+  ZIP64 directory, one entry fetched and inflated in a worker
+- `src/tiff/loader.ts`, `src/codecs/jpegSequential.ts`: Page pyramids from
+  memory with an origin; 12-bit JPEG
+- `src/features/dataset/merscopeImageModel.ts`, `useMerscopeImageWorkflow.ts`:
+  Stain and plane controls, link value, reload
+- `src/datasets/spatialDataShapes.ts`, `spatialDataShapesWorker.ts`: GeoParquet
+  outlines, ID column, plane filter, whole reads
+- `src/datasets/datasetFactory.ts`: Folder and manifest detection, construction
+- `src/features/app-shell/useDatasetLifecycle.ts`: Load sequence, boundary size
+  rule, notices
+- `src/features/app-shell/platformAdapter.ts`: `MERSCOPE_PLATFORM_ADAPTER`
+- `src/data/datasetDiagnostics.ts`: `runMerscopeDiagnostics`
 
 ## Known Limitations
 

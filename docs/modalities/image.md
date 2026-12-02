@@ -15,15 +15,35 @@ For usage of image-only sources and GeoJSON shapes see
 `detectSpatialDataset` (`src/datasets/datasetFactory.ts`) recognizes images by
 URL shape before any Xenium probe:
 
-| URL pattern                                                                                                                                             | Check                                                                        | Result                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, or `/.zattrs`, or names a group inside a `.zarr` store (`isOmeZarrImageUrl`)                           | `HEAD` on the root's `zarr.json` and/or `.zattrs`                            | SpatialData if the root has `spatialdata_attrs`, else image (`imageKind: 'ome-zarr'`) |
-| Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`, or `.ndpi`, or one of these and `/content` (Zenodo) (query/hash allowed) | One `HEAD` on the URL                                                        | Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)                         |
-| Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)                                                                                         | One `HEAD` on the URL                                                        | Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader                            |
-| Any other folder URL                                                                                                                                    | After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` / `.zattrs` | SpatialData, or image pointing at that metadata file                                  |
-| Any other address, when no dataset layout matched (no trailing slash, and no folder listing)                                                            | `Range` reads of the first bytes: the TIFF header, then the first IFD        | Image (`imageKind: 'ndpi'` with the NDPI format tag in the first IFD, else `'tiff'`)  |
-| Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)                                                                               | Opens the repository's `repo` file and snapshot                              | AnnData, SpatialData, or, with root `multiscales`, image (`imageKind: 'ome-zarr'`)    |
-| Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)                                                                                 | `HEAD`, then the zip's central directory and root metadata                   | SpatialData, or, with root `multiscales` or `bioformats2raw.layout`, image            |
+- Path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, or `/.zattrs`, or names a
+  group inside a `.zarr` store (`isOmeZarrImageUrl`)
+  - Check: `HEAD` on the root's `zarr.json` and/or `.zattrs`
+  - Result: SpatialData if the root has `spatialdata_attrs`, else image
+    (`imageKind: 'ome-zarr'`)
+- Ends in `.tif`, `.tiff`, `.ome.tif`, `.ome.tiff`, `.qptiff`, `.qptif`, `.svs`,
+  or `.ndpi`, or one of these and `/content` (Zenodo) (query/hash allowed)
+  - Check: One `HEAD` on the URL
+  - Result: Image (`imageKind: 'tiff'`, `'qptiff'`, `'svs'`, or `'ndpi'`)
+- Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)
+  - Check: One `HEAD` on the URL
+  - Result: Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader
+- Any other folder URL
+  - Check: After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` /
+    `.zattrs`
+  - Result: SpatialData, or image pointing at that metadata file
+- Any other address, when no dataset layout matched (no trailing slash, and no
+  folder listing)
+  - Check: `Range` reads of the first bytes: the TIFF header, then the first IFD
+  - Result: Image (`imageKind: 'ndpi'` with the NDPI format tag in the first
+    IFD, else `'tiff'`)
+- Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)
+  - Check: Opens the repository's `repo` file and snapshot
+  - Result: AnnData, SpatialData, or, with root `multiscales`, image
+    (`imageKind: 'ome-zarr'`)
+- Path ends in `.zip` (a zipped Zarr store, such as `image.ome.zarr.zip`)
+  - Check: `HEAD`, then the zip's central directory and root metadata
+  - Result: SpatialData, or, with root `multiscales` or `bioformats2raw.layout`,
+    image
 
 The last row is for a file whose name does not say what it is, such as an
 NDPI slide at `https://host/files/slide` or behind a download link. It is
@@ -238,17 +258,25 @@ TIFF it already holds and place it:
 
 ### OME-XML
 
-| Field                                          | Use                                                                                                                                                                              |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Pixels@PhysicalSizeX` (+ unit)                | µm/px, from any OME-XML length unit, `Mm` not `mm` (`src/data/lengthUnits.ts`). Without OME-XML the default is 0.2125 (the Xenium pixel size). TIFF resolution tags are ignored. |
-| `Pixels@PhysicalSizeY` (+ unit)                | Checked only: pixels must be square, so an image whose size differs from `PhysicalSizeX` fails with both sizes, unless a pixel size is given with it                             |
-| `Pixels@Type`                                  | Default contrast window (uint8 0–255, uint16 0–65535, float 0–1)                                                                                                                 |
-| `Channel@Name`, MapAnnotation `Purpose`        | Channel name                                                                                                                                                                     |
-| `Channel@Color`                                | Channel colour as signed 32-bit RGBA (alpha ignored); without it, keyword defaults (DAPI, boundary, RNA, protein) or a palette                                                   |
-| `TiffData` `FirstC`/`IFD`/`UUID@FileName`      | Per-channel IFD (`#ifd=N`) or sibling file (Xenium `morphology_focus_000N.ome.tif`); channels count in element order, not by ID                                                  |
-| `SizeZ`, `DimensionOrder`, `TiffData` `FirstZ` | Z-stack planes per channel (see [Z-Stacks](#z-stacks))                                                                                                                           |
-| `PhysicalSizeZ` (+ unit)                       | Depth shown beside the `Z plane` slider                                                                                                                                          |
-| `SamplesPerPixel ≥ 3` or `Interleaved="true"`  | Native RGB, drawn without colour or window                                                                                                                                       |
+- `Pixels@PhysicalSizeX` (+ unit): µm/px, from any OME-XML length unit, `Mm` not
+  `mm` (`src/data/lengthUnits.ts`). Without OME-XML the default is 0.2125 (the
+  Xenium pixel size). TIFF resolution tags are ignored.
+- `Pixels@PhysicalSizeY` (+ unit): Checked only: pixels must be square, so an
+  image whose size differs from `PhysicalSizeX` fails with both sizes, unless a
+  pixel size is given with it
+- `Pixels@Type`: Default contrast window (uint8 0–255, uint16 0–65535, float
+  0–1)
+- `Channel@Name`, MapAnnotation `Purpose`: Channel name
+- `Channel@Color`: Channel colour as signed 32-bit RGBA (alpha ignored); without
+  it, keyword defaults (DAPI, boundary, RNA, protein) or a palette
+- `TiffData` `FirstC`/`IFD`/`UUID@FileName`: Per-channel IFD (`#ifd=N`) or
+  sibling file (Xenium `morphology_focus_000N.ome.tif`); channels count in
+  element order, not by ID
+- `SizeZ`, `DimensionOrder`, `TiffData` `FirstZ`: Z-stack planes per channel
+  (see [Z-Stacks](#z-stacks))
+- `PhysicalSizeZ` (+ unit): Depth shown beside the `Z plane` slider
+- `SamplesPerPixel ≥ 3` or `Interleaved="true"`: Native RGB, drawn without
+  colour or window
 
 ### QPTIFF
 
@@ -317,12 +345,12 @@ top-level IFD code with QPTIFF (`src/tiff/loader.ts`, layout and metadata in
   `NewSubfileType` (1 label, 9 macro). Each opens as a one-level loader of a
   [stripped level](#stripped-tiffs) in its own pixels (1 µm per pixel, since
   the label and macro have no scale): the info drawer's
-  [Slide images](../ui-reference.md#info-drawer) section draws them whole,
+  [Slide images](../ui-reference/info-drawer.md) section draws them whole,
   label first, and `#ifd=N` on the slide's URL opens one as an image of its
   own. The list is read when the section opens, once per loader; reading it
   costs the macro IFD's block.
 - **Minimap.** An RGB slide's thumbnail, stretched over the slide's extent,
-  is the loader's `overview`, which the [minimap](../ui-reference.md#minimap)
+  is the loader's `overview`, which the [minimap](../ui-reference/canvas.md#minimap)
   draws instead of the coarsest level: one strip read and decode (132 KB for
   the slide below) rather than every tile of that level (130). A thumbnail
   that cannot be read leaves the minimap to the coarsest level, with a
@@ -359,13 +387,28 @@ components; see [Codecs](#codecs).
 
 Checked against:
 
-| File                                                                                                                                           | Scanner                                 | Tiles                                         | Levels                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------- | ------------------------------------------ |
-| BioImage Archive S-BSST129 `HR10036-BL117659-94605_N2.svs` (24 MB)                                                                             | Aperio AT2                              | JPEG 2000 RGB, 240 px                         | 11,952 × 8,842 and 2,988 × 2,210; 0.503 µm |
-| OpenSlide test data `CMU-1.svs` and `CMU-1-Small-Region.svs`                                                                                   | Aperio ScanScope                        | JPEG RGB, `JPEGTables` per level, 256 px      | 46,000 × 32,914, three levels; 0.499 µm    |
-| BioImage Archive S-BIAD2323 `component_C_leica_svs/c003_leica.svs` and `component_A_grundium_svs/c004_grundium.svs`                            | Leica GT450 DX, Grundium Ocus           | JPEG YCbCr, BigTIFF, 256 px and 512 px        | five and four levels; 0.264 and 0.251 µm   |
-| OpenSlide test data `JP2K-33003-1.svs`                                                                                                         | Aperio                                  | JPEG 2000 YCbCr, chroma at half width, 256 px | 15,374 × 17,497, three levels              |
-| Zenodo [10.5281/zenodo.841835](https://zenodo.org/records/841835) `Papadeno_L34_MS1_Tumor3_DAPI.tif` and `…_Alexa Fluor 568.tif` (858 MB each) | Aperio ScanScope FL (ImageScope export) | Uncompressed 16-bit, one channel, 256 px      | 18,417 × 21,256 and two levels; 0.463 µm   |
+- BioImage Archive S-BSST129 `HR10036-BL117659-94605_N2.svs` (24 MB)
+  - Scanner: Aperio AT2
+  - Tiles: JPEG 2000 RGB, 240 px
+  - Levels: 11,952 × 8,842 and 2,988 × 2,210; 0.503 µm
+- OpenSlide test data `CMU-1.svs` and `CMU-1-Small-Region.svs`
+  - Scanner: Aperio ScanScope
+  - Tiles: JPEG RGB, `JPEGTables` per level, 256 px
+  - Levels: 46,000 × 32,914, three levels; 0.499 µm
+- BioImage Archive S-BIAD2323 `component_C_leica_svs/c003_leica.svs` and
+  `component_A_grundium_svs/c004_grundium.svs`
+  - Scanner: Leica GT450 DX, Grundium Ocus
+  - Tiles: JPEG YCbCr, BigTIFF, 256 px and 512 px
+  - Levels: five and four levels; 0.264 and 0.251 µm
+- OpenSlide test data `JP2K-33003-1.svs`
+  - Scanner: Aperio
+  - Tiles: JPEG 2000 YCbCr, chroma at half width, 256 px
+  - Levels: 15,374 × 17,497, three levels
+- Zenodo [10.5281/zenodo.841835](https://zenodo.org/records/841835)
+  `Papadeno_L34_MS1_Tumor3_DAPI.tif` and `…_Alexa Fluor 568.tif` (858 MB each)
+  - Scanner: Aperio ScanScope FL (ImageScope export)
+  - Tiles: Uncompressed 16-bit, one channel, 256 px
+  - Levels: 18,417 × 21,256 and two levels; 0.463 µm
 
 All but `JP2K-33003-1.svs` were opened in the app (the BioImage Archive ones
 directly from EBI, the Zenodo ones first through a local mirror, and since
@@ -481,10 +524,16 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
 
 Checked against:
 
-| File                                                                                             | Scanner           | Levels                                                                          |
-| ------------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------- |
-| Sanger kidney section `mp33.cog.sanger.ac.uk/public/ndpi/STAN-FC34A - … 11.34.23.ndpi` (604 MB)  | NanoZoomer C13210 | 68,096 × 37,632, six 2× levels, the smallest without restart markers; 0.2212 µm |
-| BioImage Archive S-BIAD2323 `component_B_hamamatsu_ndpi/c003_hamamatsu.ndpi` (609 MB, CC BY 4.0) | NanoZoomer        | 91,264 × 78,080 (both over 65,535), five 2× levels, all with restart markers    |
+- Sanger kidney section
+  `mp33.cog.sanger.ac.uk/public/ndpi/STAN-FC34A - … 11.34.23.ndpi` (604 MB)
+  - Scanner: NanoZoomer C13210
+  - Levels: 68,096 × 37,632, six 2× levels, the smallest without restart
+    markers; 0.2212 µm
+- BioImage Archive S-BIAD2323 `component_B_hamamatsu_ndpi/c003_hamamatsu.ndpi`
+  (609 MB, CC BY 4.0)
+  - Scanner: NanoZoomer
+  - Levels: 91,264 × 78,080 (both over 65,535), five 2× levels, all with restart
+    markers
 
 A tile at each level of the Sanger slide, edge tiles included, was compared
 with tifffile's decode (libjpeg-turbo): at most 3 levels apart, 0.15 on
@@ -506,15 +555,17 @@ at 0.4 s each on that network.
 
 `decodeTiffTilePixels` (`src/codecs/tiffTile.ts`):
 
-| Compression                                                | Decoder                                                                                                   |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 33003/33004/33005/34712 (JPEG 2000), or no Compression tag | OpenJPEG WASM (`@cornerstonejs/codec-openjpeg`, `src/codecs/jpeg2000.ts`)                                 |
-| 1 (none)                                                   | Copy                                                                                                      |
-| 5 (LZW, predictor 1 or 2)                                  | Built-in decoder                                                                                          |
-| 7 (JPEG), 8-bit RGB                                        | The browser's decoder (`createImageBitmap`) in the decode worker (`src/codecs/jpeg.ts`); `geotiff` if not |
-| 7 (JPEG), more than 8 bits per sample                      | Built-in sequential decoder (`src/codecs/jpegSequential.ts`), 16-bit samples                              |
-| 7 (JPEG), NDPI blocks                                      | `geotiff`, in the strip-band decode workers; the DC level the built-in decoder's `dcOnly` mode            |
-| Other (JPEG, Deflate, PackBits, LERC, Zstd, WebP)          | `geotiff` `getDecoder`                                                                                    |
+- 33003/33004/33005/34712 (JPEG 2000), or no Compression tag: OpenJPEG WASM
+  (`@cornerstonejs/codec-openjpeg`, `src/codecs/jpeg2000.ts`)
+- 1 (none): Copy
+- 5 (LZW, predictor 1 or 2): Built-in decoder
+- 7 (JPEG), 8-bit RGB: The browser's decoder (`createImageBitmap`) in the decode
+  worker (`src/codecs/jpeg.ts`); `geotiff` if not
+- 7 (JPEG), more than 8 bits per sample: Built-in sequential decoder
+  (`src/codecs/jpegSequential.ts`), 16-bit samples
+- 7 (JPEG), NDPI blocks: `geotiff`, in the strip-band decode workers; the DC
+  level the built-in decoder's `dcOnly` mode
+- Other (JPEG, Deflate, PackBits, LERC, Zstd, WebP): `geotiff` `getDecoder`
 
 JPEG-XR is not supported.
 
@@ -723,12 +774,23 @@ OME's ND2 samples (downloads.openmicroscopy.org, which sends no CORS
 headers), read through a local proxy that added them, so their timings
 include the proxy:
 
-| File                                                                                                                | Layout                                                                                                  | Opening                           | Then                                                 |
-| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
-| Zenodo [5775647](https://zenodo.org/records/5775647) `safranine wt-60x.nd2` (1.1 MB, CC BY 4.0), its `/content` URL | Version 3, lossless compression, 512 × 512, three 16-bit channels, XML chunks beside the Lite variant's | 2.8 s, 6 requests, 2.0 MB         |                                                      |
-| OME `jonas/512c/wtf_DIC.nd2` (359 MB)                                                                               | Version 2.1, two channels, 2 positions listed coordinate by coordinate, 31 z planes                     | 3.2 s, 8 requests, 6.9 MB         | Position 2 from `Position`: 1.7 s, 1 request, 5.8 MB |
-| OME `jonas/jonas_nd2Test/Exception9_e3.nd2` (8.9 MB)                                                                | Version 2.1, unpadded frame names, 9 time points by 16 z planes                                         | 1.6 s, 8 requests, 1.1 MB (`t=8`) |                                                      |
-| OME `jonas/header_test2.nd2` (14.7 MB)                                                                              | Version 2.1, multi-period time loop stopped at 4 of 6 points, 5 z planes                                | 1.7 s, 8 requests, 1.8 MB         |                                                      |
+- Zenodo [5775647](https://zenodo.org/records/5775647) `safranine wt-60x.nd2`
+  (1.1 MB, CC BY 4.0), its `/content` URL
+  - Layout: Version 3, lossless compression, 512 × 512, three 16-bit channels,
+    XML chunks beside the Lite variant's
+  - Opening: 2.8 s, 6 requests, 2.0 MB
+- OME `jonas/512c/wtf_DIC.nd2` (359 MB)
+  - Layout: Version 2.1, two channels, 2 positions listed coordinate by
+    coordinate, 31 z planes
+  - Opening: 3.2 s, 8 requests, 6.9 MB
+  - Then: Position 2 from `Position`: 1.7 s, 1 request, 5.8 MB
+- OME `jonas/jonas_nd2Test/Exception9_e3.nd2` (8.9 MB)
+  - Layout: Version 2.1, unpadded frame names, 9 time points by 16 z planes
+  - Opening: 1.6 s, 8 requests, 1.1 MB (`t=8`)
+- OME `jonas/header_test2.nd2` (14.7 MB)
+  - Layout: Version 2.1, multi-period time loop stopped at 4 of 6 points, 5 z
+    planes
+  - Opening: 1.7 s, 8 requests, 1.8 MB
 
 The frames the app read from `wtf_DIC.nd2` were checked against a
 standalone read at the same offsets.
@@ -1021,7 +1083,7 @@ through the same code (`addMorphologyTileChannels`,
 - **Contrast.** A tile is decoded once: changing a channel's window, colour
   or alpha draws the tiles held again, with no read or decode (about 10 ms
   against 0.2–0.65 s before, measured in
-  [the optimization pass](../plan/phases/optimization-pass.md#tiles-decoded-once-windowed-on-the-gpu-2026-12-02)).
+  [the optimization pass](../plan/phases/optimization-pass/2026-12-02-tiles-decoded-once-windowed-on-the-gpu.md)).
   An image without channels (a plain TIFF) has no window: its tiles are
   drawn in the first decoded tile's window (`TileCache.autoWindow`) rather
   than each stretching its own contrast.
@@ -1092,38 +1154,69 @@ fails, tiles are decoded and sampled on the main thread.
 
 ## Constants
 
-| Constant                   | Value                                                                                                                 | File                                                             |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Default µm/px              | 0.2125 (TIFF), 1 (Zarr)                                                                                               | `omeMetadata.ts`, `omeZarrLoader.ts`                             |
-| Default tile size          | 256                                                                                                                   | `loader.ts`, `omeZarrLoader.ts`                                  |
-| Level threshold            | 1.5 screen px per source px                                                                                           | `loader.ts`, `omeZarrLoader.ts`                                  |
-| Decode workers             | Per pool, see [Decode workers](../architecture.md#decode-workers): up to 20 at once on 6 or more cores                | `tileDecodePool.ts`, `zarrDecodePool.ts`, `cellImageMeasurer.ts` |
-| Tile cache / concurrency   | compact 72 / 2, balanced 120 / 4, expanded 180 / 6; up to 4× for tiles under 512 px                                   | `src/data/performanceBudget.ts`, `morphologyTileScheduling.ts`   |
-| Auto-contrast              | 0.5 / 99.8 percentiles, 250,000 samples from ≤ 64 tiles, 32 bins                                                      | `morphologyContrast.ts`                                          |
-| Stripped levels            | 256 px tiles; 8 MiB / 1,024-row bands; 256 MiB of bands; strips ≤ 256 MiB decoded                                     | `strips.ts`                                                      |
-| NDPI                       | 512 px tiles; 2 MiB bands; ~2,048 px blocks; 64 MiB of bands; DC level over 2,048 px                                  | `ndpi.ts`, `loader.ts`                                           |
-| ND2                        | 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands; compressed frames ≤ 128 MB; 4 open files; 1 MiB end read | `nd2Loader.ts`                                                   |
-| IndexedDB byte-range cache | 256 MiB, 20,000 entries, 8 MiB per entry                                                                              | `persistentByteRangeCache.ts`                                    |
+- Default µm/px
+  - Value: 0.2125 (TIFF), 1 (Zarr)
+  - File: `omeMetadata.ts`, `omeZarrLoader.ts`
+- Default tile size
+  - Value: 256
+  - File: `loader.ts`, `omeZarrLoader.ts`
+- Level threshold
+  - Value: 1.5 screen px per source px
+  - File: `loader.ts`, `omeZarrLoader.ts`
+- Decode workers
+  - Value: Per pool, see [Decode workers](../architecture.md#decode-workers): up
+    to 20 at once on 6 or more cores
+  - File: `tileDecodePool.ts`, `zarrDecodePool.ts`, `cellImageMeasurer.ts`
+- Tile cache / concurrency
+  - Value: compact 72 / 2, balanced 120 / 4, expanded 180 / 6; up to 4× for
+    tiles under 512 px
+  - File: `src/data/performanceBudget.ts`, `morphologyTileScheduling.ts`
+- Auto-contrast
+  - Value: 0.5 / 99.8 percentiles, 250,000 samples from ≤ 64 tiles, 32 bins
+  - File: `morphologyContrast.ts`
+- Stripped levels
+  - Value: 256 px tiles; 8 MiB / 1,024-row bands; 256 MiB of bands; strips ≤ 256
+    MiB decoded
+  - File: `strips.ts`
+- NDPI
+  - Value: 512 px tiles; 2 MiB bands; ~2,048 px blocks; 64 MiB of bands; DC
+    level over 2,048 px
+  - File: `ndpi.ts`, `loader.ts`
+- ND2
+  - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
+    compressed frames ≤ 128 MB; 4 open files; 1 MiB end read
+  - File: `nd2Loader.ts`
+- IndexedDB byte-range cache
+  - Value: 256 MiB, 20,000 entries, 8 MiB per entry
+  - File: `persistentByteRangeCache.ts`
 
 ## Source Files
 
-| File                                                                                                            | Role                                                                   |
-| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `src/datasets/imageOnlyDataset.ts`                                                                              | Image-only `SpatialDataset`                                            |
-| `src/data/imagePyramid.ts`                                                                                      | `ImagePyramidLoader` interface                                         |
-| `src/data/morphologyImage.ts`                                                                                   | Image opening, per-channel loaders, custom layers, Xenium image choice |
-| `src/data/morphologyContrast.ts`, `tileSamples.ts`                                                              | Auto-contrast                                                          |
-| `src/tiff/loader.ts`, `omeMetadata.ts`, `qptiff.ts`, `svs.ts`, `zchunkStore.ts`, `tileCache.ts`, `chunkKeys.ts` | TIFF, QPTIFF, and SVS loading                                          |
-| `src/tiff/ndpi.ts`                                                                                              | NDPI layout, restart-interval bands and blocks, tiles cut from them    |
-| `src/tiff/strips.ts`                                                                                            | Stripped levels: bands, reads, and tiles cut from them                 |
-| `src/nd2/nd2Loader.ts`, `nd2Format.ts`, `nd2Variant.ts`, `nd2Xml.ts`, `nd2Url.ts`                               | ND2 opening, chunk map and metadata, frame bands and tiles             |
-| `src/codecs/tiffTile.ts`, `tiffStrips.ts`, `jpeg.ts`, `jpeg2000.ts`                                             | Tile and strip decoding                                                |
-| `src/workers/tileDecode.worker.ts`, `tileDecodePool.ts`, `tileDecodeMessages.ts`, `tileSamplesCore.ts`          | Decode workers                                                         |
-| `src/zarr/omeZarrLoader.ts`, `zarrStores.ts`                                                                    | OME-Zarr loading                                                       |
-| `src/workers/zarrDecode.worker.ts`, `zarrDecodePool.ts`, `zarrDecodeCore.ts`                                    | OME-Zarr chunk decoding and label tracing                              |
-| `src/components/MorphologyCanvas.tsx`, `src/rendering/morphologyCanvas.ts`, `morphologyTileScheduling.ts`       | Drawing and scheduling                                                 |
-| `src/features/morphology/*`                                                                                     | Channel controls and custom layers                                     |
-| `src/features/annotations/geometricAnnotationModel.ts`                                                          | GeoJSON shapes (image-only ROI output)                                 |
+- `src/datasets/imageOnlyDataset.ts`: Image-only `SpatialDataset`
+- `src/data/imagePyramid.ts`: `ImagePyramidLoader` interface
+- `src/data/morphologyImage.ts`: Image opening, per-channel loaders, custom
+  layers, Xenium image choice
+- `src/data/morphologyContrast.ts`, `tileSamples.ts`: Auto-contrast
+- `src/tiff/loader.ts`, `omeMetadata.ts`, `qptiff.ts`, `svs.ts`,
+  `zchunkStore.ts`, `tileCache.ts`, `chunkKeys.ts`: TIFF, QPTIFF, and SVS
+  loading
+- `src/tiff/ndpi.ts`: NDPI layout, restart-interval bands and blocks, tiles cut
+  from them
+- `src/tiff/strips.ts`: Stripped levels: bands, reads, and tiles cut from them
+- `src/nd2/nd2Loader.ts`, `nd2Format.ts`, `nd2Variant.ts`, `nd2Xml.ts`,
+  `nd2Url.ts`: ND2 opening, chunk map and metadata, frame bands and tiles
+- `src/codecs/tiffTile.ts`, `tiffStrips.ts`, `jpeg.ts`, `jpeg2000.ts`: Tile and
+  strip decoding
+- `src/workers/tileDecode.worker.ts`, `tileDecodePool.ts`,
+  `tileDecodeMessages.ts`, `tileSamplesCore.ts`: Decode workers
+- `src/zarr/omeZarrLoader.ts`, `zarrStores.ts`: OME-Zarr loading
+- `src/workers/zarrDecode.worker.ts`, `zarrDecodePool.ts`, `zarrDecodeCore.ts`:
+  OME-Zarr chunk decoding and label tracing
+- `src/components/MorphologyCanvas.tsx`, `src/rendering/morphologyCanvas.ts`,
+  `morphologyTileScheduling.ts`: Drawing and scheduling
+- `src/features/morphology/*`: Channel controls and custom layers
+- `src/features/annotations/geometricAnnotationModel.ts`: GeoJSON shapes
+  (image-only ROI output)
 
 ## Known Limitations
 

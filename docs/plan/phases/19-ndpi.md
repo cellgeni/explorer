@@ -147,6 +147,12 @@ could be made per level from the number of intervals per row.
 
 ## Known Gaps
 
+- [ ] NDPI: files over 4 GB (64-bit offsets; test files and what support
+      needs in [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)),
+      and decoding blocks with the browser's JPEG decoder. Since 2026-11-30 an NDPI at
+      an address without `.ndpi` opens, the macro image is a choice, and
+      other focal planes have a `Z plane` control. Also: no fluorescence or
+      real multi-plane NDPI has been tried.
 - [ ] Files over 4 GB are not read (see
       [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)); on hosts that hide
       the file size, such as Zenodo, the open fails with a parse error rather

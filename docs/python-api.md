@@ -1,6 +1,6 @@
 # Python API
 
-The [Python panel](ui-reference.md#python-panel) runs Python in the browser
+The [Python panel](ui-reference/python-panel.md) runs Python in the browser
 (Pyodide, Python 3.14) with NumPy. It gives the open dataset's cells as NumPy
 arrays, so you can choose cells with your own code. See
 [plan 29](plan/phases/29-python-terminal.md) for the design.
@@ -32,28 +32,37 @@ NumPy is the only package; `pandas` and `micropip` are not available.
 
 ## Data
 
-| Expression                      | Gives                                                                                                       |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `len(cells)`                    | The number of cells                                                                                         |
-| `cells.id`                      | Cell IDs, as a NumPy array of strings                                                                       |
-| `cells.x`, `cells.y`            | Centroids in µm (`float64`)                                                                                 |
-| `cells.area`                    | Cell area in µm², where the platform gives it; NaN elsewhere                                                |
-| `cells.transcripts`             | Transcript count, where the platform gives it; NaN elsewhere                                                |
-| `cells.nuclei`                  | Nucleus count, where the platform gives it; NaN elsewhere                                                   |
-| `cells.columns`                 | Every column by name, kind and group, as Cell Query lists them                                              |
-| `cells["n_genes"]`              | A number column or metadata track: `float64`, NaN for no value                                              |
-| `cells["leiden"]`               | A set of classes, as `Classes`: `.codes` (`int32`, −1 for none), `.labels`, `.counts()`                     |
-| `cells["leiden"] == "3"`        | A mask: cells in the class, counting cells listed in more than one class                                    |
-| `cells["leiden"].isin([…])`     | A mask: cells in any of the classes                                                                         |
-| `cells.gene("CD3E")`            | The gene's value in every cell (`float32`): 0 where none is stored, NaN for a cell the matrix does not list |
-| `cells.gene("CD3E", layer="…")` | An H5AD layer (`layers/<name>`), or `"raw"` for `raw/X`, instead of `X`                                     |
-| `cells.gene_names`              | The genes the matrix lists                                                                                  |
-| `cells.selected`                | The row of the cell the Cell card shows, or `None`                                                          |
-| `rois`                          | Shapes by name: saved selections (`ROI 1`, …), the selection being drawn, then imported GeoJSON features    |
-| `rois["ROI 1"].polygon`         | Vertices as an `(n, 2)` array in µm; a box as its four corners; a MultiPolygon as a list                    |
-| `rois["ROI 1"].contains(cells)` | A mask: centroids inside the shape, as the canvas's own test decides                                        |
-| `rois.current`                  | The selection drawn but not saved, or `None`                                                                |
-| `view.center`, `view.bounds`    | The canvas's view in µm: `(x, y)` and `(min_x, min_y, max_x, max_y)`                                        |
+- `len(cells)`: The number of cells
+- `cells.id`: Cell IDs, as a NumPy array of strings
+- `cells.x`, `cells.y`: Centroids in µm (`float64`)
+- `cells.area`: Cell area in µm², where the platform gives it; NaN elsewhere
+- `cells.transcripts`: Transcript count, where the platform gives it; NaN
+  elsewhere
+- `cells.nuclei`: Nucleus count, where the platform gives it; NaN elsewhere
+- `cells.columns`: Every column by name, kind and group, as Cell Query lists
+  them
+- `cells["n_genes"]`: A number column or metadata track: `float64`, NaN for no
+  value
+- `cells["leiden"]`: A set of classes, as `Classes`: `.codes` (`int32`, −1 for
+  none), `.labels`, `.counts()`
+- `cells["leiden"] == "3"`: A mask: cells in the class, counting cells listed in
+  more than one class
+- `cells["leiden"].isin([…])`: A mask: cells in any of the classes
+- `cells.gene("CD3E")`: The gene's value in every cell (`float32`): 0 where none
+  is stored, NaN for a cell the matrix does not list
+- `cells.gene("CD3E", layer="…")`: An H5AD layer (`layers/<name>`), or `"raw"`
+  for `raw/X`, instead of `X`
+- `cells.gene_names`: The genes the matrix lists
+- `cells.selected`: The row of the cell the Cell card shows, or `None`
+- `rois`: Shapes by name: saved selections (`ROI 1`, …), the selection being
+  drawn, then imported GeoJSON features
+- `rois["ROI 1"].polygon`: Vertices as an `(n, 2)` array in µm; a box as its
+  four corners; a MultiPolygon as a list
+- `rois["ROI 1"].contains(cells)`: A mask: centroids inside the shape, as the
+  canvas's own test decides
+- `rois.current`: The selection drawn but not saved, or `None`
+- `view.center`, `view.bounds`: The canvas's view in µm: `(x, y)` and
+  `(min_x, min_y, max_x, max_y)`
 
 `cells["…"]` takes a column's name as `cells.columns` lists it. A name that is
 not there raises `KeyError` with the closest names. Repeated shape names get

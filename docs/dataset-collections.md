@@ -110,36 +110,94 @@ after `Stack in 3D` (34 MB more).
 
 ## Fields
 
-| Field         | Required | Value                                                                                                                   |
-| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `version`     | Yes      | `1`                                                                                                                     |
-| `datasets`    | Yes      | The datasets, 1 to 500, in the order the bar lists them. See [Datasets](#datasets)                                      |
-| `name`        | No       | Display name, shown in the collection bar                                                                               |
-| `description` | No       | What the collection holds                                                                                               |
-| `source`      | No       | Where the data comes from, with the same keys as a [manifest's](./dataset-manifest.md#source) `source`                  |
-| `root`        | No       | Base for relative dataset paths instead of the collection's folder. Relative to the collection, or a URL                |
-| `defaults`    | No       | Display settings for the first dataset opened, and channel colours and windows for every one. See [Defaults](#defaults) |
-| `$schema`     | No       | Schema URL for editor completion and checking; the viewer ignores it                                                    |
+- `version`
+  - Required: Yes
+  - Value: `1`
+- `datasets`
+  - Required: Yes
+  - Value: The datasets, 1 to 500, in the order the bar lists them. See
+    [Datasets](#datasets)
+- `name`
+  - Required: No
+  - Value: Display name, shown in the collection bar
+- `description`
+  - Required: No
+  - Value: What the collection holds
+- `source`
+  - Required: No
+  - Value: Where the data comes from, with the same keys as a
+    [manifest's](./dataset-manifest.md#source) `source`
+- `root`
+  - Required: No
+  - Value: Base for relative dataset paths instead of the collection's folder.
+    Relative to the collection, or a URL
+- `defaults`
+  - Required: No
+  - Value: Display settings for the first dataset opened, and channel colours
+    and windows for every one. See [Defaults](#defaults)
+- `$schema`
+  - Required: No
+  - Value: Schema URL for editor completion and checking; the viewer ignores it
 
 Unknown fields are errors, as in a dataset manifest.
 
 ### Datasets
 
-| Key                 | Required | Value                                                                                                                                                                         |
-| ------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dataset`           | Yes      | What `dataset=` opens: a dataset folder, file or store, a [dataset manifest](./dataset-manifest.md), or [one section of a table](#sections-of-one-table). Relative or http(s) |
-| `name`              | No       | Label in the bar. Without it, the bar shows the last part of the path. The top bar prefers the manifest's own name                                                            |
-| `group`             | No       | Group label, such as a time point or donor                                                                                                                                    |
-| `image`             | No       | An image to show under an AnnData dataset's cells. Relative or http(s). See [Images](#images)                                                                                 |
-| `coordinates`       | No       | `micrometers` (default) or `image-pixels`: what the dataset's cell coordinates are in. `image-pixels` needs `image`                                                           |
-| `labels`            | No       | A segmentation drawn as cell boundaries: a label mask (OME-Zarr or TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels) for when `image` can be left out          |
-| `labelsFormat`      | No       | `label-zarr`, `label-tiff`, `parquet`, `geojson` or `wkt`: the format of `labels` when its name does not tell it. Needs `labels`                                              |
-| `labelsCoordinates` | No       | `micrometers` or `image-pixels`: what polygon coordinates are in. Defaults to `coordinates`. Needs `labels`                                                                   |
-| `labelColumn`       | No       | The obs column holding each cell's label value, or its polygon's ID. See [Labels](#labels). Needs `labels`                                                                    |
-| `coordinateSystem`  | No       | A name for registered coordinates, such as `patient-1`. See [Side by Side](#side-by-side)                                                                                     |
-| `z`                 | No       | The section's depth in its coordinate system, in micrometres. See [3D Stack](#3d-stack). Needs `coordinateSystem`                                                             |
-| `transform`         | No       | A 2D affine, `[[a, b, tx], [c, d, ty]]`, placing the section in its coordinate system's frame. See [Transforms](#transforms). Needs `coordinateSystem`                        |
-| `customImages`      | No       | Images to open over the dataset's own, for any platform: `[{ "url": path, "opacity": 0–1 }]`. See [Custom Image Layers](#custom-image-layers)                                 |
+- `dataset`
+  - Required: Yes
+  - Value: What `dataset=` opens: a dataset folder, file or store, a [dataset
+    manifest](./dataset-manifest.md), or [one section of a
+    table](#sections-of-one-table). Relative or http(s)
+- `name`
+  - Required: No
+  - Value: Label in the bar. Without it, the bar shows the last part of the
+    path. The top bar prefers the manifest's own name
+- `group`
+  - Required: No
+  - Value: Group label, such as a time point or donor
+- `image`
+  - Required: No
+  - Value: An image to show under an AnnData dataset's cells. Relative or
+    http(s). See [Images](#images)
+- `coordinates`
+  - Required: No
+  - Value: `micrometers` (default) or `image-pixels`: what the dataset's cell
+    coordinates are in. `image-pixels` needs `image`
+- `labels`
+  - Required: No
+  - Value: A segmentation drawn as cell boundaries: a label mask (OME-Zarr or
+    TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels) for when
+    `image` can be left out
+- `labelsFormat`
+  - Required: No
+  - Value: `label-zarr`, `label-tiff`, `parquet`, `geojson` or `wkt`: the format
+    of `labels` when its name does not tell it. Needs `labels`
+- `labelsCoordinates`
+  - Required: No
+  - Value: `micrometers` or `image-pixels`: what polygon coordinates are in.
+    Defaults to `coordinates`. Needs `labels`
+- `labelColumn`
+  - Required: No
+  - Value: The obs column holding each cell's label value, or its polygon's ID.
+    See [Labels](#labels). Needs `labels`
+- `coordinateSystem`
+  - Required: No
+  - Value: A name for registered coordinates, such as `patient-1`. See [Side by
+    Side](#side-by-side)
+- `z`
+  - Required: No
+  - Value: The section's depth in its coordinate system, in micrometres. See [3D
+    Stack](#3d-stack). Needs `coordinateSystem`
+- `transform`
+  - Required: No
+  - Value: A 2D affine, `[[a, b, tx], [c, d, ty]]`, placing the section in its
+    coordinate system's frame. See [Transforms](#transforms). Needs
+    `coordinateSystem`
+- `customImages`
+  - Required: No
+  - Value: Images to open over the dataset's own, for any platform:
+    `[{ "url": path, "opacity": 0–1 }]`. See [Custom Image
+    Layers](#custom-image-layers)
 
 - Paths resolve and are checked like
   [manifest paths](./dataset-manifest.md#paths): against `root` when set
@@ -551,7 +609,7 @@ read or imported.
   view.
 - **Expression matrix.** An AnnData table with several matrices (`/X`,
   `/raw/X`, `/layers/<name>`) has a
-  [`Matrix` choice](./ui-reference.md#cells-spots-or-bins) in the main view,
+  [`Matrix` choice](./ui-reference/layer-panel.md#cells-spots-or-bins) in the main view,
   and the previews, the panels beside it and the 3D stack follow it: each
   dataset's genes are read from the matrix of that path, whatever the
   dataset's own `/X` holds, and the choice is the link's `matrix=`. A dataset
@@ -610,7 +668,7 @@ collection's datasets: genes across, datasets down, each dataset one group
 of all its cells. The dot plot shows the share of each dataset's cells
 expressing each gene and their mean; the heatmap the means; the violin each
 dataset's spread. The numbers are those the panel gives a class
-([Plots Panel](./ui-reference.md#plots-panel)): every cell counts, zeros
+([Plots Panel](./ui-reference/plots-panel.md)): every cell counts, zeros
 included, and nothing is normalised between datasets, so datasets whose
 matrices hold different kinds of values (counts in one, normalised values in
 another) do not compare.
@@ -921,7 +979,7 @@ depth, after its transform, but does not warp it.
 A section whose cells have their own z (a third obsm `spatial` column) has
 them drawn at its depth plus their z. Sections already combined in one file
 with such a column need no collection: the Cells section's
-[3D cell view](./ui-reference.md#3d-cell-view) shows them, and the file can
+[3D cell view](./ui-reference/canvas.md#3d-cell-view) shows them, and the file can
 also be [split into its sections](#sections-of-one-table).
 For SpatialData stores, a dataset manifest can open each section in the
 coordinate system that registers it, as the
@@ -1022,7 +1080,7 @@ the button again, returns to them.
   clicking one turns the stack to look along it (y shows the sections side on,
   as layers), and clicking it again looks from the other side. Hovering a cell names its section and
   the cell and its class, or gives its score. The canvas is a Tab stop, as
-  the [3D views](ui-reference.md#3d-view)' are: Shift with an arrow key
+  the [3D views](ui-reference/canvas.md#3d-view)' are: Shift with an arrow key
   rotates, arrow keys pan, + and − zoom, X, Y and Z look along an axis, and
   Home returns to the first view.
 - **What is read.** Every section of the stack is read, whether the bar shows

@@ -85,16 +85,57 @@ scale factors, matrix, and analysis files in parallel, then builds an
 in-memory AnnData table with the same layout scanpy writes
 (`visiumAnnDataTable`). Everything after that is the AnnData reader.
 
-| File                                                                                                              | Required | Library                                                                    | What is read                                                                                                                                                                                              | Used for                        |
-| ----------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `spatial/tissue_positions.csv` or `spatial/tissue_positions_list.csv`                                             | Yes      | fetch + gunzip when gzipped                                                | `barcode`, `in_tissue`, `array_row`, `array_col`, `pxl_row_in_fullres`, `pxl_col_in_fullres` (header or fixed order)                                                                                      | Spot centres, lattice fit       |
-| `spatial/scalefactors_json.json`                                                                                  | Yes      | fetch + JSON (gzip allowed)                                                | `tissue_hires_scalef`, `tissue_lowres_scalef`, `spot_diameter_fullres`, `fiducial_diameter_fullres`, `microns_per_pixel`                                                                                  | Image placement, units          |
-| `filtered_feature_bc_matrix.h5`                                                                                   | Yes¹     | fetch whole file, `h5wasm` in a worker (up to 300 MiB)                     | `/matrix/barcodes`, `features/{name,id,feature_type}`, `data`, `indices`, `indptr`; root `library_ids`, `chemistry_description`, `software_version` attributes. Cell Ranger 2 per-genome groups also work | Spots (rows), genes, expression |
-| `filtered_feature_bc_matrix/matrix.mtx.gz`, `barcodes.tsv.gz`, `features.tsv.gz`                                  | Yes¹     | fetch, gunzip, and parse as it streams, in a worker (matrix up to 300 MiB) | Matrix Market coordinate entries (`integer`, `real`, or `pattern`); `software_version` from Space Ranger's `%metadata_json` comment; barcodes; feature `id`, `name`, `type` (`id`, `name` in `genes.tsv`) | Spots (rows), genes, expression |
-| `spatial/tissue_hires_image.png`, `spatial/tissue_lowres_image.png`                                               | No       | `HTMLImageElement`; `.gz` decompressed first                               | Whole image                                                                                                                                                                                               | Tissue underlay                 |
-| `analysis/clustering/gene_expression_graphclust/clusters.csv`, then `analysis/clustering/graphclust/clusters.csv` | No       | fetch + CSV                                                                | `Barcode,Cluster`                                                                                                                                                                                         | `graphclust` annotation set     |
-| `analysis/{umap,tsne}/gene_expression_2_components/projection.csv`, then `…/2_components/…`                       | No       | fetch + CSV                                                                | Barcode and two axes                                                                                                                                                                                      | `X_umap`, `X_tsne` embeddings   |
-| `analysis/pca/gene_expression_10_components/projection.csv`, then `…/10_components/…`                             | No       | fetch + CSV                                                                | Barcode and the first two components                                                                                                                                                                      | `X_pca` embedding               |
+- `spatial/tissue_positions.csv` or `spatial/tissue_positions_list.csv`
+  - Required: Yes
+  - Library: fetch + gunzip when gzipped
+  - What is read: `barcode`, `in_tissue`, `array_row`, `array_col`,
+    `pxl_row_in_fullres`, `pxl_col_in_fullres` (header or fixed order)
+  - Used for: Spot centres, lattice fit
+- `spatial/scalefactors_json.json`
+  - Required: Yes
+  - Library: fetch + JSON (gzip allowed)
+  - What is read: `tissue_hires_scalef`, `tissue_lowres_scalef`,
+    `spot_diameter_fullres`, `fiducial_diameter_fullres`, `microns_per_pixel`
+  - Used for: Image placement, units
+- `filtered_feature_bc_matrix.h5`
+  - Required: Yes¹
+  - Library: fetch whole file, `h5wasm` in a worker (up to 300 MiB)
+  - What is read: `/matrix/barcodes`, `features/{name,id,feature_type}`, `data`,
+    `indices`, `indptr`; root `library_ids`, `chemistry_description`,
+    `software_version` attributes. Cell Ranger 2 per-genome groups also work
+  - Used for: Spots (rows), genes, expression
+- `filtered_feature_bc_matrix/matrix.mtx.gz`, `barcodes.tsv.gz`,
+  `features.tsv.gz`
+  - Required: Yes¹
+  - Library: fetch, gunzip, and parse as it streams, in a worker (matrix up to
+    300 MiB)
+  - What is read: Matrix Market coordinate entries (`integer`, `real`, or
+    `pattern`); `software_version` from Space Ranger's `%metadata_json` comment;
+    barcodes; feature `id`, `name`, `type` (`id`, `name` in `genes.tsv`)
+  - Used for: Spots (rows), genes, expression
+- `spatial/tissue_hires_image.png`, `spatial/tissue_lowres_image.png`
+  - Required: No
+  - Library: `HTMLImageElement`; `.gz` decompressed first
+  - What is read: Whole image
+  - Used for: Tissue underlay
+- `analysis/clustering/gene_expression_graphclust/clusters.csv`, then
+  `analysis/clustering/graphclust/clusters.csv`
+  - Required: No
+  - Library: fetch + CSV
+  - What is read: `Barcode,Cluster`
+  - Used for: `graphclust` annotation set
+- `analysis/{umap,tsne}/gene_expression_2_components/projection.csv`, then
+  `…/2_components/…`
+  - Required: No
+  - Library: fetch + CSV
+  - What is read: Barcode and two axes
+  - Used for: `X_umap`, `X_tsne` embeddings
+- `analysis/pca/gene_expression_10_components/projection.csv`, then
+  `…/10_components/…`
+  - Required: No
+  - Library: fetch + CSV
+  - What is read: Barcode and the first two components
+  - Used for: `X_pca` embedding
 
 ¹ One of the two: the `.h5`, else the MEX folder.
 
@@ -137,15 +178,19 @@ microscope image (it is a Space Ranger input, not an output).
 
 On top of the [H5AD layout](./h5ad.md#hdf5-layout-read):
 
-| Path                                                                                                                | What is read                                                    |
-| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `obsm/spatial` (or `X_spatial`)                                                                                     | Spot centres in full-resolution pixels (integer or float)       |
-| `obs/array_row`, `obs/array_col`                                                                                    | Array indices for the lattice fit (optional)                    |
-| `obs/in_tissue`                                                                                                     | Spots with 0 are hidden (optional)                              |
-| `obs/library_id` (or `library`, `sample`, or any label column holding only library names, such as `spaceranger_id`) | Which library each row belongs to (only with several libraries) |
-| `uns/spatial/<library>/scalefactors/*`                                                                              | Scalar datasets with the Space Ranger scale factor names        |
-| `uns/spatial/<library>/images/{hires,lowres}`                                                                       | `(height, width)` or `(height, width, 3 or 4)` arrays           |
-| `uns/spatial/<library>/metadata/{chemistry_description,software_version}`                                           | Shown in the info drawer's View options                         |
+- `obsm/spatial` (or `X_spatial`): Spot centres in full-resolution pixels
+  (integer or float)
+- `obs/array_row`, `obs/array_col`: Array indices for the lattice fit (optional)
+- `obs/in_tissue`: Spots with 0 are hidden (optional)
+- `obs/library_id` (or `library`, `sample`, or any label column holding only
+  library names, such as `spaceranger_id`): Which library each row belongs to
+  (only with several libraries)
+- `uns/spatial/<library>/scalefactors/*`: Scalar datasets with the Space Ranger
+  scale factor names
+- `uns/spatial/<library>/images/{hires,lowres}`: `(height, width)` or
+  `(height, width, 3 or 4)` arrays
+- `uns/spatial/<library>/metadata/{chemistry_description,software_version}`:
+  Shown in the info drawer's View options
 
 ## Units And Coordinates
 
@@ -278,17 +323,23 @@ diagnostics.
 
 ## Source Files
 
-| File                                                                                 | Role                                                                                       |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `src/datasets/visiumFormat.ts`                                                       | File names, MEX list names, scale factors, positions, units, spot rings, clusters CSV, BMP |
-| `src/datasets/visiumDataset.ts`                                                      | Space Ranger reader, 10x HDF5 matrix, in-memory AnnData table                              |
-| `src/datasets/featureBarcodeMex.ts`, `featureBarcodeMexWorker.ts`                    | Streaming Matrix Market parser, MEX lists, worker client                                   |
-| `src/datasets/h5adDataset.ts`                                                        | `uns/spatial` placement, spots, tissue images, in-memory AnnData source                    |
-| `src/datasets/datasetFactory.ts`                                                     | Folder and manifest detection, construction                                                |
-| `src/features/app-shell/useDatasetLifecycle.ts`, `useVisiumControlsWorkflow.ts`      | Load sequence; image, library, and off-tissue changes                                      |
-| `src/features/app-shell/platformAdapter.ts`                                          | `VISIUM_PLATFORM_ADAPTER`                                                                  |
-| `src/features/dataset/visiumModel.ts`, `src/features/sections/DatasetInfoBlocks.tsx` | `Visium dataset` panel, tissue image and off-tissue controls                               |
-| `src/data/datasetDiagnostics.ts`                                                     | `runVisiumDiagnostics`                                                                     |
+- `src/datasets/visiumFormat.ts`: File names, MEX list names, scale factors,
+  positions, units, spot rings, clusters CSV, BMP
+- `src/datasets/visiumDataset.ts`: Space Ranger reader, 10x HDF5 matrix,
+  in-memory AnnData table
+- `src/datasets/featureBarcodeMex.ts`, `featureBarcodeMexWorker.ts`: Streaming
+  Matrix Market parser, MEX lists, worker client
+- `src/datasets/h5adDataset.ts`: `uns/spatial` placement, spots, tissue images,
+  in-memory AnnData source
+- `src/datasets/datasetFactory.ts`: Folder and manifest detection, construction
+- `src/features/app-shell/useDatasetLifecycle.ts`,
+  `useVisiumControlsWorkflow.ts`: Load sequence; image, library, and off-tissue
+  changes
+- `src/features/app-shell/platformAdapter.ts`: `VISIUM_PLATFORM_ADAPTER`
+- `src/features/dataset/visiumModel.ts`,
+  `src/features/sections/DatasetInfoBlocks.tsx`: `Visium dataset` panel, tissue
+  image and off-tissue controls
+- `src/data/datasetDiagnostics.ts`: `runVisiumDiagnostics`
 
 ## Known Limitations
 

@@ -597,7 +597,7 @@ export barcodes. The card's Genes tab ranks the genes
 enriched in the selection against a sample of cells from the rest of the
 tissue, with the share of cells expressing each inside and outside and a
 minimum share filter; `Most abundant` ranks by count instead. Clicking a gene
-colours the cells by it. The [UI reference](./ui-reference.md#genes-tab)
+colours the cells by it. The [UI reference](./ui-reference/cards.md#genes-tab)
 explains the method. Annotations ›
 Selections lists every selection with its colour, visibility and area;
 choosing a name shows that selection in the card again, and each row has
@@ -670,7 +670,7 @@ nothing statistically. It works on every platform except Visium HD, which has
 no matrix the viewer can read by gene across every bin. When a read would be
 over 32 MiB, as for an AnnData matrix stored by cell (CSR) and read over HTTP,
 the panel says how large it is and waits for `Read`; it reads nothing over
-256 MiB. See the [UI reference](ui-reference.md#plots-panel).
+256 MiB. See the [UI reference](ui-reference/plots-panel.md).
 
 The Cell Query panel, opened from `Query` in the top bar, finds cells by their
 classes and values and lists them in a table:
@@ -727,7 +727,7 @@ class` for the set the class is in, and tick the class (or several).
 The conditions go into the link, so a shared link opens with the same query,
 measuring its image channels as it opens. The panel works on every platform
 except Visium HD and image-only datasets. See the
-[UI reference](ui-reference.md#cell-query-panel).
+[UI reference](ui-reference/cell-query-panel.md).
 
 To see which classes sit next to which, choose `Plot` › `Neighbourhoods` in
 the Plots panel. Every pair of classes of the `Group by` set gets a tile:
@@ -737,7 +737,7 @@ less often. `Value` switches between the z-score, as squidpy's
 `nhood_enrichment` gives it, and log2 of the pairs seen over those expected;
 `Shuffles` trades time for steadier numbers. It reads no gene, and on the
 Xenium demo's 1.4 million cells takes about 10 s. See the
-[UI reference](ui-reference.md#plots-panel).
+[UI reference](ui-reference/plots-panel.md).
 
 ## Standard Visium
 
@@ -800,7 +800,7 @@ section's depth, the 2D view shows every cell in one plane and Cells ›
 Appearance › `View` › `3D` shows them at their z, coloured by the selected
 genes, annotation set or metadata track. Drag to rotate; `Depth` stretches z; `2D View`
 returns to the plane. See
-[3D Cell View](./ui-reference.md#3d-cell-view).
+[3D Cell View](./ui-reference/canvas.md#3d-cell-view).
 
 A table that holds several sections, its rows tagged by an obs column such
 as `section`, `sample` or `library_id`, or a Visium table holding several

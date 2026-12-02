@@ -172,11 +172,17 @@ For a file over 300 MiB that it cannot read by range,
    made on the main thread; the chunks are decompressed, and strings decoded,
    in the Zarr decode workers ([Workers](./architecture.md#workers)):
 
-| When                                  | What is read                                                                                                                                                                                                                                                                                |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Load                                  | Every `obs` column, the `var` index and gene-name column, the `obsm` coordinate matrix, and `/X/indptr` for sparse `/X`. Visium: scale factors and the `hires` or `lowres` image                                                                                                            |
-| Colour by a gene                      | CSR: `data` and `indices` for every cell in view, so all of `/X` at full view. CSC: that gene's column. Dense: the chunks that hold that gene                                                                                                                                               |
-| Selected-cell profile, ROI gene stats | CSR: those cells' rows. Dense: the chunks that hold those cells, each read once; refused (`H5adDenseCellProfileOverBudgetError`) when one cell's chunks hold over 256 MiB of values. CSC: not available (`H5adAllGeneCscMatrixUnsupportedError`), because every gene's column would be read |
+- Load: Every `obs` column, the `var` index and gene-name column, the `obsm`
+  coordinate matrix, and `/X/indptr` for sparse `/X`. Visium: scale factors and
+  the `hires` or `lowres` image
+- Colour by a gene: CSR: `data` and `indices` for every cell in view, so all of
+  `/X` at full view. CSC: that gene's column. Dense: the chunks that hold that
+  gene
+- Selected-cell profile, ROI gene stats: CSR: those cells' rows. Dense: the
+  chunks that hold those cells, each read once; refused
+  (`H5adDenseCellProfileOverBudgetError`) when one cell's chunks hold over 256
+  MiB of values. CSC: not available (`H5adAllGeneCscMatrixUnsupportedError`),
+  because every gene's column would be read
 
 Measured from the UK against the heart file on the CELLxGENE Census bucket
 (AWS us-west-2), 2026-11-10:
@@ -385,10 +391,15 @@ groups it reads, and without the chunk B-trees until an array is read: about
 
 ### Choosing CSR Or CSC
 
-| `/X` | Colour by a gene                                   | Selected-cell profile and ROI gene stats | Plots panel                                                                               |
-| ---- | -------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
-| CSR  | Reads every cell in view; all of `/X` at full view | Yes                                      | Reads all of `/X`: asks first over 32 MiB of values and indices, and refuses over 256 MiB |
-| CSC  | Reads one column per gene                          | No                                       | Reads one column per gene                                                                 |
+- CSR
+  - Colour by a gene: Reads every cell in view; all of `/X` at full view
+  - Selected-cell profile and ROI gene stats: Yes
+  - Plots panel: Reads all of `/X`: asks first over 32 MiB of values and
+    indices, and refuses over 256 MiB
+- CSC
+  - Colour by a gene: Reads one column per gene
+  - Selected-cell profile and ROI gene stats: No
+  - Plots panel: Reads one column per gene
 
 For files where colouring by genes or plotting them is the main use, CSC is
 much faster over a reference. To convert, before writing:

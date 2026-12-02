@@ -55,31 +55,123 @@ Non-goals:
 
 ## Findings From The UI Review
 
-| ID  | Finding                                                                                                                                                                          | Severity | Fixed in       |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------- |
-| F1  | A selected gene silently overrides `Cell color`. Loading clusters while a gene is selected changes nothing on the map (`rendering/cellPointStyle.ts:26–43`).                     | High     | 15.1-A         |
-| F2  | There is no legend on the canvas. The colour scale exists only inside the Genes tab.                                                                                             | High     | 15.1-C         |
-| F3  | Clicking a cell shows no highlight and does not open its details (`App.tsx:2181–2193`; nothing in `rendering/` draws a selection).                                               | High     | 15.1-D, 15.2   |
-| F4  | A failed load wipes the dataset already on screen (`useDatasetLifecycle.ts:912–1030` runs before detection).                                                                     | High     | 15.1-F         |
-| F5  | 404, 403 and CORS failures are reported as "Unsupported spatial dataset layout" (`useDatasetLifecycle.ts:1594`).                                                                 | High     | 15.1-E         |
-| F6  | The see-through panel over the dark canvas gives text a contrast of 2.2–2.3:1.                                                                                                   | High     | 15.0-A, 15.1-K |
-| F7  | 106 of the 116 font sizes are under 11 px, and 48 rules force uppercase.                                                                                                         | High     | 15.1-K         |
-| F8  | Developer information sits in the user UI: the deck.gl layer and budget lines, the zoom number, the Log, and the matrix and fallback notices.                                    | Medium   | 15.1-H, 15.2-F |
-| F9  | Selecting a second gene silently sums the two into one score, and the colour bar names neither gene nor unit.                                                                    | Medium   | 15.1-A, 15.1-C |
-| F10 | Gene search is not ranked (NIPSNAP1 comes before SNAP25), gene chips have no ×, and "No matching genes" appears straight after a pick.                                           | Medium   | 15.1-B         |
-| F11 | With genes selected, the transcript layer still shows density for all transcripts, at 85% opacity (`useTranscriptWorkflow.ts:511`).                                              | Medium   | 15.1-J         |
-| F12 | Esc does nothing. Tools are three separate flags that only partly exclude each other, and nothing shows that drawing mode is on.                                                 | Medium   | 15.1-G         |
-| F13 | Only one ROI at a time. Its top genes are ranked by raw count, and the gene rows can't be clicked.                                                                               | Medium   | 15.4-A, 15.4-B |
-| F14 | The Xenium default annotation set "All" stacks 10 clusterings. Clusters are listed twice. H5AD shows raw ID columns, and spot counts include hidden off-tissue spots.            | Medium   | 15.1-I         |
-| F15 | There is no start screen and no examples. The demo URL is prefilled with no explanation.                                                                                         | Medium   | 15.3-A         |
-| F16 | There is no Copy link button. The URL hash is about 650 characters because it includes defaults. Cluster sets are not shared, and typing in the URL box rewrites the share link. | Medium   | 15.1-L         |
-| F17 | Clear and Remove can't be undone, and long queries can't be cancelled.                                                                                                           | Medium   | 15.3-C, 15.3-D |
-| F18 | Fit to view assumes a 720 px viewport and ignores the panel (`rendering/overviewViewState.ts:15–60`). At 1024 px wide the panel covers 41% of the canvas.                        | Medium   | 15.2-E         |
-| F19 | The page title is "viewer" and there is no favicon.                                                                                                                              | Low      | 15.1-M         |
-| F20 | Units are written inconsistently (um, um^2, um2, µm), and some controls are styled differently (a native select, a default-blue slider).                                         | Low      | 15.0-B, 15.1-K |
-| F21 | Magic Lens `Min QV` does nothing. This is an existing [open item](../open-items.md).                                                                                             | Low      | 15.2-D         |
-| F22 | There is no in-app help, and keyboard shortcuts are mentioned only in screen-reader text.                                                                                        | Low      | 15.3-B         |
-| F23 | The embedding is a 300 px scatter plot placed above the Cell info.                                                                                                               | Low      | 15.2-G         |
+- F1
+  - Finding: A selected gene silently overrides `Cell color`. Loading clusters
+    while a gene is selected changes nothing on the map
+    (`rendering/cellPointStyle.ts:26–43`).
+  - Severity: High
+  - Fixed in: 15.1-A
+- F2
+  - Finding: There is no legend on the canvas. The colour scale exists only
+    inside the Genes tab.
+  - Severity: High
+  - Fixed in: 15.1-C
+- F3
+  - Finding: Clicking a cell shows no highlight and does not open its details
+    (`App.tsx:2181–2193`; nothing in `rendering/` draws a selection).
+  - Severity: High
+  - Fixed in: 15.1-D, 15.2
+- F4
+  - Finding: A failed load wipes the dataset already on screen
+    (`useDatasetLifecycle.ts:912–1030` runs before detection).
+  - Severity: High
+  - Fixed in: 15.1-F
+- F5
+  - Finding: 404, 403 and CORS failures are reported as "Unsupported spatial
+    dataset layout" (`useDatasetLifecycle.ts:1594`).
+  - Severity: High
+  - Fixed in: 15.1-E
+- F6
+  - Finding: The see-through panel over the dark canvas gives text a contrast of
+    2.2–2.3:1.
+  - Severity: High
+  - Fixed in: 15.0-A, 15.1-K
+- F7
+  - Finding: 106 of the 116 font sizes are under 11 px, and 48 rules force
+    uppercase.
+  - Severity: High
+  - Fixed in: 15.1-K
+- F8
+  - Finding: Developer information sits in the user UI: the deck.gl layer and
+    budget lines, the zoom number, the Log, and the matrix and fallback notices.
+  - Severity: Medium
+  - Fixed in: 15.1-H, 15.2-F
+- F9
+  - Finding: Selecting a second gene silently sums the two into one score, and
+    the colour bar names neither gene nor unit.
+  - Severity: Medium
+  - Fixed in: 15.1-A, 15.1-C
+- F10
+  - Finding: Gene search is not ranked (NIPSNAP1 comes before SNAP25), gene
+    chips have no ×, and "No matching genes" appears straight after a pick.
+  - Severity: Medium
+  - Fixed in: 15.1-B
+- F11
+  - Finding: With genes selected, the transcript layer still shows density for
+    all transcripts, at 85% opacity (`useTranscriptWorkflow.ts:511`).
+  - Severity: Medium
+  - Fixed in: 15.1-J
+- F12
+  - Finding: Esc does nothing. Tools are three separate flags that only partly
+    exclude each other, and nothing shows that drawing mode is on.
+  - Severity: Medium
+  - Fixed in: 15.1-G
+- F13
+  - Finding: Only one ROI at a time. Its top genes are ranked by raw count, and
+    the gene rows can't be clicked.
+  - Severity: Medium
+  - Fixed in: 15.4-A, 15.4-B
+- F14
+  - Finding: The Xenium default annotation set "All" stacks 10 clusterings.
+    Clusters are listed twice. H5AD shows raw ID columns, and spot counts
+    include hidden off-tissue spots.
+  - Severity: Medium
+  - Fixed in: 15.1-I
+- F15
+  - Finding: There is no start screen and no examples. The demo URL is prefilled
+    with no explanation.
+  - Severity: Medium
+  - Fixed in: 15.3-A
+- F16
+  - Finding: There is no Copy link button. The URL hash is about 650 characters
+    because it includes defaults. Cluster sets are not shared, and typing in the
+    URL box rewrites the share link.
+  - Severity: Medium
+  - Fixed in: 15.1-L
+- F17
+  - Finding: Clear and Remove can't be undone, and long queries can't be
+    cancelled.
+  - Severity: Medium
+  - Fixed in: 15.3-C, 15.3-D
+- F18
+  - Finding: Fit to view assumes a 720 px viewport and ignores the panel
+    (`rendering/overviewViewState.ts:15–60`). At 1024 px wide the panel covers
+    41% of the canvas.
+  - Severity: Medium
+  - Fixed in: 15.2-E
+- F19
+  - Finding: The page title is "viewer" and there is no favicon.
+  - Severity: Low
+  - Fixed in: 15.1-M
+- F20
+  - Finding: Units are written inconsistently (um, um^2, um2, µm), and some
+    controls are styled differently (a native select, a default-blue slider).
+  - Severity: Low
+  - Fixed in: 15.0-B, 15.1-K
+- F21
+  - Finding: Magic Lens `Min QV` does nothing. This is an existing [open
+    item](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02).
+  - Severity: Low
+  - Fixed in: 15.2-D
+- F22
+  - Finding: There is no in-app help, and keyboard shortcuts are mentioned only
+    in screen-reader text.
+  - Severity: Low
+  - Fixed in: 15.3-B
+- F23
+  - Finding: The embedding is a 300 px scatter plot placed above the Cell info.
+  - Severity: Low
+  - Fixed in: 15.2-G
 
 ## Target Design
 
@@ -209,7 +301,7 @@ Non-goals:
   depend on the current tabs. The old shell is deleted when the new one
   becomes the default (15.2-J), and old `tab=` links are still mapped.
 - **DECISION D13 — Selected-gene transcript density is reopened** (user,
-  2026-11-11). This reverses [the reconciliation notes](../history.md#reconciliation-notes) row 10. Density
+  2026-11-11). This reverses [the reconciliation notes](../archive/history.md#reconciliation-notes) row 10. Density
   follows the gene filter; see 15.1-J.
 - **DECISION D14 — Magic Lens keeps its name and leaves its tab** (user,
   2026-11-11).
@@ -220,41 +312,53 @@ Non-goals:
 
 ## Where Each Control Goes
 
-| Today: tab › control                                                 | New home                                                                                 |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Dataset › URL, Morphology/Tissue image, Load Dataset                 | Start screen; Info drawer › Open another dataset                                         |
-| Dataset › Boundary limit                                             | Open another dataset › Advanced; Settings                                                |
-| Dataset › Bin size (Visium HD)                                       | Bins section                                                                             |
-| Dataset › Coordinate system, Image, µm per unit (SpatialData)        | Info drawer › View options (the image choice is also in the Image section)               |
-| Dataset › Tissue image, Show off-tissue spots (Visium)               | Image section; Spots section                                                             |
-| Dataset › Library (Visium)                                           | Info drawer › View options                                                               |
-| Dataset › Diagnose, download, Matrix warning, Fallbacks, Issues, Log | Info drawer › Diagnostics (warnings and fallbacks as one "Data access notes (n)" item)   |
-| Dataset › About this dataset                                         | Info drawer › About                                                                      |
-| Layers › Layer stack line                                            | Diagnostics, debug mode only                                                             |
-| Layers › Cell/Nucleus boundaries, fill and boundary opacity          | Cells › Appearance                                                                       |
-| Layers › Hover tooltips, Mouse coordinates unit                      | Settings                                                                                 |
-| Layers › Image opacity, Z plane, channels, custom image layers       | Image section                                                                            |
-| Layers › Distance measure, Measure unit, Clear Measurement           | Measure tool and its popover                                                             |
-| Genes › Search, list, chips, gene sets                               | Cells › Colour by › Gene expression (gene picker)                                        |
-| Genes › Signature score, Gene scale                                  | Cells › Gene expression ("Combine genes" when there are 2 or more; colour scale); legend |
-| Genes › Expression detail                                            | Cells › Advanced                                                                         |
-| Genes › Cell color, Metadata track                                   | Cells › Colour by                                                                        |
-| Genes › status line                                                  | Legend footer ("231,404 of 1,414,155 cells express SNAP25")                              |
-| Transcripts › all controls                                           | Transcripts section: Display, Genes, Appearance, Filters, and Advanced (budget meter)    |
-| Transcripts › status panel, pinned transcript                        | Section header summary; Transcript card                                                  |
-| Magic Lens › cursor lens, radius                                     | Magic Lens tool and its popover; Magic Lens card                                         |
-| Magic Lens › Viewport scope                                          | Magic Lens popover › Summarise view                                                      |
-| Magic Lens › ROI scope                                               | Selection card › Transcripts tab                                                         |
-| Magic Lens › Min QV                                                  | Hidden until it changes results                                                          |
-| Annotations › set, load/clear, labels, set sizes                     | Cells › Colour by › Clusters (one list: swatch, visibility, name, count, %)              |
-| Annotations › Import file/URL, Export                                | Cells › Clusters ⋯ menu                                                                  |
-| Annotations › Metadata tracks                                        | Cells › Colour by › Metadata                                                             |
-| Annotations › GeoJSON import, export, shapes                         | Annotations section                                                                      |
-| ROI › Draw Box, Draw Lasso, Clear                                    | Top-bar tools; Esc; the card's Delete                                                    |
-| ROI › name, summary, top genes, Save, exports                        | Selection card                                                                           |
-| Cell › Embeddings                                                    | Embedding panel (Cells › Show embedding)                                                 |
-| Cell › Cell/Bin info, gene expression, Clear                         | Cell or Bin card                                                                         |
-| Shell › Hide Controls                                                | Panel collapse button and `\`                                                            |
+- Dataset › URL, Morphology/Tissue image, Load Dataset: Start screen; Info
+  drawer › Open another dataset
+- Dataset › Boundary limit: Open another dataset › Advanced; Settings
+- Dataset › Bin size (Visium HD): Bins section
+- Dataset › Coordinate system, Image, µm per unit (SpatialData): Info drawer ›
+  View options (the image choice is also in the Image section)
+- Dataset › Tissue image, Show off-tissue spots (Visium): Image section; Spots
+  section
+- Dataset › Library (Visium): Info drawer › View options
+- Dataset › Diagnose, download, Matrix warning, Fallbacks, Issues, Log: Info
+  drawer › Diagnostics (warnings and fallbacks as one "Data access notes (n)"
+  item)
+- Dataset › About this dataset: Info drawer › About
+- Layers › Layer stack line: Diagnostics, debug mode only
+- Layers › Cell/Nucleus boundaries, fill and boundary opacity: Cells ›
+  Appearance
+- Layers › Hover tooltips, Mouse coordinates unit: Settings
+- Layers › Image opacity, Z plane, channels, custom image layers: Image section
+- Layers › Distance measure, Measure unit, Clear Measurement: Measure tool and
+  its popover
+- Genes › Search, list, chips, gene sets: Cells › Colour by › Gene expression
+  (gene picker)
+- Genes › Signature score, Gene scale: Cells › Gene expression ("Combine genes"
+  when there are 2 or more; colour scale); legend
+- Genes › Expression detail: Cells › Advanced
+- Genes › Cell color, Metadata track: Cells › Colour by
+- Genes › status line: Legend footer ("231,404 of 1,414,155 cells express
+  SNAP25")
+- Transcripts › all controls: Transcripts section: Display, Genes, Appearance,
+  Filters, and Advanced (budget meter)
+- Transcripts › status panel, pinned transcript: Section header summary;
+  Transcript card
+- Magic Lens › cursor lens, radius: Magic Lens tool and its popover; Magic Lens
+  card
+- Magic Lens › Viewport scope: Magic Lens popover › Summarise view
+- Magic Lens › ROI scope: Selection card › Transcripts tab
+- Magic Lens › Min QV: Hidden until it changes results
+- Annotations › set, load/clear, labels, set sizes: Cells › Colour by › Clusters
+  (one list: swatch, visibility, name, count, %)
+- Annotations › Import file/URL, Export: Cells › Clusters ⋯ menu
+- Annotations › Metadata tracks: Cells › Colour by › Metadata
+- Annotations › GeoJSON import, export, shapes: Annotations section
+- ROI › Draw Box, Draw Lasso, Clear: Top-bar tools; Esc; the card's Delete
+- ROI › name, summary, top genes, Save, exports: Selection card
+- Cell › Embeddings: Embedding panel (Cells › Show embedding)
+- Cell › Cell/Bin info, gene expression, Clear: Cell or Bin card
+- Shell › Hide Controls: Panel collapse button and `\`
 
 ## Work Rules
 
@@ -619,7 +723,7 @@ They are independent unless a note says otherwise.
     imported labels is called "Loaded annotations", and a label would have
     named its checkbox the same as the list.
 - [x] **J. Selected-gene transcript density (F11).** This reopens
-      [the reconciliation notes](../history.md#reconciliation-notes) row 10, by user decision on 2026-11-11.
+      [the reconciliation notes](../archive/history.md#reconciliation-notes) row 10, by user decision on 2026-11-11.
       (M–L)
   - When the filter is Selected genes and at least one gene is chosen, request
     density from `/density/gene`. The reader already does this
@@ -639,7 +743,7 @@ They are independent unless a note says otherwise.
   - Show the point budget as a meter ("28,724 of 100,000 points", with Edit
     max) instead of number fields.
   - Update `docs/modalities/xenium.md`, and resolve the **Reopened** marks on
-    row 10 of the [reconciliation notes](../history.md#reconciliation-notes)
+    row 10 of the [reconciliation notes](../archive/history.md#reconciliation-notes)
     and on the Phase 5.1 note.
   - Done 2026-11-11. With Selected genes and genes chosen, Xenium density
     counts those genes from `density/gene`; with All features, or no genes,
@@ -1556,16 +1660,42 @@ listed them. Written down in 15.5 from the findings each one turned up:
     phone. The first runs found four faults, fixed here, and every task
     passed once they were fixed:
 
-    | Task           | Xenium demo (1.41 M cells)                                                                                                                                                             | Census Visium H5AD (370 spots)                                                               |
-    | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-    | 1. Open        | Start screen lists 6 examples; ready 3.9–6.0 s after `Load`                                                                                                                            | Same; ready 1.0–4.6 s                                                                        |
-    | 2. Gene        | SNAP25; legend "SNAP25, Expression per cell, 0–11" 3.6–5.3 s later                                                                                                                     | "ACTB" ranks ACTB first; "Expression per spot, 0–85" at once                                 |
-    | 3. Clusters    | graphclust (12 classes) recolours the map with SNAP25 still selected; Cluster 1 hidden from the legend                                                                                 | pathologist_annotation, the first set with two or more classes (3); Normal Epithelium hidden |
-    | 4. One cell    | Click opens the Cell card with a ring, and its details load                                                                                                                            | Spot card (865–1,824 genes)                                                                  |
-    | 5. Region      | Box ROI card, "Compared with 448–512 cells outside", enriched genes (NKX2-1 +1.3), 11–17 s                                                                                             | 13–174 spots, about 3 s                                                                      |
-    | 6. Transcripts | Legend "SNAP25 transcripts per 320 µm bin"                                                                                                                                             | Not offered on Visium                                                                        |
-    | 7. Share       | `Share` copies a 428–431 character link; it reopens with the set, gene, ROI and cards                                                                                                  | 413–444 characters; same                                                                     |
-    | 8. Recover     | A missing address toasts "Dataset not found … is still open"; Undo restores a removed class; `Cancel querying ROI cells` stops a second ROI (at 390 px the smaller box finished first) | Same, but the ROI query finishes before Cancel can be pressed                                |
+    - 1. Open
+      - Xenium demo (1.41 M cells): Start screen lists 6 examples; ready 3.9–6.0
+        s after `Load`
+      - Census Visium H5AD (370 spots): Same; ready 1.0–4.6 s
+    - 2. Gene
+      - Xenium demo (1.41 M cells): SNAP25; legend "SNAP25, Expression per cell,
+        0–11" 3.6–5.3 s later
+      - Census Visium H5AD (370 spots): "ACTB" ranks ACTB first; "Expression per
+        spot, 0–85" at once
+    - 3. Clusters
+      - Xenium demo (1.41 M cells): graphclust (12 classes) recolours the map
+        with SNAP25 still selected; Cluster 1 hidden from the legend
+      - Census Visium H5AD (370 spots): pathologist_annotation, the first set
+        with two or more classes (3); Normal Epithelium hidden
+    - 4. One cell
+      - Xenium demo (1.41 M cells): Click opens the Cell card with a ring, and
+        its details load
+      - Census Visium H5AD (370 spots): Spot card (865–1,824 genes)
+    - 5. Region
+      - Xenium demo (1.41 M cells): Box ROI card, "Compared with 448–512 cells
+        outside", enriched genes (NKX2-1 +1.3), 11–17 s
+      - Census Visium H5AD (370 spots): 13–174 spots, about 3 s
+    - 6. Transcripts
+      - Xenium demo (1.41 M cells): Legend "SNAP25 transcripts per 320 µm bin"
+      - Census Visium H5AD (370 spots): Not offered on Visium
+    - 7. Share
+      - Xenium demo (1.41 M cells): `Share` copies a 428–431 character link; it
+        reopens with the set, gene, ROI and cards
+      - Census Visium H5AD (370 spots): 413–444 characters; same
+    - 8. Recover
+      - Xenium demo (1.41 M cells): A missing address toasts "Dataset not found
+        … is still open"; Undo restores a removed class;
+        `Cancel querying ROI cells` stops a second ROI (at 390 px the smaller
+        box finished first)
+      - Census Visium H5AD (370 spots): Same, but the ROI query finishes before
+        Cancel can be pressed
 
   - **Fixed: shared loads failed when their first caller cancelled.** On
     Xenium a cell opened, or an ROI drawn, in the first 30 s after load stayed
@@ -1598,7 +1728,7 @@ listed them. Written down in 15.5 from the findings each one turned up:
     set; Visium counts), F15 (1), F16 (7), F17 (8), and F18 (the 1024 px fit
     sits beside the panel). F6–F8 were checked by axe in D and in the
     screenshots.
-  - **Recorded, not fixed** (in [Open Items](../open-items.md)):
+  - **Recorded, not fixed** (in [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02)):
     - For up to 4 s at a time in the first 30 s after the Xenium demo loads,
       the page does not respond: the viewport warm-up reads cells and a matrix
       sample on the main thread (the open item on main-thread exceptions).
@@ -1629,7 +1759,8 @@ listed them. Written down in 15.5 from the findings each one turned up:
       meaning changed: `panel=info` from 15.2-H to 15.5 now opens with the
       sections closed (15.5-B).
     - Nothing is left from the [review after M4](#review-after-m4-2026-11-11).
-      The re-run's open items are in [Open Items](../open-items.md).
+      The re-run's open items, all closed since, are under
+      [Closed Open Items](#closed-open-items).
   - [Testing And CI](../engineering.md#testing-and-ci) has a new inventory (2026-11-12) and its open list
     is updated: CI runs on every PR; coverage, SpatialData E2E and a
     Xenium-shaped golden bundle are still open.
@@ -1688,19 +1819,46 @@ Each PR updates the docs it affects. The full list:
 
 ## Risks
 
-| Risk                                                                 | Effect                                                                | Mitigation                                                                                                       |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| New overlay props make `DeckGL` redraw                               | About 9 s per interaction in headless tests, and stutter on real GPUs | Put overlays next to `MemoDeckGL`, not inside it; memoise `controller` and `layers`; extend the no-redraw test   |
-| Moving panels makes prop lists even longer                           | `App.tsx` gets harder to change                                       | Build the section models (15.2-A) before the new shell                                                           |
-| Test churn (about 96 assertions depend on tabs, 228 on button names) | Slow PRs                                                              | Add the `openControls` helper first; keep button names; change casing only in CSS                                |
-| Breaking share links or manifests                                    | Saved views stop working                                              | Keep the version 1 parser; add mapping tests; only add to the manifest enum                                      |
-| 15.1-F changes how datasets load                                     | Load regressions                                                      | Its own PR, with tests on each platform and a live E2E run                                                       |
-| Seven platforms with different controls                              | A platform's control gets missed                                      | Run the platform checklist on each PR; gate on capabilities                                                      |
-| 15.4 grows                                                           | The redesign is delayed                                               | 15.4 is optional after 15.3                                                                                      |
-| Wrapper components dodge `nativeTitleAudit`                          | Unlabelled controls get through                                       | Extend the audit to the primitives (15.0-B)                                                                      |
-| The examples fetch fails (GitHub down, offline, blocked network)     | The start screen has no examples                                      | 5 s timeout; offer the demo dataset and a Retry; keep the result for the session; CI routes the request locally  |
-| GitHub's raw cache (about 5 min) or a bad `index.json` on `main`     | New examples appear late, or the gallery breaks                       | A tolerant parser that skips bad entries; `npm run examples -- --check` stays in CI                              |
-| Selected-gene density is slow with many genes                        | Slow panning with large gene sets                                     | Done in 15.1-J: each gene is read once and kept; over 32 new chunks (about 30 genes) nothing is read, with a why |
+- New overlay props make `DeckGL` redraw
+  - Effect: About 9 s per interaction in headless tests, and stutter on real
+    GPUs
+  - Mitigation: Put overlays next to `MemoDeckGL`, not inside it; memoise
+    `controller` and `layers`; extend the no-redraw test
+- Moving panels makes prop lists even longer
+  - Effect: `App.tsx` gets harder to change
+  - Mitigation: Build the section models (15.2-A) before the new shell
+- Test churn (about 96 assertions depend on tabs, 228 on button names)
+  - Effect: Slow PRs
+  - Mitigation: Add the `openControls` helper first; keep button names; change
+    casing only in CSS
+- Breaking share links or manifests
+  - Effect: Saved views stop working
+  - Mitigation: Keep the version 1 parser; add mapping tests; only add to the
+    manifest enum
+- 15.1-F changes how datasets load
+  - Effect: Load regressions
+  - Mitigation: Its own PR, with tests on each platform and a live E2E run
+- Seven platforms with different controls
+  - Effect: A platform's control gets missed
+  - Mitigation: Run the platform checklist on each PR; gate on capabilities
+- 15.4 grows
+  - Effect: The redesign is delayed
+  - Mitigation: 15.4 is optional after 15.3
+- Wrapper components dodge `nativeTitleAudit`
+  - Effect: Unlabelled controls get through
+  - Mitigation: Extend the audit to the primitives (15.0-B)
+- The examples fetch fails (GitHub down, offline, blocked network)
+  - Effect: The start screen has no examples
+  - Mitigation: 5 s timeout; offer the demo dataset and a Retry; keep the result
+    for the session; CI routes the request locally
+- GitHub's raw cache (about 5 min) or a bad `index.json` on `main`
+  - Effect: New examples appear late, or the gallery breaks
+  - Mitigation: A tolerant parser that skips bad entries;
+    `npm run examples -- --check` stays in CI
+- Selected-gene density is slow with many genes
+  - Effect: Slow panning with large gene sets
+  - Mitigation: Done in 15.1-J: each gene is read once and kept; over 32 new
+    chunks (about 30 genes) nothing is read, with a why
 
 ## Order And Size
 
@@ -1776,7 +1934,7 @@ and the collection bar in [Phase 20](20-dataset-collections.md).
 
 ## Closed Open Items
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Sequencing:
 

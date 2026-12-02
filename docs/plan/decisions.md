@@ -79,7 +79,7 @@ TypeScript and modules are non-negotiable; React is the recommended default.
   and the 2D canvas still draws where WebGL2 is unavailable. Not a deck.gl
   layer: that would have changed the renderer, and each panel and picture
   would have needed a context of its own
-  ([optimization pass](phases/optimization-pass.md#tiles-decoded-once-windowed-on-the-gpu-2026-12-02)).
+  ([optimization pass](phases/optimization-pass/2026-12-02-tiles-decoded-once-windowed-on-the-gpu.md)).
 - **JPEG XR — Dropped** by the user on 2026-06-07.
 - LZW and uncompressed custom image layers decode through geotiff.js. The common
   no-predictor LZW path decodes into a preallocated buffer.
@@ -342,7 +342,7 @@ Amendments made in later phases:
   outlines' IDs, colours and picks. Compare panels simplify at their own zoom
   and screenshots for their scale. `Simplify outlines` (Advanced and
   Settings, `simplifyOutlines=0`) draws every vertex. See
-  [Outlines Simplified For The Zoom](phases/optimization-pass.md#outlines-simplified-for-the-zoom-2026-11-29).
+  [Outlines Simplified For The Zoom](phases/optimization-pass/2026-11-29-outlines-simplified-for-the-zoom.md).
 - Do not draw centroid-generated pseudo-boundaries. The hexagon layer was
   removed.
 - **Current load rule (2026-11).** Boundaries load when zoom is −0.25 or closer,
@@ -452,3 +452,13 @@ reading with them in the tab that opened them.
   from links and its ranges are not cached. Nested addresses are checked two levels
   deep. Chromium's own HTTP cache keeps responses by full URL as for any
   page. Credentials sent in headers are not supported.
+
+## Not Pursued
+
+Recorded as such: transcript LOD options A, D, and E; centroid
+pseudo-boundaries; JPEG XR; jsfive until needed; cell-major matrix sidecars;
+papaparse; a QPTIFF's stripped smallest level, whose interleaved strips cost
+more requests than they save in bytes
+([Phase 13](phases/13-qptiff.md#known-gaps)). Client-side simplified
+boundaries were on this list until 2026-11-29, when outlines began to be
+simplified for the zoom ([decision 4.9](#49-cell-boundaries)).
