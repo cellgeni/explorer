@@ -1,0 +1,216 @@
+import { useEffect, useState } from 'react'
+import { micrometers, type BBox } from '../../data/coords'
+import type { RoiSelection } from '../../data/roiSelection'
+import type { TranscriptRegionResult } from '../../data/transcriptOverlay'
+import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset'
+import { isAbortError } from '../../utils/abort'
+
+// Reads a selection's transcripts and its cells' outlines for its 3D view
+// (plan 36), again whenever the selection or the Transcripts section's
+// settings change, cancelling the read before.
+
+export interface RegionTranscriptLoaders {
+  readonly loadTranscripts: (
+    url: string,
+    selection: RoiSelection,
+    options: {
+      readonly signal: AbortSignal
+      readonly pointLimit: number
+      readonly minQv: number
+      readonly geneOnly: boolean
+      readonly featureNames: readonly string[]
+    },
+  ) => Promise<TranscriptRegionResult>
+  // Null where the platform has no cell outlines; resolves to null where the
+  // dataset has none.
+  readonly loadOutlines:
+    | ((
+        url: string,
+        bbox: BBox,
+        options: { readonly signal: AbortSignal; readonly cellLimit: number },
+      ) => Promise<ElementBatch | null>)
+    | null
+}
+
+export interface RegionReadRequest {
+  readonly url: string
+  readonly selection: RoiSelection
+  readonly pointLimit: number
+  readonly minQv: number
+  readonly geneOnly: boolean
+  // The genes to read; empty reads every gene where the dataset can.
+  readonly featureNames: readonly string[]
+  // Settings › Boundary limit, and how many cells the selection holds (null
+  // while it is not known).
+  readonly boundaryCellLimit: number
+  readonly selectionCellCount: number | null
+}
+
+export type RegionTranscriptsState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'ready'; readonly result: TranscriptRegionResult }
+
+export type RegionOutlinesState =
+  | { readonly status: 'none' }
+  | { readonly status: 'loading' }
+  | { readonly status: 'error'; readonly message: string }
+  | {
+      readonly status: 'over-limit'
+      readonly count: number | null
+      readonly limit: number
+    }
+  | { readonly status: 'ready'; readonly elements: readonly SpatialElement[] }
+
+export interface RegionReadState {
+  // The transcripts' request, so a view never shows one selection's
+  // transcripts with another's frame, nor a focus chosen in another read.
+  readonly key: string
+  readonly transcripts: RegionTranscriptsState
+  readonly outlines: RegionOutlinesState
+}
+
+// Outlines are read for the selection's box and this much around it, so the
+// cells at its edge are whole.
+const OUTLINE_PADDING_MICROMETERS = 10
+
+export function regionReadKey(request: RegionReadRequest): string {
+  return JSON.stringify([
+    request.url,
+    request.selection,
+    request.pointLimit,
+    request.minQv,
+    request.geneOnly,
+    request.featureNames,
+  ])
+}
+
+interface Keyed<State> {
+  readonly key: string
+  readonly state: State
+}
+
+// The transcripts and the outlines are read apart: the selection's cell count
+// arrives after its selection does, and only refuses the outlines.
+export function useRegionTranscripts(
+  loaders: RegionTranscriptLoaders,
+  request: RegionReadRequest,
+): RegionReadState {
+  const { selectionCellCount, boundaryCellLimit } = request
+  const overLimit = selectionCellCount !== null && selectionCellCount > boundaryCellLimit
+  const transcriptKey = regionReadKey(request)
+  const outlineKey = JSON.stringify([
+    request.url,
+    request.selection,
+    boundaryCellLimit,
+    overLimit,
+  ])
+  const [transcripts, setTranscripts] = useState<Keyed<RegionTranscriptsState> | null>(
+    null,
+  )
+  const [outlines, setOutlines] = useState<Keyed<RegionOutlinesState> | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+
+    loaders
+      .loadTranscripts(request.url, request.selection, {
+        signal,
+        pointLimit: request.pointLimit,
+        minQv: request.minQv,
+        geneOnly: request.geneOnly,
+        featureNames: request.featureNames,
+      })
+      .then(
+        (result) => {
+          if (signal.aborted) return
+          setTranscripts({ key: transcriptKey, state: { status: 'ready', result } })
+        },
+        (error: unknown) => {
+          if (signal.aborted || isAbortError(error)) return
+          setTranscripts({
+            key: transcriptKey,
+            state: { status: 'error', message: errorMessage(error) },
+          })
+        },
+      )
+
+    return () => {
+      controller.abort()
+    }
+    // The key holds every input of the read but the loaders, which App keeps
+    // for the dataset.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcriptKey, loaders])
+
+  useEffect(() => {
+    const { loadOutlines } = loaders
+    if (loadOutlines === null || overLimit) return undefined
+
+    const controller = new AbortController()
+    const { signal } = controller
+
+    loadOutlines(request.url, paddedBox(request.selection.bbox), {
+      signal,
+      cellLimit: boundaryCellLimit,
+    }).then(
+      (batch) => {
+        if (signal.aborted) return
+        setOutlines({
+          key: outlineKey,
+          state:
+            batch === null
+              ? { status: 'none' }
+              : batch.overLimit === undefined
+                ? { status: 'ready', elements: batch.elements }
+                : {
+                    status: 'over-limit',
+                    count: batch.overLimit.count ?? null,
+                    limit: boundaryCellLimit,
+                  },
+        })
+      },
+      (error: unknown) => {
+        if (signal.aborted || isAbortError(error)) return
+        setOutlines({
+          key: outlineKey,
+          state: { status: 'error', message: errorMessage(error) },
+        })
+      },
+    )
+
+    return () => {
+      controller.abort()
+    }
+    // As above: the key holds the read's inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outlineKey, loaders])
+
+  return {
+    key: transcriptKey,
+    transcripts:
+      transcripts?.key === transcriptKey ? transcripts.state : { status: 'loading' },
+    outlines:
+      loaders.loadOutlines === null
+        ? { status: 'none' }
+        : overLimit
+          ? { status: 'over-limit', count: selectionCellCount, limit: boundaryCellLimit }
+          : outlines?.key === outlineKey
+            ? outlines.state
+            : { status: 'loading' },
+  }
+}
+
+function paddedBox(bbox: BBox): BBox {
+  return {
+    minX: micrometers(bbox.minX - OUTLINE_PADDING_MICROMETERS),
+    maxX: micrometers(bbox.maxX + OUTLINE_PADDING_MICROMETERS),
+    minY: micrometers(bbox.minY - OUTLINE_PADDING_MICROMETERS),
+    maxY: micrometers(bbox.maxY + OUTLINE_PADDING_MICROMETERS),
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

@@ -513,6 +513,8 @@ interface UseDatasetLifecycleSetters {
   // The dataset the 3D view of cells is open for, which shows it once its
   // cells are placed in 3D.
   readonly setCellViewDatasetUrl?: Setter<string | null>
+  // The dataset the selection's 3D view (plan 36) is open for.
+  readonly setRegionViewDatasetUrl?: Setter<string | null>
   // What the info drawer shows about a dataset with a manifest.
   readonly setDatasetAbout?: Setter<DatasetManifestAbout | null>
   // The manifest's defaults, which the dataset's links leave out.
@@ -724,6 +726,7 @@ export function useDatasetLifecycle({
     setCellPointScale,
     setVolumeViewDatasetUrl,
     setCellViewDatasetUrl,
+    setRegionViewDatasetUrl,
     setImageLayerOpacity,
     setShowTranscriptOverlay,
     setDatasetAbout,
@@ -1552,6 +1555,15 @@ export function useDatasetLifecycle({
         if (restoredCellView !== undefined) {
           whenCommitted(() => {
             setCellViewDatasetUrl?.(restoredCellView === '3d' ? requestedUrl : null)
+          })
+        }
+
+        // The selection's transcripts in 3D, once its selection is restored.
+        if (restoreState.roiView !== undefined) {
+          const restoredRoiView = restoreState.roiView
+
+          whenCommitted(() => {
+            setRegionViewDatasetUrl?.(restoredRoiView === '3d' ? requestedUrl : null)
           })
         }
 

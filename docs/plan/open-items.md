@@ -324,6 +324,11 @@ to it.
       neither spans a collection's sections; the matrix's radius, shuffles
       and value are not in the link
       ([Phase 33](phases/33-neighbourhood-analysis.md#known-gaps)).
+- [ ] A selection's transcripts in 3D: nucleus outlines are not drawn;
+      Atera shows the selected genes only; a click focuses a cell but opens
+      no Cell card; the camera, `Colour by` and the switches are not in the
+      link; Xenium needs `transcripts.parquet`
+      ([Phase 36](phases/36-region-transcripts-3d.md#known-gaps)).
 
 ## Found By The 2026-11-16 Review
 

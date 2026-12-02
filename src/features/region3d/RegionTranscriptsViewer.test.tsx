@@ -1,0 +1,381 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { Layer } from '@deck.gl/core'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { CellId } from '../../data/cellid'
+import { micrometers, type DataPoint } from '../../data/coords'
+import type { RoiSelection } from '../../data/roiSelection'
+import type {
+  TranscriptPoint,
+  TranscriptRegionResult,
+} from '../../data/transcriptOverlay'
+import type { ElementBatch } from '../../datasets/spatialDataset'
+import {
+  REGION_FAINT_TRANSCRIPTS_LAYER_ID,
+  REGION_OUTLINES_LAYER_ID,
+  REGION_TRANSCRIPTS_LAYER_ID,
+} from './regionTranscriptsLayers'
+import {
+  RegionTranscriptsViewer,
+  type RegionTranscriptsViewerProps,
+} from './RegionTranscriptsViewer'
+import type { RegionReadRequest, RegionTranscriptLoaders } from './useRegionTranscripts'
+
+interface DeckGlMockProps {
+  readonly layers?: readonly Layer[]
+  readonly onClick?: (info: unknown) => void
+  readonly onHover?: (info: unknown) => void
+}
+
+const deckGlMock = vi.hoisted(() => ({ props: {} as DeckGlMockProps }))
+
+vi.mock('@deck.gl/react', () => ({
+  DeckGL: (props: DeckGlMockProps) => {
+    deckGlMock.props = props
+    return <div className="deck-events-root" data-testid="deckgl" tabIndex={0} />
+  },
+}))
+
+const SELECTION: RoiSelection = {
+  kind: 'box',
+  bbox: {
+    minX: micrometers(0),
+    minY: micrometers(0),
+    maxX: micrometers(40),
+    maxY: micrometers(40),
+  },
+}
+
+function point(x: number, z: number, cellId: string | null, featureName = 'EPCAM') {
+  return {
+    id: `${x}:${z}`,
+    cellId: cellId as CellId | null,
+    featureName,
+    fovName: 'F1',
+    position: { x: micrometers(x), y: micrometers(10) },
+    zLocation: z,
+    qv: 30,
+  } satisfies TranscriptPoint
+}
+
+function square(x: number): DataPoint[] {
+  return [
+    { x: micrometers(x), y: micrometers(5) },
+    { x: micrometers(x + 8), y: micrometers(5) },
+    { x: micrometers(x + 8), y: micrometers(15) },
+    { x: micrometers(x), y: micrometers(15) },
+  ]
+}
+
+const POINTS = [
+  point(2, 10, 'cell-a'),
+  point(4, 12, 'cell-a', 'KRT19'),
+  point(12, 14, 'cell-b'),
+  point(30, 16, null),
+]
+const OUTLINES: ElementBatch = {
+  elements: [
+    { id: 'cell-a' as CellId, geometry: { kind: 'polygon', rings: [square(0)] } },
+    { id: 'cell-b' as CellId, geometry: { kind: 'polygon', rings: [square(10)] } },
+  ],
+}
+
+function loaders(
+  overrides: Partial<RegionTranscriptLoaders> = {},
+): RegionTranscriptLoaders {
+  return {
+    loadTranscripts: vi.fn(() =>
+      Promise.resolve<TranscriptRegionResult>({ points: POINTS, hitPointLimit: false }),
+    ),
+    loadOutlines: vi.fn(() => Promise.resolve(OUTLINES)),
+    ...overrides,
+  }
+}
+
+function request(overrides: Partial<RegionReadRequest> = {}): RegionReadRequest {
+  return {
+    url: 'https://example.org/run',
+    selection: SELECTION,
+    pointLimit: 100_000,
+    minQv: 20,
+    geneOnly: true,
+    featureNames: [],
+    boundaryCellLimit: 1_000,
+    selectionCellCount: 2,
+    ...overrides,
+  }
+}
+
+function props(
+  overrides: Partial<RegionTranscriptsViewerProps> = {},
+): RegionTranscriptsViewerProps {
+  return {
+    loaders: loaders(),
+    request: request(),
+    opacity: 1,
+    pointSize: 2,
+    hoverTooltips: true,
+    unitLabel: 'µm',
+    perGene: false,
+    onClose: vi.fn(),
+    ...overrides,
+  }
+}
+
+async function renderViewer(overrides: Partial<RegionTranscriptsViewerProps> = {}) {
+  const shown = props(overrides)
+  const result = render(<RegionTranscriptsViewer {...shown} />)
+  await act(async () => {
+    await Promise.resolve()
+  })
+  return { ...result, props: shown }
+}
+
+function layerIds(): readonly string[] {
+  return (deckGlMock.props.layers ?? []).map((layer) => layer.id)
+}
+
+function layer(id: string): Layer | undefined {
+  return deckGlMock.props.layers?.find((candidate) => candidate.id === id)
+}
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('RegionTranscriptsViewer', () => {
+  it('reads the selection’s transcripts and outlines and says what it drew', async () => {
+    const shown = props()
+    render(<RegionTranscriptsViewer {...shown} />)
+
+    expect(screen.getByText("Reading the selection's transcripts…")).toBeTruthy()
+    expect(screen.getByText('Reading cell outlines…')).toBeTruthy()
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(
+      screen.getByText(
+        '4 transcripts at QV ≥ 20 in 2 cells (1 unassigned), z 10 to 16 µm.',
+      ),
+    ).toBeTruthy()
+    expect(shown.loaders.loadTranscripts).toHaveBeenCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ pointLimit: 100_000, minQv: 20, featureNames: [] }),
+    )
+    // The outlines are read for the box and 10 µm around it.
+    expect(shown.loaders.loadOutlines).toHaveBeenCalledWith(
+      'https://example.org/run',
+      { minX: -10, minY: -10, maxX: 50, maxY: 50 },
+      expect.objectContaining({ cellLimit: 1_000 }),
+    )
+    expect(layerIds()).toEqual([REGION_OUTLINES_LAYER_ID, REGION_TRANSCRIPTS_LAYER_ID])
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 4 })
+    // Two rings per outline.
+    expect(layer(REGION_OUTLINES_LAYER_ID)?.props.data).toHaveLength(4)
+  })
+
+  it('says where the budget stopped it, and which genes a per-gene dataset read', async () => {
+    await renderViewer({
+      perGene: true,
+      request: request({ featureNames: ['EPCAM', 'KRT19'] }),
+      loaders: loaders({
+        loadTranscripts: () => Promise.resolve({ points: POINTS, hitPointLimit: true }),
+      }),
+    })
+
+    expect(
+      screen.getByText(/Stopped at the Exact budget of 100,000 transcripts/),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        'The selected genes only, as this dataset stores transcripts by gene: EPCAM, KRT19.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('shows a read error', async () => {
+    await renderViewer({
+      loaders: loaders({
+        loadTranscripts: () =>
+          Promise.reject(new Error('Select genes to see them in 3D.')),
+      }),
+    })
+
+    expect(screen.getByText('Select genes to see them in 3D.').className).toContain(
+      'viewport-message-error',
+    )
+  })
+
+  it('reads no outlines over the Boundary limit, and says so', async () => {
+    const shown = await renderViewer({
+      request: request({ selectionCellCount: 1_500 }),
+    })
+
+    expect(shown.props.loaders.loadOutlines).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(
+        'Cell outlines are not drawn: the selection holds 1,500 cells, over the Boundary limit of 1,000. Draw a smaller region, or raise the limit in Settings.',
+      ),
+    ).toBeTruthy()
+    expect(layerIds()).toEqual([REGION_TRANSCRIPTS_LAYER_ID])
+  })
+
+  it('keeps the transcripts read when the cell count arrives over the limit', async () => {
+    const shown = await renderViewer({ request: request({ selectionCellCount: null }) })
+
+    shown.rerender(
+      <RegionTranscriptsViewer
+        {...shown.props}
+        request={request({ selectionCellCount: 1_500 })}
+      />,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.props.loaders.loadTranscripts).toHaveBeenCalledTimes(1)
+    expect(shown.props.loaders.loadOutlines).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/the selection holds 1,500 cells/)).toBeTruthy()
+    expect(layerIds()).toEqual([REGION_TRANSCRIPTS_LAYER_ID])
+  })
+
+  it('offers no Boundaries where there are no outlines', async () => {
+    await renderViewer({ loaders: loaders({ loadOutlines: null }) })
+
+    expect(screen.queryByRole('switch', { name: 'Boundaries' })).toBeNull()
+    expect(screen.queryByText(/cell outlines/i)).toBeNull()
+  })
+
+  it('turns the outlines and the unassigned transcripts off', async () => {
+    await renderViewer()
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Boundaries' }))
+    expect(layerIds()).toEqual([REGION_TRANSCRIPTS_LAYER_ID])
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Unassigned' }))
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 3 })
+  })
+
+  it('lists the genes drawn when coloured by gene', async () => {
+    await renderViewer()
+
+    expect(screen.getByText('A cell each')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Gene' }))
+
+    expect(screen.getByText('EPCAM')).toBeTruthy()
+    expect(screen.getByText('KRT19')).toBeTruthy()
+    expect(screen.queryByText('A cell each')).toBeNull()
+  })
+
+  it('focuses the cell of a transcript clicked, and Escape shows every cell again', async () => {
+    await renderViewer()
+
+    act(() => {
+      deckGlMock.props.onClick?.({
+        layer: { id: REGION_TRANSCRIPTS_LAYER_ID },
+        index: 2,
+        x: 10,
+        y: 10,
+      })
+    })
+
+    expect(screen.getByText('Cell cell-b')).toBeTruthy()
+    expect(screen.getByText(/1 transcript in view/)).toBeTruthy()
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 1 })
+    expect(layer(REGION_FAINT_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({
+      length: 3,
+    })
+
+    fireEvent.keyDown(screen.getByRole('img', { name: '3D selection canvas area' }), {
+      key: 'Escape',
+    })
+
+    expect(screen.queryByText('Cell cell-b')).toBeNull()
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 4 })
+  })
+
+  it('focuses a cell by its outline, and clicking empty space clears it', async () => {
+    await renderViewer()
+    const outlines = layer(REGION_OUTLINES_LAYER_ID)?.props.data as readonly {
+      readonly outline: number
+    }[]
+
+    act(() => {
+      deckGlMock.props.onClick?.({
+        layer: { id: REGION_OUTLINES_LAYER_ID },
+        index: 0,
+        object: outlines[0],
+        x: 1,
+        y: 1,
+      })
+    })
+    expect(screen.getByText('Cell cell-a')).toBeTruthy()
+
+    act(() => {
+      deckGlMock.props.onClick?.({ layer: null, index: -1, x: 1, y: 1 })
+    })
+    expect(screen.queryByText('Cell cell-a')).toBeNull()
+  })
+
+  it('shows the transcript tooltip on hover, and names a cell by its outline', async () => {
+    await renderViewer()
+
+    act(() => {
+      deckGlMock.props.onHover?.({
+        layer: { id: REGION_TRANSCRIPTS_LAYER_ID },
+        index: 1,
+        x: 5,
+        y: 5,
+      })
+    })
+    expect(screen.getByText('KRT19')).toBeTruthy()
+
+    const outlines = layer(REGION_OUTLINES_LAYER_ID)?.props.data as readonly unknown[]
+    act(() => {
+      deckGlMock.props.onHover?.({
+        layer: { id: REGION_OUTLINES_LAYER_ID },
+        index: 2,
+        object: outlines[2],
+        x: 5,
+        y: 5,
+      })
+    })
+    expect(screen.getByText('Cell cell-b')).toBeTruthy()
+  })
+
+  it('reads again when the selection changes, cancelling the read before', async () => {
+    const signals: AbortSignal[] = []
+    const shown = props({
+      loaders: loaders({
+        loadTranscripts: (_url, _selection, options) => {
+          signals.push(options.signal)
+          return new Promise(() => {})
+        },
+      }),
+    })
+    const { rerender } = render(<RegionTranscriptsViewer {...shown} />)
+
+    rerender(
+      <RegionTranscriptsViewer
+        {...shown}
+        request={request({
+          selection: { kind: 'box', bbox: { ...SELECTION.bbox, maxX: micrometers(80) } },
+        })}
+      />,
+    )
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]?.aborted).toBe(true)
+    expect(signals[1]?.aborted).toBe(false)
+  })
+
+  it('returns to 2D', async () => {
+    const shown = await renderViewer()
+
+    fireEvent.click(screen.getByRole('button', { name: '2D View' }))
+
+    expect(shown.props.onClose).toHaveBeenCalled()
+  })
+})
