@@ -79,13 +79,15 @@ export function annotationsFromAnalysisGroups(
   for (let groupingIndex = 0; groupingIndex < groupings.length; groupingIndex += 1) {
     const grouping = groupings[groupingIndex]
 
-    if (grouping === undefined || grouping.indptr.length < 2) {
+    if (grouping === undefined || grouping.indptr.length === 0) {
       continue
     }
 
-    for (let groupIndex = 0; groupIndex < grouping.indptr.length - 1; groupIndex += 1) {
+    const groupEnds = analysisGroupEnds(grouping)
+
+    for (let groupIndex = 0; groupIndex < groupEnds.length; groupIndex += 1) {
       const start = readNumericIndex(grouping.indptr, groupIndex)
-      const end = readNumericIndex(grouping.indptr, groupIndex + 1)
+      const end = groupEnds[groupIndex] ?? start
       const cellIds: CellId[] = []
 
       for (let cursor = start; cursor < end; cursor += 1) {
@@ -108,6 +110,36 @@ export function annotationsFromAnalysisGroups(
   }
 
   return annotations
+}
+
+// Where each group's rows end in `indices`. XOA 4 writes `indptr` as CSR
+// offsets, one more than the groups. XOA 1 to 3 write one start per group, so
+// the last group runs to the end of the rows; 2 and 3 size `indices` to every
+// cell and leave the unclustered cells' slots at the fill value 0 after it
+// (906 on the demo). Rows ascend within a group, so a trailing 0 after the
+// last group's first row is padding. Without group names to count, CSR
+// offsets end where `indices` does.
+function analysisGroupEnds(grouping: AnalysisGroupingArrays): readonly number[] {
+  const { groupNames, indices, indptr } = grouping
+  const lastOffset = readNumericIndex(indptr, indptr.length - 1)
+  const offsets =
+    groupNames.length === indptr.length - 1 ||
+    (groupNames.length !== indptr.length && lastOffset === indices.length)
+  const ends = Array.from({ length: indptr.length - 1 }, (_, groupIndex) =>
+    readNumericIndex(indptr, groupIndex + 1),
+  )
+
+  if (offsets) {
+    return ends
+  }
+
+  let lastEnd = indices.length
+
+  while (lastEnd > lastOffset + 1 && readNumericIndex(indices, lastEnd - 1) === 0) {
+    lastEnd -= 1
+  }
+
+  return [...ends, lastEnd]
 }
 
 async function readAnalysisGroupings(

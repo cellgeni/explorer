@@ -41,6 +41,58 @@ describe('analysis annotations', () => {
     ])
   })
 
+  // XOA 1 to 3 write one start per group; 2 and 3 pad indices to every cell
+  // with zeros. The reader took the last start as an end and dropped the
+  // last cluster (graphclust 24 of 25 on the demo).
+  it('reads one start offset per group, with or without zero padding', () => {
+    const cells = [1, 2, 3, 4, 5].map((prefix) => intToCellId(prefix, 1))
+    const [row0, row1, row2, row3] = cells
+    const groupNames = ['Cluster 1', 'Cluster 2']
+
+    expect(
+      annotationsFromAnalysisGroups(
+        [
+          {
+            groupingName: 'gene_expression_graphclust',
+            groupNames,
+            indptr: new Uint32Array([0, 2]),
+            indices: new Uint32Array([0, 2, 3]),
+          },
+          {
+            groupingName: 'gene_expression_kmeans_2_clusters',
+            groupNames,
+            indptr: new Uint32Array([0, 2]),
+            indices: new Uint32Array([1, 3, 0, 2, 0]),
+          },
+        ],
+        cells,
+      ).map((annotation) => [annotation.label, annotation.cellIds]),
+    ).toEqual([
+      ['graphclust: Cluster 1', [row0, row2]],
+      ['graphclust: Cluster 2', [row3]],
+      ['kmeans 2: Cluster 1', [row1, row3]],
+      ['kmeans 2: Cluster 2', [row0, row2]],
+    ])
+  })
+
+  it('keeps row 0 when it is the whole last group before the padding', () => {
+    const cells = [1, 2, 3, 4, 5].map((prefix) => intToCellId(prefix, 1))
+
+    expect(
+      annotationsFromAnalysisGroups(
+        [
+          {
+            groupingName: 'gene_expression_kmeans_2_clusters',
+            groupNames: ['Cluster 1', 'Cluster 2'],
+            indptr: new Uint32Array([0, 2]),
+            indices: new Uint32Array([1, 2, 0, 0, 0]),
+          },
+        ],
+        cells,
+      ).map((annotation) => annotation.cellIds),
+    ).toEqual([[cells[1], cells[2]], [cells[0]]])
+  })
+
   it('skips out-of-range cell rows while preserving empty labels', () => {
     const cellA = intToCellId(1, 1)
 

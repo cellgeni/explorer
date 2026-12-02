@@ -371,6 +371,13 @@ custom layer's.
   suffix. Both zips are read as the matrix is (a one-byte GET where HEAD is
   refused, the persistent byte-range cache), and the groupings of "All" are
   read together.
+- `cell_groups/<i>/indptr` comes in two layouts, told apart by the group
+  count in `group_names`. XOA 4 writes CSR offsets (groups + 1). XOA 1 to 3
+  write one start per group, and the last group runs to the end of
+  `indices`. XOA 2 and 3 size `indices` to every cell and pad it with zeros
+  after the clustered rows (906 on the demo, whose graphclust Cluster 25 has
+  812 cells), so trailing zeros after the last group's first row are dropped.
+  Rows ascend within each group in every version checked.
 - Embedding CSVs are tried in order; the first usable UMAP and t-SNE files win.
   A path is missing when it answers 404 or 403, the folder index leaves it
   out, or the request fails on a host that hides its error responses; any
