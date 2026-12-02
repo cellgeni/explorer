@@ -253,19 +253,29 @@ prune row groups.
 2. `loadDatasetGeneExpression` (`src/data/geneExpression.ts`) range-probes the
    matrix. For up to 32 genes it first lists the genes' expressing rows from
    the feature-major arrays (`selectedGeneRowsFromCellFeatureMatrixZarr`), then
-   reads the numeric columns of the cells in the box with DuckDB and joins them
-   by row. The arrays are opened together, every gene's pointers come from one
-   read, and a gene's indices and data are read together, with the cell IDs
-   alongside; genes are read one at a time, since neighbours often share a
-   chunk. A few rows are checked by `cell_id` once per dataset; if
-   `cells.parquet` and the matrix do not list cells in the same order, it falls
-   back to step 3.
-3. Otherwise it selects the cells in the box with DuckDB and calls
+   takes the cells in the box and joins them by row. The arrays are opened
+   together, every gene's pointers come from one read, and a gene's indices
+   and data are read together, with the cell IDs alongside; genes are read one
+   at a time, since neighbours often share a chunk. A few rows are checked by
+   `cell_id`; if `cells.parquet` and the matrix do not list cells in the same
+   order, it falls back to step 3.
+3. Otherwise it takes the cells in the box and calls
    `gexFromCellFeatureMatrixZarrSelectedGenes`, which uses the CSC group when
    it exists and the request has ≤ 2,000 cells or > 32 genes, and per-gene
    feature-major slices otherwise. Byte ranges are coalesced and fetched 8 at a
    time.
 4. A cell's score is the sum of the selected genes' counts.
+
+The cells in the box come from the overview the app holds
+(`xeniumOverviewCells`, `src/features/roi/roiOverviewCells.ts`): every row of
+`cells.parquet` in row order, so a cell's index is its row in the file and in
+the matrix, found through the viewer's bucket index
+(`overviewCellIndicesInBbox`, `src/rendering/overviewCellIndex.ts`). The Log's
+`Viewport cell query` stage says `from the overview`; it takes 0–2 ms on the
+demo, where DuckDB's query of `cells.parquet` took 75–277 ms with its file
+cache warm and 1.8–2.9 s for the first. Collection previews, which open their
+datasets themselves, still query DuckDB
+([B3](../plan/phases/optimization-pass.md#selections-and-overlay-cells-from-the-overview-2026-12-02)).
 
 `cell_feature_matrix.h5` is never used for the overlay.
 
@@ -413,16 +423,21 @@ custom layer's.
 
 ### ROI
 
-- Cells: DuckDB `cells()` query for the box or lasso, up to 50,000
-  (`src/data/roiCells.ts`). It asks for 50,001, so a selection with more
-  inside is marked as cut short and one with exactly 50,000 is not.
+- Cells: from the overview, for the box or lasso, up to 50,000
+  (`src/data/roiCells.ts`, `XeniumDataset.cells`): the overview's bucket index
+  gives the cells in the box, in row order, and a lasso keeps those inside it
+  by the even-odd rule (`roiSelectionContains`), so a lasso needs no DuckDB
+  spatial extension. It asks for 50,001, so a selection with more inside is
+  marked as cut short and one with exactly 50,000 is not. A compare panel's
+  selections, which open the section's dataset themselves, still query
+  `cells.parquet` with DuckDB, with `ST_Within` for a lasso.
 - Gene stats (`src/data/roiGeneStats.ts`): a 32-cell preview, then a stratified
   10,000-cell refinement. Uses CSC Zarr rows from `file_row_number`, falling
   back to `cell_feature_matrix.h5`. Without either, ROI gene stats are
   unsupported.
-- Warm-up (`useRoiWorkflow`): after load, reads up to 5,000 cells in the view
-  and a 32-cell gene sample, then the enriched-genes reference sample, so the
-  first ROI is quicker. Without CSC arrays it reads both from the H5
+- Warm-up (`useRoiWorkflow`): after load, takes up to 5,000 cells in the view
+  from the overview and reads a 32-cell gene sample, then the enriched-genes
+  reference sample, so the first ROI is quicker. Without CSC arrays it reads both from the H5
   fallback by range (`h5Fallback: 'range-read'`): on the demo, 35 requests
   and 37 MB of the 433 MB file, after which the first ROI's genes took 0.8 s
   instead of 4.9 s. A host that ignores Range would send the whole file, so

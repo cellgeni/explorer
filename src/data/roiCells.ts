@@ -5,6 +5,7 @@ import type { RoiSelectionInput } from './roiSelection'
 import { cachedXeniumDataset } from './xeniumDatasetCache'
 import type { DatasetRangeValidator } from './datasetOverview'
 import type { XeniumDataset } from '../datasets/xeniumDataset'
+import type { XeniumOverviewCells } from '../datasets/xeniumDatasetReaders'
 import { throwIfAborted } from '../utils/abort'
 import type { DatasetCell } from '../datasets/spatialDataset'
 
@@ -32,6 +33,8 @@ export interface LoadDatasetRoiCellsOptions {
   readonly validateRangeSupport?: DatasetRangeValidator
   readonly signal?: AbortSignal
   readonly limit?: number
+  // The open dataset's overview, which holds the file's cells already.
+  readonly overviewCells?: XeniumOverviewCells
 }
 
 // One Xenium cell's row, with every column cells.parquet has (the nucleus
@@ -60,12 +63,15 @@ export async function loadDatasetRoiCells(
   options: LoadDatasetRoiCellsOptions = {},
 ): Promise<RoiCells> {
   const validateRangeSupport = options.validateRangeSupport ?? assertHttpRangeSupport
+  const { overviewCells } = options
 
-  await validateRangeSupport(datasetFileUrlFor(baseUrl, 'cells'), {
-    label: datasetFileLabelFor(baseUrl, 'cells'),
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  })
-  throwIfAborted(options.signal)
+  if (overviewCells === undefined) {
+    await validateRangeSupport(datasetFileUrlFor(baseUrl, 'cells'), {
+      label: datasetFileLabelFor(baseUrl, 'cells'),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    })
+    throwIfAborted(options.signal)
+  }
 
   const dataset =
     options.getDataset === undefined
@@ -74,7 +80,10 @@ export async function loadDatasetRoiCells(
   throwIfAborted(options.signal)
 
   const limit = options.limit ?? ROI_CELL_EXPORT_LIMIT
-  const cells = await dataset.cells(selection, { limit: limit + 1 })
+  const cells = await dataset.cells(selection, {
+    limit: limit + 1,
+    ...(overviewCells === undefined ? {} : { overviewCells }),
+  })
   throwIfAborted(options.signal)
 
   return roiCellsWithin(cells, limit)

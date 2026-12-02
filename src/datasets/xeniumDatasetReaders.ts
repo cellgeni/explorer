@@ -16,6 +16,7 @@ import {
 import {
   normalizeRoiSelection,
   roiSelectionToSpatialSelection,
+  type RoiSelection,
   type RoiSelectionInput,
 } from '../data/roiSelection'
 import type { TranscriptViewportResult } from '../data/transcriptOverlay'
@@ -72,6 +73,21 @@ export type XeniumSelectedGeneRowsReader = (
   genes: readonly string[],
   options?: CellFeatureMatrixReadOptions,
 ) => Promise<SelectedGeneMatrixRows | null>
+
+// Every row of cells.parquet in row order, held in memory (the app's
+// overview), so that a row is also the cell's cell-feature matrix row.
+// Selections and the gene overlay take their cells from it rather than from
+// DuckDB (B3).
+export interface XeniumOverviewCells {
+  // The rows of the cells whose centre is in the selection, box edges
+  // included, in row order, at most `limit` of them.
+  rowsInSelection(selection: RoiSelection, limit: number | null): ArrayLike<number>
+  // The cell at a row, with the columns a selection's read gives.
+  cellAtRow(row: number): DatasetCell
+}
+
+// The most cells a selection lists unless it asks for another number.
+export const XENIUM_SELECTION_CELL_LIMIT = 50_000
 
 const BOUNDARY_VERTEX_FETCH_MARGIN_MICROMETERS = 150
 const ROW_ALIGNMENT_SAMPLE_COUNT = 5
@@ -481,12 +497,26 @@ export async function readXeniumCellsForSelection(
   options: { readonly limit?: number } = {},
 ): Promise<readonly DatasetCell[]> {
   const selection = normalizeRoiSelection(selectionInput)
-  const limit = options.limit ?? 50_000
+  const limit = options.limit ?? XENIUM_SELECTION_CELL_LIMIT
   const spatialSelection = roiSelectionToSpatialSelection(selection)
 
   return spatialSelection === null
     ? readXeniumCellsInBbox(conn, cellsUrl, selection.bbox, limit)
     : readXeniumCellsInSpatialSelection(conn, cellsUrl, spatialSelection, limit)
+}
+
+// The overview's cells in the selection: the cells readXeniumCellsForSelection
+// reads from the file, in its order. A lasso is tested by
+// roiSelectionContains rather than DuckDB's spatial extension.
+export function xeniumOverviewCellsForSelection(
+  overview: XeniumOverviewCells,
+  selectionInput: RoiSelectionInput,
+  limit: number | null,
+): readonly DatasetCell[] {
+  return Array.from(
+    overview.rowsInSelection(normalizeRoiSelection(selectionInput), limit),
+    (row) => overview.cellAtRow(row),
+  )
 }
 
 // One cell's row with every column cells.parquet has, the nucleus count and
@@ -645,7 +675,9 @@ LIMIT ?
 }
 
 export async function readXeniumGeneExpression(options: {
-  readonly conn: XeniumDuckDbConnection
+  // DuckDB, started only when the cells are read from the file.
+  readonly connect: () => Promise<XeniumDuckDbConnection>
+  readonly overview?: XeniumOverviewCells | undefined
   readonly cellsUrl: string
   readonly matrixUrl: string
   readonly bbox: BBox
@@ -654,7 +686,7 @@ export async function readXeniumGeneExpression(options: {
   readonly selectedGeneRowsReader?: XeniumSelectedGeneRowsReader
   readonly queryOptions?: GeneExpressionQueryOptions
 }): Promise<GeneExpressionBatch> {
-  const { conn, cellsUrl, matrixUrl, bbox, genes, matrixReader } = options
+  const { connect, overview, cellsUrl, matrixUrl, bbox, genes, matrixReader } = options
   const queryOptions = options.queryOptions ?? {}
   const totalStartedAt = Date.now()
   const selectedGenes = normalizeGeneList(genes)
@@ -676,7 +708,8 @@ export async function readXeniumGeneExpression(options: {
 
   if (options.selectedGeneRowsReader !== undefined) {
     const batch = await readXeniumGeneExpressionByMatrixRows({
-      conn,
+      connect,
+      overview,
       cellsUrl,
       matrixUrl,
       bbox,
@@ -692,14 +725,21 @@ export async function readXeniumGeneExpression(options: {
     }
   }
 
+  // DuckDB's start is not part of the stage's time.
+  const readViewportCells =
+    overview === undefined
+      ? await connect().then(
+          (conn) => () => readXeniumCellsInBbox(conn, cellsUrl, bbox, limit),
+        )
+      : () => Promise.resolve(xeniumOverviewCellsForSelection(overview, bbox, limit))
   const viewportCellsStartedAt = Date.now()
-  const viewportCells = await readXeniumCellsInBbox(conn, cellsUrl, bbox, limit)
+  const viewportCells = await readViewportCells()
   const viewportCellsMs = elapsedMs(viewportCellsStartedAt)
   queryOptions.onStageTiming?.({
     stage: 'viewport-cells',
     label: 'Viewport cell query',
     durationMs: viewportCellsMs,
-    detail: `${viewportCells.length.toLocaleString()} cells, ${limitDetail(limit)}`,
+    detail: viewportCellsDetail(viewportCells.length, limit, overview),
   })
   throwIfAborted(queryOptions.signal)
 
@@ -792,7 +832,8 @@ export async function readXeniumGeneExpression(options: {
 // than every cell id. Returns null when the matrix cannot list rows this way
 // or cells.parquet rows do not line up with matrix rows.
 async function readXeniumGeneExpressionByMatrixRows(options: {
-  readonly conn: XeniumDuckDbConnection
+  readonly connect: () => Promise<XeniumDuckDbConnection>
+  readonly overview: XeniumOverviewCells | undefined
   readonly cellsUrl: string
   readonly matrixUrl: string
   readonly bbox: BBox
@@ -802,7 +843,7 @@ async function readXeniumGeneExpressionByMatrixRows(options: {
   readonly queryOptions: GeneExpressionQueryOptions
   readonly totalStartedAt: number
 }): Promise<GeneExpressionBatch | null> {
-  const { conn, cellsUrl, matrixUrl, genes, queryOptions } = options
+  const { cellsUrl, matrixUrl, genes, overview, queryOptions } = options
   const matrixReadStartedAt = Date.now()
   const matrixRows = await options.reader(matrixUrl, genes, {
     ...(queryOptions.signal === undefined ? {} : { signal: queryOptions.signal }),
@@ -817,23 +858,45 @@ async function readXeniumGeneExpressionByMatrixRows(options: {
   }
 
   throwIfAborted(queryOptions.signal)
+  // DuckDB's start is not part of the stage's time.
+  const source =
+    overview === undefined
+      ? { conn: await options.connect(), overview: null }
+      : { conn: null, overview }
   const viewportCellsStartedAt = Date.now()
-  const cells = await readXeniumCellColumnsInBbox(
-    conn,
-    cellsUrl,
-    options.bbox,
-    options.limit,
-  )
+  const cells =
+    source.overview === null
+      ? columnViewportCells(
+          await readXeniumCellColumnsInBbox(
+            source.conn,
+            cellsUrl,
+            options.bbox,
+            options.limit,
+          ),
+          matrixRows,
+        )
+      : overviewViewportCells(source.overview, options.bbox, options.limit)
   const viewportCellsMs = elapsedMs(viewportCellsStartedAt)
   queryOptions.onStageTiming?.({
     stage: 'viewport-cells',
     label: 'Viewport cell query',
     durationMs: viewportCellsMs,
-    detail: `${cells.rows.length.toLocaleString()} cells, ${limitDetail(options.limit)}`,
+    detail: viewportCellsDetail(cells.rows.length, options.limit, overview),
   })
   throwIfAborted(queryOptions.signal)
 
-  if (!(await cellRowsMatchMatrix(conn, cellsUrl, matrixUrl, matrixRows, cells.rows))) {
+  const aligned =
+    source.overview === null
+      ? await cellRowsMatchMatrix(
+          source.conn,
+          cellsUrl,
+          matrixUrl,
+          matrixRows,
+          cells.rows,
+        )
+      : overviewRowsMatchMatrix(source.overview, matrixRows, cells.rows)
+
+  if (!aligned) {
     return null
   }
 
@@ -881,17 +944,7 @@ async function readXeniumGeneExpressionByMatrixRows(options: {
       continue
     }
 
-    const cell: DatasetCell = {
-      id: matrixRows.cellIdForRow(row),
-      position: {
-        x: micrometers(cells.x[index] ?? 0),
-        y: micrometers(cells.y[index] ?? 0),
-      },
-      transcriptCount: cells.transcriptCounts[index] ?? 0,
-      cellArea: cells.cellAreas[index] ?? 0,
-      cellFeatureMatrixRow: row,
-    }
-    elements.push({ ...cell, count })
+    elements.push({ ...cells.cellAt(index), count })
     maxCount = Math.max(maxCount, count)
   }
 
@@ -925,6 +978,56 @@ interface XeniumCellColumns {
   readonly y: ArrayLike<number>
   readonly transcriptCounts: ArrayLike<number>
   readonly cellAreas: ArrayLike<number>
+}
+
+// The rows of the cells in the box, in row order, and each cell's details,
+// which are built only for the cells with expression.
+interface XeniumViewportCells {
+  readonly rows: ArrayLike<number>
+  cellAt(index: number): DatasetCell
+}
+
+function columnViewportCells(
+  columns: XeniumCellColumns,
+  matrixRows: SelectedGeneMatrixRows,
+): XeniumViewportCells {
+  return {
+    rows: columns.rows,
+    cellAt: (index) => {
+      const row = columns.rows[index] ?? -1
+
+      return {
+        id: matrixRows.cellIdForRow(row),
+        position: {
+          x: micrometers(columns.x[index] ?? 0),
+          y: micrometers(columns.y[index] ?? 0),
+        },
+        transcriptCount: columns.transcriptCounts[index] ?? 0,
+        cellArea: columns.cellAreas[index] ?? 0,
+        cellFeatureMatrixRow: row,
+      }
+    },
+  }
+}
+
+function overviewViewportCells(
+  overview: XeniumOverviewCells,
+  bbox: BBox,
+  limit: number | null,
+): XeniumViewportCells {
+  const rows = overview.rowsInSelection({ kind: 'box', bbox }, limit)
+
+  return { rows, cellAt: (index) => overview.cellAtRow(rows[index] ?? -1) }
+}
+
+function viewportCellsDetail(
+  count: number,
+  limit: number | null,
+  overview: XeniumOverviewCells | undefined,
+): string {
+  return `${count.toLocaleString()} cells, ${limitDetail(limit)}${
+    overview === undefined ? '' : ', from the overview'
+  }`
 }
 
 // Numeric columns only, read as Arrow vectors where available, so a
@@ -1025,6 +1128,18 @@ WHERE file_row_number IN (${sampleRows.map(() => '?').join(', ')})
   })
 
   return check
+}
+
+// The overview's rows are the file's, so they are the matrix's when the same
+// few rows' cell IDs match, as cellRowsMatchMatrix checks them in the file.
+function overviewRowsMatchMatrix(
+  overview: XeniumOverviewCells,
+  matrixRows: SelectedGeneMatrixRows,
+  candidateRows: ArrayLike<number>,
+): boolean {
+  return alignmentSampleRows(candidateRows, matrixRows.nCells).every(
+    (row) => overview.cellAtRow(row).id === matrixRows.cellIdForRow(row),
+  )
 }
 
 function alignmentSampleRows(rows: ArrayLike<number>, nCells: number): number[] {

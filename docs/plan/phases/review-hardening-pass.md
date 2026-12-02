@@ -382,8 +382,10 @@ were not rerun.
 Open items are listed in
 [open-items.md](../open-items.md#found-by-the-2026-11-28-review): V12, the
 CSP's uncovered workers and framing (S6, V11), the shared origin (S8),
-R4 lead 1's kept read and lead 5's layout probes, WebKit's refused decode
-worker, and Firefox's WebGL crash on macOS. Recorded limitations, with no item:
+R4 lead 5's layout probes, WebKit's refused decode worker, and Firefox's
+WebGL crash on macOS. R4 lead 1's kept read went on 2026-12-02, when
+selections began taking their cells from the overview too
+([B3](optimization-pass.md#selections-and-overlay-cells-from-the-overview-2026-12-02)). Recorded limitations, with no item:
 
 - The credential parameter list cannot know every host's names (decision
   4.12).

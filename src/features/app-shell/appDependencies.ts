@@ -75,6 +75,7 @@ import type {
   DatasetTranscript,
 } from '../../datasets/spatialDataset'
 import type { VisiumHdBinSizeMicrometers } from '../../datasets/visiumHdDataset'
+import type { XeniumOverviewCells } from '../../datasets/xeniumDatasetReaders'
 import type { RoiSelectionInput } from '../../data/roiSelection'
 import { fetchExamplesIndex, type Example } from '../start/examplesIndex'
 import { loadDatasetCollection } from '../../datasets/annDataSectionCollection'
@@ -162,10 +163,16 @@ export type AnalysisEmbeddingsLoader = (
   options?: LoadDatasetAnalysisEmbeddingsOptions,
 ) => Promise<readonly AnalysisEmbedding[]>
 
+// `overviewCells`, the open Xenium dataset's overview, gives the cells without
+// reading cells.parquet again.
 export type RoiCellsLoader = (
   baseUrl: string,
   selection: RoiSelectionInput,
-  options?: { readonly signal?: AbortSignal; readonly limit?: number },
+  options?: {
+    readonly signal?: AbortSignal
+    readonly limit?: number
+    readonly overviewCells?: XeniumOverviewCells
+  },
 ) => Promise<RoiCells>
 
 // One cell's row with every column its dataset has, by its ID within a box
@@ -262,6 +269,8 @@ export type GeneExpressionLoader = (
     readonly visiumHdBinSizeMicrometers?: VisiumHdBinSizeMicrometers
     // The AnnData matrix to read, by path (`/raw/X`); /X without one.
     readonly matrix?: string
+    // The open Xenium dataset's overview, which gives the cells in the box.
+    readonly overviewCells?: XeniumOverviewCells
   },
 ) => Promise<GeneExpressionBatch>
 

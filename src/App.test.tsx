@@ -37,6 +37,7 @@ import {
 import { geometricAnnotationFromRoiSelection } from './features/annotations/geometricAnnotationModel'
 import type { SpatialDatasetDetector } from './features/app-shell/appDependencies'
 import { parseDatasetCollection } from './datasets/datasetCollection'
+import { xeniumOverviewCellsForSelection } from './datasets/xeniumDatasetReaders'
 import {
   appTestDependencies,
   appViewportRectFixture,
@@ -8274,8 +8275,17 @@ ${cd16Negative},CD16- NK cells`,
     }))
     const loadDatasetOverview = vi.fn(async () => overviewCells)
     const loadGenePanel = vi.fn(async () => [])
+    // The cells come from the overview the app passes, as the Xenium dataset
+    // takes them.
     const loadRoiCells: ReturnType<typeof vi.fn<RoiCellsLoader>> = vi.fn(
-      async () => roiCells,
+      async (_url, selection, options = {}) =>
+        options.overviewCells === undefined
+          ? roiCells
+          : xeniumOverviewCellsForSelection(
+              options.overviewCells,
+              selection,
+              options.limit ?? null,
+            ),
     )
     const loadRoiGeneStats: ReturnType<typeof vi.fn<RoiGeneStatsLoader>> = vi.fn(
       async () => ({
@@ -8322,6 +8332,7 @@ ${cd16Negative},CD16- NK cells`,
             }),
             expect.objectContaining({
               limit: 5_000,
+              overviewCells: expect.any(Object) as object,
               signal: expect.any(AbortSignal) as AbortSignal,
             }),
           )
@@ -8343,7 +8354,7 @@ ${cd16Negative},CD16- NK cells`,
         { timeout: 2_000 },
       )
       // The sample's cells come from the overview, in its order, with its
-      // index as the matrix row, not from the read beside it (R4 lead 1).
+      // index as the matrix row (R4 lead 1, B3).
       const sampled = loadRoiGeneStats.mock.calls[0]?.[1] ?? []
       const rows = sampled.map((cell) => cell.cellFeatureMatrixRow)
       expect(sampled.length).toBeGreaterThan(0)

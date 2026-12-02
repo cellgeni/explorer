@@ -7,8 +7,8 @@ import type {
   ViewerViewportDetail,
 } from '../../components/ViewerCore'
 import { asCellId } from '../../data/cellid'
-import { micrometers, scaledImagePixelFrame, type BBox } from '../../data/coords'
-import { ROI_CELL_EXPORT_LIMIT, roiCellsWithin, type RoiCells } from '../../data/roiCells'
+import { micrometers, scaledImagePixelFrame } from '../../data/coords'
+import { ROI_CELL_EXPORT_LIMIT, roiCellsWithin } from '../../data/roiCells'
 import { RoiGeneStatsH5FallbackSkippedError } from '../../data/roiGeneStats'
 import type { RoiSelection } from '../../data/roiSelection'
 import type {
@@ -25,10 +25,7 @@ import type {
   RoiState,
   RoiTranscriptExportState,
 } from './roiModel'
-import {
-  ROI_GENE_VIEWPORT_PREWARM_CELL_LIMIT,
-  ROI_GENE_VIEWPORT_PREWARM_DEBOUNCE_MS,
-} from './roiModel'
+import { ROI_GENE_VIEWPORT_PREWARM_DEBOUNCE_MS } from './roiModel'
 import { ALL_GENES, type RoiReferenceState } from './roiEnrichmentModel'
 import { useRoiWorkflow } from './useRoiWorkflow'
 import { parseGeometricAnnotationsGeoJson } from '../annotations/geometricAnnotationModel'
@@ -249,7 +246,6 @@ function WarmupProbe({
   loadRoiCells,
   loadRoiGeneStats,
   onWarmupState,
-  overviewRoiCells,
   referenceCells,
   viewportGeneWarmupEnabled = true,
 }: {
@@ -258,7 +254,6 @@ function WarmupProbe({
   readonly datasetUrl?: string
   readonly loadRoiCells: RoiCellsLoader
   readonly loadRoiGeneStats: RoiGeneStatsLoader
-  readonly overviewRoiCells?: (bbox: BBox, limit: number) => RoiCells | null
   readonly onWarmupState?: (state: RoiGeneViewportWarmupState) => void
   readonly referenceCells?: readonly DatasetCell[]
   readonly viewportGeneWarmupEnabled?: boolean
@@ -323,7 +318,6 @@ function WarmupProbe({
       loadRoiCells,
       loadRoiGeneStats,
       loadRoiTranscripts,
-      ...(overviewRoiCells === undefined ? {} : { overviewRoiCells }),
     },
     refs: {
       magicLensAbortRef,
@@ -844,100 +838,6 @@ describe('useRoiWorkflow', () => {
         'https://example.test/output',
         referenceCells,
         expect.objectContaining({ cellLimit: 1, geneLimit: ALL_GENES }),
-      )
-      view.unmount()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('starts the warm-up gene sample with the overview cells, reading the file beside it (R4 lead 1)', async () => {
-    vi.useFakeTimers()
-    let finishRead: (cells: RoiCells) => void = () => undefined
-    const loadRoiCells = vi.fn<RoiCellsLoader>(
-      () =>
-        new Promise<RoiCells>((resolve) => {
-          finishRead = resolve
-        }),
-    )
-    const loadRoiGeneStats = roiGeneStatsLoader()
-    const overviewRoiCells = vi.fn(() => warmupCells)
-    const debugMessages: string[] = []
-
-    try {
-      const view = render(
-        <WarmupProbe
-          appendDebugEvent={(message) => {
-            debugMessages.push(message)
-          }}
-          currentViewportDetail={firstViewportDetail}
-          loadRoiCells={loadRoiCells}
-          loadRoiGeneStats={loadRoiGeneStats}
-          overviewRoiCells={overviewRoiCells}
-        />,
-      )
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(ROI_GENE_VIEWPORT_PREWARM_DEBOUNCE_MS)
-      })
-
-      expect(overviewRoiCells).toHaveBeenCalledWith(
-        firstViewportDetail.bbox,
-        ROI_GENE_VIEWPORT_PREWARM_CELL_LIMIT,
-      )
-      // The read fills DuckDB's file cache for selections; the sample does
-      // not wait for it.
-      expect(loadRoiCells).toHaveBeenCalledWith(
-        'https://example.test/output',
-        { kind: 'box', bbox: firstViewportDetail.bbox },
-        expect.objectContaining({ limit: ROI_GENE_VIEWPORT_PREWARM_CELL_LIMIT }),
-      )
-      expect(loadRoiGeneStats).toHaveBeenCalledWith(
-        'https://example.test/output',
-        warmupCells,
-        expect.objectContaining({ sampleStrategy: 'head' }),
-      )
-      expect(debugMessages).toContainEqual(
-        expect.stringMatching(/^ROI warmup cells ready: 1 from the overview in /),
-      )
-
-      await act(async () => {
-        finishRead(warmupCells)
-        await Promise.resolve()
-      })
-      expect(debugMessages).toContainEqual(
-        expect.stringMatching(/^ROI warmup cells read for selections in /),
-      )
-      view.unmount()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('reads the warm-up cells when the overview cannot give them', async () => {
-    vi.useFakeTimers()
-    const loadRoiCells = roiCellsLoader()
-    const loadRoiGeneStats = roiGeneStatsLoader()
-
-    try {
-      const view = render(
-        <WarmupProbe
-          currentViewportDetail={firstViewportDetail}
-          loadRoiCells={loadRoiCells}
-          loadRoiGeneStats={loadRoiGeneStats}
-          overviewRoiCells={() => null}
-        />,
-      )
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(ROI_GENE_VIEWPORT_PREWARM_DEBOUNCE_MS)
-      })
-
-      expect(loadRoiCells).toHaveBeenCalledTimes(1)
-      expect(loadRoiGeneStats).toHaveBeenCalledWith(
-        'https://example.test/output',
-        warmupCells,
-        expect.anything(),
       )
       view.unmount()
     } finally {

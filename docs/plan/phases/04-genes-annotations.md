@@ -50,7 +50,9 @@ Notes on annotations:
 
 Notes on ROI and embeddings:
 
-- ROI cells come from `cells.parquet`; lasso uses DuckDB `ST_Within`.
+- ROI cells come from `cells.parquet`; lasso uses DuckDB `ST_Within`. Since
+  2026-12-02 they come from the overview, a lasso tested by the even-odd rule
+  ([B3](optimization-pass.md#selections-and-overlay-cells-from-the-overview-2026-12-02)).
 - ROI gene stats show the top 10 genes by total count, with detected-cell
   percentage and mean per cell. Large ROIs are sampled.
 - A fallback to `transcripts.parquet` aggregation was added for ROI gene stats.
