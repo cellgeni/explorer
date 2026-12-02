@@ -52,6 +52,19 @@ store root. `createSpatialDataset` builds an `ImageOnlyDataset`
 - `image()` returns `{ kind: 'pyramid', loader }`.
 - `elements()`, `matrix()`, and `annotations()` return nothing.
 
+With an imported segmentation measured into cells (plan 34), the same URL
+opens as `SegmentedImageDataset` (`src/datasets/segmentedImageDataset.ts`),
+platform `image-cells`: the `ImageOnlyDataset` for the image, and an
+`AnnDataH5adDataset` over an in-memory table of the cells (obs `area` and
+classes, obsm `spatial` centroids, dense X of channel means) for the rest.
+The factory keeps the view per URL (`setImageCellsView`), as for
+SpatialData selections, and the view is part of the cache key. Polygons are
+planned per tile by `planCellOutlineMeasurement`; a mask is read once by
+`readLabelMaskCells` (`src/datasets/labelMaskCells.ts`) into a raster of
+cell slots per piece of the level, which `runCellImageMeasurement` reuses
+for every channel. Means are kept by `src/data/cellMeasurementCache.ts`.
+See [Cells From A Segmentation](../image-only-and-geojson.md#cells-from-a-segmentation).
+
 The lifecycle opens per-channel loaders with
 `morphologyImageFromPyramidLoader` and, unless a shared URL restores a channel
 list, turns on the first six channels (`MAX_DEFAULT_ENABLED_CHANNELS` in

@@ -8,7 +8,7 @@ import type { CellOutlineRequest, SpatialElement } from '../../datasets/spatialD
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import { fakeCellImage, fakeOmeZarrCellImage } from '../../test/cellImageFixtures'
-import type { CellImageLoader } from './cellImageMeasurer'
+import type { CellImageLoader } from '../../data/cellImageMeasurer'
 import type { CellQueryCondition } from './cellQuery'
 import type { CellQueryImageChannel } from './cellQueryImage'
 import { createCellQuerySession, type CellQuerySession } from './cellQuerySession'

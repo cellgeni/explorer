@@ -48,6 +48,13 @@ export interface ImportedSegmentation {
   // the file's colour or, without one, a palette colour; outlines of a class
   // are drawn in its colour and named by it on hover.
   readonly classes?: readonly SegmentationClass[]
+  // The polygons read, for a polygon file: the cells of the image's cells
+  // view (plan 34).
+  readonly polygons?: VectorSegmentationShapes
+  // A label mask's median cell area in µm², from the whole labels of a few
+  // windows traced for it (an outline cuts each corner, so a little under
+  // the pixels'); null when they hold none (plan 34-D12).
+  typicalCellArea?(signal?: AbortSignal): Promise<number | null>
   // About how many outlines meet `bbox`: exact for polygons; for a mask,
   // from the density of the labels traced so far, or 1 before any are.
   estimateCount(bbox: BBox): number
@@ -190,7 +197,7 @@ let pickedFileCount = 0
 
 // The TIFF reader keys files and their strip bands by URL, so a picked file
 // gets one of its own, even when another picked file had the same name.
-function tiffLabelUrl(source: SegmentationSource): string {
+export function tiffLabelUrl(source: SegmentationSource): string {
   if (source.file === undefined) {
     return source.url
   }
@@ -226,7 +233,7 @@ class VectorSegmentation implements ImportedSegmentation {
   readonly shapeCount: number
   readonly warning?: string
   readonly classes?: readonly SegmentationClass[]
-  private readonly shapes: VectorSegmentationShapes
+  readonly polygons: VectorSegmentationShapes
   // The last request's elements by shape, reused while they stay in view.
   private elements = new Map<number, SpatialElement>()
 
@@ -237,7 +244,7 @@ class VectorSegmentation implements ImportedSegmentation {
   ) {
     this.source = source
     this.name = segmentationDisplayName(source)
-    this.shapes = shapes
+    this.polygons = shapes
     this.shapeCount = shapes.ids.length
     const warning = vectorPlacementWarning(shapes, placement, source)
 
@@ -251,7 +258,7 @@ class VectorSegmentation implements ImportedSegmentation {
   }
 
   estimateCount(bbox: BBox): number {
-    const { bounds } = this.shapes
+    const { bounds } = this.polygons
     let count = 0
 
     for (let offset = 0; offset < bounds.length; offset += 4) {
@@ -264,7 +271,7 @@ class VectorSegmentation implements ImportedSegmentation {
   }
 
   async outlines(bbox: BBox): Promise<ElementBatch> {
-    const { bounds } = this.shapes
+    const { bounds } = this.polygons
     const selected: number[] = []
     let count = 0
 
@@ -295,7 +302,7 @@ class VectorSegmentation implements ImportedSegmentation {
   }
 
   private element(shape: number): SpatialElement {
-    const ring = shapeRing(this.shapes, shape)
+    const ring = shapeRing(this.polygons, shape)
     const points: DataPoint[] = []
 
     for (let offset = 0; offset < ring.length; offset += 2) {
@@ -305,10 +312,10 @@ class VectorSegmentation implements ImportedSegmentation {
       })
     }
 
-    const shapeClass = this.classes?.[this.shapes.classes?.classOf[shape] ?? -1]
+    const shapeClass = this.classes?.[this.polygons.classes?.classOf[shape] ?? -1]
 
     return {
-      id: this.shapes.ids[shape] ?? shape.toString(),
+      id: this.polygons.ids[shape] ?? shape.toString(),
       geometry: { kind: 'polygon', rings: [points] },
       ...(shapeClass === undefined
         ? {}
@@ -374,6 +381,47 @@ class LabelSegmentation implements ImportedSegmentation {
     if (warning !== undefined) {
       this.warning = warning
     }
+  }
+
+  async typicalCellArea(signal?: AbortSignal): Promise<number | null> {
+    const base = this.reader.levels[0]
+    if (base === undefined || base.width === 0) return null
+    const side =
+      (CELL_AREA_WINDOW_PIXELS * (this.extent.maxX - this.extent.minX)) / base.width
+    const areas: number[] = []
+
+    for (const [fx, fy] of CELL_AREA_WINDOW_CENTRES) {
+      const x = this.extent.minX + fx * (this.extent.maxX - this.extent.minX)
+      const y = this.extent.minY + fy * (this.extent.maxY - this.extent.minY)
+      const window = {
+        minX: micrometers(x - side / 2),
+        minY: micrometers(y - side / 2),
+        maxX: micrometers(x + side / 2),
+        maxY: micrometers(y + side / 2),
+      }
+      const outlines = await this.reader.outlines(window, {
+        maxPixels: LABEL_OUTLINE_MAX_PIXELS,
+        ...(signal === undefined ? {} : { signal }),
+      })
+
+      // Labels cut by the window's edge are not whole.
+      for (const { ring } of outlines) {
+        let inside = true
+        for (let offset = 0; offset < ring.length && inside; offset += 2) {
+          const px = ring[offset] ?? 0
+          const py = ring[offset + 1] ?? 0
+          inside =
+            px > window.minX && px < window.maxX && py > window.minY && py < window.maxY
+        }
+        if (inside) areas.push(ringArea(ring))
+      }
+
+      if (areas.length >= CELL_AREA_MIN_LABELS) break
+    }
+
+    if (areas.length === 0) return null
+    areas.sort((left, right) => left - right)
+    return areas[Math.floor(areas.length / 2)] ?? null
   }
 
   estimateCount(bbox: BBox): number {
@@ -446,6 +494,35 @@ class LabelSegmentation implements ImportedSegmentation {
       }),
     }
   }
+}
+
+// Windows traced for a mask's typical cell, in mask level-0 pixels a side,
+// and the whole labels that are enough.
+const CELL_AREA_WINDOW_PIXELS = 512
+const CELL_AREA_MIN_LABELS = 10
+
+// The centre first, then the middles of the quarters.
+const CELL_AREA_WINDOW_CENTRES = [
+  [0.5, 0.5],
+  [0.25, 0.25],
+  [0.75, 0.75],
+  [0.25, 0.75],
+  [0.75, 0.25],
+] as const
+
+// The area inside a ring, x and y interleaved.
+export function ringArea(ring: ArrayLike<number>): number {
+  let twice = 0
+  const count = ring.length >> 1
+
+  for (let index = 0; index < count; index += 1) {
+    const next = (index + 1) % count
+    twice +=
+      (ring[index * 2] ?? 0) * (ring[next * 2 + 1] ?? 0) -
+      (ring[next * 2] ?? 0) * (ring[index * 2 + 1] ?? 0)
+  }
+
+  return Math.abs(twice) / 2
 }
 
 function boundsMeet(bounds: Float64Array, offset: number, bbox: BBox): boolean {

@@ -184,13 +184,14 @@ Features:
       [follow-up](phases/24-section-stack.md#follow-up-2026-11-20-cells-placed-in-3d-in-one-dataset)).
       A table's sections split by one obs column, or a Visium table's by its
       library (see [Sections Of One Table](phases/24-section-stack.md#follow-up-2026-11-20-sections-of-one-table)).
-- [ ] Imported segmentations: outlines take no part in ROI selections, the
-      Selection card or Cell Query, so there is no table to count or export;
-      Cellpose's stripped masks decode whole rows across the slide for each
-      view; other platforms cannot import one; and no test has used a real
-      Cellpose run over a hosted NDPI (GeoJSON classes and a picked Zarr
-      folder since 2026-11-29; see
-      [Phase 25](phases/25-imported-segmentations.md#known-gaps)).
+- [ ] Imported segmentations: Cellpose's stripped masks decode whole rows
+      across the slide for each view; other platforms cannot import one; and
+      no test has used a real Cellpose run over a hosted NDPI (GeoJSON
+      classes and a picked Zarr folder since 2026-11-29; outlines and masks
+      become the image's cells with `Measure Cells` since 2026-12-02,
+      [Phase 34](phases/34-cells-from-segmentations.md); see
+      [Phase 25](phases/25-imported-segmentations.md#known-gaps)). A cells view measures the image's default z plane, time point and stage position, and Cell Query's disc measurements are not kept between
+      visits.
 - [ ] Store and file browser: the drawer covering the info drawer's
       open-dataset form on a canvas under 660 px (clear of the start screen's
       since 2026-11-29), and HDF5 plugin filters (LZF, Blosc, bitshuffle,

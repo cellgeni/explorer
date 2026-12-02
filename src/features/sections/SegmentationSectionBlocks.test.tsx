@@ -18,6 +18,7 @@ function reading(source: SegmentationSource): SegmentationSectionModel {
     onLoadFile: vi.fn(() => null),
     onLoadFolder: vi.fn(() => null),
     onRemove: vi.fn(),
+    cells: null,
   }
 }
 
@@ -113,5 +114,179 @@ describe('SegmentationPanel', () => {
       'title',
       'Outline colour of the outlines without a class',
     )
+  })
+
+  describe('cells (plan 34)', () => {
+    const source = {
+      url: 'cells.geoparquet',
+      format: 'parquet',
+      coordinates: 'pixels',
+    } as const
+    const ready = (
+      cells: SegmentationSectionModel['cells'],
+    ): SegmentationSectionModel => ({
+      ...reading(source),
+      state: {
+        status: 'ready',
+        source,
+        segmentation: {
+          source,
+          name: 'cells.geoparquet',
+          shapeCount: 10_000,
+          estimateCount: () => 0,
+          outlines: async () => ({ elements: [] }),
+        },
+      },
+      cells,
+    })
+    const measure = {
+      kind: 'measure' as const,
+      cellsFrom: 'outlines' as const,
+      levels: [
+        { value: 0, label: 'Level 0 · 0.5 µm/px · 9.5 GiB' },
+        { value: 1, label: 'Level 1 · 1 µm/px · 2.4 GiB (default)' },
+      ],
+      level: 1,
+      onLevelChange: vi.fn(),
+      channelCount: 19,
+      skippedChannels: 0,
+      read: { bytes: 2.4 * 1024 ** 3, exact: true },
+      decision: 'measure' as const,
+      refusal: null,
+      confirming: false,
+      onMeasure: vi.fn(),
+      onConfirm: vi.fn(),
+      onCancelConfirm: vi.fn(),
+      measuring: null,
+      onCancelMeasuring: vi.fn(),
+    }
+
+    it('offers the levels and Measure Cells under the outlines', () => {
+      render(<SegmentationPanel segmentation={ready(measure)} />)
+      const cells = screen.getByRole('group', { name: 'Cells' })
+
+      fireEvent.change(within(cells).getByLabelText('Resolution'), {
+        target: { value: '0' },
+      })
+      fireEvent.click(within(cells).getByRole('button', { name: 'Measure Cells' }))
+
+      expect(measure.onLevelChange).toHaveBeenCalledWith(0)
+      expect(measure.onMeasure).toHaveBeenCalled()
+      expect(cells).toHaveTextContent('19 channels.')
+    })
+
+    it('asks before a large read, and refuses one over the limit', () => {
+      const { unmount } = render(
+        <SegmentationPanel
+          segmentation={ready({
+            ...measure,
+            level: 0,
+            read: { bytes: 9.5 * 1024 ** 3, exact: true },
+            decision: 'ask',
+            confirming: true,
+          })}
+        />,
+      )
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Measuring reads 9.5 GiB. Measure?',
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
+      expect(measure.onConfirm).toHaveBeenCalled()
+      unmount()
+
+      render(
+        <SegmentationPanel
+          segmentation={ready({
+            ...measure,
+            read: { bytes: 40 * 1024 ** 3, exact: true },
+            decision: 'refuse',
+          })}
+        />,
+      )
+
+      expect(screen.getByRole('button', { name: 'Measure Cells' })).toBeDisabled()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Measuring reads 40.0 GiB, over the 32 GiB limit.',
+      )
+    })
+
+    it('says a mask’s labels become cells, and why a level is refused', () => {
+      render(
+        <SegmentationPanel
+          segmentation={ready({
+            ...measure,
+            cellsFrom: 'labels',
+            decision: 'refuse',
+            refusal: 'At this level the mask’s cells take more memory.',
+          })}
+        />,
+      )
+
+      expect(screen.getByRole('group', { name: 'Cells' })).toHaveTextContent(
+        'Each label of the mask becomes a cell',
+      )
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'At this level the mask’s cells take more memory.',
+      )
+    })
+
+    it('shows the measurement under way with Cancel', () => {
+      render(
+        <SegmentationPanel
+          segmentation={ready({
+            ...measure,
+            measuring: { detail: 'CD3, 2 of 19 channels', progress: 0.08 },
+          })}
+        />,
+      )
+
+      expect(screen.getByRole('status', { name: '' })).toBeDefined()
+      expect(
+        screen.getByText(/Measuring: CD3, 2 of 19 channels · 8%/),
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(measure.onCancelMeasuring).toHaveBeenCalled()
+    })
+
+    it('says what the cells view measured, with the way back', () => {
+      const onImageOnly = vi.fn()
+      render(
+        <SegmentationPanel
+          segmentation={{
+            ...reading(source),
+            state: { status: 'idle' },
+            cells: {
+              kind: 'cells',
+              onImageOnly,
+              summary: {
+                segmentationName: 'cells.geoparquet',
+                cellCount: 10_000,
+                outside: 3,
+                renamed: 0,
+                level: 1,
+                micrometersPerPixel: 2,
+                channels: ['DAPI', 'CD3'],
+                skippedChannels: 0,
+                channelsKept: 0,
+                bytes: 110 * 1024 ** 2,
+                milliseconds: 2400,
+              },
+            },
+          }}
+        />,
+      )
+
+      expect(screen.getByRole('list', { name: 'Segmentation cells' })).toHaveTextContent(
+        'cells.geoparquet10,000 cells · 2 channels',
+      )
+      expect(
+        screen.getByText('Measured at level 1 (2 µm/px): 110 MiB read in 2.4 s.'),
+      ).toBeInTheDocument()
+      expect(screen.getByText(/3 outlines lie off the image/)).toBeInTheDocument()
+      expect(screen.queryByLabelText('Segmentation URL')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Image Only' }))
+      expect(onImageOnly).toHaveBeenCalled()
+    })
   })
 })

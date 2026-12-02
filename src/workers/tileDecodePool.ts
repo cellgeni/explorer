@@ -3,15 +3,17 @@ import { registerMemoryReporter } from '../data/memoryTelemetry'
 import type { DecodedJpeg2000 } from '../codecs/jpeg2000'
 import type { TiffStripBandDecodeOptions } from '../codecs/tiffStrips'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
-import type { TileCellSums } from '../data/tileCellMeasure'
+import { tileCellBuffers, type TileCellSums } from '../data/tileCellMeasure'
 import type { TileRaster } from '../data/tileRaster'
 import type { TileSamples, TileSampling } from '../data/tileSamples'
+import type { PackedLabelIds } from '../datasets/spatialDataLabelIds'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
 import type { TiffLabelTraceOptions } from './tiffLabelTraceCore'
 import type {
   TileDecodeResponse,
   TileDecodeSuccess,
   TileDecodeWorkerRequest,
+  TileLabelIdsSuccess,
   TileLabelTraceSuccess,
   TileMeasure,
   TileMeasureSuccess,
@@ -45,6 +47,7 @@ type TileDecodeWorkerSuccess =
   | TileMeasureSuccess
   | TileStripBandSuccess
   | TileLabelTraceSuccess
+  | TileLabelIdsSuccess
   | TilePixelsSuccess
 
 interface PendingDecode {
@@ -112,14 +115,19 @@ export class TileDecodeWorkerPool {
     const response = await this.post(
       bytes,
       (id, payload) => ({ id, bytes: payload, ...options, measure }),
-      [cells.x.buffer, cells.y.buffer, cells.radius.buffer],
+      tileCellBuffers(cells),
     )
 
     if (!('sum' in response)) {
       throw new Error('Tile decode worker did not return per-cell sums.')
     }
 
-    return { sum: response.sum, count: response.count, above: response.above }
+    return {
+      sum: response.sum,
+      count: response.count,
+      above: response.above,
+      ...(response.centre === undefined ? {} : { centre: response.centre }),
+    }
   }
 
   // Decodes a band of TIFF strips (see decodeTiffStripBand).
@@ -157,6 +165,25 @@ export class TileDecodeWorkerPool {
     }
 
     return response.trace
+  }
+
+  // Decodes a label image tile into label ids (see tiffLabelIdTile).
+  async labelIds(
+    bytes: Uint8Array,
+    options: TiffLabelTraceOptions,
+  ): Promise<PackedLabelIds> {
+    const response = await this.post(bytes, (id, payload) => ({
+      id,
+      bytes: payload,
+      ...options,
+      labelIds: true,
+    }))
+
+    if (!('ids' in response)) {
+      throw new Error('Tile decode worker did not return label ids.')
+    }
+
+    return response.ids
   }
 
   // Decodes a tile and returns its pixels as stored (see decodeTiffTilePixels),

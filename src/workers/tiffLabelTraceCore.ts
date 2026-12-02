@@ -1,4 +1,5 @@
 import { decodeTiffChunkSamples, type TiffTileDecodeMetadata } from '../codecs/tiffTile'
+import { packLabelIds, type PackedLabelIds } from '../datasets/spatialDataLabelIds'
 import { traceLabelEdges, type PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
 
 // Decodes one tile of a TIFF label image (a segmentation mask such as
@@ -34,6 +35,20 @@ export async function traceTiffLabelTile(
     options.levelY0,
     options.levelWidth,
   )
+}
+
+// Decodes one tile of a TIFF label image into label ids, for the cells of a
+// mask (plan 34-D12).
+export async function tiffLabelIdTile(
+  bytes: Uint8Array,
+  options: TiffLabelTraceOptions,
+): Promise<PackedLabelIds> {
+  const labels =
+    bytes.byteLength === 0
+      ? new Float64Array(options.width * options.height)
+      : tiffLabelWindow(await decodeTiffChunkSamples(bytes, options), options)
+
+  return packLabelIds(labels, options.width, options.height)
 }
 
 // The tile's `width` by `height` window of label values. Unsigned 8-, 16- and

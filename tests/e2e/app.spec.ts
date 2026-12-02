@@ -3726,6 +3726,61 @@ test('draws an imported label mask and WKT outlines over an image @smoke @cross-
   await expect(page).toHaveURL(/segmentation=.*cells\.csv/)
 })
 
+// Plan 34: a segmentation's outlines or a mask's labels as the image's cells,
+// each channel measured under them.
+test('turns a label mask and polygons into the image’s cells @smoke', async ({
+  page,
+  baseURL,
+}) => {
+  // A 64 x 64 image of two channels, a mask of three labels over it and two
+  // polygons in pixels.
+  await routeRangeFiles(page, '/cells-smoke', {
+    ...omeZarr2dFiles('slide.ome.zarr', [
+      { label: 'DAPI', color: '0000FF' },
+      { label: 'CD3', color: '00FF00' },
+    ]),
+    'mask.tif': tinyTiff(64, 64, 32, (x, y) =>
+      x < 16 && y < 16 ? 1 : x >= 40 && y < 16 ? 70_000 : x < 16 && y >= 40 ? 3 : 0,
+    ),
+    'cells.csv': Buffer.from(
+      'cell_id,geometry\na,"POLYGON ((2 2, 20 2, 20 20, 2 20, 2 2))"\nb,"POLYGON ((40 40, 60 40, 60 60, 40 60, 40 40))"\n',
+    ),
+  })
+  const folder = new URL('/cells-smoke/', baseURL).toString()
+  // A link's `cells=` measures the mask's labels at its level (34-D9).
+  await page.goto(
+    `/#dataset=${encodeURIComponent(`${folder}slide.ome.zarr`)}&segmentation=${encodeURIComponent(`${folder}mask.tif`)}&cells=0&panel=segmentation`,
+  )
+
+  const section = page.locator('[data-layer-section="segmentation"]')
+  await expect(page.getByText('Image with cells · 3 cells · 2 channels')).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(section).toContainText('Measured at level 0')
+  await expect(page.getByRole('button', { name: 'Plots' })).toBeEnabled()
+  expect(linkValue(page, 'cells')).toBe('0')
+
+  // Image Only goes back to the image and its outlines.
+  await section.getByRole('button', { name: 'Image Only' }).click()
+  await expect(section).toContainText('3 outlines drawn.', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect.poll(() => linkValue(page, 'cells')).toBeNull()
+
+  // Polygons become cells from the button.
+  await section.getByRole('button', { name: 'Remove mask.tif' }).click()
+  await section.getByLabel('Segmentation URL').fill(`${folder}cells.csv`)
+  await section.getByRole('button', { name: 'Load', exact: true }).click()
+  await expect(section).toContainText('2 outlines drawn.', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await section.getByRole('button', { name: 'Measure Cells' }).click()
+  await expect(page.getByText('Image with cells · 2 cells · 2 channels')).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect.poll(() => linkValue(page, 'cells')).toBe('0')
+})
+
 // Plan 27: a 2× PNG of an image with outlines over it, with its dpi and text
 // chunks, that looks as the screen does.
 test('saves a 2× screenshot of the view that matches the screen @smoke @cross-browser', async ({

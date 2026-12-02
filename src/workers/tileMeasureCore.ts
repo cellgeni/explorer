@@ -1,5 +1,9 @@
 import { decodeTiffTilePixels, type TiffTileDecodeMetadata } from '../codecs/tiffTile'
-import { measureTileCells, type TileCellSums } from '../data/tileCellMeasure'
+import {
+  measureTileCellShapes,
+  tileCellSumBuffers,
+  type TileCellSums,
+} from '../data/tileCellMeasure'
 import type {
   TileDecodeResponse,
   TileMeasure,
@@ -19,7 +23,7 @@ export async function measureTileBytes(
   measure: TileMeasure,
 ): Promise<TileCellSums> {
   if (bytes.byteLength === 0) {
-    return measureTileCells(null, 0, 0, measure.cells, measure)
+    return measureTileCellShapes(null, 0, 0, measure.cells, measure)
   }
 
   const decoded = await decodeTiffTilePixels(bytes, metadata)
@@ -28,7 +32,7 @@ export async function measureTileBytes(
     throw new Error('Only single-channel image tiles can be measured, not RGB.')
   }
 
-  return measureTileCells(
+  return measureTileCellShapes(
     decoded.pixels,
     decoded.width,
     decoded.height,
@@ -47,11 +51,7 @@ export async function handleTileMeasureRequest(
       request,
       request.measure,
     )
-    respond({ id: request.id, ok: true, ...sums }, [
-      sums.sum.buffer,
-      sums.count.buffer,
-      sums.above.buffer,
-    ])
+    respond({ id: request.id, ok: true, ...sums }, tileCellSumBuffers(sums))
   } catch (cause) {
     respond(
       {

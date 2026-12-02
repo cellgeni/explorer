@@ -1,3 +1,4 @@
+import { clearCellMeasurementCache } from '../../data/cellMeasurementCache'
 import { clearPersistentByteRangeCache } from '../../data/persistentByteRangeCache'
 import { forgetAccessUrls } from '../../utils/urlCredentials'
 import { clearReadAllCollectionPreviews } from '../collection/collectionModel'
@@ -15,6 +16,8 @@ export interface SavedDataTargets {
   readonly session: Storage | null
   // Deletes the IndexedDB range cache.
   readonly clearByteRanges: () => Promise<void>
+  // Deletes the channel means kept for an image's cells (plan 34-D11).
+  readonly clearCellMeasurements?: () => Promise<void>
 }
 
 export function savedDataTargets(): SavedDataTargets {
@@ -22,6 +25,7 @@ export function savedDataTargets(): SavedDataTargets {
     local: localStorageOrNull(),
     session: sessionStorageOrNull(),
     clearByteRanges: () => clearPersistentByteRangeCache(),
+    clearCellMeasurements: () => clearCellMeasurementCache(),
   }
 }
 
@@ -29,7 +33,7 @@ export const SAVED_DATA_CLEARED_MESSAGE = 'Saved data cleared.'
 
 // What is deleted, for the confirmation and its tooltip.
 export const SAVED_DATA_SUMMARY =
-  'Recent datasets, the Python input history, cached file ranges, signed addresses this tab remembers, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
+  'Recent datasets, the Python input history, cached file ranges, kept cell measurements, signed addresses this tab remembers, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
 
 // The switches that stop the app keeping history or acting on single keys
 // are kept: clearing must not quietly store history again, or give a speech
@@ -54,6 +58,14 @@ export async function clearSavedData(
   } catch (error) {
     failed.push(
       `the cached file ranges (${error instanceof Error ? error.message : String(error)})`,
+    )
+  }
+
+  try {
+    await targets.clearCellMeasurements?.()
+  } catch (error) {
+    failed.push(
+      `the kept cell measurements (${error instanceof Error ? error.message : String(error)})`,
     )
   }
 

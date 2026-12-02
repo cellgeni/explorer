@@ -223,6 +223,7 @@ import {
   type VisiumSource,
 } from '../dataset/visiumModel'
 import {
+  setImageCellsView,
   setSpatialDataSelection,
   setVisiumView,
   spatialDataSelectionFor,
@@ -283,6 +284,16 @@ import { parseGeneScaleRange, type GeneScaleRange } from '../genes/geneScaleRang
 import { parseCellView } from '../sections/cellsSectionModel'
 import { parseImageView } from '../sections/imageSectionModel'
 import type { AnnotationGroupOption } from '../../data/annotation'
+import {
+  IDLE_IMAGE_CELLS_STATE,
+  imageCellsProgress,
+  type ImageCellsState,
+} from '../segmentation/imageCellsState'
+import type {
+  CellMeasurementProgress,
+  SegmentedImageSummary,
+  SegmentedImageView,
+} from '../../datasets/segmentedImageModel'
 
 type Setter<T> = Dispatch<SetStateAction<T>>
 
@@ -364,6 +375,8 @@ export interface DatasetViewChange {
   readonly shareableState?: DatasetOpeningState
   // The SpatialData table, coordinate system, image and units to open.
   readonly spatialDataSelection?: SpatialDataSelection
+  // An image's cells view to open (plan 34-D1), or null for the image alone.
+  readonly imageCellsView?: SegmentedImageView | null
   // Puts the change's control back on the view on screen.
   readonly restoreControl: () => void
 }
@@ -584,6 +597,8 @@ interface UseDatasetLifecycleSetters {
   readonly setVisiumControlState: Setter<VisiumControlState>
   readonly setMerscopeImageState: Setter<MerscopeImageControlState>
   readonly setAteraImageState: Setter<AteraImageControlState>
+  // An image's cells view: its measurement's progress, then its summary.
+  readonly setImageCellsState?: Setter<ImageCellsState>
 }
 
 // One dataset load (15.1-F). Until it commits, the dataset on screen stays,
@@ -780,6 +795,7 @@ export function useDatasetLifecycle({
     setVisiumControlState,
     setMerscopeImageState,
     setAteraImageState,
+    setImageCellsState,
   },
 }: UseDatasetLifecycleOptions): UseDatasetLifecycleResult {
   const datasetWarmupRequestIdRef = useRef(0)
@@ -1284,6 +1300,7 @@ export function useDatasetLifecycle({
           setVisiumControlState(IDLE_VISIUM_CONTROL_STATE)
           setMerscopeImageState(IDLE_MERSCOPE_IMAGE_STATE)
           setAteraImageState(IDLE_ATERA_IMAGE_STATE)
+          setImageCellsState?.(IDLE_IMAGE_CELLS_STATE)
           setDatasetWarmupState(IDLE_DATASET_WARMUP_STATE)
           setCellFeatureMatrixCapabilityState(IDLE_CELL_FEATURE_MATRIX_CAPABILITY_STATE)
           cellFeatureMatrixCapabilityKeyRef.current = null
@@ -1626,7 +1643,14 @@ export function useDatasetLifecycle({
 
         const loadAnnDataOverview = async (
           dataset: unknown,
-          label: 'H5AD' | 'Visium' | 'SpatialData' | 'Atera' | 'MERSCOPE' | 'CosMx',
+          label:
+            | 'H5AD'
+            | 'Visium'
+            | 'SpatialData'
+            | 'Atera'
+            | 'MERSCOPE'
+            | 'CosMx'
+            | 'Image cells',
         ): Promise<boolean> => {
           if (!isH5adLifecycleDataset(dataset)) {
             throw new Error(`Detected ${label} dataset does not expose AnnData readers.`)
@@ -2374,6 +2398,81 @@ export function useDatasetLifecycle({
           return
         }
 
+        const imageCellsView =
+          detection.platform === 'image'
+            ? (viewChange?.imageCellsView ?? undefined)
+            : undefined
+
+        if (detection.platform === 'image') {
+          // Reads by the image's URL go to this view once it is on screen.
+          showViewWhenCommitted(() => {
+            setImageCellsView(requestedUrl, imageCellsView)
+          })
+        }
+
+        if (detection.platform === 'image' && imageCellsView !== undefined) {
+          whenCommitted(() => {
+            setDatasetPlatform('image-cells')
+            // The outlines were what the image showed; they stay on as cells.
+            setShowCellBoundaries(true)
+            setShowNucleusBoundaries(false)
+            setGenePanelState(genePanelLoadStarted(requestedUrl))
+          })
+          const dataset = await getSpatialDataset(detection.baseUrl, {
+            onH5adLoadProgress: appendDebugEvent,
+            detection,
+            imageCellsView,
+            signal,
+          })
+
+          if (!isCurrentDatasetLoad()) {
+            return
+          }
+
+          // The section and the loading list follow the measurement while the
+          // image view stays on screen (34-D8).
+          const unfollow = isSegmentedImageLifecycleDataset(dataset)
+            ? dataset.followMeasurement((progress) => {
+                if (isCurrentDatasetLoad()) {
+                  setImageCellsState?.((state) =>
+                    imageCellsProgress(state, requestedUrl, progress),
+                  )
+                }
+              })
+            : () => undefined
+
+          try {
+            if (loadImage) {
+              loadPyramidImageInBackground(dataset)
+            }
+
+            if (!(await loadAnnDataOverview(dataset, 'Image cells'))) {
+              return
+            }
+
+            if (isSegmentedImageLifecycleDataset(dataset)) {
+              const summary = await dataset.summary({ signal })
+
+              if (isCurrentDatasetLoad()) {
+                setImageCellsState?.({
+                  status: 'ready',
+                  url: requestedUrl,
+                  view: imageCellsView,
+                  summary,
+                })
+              }
+            }
+          } finally {
+            unfollow()
+          }
+
+          if (!loadImage) {
+            setMorphologyState(IDLE_MORPHOLOGY_LOAD_STATE)
+          }
+
+          return
+        }
+
         if (detection.platform === 'image') {
           whenCommitted(() => {
             setDatasetPlatform('image')
@@ -2955,6 +3054,17 @@ async function readChosenExpressionMatrix(
       unavailable: `${wanted} could not be read: ${error instanceof Error ? error.message : String(error)}`,
     }
   }
+}
+
+interface SegmentedImageLifecycleDataset {
+  followMeasurement(listener: (progress: CellMeasurementProgress) => void): () => void
+  summary(options?: LoadReadOptions): Promise<SegmentedImageSummary>
+}
+
+function isSegmentedImageLifecycleDataset(
+  dataset: unknown,
+): dataset is SegmentedImageLifecycleDataset {
+  return hasFunction(dataset, 'followMeasurement') && hasFunction(dataset, 'summary')
 }
 
 function isH5adLifecycleDataset(dataset: unknown): dataset is H5adLifecycleDataset {

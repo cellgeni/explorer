@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { micrometers } from '../../data/coords'
+import { micrometers } from './coords'
 import {
   cell,
   fakeCellImage as fakeImage,
   fakeOmeZarrCellImage,
-} from '../../test/cellImageFixtures'
-import { measureTileBytes } from '../../workers/tileMeasureCore'
-import { measureChunkCells } from '../../workers/zarrDecodeCore'
+} from '../test/cellImageFixtures'
+import { measureTileBytes } from '../workers/tileMeasureCore'
+import { measureChunkCells } from '../workers/zarrDecodeCore'
 import {
   CELL_IMAGE_ASK_BYTES,
   CELL_IMAGE_REFUSE_BYTES,
@@ -17,8 +17,10 @@ import {
   cellImageReadDecision,
   defaultCellImageLevel,
   planCellImageMeasurement,
+  planCellOutlineMeasurement,
   runCellImageMeasurement,
   type CellImageCell,
+  type CellOutlines,
   type CellImageChunkMeasure,
   type CellImageLoader,
 } from './cellImageMeasurer'
@@ -67,6 +69,49 @@ function measurable(loader: CellImageLoader): CellImageLoader {
       ? {}
       : { readChunk: loader.readChunk.bind(loader) }),
   }
+}
+
+// Outlines in micrometres, as rings of [x, y] corners.
+function outlines(
+  rings: readonly (readonly (readonly [number, number])[])[],
+): CellOutlines {
+  const flat = rings.map((ring) => Float64Array.from(ring.flat()))
+  return {
+    count: rings.length,
+    bounds: Float64Array.from(
+      rings.flatMap((ring) => [
+        Math.min(...ring.map(([x]) => x)),
+        Math.min(...ring.map(([, y]) => y)),
+        Math.max(...ring.map(([x]) => x)),
+        Math.max(...ring.map(([, y]) => y)),
+      ]),
+    ),
+    centroids: Float64Array.from(
+      rings.flatMap((ring) => [
+        ring.reduce((total, [x]) => total + x, 0) / ring.length,
+        ring.reduce((total, [, y]) => total + y, 0) / ring.length,
+      ]),
+    ),
+    ring: (index) => flat[index] ?? new Float64Array(0),
+  }
+}
+
+const square = (x: number, y: number, size: number) =>
+  [
+    [x, y],
+    [x + size, y],
+    [x + size, y + size],
+    [x, y + size],
+  ] as const
+
+async function measureOutlines(loader: CellImageLoader, cells: CellOutlines, level = 0) {
+  const plan = planCellOutlineMeasurement(loader, cells, level)
+  const result = await runCellImageMeasurement(loader, plan, {
+    threshold: Infinity,
+    measureTile: measureTileBytes,
+    measureChunk,
+  })
+  return { plan, result }
 }
 
 const values = (array: Float64Array) =>
@@ -572,6 +617,87 @@ describe('cell image measurements', () => {
 
       expect(result.tiles).toBe(16)
       expect(most).toBe(2)
+    })
+  })
+
+  describe('outlines (plan 34)', () => {
+    it('averages the pixels whose centres fall inside each outline, across tile edges', async () => {
+      const { loader } = fakeImage({ width: 8, height: 8, pixel: (x, y) => x + y * 8 })
+      const { plan, result } = await measureOutlines(
+        loader,
+        outlines([square(3, 3, 2), square(0, 0, 1), square(6, 0, 2)]),
+      )
+
+      expect(values(result.mean)).toEqual([
+        (27 + 28 + 35 + 36) / 4,
+        0,
+        (6 + 7 + 14 + 15) / 4,
+      ])
+      expect(plan.tiles).toHaveLength(4)
+      expect(result.cellsWithoutValue).toBe(0)
+    })
+
+    it('reads a coarser level in its own pixels', async () => {
+      // Level 1 keeps each 2 x 2's top-left pixel: x + 8y at even x and y.
+      const { loader } = fakeImage({
+        width: 8,
+        height: 8,
+        levels: 2,
+        pixel: (x, y) => x + y * 8,
+      })
+      const { result } = await measureOutlines(loader, outlines([square(0, 0, 4)]), 1)
+
+      expect(values(result.mean)).toEqual([(0 + 2 + 16 + 18) / 4])
+    })
+
+    it('gives a cell holding no pixel centre the pixel under its centroid', async () => {
+      const { loader } = fakeImage({ width: 8, height: 8, pixel: (x, y) => x + y * 8 })
+      const tiny = [
+        [5.1, 2.1],
+        [5.4, 2.1],
+        [5.4, 2.4],
+      ] as const
+      const { result } = await measureOutlines(loader, outlines([tiny]))
+
+      expect(values(result.mean)).toEqual([21])
+      expect(result.cellsWithoutValue).toBe(0)
+    })
+
+    it('counts outlines that miss the image and gives them no value', async () => {
+      const { loader } = fakeImage({ width: 8, height: 8, pixel: () => 7 })
+      const { plan, result } = await measureOutlines(
+        loader,
+        outlines([square(20, 20, 2), square(1, 1, 2)]),
+      )
+
+      expect(plan.cellsOutside).toBe(1)
+      expect(values(result.mean)).toEqual([null, 7])
+      expect(result.cellsWithoutValue).toBe(1)
+    })
+
+    it('measures OME-Zarr chunks as it measures TIFF tiles', async () => {
+      const pixel = (x: number, y: number) => (x * 37 + y * 101) % 1000
+      const cells = outlines([
+        square(0.2, 0.3, 5),
+        [
+          [7, 1],
+          [12.5, 2],
+          [9, 9.5],
+        ],
+        square(10.6, 8.1, 0.2),
+      ])
+      const tiff = fakeImage({ width: 13, height: 11, tileSize: 4, pixel })
+      const { loader } = await fakeOmeZarrCellImage({
+        width: 13,
+        height: 11,
+        chunkSize: 8,
+        pixel,
+      })
+
+      const fromTiff = await measureOutlines(tiff.loader, cells)
+      const fromZarr = await measureOutlines(loader, cells)
+
+      expect(values(fromZarr.result.mean)).toEqual(values(fromTiff.result.mean))
     })
   })
 

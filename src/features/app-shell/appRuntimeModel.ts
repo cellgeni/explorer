@@ -56,6 +56,7 @@ export type CancellableLoadingTaskId =
   | 'roi-cells'
   | 'roi-genes'
   | 'screenshot'
+  | 'cell-measurement'
 
 const CANCELLABLE_LOADING_TASK_IDS: ReadonlySet<string> =
   new Set<CancellableLoadingTaskId>([
@@ -69,6 +70,7 @@ const CANCELLABLE_LOADING_TASK_IDS: ReadonlySet<string> =
     'roi-cells',
     'roi-genes',
     'screenshot',
+    'cell-measurement',
   ])
 
 export function isCancellableLoadingTaskId(id: string): id is CancellableLoadingTaskId {
@@ -128,6 +130,9 @@ interface LoadingTaskStateInputs {
   readonly transcriptLoadProgress?: number | undefined
   // An image's imported segmentation being read, and what it has read.
   readonly segmentationLoading?: { readonly detail?: string } | undefined
+  // Its outlines being measured into cells (plan 34-D8).
+  readonly cellMeasurementLoading?:
+    { readonly detail: string; readonly progress?: number | undefined } | undefined
   // A screenshot being drawn: how far it has got (plan 27-D12).
   readonly screenshotLoading?:
     { readonly detail: string; readonly progress?: number | undefined } | undefined
@@ -193,6 +198,7 @@ export function createLoadingTasks({
   magicLensLoadingScopeLabel = 'Lens',
   transcriptLoadProgress,
   segmentationLoading,
+  cellMeasurementLoading,
   screenshotLoading,
   boundariesAreSegmentation = false,
 }: LoadingTaskStateInputs): readonly LoadingTask[] {
@@ -265,6 +271,19 @@ export function createLoadingTasks({
       ...(segmentationLoading.detail === undefined
         ? {}
         : { detail: segmentationLoading.detail }),
+    })
+  }
+
+  if (cellMeasurementLoading !== undefined) {
+    tasks.push({
+      id: 'cell-measurement',
+      area: 'segmentation',
+      label: 'Measuring cells',
+      detail: cellMeasurementLoading.detail,
+      cancellable: true,
+      ...(cellMeasurementLoading.progress === undefined
+        ? {}
+        : { progress: cellMeasurementLoading.progress }),
     })
   }
 

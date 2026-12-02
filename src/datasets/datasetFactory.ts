@@ -90,6 +90,7 @@ import type {
   H5adLoadProgressReporter,
 } from './h5adDataset'
 import type { SpatialDataSelection } from './spatialDataDataset'
+import type { SegmentedImageView } from './segmentedImageModel'
 import { FetchTimeoutError, fetchWithRetry } from '../data/fetchRetry'
 import { hasUrlUserinfo } from '../utils/urlCredentials'
 
@@ -250,6 +251,8 @@ export interface CreateSpatialDatasetOptions extends DetectSpatialDatasetOptions
   readonly detection?: SpatialDatasetDetection
   // The SpatialData view to open, in place of the one set for the URL.
   readonly spatialDataSelection?: SpatialDataSelection
+  // An image's cells view to open (plan 34-D1); the image alone without.
+  readonly imageCellsView?: SegmentedImageView
   // For a preview: see CachedSpatialDatasetOptions.boundedRead.
   readonly boundedRead?: boolean
 }
@@ -261,6 +264,9 @@ export interface CachedSpatialDatasetOptions {
   // is set for the URL once it replaces the dataset on screen (EXP-002).
   readonly spatialDataSelection?: SpatialDataSelection
   readonly visiumView?: AnnDataVisiumView
+  // An image's cells view (plan 34-D1), or null for the image alone, in
+  // place of the one set for the URL.
+  readonly imageCellsView?: SegmentedImageView | null
   // Opens a plain .h5ad file for a preview (collectionPreviewData.ts): its
   // /X is sliced per request by range rather than read whole at load, so
   // opening it reads only what a preview needs. Kept apart in the cache from
@@ -332,6 +338,9 @@ const spatialDatasetCache = new DatasetCache<AnySpatialDataset>(
 // screen, so the view on screen keeps answering until then.
 const spatialDataSelections = new Map<string, SpatialDataSelection>()
 const visiumViews = new Map<string, AnnDataVisiumView>()
+// The segmentation and level an image's cells are measured from (plan 34-D1),
+// per image URL, while its cells view is on screen.
+const imageCellsViews = new Map<string, SegmentedImageView>()
 
 export function setSpatialDataSelection(
   baseUrl: string,
@@ -351,6 +360,59 @@ export function setSpatialDataSelection(
   spatialDatasetCache.delete(
     (cacheKey) => cacheKey.startsWith(`${key}\n`) && !cacheKey.includes(shown),
   )
+}
+
+// The cells view on screen for an image, or undefined for the image alone.
+// Instances of other cells views are dropped, with their tables; the image
+// alone is kept, as it holds little.
+export function setImageCellsView(
+  baseUrl: string,
+  view: SegmentedImageView | undefined,
+): void {
+  const key = normalizeBaseUrl(baseUrl)
+
+  if (view === undefined) {
+    imageCellsViews.delete(key)
+  } else {
+    imageCellsViews.set(key, view)
+  }
+
+  const shown = `\ncells=${imageCellsViewKey(view)}`
+  spatialDatasetCache.delete(
+    (cacheKey) =>
+      cacheKey.startsWith(`${key}\n`) &&
+      !cacheKey.includes('\ncells=\n') &&
+      !cacheKey.endsWith('\ncells=') &&
+      !cacheKey.includes(`${shown}\n`) &&
+      !cacheKey.endsWith(shown),
+  )
+}
+
+export function imageCellsViewFor(baseUrl: string): SegmentedImageView | undefined {
+  return imageCellsViews.get(normalizeBaseUrl(baseUrl))
+}
+
+// A picked file has no URL to tell it apart, so each gets a number.
+const pickedFileKeys = new WeakMap<Blob, number>()
+let nextPickedFileKey = 1
+
+function imageCellsViewKey(view: SegmentedImageView | undefined): string {
+  if (view === undefined) return ''
+  const { segmentation } = view
+  let file = 0
+
+  if (segmentation.file !== undefined) {
+    file = pickedFileKeys.get(segmentation.file) ?? nextPickedFileKey++
+    pickedFileKeys.set(segmentation.file, file)
+  }
+
+  return JSON.stringify([
+    segmentation.url,
+    segmentation.format,
+    segmentation.coordinates,
+    file,
+    view.level ?? null,
+  ])
 }
 
 // A Visium view is placed on the file's one read, so the instances of other
@@ -2529,6 +2591,20 @@ export async function createSpatialDataset(
     })
   }
 
+  if (detection.platform === 'image' && options.imageCellsView !== undefined) {
+    const { SegmentedImageDataset } = await import('./segmentedImageDataset')
+    const zchunkStoreUrl = manifestZchunkStoreUrl(detection.manifest)
+
+    return new SegmentedImageDataset({
+      imageUrl: detection.imageUrl,
+      view: options.imageCellsView,
+      ...(zchunkStoreUrl === undefined ? {} : { zchunkStoreUrl }),
+      ...(options.onH5adLoadProgress === undefined
+        ? {}
+        : { onProgress: options.onH5adLoadProgress }),
+    })
+  }
+
   if (detection.platform === 'image') {
     const { ImageOnlyDataset } = await import('./imageOnlyDataset')
     const zchunkStoreUrl = manifestZchunkStoreUrl(detection.manifest)
@@ -2702,11 +2778,16 @@ export function cachedSpatialDataset(
     options.spatialDataSelection,
   )
   const visiumView = options.visiumView ?? visiumViewFor(normalizedBaseUrl)
+  const imageCellsView =
+    options.imageCellsView === undefined
+      ? imageCellsViewFor(normalizedBaseUrl)
+      : (options.imageCellsView ?? undefined)
   const cacheKey = spatialDatasetCacheKey(
     normalizedBaseUrl,
     spatialDataSelection,
     collectionImageFor(normalizedBaseUrl),
     options.boundedRead === true,
+    imageCellsView,
   )
   const dataset = spatialDatasetCache.get(
     cacheKey,
@@ -2718,6 +2799,7 @@ export function cachedSpatialDataset(
           : { onH5adLoadProgress: options.onH5adLoadProgress }),
         ...(options.detection === undefined ? {} : { detection: options.detection }),
         ...(options.boundedRead === true ? { boundedRead: true } : {}),
+        ...(imageCellsView === undefined ? {} : { imageCellsView }),
         spatialDataSelection,
         signal,
       }),
@@ -3134,6 +3216,7 @@ function spatialDatasetCacheKey(
   spatialDataSelection: SpatialDataSelection | undefined,
   image: DatasetImageAttachment | undefined,
   boundedRead = false,
+  imageCellsView?: SegmentedImageView,
 ): string {
-  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url ?? ''} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}${boundedRead ? '\nboundedRead' : ''}`
+  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url ?? ''} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}\ncells=${imageCellsViewKey(imageCellsView)}${boundedRead ? '\nboundedRead' : ''}`
 }

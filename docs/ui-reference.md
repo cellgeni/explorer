@@ -586,13 +586,13 @@ to the gene search or the Clusters heading once none is left;
 `Annotation set`; and `Load Dataset` while the dataset loads to the address
 field.
 
-| Section             | Shown for     | Header state                                         | The checkbox hides                                      |
-| ------------------- | ------------- | ---------------------------------------------------- | ------------------------------------------------------- |
-| Image               | All           | "3 of 27 channels · z 8 of 15 · +1 layer", or "80%"  | The image and custom layers                             |
-| Cells (Spots, Bins) | All but Image | What colours them: "graphclust", "SNAP25", "4 genes" | Cells, boundaries, bins, legend and 3D-view cells       |
-| Segmentation        | Image         | "312,456 outlines", "Label mask", "Reading", "None"  | The imported outlines (disabled until one is imported)  |
-| Transcripts         | Xenium, Atera | "SNAP25 · density", "All features · points", "Off"   | The transcript overlay (the same as `Show transcripts`) |
-| Annotations         | All           | "2 shapes"                                           | GeoJSON shapes                                          |
+| Section             | Shown for     | Header state                                                        | The checkbox hides                                      |
+| ------------------- | ------------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
+| Image               | All           | "3 of 27 channels · z 8 of 15 · +1 layer", or "80%"                 | The image and custom layers                             |
+| Cells (Spots, Bins) | All but Image | What colours them: "graphclust", "SNAP25", "4 genes"                | Cells, boundaries, bins, legend and 3D-view cells       |
+| Segmentation        | Image         | "312,456 outlines", "Label mask", "10,000 cells", "Reading", "None" | The imported outlines (disabled until one is imported)  |
+| Transcripts         | Xenium, Atera | "SNAP25 · density", "All features · points", "Off"                  | The transcript overlay (the same as `Show transcripts`) |
+| Annotations         | All           | "2 shapes"                                                          | GeoJSON shapes                                          |
 
 Hidden layers leave the deck.gl layer list (`cellsVisible` in
 `createOverviewLayers`), so they cannot be hovered or picked; with Cells
@@ -662,8 +662,10 @@ The filter is not saved in the share link. Each row has:
 ### Segmentation
 
 Image sources only (`src/features/sections/SegmentationSectionBlocks.tsx`):
-a segmentation imported onto the image and drawn as outlines, without a cell
-table. See [Imported Segmentations](./image-only-and-geojson.md#imported-segmentations).
+a segmentation imported onto the image and drawn as outlines, which
+`Measure Cells` turns into the image's cells. See
+[Imported Segmentations](./image-only-and-geojson.md#imported-segmentations)
+and [Cells From A Segmentation](./image-only-and-geojson.md#cells-from-a-segmentation).
 With none imported, the section is the import form:
 
 | Control                     | Type                                                                     | Default       | Notes                                                                                                         |
@@ -690,6 +692,28 @@ shows:
 The header checkbox shows and hides the outlines; they are shown each time
 one is imported. Hovering an outline shows its ID (the label value, or the file's ID), its
 vertices and area, with Cell "Segmented".
+
+Under them, the Cells group (`src/features/segmentation/useImageCellsModel.ts`,
+plan 34):
+
+| Control         | Type                                           | Default                                        | Notes                                                                                                                                                                                                                                                                                     |
+| --------------- | ---------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Resolution`    | Select: each pyramid level, its µm/px and read | The coarsest whose median cell holds 25 pixels | The read is every measured channel's, for the whole level: exact for a TIFF, "up to" for OME-Zarr. A mask's median cell comes from the whole labels of a few traced windows; without one, the image's default level (26-D5). Hidden for an image with no channels to measure and polygons |
+| `Measure Cells` | Button                                         |                                                | Opens the cells view. Disabled while measuring and for a refused level: over 32 GiB read, or, for a mask, a level whose cell raster would take over 1 GiB                                                                                                                                 |
+| Question        | Text, `Measure`, `Cancel`                      |                                                | "Measuring reads 9.5 GiB. Measure?" over 4 GiB                                                                                                                                                                                                                                            |
+| Progress        | Text, `Cancel`                                 |                                                | "Measuring: CD3, 2 of 19 channels · 8%", or "Finding the mask's cells · 40%"; `Cancel` keeps the image view                                                                                                                                                                               |
+
+The group's note says what becomes a cell (each outline, or each label of
+the mask) and how many channels are measured, and that an RGB image's are
+not. In the cells view (platform "Image with cells") the section shows
+instead:
+
+| Control          | Type   | Notes                                                                                                                                                  |
+| ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Segmentation row | Text   | File name, "10,000 cells · 24 channels"                                                                                                                |
+| Measurement      | Text   | "Measured at level 1 (2 µm/px): 110 MiB read in 1.7 s."; "Every channel came from the measurements this browser kept from an earlier visit." when kept |
+| Notices          | Text   | Outlines off the image left out; repeated IDs given a suffix                                                                                           |
+| `Image Only`     | Button | Back to the image and its outlines, without cells                                                                                                      |
 
 ### Cells, Spots or Bins
 
@@ -2669,6 +2693,7 @@ anchor, reloads nothing: the address the page wrote is put back.
 | `customImageUrl`, `customImageOpacity`                                                                    | Custom image layers (repeatable, in order). Left out while they are the ones the dataset's [manifest](./dataset-manifest.md#custom-image-layers) or [collection entry](./dataset-collections.md#custom-image-layers) opens, `customImageOpacity` then giving their opacities if changed; `customImageUrl=` alone when the user removed those                                                                                                                                                                        |
 | `customImageZ`                                                                                            | A z-stack custom image layer's zero-based z plane (repeatable, in the order of `customImageUrl`): empty for a layer on the plane its image opens on, and left out when every layer is. Without `customImageUrl` it sets the planes of the manifest's or collection entry's layers, by position                                                                                                                                                                                                                      |
 | `segmentation`, `segmentationFormat`, `segmentationUnits`                                                 | An image's [imported segmentation](./image-only-and-geojson.md#imported-segmentations), by URL (a picked file is not written). `segmentationFormat` (`label-tiff`, `label-zarr`, `geojson`, `wkt`, `parquet`) only when the name does not tell it; `segmentationUnits=micrometers` for polygons in micrometres. Opened over the link's dataset in place of a manifest's segmentation                                                                                                                                |
+| `cells`                                                                                                   | The pyramid level the segmentation's [cells](./image-only-and-geojson.md#cells-from-a-segmentation) were measured at; the link opens the cells view, measuring without asking up to 4 GiB read. Written with `segmentation` once cells are measured                                                                                                                                                                                                                                                                 |
 | `genes`                                                                                                   | Selected genes (comma-separated; `%` and `,` inside a name are written `%25` and `%2C`, as for `hiddenClasses`). Empty (`genes=`) when the user removed a manifest's default genes                                                                                                                                                                                                                                                                                                                                  |
 | `matrix`                                                                                                  | The AnnData expression matrix gene numbers are read from, when not `/X`: `raw` for `/raw/X`, `layers/<name>` for `/layers/<name>`. A link that names a matrix the table lacks, or cannot read, says so and reads `/X`. Collection previews read it too                                                                                                                                                                                                                                                              |
 | `geneSets`                                                                                                | Saved gene sets in their listed order, `;`-separated: name, score and genes joined by `\|`, the genes by `,`. `%`, `;`, `\|`, `,` in a name or gene are written `%25`, `%3B`, `%7C`, `%2C`. Restored with the dataset the link names                                                                                                                                                                                                                                                                                |

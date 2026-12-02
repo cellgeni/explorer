@@ -60,14 +60,26 @@ import { useViewSettingsModel } from './features/sections/viewSettingsModel'
 import { useLayerPanelModel, type LayerReveal } from './features/shell/layerPanelModel'
 import { useImportedSegmentation } from './features/segmentation/useImportedSegmentation'
 import {
+  IDLE_IMAGE_CELLS_STATE,
+  imageCellsLoadingDetail,
+  imageCellsMeasuring,
+  withCellsLevel,
+  type ImageCellsState,
+} from './features/segmentation/imageCellsState'
+import { useImageCellsModel } from './features/segmentation/useImageCellsModel'
+import type { SegmentedImageView } from './datasets/segmentedImageModel'
+import type { MorphologyImageChannel } from './data/morphologyImage'
+import {
   DEFAULT_SEGMENTATION_OUTLINE_COLOR,
   useSegmentationSectionModel,
 } from './features/sections/segmentationSectionModel'
 import type { SegmentationPlacement } from './datasets/importedSegmentation'
 import {
+  segmentationDisplayName,
   segmentationLinkFor,
   segmentationLinkRefusal,
   segmentationSourceFromLink,
+  type SegmentationSource,
 } from './datasets/segmentationSource'
 import { manifestSegmentationSource } from './datasets/datasetManifest'
 import { datasetManifestFor } from './data/datasetFiles'
@@ -454,7 +466,7 @@ import type { TranscriptFeatureFilterMode } from './data/transcriptOverlay'
 import type { RoiSelection } from './data/roiSelection'
 import { detectPerformanceBudget, type PerformanceBudget } from './data/performanceBudget'
 import { imagePixelFrame, placedImageExtent } from './data/imagePyramid'
-import type { ShareableState } from './data/shareableState'
+import { parseShareableState, type ShareableState } from './data/shareableState'
 import {
   appendTelemetryEvent,
   telemetryEvent,
@@ -517,6 +529,7 @@ const EMPTY_SPATIAL_ELEMENTS: readonly SpatialElement[] = []
 const EMPTY_GENE_EXPRESSION_ELEMENTS: readonly OverviewCellDatum[] = []
 const EMPTY_ANNOTATIONS: readonly Annotation[] = []
 const EMPTY_GROUPS: readonly { readonly id: string; readonly label: string }[] = []
+const NO_MORPHOLOGY_CHANNELS: readonly MorphologyImageChannel[] = []
 
 export type {
   AnalysisEmbeddingsLoader,
@@ -680,6 +693,12 @@ export function App({ dependencies }: AppProps = {}) {
   // it keeps, whether the 3D stack closes), applied when its load commits:
   // until then, and for good if it fails or is cancelled, the open dataset
   // keeps its own.
+  // The view an image keeps when its cells view opens or closes (34-D1):
+  // the same image, so the same place.
+  const viewChangeViewRef = useRef<{
+    readonly url: string
+    readonly view: InitialViewStateOverride
+  } | null>(null)
   const pendingCollectionLayoutRef = useRef<{
     readonly url: string
     readonly carriedView: {
@@ -1903,7 +1922,7 @@ export function App({ dependencies }: AppProps = {}) {
     morphologyImage !== null
   const imageFitExtent = useMemo(
     () =>
-      platformAdapter.kind === 'image'
+      platformAdapter.kind === 'image' || platformAdapter.kind === 'image-cells'
         ? imageFitExtentFromMorphologyImage(morphologyImage)
         : fitsLoadingImage && morphologyImage !== null
           ? placedImageExtent(morphologyImage.loader)
@@ -2875,6 +2894,9 @@ export function App({ dependencies }: AppProps = {}) {
     appendDebugEvent,
     onReady: handleSegmentationReady,
   })
+  // The image's cells view (plan 34): measuring, then what was measured.
+  const [imageCellsState, setImageCellsState] =
+    useState<ImageCellsState>(IDLE_IMAGE_CELLS_STATE)
   // A new or removed segmentation reads its outlines again: the last
   // request's area no longer stands for what is drawn. Declared before the
   // viewport workflow, whose replay of the view then asks afresh.
@@ -3407,6 +3429,7 @@ export function App({ dependencies }: AppProps = {}) {
         transcriptCapabilityState,
         transcriptLayerState,
         transcriptLoadProgress,
+        cellMeasurementLoading: imageCellsLoadingDetail(imageCellsState),
         segmentationLoading:
           importedSegmentation.state.status === 'loading'
             ? importedSegmentation.state.shapeCount === undefined
@@ -3430,6 +3453,7 @@ export function App({ dependencies }: AppProps = {}) {
       }),
     [
       screenshotState,
+      imageCellsState,
       importedSegmentation.state,
       platformAdapter.kind,
       analysisEmbeddingState,
@@ -3707,7 +3731,9 @@ export function App({ dependencies }: AppProps = {}) {
           setSectionStackCollectionUrl(null)
         }
       } else {
-        setCarriedView(null)
+        const kept = viewChangeViewRef.current
+        viewChangeViewRef.current = null
+        setCarriedView(kept?.url === datasetUrl ? kept : null)
         // The open dataset's own panels go with it.
         if (loadedDatasetUrl !== null && !sameDatasetUrl(datasetUrl, loadedDatasetUrl)) {
           setComparePanels((current) =>
@@ -4725,9 +4751,97 @@ export function App({ dependencies }: AppProps = {}) {
       setVisiumControlState,
       setMerscopeImageState,
       setAteraImageState,
+      setImageCellsState,
     },
   })
   const { cancelDatasetLoad, handleDatasetSubmit, openDatasetReader } = datasetLifecycle
+  const keepViewForViewChange = useCallback(
+    (url: string) => {
+      const view = linkedViewChannel.getView()
+      viewChangeViewRef.current =
+        view === null
+          ? null
+          : {
+              url,
+              view: { target: [view.target[0], view.target[1], 0], zoom: view.zoom },
+            }
+    },
+    [linkedViewChannel],
+  )
+  // Measuring the image's outlines into cells opens its cells view (34-D1,
+  // D8); the image and its outlines stay until it is ready.
+  const handleMeasureCells = useCallback(
+    (view: SegmentedImageView) => {
+      const url = loadedDatasetUrl
+
+      if (url === null) return
+
+      setImageCellsState(imageCellsMeasuring(url, view))
+      keepViewForViewChange(url)
+      appendDebugEvent(
+        `Measuring cells: ${segmentationDisplayName(view.segmentation)}${
+          view.level === undefined ? '' : ` at level ${view.level.toString()}`
+        }`,
+      )
+      void startDatasetLoadRef.current?.(url, shouldLoadMorphology, {
+        shareableState: { ...parseShareableState(window.location.hash), datasetUrl: url },
+        imageCellsView: view,
+        restoreControl: () => {
+          setImageCellsState(IDLE_IMAGE_CELLS_STATE)
+        },
+      })
+    },
+    [appendDebugEvent, keepViewForViewChange, loadedDatasetUrl, shouldLoadMorphology],
+  )
+  // Back to the image alone, whose segmentation is read again.
+  const reopenSegmentationRef = useRef<SegmentationSource | null>(null)
+  const handleImageCellsOff = useCallback(() => {
+    if (imageCellsState.status !== 'ready') return
+
+    const { url, view } = imageCellsState
+    reopenSegmentationRef.current = view.segmentation
+    keepViewForViewChange(url)
+    appendDebugEvent('Image only: cells dropped')
+    void startDatasetLoadRef.current?.(url, shouldLoadMorphology, {
+      shareableState: { ...parseShareableState(window.location.hash), datasetUrl: url },
+      imageCellsView: null,
+      restoreControl: () => {
+        reopenSegmentationRef.current = null
+      },
+    })
+  }, [appendDebugEvent, imageCellsState, keepViewForViewChange, shouldLoadMorphology])
+
+  useEffect(() => {
+    const source = reopenSegmentationRef.current
+
+    if (
+      source === null ||
+      platformAdapter.kind !== 'image' ||
+      loadedDatasetUrl === null
+    ) {
+      return
+    }
+
+    reopenSegmentationRef.current = null
+    importedSegmentation.load(source)
+  }, [importedSegmentation, loadedDatasetUrl, platformAdapter.kind])
+
+  // A link's `cells=` measures its segmentation once the image has read it
+  // (34-D9).
+  const [linkCellsLevel, setLinkCellsLevel] = useState<number | null>(
+    initialShareableState.segmentationCellsLevel ?? null,
+  )
+  const linkSegmentationUrl = initialShareableState.segmentationUrl
+  const linkCellsLevelForView =
+    linkCellsLevel !== null &&
+    loadedDatasetUrl !== null &&
+    loadedDatasetUrl === initialShareableState.datasetUrl?.trim() &&
+    importedSegmentation.segmentation?.source.url === linkSegmentationUrl
+      ? linkCellsLevel
+      : null
+  const handleLinkCellsLevelUsed = useCallback(() => {
+    setLinkCellsLevel(null)
+  }, [])
   // Each dataset that opens goes first in Recent, with the reader it was
   // opened with.
   useEffect(() => {
@@ -4763,6 +4877,7 @@ export function App({ dependencies }: AppProps = {}) {
       screenshot: () => {
         screenshotRunner.cancel()
       },
+      'cell-measurement': cancelDatasetLoad,
     }
 
     cancelLoadingTaskRef.current = (id) => {
@@ -5112,11 +5227,17 @@ export function App({ dependencies }: AppProps = {}) {
       customImageOpacities,
       customImageUrls,
       customImageZPlanes,
-      segmentation: segmentationLinkFor(
-        importedSegmentation.state.status === 'idle'
-          ? null
-          : importedSegmentation.state.source,
-      ),
+      segmentation:
+        platformAdapter.kind === 'image-cells' && imageCellsState.status === 'ready'
+          ? withCellsLevel(
+              segmentationLinkFor(imageCellsState.view.segmentation),
+              imageCellsState.summary.level,
+            )
+          : segmentationLinkFor(
+              importedSegmentation.state.status === 'idle'
+                ? null
+                : importedSegmentation.state.source,
+            ),
       ...(datasetCollection.state.status === 'idle'
         ? {}
         : {
@@ -5925,7 +6046,20 @@ export function App({ dependencies }: AppProps = {}) {
     toggleGene,
     transcriptViewportKeyRef,
   })
+  const imageCellsModel = useImageCellsModel({
+    platformKind: platformAdapter.kind,
+    segmentation: importedSegmentation.segmentation,
+    imageLoader: morphologyImage?.loader ?? null,
+    channels: morphologyImage?.channelLoaders ?? NO_MORPHOLOGY_CHANNELS,
+    state: imageCellsState,
+    onMeasure: handleMeasureCells,
+    onCancelMeasuring: cancelDatasetLoad,
+    onImageOnly: handleImageCellsOff,
+    linkLevel: linkCellsLevelForView,
+    onLinkLevelUsed: handleLinkCellsLevelUsed,
+  })
   const segmentationSection = useSegmentationSectionModel({
+    cells: imageCellsModel,
     appendDebugEvent,
     boundaryCellLimit,
     boundaryState,
@@ -6003,7 +6137,9 @@ export function App({ dependencies }: AppProps = {}) {
     cellMetadataTracks,
     elementNoun: embeddingElementLabel,
     geometricAnnotationDefaultUnit:
-      platformAdapter.kind === 'image' ? 'pixel' : 'micrometer',
+      platformAdapter.kind === 'image' || platformAdapter.kind === 'image-cells'
+        ? 'pixel'
+        : 'micrometer',
     geometricAnnotationImportMessage,
     geometricAnnotationLinkNotice: shapesLink.notice,
     geometricAnnotationPixelsAvailable:

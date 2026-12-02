@@ -7,7 +7,12 @@ import {
   type SegmentationCoordinates,
   type SegmentationFormat,
 } from '../../datasets/segmentationSource'
+import { CELLS_REFUSE_BYTES } from '../../datasets/segmentedImageModel'
 import { opacityToPercent } from '../../rendering/layerOpacity'
+import { formatReadSize } from '../plots/plotsPanelModel'
+import { formatMicrometersPerPixel } from '../query/cellQueryModel'
+import { formatCellImageReadSize } from '../query/cellQueryImage'
+import type { SegmentationCellsModel } from '../segmentation/useImageCellsModel'
 import type {
   SegmentationSectionModel,
   SegmentationViewStatus,
@@ -36,16 +41,202 @@ export function SegmentationPanel({
 }: {
   readonly segmentation: SegmentationSectionModel
 }) {
-  const { state } = segmentation
+  const { state, cells } = segmentation
 
   return (
     <div className="analysis-section segmentation-section">
-      {state.status === 'ready' ? (
-        <SegmentationLayer segmentation={segmentation} />
+      {cells?.kind === 'cells' ? (
+        <SegmentationCellsView cells={cells} />
+      ) : state.status === 'ready' ? (
+        <>
+          <SegmentationLayer segmentation={segmentation} />
+          {cells === null ? null : <SegmentationCellsBlock cells={cells} />}
+        </>
       ) : (
         <SegmentationImportForm segmentation={segmentation} />
       )}
     </div>
+  )
+}
+
+// Measuring the outlines or a mask's labels into cells (plan 34).
+function SegmentationCellsBlock({ cells }: { readonly cells: SegmentationCellsModel }) {
+  if (cells.kind === 'cells') return null
+
+  if (cells.kind === 'unavailable') {
+    return (
+      <div className="segmentation-cells" role="group" aria-label="Cells">
+        <p className="segmentation-cells-title">Cells</p>
+        <small className="segmentation-hint">{cells.reason}</small>
+      </div>
+    )
+  }
+
+  const measuring = cells.measuring
+  const size = cells.read === null ? null : formatCellImageReadSize(cells.read)
+
+  return (
+    <div className="segmentation-cells" role="group" aria-label="Cells">
+      <p className="segmentation-cells-title">Cells</p>
+      {cells.levels.length === 0 ? null : (
+        <Select<string>
+          label="Resolution"
+          title="The pyramid level the channels are measured at, with the read for every channel"
+          value={cells.level.toString()}
+          disabled={measuring !== null}
+          options={cells.levels.map((option) => ({
+            value: option.value.toString(),
+            label: option.label,
+          }))}
+          onChange={(value) => {
+            cells.onLevelChange(Number(value))
+          }}
+        />
+      )}
+      <div className="roi-action-row">
+        <button
+          type="button"
+          className="secondary-action"
+          disabled={measuring !== null || cells.decision === 'refuse'}
+          title={
+            cells.cellsFrom === 'labels'
+              ? 'Measure every channel under every label of the mask, so the labels become cells'
+              : 'Measure every channel under every outline, so the outlines become cells'
+          }
+          onClick={cells.onMeasure}
+        >
+          Measure Cells
+        </button>
+      </div>
+      <small className="segmentation-hint">
+        {cells.cellsFrom === 'labels'
+          ? 'Each label of the mask becomes a cell'
+          : 'Each outline becomes a cell'}{' '}
+        with the mean of each channel under it, so Plots, Cell Query, selections and
+        Python work on them.{' '}
+        {cells.channelCount === 0
+          ? `The image has no fluorescence channels, so the cells have their places${cells.cellsFrom === 'labels' ? ' and areas' : ', areas and classes'} only.`
+          : `${cells.channelCount.toLocaleString()} ${cells.channelCount === 1 ? 'channel' : 'channels'}.`}
+        {cells.skippedChannels === 0
+          ? ''
+          : ` ${cells.skippedChannels.toLocaleString()} RGB ${cells.skippedChannels === 1 ? 'channel is' : 'channels are'} not measured.`}
+      </small>
+      {cells.decision === 'refuse' && (cells.refusal !== null || size !== null) ? (
+        <p className="annotation-import-error" role="alert">
+          {cells.refusal ??
+            `Measuring reads ${size ?? ''}, over the ${(CELLS_REFUSE_BYTES / 1024 ** 3).toString()} GiB limit. Choose a coarser level.`}
+        </p>
+      ) : null}
+      {cells.confirming && measuring === null ? (
+        <div className="segmentation-cells-confirm" role="alert">
+          <p>Measuring reads {size ?? 'the whole level'}. Measure?</p>
+          <div className="roi-action-row">
+            <button
+              type="button"
+              className="secondary-action"
+              title="Read the level and measure the cells"
+              onClick={cells.onConfirm}
+            >
+              Measure
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              title="Keep the image as it is"
+              onClick={cells.onCancelConfirm}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {measuring === null ? null : (
+        <div className="segmentation-cells-progress">
+          <p className="segmentation-status" role="status">
+            Measuring: {measuring.detail}
+            {measuring.progress === undefined
+              ? '...'
+              : ` · ${Math.round(measuring.progress * 100).toString()}%`}
+          </p>
+          <button
+            type="button"
+            className="secondary-action"
+            title="Stop measuring; the image stays as it is"
+            onClick={cells.onCancelMeasuring}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// The cells view: what was measured, and the way back to the image.
+function SegmentationCellsView({
+  cells,
+}: {
+  readonly cells: Extract<SegmentationCellsModel, { kind: 'cells' }>
+}) {
+  const { summary } = cells
+
+  return (
+    <>
+      {summary === null ? null : (
+        <>
+          <ul className="custom-layer-list" aria-label="Segmentation cells">
+            <li>
+              <div className="custom-layer-summary">
+                <span>{summary.segmentationName}</span>
+                <small>
+                  {summary.cellCount.toLocaleString()} cells ·{' '}
+                  {summary.channels.length.toLocaleString()}{' '}
+                  {summary.channels.length === 1 ? 'channel' : 'channels'}
+                </small>
+              </div>
+            </li>
+          </ul>
+          <p className="segmentation-status">
+            Measured at level {summary.level.toString()} (
+            {formatMicrometersPerPixel(summary.micrometersPerPixel)} µm/px):{' '}
+            {formatReadSize(summary.bytes)} read in{' '}
+            {(summary.milliseconds / 1000).toFixed(1)} s.
+          </p>
+          {summary.channelsKept === 0 ? null : (
+            <p className="segmentation-status">
+              {summary.channelsKept === summary.channels.length
+                ? 'Every channel'
+                : `${summary.channelsKept.toLocaleString()} of the channels`}{' '}
+              came from the measurements this browser kept from an earlier visit.
+            </p>
+          )}
+          {summary.outside === 0 ? null : (
+            <p className="annotation-import-notice">
+              {summary.outside.toLocaleString()}{' '}
+              {summary.outside === 1 ? 'outline lies' : 'outlines lie'} off the image and{' '}
+              {summary.outside === 1 ? 'is' : 'are'} left out.
+            </p>
+          )}
+          {summary.renamed === 0 ? null : (
+            <p className="annotation-import-notice">
+              {summary.renamed.toLocaleString()}{' '}
+              {summary.renamed === 1 ? 'outline repeats' : 'outlines repeat'} an ID and{' '}
+              {summary.renamed === 1 ? 'is' : 'are'} named with a suffix (-2, -3, ...).
+            </p>
+          )}
+        </>
+      )}
+      <div className="roi-action-row">
+        <button
+          type="button"
+          className="secondary-action"
+          title="Go back to the image and its outlines, without cells"
+          onClick={cells.onImageOnly}
+        >
+          Image Only
+        </button>
+      </div>
+    </>
   )
 }
 

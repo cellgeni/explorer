@@ -59,15 +59,29 @@ export interface SegmentationClasses {
   readonly classOf: Int32Array
 }
 
+// A table's text column of few values, such as a cell type (plan 34-D2):
+// each shape's value as a code into `categories`, or -1 for none.
+export interface SegmentationTextColumn {
+  readonly name: string
+  readonly categories: readonly string[]
+  readonly codes: Int32Array
+}
+
 export interface VectorSegmentationShapes extends SpatialDataShapes {
   readonly classes?: SegmentationClasses
+  readonly textColumns?: readonly SegmentationTextColumn[]
 }
 
 type AddShape = (
   id: string,
   ring: ArrayLike<number>,
   classification?: QuPathClass,
+  // The shape's value in each of the table's text columns.
+  texts?: readonly (string | undefined)[],
 ) => void
+
+// A text column with more values than this is a name or an ID, not a class.
+export const SEGMENTATION_TEXT_COLUMN_MAX_VALUES = 1000
 
 const PROGRESS_EVERY_SHAPES = 4096
 
@@ -131,13 +145,17 @@ export async function readVectorSegmentation(
   const builder = new SpatialDataShapesBuilder()
   const affine: Affine2D = { a: scale, b: 0, c: 0, d: 0, e: yScale, f: 0 }
   const classes = new ClassTable()
+  const texts: TextColumnTable[] = []
   let count = 0
-  const add: AddShape = (id, ring, classification) => {
+  const add: AddShape = (id, ring, classification, values) => {
     // As addPolygon skips them, so each class stays with its shape.
     if (ring.length < 6) return
 
     builder.addPolygon(id, ring, affine)
     classes.add(classification)
+    values?.forEach((value, column) => {
+      texts[column]?.add(value)
+    })
     count += 1
 
     if (count % PROGRESS_EVERY_SHAPES === 0) {
@@ -147,7 +165,9 @@ export async function readVectorSegmentation(
   }
 
   if (options.format === 'parquet') {
-    await readParquetSegmentation(await parquetFile(options), add, options)
+    await readParquetSegmentation(await parquetFile(options), add, options, (names) => {
+      texts.push(...names.map((name) => new TextColumnTable(name)))
+    })
   } else {
     const response = await textResponse(options)
 
@@ -172,7 +192,56 @@ export async function readVectorSegmentation(
 
   options.onProgress?.(shapes.ids.length)
   const shapeClasses = classes.build()
-  return shapeClasses === undefined ? shapes : { ...shapes, classes: shapeClasses }
+  const textColumns = texts.flatMap((table) => table.build() ?? [])
+  return {
+    ...shapes,
+    ...(shapeClasses === undefined ? {} : { classes: shapeClasses }),
+    ...(textColumns.length === 0 ? {} : { textColumns }),
+  }
+}
+
+// One text column's values by shape, given up once it has too many to be
+// classes.
+class TextColumnTable {
+  private readonly categories: string[] = []
+  private readonly indexByValue = new Map<string, number>()
+  private readonly codes: number[] = []
+  private tooMany = false
+
+  constructor(private readonly name: string) {}
+
+  add(value: string | undefined): void {
+    if (this.tooMany) return
+    if (value === undefined || value === '') {
+      this.codes.push(-1)
+      return
+    }
+
+    let index = this.indexByValue.get(value)
+
+    if (index === undefined) {
+      if (this.categories.length >= SEGMENTATION_TEXT_COLUMN_MAX_VALUES) {
+        this.tooMany = true
+        return
+      }
+
+      index = this.categories.length
+      this.indexByValue.set(value, index)
+      this.categories.push(value)
+    }
+
+    this.codes.push(index)
+  }
+
+  build(): SegmentationTextColumn | undefined {
+    return this.tooMany || this.categories.length === 0
+      ? undefined
+      : {
+          name: this.name,
+          categories: this.categories,
+          codes: Int32Array.from(this.codes),
+        }
+  }
 }
 
 // Classes by name, the first colour given for each.
@@ -540,14 +609,25 @@ async function readParquetSegmentation(
   file: AsyncBuffer,
   add: AddShape,
   options: ReadVectorSegmentationOptions,
+  // Told the text columns read with the geometry, before any shape.
+  onTextColumns: (names: readonly string[]) => void = () => undefined,
 ): Promise<void> {
   const metadata = await parquetMetadataAsync(file)
   const layout = segmentationParquetLayout(metadata)
+  const textColumns =
+    layout.kind === 'geometry'
+      ? parquetTextColumns(metadata, [
+          layout.geometryColumn,
+          ...(layout.idColumn === undefined ? [] : [layout.idColumn]),
+        ])
+      : []
+  onTextColumns(textColumns)
   const columns =
     layout.kind === 'geometry'
       ? [
           layout.geometryColumn,
           ...(layout.idColumn === undefined ? [] : [layout.idColumn]),
+          ...textColumns,
         ]
       : [layout.idColumn, layout.xColumn, layout.yColumn]
   const compressors = options.compressors ?? (await loadDefaultCompressors())
@@ -568,6 +648,7 @@ async function readParquetSegmentation(
     if (layout.kind === 'geometry') {
       const geometries = values.get(layout.geometryColumn) ?? []
       const ids = layout.idColumn === undefined ? undefined : values.get(layout.idColumn)
+      const texts = textColumns.map((column) => values.get(column) ?? [])
 
       for (let row = 0; row < rowCount; row += 1) {
         const ring = parquetGeometryRing(geometries[row], decoder)
@@ -582,7 +663,14 @@ async function readParquetSegmentation(
             : parquetIdString(ids[row], decoder)
 
         if (id !== undefined) {
-          add(id, ring)
+          add(
+            id,
+            ring,
+            undefined,
+            texts.length === 0
+              ? undefined
+              : texts.map((column) => parquetIdString(column[row], decoder)),
+          )
         }
       }
     } else {
@@ -620,6 +708,38 @@ async function readParquetSegmentation(
   if (vertices.pending !== null) {
     add(vertices.pending.id, closedRingWithoutRepeat(vertices.pending.ring))
   }
+}
+
+// The top-level text columns besides `skip`: UTF-8 byte arrays, as pandas
+// writes strings and categories.
+function parquetTextColumns(
+  metadata: FileMetaData,
+  skip: readonly string[],
+): readonly string[] {
+  const columns: string[] = []
+  const elements = metadata.schema.slice(1)
+
+  for (let index = 0; index < elements.length; index += 1) {
+    const element = elements[index]
+    if (element === undefined) continue
+
+    // Nested columns (lists, structs) are skipped with their children.
+    if ((element.num_children ?? 0) > 0) {
+      index += element.num_children ?? 0
+      continue
+    }
+
+    if (
+      element.type === 'BYTE_ARRAY' &&
+      (element.converted_type === 'UTF8' || element.logical_type?.type === 'STRING') &&
+      !skip.includes(element.name) &&
+      !UNNAMED_INDEX_COLUMN.test(element.name)
+    ) {
+      columns.push(element.name)
+    }
+  }
+
+  return columns
 }
 
 async function readRowGroupColumns(

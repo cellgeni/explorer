@@ -3,8 +3,11 @@ import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import { cell, fakeCellImage, fakeOmeZarrCellImage } from '../../test/cellImageFixtures'
 import { measureTileBytes } from '../../workers/tileMeasureCore'
 import { measureChunkCells } from '../../workers/zarrDecodeCore'
-import { CELL_IMAGE_ASK_BYTES, CELL_IMAGE_REFUSE_BYTES } from './cellImageMeasurer'
-import type { CellImageLoader } from './cellImageMeasurer'
+import {
+  CELL_IMAGE_ASK_BYTES,
+  CELL_IMAGE_REFUSE_BYTES,
+} from '../../data/cellImageMeasurer'
+import type { CellImageLoader } from '../../data/cellImageMeasurer'
 import {
   CellImageMeasurements,
   type CellImageColumnNeed,

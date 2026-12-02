@@ -8,6 +8,11 @@
 - wkt.parquet: a plain Parquet file (no GeoParquet metadata) with an integer
   `label` column and a `geometry` column of WKT strings: labels 5 and 6, and
   a row whose geometry is POINT, which is skipped.
+- classes.parquet: 1,002 WKT squares in row groups of 400 (plan 34-D2), with
+  `cell_id`, a categorical `cell_type` (T, B, Tumour in turn), a `phenotype`
+  string column missing on the first row, a `name` column of a value per row
+  (1,001 once row 2 is left out: too many to be classes), and a number
+  column. Row 2's geometry is a POINT, which is skipped with its values.
 
 Usage (from the repository root):
     uv run --no-project --python 3.12 --with "pyarrow>=15" \
@@ -66,6 +71,35 @@ def wkt():
     pq.write_table(table, HERE / "wkt.parquet")
 
 
+def classes():
+    count = 1002
+    types = ["T", "B", "Tumour"]
+    geometry = [
+        "POINT (0 0)"
+        if index == 2
+        else f"POLYGON (({x} {y}, {x + 4} {y}, {x + 4} {y + 4}, {x} {y + 4}, {x} {y}))"
+        for index in range(count)
+        for x, y in [((index % 40) * 5, (index // 40) * 5)]
+    ]
+    table = pa.table(
+        {
+            "cell_id": pa.array([f"c{index}" for index in range(count)], pa.string()),
+            "geometry": pa.array(geometry, pa.string()),
+            "cell_type": pa.array(
+                [types[index % 3] for index in range(count)], pa.string()
+            ).dictionary_encode(),
+            "phenotype": pa.array(
+                [None if index == 0 else ("hot" if index % 2 else "cold") for index in range(count)],
+                pa.string(),
+            ),
+            "name": pa.array([f"cell {index}" for index in range(count)], pa.string()),
+            "area_px": pa.array([16.0] * count, pa.float64()),
+        }
+    )
+    pq.write_table(table, HERE / "classes.parquet", row_group_size=400)
+
+
 if __name__ == "__main__":
     vertices()
     wkt()
+    classes()

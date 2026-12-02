@@ -70,6 +70,7 @@ class FakeWorker implements ZarrDecodeWorkerLike {
     // Each cell's x as its sum, over one pixel.
     if (message.type === 'measure-chunk') {
       const { cells } = message.measure
+      if (!('x' in cells)) throw new Error('Discs expected.')
       return {
         type: 'cell-sums',
         id: message.id,

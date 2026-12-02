@@ -15,7 +15,7 @@ import {
   type CellImagePlan,
   type CellImageReadSize,
   type CellImageTileMeasurer,
-} from './cellImageMeasurer'
+} from '../../data/cellImageMeasurer'
 
 // The measurements behind Cell Query's image columns (plan 26), for one
 // dataset's cells. A measurement is one channel at one level, z plane, disc

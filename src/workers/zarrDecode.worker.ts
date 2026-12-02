@@ -7,6 +7,7 @@ import {
   labelWindow,
   traceLabelEdges,
 } from '../datasets/spatialDataLabelTrace'
+import { tileCellSumBuffers } from '../data/tileCellMeasure'
 import { tileSamplesRaster } from '../data/tileRaster'
 import { decodeZarrCodec } from './zarrCodecCore'
 import {
@@ -230,11 +231,7 @@ async function measureChunk(message: ZarrMeasureChunkMessage): Promise<void> {
       message.window,
       message.measure,
     )
-    respond({ type: 'cell-sums', id: message.id, ...sums }, [
-      sums.sum.buffer,
-      sums.count.buffer,
-      sums.above.buffer,
-    ])
+    respond({ type: 'cell-sums', id: message.id, ...sums }, tileCellSumBuffers(sums))
   } catch (error) {
     respond({ type: 'error', id: message.id, error: errorMessage(error) })
   }

@@ -893,6 +893,16 @@ For whole-slide masks, a tiled pyramidal TIFF reads far faster than Cellpose's
 stripped file. See
 [Imported Segmentations](./image-only-and-geojson.md#imported-segmentations).
 
+`Measure Cells`, under the outlines, makes them the image's cells: each
+outline, or each label of a mask, becomes a cell with the mean of every
+fluorescence channel under it, measured at the `Resolution` level. The
+image reopens as "Image with cells", whose channels are its genes, so the
+Cells section, Plots, Cell Query, ROI, Save As Class, exports and Python
+work on the cells as on any AnnData table. The link keeps the level
+(`cells=`), and the browser keeps the measurements, so the same cells open
+again without reading the image. `Image Only` goes back to the outlines. See
+[Cells From A Segmentation](./image-only-and-geojson.md#cells-from-a-segmentation).
+
 ## Diagnostics
 
 In the info drawer's Diagnostics section, `Diagnose Dataset` checks the
