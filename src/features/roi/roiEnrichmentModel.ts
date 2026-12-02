@@ -6,7 +6,7 @@ import type { RoiLoadErrorSummary } from './roiModel'
 // Enriched genes (plan 15.4-B). The Selection card ranks the
 // genes in a selection by the log2 fold change of their mean expression
 // inside it over a reference sample from the rest of the tissue. The method
-// note is in docs/ui-reference.md (Selection › Genes).
+// note is in docs/ui-reference/cards.md (Selection › Genes tab).
 
 // Added to both means, so a gene absent outside does not rank as infinite
 // and a few counts in a small selection do not dominate. In counts (or

@@ -1,0 +1,45 @@
+# Embedding Panel
+
+Part of the [UI reference](../ui-reference.md).
+
+The Embedding panel (UMAP, t-SNE or the dataset's `obsm` views) opens from
+`Embedding` in the top bar and closes with `Close embedding` or Esc
+(`src/features/shell/EmbeddingWindow.tsx`). In a field of this, Plots or
+Cell Query, the first Esc leaves the field and the second closes the window,
+as in the info drawer. It sits at the top right of the
+canvas, 360 × 400 px at first; the grip at its bottom left (`Resize the
+embedding panel`) resizes it by dragging or with the arrow keys, from 280 ×
+260 px up to the canvas, and the plot redraws at its new size. The grip's
+description is the size ("360 by 400 px"), announced again after each change.
+`Dock the embedding beside the view` (two columns, `aria-pressed`, beside
+Move in its title bar) docks it as a column at the canvas's right edge, its
+full height: the view (the main view and any panels beside it) narrows by
+its width, so the embedding covers nothing. Docked, it has no Move button,
+and its grip (`Resize the embedding panel`, described "380 px wide") sets
+only its width, leaving the view at least 320 px; the Plots and Cell Query
+windows open to its left, over the view. Pressed again, it floats where it
+was. Under 860 px there is no Dock button, and a docked embedding spans the
+canvas as the others do. The link keeps it (`panel=embedding,embedding-docked`).
+Dragging its title bar moves it anywhere over the canvas; a press that moves
+less than 3 px leaves it in place. The ⠿ button beside Close (`Move the
+embedding panel`) moves it 20 px per arrow key, and its description is the
+place ("12 px from the top, 12 px from the right"), announced again after
+each move, saying where the panel is drawn. Every panel stays inside the
+canvas at its full size where the canvas has room, so one in a place without
+room slides toward the canvas's left or top edge. Resizing from the grip
+keeps the panel's top right corner where it is drawn. A moved panel keeps
+its distance from the canvas's top right, no longer follows the other
+panels' widths, and keeps its place while closed. The panel last clicked or
+focused is drawn over the others. Under 860 px it spans the canvas and does
+not move. Opening the panel moves focus to `Close embedding`, and closing it
+returns focus to `Embedding` (or, under 860 px, the `Panels` menu's
+button).
+
+- `Embedding view`: Dataset options (H5AD/SpatialData `obsm` keys) or UMAP /
+  t-SNE. A view picked but not loaded stays picked, and the plot keeps the
+  loaded one until Load
+- `Load Embeddings`: Loads the projection. On Visium HD a bin-size switch drops
+  it, since it names that bin size's bins
+- Scatter plot (`src/features/analysis/EmbeddingPanel.tsx`): Up to 120,000
+  points; coloured by annotation when active; ROI members yellow; selection
+  pink. Click selects the nearest cell or bin and centres the spatial view

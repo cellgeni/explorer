@@ -30,6 +30,9 @@ jobs:
       - name: Prettier
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run format:check
+      - name: Docs links, paths and tables
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check:docs
       - name: ESLint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint

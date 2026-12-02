@@ -144,17 +144,17 @@ Query; it runs in the query worker, once per dataset.
 
 ## Known Gaps
 
-- **One dataset at a time.** Neither the conditions nor the scatter spans a
-  collection's sections; the review's "compare the gate across sections"
-  needs the collection's statistics path (Group by › Datasets).
-- **A CSR table costs a scan per read.** Genes asked together share one, but
-  a gene added later reads the matrix again; the budget prompt stays.
-- **No log1p conditions.** Conditions are on stored values; a log1p bound
-  must be converted by hand (`expm1`).
-- **The scatter is not zoomable**, and its bins are 2 px; a gate drawn on
-  a dense corner is easier to type.
-- **The join's 2 s** on the Xenium demo is paid once per dataset in the
-  worker; the Python console's `cells.gene` joins again on the main thread.
+- [ ] **One dataset at a time.** Neither the conditions nor the scatter spans a
+      collection's sections; the review's "compare the gate across sections"
+      needs the collection's statistics path (Group by › Datasets).
+- [ ] **A CSR table costs a scan per read.** Genes asked together share one, but
+      a gene added later reads the matrix again; the budget prompt stays.
+- [ ] **No log1p conditions.** Conditions are on stored values; a log1p bound
+      must be converted by hand (`expm1`).
+- [ ] **The scatter is not zoomable**, and its bins are 2 px; a gate drawn on
+      a dense corner is easier to type.
+- [ ] **The join's 2 s** on the Xenium demo is paid once per dataset in the
+      worker; the Python console's `cells.gene` joins again on the main thread.
 
 ## Later
 

@@ -1,0 +1,233 @@
+# Collection Bar
+
+Part of the [UI reference](../ui-reference.md).
+
+A link with `collection=` opens a [dataset collection](../dataset-collections.md)
+and shows `CollectionBar` (`src/features/collection/CollectionBar.tsx`) under
+the canvas, a `nav` named "Collection":
+
+- On the left, "Collection" with two icon buttons, then the collection's
+  `name` (or its file name) and the number of datasets. With genes
+  selected, the gene (or "N genes") and the previews' scale: `0 – p99`
+  (each its own percentile), or the range typed in Gene scale, which they
+  share. With cells coloured by an annotation
+  set, the set's name and "N hidden"; by a metadata track, the track's name
+  and the range every preview shares (`7 – 1,964`). Under 860 px only
+  "Collection" and its buttons stay.
+- A button per dataset, in groups labelled with their `group`, in one row
+  that scrolls sideways. Each shows a 112 × 64 px preview, the dataset's
+  label and its own top (`top 32`, with the highest score in its title),
+  or its highest score (`max 92`) on a shared scale, or with hidden classes the cells
+  of the shown ones (`1,204 cells`); the button's name is the label.
+  The open dataset is highlighted (`aria-current`) and the one loading has
+  a dashed border (`aria-busy`). Choosing another opens it, keeping the
+  selected genes, the `Cell color` mode, `Combine genes`, the loaded
+  annotation set with its hidden classes, class colours and whether it is
+  hidden, and the metadata column.
+- A preview draws every cell in grey and the cells scoring above zero in the
+  `Gene scale`, the highest score per pixel, when `Cell color` is gene
+  expression. Each preview runs from 0 to its own percentile of its drawn
+  pixels' scores above 0 (the 99th, or the one a link or manifest sets),
+  or all share the Gene scale's range when its top is a score. When it is annotations, the cells of each class in its
+  colour, and cells of hidden classes a faint grey. A line runs along its foot while it is read. Instead of a
+  preview: "Loading…", "No cells to preview" (images, Visium HD), "{size}
+  MiB file, read when opened" (a MERSCOPE or CosMx CSV or a Visium matrix over 64 MiB,
+  which are only read whole, or a plain `.h5ad` over 64 MiB on a host that
+  ignores Range requests; "Large file whose host does not answer range
+  requests, read when opened" where it also gives no size), or "Preview
+  failed" with the reason as its tooltip. A plain `.h5ad` over 64 MiB is
+  previewed by range, with its `X` sliced per request, so its cells, classes
+  and metadata track draw whatever its size; where reading the selected
+  genes would take more than the Plots panel's 32 MiB budget (a CSR `X` reads
+  all of it for any gene) the cells draw with "Genes: {size} MiB to read,
+  read when opened" under them.
+- `Expand` (arrows out, `aria-expanded`), next to "Collection", lays the
+  previews out as a grid over the canvas, with the heading and buttons
+  along the top; the layer panel stays beside it. Each group is a box with
+  its name, boxes sit side by side where they fit, and the grid scrolls
+  down. Previews there are 16:10 and 150 px wide, or as `Size` sets
+  them, drawn at their size.
+  Choosing a dataset, `Collapse` (arrows in) or Escape returns to the bar.
+  Disabled with previews off. Its tooltip says what it does. The link
+  keeps it as `collectionView=grid`.
+- `Size` (a slider labelled "Preview size", before the ×), only in the
+  grid, sets the previews' width from 100 to 600 px in 10 px steps; none
+  is wider than the grid. While it is dragged the previews stretch, and
+  each is drawn again at its new size once it stops for 150 ms. The size
+  is kept when the grid closes and opens again, and the link keeps it as
+  `collectionPreviewSize=` when it is not 150.
+- `Previews` (picture icon, `aria-pressed`, pressed by default) turns the
+  previews off, leaving the labels, and back on in the row. Its tooltip
+  says what it does. The link keeps it as `collectionView=names`.
+- `Order by mean expression` (bars of falling length, `aria-pressed`,
+  unpressed by default), next to `Previews`, only while `Cell color` is gene
+  expression and previews are on. Pressed, each group lists its datasets by
+  the mean of the selected genes per cell over every cell of the section,
+  highest first; the groups and their headings stay. A dataset not read yet,
+  with no preview, or whose read gives no mean (no cell count, or fewer cells
+  than the section lists) comes last in the collection's order, and each
+  dataset moves into place as its read lands. A dataset's title adds its mean
+  (`mean of Aqp4 per cell 2.25`), or says it has none; the `top` or `max`
+  under its preview is unchanged. Several genes are summed per cell, whatever
+  `Combine genes` says. Its tooltip says what it does. The link keeps it as
+  `collectionOrder=expression`.
+- `Read every preview` (arrow into a tray, `aria-pressed`, pressed by
+  default) reads the previews out of view too, after those in view.
+  Unpressed, only the previews in view and just beyond are read, as on a
+  slow connection. Disabled with previews off. Its tooltip says what it
+  does. Kept in this browser (`explorer.collection.previewReading` in
+  localStorage), not in the link.
+- `Show {label} beside` (two columns, `aria-pressed`), on the top right of
+  each preview (after the label without previews), on every dataset of the
+  collection but the open one: shows it in a panel beside the main view, or
+  closes it. Its tooltip says whether the panel opens linked (the open
+  dataset's `coordinateSystem`) or with a view of its own. Disabled, with a
+  tooltip saying so, while three are shown. A shown section's button has an
+  accent border.
+- `Close Collection` (×) removes the bar, `collection=`,
+  `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
+  `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
+  `compareBoundaries=`, `compareNuclei=`, `compareTranscripts=`,
+  `comparePlane=`, `compareGroups=`, `sectionView=`, `sectionCamera=`, `sectionDepth=` and
+  `sectionRange=` from the address; the open dataset stays.
+- While the collection is read: "Reading the collection…". If it cannot be
+  read: "The collection could not be opened." with the reason
+  (`role="alert"`).
+- In a short window, as at 400% zoom, the bar takes at most half the room
+  it shares with the map and scrolls in it. Under 300 px high the previews
+  give way to the labels and scores, with `Show {label} beside` after the
+  label, as with previews off; `Previews` stays pressed, and they come back
+  when the window is taller.
+
+`useDatasetCollection` (`src/features/collection/useDatasetCollection.ts`)
+reads the collection, opens its first dataset when the link names none
+(unless one was opened while it was read, which stays open), and closes the
+collection when a dataset outside it loads. Addresses are compared as the
+browser reads them, so `sham b.zarr` and `sham%20b.zarr`, or a host in
+capitals, are one entry. The dataset marked as loading is the one being
+opened, whatever the address field holds meanwhile. The top bar shows the
+entry's `name` when the dataset has no manifest name.
+
+Previews are read by `CollectionPreviewStore`
+(`src/features/collection/collectionPreviewStore.ts`): first the cards in view
+and 240 px beyond (sideways in the bar, up and down in the grid), found with
+an `IntersectionObserver`, four datasets at a time, then, with `Read every
+preview` pressed, the rest, two at a time (`setReadAll`), none while the main
+view loads a dataset or the open dataset's genes load for its colours. A read
+stops when its preview leaves the view (unless it is beside the main view or
+read with the rest) and when the store stops. `openPreviewSource`
+(`collectionPreviewData.ts`) reads positions, scores and classes with the
+main view's loaders, and `rasterizePreview` (`collectionPreviewRaster.ts`) draws them.
+
+## Sections Side by Side
+
+With sections shown beside the open dataset, `.viewer-tiles` splits the canvas
+into one tile per viewer: two in a row, three in a row, or 2 by 2, stacked
+under 860 px. The main view keeps its overlays (legend, minimap, zoom
+buttons, scale bar) in its own tile, with its dataset's name in a pill at the
+top centre and, when it has an image, `Show the image of {name} in the main
+view` (picture, `aria-pressed`): the Layers drawer's Image eye, at hand
+beside the panels' own image toggles. Each panel (`LinkedSections`, a `region` named after the section; a panel of
+the open dataset itself, from the Image section's `Show beside`, is named
+"{label}, beside", then "{label}, beside 2", and has no `Open`)
+has a pill at its top centre with the name, its top or highest score (or
+the name of an annotation set of its own),
+`Show the image of {label}` (picture, `aria-pressed`; not on a section
+without cells, which shows its image at once), `Channels of {label}` (three
+sliders, once the image is read: a popover named `Image of {label}`, centred
+under the pill and kept inside the panel, with `Cells`, the image's
+`{label} Z plane`, `Time point` and `Position` controls where it has them,
+and the Image section's channel controls), `Colour the cells of {label}`
+(three cells; not on a section without cells, or while the open dataset has
+no annotation sets: a popover named `Cell colours of {label}`, placed as the
+image's, with `Colour cells by`: `As the main view`, then the open dataset's
+annotation sets, those naming cells under `More columns`), `Show the cell boundaries of
+{label}` (two outlines, `aria-pressed`; not on a section without cells; its
+tooltip says why none are drawn: the section has none, or they could not be
+read), `More layers of {label}` (a cell and its nucleus; not on a section
+without cells: a popover named `Layers of {label}`, placed as the image's,
+with `Nucleus boundaries` and `Transcripts`), `Tools of {label}` (the
+panel's tool's icon, accented while it is not Pan: a popover named `Tools
+of {label}: {tool}`, placed as the image's, with a `Tool in {label}` group
+of the top bar's narrow tool menu items, `Pan`, `Box selection`, `Lasso
+selection`, `Measure` and `Magic Lens`, the active one pressed and one that
+cannot be used disabled with its reason: "Not offered here", "Show the
+cells of {label} to select them", or the main view's Magic Lens reason, as
+"Unavailable for H5AD"), `Link {label} to the main view` (a chain,
+`aria-pressed`; a broken chain unlinked), `Reset the offset of {label}` (target; disabled with no offset)
+while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×). Instead of cells: "Loading…", the reason it has no
+preview, or "Could not be read"; over its cells, "Genes: {size} MiB to read,
+read when opened" for a large `.h5ad`, and "Some of the image could not be
+read" (the error as its tooltip) when a tile of its image failed. With its boundaries on, a box at the
+panel's foot (`.linked-section-note`) says "Zoom in for cell boundaries:
+{n} cells in view, over the Boundary limit of {limit}" (zoomed out; a pan
+over the limit keeps the outlines drawn and shows none), "{label} has no
+cell boundaries" or "The cell boundaries could not be read", and likewise
+for nucleus boundaries; "Magic Lens: {error}"; with transcripts on, "Select
+genes to show their transcripts", "No transcripts: {reason}", "Zoom in for
+transcripts: more than {n} in view" (or "… more than {n} cells in view"
+where the tiles' counts are not known), "Transcripts stop at {n} points;
+zoom in for the rest" or "The transcripts could not be read"; "That plane
+of the image could not be opened"; and, for a panel's own annotation set,
+"No {set} in {label}" or "{set} could not be read". Several are joined by
+" · ". Hovering a
+cell or its outline shows a small label with its ID and class, or the gene
+and score. Closing a panel, or opening its section,
+hands keyboard focus back to the control that showed it, or else to the
+canvas.
+
+A panel's tools act on it alone (`panelTools.ts`), and its tool starts at
+Pan. Box and Lasso selection draw as the main view's (`PanelToolLayer.tsx`),
+then return to Pan, the selection outlined in the panel; Measure draws as
+the main view's Measure; the Magic Lens's circle and summary follow the
+pointer over the panel, in place of its tooltips, at the main view's
+`Radius`. With Pan, a click on a cell marks it with the main view's ring
+and shows its card; a click beside the cells clears it. The card
+(`PanelToolCard.tsx`, `.linked-section-cards`, at the panel's top left
+under its header, at most 320 px wide and scrolling where the panel is
+short) is the selection's or the cell's, whichever was picked last:
+`Selection in {label}`, with "{n} cells · {area} µm²" and the Selection
+card's Genes tab (`Clear the selection in {label}`), or `Cell in {label}`,
+with the main view's cell card for the section's platform, without its
+z-axis histogram (`Clear the selected cell in {label}`). Escape in the
+panel leaves its tool for Pan, else clears its cell. Each reads the
+section's dataset, opened as its preview opens it (`previewDatasetOptions`),
+by the main view's own reads (`platformRoiLoaders.ts`), with genes from the
+matrix the main view colours by; a section a transform moves has what is
+drawn over it taken back into its own coordinates first.
+
+A panel coloured by an annotation set of its own (plan 30-D10: niche in the
+main view, cell state beside it, in one section or two) draws its cells in
+that set's classes and shows its legend in the panel's bottom-left corner
+(`.linked-section-legend`, the main view's `Legend`): every class, with its
+colour and its cells in the section, scrolling where the panel is short. Its
+eyes hide a class in that panel only, drawn grey (Alt- or Shift-click shows
+one alone); the link keeps the set (`compareGroups=`), not the hidden classes.
+A class takes the colour its dataset stores (scanpy's `uns/<column>_colors`),
+else the palette's, the same in every panel showing the set. While the main
+view shows the same set, the panel colours its cells as the main view does,
+without a legend of its own; with a legend, the foot note moves to the
+panel's bottom-right corner.
+
+Each panel draws its cells as points the size of their area, capped as the
+main view caps those of the section's own platform (an AnnData or SpatialData
+table's at half the full-view cap, a Visium spot at its true size). Its image
+takes the main view's `Dataset image opacity`, and its outlines are read at
+the plane its image shows. Its view (an `img` named "{label} view", inside
+the panel) is a Tab stop with a ring round the panel: with it focused the
+arrow keys pan (Shift for larger steps), `+` and `-` zoom and `Home` fits the
+section. A linked panel moves the main view and the other linked panels with
+it, an unlinked one only itself. A key it does not use, such as Escape or a
+tool letter, goes on to the page, and one pressed after clicking the canvas
+is deck.gl's own.
+
+The main view and the linked panels share one camera through
+`LinkedViewChannel` (`src/components/linkedView.ts`): each publishes its view
+as it changes and follows the others exactly. A linked panel shows the
+channel's view at its offset and publishes the main view its own stands
+for; an unlinked one keeps its own view, which the link takes 180 ms after
+it rests (`compareLink=`). Panels are drawn by `linkedSectionLayers`
+(`linkedSectionLayers.ts`) from the preview store's data, which reads the
+shown sections first (`setLinked`), with the panels' own annotation sets
+before the main view's colouring (`setPanelSets`), and a panel's outlines by
+`usePanelBoundaries` (`usePanelBoundaries.ts`).

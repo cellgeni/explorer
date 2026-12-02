@@ -38,24 +38,102 @@ from waiting behind another (see
 
 ## Files Read
 
-| File                                                                               | Required                        | Read by                                                                                             | Library                                               | What is read                                                                                                                                                         | Used for                                                                         |
-| ---------------------------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `experiment.xenium`                                                                | Yes, without a dataset manifest | Detection; `readXeniumExperimentMetadata`; `loadMorphologyImageCandidatesFromManifest`              | fetch + JSON                                          | Pixel size (`pixel_size`, `pixel_size_um`, …); morphology image paths (`*_filepath(s)` keys)                                                                         | Detection, `meta()` units, image choice                                          |
-| `cells.parquet`                                                                    | Yes                             | `readCellsOverviewInWorker` (`cellsOverviewWorker.ts`); DuckDB in `xeniumDatasetReaders.ts`         | `hyparquet`; DuckDB-WASM                              | `cell_id`, `x_centroid`, `y_centroid`, `transcript_counts`, `cell_area`, optional `nucleus_count`, `segmentation_method`; `file_row_number` for matrix rows          | First paint, viewport cell sets, ROI cells, transcript estimates                 |
-| `cell_boundaries.parquet`                                                          | Optional                        | `readXeniumBoundaryElements`                                                                        | DuckDB-WASM                                           | `cell_id`, `vertex_x`, `vertex_y`                                                                                                                                    | Cell polygons, selected-cell shape metrics                                       |
-| `nucleus_boundaries.parquet`                                                       | Optional                        | `readXeniumNucleusBoundaryElements`                                                                 | DuckDB-WASM                                           | `cell_id`, `vertex_x`, `vertex_y`, `label_id`                                                                                                                        | Nucleus polygons                                                                 |
-| `cell_feature_matrix.zarr.zip`                                                     | For expression                  | `src/data/gex.ts` (`gexFromCellFeatureMatrixZarrSelectedGenes`, `gexFromCellFeatureMatrixZarrRows`) | `zarrita` + `ZipFileStore` over a cached range reader | `cell_features` attrs (`feature_keys`, `feature_types`), `cell_id`, CSC `csc/{indptr,indices,data}`, feature-major `indptr/indices/data`                             | Gene overlay, ROI genes, cell details, Magic Lens, annotation row→cell mapping   |
-| `cell_feature_matrix.h5`                                                           | Fallback                        | `gexFromCellFeatureMatrixH5`                                                                        | `h5wasm` in a worker, read by range                   | `/matrix/{barcodes,features/name,features/feature_type,indptr,indices,data}`; `data` integer or float                                                                | ROI genes, cell details, Magic Lens when Zarr has no CSC arrays                  |
-| `transcripts.zarr.zip`                                                             | Optional                        | `src/data/transcriptZarr.ts`                                                                        | `zarrita` + `ZipFileStore`                            | Root `gene_names`, `codeword_gene_names`, `fov_names`; `grids` attrs and `grids/<level>/<tile>` arrays (`location`, `gene_identity`, `id`, `quality_score`, `valid`) | Density squares, exact points, selected-cell z distribution, gene-panel fallback |
-| `transcripts.parquet`                                                              | Optional                        | `readXeniumTranscripts*` (`xeniumDatasetReaders.ts`)                                                | DuckDB-WASM                                           | `transcript_id`, `cell_id`, `feature_name`, `x/y/z_location`, `qv`, `fov_name`, `overlaps_nucleus`, `nucleus_distance`, `is_gene`                                    | Exact-point fallback, cell IDs for Zarr points, ROI transcript CSV               |
-| `gene_panel.json`                                                                  | Optional                        | `loadGenePanel` (`src/data/genePanel.ts`)                                                           | fetch + JSON                                          | `targets`/`genes` entries, gene features only                                                                                                                        | Gene search list                                                                 |
-| `analysis.zarr.zip`                                                                | Optional                        | `readAnalysisZarrAnnotation*` (`src/data/analysisAnnotations.ts`)                                   | `zarrita` + `ZipFileStore`                            | `cell_groups` attrs and `cell_groups/<i>/{indptr,indices}`                                                                                                           | Built-in clusterings                                                             |
-| `analysis/{umap,tsne}/{gene_expression_2_components,2_components,}/projection.csv` | Optional                        | `loadDatasetAnalysisEmbeddings` (`src/data/analysisEmbeddings.ts`)                                  | fetch + CSV                                           | Barcode/cell-id column plus two axis columns                                                                                                                         | UMAP / t-SNE panel                                                               |
-| Morphology OME-TIFF from `experiment.xenium` or the dataset manifest               | Optional                        | `loadMorphologyImage` (`src/data/morphologyImage.ts`) → `openTiff`                                  | `geotiff` + range tile reads                          | OME-XML, SubIFD pyramid, tiles                                                                                                                                       | Image layer, channels, viewer µm/px                                              |
-| `.zchunkstore` sidecar                                                             | Optional                        | `loadZchunkStorePyramidOptions` (`src/tiff/zchunkStore.ts`)                                         | fetch + JSON                                          | Precomputed tile offsets                                                                                                                                             | Faster TIFF open                                                                 |
+- `experiment.xenium`
+  - Required: Yes, without a dataset manifest
+  - Read by: Detection; `readXeniumExperimentMetadata`;
+    `loadMorphologyImageCandidatesFromManifest`
+  - Library: fetch + JSON
+  - What is read: Pixel size (`pixel_size`, `pixel_size_um`, …); morphology
+    image paths (`*_filepath(s)` keys)
+  - Used for: Detection, `meta()` units, image choice
+- `cells.parquet`
+  - Required: Yes
+  - Read by: `readCellsOverviewInWorker` (`cellsOverviewWorker.ts`); DuckDB in
+    `xeniumDatasetReaders.ts`
+  - Library: `hyparquet`; DuckDB-WASM
+  - What is read: `cell_id`, `x_centroid`, `y_centroid`, `transcript_counts`,
+    `cell_area`, optional `nucleus_count`, `segmentation_method`;
+    `file_row_number` for matrix rows
+  - Used for: First paint, viewport cell sets, ROI cells, transcript estimates
+- `cell_boundaries.parquet`
+  - Required: Optional
+  - Read by: `readXeniumBoundaryElements`
+  - Library: DuckDB-WASM
+  - What is read: `cell_id`, `vertex_x`, `vertex_y`
+  - Used for: Cell polygons, selected-cell shape metrics
+- `nucleus_boundaries.parquet`
+  - Required: Optional
+  - Read by: `readXeniumNucleusBoundaryElements`
+  - Library: DuckDB-WASM
+  - What is read: `cell_id`, `vertex_x`, `vertex_y`, `label_id`
+  - Used for: Nucleus polygons
+- `cell_feature_matrix.zarr.zip`
+  - Required: For expression
+  - Read by: `src/data/gex.ts` (`gexFromCellFeatureMatrixZarrSelectedGenes`,
+    `gexFromCellFeatureMatrixZarrRows`)
+  - Library: `zarrita` + `ZipFileStore` over a cached range reader
+  - What is read: `cell_features` attrs (`feature_keys`, `feature_types`),
+    `cell_id`, CSC `csc/{indptr,indices,data}`, feature-major
+    `indptr/indices/data`
+  - Used for: Gene overlay, ROI genes, cell details, Magic Lens, annotation
+    row→cell mapping
+- `cell_feature_matrix.h5`
+  - Required: Fallback
+  - Read by: `gexFromCellFeatureMatrixH5`
+  - Library: `h5wasm` in a worker, read by range
+  - What is read:
+    `/matrix/{barcodes,features/name,features/feature_type,indptr,indices,data}`;
+    `data` integer or float
+  - Used for: ROI genes, cell details, Magic Lens when Zarr has no CSC arrays
+- `transcripts.zarr.zip`
+  - Required: Optional
+  - Read by: `src/data/transcriptZarr.ts`
+  - Library: `zarrita` + `ZipFileStore`
+  - What is read: Root `gene_names`, `codeword_gene_names`, `fov_names`; `grids`
+    attrs and `grids/<level>/<tile>` arrays (`location`, `gene_identity`, `id`,
+    `quality_score`, `valid`)
+  - Used for: Density squares, exact points, selected-cell z distribution,
+    gene-panel fallback
+- `transcripts.parquet`
+  - Required: Optional
+  - Read by: `readXeniumTranscripts*` (`xeniumDatasetReaders.ts`)
+  - Library: DuckDB-WASM
+  - What is read: `transcript_id`, `cell_id`, `feature_name`, `x/y/z_location`,
+    `qv`, `fov_name`, `overlaps_nucleus`, `nucleus_distance`, `is_gene`
+  - Used for: Exact-point fallback, cell IDs for Zarr points, ROI transcript CSV
+- `gene_panel.json`
+  - Required: Optional
+  - Read by: `loadGenePanel` (`src/data/genePanel.ts`)
+  - Library: fetch + JSON
+  - What is read: `targets`/`genes` entries, gene features only
+  - Used for: Gene search list
+- `analysis.zarr.zip`
+  - Required: Optional
+  - Read by: `readAnalysisZarrAnnotation*` (`src/data/analysisAnnotations.ts`)
+  - Library: `zarrita` + `ZipFileStore`
+  - What is read: `cell_groups` attrs and `cell_groups/<i>/{indptr,indices}`
+  - Used for: Built-in clusterings
+- `analysis/{umap,tsne}/{gene_expression_2_components,2_components,}/projection.csv`
+  - Required: Optional
+  - Read by: `loadDatasetAnalysisEmbeddings` (`src/data/analysisEmbeddings.ts`)
+  - Library: fetch + CSV
+  - What is read: Barcode/cell-id column plus two axis columns
+  - Used for: UMAP / t-SNE panel
+- Morphology OME-TIFF from `experiment.xenium` or the dataset manifest
+  - Required: Optional
+  - Read by: `loadMorphologyImage` (`src/data/morphologyImage.ts`) → `openTiff`
+  - Library: `geotiff` + range tile reads
+  - What is read: OME-XML, SubIFD pyramid, tiles
+  - Used for: Image layer, channels, viewer µm/px
+- `.zchunkstore` sidecar
+  - Required: Optional
+  - Read by: `loadZchunkStorePyramidOptions` (`src/tiff/zchunkStore.ts`)
+  - Library: fetch + JSON
+  - What is read: Precomputed tile offsets
+  - Used for: Faster TIFF open
 
 `metrics_summary.csv` is shown under Run metrics in the info drawer, read
-when opened ([Run Metrics](../ui-reference.md#run-metrics)). Not read:
+when opened ([Run Metrics](../ui-reference/info-drawer.md#run-metrics)). Not read:
 `analysis/clustering/*` CSVs, `cells.zarr.zip`, and `aux_outputs/`.
 
 A run zipped whole does not open as a dataset (see
@@ -137,7 +215,7 @@ gives the same lists, but took about 40 KB of DuckDB's memory an outline of
 73,000 did not. On the demo, cell outlines failed with an out-of-memory error
 at a `Boundary limit` of 100,000 (72,942 cells); they load in about 11 s now.
 The sorted lists need a tenth of the memory or less
-([Xenium Outline Queries In Less Memory](../plan/phases/optimization-pass.md#xenium-outline-queries-in-less-memory-2026-11-26)).
+([Xenium Outline Queries In Less Memory](../plan/phases/optimization-pass/2026-11-26-xenium-outline-queries-in-less-memory.md)).
 
 `vertex_x` and `vertex_y` are FLOAT, so the vertex bounds are cast to FLOAT
 (`betweenSql`, `src/data/gexSelection.ts`). DuckDB casts a FLOAT column
@@ -275,7 +353,7 @@ the matrix, found through the viewer's bucket index
 demo, where DuckDB's query of `cells.parquet` took 75–277 ms with its file
 cache warm and 1.8–2.9 s for the first. Collection previews, which open their
 datasets themselves, still query DuckDB
-([B3](../plan/phases/optimization-pass.md#selections-and-overlay-cells-from-the-overview-2026-12-02)).
+([B3](../plan/phases/optimization-pass/2026-12-02-selections-and-overlay-cells-from-the-overview.md)).
 
 `cell_feature_matrix.h5` is never used for the overlay.
 
@@ -357,7 +435,7 @@ or exact points.
 A run whose morphology image is a z-stack shows it in 3D (Image › `View` ›
 `3D`), and the 3D view draws the run's cells and transcripts with the volume
 ([how they are placed](./image.md#3d-view),
-[controls](../ui-reference.md#3d-view)). The z-stack is an OME-TIFF opened as
+[controls](../ui-reference/canvas.md#3d-view)). The z-stack is an OME-TIFF opened as
 the image, or an OME-Zarr that a [manifest](../dataset-manifest.md) names as
 `morphology`. The points are placed in the dataset image's volume, not in a
 custom layer's.
@@ -376,7 +454,7 @@ custom layer's.
 ### A Selection's Transcripts In 3D
 
 The Selection card's `View in 3D` ([plan 36](../plan/phases/36-region-transcripts-3d.md),
-[controls](../ui-reference.md#3d-selection-view)) reads the selection's
+[controls](../ui-reference/canvas.md#3d-selection-view)) reads the selection's
 transcripts from `transcripts.parquet`, with no image needed: the Zarr's
 tiles hold x, y and z but no cell, and the Parquet holds `cell_id` and
 `z_location` for every transcript (`UNASSIGNED` is no cell).
@@ -492,31 +570,44 @@ not passed to the readers, so it does not change the result.
 
 ## Source Files
 
-| File                                                                                | Role                                                           |
-| ----------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `src/datasets/datasetFactory.ts`                                                    | `experiment.xenium` and dataset manifest probes                |
-| `src/datasets/datasetManifest.ts`, `src/data/datasetFiles.ts`                       | Dataset manifest parsing; file lookup by role                  |
-| `src/datasets/xeniumDataset.ts`                                                     | `XeniumDataset`: meta, DuckDB client, dataset methods          |
-| `src/datasets/xeniumDatasetReaders.ts`                                              | DuckDB SQL for cells, boundaries, transcripts, gene expression |
-| `src/datasets/xeniumDatasetRows.ts`                                                 | Row parsing, SQL helpers, manifest pixel size                  |
-| `src/data/xeniumDatasetCache.ts`                                                    | Shared `XeniumDataset` instances                               |
-| `src/data/datasetOverview.ts`, `hyparquetCells.ts`, `duckdbCells.ts`                | First-paint overview                                           |
-| `src/data/cellsOverviewWorker.ts`, `src/workers/cellsOverview*.ts`                  | Overview read in a worker                                      |
-| `src/data/datasetBoundaries.ts`, `src/rendering/boundaryViewport.ts`                | Viewport boundary loading                                      |
-| `src/features/app-shell/useViewportDataWorkflow.ts`                                 | Separate cell and nucleus boundary requests                    |
-| `src/features/app-shell/platformAdapter.ts`                                         | Nucleus loader routing; cell query skipped while hidden        |
-| `src/data/geneExpression.ts`, `geneExpressionLod.ts`, `gex.ts`                      | Expression LOD and matrix readers                              |
-| `src/data/datasetTranscripts.ts`, `transcriptOverlay.ts`, `transcriptZarr.ts`       | Transcript capabilities, density, exact points                 |
-| `src/data/datasetCellTranscripts.ts`, `cellTranscripts.ts`                          | Selected-cell z distribution                                   |
-| `src/data/roiCells.ts`, `roiGeneStats.ts`, `roiTranscripts.ts`                      | ROI queries and exports                                        |
-| `src/data/analysisAnnotations.ts`, `analysisEmbeddings.ts`, `datasetAnnotations.ts` | Clusterings and embeddings                                     |
-| `src/data/genePanel.ts`, `geneFeatures.ts`                                          | Gene list                                                      |
-| `src/data/morphologyImage.ts`, `src/tiff/*`                                         | Morphology image                                               |
-| `src/data/datasetWarmup.ts`                                                         | Warmup and CSC capability check                                |
-| `src/data/duckdb.ts`                                                                | DuckDB-WASM client                                             |
-| `src/data/cellid.ts`                                                                | Cell ID parsing                                                |
-| `src/features/transcripts/*`                                                        | Transcript workflow and status panel                           |
-| `src/data/datasetDiagnostics.ts`                                                    | Xenium diagnostics                                             |
+- `src/datasets/datasetFactory.ts`: `experiment.xenium` and dataset manifest
+  probes
+- `src/datasets/datasetManifest.ts`, `src/data/datasetFiles.ts`: Dataset
+  manifest parsing; file lookup by role
+- `src/datasets/xeniumDataset.ts`: `XeniumDataset`: meta, DuckDB client, dataset
+  methods
+- `src/datasets/xeniumDatasetReaders.ts`: DuckDB SQL for cells, boundaries,
+  transcripts, gene expression
+- `src/datasets/xeniumDatasetRows.ts`: Row parsing, SQL helpers, manifest pixel
+  size
+- `src/data/xeniumDatasetCache.ts`: Shared `XeniumDataset` instances
+- `src/data/datasetOverview.ts`, `hyparquetCells.ts`, `duckdbCells.ts`:
+  First-paint overview
+- `src/data/cellsOverviewWorker.ts`, `src/workers/cellsOverview*.ts`: Overview
+  read in a worker
+- `src/data/datasetBoundaries.ts`, `src/rendering/boundaryViewport.ts`: Viewport
+  boundary loading
+- `src/features/app-shell/useViewportDataWorkflow.ts`: Separate cell and nucleus
+  boundary requests
+- `src/features/app-shell/platformAdapter.ts`: Nucleus loader routing; cell
+  query skipped while hidden
+- `src/data/geneExpression.ts`, `geneExpressionLod.ts`, `gex.ts`: Expression LOD
+  and matrix readers
+- `src/data/datasetTranscripts.ts`, `transcriptOverlay.ts`, `transcriptZarr.ts`:
+  Transcript capabilities, density, exact points
+- `src/data/datasetCellTranscripts.ts`, `cellTranscripts.ts`: Selected-cell z
+  distribution
+- `src/data/roiCells.ts`, `roiGeneStats.ts`, `roiTranscripts.ts`: ROI queries
+  and exports
+- `src/data/analysisAnnotations.ts`, `analysisEmbeddings.ts`,
+  `datasetAnnotations.ts`: Clusterings and embeddings
+- `src/data/genePanel.ts`, `geneFeatures.ts`: Gene list
+- `src/data/morphologyImage.ts`, `src/tiff/*`: Morphology image
+- `src/data/datasetWarmup.ts`: Warmup and CSC capability check
+- `src/data/duckdb.ts`: DuckDB-WASM client
+- `src/data/cellid.ts`: Cell ID parsing
+- `src/features/transcripts/*`: Transcript workflow and status panel
+- `src/data/datasetDiagnostics.ts`: Xenium diagnostics
 
 ## Known Limitations
 

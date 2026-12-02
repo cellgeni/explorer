@@ -667,15 +667,31 @@ open.
 
 ## Risks
 
-| Risk                                            | Effect                                                        | Mitigation                                                                                 |
-| ----------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Every step reopens Zarr metadata                | Requests and delay per time point, per channel                | `atPlane` (D5); the spike counts the requests before and after                             |
-| Bitmaps for prefetched and replayed time points | Memory grows during Play                                      | K and the tile limit by budget (D8); bitmaps closed on eviction; the spike measures memory |
-| Outlines rebuilt for every time point           | The boundary layer updates on each step; slow with many cells | Outlines are read ahead (D8); stable DeckGL props; the spike times it                      |
-| An aborted prefetch on a sharded store          | zarrita 0.7.6 aborted other reads of the same shard           | Reads retried foreign aborts until zarrita 0.7.7, which no longer aborts them              |
-| Whole-plane chunks (idr0109A)                   | 6.9 MB per time point at level 0                              | Play waits (D6); the level follows the zoom; the nightly test uses idr0052A                |
-| Large arrays in React props                     | React 19's dev build walks them, and dev tabs crash           | Plane loaders and outlines stay out of props, in private fields                            |
-| Hidden tab                                      | No animation frames, timers throttled                         | Play stops when the page is hidden (D10)                                                   |
+- Every step reopens Zarr metadata
+  - Effect: Requests and delay per time point, per channel
+  - Mitigation: `atPlane` (D5); the spike counts the requests before and after
+- Bitmaps for prefetched and replayed time points
+  - Effect: Memory grows during Play
+  - Mitigation: K and the tile limit by budget (D8); bitmaps closed on eviction;
+    the spike measures memory
+- Outlines rebuilt for every time point
+  - Effect: The boundary layer updates on each step; slow with many cells
+  - Mitigation: Outlines are read ahead (D8); stable DeckGL props; the spike
+    times it
+- An aborted prefetch on a sharded store
+  - Effect: zarrita 0.7.6 aborted other reads of the same shard
+  - Mitigation: Reads retried foreign aborts until zarrita 0.7.7, which no
+    longer aborts them
+- Whole-plane chunks (idr0109A)
+  - Effect: 6.9 MB per time point at level 0
+  - Mitigation: Play waits (D6); the level follows the zoom; the nightly test
+    uses idr0052A
+- Large arrays in React props
+  - Effect: React 19's dev build walks them, and dev tabs crash
+  - Mitigation: Plane loaders and outlines stay out of props, in private fields
+- Hidden tab
+  - Effect: No animation frames, timers throttled
+  - Mitigation: Play stops when the page is hidden (D10)
 
 ## Docs To Update
 
@@ -706,6 +722,24 @@ Answered by the user on 2026-11-25 and folded into the decisions.
    volumes prefetched within a memory limit, is under [Later](#later).
 4. **A movie export later.** A WebM video and a PNG sequence were the
    other choices.
+
+## Known Gaps
+
+- [ ] A `Time point` control for custom image layers (OME-Zarr and ND2
+      dataset images have one, OME-Zarr's since Phase 28 M1, 2026-11-25;
+      custom layers have had a `Z plane` control since 2026-11-30, in the link
+      as `customImageZ`, but no `Time point`). The 3D view does not keep its
+      camera in the link (it shows OME-TIFF z-stacks, custom layers, cells and
+      transcripts since 2026-11-30) (see
+      [Phase 9](09-ome-zarr.md)). The link keeps the view itself
+      (`imageView=3d`), and cells placed in 3D have a 3D view of their own
+      (`cellView=3d`, Phase 24). Time points, Play and labels that
+      follow the image's plane shipped in PR 431
+      (2026-11-25). Its M4 has not been implemented: the screenshot
+      PNG's time point, Cell Query paused during Play, the SpatialData `t`
+      fixture, end-to-end, axe and nightly live tests
+      ([M4 Status](#m4-status-2026-11-25)). Only the
+      3D view at a time point, the docs and two gallery examples were done.
 
 ## Later
 

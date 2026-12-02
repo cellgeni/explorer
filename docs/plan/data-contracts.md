@@ -4,23 +4,57 @@
 
 Reference: 10x "Understanding Xenium Outputs".
 
-| File                                             | Reader             | Use                                                                                                   |
-| ------------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `experiment.xenium`                              | fetch JSON         | Panel, chemistry, pixel size (0.2125 µm), software version, and the file manifest (morphology paths)  |
-| `cells.parquet`                                  | hyparquet, DuckDB  | Centroids, `cell_area`, `nucleus_area`, `transcript_counts`, `file_row_number`                        |
-| `cell_boundaries.parquet`                        | DuckDB (Range)     | Polygon vertices per `cell_id`                                                                        |
-| `nucleus_boundaries.parquet`                     | DuckDB (Range)     | Nucleus polygons per `cell_id` and `label_id` ([Phase 17](phases/17-xenium-nucleus-boundaries.md))    |
-| `transcripts.parquet`                            | DuckDB (Range)     | Per-transcript `cell_id`, `feature_name`, x/y/z, `qv`, `overlaps_nucleus`, `is_gene`                  |
-| `transcripts.zarr.zip`                           | zarrita            | Native transcript LOD: `/grids` pyramid and level-0 tiles; `/density/gene` (selected genes, 15.1-J)   |
-| `cell_feature_matrix.zarr.zip`                   | zarrita            | Per-cell sparse counts (CSC or feature-major)                                                         |
-| `cell_feature_matrix.h5`                         | h5wasm             | Same matrix; fallback                                                                                 |
-| `analysis.zarr.zip`                              | zarrita            | Clustering                                                                                            |
-| `analysis/{umap,tsne}/…/projection.csv`          | fetch CSV          | UMAP / t-SNE                                                                                          |
-| `gene_panel.json`                                | fetch JSON         | Full gene list, so genes can be picked before any selection                                           |
-| `morphology_focus/morphology_focus_000N.ome.tif` | geotiff + OpenJPEG | Multi-channel focus images                                                                            |
-| `morphology_mip.ome.tif` / `morphology.ome.tif`  | geotiff + OpenJPEG | DAPI MIP / Z-stack (`Z plane` selector)                                                               |
-| `.zchunkstore`                                   | fetch JSON         | Precomputed TIFF tile byte ranges                                                                     |
-| `metrics_summary.csv`                            | papaparse          | QC display: Run metrics in the info drawer (`src/data/runMetrics.ts`), parsed with `src/utils/csv.ts` |
+- `experiment.xenium`
+  - Reader: fetch JSON
+  - Use: Panel, chemistry, pixel size (0.2125 µm), software version, and the
+    file manifest (morphology paths)
+- `cells.parquet`
+  - Reader: hyparquet, DuckDB
+  - Use: Centroids, `cell_area`, `nucleus_area`, `transcript_counts`,
+    `file_row_number`
+- `cell_boundaries.parquet`
+  - Reader: DuckDB (Range)
+  - Use: Polygon vertices per `cell_id`
+- `nucleus_boundaries.parquet`
+  - Reader: DuckDB (Range)
+  - Use: Nucleus polygons per `cell_id` and `label_id` ([Phase
+    17](phases/17-xenium-nucleus-boundaries.md))
+- `transcripts.parquet`
+  - Reader: DuckDB (Range)
+  - Use: Per-transcript `cell_id`, `feature_name`, x/y/z, `qv`,
+    `overlaps_nucleus`, `is_gene`
+- `transcripts.zarr.zip`
+  - Reader: zarrita
+  - Use: Native transcript LOD: `/grids` pyramid and level-0 tiles;
+    `/density/gene` (selected genes, 15.1-J)
+- `cell_feature_matrix.zarr.zip`
+  - Reader: zarrita
+  - Use: Per-cell sparse counts (CSC or feature-major)
+- `cell_feature_matrix.h5`
+  - Reader: h5wasm
+  - Use: Same matrix; fallback
+- `analysis.zarr.zip`
+  - Reader: zarrita
+  - Use: Clustering
+- `analysis/{umap,tsne}/…/projection.csv`
+  - Reader: fetch CSV
+  - Use: UMAP / t-SNE
+- `gene_panel.json`
+  - Reader: fetch JSON
+  - Use: Full gene list, so genes can be picked before any selection
+- `morphology_focus/morphology_focus_000N.ome.tif`
+  - Reader: geotiff + OpenJPEG
+  - Use: Multi-channel focus images
+- `morphology_mip.ome.tif` / `morphology.ome.tif`
+  - Reader: geotiff + OpenJPEG
+  - Use: DAPI MIP / Z-stack (`Z plane` selector)
+- `.zchunkstore`
+  - Reader: fetch JSON
+  - Use: Precomputed TIFF tile byte ranges
+- `metrics_summary.csv`
+  - Reader: papaparse
+  - Use: QC display: Run metrics in the info drawer (`src/data/runMetrics.ts`),
+    parsed with `src/utils/csv.ts`
 
 Rules to encode once:
 
@@ -72,22 +106,33 @@ binned to 8 or 16 µm.
 
 Facts probed on the reference dataset:
 
-| Item                                                 | Value                                                                                                                                                                               |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Top-level entries                                    | `binned_outputs/`, `segmented_outputs/`, `spatial/`, `barcode_mappings.parquet`, `feature_slice.h5`, `metrics_summary.csv`, `molecule_info.h5`, `probe_set.csv`, `web_summary.html` |
-| `tissue_positions.parquet` size (16 / 8 / 2 µm)      | 3.3 MB / 11.3 MB / 171.2 MB; one row group each, so no row-group pruning                                                                                                            |
-| Position schema                                      | `barcode`, `in_tissue`, `array_row`, `array_col`, `pxl_row_in_fullres`, `pxl_col_in_fullres`                                                                                        |
-| `filtered_feature_bc_matrix.h5` size (16 / 8 / 2 µm) | 121.6 MB / 160.3 MB / 236.5 MB                                                                                                                                                      |
-| Filtered barcodes (16 / 8 / 2 µm)                    | 54,504 / 215,320 / 3,443,936; 18,085 gene features                                                                                                                                  |
-| `feature_slice.h5`                                   | 503.2 MB, Range-readable                                                                                                                                                            |
-| `barcode_mappings.parquet`                           | 109.8 MB; 11,222,500 rows in 1,123 row groups; `square_002um`, `square_008um`, `square_016um`, `cell_id`, `in_nucleus`, `in_cell`                                                   |
-| `molecule_info.h5`                                   | 989.0 MB                                                                                                                                                                            |
-| Tissue images                                        | High-res 6000 × 5143 (37.6 MB); low-res 600 × 514 (230.7 KB)                                                                                                                        |
-| Root `spatial/scalefactors_json.json`                | Returns 404. Use the binned or segmented scalefactors                                                                                                                               |
-| Binned `scalefactors_json.json`                      | `microns_per_pixel = 0.22133875377751464`; `spot_diameter_fullres` 72.287 / 36.144 / 9.036 px                                                                                       |
-| Segmented `scalefactors_json.json`                   | Same image scale fields; no `bin_size_um` or `spot_diameter_fullres`                                                                                                                |
-| Missing scalefactor fields                           | This dataset omits `tissue_hires_image_width`/`height`                                                                                                                              |
-| 16 µm array → full-res transform                     | Affine with a small residual: column step (row px +0.2023, col px −72.2784); row step (row px +72.2785, col px +0.2035)                                                             |
+- Top-level entries: `binned_outputs/`, `segmented_outputs/`, `spatial/`,
+  `barcode_mappings.parquet`, `feature_slice.h5`, `metrics_summary.csv`,
+  `molecule_info.h5`, `probe_set.csv`, `web_summary.html`
+- `tissue_positions.parquet` size (16 / 8 / 2 µm): 3.3 MB / 11.3 MB / 171.2 MB;
+  one row group each, so no row-group pruning
+- Position schema: `barcode`, `in_tissue`, `array_row`, `array_col`,
+  `pxl_row_in_fullres`, `pxl_col_in_fullres`
+- `filtered_feature_bc_matrix.h5` size (16 / 8 / 2 µm): 121.6 MB / 160.3 MB /
+  236.5 MB
+- Filtered barcodes (16 / 8 / 2 µm): 54,504 / 215,320 / 3,443,936; 18,085 gene
+  features
+- `feature_slice.h5`: 503.2 MB, Range-readable
+- `barcode_mappings.parquet`: 109.8 MB; 11,222,500 rows in 1,123 row groups;
+  `square_002um`, `square_008um`, `square_016um`, `cell_id`, `in_nucleus`,
+  `in_cell`
+- `molecule_info.h5`: 989.0 MB
+- Tissue images: High-res 6000 × 5143 (37.6 MB); low-res 600 × 514 (230.7 KB)
+- Root `spatial/scalefactors_json.json`: Returns 404. Use the binned or
+  segmented scalefactors
+- Binned `scalefactors_json.json`: `microns_per_pixel = 0.22133875377751464`;
+  `spot_diameter_fullres` 72.287 / 36.144 / 9.036 px
+- Segmented `scalefactors_json.json`: Same image scale fields; no `bin_size_um`
+  or `spot_diameter_fullres`
+- Missing scalefactor fields: This dataset omits
+  `tissue_hires_image_width`/`height`
+- 16 µm array → full-res transform: Affine with a small residual: column step
+  (row px +0.2023, col px −72.2784); row step (row px +72.2785, col px +0.2035)
 
 Matrix Market sidecars are larger than the H5 files, so they are not a usable
 interactive fallback.

@@ -9,7 +9,7 @@
   annotations, ROI, embeddings, diagnostics, and shareable URLs.
 - [UI reference](./ui-reference.md): every panel, control, default, interaction,
   and shareable URL parameter, with the component that renders it and the
-  platforms that show it.
+  platforms that show it, one page per part of the interface.
 
 ## Hosting Data And Deploying
 
@@ -41,17 +41,45 @@
 - Modalities, one page each with detection, every file read, the libraries
   used, the read path for each feature, source files, and known limitations:
 
-  | Modality    | Input                                                                        | Detected by                                                                                             | Doc                                           |
-  | ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-  | Xenium      | XOA output folder                                                            | `experiment.xenium`                                                                                     | [xenium.md](./modalities/xenium.md)           |
-  | Atera       | Atera Onboard Analysis output folder                                         | `experiment.spatial`                                                                                    | [atera.md](./modalities/atera.md)             |
-  | Visium      | Space Ranger `outs/` folder, or Visium `.h5ad`                               | Positions, scale factors, and matrix; or `uns/spatial`                                                  | [visium.md](./modalities/visium.md)           |
-  | Visium HD   | Space Ranger `outs/` folder                                                  | `binned_outputs/square_*um` tiers                                                                       | [visium-hd.md](./modalities/visium-hd.md)     |
-  | MERSCOPE    | Vizgen MERSCOPE region folder                                                | `cell_by_gene.csv` and `cell_metadata.csv`                                                              | [merscope.md](./modalities/merscope.md)       |
-  | CosMx       | AtoMx flat files of one run                                                  | A flat file's name (`<run>_exprMat_file.csv` …), or a folder index listing one run                      | [cosmx.md](./modalities/cosmx.md)             |
-  | H5AD        | `.h5ad` file URL, AnnData Zarr store, or Icechunk repository holding AnnData | `.h5ad` suffix; `encoding-type: anndata` in the store's root metadata; AnnData at the repository's root | [h5ad.md](./modalities/h5ad.md)               |
-  | SpatialData | Zarr store root                                                              | `spatialdata_attrs` in root metadata                                                                    | [spatialdata.md](./modalities/spatialdata.md) |
-  | Image       | OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr URL                      | URL suffix or Zarr metadata                                                                             | [image.md](./modalities/image.md)             |
+  - Xenium
+    - Input: XOA output folder
+    - Detected by: `experiment.xenium`
+    - Doc: [xenium.md](./modalities/xenium.md)
+  - Atera
+    - Input: Atera Onboard Analysis output folder
+    - Detected by: `experiment.spatial`
+    - Doc: [atera.md](./modalities/atera.md)
+  - Visium
+    - Input: Space Ranger `outs/` folder, or Visium `.h5ad`
+    - Detected by: Positions, scale factors, and matrix; or `uns/spatial`
+    - Doc: [visium.md](./modalities/visium.md)
+  - Visium HD
+    - Input: Space Ranger `outs/` folder
+    - Detected by: `binned_outputs/square_*um` tiers
+    - Doc: [visium-hd.md](./modalities/visium-hd.md)
+  - MERSCOPE
+    - Input: Vizgen MERSCOPE region folder
+    - Detected by: `cell_by_gene.csv` and `cell_metadata.csv`
+    - Doc: [merscope.md](./modalities/merscope.md)
+  - CosMx
+    - Input: AtoMx flat files of one run
+    - Detected by: A flat file's name (`<run>_exprMat_file.csv` …), or a folder
+      index listing one run
+    - Doc: [cosmx.md](./modalities/cosmx.md)
+  - H5AD
+    - Input: `.h5ad` file URL, AnnData Zarr store, or Icechunk repository
+      holding AnnData
+    - Detected by: `.h5ad` suffix; `encoding-type: anndata` in the store's root
+      metadata; AnnData at the repository's root
+    - Doc: [h5ad.md](./modalities/h5ad.md)
+  - SpatialData
+    - Input: Zarr store root
+    - Detected by: `spatialdata_attrs` in root metadata
+    - Doc: [spatialdata.md](./modalities/spatialdata.md)
+  - Image
+    - Input: OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr URL
+    - Detected by: URL suffix or Zarr metadata
+    - Doc: [image.md](./modalities/image.md)
 
   Any of these can instead be described by a
   [dataset manifest](./dataset-manifest.md), which names the platform and
@@ -76,7 +104,36 @@
 
 [`PLAN.md`](../PLAN.md) in the repository root is the build plan: scope,
 working rules, and each phase's status. Its records are in [`plan/`](./plan/):
-phase-by-phase execution notes, architecture decisions, data contracts, open
-items, and refactor progress. They describe intent and history; the pages above
-describe current behaviour. [`plan/plan-vs-docs.md`](./plan/plan-vs-docs.md)
-lists where the plan and these pages differed as of 2026-11-08.
+a file per phase or track with its tasks, decisions, results and open work,
+plus architecture decisions, data contracts, and the engineering record. They
+describe intent and history; the pages above describe current behaviour.
+Finished records, such as the 2026-11-08 comparison of the plan with these
+pages, are in [`plan/archive/`](./plan/archive/).
+
+## Writing These Docs
+
+- **Where things go.** The pages above say how the viewer works now, without
+  dates or PR numbers. Intent, decisions and dated progress go in
+  [`plan/`](./plan/). Open work is an unchecked item (`- [ ]`) in the phase or
+  track file it belongs to, most under Known Gaps; `npm run open-items` lists
+  every one. A record that is finished goes in [`plan/archive/`](./plan/archive/).
+- **Large pages are split.** The [UI reference](./ui-reference.md) has a page
+  per part of the interface, and the
+  [optimization pass](./plan/phases/optimization-pass.md) a page per change.
+  A new part or change gets a page of its own and a line in its index.
+- **Tables only for short cells.** Prettier pads every column of a table to
+  its widest cell, so a longer cell rewrites every row and clashes with any
+  other branch that touched the table. Use a table only when every cell is 80
+  characters or fewer, such as a grid of names, numbers or ✓. Otherwise write
+  a list with an item per row: ``- `name`: text`` for two columns, or the
+  first column as the item and a nested `- Column: value` for each of the
+  others.
+- **Wrap prose by hand** at about 80 characters: Prettier keeps Markdown line
+  breaks as written. Do not break a line inside a code span in a list item;
+  Prettier never settles on it, and `npm run format:check` fails after
+  `npm run format`.
+- **Checks.** `npm run check:docs`, which CI runs, fails on a relative link to
+  a missing file, a link to a heading that does not exist, a repository path
+  in backticks on a current page (outside `plan/`) that does not exist, and a
+  table cell over 80 characters, in every Markdown file in the repository.
+  Generated tables, such as the examples list, are left alone.

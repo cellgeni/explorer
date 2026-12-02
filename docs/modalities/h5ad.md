@@ -45,7 +45,7 @@ Two other addresses open as `h5ad` without the suffix (see the
   character, `%`, `#` and `?` included: the store escapes them in URLs
   (`createZarrFetchStore`), and zarrita's `Location.resolve` is patched to
   encode a node's path before resolving inside it
-  (`patches/zarrita+0.7.3.patch`).
+  (`patches/zarrita+0.7.7.patch`).
 - **Icechunk repository**: a URL whose path ends in `.icechunk` and whose root
   has `encoding-type: anndata`, or `obs` and `var` groups; see
   [AnnData in Icechunk](#anndata-in-icechunk).
@@ -292,7 +292,7 @@ is shown (see [Feature Read Paths](#feature-read-paths)).
 - Columns 0 and 1 are x and y. Any non-finite value fails the load.
 - A third column of `X_spatial` or `spatial` is each cell's z, in the same
   units, and the Cells section offers the
-  [3D cell view](../ui-reference.md#3d-cell-view) (`obsmDepths`), whether
+  [3D cell view](../ui-reference/canvas.md#3d-cell-view) (`obsmDepths`), whether
   the AnnData is an `.h5ad`, an AnnData Zarr store or in Icechunk. anndata
   chunks a large matrix two columns wide, so a Zarr store's z is in chunks
   of its own; the whole matrix is read. It is ignored when any value is not
@@ -315,11 +315,18 @@ is shown (see [Feature Read Paths](#feature-read-paths)).
 
 `readMatrix` classifies `/X`:
 
-| `/X` shape                            | Layout (h5wasm / reference) | How one cell's genes are read                                                                                             |
-| ------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Dataset `n_obs × n_vars`              | `dense` / `dense-zarr`      | Row lookup / each chunk holding a requested cell and gene, read once for all requested cells (`denseZarrCellsFromChunks`) |
-| Group, `encoding-type` = `csc_matrix` | `csc` / `csc-zarr`          | One `indptr` span per requested gene                                                                                      |
-| Group, any other encoding             | `csr` / `csr-zarr`          | `indptr` slice per row; Zarr rows are batched into contiguous reads                                                       |
+- Dataset `n_obs × n_vars`
+  - Layout (h5wasm / reference): `dense` / `dense-zarr`
+  - How one cell's genes are read: Row lookup / each chunk holding a requested
+    cell and gene, read once for all requested cells
+    (`denseZarrCellsFromChunks`)
+- Group, `encoding-type` = `csc_matrix`
+  - Layout (h5wasm / reference): `csc` / `csc-zarr`
+  - How one cell's genes are read: One `indptr` span per requested gene
+- Group, any other encoding
+  - Layout (h5wasm / reference): `csr` / `csr-zarr`
+  - How one cell's genes are read: `indptr` slice per row; Zarr rows are batched
+    into contiguous reads
 
 A CSR `/X` read whole by the H5 file worker stays in that worker
 (`csr-worker`, since 2026-11-27): the page holds only `indptr`. A cell's
@@ -355,12 +362,12 @@ what one holds (counts, normalised, scaled), as files differ.
   entries, such as a 1-D array, are left out. The load asks for the list
   beside the other reads and does not wait for it, as listing can take
   requests of its own: the Cells section offers the
-  [`Matrix` choice](../ui-reference.md#cells-spots-or-bins) once the list
+  [`Matrix` choice](../ui-reference/layer-panel.md#cells-spots-or-bins) once the list
   arrives with more than `/X`, and a failed read leaves `/X` alone. A link
   that names a matrix is the exception: the load waits, to open it. Python's
   `cells.gene(…, layer=…)` names the same matrices by `<name>` and `raw`.
 - **Reading** (`layers.matrix`, per path): a matrix is opened the first time it
-  is read, and kept. It is classified as `/X` is (the table above), so the
+  is read, and kept. It is classified as `/X` is (above), so the
   budgets and read paths above apply to it as to `/X`: a layer in a file read
   by range is sliced per request, whatever its size; one in a downloaded file
   is held in the worker or the page, as `/X` is; a Zarr, reference or Icechunk
@@ -399,13 +406,15 @@ what one holds (counts, normalised, scaled), as files differ.
 `useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`) runs
 `loadAnnDataOverview`, which calls these in parallel:
 
-| Call                 | Result                                                                                   |
-| -------------------- | ---------------------------------------------------------------------------------------- |
-| `overview()`         | One point per finite coordinate row; its obs values are read when the Cell card shows it |
-| `genePanel()`        | Gene names from `/var`                                                                   |
-| `annotationGroups()` | One `analysis:<column>` option per categorical obs column                                |
-| `embeddingOptions()` | obsm keys usable as embeddings; the first one is selected                                |
-| `metadataTracks()`   | One `h5ad:<column>` `Metadata` track per continuous obs column, without per-cell values  |
+- `overview()`: One point per finite coordinate row; its obs values are read
+  when the Cell card shows it
+- `genePanel()`: Gene names from `/var`
+- `annotationGroups()`: One `analysis:<column>` option per categorical obs
+  column
+- `embeddingOptions()`: obsm keys usable as embeddings; the first one is
+  selected
+- `metadataTracks()`: One `h5ad:<column>` `Metadata` track per continuous obs
+  column, without per-cell values
 
 For an AnnData table, `expressionMatrices()` runs beside these, without the
 load waiting for it, and lists the other matrices without reading any (see
@@ -557,17 +566,30 @@ and the image row shows about 2.7 s after the link opens.
 
 ## Feature Read Paths
 
-| Feature                 | Path                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cell rendering          | Points from `overview()`, at most 5 px in radius at the full view (`pointSizeFullViewScale: 0.5`), less above 20,000 cells (by the square root of the count, 0.7 px for a million), doubling per zoom level up to the usual cap. Every cell is drawn once the view keeps still for 200 ms; while it pans or zooms, a fixed-rank sample sized to the performance budget's `overviewRenderCellLimit`, so frames do not draw a million points |
-| Selected-gene colouring | `geneExpression(bbox, genes)` scans cells in the bbox in obs order, reads per-cell counts for the requested genes, and sums them for multi-gene signatures                                                                                                                                                                                                                                                                                 |
-| Annotations             | `annotations({ groupId })` on demand when an annotation set is loaded                                                                                                                                                                                                                                                                                                                                                                      |
-| Embeddings              | `embeddings({ kind })` re-reads the selected obsm matrix                                                                                                                                                                                                                                                                                                                                                                                   |
-| Metadata colouring      | `metadataTrackValues(trackId)` for the selected track when `Cell color` is Metadata (`useCellMetadataTrackValues`), including a shared link that opens that way                                                                                                                                                                                                                                                                            |
-| Selected-cell profile   | `matrix([cellId])` over all genes, summarized by `summarizeRoiGeneExpression`                                                                                                                                                                                                                                                                                                                                                              |
-| ROI cells               | `cells(bbox)` bbox scan plus point-in-polygon for lassos                                                                                                                                                                                                                                                                                                                                                                                   |
-| ROI gene stats          | 32-cell preview, then up to 10,000 cells (an even sample of a larger ROI)                                                                                                                                                                                                                                                                                                                                                                  |
-| Plots panel             | `geneValues(genes)`: every cell of each gene. In memory, one scan; over HTTP or by range, a CSC column per gene, the dense chunks that hold the gene (all of a dense `.h5ad` `/X`, in bands of whole cells), or all of a CSR `X`                                                                                                                                                                                                           |
+- Cell rendering: Points from `overview()`, at most 5 px in radius at the full
+  view (`pointSizeFullViewScale: 0.5`), less above 20,000 cells (by the square
+  root of the count, 0.7 px for a million), doubling per zoom level up to the
+  usual cap. Every cell is drawn once the view keeps still for 200 ms; while it
+  pans or zooms, a fixed-rank sample sized to the performance budget's
+  `overviewRenderCellLimit`, so frames do not draw a million points
+- Selected-gene colouring: `geneExpression(bbox, genes)` scans cells in the bbox
+  in obs order, reads per-cell counts for the requested genes, and sums them for
+  multi-gene signatures
+- Annotations: `annotations({ groupId })` on demand when an annotation set is
+  loaded
+- Embeddings: `embeddings({ kind })` re-reads the selected obsm matrix
+- Metadata colouring: `metadataTrackValues(trackId)` for the selected track when
+  `Cell color` is Metadata (`useCellMetadataTrackValues`), including a shared
+  link that opens that way
+- Selected-cell profile: `matrix([cellId])` over all genes, summarized by
+  `summarizeRoiGeneExpression`
+- ROI cells: `cells(bbox)` bbox scan plus point-in-polygon for lassos
+- ROI gene stats: 32-cell preview, then up to 10,000 cells (an even sample of a
+  larger ROI)
+- Plots panel: `geneValues(genes)`: every cell of each gene. In memory, one
+  scan; over HTTP or by range, a CSC column per gene, the dense chunks that hold
+  the gene (all of a dense `.h5ad` `/X`, in bands of whole cells), or all of a
+  CSR `X`
 
 Gene colouring, the selected-cell profile, ROI gene stats and the Plots panel
 read the [chosen matrix](#other-expression-matrices): `/X` unless the table
@@ -641,17 +663,52 @@ downloaded report. A row that could not be made says "Not checked": it passes
 where the host had nothing to read (no folder listing), and warns where an error
 stopped it.
 
-| Row                   | Reports                                                                                                                                                                   | Warns or fails                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `anndata-schema`      | Where the table was read, and the root `encoding-type` and `encoding-version`                                                                                             | Warns for a root encoded as anything but `anndata`. A root with no `encoding-type` (anndata before 0.8) passes                                                                          |
-| `anndata-matrix`      | `/X`: dense, CSR or CSC, shape, element type, stored values and their share, chunks of a dense Zarr array, and whether it is read whole at load or sliced per request     | Fails when `/X` is missing, not a matrix, a sparse group without `shape`, `data`, `indices` or `indptr`, or has an `indptr` of the wrong length. Warns for the two cases below it       |
-| `anndata-dimensions`  | The rows and columns of `/obs` and `/var`, and that `/X` is observations × variables                                                                                      | Fails when a dataframe has no index the reader finds, or the shapes differ                                                                                                              |
-| `anndata-index`       | Whether the obs and var names are unique, for up to 20,000 each; a larger index is "not checked"                                                                          | Warns for repeated or empty names, which the viewer renames (`-2`, `-3`, `obs-<row>`), so the IDs it shows differ from the file's                                                       |
-| `anndata-raw`         | `/raw/X`: encoding, shape, and its var count, against `/var`'s                                                                                                            | Warns when its rows are not the table's, `/raw/var` does not match its columns, or is missing and the table's gene names do not fit                                                     |
-| `anndata-layers`      | Each layer under `/layers` with its encoding and shape (the first 10)                                                                                                     | Warns for a layer that is not observations × variables                                                                                                                                  |
-| `anndata-coordinates` | The `obsm` matrices, which one places the cells (the manifest's `coordinateKey`, else the first of `X_spatial`, `spatial`, `X_umap`, …), and a third column read as depth | Fails when none fits (a matrix named like an embedding with the wrong rows is named as skipped), or the manifest's key is missing or the wrong shape. Cells placed by an embedding pass |
-| `anndata-visium`      | Only with `uns/spatial`: each library's images and scale factors, the obs columns `in_tissue`, `array_row`, `array_col`, and how the spot scale is found                  | Warns for an image with no `tissue_<kind>_scalef`, several libraries with no library column, or coordinates that are not `spatial` or `X_spatial`, so `uns/spatial` is not read         |
-| `anndata-walk`        | What the open reads: groups, arrays, requests and bytes                                                                                                                   | Warns above the limits [below](#walk-size)                                                                                                                                              |
+- `anndata-schema`
+  - Reports: Where the table was read, and the root `encoding-type` and
+    `encoding-version`
+  - Warns or fails: Warns for a root encoded as anything but `anndata`. A root
+    with no `encoding-type` (anndata before 0.8) passes
+- `anndata-matrix`
+  - Reports: `/X`: dense, CSR or CSC, shape, element type, stored values and
+    their share, chunks of a dense Zarr array, and whether it is read whole at
+    load or sliced per request
+  - Warns or fails: Fails when `/X` is missing, not a matrix, a sparse group
+    without `shape`, `data`, `indices` or `indptr`, or has an `indptr` of the
+    wrong length. Warns for the two cases below it
+- `anndata-dimensions`
+  - Reports: The rows and columns of `/obs` and `/var`, and that `/X` is
+    observations × variables
+  - Warns or fails: Fails when a dataframe has no index the reader finds, or the
+    shapes differ
+- `anndata-index`
+  - Reports: Whether the obs and var names are unique, for up to 20,000 each; a
+    larger index is "not checked"
+  - Warns or fails: Warns for repeated or empty names, which the viewer renames
+    (`-2`, `-3`, `obs-<row>`), so the IDs it shows differ from the file's
+- `anndata-raw`
+  - Reports: `/raw/X`: encoding, shape, and its var count, against `/var`'s
+  - Warns or fails: Warns when its rows are not the table's, `/raw/var` does not
+    match its columns, or is missing and the table's gene names do not fit
+- `anndata-layers`
+  - Reports: Each layer under `/layers` with its encoding and shape (the first 10)
+  - Warns or fails: Warns for a layer that is not observations × variables
+- `anndata-coordinates`
+  - Reports: The `obsm` matrices, which one places the cells (the manifest's
+    `coordinateKey`, else the first of `X_spatial`, `spatial`, `X_umap`, …), and
+    a third column read as depth
+  - Warns or fails: Fails when none fits (a matrix named like an embedding with
+    the wrong rows is named as skipped), or the manifest's key is missing or the
+    wrong shape. Cells placed by an embedding pass
+- `anndata-visium`
+  - Reports: Only with `uns/spatial`: each library's images and scale factors,
+    the obs columns `in_tissue`, `array_row`, `array_col`, and how the spot
+    scale is found
+  - Warns or fails: Warns for an image with no `tissue_<kind>_scalef`, several
+    libraries with no library column, or coordinates that are not `spatial` or
+    `X_spatial`, so `uns/spatial` is not read
+- `anndata-walk`
+  - Reports: What the open reads: groups, arrays, requests and bytes
+  - Warns or fails: Warns above the limits [below](#walk-size)
 
 The two warnings of `anndata-matrix` are the viewer's own refusals of an
 all-gene read (a selected cell's profile, ROI gene statistics):
@@ -743,13 +800,16 @@ costs, and warns where it is out of line with the files measured.
 
 ## Errors
 
-| Error                                        | Cause                                                                                  |
-| -------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `H5adReferenceFileUnavailableError`          | File is over 300 MiB, has no readable reference, and its host does not answer Range    |
-| `H5adAllGeneCscMatrixUnsupportedError`       | All-gene read (selected-cell profile, ROI gene stats) on a CSC matrix read lazily      |
-| `H5adDenseCellProfileOverBudgetError`        | All-gene read on a dense Zarr `/X` whose chunks put one cell in over 256 MiB of values |
-| "Expected H5AD /obs/... to contain strings." | An obs dataset is neither numeric nor string                                           |
-| "The table has no /raw/X. It has …"          | A read names a matrix the table lacks; "has no layers or raw/X" when it has none       |
+- `H5adReferenceFileUnavailableError`: File is over 300 MiB, has no readable
+  reference, and its host does not answer Range
+- `H5adAllGeneCscMatrixUnsupportedError`: All-gene read (selected-cell profile,
+  ROI gene stats) on a CSC matrix read lazily
+- `H5adDenseCellProfileOverBudgetError`: All-gene read on a dense Zarr `/X`
+  whose chunks put one cell in over 256 MiB of values
+- "Expected H5AD /obs/... to contain strings.": An obs dataset is neither
+  numeric nor string
+- "The table has no /raw/X. It has …": A read names a matrix the table lacks;
+  "has no layers or raw/X" when it has none
 
 ## Known Limitations
 

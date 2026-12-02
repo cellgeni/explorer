@@ -36,10 +36,14 @@ The format is defined by
 
 There are two ways to use a manifest:
 
-| Entered URL                                        | What happens                                                                                                                                                                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A dataset folder, such as `https://host/run-7`     | The viewer reads `https://host/run-7/explorer.json` alongside the `experiment.xenium` probe. If it is a manifest, it describes the dataset. If it is missing, the viewer detects the platform from the file names. |
-| A manifest file, such as `https://host/run-7.json` | The viewer reads that file. Any URL ending in `.json` is treated as a manifest, except Zarr `zarr.json` metadata. Use this to keep several manifests for one folder, or to keep manifests apart from the data.     |
+- A dataset folder, such as `https://host/run-7`: The viewer reads
+  `https://host/run-7/explorer.json` alongside the `experiment.xenium` probe. If
+  it is a manifest, it describes the dataset. If it is missing, the viewer
+  detects the platform from the file names.
+- A manifest file, such as `https://host/run-7.json`: The viewer reads that
+  file. Any URL ending in `.json` is treated as a manifest, except Zarr
+  `zarr.json` metadata. Use this to keep several manifests for one folder, or to
+  keep manifests apart from the data.
 
 When the viewer probes a folder:
 
@@ -94,18 +98,39 @@ its standard name in the manifest's folder.
 
 ## Fields
 
-| Field         | Required | Value                                                                                                 |
-| ------------- | -------- | ----------------------------------------------------------------------------------------------------- |
-| `version`     | Yes      | `1`                                                                                                   |
-| `platform`    | Yes      | `xenium`, `atera`, `visium`, `visium-hd`, `merscope`, `cosmx`, `h5ad`, `spatialdata`, or `image`      |
-| `name`        | No       | Display name, shown in the top bar, the info drawer, the log, and diagnostics                         |
-| `description` | No       | What the dataset shows, shown in the info drawer's About section                                      |
-| `source`      | No       | Where the data comes from. See [Source](#source)                                                      |
-| `root`        | No       | Base for relative paths instead of the manifest's folder. Relative to the manifest, or an http(s) URL |
-| `files`       | Varies   | Where the platform's files are. See [Files](#files)                                                   |
-| `options`     | No       | Platform choices. See [Options](#options)                                                             |
-| `defaults`    | No       | First-load display settings. See [Defaults](#defaults)                                                |
-| `$schema`     | No       | Schema URL for editor completion and checking; the viewer ignores it                                  |
+- `version`
+  - Required: Yes
+  - Value: `1`
+- `platform`
+  - Required: Yes
+  - Value: `xenium`, `atera`, `visium`, `visium-hd`, `merscope`, `cosmx`,
+    `h5ad`, `spatialdata`, or `image`
+- `name`
+  - Required: No
+  - Value: Display name, shown in the top bar, the info drawer, the log, and
+    diagnostics
+- `description`
+  - Required: No
+  - Value: What the dataset shows, shown in the info drawer's About section
+- `source`
+  - Required: No
+  - Value: Where the data comes from. See [Source](#source)
+- `root`
+  - Required: No
+  - Value: Base for relative paths instead of the manifest's folder. Relative to
+    the manifest, or an http(s) URL
+- `files`
+  - Required: Varies
+  - Value: Where the platform's files are. See [Files](#files)
+- `options`
+  - Required: No
+  - Value: Platform choices. See [Options](#options)
+- `defaults`
+  - Required: No
+  - Value: First-load display settings. See [Defaults](#defaults)
+- `$schema`
+  - Required: No
+  - Value: Schema URL for editor completion and checking; the viewer ignores it
 
 Unknown fields are errors, so a typo such as `"cell"` for `"cells"` is
 reported instead of falling back to the standard name.
@@ -163,14 +188,15 @@ and what the file would hold is not offered:
 }
 ```
 
-| Platform    | Keys that can be `null`                                                                                                                                                                      |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `xenium`    | `experiment`, `cellBoundaries`, `nucleusBoundaries`, `transcripts`, `transcriptsZarr`, `cellFeatureMatrixH5`, `analysis`, `genePanel`, `morphology`, `morphologyZchunkstore`, `umap`, `tsne` |
-| `atera`     | `experiment`, `transcripts`, `binnedTranscripts`, `morphology`, `morphologyZchunkstore`, `morphology3d`                                                                                      |
-| `visium`    | `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`                                                                                                                               |
-| `visium-hd` | `segmentedOutputs`: no segmented outputs, as `{}` gives                                                                                                                                      |
-| `merscope`  | `cellBoundaries`, `vzg`                                                                                                                                                                      |
-| `cosmx`     | `polygons`, `fovPositions`                                                                                                                                                                   |
+- `xenium`: `experiment`, `cellBoundaries`, `nucleusBoundaries`, `transcripts`,
+  `transcriptsZarr`, `cellFeatureMatrixH5`, `analysis`, `genePanel`,
+  `morphology`, `morphologyZchunkstore`, `umap`, `tsne`
+- `atera`: `experiment`, `transcripts`, `binnedTranscripts`, `morphology`,
+  `morphologyZchunkstore`, `morphology3d`
+- `visium`: `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`
+- `visium-hd`: `segmentedOutputs`: no segmented outputs, as `{}` gives
+- `merscope`: `cellBoundaries`, `vzg`
+- `cosmx`: `polygons`, `fovPositions`
 
 - The files a dataset cannot open without, such as Xenium's `cells`, cannot
   be `null`, and neither can Xenium's `genePanel` and `transcriptsZarr`
@@ -191,21 +217,40 @@ and what the file would hold is not offered:
 
 All entries are optional. Leave one out to use the standard name.
 
-| Key                     | Standard name                       | Notes                                                                                                           |
-| ----------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `experiment`            | `experiment.xenium`                 | Optional with a manifest. Supplies the pixel size and, when `morphology` is not set, the morphology image paths |
-| `cells`                 | `cells.parquet`                     | Required to load, at whatever path                                                                              |
-| `cellBoundaries`        | `cell_boundaries.parquet`           |                                                                                                                 |
-| `nucleusBoundaries`     | `nucleus_boundaries.parquet`        |                                                                                                                 |
-| `transcripts`           | `transcripts.parquet`               |                                                                                                                 |
-| `transcriptsZarr`       | `transcripts.zarr.zip`              |                                                                                                                 |
-| `cellFeatureMatrix`     | `cell_feature_matrix.zarr.zip`      |                                                                                                                 |
-| `cellFeatureMatrixH5`   | `cell_feature_matrix.h5`            |                                                                                                                 |
-| `analysis`              | `analysis.zarr.zip`                 |                                                                                                                 |
-| `genePanel`             | `gene_panel.json`                   |                                                                                                                 |
-| `morphology`            | Image listed in `experiment.xenium` | Image paths inside `experiment.xenium` resolve against the dataset folder (or `root`)                           |
-| `morphologyZchunkstore` | Next to the TIFF                    | [`.zchunkstore` sidecar](./zchunkstore.md) for the morphology image. Replaces the lookup next to the TIFF       |
-| `umap`, `tsne`          | Searched under `analysis/`          | A projection CSV. Replaces the search for that embedding                                                        |
+- `experiment`
+  - Standard name: `experiment.xenium`
+  - Notes: Optional with a manifest. Supplies the pixel size and, when
+    `morphology` is not set, the morphology image paths
+- `cells`
+  - Standard name: `cells.parquet`
+  - Notes: Required to load, at whatever path
+- `cellBoundaries`
+  - Standard name: `cell_boundaries.parquet`
+- `nucleusBoundaries`
+  - Standard name: `nucleus_boundaries.parquet`
+- `transcripts`
+  - Standard name: `transcripts.parquet`
+- `transcriptsZarr`
+  - Standard name: `transcripts.zarr.zip`
+- `cellFeatureMatrix`
+  - Standard name: `cell_feature_matrix.zarr.zip`
+- `cellFeatureMatrixH5`
+  - Standard name: `cell_feature_matrix.h5`
+- `analysis`
+  - Standard name: `analysis.zarr.zip`
+- `genePanel`
+  - Standard name: `gene_panel.json`
+- `morphology`
+  - Standard name: Image listed in `experiment.xenium`
+  - Notes: Image paths inside `experiment.xenium` resolve against the dataset
+    folder (or `root`)
+- `morphologyZchunkstore`
+  - Standard name: Next to the TIFF
+  - Notes: [`.zchunkstore` sidecar](./zchunkstore.md) for the morphology image.
+    Replaces the lookup next to the TIFF
+- `umap`, `tsne`
+  - Standard name: Searched under `analysis/`
+  - Notes: A projection CSV. Replaces the search for that embedding
 
 ### Atera
 
@@ -218,17 +263,35 @@ All entries are optional. Leave one out to use the path in
 (see [Zipped runs](./modalities/atera.md#zipped-runs)). Only an Atera
 manifest's `root` can be a zip.
 
-| Key                     | Standard name                                     | Notes                                                                                                                         |
-| ----------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `experiment`            | `experiment.spatial`                              | Supplies the pixel size and the paths of the other files                                                                      |
-| `cells`                 | `cells.zarr.zip`                                  | Cell and nucleus boundaries                                                                                                   |
-| `cellFeatureMatrix`     | `cell_feature_matrix.zarr.zip`                    | Required to load                                                                                                              |
-| `cscCellFeatureMatrix`  | `csc_cell_feature_matrix.zarr.zip`                | Selected-gene overlays                                                                                                        |
-| `transcripts`           | `transcripts.zarr.zip`                            | Exact transcript points for selected genes                                                                                    |
-| `binnedTranscripts`     | `binned_transcripts.zarr.zip`                     | Selected-gene transcript density                                                                                              |
-| `morphology`            | `images.morphology_2d_filepath` in the experiment | Any OME-TIFF or OME-Zarr image                                                                                                |
-| `morphologyZchunkstore` | Next to each TIFF                                 | [`.zchunkstore` sidecar](./zchunkstore.md) covering every `morphology_2d` channel file. Replaces the lookup next to the TIFFs |
-| `morphology3d`          | `images.morphology_3d_filepath` in the experiment | The 3D DAPI stack, offered under Image › `Morphology`. Opens without `morphologyZchunkstore`                                  |
+- `experiment`
+  - Standard name: `experiment.spatial`
+  - Notes: Supplies the pixel size and the paths of the other files
+- `cells`
+  - Standard name: `cells.zarr.zip`
+  - Notes: Cell and nucleus boundaries
+- `cellFeatureMatrix`
+  - Standard name: `cell_feature_matrix.zarr.zip`
+  - Notes: Required to load
+- `cscCellFeatureMatrix`
+  - Standard name: `csc_cell_feature_matrix.zarr.zip`
+  - Notes: Selected-gene overlays
+- `transcripts`
+  - Standard name: `transcripts.zarr.zip`
+  - Notes: Exact transcript points for selected genes
+- `binnedTranscripts`
+  - Standard name: `binned_transcripts.zarr.zip`
+  - Notes: Selected-gene transcript density
+- `morphology`
+  - Standard name: `images.morphology_2d_filepath` in the experiment
+  - Notes: Any OME-TIFF or OME-Zarr image
+- `morphologyZchunkstore`
+  - Standard name: Next to each TIFF
+  - Notes: [`.zchunkstore` sidecar](./zchunkstore.md) covering every
+    `morphology_2d` channel file. Replaces the lookup next to the TIFFs
+- `morphology3d`
+  - Standard name: `images.morphology_3d_filepath` in the experiment
+  - Notes: The 3D DAPI stack, offered under Image › `Morphology`. Opens without
+    `morphologyZchunkstore`
 
 ### Standard Visium
 
@@ -241,18 +304,43 @@ copies (`.gz`) work. A gzipped `filtered_feature_bc_matrix.h5.gz` is inflated
 before it opens and must inflate to no more than the 300 MiB a plain `.h5` may
 be.
 
-| Key                      | Standard name                                                                                          | Notes                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `tissuePositions`        | `spatial/tissue_positions.csv`, then `spatial/tissue_positions_list.csv`                               | With or without a header row                                          |
-| `scalefactors`           | `spatial/scalefactors_json.json`                                                                       |                                                                       |
-| `filteredMatrix`         | `filtered_feature_bc_matrix.h5`, then `filtered_feature_bc_matrix/matrix.mtx.gz`                       | Up to 300 MiB. A `.mtx` or `.mtx.gz` file is read as MEX              |
-| `filteredMatrixBarcodes` | Named like a MEX matrix: `matrix.mtx` becomes `barcodes.tsv`, and a `.mtx` extension `.tsv`            | Only for a MEX matrix; naming it makes the matrix MEX                 |
-| `filteredMatrixFeatures` | As above, with `features.tsv`, then `genes.tsv`                                                        | As above                                                              |
-| `hiresImage`             | `spatial/tissue_hires_image.png`                                                                       | Any image the browser draws; `.png.gz` and `.jpg.gz` are decompressed |
-| `lowresImage`            | `spatial/tissue_lowres_image.png`                                                                      | As above                                                              |
-| `clusters`               | `analysis/clustering/gene_expression_graphclust/clusters.csv`, then `analysis/clustering/graphclust/…` | `Barcode,Cluster` CSV, shown as the `graphclust` annotation set       |
-| `umap`, `tsne`           | `analysis/<kind>/gene_expression_2_components/projection.csv`, then `analysis/<kind>/2_components/…`   | Projection CSV                                                        |
-| `pca`                    | `analysis/pca/gene_expression_10_components/projection.csv`, then `analysis/pca/10_components/…`       | The first two components are shown                                    |
+- `tissuePositions`
+  - Standard name: `spatial/tissue_positions.csv`, then
+    `spatial/tissue_positions_list.csv`
+  - Notes: With or without a header row
+- `scalefactors`
+  - Standard name: `spatial/scalefactors_json.json`
+- `filteredMatrix`
+  - Standard name: `filtered_feature_bc_matrix.h5`, then
+    `filtered_feature_bc_matrix/matrix.mtx.gz`
+  - Notes: Up to 300 MiB. A `.mtx` or `.mtx.gz` file is read as MEX
+- `filteredMatrixBarcodes`
+  - Standard name: Named like a MEX matrix: `matrix.mtx` becomes `barcodes.tsv`,
+    and a `.mtx` extension `.tsv`
+  - Notes: Only for a MEX matrix; naming it makes the matrix MEX
+- `filteredMatrixFeatures`
+  - Standard name: As above, with `features.tsv`, then `genes.tsv`
+  - Notes: As above
+- `hiresImage`
+  - Standard name: `spatial/tissue_hires_image.png`
+  - Notes: Any image the browser draws; `.png.gz` and `.jpg.gz` are decompressed
+- `lowresImage`
+  - Standard name: `spatial/tissue_lowres_image.png`
+  - Notes: As above
+- `clusters`
+  - Standard name:
+    `analysis/clustering/gene_expression_graphclust/clusters.csv`, then
+    `analysis/clustering/graphclust/…`
+  - Notes: `Barcode,Cluster` CSV, shown as the `graphclust` annotation set
+- `umap`, `tsne`
+  - Standard name:
+    `analysis/<kind>/gene_expression_2_components/projection.csv`, then
+    `analysis/<kind>/2_components/…`
+  - Notes: Projection CSV
+- `pca`
+  - Standard name: `analysis/pca/gene_expression_10_components/projection.csv`,
+    then `analysis/pca/10_components/…`
+  - Notes: The first two components are shown
 
 GEO publishes each Visium sample's Space Ranger files flat, with the sample
 name as a prefix, and gzipped. A manifest hosted anywhere loads them from GEO,
@@ -307,12 +395,20 @@ missing boundary file is skipped. The tables and boundaries are read whole, so
 they need no byte-range support, and gzipped copies work whatever their names;
 the `.vzg` is read by byte range.
 
-| Key              | Standard name                                | Notes                                                                                  |
-| ---------------- | -------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `cellByGene`     | `cell_by_gene.csv`                           | Up to 300 MiB. vpt writes `<method>_cell_by_gene.csv`                                  |
-| `cellMetadata`   | `cell_metadata.csv`                          | Up to 300 MiB, with `center_x` and `center_y`. vpt writes `<method>_cell_metadata.csv` |
-| `cellBoundaries` | `cell_boundaries.parquet`                    | GeoParquet with `EntityID` and `ZIndex`. vpt writes `<method>_micron_space.parquet`    |
-| `vzg`            | The one `.vzg` the folder's index page lists | The run's Vizualizer zip, read by byte range for the image                             |
+- `cellByGene`
+  - Standard name: `cell_by_gene.csv`
+  - Notes: Up to 300 MiB. vpt writes `<method>_cell_by_gene.csv`
+- `cellMetadata`
+  - Standard name: `cell_metadata.csv`
+  - Notes: Up to 300 MiB, with `center_x` and `center_y`. vpt writes
+    `<method>_cell_metadata.csv`
+- `cellBoundaries`
+  - Standard name: `cell_boundaries.parquet`
+  - Notes: GeoParquet with `EntityID` and `ZIndex`. vpt writes
+    `<method>_micron_space.parquet`
+- `vzg`
+  - Standard name: The one `.vzg` the folder's index page lists
+  - Notes: The run's Vizualizer zip, read by byte range for the image
 
 A vpt re-segmentation sits next to the instrument's files, so a manifest
 picks it:
@@ -344,16 +440,25 @@ for beside `exprMat` under its prefix, plain or gzipped. Files the manifest
 names must answer `HEAD`. Every file is streamed whole, gzip allowed, so none
 needs byte-range support.
 
-| Key            | Name in the export                | Notes                                                                                        |
-| -------------- | --------------------------------- | -------------------------------------------------------------------------------------------- |
-| `exprMat`      | `<prefix>_exprMat_file.csv`       | Required. Up to 1 GiB of text. Negative-probe and system-control columns are summed per cell |
-| `metadata`     | `<prefix>_metadata_file.csv`      | Required. Up to 1 GiB of text, with `CenterX_global_px` and `CenterY_global_px`              |
-| `polygons`     | `<prefix>-polygons.csv`           | Cell outlines, one vertex per row                                                            |
-| `fovPositions` | `<prefix>_fov_positions_file.csv` | Gives the pixel size when it has `x_global_mm` beside `x_global_px` (AtoMx 1.3+)             |
+- `exprMat`
+  - Name in the export: `<prefix>_exprMat_file.csv`
+  - Notes: Required. Up to 1 GiB of text. Negative-probe and system-control
+    columns are summed per cell
+- `metadata`
+  - Name in the export: `<prefix>_metadata_file.csv`
+  - Notes: Required. Up to 1 GiB of text, with `CenterX_global_px` and
+    `CenterY_global_px`
+- `polygons`
+  - Name in the export: `<prefix>-polygons.csv`
+  - Notes: Cell outlines, one vertex per row
+- `fovPositions`
+  - Name in the export: `<prefix>_fov_positions_file.csv`
+  - Notes: Gives the pixel size when it has `x_global_mm` beside `x_global_px`
+    (AtoMx 1.3+)
 
-| Option            | Value                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `micronsPerPixel` | The instrument's pixel size in µm, which scales the global pixel coordinates. Overrides the FOV positions. Without it and without millimetres in the FOV positions, pixels are shown as µm |
+- `micronsPerPixel`: The instrument's pixel size in µm, which scales the global
+  pixel coordinates. Overrides the FOV positions. Without it and without
+  millimetres in the FOV positions, pixels are shown as µm
 
 The legacy export records no pixel size; the run's ReadMe gives it:
 
@@ -375,12 +480,21 @@ files. See [CosMx](./modalities/cosmx.md).
 
 ### Visium HD
 
-| Key                | Standard name                                          | Notes                                                                                                                                                                                                                              |
-| ------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bins`             | The `binned_outputs/square_{002,008,016}um` that exist | A list of `{ "size": 2 \| 8 \| 16, "path": "<bin folder>" }`. Each bin may also set `tissuePositions` (not read for 2 µm), `scalefactors`, `filteredMatrix`                                                                        |
-| `featureSlice`     | `feature_slice.h5`                                     |                                                                                                                                                                                                                                    |
-| `barcodeMappings`  | `barcode_mappings.parquet`                             |                                                                                                                                                                                                                                    |
-| `segmentedOutputs` | The `segmented_outputs/` files that exist              | Keys: `scalefactors`, `filteredMatrix`, `rawMatrix`, `cellSegmentations`, `nucleusSegmentations`, `nucleusInstanceMask`, `graphclustCellSegmentations`, `graphclustNucleusSegmentations`. When set, only the listed files are used |
+- `bins`
+  - Standard name: The `binned_outputs/square_{002,008,016}um` that exist
+  - Notes: A list of `{ "size": 2 | 8 | 16, "path": "<bin folder>" }`. Each bin
+    may also set `tissuePositions` (not read for 2 µm), `scalefactors`,
+    `filteredMatrix`
+- `featureSlice`
+  - Standard name: `feature_slice.h5`
+- `barcodeMappings`
+  - Standard name: `barcode_mappings.parquet`
+- `segmentedOutputs`
+  - Standard name: The `segmented_outputs/` files that exist
+  - Notes: Keys: `scalefactors`, `filteredMatrix`, `rawMatrix`,
+    `cellSegmentations`, `nucleusSegmentations`, `nucleusInstanceMask`,
+    `graphclustCellSegmentations`, `graphclustNucleusSegmentations`. When set,
+    only the listed files are used
 
 Within a bin, files default to `<path>/spatial/tissue_positions.parquet`,
 `<path>/spatial/scalefactors_json.json`, and
@@ -395,15 +509,38 @@ probed as usual.
 
 ### H5AD, SpatialData, And Image
 
-| Platform      | Key            | Value                                                                                                                                                                                                          |
-| ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `h5ad`        | `h5ad`         | Required. The `.h5ad` file, checked with `HEAD`; or an AnnData Zarr store (zipped too, or written before anndata 0.8 with an `obs` dataframe) or Icechunk repository, whose root metadata must say AnnData     |
-| `h5ad`        | `image`        | Optional. An image to show under the cells. See [AnnData With An Image](#anndata-with-an-image)                                                                                                                |
-| `h5ad`        | `labels`       | Optional. A segmentation drawn as cell boundaries: a label mask (OME-Zarr, TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](./dataset-collections.md#labels) for when `image` can be left out           |
-| `spatialdata` | `store`        | Required. The Zarr store root                                                                                                                                                                                  |
-| `image`       | `image`        | Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr; the type is taken from the path. An ND2 path can end in `#p=N&t=N` to open on a stage position and time point                                   |
-| `image`       | `zchunkstore`  | Optional. [`.zchunkstore` sidecar](./zchunkstore.md) for a TIFF `image`, and for its channel files. Replaces the lookup next to the TIFF. Rejected for an OME-Zarr `image`                                     |
-| `image`       | `segmentation` | Optional. A segmentation drawn as outlines over the image: a label mask (TIFF, OME-Zarr) or polygons (GeoJSON, WKT, Parquet). See [Imported Segmentations](./image-only-and-geojson.md#imported-segmentations) |
+- `h5ad`
+  - Key: `h5ad`
+  - Value: Required. The `.h5ad` file, checked with `HEAD`; or an AnnData Zarr
+    store (zipped too, or written before anndata 0.8 with an `obs` dataframe) or
+    Icechunk repository, whose root metadata must say AnnData
+- `h5ad`
+  - Key: `image`
+  - Value: Optional. An image to show under the cells. See [AnnData With An
+    Image](#anndata-with-an-image)
+- `h5ad`
+  - Key: `labels`
+  - Value: Optional. A segmentation drawn as cell boundaries: a label mask
+    (OME-Zarr, TIFF) or polygons (Parquet, GeoJSON, WKT). See
+    [Labels](./dataset-collections.md#labels) for when `image` can be left out
+- `spatialdata`
+  - Key: `store`
+  - Value: Required. The Zarr store root
+- `image`
+  - Key: `image`
+  - Value: Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr; the
+    type is taken from the path. An ND2 path can end in `#p=N&t=N` to open on a
+    stage position and time point
+- `image`
+  - Key: `zchunkstore`
+  - Value: Optional. [`.zchunkstore` sidecar](./zchunkstore.md) for a TIFF
+    `image`, and for its channel files. Replaces the lookup next to the TIFF.
+    Rejected for an OME-Zarr `image`
+- `image`
+  - Key: `segmentation`
+  - Value: Optional. A segmentation drawn as outlines over the image: a label
+    mask (TIFF, OME-Zarr) or polygons (GeoJSON, WKT, Parquet). See [Imported
+    Segmentations](./image-only-and-geojson.md#imported-segmentations)
 
 ### AnnData With An Image
 
@@ -473,20 +610,56 @@ Segmentation section keeps it removed until the dataset is opened again. See
 
 ## Options
 
-| Platform      | Key                       | Value                                                                                                                                                                                                                                                                                                                          |
-| ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `visium-hd`   | `binSize`                 | `2`, `8`, or `16`: the bin size shown first. Must be one of `bins` when `bins` is set                                                                                                                                                                                                                                          |
-| `spatialdata` | `table`                   | Table element name, without `tables/`                                                                                                                                                                                                                                                                                          |
-| `spatialdata` | `coordinateSystem`        | Coordinate system to show                                                                                                                                                                                                                                                                                                      |
-| `spatialdata` | `image`                   | Image element name, without `images/`                                                                                                                                                                                                                                                                                          |
-| `spatialdata` | `micrometersPerUnit`      | µm per coordinate unit, used instead of what the store declares; shown as the `µm per unit` value                                                                                                                                                                                                                              |
-| `h5ad`        | `coordinateKey`           | The obsm key holding the cells' coordinates, such as `spatial_aligned`, in place of the first of `X_spatial`, `spatial`, `X_umap`, `umap`, `X_tsne`, `X_tSNE`, `tsne` and `X_pca` the table has. Any matrix with two or more columns; a third column places cells in 3D, as `spatial`'s does. A table without it does not load |
-| `h5ad`        | `coordinates`             | `micrometers` (default) or `image-pixels`: what the cell coordinates are in. `image-pixels` needs `files.image`                                                                                                                                                                                                                |
-| `h5ad`        | `labelsFormat`            | `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format of `files.labels` when its name does not tell it, which is otherwise read as OME-Zarr                                                                                                                                                                    |
-| `h5ad`        | `labelsCoordinates`       | `micrometers` or `image-pixels`: what the polygon coordinates of `files.labels` are in. Defaults to `options.coordinates`. Needs `files.labels`                                                                                                                                                                                |
-| `h5ad`        | `labelColumn`             | The obs column holding each cell's label value, or its polygon's ID. Needs `files.labels`                                                                                                                                                                                                                                      |
-| `image`       | `segmentationFormat`      | `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format of `files.segmentation` when its name does not tell it                                                                                                                                                                                                   |
-| `image`       | `segmentationCoordinates` | `pixels` (default) or `micrometers`: what the segmentation's polygon coordinates are in. Needs `files.segmentation`                                                                                                                                                                                                            |
+- `visium-hd`
+  - Key: `binSize`
+  - Value: `2`, `8`, or `16`: the bin size shown first. Must be one of `bins`
+    when `bins` is set
+- `spatialdata`
+  - Key: `table`
+  - Value: Table element name, without `tables/`
+- `spatialdata`
+  - Key: `coordinateSystem`
+  - Value: Coordinate system to show
+- `spatialdata`
+  - Key: `image`
+  - Value: Image element name, without `images/`
+- `spatialdata`
+  - Key: `micrometersPerUnit`
+  - Value: µm per coordinate unit, used instead of what the store declares;
+    shown as the `µm per unit` value
+- `h5ad`
+  - Key: `coordinateKey`
+  - Value: The obsm key holding the cells' coordinates, such as
+    `spatial_aligned`, in place of the first of `X_spatial`, `spatial`,
+    `X_umap`, `umap`, `X_tsne`, `X_tSNE`, `tsne` and `X_pca` the table has. Any
+    matrix with two or more columns; a third column places cells in 3D, as
+    `spatial`'s does. A table without it does not load
+- `h5ad`
+  - Key: `coordinates`
+  - Value: `micrometers` (default) or `image-pixels`: what the cell coordinates
+    are in. `image-pixels` needs `files.image`
+- `h5ad`
+  - Key: `labelsFormat`
+  - Value: `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format
+    of `files.labels` when its name does not tell it, which is otherwise read as
+    OME-Zarr
+- `h5ad`
+  - Key: `labelsCoordinates`
+  - Value: `micrometers` or `image-pixels`: what the polygon coordinates of
+    `files.labels` are in. Defaults to `options.coordinates`. Needs
+    `files.labels`
+- `h5ad`
+  - Key: `labelColumn`
+  - Value: The obs column holding each cell's label value, or its polygon's ID.
+    Needs `files.labels`
+- `image`
+  - Key: `segmentationFormat`
+  - Value: `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format
+    of `files.segmentation` when its name does not tell it
+- `image`
+  - Key: `segmentationCoordinates`
+  - Value: `pixels` (default) or `micrometers`: what the segmentation's polygon
+    coordinates are in. Needs `files.segmentation`
 
 The SpatialData options are the starting view; the View options controls in
 the info drawer start from them. Changing the table clears the coordinate
@@ -500,31 +673,72 @@ Other platforms take no options.
 
 Display settings applied each time the dataset loads.
 
-| Key                   | Control                           | Value                                                                                |
-| --------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
-| `genes`               | Gene selection                    | Gene names; must match the gene panel exactly, including case                        |
-| `colorCellsBy`        | `Cell color`                      | `gene-expression`, `transcript-count`, `cell-area`, `annotations`, `metadata`        |
-| `geneColorScale`      | `Gene scale`                      | `gold`, `magma`, `viridis`, `plasma`, `cividis`, `teal`, `rose`, `glasbey`           |
-| `geneRange`           | `Gene scale` range                | `[min, max]`, such as `[0, 40]`; `null` is Auto; max may be `"p95"`                  |
-| `geneScoreMode`       | `Combine genes`                   | `sum`, `mean`, `z-score`                                                             |
-| `cellBoundaries`      | `Cell boundaries`                 | `true` / `false`                                                                     |
-| `nucleusBoundaries`   | `Nucleus boundaries`              | `true` / `false`                                                                     |
-| `channels`            | Image channel toggles             | Channel names (case-insensitive) or IDs to turn on                                   |
-| `channelSettings`     | Image channel colour and contrast | Per channel name (case-insensitive) or ID: `color` and `contrast`. See below         |
-| `imageOpacity`        | `Dataset image opacity`           | 0–1                                                                                  |
-| `cellFillOpacity`     | `Cell fill opacity`               | 0–1                                                                                  |
-| `cellBoundaryOpacity` | `Cell boundary opacity`           | 0–1                                                                                  |
-| `cellPointScale`      | `Cell point size`                 | Multiplier above 0, snapped to the slider's steps (0.5–32)                           |
-| `transcripts`         | `Show transcripts`                | `true` / `false` (Xenium, Atera)                                                     |
-| `imageView`           | Image `View`                      | `2d` / `3d`: `3d` opens an OME-Zarr z-stack in the 3D view                           |
-| `cellView`            | Cells `View`                      | `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view                            |
-| `customImages`        | Custom image layers               | `[{ "url": path, "opacity": 0–1 }]`; see [Custom Image Layers](#custom-image-layers) |
-| `annotationSet`       | `Annotation set`                  | The set's name or ID, as the list shows it, such as `"leiden"`; loaded on open       |
-| `view`                | The camera                        | `{ "center": [x, y], "zoom": z }`, from a link's `view=`; see below                  |
+- `genes`
+  - Control: Gene selection
+  - Value: Gene names; must match the gene panel exactly, including case
+- `colorCellsBy`
+  - Control: `Cell color`
+  - Value: `gene-expression`, `transcript-count`, `cell-area`, `annotations`,
+    `metadata`
+- `geneColorScale`
+  - Control: `Gene scale`
+  - Value: `gold`, `magma`, `viridis`, `plasma`, `cividis`, `teal`, `rose`,
+    `glasbey`
+- `geneRange`
+  - Control: `Gene scale` range
+  - Value: `[min, max]`, such as `[0, 40]`; `null` is Auto; max may be `"p95"`
+- `geneScoreMode`
+  - Control: `Combine genes`
+  - Value: `sum`, `mean`, `z-score`
+- `cellBoundaries`
+  - Control: `Cell boundaries`
+  - Value: `true` / `false`
+- `nucleusBoundaries`
+  - Control: `Nucleus boundaries`
+  - Value: `true` / `false`
+- `channels`
+  - Control: Image channel toggles
+  - Value: Channel names (case-insensitive) or IDs to turn on
+- `channelSettings`
+  - Control: Image channel colour and contrast
+  - Value: Per channel name (case-insensitive) or ID: `color` and `contrast`.
+    See below
+- `imageOpacity`
+  - Control: `Dataset image opacity`
+  - Value: 0–1
+- `cellFillOpacity`
+  - Control: `Cell fill opacity`
+  - Value: 0–1
+- `cellBoundaryOpacity`
+  - Control: `Cell boundary opacity`
+  - Value: 0–1
+- `cellPointScale`
+  - Control: `Cell point size`
+  - Value: Multiplier above 0, snapped to the slider's steps (0.5–32)
+- `transcripts`
+  - Control: `Show transcripts`
+  - Value: `true` / `false` (Xenium, Atera)
+- `imageView`
+  - Control: Image `View`
+  - Value: `2d` / `3d`: `3d` opens an OME-Zarr z-stack in the 3D view
+- `cellView`
+  - Control: Cells `View`
+  - Value: `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view
+- `customImages`
+  - Control: Custom image layers
+  - Value: `[{ "url": path, "opacity": 0–1 }]`; see [Custom Image
+    Layers](#custom-image-layers)
+- `annotationSet`
+  - Control: `Annotation set`
+  - Value: The set's name or ID, as the list shows it, such as `"leiden"`;
+    loaded on open
+- `view`
+  - Control: The camera
+  - Value: `{ "center": [x, y], "zoom": z }`, from a link's `view=`; see below
 
 How defaults combine with other settings:
 
-- A [shareable URL](./ui-reference.md#shareable-url) for the same dataset wins
+- A [shareable URL](./ui-reference/shareable-url.md) for the same dataset wins
   field by field: a link that sets `genes` keeps its genes, and the manifest
   fills in what the link leaves out. The link applies only to the first load.
   The app's links leave out values equal to the manifest's defaults, and

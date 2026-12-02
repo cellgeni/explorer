@@ -450,16 +450,35 @@ Changed from the plan while building:
 
 ## Risks
 
-| Risk                                                       | Effect                                                     | Mitigation                                                                                    |
-| ---------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Sending 1.4 million cell IDs to the worker stalls the page | A pause when the window first opens on a large dataset     | Send once per dataset and measure; Xenium IDs as integer pairs, as the plot worker takes them |
-| The canvas does not follow the conditions                  | Users expect the matches to show as they edit              | The count and `Save as class` sit together, and the window says matches show once saved       |
-| Saved classes pile up                                      | Each save adds a class to the legend and the Clusters list | Each is named and can be removed, with undo, as any class can                                 |
-| Pictures are slow from a distant host                      | A page fills in seconds: matches are spread over the slide | Shared store, 6 requests, rows in view only, the 80 µm field reads a coarser level, `Off`     |
-| Outline lookups are slow                                   | Pictures wait for outlines, or outlines arrive late        | Draw the picture first; one read per page (task H); a ring at the position as fallback        |
-| Picture tiles use too much memory                          | Many full-resolution tiles across the slide                | One bounded cache for all pictures, least recently used out                                   |
-| Large typed arrays pass through React props                | React 19 dev walks them on every render; dev tabs crash    | Columns and matches stay in the worker or in `#private` fields, not props                     |
-| The picture and the canvas disagree                        | Channels or contrast differ                                | Pictures take `morphologyCanvasChannels`, the canvas's own list                               |
+- Sending 1.4 million cell IDs to the worker stalls the page
+  - Effect: A pause when the window first opens on a large dataset
+  - Mitigation: Send once per dataset and measure; Xenium IDs as integer pairs,
+    as the plot worker takes them
+- The canvas does not follow the conditions
+  - Effect: Users expect the matches to show as they edit
+  - Mitigation: The count and `Save as class` sit together, and the window says
+    matches show once saved
+- Saved classes pile up
+  - Effect: Each save adds a class to the legend and the Clusters list
+  - Mitigation: Each is named and can be removed, with undo, as any class can
+- Pictures are slow from a distant host
+  - Effect: A page fills in seconds: matches are spread over the slide
+  - Mitigation: Shared store, 6 requests, rows in view only, the 80 µm field
+    reads a coarser level, `Off`
+- Outline lookups are slow
+  - Effect: Pictures wait for outlines, or outlines arrive late
+  - Mitigation: Draw the picture first; one read per page (task H); a ring at
+    the position as fallback
+- Picture tiles use too much memory
+  - Effect: Many full-resolution tiles across the slide
+  - Mitigation: One bounded cache for all pictures, least recently used out
+- Large typed arrays pass through React props
+  - Effect: React 19 dev walks them on every render; dev tabs crash
+  - Mitigation: Columns and matches stay in the worker or in `#private` fields,
+    not props
+- The picture and the canvas disagree
+  - Effect: Channels or contrast differ
+  - Mitigation: Pictures take `morphologyCanvasChannels`, the canvas's own list
 
 ## Later
 

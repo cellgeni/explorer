@@ -104,7 +104,7 @@ have no `.h5`, so they could not be opened.
 
 ## Closed Open Items
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Other gaps found in the review:
 

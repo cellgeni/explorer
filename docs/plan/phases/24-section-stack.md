@@ -63,6 +63,19 @@ hovering names the section and the Aqp4 score.
 
 ## Known Gaps
 
+- [ ] 3D section stack: one coarse image level per section, blended in
+      section order, and a SpatialData image turned into the registering
+      coordinate system (drawn since #531) not checked in the stack; outlines
+      and transcripts drawn in their
+      section's plane (transcripts for Xenium and Atera only); a SpatialData
+      store's own transformations not read for the collection (a `transform`
+      on the entry is); the faint cells left out while a stack of over
+      250,000 moves, a limit measured on one laptop GPU; and only the images
+      checked end to end. The 3D view of one
+      dataset's cells takes z only from a third obsm `spatial` column (see the
+      [follow-up](#follow-up-2026-11-20-cells-placed-in-3d-in-one-dataset)).
+      A table's sections split by one obs column, or a Visium table's by its
+      library (see [Sections Of One Table](#follow-up-2026-11-20-sections-of-one-table)).
 - [x] A truly registered serial-section dataset in the stack (2026-11-18):
       [`examples/zenodo/21110855-liver-sections.json`](../../../examples/zenodo/21110855-liver-sections.json),
       seven LYNX liver Xenium sections 5 µm apart, each opened by a manifest

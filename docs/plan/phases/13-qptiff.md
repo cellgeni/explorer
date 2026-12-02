@@ -55,7 +55,7 @@ post-Xenium skin scan in BioImage Archive `S-BIAD3788`
 - [x] Auto-contrast reads the coarsest level's tiles one at a time: about
       15 s per channel against EBI. Closed by the optimization pass's O10
       (2026-11-26): see
-      [Auto-Contrast Reads Tiles Together](optimization-pass.md#auto-contrast-reads-tiles-together-2026-11-26).
+      [Auto-Contrast Reads Tiles Together](optimization-pass/2026-11-26-auto-contrast-reads-tiles-together.md).
 - [ ] A QPTIFF can be added over Xenium as a custom image layer, but only
       placed by its own pixel size from the dataset's origin: it is not
       registered (moved, scaled or rotated), and the alignment CSV Xenium

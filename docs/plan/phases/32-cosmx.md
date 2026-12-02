@@ -12,13 +12,22 @@ run or slide name. The legacy export (He et al. 2022, S-BSST1483) and the
 AtoMx 1.3+ export differ in a few columns
 ([Bruker's comparison](https://nanostring-biostats.github.io/CosMx-Analysis-Scratch-Space/posts/flat-file-exports/flat-files-compare.html)).
 
-| File                              | Format                                                                                                                                                                                                                                                                                                        |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<prefix>_exprMat_file.csv`       | Dense counts. `fov, cell_ID, <targets…>, NegPrb* \| Negative*, SystemControl* \| FalseCode*`. `cell_ID` 0 is each FOV's unassigned transcripts. Protein runs hold float mean intensities                                                                                                                      |
-| `<prefix>_metadata_file.csv`      | `fov, cell_ID, Area, AspectRatio, CenterX/Y_local_px, CenterX/Y_global_px, Width, Height, Mean.*/Max.*` stains (legacy: 20 columns). 1.3+ adds shape metrics, `cell_id`/`cell` (`c_<slide>_<fov>_<cell>`), FOV-level QC, `nCount_*`, `Area.um2`, and analysis columns such as `RNA_nbclust_<uuid>_1_clusters` |
-| `<prefix>-polygons.csv`           | One vertex per row: `fov, cellID, [cell,] x_local_px, y_local_px, x_global_px, y_global_px`, rows grouped by cell                                                                                                                                                                                             |
-| `<prefix>_fov_positions_file.csv` | `fov \| FOV, x_global_px, y_global_px`; 1.3+ adds `x_global_mm, y_global_mm`                                                                                                                                                                                                                                  |
-| `<prefix>_tx_file.csv`            | One transcript per row: `fov, cell_ID, [cell,] x/y_global_px, x/y_local_px, z, target, CellComp`                                                                                                                                                                                                              |
+- `<prefix>_exprMat_file.csv`: Dense counts.
+  `fov, cell_ID, <targets…>, NegPrb* | Negative*, SystemControl* | FalseCode*`.
+  `cell_ID` 0 is each FOV's unassigned transcripts. Protein runs hold float mean
+  intensities
+- `<prefix>_metadata_file.csv`:
+  `fov, cell_ID, Area, AspectRatio, CenterX/Y_local_px, CenterX/Y_global_px, Width, Height, Mean.*/Max.*`
+  stains (legacy: 20 columns). 1.3+ adds shape metrics, `cell_id`/`cell`
+  (`c_<slide>_<fov>_<cell>`), FOV-level QC, `nCount_*`, `Area.um2`, and analysis
+  columns such as `RNA_nbclust_<uuid>_1_clusters`
+- `<prefix>-polygons.csv`: One vertex per row:
+  `fov, cellID, [cell,] x_local_px, y_local_px, x_global_px, y_global_px`, rows
+  grouped by cell
+- `<prefix>_fov_positions_file.csv`: `fov | FOV, x_global_px, y_global_px`; 1.3+
+  adds `x_global_mm, y_global_mm`
+- `<prefix>_tx_file.csv`: One transcript per row:
+  `fov, cell_ID, [cell,] x/y_global_px, x/y_local_px, z, target, CellComp`
 
 Raw images (`CellComposite/`, `Morphology2D/`, `CellLabels/`) come in a
 separate raw export, not in flat files. Deposits gzip the CSVs or not.

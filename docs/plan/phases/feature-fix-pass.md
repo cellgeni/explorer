@@ -88,7 +88,7 @@ and unit tests but not in a browser, nor were the Magic Lens, the
 transcript and bin cards or the Transcripts section; no screen reader was
 used; and only Chromium was run. Each pass also listed
 leads, suspicions with no trigger shown; only the single-key shortcut lead
-became an [open item](../open-items.md).
+became an open item, closed below.
 
 ### Closed Open Items
 

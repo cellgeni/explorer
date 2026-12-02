@@ -542,21 +542,27 @@ reads the table's cells and expression rows, as for H5AD.
 
 ## Source Files
 
-| File                                    | Role                                                                                                               |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `src/datasets/datasetFactory.ts`        | Root probes, `probeZarrRootContent`                                                                                |
-| `src/datasets/spatialDataCatalog.ts`    | Root check, store opening, catalog, view and table selection                                                       |
-| `src/datasets/spatialDataTransforms.ts` | Transform parsing and affine maths                                                                                 |
-| `src/datasets/spatialDataShapes.ts`     | GeoParquet / WKB shapes reader and shape columns, run in a worker by `spatialDataShapesWorker.ts` (`src/workers/`) |
-| `src/datasets/shapeElementGeometry.ts`  | A polygon shape's rings and parts as an element's geometry                                                         |
-| `src/datasets/spatialDataLabels.ts`     | Label outline tracing and caching (`spatialDataLabelTrace.ts`)                                                     |
-| `src/datasets/spatialDataUnits.ts`      | µm-per-unit override, declared units, and estimates                                                                |
-| `src/datasets/spatialDataDataset.ts`    | `SpatialDataDataset`: coordinates, boundaries, image, delegation to the table                                      |
-| `src/datasets/h5adDataset.ts`           | AnnData table reader (`readAnnDataZarr`)                                                                           |
-| `src/zarr/zarrStores.ts`                | Fetch store, consolidated store, chunk LRU                                                                         |
-| `src/zarr/zarrZipStore.ts`              | Zipped stores: central directory, store root, Parquet entries                                                      |
-| `src/zarr/omeZarrLoader.ts`             | Image pyramid                                                                                                      |
-| `src/data/datasetDiagnostics.ts`        | Diagnostics: store, catalog, table chunks, image and labels chunks, drawn `shapes.parquet` and nucleus shapes      |
+- `src/datasets/datasetFactory.ts`: Root probes, `probeZarrRootContent`
+- `src/datasets/spatialDataCatalog.ts`: Root check, store opening, catalog, view
+  and table selection
+- `src/datasets/spatialDataTransforms.ts`: Transform parsing and affine maths
+- `src/datasets/spatialDataShapes.ts`: GeoParquet / WKB shapes reader and shape
+  columns, run in a worker by `spatialDataShapesWorker.ts` (`src/workers/`)
+- `src/datasets/shapeElementGeometry.ts`: A polygon shape's rings and parts as
+  an element's geometry
+- `src/datasets/spatialDataLabels.ts`: Label outline tracing and caching
+  (`spatialDataLabelTrace.ts`)
+- `src/datasets/spatialDataUnits.ts`: µm-per-unit override, declared units, and
+  estimates
+- `src/datasets/spatialDataDataset.ts`: `SpatialDataDataset`: coordinates,
+  boundaries, image, delegation to the table
+- `src/datasets/h5adDataset.ts`: AnnData table reader (`readAnnDataZarr`)
+- `src/zarr/zarrStores.ts`: Fetch store, consolidated store, chunk LRU
+- `src/zarr/zarrZipStore.ts`: Zipped stores: central directory, store root,
+  Parquet entries
+- `src/zarr/omeZarrLoader.ts`: Image pyramid
+- `src/data/datasetDiagnostics.ts`: Diagnostics: store, catalog, table chunks,
+  image and labels chunks, drawn `shapes.parquet` and nucleus shapes
 
 ## Known Limitations
 

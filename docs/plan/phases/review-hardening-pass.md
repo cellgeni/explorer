@@ -6,7 +6,7 @@ plan's findings S1–S7 came from an older snapshot; each was checked again
 against this checkout before any change. This file holds the pass's
 findings, parity matrix, transport map and measurements; decisions are in
 [decisions.md](../decisions.md#412-access-credentials-in-addresses-review-2026-11-28)
-and open work in [open-items.md](../open-items.md).
+and open work under [Remaining](#remaining).
 
 - [x] The pass stays open until its remaining items are done or moved to the
       open items (see [Remaining](#remaining)): moved on 2026-11-28.
@@ -41,35 +41,144 @@ at `e79cfade`, though S5 and S7 in a narrower form than the plan gave (S5:
 history only, the worker was already separate; S7: the audit was clean,
 only unrun). T9, C6 and the second half of T8 were found during the pass.
 
-| ID  | Pri | Finding                                                                                                                                                                                                 | Status                                                                       |
-| --- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| S1  | P1  | Links, history entries and Copy Link held whole signed addresses (`formatShareableState`).                                                                                                              | fixed `396daa76`                                                             |
-| S2  | P1  | The IndexedDB byte-range cache keyed ranges by the whole URL, signatures included, and kept their bytes.                                                                                                | fixed `9eb92545`, `22e70e6d`                                                 |
-| S3  | P2  | `urlWithoutCredentials` left user names and passwords, and addresses nested in a query, in place.                                                                                                       | fixed `396daa76`                                                             |
-| S4  | P1  | `readZipEntry` allocated `entry.size` from the central directory with no bound; the directory was not checked against the archive's length (a 122-byte archive could ask for 2 GiB).                    | fixed `84bdfd99`                                                             |
-| S5  | P2  | Python runs user code in a same-origin worker; history is kept in localStorage with no way to stop or clear it.                                                                                         | fixed in part `f19eb67f`; same origin: limitation                            |
-| S6  | P2  | No Content Security Policy; GitHub Pages cannot send headers.                                                                                                                                           | documented `e2a9c5bf`; meta policy in every build `c739db24`                 |
-| S7  | P2  | Dependency audit status unknown (the plan's run failed).                                                                                                                                                | fixed `88712e3d`                                                             |
-| S8  | P2  | The app is served from `cellgeni.github.io`, an origin shared with every cellgeni project page: they can read its localStorage, IndexedDB and a tab's sessionStorage.                                   | limitation, documented `e2a9c5bf`                                            |
-| T1  | P2  | Whole-file reads on a `200` reply to a Range request with no byte bound: Parquet footer cache, H5 worker opens that are not `rangeOnly` (Xenium and Visium HD matrices, `feature_slice.h5`), hyparquet. | fixed `493a9acc`, `ef0fa561`, `6e00eec9`                                     |
-| T2  | P2  | Only the zipped-store reader checked a range reply's `Content-Range`; others accepted a body of the right length from the wrong offset, and several a clean short body.                                 | fixed `da28fa93`, `84bdfd99`, `493a9acc`, `3b0766e0`, `31d9a7bb`, `96580942` |
-| T3  | P3  | TIFF readers threw on a non-206 reply without cancelling its body.                                                                                                                                      | fixed `493a9acc`, `33b777e6`                                                 |
-| T4  | P3  | ND2 zlib frames inflated with no output cap.                                                                                                                                                            | fixed `3b0766e0`                                                             |
-| T5  | P3  | `fetchWithRetry` passed a 206 body that ended early as complete, and spliced a resumed body whose hidden headers hid a restart.                                                                         | fixed `5192bc0f`                                                             |
-| T6  | —   | `installZipFolderFetch` patches only the main thread: no worker reader receives a zip-folder (Atera) address today.                                                                                     | latent, noted `23c50c5e`                                                     |
-| T7  | P3  | Collection previews: `openPreviewSource` ran without the job's signal, so Stop did not abort detection; hiding a preview did not abort it.                                                              | fixed `e11ba3ff`                                                             |
-| T8  | —   | Previews and the main view share the browser's six connections per host; previews pause only while the main dataset loads.                                                                              | improved `dd59750d`                                                          |
-| T9  | P3  | A host folder index page of unclosed `<a` tags froze the tab: the `href` pattern scanned to the end of the page on each attempt, quadratic up to the 8 MiB page limit (80,000 tags: 12 s).              | fixed `e096bb39`                                                             |
-| C1  | P3  | While a dataset loaded, the app used the Xenium adapter, so an image or H5AD load showed Transcripts and Cells sections that then vanished.                                                             | fixed `983efaff`                                                             |
-| C2  | P3  | `DatasetMeta.capabilities.{transcripts, pyramidImage, multiChannel}` were written by every reader and read by none; some values were wrong.                                                             | fixed `97ccb5bf`                                                             |
-| C3  | P3  | Cell color offered Transcript count and Cell area for data that has neither.                                                                                                                            | fixed `a64061cc`                                                             |
-| C4  | P3  | The Nucleus boundaries checkbox shows for Xenium, Atera and Visium HD whatever the data holds; an absent source draws nothing, with no notice.                                                          | fixed `5fc1f1b6`                                                             |
-| C5  | P2  | An unlinked compare panel cannot be panned or zoomed from the keyboard (WCAG 2.1.1).                                                                                                                    | fixed `5cd732e2`                                                             |
-| C6  | P2  | Single-letter shortcuts (tools, F, `\`, ?) acted anywhere outside a text field with no way to turn them off (WCAG 2.1.4).                                                                               | fixed `70e86f05`                                                             |
-| P1  | P3  | A plain `.h5ad` over 64 MiB had no collection preview although the main reader reads it by range.                                                                                                       | fixed `e11ba3ff`                                                             |
-| P2  | P3  | Panels: point size from the open dataset's platform, outlines at the first plane whatever the panel's z, image opacity fixed at 1.                                                                      | fixed `e11ba3ff`                                                             |
-| D1  | P3  | Stale docs: "H5AD reads only `/X`" (Python reads layers and `raw`), and several collection and stack limits fixed since.                                                                                | fixed `f361322c`, `855c93fb`                                                 |
-| R1  | P3  | `visiumHdSegmentations.ts` held byte-identical copies of five functions and two types from `visiumHdSegmentationModel.ts`.                                                                              | fixed `64b5028d`                                                             |
+- S1
+  - Pri: P1
+  - Finding: Links, history entries and Copy Link held whole signed addresses
+    (`formatShareableState`).
+  - Status: fixed `396daa76`
+- S2
+  - Pri: P1
+  - Finding: The IndexedDB byte-range cache keyed ranges by the whole URL,
+    signatures included, and kept their bytes.
+  - Status: fixed `9eb92545`, `22e70e6d`
+- S3
+  - Pri: P2
+  - Finding: `urlWithoutCredentials` left user names and passwords, and
+    addresses nested in a query, in place.
+  - Status: fixed `396daa76`
+- S4
+  - Pri: P1
+  - Finding: `readZipEntry` allocated `entry.size` from the central directory
+    with no bound; the directory was not checked against the archive's length (a
+    122-byte archive could ask for 2 GiB).
+  - Status: fixed `84bdfd99`
+- S5
+  - Pri: P2
+  - Finding: Python runs user code in a same-origin worker; history is kept in
+    localStorage with no way to stop or clear it.
+  - Status: fixed in part `f19eb67f`; same origin: limitation
+- S6
+  - Pri: P2
+  - Finding: No Content Security Policy; GitHub Pages cannot send headers.
+  - Status: documented `e2a9c5bf`; meta policy in every build `c739db24`
+- S7
+  - Pri: P2
+  - Finding: Dependency audit status unknown (the plan's run failed).
+  - Status: fixed `88712e3d`
+- S8
+  - Pri: P2
+  - Finding: The app is served from `cellgeni.github.io`, an origin shared with
+    every cellgeni project page: they can read its localStorage, IndexedDB and a
+    tab's sessionStorage.
+  - Status: limitation, documented `e2a9c5bf`
+- T1
+  - Pri: P2
+  - Finding: Whole-file reads on a `200` reply to a Range request with no byte
+    bound: Parquet footer cache, H5 worker opens that are not `rangeOnly`
+    (Xenium and Visium HD matrices, `feature_slice.h5`), hyparquet.
+  - Status: fixed `493a9acc`, `ef0fa561`, `6e00eec9`
+- T2
+  - Pri: P2
+  - Finding: Only the zipped-store reader checked a range reply's
+    `Content-Range`; others accepted a body of the right length from the wrong
+    offset, and several a clean short body.
+  - Status: fixed `da28fa93`, `84bdfd99`, `493a9acc`, `3b0766e0`, `31d9a7bb`,
+    `96580942`
+- T3
+  - Pri: P3
+  - Finding: TIFF readers threw on a non-206 reply without cancelling its body.
+  - Status: fixed `493a9acc`, `33b777e6`
+- T4
+  - Pri: P3
+  - Finding: ND2 zlib frames inflated with no output cap.
+  - Status: fixed `3b0766e0`
+- T5
+  - Pri: P3
+  - Finding: `fetchWithRetry` passed a 206 body that ended early as complete,
+    and spliced a resumed body whose hidden headers hid a restart.
+  - Status: fixed `5192bc0f`
+- T6
+  - Pri: —
+  - Finding: `installZipFolderFetch` patches only the main thread: no worker
+    reader receives a zip-folder (Atera) address today.
+  - Status: latent, noted `23c50c5e`
+- T7
+  - Pri: P3
+  - Finding: Collection previews: `openPreviewSource` ran without the job's
+    signal, so Stop did not abort detection; hiding a preview did not abort it.
+  - Status: fixed `e11ba3ff`
+- T8
+  - Pri: —
+  - Finding: Previews and the main view share the browser's six connections per
+    host; previews pause only while the main dataset loads.
+  - Status: improved `dd59750d`
+- T9
+  - Pri: P3
+  - Finding: A host folder index page of unclosed `<a` tags froze the tab: the
+    `href` pattern scanned to the end of the page on each attempt, quadratic up
+    to the 8 MiB page limit (80,000 tags: 12 s).
+  - Status: fixed `e096bb39`
+- C1
+  - Pri: P3
+  - Finding: While a dataset loaded, the app used the Xenium adapter, so an
+    image or H5AD load showed Transcripts and Cells sections that then vanished.
+  - Status: fixed `983efaff`
+- C2
+  - Pri: P3
+  - Finding:
+    `DatasetMeta.capabilities.{transcripts, pyramidImage, multiChannel}` were
+    written by every reader and read by none; some values were wrong.
+  - Status: fixed `97ccb5bf`
+- C3
+  - Pri: P3
+  - Finding: Cell color offered Transcript count and Cell area for data that has
+    neither.
+  - Status: fixed `a64061cc`
+- C4
+  - Pri: P3
+  - Finding: The Nucleus boundaries checkbox shows for Xenium, Atera and Visium
+    HD whatever the data holds; an absent source draws nothing, with no notice.
+  - Status: fixed `5fc1f1b6`
+- C5
+  - Pri: P2
+  - Finding: An unlinked compare panel cannot be panned or zoomed from the
+    keyboard (WCAG 2.1.1).
+  - Status: fixed `5cd732e2`
+- C6
+  - Pri: P2
+  - Finding: Single-letter shortcuts (tools, F, `\`, ?) acted anywhere outside a
+    text field with no way to turn them off (WCAG 2.1.4).
+  - Status: fixed `70e86f05`
+- P1
+  - Pri: P3
+  - Finding: A plain `.h5ad` over 64 MiB had no collection preview although the
+    main reader reads it by range.
+  - Status: fixed `e11ba3ff`
+- P2
+  - Pri: P3
+  - Finding: Panels: point size from the open dataset's platform, outlines at
+    the first plane whatever the panel's z, image opacity fixed at 1.
+  - Status: fixed `e11ba3ff`
+- D1
+  - Pri: P3
+  - Finding: Stale docs: "H5AD reads only `/X`" (Python reads layers and `raw`),
+    and several collection and stack limits fixed since.
+  - Status: fixed `f361322c`, `855c93fb`
+- R1
+  - Pri: P3
+  - Finding: `visiumHdSegmentations.ts` held byte-identical copies of five
+    functions and two types from `visiumHdSegmentationModel.ts`.
+  - Status: fixed `64b5028d`
 
 ### Second round: the pass's own changes and R5's remaining areas
 
@@ -78,22 +187,87 @@ the first round had not covered (Subagent B: metadata rendering, URL
 schemes and redirects, SQL, CSV cells, dependency patches, runtime code,
 CI), at `855c93fb`.
 
-| ID  | Pri | Finding                                                                                                                                                                                                                                              | Status                                             |
-| --- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| V1  | P2  | Dropping a signed address's whole query (S1) made `?file=A&token=…` and `?file=B&token=…` one address in links and in the tab's remembered access: A's history entry read B.                                                                         | fixed `353d5d94`                                   |
-| V2  | P3  | Signed addresses still shown: the activity log (retries, segmentation lines), Open N Sections' link, and load errors; a slide image's Open lost the access in its new tab; Copy Link checked only the hash for left-out access.                      | fixed `e591f6d4`, `1af2f2fc`                       |
-| V3  | P3  | A `200` reply covering the whole of a small file, to a Range request from 0, was refused by the strict range checks (T1, T2), where only the one-byte probe was exempt.                                                                              | fixed `bc59bad5`                                   |
-| V4  | P3  | The new transport errors (Content-Range mismatch, wrong length, truncated body, H5 whole-file and zip bounds) classified as "Unexpected load error".                                                                                                 | fixed `1af2f2fc`                                   |
-| V5  | P3  | `ZIP_MAX_DIRECTORY_BYTES` (64 MiB) might refuse the directory of a very large zipped store.                                                                                                                                                          | fixed `42b4d756`                                   |
-| V6  | P3  | The H5 worker's 300 MiB whole-file bound (T1) worded every file as H5AD.                                                                                                                                                                             | fixed `42b4d756`                                   |
-| V7  | P3  | A collection preview of a plain `.h5ad` over 64 MiB whose host answered the Range probe but not the file worker's reads fell back to a whole download (up to 300 MiB).                                                                               | fixed `acbbcbd0`                                   |
-| V8  | P3  | An OME-TIFF's `UUID/@FileName` companions are fetched wherever they point (any origin or scheme).                                                                                                                                                    | fixed `902b1167`                                   |
-| V9  | P3  | `collection=` and `segmentation=` take any scheme (`data:` fetches), where `dataset=` and the others are checked.                                                                                                                                    | fixed `3d405879`                                   |
-| V10 | P3  | The screenshot overlay's SVG escapes `& < > "` only; a label with an XML-forbidden control character breaks it.                                                                                                                                      | fixed `8f1a3760`                                   |
-| V11 | P3  | No enforced CSP (Pages sends no headers; a meta CSP was not tried with the DuckDB and Pyodide workers).                                                                                                                                              | meta policy `c739db24`; workers, framing uncovered |
-| V12 | P3  | CI: `release.yml` grants `contents: write` to the whole job; `pages.yml` grants `pages: write` and `id-token: write` to the build job; actions are pinned by tag, not commit.                                                                        | open                                               |
-| V13 | P3  | EBI answers HEAD for the BIA S-BIAD3559 100 GB zip with `Content-Length: 4096` (a ranged GET shows 68.5 GB); the zip reader takes the size from HEAD, so it would call the file "not a zip". Found while measuring V5.                               | not reproduced 2026-11-29 (see Follow-ups)         |
-| V14 | P3  | A browser without WebGL 2 (Firefox on a GPU-less machine blocks it) leaves the view blank: the main Deck has no error handler, so the reason is only in the console. Found by CI's first cross-browser run, whose Firefox now forces software WebGL. | fixed `970c8079`                                   |
+- V1
+  - Pri: P2
+  - Finding: Dropping a signed address's whole query (S1) made `?file=A&token=…`
+    and `?file=B&token=…` one address in links and in the tab's remembered
+    access: A's history entry read B.
+  - Status: fixed `353d5d94`
+- V2
+  - Pri: P3
+  - Finding: Signed addresses still shown: the activity log (retries,
+    segmentation lines), Open N Sections' link, and load errors; a slide image's
+    Open lost the access in its new tab; Copy Link checked only the hash for
+    left-out access.
+  - Status: fixed `e591f6d4`, `1af2f2fc`
+- V3
+  - Pri: P3
+  - Finding: A `200` reply covering the whole of a small file, to a Range
+    request from 0, was refused by the strict range checks (T1, T2), where only
+    the one-byte probe was exempt.
+  - Status: fixed `bc59bad5`
+- V4
+  - Pri: P3
+  - Finding: The new transport errors (Content-Range mismatch, wrong length,
+    truncated body, H5 whole-file and zip bounds) classified as "Unexpected load
+    error".
+  - Status: fixed `1af2f2fc`
+- V5
+  - Pri: P3
+  - Finding: `ZIP_MAX_DIRECTORY_BYTES` (64 MiB) might refuse the directory of a
+    very large zipped store.
+  - Status: fixed `42b4d756`
+- V6
+  - Pri: P3
+  - Finding: The H5 worker's 300 MiB whole-file bound (T1) worded every file as
+    H5AD.
+  - Status: fixed `42b4d756`
+- V7
+  - Pri: P3
+  - Finding: A collection preview of a plain `.h5ad` over 64 MiB whose host
+    answered the Range probe but not the file worker's reads fell back to a
+    whole download (up to 300 MiB).
+  - Status: fixed `acbbcbd0`
+- V8
+  - Pri: P3
+  - Finding: An OME-TIFF's `UUID/@FileName` companions are fetched wherever they
+    point (any origin or scheme).
+  - Status: fixed `902b1167`
+- V9
+  - Pri: P3
+  - Finding: `collection=` and `segmentation=` take any scheme (`data:`
+    fetches), where `dataset=` and the others are checked.
+  - Status: fixed `3d405879`
+- V10
+  - Pri: P3
+  - Finding: The screenshot overlay's SVG escapes `& < > "` only; a label with
+    an XML-forbidden control character breaks it.
+  - Status: fixed `8f1a3760`
+- V11
+  - Pri: P3
+  - Finding: No enforced CSP (Pages sends no headers; a meta CSP was not tried
+    with the DuckDB and Pyodide workers).
+  - Status: meta policy `c739db24`; workers, framing uncovered
+- V12
+  - Pri: P3
+  - Finding: CI: `release.yml` grants `contents: write` to the whole job;
+    `pages.yml` grants `pages: write` and `id-token: write` to the build job;
+    actions are pinned by tag, not commit.
+  - Status: open
+- V13
+  - Pri: P3
+  - Finding: EBI answers HEAD for the BIA S-BIAD3559 100 GB zip with
+    `Content-Length: 4096` (a ranged GET shows 68.5 GB); the zip reader takes
+    the size from HEAD, so it would call the file "not a zip". Found while
+    measuring V5.
+  - Status: not reproduced 2026-11-29 (see Follow-ups)
+- V14
+  - Pri: P3
+  - Finding: A browser without WebGL 2 (Firefox on a GPU-less machine blocks it)
+    leaves the view blank: the main Deck has no error handler, so the reason is
+    only in the console. Found by CI's first cross-browser run, whose Firefox
+    now forces software WebGL.
+  - Status: fixed `970c8079`
 
 No issue was found in: file text reaching the DOM (React text only, no
 `innerHTML`; file-supplied links are http(s) only); redirects (no
@@ -185,11 +359,21 @@ Smoke tests (`--grep @smoke`) on macOS with Playwright 1.65.1, 2026-11-28,
 against production builds: 34 tests at `e79cfade`, 35 at `8f1a3760` (the
 Python test added).
 
-| Browser      | `e79cfade` | `8f1a3760` | Failures                                                                                                                                                                                                                                             |
-| ------------ | ---------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chromium 159 | 34 / 34    | 35 / 35    |                                                                                                                                                                                                                                                      |
-| Firefox 159  | 24 / 34    | 24 / 35    | 9 content-process crashes (SIGSEGV after `WebGL warning: validateProgram: Implemented as a no-op on Mac`, also with software WebGL), the Tab-order test; at `8f1a3760` also the examples test timed out beside the crashes (3 of 3 alone, 1.4–1.7 s) |
-| WebKit 27.2  | 32 / 34    | 33 / 35    | the Tab-order test (WebKit's Tab skips buttons by default) and the phone popover test                                                                                                                                                                |
+- Chromium 159
+  - `e79cfade`: 34 / 34
+  - `8f1a3760`: 35 / 35
+- Firefox 159
+  - `e79cfade`: 24 / 34
+  - `8f1a3760`: 24 / 35
+  - Failures: 9 content-process crashes (SIGSEGV after
+    `WebGL warning: validateProgram: Implemented as a no-op on Mac`, also with
+    software WebGL), the Tab-order test; at `8f1a3760` also the examples test
+    timed out beside the crashes (3 of 3 alone, 1.4–1.7 s)
+- WebKit 27.2
+  - `e79cfade`: 32 / 34
+  - `8f1a3760`: 33 / 35
+  - Failures: the Tab-order test (WebKit's Tab skips buttons by default) and the
+    phone popover test
 
 The 16 flows that pass in all three are tagged `@cross-browser` and run in
 Firefox and WebKit projects (32/32 at `8f1a3760`); CI runs them in a job
@@ -342,15 +526,55 @@ After the merge (PR 504), on `claude/review-followups`, measured the same
 way as above (built app, GPU Chromium, range server at 150 ms per request,
 three runs each, alternating builds):
 
-| Item          | Commit     | Change                                                                                                                                                                                     | Evidence                                                                                                                                                                                                                                                          |
-| ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| V14           | `970c8079` | An error before the main view's Deck has a device shows "The cells cannot be drawn: this browser gave the page no WebGL 2" in its notices; later errors are logged as before.              | Unit tests; an e2e test that refuses `webgl2` passes in Chromium, Firefox and WebKit.                                                                                                                                                                             |
-| R4 leads 3, 5 | `3cd11721` | Detection's HEAD gives a direct `.h5ad`'s size, and each Visium HD tier's positions size and validator, to the reads.                                                                      | H5AD 1M: 107 → 106 requests (2 → 1 HEAD), ready 20.4–20.7 → 20.4–20.6 s (within noise). Visium HD: 54 → 52 requests (43 → 41 HEADs, none repeated), runs 6.0–6.3 → 5.7–5.8 s.                                                                                     |
-| C4            | `5fc1f1b6` | The Nucleus boundaries checkbox follows the ready dataset's metadata, so a Visium HD run without a nucleus segmentation has none.                                                          | App and adapter tests. Xenium and Atera list a nucleus segmentation always (open item).                                                                                                                                                                           |
-| S6, V11       | `c739db24` | Every build carries the documented policy as a `<meta>` tag, less `frame-ancestors`, with `http:` for intranet hosts; development has none.                                                | The e2e suite runs against the build: Chromium 70 of 71 (the other, `@live`, failed the same way without it; fixed by `4732f7dc`), Firefox and WebKit `@cross-browser` 36 of 36; no violation reported; a DuckDB query ran in all three. Workers are not covered. |
-| R4 lead 1     | `3ba77745` | The warm-up's gene sample takes the cells in view from the overview; DuckDB's read of `cells.parquet` goes on beside it, as it warms DuckDB's file cache for selections.                   | Warm-up 8.6–8.7 → 1.0–1.1 s. First box selection drawn at 15 s: 0.44–0.45 → 0.44–0.47 s; at 7 s: 5.6–6.1 → 5.0–5.6 s. Removing the read instead made it 6.6 s at any time. Parity: below.                                                                         |
-| 2 µm `@live`  | `4732f7dc` | The main thread resolves the 2 µm tier's filtered barcodes under a manifest's `root` and sends the worker the URL; the worker had joined the path to the manifest's own address since O16. | A worker unit test; the 2 µm-only manifest test passes against the build at `73a00dbb` in Chromium (14.8 s).                                                                                                                                                      |
-| V13           | none       | Not reproduced.                                                                                                                                                                            | 12 of 12 HEADs gave 68,525,054,076 bytes with the ranged GET's ETag, and the zip opened in the built app (24 channels, 47 requests, 49 MB, about 20 s).                                                                                                           |
+- V14
+  - Commit: `970c8079`
+  - Change: An error before the main view's Deck has a device shows "The cells
+    cannot be drawn: this browser gave the page no WebGL 2" in its notices;
+    later errors are logged as before.
+  - Evidence: Unit tests; an e2e test that refuses `webgl2` passes in Chromium,
+    Firefox and WebKit.
+- R4 leads 3, 5
+  - Commit: `3cd11721`
+  - Change: Detection's HEAD gives a direct `.h5ad`'s size, and each Visium HD
+    tier's positions size and validator, to the reads.
+  - Evidence: H5AD 1M: 107 → 106 requests (2 → 1 HEAD), ready 20.4–20.7 →
+    20.4–20.6 s (within noise). Visium HD: 54 → 52 requests (43 → 41 HEADs, none
+    repeated), runs 6.0–6.3 → 5.7–5.8 s.
+- C4
+  - Commit: `5fc1f1b6`
+  - Change: The Nucleus boundaries checkbox follows the ready dataset's
+    metadata, so a Visium HD run without a nucleus segmentation has none.
+  - Evidence: App and adapter tests. Xenium and Atera list a nucleus
+    segmentation always (open item).
+- S6, V11
+  - Commit: `c739db24`
+  - Change: Every build carries the documented policy as a `<meta>` tag, less
+    `frame-ancestors`, with `http:` for intranet hosts; development has none.
+  - Evidence: The e2e suite runs against the build: Chromium 70 of 71 (the
+    other, `@live`, failed the same way without it; fixed by `4732f7dc`),
+    Firefox and WebKit `@cross-browser` 36 of 36; no violation reported; a
+    DuckDB query ran in all three. Workers are not covered.
+- R4 lead 1
+  - Commit: `3ba77745`
+  - Change: The warm-up's gene sample takes the cells in view from the overview;
+    DuckDB's read of `cells.parquet` goes on beside it, as it warms DuckDB's
+    file cache for selections.
+  - Evidence: Warm-up 8.6–8.7 → 1.0–1.1 s. First box selection drawn at 15 s:
+    0.44–0.45 → 0.44–0.47 s; at 7 s: 5.6–6.1 → 5.0–5.6 s. Removing the read
+    instead made it 6.6 s at any time. Parity: below.
+- 2 µm `@live`
+  - Commit: `4732f7dc`
+  - Change: The main thread resolves the 2 µm tier's filtered barcodes under a
+    manifest's `root` and sends the worker the URL; the worker had joined the
+    path to the manifest's own address since O16.
+  - Evidence: A worker unit test; the 2 µm-only manifest test passes against the
+    build at `73a00dbb` in Chromium (14.8 s).
+- V13
+  - Commit: none
+  - Change: Not reproduced.
+  - Evidence: 12 of 12 HEADs gave 68,525,054,076 bytes with the ranged GET's
+    ETag, and the zip opened in the built app (24 channels, 47 requests, 49 MB,
+    about 20 s).
 
 R4 lead 1's parity: DuckDB-WASM's node build ran `readXeniumCellsInBbox`'s
 query on the 1.4M-cell `cells.parquet` for 61 boxes (40 random, 20 with
@@ -379,13 +603,41 @@ were not rerun.
 
 ## Remaining
 
-Open items are listed in
-[open-items.md](../open-items.md#found-by-the-2026-11-28-review): V12, the
-CSP's uncovered workers and framing (S6, V11), the shared origin (S8),
-R4 lead 5's layout probes, WebKit's refused decode worker, and Firefox's
-WebGL crash on macOS. R4 lead 1's kept read went on 2026-12-02, when
+R4 lead 1's kept read went on 2026-12-02, when
 selections began taking their cells from the overview too
-([B3](optimization-pass.md#selections-and-overlay-cells-from-the-overview-2026-12-02)). Recorded limitations, with no item:
+([B3](optimization-pass/2026-12-02-selections-and-overlay-cells-from-the-overview.md)). These stay open:
+
+- [ ] CI token scopes (V12): `release.yml` gives `contents: write` to the
+      whole job, `npm ci` and the tests included; `pages.yml` gives
+      `pages: write` and `id-token: write` to the build job. Split the
+      upload into its own job, move the Pages scopes to `deploy` (check
+      whether `configure-pages` needs `pages: read`), and pin third-party
+      actions such as `astral-sh/setup-uv` by commit. Not changed blind: a
+      workflow that cannot run here could break the deploy.
+- [ ] Every build carries a `<meta>` Content Security Policy since
+      2026-11-29 (S6, V11), but a meta policy governs the page only: the
+      workers (Zarr decode, DuckDB, Python) run without one and framing
+      cannot be stopped. The header in
+      [deploy-to-s3.md](../../deploy-to-s3.md#content-security-policy) is the
+      complete form, for hosts that can send it.
+- [ ] The app shares `cellgeni.github.io` with every cellgeni project page,
+      which can read its storage (S8). Its own origin (a custom domain)
+      would end that; signed addresses are already kept out of persistent
+      storage.
+- [ ] Visium HD's other 41 HEADs probe the layouts in 5 rounds before its
+      tiers (R4 lead 5's first half; its repeated positions HEAD went on
+      2026-11-29).
+- [ ] WebKit refuses `zarrDecode.worker` under `vite preview`'s
+      cross-origin isolation headers ("Cannot load … due to access control
+      checks"), with or without the CSP (2026-11-29); its codecs then
+      decode on the main thread (`workerZarrCodecs.ts`).
+- [ ] Firefox crashes in WebGL on macOS in 9 of the 34 smoke tests (also
+      with software WebGL). On CI's Linux runner it does not crash (the job
+      has passed on every run since 2026-11-29 01:45 UTC); CI's
+      cross-browser job stays not required until it has passed there for a
+      while.
+
+Recorded limitations, with no item:
 
 - The credential parameter list cannot know every host's names (decision
   4.12).

@@ -78,6 +78,14 @@ Measured live:
 
 ## Known Gaps
 
+- [ ] Store and file browser: the drawer covering the info drawer's
+      open-dataset form on a canvas under 660 px (clear of the start screen's
+      since 2026-11-29), and HDF5 plugin filters (LZF, Blosc, bitshuffle,
+      Zstandard) with no decoder. Since
+      2026-11-30 a consolidated store's non-Zarr files are listed from the
+      host's listing, SpatialData points browse as one table, single-page
+      column chunks are kept decoded for Rows, and HDF5 files are browsed
+      from a store's tree, inside a zip and from disk.
 - [x] For consolidated stores read over HTTP, non-Zarr files were not
       listed. Since 2026-11-30 a folder is listed from the host's listing (S3
       or an index page) when it is selected or opened, once, up to 5,000

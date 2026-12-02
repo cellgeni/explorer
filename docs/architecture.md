@@ -12,17 +12,20 @@ fetches dataset files directly from object storage using `HEAD` probes,
 whole-file `GET`s for small files, and HTTP byte-range `GET`s for large binary
 files. Parsing happens in the browser:
 
-| Library                               | Used for                                                                                                             |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `hyparquet` + `hyparquet-compressors` | Parquet reads (the Xenium overview and SpatialData shapes in workers; Visium HD positions and barcode mappings)      |
-| `@duckdb/duckdb-wasm`                 | SQL over remote Parquet (Xenium cells, boundaries, transcripts; Visium HD per-cell mappings)                         |
-| `zarrita` + `@zarrita/storage`        | Zarr v2/v3, zipped Zarr, kerchunk references (Xenium matrix and transcripts, H5AD references, SpatialData, OME-Zarr) |
-| `icechunk-js`                         | Icechunk repositories as zarrita stores (H5AD companion repositories; AnnData, SpatialData, OME-Zarr in Icechunk)    |
-| `h5wasm`                              | HDF5 (H5AD, Xenium H5 matrix, standard Visium matrix, Visium HD matrices and Feature Slice)                          |
-| `geotiff`                             | TIFF/OME-TIFF structure and non-JPEG 2000 codecs                                                                     |
-| `@cornerstonejs/codec-openjpeg`       | JPEG 2000 tiles                                                                                                      |
-| `deck.gl`                             | Cells, bins, boundaries, transcripts, ROI geometry                                                                   |
-| `zustand`                             | Dataset URL store                                                                                                    |
+- `hyparquet` + `hyparquet-compressors`: Parquet reads (the Xenium overview and
+  SpatialData shapes in workers; Visium HD positions and barcode mappings)
+- `@duckdb/duckdb-wasm`: SQL over remote Parquet (Xenium cells, boundaries,
+  transcripts; Visium HD per-cell mappings)
+- `zarrita` + `@zarrita/storage`: Zarr v2/v3, zipped Zarr, kerchunk references
+  (Xenium matrix and transcripts, H5AD references, SpatialData, OME-Zarr)
+- `icechunk-js`: Icechunk repositories as zarrita stores (H5AD companion
+  repositories; AnnData, SpatialData, OME-Zarr in Icechunk)
+- `h5wasm`: HDF5 (H5AD, Xenium H5 matrix, standard Visium matrix, Visium HD
+  matrices and Feature Slice)
+- `geotiff`: TIFF/OME-TIFF structure and non-JPEG 2000 codecs
+- `@cornerstonejs/codec-openjpeg`: JPEG 2000 tiles
+- `deck.gl`: Cells, bins, boundaries, transcripts, ROI geometry
+- `zustand`: Dataset URL store
 
 Some dependencies are patched on install by `patch-package` (`patches/`):
 `hyparquet`, for the bit-packed groups Polars cuts short, and
@@ -31,36 +34,74 @@ Some dependencies are patched on install by `patch-package` (`patches/`):
 
 ## Source Layout
 
-| Directory                               | Contents                                                                                                                                                                                          |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.tsx`                          | Entry point: installs the worker Zarr codecs and the zip folder fetch, and renders `App` inside `AppErrorBoundary`                                                                                |
-| `src/App.tsx`                           | Orchestration root: wires state, workflows, the section and card models, and the shell around the viewer                                                                                          |
-| `src/datasets/`                         | Detection (`datasetFactory.ts`), the `SpatialDataset` interface, and one implementation per platform                                                                                              |
-| `src/data/`                             | Platform-neutral readers and models: Parquet, Zarr, HDF5 matrices, transcripts, annotations, embeddings, ROI queries, caches, range probes, diagnostics, shareable state                          |
-| `src/features/`                         | Feature modules: panels and blocks (`*.tsx`), workflow hooks (`use*Workflow.ts`), and pure models (`*Model.ts`)                                                                                   |
-| `src/features/app-shell/`               | Dataset lifecycle, platform adapters, URL hash sync, viewer layer data, app dependencies                                                                                                          |
-| `src/features/sections/`                | Section models (`*Model.ts`) and the blocks that render them (`*Blocks.tsx`); see [Section Models](#section-models)                                                                               |
-| `src/features/shell/`                   | The shell (15.2): top bar, tools, the shortcut table, layer panel, info drawer, the Embedding, Plots and Cell Query windows, link panel state, narrow layout                                      |
-| `src/features/plots/`                   | The Plots panel (plan 22): what it groups, the stats store and its worker session, the dot plot, violin and heatmap models, their SVGs and the heatmap canvas, exports                            |
-| `src/features/query/`                   | The Cell Query panel (plan 23): the columns it offers, the query store and its worker session, the conditions editor, the paged table, `query=`                                                   |
-| `src/features/neighbourhood/`           | Neighbourhoods (plan 33): nearest-distance and radius searches over cell centres, the enrichment shuffles, the neighbourhood worker's session and the Plots panel's hook                          |
-| `src/features/cards/`                   | The cards (15.2-D): Selection, Cell, Transcript and Magic Lens, built by `useCardStackModel`                                                                                                      |
-| `src/features/start/`                   | The start screen (15.3-A): the example gallery read from `examples/index.json` at runtime, recent datasets in `localStorage`, and the lists the dataset menu shares                               |
-| `src/features/collection/`              | [Dataset collections](./dataset-collections.md) (`collection=`): the collection bar and its previews, and registered sections shown side by side in panels sharing one camera                     |
-| `src/features/region3d/`                | A selection's transcripts in 3D (plan 36): their placement, cell colours and outline rings, the reads, and the viewer                                                                             |
-| `src/features/segmentation/`            | An image's [imported segmentation](./image-only-and-geojson.md#imported-segmentations) (`segmentation=`): reading it against the image and its state; the Cells group's model and state (plan 34) |
-| `src/features/store-structure/`         | The drawer `Browse Store` and `Browse File` open: a Zarr store's or HDF5 file's groups, arrays or datasets and first values, or a Parquet file's schema and first rows                            |
-| `src/components/`                       | `ViewerCore` (deck.gl view and interactions), `MorphologyCanvas`, overlays, status panels, error boundary; interface primitives (buttons, fields, popover, card, drawer, sheet) in `ui/`          |
-| `src/rendering/`                        | deck.gl layer factories, colour scales, styling, aggregation, boundary viewport rules                                                                                                             |
-| `src/tiff/`, `src/codecs/`, `src/zarr/` | Image pyramid loaders and tile codecs; Zarr stores (HTTP, zipped, Icechunk), `Browse Store`'s readers (`zarrStructure.ts`, `zarrValuePreview.ts`) and lister (`zarrFolderLister.ts`)              |
-| `src/workers/`                          | Worker entry points (`*.worker.ts`) with their handlers (`*Core.ts`) and messages, the decode pools, `runWorkerOnce`, and the H5 range-read file; see [Workers](#workers)                         |
-| `src/utils/`                            | Small shared helpers: `abort`, `sharedLoad`, `abortable`, `createAsyncLimiter`, `mapWithConcurrency`, `slug`                                                                                      |
-| `src/store/`                            | Zustand store (dataset URL)                                                                                                                                                                       |
-| `src/styles/`                           | CSS per UI area, imported by `src/index.css`. `tokens.css` defines the dark theme's colours plus the type, spacing and stacking scales; the other files use only those tokens                     |
-| `src/test/`                             | Vitest setup, the App test harness, idle section models, and fixture builders; fixture files and the scripts that write them in `fixtures/`                                                       |
-| `src/types/`                            | Type declarations for modules that ship none (`@cornerstonejs/codec-openjpeg`, hyparquet's `encoding.js`)                                                                                         |
-| `tests/config/`                         | Vitest tests of `vite.config.ts`                                                                                                                                                                  |
-| `tests/e2e/`                            | Playwright tests: `@smoke` tests run offline on fixtures; `@live` tests load hosted datasets and every example in `examples/`                                                                     |
+- `src/main.tsx`: Entry point: installs the worker Zarr codecs and the zip
+  folder fetch, and renders `App` inside `AppErrorBoundary`
+- `src/App.tsx`: Orchestration root: wires state, workflows, the section and
+  card models, and the shell around the viewer
+- `src/datasets/`: Detection (`datasetFactory.ts`), the `SpatialDataset`
+  interface, and one implementation per platform
+- `src/data/`: Platform-neutral readers and models: Parquet, Zarr, HDF5
+  matrices, transcripts, annotations, embeddings, ROI queries, caches, range
+  probes, diagnostics, shareable state
+- `src/features/`: Feature modules: panels and blocks (`*.tsx`), workflow hooks
+  (`use*Workflow.ts`), and pure models (`*Model.ts`)
+- `src/features/app-shell/`: Dataset lifecycle, platform adapters, URL hash
+  sync, viewer layer data, app dependencies
+- `src/features/sections/`: Section models (`*Model.ts`) and the blocks that
+  render them (`*Blocks.tsx`); see [Section Models](#section-models)
+- `src/features/shell/`: The shell (15.2): top bar, tools, the shortcut table,
+  layer panel, info drawer, the Embedding, Plots and Cell Query windows, link
+  panel state, narrow layout
+- `src/features/plots/`: The Plots panel (plan 22): what it groups, the stats
+  store and its worker session, the dot plot, violin and heatmap models, their
+  SVGs and the heatmap canvas, exports
+- `src/features/query/`: The Cell Query panel (plan 23): the columns it offers,
+  the query store and its worker session, the conditions editor, the paged
+  table, `query=`
+- `src/features/neighbourhood/`: Neighbourhoods (plan 33): nearest-distance and
+  radius searches over cell centres, the enrichment shuffles, the neighbourhood
+  worker's session and the Plots panel's hook
+- `src/features/cards/`: The cards (15.2-D): Selection, Cell, Transcript and
+  Magic Lens, built by `useCardStackModel`
+- `src/features/start/`: The start screen (15.3-A): the example gallery read
+  from `examples/index.json` at runtime, recent datasets in `localStorage`, and
+  the lists the dataset menu shares
+- `src/features/collection/`: [Dataset collections](./dataset-collections.md)
+  (`collection=`): the collection bar and its previews, and registered sections
+  shown side by side in panels sharing one camera
+- `src/features/region3d/`: A selection's transcripts in 3D (plan 36): their
+  placement, cell colours and outline rings, the reads, and the viewer
+- `src/features/segmentation/`: An image's [imported
+  segmentation](./image-only-and-geojson.md#imported-segmentations)
+  (`segmentation=`): reading it against the image and its state; the Cells
+  group's model and state (plan 34)
+- `src/features/store-structure/`: The drawer `Browse Store` and `Browse File`
+  open: a Zarr store's or HDF5 file's groups, arrays or datasets and first
+  values, or a Parquet file's schema and first rows
+- `src/components/`: `ViewerCore` (deck.gl view and interactions),
+  `MorphologyCanvas`, overlays, status panels, error boundary; interface
+  primitives (buttons, fields, popover, card, drawer, sheet) in `ui/`
+- `src/rendering/`: deck.gl layer factories, colour scales, styling,
+  aggregation, boundary viewport rules
+- `src/tiff/`, `src/codecs/`, `src/zarr/`: Image pyramid loaders and tile
+  codecs; Zarr stores (HTTP, zipped, Icechunk), `Browse Store`'s readers
+  (`zarrStructure.ts`, `zarrValuePreview.ts`) and lister (`zarrFolderLister.ts`)
+- `src/workers/`: Worker entry points (`*.worker.ts`) with their handlers
+  (`*Core.ts`) and messages, the decode pools, `runWorkerOnce`, and the H5
+  range-read file; see [Workers](#workers)
+- `src/utils/`: Small shared helpers: `abort`, `sharedLoad`, `abortable`,
+  `createAsyncLimiter`, `mapWithConcurrency`, `slug`
+- `src/store/`: Zustand store (dataset URL)
+- `src/styles/`: CSS per UI area, imported by `src/index.css`. `tokens.css`
+  defines the dark theme's colours plus the type, spacing and stacking scales;
+  the other files use only those tokens
+- `src/test/`: Vitest setup, the App test harness, idle section models, and
+  fixture builders; fixture files and the scripts that write them in `fixtures/`
+- `src/types/`: Type declarations for modules that ship none
+  (`@cornerstonejs/codec-openjpeg`, hyparquet's `encoding.js`)
+- `tests/config/`: Vitest tests of `vite.config.ts`
+- `tests/e2e/`: Playwright tests: `@smoke` tests run offline on fixtures;
+  `@live` tests load hosted datasets and every example in `examples/`
 
 Readers in `src/datasets` import from `src/data`, so a `src/data` module they
 import must not lead back to them through its own imports, types included, or
@@ -110,26 +151,72 @@ useViewerLayerData → ViewerCore (deck.gl) + MorphologyCanvas (2D canvas)
 `detectSpatialDataset` tries platforms in this order and returns the first
 match:
 
-| Order | Test                                                                                                                                                             | Platform                                                           |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 0     | URL path ends in `.json` (not `zarr.json`): read it as a [dataset manifest](./dataset-manifest.md); errors stop here                                             | The manifest's `platform`                                          |
-| 1     | URL ends in `.h5ad`, and `HEAD` succeeds                                                                                                                         | `h5ad`                                                             |
-| 1b    | URL path ends in `.icechunk`: open the repository and read its root group; errors stop here                                                                      | `h5ad` (AnnData), `spatialdata`, or `image`                        |
-| 1c    | URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a zipped Atera run (`experiment.spatial`); anything else is an error                          | `spatialdata`, `h5ad` (AnnData), `image`, or `atera`               |
-| 1d    | File name ends in a CosMx flat-file suffix (`_exprMat_file.csv`, `-polygons.csv`, … , gzip allowed): the run's count matrix and metadata answer `HEAD` beside it | `cosmx`                                                            |
-| 2     | URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or names a group inside a `.zarr` store; root metadata `HEAD` succeeds                          | `spatialdata` or `h5ad` (AnnData) by root attributes, else `image` |
-| 3     | URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`, `.ndpi`, and `HEAD` succeeds                                                                    | `image`                                                            |
-| 4a    | `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)                                                                                           | The manifest's `platform`                                          |
-| 4b    | `HEAD <url>/experiment.xenium` succeeds                                                                                                                          | `xenium`                                                           |
-| 4c    | `HEAD <url>/experiment.spatial` succeeds                                                                                                                         | `atera`                                                            |
-| 4d    | The folder's index page lists exactly one `*_exprMat_file.csv[.gz]` (no request without one; several runs are an error naming them)                              | `cosmx`                                                            |
-| 5     | `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds                                                                                                               | `spatialdata`, `h5ad`, or `image`, as in 2                         |
-| 6     | `spatial/tissue_positions.csv` (or `…_list.csv`), `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`                                              | `visium`                                                           |
-| 6b    | `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with `cell_boundaries.parquet`)                                                                  | `merscope`                                                         |
-| 7     | At least one complete `binned_outputs/square_*um` tier                                                                                                           | `visium-hd`                                                        |
-| 8     | `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before 0.8, which wrote no root metadata), unless a listing lacks `obs/`                         | `h5ad` (AnnData)                                                   |
-| 9     | Nothing above matched, no trailing slash, no folder listing: the file's first bytes are a TIFF header (see below)                                                | `image` (`ndpi` kind if the first IFD has the NDPI format tag)     |
-| —     | Nothing matched                                                                                                                                                  | `unknown` → "Unsupported spatial dataset layout."                  |
+- 0
+  - Test: URL path ends in `.json` (not `zarr.json`): read it as a [dataset
+    manifest](./dataset-manifest.md); errors stop here
+  - Platform: The manifest's `platform`
+- 1
+  - Test: URL ends in `.h5ad`, and `HEAD` succeeds
+  - Platform: `h5ad`
+- 1b
+  - Test: URL path ends in `.icechunk`: open the repository and read its root
+    group; errors stop here
+  - Platform: `h5ad` (AnnData), `spatialdata`, or `image`
+- 1c
+  - Test: URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a
+    zipped Atera run (`experiment.spatial`); anything else is an error
+  - Platform: `spatialdata`, `h5ad` (AnnData), `image`, or `atera`
+- 1d
+  - Test: File name ends in a CosMx flat-file suffix (`_exprMat_file.csv`,
+    `-polygons.csv`, … , gzip allowed): the run's count matrix and metadata
+    answer `HEAD` beside it
+  - Platform: `cosmx`
+- 2
+  - Test: URL path ends in `.zarr`, `.ome.zarr`, `/zarr.json`, `/.zattrs`, or
+    names a group inside a `.zarr` store; root metadata `HEAD` succeeds
+  - Platform: `spatialdata` or `h5ad` (AnnData) by root attributes, else `image`
+- 3
+  - Test: URL ends in `.tif`, `.tiff`, `.ome.tif(f)`, `.qptif(f)`, `.svs`,
+    `.ndpi`, and `HEAD` succeeds
+  - Platform: `image`
+- 4a
+  - Test: `GET <url>/explorer.json` returns a manifest (run alongside 4b and 4c)
+  - Platform: The manifest's `platform`
+- 4b
+  - Test: `HEAD <url>/experiment.xenium` succeeds
+  - Platform: `xenium`
+- 4c
+  - Test: `HEAD <url>/experiment.spatial` succeeds
+  - Platform: `atera`
+- 4d
+  - Test: The folder's index page lists exactly one `*_exprMat_file.csv[.gz]`
+    (no request without one; several runs are an error naming them)
+  - Platform: `cosmx`
+- 5
+  - Test: `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds
+  - Platform: `spatialdata`, `h5ad`, or `image`, as in 2
+- 6
+  - Test: `spatial/tissue_positions.csv` (or `…_list.csv`),
+    `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`
+  - Platform: `visium`
+- 6b
+  - Test: `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with
+    `cell_boundaries.parquet`)
+  - Platform: `merscope`
+- 7
+  - Test: At least one complete `binned_outputs/square_*um` tier
+  - Platform: `visium-hd`
+- 8
+  - Test: `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before
+    0.8, which wrote no root metadata), unless a listing lacks `obs/`
+  - Platform: `h5ad` (AnnData)
+- 9
+  - Test: Nothing above matched, no trailing slash, no folder listing: the
+    file's first bytes are a TIFF header (see below)
+  - Platform: `image` (`ndpi` kind if the first IFD has the NDPI format tag)
+- —
+  - Test: Nothing matched
+  - Platform: `unknown` → "Unsupported spatial dataset layout."
 
 Step 9 is last, so no dataset above it makes the request. It reads the file
 by `Range`: 12 bytes for the TIFF header, then 2 KiB at the first IFD's
@@ -208,17 +295,34 @@ the factory uses it instead of probing again when it is of the same URL. A
 call without one, or with another URL's, detects afresh, so nothing outlives
 the load.
 
-| Platform      | Class                                                                             | Doc                                        |
-| ------------- | --------------------------------------------------------------------------------- | ------------------------------------------ |
-| `xenium`      | `XeniumDataset` (`src/datasets/xeniumDataset.ts`)                                 | [Xenium](./modalities/xenium.md)           |
-| `atera`       | `AteraDataset` (`src/datasets/ateraDataset.ts`)                                   | [Atera](./modalities/atera.md)             |
-| `visium`      | `AnnDataH5adDataset` from `createVisiumDataset` (`src/datasets/visiumDataset.ts`) | [Standard Visium](./modalities/visium.md)  |
-| `visium-hd`   | `VisiumHdDataset` (`src/datasets/visiumHdDataset.ts`)                             | [Visium HD](./modalities/visium-hd.md)     |
-| `merscope`    | `MerscopeDataset` (`src/datasets/merscopeDataset.ts`)                             | [MERSCOPE](./modalities/merscope.md)       |
-| `cosmx`       | `CosmxDataset` (`src/datasets/cosmxDataset.ts`)                                   | [CosMx](./modalities/cosmx.md)             |
-| `h5ad`        | `AnnDataH5adDataset` (`src/datasets/h5adDataset.ts`)                              | [H5AD](./modalities/h5ad.md)               |
-| `spatialdata` | `SpatialDataDataset` (`src/datasets/spatialDataDataset.ts`)                       | [SpatialData](./modalities/spatialdata.md) |
-| `image`       | `ImageOnlyDataset` (`src/datasets/imageOnlyDataset.ts`)                           | [Image sources](./modalities/image.md)     |
+- `xenium`
+  - Class: `XeniumDataset` (`src/datasets/xeniumDataset.ts`)
+  - Doc: [Xenium](./modalities/xenium.md)
+- `atera`
+  - Class: `AteraDataset` (`src/datasets/ateraDataset.ts`)
+  - Doc: [Atera](./modalities/atera.md)
+- `visium`
+  - Class: `AnnDataH5adDataset` from `createVisiumDataset`
+    (`src/datasets/visiumDataset.ts`)
+  - Doc: [Standard Visium](./modalities/visium.md)
+- `visium-hd`
+  - Class: `VisiumHdDataset` (`src/datasets/visiumHdDataset.ts`)
+  - Doc: [Visium HD](./modalities/visium-hd.md)
+- `merscope`
+  - Class: `MerscopeDataset` (`src/datasets/merscopeDataset.ts`)
+  - Doc: [MERSCOPE](./modalities/merscope.md)
+- `cosmx`
+  - Class: `CosmxDataset` (`src/datasets/cosmxDataset.ts`)
+  - Doc: [CosMx](./modalities/cosmx.md)
+- `h5ad`
+  - Class: `AnnDataH5adDataset` (`src/datasets/h5adDataset.ts`)
+  - Doc: [H5AD](./modalities/h5ad.md)
+- `spatialdata`
+  - Class: `SpatialDataDataset` (`src/datasets/spatialDataDataset.ts`)
+  - Doc: [SpatialData](./modalities/spatialdata.md)
+- `image`
+  - Class: `ImageOnlyDataset` (`src/datasets/imageOnlyDataset.ts`)
+  - Doc: [Image sources](./modalities/image.md)
 
 `cachedSpatialDataset` memoizes the instance per URL and drops failed
 instances so a retry starts fresh. Opening one is a shared load
@@ -250,14 +354,14 @@ released.
 
 All implementations satisfy `SpatialDataset` (`src/datasets/spatialDataset.ts`):
 
-| Method                 | Purpose                                                                               |
-| ---------------------- | ------------------------------------------------------------------------------------- |
-| `meta()`               | Platform, `UnitsDescriptor`, extent, an outlines flag, channels, grids, segmentations |
-| `elements(bbox)`       | Spatial elements (polygons, circles, grid cells) in a bounding box                    |
-| `matrix(ids)`          | All-gene expression for element IDs                                                   |
-| `annotations(options)` | Annotation sets                                                                       |
-| `image()`              | `pyramid` loader or `flat` image, or `null`                                           |
-| `transcripts?(…)`      | Optional molecule-level reads                                                         |
+- `meta()`: Platform, `UnitsDescriptor`, extent, an outlines flag, channels,
+  grids, segmentations
+- `elements(bbox)`: Spatial elements (polygons, circles, grid cells) in a
+  bounding box
+- `matrix(ids)`: All-gene expression for element IDs
+- `annotations(options)`: Annotation sets
+- `image()`: `pyramid` loader or `flat` image, or `null`
+- `transcripts?(…)`: Optional molecule-level reads
 
 Platforms add their own methods on top, such as `overview()`,
 `genePanel()`, `geneExpression()`, and `readBinnedOverview()`.
@@ -351,7 +455,7 @@ The layer panel (`useLayerPanelModel`) shows sections from these
 capabilities, and the top bar offers Magic Lens from them. Each loading task
 (`createLoadingTasks`) names its `area` (a layer panel section, the info
 drawer or a card), which puts the loading dot on the right section. The full matrix is in the
-[UI reference](./ui-reference.md#platform-availability).
+[UI reference](./ui-reference/platform-availability.md).
 
 ### 5. Workflows
 
@@ -454,16 +558,27 @@ lets tests replace them.
 Colours used when the data gives none. Most canvas defaults are in
 `src/rendering/deckLayerColors.ts`; a few are written where they are used.
 
-| What                                                                                                                                                           | Where                                                                                                                                                                                                                              |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outline and fill of cells with no colour, default cell point fill, gene and transcript-density colour scales, alpha range of outlines drawn in a cell's colour | `src/rendering/deckLayerColors.ts`: `DEFAULT_CELL_BOUNDARY_LINE_COLOR`, `DEFAULT_CELL_BOUNDARY_FILL_COLOR`, `DEFAULT_OVERVIEW_CELL_FILL_RGB`, `GENE_EXPRESSION_COLOR_STOPS`, `TRANSCRIPT_DENSITY_COLOR_STOPS`, `boundaryLineColor` |
-| Nucleus outline and fill                                                                                                                                       | `src/features/app-shell/useViewerLayerData.ts`, written in the nucleus `boundaryElementsToLayerData` call                                                                                                                          |
-| Cell point outline alpha                                                                                                                                       | `src/rendering/cellPointStyle.ts`: `DEFAULT_OUTLINE_ALPHA`                                                                                                                                                                         |
-| Annotation class palette                                                                                                                                       | `src/rendering/annotationPalette.ts`: `ANNOTATION_DEFAULT_PALETTE`, `FALLBACK_ANNOTATION_COLOR`                                                                                                                                    |
-| Transcript colours per gene                                                                                                                                    | `src/rendering/transcriptColors.ts`: `TRANSCRIPT_FEATURE_PALETTE`                                                                                                                                                                  |
-| Transcript point outline                                                                                                                                       | `src/rendering/transcriptRenderer.ts`, written in `getLineColor`                                                                                                                                                                   |
-| Image channel colours                                                                                                                                          | `src/data/imagePyramid.ts`: `DEFAULT_CHANNEL_COLORS`, used by the OME-Zarr and OME-TIFF loaders. `defaultChannelColor` in `src/tiff/omeMetadata.ts` picks some by channel name                                                     |
-| Interface colours: the accent, and selections, measurements and the lens over the canvas                                                                       | `src/styles/tokens.css`: `--accent`, `--overlay-selection`                                                                                                                                                                         |
+- Outline and fill of cells with no colour, default cell point fill, gene and
+  transcript-density colour scales, alpha range of outlines drawn in a cell's
+  colour: `src/rendering/deckLayerColors.ts`:
+  `DEFAULT_CELL_BOUNDARY_LINE_COLOR`, `DEFAULT_CELL_BOUNDARY_FILL_COLOR`,
+  `DEFAULT_OVERVIEW_CELL_FILL_RGB`, `GENE_EXPRESSION_COLOR_STOPS`,
+  `TRANSCRIPT_DENSITY_COLOR_STOPS`, `boundaryLineColor`
+- Nucleus outline and fill: `src/features/app-shell/useViewerLayerData.ts`,
+  written in the nucleus `boundaryElementsToLayerData` call
+- Cell point outline alpha: `src/rendering/cellPointStyle.ts`:
+  `DEFAULT_OUTLINE_ALPHA`
+- Annotation class palette: `src/rendering/annotationPalette.ts`:
+  `ANNOTATION_DEFAULT_PALETTE`, `FALLBACK_ANNOTATION_COLOR`
+- Transcript colours per gene: `src/rendering/transcriptColors.ts`:
+  `TRANSCRIPT_FEATURE_PALETTE`
+- Transcript point outline: `src/rendering/transcriptRenderer.ts`, written in
+  `getLineColor`
+- Image channel colours: `src/data/imagePyramid.ts`: `DEFAULT_CHANNEL_COLORS`,
+  used by the OME-Zarr and OME-TIFF loaders. `defaultChannelColor` in
+  `src/tiff/omeMetadata.ts` picks some by channel name
+- Interface colours: the accent, and selections, measurements and the lens over
+  the canvas: `src/styles/tokens.css`: `--accent`, `--overlay-selection`
 
 ## Section Models
 
@@ -472,15 +587,33 @@ models instead of separate props
 ([plan 15.2-A](plan/phases/15-interface-redesign.md#152-shell-re-layout)).
 `App.tsx` builds seven, one hook each, in `src/features/sections/`:
 
-| Model                     | Hook                         | Holds                                                                                                                      |
-| ------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `DatasetInfoModel`        | `useDatasetInfoModel`        | Dataset facts, open a dataset, Share, About, platform view options (Visium HD, Visium, SpatialData), diagnostics           |
-| `ImageSectionModel`       | `useImageSectionModel`       | Image opacity, z plane, channels, custom image layers                                                                      |
-| `CellsSectionModel`       | `useCellsSectionModel`       | Cell appearance (boundaries, opacities), the gene selection, and what colours cells                                        |
-| `TranscriptsSectionModel` | `useTranscriptsSectionModel` | Transcript display, gene filter, colours, filters, point style, budget, hovered and pinned transcript                      |
-| `AnnotationsSectionModel` | `useAnnotationsSectionModel` | Annotation sets and labels, metadata tracks, saved selections (15.4-A), GeoJSON shapes                                     |
-| `ViewSettingsModel`       | `useViewSettingsModel`       | Hover tooltips, canvas overlays (legend, minimap, zoom buttons, scale bar, axes), mouse coordinate units, the measure tool |
-| `EmbeddingModel`          | `useEmbeddingModel`          | The embedding view, Load Embeddings, and the plot's selection links (15.2-G)                                               |
+- `DatasetInfoModel`
+  - Hook: `useDatasetInfoModel`
+  - Holds: Dataset facts, open a dataset, Share, About, platform view options
+    (Visium HD, Visium, SpatialData), diagnostics
+- `ImageSectionModel`
+  - Hook: `useImageSectionModel`
+  - Holds: Image opacity, z plane, channels, custom image layers
+- `CellsSectionModel`
+  - Hook: `useCellsSectionModel`
+  - Holds: Cell appearance (boundaries, opacities), the gene selection, and what
+    colours cells
+- `TranscriptsSectionModel`
+  - Hook: `useTranscriptsSectionModel`
+  - Holds: Transcript display, gene filter, colours, filters, point style,
+    budget, hovered and pinned transcript
+- `AnnotationsSectionModel`
+  - Hook: `useAnnotationsSectionModel`
+  - Holds: Annotation sets and labels, metadata tracks, saved selections
+    (15.4-A), GeoJSON shapes
+- `ViewSettingsModel`
+  - Hook: `useViewSettingsModel`
+  - Holds: Hover tooltips, canvas overlays (legend, minimap, zoom buttons, scale
+    bar, axes), mouse coordinate units, the measure tool
+- `EmbeddingModel`
+  - Hook: `useEmbeddingModel`
+  - Holds: The embedding view, Load Embeddings, and the plot's selection links
+    (15.2-G)
 
 - A model holds values and intent callbacks such as `onOpacityPercentChange`.
   The hook does what the old panel wrappers did: converts percents, normalizes
@@ -639,20 +772,63 @@ See [S3/CORS hosting playbook](./s3-cors-playbook.md) for server setup.
 
 ## Caching
 
-| Cache                                                    | Scope                                                                                                                                                              | Limits                                                                                                         | File                                                            |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| IndexedDB byte-range cache `cellgeni-byte-range-cache`   | Parquet footers (`parquet-footer`), zipped Zarr store ranges (`zarr-zip`), OME-Zarr shard ranges (`zarr-range`), TIFF tiles (`tiff-tile`); persists across reloads | 256 MiB, 20,000 entries, 8 MiB per entry, LRU                                                                  | `src/data/persistentByteRangeCache.ts`                          |
-| IndexedDB cell measurements `cellgeni-cell-measurements` | One channel's means under a segmentation's cells (plan 34), by image and segmentation URL and file version, level and cell count; persists across reloads          | 512 MiB, LRU; not for signed URLs, picked folders or hosts without a file version                              | `src/data/cellMeasurementCache.ts`                              |
-| Dataset instances                                        | Per URL                                                                                                                                                            | Retained while in use, else last 2 (1 for the Xenium side instances); dropped on failure or a changed manifest | `datasetCache.ts`, `datasetFactory.ts`, `xeniumDatasetCache.ts` |
-| Dataset manifests                                        | Per entered URL                                                                                                                                                    | Replaced by each detection of that URL                                                                         | `src/data/datasetFiles.ts`                                      |
-| Range-probe results                                      | Per URL + label                                                                                                                                                    | Dropped on failure                                                                                             | `rangeSupport.ts`                                               |
-| Folder listings                                          | Per folder URL                                                                                                                                                     | Replaced by each detection of that folder                                                                      | `src/data/folderListing.ts`                                     |
-| Zarr matrix metadata and cell ID indices                 | Per matrix URL                                                                                                                                                     | Cleared when a new Xenium dataset warms up, or released with their dataset                                     | `src/data/gex.ts`                                               |
-| H5 range-read files                                      | Per file URL, open in an H5 file worker: the Xenium H5 fallback, Visium HD matrices, `feature_slice.h5`, H5AD over 64 MiB                                          | 128 MiB of blocks each; dropped on failure; closed with their dataset                                          | `gex.ts`, `visiumFeatureSlice.ts`, `h5adDataset.ts`             |
-| SpatialData chunk cache                                  | Per store                                                                                                                                                          | 256 MiB LRU                                                                                                    | `src/zarr/zarrStores.ts`                                        |
-| Decoded tile samples                                     | Per image channel                                                                                                                                                  | Performance budget                                                                                             | `src/tiff/tileCache.ts`                                         |
-| Image tile textures                                      | One shared WebGL2 context                                                                                                                                          | 512 MiB, least recently drawn first; freed with their tiles                                                    | `src/rendering/gpuTileCompositor.ts`                            |
-| Visium HD overviews, segmentations                       | Per dataset                                                                                                                                                        | Dropped when the dataset is disposed                                                                           | `visiumHdDatasetReaders.ts`                                     |
+- IndexedDB byte-range cache `cellgeni-byte-range-cache`
+  - Scope: Parquet footers (`parquet-footer`), zipped Zarr store ranges
+    (`zarr-zip`), OME-Zarr shard ranges (`zarr-range`), TIFF tiles
+    (`tiff-tile`); persists across reloads
+  - Limits: 256 MiB, 20,000 entries, 8 MiB per entry, LRU
+  - File: `src/data/persistentByteRangeCache.ts`
+- IndexedDB cell measurements `cellgeni-cell-measurements`
+  - Scope: One channel's means under a segmentation's cells (plan 34), by image
+    and segmentation URL and file version, level and cell count; persists across
+    reloads
+  - Limits: 512 MiB, LRU; not for signed URLs, picked folders or hosts without a
+    file version
+  - File: `src/data/cellMeasurementCache.ts`
+- Dataset instances
+  - Scope: Per URL
+  - Limits: Retained while in use, else last 2 (1 for the Xenium side
+    instances); dropped on failure or a changed manifest
+  - File: `datasetCache.ts`, `datasetFactory.ts`, `xeniumDatasetCache.ts`
+- Dataset manifests
+  - Scope: Per entered URL
+  - Limits: Replaced by each detection of that URL
+  - File: `src/data/datasetFiles.ts`
+- Range-probe results
+  - Scope: Per URL + label
+  - Limits: Dropped on failure
+  - File: `rangeSupport.ts`
+- Folder listings
+  - Scope: Per folder URL
+  - Limits: Replaced by each detection of that folder
+  - File: `src/data/folderListing.ts`
+- Zarr matrix metadata and cell ID indices
+  - Scope: Per matrix URL
+  - Limits: Cleared when a new Xenium dataset warms up, or released with their
+    dataset
+  - File: `src/data/gex.ts`
+- H5 range-read files
+  - Scope: Per file URL, open in an H5 file worker: the Xenium H5 fallback,
+    Visium HD matrices, `feature_slice.h5`, H5AD over 64 MiB
+  - Limits: 128 MiB of blocks each; dropped on failure; closed with their
+    dataset
+  - File: `gex.ts`, `visiumFeatureSlice.ts`, `h5adDataset.ts`
+- SpatialData chunk cache
+  - Scope: Per store
+  - Limits: 256 MiB LRU
+  - File: `src/zarr/zarrStores.ts`
+- Decoded tile samples
+  - Scope: Per image channel
+  - Limits: Performance budget
+  - File: `src/tiff/tileCache.ts`
+- Image tile textures
+  - Scope: One shared WebGL2 context
+  - Limits: 512 MiB, least recently drawn first; freed with their tiles
+  - File: `src/rendering/gpuTileCompositor.ts`
+- Visium HD overviews, segmentations
+  - Scope: Per dataset
+  - Limits: Dropped when the dataset is disposed
+  - File: `visiumHdDatasetReaders.ts`
 
 The byte-range cache (database version 3) keeps each range's bytes, each
 range's size and last access, and the cache's totals in three object stores. A
@@ -723,38 +899,109 @@ which zarrita's `ZipFileStore` reads without one.
 
 ## Workers
 
-| Worker                                | Created by                              | Purpose                                                                                                                                                                 |
-| ------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tileDecode.worker.ts`                | `TileDecodeWorkerPool` (see below)      | Decode TIFF tiles into samples (RGB into bitmaps), into auto-contrast samples, or into Cell Query's per-cell sums; decode and trace label TIFF tiles                    |
-| DuckDB-WASM worker                    | `src/data/duckdb.ts`                    | One per DuckDB client                                                                                                                                                   |
-| `zarrDecode.worker.ts`                | `ZarrDecodePool` (see below)            | Decode OME-Zarr chunks into tiles' samples or Cell Query's per-cell sums; trace SpatialData labels; run zarrita codecs for main-thread reads                            |
-| `h5File.worker.ts`                    | `src/data/h5WorkerFile.ts`              | One HDF5 file each: small H5AD and the standard Visium matrix whole; larger H5AD, Xenium and Visium HD by range                                                         |
-| `cellsOverview.worker.ts`             | `readCellsOverviewInWorker`             | The Xenium `cells.parquet` overview: fetch and decode its columns (one per read)                                                                                        |
-| `spatialDataShapes.worker.ts`         | `readSpatialDataShapesInWorker`         | SpatialData `shapes.parquet` files and MERSCOPE cell boundaries: decode them into transferred shape columns (one per read)                                              |
-| `merscopeTable.worker.ts`             | `readMerscopeTableInWorker`             | MERSCOPE `cell_by_gene.csv` and `cell_metadata.csv`: fetch, gunzip and parse them (one per read)                                                                        |
-| `cosmxTable.worker.ts`                | `cosmxReadersInWorker`                  | CosMx count matrix, metadata and FOV positions streamed into a table, or the polygons file into shape columns (one per read)                                            |
-| `featureBarcodeMex.worker.ts`         | `readFeatureBarcodeMexInWorker`         | A standard Visium MEX matrix folder: fetch, inflate and parse it into CSR arrays (one per read)                                                                         |
-| `zipEntry.worker.ts`                  | `readZipEntryInWorker`                  | One zip entry, a MERSCOPE `.vzg` image pyramid: fetch and inflate it (one per read)                                                                                     |
-| `visiumHdSegmentationIndex.worker.ts` | `readVisiumHdSegmentationIndexInWorker` | Visium HD segmentation GeoJSON, piped from the main thread: parse it into index columns (one per read)                                                                  |
-| `vectorSegmentation.worker.ts`        | `readVectorSegmentationInWorker`        | An image's imported GeoJSON, WKT or Parquet segmentation, by URL or picked file: parse it into shape columns (one per read)                                             |
-| `plotStats.worker.ts`                 | `createPlotStatsSession`                | The Plots panel's numbers: one dataset's rows, the plotted groups, up to 128 MiB of gene values, and gene against gene's bins and gate (one per dataset)                |
-| `cellQuery.worker.ts`                 | `createCellQuerySession`                | The Cell Query panel's columns by cell (genes joined from the matrix's rows), its matching, sorting and the table's values (one per dataset)                            |
-| `neighbourhood.worker.ts`             | `createNeighbourhoodSession`            | The Plots panel's neighbourhood matrix: one dataset's cell IDs and positions, the neighbour pairs of the last radius, and the shuffles (one per dataset)                |
-| `outlineDetail.worker.ts`             | `createOutlineDetailSession`            | Large outline sets simplified for the zoom: each set's rings, copied in once, simplified and cut into triangles per half zoom level (one per page)                      |
-| `python.worker.ts`                    | `PythonSession`                         | The Python console: Pyodide and NumPy from the build's `pyodide/` folder, running inputs one at a time; Python's reads block on the main thread's replies (one per tab) |
+- `tileDecode.worker.ts`
+  - Created by: `TileDecodeWorkerPool` (see below)
+  - Purpose: Decode TIFF tiles into samples (RGB into bitmaps), into
+    auto-contrast samples, or into Cell Query's per-cell sums; decode and trace
+    label TIFF tiles
+- DuckDB-WASM worker
+  - Created by: `src/data/duckdb.ts`
+  - Purpose: One per DuckDB client
+- `zarrDecode.worker.ts`
+  - Created by: `ZarrDecodePool` (see below)
+  - Purpose: Decode OME-Zarr chunks into tiles' samples or Cell Query's per-cell
+    sums; trace SpatialData labels; run zarrita codecs for main-thread reads
+- `h5File.worker.ts`
+  - Created by: `src/data/h5WorkerFile.ts`
+  - Purpose: One HDF5 file each: small H5AD and the standard Visium matrix
+    whole; larger H5AD, Xenium and Visium HD by range
+- `cellsOverview.worker.ts`
+  - Created by: `readCellsOverviewInWorker`
+  - Purpose: The Xenium `cells.parquet` overview: fetch and decode its columns
+    (one per read)
+- `spatialDataShapes.worker.ts`
+  - Created by: `readSpatialDataShapesInWorker`
+  - Purpose: SpatialData `shapes.parquet` files and MERSCOPE cell boundaries:
+    decode them into transferred shape columns (one per read)
+- `merscopeTable.worker.ts`
+  - Created by: `readMerscopeTableInWorker`
+  - Purpose: MERSCOPE `cell_by_gene.csv` and `cell_metadata.csv`: fetch, gunzip
+    and parse them (one per read)
+- `cosmxTable.worker.ts`
+  - Created by: `cosmxReadersInWorker`
+  - Purpose: CosMx count matrix, metadata and FOV positions streamed into a
+    table, or the polygons file into shape columns (one per read)
+- `featureBarcodeMex.worker.ts`
+  - Created by: `readFeatureBarcodeMexInWorker`
+  - Purpose: A standard Visium MEX matrix folder: fetch, inflate and parse it
+    into CSR arrays (one per read)
+- `zipEntry.worker.ts`
+  - Created by: `readZipEntryInWorker`
+  - Purpose: One zip entry, a MERSCOPE `.vzg` image pyramid: fetch and inflate
+    it (one per read)
+- `visiumHdSegmentationIndex.worker.ts`
+  - Created by: `readVisiumHdSegmentationIndexInWorker`
+  - Purpose: Visium HD segmentation GeoJSON, piped from the main thread: parse
+    it into index columns (one per read)
+- `vectorSegmentation.worker.ts`
+  - Created by: `readVectorSegmentationInWorker`
+  - Purpose: An image's imported GeoJSON, WKT or Parquet segmentation, by URL or
+    picked file: parse it into shape columns (one per read)
+- `plotStats.worker.ts`
+  - Created by: `createPlotStatsSession`
+  - Purpose: The Plots panel's numbers: one dataset's rows, the plotted groups,
+    up to 128 MiB of gene values, and gene against gene's bins and gate (one per
+    dataset)
+- `cellQuery.worker.ts`
+  - Created by: `createCellQuerySession`
+  - Purpose: The Cell Query panel's columns by cell (genes joined from the
+    matrix's rows), its matching, sorting and the table's values (one per
+    dataset)
+- `neighbourhood.worker.ts`
+  - Created by: `createNeighbourhoodSession`
+  - Purpose: The Plots panel's neighbourhood matrix: one dataset's cell IDs and
+    positions, the neighbour pairs of the last radius, and the shuffles (one per
+    dataset)
+- `outlineDetail.worker.ts`
+  - Created by: `createOutlineDetailSession`
+  - Purpose: Large outline sets simplified for the zoom: each set's rings,
+    copied in once, simplified and cut into triangles per half zoom level (one
+    per page)
+- `python.worker.ts`
+  - Created by: `PythonSession`
+  - Purpose: The Python console: Pyodide and NumPy from the build's `pyodide/`
+    folder, running inputs one at a time; Python's reads block on the main
+    thread's replies (one per tab)
 
 ### Decode Workers
 
 The decode workers run in pools, each started with its first request and
 holding up to its size, where `cores` is `navigator.hardwareConcurrency`:
 
-| Pool                                | Workers                                           | Used for                                                                                                               | Ends                           |
-| ----------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Tiles (`sharedTileDecodePool`)      | `min(4, cores)`                                   | Every TIFF tile cache, whatever its channel and plane                                                                  | With the page                  |
-| Strips (`sharedStripDecodePool`)    | `min(4, cores)`                                   | Bands of stripped TIFF levels, label TIFFs, and tiles of OME-TIFF z-stacks (3D)                                        | With the page                  |
-| Auto-contrast                       | 1 per run                                         | TIFF tile samples for one channel's window (`morphologyContrast.ts`)                                                   | With the run, or on abort      |
-| Zarr (`sharedZarrDecodePool`)       | `min(3, max(1, cores − 1))`                       | OME-Zarr tiles, zarrita codecs for main-thread reads, SpatialData label tracing                                        | With the page                  |
-| Cell Query (`cellImageMeasurer.ts`) | `min(4, max(1, cores − 2))` tile and as many Zarr | Per-cell image measurements (Cell Query, and the cells of a segmentation, plan 34), kept apart from the canvas's pools | When nothing is being measured |
+- Tiles (`sharedTileDecodePool`)
+  - Workers: `min(4, cores)`
+  - Used for: Every TIFF tile cache, whatever its channel and plane
+  - Ends: With the page
+- Strips (`sharedStripDecodePool`)
+  - Workers: `min(4, cores)`
+  - Used for: Bands of stripped TIFF levels, label TIFFs, and tiles of OME-TIFF
+    z-stacks (3D)
+  - Ends: With the page
+- Auto-contrast
+  - Workers: 1 per run
+  - Used for: TIFF tile samples for one channel's window
+    (`morphologyContrast.ts`)
+  - Ends: With the run, or on abort
+- Zarr (`sharedZarrDecodePool`)
+  - Workers: `min(3, max(1, cores − 1))`
+  - Used for: OME-Zarr tiles, zarrita codecs for main-thread reads, SpatialData
+    label tracing
+  - Ends: With the page
+- Cell Query (`cellImageMeasurer.ts`)
+  - Workers: `min(4, max(1, cores − 2))` tile and as many Zarr
+  - Used for: Per-cell image measurements (Cell Query, and the cells of a
+    segmentation, plan 34), kept apart from the canvas's pools
+  - Ends: When nothing is being measured
 
 So on six or more cores up to 20 decode workers can run at once: 4 for tiles,
 4 for strips, 1 for an auto-contrast run, 3 for Zarr and 8 for Cell Query.
@@ -1153,7 +1400,7 @@ Diagnostics in the info drawer shows the active profile with debug info on.
 ROI, and most control values into the URL hash;
 `useShareableUrlHash` (`src/features/app-shell/useShareableUrlHash.ts`) keeps
 it in sync. The field list is in the
-[UI reference](./ui-reference.md#shareable-url).
+[UI reference](./ui-reference/shareable-url.md).
 
 ## Build
 

@@ -41,21 +41,107 @@ is an error), `files.segmentedOutputs` replaces the segmented-output probes, and
 
 `T` is `binned_outputs/square_{002,008,016}um`.
 
-| Path                                                                                                                                            | Required              | Read by                                                                                                                 | Library                                   | What is read                                                                                                                     | Used for                                                                          |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `T/spatial/tissue_positions.parquet` (8, 16 µm)                                                                                                 | Yes (not for 2 µm)    | `readVisiumHdTissuePositions` (`visiumHdOverview.ts`)                                                                   | `hyparquet`, footer in IndexedDB          | `barcode`, `in_tissue`, `array_row`, `array_col`, `pxl_row_in_fullres`, `pxl_col_in_fullres`                                     | 8/16 µm bin grid                                                                  |
-| `T/spatial/scalefactors_json.json`                                                                                                              | Yes                   | `readVisiumHdScalefactors`                                                                                              | fetch + JSON                              | `microns_per_pixel`, `tissue_hires_scalef`, `tissue_lowres_scalef`; optional image sizes, `bin_size_um`, `spot_diameter_fullres` | Units, image scaling, segmentation scaling                                        |
-| `T/filtered_feature_bc_matrix.h5`                                                                                                               | Yes                   | `gexFromFeatureBarcodeMatrixH5` (`src/data/gex.ts`) in `h5File.worker.ts`                                               | `h5wasm`, range-read file in a worker     | `/matrix/barcodes`, `/matrix/features/{name,feature_type}`, `/matrix/indptr`; `indices`/`data` sliced                            | All-gene bin and cell profiles, ROI gene stats, Magic Lens without selected genes |
-| `T/filtered_feature_bc_matrix/barcodes.tsv.gz` (2 µm)                                                                                           | For 2 µm              | `readVisiumHdFilteredMatrixBarcodes` (`visiumHdBarcodes.ts`)                                                            | fetch + `DecompressionStream`, streamed   | Barcodes parsed with `/^(?:s\|square)_(\d{3})um_(\d+)_(\d+)(?:-\d+)?$/`, a line at a time                                        | 2 µm bin grid                                                                     |
-| `T/filtered_feature_bc_matrix/features.tsv.gz`                                                                                                  | Optional              | `readVisiumHdFeatureGenePanel`                                                                                          | fetch + gunzip                            | Columns 1 (name) and 2 (type), gene features only                                                                                | Gene search list                                                                  |
-| `feature_slice.h5` (root)                                                                                                                       | For gene overlays     | `gexFromVisiumFeatureSliceH5` (`src/data/visiumFeatureSlice.ts`) in `h5File.worker.ts`                                  | `h5wasm`, range-read file in a worker     | Root `metadata_json` (`nrows`, `ncols`, `spot_pitch`), `/features/{name,feature_type}`, `/feature_slices/<i>/{row,col,data}`     | Selected-gene bin colouring                                                       |
-| `feature_slice.h5` `metadata_json` `transform_matrices.spot_colrow_to_microscope_colrow`                                                        | With only a 2 µm tier | `readVisiumFeatureSliceH5Metadata`, in the worker that serves its gene reads                                            | `h5wasm`, range-read file in a worker     | The 3×3 spot (col, row) → full-resolution pixel transform                                                                        | 2 µm grid basis when there is no 8 or 16 µm tier                                  |
-| `T/analysis/clustering/<clustering>/clusters.csv` (8, 16 µm)                                                                                    | Optional              | `readVisiumHdClusteringGroups`, `readVisiumHdClusterAnnotations` (`visiumHdClusters.ts`)                                | `HEAD`; fetch + CSV                       | `Barcode,Cluster` for `gene_expression_graphclust` and `gene_expression_kmeans_{2..10}_clusters`                                 | Annotation sets for the tier's bins                                               |
-| `barcode_mappings.parquet` (root)                                                                                                               | Optional              | `readVisiumHdBarcodeMappings` (hyparquet); `readVisiumHdBarcodeMappingsForCellWithDuckDb`                               | `hyparquet` / DuckDB-WASM                 | `square_002um`, `square_008um`, `square_016um`, `cell_id`, `in_nucleus`, `in_cell`                                               | Bin→cell assignment, segmented-cell profiles, expression projection               |
-| `T/spatial/tissue_hires_image.png`                                                                                                              | Optional              | `VisiumHdDatasetReaderController.image()`                                                                               | `HTMLImageElement`                        | Whole PNG                                                                                                                        | Tissue underlay                                                                   |
-| `T/analysis/{umap,tsne}/…/projection.csv`, then root `analysis/…`                                                                               | Optional              | `loadDatasetAnalysisEmbeddings` (`src/data/analysisEmbeddings.ts`)                                                      | fetch + CSV                               | Barcode column plus two axis columns                                                                                             | Embedding view for the active tier                                                |
-| `segmented_outputs/cell_segmentations.geojson`, else `graphclust_annotated_cell_segmentations.geojson`                                          | Optional              | `readVisiumHdSegmentationIndexInWorker` (`visiumHdSegmentationIndexWorker.ts`) in `visiumHdSegmentationIndex.worker.ts` | fetch; streaming JSON scanner in a worker | Polygon/MultiPolygon in full-res pixels, `cell_id`, label and colour properties                                                  | Cell boundaries                                                                   |
-| `segmented_outputs/nucleus_segmentations.geojson`, else `graphclust_annotated_nucleus_segmentations.geojson`, else `nucleus_instance_mask.tiff` | Optional              | Same, or `readVisiumHdNucleusInstanceMaskRasterFromTiff` (`visiumHdSegmentations.ts`)                                   | JSON scanner / `geotiff` windowed read    | Polygons, or mask labels traced into polygons                                                                                    | Nucleus boundaries                                                                |
+- `T/spatial/tissue_positions.parquet` (8, 16 µm)
+  - Required: Yes (not for 2 µm)
+  - Read by: `readVisiumHdTissuePositions` (`visiumHdOverview.ts`)
+  - Library: `hyparquet`, footer in IndexedDB
+  - What is read: `barcode`, `in_tissue`, `array_row`, `array_col`,
+    `pxl_row_in_fullres`, `pxl_col_in_fullres`
+  - Used for: 8/16 µm bin grid
+- `T/spatial/scalefactors_json.json`
+  - Required: Yes
+  - Read by: `readVisiumHdScalefactors`
+  - Library: fetch + JSON
+  - What is read: `microns_per_pixel`, `tissue_hires_scalef`,
+    `tissue_lowres_scalef`; optional image sizes, `bin_size_um`,
+    `spot_diameter_fullres`
+  - Used for: Units, image scaling, segmentation scaling
+- `T/filtered_feature_bc_matrix.h5`
+  - Required: Yes
+  - Read by: `gexFromFeatureBarcodeMatrixH5` (`src/data/gex.ts`) in
+    `h5File.worker.ts`
+  - Library: `h5wasm`, range-read file in a worker
+  - What is read: `/matrix/barcodes`, `/matrix/features/{name,feature_type}`,
+    `/matrix/indptr`; `indices`/`data` sliced
+  - Used for: All-gene bin and cell profiles, ROI gene stats, Magic Lens without
+    selected genes
+- `T/filtered_feature_bc_matrix/barcodes.tsv.gz` (2 µm)
+  - Required: For 2 µm
+  - Read by: `readVisiumHdFilteredMatrixBarcodes` (`visiumHdBarcodes.ts`)
+  - Library: fetch + `DecompressionStream`, streamed
+  - What is read: Barcodes parsed with
+    `/^(?:s|square)_(\d{3})um_(\d+)_(\d+)(?:-\d+)?$/`, a line at a time
+  - Used for: 2 µm bin grid
+- `T/filtered_feature_bc_matrix/features.tsv.gz`
+  - Required: Optional
+  - Read by: `readVisiumHdFeatureGenePanel`
+  - Library: fetch + gunzip
+  - What is read: Columns 1 (name) and 2 (type), gene features only
+  - Used for: Gene search list
+- `feature_slice.h5` (root)
+  - Required: For gene overlays
+  - Read by: `gexFromVisiumFeatureSliceH5` (`src/data/visiumFeatureSlice.ts`) in
+    `h5File.worker.ts`
+  - Library: `h5wasm`, range-read file in a worker
+  - What is read: Root `metadata_json` (`nrows`, `ncols`, `spot_pitch`),
+    `/features/{name,feature_type}`, `/feature_slices/<i>/{row,col,data}`
+  - Used for: Selected-gene bin colouring
+- `feature_slice.h5` `metadata_json`
+  `transform_matrices.spot_colrow_to_microscope_colrow`
+  - Required: With only a 2 µm tier
+  - Read by: `readVisiumFeatureSliceH5Metadata`, in the worker that serves its
+    gene reads
+  - Library: `h5wasm`, range-read file in a worker
+  - What is read: The 3×3 spot (col, row) → full-resolution pixel transform
+  - Used for: 2 µm grid basis when there is no 8 or 16 µm tier
+- `T/analysis/clustering/<clustering>/clusters.csv` (8, 16 µm)
+  - Required: Optional
+  - Read by: `readVisiumHdClusteringGroups`, `readVisiumHdClusterAnnotations`
+    (`visiumHdClusters.ts`)
+  - Library: `HEAD`; fetch + CSV
+  - What is read: `Barcode,Cluster` for `gene_expression_graphclust` and
+    `gene_expression_kmeans_{2..10}_clusters`
+  - Used for: Annotation sets for the tier's bins
+- `barcode_mappings.parquet` (root)
+  - Required: Optional
+  - Read by: `readVisiumHdBarcodeMappings` (hyparquet);
+    `readVisiumHdBarcodeMappingsForCellWithDuckDb`
+  - Library: `hyparquet` / DuckDB-WASM
+  - What is read: `square_002um`, `square_008um`, `square_016um`, `cell_id`,
+    `in_nucleus`, `in_cell`
+  - Used for: Bin→cell assignment, segmented-cell profiles, expression
+    projection
+- `T/spatial/tissue_hires_image.png`
+  - Required: Optional
+  - Read by: `VisiumHdDatasetReaderController.image()`
+  - Library: `HTMLImageElement`
+  - What is read: Whole PNG
+  - Used for: Tissue underlay
+- `T/analysis/{umap,tsne}/…/projection.csv`, then root `analysis/…`
+  - Required: Optional
+  - Read by: `loadDatasetAnalysisEmbeddings` (`src/data/analysisEmbeddings.ts`)
+  - Library: fetch + CSV
+  - What is read: Barcode column plus two axis columns
+  - Used for: Embedding view for the active tier
+- `segmented_outputs/cell_segmentations.geojson`, else
+  `graphclust_annotated_cell_segmentations.geojson`
+  - Required: Optional
+  - Read by: `readVisiumHdSegmentationIndexInWorker`
+    (`visiumHdSegmentationIndexWorker.ts`) in
+    `visiumHdSegmentationIndex.worker.ts`
+  - Library: fetch; streaming JSON scanner in a worker
+  - What is read: Polygon/MultiPolygon in full-res pixels, `cell_id`, label and
+    colour properties
+  - Used for: Cell boundaries
+- `segmented_outputs/nucleus_segmentations.geojson`, else
+  `graphclust_annotated_nucleus_segmentations.geojson`, else
+  `nucleus_instance_mask.tiff`
+  - Required: Optional
+  - Read by: Same, or `readVisiumHdNucleusInstanceMaskRasterFromTiff`
+    (`visiumHdSegmentations.ts`)
+  - Library: JSON scanner / `geotiff` windowed read
+  - What is read: Polygons, or mask labels traced into polygons
+  - Used for: Nucleus boundaries
 
 `T/spatial/tissue_lowres_image.png` is drawn instead of the high-res PNG when
 that cannot be read (a `HEAD` decides), with a notice naming the skipped path.
@@ -154,19 +240,49 @@ fails with `VisiumHdTwoMicrometerOverviewDisabledError`, naming the file.
 
 ## Feature Read Paths
 
-| Feature                    | Path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Selected-gene overlay      | `geneExpression(bbox, genes)` reads `feature_slice.h5` in a worker, sums counts into the active bin size (`floor(row / (binSize / spot_pitch))`), and colours bins. There is no fallback to the filtered matrix.                                                                                                                                                                                                                                                                                         |
-| Bin card: assignment       | `useGridCellAssignmentWorkflow` reads the row groups of `barcode_mappings.parquet` that can hold the bin; an 8 or 16 µm bin has a row per 2 µm barcode, so the card names the cell holding most of them, with that share and how many cells the bin touches                                                                                                                                                                                                                                              |
-| Bin card: all-gene profile | `useVisiumHdExpressionProfileWorkflow` calls `matrix([barcode], binSize)` on the tier's filtered matrix                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Segmented-cell profile     | DuckDB-WASM query on `barcode_mappings.parquet` for one `cell_id`, then `matrix()` over those bins at the active size. At 8 and 16 µm each bin's counts are taken at the cell's share of the bin's 2 µm barcodes (read with `barcodeMappingAssignments`), as the selected-gene score is; a dataset without those reads lists the whole bins and says so. A MultiPolygon cell's later parts (`<cell_id>#2`, …) query their cell's `cell_id`. The segmented `filtered_feature_cell_matrix.h5` is not used. |
-| Cell/nucleus boundaries    | `elements(bbox)` / `segmentationElements('nucleus', bbox)`. Each GeoJSON is read once into a columnar index; each viewport selects the polygons whose bounds meet its box. A nucleus's `cell_id` is kept in its own index column, so nuclei name their cell. Loading is gated by the boundary viewport rule (see [Xenium](./xenium.md#viewport-cell-boundaries)).                                                                                                                                        |
-| Expression projection      | `useVisiumHdExpressionProjectionWorkflow` shares each bin's count among its cells by their share of the bin's 2 µm barcodes (barcodes outside every cell keep theirs); the result is the selected segmented cell's score on its card                                                                                                                                                                                                                                                                     |
-| Tissue image               | The active tier's `tissue_hires_image.png`, drawn at `(px / tissue_hires_scalef) × microns_per_pixel`. No pyramid; `tissue_lowres_image.png` at `tissue_lowres_scalef` when the high-res PNG cannot be read.                                                                                                                                                                                                                                                                                             |
-| Embeddings                 | Per-tier `projection.csv`, then root `analysis/`                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ROI                        | `useVisiumHdRoiWorkflow` selects bins whose centre is inside the box/lasso (up to 50,000), then `matrix(barcodes, binSize)`; exports barcodes CSV and GeoJSON                                                                                                                                                                                                                                                                                                                                            |
-| Magic Lens                 | `useVisiumHdMagicLensSummary`: up to 25,000 bins; `matrix()` when no genes are selected, otherwise selected-gene expression filtered to the lens                                                                                                                                                                                                                                                                                                                                                         |
-| Annotations                | `annotationGroups(binSize)` lists the tier's clusterings by `HEAD` (a `403`, `404` or a request that fails outright means absent; another status fails the list, which is asked for again next time); `annotations({ groupId })` reads one `clusters.csv` into one annotation per cluster. Bins are coloured by their barcode, and hovering one names its cluster                                                                                                                                        |
+- Selected-gene overlay: `geneExpression(bbox, genes)` reads `feature_slice.h5`
+  in a worker, sums counts into the active bin size
+  (`floor(row / (binSize / spot_pitch))`), and colours bins. There is no
+  fallback to the filtered matrix.
+- Bin card: assignment: `useGridCellAssignmentWorkflow` reads the row groups of
+  `barcode_mappings.parquet` that can hold the bin; an 8 or 16 µm bin has a row
+  per 2 µm barcode, so the card names the cell holding most of them, with that
+  share and how many cells the bin touches
+- Bin card: all-gene profile: `useVisiumHdExpressionProfileWorkflow` calls
+  `matrix([barcode], binSize)` on the tier's filtered matrix
+- Segmented-cell profile: DuckDB-WASM query on `barcode_mappings.parquet` for
+  one `cell_id`, then `matrix()` over those bins at the active size. At 8 and 16
+  µm each bin's counts are taken at the cell's share of the bin's 2 µm barcodes
+  (read with `barcodeMappingAssignments`), as the selected-gene score is; a
+  dataset without those reads lists the whole bins and says so. A MultiPolygon
+  cell's later parts (`<cell_id>#2`, …) query their cell's `cell_id`. The
+  segmented `filtered_feature_cell_matrix.h5` is not used.
+- Cell/nucleus boundaries: `elements(bbox)` /
+  `segmentationElements('nucleus', bbox)`. Each GeoJSON is read once into a
+  columnar index; each viewport selects the polygons whose bounds meet its box.
+  A nucleus's `cell_id` is kept in its own index column, so nuclei name their
+  cell. Loading is gated by the boundary viewport rule (see
+  [Xenium](./xenium.md#viewport-cell-boundaries)).
+- Expression projection: `useVisiumHdExpressionProjectionWorkflow` shares each
+  bin's count among its cells by their share of the bin's 2 µm barcodes
+  (barcodes outside every cell keep theirs); the result is the selected
+  segmented cell's score on its card
+- Tissue image: The active tier's `tissue_hires_image.png`, drawn at
+  `(px / tissue_hires_scalef) × microns_per_pixel`. No pyramid;
+  `tissue_lowres_image.png` at `tissue_lowres_scalef` when the high-res PNG
+  cannot be read.
+- Embeddings: Per-tier `projection.csv`, then root `analysis/`
+- ROI: `useVisiumHdRoiWorkflow` selects bins whose centre is inside the
+  box/lasso (up to 50,000), then `matrix(barcodes, binSize)`; exports barcodes
+  CSV and GeoJSON
+- Magic Lens: `useVisiumHdMagicLensSummary`: up to 25,000 bins; `matrix()` when
+  no genes are selected, otherwise selected-gene expression filtered to the lens
+- Annotations: `annotationGroups(binSize)` lists the tier's clusterings by
+  `HEAD` (a `403`, `404` or a request that fails outright means absent; another
+  status fails the list, which is asked for again next time);
+  `annotations({ groupId })` reads one `clusters.csv` into one annotation per
+  cluster. Bins are coloured by their barcode, and hovering one names its
+  cluster
 
 Visium HD has no transcript records.
 
@@ -300,27 +416,44 @@ count is every gene detected, not only the 8 it lists.
 
 ## Source Files
 
-| File                                                                                                                                                                                   | Role                                                                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `src/datasets/datasetFactory.ts`                                                                                                                                                       | Tier and `segmented_outputs/` probes                                            |
-| `src/datasets/visiumHdDataset.ts`                                                                                                                                                      | `SpatialDataset` facade                                                         |
-| `src/datasets/visiumHdDatasetReaders.ts`                                                                                                                                               | Reader controller: tiers, caches, image, gene expression, matrix, segmentations |
-| `src/datasets/visiumHdOverview.ts`                                                                                                                                                     | Positions and scalefactors parsing, overview batches, gene panel                |
-| `src/datasets/visiumHdBarcodes.ts`                                                                                                                                                     | 2 µm barcode streaming and parsing                                              |
-| `src/datasets/visiumHdClusters.ts`, `src/features/app-shell/useVisiumHdAnnotationSetsWorkflow.ts`                                                                                      | Cluster annotation sets per tier                                                |
-| `src/datasets/visiumHdBarcodeMappings.ts`, `visiumHdBarcodeMappingDuckDb.ts`                                                                                                           | `barcode_mappings.parquet` readers                                              |
-| `src/datasets/visiumHdSegmentations.ts`, `visiumHdSegmentationModel.ts`                                                                                                                | GeoJSON and nucleus-mask segmentation readers                                   |
-| `src/datasets/visiumHdSegmentationIndex.ts`, `visiumHdSegmentationIndexWorker.ts`, `src/workers/visiumHdSegmentationIndex.worker.ts`                                                   | Segmentation index columns, viewport selection, and the GeoJSON parse worker    |
-| `src/datasets/spatialGrid.ts`                                                                                                                                                          | Grid basis fitting and derivation                                               |
-| `src/data/visiumFeatureSlice.ts`, `visiumFeatureSliceH5.ts`, `src/workers/h5FileCore.ts`                                                                                               | Feature Slice H5 reader                                                         |
-| `src/data/gex.ts`, `featureBarcodeMatrixH5.ts`, `src/workers/h5FileCore.ts`                                                                                                            | Filtered feature-barcode matrix reader                                          |
-| `src/data/visiumHdGridLod.ts`, `src/data/geneExpressionLod.ts`                                                                                                                         | Zoom LOD rules                                                                  |
-| `src/features/app-shell/visiumHdAppController.ts`, `useVisiumHdBinWorkflow.ts`, `useVisiumHdGridLodWorkflow.ts`, `useVisiumHdExpressionProfileWorkflow.ts`, `visiumHdGridLayerData.ts` | App wiring                                                                      |
-| `src/features/genes/useVisiumHdExpressionProjectionWorkflow.ts`, `visiumHdExpressionProjection.ts`                                                                                     | Bin→cell expression projection                                                  |
-| `src/features/roi/useVisiumHdRoiWorkflow.ts`, `visiumHdRoiModel.ts`, `useVisiumHdMagicLensSummary.ts`                                                                                  | ROI and Magic Lens                                                              |
-| `src/features/cells/GridCellInfoPanel.tsx`, `gridCellAssignmentModel.ts`                                                                                                               | Bin card details                                                                |
-| `src/rendering/gridCellColumns.ts`, `src/components/viewerGridCellIndex.ts`, `src/rendering/gridCellRenderer.ts`                                                                       | Columnar bins, tile index, zoomed-out squares and rendering                     |
-| `src/data/datasetDiagnostics.ts`                                                                                                                                                       | `runVisiumHdDiagnostics`                                                        |
+- `src/datasets/datasetFactory.ts`: Tier and `segmented_outputs/` probes
+- `src/datasets/visiumHdDataset.ts`: `SpatialDataset` facade
+- `src/datasets/visiumHdDatasetReaders.ts`: Reader controller: tiers, caches,
+  image, gene expression, matrix, segmentations
+- `src/datasets/visiumHdOverview.ts`: Positions and scalefactors parsing,
+  overview batches, gene panel
+- `src/datasets/visiumHdBarcodes.ts`: 2 µm barcode streaming and parsing
+- `src/datasets/visiumHdClusters.ts`,
+  `src/features/app-shell/useVisiumHdAnnotationSetsWorkflow.ts`: Cluster
+  annotation sets per tier
+- `src/datasets/visiumHdBarcodeMappings.ts`, `visiumHdBarcodeMappingDuckDb.ts`:
+  `barcode_mappings.parquet` readers
+- `src/datasets/visiumHdSegmentations.ts`, `visiumHdSegmentationModel.ts`:
+  GeoJSON and nucleus-mask segmentation readers
+- `src/datasets/visiumHdSegmentationIndex.ts`,
+  `visiumHdSegmentationIndexWorker.ts`,
+  `src/workers/visiumHdSegmentationIndex.worker.ts`: Segmentation index columns,
+  viewport selection, and the GeoJSON parse worker
+- `src/datasets/spatialGrid.ts`: Grid basis fitting and derivation
+- `src/data/visiumFeatureSlice.ts`, `visiumFeatureSliceH5.ts`,
+  `src/workers/h5FileCore.ts`: Feature Slice H5 reader
+- `src/data/gex.ts`, `featureBarcodeMatrixH5.ts`, `src/workers/h5FileCore.ts`:
+  Filtered feature-barcode matrix reader
+- `src/data/visiumHdGridLod.ts`, `src/data/geneExpressionLod.ts`: Zoom LOD rules
+- `src/features/app-shell/visiumHdAppController.ts`,
+  `useVisiumHdBinWorkflow.ts`, `useVisiumHdGridLodWorkflow.ts`,
+  `useVisiumHdExpressionProfileWorkflow.ts`, `visiumHdGridLayerData.ts`: App
+  wiring
+- `src/features/genes/useVisiumHdExpressionProjectionWorkflow.ts`,
+  `visiumHdExpressionProjection.ts`: Bin→cell expression projection
+- `src/features/roi/useVisiumHdRoiWorkflow.ts`, `visiumHdRoiModel.ts`,
+  `useVisiumHdMagicLensSummary.ts`: ROI and Magic Lens
+- `src/features/cells/GridCellInfoPanel.tsx`, `gridCellAssignmentModel.ts`: Bin
+  card details
+- `src/rendering/gridCellColumns.ts`, `src/components/viewerGridCellIndex.ts`,
+  `src/rendering/gridCellRenderer.ts`: Columnar bins, tile index, zoomed-out
+  squares and rendering
+- `src/data/datasetDiagnostics.ts`: `runVisiumHdDiagnostics`
 
 ## Known Limitations
 

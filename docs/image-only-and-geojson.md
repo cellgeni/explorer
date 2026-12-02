@@ -201,13 +201,38 @@ To outline an AnnData table's cells with the same files, so that each
 outline is one of its cells, name them as the table's
 [`labels`](./dataset-collections.md#labels) in a collection or H5AD manifest.
 
-| Format         | Names                                       | What is read                                                                                                                                                                                                                                                                                                                     |
-| -------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Label TIFF     | `.tif`, `.tiff`, `.ome.tif`                 | An integer mask, 0 background, one label per cell: 8-, 16- or 32-bit, unsigned (Cellpose's `_cp_masks.tif`, which is 32-bit over 65,535 cells) or signed, or 32-bit float holding whole numbers. Tiled or stripped; uncompressed, LZW or Deflate, with or without a predictor. Pyramid levels as `SubIFDs`, as for images        |
-| Label OME-Zarr | `.zarr`, `zarr.json`, `.zattrs`             | An OME-Zarr label image, including a `bioformats2raw` store, read as an [AnnData `labels`](./dataset-collections.md#labels) image is. From a URL, or a folder picked with `Open Folder` (the label image's own folder, holding its `.zattrs` or `zarr.json`). With `z` or `t` axes it follows the image's z plane and time point |
-| GeoJSON        | `.geojson`, `.json`, gzipped too            | A FeatureCollection, or a bare array of features as QuPath exports them, read as it downloads, one feature at a time. Polygon and MultiPolygon features; others are skipped. Other JSON, such as newline-delimited features, is refused once its first object closes                                                             |
-| WKT            | `.wkt`, `.csv`, `.tsv`, `.txt`, gzipped too | One WKT `POLYGON` or `MULTIPOLYGON` a line, or a comma, tab or semicolon table: the geometry column is named (`geometry`, `wkt`, `polygon`, `boundary`, `outline`, …) or is the first whose values are WKT. WKT left unquoted in a CSV is read too. 2D to 4D, and EWKT `SRID=n;`                                                 |
-| Parquet        | `.parquet`, `.geoparquet`, `.pq`            | GeoParquet WKB (its `primary_column`), a `geometry` or `wkt` column of WKB or WKT, or one row per vertex (`cell_id` with `vertex_x` and `vertex_y`, or `x` and `y`) as Xenium's `cell_boundaries.parquet`, a cell's rows together                                                                                                |
+- Label TIFF
+  - Names: `.tif`, `.tiff`, `.ome.tif`
+  - What is read: An integer mask, 0 background, one label per cell: 8-, 16- or
+    32-bit, unsigned (Cellpose's `_cp_masks.tif`, which is 32-bit over 65,535
+    cells) or signed, or 32-bit float holding whole numbers. Tiled or stripped;
+    uncompressed, LZW or Deflate, with or without a predictor. Pyramid levels as
+    `SubIFDs`, as for images
+- Label OME-Zarr
+  - Names: `.zarr`, `zarr.json`, `.zattrs`
+  - What is read: An OME-Zarr label image, including a `bioformats2raw` store,
+    read as an [AnnData `labels`](./dataset-collections.md#labels) image is.
+    From a URL, or a folder picked with `Open Folder` (the label image's own
+    folder, holding its `.zattrs` or `zarr.json`). With `z` or `t` axes it
+    follows the image's z plane and time point
+- GeoJSON
+  - Names: `.geojson`, `.json`, gzipped too
+  - What is read: A FeatureCollection, or a bare array of features as QuPath
+    exports them, read as it downloads, one feature at a time. Polygon and
+    MultiPolygon features; others are skipped. Other JSON, such as
+    newline-delimited features, is refused once its first object closes
+- WKT
+  - Names: `.wkt`, `.csv`, `.tsv`, `.txt`, gzipped too
+  - What is read: One WKT `POLYGON` or `MULTIPOLYGON` a line, or a comma, tab or
+    semicolon table: the geometry column is named (`geometry`, `wkt`, `polygon`,
+    `boundary`, `outline`, …) or is the first whose values are WKT. WKT left
+    unquoted in a CSV is read too. 2D to 4D, and EWKT `SRID=n;`
+- Parquet
+  - Names: `.parquet`, `.geoparquet`, `.pq`
+  - What is read: GeoParquet WKB (its `primary_column`), a `geometry` or `wkt`
+    column of WKB or WKT, or one row per vertex (`cell_id` with `vertex_x` and
+    `vertex_y`, or `x` and `y`) as Xenium's `cell_boundaries.parquet`, a cell's
+    rows together
 
 Choose `Format` when the name has no such extension, as for a signed
 download link. Only outer rings are kept: holes are dropped, and a
@@ -374,7 +399,7 @@ image.
 
 `Share` and the address bar keep the shapes of the Annotations section, drawn
 or imported, in the link's `shapes` value (see
-[Shareable URL](./ui-reference.md#shareable-url)), so the link opens with them.
+[Shareable URL](./ui-reference/shareable-url.md)), so the link opens with them.
 A shape keeps what `Export GeoJSON` writes: its object ID, name, class,
 colour, visibility, its geometry (holes and MultiPolygons included) and the
 other properties it was imported with, such as QuPath's measurements. A

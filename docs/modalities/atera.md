@@ -99,16 +99,60 @@ Any other failure to read it is reported, and the next lookup reads it again.
 
 ## Files Read
 
-| File                                   | Required        | Library                                     | What is read                                                                                                                                                                                                         | Used for                                                                             |
-| -------------------------------------- | --------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `experiment.spatial`                   | Yes             | fetch + JSON                                | `pixel_size`, `images.morphology_2d_filepath` and `morphology_3d_filepath`, `explorer_files`, panel name, cell count                                                                                                 | Detection, file locations, units, diagnostics                                        |
-| `cell_feature_matrix.zarr.zip`         | Yes             | `zarrita` + `ZipFileStore`, AnnData readers | `obs` (`barcode` index, `centroid_column`/`centroid_row` in µm, counts, areas, `filtered`, `leiden_res_*`, `azimuth_*` with their `color`), `obsm/X_umap`, `X_pca`, `var/feature_name`, `feature_type`, CSR `X` rows | Overview, gene list, annotations, metadata tracks, embeddings, ROI, cell, Magic Lens |
-| `csc_cell_feature_matrix.zarr.zip`     | Yes             | `zarrita` + `ZipFileStore`                  | CSC `X/indptr`, then `X/indices` and `X/data` slices for each selected gene                                                                                                                                          | Selected-gene overlay                                                                |
-| `cells.zarr.zip`                       | For boundaries  | `zarrita` + `ZipFileStore`                  | `bboxes`, `gridded_polygon_sets/{0,1}` tiles, `cell_summary` `nucleus_count` column, `polygon_sets/1/method`, root `segmentation_methods`                                                                            | Cell and nucleus boundaries, nucleus counts, segmentation method                     |
-| `morphology_2d/ch000N_*.ome.tif`       | For the image   | `geotiff` + range tile reads                | Multi-file OME-TIFF: OME-XML channel list with `TiffData/UUID FileName`, SubIFD pyramid, JPEG 2000 tiles                                                                                                             | Image layer with one channel per stain                                               |
-| `morphology_3d/ch0000_dapi_3d.ome.tif` | When chosen     | `geotiff` + range tile reads                | One OME-TIFF: one `TiffData` of 15 planes, so IFD N is plane N, each with its own SubIFD pyramid; `PhysicalSizeZ` 3 µm                                                                                               | 3D DAPI image with a `Z plane` control                                               |
-| `binned_transcripts.zarr.zip`          | For transcripts | `zarrita` + `ZipFileStore`, nested zips     | Root `gene_names`, `grid_size`, `grid_keys`, `origin`; `gene/<index>.zip` for each selected gene: `grid/.zattrs`, then `grid/<x>,<y>/{indptr,indices,data}`                                                          | Selected-gene density and the exact-point estimate                                   |
-| `transcripts.zarr.zip`                 | For transcripts | `zarrita` + `ZipFileStore`                  | Root `gene_names`, `grid/.zattrs`; per visible tile `gene_offset`, then each selected gene's rows of `location`, `quality_score`, `cell_id`, `overlaps_nucleus`                                                      | Exact points, density at a `Min QV` other than 20, ROI export, cell z histogram      |
+- `experiment.spatial`
+  - Required: Yes
+  - Library: fetch + JSON
+  - What is read: `pixel_size`, `images.morphology_2d_filepath` and
+    `morphology_3d_filepath`, `explorer_files`, panel name, cell count
+  - Used for: Detection, file locations, units, diagnostics
+- `cell_feature_matrix.zarr.zip`
+  - Required: Yes
+  - Library: `zarrita` + `ZipFileStore`, AnnData readers
+  - What is read: `obs` (`barcode` index, `centroid_column`/`centroid_row` in
+    µm, counts, areas, `filtered`, `leiden_res_*`, `azimuth_*` with their
+    `color`), `obsm/X_umap`, `X_pca`, `var/feature_name`, `feature_type`, CSR
+    `X` rows
+  - Used for: Overview, gene list, annotations, metadata tracks, embeddings,
+    ROI, cell, Magic Lens
+- `csc_cell_feature_matrix.zarr.zip`
+  - Required: Yes
+  - Library: `zarrita` + `ZipFileStore`
+  - What is read: CSC `X/indptr`, then `X/indices` and `X/data` slices for each
+    selected gene
+  - Used for: Selected-gene overlay
+- `cells.zarr.zip`
+  - Required: For boundaries
+  - Library: `zarrita` + `ZipFileStore`
+  - What is read: `bboxes`, `gridded_polygon_sets/{0,1}` tiles, `cell_summary`
+    `nucleus_count` column, `polygon_sets/1/method`, root `segmentation_methods`
+  - Used for: Cell and nucleus boundaries, nucleus counts, segmentation method
+- `morphology_2d/ch000N_*.ome.tif`
+  - Required: For the image
+  - Library: `geotiff` + range tile reads
+  - What is read: Multi-file OME-TIFF: OME-XML channel list with
+    `TiffData/UUID FileName`, SubIFD pyramid, JPEG 2000 tiles
+  - Used for: Image layer with one channel per stain
+- `morphology_3d/ch0000_dapi_3d.ome.tif`
+  - Required: When chosen
+  - Library: `geotiff` + range tile reads
+  - What is read: One OME-TIFF: one `TiffData` of 15 planes, so IFD N is plane
+    N, each with its own SubIFD pyramid; `PhysicalSizeZ` 3 µm
+  - Used for: 3D DAPI image with a `Z plane` control
+- `binned_transcripts.zarr.zip`
+  - Required: For transcripts
+  - Library: `zarrita` + `ZipFileStore`, nested zips
+  - What is read: Root `gene_names`, `grid_size`, `grid_keys`, `origin`;
+    `gene/<index>.zip` for each selected gene: `grid/.zattrs`, then
+    `grid/<x>,<y>/{indptr,indices,data}`
+  - Used for: Selected-gene density and the exact-point estimate
+- `transcripts.zarr.zip`
+  - Required: For transcripts
+  - Library: `zarrita` + `ZipFileStore`
+  - What is read: Root `gene_names`, `grid/.zattrs`; per visible tile
+    `gene_offset`, then each selected gene's rows of `location`,
+    `quality_score`, `cell_id`, `overlaps_nucleus`
+  - Used for: Exact points, density at a `Min QV` other than 20, ROI export,
+    cell z histogram
 
 Not read: `diffexp_genes/`, the HTML summaries,
 `panel_config.json`, `metrics_summary_*.csv`, the FOV location files, and
@@ -224,7 +268,7 @@ numcodecs `delta` filter. For a request:
    lies in the view: the selected-gene estimate.
 
 The squares use the `Density color` scale, or are drawn as gene markers
-([UI reference](../ui-reference.md#transcripts)). On the reference run a
+([UI reference](../ui-reference/layer-panel.md#transcripts)). On the reference run a
 whole-slide UMOD request is 165 squares of 640 µm that sum to the stored
 1,914,072.
 
@@ -311,7 +355,7 @@ the gene filter, as for the transcript layer.
 
 **A selection's transcripts in 3D.** The Selection card's `View in 3D`
 ([plan 36](../plan/phases/36-region-transcripts-3d.md),
-[controls](../ui-reference.md#3d-selection-view)) reads the selected genes
+[controls](../ui-reference/canvas.md#3d-selection-view)) reads the selected genes
 the same way (`loadPlatformRegionTranscripts`), with each transcript's cell
 from `cell_id` and z from `location`, within `Exact budget`, and draws the
 cells' outlines from `cells.zarr.zip` as columns. With no gene selected it
@@ -394,22 +438,30 @@ which covers the 2D channel files only. On the reference run the switch took
 
 ## Source Files
 
-| File                                                | Role                                                                                             |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `src/datasets/ateraFormat.ts`                       | File roles, `experiment.spatial` parsing, polygon grid codecs, transcript grids, density binning |
-| `src/datasets/ateraDataset.ts`                      | `AteraDataset`: table, overview, CSC genes, boundaries, image                                    |
-| `src/datasets/ateraTranscripts.ts`                  | `AteraTranscripts`: capabilities, per-gene density, exact points                                 |
-| `src/features/transcripts/useTranscriptWorkflow.ts` | Per-gene branch: cell summary, density, estimate, exact                                          |
-| `src/zarr/cachedZipStore.ts`                        | Range-cached zip stores and entry listing                                                        |
-| `src/data/zipFolder.ts`                             | Zipped run folders: registry and the `fetch` wrapper that reads files from the zip               |
-| `src/datasets/h5adDataset.ts`                       | AnnData readers used for the matrix                                                              |
-| `src/datasets/datasetFactory.ts`                    | `experiment.spatial` probe and construction                                                      |
-| `src/features/app-shell/platformAdapter.ts`         | `atera` adapter, boundary and transcript routing                                                 |
-| `src/features/app-shell/useDatasetLifecycle.ts`     | Atera load branch, 2D or 3D image                                                                |
-| `src/features/app-shell/useAteraImageWorkflow.ts`   | `Morphology` choice: reload with `aimg`                                                          |
-| `src/data/roiTranscripts.ts`                        | `loadPerGeneRoiTranscripts`: selected-gene ROI export                                            |
-| `src/data/datasetCellTranscripts.ts`                | `loadPerGeneCellTranscriptDistribution`: selected-gene cell z histogram                          |
-| `src/data/datasetDiagnostics.ts`                    | Atera diagnostics                                                                                |
+- `src/datasets/ateraFormat.ts`: File roles, `experiment.spatial` parsing,
+  polygon grid codecs, transcript grids, density binning
+- `src/datasets/ateraDataset.ts`: `AteraDataset`: table, overview, CSC genes,
+  boundaries, image
+- `src/datasets/ateraTranscripts.ts`: `AteraTranscripts`: capabilities, per-gene
+  density, exact points
+- `src/features/transcripts/useTranscriptWorkflow.ts`: Per-gene branch: cell
+  summary, density, estimate, exact
+- `src/zarr/cachedZipStore.ts`: Range-cached zip stores and entry listing
+- `src/data/zipFolder.ts`: Zipped run folders: registry and the `fetch` wrapper
+  that reads files from the zip
+- `src/datasets/h5adDataset.ts`: AnnData readers used for the matrix
+- `src/datasets/datasetFactory.ts`: `experiment.spatial` probe and construction
+- `src/features/app-shell/platformAdapter.ts`: `atera` adapter, boundary and
+  transcript routing
+- `src/features/app-shell/useDatasetLifecycle.ts`: Atera load branch, 2D or 3D
+  image
+- `src/features/app-shell/useAteraImageWorkflow.ts`: `Morphology` choice: reload
+  with `aimg`
+- `src/data/roiTranscripts.ts`: `loadPerGeneRoiTranscripts`: selected-gene ROI
+  export
+- `src/data/datasetCellTranscripts.ts`: `loadPerGeneCellTranscriptDistribution`:
+  selected-gene cell z histogram
+- `src/data/datasetDiagnostics.ts`: Atera diagnostics
 
 ## Known Limitations
 

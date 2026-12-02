@@ -142,14 +142,14 @@ View` took it out of the link.
 
 ## Known Gaps
 
-- Nucleus outlines are not drawn, though the readers exist (Xenium
-  `nucleus_boundaries.parquet`, Atera's nuclei in `cells.zarr.zip`); they
-  would show which transcripts `overlaps_nucleus` marks.
-- Atera reads the selected genes only: every gene would read every row of
-  each 2,000 µm tile the selection touches.
-- Xenium needs `transcripts.parquet`, as `Export Transcripts` does; a run
-  with only the Zarr has no cells for its transcripts.
-- Clicking focuses a cell but opens no Cell card.
-- The camera, `Colour by`, `Depth` and the switches are not in the link.
-- Over the budget the read keeps the first transcripts in file order (by
-  field of view on Xenium), not an even sample of the region.
+- [ ] Nucleus outlines are not drawn, though the readers exist (Xenium
+      `nucleus_boundaries.parquet`, Atera's nuclei in `cells.zarr.zip`); they
+      would show which transcripts `overlaps_nucleus` marks.
+- [ ] Atera reads the selected genes only: every gene would read every row of
+      each 2,000 µm tile the selection touches.
+- [ ] Xenium needs `transcripts.parquet`, as `Export Transcripts` does; a run
+      with only the Zarr has no cells for its transcripts.
+- [ ] Clicking focuses a cell but opens no Cell card.
+- [ ] The camera, `Colour by`, `Depth` and the switches are not in the link.
+- [ ] Over the budget the read keeps the first transcripts in file order (by
+      field of view on Xenium), not an even sample of the region.

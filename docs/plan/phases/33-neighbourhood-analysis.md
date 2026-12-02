@@ -176,23 +176,23 @@ was still loading.
 
 ## Known Gaps
 
-- **One worker shuffles.** 1,000 shuffles of the demo take about a minute,
-  where squidpy spreads them over every core. A pool sharing the pairs (a
-  `SharedArrayBuffer` where the page is cross-origin isolated, copies where
-  not) would divide it.
-- **No closed form.** Join-count statistics give the expectation and
-  variance under shuffling without shuffling; the matrix could offer them
-  for an instant first look.
-- **Distances are to centres.** Not to outlines, so two touching large
-  cells can be further apart than two small ones a gap apart.
-- **One dataset at a time.** Neither the condition nor the matrix spans a
-  collection's sections (the review's cross-section comparison needs the
-  collection's statistics path).
-- **The matrix is not in the link.** As Group by, Radius, Shuffles and Value
-  are not; `plot=neighbourhood` is.
-- **Colour Cells holds every value on the main thread** as a metadata
-  track (an object per cell), as every track does: a 369 ms task on the
-  demo.
+- [ ] **One worker shuffles.** 1,000 shuffles of the demo take about a minute,
+      where squidpy spreads them over every core. A pool sharing the pairs (a
+      `SharedArrayBuffer` where the page is cross-origin isolated, copies where
+      not) would divide it.
+- [ ] **No closed form.** Join-count statistics give the expectation and
+      variance under shuffling without shuffling; the matrix could offer them
+      for an instant first look.
+- [ ] **Distances are to centres.** Not to outlines, so two touching large
+      cells can be further apart than two small ones a gap apart.
+- [ ] **One dataset at a time.** Neither the condition nor the matrix spans a
+      collection's sections (the review's cross-section comparison needs the
+      collection's statistics path).
+- [ ] **The matrix is not in the link.** As Group by, Radius, Shuffles and Value
+      are not; `plot=neighbourhood` is.
+- [ ] **Colour Cells holds every value on the main thread** as a metadata
+      track (an object per cell), as every track does: a 369 ms task on the
+      demo.
 
 ## Later
 

@@ -28,36 +28,101 @@ Checkpoint commits: `a22c90e Refactor app panels and feature models` and
 Goal: keep product behaviour while reducing coupling in the app shell, platform
 workflows, and rendering. All 14 recommendations are closed.
 
-| #   | Recommendation                           | Closed     | Outcome                                                                                                         |
-| --- | ---------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------- |
-| 1   | Domain state bundles for `App.tsx`       | 2026-06-27 | `useAppDomainState` owns the domain groups                                                                      |
-| 2   | Grouped hook option objects              | 2026-06-26 | Workflow hooks take `callbacks`, `controls`, `data`, `loaders`, `refs`, `requests`, and `setters`               |
-| 3   | Shared latest-request runner             | 2026-06-24 | Abortable workflows use shared helpers; non-abortable sequencing and cleanup-only aborts stay outside by design |
-| 4   | Transition helpers for async states      | 2026-06-26 | Workflows call named constructors; model tests cover them                                                       |
-| 5   | Platform adapter layer                   | 2026-06-26 | `platformAdapter.ts` owns gates, labels, visibility, and routing                                                |
-| 6   | Visium HD orchestration out of `App.tsx` | 2026-06-25 | Hooks own expression profiles, ROI, Magic Lens summaries, bin controls, and the app controller                  |
-| 7   | Split `ViewerCore` by interaction        | 2026-06-27 | Types, navigation, ROI, measurement, Magic Lens, hover, picking, and status in focused modules                  |
-| 8   | Split `deckLayers.ts` into renderers     | 2026-06-27 | `deckLayers.ts` is a facade and `createOverviewLayers` assembly point                                           |
-| 9   | Reader modules for dataset files         | 2026-06-27 | `xeniumDatasetReaders.ts` and `visiumHdDatasetReaders.ts`; facades keep the public API                          |
-| 10  | Platform-neutral names                   | 2026-06-28 | `GeneExpressionBatch.elements`; cell-named aliases removed                                                      |
-| 11  | Split global CSS                         | 2026-06-27 | `src/index.css` imports files under `src/styles`                                                                |
-| 12  | Reusable test harnesses                  | 2026-06-27 | `src/test/appTestHarness.ts`                                                                                    |
-| 13  | Grouped app dependency injection         | 2026-06-27 | `App` takes one `dependencies` object with grouped defaults and overrides                                       |
-| 14  | Lazy heavy capabilities                  | 2026-06-27 | Xenium and Visium HD readers behind statically analysable dynamic imports; constructor-injected seams for tests |
+- 1
+  - Recommendation: Domain state bundles for `App.tsx`
+  - Closed: 2026-06-27
+  - Outcome: `useAppDomainState` owns the domain groups
+- 2
+  - Recommendation: Grouped hook option objects
+  - Closed: 2026-06-26
+  - Outcome: Workflow hooks take `callbacks`, `controls`, `data`, `loaders`,
+    `refs`, `requests`, and `setters`
+- 3
+  - Recommendation: Shared latest-request runner
+  - Closed: 2026-06-24
+  - Outcome: Abortable workflows use shared helpers; non-abortable sequencing
+    and cleanup-only aborts stay outside by design
+- 4
+  - Recommendation: Transition helpers for async states
+  - Closed: 2026-06-26
+  - Outcome: Workflows call named constructors; model tests cover them
+- 5
+  - Recommendation: Platform adapter layer
+  - Closed: 2026-06-26
+  - Outcome: `platformAdapter.ts` owns gates, labels, visibility, and routing
+- 6
+  - Recommendation: Visium HD orchestration out of `App.tsx`
+  - Closed: 2026-06-25
+  - Outcome: Hooks own expression profiles, ROI, Magic Lens summaries, bin
+    controls, and the app controller
+- 7
+  - Recommendation: Split `ViewerCore` by interaction
+  - Closed: 2026-06-27
+  - Outcome: Types, navigation, ROI, measurement, Magic Lens, hover, picking,
+    and status in focused modules
+- 8
+  - Recommendation: Split `deckLayers.ts` into renderers
+  - Closed: 2026-06-27
+  - Outcome: `deckLayers.ts` is a facade and `createOverviewLayers` assembly
+    point
+- 9
+  - Recommendation: Reader modules for dataset files
+  - Closed: 2026-06-27
+  - Outcome: `xeniumDatasetReaders.ts` and `visiumHdDatasetReaders.ts`; facades
+    keep the public API
+- 10
+  - Recommendation: Platform-neutral names
+  - Closed: 2026-06-28
+  - Outcome: `GeneExpressionBatch.elements`; cell-named aliases removed
+- 11
+  - Recommendation: Split global CSS
+  - Closed: 2026-06-27
+  - Outcome: `src/index.css` imports files under `src/styles`
+- 12
+  - Recommendation: Reusable test harnesses
+  - Closed: 2026-06-27
+  - Outcome: `src/test/appTestHarness.ts`
+- 13
+  - Recommendation: Grouped app dependency injection
+  - Closed: 2026-06-27
+  - Outcome: `App` takes one `dependencies` object with grouped defaults and
+    overrides
+- 14
+  - Recommendation: Lazy heavy capabilities
+  - Closed: 2026-06-27
+  - Outcome: Xenium and Visium HD readers behind statically analysable dynamic
+    imports; constructor-injected seams for tests
 
 ### 7.3 Progress Timeline
 
-| Date       | Work                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-06-24 | Latest-request runner extended to Visium HD bin assignment, expression projection, Magic Lens scans, custom image layers, diagnostics, transcripts, selected-cell detail, ROI cells/genes, ROI export, dataset load/warmup, and Visium HD profiles. Option grouping started with `useDatasetLifecycle`, then `useTranscriptWorkflow`, `useCellDetailWorkflow`, and `useRoiWorkflow` |
-| 2026-06-25 | `useVisiumHdExpressionProfileWorkflow`, `useVisiumHdRoiWorkflow`, and `useVisiumHdMagicLensSummary` extracted, with focused tests                                                                                                                                                                                                                                                   |
-| 2026-06-26 | Option grouping finished across the remaining workflows. Transition helpers added for every runtime async state. Platform adapter added. `ViewerCore` and `deckLayers` split                                                                                                                                                                                                        |
-| 2026-06-27 | Lazy imports hardened for Visium HD and Xenium. Re-audit closed items 1, 7, 8, 11, 12, 13, and 14. Item 9 closed                                                                                                                                                                                                                                                                    |
-| 2026-06-28 | Item 10 closed (`cells` → `elements`)                                                                                                                                                                                                                                                                                                                                               |
+- 2026-06-24: Latest-request runner extended to Visium HD bin assignment,
+  expression projection, Magic Lens scans, custom image layers, diagnostics,
+  transcripts, selected-cell detail, ROI cells/genes, ROI export, dataset
+  load/warmup, and Visium HD profiles. Option grouping started with
+  `useDatasetLifecycle`, then `useTranscriptWorkflow`, `useCellDetailWorkflow`,
+  and `useRoiWorkflow`
+- 2026-06-25: `useVisiumHdExpressionProfileWorkflow`, `useVisiumHdRoiWorkflow`,
+  and `useVisiumHdMagicLensSummary` extracted, with focused tests
+- 2026-06-26: Option grouping finished across the remaining workflows.
+  Transition helpers added for every runtime async state. Platform adapter
+  added. `ViewerCore` and `deckLayers` split
+- 2026-06-27: Lazy imports hardened for Visium HD and Xenium. Re-audit closed
+  items 1, 7, 8, 11, 12, 13, and 14. Item 9 closed
+- 2026-06-28: Item 10 closed (`cells` → `elements`)
 
 The progress notes in `OPTIMIZATIONS.md` number items two ways: the
-four-step "Recommended Sequence" and the 14-item list. This table uses names
+four-step "Recommended Sequence" and the 14-item list. This list uses names
 and the 14-item numbering.
+
+### Known Gaps
+
+- [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is one async function of
+      about 1,600 lines (1,350 on 2026-11-16) with a branch per platform.
+      `h5adDataset.ts` (6,590 lines, from 4,229), `tiff/loader.ts` (3,520),
+      `datasetFactory.ts` (2,630) and `datasetDiagnostics.ts` (2,320) each
+      hold parts that could stand alone: matrix reading, the NDPI, QPTIFF
+      and SVS pyramids, detection, and the SpatialData and Visium HD
+      runners.
 
 ## Dataset Hosting Requirements
 
@@ -248,7 +313,12 @@ From a run of `npm test` and the repository:
       branch protection or rulesets (checked 2026-11-16), so CI reports on
       every PR but no check blocks a merge, `npm test` included; "required"
       above means required by convention. Protecting `main` with the
-      existing checks would come first.
+      existing checks would come first. On 2026-11-24 the coverage job failed
+      on #409 and #411, and the required job on #412 and #420, from a flaky
+      `MorphologyCanvas` tile-retry test (added in #405, fixed in #426: an
+      early timer now waits for the cache's retry time) and `App.test.tsx`
+      timeouts. Since then it has not failed: it passed in all 156 completed
+      CI runs from 2026-11-25 to 2026-11-29.
 - [x] Deeper Visium HD browser coverage: segmentation controls, Bin Info
       inspection, and loading the 2 µm tier when the environment allows.
       Done 2026-11-12; see [Closed Open Items](#closed-open-items).
@@ -265,15 +335,26 @@ From a run of `npm test` and the repository:
       release up to 4.0.7; the advisory was withdrawn on 2026-11-18, and
       `npm audit` reported 0 vulnerabilities on 2026-11-28.
 - [ ] Deploy previews for pull requests. `pages.yml` deploys only pushes to
-      `main`. See [Open Items](open-items.md) for what a preview would need.
+      `main`. Checked 2026-11-12: Pages deployed from Actions serves one site
+      with no per-PR paths, so a preview URL needs the Pages source switched
+      to a `gh-pages` branch (an admin setting) with a folder per PR. A build
+      is about 95 MB, 77 MB of it the two DuckDB WASM files, so each push
+      adds that to the branch's history and the 1 GB site limit holds about
+      nine previews. Without a URL, CI could upload each PR's build as an
+      artifact.
 - [ ] A committed Xenium-shaped golden fixture bundle. Unit tests build their
       Xenium data in code, and the smoke tests have no Xenium dataset.
 - [ ] E2E for SpatialData (shapes and labels stores), and smoke tests for
-      OME-Zarr and image-only TIFF. Only the nightly examples load an OME-Zarr
-      and a QPTIFF image. Partly done (checked 2026-11-24): smoke tests load a
-      Zarr v3 SpatialData store with an image, circles and a sharded table,
-      an OME-Zarr z-stack in the 3D view, and OME-TIFF images and a plain
-      TIFF with a label mask; see [Open Items](open-items.md).
+      OME-Zarr and image-only TIFF. Partly done: the nightly examples test
+      loads an OME-Zarr, a QPTIFF, and a SpatialData store (Zarr v2 with
+      circle shapes). Smoke tests load a Zarr v3 SpatialData store with an
+      image, circles and a sharded table (#197), an OME-Zarr z-stack in the
+      3D view (#203), and OME-TIFF images and a plain TIFF with a label mask
+      (#193, #205, #234, #255), AnnData from an Icechunk repository
+      (2026-11-10) and a 2D OME-Zarr image beside itself (#490); a live test
+      loads a zipped SpatialData store (STHELAR, #162). Icechunk images and
+      SpatialData stores have Vitest integration tests only, and
+      labels-annotated SpatialData stores are tested by hand.
 - [ ] E2E for what shipped without it (checked 2026-11-16): dataset
       collections (the bar, previews, the grid, side by side and `compare=`),
       Browse Store and Browse File, SVS, NDPI and plain TIFF, GeoJSON import
@@ -282,11 +363,18 @@ From a run of `npm test` and the repository:
       test runs in desktop Chromium, and one smoke test at 390 × 844 (the
       layer sheet and the Panels menu, through `openControls`); the rest
       assume the desktop layout. The axe walk does not reach the collection
-      bar, side-by-side panels or the structure drawer. Partly done (checked
-      2026-11-24): smoke tests open collections (the bar, previews, side by
-      side and Stack in 3D) and a plain TIFF, run at four phone and
-      short-window sizes, and axe the collection bar and the 3D views; see
-      [Open Items](open-items.md) for what is left.
+      bar, side-by-side panels or the structure drawer. The Xenium, Visium
+      HD and STHELAR live tests and the nightly examples fail rather than
+      skip when their storage is down. Partly done: smoke tests open
+      collections (the bar, previews, Expand, side by side and Stack in 3D)
+      and a plain TIFF (#193, #203, #206, #218, #235, #407); smoke tests run
+      at 390 × 844, 320 × 640, 844 × 390 and 320 × 180 as well as the desktop
+      size (#206, #234, #406, #407); the axe walk reaches the collection bar
+      and the 3D views (#206, #235) and the side-by-side panels (#490); smoke
+      tests open `compare=` links on local OME-Zarr fixtures (#490, #500);
+      and 18 `@cross-browser` flows run in Firefox and WebKit too, in a CI job
+      that is not required (R5, 2026-11-28). The axe walk still does not
+      reach the structure drawer.
 - [x] Unit coverage is thin where it is hardest to see by eye (V8 report of
       2026-11-12): `gridBinLayer.ts` (0% of branches), `viewerPicking.ts`
       (28% of lines; the polygon hit test never runs), the chunk cache in
@@ -314,7 +402,7 @@ From a run of `npm test` and the repository:
 
 ### Closed Open Items
 
-Moved from [Open Items](open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Original-brief items with no outcome:
 
@@ -377,23 +465,71 @@ Code structure:
 
 ## Tech Stack
 
-| Concern             | Planned                                         | Outcome                                                                                                                                                                    |
-| ------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build               | Vite + strict TypeScript                        | As planned; vendor chunk groups added                                                                                                                                      |
-| UI and state        | React + Zustand                                 | React state in domain bundles; Zustand for the viewer store only                                                                                                           |
-| Rendering           | deck.gl 9 (orthographic) + Canvas2D underlay    | As planned; GPU-resident overview and instanced Visium HD bins (November 2026)                                                                                             |
-| Parquet             | DuckDB-WASM (`spatial`) + hyparquet             | As planned; non-threaded bundles; `httpfs` and `parquet` loaded at bootstrap, `spatial` on the first lasso; hyparquet also reads SpatialData shapes and serves Browse File |
-| Zarr                | zarrita + `@zarrita/storage`                    | Matrix, analysis, transcript LOD, H5AD references, AnnData Zarr, OME-Zarr images, SpatialData stores, Browse Store                                                         |
-| HDF5                | h5wasm, jsfive fallback                         | h5wasm in workers (by range for Visium HD and Xenium H5, whole files otherwise); jsfive deferred                                                                           |
-| OME-TIFF            | geotiff.js (IFD/SubIFD + Range)                 | As planned; `.zchunkstore` sidecar; geotiff.js decoders for non-JPEG-2000 codecs                                                                                           |
-| JPEG-2000           | OpenJPEG-WASM (`@cornerstonejs/codec-openjpeg`) | In decode workers                                                                                                                                                          |
-| Multi-channel blend | Viv `XRLayer`                                   | **Superseded** by additive compositing, on the GPU since December 2026                                                                                                     |
-| JPEG XR             | WASM decoder                                    | **Dropped**                                                                                                                                                                |
-| CSV                 | papaparse                                       | Not adopted; not a dependency. CSV parsing is hand-written; `metrics_summary.csv` is read for Run metrics                                                                  |
-| Workers             | Decode pool                                     | TIFF decode pool (≤ 4), Zarr decode pool (≤ 3), DuckDB, Visium HD matrix and Feature Slice                                                                                 |
-| State sharing       | URL hash                                        | As planned                                                                                                                                                                 |
-| Tests               | Vitest + Playwright, golden fixtures            | Vitest + Playwright; fixtures generated in tests; `fake-indexeddb` for the byte-range cache                                                                                |
-| Persistent cache    | OPFS or IndexedDB                               | IndexedDB byte-range LRU (256 MiB, 20,000 entries, 8 MiB per entry), keyed by file version                                                                                 |
+- Build
+  - Planned: Vite + strict TypeScript
+  - Outcome: As planned; vendor chunk groups added
+- UI and state
+  - Planned: React + Zustand
+  - Outcome: React state in domain bundles; Zustand for the viewer store only
+- Rendering
+  - Planned: deck.gl 9 (orthographic) + Canvas2D underlay
+  - Outcome: As planned; GPU-resident overview and instanced Visium HD bins
+    (November 2026)
+- Parquet
+  - Planned: DuckDB-WASM (`spatial`) + hyparquet
+  - Outcome: As planned; non-threaded bundles; `httpfs` and `parquet` loaded at
+    bootstrap, `spatial` on the first lasso; hyparquet also reads SpatialData
+    shapes and serves Browse File
+- Zarr
+  - Planned: zarrita + `@zarrita/storage`
+  - Outcome: Matrix, analysis, transcript LOD, H5AD references, AnnData Zarr,
+    OME-Zarr images, SpatialData stores, Browse Store
+- HDF5
+  - Planned: h5wasm, jsfive fallback
+  - Outcome: h5wasm in workers (by range for Visium HD and Xenium H5, whole
+    files otherwise); jsfive deferred
+- OME-TIFF
+  - Planned: geotiff.js (IFD/SubIFD + Range)
+  - Outcome: As planned; `.zchunkstore` sidecar; geotiff.js decoders for
+    non-JPEG-2000 codecs
+- JPEG-2000
+  - Planned: OpenJPEG-WASM (`@cornerstonejs/codec-openjpeg`)
+  - Outcome: In decode workers
+- Multi-channel blend
+  - Planned: Viv `XRLayer`
+  - Outcome: **Superseded** by additive compositing, on the GPU since December
+    2026
+- JPEG XR
+  - Planned: WASM decoder
+  - Outcome: **Dropped**
+- CSV
+  - Planned: papaparse
+  - Outcome: Not adopted; not a dependency. CSV parsing is hand-written;
+    `metrics_summary.csv` is read for Run metrics
+- Workers
+  - Planned: Decode pool
+  - Outcome: TIFF decode pool (≤ 4), Zarr decode pool (≤ 3), DuckDB, Visium HD
+    matrix and Feature Slice
+- State sharing
+  - Planned: URL hash
+  - Outcome: As planned
+- Tests
+  - Planned: Vitest + Playwright, golden fixtures
+  - Outcome: Vitest + Playwright; fixtures generated in tests; `fake-indexeddb`
+    for the byte-range cache
+- Persistent cache
+  - Planned: OPFS or IndexedDB
+  - Outcome: IndexedDB byte-range LRU (256 MiB, 20,000 entries, 8 MiB per
+    entry), keyed by file version
+
+### Known Gaps
+
+- [ ] `hyparquet` 1.33.2 and `zarrita` 0.7.7 carry patches
+      (`patches/`, checked 2026-11-28: each adds a bound or skips an empty
+      read), so each update means porting them. There is no Dependabot, so
+      updates are made by hand. Since 2026-11-16 `audit.yml` flags
+      advisories (high and above fail it again since 2026-11-28); the dev
+      tools' 21 (8 high) had built up unseen before then.
 
 ## Risks And Mitigations
 

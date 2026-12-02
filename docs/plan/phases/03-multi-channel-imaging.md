@@ -3,7 +3,7 @@
 - [x] Parse the multi-file `morphology_focus_000N.ome.tif` channel set from
       OME-XML, with per-channel name, colour, and contrast.
 - [x] Multi-channel compositing with per-channel colour, min/max, and on/off
-      (Canvas2D; see [4.4](../decisions.md#44-image-layer--decision-custom-jpeg-2000-path-canvas2d-compositing)).
+      (Canvas2D; see [4.4](../decisions.md#44-image-layer--decision-custom-jpeg-2000-path-gpu-windowing-under-a-2d-canvas)).
 - [x] **Dropped** by the user: JPEG XR decoder (WASM).
 - [x] Z-stack plane selector for OME-TIFF z-stacks such as `morphology.ome.tif`
       (`Layers` → `Z plane`, share link `z`; deferred, then done 2026-11-09).

@@ -75,6 +75,13 @@ CSV, 226 MB).
 
 ## Known Gaps
 
+- [ ] Imported segmentations: Cellpose's stripped masks decode whole rows
+      across the slide for each view; other platforms cannot import one; and
+      no test has used a real Cellpose run over a hosted NDPI (GeoJSON
+      classes and a picked Zarr folder since 2026-11-29; outlines and masks
+      become the image's cells with `Measure Cells` since 2026-12-02,
+      [Phase 34](34-cells-from-segmentations.md)). A cells view measures the image's default z plane, time point and stage position, and Cell Query's disc measurements are not kept between
+      visits.
 - [ ] No test on a real Cellpose run over a hosted NDPI.
 - [x] Outlines do not take part in ROI selections, the Selection card or Cell
       Query; there is no table to count or export. `Measure Cells` makes

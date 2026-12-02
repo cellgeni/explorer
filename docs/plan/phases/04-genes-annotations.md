@@ -25,7 +25,7 @@ Notes on genes and expression:
   overlay is not pickable, to keep panning cheap. A true all-cell whole-slide
   matrix scan was left as future work.
   **Superseded (November 2026):** see
-  [Expression and rendering rework](optimization-pass.md#expression-and-rendering-rework-november-2026).
+  [Expression and rendering rework](optimization-pass/2026-11-expression-and-rendering-rework.md).
 - Feature-major `cell_features/{indptr,indices,data}` matrices are supported.
 - Expression fills visible boundary polygons when IDs match, and falls back to
   points otherwise.
@@ -52,7 +52,7 @@ Notes on ROI and embeddings:
 
 - ROI cells come from `cells.parquet`; lasso uses DuckDB `ST_Within`. Since
   2026-12-02 they come from the overview, a lasso tested by the even-odd rule
-  ([B3](optimization-pass.md#selections-and-overlay-cells-from-the-overview-2026-12-02)).
+  ([B3](optimization-pass/2026-12-02-selections-and-overlay-cells-from-the-overview.md)).
 - ROI gene stats show the top 10 genes by total count, with detected-cell
   percentage and mean per cell. Large ROIs are sampled.
 - A fallback to `transcripts.parquet` aggregation was added for ROI gene stats.
@@ -121,7 +121,7 @@ Annotation classes (Cells › Clusters and the legend):
 
 ## Closed Open Items
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Other gaps found in the review:
 
@@ -131,7 +131,7 @@ Other gaps found in the review:
       fails with "Imported cells not found"; when some are not, a notice under
       the import controls says how many.
 
-Found by the [2026-11-16 review](../open-items.md#found-by-the-2026-11-16-review):
+Found by the [2026-11-16 review](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02):
 
 - [x] CSV exports (`annotations.csv` and the ROI cells, transcripts and
       barcodes files) did not neutralise a leading `=`, `+`, `-` or `@`, so a

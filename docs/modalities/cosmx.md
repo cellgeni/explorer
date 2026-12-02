@@ -15,13 +15,30 @@ polygons file. Transcripts and images are not read (plan
 Every flat file starts with the run's name, its prefix; a deposit may gzip
 any of them (`.csv.gz`).
 
-| File                              | Required | What is read                                                                                                     | Used for                                    |
-| --------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `<prefix>_exprMat_file.csv`       | Yes      | `fov`, `cell_ID`, one column per target; `NegPrb*`/`Negative*` and `SystemControl*`/`FalseCode*` control columns | Cells, genes, expression, control counts    |
-| `<prefix>_metadata_file.csv`      | Yes      | `fov`, `cell_ID`, `CenterX_global_px`, `CenterY_global_px`, every other column                                   | Positions, metadata tracks, annotation sets |
-| `<prefix>-polygons.csv`           | No       | `fov`, `cellID` (or `cell_ID`), `x_global_px`, `y_global_px`: one vertex per row, a cell's rows together         | Cell boundaries                             |
-| `<prefix>_fov_positions_file.csv` | No       | `x_global_px`, `y_global_px`, and in AtoMx 1.3+ `x_global_mm`, `y_global_mm`                                     | Pixel size                                  |
-| `<prefix>_tx_file.csv`            | No       | Not read; listed by diagnostics                                                                                  | —                                           |
+- `<prefix>_exprMat_file.csv`
+  - Required: Yes
+  - What is read: `fov`, `cell_ID`, one column per target; `NegPrb*`/`Negative*`
+    and `SystemControl*`/`FalseCode*` control columns
+  - Used for: Cells, genes, expression, control counts
+- `<prefix>_metadata_file.csv`
+  - Required: Yes
+  - What is read: `fov`, `cell_ID`, `CenterX_global_px`, `CenterY_global_px`,
+    every other column
+  - Used for: Positions, metadata tracks, annotation sets
+- `<prefix>-polygons.csv`
+  - Required: No
+  - What is read: `fov`, `cellID` (or `cell_ID`), `x_global_px`, `y_global_px`:
+    one vertex per row, a cell's rows together
+  - Used for: Cell boundaries
+- `<prefix>_fov_positions_file.csv`
+  - Required: No
+  - What is read: `x_global_px`, `y_global_px`, and in AtoMx 1.3+ `x_global_mm`,
+    `y_global_mm`
+  - Used for: Pixel size
+- `<prefix>_tx_file.csv`
+  - Required: No
+  - What is read: Not read; listed by diagnostics
+  - Used for: —
 
 ## Detection
 

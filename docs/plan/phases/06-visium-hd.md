@@ -249,7 +249,7 @@ Known gaps (2026-11-08 review):
 
 ## Closed Open Items
 
-Closed 2026-11-17, from [Open Items](../open-items.md):
+Closed 2026-11-17, from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02):
 
 - [x] Visium HD: with only a 2 µm tier the default load fails, and 2 µm
       detection needs a positions file that is never read.
@@ -345,7 +345,7 @@ Columnar grid (2026-11-17), closing the item:
   after a tier switch, so the per-bin arrays sit in a private field behind
   getters. Production builds never did this.
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Reopened by the 2026-11-08 review (marked done before, found incomplete):
 

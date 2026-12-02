@@ -93,12 +93,15 @@ first in this order, most specific first, that returns `200`
 (`zchunkStoreCandidateUrls`). `404` and `403` responses are skipped, so buckets
 that answer `403` for missing keys work.
 
-| TIFF URL                                                                                                                        | Candidates, in order                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `<root>/morphology_focus/morphology_focus_000N.ome.tif`                                                                         | `<root>/morphology_focus/morphology_focus_000N.ome.tif.zchunkstore`, `<root>/morphology_focus/.zchunkstore`, `<root>/.zchunkstore` |
-| `<dir>/morphology*.tif` (`morphology.ome.tif`, `morphology_mip.ome.tif`, …)                                                     | `<dir>/morphology*.tif.zchunkstore`, `<dir>/.zchunkstore`                                                                          |
-| `<dir>/<file>` of a multi-file OME-TIFF (OME-XML lists channels in other files, such as Atera `morphology_2d/ch000N_*.ome.tif`) | `<dir>/<file>.zchunkstore`, `<dir>/.zchunkstore`                                                                                   |
-| Any other TIFF                                                                                                                  | `<file>.zchunkstore`                                                                                                               |
+- `<root>/morphology_focus/morphology_focus_000N.ome.tif`:
+  `<root>/morphology_focus/morphology_focus_000N.ome.tif.zchunkstore`,
+  `<root>/morphology_focus/.zchunkstore`, `<root>/.zchunkstore`
+- `<dir>/morphology*.tif` (`morphology.ome.tif`, `morphology_mip.ome.tif`, …):
+  `<dir>/morphology*.tif.zchunkstore`, `<dir>/.zchunkstore`
+- `<dir>/<file>` of a multi-file OME-TIFF (OME-XML lists channels in other
+  files, such as Atera `morphology_2d/ch000N_*.ome.tif`):
+  `<dir>/<file>.zchunkstore`, `<dir>/.zchunkstore`
+- Any other TIFF: `<file>.zchunkstore`
 
 Each sidecar URL, found or missing, is requested once a minute at most and
 shared by every channel file that looks it up, so a 4-channel focus image

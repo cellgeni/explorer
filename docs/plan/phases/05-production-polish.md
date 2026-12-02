@@ -39,7 +39,7 @@
 
 ## Closed Open Items
 
-Moved from [Open Items](../open-items.md) when the plan was split (2026-11-13).
+Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Reopened by the 2026-11-08 review (marked done before, found incomplete):
 
@@ -57,3 +57,10 @@ Other gaps found in the review:
       platform diagnostics found, else `dataset` (2026-11-12). Now
       `diagnostics-<timestamp>.json`, the dump's `generatedAt` in UTC to the
       second with `-` for `:` (2026-11-17).
+
+From the original brief, closed 2026-11-29:
+
+- [x] `metrics_summary.csv` QC display (not read; papaparse not adopted).
+      Done 2026-11-29: the info drawer's Run metrics reads it for Xenium,
+      Visium HD and Space Ranger Visium when opened
+      ([Run Metrics](../../ui-reference/info-drawer.md#run-metrics)).

@@ -125,6 +125,21 @@ in a cache entry of its own that the main view does not share.
 
 ## Known Gaps
 
+- [ ] Collections: a side-by-side panel's selection is not saved or
+      exported, and a section a transform moves draws only its cells; a Visium
+      HD or image-only section shows its image alone, with no cells. Since
+      2026-11-30 collections open in place, previews can be ordered by mean
+      expression, class colours are in links, `labels` need no `image` when
+      polygons are in micrometres or a mask records its pixel size, an image
+      group inside a SpatialData store is placed by the store's
+      transformation, panels draw nucleus boundaries and transcripts (Xenium,
+      Atera), have their own Box and Lasso selection, Measure, Magic Lens and
+      cell card, and show their image's own z plane, time point and
+      position (all but the tools in the link), and the embedding docks
+      beside the view (see
+      [Phase 30](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)
+      and its
+      [Panel Tools](30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
 - [x] An embedding docked next to the spatial view (2026-11-30): the
       Embedding window's Dock button makes it a column beside the view,
       which narrows to make room
@@ -172,7 +187,7 @@ From the Known Gaps above:
       unit (`openAttachedImage`); otherwise it keeps its own pixel size, and
       the activity log says why. A rotated or sheared one is not drawn.
 
-Found by the [2026-11-16 review](../open-items.md#found-by-the-2026-11-16-review):
+Found by the [2026-11-16 review](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02):
 
 - [x] A `compare=` in a link's query string was not removed once the hash
       was written (only `collection=` was), and the hash overrode the query
