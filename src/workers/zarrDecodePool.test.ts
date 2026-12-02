@@ -107,11 +107,14 @@ class FakeWorker implements ZarrDecodeWorkerLike {
       : {
           type: 'tile',
           id: message.id,
-          bitmap: {} as ImageBitmap,
-          width: message.window.width,
-          height: message.window.height,
-          lo: 0,
-          hi: 255,
+          raster: {
+            kind: 'samples',
+            samples: new Uint8Array(message.window.width * message.window.height),
+            width: message.window.width,
+            height: message.window.height,
+            lo: 0,
+            hi: 255,
+          },
         }
   }
 }
@@ -130,7 +133,7 @@ const GZIP: ZarrCodecCall = {
 }
 
 describe('ZarrDecodePool', () => {
-  it('sends a chunk once and renders all of its tiles on the same worker', async () => {
+  it('sends a chunk once and reads all of its tiles on the same worker', async () => {
     const workers: FakeWorker[] = []
     const pool = new ZarrDecodePool({
       size: 3,
@@ -144,12 +147,11 @@ describe('ZarrDecodePool', () => {
 
     const tiles = await Promise.all(
       [0, 1, 2, 3].map(() =>
-        pool.renderTile({
+        pool.readTile({
           cacheKey: 'image/0/0,0',
           source: SOURCE,
           loadBytes,
           window: WINDOW,
-          render: {},
         }),
       ),
     )
@@ -159,7 +161,7 @@ describe('ZarrDecodePool', () => {
     const owners = workers.filter((worker) => worker.chunks.has('image/0/0,0'))
     expect(owners).toHaveLength(1)
     expect(
-      owners[0]?.messages.filter((message) => message.type === 'render-tile'),
+      owners[0]?.messages.filter((message) => message.type === 'read-tile'),
     ).toHaveLength(4)
   })
 
@@ -172,12 +174,11 @@ describe('ZarrDecodePool', () => {
       source: SOURCE,
       loadBytes,
       window: WINDOW,
-      render: {},
     }
 
-    await pool.renderTile(request)
+    await pool.readTile(request)
     worker.chunks.clear()
-    await expect(pool.renderTile(request)).resolves.toMatchObject({ width: 2 })
+    await expect(pool.readTile(request)).resolves.toMatchObject({ width: 2 })
     expect(loadBytes).toHaveBeenCalledTimes(2)
   })
 
@@ -303,12 +304,11 @@ describe('ZarrDecodePool', () => {
     }
 
     await expect(
-      pool.renderTile({
+      pool.readTile({
         cacheKey: 'image/0/2,0',
         source: SOURCE,
         loadBytes: async () => undefined,
         window: WINDOW,
-        render: {},
       }),
     ).rejects.toThrow(new ZarrDecodeWorkerError('boom'))
   })
@@ -353,7 +353,7 @@ describe('ZarrDecodePool', () => {
     const chunk = { cacheKey: 'image/0/3,0', source: SOURCE, loadBytes, window: WINDOW }
     const requests = [
       pool.decodeCodec(GZIP, Uint8Array.from([0])),
-      pool.renderTile({ ...chunk, render: {} }),
+      pool.readTile(chunk),
       pool.sampleTile({
         ...chunk,
         sampling: { startIndex: 0, stride: 1, width: 2, height: 2 },

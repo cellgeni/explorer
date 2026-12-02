@@ -1,4 +1,3 @@
-import type { DisplayWindow, RgbaRenderOptions } from '../codecs/jpeg2000'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import type { ZarrChunkSource, ZarrChunkWindow } from '../workers/zarrDecodeMessages'
 import {
@@ -16,6 +15,7 @@ import {
   type UnitsDescriptor,
 } from './coords'
 import type { FallbackNotifier } from './fallbackNotice'
+import type { TileRaster } from './tileRaster'
 import type { TileSamples, TileSampling } from './tileSamples'
 
 export interface ImagePyramidChannelContrast {
@@ -149,11 +149,6 @@ export interface ImagePyramidTilePixels {
   readonly height: number
 }
 
-export interface ImagePyramidTileRenderOptions
-  extends RgbaRenderOptions, TiffTileDecodeMetadata {
-  readonly displayWindow?: DisplayWindow
-}
-
 // What a caller tells a tile fetch, so that tiles can share requests.
 export interface ImagePyramidTileFetchOptions {
   // Other tiles of the same level the caller will fetch soon. A loader that
@@ -220,14 +215,6 @@ export interface ImagePyramidChunkRead {
   readonly window: ZarrChunkWindow
 }
 
-export interface ImagePyramidDecodedTile {
-  readonly bitmap: ImageBitmap
-  readonly width: number
-  readonly height: number
-  readonly lo: number
-  readonly hi: number
-}
-
 export interface ImagePyramidLoader {
   readonly url: string
   readonly units: UnitsDescriptor
@@ -269,11 +256,7 @@ export interface ImagePyramidLoader {
     signal?: AbortSignal,
     options?: ImagePyramidTileFetchOptions,
   ): Promise<Uint8Array>
-  tileDecodeOptions?(
-    level?: number,
-    col?: number,
-    row?: number,
-  ): ImagePyramidTileRenderOptions
+  tileDecodeOptions?(level?: number, col?: number, row?: number): TiffTileDecodeMetadata
   // The bytes that fetching these tiles of a level reads, from the file's
   // tile index; null when the loader cannot tell.
   tileReadBytes?(
@@ -291,13 +274,14 @@ export interface ImagePyramidLoader {
     row: number,
     signal?: AbortSignal,
   ): Promise<ImagePyramidChunkRead>
+  // A tile decoded by the loader itself (OME-Zarr), for loaders that do not
+  // give its bytes: its samples, windowed and coloured as it is drawn.
   loadTile?(
     level: number,
     col: number,
     row: number,
-    options?: ImagePyramidTileRenderOptions,
     signal?: AbortSignal,
-  ): Promise<ImagePyramidDecodedTile>
+  ): Promise<TileRaster>
   loadTilePixels?(
     level: number,
     col: number,

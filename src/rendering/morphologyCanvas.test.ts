@@ -9,14 +9,15 @@ import {
 } from '../data/coords'
 import {
   drawMorphologyTileChannels,
-  drawMorphologyTiles,
   drawFlatImage,
   morphologyViewportBbox,
   selectCenteredTiles,
   tileSmoothingQuality,
 } from './morphologyCanvas'
+import type { TileRaster } from '../data/tileRaster'
 import type { ReadyTile } from '../tiff/tileCache'
 import type { OverviewViewState } from './deckLayers'
+import type { MorphologyChannelTileBatch } from './morphologyTiles'
 
 const viewState: OverviewViewState = {
   target: [100, -200, 0],
@@ -45,7 +46,7 @@ describe('morphology canvas projection', () => {
     const tile: ReadyTile = {
       id: '0:0:0',
       level: 0,
-      image,
+      raster: bitmapRaster(image),
       bounds: {
         minX: micrometers(80),
         maxX: micrometers(120),
@@ -56,7 +57,10 @@ describe('morphology canvas projection', () => {
       sourceHeight: imagePixels(40),
     }
 
-    drawMorphologyTiles(context, [tile], viewState, { width: 200, height: 100 })
+    drawMorphologyTileChannels(context, [white([tile])], viewState, {
+      width: 200,
+      height: 100,
+    })
 
     expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 40, 40, 80, 30, 40, 40)
   })
@@ -80,7 +84,7 @@ describe('morphology canvas projection', () => {
     const tile: ReadyTile = {
       id: '0:0:0',
       level: 0,
-      image,
+      raster: bitmapRaster(image),
       // A 40 x 20 frame bbox, placed at x 100-120, y 180-220.
       bounds: {
         minX: micrometers(0),
@@ -98,6 +102,7 @@ describe('morphology canvas projection', () => {
         {
           color: [255, 255, 255],
           opacity: 1,
+          alphaFromIntensity: true,
           tiles: [tile],
           placement: {
             a: 0,
@@ -142,7 +147,7 @@ describe('morphology canvas projection', () => {
     ): ReadyTile => ({
       id: '0:0:0',
       level: 0,
-      image: {} as ImageBitmap,
+      raster: bitmapRaster({} as ImageBitmap),
       bounds: {
         minX: micrometers(minX),
         maxX: micrometers(maxX),
@@ -182,6 +187,7 @@ describe('morphology canvas projection', () => {
     ) => ({
       color: options.color ?? ([255, 0, 0] as const),
       opacity: options.opacity ?? 1,
+      alphaFromIntensity: true,
       tiles: [tile],
       placement: turned,
     })
@@ -342,7 +348,7 @@ describe('morphology canvas projection', () => {
     const tile = (col: number): ReadyTile => ({
       id: `0:${col}:0`,
       level: 0,
-      image: {} as ImageBitmap,
+      raster: bitmapRaster({} as ImageBitmap),
       bounds: {
         minX: micrometers(col * 10),
         maxX: micrometers((col + 1) * 10),
@@ -353,9 +359,9 @@ describe('morphology canvas projection', () => {
       sourceHeight: imagePixels(10),
     })
 
-    drawMorphologyTiles(
+    drawMorphologyTileChannels(
       context,
-      [tile(0), tile(1)],
+      [white([tile(0), tile(1)])],
       { target: [10.3, -5, 0], zoom: Math.log2(1.37), minZoom: -10, maxZoom: 10 },
       { width: 100, height: 100 },
     )
@@ -376,7 +382,7 @@ describe('morphology canvas projection', () => {
     const tile: ReadyTile = {
       id: '8:0:0',
       level: 8,
-      image,
+      raster: bitmapRaster(image),
       bounds: {
         minX: micrometers(0),
         maxX: micrometers(10900),
@@ -387,9 +393,9 @@ describe('morphology canvas projection', () => {
       sourceHeight: imagePixels(345),
     }
 
-    drawMorphologyTiles(
+    drawMorphologyTileChannels(
       context,
-      [tile],
+      [white([tile])],
       {
         target: [5450, -9350, 0],
         zoom: -5,
@@ -426,7 +432,7 @@ describe('morphology canvas projection', () => {
     const tile = (maxX: number): ReadyTile => ({
       id: `0:0:${maxX}`,
       level: 0,
-      image: {} as ImageBitmap,
+      raster: bitmapRaster({} as ImageBitmap),
       bounds: {
         minX: micrometers(0),
         maxX: micrometers(maxX),
@@ -437,7 +443,7 @@ describe('morphology canvas projection', () => {
       sourceHeight: imagePixels(256),
     })
 
-    drawMorphologyTiles(context, [tile(7), tile(200)], viewState, {
+    drawMorphologyTileChannels(context, [white([tile(7), tile(200)])], viewState, {
       width: 200,
       height: 100,
     })
@@ -536,3 +542,12 @@ describe('morphology canvas projection', () => {
     ])
   })
 })
+
+function bitmapRaster(bitmap: ImageBitmap): TileRaster {
+  return { kind: 'bitmap', bitmap, width: 1, height: 1 }
+}
+
+// One white channel's tiles, as an RGB image draws.
+function white(tiles: readonly ReadyTile[]): MorphologyChannelTileBatch {
+  return { color: [255, 255, 255], opacity: 1, alphaFromIntensity: true, tiles }
+}

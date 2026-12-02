@@ -1,5 +1,6 @@
 import type * as zarr from 'zarrita'
 import type { TileCellSums } from '../data/tileCellMeasure'
+import type { TileSamplesRaster } from '../data/tileRaster'
 import type { TileSampling } from '../data/tileSamples'
 import type { PackedLabelIds } from '../datasets/spatialDataLabelIds'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
@@ -27,12 +28,6 @@ export interface ZarrChunkWindow {
   readonly fixedAxes: readonly { readonly axis: number; readonly index: number }[]
 }
 
-export interface ZarrTileRender {
-  readonly displayWindow?: { readonly lo: number; readonly hi: number }
-  readonly color?: readonly [number, number, number]
-  readonly alphaFromIntensity?: boolean
-}
-
 // Stores a chunk's bytes in the worker and starts decoding it. `bytes` is
 // null for chunks the store does not have, which decode to the fill value.
 export interface ZarrPutChunkMessage {
@@ -42,12 +37,13 @@ export interface ZarrPutChunkMessage {
   readonly bytes: ArrayBuffer | null
 }
 
-export interface ZarrRenderTileMessage {
-  readonly type: 'render-tile'
+// The samples of a window of a chunk the worker holds, as a tile raster
+// that the canvas windows and colours as it draws.
+export interface ZarrReadTileMessage {
+  readonly type: 'read-tile'
   readonly id: number
   readonly cacheKey: string
   readonly window: ZarrChunkWindow
-  readonly render: ZarrTileRender
 }
 
 // Auto-contrast samples of a window of a chunk the worker holds.
@@ -123,7 +119,7 @@ export interface ZarrDecodeCodecMessage {
 
 export type ZarrDecodeRequest =
   | ZarrPutChunkMessage
-  | ZarrRenderTileMessage
+  | ZarrReadTileMessage
   | ZarrSampleTileMessage
   | ZarrTraceLabelsMessage
   | ZarrLabelIdsMessage
@@ -131,15 +127,7 @@ export type ZarrDecodeRequest =
   | ZarrDecodeCodecMessage
 
 export type ZarrDecodeResponse =
-  | {
-      readonly type: 'tile'
-      readonly id: number
-      readonly bitmap: ImageBitmap
-      readonly width: number
-      readonly height: number
-      readonly lo: number
-      readonly hi: number
-    }
+  | { readonly type: 'tile'; readonly id: number; readonly raster: TileSamplesRaster }
   | {
       readonly type: 'samples'
       readonly id: number

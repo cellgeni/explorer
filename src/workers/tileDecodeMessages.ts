@@ -1,21 +1,19 @@
-import type { DisplayWindow, RgbaRenderOptions } from '../codecs/jpeg2000'
 import type { TiffStripBandDecodeOptions } from '../codecs/tiffStrips'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import type { TileCellDiscs, TileCellMeasureOptions } from '../data/tileCellMeasure'
+import type { TileRaster } from '../data/tileRaster'
 import type { TileSampling } from '../data/tileSamples'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
 import type { TiffLabelTraceOptions } from './tiffLabelTraceCore'
 
-export interface TileDecodeOptions extends RgbaRenderOptions, TiffTileDecodeMetadata {
-  readonly displayWindow?: DisplayWindow
-}
-
-export interface TileDecodeRequest extends TileDecodeOptions {
+// Decodes a tile and returns its raster: samples to window and colour as it
+// is drawn, or an RGB bitmap.
+export interface TileDecodeRequest extends TiffTileDecodeMetadata {
   readonly id: number
   readonly bytes: ArrayBuffer
 }
 
-// Decodes a tile and returns auto-contrast samples instead of a bitmap.
+// Decodes a tile and returns auto-contrast samples instead of a raster.
 export interface TileSamplesRequest extends TiffTileDecodeMetadata {
   readonly id: number
   readonly bytes: ArrayBuffer
@@ -27,7 +25,7 @@ export interface TileMeasure extends TileCellMeasureOptions {
   readonly cells: TileCellDiscs
 }
 
-// Decodes a tile and returns per-cell sums instead of a bitmap (plan 26).
+// Decodes a tile and returns per-cell sums instead of a raster (plan 26).
 export interface TileMeasureRequest extends TiffTileDecodeMetadata {
   readonly id: number
   readonly bytes: ArrayBuffer
@@ -74,11 +72,7 @@ export type TileDecodeResponse =
 export interface TileDecodeSuccess {
   readonly id: number
   readonly ok: true
-  readonly bitmap: ImageBitmap
-  readonly width: number
-  readonly height: number
-  readonly lo: number
-  readonly hi: number
+  readonly raster: TileRaster
 }
 
 export interface TileSamplesSuccess {
@@ -122,12 +116,4 @@ export interface TileDecodeFailure {
   readonly id: number
   readonly ok: false
   readonly error: string
-}
-
-export interface WorkerDecodedTile {
-  readonly bitmap: ImageBitmap
-  readonly width: number
-  readonly height: number
-  readonly lo: number
-  readonly hi: number
 }

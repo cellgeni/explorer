@@ -59,13 +59,23 @@ TypeScript and modules are non-negotiable; React is the recommended default.
   v1.5.1, and left on. Its effect in the browser is not measured; see the
   [optimization pass](phases/optimization-pass.md#closed-open-items).
 
-## 4.4 Image Layer — DECISION: Custom JPEG-2000 Path; Canvas2D Compositing
+## 4.4 Image Layer — DECISION: Custom JPEG-2000 Path; GPU Windowing Under A 2D Canvas
 
 - Keep the custom JPEG-2000 tile pipeline for 16-bit Xenium morphology.
 - **Viv `XRLayer` — Superseded.** The brief planned Viv for multi-channel
   blending. Phase 3 implemented compositing in the existing Canvas2D underlay
   instead: one TIFF loader and cache per channel, tinted tiles, and additive
   compositing. This avoided a renderer architecture change.
+- **Windowing on the GPU (2026-12-02).** Tiles decoded with their window and
+  colour baked in were decoded again for every new window or colour. The
+  workers now return samples as decoded, and one WebGL2 context on an
+  `OffscreenCanvas`, shared by every image canvas, windows, colours and adds
+  them, then copies the result onto the canvas's 2D context. The underlay
+  stays a 2D canvas, so screenshots, panels and pictures read it as before,
+  and the 2D canvas still draws where WebGL2 is unavailable. Not a deck.gl
+  layer: that would have changed the renderer, and each panel and picture
+  would have needed a context of its own
+  ([optimization pass](phases/optimization-pass.md#tiles-decoded-once-windowed-on-the-gpu-2026-12-02)).
 - **JPEG XR — Dropped** by the user on 2026-06-07.
 - LZW and uncompressed custom image layers decode through geotiff.js. The common
   no-predictor LZW path decodes into a preallocated buffer.

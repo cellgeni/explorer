@@ -47,7 +47,7 @@ function fakeCache() {
                     state: 'ready',
                     level,
                     bounds,
-                    bitmap: {} as ImageBitmap,
+                    raster: { kind: 'empty', width: 1, height: 1 },
                     sourceWidth: 1,
                     sourceHeight: 1,
                   } as unknown as TileCacheEntry),
@@ -256,7 +256,7 @@ describe('tile request scheduler', () => {
             state: 'ready',
             level,
             bounds,
-            bitmap: {} as ImageBitmap,
+            raster: { kind: 'empty', width: 1, height: 1 },
             sourceWidth: 1,
             sourceHeight: 1,
           } as unknown as TileCacheEntry)

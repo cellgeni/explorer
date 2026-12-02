@@ -56,7 +56,7 @@ describe('Zarr decode worker', () => {
     const pool = new ZarrDecodePool({ size: 1, workerFactory: () => worker })
     let loads = 0
     const render = () =>
-      pool.renderTile({
+      pool.readTile({
         cacheKey: 'image/0/0,0,2',
         source: {
           metadataKey: '.zarray',
@@ -81,7 +81,6 @@ describe('Zarr decode worker', () => {
           return Uint8Array.from([1, 2, 3, 4, 5])
         },
         window: { xAxis: 2, yAxis: 1, x0: 0, y0: 0, width: 2, height: 2, fixedAxes: [] },
-        render: {},
       })
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -325,25 +324,12 @@ describe('Zarr decode worker chunk cache', () => {
     expect(loads.get('missing/0/0,0,0')).toBe(1)
   })
 
-  it('draws a tile from a cached chunk and hands over its bitmap', async () => {
-    class FakeImageData {
-      constructor(
-        readonly data: Uint8ClampedArray,
-        readonly width: number,
-        readonly height: number,
-      ) {}
-    }
-    const bitmap = { close: () => undefined }
-    const createImageBitmap = vi.fn<(image: FakeImageData) => Promise<typeof bitmap>>(
-      async () => bitmap,
-    )
-    vi.stubGlobal('ImageData', FakeImageData)
-    vi.stubGlobal('createImageBitmap', createImageBitmap)
+  it("reads a tile's samples from a cached chunk and hands them over", async () => {
     const pool = new ZarrDecodePool({ size: 1, workerFactory: () => worker })
     let loads = 0
     const values = Uint16Array.from({ length: 4 * 6 }, (_value, index) => index)
-    const render = (y0: number) =>
-      pool.renderTile({
+    const read = (y0: number) =>
+      pool.readTile({
         cacheKey: 'image/0/0,0,0',
         source: chunkSource('<u2', [1, 4, 6]),
         loadBytes: async () => {
@@ -351,49 +337,40 @@ describe('Zarr decode worker chunk cache', () => {
           return new Uint8Array(values.buffer)
         },
         window: { ...CORNER, x0: 2, y0 },
-        render: { displayWindow: { lo: 0, hi: 15 }, color: [255, 0, 0] },
       })
     const posted = vi.spyOn(scope, 'postMessage')
 
-    const tile = await render(1)
-    await render(2)
+    const tile = await read(1)
+    const next = await read(2)
 
-    expect(tile).toMatchObject({ bitmap, width: 2, height: 2, lo: 0, hi: 15 })
-    // Pixels 8, 9, 14 and 15 of the chunk, over a window of 0 to 15, in red.
-    const [image] = createImageBitmap.mock.calls[0] ?? []
-    expect(image).toBeInstanceOf(FakeImageData)
-    expect([image?.width, image?.height]).toEqual([2, 2])
-    expect(Array.from(image?.data ?? [])).toEqual([
-      ...[136, 0, 0, 255],
-      ...[153, 0, 0, 255],
-      ...[238, 0, 0, 255],
-      ...[255, 0, 0, 255],
-    ])
+    // Pixels 8, 9, 14 and 15 of the chunk as stored, with their own window;
+    // the canvas windows and colours them as it draws (B1).
+    expect(tile).toMatchObject({ kind: 'samples', width: 2, height: 2, lo: 8, hi: 15 })
+    expect(Array.from(tile.samples)).toEqual([8, 9, 14, 15])
+    expect(tile.samples).toBeInstanceOf(Uint16Array)
+    expect(Array.from(next.samples)).toEqual([14, 15, 20, 21])
     expect(loads).toBe(1)
-    expect(createImageBitmap).toHaveBeenCalledTimes(2)
-    // The bitmap is transferred, not cloned.
-    expect(posted.mock.calls[0]?.[1]).toEqual([bitmap])
+    // The samples are transferred, not cloned.
+    expect(posted.mock.calls[0]?.[1]).toEqual([
+      (posted.mock.calls[0]?.[0] as { raster: { samples: Uint16Array } }).raster.samples
+        .buffer,
+    ])
     posted.mockRestore()
   })
 
-  it('answers a tile that cannot be turned into a bitmap with the reason', async () => {
-    // A rejection that is not an Error, as a failed image decode can be.
-    vi.stubGlobal('ImageData', class {})
-    vi.stubGlobal(
-      'createImageBitmap',
-      vi.fn(() => Promise.reject('the bitmap is too large')),
-    )
+  it('reads the samples of other integer and float types as 32-bit floats', async () => {
     const pool = new ZarrDecodePool({ size: 1, workerFactory: () => worker })
+    const values = Int16Array.from({ length: 4 * 6 }, (_value, index) => index - 10)
 
-    await expect(
-      pool.renderTile({
-        cacheKey: 'image/0/0,0,0',
-        source: chunkSource('<u2', [1, 4, 6], 3),
-        loadBytes: async () => undefined,
-        window: CORNER,
-        render: {},
-      }),
-    ).rejects.toThrow('the bitmap is too large')
+    const tile = await pool.readTile({
+      cacheKey: 'image/0/0,0,0-i2',
+      source: chunkSource('<i2', [1, 4, 6]),
+      loadBytes: async () => new Uint8Array(values.buffer),
+      window: CORNER,
+    })
+
+    expect(tile.samples).toBeInstanceOf(Float32Array)
+    expect(Array.from(tile.samples)).toEqual([-10, -9, -4, -3])
   })
 
   it('answers a window that cannot be read with the reason, and keeps the chunk', async () => {
@@ -413,7 +390,7 @@ describe('Zarr decode worker chunk cache', () => {
     await expect(pool.sampleTile({ ...request, sampling: EVERY_PIXEL })).rejects.toThrow(
       /Unsupported OME-Zarr image dtype/,
     )
-    await expect(pool.renderTile({ ...request, render: {} })).rejects.toThrow(
+    await expect(pool.readTile(request)).rejects.toThrow(
       /Unsupported OME-Zarr image dtype/,
     )
     expect(loads).toBe(1)
@@ -421,13 +398,13 @@ describe('Zarr decode worker chunk cache', () => {
 
   it('answers a request for a chunk it does not hold with a miss', async () => {
     const sampling = { type: 'sample-tile', cacheKey: 'absent', window: CORNER } as const
-    const render = { type: 'render-tile', cacheKey: 'absent', window: CORNER } as const
+    const read = { type: 'read-tile', cacheKey: 'absent', window: CORNER } as const
 
     expect(await ask({ ...sampling, id: 41, sampling: EVERY_PIXEL })).toEqual({
       type: 'miss',
       id: 41,
     })
-    expect(await ask({ ...render, id: 42, render: {} })).toEqual({
+    expect(await ask({ ...read, id: 42 })).toEqual({
       type: 'miss',
       id: 42,
     })

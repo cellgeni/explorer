@@ -41,14 +41,13 @@ function fakeLoader(gate?: Promise<void>) {
       reads.push(`${level.toString()}:${col.toString()}:${row.toString()}`)
       await gate
       return {
+        kind: 'bitmap',
         bitmap: {
           key: `${level}:${col}:${row}`,
           close: vi.fn(),
         } as unknown as ImageBitmap,
         width: 100,
         height: 100,
-        lo: 0,
-        hi: 255,
       }
     }),
   }

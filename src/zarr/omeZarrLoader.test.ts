@@ -651,57 +651,28 @@ describe('OME-Zarr image loader', () => {
     await expect(onMainThread.sampleTilePixels(0, 1, 1, sampling)).resolves.toBeNull()
   })
 
-  it('reads a selected Zarr channel tile as decoded pixels and bitmap data', async () => {
-    vi.stubGlobal(
-      'ImageData',
-      class MockImageData {
-        readonly data: Uint8ClampedArray
-        readonly width: number
-        readonly height: number
-
-        constructor(data: Uint8ClampedArray, width: number, height: number) {
-          this.data = data
-          this.width = width
-          this.height = height
-        }
-      },
+  it('reads a selected Zarr channel tile as decoded pixels and as a tile raster', async () => {
+    const loader = await openOmeZarrImageWithOptions(
+      'https://example.test/images/sample.ome.zarr#c=1',
+      { fetcher: fetcherForFiles(legacyV2OmeZarrFiles('/images/sample.ome.zarr')) },
     )
-    const createBitmap = vi.fn(async (imageData: ImageData) => {
-      return { close: vi.fn(), imageData } as unknown as ImageBitmap
+
+    await expect(loader.loadTilePixels(0, 0, 0)).resolves.toMatchObject({
+      width: 2,
+      height: 2,
+      pixels: new Uint8Array([10, 20, 30, 40]),
     })
 
-    try {
-      const loader = await openOmeZarrImageWithOptions(
-        'https://example.test/images/sample.ome.zarr#c=1',
-        {
-          createBitmap,
-          fetcher: fetcherForFiles(legacyV2OmeZarrFiles('/images/sample.ome.zarr')),
-        },
-      )
-
-      await expect(loader.loadTilePixels(0, 0, 0)).resolves.toMatchObject({
-        width: 2,
-        height: 2,
-        pixels: new Uint8Array([10, 20, 30, 40]),
-      })
-
-      const decoded = await loader.loadTile(0, 0, 0, {
-        color: [0, 255, 0],
-        displayWindow: { lo: 0, hi: 40 },
-        alphaFromIntensity: true,
-      })
-
-      expect(decoded.width).toBe(2)
-      expect(decoded.height).toBe(2)
-      expect(decoded.lo).toBe(0)
-      expect(decoded.hi).toBe(40)
-      expect(createBitmap).toHaveBeenCalledOnce()
-      expect(
-        Array.from((createBitmap.mock.calls[0]?.[0] as ImageData).data.slice(0, 4)),
-      ).toEqual([0, 64, 0, 64])
-    } finally {
-      vi.unstubAllGlobals()
-    }
+    // The samples as stored, with the tile's own window; the canvas windows
+    // and colours them as it draws (B1).
+    await expect(loader.loadTile(0, 0, 0)).resolves.toEqual({
+      kind: 'samples',
+      samples: new Uint8Array([10, 20, 30, 40]),
+      width: 2,
+      height: 2,
+      lo: 10,
+      hi: 40,
+    })
   })
 
   it('treats 403s for missing metadata keys as absent on buckets that deny listing', async () => {

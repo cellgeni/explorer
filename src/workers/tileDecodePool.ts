@@ -4,11 +4,11 @@ import type { DecodedJpeg2000 } from '../codecs/jpeg2000'
 import type { TiffStripBandDecodeOptions } from '../codecs/tiffStrips'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import type { TileCellSums } from '../data/tileCellMeasure'
+import type { TileRaster } from '../data/tileRaster'
 import type { TileSamples, TileSampling } from '../data/tileSamples'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
 import type { TiffLabelTraceOptions } from './tiffLabelTraceCore'
 import type {
-  TileDecodeOptions,
   TileDecodeResponse,
   TileDecodeSuccess,
   TileDecodeWorkerRequest,
@@ -18,13 +18,12 @@ import type {
   TilePixelsSuccess,
   TileSamplesSuccess,
   TileStripBandSuccess,
-  WorkerDecodedTile,
 } from './tileDecodeMessages'
 
-export type TileBitmapDecoder = (
+export type TileRasterDecoder = (
   bytes: Uint8Array,
-  options?: TileDecodeOptions,
-) => Promise<WorkerDecodedTile>
+  options?: TiffTileDecodeMetadata,
+) => Promise<TileRaster>
 
 export interface DecodeWorkerLike {
   onmessage: ((event: MessageEvent<TileDecodeResponse>) => void) | null
@@ -67,27 +66,19 @@ export class TileDecodeWorkerPool {
     this.workerFactory = options.workerFactory ?? createDefaultDecodeWorker
   }
 
-  async decode(
-    bytes: Uint8Array,
-    options?: TileDecodeOptions,
-  ): Promise<WorkerDecodedTile> {
+  // Decodes a tile once, for every window and colour it is drawn in.
+  async decode(bytes: Uint8Array, options?: TiffTileDecodeMetadata): Promise<TileRaster> {
     const response = await this.post(bytes, (id, payload) => ({
       id,
       bytes: payload,
       ...(options ?? {}),
     }))
 
-    if (!('bitmap' in response)) {
-      throw new Error('Tile decode worker returned samples instead of a bitmap.')
+    if (!('raster' in response)) {
+      throw new Error('Tile decode worker did not return a tile raster.')
     }
 
-    return {
-      bitmap: response.bitmap,
-      width: response.width,
-      height: response.height,
-      lo: response.lo,
-      hi: response.hi,
-    }
+    return response.raster
   }
 
   // Decodes a tile and returns its auto-contrast samples.
@@ -104,7 +95,7 @@ export class TileDecodeWorkerPool {
     }))
 
     if (!('samples' in response)) {
-      throw new Error('Tile decode worker returned a bitmap instead of samples.')
+      throw new Error('Tile decode worker returned a raster instead of samples.')
     }
 
     return { samples: response.samples, pixelCount: response.pixelCount }
@@ -349,9 +340,8 @@ export function sharedStripDecodePool(): TileDecodeWorkerPool | null {
   return sharedStripPool
 }
 
-// Shared pool for the tiles of every TileCache. A cache is made per channel
-// and contrast, so a pool per cache started up to four more workers with each
-// contrast value, and nothing ended them.
+// Shared pool for the tiles of every TileCache. A pool per cache started up
+// to four more workers with each cache, and nothing ended them.
 export function sharedTileDecodePool(): TileDecodeWorkerPool {
   sharedTilePool ??= new TileDecodeWorkerPool()
   return sharedTilePool
@@ -359,7 +349,7 @@ export function sharedTileDecodePool(): TileDecodeWorkerPool {
 
 export function createWorkerTileDecoder(
   pool = sharedTileDecodePool(),
-): TileBitmapDecoder {
+): TileRasterDecoder {
   return (bytes, options) => pool.decode(bytes, options)
 }
 

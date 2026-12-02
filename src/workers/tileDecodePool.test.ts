@@ -39,15 +39,19 @@ function makePool(options: Omit<TileDecodeWorkerPoolOptions, 'workerFactory'> = 
 }
 
 describe('TileDecodeWorkerPool', () => {
-  it('dispatches decode requests and resolves transferred bitmaps', async () => {
+  it('dispatches decode requests and resolves transferred tile rasters', async () => {
     const { pool, workers } = makePool({ size: 1 })
-    const bitmap = { close: vi.fn() } as unknown as ImageBitmap
+    const raster = {
+      kind: 'samples',
+      samples: new Uint16Array([0, 100]),
+      width: 2,
+      height: 1,
+      lo: 0,
+      hi: 100,
+    } as const
     const promise = pool.decode(new Uint8Array([1, 2, 3]), {
       bitsPerSample: [8],
       compression: 5,
-      displayWindow: { lo: 0, hi: 100 },
-      color: [80, 160, 240],
-      alphaFromIntensity: true,
       samplesPerPixel: 1,
       tileHeight: 1,
       tileWidth: 2,
@@ -65,31 +69,14 @@ describe('TileDecodeWorkerPool', () => {
 
     expect(request?.bitsPerSample).toEqual([8])
     expect(request?.compression).toBe(5)
-    expect(request?.displayWindow).toEqual({ lo: 0, hi: 100 })
-    expect(request?.color).toEqual([80, 160, 240])
-    expect(request?.alphaFromIntensity).toBe(true)
     expect(request?.samplesPerPixel).toBe(1)
     expect(request?.tileHeight).toBe(1)
     expect(request?.tileWidth).toBe(2)
     expect(request?.bytes.byteLength).toBe(3)
 
-    workers[0]?.resolve({
-      id: request?.id ?? -1,
-      ok: true,
-      bitmap,
-      width: 2,
-      height: 1,
-      lo: 0,
-      hi: 100,
-    })
+    workers[0]?.resolve({ id: request?.id ?? -1, ok: true, raster })
 
-    await expect(promise).resolves.toEqual({
-      bitmap,
-      width: 2,
-      height: 1,
-      lo: 0,
-      hi: 100,
-    })
+    await expect(promise).resolves.toBe(raster)
   })
 
   it('creates workers lazily and reuses idle workers before scaling up', async () => {
@@ -287,10 +274,6 @@ function resolveLast(worker: FakeWorker | undefined): void {
   worker.resolve({
     id: request.id,
     ok: true,
-    bitmap: { close: vi.fn() } as unknown as ImageBitmap,
-    width: 2,
-    height: 1,
-    lo: 0,
-    hi: 100,
+    raster: { kind: 'empty', width: 2, height: 1 },
   })
 }

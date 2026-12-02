@@ -211,7 +211,7 @@ describe('tile decode workers', () => {
     }),
   }
 
-  it('decodes every channel and contrast with one pool of workers', async () => {
+  it('decodes every channel and plane with one pool of workers', async () => {
     let started = 0
     class CountingWorker {
       onmessage: ((event: MessageEvent) => void) | null = null
@@ -225,11 +225,14 @@ describe('tile decode workers', () => {
             data: {
               id: message.id,
               ok: true,
-              bitmap: { close: () => undefined, width: 16, height: 16 },
-              width: 16,
-              height: 16,
-              lo: 0,
-              hi: 1,
+              raster: {
+                kind: 'samples',
+                samples: new Uint8Array(16 * 16),
+                width: 16,
+                height: 16,
+                lo: 0,
+                hi: 1,
+              },
             },
           } as MessageEvent)
         })
@@ -239,25 +242,25 @@ describe('tile decode workers', () => {
     vi.stubGlobal('Worker', CountingWorker)
     vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(8)
     const store = new MorphologyTileStore()
-    // As MorphologyCanvas keys a channel: its image and contrast.
-    const draw = async (url: string, max: number) => {
+    // As MorphologyCanvas keys a channel: its image, at one plane.
+    const draw = async (url: string) => {
       const [held] = store.use('canvas', [
-        {
-          key: `dapi:${url}:0:${max}`,
-          cacheOptions: () => ({ maxTiles: 24, displayWindow: { lo: 0, hi: max } }),
-        },
+        { key: `dapi:${url}`, cacheOptions: () => ({ maxTiles: 24 }) },
       ])
-      await Promise.all([0, 1, 2, 3].map((col) => held?.cache.request(source, 0, col, 0)))
+      const entries = await Promise.all(
+        [0, 1, 2, 3].map((col) => held?.cache.request(source, 0, col, 0)),
+      )
+      expect(entries.every((entry) => entry?.state === 'ready')).toBe(true)
     }
 
     // Four tiles at once decode in parallel, one worker each.
-    await draw('https://example.test/a.ome.tif', 1000)
+    await draw('https://example.test/a.ome.zarr#t=0')
     expect(started).toBe(4)
 
-    for (let edit = 1; edit <= 10; edit += 1) {
-      await draw('https://example.test/a.ome.tif', 1000 + edit * 100)
+    for (let t = 1; t <= 10; t += 1) {
+      await draw(`https://example.test/a.ome.zarr#t=${t.toString()}`)
     }
-    await draw('https://example.test/b.ome.tif', 1000)
+    await draw('https://example.test/b.ome.tif')
     store.dispose()
     expect(started).toBe(4)
   })
