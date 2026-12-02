@@ -619,11 +619,12 @@ All screen↔data conversions go through `coords.ts`.
   [Serve data from your computer](./host-your-own-data.md#serve-data-from-your-computer).
 - **DuckDB extensions.** DuckDB-WASM downloads its extensions from
   `extensions.duckdb.org` (`src/data/duckdb.ts`): `httpfs` and `parquet` when
-  a client starts, and `spatial` on the first lasso. They are not in
-  `package-lock.json`; the URL carries DuckDB's version, and unsigned
-  extensions are refused. A `parquet` or `spatial` load that fails throws
-  `DuckDbExtensionLoadError` ("DuckDB extension did not load"), and the next
-  lasso loads `spatial` again. Without `httpfs`, reads go through DuckDB-WASM's
+  a client starts, and `spatial` on the first polygon query (a lasso's
+  transcript export; a Xenium lasso's cells come from the overview since
+  2026-12-02). They are not in `package-lock.json`; the URL carries DuckDB's
+  version, and unsigned extensions are refused. A `parquet` or `spatial` load
+  that fails throws `DuckDbExtensionLoadError` ("DuckDB extension did not
+  load"), and the next polygon query loads `spatial` again. Without `httpfs`, reads go through DuckDB-WASM's
   own HTTP file system, which is slower, and a console warning says so.
 
 See [S3/CORS hosting playbook](./s3-cors-playbook.md) for server setup.

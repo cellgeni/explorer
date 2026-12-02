@@ -20,7 +20,10 @@ TypeScript and modules are non-negotiable; React is the recommended default.
 
 - DuckDB-WASM is needed for `ST_Within` polygons, bounding-box predicates with
   row-group skipping, and joins. It costs about 40 MB of WASM and seconds of
-  start-up time.
+  start-up time. Since 2026-12-02 (B3) Xenium selections and the gene
+  overlay take their cells from the overview in memory instead, lassos by
+  the even-odd rule; DuckDB keeps outlines, transcripts, a cell's whole row
+  and the extent.
 - hyparquet (about 10 KB, with `hyparquet-compressors` for ZSTD) reads
   `cells.parquet` centroids for a fast first paint, in a worker since
   2026-11-13. DuckDB is imported dynamically, only when a query needs it.
@@ -42,8 +45,9 @@ TypeScript and modules are non-negotiable; React is the recommended default.
   `npm audit`. The URL carries DuckDB's version, and unsigned extensions are
   refused. `parquet` loads at bootstrap, because a failed autoload reports only
   "function signature mismatch". `spatial`, for `ST_Within`, loads on the first
-  lasso query: 4.4 MB to download and 23.5 MB of WASM to compile, which added
-  about 1.4 s to every client when it loaded at bootstrap. A failed load throws
+  polygon query (since 2026-12-02 a lasso's transcript export; its cells no
+  longer need it): 4.4 MB to download and 23.5 MB of WASM to compile, which
+  added about 1.4 s to every client when it loaded at bootstrap. A failed load throws
   `DuckDbExtensionLoadError`, shown as "DuckDB extension did not load".
 - Range-read `cell_boundaries.parquet` and `transcripts.parquet` with the
   bounding-box pattern. Buffer only small files such as `cells.parquet`.

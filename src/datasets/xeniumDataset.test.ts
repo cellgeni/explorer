@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { intToCellId } from '../data/cellid'
 import { micrometers } from '../data/coords'
+import { roiSelectionContains } from '../data/roiSelection'
 import { geneExpressionScores } from '../rendering/geneExpressionRenderer'
 import { setDatasetManifest } from '../data/datasetFiles'
 import { parseDatasetManifest } from './datasetManifest'
@@ -15,6 +16,9 @@ import type { DuckDbClientLike } from './xeniumDataset'
 import type { GexResult } from '../data/gex'
 import type { TiffPyramidLoader } from '../tiff/loader'
 import type { XeniumDuckDbConnection } from './xeniumDatasetRows'
+import type { XeniumOverviewCells } from './xeniumDatasetReaders'
+import type { DatasetCell } from './spatialDataset'
+import type { GeneExpressionStageTiming } from '../data/geneExpressionTiming'
 
 class FakeTable implements ArrowTableLike {
   constructor(private readonly rows: readonly Record<string, unknown>[]) {}
@@ -75,6 +79,38 @@ function makeDataset(
     openTiff: async () => ({}) as TiffPyramidLoader,
     ...overrides,
   })
+}
+
+// The app's overview: every cell of the file in row order.
+function overviewOf(cells: readonly DatasetCell[]): XeniumOverviewCells {
+  return {
+    rowsInSelection: (selection, limit) =>
+      cells
+        .flatMap((cell, row) =>
+          roiSelectionContains(selection, cell.position) ? [row] : [],
+        )
+        .slice(0, limit ?? undefined),
+    cellAtRow: (row) => {
+      const cell = cells[row]
+      if (cell === undefined) throw new Error(`No overview row ${row}.`)
+      return { ...cell, cellFeatureMatrixRow: row }
+    },
+  }
+}
+
+// A dataset whose DuckDB must not start.
+function datasetWithoutDuckDb(
+  overrides: Partial<ConstructorParameters<typeof XeniumDataset>[0]> = {},
+) {
+  const createDuckDbClient = vi.fn(() =>
+    Promise.reject(new Error('DuckDB should not start.')),
+  )
+  const dataset = makeDataset(new FakeConnection([]), {
+    createDuckDbClient,
+    ...overrides,
+  })
+
+  return { createDuckDbClient, dataset }
 }
 
 describe('XeniumDataset', () => {
@@ -1435,6 +1471,46 @@ describe('XeniumDataset', () => {
     ])
   })
 
+  it("takes a selection's cells from the overview, without DuckDB or its spatial extension (B3)", async () => {
+    const overviewCells = overviewOf(
+      [
+        [12, 28],
+        [50, 50],
+        [18, 22],
+        [14, 26],
+      ].map(([x = 0, y = 0], index) => ({
+        id: intToCellId(3, index + 1),
+        position: { x: micrometers(x), y: micrometers(y) },
+        transcriptCount: index,
+      })),
+    )
+    const { createDuckDbClient, dataset } = datasetWithoutDuckDb()
+    const bbox = {
+      minX: micrometers(10),
+      maxX: micrometers(20),
+      minY: micrometers(20),
+      maxY: micrometers(30),
+    }
+    const lasso = {
+      kind: 'lasso' as const,
+      bbox,
+      points: [
+        { x: micrometers(10), y: micrometers(20) },
+        { x: micrometers(20), y: micrometers(20) },
+        { x: micrometers(20), y: micrometers(30) },
+      ],
+    }
+
+    const box = await dataset.cells(bbox, { overviewCells })
+    const lassoCells = await dataset.cells(lasso, { overviewCells })
+    const limited = await dataset.cells(bbox, { overviewCells, limit: 2 })
+
+    expect(box.map((cell) => cell.cellFeatureMatrixRow)).toEqual([0, 2, 3])
+    expect(lassoCells.map((cell) => cell.cellFeatureMatrixRow)).toEqual([2])
+    expect(limited.map((cell) => cell.id)).toEqual([intToCellId(3, 1), intToCellId(3, 3)])
+    expect(createDuckDbClient).not.toHaveBeenCalled()
+  })
+
   it('reports a spatial extension that did not load instead of querying', async () => {
     const conn = new FakeConnection([])
     const spatialError = new Error(
@@ -1574,6 +1650,110 @@ describe('XeniumDataset', () => {
       1_000,
     ])
     expect(conn.preparedSql[1]).toContain('file_row_number IN')
+  })
+
+  it("scores expression against the overview's cells without DuckDB (B3)", async () => {
+    const cellIds = [1, 2, 3, 4].map((suffix) => intToCellId(7, suffix))
+    const overviewCells = overviewOf(
+      [0, 1, 2, 3].map((row) => ({
+        id: cellIds[row] ?? intToCellId(0, 0),
+        position: { x: micrometers(row * 10), y: micrometers(row * 20) },
+        transcriptCount: 30 + row,
+        cellArea: 40 + row,
+      })),
+    )
+    const matrixReader = vi.fn()
+    const { createDuckDbClient, dataset } = datasetWithoutDuckDb({
+      baseUrl: 'https://example.test/xenium-overview/',
+      matrixReader,
+      selectedGeneRowsReader: async () => ({
+        nCells: 4,
+        features: [
+          {
+            gene: 'Actb',
+            rows: new Uint32Array([1, 3]),
+            counts: new Uint32Array([2, 5]),
+          },
+        ],
+        cellIdForRow: (row: number) => cellIds[row] ?? intToCellId(0, 0),
+      }),
+    })
+    const timings: GeneExpressionStageTiming[] = []
+
+    const batch = await dataset.geneExpression(
+      {
+        minX: micrometers(0),
+        maxX: micrometers(25),
+        minY: micrometers(0),
+        maxY: micrometers(100),
+      },
+      ['Actb'],
+      { overviewCells, onStageTiming: (timing) => timings.push(timing) },
+    )
+
+    expect(batch).toMatchObject({
+      cellCount: 3,
+      maxCount: 2,
+      geneCounts: [{ gene: 'Actb', count: 2 }],
+      elements: [
+        {
+          id: cellIds[1],
+          position: { x: micrometers(10), y: micrometers(20) },
+          transcriptCount: 31,
+          cellArea: 41,
+          cellFeatureMatrixRow: 1,
+          count: 2,
+        },
+      ],
+    })
+    expect(timings.find((timing) => timing.stage === 'viewport-cells')?.detail).toBe(
+      '3 cells, no limit, from the overview',
+    )
+    expect(matrixReader).not.toHaveBeenCalled()
+    expect(createDuckDbClient).not.toHaveBeenCalled()
+  })
+
+  it("reads the overview's cells by ID when its rows do not match the matrix", async () => {
+    const cellId = intToCellId(8, 1)
+    const matrixReader = vi.fn(
+      async (_url: string, ids: readonly CellId[]): Promise<GexResult> => ({
+        geneNames: ['Actb'],
+        cells: new Map(ids.map((id) => [id, { geneNames: ['Actb'], counts: [4] }])),
+      }),
+    )
+    const { createDuckDbClient, dataset } = datasetWithoutDuckDb({
+      baseUrl: 'https://example.test/xenium-overview-misaligned/',
+      matrixReader,
+      selectedGeneRowsReader: async () => ({
+        nCells: 1,
+        features: [
+          { gene: 'Actb', rows: new Uint32Array([0]), counts: new Uint32Array([4]) },
+        ],
+        cellIdForRow: () => intToCellId(9, 9),
+      }),
+    })
+
+    const batch = await dataset.geneExpression(
+      {
+        minX: micrometers(0),
+        maxX: micrometers(10),
+        minY: micrometers(0),
+        maxY: micrometers(10),
+      },
+      ['Actb'],
+      {
+        overviewCells: overviewOf([
+          { id: cellId, position: { x: micrometers(1), y: micrometers(2) } },
+        ]),
+      },
+    )
+
+    expect(matrixReader).toHaveBeenCalledWith(
+      'https://example.test/xenium-overview-misaligned/cell_feature_matrix.zarr.zip',
+      [cellId],
+    )
+    expect(batch.elements).toMatchObject([{ id: cellId, count: 4 }])
+    expect(createDuckDbClient).not.toHaveBeenCalled()
   })
 
   it('falls back to per-cell matrix reads when cell rows do not match the matrix', async () => {

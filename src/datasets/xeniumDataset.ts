@@ -31,7 +31,10 @@ import {
   readXeniumTranscriptsForSelection,
   readXeniumTranscriptsForViewport,
   readXeniumTranscriptsInBbox,
+  xeniumOverviewCellsForSelection,
+  XENIUM_SELECTION_CELL_LIMIT,
   type XeniumBoundaryLayout,
+  type XeniumOverviewCells,
   type XeniumSelectedGeneRowsReader,
 } from './xeniumDatasetReaders'
 import type { CellId } from '../data/cellid'
@@ -457,12 +460,34 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
     return this.overviewReader(this.urlFor('cells'), limit)
   }
 
+  // From the overview when there is one, without DuckDB or, for a lasso, its
+  // spatial extension.
   cells(
     selectionInput: RoiSelectionInput,
-    options: { readonly limit?: number } = {},
+    options: {
+      readonly limit?: number
+      readonly overviewCells?: XeniumOverviewCells | undefined
+    } = {},
   ): Promise<readonly DatasetCell[]> {
+    const { overviewCells, ...readOptions } = options
+
+    if (overviewCells !== undefined) {
+      return Promise.resolve(
+        xeniumOverviewCellsForSelection(
+          overviewCells,
+          selectionInput,
+          readOptions.limit ?? XENIUM_SELECTION_CELL_LIMIT,
+        ),
+      )
+    }
+
     return this.connFor(spatialSelectionFor(selectionInput)).then((conn) =>
-      readXeniumCellsForSelection(conn, this.urlFor('cells'), selectionInput, options),
+      readXeniumCellsForSelection(
+        conn,
+        this.urlFor('cells'),
+        selectionInput,
+        readOptions,
+      ),
     )
   }
 
@@ -505,14 +530,18 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
     )
   }
 
+  // The cells in the box come from the overview when there is one.
   async geneExpression(
     bbox: BBox,
     genes: readonly string[],
-    options: GeneExpressionQueryOptions = {},
+    options: GeneExpressionQueryOptions & {
+      readonly overviewCells?: XeniumOverviewCells | undefined
+    } = {},
   ): Promise<GeneExpressionBatch> {
-    const conn = await this.conn()
+    const { overviewCells, ...queryOptions } = options
     return readXeniumGeneExpression({
-      conn,
+      connect: () => this.conn(),
+      overview: overviewCells,
       cellsUrl: this.urlFor('cells'),
       matrixUrl: this.urlFor('cellFeatureMatrix'),
       bbox,
@@ -521,7 +550,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
       ...(this.selectedGeneRowsReader === null
         ? {}
         : { selectedGeneRowsReader: this.selectedGeneRowsReader }),
-      queryOptions: options,
+      queryOptions,
     })
   }
 

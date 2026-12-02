@@ -23,6 +23,26 @@ export interface OverviewCellIndex {
 
 const TARGET_CELLS_PER_BUCKET = 32
 const MAX_BUCKETS_PER_AXIS = 4_096
+// A box whose buckets hold more than this share of the cells is scanned in
+// order instead, which stops at the limit and needs no sort.
+const IN_ORDER_SCAN_SHARE = 1 / 8
+
+const sharedIndexes = new WeakMap<readonly OverviewCellDatum[], OverviewCellIndex>()
+
+// One index per cells array, shared by the viewers that draw it and the
+// selections read from it.
+export function overviewCellIndexFor(
+  cells: readonly OverviewCellDatum[],
+): OverviewCellIndex {
+  let index = sharedIndexes.get(cells)
+
+  if (index === undefined) {
+    index = createOverviewCellIndex(cells)
+    sharedIndexes.set(cells, index)
+  }
+
+  return index
+}
 
 export function createOverviewCellIndex(
   cells: readonly OverviewCellDatum[],
@@ -131,6 +151,60 @@ export function countOverviewCellsInBbox(index: OverviewCellIndex, bbox: BBox): 
   })
 
   return count
+}
+
+// Indices of the cells whose centre is inside the box (edges included) and,
+// with `contains`, passes it too, in their original order, at most `limit`.
+export function overviewCellIndicesInBbox(
+  index: OverviewCellIndex,
+  bbox: BBox,
+  options: {
+    readonly limit?: number | null
+    readonly contains?: (x: number, y: number) => boolean
+  } = {},
+): Uint32Array {
+  const limit = options.limit ?? Infinity
+  const { contains } = options
+  const inside = (cell: number): boolean => {
+    const x = index.xs[cell] ?? 0
+    const y = index.ys[cell] ?? 0
+    return pointInBbox(x, y, bbox) && (contains === undefined || contains(x, y))
+  }
+  let candidates = 0
+
+  forEachBucketInBbox(index, bbox, (start, end) => {
+    candidates += end - start
+  })
+
+  if (candidates > index.count * IN_ORDER_SCAN_SHARE) {
+    const found = new Uint32Array(Math.min(candidates, limit))
+    let length = 0
+
+    for (let cell = 0; cell < index.count && length < found.length; cell += 1) {
+      if (inside(cell)) {
+        found[length] = cell
+        length += 1
+      }
+    }
+
+    return found.subarray(0, length)
+  }
+
+  const found = new Uint32Array(candidates)
+  let length = 0
+
+  forEachBucketInBbox(index, bbox, (start, end) => {
+    for (let cursor = start; cursor < end; cursor += 1) {
+      const cell = index.cellOrder[cursor] ?? 0
+
+      if (inside(cell)) {
+        found[length] = cell
+        length += 1
+      }
+    }
+  })
+
+  return found.subarray(0, length).sort().subarray(0, Math.min(length, limit))
 }
 
 // Indices of cells whose centre is within `radius` of the box, in their

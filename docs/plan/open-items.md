@@ -378,13 +378,6 @@ at `e79cfade` fixed most of what it found; these stay open.
       which can read its storage (S8). Its own origin (a custom domain)
       would end that; signed addresses are already kept out of persistent
       storage.
-- [ ] Xenium's ROI warm-up still reads `cells.parquet` through DuckDB (46
-      requests, 45 MB for 1.4M cells), now beside its gene sample, which
-      takes the cells in view from the overview since 2026-11-29 (R4 lead
-      1). The read fills DuckDB's file cache: without it a first box
-      selection took 6.6 s, not 0.4 s, at 150 ms a request. Box selections
-      could come from the overview too; lasso ones would still need DuckDB
-      or a point-in-polygon test matching its own.
 - [ ] Visium HD's other 41 HEADs probe the layouts in 5 rounds before its
       tiers (R4 lead 5's first half; its repeated positions HEAD went on
       2026-11-29).

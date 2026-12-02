@@ -11,12 +11,15 @@ import type {
   GeneExpressionBatch,
   GeneExpressionQueryOptions,
 } from '../datasets/spatialDataset'
+import type { XeniumOverviewCells } from '../datasets/xeniumDatasetReaders'
 import type { DatasetRangeValidator } from './datasetOverview'
 import { throwIfAborted } from '../utils/abort'
 
 export interface LoadDatasetGeneExpressionOptions extends GeneExpressionQueryOptions {
   readonly validateRangeSupport?: DatasetRangeValidator
   readonly signal?: AbortSignal
+  // The open dataset's overview, which gives the cells in the box.
+  readonly overviewCells?: XeniumOverviewCells
 }
 
 export async function loadDatasetGeneExpression(
@@ -72,6 +75,9 @@ export async function loadDatasetGeneExpression(
     ...(options.limit === undefined ? {} : { limit: options.limit }),
     ...(options.sampleStride === undefined ? {} : { sampleStride: options.sampleStride }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.overviewCells === undefined
+      ? {}
+      : { overviewCells: options.overviewCells }),
     onStageTiming,
   })
 

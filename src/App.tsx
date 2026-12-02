@@ -295,7 +295,7 @@ import {
   type CellBoundaryDraw,
 } from './features/sections/labelRasterModel'
 import type { LabelRasterStatus } from './rendering/labelRasterRenderer'
-import { overviewRoiCellsInBbox } from './features/roi/roiOverviewCells'
+import { xeniumOverviewCells } from './features/roi/roiOverviewCells'
 import { useVisiumHdBinWorkflow } from './features/app-shell/useVisiumHdBinWorkflow'
 import { useVisiumHdGridLodWorkflow } from './features/app-shell/useVisiumHdGridLodWorkflow'
 import { useVisiumHdExpressionProfileWorkflow } from './features/app-shell/useVisiumHdExpressionProfileWorkflow'
@@ -2931,6 +2931,26 @@ export function App({ dependencies }: AppProps = {}) {
       ),
     [getSpatialDataset, platformAdapter],
   )
+  // The open Xenium dataset's overview: every row of cells.parquet, from
+  // which selections, the Magic Lens and the gene overlay take their cells
+  // rather than from DuckDB (B3).
+  const readyXeniumUrl =
+    platformAdapter.kind === 'xenium' && loadState.status === 'ready'
+      ? loadState.url
+      : null
+  const openXeniumOverviewCells = useMemo(
+    () => (readyXeniumUrl === null ? null : xeniumOverviewCells(overviewCells)),
+    [overviewCells, readyXeniumUrl],
+  )
+  const overviewCellsFor = useCallback(
+    (baseUrl: string) =>
+      openXeniumOverviewCells !== null &&
+      readyXeniumUrl !== null &&
+      sameDatasetUrl(baseUrl, readyXeniumUrl)
+        ? { overviewCells: openXeniumOverviewCells }
+        : {},
+    [openXeniumOverviewCells, readyXeniumUrl],
+  )
   const loadActiveGeneExpression = useCallback<GeneExpressionLoader>(
     (baseUrl, bbox, genes, options = {}) =>
       loadPlatformGeneExpression(
@@ -2943,16 +2963,21 @@ export function App({ dependencies }: AppProps = {}) {
         baseUrl,
         bbox,
         genes,
-        // A source with one matrix is not asked for one.
-        expressionMatrix === DEFAULT_EXPRESSION_MATRIX
-          ? options
-          : { ...options, matrix: expressionMatrix },
+        {
+          ...options,
+          // A source with one matrix is not asked for one.
+          ...(expressionMatrix === DEFAULT_EXPRESSION_MATRIX
+            ? {}
+            : { matrix: expressionMatrix }),
+          ...overviewCellsFor(baseUrl),
+        },
       ),
     [
       activeVisiumHdBinSize,
       expressionMatrix,
       getSpatialDataset,
       loadGeneExpression,
+      overviewCellsFor,
       platformAdapter,
     ],
   )
@@ -2984,9 +3009,15 @@ export function App({ dependencies }: AppProps = {}) {
     [getSpatialDataset, loadTranscriptViewport, platformAdapter],
   )
   const loadActiveRoiCells = useCallback<RoiCellsLoader>(
-    (...args) =>
-      loadPlatformRoiCells(platformAdapter, { getSpatialDataset, loadRoiCells }, ...args),
-    [getSpatialDataset, loadRoiCells, platformAdapter],
+    (baseUrl, selection, options = {}) =>
+      loadPlatformRoiCells(
+        platformAdapter,
+        { getSpatialDataset, loadRoiCells },
+        baseUrl,
+        selection,
+        { ...options, ...overviewCellsFor(baseUrl) },
+      ),
+    [getSpatialDataset, loadRoiCells, overviewCellsFor, platformAdapter],
   )
   const loadActiveRoiGeneStats = useCallback<RoiGeneStatsLoader>(
     (...args) =>
@@ -3504,16 +3535,6 @@ export function App({ dependencies }: AppProps = {}) {
       ]
     })
   }, [overviewCells, platformAdapter.kind])
-  // The ROI warm-up's cells in view, from the Xenium overview, so its gene
-  // sample need not wait for DuckDB to read cells.parquet (R4 lead 1).
-  const overviewRoiCells = useMemo(
-    () =>
-      platformAdapter.kind === 'xenium'
-        ? (bbox: BBox, limit: number) =>
-            overviewRoiCellsInBbox(overviewCells, bbox, limit)
-        : undefined,
-    [overviewCells, platformAdapter.kind],
-  )
   const roiReferenceBins = useMemo(
     () =>
       referenceSampleIndices(spatialGridCells.length).map((index) =>
@@ -3550,7 +3571,6 @@ export function App({ dependencies }: AppProps = {}) {
       loadRoiCells: loadActiveRoiCells,
       loadRoiGeneStats: loadActiveRoiGeneStats,
       loadRoiTranscripts: loadActiveRoiTranscripts,
-      ...(overviewRoiCells === undefined ? {} : { overviewRoiCells }),
     },
     refs: {
       magicLensAbortRef,

@@ -149,7 +149,7 @@ import {
 import { pythonHighlightDraws } from '../rendering/pythonHighlightLayer'
 import {
   countOverviewCellsInBbox,
-  createOverviewCellIndex,
+  overviewCellIndexFor,
   overviewCellIndicesNear,
 } from '../rendering/overviewCellIndex'
 import { morphologyViewportBbox } from '../rendering/morphologyCanvas'
@@ -945,7 +945,7 @@ function ViewerSurface({
   // Every overview cell stays on the GPU. Panning only changes how many of them
   // the GPU draws: cells are sampled by a fixed rank down to the render limit,
   // counted against the cells in view once the view is zoomed in.
-  const overviewCellIndex = useMemo(() => createOverviewCellIndex(cells), [cells])
+  const overviewCellIndex = useMemo(() => overviewCellIndexFor(cells), [cells])
   const clipsCellsToViewport =
     viewportBbox !== null && viewState.zoom > OVERVIEW_CELL_CLIP_MIN_ZOOM
   const visibleCellCount = useMemo(

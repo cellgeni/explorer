@@ -741,7 +741,7 @@ export async function loadPlatformGeneExpression(
   ...args: Parameters<GeneExpressionLoader>
 ): ReturnType<GeneExpressionLoader> {
   const [baseUrl, bbox, genes, options = {}] = args
-  const { visiumHdBinSizeMicrometers, ...geneExpressionOptions } = options
+  const { visiumHdBinSizeMicrometers, overviewCells, ...geneExpressionOptions } = options
 
   if (adapter.kind === 'image') {
     return {
@@ -753,7 +753,10 @@ export async function loadPlatformGeneExpression(
   }
 
   if (adapter.kind === 'xenium') {
-    return dependencies.loadGeneExpression(baseUrl, bbox, genes, geneExpressionOptions)
+    return dependencies.loadGeneExpression(baseUrl, bbox, genes, {
+      ...geneExpressionOptions,
+      ...(overviewCells === undefined ? {} : { overviewCells }),
+    })
   }
 
   const dataset = await dependencies.getSpatialDataset(baseUrl)
