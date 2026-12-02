@@ -36,6 +36,8 @@ interface ShareableDatasetHashOptions {
         readonly url: string
         readonly format?: string | undefined
         readonly units?: string | undefined
+        // The level its outlines were measured at as cells (plan 34-D9).
+        readonly cellsLevel?: number | undefined
       }
     | undefined
   // The open dataset collection (collection=), if any.
@@ -291,6 +293,7 @@ export function useShareableUrlHash({
   const segmentationUrl = dataset.segmentation?.url
   const segmentationFormat = dataset.segmentation?.format
   const segmentationUnits = dataset.segmentation?.units
+  const segmentationCellsLevel = dataset.segmentation?.cellsLevel
   // As a string, so a new array with the same URLs writes nothing.
   const compareKey = dataset.compareUrls?.join('\n') ?? ''
   const compareLinksKey =
@@ -514,6 +517,9 @@ export function useShareableUrlHash({
                 segmentationUrl,
                 ...(segmentationFormat === undefined ? {} : { segmentationFormat }),
                 ...(segmentationUnits === undefined ? {} : { segmentationUnits }),
+                ...(segmentationCellsLevel === undefined
+                  ? {}
+                  : { segmentationCellsLevel }),
               }),
           selectedGenes,
           ...(expressionMatrix === undefined ? {} : { expressionMatrix }),
@@ -656,6 +662,7 @@ export function useShareableUrlHash({
     datasetUrl,
     segmentationFormat,
     segmentationUnits,
+    segmentationCellsLevel,
     segmentationUrl,
     geneExpressionColorScale,
     geneExpressionDetailMode,

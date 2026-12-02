@@ -100,6 +100,9 @@ export interface ShareableState {
   readonly segmentationUrl?: string
   readonly segmentationFormat?: string
   readonly segmentationUnits?: string
+  // `cells=` the pyramid level the segmentation's outlines were measured at,
+  // as the image's cells (plan 34-D9).
+  readonly segmentationCellsLevel?: number
   readonly selectedGenes?: readonly string[]
   // The AnnData expression matrix the gene numbers are read from, by path
   // (`/raw/X`, `/layers/counts`), when not /X: `matrix=raw` or
@@ -273,6 +276,10 @@ export function parseShareableState(hash: string): ShareableState {
   const segmentationUrl = readAddress(params, 'segmentation')
   const segmentationFormat = readString(params, 'segmentationFormat')
   const segmentationUnits = readString(params, 'segmentationUnits')
+  // An empty value is no level, not level 0.
+  const cellsValue = params.get('cells')?.trim() ?? ''
+  const segmentationCellsLevel =
+    cellsValue === '' ? undefined : parseNonNegativeInteger(cellsValue)
   // An empty genes= clears a dataset manifest's genes.
   const selectedGenes = readCsvAllowEmpty(params, 'genes')?.map(unescapeCsvEntry)
   const geneSets = readString(params, 'geneSets')
@@ -456,6 +463,10 @@ export function parseShareableState(hash: string): ShareableState {
 
     if (segmentationUnits !== undefined) {
       state.segmentationUnits = segmentationUnits
+    }
+
+    if (segmentationCellsLevel !== undefined) {
+      state.segmentationCellsLevel = segmentationCellsLevel
     }
   }
 
@@ -872,6 +883,10 @@ export function formatShareableState(state: ShareableState): string {
     params.set('segmentation', shareableUrl(state.segmentationUrl.trim()))
     setOptionalString(params, 'segmentationFormat', state.segmentationFormat)
     setOptionalString(params, 'segmentationUnits', state.segmentationUnits)
+
+    if (state.segmentationCellsLevel !== undefined) {
+      params.set('cells', state.segmentationCellsLevel.toString())
+    }
   }
 
   // Written even when empty, which a link does only to clear a manifest's

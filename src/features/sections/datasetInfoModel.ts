@@ -204,7 +204,10 @@ export function datasetFacts(input: DatasetFactsInput): readonly DatasetFact[] {
   }
 
   if (input.geneCount !== null) {
-    facts.push({ label: 'Genes', value: input.geneCount.toLocaleString() })
+    facts.push({
+      label: input.platform === 'image-cells' ? 'Channels measured' : 'Genes',
+      value: input.geneCount.toLocaleString(),
+    })
   }
 
   facts.push({ label: 'Image', value: imageFact(input) })

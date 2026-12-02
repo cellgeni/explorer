@@ -3517,14 +3517,17 @@ function annDataGroupFromMemory(table: AnnDataMemoryTable): H5GroupLike {
     {
       obs: memoryDataframe(table.obsNames, table.obs),
       var: memoryDataframe(table.varNames, table.var ?? []),
-      X: memoryGroup(
-        { 'encoding-type': 'csr_matrix', shape: [rows, table.varNames.length] },
-        {
-          data: memoryDataset(table.X.data),
-          indices: memoryDataset(table.X.indices),
-          indptr: memoryDataset(table.X.indptr),
-        },
-      ),
+      X:
+        table.X.kind === 'dense'
+          ? memoryDataset(table.X.values, [rows, table.varNames.length])
+          : memoryGroup(
+              { 'encoding-type': 'csr_matrix', shape: [rows, table.varNames.length] },
+              {
+                data: memoryDataset(table.X.data),
+                indices: memoryDataset(table.X.indices),
+                indptr: memoryDataset(table.X.indptr),
+              },
+            ),
       obsm: memoryGroup({}, obsm),
       uns: memoryUnsGroup(table.uns ?? {}),
     },
@@ -3577,13 +3580,15 @@ function memoryUnsGroup(uns: AnnDataMemoryUns): HydratedH5adGroup {
   const children: Record<string, unknown> = {}
 
   for (const [key, value] of Object.entries(uns)) {
-    children[key] =
-      typeof value === 'number' || typeof value === 'string' || isNumericArray(value)
-        ? memoryDataset(value)
-        : memoryUnsGroup(value)
+    children[key] = isMemoryUnsGroup(value) ? memoryUnsGroup(value) : memoryDataset(value)
   }
 
   return memoryGroup({}, children)
+}
+
+// A nested group, not a value: numbers, strings and arrays are datasets.
+function isMemoryUnsGroup(value: AnnDataMemoryUns[string]): value is AnnDataMemoryUns {
+  return typeof value === 'object' && !isNumericArray(value) && !Array.isArray(value)
 }
 
 // Finds the standard Visium layout scanpy and squidpy write: obsm `spatial`

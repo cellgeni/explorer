@@ -94,7 +94,10 @@ export function datasetSummaryText({
     if (channelCount > 0) parts.push(plural(channelCount, 'channels'))
   } else {
     parts.push(plural(elementCount, elementNoun))
-    if (geneCount !== null) parts.push(plural(geneCount, 'genes'))
+    // An image's cells have its channels for genes (plan 34).
+    if (geneCount !== null) {
+      parts.push(plural(geneCount, platform === 'image-cells' ? 'channels' : 'genes'))
+    }
   }
 
   return parts.join(' · ')

@@ -7,7 +7,7 @@ import {
   cellImageLevels,
   defaultCellImageLevel,
   type CellImageReadSize,
-} from './cellImageMeasurer'
+} from '../../data/cellImageMeasurer'
 import type {
   CellImageColumnNeed,
   CellImageMeasurements,

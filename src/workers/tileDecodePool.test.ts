@@ -63,6 +63,7 @@ describe('TileDecodeWorkerPool', () => {
       !('measure' in posted) &&
       !('stripRows' in posted) &&
       !('labelTrace' in posted) &&
+      !('labelIds' in posted) &&
       !('pixels' in posted)
         ? posted
         : undefined

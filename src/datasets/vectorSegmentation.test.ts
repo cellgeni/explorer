@@ -213,6 +213,24 @@ describe('readVectorSegmentation', () => {
     ])
   })
 
+  it('keeps text columns of few values as classes, each value with its shape', async () => {
+    const shapes = await read('parquet', fixture('classes.parquet'))
+
+    // Row 2 is a point, so it is no shape and has no values.
+    expect(shapes.ids).toHaveLength(1001)
+    expect(shapes.ids.slice(0, 3)).toEqual(['c0', 'c1', 'c3'])
+    expect(shapes.textColumns?.map((column) => column.name)).toEqual([
+      'cell_type',
+      'phenotype',
+    ])
+    const [cellType, phenotype] = shapes.textColumns ?? []
+    expect(cellType?.categories).toEqual(['T', 'B', 'Tumour'])
+    expect(Array.from(cellType?.codes.slice(0, 4) ?? [])).toEqual([0, 1, 0, 1])
+    expect(cellType?.codes).toHaveLength(1001)
+    expect(phenotype?.categories).toEqual(['hot', 'cold'])
+    expect(Array.from(phenotype?.codes.slice(0, 3) ?? [])).toEqual([-1, 0, 0])
+  })
+
   it('reads a WKT string column, skipping rows that are not polygons', async () => {
     const shapes = await read('parquet', fixture('wkt.parquet'))
 

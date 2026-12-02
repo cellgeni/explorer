@@ -19,6 +19,7 @@ import type {
   ImportedSegmentationController,
   ImportedSegmentationState,
 } from '../segmentation/useImportedSegmentation'
+import type { SegmentationCellsModel } from '../segmentation/useImageCellsModel'
 
 // The Segmentation section (plan 25): import a label mask or polygon outlines
 // onto a plain image, and how its outlines are drawn.
@@ -39,6 +40,8 @@ export interface SegmentationSectionModel {
   // A picked folder's files, for an OME-Zarr label image.
   readonly onLoadFolder: (files: ArrayLike<File>) => string | null
   readonly onRemove: () => void
+  // Turning the outlines into cells, or the cells view's summary (plan 34).
+  readonly cells: SegmentationCellsModel | null
 }
 
 export interface SegmentationImportOptions {
@@ -81,6 +84,7 @@ export interface SegmentationSectionModelInput {
   readonly setOutlineOpacity: (opacity: number) => void
   readonly setShowOutlines: (show: boolean) => void
   readonly showOutlines: boolean
+  readonly cells?: SegmentationCellsModel | null
 }
 
 export function useSegmentationSectionModel({
@@ -95,6 +99,7 @@ export function useSegmentationSectionModel({
   setOutlineOpacity,
   setShowOutlines,
   showOutlines,
+  cells = null,
 }: SegmentationSectionModelInput): SegmentationSectionModel {
   // Counting a million polygons in view takes milliseconds, so the count is
   // kept until the view or the segmentation changes.
@@ -185,6 +190,7 @@ export function useSegmentationSectionModel({
       controller.clear()
       appendDebugEvent('Segmentation removed', { coalesceKey: 'segmentation' })
     },
+    cells,
   }
 }
 
@@ -249,7 +255,19 @@ export function segmentationViewStatus({
 
 // The header's one line: "312,456 outlines", "Label mask", "Reading 40%".
 export function segmentationSummary(model: SegmentationSectionModel): string {
-  const { state } = model
+  const { state, cells } = model
+
+  if (cells?.kind === 'cells') {
+    return cells.summary === null
+      ? 'Cells'
+      : `${cells.summary.cellCount.toLocaleString()} cells`
+  }
+
+  if (cells?.kind === 'measure' && cells.measuring !== null) {
+    return cells.measuring.progress === undefined
+      ? 'Measuring'
+      : `Measuring · ${Math.round(cells.measuring.progress * 100).toString()}%`
+  }
 
   switch (state.status) {
     case 'idle':

@@ -33,7 +33,7 @@ import {
 import { useSelectionCells } from '../plots/useSelectionCells'
 import type { SavedSelection } from '../roi/selectionListModel'
 import { selectedCellBoundaryBbox } from '../cells/cellDetailModel'
-import { DEFAULT_CELL_IMAGE_RADIUS } from './cellImageMeasurer'
+import { DEFAULT_CELL_IMAGE_RADIUS } from '../../data/cellImageMeasurer'
 import {
   CellImageMeasurements,
   type CellImageMeasurementsSnapshot,

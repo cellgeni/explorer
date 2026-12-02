@@ -1,5 +1,5 @@
 import * as zarr from 'zarrita'
-import { measureTileCells, type TileCellSums } from '../data/tileCellMeasure'
+import { measureTileCellShapes, type TileCellSums } from '../data/tileCellMeasure'
 import {
   sampleDecodedTile,
   type TileSamples,
@@ -86,5 +86,11 @@ export async function measureChunkCells(
   measure: TileMeasure,
 ): Promise<TileCellSums> {
   const pixels = chunkWindow(await decodeChunk(source, bytes), window)
-  return measureTileCells(pixels, window.width, window.height, measure.cells, measure)
+  return measureTileCellShapes(
+    pixels,
+    window.width,
+    window.height,
+    measure.cells,
+    measure,
+  )
 }

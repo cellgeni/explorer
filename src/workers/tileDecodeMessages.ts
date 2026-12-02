@@ -1,8 +1,9 @@
 import type { TiffStripBandDecodeOptions } from '../codecs/tiffStrips'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
-import type { TileCellDiscs, TileCellMeasureOptions } from '../data/tileCellMeasure'
+import type { TileCellMeasureOptions, TileCells } from '../data/tileCellMeasure'
 import type { TileRaster } from '../data/tileRaster'
 import type { TileSampling } from '../data/tileSamples'
+import type { PackedLabelIds } from '../datasets/spatialDataLabelIds'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
 import type { TiffLabelTraceOptions } from './tiffLabelTraceCore'
 
@@ -22,7 +23,7 @@ export interface TileSamplesRequest extends TiffTileDecodeMetadata {
 
 // The cells whose discs touch a tile and what to measure under them.
 export interface TileMeasure extends TileCellMeasureOptions {
-  readonly cells: TileCellDiscs
+  readonly cells: TileCells
 }
 
 // Decodes a tile and returns per-cell sums instead of a raster (plan 26).
@@ -45,6 +46,13 @@ export interface TileLabelTraceRequest extends TiffLabelTraceOptions {
   readonly labelTrace: true
 }
 
+// Decodes a tile of a label image into label ids (plan 34-D12).
+export interface TileLabelIdsRequest extends TiffLabelTraceOptions {
+  readonly id: number
+  readonly bytes: ArrayBuffer
+  readonly labelIds: true
+}
+
 // Decodes a tile and returns its pixels as stored, for a volume (3D view).
 export interface TilePixelsRequest extends TiffTileDecodeMetadata {
   readonly id: number
@@ -58,6 +66,7 @@ export type TileDecodeWorkerRequest =
   | TileMeasureRequest
   | TileStripBandRequest
   | TileLabelTraceRequest
+  | TileLabelIdsRequest
   | TilePixelsRequest
 
 export type TileDecodeResponse =
@@ -66,6 +75,7 @@ export type TileDecodeResponse =
   | TileMeasureSuccess
   | TileStripBandSuccess
   | TileLabelTraceSuccess
+  | TileLabelIdsSuccess
   | TilePixelsSuccess
   | TileDecodeFailure
 
@@ -88,6 +98,7 @@ export interface TileMeasureSuccess {
   readonly sum: Float64Array
   readonly count: Uint32Array
   readonly above: Uint32Array
+  readonly centre?: Float64Array
 }
 
 export interface TileStripBandSuccess {
@@ -100,6 +111,12 @@ export interface TileLabelTraceSuccess {
   readonly id: number
   readonly ok: true
   readonly trace: PackedLabelTrace
+}
+
+export interface TileLabelIdsSuccess {
+  readonly id: number
+  readonly ok: true
+  readonly ids: PackedLabelIds
 }
 
 export interface TilePixelsSuccess {

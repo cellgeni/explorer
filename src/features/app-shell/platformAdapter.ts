@@ -46,10 +46,14 @@ export type AppPlatformKind =
   | 'h5ad'
   | 'spatialdata'
   | 'image'
+  | 'image-cells'
 
-// The platform as the top bar's summary and the info drawer name it.
-export const PLATFORM_NAMES: Readonly<Record<AppPlatformKind, string>> =
-  DATASET_READER_NAMES
+// The platform as the top bar's summary and the info drawer name it. An
+// image's cells are a view of the image, not a reader of their own.
+export const PLATFORM_NAMES: Readonly<Record<AppPlatformKind, string>> = {
+  ...DATASET_READER_NAMES,
+  'image-cells': 'Image with cells',
+}
 
 export interface AppPlatformLabels {
   readonly embeddingElementPlural: 'cells' | 'bins' | 'spots'
@@ -362,6 +366,19 @@ const IMAGE_PLATFORM_ADAPTER: AppPlatformAdapter = {
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
 }
 
+// An image whose imported segmentation became its cells (plan 34): an
+// AnnData table built in memory from the outlines and the channels measured
+// under them, so cells, channels as genes and classes work as on MERSCOPE.
+// The Segmentation section stays, to say what was measured and go back.
+const IMAGE_CELLS_PLATFORM_ADAPTER: AppPlatformAdapter = {
+  ...MERSCOPE_PLATFORM_ADAPTER,
+  kind: 'image-cells',
+  capabilities: {
+    ...MERSCOPE_PLATFORM_ADAPTER.capabilities,
+    segmentationImport: true,
+  },
+}
+
 const PLATFORM_ADAPTERS: Readonly<Record<Platform, AppPlatformAdapter>> = {
   xenium: XENIUM_PLATFORM_ADAPTER,
   atera: ATERA_PLATFORM_ADAPTER,
@@ -372,6 +389,7 @@ const PLATFORM_ADAPTERS: Readonly<Record<Platform, AppPlatformAdapter>> = {
   h5ad: H5AD_PLATFORM_ADAPTER,
   spatialdata: SPATIALDATA_PLATFORM_ADAPTER,
   image: IMAGE_PLATFORM_ADAPTER,
+  'image-cells': IMAGE_CELLS_PLATFORM_ADAPTER,
 }
 
 // The committed dataset's platform decides from its commit on, while its
@@ -426,9 +444,9 @@ export function isH5adPlatform(adapter: AppPlatformAdapter): boolean {
   return adapter.kind === 'h5ad'
 }
 
-// H5AD, Visium, SpatialData, Atera, MERSCOPE, and CosMx read cells, genes,
-// annotations, embeddings, and ROI queries from an AnnData table exposed by
-// the spatial dataset.
+// H5AD, Visium, SpatialData, Atera, MERSCOPE, CosMx and an image's cells read
+// cells, genes, annotations, embeddings, and ROI queries from an AnnData table
+// exposed by the spatial dataset.
 export function isAnnDataPlatform(adapter: AppPlatformAdapter): boolean {
   return (
     adapter.kind === 'h5ad' ||
@@ -436,7 +454,8 @@ export function isAnnDataPlatform(adapter: AppPlatformAdapter): boolean {
     adapter.kind === 'spatialdata' ||
     adapter.kind === 'atera' ||
     adapter.kind === 'merscope' ||
-    adapter.kind === 'cosmx'
+    adapter.kind === 'cosmx' ||
+    adapter.kind === 'image-cells'
   )
 }
 

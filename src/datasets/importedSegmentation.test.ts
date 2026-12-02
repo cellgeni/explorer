@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { micrometers, type BBox } from '../data/coords'
 import { clearOpenTiffFiles } from '../tiff/loader'
 import { buildTiff, u32 } from '../test/tiffFixtures'
-import { openImportedSegmentation } from './importedSegmentation'
+import { openImportedSegmentation, ringArea } from './importedSegmentation'
+import { openSegmentationMask } from './segmentationMask'
+import { labelIdAt } from './spatialDataLabelIds'
 import type { SpatialElement } from './spatialDataset'
 import type { SegmentationSource } from './segmentationSource'
 import { readVectorSegmentation } from './vectorSegmentation'
@@ -144,6 +146,24 @@ describe('openImportedSegmentation', () => {
       expect(segmentation.estimateCount(bbox(0, 0, 40, 40))).toBe(2)
     },
   )
+
+  it('tells a mask’s typical cell area from the whole labels it traces', async () => {
+    clearOpenTiffFiles()
+    const segmentation = await openImportedSegmentation(
+      {
+        url: 'typical.tif',
+        file: new Blob([maskTiff('tiled')]),
+        format: 'label-tiff',
+        coordinates: 'pixels',
+      },
+      PLACEMENT,
+    )
+
+    // Two 4 x 4 labels of 0.5 µm pixels, their traced corners cut by half
+    // a pixel: 15.5 pixels.
+    expect(await segmentation.typicalCellArea?.()).toBe(3.875)
+    expect(ringArea([0, 0, 2, 0, 2, 3, 0, 3])).toBe(6)
+  })
 
   it('stops a mask at the boundary limit, since its count is known only once traced', async () => {
     clearOpenTiffFiles()
@@ -325,4 +345,37 @@ describe('openImportedSegmentation', () => {
       ],
     )
   })
+})
+
+describe('openSegmentationMask', () => {
+  it.each(['tiled', 'stripped'] as const)(
+    'reads a %s label TIFF chunk by chunk as label ids',
+    async (layout) => {
+      clearOpenTiffFiles()
+      const mask = await openSegmentationMask({
+        url: `ids_${layout}.tif`,
+        file: new Blob([maskTiff(layout)]),
+        format: 'label-tiff',
+        coordinates: 'pixels',
+      })
+      const level = mask.levels[0]
+      if (level === undefined) throw new Error('No level')
+      const cols = Math.ceil(level.width / level.chunkWidth)
+      const rows = Math.ceil(level.height / level.chunkHeight)
+
+      for (let row = 0; row < rows; row += 1) {
+        for (let col = 0; col < cols; col += 1) {
+          const ids = await mask.ids(0, col, row)
+          for (let y = 0; y < ids.height; y += 1) {
+            for (let x = 0; x < ids.width; x += 1) {
+              expect(labelIdAt(ids, x, y)).toBe(
+                labelAt(col * level.chunkWidth + x, row * level.chunkHeight + y),
+              )
+            }
+          }
+        }
+      }
+      expect(mask.outlines.levels).toHaveLength(1)
+    },
+  )
 })

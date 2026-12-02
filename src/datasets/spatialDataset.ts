@@ -29,6 +29,9 @@ export type Platform =
   | 'h5ad'
   | 'spatialdata'
   | 'image'
+  // An image with cells from its imported segmentation (plan 34): a view of
+  // an `image` dataset, never detected.
+  | 'image-cells'
 export type SpatialElementId = string
 
 export interface SpatialGridBasis {

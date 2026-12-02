@@ -13,13 +13,14 @@ import type {
   TileDecodeRequest,
   TileDecodeResponse,
   TileDecodeWorkerRequest,
+  TileLabelIdsRequest,
   TileLabelTraceRequest,
   TilePixelsRequest,
   TileStripBandRequest,
 } from './tileDecodeMessages'
 import { handleTileMeasureRequest } from './tileMeasureCore'
 import { handleTileSamplesRequest } from './tileSamplesCore'
-import { traceTiffLabelTile } from './tiffLabelTraceCore'
+import { tiffLabelIdTile, traceTiffLabelTile } from './tiffLabelTraceCore'
 
 const workerScope = self as DedicatedWorkerGlobalScope
 
@@ -47,6 +48,11 @@ workerScope.onmessage = (event: MessageEvent<TileDecodeWorkerRequest>) => {
 
   if ('labelTrace' in request) {
     void traceLabelTile(request)
+    return
+  }
+
+  if ('labelIds' in request) {
+    void labelIdTile(request)
     return
   }
 
@@ -111,6 +117,23 @@ async function traceLabelTile(request: TileLabelTraceRequest): Promise<void> {
       trace.bounds.buffer,
       trace.pixelCounts.buffer,
     ])
+  } catch (cause) {
+    const response: TileDecodeResponse = {
+      id: request.id,
+      ok: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+    }
+
+    workerScope.postMessage(response)
+  }
+}
+
+async function labelIdTile(request: TileLabelIdsRequest): Promise<void> {
+  try {
+    const ids = await tiffLabelIdTile(new Uint8Array(request.bytes), request)
+    const response: TileDecodeResponse = { id: request.id, ok: true, ids }
+
+    workerScope.postMessage(response, [ids.labels.buffer, ids.slots.buffer])
   } catch (cause) {
     const response: TileDecodeResponse = {
       id: request.id,

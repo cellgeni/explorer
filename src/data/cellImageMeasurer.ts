@@ -1,17 +1,13 @@
 import type { Position } from '@deck.gl/core'
-import type { TiffTileDecodeMetadata } from '../../codecs/tiffTile'
-import {
-  invertPlacement,
-  type ImageFramePlacement,
-  type TileIndex,
-} from '../../data/coords'
-import type { ImagePyramidChunkRead, ImagePyramidLoader } from '../../data/imagePyramid'
-import type { TileCellSums } from '../../data/tileCellMeasure'
-import { TileRequestSlots } from '../../tiff/tileRequestScheduler'
-import { abortError } from '../../utils/abort'
-import type { TileMeasure } from '../../workers/tileDecodeMessages'
-import { TileDecodeWorkerPool } from '../../workers/tileDecodePool'
-import { ZarrDecodePool } from '../../workers/zarrDecodePool'
+import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
+import { invertPlacement, type ImageFramePlacement, type TileIndex } from './coords'
+import type { ImagePyramidChunkRead, ImagePyramidLoader } from './imagePyramid'
+import type { TileCells, TileCellSums } from './tileCellMeasure'
+import { TileRequestSlots } from '../tiff/tileRequestScheduler'
+import { abortError } from '../utils/abort'
+import type { TileMeasure } from '../workers/tileDecodeMessages'
+import { TileDecodeWorkerPool } from '../workers/tileDecodePool'
+import { ZarrDecodePool } from '../workers/zarrDecodePool'
 
 // Measures one image channel under every cell (plan 26): the mean of each
 // cell's pixels, and the share of them at or above a threshold, at one
@@ -90,6 +86,26 @@ export function defaultCellImageLevel(
   return Math.max(0, Math.min(DEFAULT_CELL_IMAGE_LEVEL, loader.numLevels - 1))
 }
 
+// The pixel centres the median outline holds at the level a segmentation's
+// cells are measured at by default (plan 34-D4).
+export const OUTLINE_LEVEL_MIN_PIXELS = 25
+
+// The coarsest level at which a cell of `cellArea` µm² holds at least
+// OUTLINE_LEVEL_MIN_PIXELS pixels; full resolution when none does.
+export function defaultOutlineLevel(loader: CellImageLoader, cellArea: number): number {
+  let chosen = 0
+
+  for (let level = 0; level < loader.numLevels; level += 1) {
+    const geometry = levelGeometry(loader, level)
+    const pixelArea = geometry.micrometersPerPixel * geometry.micrometersPerPixelY
+
+    if (!(pixelArea > 0) || cellArea / pixelArea < OUTLINE_LEVEL_MIN_PIXELS) break
+    chosen = level
+  }
+
+  return chosen
+}
+
 // Every level, finest first, with its pixel size.
 export function cellImageLevels(loader: CellImageLoader): readonly CellImageLevel[] {
   return Array.from({ length: loader.numLevels }, (_, level) => ({
@@ -98,7 +114,7 @@ export function cellImageLevels(loader: CellImageLoader): readonly CellImageLeve
   }))
 }
 
-interface LevelGeometry {
+export interface LevelGeometry {
   readonly originX: number
   readonly originY: number
   readonly micrometersPerPixel: number
@@ -112,6 +128,11 @@ interface LevelGeometry {
   readonly rows: number
   // A chunk's size decoded, when the pieces are chunks.
   readonly chunkBytes: number | null
+}
+
+// A level's size, placement and the pieces a measurement reads.
+export function cellImagePieces(loader: CellImageLoader, level: number): LevelGeometry {
+  return levelGeometry(loader, level)
 }
 
 function levelGeometry(loader: CellImageLoader, level: number): LevelGeometry {
@@ -169,9 +190,26 @@ function levelGeometry(loader: CellImageLoader, level: number): LevelGeometry {
   }
 }
 
+// What a measurement reads, at one level: the pieces holding cells, and each
+// piece's cells as discs (plan 26) or outlines (plan 34).
+export interface CellTilePlan {
+  readonly level: number
+  readonly tileWidth: number
+  readonly tileHeight: number
+  readonly chunkBytes: number | null
+  readonly cellCount: number
+  readonly tiles: readonly TileIndex[]
+  readonly yScale: number
+  // The cells of tiles[i] are rows[starts[i]] up to rows[starts[i + 1]].
+  readonly starts: Uint32Array
+  readonly rows: Uint32Array
+  // Those cells in the piece's pixels, its top-left corner at the origin.
+  tileCells(index: number): TileCells
+}
+
 // The cells bucketed by the tiles their discs touch, at one level. A disc
 // across a tile edge is in each tile; tiles without cells are not read.
-export interface CellImagePlan {
+export interface CellImagePlan extends CellTilePlan {
   readonly level: number
   // The pieces read, in the level's pixels: tiles, or chunks when
   // `chunkBytes` is set, with a chunk's size decoded.
@@ -307,6 +345,212 @@ export function planCellImageMeasurement(
     yScale,
     starts,
     rows: bucketRows,
+    tileCells: (index) => {
+      const tile = tiles[index] ?? { col: 0, row: 0 }
+      const start = starts[index] ?? 0
+      const end = starts[index + 1] ?? start
+      const offsetX = tile.col * tileWidth
+      const offsetY = tile.row * tileHeight
+      const discs = {
+        x: new Float32Array(end - start),
+        y: new Float32Array(end - start),
+        radius: new Float32Array(end - start),
+      }
+
+      for (let entry = start; entry < end; entry += 1) {
+        const cell = bucketRows[entry] ?? 0
+        discs.x[entry - start] = (x[cell] ?? 0) - offsetX
+        discs.y[entry - start] = (y[cell] ?? 0) - offsetY
+        discs.radius[entry - start] = radii[cell] ?? 0
+      }
+
+      return discs
+    },
+  }
+}
+
+// Cells as outlines (plan 34): each cell's ring and its box and centroid, in
+// the dataset's micrometres with y down, as an imported segmentation reads
+// them.
+export interface CellOutlines {
+  readonly count: number
+  // minX, minY, maxX, maxY per cell.
+  readonly bounds: Float64Array
+  // x, y per cell.
+  readonly centroids: Float64Array
+  // The cell's outer ring, x and y interleaved.
+  ring(cell: number): ArrayLike<number>
+}
+
+export interface CellOutlinePlan extends CellTilePlan {
+  // Cells whose outlines miss the level; they get no value.
+  readonly cellsOutside: number
+}
+
+// The cells bucketed by the tiles their outlines' boxes touch, at one level;
+// tiles without cells are not read.
+export function planCellOutlineMeasurement(
+  loader: CellImageLoader,
+  outlines: CellOutlines,
+  level: number,
+): CellOutlinePlan {
+  const geometry = levelGeometry(loader, level)
+  const { cols, rows, width, height, tileWidth, tileHeight } = geometry
+  const cellCount = outlines.count
+  const toFrame = frameMapping(loader.placement)
+  const toPixels = (x: number, y: number): readonly [number, number] => {
+    const [frameX, frameY] = toFrame(x, y)
+    return [
+      (frameX - geometry.originX) / geometry.micrometersPerPixel,
+      (frameY - geometry.originY) / geometry.micrometersPerPixelY,
+    ]
+  }
+  // Each cell's pieces, as a range of columns and rows.
+  const tileRanges = new Int32Array(cellCount * 4).fill(-1)
+  const tileCounts = new Uint32Array(cols * rows)
+  let cellsOutside = 0
+
+  for (let cell = 0; cell < cellCount; cell += 1) {
+    const offset = cell * 4
+    const minX = outlines.bounds[offset] ?? Number.NaN
+    const minY = outlines.bounds[offset + 1] ?? Number.NaN
+    const maxX = outlines.bounds[offset + 2] ?? Number.NaN
+    const maxY = outlines.bounds[offset + 3] ?? Number.NaN
+    let left = Infinity
+    let top = Infinity
+    let right = -Infinity
+    let bottom = -Infinity
+
+    // The box's corners, as a placement may turn it.
+    for (const [x, y] of [
+      [minX, minY],
+      [maxX, minY],
+      [minX, maxY],
+      [maxX, maxY],
+    ] as const) {
+      const [px, py] = toPixels(x, y)
+      left = Math.min(left, px)
+      top = Math.min(top, py)
+      right = Math.max(right, px)
+      bottom = Math.max(bottom, py)
+    }
+
+    if (
+      !Number.isFinite(left + top + right + bottom) ||
+      right < 0 ||
+      bottom < 0 ||
+      left >= width ||
+      top >= height
+    ) {
+      cellsOutside += 1
+      continue
+    }
+
+    const firstCol = Math.floor(Math.max(0, left) / tileWidth)
+    const lastCol = Math.floor(Math.min(width - 1, right) / tileWidth)
+    const firstRow = Math.floor(Math.max(0, top) / tileHeight)
+    const lastRow = Math.floor(Math.min(height - 1, bottom) / tileHeight)
+    tileRanges[offset] = firstCol
+    tileRanges[offset + 1] = firstRow
+    tileRanges[offset + 2] = lastCol
+    tileRanges[offset + 3] = lastRow
+
+    for (let row = firstRow; row <= lastRow; row += 1) {
+      for (let col = firstCol; col <= lastCol; col += 1) {
+        tileCounts[row * cols + col] = (tileCounts[row * cols + col] ?? 0) + 1
+      }
+    }
+  }
+
+  const tiles: TileIndex[] = []
+  const tileSlots = new Int32Array(cols * rows).fill(-1)
+  let entries = 0
+
+  for (let tile = 0; tile < cols * rows; tile += 1) {
+    const count = tileCounts[tile] ?? 0
+    if (count === 0) continue
+    tileSlots[tile] = tiles.length
+    tiles.push({ col: tile % cols, row: Math.floor(tile / cols) })
+    entries += count
+  }
+
+  const starts = new Uint32Array(tiles.length + 1)
+  tiles.forEach((tile, index) => {
+    starts[index + 1] =
+      (starts[index] ?? 0) + (tileCounts[tile.row * cols + tile.col] ?? 0)
+  })
+  const filled = starts.slice(0, tiles.length)
+  const bucketRows = new Uint32Array(entries)
+
+  // In the outlines' order, so the first in the file takes a shared pixel.
+  for (let cell = 0; cell < cellCount; cell += 1) {
+    const offset = cell * 4
+    const firstCol = tileRanges[offset] ?? -1
+    if (firstCol < 0) continue
+    const firstRow = tileRanges[offset + 1] ?? 0
+    const lastCol = tileRanges[offset + 2] ?? 0
+    const lastRow = tileRanges[offset + 3] ?? 0
+
+    for (let row = firstRow; row <= lastRow; row += 1) {
+      for (let col = firstCol; col <= lastCol; col += 1) {
+        const slot = tileSlots[row * cols + col] ?? -1
+        if (slot < 0) continue
+        bucketRows[filled[slot] ?? 0] = cell
+        filled[slot] = (filled[slot] ?? 0) + 1
+      }
+    }
+  }
+
+  return {
+    level,
+    tileWidth,
+    tileHeight,
+    chunkBytes: geometry.chunkBytes,
+    cellCount,
+    cellsOutside,
+    tiles,
+    yScale: geometry.micrometersPerPixelY / geometry.micrometersPerPixel,
+    starts,
+    rows: bucketRows,
+    tileCells: (index) => {
+      const tile = tiles[index] ?? { col: 0, row: 0 }
+      const start = starts[index] ?? 0
+      const end = starts[index + 1] ?? start
+      const offsetX = tile.col * tileWidth
+      const offsetY = tile.row * tileHeight
+      const offsets = new Uint32Array(end - start + 1)
+
+      for (let entry = start; entry < end; entry += 1) {
+        const ring = outlines.ring(bucketRows[entry] ?? 0)
+        offsets[entry - start + 1] = (offsets[entry - start] ?? 0) + ring.length
+      }
+
+      const coords = new Float32Array(offsets[end - start] ?? 0)
+      const centreX = new Float32Array(end - start)
+      const centreY = new Float32Array(end - start)
+
+      for (let entry = start; entry < end; entry += 1) {
+        const cell = bucketRows[entry] ?? 0
+        const ring = outlines.ring(cell)
+        let at = offsets[entry - start] ?? 0
+
+        for (let vertex = 0; vertex + 1 < ring.length; vertex += 2) {
+          const [px, py] = toPixels(ring[vertex] ?? 0, ring[vertex + 1] ?? 0)
+          coords[at] = px - offsetX
+          coords[at + 1] = py - offsetY
+          at += 2
+        }
+
+        const [cx, cy] = toPixels(
+          outlines.centroids[cell * 2] ?? Number.NaN,
+          outlines.centroids[cell * 2 + 1] ?? Number.NaN,
+        )
+        centreX[entry - start] = cx - offsetX
+        centreY[entry - start] = cy - offsetY
+      }
+
+      return { kind: 'polygons', offsets, coords, centreX, centreY }
+    },
   }
 }
 
@@ -339,7 +583,7 @@ export interface CellImageReadSize {
 
 export async function cellImageReadBytes(
   loader: CellImageLoader,
-  plan: CellImagePlan,
+  plan: CellTilePlan,
   signal?: AbortSignal,
 ): Promise<CellImageReadSize> {
   if (plan.chunkBytes !== null) {
@@ -415,7 +659,7 @@ export interface RunCellImageMeasurementOptions {
 
 export async function runCellImageMeasurement(
   loader: CellImageLoader,
-  plan: CellImagePlan,
+  plan: CellTilePlan,
   options: RunCellImageMeasurementOptions,
 ): Promise<CellImageMeasurement> {
   const fetchTileBytes = loader.fetchTileBytes?.bind(loader)
@@ -446,6 +690,8 @@ export async function runCellImageMeasurement(
   const sum = new Float64Array(plan.cellCount)
   const count = new Uint32Array(plan.cellCount)
   const above = new Uint32Array(plan.cellCount)
+  // The pixel under each outline's centroid, for a cell holding no pixel.
+  const centre = new Float64Array(plan.cellCount).fill(Number.NaN)
   let next = 0
   let done = 0
   let bytesRead = 0
@@ -471,7 +717,7 @@ export async function runCellImageMeasurement(
   }
 
   // Reads and measures one piece, the cells given in its pixels.
-  const measurePiece = async (index: number, cells: TileMeasure['cells']) => {
+  const measurePiece = async (index: number, cells: TileCells) => {
     const tile = tiles[index] ?? { col: 0, row: 0 }
 
     if (chunked && readChunk !== undefined && measureChunk !== undefined) {
@@ -516,22 +762,7 @@ export async function runCellImageMeasurement(
     const end = plan.starts[index + 1] ?? start
     if (tile === undefined || end === start) return
 
-    const offsetX = tile.col * plan.tileWidth
-    const offsetY = tile.row * plan.tileHeight
-    const cells = {
-      x: new Float32Array(end - start),
-      y: new Float32Array(end - start),
-      radius: new Float32Array(end - start),
-    }
-
-    for (let entry = start; entry < end; entry += 1) {
-      const cell = plan.rows[entry] ?? 0
-      cells.x[entry - start] = (plan.x[cell] ?? 0) - offsetX
-      cells.y[entry - start] = (plan.y[cell] ?? 0) - offsetY
-      cells.radius[entry - start] = plan.radius[cell] ?? 0
-    }
-
-    const sums = await measurePiece(index, cells)
+    const sums = await measurePiece(index, plan.tileCells(index))
     signal.throwIfAborted()
 
     for (let entry = start; entry < end; entry += 1) {
@@ -540,6 +771,8 @@ export async function runCellImageMeasurement(
       sum[cell] = (sum[cell] ?? 0) + (sums.sum[at] ?? 0)
       count[cell] = (count[cell] ?? 0) + (sums.count[at] ?? 0)
       above[cell] = (above[cell] ?? 0) + (sums.above[at] ?? 0)
+      const centreValue = sums.centre?.[at] ?? Number.NaN
+      if (centreValue === centreValue) centre[cell] = centreValue
     }
   }
 
@@ -586,8 +819,11 @@ export async function runCellImageMeasurement(
 
   for (let cell = 0; cell < plan.cellCount; cell += 1) {
     const pixels = count[cell] ?? 0
-    if (pixels === 0) cellsWithoutValue += 1
-    mean[cell] = pixels === 0 ? Number.NaN : (sum[cell] ?? 0) / pixels
+    // An outline holding no pixel centre takes the pixel under its centroid
+    // (34-D3); a disc has none.
+    const fallback = centre[cell] ?? Number.NaN
+    if (pixels === 0 && fallback !== fallback) cellsWithoutValue += 1
+    mean[cell] = pixels === 0 ? fallback : (sum[cell] ?? 0) / pixels
     share[cell] = pixels === 0 ? Number.NaN : ((above[cell] ?? 0) * 100) / pixels
   }
 
@@ -642,11 +878,11 @@ export function createCellImageTileMeasurer(): CellImageTileMeasurer {
   if (typeof Worker === 'undefined') {
     return {
       measure: async (bytes, metadata, measure) => {
-        const { measureTileBytes } = await import('../../workers/tileMeasureCore')
+        const { measureTileBytes } = await import('../workers/tileMeasureCore')
         return measureTileBytes(bytes, metadata, measure)
       },
       measureChunk: async (chunk, measure) => {
-        const { measureChunkCells } = await import('../../workers/zarrDecodeCore')
+        const { measureChunkCells } = await import('../workers/zarrDecodeCore')
         return measureChunkCells(
           chunk.source,
           chunk.bytes === undefined ? null : chunk.bytes.slice().buffer,

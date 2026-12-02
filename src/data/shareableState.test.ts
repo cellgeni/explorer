@@ -92,6 +92,35 @@ describe('shareableState', () => {
     ).not.toHaveProperty('segmentationFormat')
   })
 
+  it('round-trips the level a segmentation’s cells were measured at', () => {
+    const hash = formatShareableState({
+      datasetUrl: 'https://example.test/tonsil.qptiff',
+      segmentationUrl: 'https://example.test/cells.geoparquet',
+      segmentationCellsLevel: 1,
+    })
+
+    expect(hash).toContain('cells=1')
+    expect(parseShareableState(hash)).toMatchObject({ segmentationCellsLevel: 1 })
+    expect(
+      parseShareableState('#segmentation=https://example.test/a.geojson'),
+    ).not.toHaveProperty('segmentationCellsLevel')
+    // No level, or one that is not a level, measures nothing.
+    for (const value of ['', '-1', 'x']) {
+      expect(
+        parseShareableState(
+          `#segmentation=https://example.test/a.geojson&cells=${value}`,
+        ),
+      ).not.toHaveProperty('segmentationCellsLevel')
+    }
+    // Without a segmentation there are no cells to measure.
+    expect(
+      formatShareableState({
+        datasetUrl: 'https://example.test/a.tif',
+        segmentationCellsLevel: 1,
+      }),
+    ).not.toContain('cells=')
+  })
+
   it("round-trips the dataset's chosen reader, only with the dataset", () => {
     const hash = formatShareableState({
       datasetUrl: 'https://example.test/records/7/content',

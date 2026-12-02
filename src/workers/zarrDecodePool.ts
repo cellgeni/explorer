@@ -1,4 +1,4 @@
-import type { TileCellSums } from '../data/tileCellMeasure'
+import { tileCellBuffers, type TileCellSums } from '../data/tileCellMeasure'
 import { registerMemoryReporter } from '../data/memoryTelemetry'
 import type { TileSamplesRaster } from '../data/tileRaster'
 import type { TileSamples, TileSampling } from '../data/tileSamples'
@@ -207,16 +207,16 @@ export class ZarrDecodePool {
         window: request.window,
         measure: request.measure,
       }),
-      [
-        ...(bytes === null ? [] : [bytes]),
-        cells.x.buffer,
-        cells.y.buffer,
-        cells.radius.buffer,
-      ] as Transferable[],
+      [...(bytes === null ? [] : [bytes]), ...tileCellBuffers(cells)] as Transferable[],
     )
 
     if (response.type === 'cell-sums') {
-      return { sum: response.sum, count: response.count, above: response.above }
+      return {
+        sum: response.sum,
+        count: response.count,
+        above: response.above,
+        ...(response.centre === undefined ? {} : { centre: response.centre }),
+      }
     }
 
     throw new Error(

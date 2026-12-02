@@ -6,7 +6,9 @@ import {
   type TileIndex,
 } from '../data/coords'
 import type { ImagePyramidTileFetchOptions } from '../data/imagePyramid'
-import type { CellImageCell, CellImageLoader } from '../features/query/cellImageMeasurer'
+import type { CellImageCell, CellImageLoader } from '../data/cellImageMeasurer'
+import type { SegmentationMask } from '../datasets/segmentationMask'
+import { packLabelIds } from '../datasets/spatialDataLabelIds'
 import { openOmeZarrImageWithOptions } from '../zarr/omeZarrLoader'
 
 // An image in memory for Cell Query's image measurements (plan 26).
@@ -230,10 +232,63 @@ export async function fakeOmeZarrCellImage(options: FakeOmeZarrCellImageOptions)
     requests
       .filter((path) => /\/\d+\/\d+\.\d+\.\d+$/.test(path))
       .map((path) => path.slice(root.length + 1))
-  return { loader, chunkReads }
+  // Opens the image, or one channel of it (`#c=N`), as a dataset would.
+  const open = (url: string) =>
+    openOmeZarrImageWithOptions(url, { fetcher, decodePool: null })
+  return { loader, chunkReads, open, url: `https://example.test${root}` }
 }
 
 // A cell drawn at dataset (x, y): deck.gl's y is negated.
 export function cell(x: number, y: number, cellArea?: number): CellImageCell {
   return { position: [x, -y], ...(cellArea === undefined ? {} : { cellArea }) }
+}
+
+export interface FakeSegmentationMaskOptions {
+  // Level 0's labels; each further level halves it, taking the top-left
+  // label of each 2 x 2.
+  readonly width: number
+  readonly height: number
+  readonly label: (x: number, y: number) => number
+  readonly levels?: number
+  readonly chunkSize?: number
+}
+
+// A label mask in memory, for the cells of a mask (plan 34-D12). Its
+// outlines are none; `reads` lists the chunks read.
+export function fakeSegmentationMask(options: FakeSegmentationMaskOptions) {
+  const chunkSize = options.chunkSize ?? 4
+  const levels = Array.from({ length: options.levels ?? 1 }, (_, level) => ({
+    width: Math.ceil(options.width / 2 ** level),
+    height: Math.ceil(options.height / 2 ** level),
+    chunkWidth: chunkSize,
+    chunkHeight: chunkSize,
+    scaleX: 2 ** level,
+    scaleY: 2 ** level,
+  }))
+  const reads: { level: number; col: number; row: number }[] = []
+  const mask: SegmentationMask = {
+    levels,
+    outlines: { levels, outlines: async () => [] },
+    ids: async (level, col, row, signal) => {
+      signal?.throwIfAborted()
+      reads.push({ level, col, row })
+      const geometry = levels[level] ?? levels[0]
+      if (geometry === undefined) throw new Error('No level')
+      const x0 = col * chunkSize
+      const y0 = row * chunkSize
+      const width = Math.min(chunkSize, geometry.width - x0)
+      const height = Math.min(chunkSize, geometry.height - y0)
+      const window = new Float64Array(width * height)
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          window[y * width + x] = options.label(
+            (x0 + x) * geometry.scaleX,
+            (y0 + y) * geometry.scaleY,
+          )
+        }
+      }
+      return packLabelIds(window, width, height)
+    },
+  }
+  return { mask, reads }
 }
