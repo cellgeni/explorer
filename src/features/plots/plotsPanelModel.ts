@@ -23,6 +23,8 @@ export const PLOT_MAX_GENES = 32
 export const DOT_PLOT_MAX_CLASSES = 60
 export const VIOLIN_MAX_CLASSES = Math.min(60, PLOT_DENSITY_MAX_GROUPS - 1)
 export const HEATMAP_MAX_CLASSES = 500
+// The neighbourhood matrix's classes, across as well as down (plan 33-D5).
+export const NEIGHBOURHOOD_MAX_CLASSES = 100
 
 export interface PlotKindInfo {
   readonly value: PlotKind
@@ -52,6 +54,12 @@ export const PLOT_KINDS: readonly PlotKindInfo[] = [
     label: 'Heatmap',
     maxClasses: HEATMAP_MAX_CLASSES,
     fileName: 'heatmap',
+  },
+  {
+    value: 'neighbourhood',
+    label: 'Neighbourhoods',
+    maxClasses: NEIGHBOURHOOD_MAX_CLASSES,
+    fileName: 'neighbourhoods',
   },
 ]
 

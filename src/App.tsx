@@ -3742,6 +3742,7 @@ export function App({ dependencies }: AppProps = {}) {
     handleRemoveAnnotation,
     handleSaveRoiAnnotation,
     handleSaveQueryAnnotation,
+    handleSaveCellMetadataTrack,
     loadAnnotationGroup,
   } = useAnnotationWorkflow({
     callbacks: { appendDebugEvent },
@@ -6207,6 +6208,18 @@ export function App({ dependencies }: AppProps = {}) {
     () => (readyCollection === null ? [] : collectionPlotDatasets(readyCollection)),
     [readyCollection],
   )
+  // The data's length unit: "units" for a SpatialData dataset whose units
+  // are unknown (EXP-052) and for a UMAP, t-SNE or PCA drawn as the main
+  // view, else µm.
+  const dataUnitLabel =
+    coordinateEmbedding !== null ||
+    (spatialDataControlState.status !== 'idle' &&
+      spatialDataControlState.units.source === 'unknown')
+      ? 'units'
+      : MICROMETERS
+  // Distances between cells (plan 33) need cells placed in space, not by a
+  // UMAP.
+  const neighbourhoodUnit = coordinateEmbedding === null ? dataUnitLabel : null
   const plots = usePlotsModel({
     open: shellPanels.plotsOpen,
     plotKind,
@@ -6238,6 +6251,12 @@ export function App({ dependencies }: AppProps = {}) {
       readyCollection === null
         ? null
         : collectionFileStem(readyCollection.url, readyCollection.name),
+    cells: overviewCells,
+    neighbourhoodUnit,
+    neighbourhoodLimits: {
+      pairLimit: performanceBudget.neighbourPairLimit,
+      maxPermutations: performanceBudget.neighbourPermutationLimit,
+    },
   })
 
   // The Cell Query window (plan 23): the cells matching conditions on their
@@ -6320,6 +6339,8 @@ export function App({ dependencies }: AppProps = {}) {
     imageChannels: cellQueryImageChannels,
     imageZPlane: morphologyImage?.zStack?.zPlane ?? null,
     imageTimePoint: morphologyImage?.timeSeries?.timePoint ?? null,
+    neighbourhoodUnit,
+    onSaveTrack: handleSaveCellMetadataTrack,
     appendDebugEvent,
     columnReader: cellColumnReader,
   })
@@ -6428,15 +6449,6 @@ export function App({ dependencies }: AppProps = {}) {
     onShowGene: showGene,
     matrixLabel: expressionMatrixPath,
   }
-  // The data's length unit: "units" for a SpatialData dataset whose units
-  // are unknown (EXP-052) and for a UMAP, t-SNE or PCA drawn as the main
-  // view, else µm.
-  const dataUnitLabel =
-    coordinateEmbedding !== null ||
-    (spatialDataControlState.status !== 'idle' &&
-      spatialDataControlState.units.source === 'unknown')
-      ? 'units'
-      : MICROMETERS
   const cards = useCardStackModel({
     unitLabel: dataUnitLabel,
     selection:

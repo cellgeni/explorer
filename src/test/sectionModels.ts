@@ -523,6 +523,7 @@ export function testPlotsModel(overrides: Partial<PlotsModel> = {}): PlotsModel 
     onExportSvg: vi.fn(),
     onExportPng: vi.fn(),
     onExportCsv: vi.fn(),
+    neighbourhood: null,
     ...overrides,
   }
 }

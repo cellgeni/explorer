@@ -154,7 +154,10 @@ function pythonColumnInfo(column: CellQueryColumn): PythonColumnInfo {
     id: column.id,
     label: column.label,
     kind: column.kind,
-    group: column.group === 'Image' ? 'Metadata' : column.group,
+    group:
+      column.group === 'Image' || column.group === 'Neighbourhood'
+        ? 'Metadata'
+        : column.group,
   }
 }
 

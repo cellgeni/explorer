@@ -171,8 +171,12 @@ async function expectVisiumHdBinProfile(binCard: Locator) {
   )
 }
 
-async function routeTinyH5adFixture(page: Page, path = '/h5ad-smoke.h5ad') {
-  await routeH5adBytes(page, path, await createTinyH5adFixture())
+async function routeTinyH5adFixture(
+  page: Page,
+  path = '/h5ad-smoke.h5ad',
+  options: TinyH5adOptions = {},
+) {
+  await routeH5adBytes(page, path, await createTinyH5adFixture(options))
 }
 
 async function routeH5adBytes(page: Page, path: string, bytes: Uint8Array) {
@@ -337,7 +341,15 @@ async function hostedFixtureAvailable(page: Page, url: string): Promise<boolean>
   )
 }
 
-async function createTinyH5adFixture(): Promise<Uint8Array> {
+interface TinyH5adOptions {
+  // Places the cells in space (`obsm/spatial`, in µm) rather than by their
+  // UMAP, for neighbourhoods (plan 33).
+  readonly spatial?: readonly (readonly [number, number])[]
+}
+
+async function createTinyH5adFixture({
+  spatial,
+}: TinyH5adOptions = {}): Promise<Uint8Array> {
   const h5wasm = (await import('h5wasm')).default
   const { FS } = await h5wasm.ready
   const fileName = `/playwright-${randomUUID()}.h5ad`
@@ -374,6 +386,13 @@ async function createTinyH5adFixture(): Promise<Uint8Array> {
     data: new Float32Array([1, 0, 9, 0, 1, 8, -1, 0, 7, 0, -1, 6]),
     shape: [4, 3],
   })
+  if (spatial !== undefined) {
+    obsm.create_dataset({
+      name: 'spatial',
+      data: new Float64Array(spatial.flat()),
+      shape: [spatial.length, 2],
+    })
+  }
 
   file.create_dataset({
     name: 'X',
@@ -862,6 +881,77 @@ test('finds cells by cluster, exports them and saves them as a class @smoke @cro
   await query.getByRole('button', { name: 'Save As Class' }).click()
   await expect(page).toHaveURL(/[#&]cellColor=annotations(&|$)/)
   await expect(page.getByText('Query 1').first()).toBeVisible()
+})
+
+// Plan 33: find cells within a distance of a class, colour the cells by the
+// distance, and plot which classes sit next to which. Cluster A is cell-a
+// and cell-c, B is cell-b and cell-d.
+test('finds cells near a class and plots neighbourhoods @smoke', async ({ page }) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page, '/h5ad-spatial.h5ad', {
+    spatial: [
+      [0, 0],
+      [3, 0],
+      [0, 40],
+      [50, 50],
+    ],
+  })
+  await page.goto('/')
+  await openControls(page, 'open-dataset')
+  await page
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-spatial.h5ad', page.url()).toString())
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const findings: AxeFindings = new Map()
+
+  // Within 20 µm of an A cell: only cell-b, 3 µm from cell-a.
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'Distance to a cluster class (2)' })
+  await query.getByRole('checkbox', { name: /^A/ }).check()
+  await expect(query.getByText('1 of 4 cells match')).toBeVisible()
+  await expect(page).toHaveURL(/[#&]query=near%3A/)
+  const rows = query.getByRole('table', { name: 'Matching cells' }).getByRole('row')
+  await expect(rows.nth(1).getByRole('button')).toHaveText('cell-b')
+  await collectAxeFindings(page, 'H5AD spatial fixture, distance condition', findings)
+
+  await query.getByRole('button', { name: 'Colour Cells' }).click()
+  await expect(page).toHaveURL(/[#&]cellColor=metadata(&|$)/)
+  await expect(page).toHaveURL(/[#&]cellTrack=neighbourhood%3Adistance-to-a-cluster/)
+  await page.getByRole('button', { name: 'Close cell query' }).click()
+
+  // The matrix: one pair within 20 µm, cell-a and cell-b, A next to B.
+  const plots = await openControls(page, 'plots')
+  await plots
+    .getByRole('combobox', { name: 'Plot' })
+    .selectOption({ label: 'Neighbourhoods' })
+  await expect(
+    plots.getByRole('img', {
+      name: /^Neighbourhood enrichment of 2 classes of cluster: cells within 20 µm, 100 shuffles/,
+    }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(page).toHaveURL(/[#&]plot=neighbourhood(&|$)/)
+  await collectAxeFindings(page, 'H5AD spatial fixture, neighbourhoods', findings)
+  await plots.getByRole('switch', { name: 'Show numbers' }).click()
+  await expect(plots.getByRole('table')).toContainText('B')
+  await collectAxeFindings(page, 'H5AD spatial fixture, neighbourhood numbers', findings)
+
+  const download = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export CSV' }).click()
+  const csv = await readFile(await (await download).path(), 'utf8')
+  expect((await download).suggestedFilename()).toBe(
+    'h5ad-spatial-neighbourhoods-cluster.csv',
+  )
+  const lines = csv.trim().split('\n')
+  expect(lines).toHaveLength(5)
+  expect(lines[2]).toMatch(/^cluster,A,B,20,µm,100,2,2,1,/)
+
+  expectAxeFindingsMatchBaseline(findings)
 })
 
 // Plan 22: select genes, load a set, open Plots, read the numbers and

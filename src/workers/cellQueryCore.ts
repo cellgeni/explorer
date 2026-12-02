@@ -15,6 +15,9 @@ export function cellQueryHandler(
       case 'rows':
         store.setRows(request.ids)
         return
+      case 'positions':
+        store.setPositions({ xs: request.xs, ys: request.ys })
+        return
       case 'delete-column':
         store.deleteColumn(request.columnId)
         return
@@ -22,6 +25,7 @@ export function cellQueryHandler(
       case 'number-column-by-id':
       case 'category-column':
       case 'category-column-by-row':
+      case 'nearest-distance-column':
       case 'run':
       case 'values':
         try {
@@ -68,5 +72,7 @@ export function applyColumnRequest(
     case 'category-column-by-row':
       store.setCategoryColumnByRow(request.columnId, request.codes, request.labels)
       return { unmatchedIds: 0 }
+    case 'nearest-distance-column':
+      return store.setNearestDistanceColumn(request.columnId, request.targetIds)
   }
 }

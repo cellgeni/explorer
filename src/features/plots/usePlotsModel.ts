@@ -58,6 +58,18 @@ import { useSelectionCells } from './useSelectionCells'
 import { openPlotsSource, usePlotsWorkflow, type PlotsData } from './usePlotsWorkflow'
 import { violinPlotModel } from './violinPlot'
 import type { Annotation } from '../../data/annotation'
+import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
+import { DEFAULT_NEIGHBOURHOOD_DISTANCE } from '../query/cellQueryModel'
+import {
+  useNeighbourhoodEnrichment,
+  type NeighbourhoodState,
+} from '../neighbourhood/useNeighbourhoodEnrichment'
+import type { NeighbourhoodOutcome } from '../../workers/neighbourhoodMessages'
+import {
+  neighbourhoodCsv,
+  neighbourhoodPlotModel,
+  type NeighbourhoodValue,
+} from './neighbourhoodPlot'
 
 // The Plots panel (plan 22-D): what it shows and what its controls do.
 
@@ -101,7 +113,36 @@ export interface PlotsModel {
   readonly onExportSvg: () => void
   readonly onExportPng: () => void
   readonly onExportCsv: () => void
+  // The neighbourhood matrix's controls (plan 33-D6, D7); null for the
+  // other plots.
+  readonly neighbourhood: PlotsNeighbourhoodControls | null
 }
+
+export interface PlotsNeighbourhoodControls {
+  readonly unit: string
+  readonly radius: number
+  readonly onRadiusChange: (radius: number) => void
+  readonly permutations: number
+  readonly permutationOptions: readonly number[]
+  readonly onPermutationsChange: (permutations: number) => void
+  readonly value: NeighbourhoodValue
+  readonly onValueChange: (value: NeighbourhoodValue) => void
+}
+
+// Shuffles offered (33-D7), up to the device's limit.
+export const NEIGHBOURHOOD_PERMUTATIONS = [100, 200, 500, 1_000] as const
+const DEFAULT_NEIGHBOURHOOD_PERMUTATIONS = 100
+
+export interface PlotsNeighbourhoodLimits {
+  readonly pairLimit: number
+  readonly maxPermutations: number
+}
+
+const DEFAULT_NEIGHBOURHOOD_LIMITS: PlotsNeighbourhoodLimits = {
+  pairLimit: 40_000_000,
+  maxPermutations: 1_000,
+}
+const NO_CELLS: readonly OverviewCellDatum[] = []
 
 export interface PlotsModelInput {
   readonly open: boolean
@@ -140,6 +181,12 @@ export interface PlotsModelInput {
   // The collection's name, which names exported files in place of the
   // dataset's while the plot is of its datasets.
   readonly collectionFileStem?: string | null
+  // The open dataset's cells, for the neighbourhood matrix (plan 33), the
+  // length unit of their positions, or null when they are not placed in
+  // space, and the device's limits.
+  readonly cells?: readonly OverviewCellDatum[]
+  readonly neighbourhoodUnit?: string | null
+  readonly neighbourhoodLimits?: PlotsNeighbourhoodLimits
 }
 
 const NO_COLLECTION_DATASETS: readonly PlotCollectionDataset[] = []
@@ -184,6 +231,9 @@ export function usePlotsModel({
   collectionDatasets = NO_COLLECTION_DATASETS,
   collectionLoaders = null,
   collectionFileStem = null,
+  cells = NO_CELLS,
+  neighbourhoodUnit = null,
+  neighbourhoodLimits = DEFAULT_NEIGHBOURHOOD_LIMITS,
 }: PlotsModelInput): PlotsModel {
   const [chosenSetId, setChosenSetId] = useState<string | null>(null)
   const [chosenScale, setChosenScale] = useState<PlotScale | null>(null)
@@ -191,8 +241,16 @@ export function usePlotsModel({
   const [geneOrder, setGeneOrder] = useState<PlotGeneOrder>('listed')
   const [includeZeros, setIncludeZeros] = useState(true)
   const [showNumbers, setShowNumbers] = useState(false)
+  const [radius, setRadius] = useState(DEFAULT_NEIGHBOURHOOD_DISTANCE)
+  const [chosenPermutations, setPermutations] = useState(
+    DEFAULT_NEIGHBOURHOOD_PERMUTATIONS,
+  )
+  const [neighbourhoodValue, setNeighbourhoodValue] =
+    useState<NeighbourhoodValue>('z-score')
   const kindInfo = plotKindInfo(plotKind)
   const active = open && available && datasetReady
+  const neighbourhoodMode = plotKind === 'neighbourhood'
+  const permutations = Math.min(chosenPermutations, neighbourhoodLimits.maxPermutations)
   // The set Group by shows before a dataset set's classes are known; a set
   // Plots reads alone is the one chosen, or the default.
   const baseSources = {
@@ -269,7 +327,7 @@ export function usePlotsModel({
     [getSpatialDataset, platformLabel],
   )
   const data = usePlotsWorkflow({
-    enabled: active && !collectionMode,
+    enabled: active && !collectionMode && !neighbourhoodMode,
     datasetUrl,
     openSource,
     ...(expressionMatrix === undefined ? {} : { matrix: expressionMatrix }),
@@ -282,7 +340,7 @@ export function usePlotsModel({
     [collectionMode, panel.groups],
   )
   const collectionPlots = useCollectionPlots({
-    enabled: active && collectionMode,
+    enabled: active && collectionMode && !neighbourhoodMode,
     loaders: collectionLoaders,
     urls: collectionUrls,
     genes: panel.genes,
@@ -297,6 +355,64 @@ export function usePlotsModel({
         : null,
     [collectionMode, collectionPlots.snapshot, panel.genes, panel.groups],
   )
+  // The neighbourhood matrix (plan 33-D5): the set's classes, without the
+  // selection, which overlaps them.
+  const neighbourhoodGroups = useMemo(
+    () => panel.groups.filter((group) => group.kind === 'class'),
+    [panel.groups],
+  )
+  const neighbourhoodRequest = useMemo(
+    () =>
+      !neighbourhoodMode || collectionMode || neighbourhoodGroups.length === 0
+        ? null
+        : {
+            key: neighbourhoodGroups
+              .map((group) => `${group.id}#${objectId(group.cellIds)}`)
+              .join('|'),
+            classes: neighbourhoodGroups.map((group) => group.cellIds),
+            radius,
+            permutations,
+            pairLimit: neighbourhoodLimits.pairLimit,
+          },
+    [
+      collectionMode,
+      neighbourhoodGroups,
+      neighbourhoodLimits.pairLimit,
+      neighbourhoodMode,
+      permutations,
+      radius,
+    ],
+  )
+  const enrichment = useNeighbourhoodEnrichment({
+    enabled: active && neighbourhoodMode && neighbourhoodUnit !== null,
+    datasetUrl,
+    cells,
+    request: neighbourhoodRequest,
+    appendDebugEvent,
+  })
+  const enrichmentOutcome =
+    enrichment.state.status === 'ready' ? enrichment.state.outcome : null
+  const neighbourhoodPlot = useMemo((): PlotView | null => {
+    if (enrichmentOutcome?.kind !== 'result' || neighbourhoodUnit === null) return null
+    if (enrichmentOutcome.result.classCount !== neighbourhoodGroups.length) return null
+    return {
+      kind: 'neighbourhood',
+      model: neighbourhoodPlotModel({
+        groups: neighbourhoodGroups,
+        setLabel: panel.setLabel,
+        value: neighbourhoodValue,
+        unit: neighbourhoodUnit,
+        result: enrichmentOutcome.result,
+      }),
+    }
+  }, [
+    enrichmentOutcome,
+    neighbourhoodGroups,
+    neighbourhoodUnit,
+    neighbourhoodValue,
+    panel.setLabel,
+  ])
+
   // The groups plotted: the datasets read so far, or the set's.
   const plotGroups = collectionView?.groups ?? panel.groups
   const statsByGene = collectionMode ? collectionPlots.snapshot.stats : data.stats
@@ -337,7 +453,8 @@ export function usePlotsModel({
     [geneOrder, genes, plotGroups, scale],
   )
 
-  const plot = useMemo((): PlotView | null => {
+  const genePlot = useMemo((): PlotView | null => {
+    if (neighbourhoodMode) return null
     if (genes.every(({ stats }) => stats === null)) return null
 
     const input = {
@@ -362,6 +479,7 @@ export function usePlotsModel({
     geneOrder,
     genes,
     includeZeros,
+    neighbourhoodMode,
     orderedGenes,
     panel.setLabel,
     plotGroups,
@@ -369,6 +487,7 @@ export function usePlotsModel({
     scale,
     valueLabel,
   ])
+  const plot = neighbourhoodMode ? neighbourhoodPlot : genePlot
   const fileName = (extension: string) =>
     collectionMode && collectionFileStem !== null
       ? plotFileNameForName(
@@ -384,58 +503,92 @@ export function usePlotsModel({
 
   // A PNG that could not be drawn, until the next export.
   const [exportError, setExportError] = useState<string | null>(null)
-  const largeRead = collectionMode ? null : largeReadNotice(data)
-  const message = plotsMessage({
-    available,
-    datasetReady,
-    collection: collectionView,
-    data,
-    hasGenes: panel.genes.length > 0,
-    hasGroups: panel.groups.length > 0,
-    pendingSelectionCount: panel.pendingSelectionCount,
-    pendingSetLabel: panel.pendingDatasetSet ? panel.setLabel : null,
-    datasetSetError:
-      panel.datasetSetError === null
-        ? null
-        : `${panel.setLabel ?? 'The set'} could not be read: ${panel.datasetSetError}`,
-    hasPlot: plot !== null,
-    regrouping,
-    platformLabel,
-    elementNoun,
-    largeRead,
-  })
+  const largeRead = collectionMode || neighbourhoodMode ? null : largeReadNotice(data)
+  const message = neighbourhoodMode
+    ? neighbourhoodMessage({
+        available,
+        datasetReady,
+        unit: neighbourhoodUnit,
+        collectionMode,
+        panel,
+        hasClasses: neighbourhoodGroups.length > 0,
+        state: enrichment.state,
+        radius,
+        hasPlot: plot !== null,
+        platformLabel,
+        elementNoun,
+      })
+    : plotsMessage({
+        available,
+        datasetReady,
+        collection: collectionView,
+        data,
+        hasGenes: panel.genes.length > 0,
+        hasGroups: panel.groups.length > 0,
+        pendingSelectionCount: panel.pendingSelectionCount,
+        pendingSetLabel: panel.pendingDatasetSet ? panel.setLabel : null,
+        datasetSetError:
+          panel.datasetSetError === null
+            ? null
+            : `${panel.setLabel ?? 'The set'} could not be read: ${panel.datasetSetError}`,
+        hasPlot: plot !== null,
+        regrouping,
+        platformLabel,
+        elementNoun,
+        largeRead,
+      })
   // With genes already plotted, the large read is a note under the plot.
-  const notes = [
-    ...(plot !== null && largeRead !== null ? [largeRead] : []),
-    ...plotsNotes(
-      panel,
-      collectionMode ? null : data.summary,
-      elementNoun,
-      log1pAvailable,
-      plotKind,
-    ),
-    ...(collectionView?.notes ?? []),
-    ...plotNonFiniteNotes(loadedStats, elementNoun),
-    ...(exportError === null ? [] : [exportError]),
-  ]
+  const notes = neighbourhoodMode
+    ? [
+        ...neighbourhoodNotes(
+          panel,
+          enrichmentOutcome,
+          cells.length,
+          selection !== null,
+          elementNoun,
+        ),
+        ...(exportError === null ? [] : [exportError]),
+      ]
+    : [
+        ...(plot !== null && largeRead !== null ? [largeRead] : []),
+        ...plotsNotes(
+          panel,
+          collectionMode ? null : data.summary,
+          elementNoun,
+          log1pAvailable,
+          plotKind,
+        ),
+        ...(collectionView?.notes ?? []),
+        ...plotNonFiniteNotes(loadedStats, elementNoun),
+        ...(exportError === null ? [] : [exportError]),
+      ]
   // A dataset of the collection that could not read a gene says so in the
   // notes, by dataset.
-  const geneErrors = collectionMode
-    ? []
-    : panel.genes.flatMap((gene) => {
-        const error = data.geneErrors.get(gene)
-        return error === undefined ? [] : [error]
-      })
-  const reading =
-    collectionView?.reading ?? (data.status === 'reading' || data.status === 'preparing')
+  const geneErrors =
+    collectionMode || neighbourhoodMode
+      ? []
+      : panel.genes.flatMap((gene) => {
+          const error = data.geneErrors.get(gene)
+          return error === undefined ? [] : [error]
+        })
+  const enrichmentRunning =
+    enrichment.state.status === 'pairs' || enrichment.state.status === 'shuffles'
+  const reading = neighbourhoodMode
+    ? enrichmentRunning
+    : (collectionView?.reading ??
+      (data.status === 'reading' || data.status === 'preparing'))
 
   return {
-    status:
-      collectionView === null
+    status: neighbourhoodMode
+      ? neighbourhoodStatus(panel, neighbourhoodGroups.length, enrichment.state)
+      : collectionView === null
         ? plotsStatus(panel, data)
         : collectionPlotsStatus(collectionView, panel.genes.length),
     loading:
-      reading || regrouping || panel.pendingSelectionCount > 0 || panel.pendingDatasetSet,
+      reading ||
+      (!neighbourhoodMode && regrouping) ||
+      panel.pendingSelectionCount > 0 ||
+      panel.pendingDatasetSet,
     plotKind,
     onPlotKindChange: (kind) => {
       onPlotKindChange(kind)
@@ -463,9 +616,14 @@ export function usePlotsModel({
     notes,
     geneErrors,
     reading,
-    onCancel: collectionMode ? collectionPlots.cancel : data.cancel,
-    confirmReadTitle:
-      collectionView !== null
+    onCancel: neighbourhoodMode
+      ? enrichment.cancel
+      : collectionMode
+        ? collectionPlots.cancel
+        : data.cancel,
+    confirmReadTitle: neighbourhoodMode
+      ? null
+      : collectionView !== null
         ? collectionView.confirm === null
           ? null
           : collectionReadTitle(collectionView.confirm, panel.genes)
@@ -477,13 +635,19 @@ export function usePlotsModel({
       else data.confirmRead()
       appendDebugEvent('Plots: read allowed')
     },
-    canRetry:
-      collectionView?.canRetry ??
-      (data.status === 'cancelled' ||
-        data.status === 'error' ||
-        geneErrors.length > 0 ||
-        savedSelections.some((saved) => saved.cells.status === 'error')),
+    canRetry: neighbourhoodMode
+      ? enrichment.state.status === 'cancelled' || enrichment.state.status === 'error'
+      : (collectionView?.canRetry ??
+        (data.status === 'cancelled' ||
+          data.status === 'error' ||
+          geneErrors.length > 0 ||
+          savedSelections.some((saved) => saved.cells.status === 'error'))),
     onRetry: () => {
+      if (neighbourhoodMode) {
+        enrichment.retry()
+        setSelectionRetryCount((count) => count + 1)
+        return
+      }
       if (collectionMode) {
         collectionPlots.retry()
         return
@@ -524,6 +688,11 @@ export function usePlotsModel({
       const name = fileName('csv')
       if (plot === null || name === null) return
       setExportError(null)
+      if (plot.kind === 'neighbourhood') {
+        downloadTextFile(name, neighbourhoodCsv(plot.model))
+        appendDebugEvent(`Plots: exported the ${plotName} numbers as CSV`)
+        return
+      }
       downloadTextFile(
         name,
         plotStatsCsv({
@@ -536,7 +705,161 @@ export function usePlotsModel({
       )
       appendDebugEvent(`Plots: exported the ${plotName} numbers as CSV`)
     },
+    neighbourhood:
+      neighbourhoodMode && neighbourhoodUnit !== null
+        ? {
+            unit: neighbourhoodUnit,
+            radius,
+            onRadiusChange: (next) => {
+              if (Number.isFinite(next) && next > 0) setRadius(next)
+            },
+            permutations,
+            permutationOptions: NEIGHBOURHOOD_PERMUTATIONS.filter(
+              (count) => count <= neighbourhoodLimits.maxPermutations,
+            ),
+            onPermutationsChange: setPermutations,
+            value: neighbourhoodValue,
+            onValueChange: setNeighbourhoodValue,
+          }
+        : null,
   }
+}
+
+// What the neighbourhood matrix shows in place of a plot (33-D5, D8).
+function neighbourhoodMessage({
+  available,
+  datasetReady,
+  unit,
+  collectionMode,
+  panel,
+  hasClasses,
+  state,
+  radius,
+  hasPlot,
+  platformLabel,
+  elementNoun,
+}: {
+  readonly available: boolean
+  readonly datasetReady: boolean
+  readonly unit: string | null
+  readonly collectionMode: boolean
+  readonly panel: ReturnType<typeof plotsPanelGroups>
+  readonly hasClasses: boolean
+  readonly state: NeighbourhoodState
+  readonly radius: number
+  readonly hasPlot: boolean
+  readonly platformLabel: string
+  readonly elementNoun: string
+}): string | null {
+  if (!available) {
+    return `${platformLabel} ${elementNoun} have no annotation sets to group by.`
+  }
+  if (!datasetReady) return 'Plots show once the dataset has loaded.'
+  if (unit === null) {
+    return `Neighbourhoods need ${elementNoun} placed in space; these are placed by an embedding.`
+  }
+  if (collectionMode) {
+    return `Neighbourhoods are of one dataset's classes: choose a class set in Group by.`
+  }
+  if (panel.pendingDatasetSet)
+    return `Reading the classes of ${panel.setLabel ?? 'the set'}…`
+  if (panel.datasetSetError !== null) {
+    return `${panel.setLabel ?? 'The set'} could not be read: ${panel.datasetSetError}`
+  }
+  if (panel.pendingSelectionCount > 0)
+    return `Finding the ${elementNoun} in each selection…`
+  if (!hasClasses) {
+    return `Load an annotation set in Cells › Clusters, or choose one in Group by, to find which classes sit together.`
+  }
+  const within = `${radius.toLocaleString()} ${unit}`
+  switch (state.status) {
+    case 'pairs':
+      return `Finding the ${elementNoun} within ${within} of each other…`
+    case 'shuffles':
+      return `Shuffling the classes: ${state.done.toLocaleString()} of ${state.total.toLocaleString()}…`
+    case 'cancelled':
+      return 'Cancelled.'
+    case 'error':
+      return `Neighbourhoods failed: ${state.message}`
+    case 'ready':
+      if (state.outcome.kind === 'over') {
+        return `Within ${within} the ${elementNoun} make ${state.outcome.pairs.toLocaleString()} neighbour pairs, over the ${state.outcome.limit.toLocaleString()} this device holds. Use a smaller radius.`
+      }
+      return hasPlot ? null : `Finding the ${elementNoun} within ${within} of each other…`
+    case 'idle':
+      return `Finding the ${elementNoun} within ${within} of each other…`
+  }
+}
+
+function neighbourhoodStatus(
+  panel: ReturnType<typeof plotsPanelGroups>,
+  classCount: number,
+  state: NeighbourhoodState,
+): string {
+  if (panel.pendingDatasetSet) return `Reading ${panel.setLabel ?? 'the set'}`
+  if (state.status === 'pairs') return 'Finding neighbours'
+  if (state.status === 'shuffles') {
+    return `Shuffling ${state.done.toLocaleString()} of ${state.total.toLocaleString()}`
+  }
+  if (classCount === 0) return 'Nothing to plot'
+  const classes = `${classCount.toLocaleString()} ${classCount === 1 ? 'class' : 'classes'}`
+  return panel.setLabel === null
+    ? `Neighbourhoods of ${classes}`
+    : `Neighbourhoods of ${classes} of ${panel.setLabel}`
+}
+
+function neighbourhoodNotes(
+  panel: ReturnType<typeof plotsPanelGroups>,
+  outcome: NeighbourhoodOutcome | null,
+  cellCount: number,
+  hasSelection: boolean,
+  elementNoun: string,
+): readonly string[] {
+  const notes: string[] = []
+  const classNouns = (count: number) => (count === 1 ? 'class' : 'classes')
+
+  if (panel.hiddenClassCount > 0) {
+    notes.push(
+      `${panel.hiddenClassCount.toLocaleString()} hidden ${classNouns(panel.hiddenClassCount)} left out; their ${elementNoun} take no part.`,
+    )
+  }
+  if (panel.omittedClassCount > 0) {
+    const shown = panel.groups.filter((group) => group.kind === 'class').length
+    notes.push(
+      `Showing the first ${shown.toLocaleString()} of ${(shown + panel.omittedClassCount).toLocaleString()} classes; the others' ${elementNoun} take no part.`,
+    )
+  }
+  if (hasSelection && panel.groupNoun === 'class') {
+    notes.push('The selection is left out: it overlaps the classes.')
+  }
+  if (outcome?.kind === 'result') {
+    const { result } = outcome
+    const unplaced = cellCount - result.labelledCells
+    if (unplaced > 0) {
+      notes.push(
+        `${unplaced.toLocaleString()} ${elementNoun} in no class shown take no part.`,
+      )
+    }
+    if (result.repeatedCells > 0) {
+      notes.push(
+        `${result.repeatedCells.toLocaleString()} ${elementNoun} are in more than one class and count in each.`,
+      )
+    }
+    if (outcome.unmatchedIds > 0) {
+      notes.push(
+        `${outcome.unmatchedIds.toLocaleString()} listed ${elementNoun} are not on the map and are left out.`,
+      )
+    }
+  }
+  for (const name of panel.limitedSelections) {
+    notes.push(
+      `${name} holds its first ${elementNoun} only: the query stopped at its limit.`,
+    )
+  }
+  for (const error of panel.selectionErrors) {
+    notes.push(`Left out, as its ${elementNoun} could not be found: ${error}`)
+  }
+  return notes
 }
 
 function plotsStatus(

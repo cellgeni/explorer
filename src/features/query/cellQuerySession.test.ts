@@ -127,4 +127,46 @@ describe('cell query session (plan 23-D4)', () => {
     )
     expect(result.missingColumnIds).toEqual(['cell:segmentation'])
   })
+
+  it('works out distances to classes from the positions, again after a failure', async () => {
+    const worker = new FakeCellQueryWorker()
+    const session = createCellQuerySession(() => worker)
+    session.setRows(['a', 'b', 'c', 'd'])
+    session.setPositions({
+      xs: new Float64Array([0, 3, 0, Number.NaN]),
+      ys: new Float64Array([0, 4, 10, 0]),
+    })
+    const request = {
+      type: 'nearest-distance-column',
+      columnId: 'near:x:1',
+      targetIds: ['a', 'b', 'gone'],
+    } as const
+
+    const summary = await session.setColumn(request)
+    // a's nearest other target is b; c's is b; d has no position.
+    expect(summary).toEqual({ unmatchedIds: 1, range: { min: 5, max: Math.hypot(3, 6) } })
+    const within = {
+      kind: 'number',
+      columnId: 'near:x:1',
+      operator: 'at-most',
+      min: -Infinity,
+      max: 5,
+    } as const
+    expect(Array.from((await session.run([within], null)).rows)).toEqual([0, 1])
+
+    worker.fail()
+    expect(Array.from((await session.run([within], null)).rows)).toEqual([0, 1])
+  })
+
+  it('refuses a distance before the positions', async () => {
+    const session = createCellQuerySession(null)
+    session.setRows(['a'])
+    await expect(
+      session.setColumn({
+        type: 'nearest-distance-column',
+        columnId: 'near:x:',
+        targetIds: [],
+      }),
+    ).rejects.toThrow(/no positions/)
+  })
 })

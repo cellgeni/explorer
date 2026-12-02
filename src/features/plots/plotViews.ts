@@ -1,5 +1,10 @@
 import { dotPlotSvg, meansPlotTable, type DotPlotModel } from './dotPlot'
 import { heatmapSvg, type HeatmapModel } from './heatmap'
+import {
+  neighbourhoodSvg,
+  neighbourhoodTable,
+  type NeighbourhoodPlotModel,
+} from './neighbourhoodPlot'
 import type { PlotPaint, PlotTable } from './plotModel'
 import type { SvgNode } from './svgMarkup'
 import { violinPlotSvg, violinPlotTable, type ViolinPlotModel } from './violinPlot'
@@ -11,6 +16,7 @@ export type PlotView =
   | { readonly kind: 'dot'; readonly model: DotPlotModel }
   | { readonly kind: 'violin'; readonly model: ViolinPlotModel }
   | { readonly kind: 'heatmap'; readonly model: HeatmapModel }
+  | { readonly kind: 'neighbourhood'; readonly model: NeighbourhoodPlotModel }
 
 export function plotViewSvg(view: PlotView, paint: PlotPaint, idPrefix: string): SvgNode {
   switch (view.kind) {
@@ -20,11 +26,21 @@ export function plotViewSvg(view: PlotView, paint: PlotPaint, idPrefix: string):
       return violinPlotSvg(view.model, paint, idPrefix)
     case 'heatmap':
       return heatmapSvg(view.model, paint, idPrefix)
+    case 'neighbourhood':
+      return neighbourhoodSvg(view.model, paint, idPrefix)
   }
 }
 
 export function plotViewTable(view: PlotView): PlotTable {
-  return view.kind === 'violin' ? violinPlotTable(view.model) : meansPlotTable(view.model)
+  switch (view.kind) {
+    case 'violin':
+      return violinPlotTable(view.model)
+    case 'neighbourhood':
+      return neighbourhoodTable(view.model)
+    case 'dot':
+    case 'heatmap':
+      return meansPlotTable(view.model)
+  }
 }
 
 // The size an SVG tree gives itself.
