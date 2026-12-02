@@ -729,8 +729,8 @@ which zarrita's `ZipFileStore` reads without one.
 | `zipEntry.worker.ts`                  | `readZipEntryInWorker`                  | One zip entry, a MERSCOPE `.vzg` image pyramid: fetch and inflate it (one per read)                                                                                     |
 | `visiumHdSegmentationIndex.worker.ts` | `readVisiumHdSegmentationIndexInWorker` | Visium HD segmentation GeoJSON, piped from the main thread: parse it into index columns (one per read)                                                                  |
 | `vectorSegmentation.worker.ts`        | `readVectorSegmentationInWorker`        | An image's imported GeoJSON, WKT or Parquet segmentation, by URL or picked file: parse it into shape columns (one per read)                                             |
-| `plotStats.worker.ts`                 | `createPlotStatsSession`                | The Plots panel's numbers: one dataset's rows, the plotted groups and up to 128 MiB of gene values (one per dataset)                                                    |
-| `cellQuery.worker.ts`                 | `createCellQuerySession`                | The Cell Query panel's columns by cell, its matching, sorting and the table's values (one per dataset)                                                                  |
+| `plotStats.worker.ts`                 | `createPlotStatsSession`                | The Plots panel's numbers: one dataset's rows, the plotted groups, up to 128 MiB of gene values, and gene against gene's bins and gate (one per dataset)                |
+| `cellQuery.worker.ts`                 | `createCellQuerySession`                | The Cell Query panel's columns by cell (genes joined from the matrix's rows), its matching, sorting and the table's values (one per dataset)                            |
 | `neighbourhood.worker.ts`             | `createNeighbourhoodSession`            | The Plots panel's neighbourhood matrix: one dataset's cell IDs and positions, the neighbour pairs of the last radius, and the shuffles (one per dataset)                |
 | `outlineDetail.worker.ts`             | `createOutlineDetailSession`            | Large outline sets simplified for the zoom: each set's rings, copied in once, simplified and cut into triangles per half zoom level (one per page)                      |
 | `python.worker.ts`                    | `PythonSession`                         | The Python console: Pyodide and NumPy from the build's `pyodide/` folder, running inputs one at a time; Python's reads block on the main thread's replies (one per tab) |
@@ -904,6 +904,32 @@ nodes no nearer than its best, and finds every cell's nearest other target:
 0.4 s for the Xenium demo's 1.4 million cells. The column's range comes back
 with its summary. Ticking another class makes another column, and the hook
 deletes the distance columns nothing uses, as each holds a value per cell.
+
+Gene columns (plan 35-D5) are read by `GeneColumnLoads`
+(`src/features/query/cellGeneColumns.ts`), held by `CellColumnReader`:
+genes needed together go to the dataset's `GeneValuesSource` in one
+`geneValues` call, within Plots' read budget, and come back by matrix row.
+The matrix's cell IDs (`geneValuesRowIds`) are read once with the first
+gene and sent to the query worker once per dataset (`matrix-rows`), which
+joins them to the overview's rows with `joinGeneRowsToOverview`
+(`src/data/geneRowJoin.ts`, shared with the Python console); each
+`gene-column` request then carries only the gene's stored values, placed on
+the rows with 0 for listed cells and NaN for the others. The values are
+copied to the worker, not transferred, so a new worker for other cells can
+be sent them again. On the Xenium demo the join of 1.4 million IDs takes
+about 2 s in the worker.
+
+Gene against gene (plan 35-D6 to D8) runs in the plot worker, on the gene
+values it already holds for the dot plot: `plotScatter`
+(`src/features/plots/plotScatter.ts`) bins every matrix row into a
+140 × 140 grid on the plot's scale, keeping each bin's count and the sum of
+its cells' first-class colours, and returns the counts and mean colours
+transferred, with each class's cells and sums. The main thread draws the
+bins on a canvas once per result and puts the image in the plot's SVG as a
+data URL, so the panel, Export SVG and Export PNG share one drawing. A gate
+is a box on the stored values: `gate` counts the rows inside by class, and
+`gateCells` returns their cell IDs for `Save As Class`. Neither moves the
+values out of the worker.
 
 The Plots panel's neighbourhood matrix (plan 33-D5, D9) runs in a
 `neighbourhood.worker.ts` per dataset, given the cells' IDs and positions

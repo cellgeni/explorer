@@ -664,7 +664,8 @@ Not in this phase. None of these is differential expression or clustering.
 - Violins with jittered points.
 - Plots of numeric obs columns per class (counts, area, genes per cell).
 - Class shares per selection or section.
-- Gene against gene, coloured by class.
+- Gene against gene, coloured by class. Built in
+  [Phase 35](35-expression-gating.md) (2026-12-02), with a gate.
 - Clicking a group to show it on the canvas.
 - Reordering genes by hand in the panel; `Gene order` › `Diagonal` sorts
   them ([Diagonal Gene Order](#diagonal-gene-order)).
