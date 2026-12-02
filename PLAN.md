@@ -69,6 +69,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 | [Phase 33](docs/plan/phases/33-neighbourhood-analysis.md)                                 | Neighbourhoods: distances to classes in Cell Query, an enrichment matrix in Plots   | M1 and M2 built 2026-12-02; checked against squidpy                          |
 | [Phase 34](docs/plan/phases/34-cells-from-segmentations.md)                               | Cells from an imported segmentation: outlines or mask labels measured into a table  | M1–M3 built 2026-12-02; checked against Python on the 24-plex and the tonsil |
 | [Phase 35](docs/plan/phases/35-expression-gating.md)                                      | Expression gating: gene conditions in Cell Query, gene vs gene with a gate in Plots | M1 and M2 built 2026-12-02; checked against NumPy on the Xenium demo         |
+| [Phase 36](docs/plan/phases/36-region-transcripts-3d.md)                                  | A selection's transcripts in 3D: z, cell outlines, colours by cell                  | Built 2026-12-02; checked against DuckDB on the Xenium demo                  |
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; [Open Items](docs/plan/open-items.md)

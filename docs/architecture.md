@@ -47,6 +47,7 @@ Some dependencies are patched on install by `patch-package` (`patches/`):
 | `src/features/cards/`                   | The cards (15.2-D): Selection, Cell, Transcript and Magic Lens, built by `useCardStackModel`                                                                                                      |
 | `src/features/start/`                   | The start screen (15.3-A): the example gallery read from `examples/index.json` at runtime, recent datasets in `localStorage`, and the lists the dataset menu shares                               |
 | `src/features/collection/`              | [Dataset collections](./dataset-collections.md) (`collection=`): the collection bar and its previews, and registered sections shown side by side in panels sharing one camera                     |
+| `src/features/region3d/`                | A selection's transcripts in 3D (plan 36): their placement, cell colours and outline rings, the reads, and the viewer                                                                             |
 | `src/features/segmentation/`            | An image's [imported segmentation](./image-only-and-geojson.md#imported-segmentations) (`segmentation=`): reading it against the image and its state; the Cells group's model and state (plan 34) |
 | `src/features/store-structure/`         | The drawer `Browse Store` and `Browse File` open: a Zarr store's or HDF5 file's groups, arrays or datasets and first values, or a Parquet file's schema and first rows                            |
 | `src/components/`                       | `ViewerCore` (deck.gl view and interactions), `MorphologyCanvas`, overlays, status panels, error boundary; interface primitives (buttons, fields, popover, card, drawer, sheet) in `ui/`          |
@@ -415,6 +416,12 @@ lets tests replace them.
 - `VolumeViewer` (`src/components/VolumeViewer.tsx`) draws an OME-Zarr
   z-stack in 3D over the 2D view, with a deck.gl `OrbitView` and the
   ray-marching `VolumeLayer` (`src/rendering/volumeLayer.ts`).
+- `RegionTranscriptsViewer` (`src/features/region3d/`, plan 36) draws a
+  selection's transcripts at their z, with their cells' outlines as rings,
+  in an `OrbitView` (or an orthographic one) over the 2D view. It reads
+  through `loadPlatformRegionTranscripts` and the 2D view's boundary loader,
+  and packs the points as binary attributes, split into the focused cell's
+  and the faint rest.
 - Every `<DeckGL>` is given `Deck={ReleasingDeck}`
   (`src/components/releasingDeck.ts`). deck.gl's `finalize()` leaves the
   WebGL context live, and Chromium keeps 16 per page and drops the oldest,
@@ -436,7 +443,8 @@ lets tests replace them.
   with where it lies on the page; `screenshotScene` lays the viewers out as
   on screen, and `drawScreenshot` draws them in turn, each with its own
   composer and a Deck made and lost before the next viewer's. The 3D views
-  (`VolumeViewer`, `SectionStackViewer`) connect theirs with `connectCover`,
+  (`VolumeViewer`, `SectionStackViewer`, `RegionTranscriptsViewer`) connect
+  theirs with `connectCover`,
   taking the main view's place or, the section stack, the whole PNG; their
   Deck draws each tile through the whole frame's camera moved onto its
   canvas (`orbitTileView`), as a perspective cannot be tiled by its target.

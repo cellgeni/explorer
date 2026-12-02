@@ -606,6 +606,23 @@ choosing a name shows that selection in the card again, and each row has
 drawn geometry is saved as GeoJSON shapes in the Annotations section instead
 of querying cells or genes.
 
+On a Xenium or Atera run, the Selection card's `View in 3D` shows the
+selection's transcripts in 3D: each at its own z, with the outlines of their
+cells drawn as columns around them (a ring at the bottom and the top of the
+transcripts' depth). `Colour by` › `Cell` gives every cell its own colour and
+the unassigned transcripts grey, so a transcript assigned to a neighbour
+stands out; `Gene` uses the 2D view's gene colours. Click a transcript or an
+outline to bring that cell to the front, look along z (`Z`) with
+`Perspective` off to check each cell's transcripts against its outline from
+above, or along y for their depth, which `Depth` stretches. Xenium reads
+every gene in the selection from `transcripts.parquet` (or the selected ones,
+with the Feature filter on Selected genes); Atera reads the selected genes,
+as its transcript layer does. The Transcripts section's `Min QV`,
+`Gene-only calls` and `Exact budget` apply: a 100 µm square of the Xenium
+demo's brain holds about 76,000 transcripts, which took about 5 seconds to
+open. `2D View` goes back; the link keeps the view open
+([details](./ui-reference.md#3d-selection-view)).
+
 The Magic Lens tool (`O`) is available for every dataset with cells. It
 shows a lens at the cursor; its options set the `Radius`, and `Summarise View`
 scans the whole view. Results appear in the Magic Lens card. Xenium lens

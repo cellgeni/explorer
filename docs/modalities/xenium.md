@@ -373,6 +373,29 @@ custom layer's.
   OME-Zarr with structures at known z): each gene's transcripts lay in the
   structure at their z, behind the cells' plane or in front of it.
 
+### A Selection's Transcripts In 3D
+
+The Selection card's `View in 3D` ([plan 36](../plan/phases/36-region-transcripts-3d.md),
+[controls](../ui-reference.md#3d-selection-view)) reads the selection's
+transcripts from `transcripts.parquet`, with no image needed: the Zarr's
+tiles hold x, y and z but no cell, and the Parquet holds `cell_id` and
+`z_location` for every transcript (`UNASSIGNED` is no cell).
+`XeniumDataset.transcriptsInRegion` runs one query, on the transcript
+reader's own DuckDB client as `Export Transcripts` does: the box's
+`BETWEEN` bounds (cast to FLOAT, so row groups are skipped), `ST_Within` for
+a lasso, `qv >=`, `is_gene` and the gene filter, `LIMIT` one over the
+budget and no `ORDER BY`. The cells' outlines come from the boundary reader
+the 2D view uses.
+
+Measured 2026-12-02 on the demo, headless Chromium on the Mac's GPU: a 100 ×
+100 µm box in the brain (`roi=box:1253,1870,1353,1970`) held 76,378
+transcripts at QV ≥ 20 in 373 cells (444 unassigned), z 12.1–27.4 µm. The
+view was ready 5.4 s after `View in 3D`, starting DuckDB included, after 36
+requests for 16.2 MB of `transcripts.parquet`; opened again, 1.1 s. A 60 µm
+box (28,544 transcripts, 145 cells) opened from a link in 15 s with the
+dataset's own load. The same query in DuckDB from Python gave the same
+76,378 transcripts, 444 unassigned, 373 cells and z range.
+
 ### Annotations And Embeddings
 
 - `analysis.zarr.zip` groupings load on demand; matrix row indices are mapped
