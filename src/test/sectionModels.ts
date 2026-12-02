@@ -524,6 +524,7 @@ export function testPlotsModel(overrides: Partial<PlotsModel> = {}): PlotsModel 
     onExportPng: vi.fn(),
     onExportCsv: vi.fn(),
     neighbourhood: null,
+    scatter: null,
     ...overrides,
   }
 }

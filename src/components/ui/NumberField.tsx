@@ -12,6 +12,10 @@ export interface NumberFieldProps {
   readonly unit?: string | undefined
   // Called on Enter or blur with a finite number clamped to min and max.
   readonly onChange: (value: number) => void
+  // With this, the field may be left empty: a value that is not finite
+  // shows as empty, and clearing the field commits this value.
+  readonly emptyValue?: number | undefined
+  readonly placeholder?: string | undefined
   readonly disabled?: boolean | undefined
   readonly className?: string | undefined
 }
@@ -29,6 +33,8 @@ export function NumberField({
   onChange,
   disabled = false,
   className,
+  emptyValue,
+  placeholder,
 }: NumberFieldProps) {
   const id = useId()
   const [draft, setDraft] = useState<string | null>(null)
@@ -37,6 +43,10 @@ export function NumberField({
     if (draft === null) return
     const parsed = Number(draft)
     setDraft(null)
+    if (draft.trim() === '' && emptyValue !== undefined) {
+      if (!Object.is(emptyValue, value)) onChange(emptyValue)
+      return
+    }
     if (draft.trim() === '' || !Number.isFinite(parsed)) return
     const clamped = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, parsed))
     if (clamped !== value) onChange(clamped)
@@ -53,7 +63,11 @@ export function NumberField({
           type="number"
           inputMode="decimal"
           title={title}
-          value={draft ?? String(value)}
+          value={
+            draft ??
+            (emptyValue !== undefined && !Number.isFinite(value) ? '' : String(value))
+          }
+          placeholder={placeholder}
           min={min}
           max={max}
           step={step}

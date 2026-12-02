@@ -15,7 +15,15 @@ import {
   type AppendDebugEvent,
   type LatestRequest,
 } from '../app-shell/appRuntimeModel'
-import type { PlotGeneStats, PlotGroupsInput, PlotGroupsSummary } from './plotStats'
+import type { PlotGateRequest, PlotScatterRequest } from './plotScatter'
+import type {
+  PlotGateCellsOutcome,
+  PlotGateOutcome,
+  PlotGeneStats,
+  PlotGroupsInput,
+  PlotGroupsSummary,
+  PlotScatterOutcome,
+} from './plotStats'
 import { createPlotStatsSession, type PlotStatsSession } from './plotStatsSession'
 import { formatReadSize, plotReadDecision } from './plotsPanelModel'
 
@@ -97,6 +105,13 @@ export interface PlotsWorkflow extends PlotsData {
   readonly retry: () => void
   // Reads the read waiting for Read.
   readonly confirmRead: () => void
+  // Gene against gene and its gate (plan 35), from the genes and groups the
+  // session holds; they reject without a session.
+  readonly scatter: (request: PlotScatterRequest) => Promise<PlotScatterOutcome>
+  readonly gate: (request: PlotGateRequest) => Promise<PlotGateOutcome>
+  readonly gateCellIds: (request: PlotGateRequest) => Promise<PlotGateCellsOutcome>
+  // Reads again genes the session no longer holds.
+  readonly reread: (genes: readonly string[]) => void
 }
 
 export interface PlotsWorkflowInput {
@@ -247,7 +262,34 @@ export function usePlotsWorkflow({
     setRetryToken((current) => current + 1)
   }, [])
 
-  return { ...data, cancel, retry, confirmRead }
+  const withSession = useCallback(
+    <T>(use: (session: PlotStatsSession) => Promise<T>): Promise<T> => {
+      const entry = entryRef.current
+      return entry === null
+        ? Promise.reject(new DOMException('Plot statistics closed', 'AbortError'))
+        : use(entry.session)
+    },
+    [],
+  )
+  const scatter = useCallback(
+    (request: PlotScatterRequest) => withSession((session) => session.scatter(request)),
+    [withSession],
+  )
+  const gate = useCallback(
+    (request: PlotGateRequest) => withSession((session) => session.gate(request)),
+    [withSession],
+  )
+  const gateCellIds = useCallback(
+    (request: PlotGateRequest) => withSession((session) => session.gateCellIds(request)),
+    [withSession],
+  )
+  const reread = useCallback((genes: readonly string[]) => {
+    const groupsEntry = entryRef.current?.groups
+    for (const gene of genes) groupsEntry?.stats.delete(gene)
+    setRetryToken((current) => current + 1)
+  }, [])
+
+  return { ...data, cancel, retry, confirmRead, scatter, gate, gateCellIds, reread }
 }
 
 async function runPlots(

@@ -2,6 +2,7 @@ import { memo, useId, useMemo } from 'react'
 import { Button, NumberField, Select, Switch } from '../../components/ui'
 import { HeatmapFigure } from './HeatmapFigure'
 import { NeighbourhoodFigure } from './NeighbourhoodFigure'
+import { ScatterFigure } from './ScatterFigure'
 import { NEIGHBOURHOOD_VALUE_LABELS, type NeighbourhoodValue } from './neighbourhoodPlot'
 import {
   PANEL_PLOT_PAINT,
@@ -13,7 +14,11 @@ import type { PlotScale } from './plotStats'
 import { PLOT_KINDS, type PlotSetKind } from './plotsPanelModel'
 import { plotViewSvg, plotViewTable, type PlotView } from './plotViews'
 import { SvgTree } from './SvgTree'
-import type { PlotsModel, PlotsNeighbourhoodControls } from './usePlotsModel'
+import type {
+  PlotsModel,
+  PlotsNeighbourhoodControls,
+  PlotsScatterControls,
+} from './usePlotsModel'
 
 // The Plots panel's body (plan 22-D, 22-E to 22-G): Plot, Group by, Scale
 // and the plot's own controls, the plot or a table of its numbers, notes,
@@ -36,6 +41,11 @@ export function PlotsPanel({ plots }: { readonly plots: PlotsModel }) {
           </p>
         ) : plots.showNumbers ? (
           <PlotTableView plot={plots.plot} />
+        ) : plots.plot.kind === 'scatter' ? (
+          <ScatterFigure
+            plot={plots.plot.model}
+            onGateChange={plots.scatter?.onGateChange ?? null}
+          />
         ) : (
           <PlotFigure plot={plots.plot} />
         )}
@@ -81,7 +91,7 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
   return (
     <div className="plots-controls">
       <Select<PlotKind>
-        title="The plot: dot plot, violin, group-mean heatmap, or which classes sit next to which"
+        title="The plot: dot plot, violin, group-mean heatmap, which classes sit next to which, or one gene against another"
         label="Plot"
         value={plots.plotKind}
         options={PLOT_KIND_OPTIONS}
@@ -107,6 +117,10 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
         plots.neighbourhood === null ? null : (
           <NeighbourhoodControls controls={plots.neighbourhood} />
         )
+      ) : plots.plotKind === 'scatter' ? (
+        plots.scatter === null ? null : (
+          <ScatterControls plots={plots} controls={plots.scatter} />
+        )
       ) : (
         <GeneControls plots={plots} />
       )}
@@ -120,24 +134,66 @@ function PlotsControls({ plots }: { readonly plots: PlotsModel }) {
   )
 }
 
+function ScaleSelect({ plots }: { readonly plots: PlotsModel }) {
+  return (
+    <Select<PlotScale>
+      title={
+        plots.log1pAvailable
+          ? 'How values are shown: log1p(value), or as the matrix stores them'
+          : 'The matrix holds negative values, so log1p is off'
+      }
+      label="Scale"
+      value={plots.scale}
+      options={[
+        { value: 'log1p', label: SCALE_LABELS.log1p, disabled: !plots.log1pAvailable },
+        { value: 'stored', label: SCALE_LABELS.stored },
+      ]}
+      onChange={plots.onScaleChange}
+    />
+  )
+}
+
+// Gene against gene's genes, from the selected ones, and its scale (plan
+// 35-D6).
+function ScatterControls({
+  plots,
+  controls,
+}: {
+  readonly plots: PlotsModel
+  readonly controls: PlotsScatterControls
+}) {
+  const options =
+    controls.genes.length === 0
+      ? [{ value: '', label: 'No genes selected', disabled: true }]
+      : controls.genes.map((gene) => ({ value: gene, label: gene }))
+  return (
+    <>
+      <Select
+        title="The gene along the bottom, from those selected in Cells › Genes"
+        label="X gene"
+        value={controls.xGene ?? ''}
+        options={options}
+        disabled={controls.genes.length === 0}
+        onChange={controls.onXGeneChange}
+      />
+      <Select
+        title="The gene up the side, from those selected in Cells › Genes"
+        label="Y gene"
+        value={controls.yGene ?? ''}
+        options={options}
+        disabled={controls.genes.length === 0}
+        onChange={controls.onYGeneChange}
+      />
+      <ScaleSelect plots={plots} />
+    </>
+  )
+}
+
 // Scale, the colours and the genes' order, for the plots of genes.
 function GeneControls({ plots }: { readonly plots: PlotsModel }) {
   return (
     <>
-      <Select<PlotScale>
-        title={
-          plots.log1pAvailable
-            ? 'How values are shown: log1p(value), or as the matrix stores them'
-            : 'The matrix holds negative values, so log1p is off'
-        }
-        label="Scale"
-        value={plots.scale}
-        options={[
-          { value: 'log1p', label: SCALE_LABELS.log1p, disabled: !plots.log1pAvailable },
-          { value: 'stored', label: SCALE_LABELS.stored },
-        ]}
-        onChange={plots.onScaleChange}
-      />
+      <ScaleSelect plots={plots} />
       {plots.plotKind === 'violin' ? (
         <Switch
           title="Show every cell, with the cells at 0, or only the cells expressing the gene"
@@ -263,11 +319,105 @@ const PlotTableView = memo(function PlotTableView({ plot }: { readonly plot: Plo
   )
 })
 
+// The gate's bounds on the genes' stored values, its count, and saving it
+// as a class or as Cell Query conditions (plan 35-D8, D9).
+function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) {
+  const nameId = useId()
+  const { gate, xGene, yGene, storedLabel, noun } = controls
+  if (xGene === null || yGene === null) return null
+  const bounds = gate ?? {
+    xMin: -Infinity,
+    xMax: Infinity,
+    yMin: -Infinity,
+    yMax: Infinity,
+  }
+  const field = (
+    key: keyof typeof bounds,
+    gene: string,
+    label: string,
+    open: number,
+    side: string,
+  ) => (
+    <NumberField
+      title={`The gate's ${side} ${gene} value, in ${storedLabel}, included; empty leaves the side open`}
+      label={label}
+      value={bounds[key]}
+      emptyValue={open}
+      placeholder={open < 0 ? 'Lowest' : 'Highest'}
+      onChange={(value) => {
+        controls.onGateChange({ ...bounds, [key]: value })
+      }}
+    />
+  )
+
+  return (
+    <div className="plots-gate" role="group" aria-label="Gate">
+      <div className="plots-gate-bounds">
+        {field('xMin', xGene, `${xGene} from`, -Infinity, 'lowest')}
+        {field('xMax', xGene, `${xGene} to`, Infinity, 'highest')}
+        {field('yMin', yGene, `${yGene} from`, -Infinity, 'lowest')}
+        {field('yMax', yGene, `${yGene} to`, Infinity, 'highest')}
+      </div>
+      <p className="plots-gate-summary" role="status">
+        {controls.gateSummary ??
+          `Drag a box on the plot, or set bounds in ${storedLabel}, to gate the ${noun}.`}
+      </p>
+      {gate === null ? null : (
+        <div className="plots-gate-actions">
+          <div className="cell-query-name">
+            <label htmlFor={nameId} className="visually-hidden">
+              Class name
+            </label>
+            <input
+              id={nameId}
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={controls.gateName}
+              placeholder={controls.gatePlaceholder}
+              title="The name of the class Save As Class adds"
+              onChange={(event) => {
+                controls.onGateNameChange(event.currentTarget.value)
+              }}
+            />
+          </div>
+          <Button
+            title={`Add the ${noun} in the gate as a class and colour them on the canvas`}
+            disabled={!controls.canSaveGate}
+            onClick={controls.onSaveGate}
+          >
+            {controls.savingGate ? 'Saving…' : 'Save As Class'}
+          </Button>
+          {controls.onQueryGate === null ? null : (
+            <Button
+              title="Add the gate's bounds to Cell Query as conditions on the two genes"
+              onClick={controls.onQueryGate}
+            >
+              Add To Query
+            </Button>
+          )}
+          <Button
+            title="Clear the gate"
+            onClick={() => {
+              controls.onGateChange(null)
+            }}
+          >
+            Clear
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
   const notes = [...plots.notes, ...plots.geneErrors]
 
   return (
     <div className="plots-footer">
+      {plots.scatter === null || plots.plot?.kind !== 'scatter' ? null : (
+        <ScatterGate controls={plots.scatter} />
+      )}
       {notes.length === 0 ? null : (
         <ul className="plots-notes" aria-live="polite">
           {notes.map((note) => (
@@ -327,7 +477,9 @@ function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
           title={
             plots.plotKind === 'neighbourhood'
               ? "Download each pair of classes' numbers as CSV"
-              : "Download each group's numbers for each gene as CSV"
+              : plots.plotKind === 'scatter'
+                ? "Download each class's cells, means and cells in the gate as CSV"
+                : "Download each group's numbers for each gene as CSV"
           }
           disabled={plots.plot === null}
           onClick={plots.onExportCsv}

@@ -6377,6 +6377,18 @@ export function App({ dependencies }: AppProps = {}) {
   // Distances between cells (plan 33) need cells placed in space, not by a
   // UMAP.
   const neighbourhoodUnit = coordinateEmbedding === null ? dataUnitLabel : null
+  // Plots' gate joins Cell Query's conditions in place of those on its
+  // genes, and opens the window (plan 35-D9).
+  const handleQueryGateConditions = useCallback(
+    (conditions: readonly CellQueryCondition[], replacing: readonly string[]) => {
+      setQueryConditions((current) => [
+        ...current.filter((condition) => !replacing.includes(condition.columnId)),
+        ...conditions,
+      ])
+      setShellPanels((current) => ({ ...current, queryOpen: true }))
+    },
+    [],
+  )
   const plots = usePlotsModel({
     open: shellPanels.plotsOpen,
     plotKind,
@@ -6414,6 +6426,8 @@ export function App({ dependencies }: AppProps = {}) {
       pairLimit: performanceBudget.neighbourPairLimit,
       maxPermutations: performanceBudget.neighbourPermutationLimit,
     },
+    onSaveClass: handleSaveQueryAnnotation,
+    onQueryConditions: handleQueryGateConditions,
   })
 
   // The Cell Query window (plan 23): the cells matching conditions on their
