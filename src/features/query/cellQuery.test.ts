@@ -287,3 +287,42 @@ describe('cell query store (plan 23-A)', () => {
     )
   })
 })
+
+describe('gene columns (plan 35-D5)', () => {
+  it("places a gene's stored values on the rows through the matrix's cells", () => {
+    const store = new CellQueryStore()
+    store.setRows(ROWS)
+    expect(() =>
+      store.setGeneColumn('gene:CD3E', {
+        rows: new Uint32Array(0),
+        values: new Float32Array(0),
+      }),
+    ).toThrow("The expression matrix's cells are not set.")
+
+    // The matrix lists c3, c1 (twice: the first counts), c5 and a cell not on
+    // the map; c2, c4 and c6 are not in it.
+    store.setMatrixRows(['c3', 'c1', 'gone', 'c1', 'c5'])
+    const summary = store.setGeneColumn('gene:CD3E', {
+      rows: Uint32Array.from([0, 2, 3]),
+      values: Float32Array.from([4, 9, 7]),
+    })
+
+    expect(summary).toEqual({ unmatchedIds: 0, range: { min: 0, max: 4 } })
+    const column = store.values(Uint32Array.from([0, 1, 2, 3, 4, 5]), ['gene:CD3E'])[
+      'gene:CD3E'
+    ]
+    expect(column?.kind === 'number' ? [...column.values] : column).toEqual([
+      0,
+      Number.NaN,
+      4,
+      Number.NaN,
+      0,
+      Number.NaN,
+    ])
+    expect(
+      matchedIds(store, [
+        { kind: 'number', columnId: 'gene:CD3E', operator: 'at-most', min: 0, max: 0 },
+      ]),
+    ).toEqual(['c1', 'c5'])
+  })
+})

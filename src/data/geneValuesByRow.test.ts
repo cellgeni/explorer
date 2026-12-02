@@ -6,13 +6,8 @@ import type {
   GeneValuesRowIds,
   GeneValuesSource,
 } from './geneValues'
-import {
-  GeneReadRefused,
-  GeneReadTooLarge,
-  GeneRowReader,
-  joinGeneRowsToOverview,
-  overviewGeneValues,
-} from './geneValuesByRow'
+import { GeneReadRefused, GeneReadTooLarge, GeneRowReader } from './geneValuesByRow'
+import { joinGeneRowsToOverview, overviewGeneValues } from './geneRowJoin'
 
 const MIB = 1024 * 1024
 

@@ -8,6 +8,8 @@ import {
   defaultQueryClassName,
   formatCellQueryLink,
   formatCellQueryNumber,
+  geneColumn,
+  geneColumnId,
   imageColumn,
   imageColumnId,
   isConditionComplete,
@@ -18,6 +20,7 @@ import {
   overviewNumberColumn,
   overviewSegmentationColumn,
   parseCellQueryLink,
+  parseGeneColumnId,
   parseImageColumnId,
   parseNeighbourhoodColumnId,
   queryClassId,
@@ -512,5 +515,49 @@ describe('distance columns (plan 33-D3)', () => {
     expect(isConditionComplete(chosen)).toBe(true)
     // The link keeps the classes, commas and colons in them included.
     expect(parseCellQueryLink(formatCellQueryLink([chosen]))).toEqual([chosen])
+  })
+})
+
+describe('gene columns (plan 35-D1, D4)', () => {
+  it('lists the chosen genes after the classes, by name', () => {
+    const columns = cellQueryColumns({
+      cellColumns: overviewCellColumns([]),
+      setOptions: [
+        { id: 'analysis:leiden', label: 'leiden', classCount: 8, kind: 'loaded' },
+      ],
+      genes: ['CD3E', 'HLA-DRA'],
+      tracks: [
+        { id: 'h5ad:score', label: 'score', values: null, cellCount: 3, min: -1, max: 2 },
+      ],
+    })
+
+    expect(columns.map((column) => [column.id, column.group, column.label])).toEqual([
+      ['set:analysis:leiden', 'Classes', 'leiden'],
+      ['gene:CD3E', 'Genes', 'CD3E'],
+      ['gene:HLA-DRA', 'Genes', 'HLA-DRA'],
+      ['track:h5ad:score', 'Metadata', 'score'],
+    ])
+  })
+
+  it('reads the gene back from the ID, colons and separators included', () => {
+    for (const gene of ['CD3E', 'ENSG0001:CD3E', 'a|b;c,d%']) {
+      expect(parseGeneColumnId(geneColumnId(gene))).toBe(gene)
+    }
+    expect(parseGeneColumnId('gene:')).toBeNull()
+    expect(parseGeneColumnId('track:CD3E')).toBeNull()
+  })
+
+  it('starts at least one count, and keeps the condition in the link', () => {
+    const condition = defaultCellQueryCondition(geneColumn('a|b;c,d%'))
+
+    expect(condition).toEqual({
+      kind: 'number',
+      columnId: 'gene:a|b;c,d%',
+      operator: 'at-least',
+      min: 1,
+      max: Infinity,
+    })
+    expect(isConditionComplete(condition)).toBe(true)
+    expect(parseCellQueryLink(formatCellQueryLink([condition]))).toEqual([condition])
   })
 })

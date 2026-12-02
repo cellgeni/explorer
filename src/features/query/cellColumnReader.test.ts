@@ -112,7 +112,7 @@ describe('CellColumnReader', () => {
     const load = loaders()
     const reader = new CellColumnReader(load)
     const needs = cellColumnNeeds([KMEANS_COLUMN, SCORE_COLUMN], [SCORE])
-    expect(needs).toEqual({ setGroupIds: ['kmeans'], trackIds: ['score'] })
+    expect(needs).toEqual({ setGroupIds: ['kmeans'], trackIds: ['score'], genes: [] })
 
     reader.sync(URL_A, needs, false)
     await settled()
@@ -208,6 +208,7 @@ describe('CellColumnReader', () => {
       url: URL_B,
       sets: new Map(),
       tracks: new Map(),
+      genes: { url: URL_B, matrix: '/X', rows: null, genes: new Map() },
     })
   })
 

@@ -529,6 +529,7 @@ const EMPTY_SPATIAL_ELEMENTS: readonly SpatialElement[] = []
 const EMPTY_GENE_EXPRESSION_ELEMENTS: readonly OverviewCellDatum[] = []
 const EMPTY_ANNOTATIONS: readonly Annotation[] = []
 const EMPTY_GROUPS: readonly { readonly id: string; readonly label: string }[] = []
+const EMPTY_GENE_NAMES: readonly string[] = []
 const NO_MORPHOLOGY_CHANNELS: readonly MorphologyImageChannel[] = []
 
 export type {
@@ -6455,6 +6456,28 @@ export function App({ dependencies }: AppProps = {}) {
       }),
     [morphologyChannelSettings, morphologyChannels],
   )
+  // The dataset's expression matrix by gene, for Cell Query's gene columns
+  // (plan 35) and the Python console's `cells.gene`.
+  const geneSourcePlatformLabel = PLATFORM_NAMES[platformAdapter.kind]
+  const openGeneValuesSource = useCallback(
+    async (url: string) => {
+      const opened = await openPlotsSource(
+        getSpatialDataset,
+        url,
+        geneSourcePlatformLabel,
+      )
+      return opened.kind === 'ready' ? opened.source : null
+    },
+    [geneSourcePlatformLabel, getSpatialDataset],
+  )
+  // Every gene the dataset lists, which a gene condition may name; null
+  // while they load.
+  const cellQueryGeneNames =
+    genePanelState.status === 'loading'
+      ? null
+      : genePanelState.status === 'ready'
+        ? genePanelState.genes
+        : EMPTY_GENE_NAMES
   // Cell Query's columns, read once for it and the Python console. Cell
   // Query's model gives it the loaders.
   const [cellColumnReader] = useState(() => new CellColumnReader())
@@ -6485,6 +6508,10 @@ export function App({ dependencies }: AppProps = {}) {
     loadSelectionCells: loadActiveRoiCells,
     metadataTracks: cellMetadataTracks,
     loadMetadataTrackValues: loadActiveCellMetadataTrackValues,
+    genes: readGenes,
+    geneNames: cellQueryGeneNames,
+    openGeneSource: openGeneValuesSource,
+    expressionMatrix,
     conditions: queryConditions,
     onConditionsChange: setQueryConditions,
     selectedCellId: selectedCell?.id ?? null,
@@ -6504,14 +6531,6 @@ export function App({ dependencies }: AppProps = {}) {
   // The Python console (plan 29): the cells Cell Query reads, as NumPy
   // arrays, answered from the dataset as it stands when Python asks.
   const pythonAvailable = shellPanelAvailability.python && loadState.status === 'ready'
-  const pythonPlatformLabel = PLATFORM_NAMES[platformAdapter.kind]
-  const openPythonGeneSource = useCallback(
-    async (url: string) => {
-      const opened = await openPlotsSource(getSpatialDataset, url, pythonPlatformLabel)
-      return opened.kind === 'ready' ? opened.source : null
-    },
-    [getSpatialDataset, pythonPlatformLabel],
-  )
   const pythonView = useCallback(() => {
     const detail = lastViewportDetailRef.current
     if (detail === null) return null
@@ -6535,7 +6554,7 @@ export function App({ dependencies }: AppProps = {}) {
     metadataTracks: cellMetadataTracks,
     columnReader: cellColumnReader,
     geneNames: geneOptions,
-    openGeneSource: openPythonGeneSource,
+    openGeneSource: openGeneValuesSource,
     savedSelections: selectionList.selections,
     currentSelection: activeRoiSelection,
     features: geometricAnnotations,
