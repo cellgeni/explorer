@@ -202,6 +202,97 @@ cells were read but whose colours could not be is drawn grey and named under
 "Colours could not be read". `2D View` hands keyboard focus back to the
 control that opened the view, or else to the canvas.
 
+## 3D Selection View
+
+`RegionTranscriptsViewer` (`src/features/region3d/RegionTranscriptsViewer.tsx`,
+[plan 36](../plan/phases/36-region-transcripts-3d.md)) covers the canvas when
+the Selection card's `View in 3D` is pressed on a Xenium or Atera run. It
+draws the transcripts inside the selection (its box, or its lasso) at their
+own z, each a dot facing the camera, with the outlines of their cells, on
+black. It shows whichever selection is active: choosing another in
+Annotations › Selections shows that one, and deleting the selection or
+closing its card closes the view. The Selection card stays open at the top
+left, so the view's settings are at the top right with the axes beside them,
+and the region is fitted in the canvas right of the card. Drag rotates,
+Shift-drag pans, scrolling zooms, and the canvas, "3D selection canvas
+area", takes the [3D view](#3d-view)'s keys and axes; looking along z gives
+the 2D view's top-down look.
+
+What it reads, with the [Transcripts](layer-panel.md#transcripts) section's
+settings:
+
+- **Xenium**: every transcript in the selection from `transcripts.parquet`,
+  which holds each one's cell and z (the Zarr has no cell), at `Min QV` and
+  `Gene-only calls`; only the selected genes when the Feature filter is on
+  Selected genes. A lasso is read through DuckDB's spatial extension, as
+  `Export Transcripts` reads it.
+- **Atera**: the selected genes' transcripts from `transcripts.zarr.zip`, as
+  its transcript layer and export read them; with no gene selected the view
+  says to select some.
+- Up to `Exact budget` transcripts, in file order; over it the view draws
+  those read and says where it stopped.
+- The cell outlines of the selection's box and 10 µm around it, as the 2D
+  view reads them, unless the selection holds more cells than Settings ›
+  `Boundary limit`. The view keeps the outlines of the cells holding a
+  transcript drawn or lying in the selection, and draws each as two rings,
+  at the bottom and the top of the transcripts' z range, so a cell reads as
+  a column.
+
+- `Colour by`
+  - Type: Segmented: Cell, Gene
+  - Default: Cell
+  - Notes: Cell: each cell a colour of its own, which its neighbours do not
+    share where the palette allows; unassigned transcripts grey
+- `Depth`
+  - Type: Slider ×¼–×16, powers of 2
+  - Default: About a quarter as deep as wide, at most
+  - Notes: Stretches z about the middle of the transcripts' z range; ×1 is their
+    true depth
+- `Boundaries`
+  - Type: Switch
+  - Default: On
+  - Notes: The outline rings; not offered where the dataset has no cell outlines
+- `Unassigned`
+  - Type: Switch
+  - Default: On
+  - Notes: The transcripts with no cell
+- `Perspective`
+  - Type: Switch
+  - Default: On
+  - Notes: Off draws every depth at one scale (orthographic), so from above each
+    outline's rings line up
+- Focused cell
+  - Type: Text and close button
+  - Notes: "Cell aaaadhgj-1: 328 transcripts in view" while a cell is focused;
+    the button or Escape shows every cell again
+- Reset (fit)
+  - Type: Icon button
+  - Notes: Back to the first, tilted view
+- `2D View`
+  - Type: Button
+  - Notes: Returns to the 2D view, which kept its place
+
+In `Cell` colours each outline takes its cell's colour; the palette is the
+first twenty annotation colours (tab20) without their greys, given in turn
+from a place set by the cell's ID, so a region read again keeps its
+colours. In `Gene` colours the transcripts take the 2D view's gene colours,
+genes hidden in its legend are left out, the outlines are light grey, and
+the toolbar lists the genes with most transcripts, each with its colour.
+The Transcripts section's point size and opacity apply as in 2D.
+
+Clicking a transcript that has a cell, or an outline, focuses that cell: its
+transcripts and outline are drawn in front and the rest faintly. Clicking it
+again or empty space, or Escape, shows every cell again. Hovering a
+transcript shows the 2D view's transcript tooltip (gene, cell, QV, x/y, z,
+nucleus and distance where the file gives them); hovering an outline names
+its cell and counts its transcripts in view (Settings › `Hover tooltips`).
+
+The status at the bottom left says what was read ("76,378 transcripts at QV
+≥ 20 in 373 cells (444 unassigned), z 12.1 to 27.4 µm."), where the budget
+stopped the read, which genes a per-gene dataset read, and whether the
+outlines are read, over the limit, missing or failed. A screenshot draws the
+view in the main view's place, with no scale bar, axes or selections.
+
 ## Legend
 
 `ViewerLegend` (`src/components/ViewerLegend.tsx`) sits at the bottom left,

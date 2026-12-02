@@ -112,6 +112,8 @@ export interface RegionSelectionCardModel extends SelectionCardBase {
   // card.
   readonly onDelete: () => void
   readonly exports: readonly SelectionExport[]
+  // Xenium and Atera: the selection's transcripts in 3D (plan 36).
+  readonly onView3d?: (() => void) | null
   readonly lens: SelectionLensModel | null
 }
 
@@ -236,6 +238,7 @@ export function cellsSelectionCard({
   onExportTranscripts,
   onNameChange,
   onSave,
+  onView3d = null,
   roiState,
   status,
   summary,
@@ -256,6 +259,8 @@ export function cellsSelectionCard({
   // SpatialData, MERSCOPE).
   readonly onExportTranscripts: (() => void) | null
   readonly onSave: () => void
+  // Null or left out where the platform has no transcripts to show in 3D.
+  readonly onView3d?: (() => void) | null
   readonly roiState: RoiState
   readonly status: string
   readonly summary: RoiSummary | null
@@ -355,6 +360,7 @@ export function cellsSelectionCard({
             },
           ]),
     ],
+    onView3d,
     lens: selectionLens(lens),
   }
 }

@@ -18,6 +18,9 @@ export function cellQueryHandler(
       case 'positions':
         store.setPositions({ xs: request.xs, ys: request.ys })
         return
+      case 'matrix-rows':
+        store.setMatrixRows(request.rowIds)
+        return
       case 'delete-column':
         store.deleteColumn(request.columnId)
         return
@@ -26,6 +29,7 @@ export function cellQueryHandler(
       case 'category-column':
       case 'category-column-by-row':
       case 'nearest-distance-column':
+      case 'gene-column':
       case 'run':
       case 'values':
         try {
@@ -74,5 +78,7 @@ export function applyColumnRequest(
       return { unmatchedIds: 0 }
     case 'nearest-distance-column':
       return store.setNearestDistanceColumn(request.columnId, request.targetIds)
+    case 'gene-column':
+      return store.setGeneColumn(request.columnId, request)
   }
 }

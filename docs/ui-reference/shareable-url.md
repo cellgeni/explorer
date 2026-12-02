@@ -135,8 +135,8 @@ anchor, reloads nothing: the address the page wrote is put back.
   the dataset has; `panel=info` is the drawer with every section closed
 - `tool`: The active tool: `box`, `lasso`, `measure` or `magic-lens`; left out
   for Pan. Replaces `lens=1`, which version 1 links still use
-- `plot`: The Plots panel's plot: `violin`, `heatmap` or `neighbourhood`; left
-  out for the dot plot
+- `plot`: The Plots panel's plot: `violin`, `heatmap`, `neighbourhood` or
+  `scatter` (Gene vs gene); left out for the dot plot
 - `query`: Cell Query's conditions, `;`-separated: column, operator and values
   joined by `|`; class IDs joined by `,`, or the bounds. `%`, `;`, `|`, `,` in a
   part are `%25`, `%3B`, `%7C`, `%2C`. Image columns are
@@ -206,6 +206,8 @@ anchor, reloads nothing: the address the page wrote is put back.
   undo a manifest's `3d`
 - `cellView`: `3d` while the [3D cell view](canvas.md#3d-cell-view) is open;
   `2d` only to undo a manifest's `3d`
+- `roiView`: `3d` while the [3D selection view](canvas.md#3d-selection-view) of
+  the `roi` selection is open
 - `tx`, `txDetail`, `txFilter`, `txGene`, `txBudget`, `txQv`, `txSize`,
   `txOpacity`, `txDensity`, `txColor`: Transcript controls. `txFilter` is the
   chosen `Feature filter`, not the All features shown while no gene is selected,

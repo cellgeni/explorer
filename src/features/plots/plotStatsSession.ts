@@ -4,10 +4,14 @@ import type {
   PlotStatsWorkerRequest,
   PlotStatsWorkerResponse,
 } from '../../workers/plotStatsMessages'
+import type { PlotGateRequest, PlotScatterRequest } from './plotScatter'
 import {
   PlotStatsStore,
+  type PlotGateCellsOutcome,
+  type PlotGateOutcome,
   type PlotGroupsInput,
   type PlotGroupsSummary,
+  type PlotScatterOutcome,
   type PlotStatsResult,
 } from './plotStats'
 
@@ -26,6 +30,10 @@ export interface PlotStatsSession {
   // Hands the values' buffers over; they are empty here afterwards.
   addGene(values: GeneValues): void
   stats(genes: readonly string[]): Promise<PlotStatsResult>
+  // Gene against gene and its gate (plan 35), with the groups set last.
+  scatter(request: PlotScatterRequest): Promise<PlotScatterOutcome>
+  gate(request: PlotGateRequest): Promise<PlotGateOutcome>
+  gateCellIds(request: PlotGateRequest): Promise<PlotGateCellsOutcome>
   dispose(): void
 }
 
@@ -49,6 +57,24 @@ type PendingRequest =
       readonly type: 'stats'
       readonly genes: readonly string[]
       readonly resolve: (result: PlotStatsResult) => void
+      readonly reject: (error: Error) => void
+    }
+  | {
+      readonly type: 'scatter'
+      readonly request: PlotScatterRequest
+      readonly resolve: (outcome: PlotScatterOutcome) => void
+      readonly reject: (error: Error) => void
+    }
+  | {
+      readonly type: 'gate'
+      readonly request: PlotGateRequest
+      readonly resolve: (outcome: PlotGateOutcome) => void
+      readonly reject: (error: Error) => void
+    }
+  | {
+      readonly type: 'gate-cells'
+      readonly request: PlotGateRequest
+      readonly resolve: (outcome: PlotGateCellsOutcome) => void
       readonly reject: (error: Error) => void
     }
 
@@ -94,6 +120,12 @@ export function createPlotStatsSession(
       request.resolve(response.summary)
     } else if (response.type === 'stats' && request.type === 'stats') {
       request.resolve(response.result)
+    } else if (response.type === 'scatter' && request.type === 'scatter') {
+      request.resolve(response.outcome)
+    } else if (response.type === 'gate' && request.type === 'gate') {
+      request.resolve(response.outcome)
+    } else if (response.type === 'gate-cells' && request.type === 'gate-cells') {
+      request.resolve(response.outcome)
     }
   }
 
@@ -116,8 +148,22 @@ export function createPlotStatsSession(
 
   function runOnThisThread(local: PlotStatsStore, request: PendingRequest): void {
     try {
-      if (request.type === 'groups') request.resolve(local.setGroups(request.groups))
-      else request.resolve(local.stats(request.genes))
+      switch (request.type) {
+        case 'groups':
+          request.resolve(local.setGroups(request.groups))
+          return
+        case 'stats':
+          request.resolve(local.stats(request.genes))
+          return
+        case 'scatter':
+          request.resolve(local.scatter(request.request))
+          return
+        case 'gate':
+          request.resolve(local.gate(request.request))
+          return
+        case 'gate-cells':
+          request.resolve(local.gateCellIds(request.request))
+      }
     } catch (cause) {
       request.reject(cause instanceof Error ? cause : new Error(String(cause)))
     }
@@ -137,11 +183,20 @@ export function createPlotStatsSession(
     const id = nextId
     nextId += 1
     pending.set(id, request)
-    worker.postMessage(
-      request.type === 'groups'
-        ? { type: 'groups', id, groups: request.groups }
-        : { type: 'stats', id, genes: request.genes },
-    )
+    switch (request.type) {
+      case 'groups':
+        worker.postMessage({ type: 'groups', id, groups: request.groups })
+        return
+      case 'stats':
+        worker.postMessage({ type: 'stats', id, genes: request.genes })
+        return
+      case 'scatter':
+        worker.postMessage({ type: 'scatter', id, request: request.request })
+        return
+      case 'gate':
+      case 'gate-cells':
+        worker.postMessage({ type: request.type, id, request: request.request })
+    }
   }
 
   return {
@@ -171,6 +226,21 @@ export function createPlotStatsSession(
     stats(genes) {
       return new Promise((resolve, reject) => {
         send({ type: 'stats', genes, resolve, reject })
+      })
+    },
+    scatter(request) {
+      return new Promise((resolve, reject) => {
+        send({ type: 'scatter', request, resolve, reject })
+      })
+    },
+    gate(request) {
+      return new Promise((resolve, reject) => {
+        send({ type: 'gate', request, resolve, reject })
+      })
+    },
+    gateCellIds(request) {
+      return new Promise((resolve, reject) => {
+        send({ type: 'gate-cells', request, resolve, reject })
       })
     },
     dispose() {

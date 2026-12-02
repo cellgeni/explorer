@@ -3,6 +3,15 @@ import {
   type GeneValues,
   type GeneValuesRowIds,
 } from '../../data/geneValues'
+import {
+  plotGateCount,
+  plotGateRows,
+  plotScatter,
+  type PlotGateCount,
+  type PlotGateRequest,
+  type PlotScatterRequest,
+  type PlotScatterResult,
+} from './plotScatter'
 
 // The numbers behind the plots (plan 22-B, 22-C), computed where the gene
 // values are: in the plot worker, or on this thread without one. Groups are
@@ -92,6 +101,19 @@ export interface PlotStatsResult {
   readonly missing: readonly string[]
 }
 
+// Gene against gene and its gate (plan 35), or the genes not held.
+export type PlotScatterOutcome =
+  | { readonly kind: 'result'; readonly result: PlotScatterResult }
+  | { readonly kind: 'missing'; readonly genes: readonly string[] }
+
+export type PlotGateOutcome =
+  | { readonly kind: 'result'; readonly count: PlotGateCount }
+  | { readonly kind: 'missing'; readonly genes: readonly string[] }
+
+export type PlotGateCellsOutcome =
+  | { readonly kind: 'result'; readonly cellIds: readonly string[] }
+  | { readonly kind: 'missing'; readonly genes: readonly string[] }
+
 const NO_CLASS = 0xffff
 // Codes are 16 bits, with one value kept for "no class"; the panel shows
 // at most a few hundred classes (22-D2).
@@ -116,6 +138,7 @@ interface PlotGroups {
 
 export class PlotStatsStore {
   private rowById: ReadonlyMap<string, number> = new Map()
+  private rowIdAt: (row: number) => string = () => ''
   private rowCount = 0
   private groups: PlotGroups | null = null
   // Insertion order is use order, oldest first.
@@ -139,6 +162,7 @@ export class PlotStatsStore {
     }
 
     this.rowById = rowById
+    this.rowIdAt = idAt
     this.rowCount = rowCount
     this.groups = null
     this.genes.clear()
@@ -252,11 +276,84 @@ export class PlotStatsStore {
     return { stats, missing }
   }
 
+  // Gene against gene, coloured by the groups' classes (35-D6, D7).
+  scatter(request: PlotScatterRequest): PlotScatterOutcome {
+    const held = this.heldPair(request.x, request.y)
+    if (held.kind === 'missing') return held
+    const groups = this.requireGroups()
+    return {
+      kind: 'result',
+      result: plotScatter(held.x, held.y, this.rowCount, scatterClasses(groups), request),
+    }
+  }
+
+  // The cells inside a gate, by class (35-D8).
+  gate(request: PlotGateRequest): PlotGateOutcome {
+    const held = this.heldPair(request.x, request.y)
+    if (held.kind === 'missing') return held
+    return {
+      kind: 'result',
+      count: plotGateCount(
+        held.x,
+        held.y,
+        this.rowCount,
+        scatterClasses(this.requireGroups()),
+        request.gate,
+      ),
+    }
+  }
+
+  // The IDs of the cells inside a gate, for Save As Class (35-D9).
+  gateCellIds(request: PlotGateRequest): PlotGateCellsOutcome {
+    const held = this.heldPair(request.x, request.y)
+    if (held.kind === 'missing') return held
+    const rows = plotGateRows(held.x, held.y, this.rowCount, request.gate)
+    return { kind: 'result', cellIds: Array.from(rows, (row) => this.rowIdAt(row)) }
+  }
+
+  private heldPair(
+    xGene: string,
+    yGene: string,
+  ):
+    | { readonly kind: 'held'; readonly x: GeneValues; readonly y: GeneValues }
+    | { readonly kind: 'missing'; readonly genes: readonly string[] } {
+    const x = this.genes.get(xGene)
+    const y = this.genes.get(yGene)
+    if (x === undefined || y === undefined) {
+      return {
+        kind: 'missing',
+        genes: [...new Set([xGene, yGene])].filter((gene) => !this.genes.has(gene)),
+      }
+    }
+    // Used now, so last to be evicted.
+    for (const [gene, values] of [
+      [xGene, x],
+      [yGene, y],
+    ] as const) {
+      this.genes.delete(gene)
+      this.genes.set(gene, values)
+    }
+    return { kind: 'held', x, y }
+  }
+
+  private requireGroups(): PlotGroups {
+    if (this.groups === null) throw new Error('Plot groups are not set.')
+    return this.groups
+  }
+
   private dropGene(gene: string): void {
     const held = this.genes.get(gene)
     if (held === undefined) return
     this.genes.delete(gene)
     this.geneBytes -= geneValuesBytes(held)
+  }
+}
+
+function scatterClasses(groups: PlotGroups) {
+  return {
+    codes: groups.codes,
+    extraClasses: groups.extraClasses,
+    classCount: groups.summary.classSizes.length,
   }
 }
 

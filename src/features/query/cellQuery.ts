@@ -2,13 +2,17 @@ import {
   nearestTargetDistances,
   type CellPositions,
 } from '../neighbourhood/neighbourSearch'
+import type { GeneValues, GeneValuesRowIds } from '../../data/geneValues'
+import { joinGeneRowsToOverview, type GeneRowJoin } from '../../data/geneRowJoin'
 
 // The Cell Query window's columns and matching (plan 23-A, 23-D4). A store
 // holds one dataset's columns by overview row: numbers as `Float64Array`
 // with NaN where a cell has no value, and classes as each row's first class
 // with a map of further ones, as the plot store keeps them. It runs in the
 // query worker, or on the main thread without one. Given the cells'
-// positions, it also works out distances to classes (plan 33-D3).
+// positions, it also works out distances to classes (plan 33-D3); given the
+// expression matrix's rows, it places genes' values on the cells (plan
+// 35-D5).
 
 export type CellQueryNumberOperator = 'between' | 'at-least' | 'at-most'
 export type CellQueryCategoryOperator = 'in' | 'not-in'
@@ -93,6 +97,8 @@ export class CellQueryStore {
   private rowIds: readonly string[] = []
   private rowById: Map<string, number> | null = null
   private positions: CellPositions | null = null
+  // The matrix's rows joined to the cells, for gene columns (35-D5).
+  private matrixJoin: GeneRowJoin | null = null
   private readonly columns = new Map<string, Column>()
 
   get rowCount(): number {
@@ -104,7 +110,39 @@ export class CellQueryStore {
     this.rowIds = ids
     this.rowById = null
     this.positions = null
+    this.matrixJoin = null
     this.columns.clear()
+  }
+
+  // The expression matrix's cells, by matrix row, joined to the rows once
+  // (35-D5). Gene columns set before stay as they were placed.
+  setMatrixRows(rowIds: GeneValuesRowIds): void {
+    this.matrixJoin = joinGeneRowsToOverview(rowIds, this.rowIds)
+  }
+
+  // A gene's stored values, by matrix row, on the rows (35-D2): 0 for a cell
+  // the matrix lists with nothing stored, NaN for one it does not list.
+  setGeneColumn(
+    columnId: string,
+    gene: Pick<GeneValues, 'rows' | 'values'>,
+  ): CellQueryColumnSummary {
+    const join = this.matrixJoin
+    if (join === null) throw new Error("The expression matrix's cells are not set.")
+    const values = Float64Array.from(join.empty)
+    const { overviewRowByMatrixRow } = join
+    gene.rows.forEach((matrixRow, index) => {
+      const row = overviewRowByMatrixRow[matrixRow] ?? -1
+      if (row >= 0) values[row] = gene.values[index] ?? 0
+    })
+    this.columns.set(columnId, { kind: 'number', values })
+
+    let min = Infinity
+    let max = -Infinity
+    for (const value of values) {
+      if (value < min) min = value
+      if (value > max) max = value
+    }
+    return { unmatchedIds: 0, range: min <= max ? { min, max } : null }
   }
 
   // Each row's position, for distances (33-D3).

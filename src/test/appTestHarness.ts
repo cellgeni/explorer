@@ -88,6 +88,7 @@ export function appTestDependencies({
   loadRoiCells,
   loadRoiGeneStats,
   loadRoiTranscripts,
+  loadRegionTranscripts,
   loadCellRow,
   loadTranscriptAggregates,
   loadTranscriptCapabilities,
@@ -152,6 +153,9 @@ export function appTestDependencies({
   if (loadRoiCells !== undefined) roi.loadRoiCells = loadRoiCells
   if (loadRoiGeneStats !== undefined) roi.loadRoiGeneStats = loadRoiGeneStats
   if (loadRoiTranscripts !== undefined) roi.loadRoiTranscripts = loadRoiTranscripts
+  if (loadRegionTranscripts !== undefined) {
+    roi.loadRegionTranscripts = loadRegionTranscripts
+  }
   if (loadCellRow !== undefined) roi.loadCellRow = loadCellRow
 
   if (loadCellTranscriptDistribution !== undefined) {

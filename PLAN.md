@@ -59,7 +59,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Review and hardening pass](docs/plan/phases/review-hardening-pass.md)
   - Scope: Credentials, bounded reads, feature contract, request rounds,
     deployment
-  - Status: Done 2026-11-28; open items moved to open-items.md
+  - Status: Done 2026-11-28; open items under its Remaining
 - [Phase 5.1](docs/plan/phases/05.1-transcripts.md)
   - Scope: Transcript visualization with LOD
   - Status: Done
@@ -161,6 +161,14 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     into a table
   - Status: M1–M3 built 2026-12-02; checked against Python on the 24-plex and
     the tonsil
+- [Phase 35](docs/plan/phases/35-expression-gating.md)
+  - Scope: Expression gating: gene conditions in Cell Query, gene vs gene with a
+    gate in Plots
+  - Status: M1 and M2 built 2026-12-02; checked against NumPy on the Xenium
+    demo
+- [Phase 36](docs/plan/phases/36-region-transcripts-3d.md)
+  - Scope: A selection's transcripts in 3D: z, cell outlines, colours by cell
+  - Status: Built 2026-12-02; checked against DuckDB on the Xenium demo
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

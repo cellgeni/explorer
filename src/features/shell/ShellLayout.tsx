@@ -273,6 +273,16 @@ export function ShellLayout({
   // to keep its size.
   const [queryMounted, setQueryMounted] = useState(queryOpen)
   if (queryOpen && !queryMounted) setQueryMounted(true)
+  // Opened from elsewhere, as Plots' Add To Query does (plan 35-D9), it
+  // comes to the front, which under 860 px is the window shown.
+  const [queryWasOpen, setQueryWasOpen] = useState(queryOpen)
+  if (queryOpen !== queryWasOpen) {
+    setQueryWasOpen(queryOpen)
+    if (queryOpen) {
+      setFrontWindow('query')
+      setFrontLayer('window')
+    }
+  }
   const setPythonOpen = (open: boolean) => {
     if (open && !pythonOpen) windowOpened('python')
     onPanelsChange({

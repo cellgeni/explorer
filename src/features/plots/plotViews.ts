@@ -6,6 +6,7 @@ import {
   type NeighbourhoodPlotModel,
 } from './neighbourhoodPlot'
 import type { PlotPaint, PlotTable } from './plotModel'
+import { scatterSvg, scatterTable, type ScatterPlotModel } from './scatterPlot'
 import type { SvgNode } from './svgMarkup'
 import { violinPlotSvg, violinPlotTable, type ViolinPlotModel } from './violinPlot'
 
@@ -17,6 +18,7 @@ export type PlotView =
   | { readonly kind: 'violin'; readonly model: ViolinPlotModel }
   | { readonly kind: 'heatmap'; readonly model: HeatmapModel }
   | { readonly kind: 'neighbourhood'; readonly model: NeighbourhoodPlotModel }
+  | { readonly kind: 'scatter'; readonly model: ScatterPlotModel }
 
 export function plotViewSvg(view: PlotView, paint: PlotPaint, idPrefix: string): SvgNode {
   switch (view.kind) {
@@ -28,6 +30,8 @@ export function plotViewSvg(view: PlotView, paint: PlotPaint, idPrefix: string):
       return heatmapSvg(view.model, paint, idPrefix)
     case 'neighbourhood':
       return neighbourhoodSvg(view.model, paint, idPrefix)
+    case 'scatter':
+      return scatterSvg(view.model, paint, idPrefix)
   }
 }
 
@@ -37,6 +41,8 @@ export function plotViewTable(view: PlotView): PlotTable {
       return violinPlotTable(view.model)
     case 'neighbourhood':
       return neighbourhoodTable(view.model)
+    case 'scatter':
+      return scatterTable(view.model)
     case 'dot':
     case 'heatmap':
       return meansPlotTable(view.model)

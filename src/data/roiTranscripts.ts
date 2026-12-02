@@ -5,7 +5,11 @@ import { cachedXeniumTranscriptDataset } from './xeniumDatasetCache'
 import type { BBox, DataPoint } from './coords'
 import type { DatasetRangeValidator } from './datasetOverview'
 import type { RoiSelectionInput } from './roiSelection'
-import type { TranscriptPoint, TranscriptViewportResult } from './transcriptOverlay'
+import type {
+  TranscriptPoint,
+  TranscriptRegionResult,
+  TranscriptViewportResult,
+} from './transcriptOverlay'
 import type { XeniumDataset } from '../datasets/xeniumDataset'
 import { throwIfAborted } from '../utils/abort'
 import type { DatasetTranscript } from '../datasets/spatialDataset'
@@ -52,6 +56,52 @@ export async function loadDatasetRoiTranscripts(
   throwIfAborted(options.signal)
 
   return transcripts
+}
+
+export interface LoadRegionTranscriptsOptions {
+  readonly signal?: AbortSignal
+  readonly pointLimit?: number
+  readonly minQv?: number
+  readonly geneOnly?: boolean
+  // The genes to read; empty or left out reads every gene where the dataset
+  // can (Xenium).
+  readonly featureNames?: readonly string[]
+}
+
+// The transcripts in a selection with each one's cell and z, for its 3D view
+// (plan 36), from transcripts.parquet: the Zarr has no cells.
+export async function loadDatasetRegionTranscripts(
+  baseUrl: string,
+  selectionInput: RoiSelectionInput,
+  options: LoadRegionTranscriptsOptions &
+    Pick<LoadDatasetRoiTranscriptsOptions, 'getDataset' | 'validateRangeSupport'> = {},
+): Promise<TranscriptRegionResult> {
+  const validateRangeSupport = options.validateRangeSupport ?? assertHttpRangeSupport
+
+  await validateRangeSupport(datasetFileUrlFor(baseUrl, 'transcripts'), {
+    label: datasetFileLabelFor(baseUrl, 'transcripts'),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  })
+  throwIfAborted(options.signal)
+
+  const dataset =
+    options.getDataset === undefined
+      ? await cachedXeniumTranscriptDataset(baseUrl)
+      : await options.getDataset(baseUrl)
+  throwIfAborted(options.signal)
+
+  const result = await dataset.transcriptsInRegion(
+    normalizeRoiSelection(selectionInput),
+    {
+      pointLimit: options.pointLimit ?? ROI_TRANSCRIPT_EXPORT_LIMIT,
+      minQv: options.minQv ?? DEFAULT_ROI_TRANSCRIPT_MIN_QV,
+      geneOnly: options.geneOnly ?? true,
+      featureNames: options.featureNames ?? [],
+    },
+  )
+  throwIfAborted(options.signal)
+
+  return result
 }
 
 // Reads the named genes' transcripts in a box, as Atera's per-gene reader
@@ -103,6 +153,37 @@ export async function loadPerGeneRoiTranscripts(
   throwIfAborted(options.signal)
 
   return result.points.map(datasetTranscriptFromPoint)
+}
+
+// A selection's transcripts from a dataset that stores them per gene (Atera)
+// for its 3D view (plan 36): the selected genes only, as its export.
+export async function loadPerGeneRegionTranscripts(
+  readTranscripts: PerGeneTranscriptReader,
+  selectionInput: RoiSelectionInput,
+  options: LoadRegionTranscriptsOptions,
+): Promise<TranscriptRegionResult> {
+  const featureNames = options.featureNames ?? []
+
+  if (featureNames.length === 0) {
+    throw new Error(
+      'Select genes to see their transcripts in 3D. This dataset stores transcripts by gene, so the view shows the selected genes.',
+    )
+  }
+
+  const selection = normalizeRoiSelection(selectionInput)
+  const result = await readTranscripts(selection.bbox, {
+    featureNames,
+    pointLimit: options.pointLimit ?? ROI_TRANSCRIPT_EXPORT_LIMIT,
+    groupLimit: 1,
+    minQv: options.minQv ?? DEFAULT_ROI_TRANSCRIPT_MIN_QV,
+    ...(selection.kind === 'box'
+      ? {}
+      : { contains: (point: DataPoint) => roiSelectionContains(selection, point) }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  })
+  throwIfAborted(options.signal)
+
+  return { points: result.points, hitPointLimit: result.hitPointLimit }
 }
 
 function datasetTranscriptFromPoint(point: TranscriptPoint): DatasetTranscript {

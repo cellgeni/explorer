@@ -69,6 +69,8 @@ Some dependencies are patched on install by `patch-package` (`patches/`):
 - `src/features/collection/`: [Dataset collections](./dataset-collections.md)
   (`collection=`): the collection bar and its previews, and registered sections
   shown side by side in panels sharing one camera
+- `src/features/region3d/`: A selection's transcripts in 3D (plan 36): their
+  placement, cell colours and outline rings, the reads, and the viewer
 - `src/features/segmentation/`: An image's [imported
   segmentation](./image-only-and-geojson.md#imported-segmentations)
   (`segmentation=`): reading it against the image and its state; the Cells
@@ -518,6 +520,12 @@ lets tests replace them.
 - `VolumeViewer` (`src/components/VolumeViewer.tsx`) draws an OME-Zarr
   z-stack in 3D over the 2D view, with a deck.gl `OrbitView` and the
   ray-marching `VolumeLayer` (`src/rendering/volumeLayer.ts`).
+- `RegionTranscriptsViewer` (`src/features/region3d/`, plan 36) draws a
+  selection's transcripts at their z, with their cells' outlines as rings,
+  in an `OrbitView` (or an orthographic one) over the 2D view. It reads
+  through `loadPlatformRegionTranscripts` and the 2D view's boundary loader,
+  and packs the points as binary attributes, split into the focused cell's
+  and the faint rest.
 - Every `<DeckGL>` is given `Deck={ReleasingDeck}`
   (`src/components/releasingDeck.ts`). deck.gl's `finalize()` leaves the
   WebGL context live, and Chromium keeps 16 per page and drops the oldest,
@@ -539,7 +547,8 @@ lets tests replace them.
   with where it lies on the page; `screenshotScene` lays the viewers out as
   on screen, and `drawScreenshot` draws them in turn, each with its own
   composer and a Deck made and lost before the next viewer's. The 3D views
-  (`VolumeViewer`, `SectionStackViewer`) connect theirs with `connectCover`,
+  (`VolumeViewer`, `SectionStackViewer`, `RegionTranscriptsViewer`) connect
+  theirs with `connectCover`,
   taking the main view's place or, the section stack, the whole PNG; their
   Deck draws each tile through the whole frame's camera moved onto its
   canvas (`orbitTileView`), as a perspective cannot be tiled by its target.
@@ -940,12 +949,14 @@ which zarrita's `ZipFileStore` reads without one.
     picked file: parse it into shape columns (one per read)
 - `plotStats.worker.ts`
   - Created by: `createPlotStatsSession`
-  - Purpose: The Plots panel's numbers: one dataset's rows, the plotted groups
-    and up to 128 MiB of gene values (one per dataset)
+  - Purpose: The Plots panel's numbers: one dataset's rows, the plotted groups,
+    up to 128 MiB of gene values, and gene against gene's bins and gate (one per
+    dataset)
 - `cellQuery.worker.ts`
   - Created by: `createCellQuerySession`
-  - Purpose: The Cell Query panel's columns by cell, its matching, sorting and
-    the table's values (one per dataset)
+  - Purpose: The Cell Query panel's columns by cell (genes joined from the
+    matrix's rows), its matching, sorting and the table's values (one per
+    dataset)
 - `neighbourhood.worker.ts`
   - Created by: `createNeighbourhoodSession`
   - Purpose: The Plots panel's neighbourhood matrix: one dataset's cell IDs and
@@ -1148,6 +1159,32 @@ nodes no nearer than its best, and finds every cell's nearest other target:
 0.4 s for the Xenium demo's 1.4 million cells. The column's range comes back
 with its summary. Ticking another class makes another column, and the hook
 deletes the distance columns nothing uses, as each holds a value per cell.
+
+Gene columns (plan 35-D5) are read by `GeneColumnLoads`
+(`src/features/query/cellGeneColumns.ts`), held by `CellColumnReader`:
+genes needed together go to the dataset's `GeneValuesSource` in one
+`geneValues` call, within Plots' read budget, and come back by matrix row.
+The matrix's cell IDs (`geneValuesRowIds`) are read once with the first
+gene and sent to the query worker once per dataset (`matrix-rows`), which
+joins them to the overview's rows with `joinGeneRowsToOverview`
+(`src/data/geneRowJoin.ts`, shared with the Python console); each
+`gene-column` request then carries only the gene's stored values, placed on
+the rows with 0 for listed cells and NaN for the others. The values are
+copied to the worker, not transferred, so a new worker for other cells can
+be sent them again. On the Xenium demo the join of 1.4 million IDs takes
+about 2 s in the worker.
+
+Gene against gene (plan 35-D6 to D8) runs in the plot worker, on the gene
+values it already holds for the dot plot: `plotScatter`
+(`src/features/plots/plotScatter.ts`) bins every matrix row into a
+140 × 140 grid on the plot's scale, keeping each bin's count and the sum of
+its cells' first-class colours, and returns the counts and mean colours
+transferred, with each class's cells and sums. The main thread draws the
+bins on a canvas once per result and puts the image in the plot's SVG as a
+data URL, so the panel, Export SVG and Export PNG share one drawing. A gate
+is a box on the stored values: `gate` counts the rows inside by class, and
+`gateCells` returns their cell IDs for `Save As Class`. Neither moves the
+values out of the worker.
 
 The Plots panel's neighbourhood matrix (plan 33-D5, D9) runs in a
 `neighbourhood.worker.ts` per dataset, given the cells' IDs and positions

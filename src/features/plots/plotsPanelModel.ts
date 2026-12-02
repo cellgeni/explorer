@@ -61,6 +61,12 @@ export const PLOT_KINDS: readonly PlotKindInfo[] = [
     maxClasses: NEIGHBOURHOOD_MAX_CLASSES,
     fileName: 'neighbourhoods',
   },
+  {
+    value: 'scatter',
+    label: 'Gene vs gene',
+    maxClasses: DOT_PLOT_MAX_CLASSES,
+    fileName: 'gene-vs-gene',
+  },
 ]
 
 // `plot=` (22-D8); the dot plot when the link names none or another.

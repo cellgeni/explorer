@@ -1,3 +1,4 @@
+import type { GeneValuesRowIds } from '../data/geneValues'
 import type {
   CellQueryClassInput,
   CellQueryColumnSummary,
@@ -41,10 +42,19 @@ export type CellQueryColumnRequest =
       readonly columnId: string
       readonly targetIds: readonly string[]
     }
+  // A gene's stored values by matrix row (plan 35-D5), placed on the cells
+  // through the matrix's rows, sent before.
+  | {
+      readonly type: 'gene-column'
+      readonly columnId: string
+      readonly rows: Uint32Array
+      readonly values: Float32Array
+    }
 
 export type CellQueryWorkerRequest =
   | { readonly type: 'rows'; readonly ids: readonly string[] }
   | { readonly type: 'positions'; readonly xs: Float64Array; readonly ys: Float64Array }
+  | { readonly type: 'matrix-rows'; readonly rowIds: GeneValuesRowIds }
   | (CellQueryColumnRequest & { readonly id: number })
   | { readonly type: 'delete-column'; readonly columnId: string }
   | {

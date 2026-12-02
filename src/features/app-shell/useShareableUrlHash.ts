@@ -138,6 +138,7 @@ interface ShareableLayerHashOptions {
   readonly morphologyPosition: number | undefined
   readonly imageView: string | undefined
   readonly cellView: string | undefined
+  readonly roiView: string | undefined
   readonly measurementUnit: string
   readonly observationColorMode: string
   readonly cellMetadataTrackId: string | null
@@ -351,6 +352,7 @@ export function useShareableUrlHash({
     morphologyPosition,
     imageView,
     cellView,
+    roiView,
     observationColorMode,
     shouldLoadMorphology,
     showCellBoundaries,
@@ -568,6 +570,7 @@ export function useShareableUrlHash({
           ...(morphologyPosition === undefined ? {} : { morphologyPosition }),
           ...(imageView === undefined ? {} : { imageView }),
           ...(cellView === undefined ? {} : { cellView }),
+          ...(roiView === undefined ? {} : { roiView }),
           transcriptOverlay: showTranscriptOverlay,
           transcriptDetailMode,
           transcriptDensityColorScale,
@@ -689,6 +692,7 @@ export function useShareableUrlHash({
     morphologyPosition,
     imageView,
     cellView,
+    roiView,
     linkOpening,
     magicLensRadiusMicrometers,
     magicLensScope,

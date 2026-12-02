@@ -20,11 +20,15 @@ import { IDLE_VISIUM_HD_ROI_STATE, type VisiumHdRoiState } from '../roi/visiumHd
 import type { AteraDataset } from '../../datasets/ateraDataset'
 import type { ImportedSegmentation } from '../../datasets/importedSegmentation'
 import { loadPerGeneCellTranscriptDistribution } from '../../data/datasetCellTranscripts'
-import { loadPerGeneRoiTranscripts } from '../../data/roiTranscripts'
+import {
+  loadPerGeneRegionTranscripts,
+  loadPerGeneRoiTranscripts,
+} from '../../data/roiTranscripts'
 import type {
   BoundaryElementsLoader,
   CellTranscriptDistributionLoader,
   GeneExpressionLoader,
+  RegionTranscriptsLoader,
   RoiTranscriptsLoader,
   SpatialDatasetLoader,
   TranscriptAggregateLoader,
@@ -908,6 +912,40 @@ export async function loadPlatformRoiTranscripts(
           ? 'Visium'
           : 'H5AD and SpatialData'
     } datasets do not support ROI transcript export.`,
+  )
+}
+
+// A selection's transcripts for its 3D view (plan 36): Atera's selected genes
+// from transcripts.zarr.zip, Xenium's from transcripts.parquet.
+export async function loadPlatformRegionTranscripts(
+  adapter: AppPlatformAdapter,
+  dependencies: {
+    readonly getSpatialDataset: SpatialDatasetLoader
+    readonly loadRegionTranscripts: RegionTranscriptsLoader
+  },
+  ...args: Parameters<RegionTranscriptsLoader>
+): ReturnType<RegionTranscriptsLoader> {
+  const [baseUrl, selection, options = {}] = args
+
+  if (adapter.kind === 'atera') {
+    const dataset = await perGeneTranscriptDataset(
+      dependencies.getSpatialDataset,
+      baseUrl,
+    )
+
+    return loadPerGeneRegionTranscripts(
+      (bbox, readOptions) => dataset.transcriptViewport(bbox, readOptions),
+      selection,
+      options,
+    )
+  }
+
+  if (adapter.kind === 'xenium') {
+    return dependencies.loadRegionTranscripts(baseUrl, selection, options)
+  }
+
+  throw new Error(
+    `${PLATFORM_NAMES[adapter.kind]} datasets have no transcripts to show in 3D.`,
   )
 }
 

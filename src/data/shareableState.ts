@@ -196,6 +196,9 @@ export interface ShareableState {
   // `3d` when cells placed in 3D (a third spatial coordinate) are shown in
   // the 3D view: `cellView=`.
   readonly cellView?: string
+  // `3d` when the selection's transcripts are shown in 3D (plan 36):
+  // `roiView=`.
+  readonly roiView?: string
   readonly transcriptOverlay?: boolean
   readonly transcriptDetailMode?: string
   readonly transcriptMinQv?: number
@@ -330,6 +333,7 @@ export function parseShareableState(hash: string): ShareableState {
   const morphologyPosition = parseNonNegativeInteger(params.get('p'))
   const imageView = readString(params, 'imageView')
   const cellView = readString(params, 'cellView')
+  const roiView = readString(params, 'roiView')
   const transcriptOverlay = parseBoolean(params.get('tx'))
   const transcriptDetailMode = readString(params, 'txDetail')
   const transcriptMinQv = parseNonNegativeInteger(params.get('txQv'))
@@ -650,6 +654,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (cellView !== undefined) {
     state.cellView = cellView
+  }
+
+  if (roiView !== undefined) {
+    state.roiView = roiView
   }
 
   if (transcriptOverlay !== undefined) {
@@ -1055,6 +1063,7 @@ export function formatShareableState(state: ShareableState): string {
 
   setOptionalString(params, 'imageView', state.imageView)
   setOptionalString(params, 'cellView', state.cellView)
+  setOptionalString(params, 'roiView', state.roiView)
 
   if (state.transcriptOverlay !== undefined) {
     params.set('tx', state.transcriptOverlay ? '1' : '0')

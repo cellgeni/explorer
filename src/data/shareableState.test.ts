@@ -632,6 +632,13 @@ describe('shareableState', () => {
     expect(parseShareableState(hash)).toEqual({ linkVersion: 2, cellView: '3d' })
   })
 
+  it("round-trips the selection's transcripts in 3D (plan 36)", () => {
+    const hash = formatShareableState({ roiView: '3d' })
+
+    expect(hash).toContain('roiView=3d')
+    expect(parseShareableState(hash)).toEqual({ linkVersion: 2, roiView: '3d' })
+  })
+
   it('round-trips the Atera image choice', () => {
     const hash = formatShareableState({ ateraImage: '3d' })
 
