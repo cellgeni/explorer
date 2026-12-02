@@ -4490,6 +4490,50 @@ test('draws Xenium nucleus boundaries without reading cell outlines @live', asyn
   await expect(page.locator('.viewport-message-error')).toHaveCount(0)
 })
 
+// Plan 36: a selection's transcripts in 3D, each with its cell and z from
+// transcripts.parquet, and the cells' outlines around them.
+test("shows a Xenium selection's transcripts in 3D, coloured by cell @live", async ({
+  page,
+}) => {
+  test.setTimeout(300_000)
+
+  await page.goto(
+    `/#xv=2&dataset=${encodeURIComponent(XENIUM_DEMO_URL)}&view=${encodeURIComponent(XENIUM_TISSUE_VIEW)}&roi=${encodeURIComponent('box:1293,1910,1313,1930')}&roiView=3d`,
+  )
+  const view = page.getByRole('region', { name: '3D view of the selection' })
+  await expect(view).toContainText(
+    /[1-9][0-9,]* transcripts at QV ≥ 20 in [1-9][0-9,]* cells .*z [0-9.]+ to [0-9.]+ µm\./,
+    { timeout: XENIUM_TRANSCRIPT_TIMEOUT_MS },
+  )
+  await expect(view.getByText('Reading cell outlines…')).toHaveCount(0, {
+    timeout: XENIUM_BOUNDARY_TIMEOUT_MS,
+  })
+  await expect(view.locator('.viewport-message-error')).toHaveCount(0)
+  await expect(page).toHaveURL(/roiView=3d/)
+
+  // A click on the middle of the region focuses the cell there.
+  const canvas = view.getByRole('img', { name: '3D selection canvas area' })
+  await canvas.focus()
+  await page.keyboard.press('z')
+  const box = await canvas.boundingBox()
+  expect(box).not.toBeNull()
+  if (box === null) return
+  for (const [dx, dy] of [
+    [0, 0],
+    [12, 8],
+    [-14, 10],
+    [8, -16],
+  ] as const) {
+    await page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)
+    if ((await view.getByText(/^Cell [a-p]{8}-1$/).count()) > 0) break
+  }
+  await expect(view).toContainText(/Cell [a-p]{8}-1: [1-9][0-9,]* transcripts? in view/)
+
+  await view.getByRole('button', { name: '2D View' }).click()
+  await expect(view).toHaveCount(0)
+  await expect(page).not.toHaveURL(/roiView=3d/)
+})
+
 // Plan 27: a 4× PNG of the whole slide draws every one of its 1.4 million
 // cells, not the screen's sample, and reads the image at its scale.
 test('saves a 4× screenshot of the whole Xenium slide @live', async ({

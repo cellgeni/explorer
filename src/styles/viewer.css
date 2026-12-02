@@ -1544,6 +1544,30 @@
 
 /* Serial sections stacked in 3D, over every viewer: on the canvas colour,
    so cells read as they do in the views. */
+/* A selection's transcripts in 3D (RegionTranscriptsViewer.tsx, plan 36):
+   its Selection card stays at the top left, so the settings go to the top
+   right, with the axes beside them. */
+.region-viewer .volume-viewer-toolbar {
+  right: 12px;
+  left: auto;
+}
+
+.region-viewer .orbit-axes {
+  right: calc(min(260px, 100% - 24px) + 24px);
+}
+
+.region-viewer-focus {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.region-viewer-focus-cell {
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
 .section-stack {
   background: var(--canvas);
 }

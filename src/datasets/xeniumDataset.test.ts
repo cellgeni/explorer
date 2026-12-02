@@ -1190,6 +1190,97 @@ describe('XeniumDataset', () => {
     ])
   })
 
+  it("reads a selection's transcripts with their cells and z for its 3D view (plan 36)", async () => {
+    const cellId = intToCellId(1, 1)
+    const row = {
+      feature_name: 'Actb',
+      x_location: 2,
+      y_location: 3,
+      z_location: 14.5,
+      qv: 35,
+      fov_name: 'FOV-001',
+      is_gene: true,
+    }
+    const conn = new FakeConnection([
+      [
+        { ...row, transcript_id: 12, cell_id: cellId },
+        { ...row, transcript_id: 13, cell_id: 'UNASSIGNED' },
+        { ...row, transcript_id: 14, cell_id: cellId },
+      ],
+    ])
+    const dataset = makeDataset(conn)
+    const bbox = {
+      minX: micrometers(0),
+      maxX: micrometers(10),
+      minY: micrometers(1),
+      maxY: micrometers(20),
+    }
+
+    const result = await dataset.transcriptsInRegion(
+      { kind: 'box', bbox },
+      { pointLimit: 2, minQv: 30, geneOnly: true, featureNames: ['Actb'] },
+    )
+
+    expect(result.hitPointLimit).toBe(true)
+    expect(
+      result.points.map((point) => [point.transcriptId, point.cellId, point.zLocation]),
+    ).toEqual([
+      ['12', cellId, 14.5],
+      ['13', null, 14.5],
+    ])
+    expect(conn.preparedSql).toHaveLength(1)
+    expect(conn.preparedSql[0]).toContain('z_location')
+    expect(conn.preparedSql[0]).toContain('cell_id')
+    expect(conn.preparedSql[0]).not.toContain('ORDER BY')
+    expect(conn.preparedSql[0]).toContain('is_gene = true')
+    expect(conn.statements[0]?.params).toEqual([
+      'https://example.test/xenium/transcripts.parquet',
+      micrometers(0),
+      micrometers(10),
+      micrometers(1),
+      micrometers(20),
+      30,
+      'Actb',
+      3,
+    ])
+  })
+
+  it("reads a lasso's transcripts through the spatial extension (plan 36)", async () => {
+    const conn = new FakeConnection([[]])
+    const loadSpatial = vi.fn(async () => {})
+    const dataset = makeDataset(conn, { duckDbClient: { conn, loadSpatial } })
+    const bbox = {
+      minX: micrometers(10),
+      maxX: micrometers(20),
+      minY: micrometers(20),
+      maxY: micrometers(30),
+    }
+    const points = [
+      { x: micrometers(10), y: micrometers(20) },
+      { x: micrometers(20), y: micrometers(20) },
+      { x: micrometers(20), y: micrometers(30) },
+    ]
+
+    await dataset.transcriptsInRegion(
+      { kind: 'lasso', bbox, points },
+      { pointLimit: 10, minQv: 20, geneOnly: false },
+    )
+
+    expect(loadSpatial).toHaveBeenCalled()
+    expect(conn.preparedSql[0]).toContain('ST_Within')
+    expect(conn.preparedSql[0]).not.toContain('is_gene = true')
+    expect(conn.statements[0]?.params).toEqual([
+      'https://example.test/xenium/transcripts.parquet',
+      10,
+      20,
+      20,
+      30,
+      'POLYGON((10 20, 20 20, 20 30, 10 20))',
+      20,
+      11,
+    ])
+  })
+
   it('loads viewport-scoped expression counts for selected genes', async () => {
     const cellId = intToCellId(1, 1)
     const conn = new FakeConnection([

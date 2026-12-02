@@ -155,6 +155,19 @@ describe('CardStack', () => {
     expect(card.onClose).toHaveBeenCalledTimes(1)
   })
 
+  it("opens the selection's transcripts in 3D where the platform has them (plan 36)", () => {
+    const onView3d = vi.fn()
+    const { rerender } = render(
+      <CardStack cards={{ ...NO_CARDS, selection: { ...selection(), onView3d } }} />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'View in 3D' }))
+    expect(onView3d).toHaveBeenCalledTimes(1)
+
+    rerender(<CardStack cards={{ ...NO_CARDS, selection: selection() }} />)
+    expect(screen.queryByRole('button', { name: 'View in 3D' })).toBeNull()
+  })
+
   it('names the next shape while drawing on an image', () => {
     const onClose = vi.fn()
     render(

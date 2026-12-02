@@ -31,6 +31,7 @@ import {
   readXeniumTranscriptsForSelection,
   readXeniumTranscriptsForViewport,
   readXeniumTranscriptsInBbox,
+  readXeniumTranscriptsInRegion,
   xeniumOverviewCellsForSelection,
   XENIUM_SELECTION_CELL_LIMIT,
   type XeniumBoundaryLayout,
@@ -78,7 +79,10 @@ import type {
   TranscriptViewportQueryOptions,
   XeniumDuckDbConnection,
 } from './xeniumDatasetRows'
-import type { TranscriptViewportResult } from '../data/transcriptOverlay'
+import type {
+  TranscriptRegionResult,
+  TranscriptViewportResult,
+} from '../data/transcriptOverlay'
 import { throwIfAborted } from '../utils/abort'
 import type { Annotation } from '../data/annotation'
 
@@ -510,6 +514,21 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
   ): Promise<readonly DatasetTranscript[]> {
     const conn = await this.connFor(spatialSelectionFor(selectionInput))
     return readXeniumTranscriptsForSelection(
+      conn,
+      this.urlFor('transcripts'),
+      selectionInput,
+      options,
+    )
+  }
+
+  // The transcripts in a selection with their cells and z, for its 3D view
+  // (plan 36).
+  async transcriptsInRegion(
+    selectionInput: RoiSelectionInput,
+    options: TranscriptViewportQueryOptions = {},
+  ): Promise<TranscriptRegionResult> {
+    const conn = await this.connFor(spatialSelectionFor(selectionInput))
+    return readXeniumTranscriptsInRegion(
       conn,
       this.urlFor('transcripts'),
       selectionInput,

@@ -31,7 +31,11 @@ import {
   type RoiGeneStats,
   type RoiGeneStatsH5Fallback,
 } from '../../data/roiGeneStats'
-import { loadDatasetRoiTranscripts } from '../../data/roiTranscripts'
+import {
+  loadDatasetRegionTranscripts,
+  loadDatasetRoiTranscripts,
+  type LoadRegionTranscriptsOptions,
+} from '../../data/roiTranscripts'
 import { loadDatasetCellTranscriptDistribution } from '../../data/datasetCellTranscripts'
 import type { CellTranscriptZDistribution } from '../../data/cellTranscripts'
 import {
@@ -44,6 +48,7 @@ import type {
   TranscriptAggregateResult,
   TranscriptGroupSummary,
   TranscriptPoint,
+  TranscriptRegionResult,
 } from '../../data/transcriptOverlay'
 import { runDatasetDiagnostics } from '../../data/datasetDiagnostics'
 import { readParquetRows } from '../../data/parquetRows'
@@ -207,6 +212,14 @@ export type RoiTranscriptsLoader = (
   },
 ) => Promise<readonly DatasetTranscript[]>
 
+// The transcripts in a selection with their cells and z, for its 3D view
+// (plan 36).
+export type RegionTranscriptsLoader = (
+  baseUrl: string,
+  selection: RoiSelectionInput,
+  options?: LoadRegionTranscriptsOptions,
+) => Promise<TranscriptRegionResult>
+
 export type CellTranscriptDistributionLoader = (
   baseUrl: string,
   cellId: CellId,
@@ -331,6 +344,7 @@ export interface AppDependencies {
     readonly loadRoiCells: RoiCellsLoader
     readonly loadRoiGeneStats: RoiGeneStatsLoader
     readonly loadRoiTranscripts: RoiTranscriptsLoader
+    readonly loadRegionTranscripts: RegionTranscriptsLoader
     readonly loadCellRow: CellRowLoader
   }
   readonly transcripts: {
@@ -366,6 +380,7 @@ export type AppDependencySlotOverrides = Partial<{
   readonly loadRoiCells: RoiCellsLoader
   readonly loadRoiGeneStats: RoiGeneStatsLoader
   readonly loadRoiTranscripts: RoiTranscriptsLoader
+  readonly loadRegionTranscripts: RegionTranscriptsLoader
   readonly loadCellRow: CellRowLoader
   readonly loadCellTranscriptDistribution: CellTranscriptDistributionLoader
   readonly loadTranscriptCapabilities: TranscriptCapabilitiesLoader
@@ -424,6 +439,7 @@ export const defaultAppDependencies = {
     loadRoiCells: loadDatasetRoiCells,
     loadRoiGeneStats: loadDatasetRoiGeneStats,
     loadRoiTranscripts: loadDatasetRoiTranscripts,
+    loadRegionTranscripts: loadDatasetRegionTranscripts,
     loadCellRow: loadDatasetCellRow,
   },
   transcripts: {
