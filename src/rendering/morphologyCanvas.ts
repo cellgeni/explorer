@@ -8,28 +8,27 @@ import type { BBox, ImageFramePlacement } from '../data/coords'
 import type { TileIndex } from '../data/coords'
 import type { ReadyTile } from '../tiff/tileCache'
 import type { OverviewViewState } from './deckLayers'
+import { gpuTileCompositor } from './gpuTileCompositor'
+import {
+  tileSmoothingQuality,
+  type CssViewportSize,
+  type MorphologyChannelTileBatch,
+} from './morphologyTiles'
+import { tileRasterImage } from './tileRasterImage'
 
-const MAX_UNFILTERED_TILE_SHRINK = 2
+export {
+  tileSmoothingQuality,
+  type CssViewportSize,
+  type MorphologyChannelTileBatch,
+} from './morphologyTiles'
+
 // How far a turned tile reaches past its edges, in device pixels, where tiles
 // are drawn over each other (see addMorphologyTileChannels).
 const TURNED_TILE_BLEED_PIXELS = 0.5
 
-export interface CssViewportSize {
-  readonly width: number
-  readonly height: number
-}
-
 export interface ScreenCoordinate {
   readonly x: number
   readonly y: number
-}
-
-export interface MorphologyChannelTileBatch {
-  readonly color: readonly [number, number, number]
-  readonly opacity: number
-  readonly tiles: readonly ReadyTile[]
-  // The loader's placement; tile bounds are in its frame.
-  readonly placement?: ImageFramePlacement
 }
 
 export interface FlatImageCanvasSource {
@@ -58,19 +57,6 @@ export function morphologyViewportBbox(
   }
 }
 
-export function drawMorphologyTiles(
-  context: CanvasRenderingContext2D,
-  tiles: readonly ReadyTile[],
-  viewState: OverviewViewState,
-  viewport: CssViewportSize,
-): void {
-  context.clearRect(0, 0, viewport.width, viewport.height)
-
-  for (const tile of tiles) {
-    drawReadyTile(context, tile, viewState, viewport, globalThis.devicePixelRatio || 1)
-  }
-}
-
 export function drawMorphologyTileChannels(
   context: CanvasRenderingContext2D,
   batches: readonly MorphologyChannelTileBatch[],
@@ -85,6 +71,10 @@ export function drawMorphologyTileChannels(
 // single RGB channel's tiles do not overlap, so tiles can be drawn in any
 // order, as a screenshot draws them as they arrive (plan 27). `pixelRatio`
 // is device pixels per unit of `viewport`.
+//
+// Tiles hold samples as decoded: the GPU compositor windows, colours and
+// adds them (B1). Where it cannot, the 2D canvas draws them, windowed into
+// canvases on the main thread.
 export function addMorphologyTileChannels(
   context: CanvasRenderingContext2D,
   batches: readonly MorphologyChannelTileBatch[],
@@ -92,10 +82,17 @@ export function addMorphologyTileChannels(
   viewport: CssViewportSize,
   pixelRatio = globalThis.devicePixelRatio || 1,
 ): void {
-  if (batches.length === 1 && isWhite(batches[0]?.color)) {
-    const opacity = batches[0]?.opacity ?? 1
+  if (gpuTileCompositor()?.add(context, batches, viewState, viewport) === true) {
+    return
+  }
 
-    for (const tile of batches[0]?.tiles ?? []) {
+  if (batches.length === 1 && isWhite(batches[0]?.color)) {
+    const batch = batches[0]
+    const opacity = batch?.opacity ?? 1
+
+    for (const tile of batch?.tiles ?? []) {
+      const image = batchTileImage(batch, tile)
+      if (image === null) continue
       context.globalAlpha = opacity
       // Opaque tiles drawn over each other show no more than one, so a turned
       // tile can reach past its edges to cover the seam of anti-aliasing its
@@ -103,10 +100,11 @@ export function addMorphologyTileChannels(
       drawReadyTile(
         context,
         tile,
+        image,
         viewState,
         viewport,
         pixelRatio,
-        batches[0]?.placement,
+        batch?.placement,
         opacity >= 1 ? TURNED_TILE_BLEED_PIXELS : 0,
       )
     }
@@ -121,12 +119,35 @@ export function addMorphologyTileChannels(
     context.globalCompositeOperation = 'lighter'
 
     for (const tile of batch.tiles) {
-      drawReadyTile(context, tile, viewState, viewport, pixelRatio, batch.placement)
+      const image = batchTileImage(batch, tile)
+      if (image === null) continue
+      drawReadyTile(
+        context,
+        tile,
+        image,
+        viewState,
+        viewport,
+        pixelRatio,
+        batch.placement,
+      )
     }
   }
 
   context.globalAlpha = 1
   context.globalCompositeOperation = 'source-over'
+}
+
+function batchTileImage(
+  batch: MorphologyChannelTileBatch | undefined,
+  tile: ReadyTile,
+): CanvasImageSource | null {
+  return batch === undefined
+    ? null
+    : tileRasterImage(tile.raster, {
+        color: batch.color,
+        alphaFromIntensity: batch.alphaFromIntensity,
+        ...(batch.window === undefined ? {} : { window: batch.window }),
+      })
 }
 
 export function drawFlatImage(
@@ -222,6 +243,7 @@ function deckDataToScreen(
 function drawReadyTile(
   context: CanvasRenderingContext2D,
   tile: ReadyTile,
+  image: CanvasImageSource,
   viewState: OverviewViewState,
   viewport: CssViewportSize,
   pixelRatio: number,
@@ -232,6 +254,7 @@ function drawReadyTile(
     drawTurnedTile(
       context,
       tile,
+      image,
       viewState,
       viewport,
       pixelRatio,
@@ -254,7 +277,7 @@ function drawReadyTile(
   if (placement === undefined || isUnflippedPlacement(placement)) {
     context.imageSmoothingQuality = tileSmoothingQuality(tile, target, pixelRatio)
     context.drawImage(
-      tile.image,
+      image,
       0,
       0,
       tile.sourceWidth,
@@ -283,7 +306,7 @@ function drawReadyTile(
   context.translate(target.x + target.width / 2, target.y + target.height / 2)
   context.transform(placement.a, placement.d, placement.b, placement.e, 0, 0)
   context.drawImage(
-    tile.image,
+    image,
     0,
     0,
     tile.sourceWidth,
@@ -309,6 +332,7 @@ function isUnflippedPlacement(placement: ImageFramePlacement): boolean {
 function drawTurnedTile(
   context: CanvasRenderingContext2D,
   tile: ReadyTile,
+  image: CanvasImageSource,
   viewState: OverviewViewState,
   viewport: CssViewportSize,
   pixelRatio: number,
@@ -354,7 +378,7 @@ function drawTurnedTile(
   context.save()
   context.transform(xAxisX, xAxisY, yAxisX, yAxisY, cornerX, cornerY)
   context.drawImage(
-    tile.image,
+    image,
     0,
     0,
     tile.sourceWidth,
@@ -365,24 +389,6 @@ function drawTurnedTile(
     height + 2 * bleed,
   )
   context.restore()
-}
-
-// Default smoothing samples a few source pixels per device pixel, so a tile
-// shrunk more than 2x loses whatever falls between them: the minimap of a
-// single-level image kept 2 of 11 grid lines and read as a zoomed-in crop.
-// 'high' filters through mipmaps instead. Tiles drawn larger keep the
-// default filter. The target is in CSS pixels.
-export function tileSmoothingQuality(
-  tile: Pick<ReadyTile, 'sourceWidth' | 'sourceHeight'>,
-  target: { readonly width: number; readonly height: number },
-  pixelRatio = 1,
-): ImageSmoothingQuality {
-  const maxShrink = MAX_UNFILTERED_TILE_SHRINK * pixelRatio
-
-  return target.width * maxShrink < tile.sourceWidth ||
-    target.height * maxShrink < tile.sourceHeight
-    ? 'high'
-    : 'low'
 }
 
 function bboxTargetRect(

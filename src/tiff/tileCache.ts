@@ -2,12 +2,9 @@ import { createWorkerTileDecoder } from '../workers/tileDecodePool'
 import type { DisplayWindow } from '../codecs/jpeg2000'
 import type { TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import type { BBox, ImagePixels } from '../data/coords'
-import type {
-  ImagePyramidDecodedTile,
-  ImagePyramidTileFetchOptions,
-  ImagePyramidTileRenderOptions,
-} from '../data/imagePyramid'
-import type { TileBitmapDecoder } from '../workers/tileDecodePool'
+import type { ImagePyramidTileFetchOptions } from '../data/imagePyramid'
+import { releaseTileRaster, tileRasterBytes, type TileRaster } from '../data/tileRaster'
+import type { TileRasterDecoder } from '../workers/tileDecodePool'
 import { abortError, isAbortError, throwIfAborted } from '../utils/abort'
 import { LiveInstances, registerMemoryReporter } from '../data/memoryTelemetry'
 
@@ -26,9 +23,8 @@ export interface TileSource {
     level: number,
     col: number,
     row: number,
-    options?: ImagePyramidTileRenderOptions,
     signal?: AbortSignal,
-  ): Promise<ImagePyramidDecodedTile>
+  ): Promise<TileRaster>
 }
 
 export interface TileSourceSize {
@@ -38,10 +34,7 @@ export interface TileSourceSize {
 
 export interface TileCacheOptions {
   readonly maxTiles?: number
-  readonly displayWindow?: DisplayWindow
-  readonly color?: readonly [number, number, number]
-  readonly alphaFromIntensity?: boolean
-  readonly decodeTile?: TileBitmapDecoder
+  readonly decodeTile?: TileRasterDecoder
   readonly onError?: (error: Error) => void
   readonly onEvict?: (evictedTileCount: number) => void
 }
@@ -59,7 +52,7 @@ export interface TileReadyEntry {
   readonly state: 'ready'
   readonly level: number
   readonly bounds: BBox
-  readonly bitmap: ImageBitmap
+  readonly raster: TileRaster
   readonly sourceWidth: ImagePixels
   readonly sourceHeight: ImagePixels
 }
@@ -84,7 +77,7 @@ export const TILE_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000]
 export interface ReadyTile {
   readonly id: string
   readonly level: number
-  readonly image: ImageBitmap
+  readonly raster: TileRaster
   readonly bounds: BBox
   readonly sourceWidth: ImagePixels
   readonly sourceHeight: ImagePixels
@@ -97,46 +90,47 @@ interface CachedTileKey {
   readonly key: string
 }
 
-// Every tile cache, for the memory table (O20): a decoded tile is an RGBA
-// bitmap, 4 bytes a pixel.
+// Every tile cache, for the memory table (O20): a decoded tile holds its
+// samples as decoded, or an RGBA bitmap.
 const liveTileCaches = new LiveInstances<TileCache>()
 registerMemoryReporter('Image tiles', () => {
   let entries = 0
-  let pixels = 0
+  let bytes = 0
 
   for (const cache of liveTileCaches) {
     const held = cache.heldTiles()
     entries += held.tiles
-    pixels += held.pixels
+    bytes += held.bytes
   }
 
-  return { entries, workers: 0, bytes: pixels * 4 }
+  return { entries, workers: 0, bytes }
 })
 
+// The decoded tiles of one image channel. Tiles are kept as decoded, before
+// any window or colour, so one cache serves the channel in every window and
+// colour it is drawn in (B1).
 export class TileCache {
   private readonly cache = new Map<string, TileCacheEntry>()
   private readonly order: string[] = []
   private readonly maxTiles: number
-  private readonly decodeTile: TileBitmapDecoder
+  private readonly decodeTile: TileRasterDecoder
   private readonly onError: (error: Error) => void
   private readonly onEvict: (evictedTileCount: number) => void
-  private readonly initialDisplayWindow: DisplayWindow | undefined
-  private displayWindow: DisplayWindow | undefined
-  // The decode that will set the display window, while there is none.
-  private windowDecode: Promise<void> | undefined
-  private readonly color: readonly [number, number, number] | undefined
-  private readonly alphaFromIntensity: boolean | undefined
+  private firstTileWindow: DisplayWindow | undefined
 
-  constructor(options: TileCacheOptions) {
+  constructor(options: TileCacheOptions = {}) {
     this.maxTiles = options.maxTiles ?? 150
     this.decodeTile = options.decodeTile ?? createWorkerTileDecoder()
     this.onError = options.onError ?? noop
     this.onEvict = options.onEvict ?? noopNumber
-    this.initialDisplayWindow = options.displayWindow
-    this.displayWindow = options.displayWindow
-    this.color = options.color
-    this.alphaFromIntensity = options.alphaFromIntensity
     liveTileCaches.add(this)
+  }
+
+  // The window of a channel that has none (a plain TIFF): the first decoded
+  // tile's, so that every tile is drawn in one window rather than each
+  // stretching its own contrast. Undefined until a tile of samples is read.
+  get autoWindow(): DisplayWindow | undefined {
+    return this.firstTileWindow
   }
 
   key(level: number, col: number, row: number): string {
@@ -222,7 +216,7 @@ export class TileCache {
       ready.push({
         id,
         level: entry.level,
-        image: entry.bitmap,
+        raster: entry.raster,
         bounds: entry.bounds,
         sourceWidth: entry.sourceWidth,
         sourceHeight: entry.sourceHeight,
@@ -245,31 +239,31 @@ export class TileCache {
     return pixels
   }
 
-  // The decoded tiles held, and their bitmaps' pixels.
-  heldTiles(): { readonly tiles: number; readonly pixels: number } {
+  // The decoded tiles held, and their bytes.
+  heldTiles(): { readonly tiles: number; readonly bytes: number } {
     let tiles = 0
-    let pixels = 0
+    let bytes = 0
 
     for (const entry of this.cache.values()) {
       if (entry.state === 'ready') {
         tiles += 1
-        pixels += entry.bitmap.width * entry.bitmap.height
+        bytes += tileRasterBytes(entry.raster)
       }
     }
 
-    return { tiles, pixels }
+    return { tiles, bytes }
   }
 
   clear(): void {
     for (const entry of this.cache.values()) {
       if (entry.state === 'ready') {
-        entry.bitmap.close()
+        releaseTileRaster(entry.raster)
       }
     }
 
     this.cache.clear()
     this.order.splice(0)
-    this.displayWindow = this.initialDisplayWindow
+    this.firstTileWindow = undefined
   }
 
   private async load(
@@ -283,9 +277,8 @@ export class TileCache {
   ): Promise<TileCacheEntry> {
     try {
       throwIfAborted(signal)
-      const loadTile = loader.loadTile?.bind(loader)
-      const decoded =
-        loadTile === undefined
+      const raster =
+        loader.loadTile === undefined
           ? await this.decodeFetchedTile(
               loader,
               level,
@@ -294,23 +287,15 @@ export class TileCache {
               signal,
               this.uncachedFetchOptions(level, fetchOptions),
             )
-          : await this.decodeInDisplayWindow(signal, () =>
-              loadTile(
-                level,
-                col,
-                row,
-                this.decodeOptions(loader, level, col, row),
-                signal,
-              ),
-            )
+          : await loader.loadTile(level, col, row, signal)
 
       if (signal?.aborted) {
-        decoded.bitmap.close()
+        releaseTileRaster(raster)
         throw abortError(signal)
       }
 
       if (!this.isCurrentLoading(key, signal)) {
-        decoded.bitmap.close()
+        releaseTileRaster(raster)
         return {
           state: 'error',
           bounds,
@@ -322,9 +307,13 @@ export class TileCache {
         state: 'ready',
         level,
         bounds,
-        bitmap: decoded.bitmap,
+        raster,
         sourceWidth: sourceSize.width,
         sourceHeight: sourceSize.height,
+      }
+
+      if (raster.kind === 'samples') {
+        this.firstTileWindow ??= { lo: raster.lo, hi: raster.hi }
       }
 
       this.cache.set(key, ready)
@@ -393,7 +382,7 @@ export class TileCache {
       const entry = this.cache.get(oldest)
 
       if (entry?.state === 'ready') {
-        entry.bitmap.close()
+        releaseTileRaster(entry.raster)
       }
 
       this.cache.delete(oldest)
@@ -408,22 +397,6 @@ export class TileCache {
   private isCurrentLoading(key: string, signal: AbortSignal | undefined): boolean {
     const entry = this.cache.get(key)
     return entry?.state === 'loading' && entry.signal === signal
-  }
-
-  private decodeOptions(
-    loader: TileSource,
-    level: number,
-    col: number,
-    row: number,
-  ): ImagePyramidTileRenderOptions {
-    return {
-      ...loader.tileDecodeOptions?.(level, col, row),
-      ...(this.displayWindow === undefined ? {} : { displayWindow: this.displayWindow }),
-      ...(this.color === undefined ? {} : { color: this.color }),
-      ...(this.alphaFromIntensity === undefined
-        ? {}
-        : { alphaFromIntensity: this.alphaFromIntensity }),
-    }
   }
 
   // Tiles this cache holds, loading or loaded, are not worth reading again
@@ -451,51 +424,14 @@ export class TileCache {
     row: number,
     signal?: AbortSignal,
     fetchOptions?: ImagePyramidTileFetchOptions,
-  ): Promise<ImagePyramidDecodedTile> {
+  ): Promise<TileRaster> {
     if (loader.fetchTileBytes === undefined) {
       throw new Error('Tile source does not expose tile bytes or decoded tiles.')
     }
 
     const bytes = await loader.fetchTileBytes(level, col, row, signal, fetchOptions)
     throwIfAborted(signal)
-    return this.decodeInDisplayWindow(signal, () =>
-      this.decodeTile(bytes, this.decodeOptions(loader, level, col, row)),
-    )
-  }
-
-  // A cache made without a display window takes the first decoded tile's.
-  // Until then, tiles wait to decode one at a time: decoded together, each
-  // would stretch its own contrast, and a single-level image draws those first
-  // tiles again at every zoom.
-  private async decodeInDisplayWindow(
-    signal: AbortSignal | undefined,
-    decode: () => Promise<ImagePyramidDecodedTile>,
-  ): Promise<ImagePyramidDecodedTile> {
-    while (this.displayWindow === undefined && this.windowDecode !== undefined) {
-      await this.windowDecode
-      throwIfAborted(signal)
-    }
-
-    if (this.displayWindow !== undefined) {
-      return decode()
-    }
-
-    let settle = noop
-    const windowDecode = new Promise<void>((resolve) => {
-      settle = resolve
-    })
-    this.windowDecode = windowDecode
-
-    try {
-      const decoded = await decode()
-      this.displayWindow ??= { lo: decoded.lo, hi: decoded.hi }
-      return decoded
-    } finally {
-      if (this.windowDecode === windowDecode) {
-        this.windowDecode = undefined
-      }
-      settle()
-    }
+    return this.decodeTile(bytes, loader.tileDecodeOptions?.(level, col, row) ?? {})
   }
 }
 

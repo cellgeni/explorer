@@ -3,8 +3,8 @@ import { TileRequestScheduler, TileRequestSlots } from '../tiff/tileRequestSched
 import type { ImagePyramidLoader } from '../data/imagePyramid'
 import type { TileCacheOptions } from '../tiff/tileCache'
 
-// The decoded tiles of one image channel at one contrast, and the requests
-// that fill them.
+// The decoded tiles of one image channel, in every window and colour it is
+// drawn in, and the requests that fill them.
 export interface MorphologyTileChannel {
   readonly cache: TileCache
   readonly scheduler: TileRequestScheduler<ImagePyramidLoader>
@@ -13,10 +13,10 @@ export interface MorphologyTileChannel {
 
 export interface MorphologyTileChannelSpec {
   readonly key: string
-  // Channels that differ only in their plane: one image channel in one colour
-  // and contrast at each time point or z plane (plan 28-D8). One that no
-  // canvas draws is kept for replay while a canvas draws one of its group,
-  // within the limit given to `use`.
+  // Channels that differ only in their plane: one image channel at each time
+  // point or z plane (plan 28-D8). One that no canvas draws is kept for
+  // replay while a canvas draws one of its group, within the limit given to
+  // `use`.
   readonly replayGroup?: string
   // Makes the channel's cache the first time a canvas draws it, given how
   // many other channels stay drawn (kept ones are not counted).

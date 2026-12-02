@@ -4,6 +4,11 @@ import { decodeJpegTileBitmap } from '../codecs/jpeg'
 import { normaliseToRgba } from '../codecs/jpeg2000'
 import { decodeTiffStripBand } from '../codecs/tiffStrips'
 import { decodeTiffTilePixels, TIFF_COMPRESSION_JPEG } from '../codecs/tiffTile'
+import {
+  tileRasterTransfer,
+  tileSamplesRaster,
+  type TileRaster,
+} from '../data/tileRaster'
 import type {
   TileDecodeRequest,
   TileDecodeResponse,
@@ -11,7 +16,6 @@ import type {
   TileLabelTraceRequest,
   TilePixelsRequest,
   TileStripBandRequest,
-  WorkerDecodedTile,
 } from './tileDecodeMessages'
 import { handleTileMeasureRequest } from './tileMeasureCore'
 import { handleTileSamplesRequest } from './tileSamplesCore'
@@ -121,14 +125,14 @@ async function traceLabelTile(request: TileLabelTraceRequest): Promise<void> {
 async function decodeTile(request: TileDecodeRequest): Promise<void> {
   try {
     const bytes = new Uint8Array(request.bytes)
-    const tile =
+    const raster: TileRaster =
       bytes.byteLength === 0
-        ? await emptyTile(request)
+        ? emptyTile(request)
         : ((await browserDecodedJpegTile(bytes, request)) ??
           (await decodedTile(bytes, request)))
-    const response: TileDecodeResponse = { id: request.id, ok: true, ...tile }
+    const response: TileDecodeResponse = { id: request.id, ok: true, raster }
 
-    workerScope.postMessage(response, [tile.bitmap])
+    workerScope.postMessage(response, tileRasterTransfer(raster))
   } catch (cause) {
     const response: TileDecodeResponse = {
       id: request.id,
@@ -140,38 +144,51 @@ async function decodeTile(request: TileDecodeRequest): Promise<void> {
   }
 }
 
+// A channel's samples as decoded, which the canvas windows and colours as it
+// draws; an RGB tile as a bitmap.
 async function decodedTile(
   bytes: Uint8Array,
   request: TileDecodeRequest,
-): Promise<WorkerDecodedTile> {
+): Promise<TileRaster> {
   const decoded = await decodeTiffTilePixels(bytes, request)
-  const rgba = normaliseToRgba(
-    decoded.pixels,
-    decoded.width,
-    decoded.height,
-    request.displayWindow,
-    {
-      ...(request.color === undefined ? {} : { color: request.color }),
-      ...(request.alphaFromIntensity === undefined
-        ? {}
-        : { alphaFromIntensity: request.alphaFromIntensity }),
-      ...(decoded.samplesPerPixel === undefined
-        ? {}
-        : { samplesPerPixel: decoded.samplesPerPixel }),
-    },
-  )
+  const samplesPerPixel = decoded.samplesPerPixel ?? 1
+
+  if (samplesPerPixel < 3) {
+    return tileSamplesRaster(
+      samplesPerPixel === 1
+        ? decoded.pixels
+        : firstSamples(decoded.pixels, samplesPerPixel),
+      decoded.width,
+      decoded.height,
+    )
+  }
+
+  const rgba = normaliseToRgba(decoded.pixels, decoded.width, decoded.height, undefined, {
+    samplesPerPixel,
+  })
   const imageDataArray: Uint8ClampedArray<ArrayBuffer> = new Uint8ClampedArray(rgba.rgba)
   const bitmap = await createImageBitmap(
     new ImageData(imageDataArray, decoded.width, decoded.height),
   )
 
-  return {
-    bitmap,
-    width: decoded.width,
-    height: decoded.height,
-    lo: rgba.lo,
-    hi: rgba.hi,
+  return { kind: 'bitmap', bitmap, width: decoded.width, height: decoded.height }
+}
+
+// The first sample of each pixel of interleaved samples.
+function firstSamples(
+  pixels: Uint8Array | Uint16Array,
+  samplesPerPixel: number,
+): Uint8Array | Uint16Array {
+  const first =
+    pixels instanceof Uint16Array
+      ? new Uint16Array(Math.floor(pixels.length / samplesPerPixel))
+      : new Uint8Array(Math.floor(pixels.length / samplesPerPixel))
+
+  for (let index = 0; index < first.length; index += 1) {
+    first[index] = pixels[index * samplesPerPixel] ?? 0
   }
+
+  return first
 }
 
 // 8-bit RGB JPEG tiles (H&E slides) are drawn as stored, so the browser's
@@ -180,7 +197,7 @@ async function decodedTile(
 async function browserDecodedJpegTile(
   bytes: Uint8Array,
   request: TileDecodeRequest,
-): Promise<WorkerDecodedTile | undefined> {
+): Promise<TileRaster | undefined> {
   const bitsPerSample = request.bitsPerSample ?? [8, 8, 8]
 
   if (
@@ -200,21 +217,14 @@ async function browserDecodedJpegTile(
 
   return bitmap === undefined
     ? undefined
-    : { bitmap, width: bitmap.width, height: bitmap.height, lo: 0, hi: 255 }
+    : { kind: 'bitmap', bitmap, width: bitmap.width, height: bitmap.height }
 }
 
 // A tile the file leaves out (zero bytes) is drawn transparent.
-async function emptyTile(request: TileDecodeRequest): Promise<WorkerDecodedTile> {
-  const width = Math.max(1, request.tileWidth ?? 1)
-  const height = Math.max(1, request.tileHeight ?? 1)
-  const maxSample = (request.bitsPerSample?.[0] ?? 8) <= 8 ? 255 : 65_535
-  const bitmap = await createImageBitmap(new ImageData(width, height))
-
+function emptyTile(request: TileDecodeRequest): TileRaster {
   return {
-    bitmap,
-    width,
-    height,
-    lo: request.displayWindow?.lo ?? 0,
-    hi: request.displayWindow?.hi ?? maxSample,
+    kind: 'empty',
+    width: Math.max(1, request.tileWidth ?? 1),
+    height: Math.max(1, request.tileHeight ?? 1),
   }
 }

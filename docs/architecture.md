@@ -387,10 +387,14 @@ lets tests replace them.
 - `MorphologyCanvas` draws image tiles on a 2D canvas underneath deck.gl.
   Its decoded tiles, their requests and a flat image live in a
   `MorphologyTileStore` (`src/rendering/morphologyTileStore.ts`): one per
-  channel and contrast, each a `TileCache` and a `TileRequestScheduler`. A
-  canvas makes its own store unless given one; the Cell Query pictures share
-  one, whose schedulers keep each picture's wanted tiles apart, read the
-  highest rows first, and stay under one limit of requests in flight
+  channel and plane, each a `TileCache` and a `TileRequestScheduler`. Tiles
+  hold their samples as decoded; `GpuTileCompositor`
+  (`src/rendering/gpuTileCompositor.ts`) windows, colours and adds them in
+  one shared WebGL2 context and copies the result onto the canvas, so a new
+  window or colour decodes nothing. A canvas makes its own store unless
+  given one; the Cell Query pictures share one, whose schedulers keep each
+  picture's wanted tiles apart, read the highest rows first, and stay under
+  one limit of requests in flight
   (`TileRequestSlots`). Every `TileCache` decodes in one shared pool of up
   to four workers (`sharedTileDecodePool`), as strip bands do in theirs.
   Tiles are in the loader's own frame, and a loader's `placement`
@@ -635,7 +639,8 @@ See [S3/CORS hosting playbook](./s3-cors-playbook.md) for server setup.
 | Zarr matrix metadata and cell ID indices               | Per matrix URL                                                                                                                                                     | Cleared when a new Xenium dataset warms up, or released with their dataset                                     | `src/data/gex.ts`                                               |
 | H5 range-read files                                    | Per file URL, open in an H5 file worker: the Xenium H5 fallback, Visium HD matrices, `feature_slice.h5`, H5AD over 64 MiB                                          | 128 MiB of blocks each; dropped on failure; closed with their dataset                                          | `gex.ts`, `visiumFeatureSlice.ts`, `h5adDataset.ts`             |
 | SpatialData chunk cache                                | Per store                                                                                                                                                          | 256 MiB LRU                                                                                                    | `src/zarr/zarrStores.ts`                                        |
-| Decoded tile bitmaps                                   | Per image channel                                                                                                                                                  | Performance budget                                                                                             | `src/tiff/tileCache.ts`                                         |
+| Decoded tile samples                                   | Per image channel                                                                                                                                                  | Performance budget                                                                                             | `src/tiff/tileCache.ts`                                         |
+| Image tile textures                                    | One shared WebGL2 context                                                                                                                                          | 512 MiB, least recently drawn first; freed with their tiles                                                    | `src/rendering/gpuTileCompositor.ts`                            |
 | Visium HD overviews, segmentations                     | Per dataset                                                                                                                                                        | Dropped when the dataset is disposed                                                                           | `visiumHdDatasetReaders.ts`                                     |
 
 The byte-range cache (database version 3) keeps each range's bytes, each
@@ -709,9 +714,9 @@ which zarrita's `ZipFileStore` reads without one.
 
 | Worker                                | Created by                              | Purpose                                                                                                                                                                 |
 | ------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tileDecode.worker.ts`                | `TileDecodeWorkerPool` (see below)      | Decode TIFF tiles into `ImageBitmap`s, into auto-contrast samples, or into Cell Query's per-cell sums; decode and trace label TIFF tiles                                |
+| `tileDecode.worker.ts`                | `TileDecodeWorkerPool` (see below)      | Decode TIFF tiles into samples (RGB into bitmaps), into auto-contrast samples, or into Cell Query's per-cell sums; decode and trace label TIFF tiles                    |
 | DuckDB-WASM worker                    | `src/data/duckdb.ts`                    | One per DuckDB client                                                                                                                                                   |
-| `zarrDecode.worker.ts`                | `ZarrDecodePool` (see below)            | Decode OME-Zarr tiles, or chunks into Cell Query's per-cell sums; trace SpatialData labels; run zarrita codecs for main-thread reads                                    |
+| `zarrDecode.worker.ts`                | `ZarrDecodePool` (see below)            | Decode OME-Zarr chunks into tiles' samples or Cell Query's per-cell sums; trace SpatialData labels; run zarrita codecs for main-thread reads                            |
 | `h5File.worker.ts`                    | `src/data/h5WorkerFile.ts`              | One HDF5 file each: small H5AD and the standard Visium matrix whole; larger H5AD, Xenium and Visium HD by range                                                         |
 | `cellsOverview.worker.ts`             | `readCellsOverviewInWorker`             | The Xenium `cells.parquet` overview: fetch and decode its columns (one per read)                                                                                        |
 | `spatialDataShapes.worker.ts`         | `readSpatialDataShapesInWorker`         | SpatialData `shapes.parquet` files and MERSCOPE cell boundaries: decode them into transferred shape columns (one per read)                                              |
@@ -733,7 +738,7 @@ holding up to its size, where `cores` is `navigator.hardwareConcurrency`:
 
 | Pool                                | Workers                                           | Used for                                                                        | Ends                           |
 | ----------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------ |
-| Tiles (`sharedTileDecodePool`)      | `min(4, cores)`                                   | Every TIFF tile cache, whatever its channel and contrast                        | With the page                  |
+| Tiles (`sharedTileDecodePool`)      | `min(4, cores)`                                   | Every TIFF tile cache, whatever its channel and plane                           | With the page                  |
 | Strips (`sharedStripDecodePool`)    | `min(4, cores)`                                   | Bands of stripped TIFF levels, label TIFFs, and tiles of OME-TIFF z-stacks (3D) | With the page                  |
 | Auto-contrast                       | 1 per run                                         | TIFF tile samples for one channel's window (`morphologyContrast.ts`)            | With the run, or on abort      |
 | Zarr (`sharedZarrDecodePool`)       | `min(3, max(1, cores − 1))`                       | OME-Zarr tiles, zarrita codecs for main-thread reads, SpatialData label tracing | With the page                  |

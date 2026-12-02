@@ -7,7 +7,7 @@ import {
   labelWindow,
   traceLabelEdges,
 } from '../datasets/spatialDataLabelTrace'
-import { numericPixelsToRgba } from '../zarr/omeZarrPixels'
+import { tileSamplesRaster } from '../data/tileRaster'
 import { decodeZarrCodec } from './zarrCodecCore'
 import {
   chunkWindow,
@@ -22,7 +22,7 @@ import type {
   ZarrDecodeResponse,
   ZarrLabelIdsMessage,
   ZarrMeasureChunkMessage,
-  ZarrRenderTileMessage,
+  ZarrReadTileMessage,
   ZarrSampleTileMessage,
   ZarrTraceLabelsMessage,
 } from './zarrDecodeMessages'
@@ -47,8 +47,8 @@ workerScope.onmessage = (event: MessageEvent<ZarrDecodeRequest>) => {
     return
   }
 
-  if (message.type === 'render-tile') {
-    void renderTile(message)
+  if (message.type === 'read-tile') {
+    void readTile(message)
     return
   }
 
@@ -119,7 +119,7 @@ function cachedChunk(
   return entry.promise
 }
 
-async function renderTile(message: ZarrRenderTileMessage): Promise<void> {
+async function readTile(message: ZarrReadTileMessage): Promise<void> {
   const cached = cachedChunk(message.cacheKey, message.id)
 
   if (cached === undefined) {
@@ -127,33 +127,14 @@ async function renderTile(message: ZarrRenderTileMessage): Promise<void> {
   }
 
   try {
-    const chunk = await cached
-    const pixels = chunkWindow(chunk, message.window)
-    const rgba = numericPixelsToRgba(
-      pixels,
+    const raster = tileSamplesRaster(
+      chunkWindow(await cached, message.window),
       message.window.width,
       message.window.height,
-      message.render,
     )
-    const bitmap = await createImageBitmap(
-      new ImageData(
-        new Uint8ClampedArray(rgba.rgba) as Uint8ClampedArray<ArrayBuffer>,
-        message.window.width,
-        message.window.height,
-      ),
-    )
-    respond(
-      {
-        type: 'tile',
-        id: message.id,
-        bitmap,
-        width: message.window.width,
-        height: message.window.height,
-        lo: rgba.lo,
-        hi: rgba.hi,
-      },
-      [bitmap],
-    )
+    respond({ type: 'tile', id: message.id, raster }, [
+      raster.samples.buffer as ArrayBuffer,
+    ])
   } catch (error) {
     respond({ type: 'error', id: message.id, error: errorMessage(error) })
   }

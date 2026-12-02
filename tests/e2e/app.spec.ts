@@ -3007,11 +3007,12 @@ async function routeRangeFiles(
   })
 }
 
-test('decodes image tiles with one set of workers across contrast edits @smoke @cross-browser', async ({
+test('draws contrast edits from tiles decoded once, with one set of workers @smoke @cross-browser', async ({
   page,
   baseURL,
 }) => {
-  // Each contrast value has its own tile cache; they share the decode workers.
+  // Tiles hold their samples as decoded and are windowed as they are drawn
+  // (B1), so an edit decodes nothing; the decode workers stay one set.
   const started: string[] = []
   const alive = new Set<object>()
   page.on('worker', (worker) => {
@@ -3020,6 +3021,39 @@ test('decodes image tiles with one set of workers across contrast edits @smoke @
     alive.add(worker)
     worker.on('close', () => alive.delete(worker))
   })
+  await page.addInitScript(() => {
+    const decodes = { count: 0 }
+    Object.assign(window, { tileDecodes: decodes })
+    const NativeWorker = window.Worker
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options)
+        if (!String(url).includes('tileDecode')) return
+        const post = this.postMessage.bind(this) as (
+          message: unknown,
+          transfer: Transferable[],
+        ) => void
+        this.postMessage = ((message: unknown, transfer: Transferable[]) => {
+          // A tile decode, rather than auto-contrast samples or the like.
+          if (
+            typeof message === 'object' &&
+            message !== null &&
+            'bytes' in message &&
+            !['sampling', 'measure', 'stripRows', 'labelTrace', 'pixels'].some(
+              (key) => key in message,
+            )
+          ) {
+            decodes.count += 1
+          }
+          post(message, transfer)
+        }) as Worker['postMessage']
+      }
+    }
+  })
+  const decodes = () =>
+    page.evaluate(
+      () => (window as unknown as { tileDecodes: { count: number } }).tileDecodes.count,
+    )
   // One channel, named in the OME-XML, so the Image section has its contrast.
   const omeXml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -3043,11 +3077,24 @@ test('decodes image tiles with one set of workers across contrast edits @smoke @
   const image = await openControls(page, 'image')
   const maximum = image.getByLabel('rings maximum')
   await expect.poll(() => started.length).toBeGreaterThan(0)
+  const brightness = async () => {
+    const [red = 0, green = 0, blue = 0] = await meanImageColour(page)
+    return red + green + blue
+  }
+  await maximum.fill('250')
+  await expect.poll(brightness).toBeGreaterThan(20)
+  await page.waitForTimeout(500)
+  const decoded = await decodes()
+  const before = await brightness()
 
   for (let edit = 1; edit <= 10; edit += 1) {
     await maximum.fill(String(250 - edit * 10))
     await page.waitForTimeout(200)
   }
+
+  // A window ending at 150 rather than 250 draws the rings brighter.
+  await expect.poll(brightness).toBeGreaterThan(before * 1.3)
+  expect(await decodes()).toBe(decoded)
   await page.waitForTimeout(1000)
   expect(alive.size).toBeLessThanOrEqual(8)
 })

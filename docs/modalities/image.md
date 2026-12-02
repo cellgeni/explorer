@@ -553,17 +553,21 @@ transform.
 - A zero-length tile (one the file leaves out) is drawn transparent and
   skipped by auto-contrast.
 - Decoding runs in `TileDecodeWorkerPool` (`src/workers/tileDecodePool.ts`,
-  up to `min(4, hardwareConcurrency)` workers). The worker decodes, applies the
-  channel window and colour (`normaliseToRgba`), and returns an `ImageBitmap`.
+  up to `min(4, hardwareConcurrency)` workers). The worker decodes and
+  returns the tile's raster (`TileRaster`, `src/data/tileRaster.ts`): a
+  channel's samples as stored (8- or 16-bit, or other types as 32-bit
+  floats), with the tile's 2nd–98th percentile, or an RGB tile as an
+  `ImageBitmap`. No window or colour is applied; the canvas applies them as
+  it draws (see [Rendering](#rendering)).
   A worker that fails, such as one whose script no longer loads after a
   redeploy, ends the pool: its pending tiles fail with the error, and the next
   tile starts a new worker, as the OME-Zarr pool does.
-- `TileCache` (`src/tiff/tileCache.ts`) is an LRU of decoded bitmaps keyed by
-  `level:col:row`. A tile whose read fails (a dropped connection, a 503 or a
+- `TileCache` (`src/tiff/tileCache.ts`) is an LRU of decoded rasters keyed by
+  `level:col:row`, one for each channel and plane, whatever window or colour
+  it is drawn in. A tile whose read fails (a dropped connection, a 503 or a
   worker that ended) is read again when asked for after 1 s, then 2 s, then
   4 s (`TILE_RETRY_DELAYS_MS`). The Image layer's error is shown only once the
-  fourth read fails; the tile then keeps its error until it is evicted or the
-  contrast changes.
+  fourth read fails; the tile then keeps its error until it is evicted.
 - `TileRequestScheduler` (`src/tiff/tileRequestScheduler.ts`) loads the tiles
   in view, nearest first. When the view moves, tiles still in view keep
   loading and only those that left it are cancelled. A failed tile still in
@@ -767,8 +771,8 @@ standalone read at the same offsets.
   treated as native RGB. They keep their omero labels, except R, G, B and
   channel indices, which become Red, Green and Blue. Other dtypes are always
   fluorescence channels.
-- Chunk bytes are fetched on the main thread. Decoding and RGBA conversion run
-  in the Zarr decode worker pool (`src/workers/zarrDecodePool.ts`, up to
+- Chunk bytes are fetched on the main thread. Decoding, and cutting a tile's
+  samples out of its chunk, run in the Zarr decode worker pool (`src/workers/zarrDecodePool.ts`, up to
   `min(3, hardwareConcurrency − 1)` workers). Each chunk is routed to one
   worker, which keeps it for all of its virtual tiles. If a worker fails, the
   tile is decoded on the main thread with `zarr.get`, through a 256 MiB
@@ -956,7 +960,10 @@ An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
 ## Rendering
 
 `MorphologyCanvas` (`src/components/MorphologyCanvas.tsx`) draws images on a
-2D canvas under the deck.gl layers:
+2D canvas under the deck.gl layers. The minimap, compare panels, slide
+images, Cell Query pictures, screenshots and the 3D stack's textures draw
+through the same code (`addMorphologyTileChannels`,
+`src/rendering/morphologyCanvas.ts`):
 
 - **Level choice.** `bestLevel` returns the coarsest level whose source pixel
   is at most 1.5 screen pixels.
@@ -970,17 +977,41 @@ An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
   level steps needs 130 tiles for the overview of the slide above, and up to
   300 when zoomed). Large uncompressed or LZW tiles (≥ 512 × 512) use a
   reduced "heavy" schedule (`src/rendering/morphologyTileScheduling.ts`).
+- **On the GPU.** `GpuTileCompositor` (`src/rendering/gpuTileCompositor.ts`)
+  windows, colours and adds the channels in one WebGL2 context on an
+  `OffscreenCanvas`, shared by every canvas of the page (a page can show
+  more image canvases than a browser allows WebGL contexts), and copies the
+  result onto the canvas's 2D context, so what reads those canvases is
+  unchanged. A tile's samples are uploaded once as a texture (`R8UI`,
+  `R16UI` or `R32F`); a pass renders them through the channel's window into
+  a texture of v and v² (`RG8`), done again only when the window changes;
+  then each tile is drawn with its colour and opacity and added (blend
+  `ONE, ONE`). A tile whose alpha follows its value adds colour × v² with
+  alpha v and an opaque one colour × v, as the unpremultiplied RGBA tiles
+  the decode workers used to make did when drawn with `lighter`; filtering
+  v² keeps the 2D canvas's mixing of premultiplied colour. RGB tiles are
+  uploaded from their bitmaps and drawn as stored. Textures of tiles not
+  drawn lately are dropped past 512 MiB (the tile caches keep the samples)
+  and freed with their tiles (`Image tile textures` in the memory table).
+  Where WebGL2 on an `OffscreenCanvas` is missing (jsdom, older browsers) or
+  the context is lost, the 2D canvas draws the tiles, each windowed into a
+  canvas on the main thread (`tileRasterImage`) and kept for its style.
 - **Drawing.** While tiles load, the nearest ready level fills in. Multiple
-  channels are composited additively (`lighter`) with per-channel alpha.
-  Tile edges are snapped to whole pixels, so neighbouring tiles meet without
-  a seam of background between them. A tile drawn at under half its size in
-  device pixels (a single-level image zoomed out, or in the minimap) uses
-  `imageSmoothingQuality = 'high'`, which filters through mipmaps; with the
-  default filter, thin lines drop out.
-- **Contrast.** Changing a channel's window or colour starts a new tile cache,
-  so tiles are decoded again. An image without channels (a plain TIFF) has no
-  window: its cache takes the first decoded tile's, and other tiles wait for
-  that decode instead of each stretching its own contrast.
+  channels are added with per-channel alpha (`lighter` on the 2D canvas).
+  Tile edges are snapped to whole CSS pixels, so neighbouring tiles meet
+  without a seam of background between them; a turned image's tiles are not
+  snapped. A tile drawn at under half its size in device pixels (a
+  single-level image zoomed out, or in the minimap) is filtered through
+  mipmaps (`imageSmoothingQuality = 'high'`; bilinear on the nearest mipmap
+  level on the GPU, which is what Chrome's 2D canvas does); with the default
+  filter, thin lines drop out.
+- **Contrast.** A tile is decoded once: changing a channel's window, colour
+  or alpha draws the tiles held again, with no read or decode (about 10 ms
+  against 0.2–0.65 s before, measured in
+  [the optimization pass](../plan/phases/optimization-pass.md#tiles-decoded-once-windowed-on-the-gpu-2026-12-02)).
+  An image without channels (a plain TIFF) has no window: its tiles are
+  drawn in the first decoded tile's window (`TileCache.autoWindow`) rather
+  than each stretching its own contrast.
 
 ### Auto-Contrast
 

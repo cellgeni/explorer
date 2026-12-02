@@ -59,11 +59,10 @@ function fakeLoader(
         return Promise.reject(new Error(`503 for ${key}`))
       }
       return Promise.resolve({
+        kind: 'bitmap',
         bitmap: { key, close: vi.fn() } as unknown as ImageBitmap,
         width: 100,
         height: 100,
-        lo: 0,
-        hi: 255,
       })
     }),
   }
@@ -382,7 +381,7 @@ describe('screenshot image (plan 27, task C)', () => {
     const [held] = store.use('canvas', [
       {
         key: 'dapi',
-        cacheOptions: () => ({ maxTiles: 4, displayWindow: { lo: 0, hi: 255 } }),
+        cacheOptions: () => ({ maxTiles: 4 }),
       },
     ])
     await held?.cache.request(dapi.loader, 0, 0, 0)

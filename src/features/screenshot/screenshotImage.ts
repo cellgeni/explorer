@@ -17,7 +17,7 @@ import {
   TILE_RETRY_DELAYS_MS,
   type TileReadyEntry,
 } from '../../tiff/tileCache'
-import type { TileBitmapDecoder } from '../../workers/tileDecodePool'
+import type { TileRasterDecoder } from '../../workers/tileDecodePool'
 import { abortError, isAbortError, throwIfAborted } from '../../utils/abort'
 import {
   scaledViewState,
@@ -64,7 +64,7 @@ export interface ScreenshotImageOptions {
   readonly signal: AbortSignal
   // After each tile is drawn.
   readonly onTileDrawn?: () => void
-  readonly decodeTile?: TileBitmapDecoder
+  readonly decodeTile?: TileRasterDecoder
   readonly loadFlatImage?: (url: string) => Promise<FlatImageElement>
   // Waits for a time in Date.now() ms; tests pass one that does not wait.
   readonly waitUntil?: (time: number, signal: AbortSignal) => Promise<void>
@@ -113,9 +113,6 @@ export class ScreenshotImageComposer {
         screenshotImageLevel(channel.loader, options.viewState.zoom, options.scale),
       cache: new TileCache({
         maxTiles: cacheTiles,
-        color: channel.color,
-        alphaFromIntensity: channel.alphaFromIntensity ?? true,
-        ...(channel.contrast === undefined ? {} : { displayWindow: channel.contrast }),
         ...(options.decodeTile === undefined ? {} : { decodeTile: options.decodeTile }),
       }),
     }))
@@ -211,17 +208,20 @@ export class ScreenshotImageComposer {
   ): readonly MorphologyChannelTileBatch[] {
     return this.reads.map((read, index) => {
       const { placement } = read.channel.loader
+      const displayWindow = read.channel.contrast ?? read.cache.autoWindow
 
       return {
         color: read.channel.color,
         opacity: normalizeLayerOpacity(read.channel.opacity ?? 1),
+        alphaFromIntensity: read.channel.alphaFromIntensity ?? true,
+        ...(displayWindow === undefined ? {} : { window: displayWindow }),
         tiles:
           index === item.channelIndex
             ? [
                 {
                   id: read.cache.key(entry.level, item.tile.col, item.tile.row),
                   level: entry.level,
-                  image: entry.bitmap,
+                  raster: entry.raster,
                   bounds: entry.bounds,
                   sourceWidth: entry.sourceWidth,
                   sourceHeight: entry.sourceHeight,

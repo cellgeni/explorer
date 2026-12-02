@@ -534,10 +534,13 @@ function channelTileBatches(
 ): readonly ChannelTileBatch[] {
   return requests.map((request) => {
     const { placement } = request.channel.loader
+    const displayWindow = request.channel.contrast ?? request.cache.autoWindow
 
     return {
       color: request.channel.color,
       opacity: normalizeLayerOpacity(request.channel.opacity ?? 1),
+      alphaFromIntensity: request.channel.alphaFromIntensity ?? true,
+      ...(displayWindow === undefined ? {} : { window: displayWindow }),
       tiles: readyTilesForChannelRequest(request, request.bbox, options),
       ...(placement === undefined ? {} : { placement }),
     }
@@ -695,7 +698,7 @@ function planChannelRequest(options: {
       ...(options.replayImage === undefined
         ? {}
         : {
-            replayGroup: `${options.channel.id}:${options.replayImage}:${channelStyleKey(options.channel)}`,
+            replayGroup: `${options.channel.id}:${options.replayImage}`,
           }),
       cacheOptions: (heldChannels) => {
         const normalMaxTiles = Math.max(
@@ -705,11 +708,6 @@ function planChannelRequest(options: {
 
         return {
           maxTiles: Math.min(scheduling.maxCacheTiles, normalMaxTiles),
-          color: options.channel.color,
-          alphaFromIntensity: options.channel.alphaFromIntensity ?? true,
-          ...(options.channel.contrast === undefined
-            ? {}
-            : { displayWindow: options.channel.contrast }),
           ...(options.onTileError === undefined ? {} : { onError: options.onTileError }),
           ...(options.onTileCacheEviction === undefined
             ? {}
@@ -749,19 +747,11 @@ function channelRequest(
   }
 }
 
-// Tiles are decoded in the channel's colour and contrast, so a cache holds
-// one of each: a new colour, like a new window, needs a cache of its own.
+// Tiles are kept as decoded, and windowed and coloured as they are drawn, so
+// one cache serves a channel in every window and colour (B1): a new window or
+// colour draws the tiles again without reading them.
 function channelCacheKey(channel: MorphologyCanvasChannel): string {
-  return `${channel.id}:${channel.loader.url}:${channelStyleKey(channel)}`
-}
-
-function channelStyleKey(channel: MorphologyCanvasChannel): string {
-  const contrastKey =
-    channel.contrast === undefined
-      ? 'auto'
-      : `${channel.contrast.lo.toString()}:${channel.contrast.hi.toString()}`
-  const alphaKey = channel.alphaFromIntensity === false ? 'opaque' : 'intensity-alpha'
-  return `${contrastKey}:${channel.color.join(',')}:${alphaKey}`
+  return `${channel.id}:${channel.loader.url}`
 }
 
 // Not clamped to x, y >= 0: an image can sit at a negative origin (MERSCOPE

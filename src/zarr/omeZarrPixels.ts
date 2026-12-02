@@ -59,7 +59,7 @@ export function numericPixelsToRgba(
 // The 2nd to 98th percentile of a sample of the tile. NaN and infinite
 // pixels (a float image's masked regions) are left out: NaN would make the
 // sort's order undefined and the window NaN, drawing the whole tile black.
-function percentileWindow(pixels: ImagePyramidPixelArray): {
+export function percentileWindow(pixels: ImagePyramidPixelArray): {
   readonly lo: number
   readonly hi: number
 } {

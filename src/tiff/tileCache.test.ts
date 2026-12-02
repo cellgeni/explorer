@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { imagePixels, micrometers } from '../data/coords'
+import { onTileRasterRelease, type TileRaster } from '../data/tileRaster'
 import { TILE_RETRY_DELAYS_MS, TileCache } from './tileCache'
 import type { BBox } from '../data/coords'
 import type { TileSource } from './tileCache'
@@ -46,14 +47,7 @@ describe('TileCache', () => {
   it('passes fetch options on, without upcoming tiles it already holds', async () => {
     const source = new FakeTileSource()
     const fetchTileBytes = vi.spyOn(source, 'fetchTileBytes')
-    const decodeTile = vi.fn(async () => ({
-      bitmap: { close: vi.fn() } as unknown as ImageBitmap,
-      width: 2,
-      height: 1,
-      lo: 0,
-      hi: 1,
-    }))
-    const cache = new TileCache({ displayWindow: { lo: 0, hi: 1 }, decodeTile })
+    const cache = new TileCache({ decodeTile: readyDecode })
     const onSharedRead = vi.fn()
 
     await cache.request(source, 0, 1, 0)
@@ -71,22 +65,11 @@ describe('TileCache', () => {
     })
   })
 
-  it('loads, caches, and returns ready tiles', async () => {
+  it('loads, caches, and returns ready tiles as decoded', async () => {
     const source = new FakeTileSource()
-    const bitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const decodeTile = vi.fn(async () => ({
-      bitmap,
-      width: 2,
-      height: 1,
-      lo: 0,
-      hi: 100,
-    }))
-    const cache = new TileCache({
-      displayWindow: { lo: 5, hi: 95 },
-      color: [80, 160, 240],
-      alphaFromIntensity: true,
-      decodeTile,
-    })
+    const raster = samplesRaster(0, 100)
+    const decodeTile = vi.fn(async () => raster)
+    const cache = new TileCache({ decodeTile })
 
     await expect(cache.request(source, 0, 1, 2)).resolves.toMatchObject({
       state: 'ready',
@@ -94,46 +77,33 @@ describe('TileCache', () => {
     await cache.request(source, 0, 1, 2)
 
     expect(source.fetches).toEqual(['0:1:2'])
-    expect(decodeTile).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), {
-      displayWindow: { lo: 5, hi: 95 },
-      color: [80, 160, 240],
-      alphaFromIntensity: true,
-    })
+    // Nothing of how the tile is shown reaches the decoder (B1).
+    expect(decodeTile).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), {})
     expect(cache.readyTiles(bounds)).toEqual([
       {
         id: '0:1:2',
         level: 0,
-        image: bitmap,
+        raster,
         bounds,
         sourceWidth: imagePixels(2),
         sourceHeight: imagePixels(1),
       },
     ])
     expect(cache.readyPixels()).toBe(2)
+    expect(cache.heldTiles()).toEqual({ tiles: 1, bytes: 4 })
     cache.clear()
     expect(cache.readyPixels()).toBe(0)
   })
 
   it('forwards loader-specific tile decode metadata to the decoder', async () => {
     const source = new MetadataTileSource()
-    const bitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const decodeTile = vi.fn(async () => ({
-      bitmap,
-      width: 2,
-      height: 1,
-      lo: 0,
-      hi: 100,
-    }))
-    const cache = new TileCache({
-      color: [80, 160, 240],
-      decodeTile,
-    })
+    const decodeTile = vi.fn(readyDecode)
+    const cache = new TileCache({ decodeTile })
 
     await cache.request(source, 0, 1, 2)
 
     expect(decodeTile).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), {
       bitsPerSample: [8],
-      color: [80, 160, 240],
       compression: 5,
       planarConfiguration: 1,
       predictor: 1,
@@ -143,73 +113,51 @@ describe('TileCache', () => {
     })
   })
 
-  it('keeps configured decode options after clearing cached tiles', async () => {
-    const source = new FakeTileSource()
-    const firstBitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const secondBitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const bitmaps = [firstBitmap, secondBitmap]
-    const decodeTile = vi.fn(async () => ({
-      bitmap: nextBitmap(),
-      width: 2,
-      height: 1,
-      lo: 0,
-      hi: 100,
-    }))
-    const cache = new TileCache({
-      displayWindow: { lo: 10, hi: 90 },
-      color: [255, 0, 128],
-      alphaFromIntensity: true,
-      decodeTile,
+  it('reads a decoded tile from a loader that decodes its own', async () => {
+    const raster = samplesRaster(0, 1)
+    const decodeTile = vi.fn(readyDecode)
+    const signal = new AbortController().signal
+    const source = Object.assign(new FakeTileSource(), {
+      loadTile: vi.fn(async () => raster),
     })
+    const cache = new TileCache({ decodeTile })
 
-    await cache.request(source, 0, 0, 0)
-    cache.clear()
-    await cache.request(source, 0, 0, 0)
+    await cache.request(source, 3, 1, 2, signal)
 
-    expect(firstBitmap.close).toHaveBeenCalledOnce()
-    expect(decodeTile).toHaveBeenNthCalledWith(2, new Uint8Array([1, 2, 3]), {
-      displayWindow: { lo: 10, hi: 90 },
-      color: [255, 0, 128],
-      alphaFromIntensity: true,
-    })
-
-    function nextBitmap(): ImageBitmap {
-      const bitmap = bitmaps.shift()
-
-      if (bitmap === undefined) {
-        throw new Error('No test bitmap available.')
-      }
-
-      return bitmap
-    }
+    expect(source.loadTile).toHaveBeenCalledWith(3, 1, 2, signal)
+    expect(decodeTile).not.toHaveBeenCalled()
+    expect(cache.get(3, 1, 2)).toMatchObject({ state: 'ready', raster })
   })
 
-  it('decodes tiles requested together in the first decoded tile window', async () => {
+  it('releases its rasters when cleared, and decodes again after', async () => {
     const source = new FakeTileSource()
-    const decodes: {
-      readonly options: unknown
-      readonly finish: (window: { lo: number; hi: number }) => void
-    }[] = []
+    const first = bitmapRaster()
+    const rasters: TileRaster[] = [first, samplesRaster(0, 1)]
+    const decodeTile = vi.fn(async () => {
+      const raster = rasters.shift()
+      if (raster === undefined) throw new Error('No test raster available.')
+      return raster
+    })
+    const cache = new TileCache({ decodeTile })
+
+    await cache.request(source, 0, 0, 0)
+    const released = await releasedDuring(async () => {
+      cache.clear()
+    })
+    await cache.request(source, 0, 0, 0)
+
+    expect(released).toEqual([first])
+    expect(first.bitmap.close).toHaveBeenCalledOnce()
+    expect(decodeTile).toHaveBeenCalledTimes(2)
+  })
+
+  it('decodes tiles requested together at once, in the first decoded tile window', async () => {
+    const source = new FakeTileSource()
+    const decodes: ((raster: TileRaster) => void)[] = []
     const decodeTile = vi.fn(
-      (_bytes: Uint8Array, options?: unknown) =>
-        new Promise<{
-          bitmap: ImageBitmap
-          width: number
-          height: number
-          lo: number
-          hi: number
-        }>((resolve) => {
-          decodes.push({
-            options,
-            finish: (window) => {
-              resolve({
-                bitmap: { close: vi.fn() } as unknown as ImageBitmap,
-                width: 2,
-                height: 1,
-                ...window,
-              })
-            },
-          })
+      () =>
+        new Promise<TileRaster>((resolve) => {
+          decodes.push(resolve)
         }),
     )
     const cache = new TileCache({ decodeTile })
@@ -221,146 +169,122 @@ describe('TileCache', () => {
       cache.request(source, 0, 1, 0),
       cache.request(source, 0, 0, 1),
     ]
-    await vi.waitFor(() => {
-      expect(source.fetches).toHaveLength(3)
-    })
-
-    expect(decodes).toHaveLength(1)
-    expect(decodes[0]?.options).not.toHaveProperty('displayWindow')
-
-    decodes[0]?.finish({ lo: 0, hi: 60_000 })
+    // A decode needs no window, so none waits for another's.
     await vi.waitFor(() => {
       expect(decodes).toHaveLength(3)
     })
-    for (const decode of decodes.slice(1)) {
-      // Without the first tile's window, each would stretch its own (a tile
-      // without the image's bright lines drew twice as bright).
-      expect(decode.options).toMatchObject({ displayWindow: { lo: 0, hi: 60_000 } })
-      decode.finish({ lo: 0, hi: 60_000 })
-    }
+    expect(cache.autoWindow).toBeUndefined()
+
+    decodes[1]?.(samplesRaster(0, 60_000))
+    decodes[0]?.(samplesRaster(0, 30_000))
+    decodes[2]?.(samplesRaster(5, 10))
 
     await expect(Promise.all(requests)).resolves.toEqual([
       expect.objectContaining({ state: 'ready' }),
       expect.objectContaining({ state: 'ready' }),
       expect.objectContaining({ state: 'ready' }),
     ])
+    // Every tile is drawn in the first tile's window, rather than each in
+    // its own (a tile without the image's bright lines drew twice as bright).
+    expect(cache.autoWindow).toEqual({ lo: 0, hi: 60_000 })
+  })
+
+  it('takes its window from a tile of samples only, and forgets it when cleared', async () => {
+    const source = new FakeTileSource()
+    const rasters: TileRaster[] = [
+      bitmapRaster(),
+      { kind: 'empty', width: 2, height: 1 },
+      samplesRaster(10, 20),
+    ]
+    const cache = new TileCache({
+      decodeTile: async () => {
+        const raster = rasters.shift()
+        if (raster === undefined) throw new Error('No test raster available.')
+        return raster
+      },
+    })
+
+    await cache.request(source, 0, 0, 0)
+    await cache.request(source, 0, 1, 0)
+    expect(cache.autoWindow).toBeUndefined()
+
+    await cache.request(source, 0, 2, 0)
+    expect(cache.autoWindow).toEqual({ lo: 10, hi: 20 })
+
+    cache.clear()
+    expect(cache.autoWindow).toBeUndefined()
   })
 
   it('lets the next tile set the window when the first decode fails', async () => {
     const source = new FakeTileSource()
-    const options: unknown[] = []
     let failFirst: (error: Error) => void = () => {}
-    const decodeTile = vi.fn((_bytes: Uint8Array, decodeOptions?: unknown) => {
-      options.push(decodeOptions)
+    let decodes = 0
+    const decodeTile = vi.fn(() => {
+      decodes += 1
 
-      if (options.length === 1) {
-        return new Promise<never>((_resolve, reject) => {
-          failFirst = reject
-        })
-      }
-
-      return Promise.resolve({
-        bitmap: { close: vi.fn() } as unknown as ImageBitmap,
-        width: 2,
-        height: 1,
-        lo: 10,
-        hi: 20,
-      })
+      return decodes === 1
+        ? new Promise<never>((_resolve, reject) => {
+            failFirst = reject
+          })
+        : Promise.resolve(samplesRaster(10, 20))
     })
     const cache = new TileCache({ decodeTile })
 
     const first = cache.request(source, 0, 0, 0)
     const second = cache.request(source, 0, 1, 0)
-    const third = cache.request(source, 0, 2, 0)
-    await vi.waitFor(() => {
-      expect(source.fetches).toHaveLength(3)
-    })
-    expect(options).toHaveLength(1)
-
+    await expect(second).resolves.toMatchObject({ state: 'ready' })
     failFirst(new Error('decode failed'))
 
     await expect(first).resolves.toMatchObject({ state: 'error' })
-    await expect(second).resolves.toMatchObject({ state: 'ready' })
-    await expect(third).resolves.toMatchObject({ state: 'ready' })
-    expect(options[1]).not.toHaveProperty('displayWindow')
-    expect(options[2]).toMatchObject({ displayWindow: { lo: 10, hi: 20 } })
+    expect(cache.autoWindow).toEqual({ lo: 10, hi: 20 })
   })
 
   it('filters ready tiles by active pyramid level', async () => {
     const source = new FakeTileSource()
-    const lowLevelBitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const highLevelBitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const bitmaps = [lowLevelBitmap, highLevelBitmap]
+    const lowLevel = samplesRaster(0, 1)
+    const highLevel = samplesRaster(0, 1)
+    const rasters = [lowLevel, highLevel]
     const cache = new TileCache({
-      decodeTile: async () => ({
-        bitmap: nextBitmap(),
-        width: 2,
-        height: 1,
-        lo: 0,
-        hi: 100,
-      }),
+      decodeTile: async () => {
+        const raster = rasters.shift()
+        if (raster === undefined) throw new Error('No test raster available.')
+        return raster
+      },
     })
 
     await cache.request(source, 4, 0, 0)
     await cache.request(source, 2, 0, 0)
 
     expect(cache.readyTiles(bounds, 2)).toEqual([
-      expect.objectContaining({
-        id: '2:0:0',
-        level: 2,
-        image: highLevelBitmap,
-      }),
+      expect.objectContaining({ id: '2:0:0', level: 2, raster: highLevel }),
     ])
     expect(cache.readyTiles(bounds, 4)).toEqual([
-      expect.objectContaining({
-        id: '4:0:0',
-        level: 4,
-        image: lowLevelBitmap,
-      }),
+      expect.objectContaining({ id: '4:0:0', level: 4, raster: lowLevel }),
     ])
-
-    function nextBitmap(): ImageBitmap {
-      const bitmap = bitmaps.shift()
-
-      if (bitmap === undefined) {
-        throw new Error('No test bitmap available.')
-      }
-
-      return bitmap
-    }
   })
 
-  it('evicts least recently used ready bitmaps', async () => {
+  it('evicts and releases the least recently used ready tiles', async () => {
     const source = new FakeTileSource()
-    const firstBitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const secondBitmap = { close: vi.fn() } as unknown as ImageBitmap
-    const bitmaps = [firstBitmap, secondBitmap]
+    const first = bitmapRaster()
+    const second = bitmapRaster()
+    const rasters: TileRaster[] = [first, second]
     const cache = new TileCache({
       maxTiles: 1,
-      decodeTile: async () => ({
-        bitmap: nextBitmap(),
-        width: 2,
-        height: 1,
-        lo: 0,
-        hi: 100,
-      }),
+      decodeTile: async () => {
+        const raster = rasters.shift()
+        if (raster === undefined) throw new Error('No test raster available.')
+        return raster
+      },
     })
 
-    await cache.request(source, 0, 0, 0)
-    await cache.request(source, 0, 1, 0)
+    const released = await releasedDuring(async () => {
+      await cache.request(source, 0, 0, 0)
+      await cache.request(source, 0, 1, 0)
+    })
 
-    expect(firstBitmap.close).toHaveBeenCalledTimes(1)
-    expect(secondBitmap.close).not.toHaveBeenCalled()
-
-    function nextBitmap(): ImageBitmap {
-      const bitmap = bitmaps.shift()
-
-      if (bitmap === undefined) {
-        throw new Error('No test bitmap available.')
-      }
-
-      return bitmap
-    }
+    expect(released).toEqual([first])
+    expect(first.bitmap.close).toHaveBeenCalledTimes(1)
+    expect(second.bitmap.close).not.toHaveBeenCalled()
   })
 
   it('reports a tile load error through the cache callback once its retries are spent', async () => {
@@ -405,11 +329,7 @@ describe('TileCache', () => {
     try {
       const source = new FlakyTileSource(1)
       const onError = vi.fn()
-      const cache = new TileCache({
-        displayWindow: { lo: 0, hi: 1 },
-        decodeTile: readyDecode,
-        onError,
-      })
+      const cache = new TileCache({ decodeTile: readyDecode, onError })
 
       const failed = await cache.request(source, 0, 0, 0)
       expect(failed).toMatchObject({ state: 'error', failures: 1 })
@@ -442,12 +362,7 @@ describe('TileCache', () => {
         : Promise.resolve(new Uint8Array([1, 2, 3]))
     }
     const onError = vi.fn()
-    const cache = new TileCache({
-      maxTiles: 1,
-      displayWindow: { lo: 0, hi: 1 },
-      decodeTile: readyDecode,
-      onError,
-    })
+    const cache = new TileCache({ maxTiles: 1, decodeTile: readyDecode, onError })
 
     const first = cache.request(source, 0, 0, 0)
     await cache.request(source, 0, 1, 0)
@@ -487,31 +402,28 @@ describe('TileCache', () => {
     },
   )
 
-  it('closes decoded bitmaps when a tile is aborted after decode', async () => {
+  it('releases a decoded tile when it is aborted after decode', async () => {
     const source = new FakeTileSource()
-    const bitmap = { close: vi.fn() } as unknown as ImageBitmap
+    const raster = bitmapRaster()
     const abortController = new AbortController()
     const cache = new TileCache({
       decodeTile: async () => {
         abortController.abort()
-        return {
-          bitmap,
-          width: 2,
-          height: 1,
-          lo: 0,
-          hi: 100,
-        }
+        return raster
       },
     })
 
-    await expect(
-      cache.request(source, 0, 1, 2, abortController.signal),
-    ).resolves.toMatchObject({
-      state: 'error',
-      error: expect.objectContaining({ name: 'AbortError' }),
+    const released = await releasedDuring(async () => {
+      await expect(
+        cache.request(source, 0, 1, 2, abortController.signal),
+      ).resolves.toMatchObject({
+        state: 'error',
+        error: expect.objectContaining({ name: 'AbortError' }),
+      })
     })
 
-    expect(bitmap.close).toHaveBeenCalledOnce()
+    expect(released).toEqual([raster])
+    expect(raster.bitmap.close).toHaveBeenCalledOnce()
     expect(cache.get(0, 1, 2)).toBeUndefined()
   })
 })
@@ -531,14 +443,36 @@ class FlakyTileSource extends FakeTileSource {
   }
 }
 
-async function readyDecode() {
+async function readyDecode(): Promise<TileRaster> {
+  return samplesRaster(0, 1)
+}
+
+// A decoded tile of 2 x 1 samples whose own window is lo to hi.
+function samplesRaster(lo: number, hi: number): TileRaster {
+  return { kind: 'samples', samples: new Uint16Array(2), width: 2, height: 1, lo, hi }
+}
+
+function bitmapRaster(): TileRaster & { readonly kind: 'bitmap' } {
   return {
+    kind: 'bitmap',
     bitmap: { close: vi.fn() } as unknown as ImageBitmap,
     width: 2,
     height: 1,
-    lo: 0,
-    hi: 1,
   }
+}
+
+// The rasters released while `run` runs.
+async function releasedDuring(run: () => Promise<void>): Promise<TileRaster[]> {
+  const released: TileRaster[] = []
+  const stop = onTileRasterRelease((raster) => released.push(raster))
+
+  try {
+    await run()
+  } finally {
+    stop()
+  }
+
+  return released
 }
 
 class AbortableTileSource extends FakeTileSource {

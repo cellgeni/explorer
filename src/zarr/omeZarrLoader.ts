@@ -14,18 +14,17 @@ import {
   type ImagePyramidChannelInfo,
   type ImagePyramidChunkGrid,
   type ImagePyramidChunkRead,
-  type ImagePyramidDecodedTile,
   type ImagePyramidLoader,
   type ImagePyramidPixelArray,
   type ImagePyramidPlane,
   type ImagePyramidTilePixels,
   type ImagePyramidTimeSeries,
-  type ImagePyramidTileRenderOptions,
   type ImagePyramidVolume,
   type ImagePyramidVolumeLevel,
   type ImagePyramidZStack,
 } from '../data/imagePyramid'
 import type { TileSamples, TileSampling } from '../data/tileSamples'
+import { tileSamplesRaster, type TileRaster } from '../data/tileRaster'
 import { micrometersPerLengthUnit } from '../data/lengthUnits'
 import { timeUnitSymbol } from '../data/timeUnits'
 import type { Array as ZarrArray, DataType } from 'zarrita'
@@ -42,11 +41,7 @@ import { sharedZarrDecodePool, type ZarrDecodePool } from '../workers/zarrDecode
 import { isIcechunkUrl } from './icechunkUrl'
 import { isZarrZipUrl } from './zarrZipUrl'
 import { openWholeShardReader } from './wholeShardReads'
-import {
-  isSupportedPixelArray,
-  newPixelArray,
-  numericPixelsToRgba,
-} from './omeZarrPixels'
+import { isSupportedPixelArray, newPixelArray } from './omeZarrPixels'
 import { throwIfAborted } from '../utils/abort'
 import { defaultPersistentByteRangeCache } from '../data/persistentByteRangeCache'
 
@@ -78,7 +73,6 @@ const RGB_CHANNELS: readonly {
 interface OpenOmeZarrImageOptions {
   readonly fetcher?: typeof fetch
   readonly signal?: AbortSignal
-  readonly createBitmap?: (imageData: ImageData) => Promise<ImageBitmap>
   // Places level-0 pixels into an external coordinate system (for example a
   // SpatialData coordinate system). Replaces the multiscale-level
   // coordinateTransformations and axis units; per-level dataset scales still
@@ -171,7 +165,6 @@ interface OmeZarrLoaderOptions {
   readonly units: UnitsDescriptor
   readonly origin?: { readonly x: number; readonly y: number }
   readonly placement?: ImageFramePlacement
-  readonly createBitmap: (imageData: ImageData) => Promise<ImageBitmap>
   readonly decodePool?: ZarrDecodePool | null
 }
 
@@ -338,7 +331,6 @@ export async function openOmeZarrImageWithOptions(
       : planarTransform.placement === undefined
         ? { origin: { x: planarTransform.translateX, y: planarTransform.translateY } }
         : { placement: planarTransform.placement }),
-    createBitmap: options.createBitmap ?? createBitmapFromImageData,
     decodePool:
       options.decodePool === undefined ? sharedZarrDecodePool() : options.decodePool,
   })
@@ -489,7 +481,6 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
   private readonly originX: number
   private readonly originY: number
   private readonly sourceKey: string
-  private readonly createBitmap: (imageData: ImageData) => Promise<ImageBitmap>
   private readonly decodePool: ZarrDecodePool | null
 
   constructor(options: OmeZarrLoaderOptions, root?: OmeZarrImagePyramidLoader) {
@@ -534,7 +525,6 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     this.originX = options.origin?.x ?? 0
     this.originY = options.origin?.y ?? 0
     this.sourceKey = options.sourceUrl
-    this.createBitmap = options.createBitmap
     this.decodePool = options.decodePool ?? null
   }
 
@@ -866,43 +856,22 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     return { data, width, height, depth }
   }
 
+  // The tile's samples, read once for every window and colour it is drawn
+  // in.
   async loadTile(
     level: number,
     col: number,
     row: number,
-    options: ImagePyramidTileRenderOptions = {},
     signal?: AbortSignal,
-  ): Promise<ImagePyramidDecodedTile> {
-    const fromWorker = await this.loadTileInWorker(level, col, row, options, signal)
+  ): Promise<TileRaster> {
+    const fromWorker = await this.loadTileInWorker(level, col, row, signal)
 
     if (fromWorker !== null) {
       return fromWorker
     }
 
     const tile = await this.loadTilePixels(level, col, row, signal)
-    const rgba = numericPixelsToRgba(tile.pixels, tile.width, tile.height, {
-      ...(options.displayWindow === undefined
-        ? {}
-        : { displayWindow: options.displayWindow }),
-      ...(options.color === undefined ? {} : { color: options.color }),
-      ...(options.alphaFromIntensity === undefined
-        ? {}
-        : { alphaFromIntensity: options.alphaFromIntensity }),
-    })
-    const imageDataArray: Uint8ClampedArray<ArrayBuffer> = new Uint8ClampedArray(
-      rgba.rgba,
-    )
-    const bitmap = await this.createBitmap(
-      new ImageData(imageDataArray, tile.width, tile.height),
-    )
-
-    return {
-      bitmap,
-      width: tile.width,
-      height: tile.height,
-      lo: rgba.lo,
-      hi: rgba.hi,
-    }
+    return tileSamplesRaster(tile.pixels, tile.width, tile.height)
   }
 
   // Auto-contrast samples of a tile, taken in the worker that caches its
@@ -1007,16 +976,15 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     }
   }
 
-  // Decodes and renders a tile in a worker that caches its chunk. Returns null
+  // Reads a tile's samples in a worker that caches its chunk. Returns null
   // when workers are unavailable or cannot handle the tile, so the caller
   // decodes on the main thread.
   private async loadTileInWorker(
     level: number,
     col: number,
     row: number,
-    options: ImagePyramidTileRenderOptions,
     signal: AbortSignal | undefined,
-  ): Promise<ImagePyramidDecodedTile | null> {
+  ): Promise<TileRaster | null> {
     const target = await this.workerChunkTarget(level, col, row)
 
     if (target === null) {
@@ -1024,24 +992,8 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     }
 
     try {
-      const tile = await target.pool.renderTile({
-        ...target.request,
-        render: {
-          ...(options.displayWindow === undefined
-            ? {}
-            : { displayWindow: options.displayWindow }),
-          ...(options.color === undefined ? {} : { color: options.color }),
-          ...(options.alphaFromIntensity === undefined
-            ? {}
-            : { alphaFromIntensity: options.alphaFromIntensity }),
-        },
-      })
-
-      if (signal?.aborted === true) {
-        tile.bitmap.close()
-        throwIfAborted(signal)
-      }
-
+      const tile = await target.pool.readTile(target.request)
+      throwIfAborted(signal)
       return tile
     } catch (error) {
       if (isFinalWorkerError(error)) {
@@ -2138,10 +2090,6 @@ function copySlabPixels(options: {
       }
     }
   }
-}
-
-function createBitmapFromImageData(imageData: ImageData): Promise<ImageBitmap> {
-  return createImageBitmap(imageData)
 }
 
 function parseOmeroColor(color: unknown): readonly [number, number, number] | undefined {

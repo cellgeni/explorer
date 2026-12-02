@@ -21,14 +21,15 @@ interface MockTileRequest {
 
 const tileCacheMock = vi.hoisted(() => {
   const requests: MockTileRequest[] = []
-  // The colour each cache was made with, in order.
-  const colors: (readonly [number, number, number] | undefined)[] = []
+  // Caches made: one for each channel and plane, whatever its style (B1).
+  const caches: object[] = []
 
   class MockTileCache {
     private readonly entries = new Map<string, TileCacheEntry>()
+    readonly autoWindow = undefined
 
-    constructor(options: { readonly color?: readonly [number, number, number] } = {}) {
-      colors.push(options.color)
+    constructor() {
+      caches.push(this)
     }
 
     key(level: number, col: number, row: number): string {
@@ -82,7 +83,12 @@ const tileCacheMock = vi.hoisted(() => {
             state: 'ready',
             level,
             bounds,
-            bitmap: { close: vi.fn() } as unknown as ImageBitmap,
+            raster: {
+              kind: 'bitmap',
+              bitmap: { close: vi.fn() } as unknown as ImageBitmap,
+              width: sourceSize.width,
+              height: sourceSize.height,
+            },
             sourceWidth: sourceSize.width,
             sourceHeight: sourceSize.height,
           }
@@ -124,7 +130,7 @@ const tileCacheMock = vi.hoisted(() => {
         ready.push({
           id,
           level: entry.level,
-          image: entry.bitmap,
+          raster: entry.raster,
           bounds: entry.bounds,
           sourceWidth: entry.sourceWidth,
           sourceHeight: entry.sourceHeight,
@@ -145,10 +151,10 @@ const tileCacheMock = vi.hoisted(() => {
 
   return {
     requests,
-    colors,
+    caches,
     reset: () => {
       requests.splice(0)
-      colors.splice(0)
+      caches.splice(0)
     },
     TileCache: MockTileCache,
   }
@@ -550,39 +556,54 @@ describe('MorphologyCanvas', () => {
     })
   })
 
-  it("decodes a channel's tiles again in its new colour (EXP-043)", async () => {
-    mockCanvasContext()
-    const loader = mockLoader()
-    const channel = (color: readonly [number, number, number]) => [
-      {
+  it.each([
+    ['colour', { color: [0, 255, 0] as const }],
+    ['window', { contrast: { lo: 10, hi: 100 } }],
+    ['alpha mode', { alphaFromIntensity: false }],
+  ])(
+    "draws a channel's tiles in its new %s without reading them again (EXP-043, B1)",
+    async (_, change) => {
+      const context = canvasContext()
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+        context as unknown as CanvasRenderingContext2D,
+      )
+      const loader = mockLoader()
+      const red = {
         id: 'Channel:0',
         loader,
         enabled: true,
-        color,
+        color: [255, 0, 0] as const,
         contrast: { lo: 0, hi: 255 },
-      },
-    ]
-    const { rerender } = render(
-      <MorphologyCanvas channels={channel([255, 0, 0])} viewState={viewState} />,
-    )
+      }
+      const { rerender } = render(
+        <MorphologyCanvas channels={[red]} viewState={viewState} />,
+      )
 
-    await waitFor(() => {
+      await waitFor(() => {
+        expect(tileCacheMock.requests).toHaveLength(2)
+      })
+      await act(async () => {
+        for (const request of tileCacheMock.requests) request.resolve()
+        await Promise.all(tileCacheMock.requests.map((request) => request.promise))
+      })
+      await waitFor(() => {
+        expect(context.drawImage).toHaveBeenCalled()
+      })
+      const drawsBefore = context.drawImage.mock.calls.length
+
+      rerender(
+        <MorphologyCanvas channels={[{ ...red, ...change }]} viewState={viewState} />,
+      )
+
+      // The tiles hold samples as decoded, so the cache serves every style.
+      await waitFor(() => {
+        expect(context.drawImage.mock.calls.length).toBeGreaterThan(drawsBefore)
+      })
+      expect(tileCacheMock.caches).toHaveLength(1)
       expect(tileCacheMock.requests).toHaveLength(2)
-    })
-
-    rerender(<MorphologyCanvas channels={channel([0, 255, 0])} viewState={viewState} />)
-
-    // The tiles bake the colour in, so the red cache cannot serve green.
-    await waitFor(() => {
-      expect(tileCacheMock.colors).toEqual([
-        [255, 0, 0],
-        [0, 255, 0],
-      ])
-    })
-    await waitFor(() => {
-      expect(tileCacheMock.requests).toHaveLength(4)
-    })
-  })
+    },
+  )
 
   it("reads a custom layer's other z plane into caches of its own, and not the other channels again", async () => {
     mockCanvasContext()

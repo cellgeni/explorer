@@ -115,11 +115,10 @@ function loader(): ImagePyramidLoader {
     tileSourceSize: () => ({ width: imagePixels(100), height: imagePixels(100) }),
     loadTile: () =>
       Promise.resolve({
+        kind: 'bitmap',
         bitmap: { key: 'tile', close: vi.fn() } as unknown as ImageBitmap,
         width: 100,
         height: 100,
-        lo: 0,
-        hi: 255,
       }),
   } as unknown as ImagePyramidLoader
 }

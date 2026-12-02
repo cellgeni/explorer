@@ -1,5 +1,6 @@
 import type { TileCellSums } from '../data/tileCellMeasure'
 import { registerMemoryReporter } from '../data/memoryTelemetry'
+import type { TileSamplesRaster } from '../data/tileRaster'
 import type { TileSamples, TileSampling } from '../data/tileSamples'
 import type { PackedLabelIds } from '../datasets/spatialDataLabelIds'
 import type { PackedLabelTrace } from '../datasets/spatialDataLabelTrace'
@@ -11,7 +12,6 @@ import type {
   ZarrCodecChunk,
   ZarrDecodeRequest,
   ZarrDecodeResponse,
-  ZarrTileRender,
 } from './zarrDecodeMessages'
 
 export interface ZarrDecodeWorkerLike {
@@ -26,14 +26,6 @@ export type ZarrDecodeWorkerFactory = () => ZarrDecodeWorkerLike
 export interface ZarrDecodePoolOptions {
   readonly size?: number
   readonly workerFactory?: ZarrDecodeWorkerFactory
-}
-
-export interface ZarrWorkerTile {
-  readonly bitmap: ImageBitmap
-  readonly width: number
-  readonly height: number
-  readonly lo: number
-  readonly hi: number
 }
 
 interface PendingResponse {
@@ -88,26 +80,26 @@ export class ZarrDecodePool {
     return this.failure !== null
   }
 
-  async renderTile(request: {
+  // A tile's samples, read from the chunk the worker holds; the canvas
+  // windows and colours them as it draws.
+  async readTile(request: {
     readonly cacheKey: string
     readonly source: ZarrChunkSource
     readonly loadBytes: () => Promise<Uint8Array | undefined>
     readonly window: ZarrChunkWindow
-    readonly render: ZarrTileRender
-  }): Promise<ZarrWorkerTile> {
+  }): Promise<TileSamplesRaster> {
     const response = await this.askChunkWorker(request, (id) => ({
-      type: 'render-tile',
+      type: 'read-tile',
       id,
       cacheKey: request.cacheKey,
       window: request.window,
-      render: request.render,
     }))
 
     if (response.type !== 'tile') {
       throw new Error('Unexpected Zarr tile response.')
     }
 
-    return response
+    return response.raster
   }
 
   // Auto-contrast samples of a tile, read from the chunk the worker holds.
