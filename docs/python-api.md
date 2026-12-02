@@ -70,7 +70,9 @@ file or a SpatialData table, which is often normalised. There, `layer="counts"`
 `raw/X`. It does not follow the `Matrix` choice under Gene selection, which
 sets what the colours, Plots and the cell and selection gene numbers read, so
 a script reads the same matrix whatever the viewer shows. Other platforms have
-one matrix and raise an error naming it.
+one matrix and raise an error naming it. An image's cells measured from a
+segmentation (`Measure Cells`) have the channels for genes:
+`cells.gene("CD3")` reads each cell's mean of that channel.
 
 Gene reads keep the Plots panel's budget. Up to 32 MiB of matrix a read goes
 ahead. Up to 256 MiB it raises `ReadTooLarge`, with the size and the call to

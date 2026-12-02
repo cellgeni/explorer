@@ -699,11 +699,15 @@ day.
 - Per-cell histograms, so a threshold moves without reading again. With 16
   bins that is about 130 MB for three channels on the demo.
 - Keeping measurements in IndexedDB by file version, as the byte-range
-  cache keys its entries.
+  cache keys its entries. Built for a segmentation's cells
+  ([Phase 34](34-cells-from-segmentations.md), D11), not yet for Cell
+  Query's disc measurements.
 - Colouring cells on the canvas by a measured column.
 - RGB images through colour deconvolution (haematoxylin, DAB).
 - More channels, measured a few at a time.
-- Image-only datasets whose segmentation mask supplies the cells.
+- Image-only datasets whose segmentation mask supplies the cells. Built in
+  [Phase 34](34-cells-from-segmentations.md) (2026-12-02), for polygons and
+  label masks.
 - Sharded OME-Zarr images (Zarr v3 shards): read each shard's index on the
   main thread and send the workers each chunk's bytes.
 - Reading a zipped OME-Zarr's chunks without adding them to the byte-range

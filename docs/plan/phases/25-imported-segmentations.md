@@ -76,8 +76,10 @@ CSV, 226 MB).
 ## Known Gaps
 
 - [ ] No test on a real Cellpose run over a hosted NDPI.
-- [ ] Outlines do not take part in ROI selections, the Selection card or Cell
-      Query; there is no table to count or export.
+- [x] Outlines do not take part in ROI selections, the Selection card or Cell
+      Query; there is no table to count or export. `Measure Cells` makes
+      them the image's cells (2026-12-02,
+      [Phase 34](34-cells-from-segmentations.md)).
 - [x] GeoJSON class names and colours (QuPath's `classification`)
       (2026-11-29). The worker keeps each feature's class by name
       (`ClassTable` in `vectorSegmentation.ts`, the parser shared with the

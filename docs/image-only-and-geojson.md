@@ -191,10 +191,11 @@ open the image the viewer shows in QuPath, so both use its pixels.
 The layer panel's Segmentation section imports a cell segmentation onto the
 image and draws it as outlines, such as Cellpose masks over an NDPI slide.
 Enter its URL and `Load`, `Open File` for a local file, or `Open Folder`
-for an OME-Zarr label image on disk. It is outlines only: there is no cell
-table, so the outlines do not colour by genes, and ROI, the Cell card and
-Cell Query do not count them. A GeoJSON's classes colour its outlines (see
-[Drawing](#drawing)). One
+for an OME-Zarr label image on disk. On their own the outlines have no
+table: ROI, the Cell card and Cell Query do not count them until
+`Measure Cells` makes them the image's cells (see
+[Cells From A Segmentation](#cells-from-a-segmentation)). A GeoJSON's
+classes colour its outlines (see [Drawing](#drawing)). One
 segmentation is open at a time, and opening another dataset drops it.
 To outline an AnnData table's cells with the same files, so that each
 outline is one of its cells, name them as the table's
@@ -297,6 +298,60 @@ with tifffile.TiffWriter('slide_masks.ome.tif', bigtiff=True) as tif:
 
 The host must allow CORS, and Range requests for TIFF, OME-Zarr and Parquet,
 which are read in parts; GeoJSON and WKT are read whole as they arrive.
+
+### Cells From A Segmentation
+
+`Measure Cells`, under the outlines in the Segmentation section, makes the
+segmentation the image's cells, with every fluorescence channel measured
+under each (plan 34). The image reopens as "Image with cells", an AnnData
+table held in the browser: the channels are its genes, so the Cells
+section colours cells by a channel or a class, and Plots, Cell Query, ROI,
+the Selection and Cell cards, Save As Class, exports, the Magic Lens and
+the Python terminal work on them as on any table. `Image Only` goes back to
+the image and its outlines.
+
+- **Cells.** Each polygon is a cell, named by its ID (made unique with
+  `-2`, `-3`, … where a file repeats one), placed at its area-weighted
+  centroid; one whose centroid is off the image is left out. Each label of
+  a mask is a cell named by its label value, placed at the centroid of its
+  pixels. A cell's `area` (µm²) is in obs.
+- **Classes.** A GeoJSON's QuPath classes are the class set `class`, and a
+  table's text columns with at most 1,000 values (such as a GeoParquet's
+  `cell_type`) are sets of their own. A mask's cells have none.
+- **Means.** A channel's value for a cell is the mean of the pixels whose
+  centres lie inside its outline, at one pyramid level, in the image's
+  units (0–65,535 for 16-bit); a pixel inside two outlines counts for the
+  first in the file, and a cell holding no pixel centre takes the pixel
+  under its centroid. A mask is read once, whole, chunk by chunk in the
+  decode workers: each pixel of the level takes the label under its centre
+  (the mask stretched over the image as it is drawn), and the channels are
+  then summed by label. A label with no pixel at the level is not a cell.
+  RGB channels are not measured; an image without channel metadata, such
+  as a plain grayscale TIFF, gives cells with places, areas and classes
+  only.
+- **Level.** `Resolution` lists each level with its pixel size and what
+  measuring every channel there reads. It starts at the coarsest level at
+  which the median cell holds 25 pixels; for a mask, the median of the
+  whole labels in a few traced windows. Measuring asks first above 4 GiB
+  and refuses above 32 GiB; a mask's level is also refused when its cell
+  raster (two bytes a pixel of the level) would take over 1 GiB.
+- **Kept.** Each measured channel is kept in this browser (IndexedDB, up
+  to 512 MiB, the least recently used dropped first) under the image's and
+  the segmentation's URLs and file versions (size and ETag or
+  Last-Modified), the level and the cell count, so opening the same cells
+  again reads no tiles. Settings › `Clear Saved Data` deletes them. A
+  signed URL's, a picked folder's and a host's without a file version are
+  not kept.
+- **Link.** The link gains `cells=<level>` beside `segmentation=`; it
+  opens the cells view, measuring without asking up to 4 GiB. A picked
+  file cannot be linked.
+
+Checked against Python references on the synthetic 24-plex slide of
+S-BIAD3559 (4,096 × 4,096 pixels, 10,000 cells, served locally): the
+GeoParquet outlines and a label TIFF rasterised from them both gave all
+240,000 means equal to the reference's to float32, at levels 0 and 1. Every
+channel took 3.7–4.9 s and read 441 MB at level 0, and 1.0–1.7 s and
+110 MB at level 1; opening the same cells again took 0.7 s.
 
 ## ROI And Export
 
