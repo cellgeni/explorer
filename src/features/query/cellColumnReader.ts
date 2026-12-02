@@ -3,6 +3,7 @@ import type {
   ContinuousCellMetadataTrack,
   ContinuousCellMetadataValue,
 } from '../../data/customAnnotations'
+import type { GeneValuesRowIds } from '../../data/geneValues'
 import type { IdLookup } from '../../data/lazyIdLookup'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import { isAbortError } from '../../utils/abort'
@@ -12,10 +13,21 @@ import { annotationSetGrouping } from '../annotations/annotationModel'
 import type { CellMetadataTrackValuesLoader } from '../annotations/useCellMetadataTrackValues'
 import type { AnnotationLoader } from '../app-shell/appDependencies'
 import type { AppendDebugEvent } from '../app-shell/appRuntimeModel'
-import { datasetSetGroupId, type PlotSavedSelection } from '../plots/plotsPanelModel'
+import {
+  datasetSetGroupId,
+  formatReadSize,
+  PLOT_READ_MAX_BYTES,
+  type PlotSavedSelection,
+} from '../plots/plotsPanelModel'
 import type { CellImageMeasurementsSnapshot } from './cellImageMeasurements'
 import type { CellQueryClassInput } from './cellQuery'
 import { formatCellImageReadSize } from './cellQueryImage'
+import {
+  EMPTY_GENE_COLUMNS,
+  GeneColumnLoads,
+  type GeneColumnSnapshot,
+  type GeneSourceOpener,
+} from './cellGeneColumns'
 import {
   overviewNumberColumn,
   overviewSegmentationColumn,
@@ -55,6 +67,9 @@ export type CellColumnState =
       readonly key: string
       readonly classes: readonly CellQueryClassOption[]
       readonly request: () => CellQueryColumnRequest
+      // A gene column's matrix cells, which the worker needs first (plan
+      // 35-D5).
+      readonly matrixRows?: GeneValuesRowIds
     }
 
 // The reads for one dataset so far; a new object whenever one changes.
@@ -65,6 +80,8 @@ export interface CellColumnLoads {
     string,
     OnDemandLoad<readonly ContinuousCellMetadataValue[]>
   >
+  // Genes, for the matrix they were read from (plan 35).
+  readonly genes: GeneColumnSnapshot
 }
 
 type PlacedCellIds = Pick<IdLookup<true>, 'has' | 'size'>
@@ -88,13 +105,18 @@ export interface CellColumnLoaders {
   readonly loadSetAnnotations: AnnotationLoader
   readonly loadMetadataTrackValues: CellMetadataTrackValuesLoader
   readonly appendDebugEvent: AppendDebugEvent
+  // Gene columns (plan 35): the dataset's expression matrix, and which of
+  // its matrices to read; none without one.
+  readonly openGeneSource?: GeneSourceOpener | null
+  readonly geneMatrix?: string
 }
 
-// What columns read on demand: dataset sets by group and tracks whose
-// values were not read with the dataset.
+// What columns read on demand: dataset sets by group, tracks whose values
+// were not read with the dataset, and genes.
 export interface CellColumnNeeds {
   readonly setGroupIds: readonly string[]
   readonly trackIds: readonly string[]
+  readonly genes?: readonly string[]
 }
 
 export function cellColumnNeeds(
@@ -114,6 +136,7 @@ export function cellColumnNeeds(
         ? [source.trackId]
         : [],
     ),
+    genes: columns.flatMap(({ source }) => (source.kind === 'gene' ? [source.gene] : [])),
   }
 }
 
@@ -132,8 +155,14 @@ export class CellColumnReader {
   #loaders: CellColumnLoaders
   readonly #sets: OnDemandLoads<readonly Annotation<string>[]>
   readonly #tracks: OnDemandLoads<readonly ContinuousCellMetadataValue[]>
+  readonly #genes: GeneColumnLoads
   readonly #listeners = new Set<() => void>()
-  #snapshot: CellColumnLoads = { url: null, sets: new Map(), tracks: new Map() }
+  #snapshot: CellColumnLoads = {
+    url: null,
+    sets: new Map(),
+    tracks: new Map(),
+    genes: EMPTY_GENE_COLUMNS,
+  }
 
   constructor(loaders: CellColumnLoaders = NO_LOADERS) {
     this.#loaders = loaders
@@ -158,6 +187,15 @@ export class CellColumnReader {
       },
       changed,
     )
+    this.#genes = new GeneColumnLoads(
+      () => ({
+        openSource: this.#loaders.openGeneSource ?? null,
+        log: (message) => {
+          this.#loaders.appendDebugEvent(message)
+        },
+      }),
+      changed,
+    )
   }
 
   // Later reads use these; reads in flight keep theirs.
@@ -178,13 +216,22 @@ export class CellColumnReader {
   // when `read` is set (the window is open), and failed reads nothing needs
   // any more forgotten.
   sync(url: string | null, needs: CellColumnNeeds, read: boolean): void {
+    // Genes first: their snapshot goes with the others' when those tell.
+    this.#genes.setDataset(url, this.#loaders.geneMatrix)
     this.#sets.setDataset(url)
     this.#tracks.setDataset(url)
     this.#sets.retain(needs.setGroupIds)
     this.#tracks.retain(needs.trackIds)
+    this.#genes.retain(needs.genes ?? [])
     if (!read) return
     for (const groupId of needs.setGroupIds) this.#sets.start(groupId)
     for (const trackId of needs.trackIds) this.#tracks.start(trackId)
+    this.#genes.start(needs.genes ?? [])
+  }
+
+  // Reads the genes waiting for Read, and others of that size later (35-D3).
+  approveGeneRead(): void {
+    this.#genes.approve()
   }
 
   // A column's values, reading what it needs first; a failed read is tried
@@ -225,6 +272,7 @@ export class CellColumnReader {
   dispose(): void {
     this.#sets.setDataset(null)
     this.#tracks.setDataset(null)
+    this.#genes.setDataset(null)
   }
 
   #changed(): void {
@@ -232,6 +280,7 @@ export class CellColumnReader {
       url: this.#sets.url,
       sets: this.#sets.snapshot(),
       tracks: this.#tracks.snapshot(),
+      genes: this.#genes.snapshot(),
     }
     for (const listener of this.#listeners) listener()
   }
@@ -451,6 +500,8 @@ export function cellColumnState(
     }
   }
 
+  if (source.kind === 'gene') return geneColumnState(column.id, source.gene, loads)
+
   const classes = setClassInputs(source, context, loads)
   if (classes.status !== 'ready') return classes
 
@@ -472,6 +523,50 @@ export function cellColumnState(
   }
 
   return classesState(column.id, context.placedCellIds, classes.classes)
+}
+
+// A gene's values once it and the matrix's cells are read (35-D3, D5).
+function geneColumnState(
+  columnId: string,
+  gene: string,
+  loads: CellColumnLoads | null,
+): CellColumnState {
+  const genes = loads?.genes.url === loads?.url ? loads?.genes : undefined
+  const load = genes?.genes.get(gene)
+  switch (load?.status) {
+    case undefined:
+    case 'loading':
+      return { status: 'loading' }
+    case 'ask':
+      return { status: 'waiting' }
+    case 'refused':
+      return {
+        status: 'error',
+        message: `Reading ${gene} would read about ${formatReadSize(load.bytes)} of the matrix, uncompressed: over the ${formatReadSize(PLOT_READ_MAX_BYTES)} the window reads.${load.detail === null ? '' : ` ${load.detail}`}`,
+      }
+    case 'error':
+      return { status: 'error', message: load.message }
+    case 'ready':
+      break
+  }
+  const rows = genes?.rows
+  if (rows === null || rows === undefined || rows.status === 'loading') {
+    return { status: 'loading' }
+  }
+  if (rows.status === 'error') return { status: 'error', message: rows.message }
+  const { values } = load
+  return {
+    status: 'ready',
+    key: `gene:${objectId(values)}:${objectId(rows.rowIds)}`,
+    classes: EMPTY_CLASSES,
+    matrixRows: rows.rowIds,
+    request: () => ({
+      type: 'gene-column',
+      columnId,
+      rows: values.rows,
+      values: values.values,
+    }),
+  }
 }
 
 type SetClassesState =

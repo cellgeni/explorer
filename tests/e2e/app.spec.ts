@@ -954,6 +954,86 @@ test('finds cells near a class and plots neighbourhoods @smoke', async ({ page }
   expectAxeFindingsMatchBaseline(findings)
 })
 
+// Plan 35: a gene condition in Cell Query, then gene against gene in Plots
+// with a gate saved as a class and added to Cell Query. Actb is 1, 2, 0, 7
+// and Gad1 0, 3, 4, 0 in cells a to d.
+test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/')
+  await openControls(page, 'open-dataset')
+  await page
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-smoke.h5ad', page.url()).toString())
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  await genesPanel.getByRole('button', { name: 'Gad1', exact: true }).click()
+  const findings: AxeFindings = new Map()
+
+  // At least 1 count by default (a, b, d), then at least 2 (b, d).
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'Actb' })
+  await expect(query.getByText('3 of 4 cells match')).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await query.getByRole('spinbutton', { name: 'From' }).fill('2')
+  await query.getByRole('spinbutton', { name: 'From' }).press('Enter')
+  await expect(query.getByText('2 of 4 cells match')).toBeVisible()
+  await expect(page).toHaveURL(/[#&]query=gene%3AActb%7Cat-least%7C2(&|$)/)
+  await collectAxeFindings(page, 'H5AD fixture, gene condition', findings)
+  await page.getByRole('button', { name: 'Close cell query' }).click()
+
+  const plots = await openControls(page, 'plots')
+  await plots
+    .getByRole('combobox', { name: 'Plot' })
+    .selectOption({ label: 'Gene vs gene' })
+  await expect(
+    plots.getByRole('img', { name: /^Scatter of Gad1 against Actb/ }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(page).toHaveURL(/[#&]plot=scatter(&|$)/)
+  await plots.getByRole('spinbutton', { name: 'Actb from' }).fill('2')
+  await plots.getByRole('spinbutton', { name: 'Actb from' }).press('Enter')
+  await plots.getByRole('spinbutton', { name: 'Gad1 from' }).fill('1')
+  await plots.getByRole('spinbutton', { name: 'Gad1 from' }).press('Enter')
+  await expect(
+    plots.getByText('1 of 4 cells in the gate (25%).', { exact: true }),
+  ).toBeVisible()
+  await collectAxeFindings(page, 'H5AD fixture, gene against gene with a gate', findings)
+
+  await plots.getByRole('switch', { name: 'Show numbers' }).click()
+  await expect(plots.getByRole('table').getByRole('row').last()).toHaveText('All cells41')
+  await collectAxeFindings(page, 'H5AD fixture, gene against gene numbers', findings)
+  const download = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export CSV' }).click()
+  const csv = await readFile(await (await download).path(), 'utf8')
+  expect((await download).suggestedFilename()).toBe('h5ad-smoke-gene-vs-gene-cluster.csv')
+  expect(csv.split('\n')[0]).toBe(
+    'set,group,values,cells,mean_Actb,mean_Gad1,cells_in_gate,gate_Actb_min,gate_Actb_max,gate_Gad1_min,gate_Gad1_max',
+  )
+
+  await plots.getByRole('button', { name: 'Save As Class' }).click()
+  await expect(page).toHaveURL(/[#&]cellColor=annotations(&|$)/)
+  await plots.getByRole('button', { name: 'Add To Query' }).click()
+  const gated = page.getByRole('region', { name: 'Cell Query' })
+  await expect(gated.getByText('1 of 4 cells match')).toBeVisible()
+  await expect(page).toHaveURL(
+    /[#&]query=gene%3AActb%7Cat-least%7C2%3Bgene%3AGad1%7Cat-least%7C1(&|$)/,
+  )
+  const rows = gated.getByRole('table', { name: 'Matching cells' }).getByRole('row')
+  await expect(rows.nth(1).getByRole('button')).toHaveText('cell-b')
+
+  expectAxeFindingsMatchBaseline(findings)
+})
+
 // Plan 22: select genes, load a set, open Plots, read the numbers and
 // export them, then switch to the violin and the heatmap and export a PNG.
 test('plots the selected genes by cluster and exports the numbers @smoke @cross-browser', async ({
@@ -4408,6 +4488,50 @@ test('draws Xenium nucleus boundaries without reading cell outlines @live', asyn
   await expect(log.getByText(/^Cell boundaries started/)).toHaveCount(0)
   await expect(log.getByText('Nucleus boundary load failed')).toHaveCount(0)
   await expect(page.locator('.viewport-message-error')).toHaveCount(0)
+})
+
+// Plan 36: a selection's transcripts in 3D, each with its cell and z from
+// transcripts.parquet, and the cells' outlines around them.
+test("shows a Xenium selection's transcripts in 3D, coloured by cell @live", async ({
+  page,
+}) => {
+  test.setTimeout(300_000)
+
+  await page.goto(
+    `/#xv=2&dataset=${encodeURIComponent(XENIUM_DEMO_URL)}&view=${encodeURIComponent(XENIUM_TISSUE_VIEW)}&roi=${encodeURIComponent('box:1293,1910,1313,1930')}&roiView=3d`,
+  )
+  const view = page.getByRole('region', { name: '3D view of the selection' })
+  await expect(view).toContainText(
+    /[1-9][0-9,]* transcripts at QV ≥ 20 in [1-9][0-9,]* cells .*z [0-9.]+ to [0-9.]+ µm\./,
+    { timeout: XENIUM_TRANSCRIPT_TIMEOUT_MS },
+  )
+  await expect(view.getByText('Reading cell outlines…')).toHaveCount(0, {
+    timeout: XENIUM_BOUNDARY_TIMEOUT_MS,
+  })
+  await expect(view.locator('.viewport-message-error')).toHaveCount(0)
+  await expect(page).toHaveURL(/roiView=3d/)
+
+  // A click on the middle of the region focuses the cell there.
+  const canvas = view.getByRole('img', { name: '3D selection canvas area' })
+  await canvas.focus()
+  await page.keyboard.press('z')
+  const box = await canvas.boundingBox()
+  expect(box).not.toBeNull()
+  if (box === null) return
+  for (const [dx, dy] of [
+    [0, 0],
+    [12, 8],
+    [-14, 10],
+    [8, -16],
+  ] as const) {
+    await page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)
+    if ((await view.getByText(/^Cell [a-p]{8}-1$/).count()) > 0) break
+  }
+  await expect(view).toContainText(/Cell [a-p]{8}-1: [1-9][0-9,]* transcripts? in view/)
+
+  await view.getByRole('button', { name: '2D View' }).click()
+  await expect(view).toHaveCount(0)
+  await expect(page).not.toHaveURL(/roiView=3d/)
 })
 
 // Plan 27: a 4× PNG of the whole slide draws every one of its 1.4 million

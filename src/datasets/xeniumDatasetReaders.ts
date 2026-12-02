@@ -19,7 +19,10 @@ import {
   type RoiSelection,
   type RoiSelectionInput,
 } from '../data/roiSelection'
-import type { TranscriptViewportResult } from '../data/transcriptOverlay'
+import type {
+  TranscriptRegionResult,
+  TranscriptViewportResult,
+} from '../data/transcriptOverlay'
 import type { CellId } from '../data/cellid'
 import type {
   CellOutlineRequest,
@@ -48,6 +51,7 @@ import {
   readObjectProperty,
   selectedGeneCount,
   selectedGeneCounts,
+  transcriptRegionFilterSql,
   transcriptViewportFilterSql,
   type CellTranscriptZDistributionQueryOptions,
   type TranscriptQueryOptions,
@@ -671,6 +675,42 @@ LIMIT ?
     points: pointRows.slice(0, pointLimit).map(parseTranscriptPointRow),
     groups: groupRows.map(parseTranscriptGroupRow),
     hitPointLimit: pointRows.length > pointLimit,
+  }
+}
+
+// The transcripts in a selection with each one's cell and z, for its 3D view
+// (plan 36), in file order up to the limit; one row more says it was hit.
+export async function readXeniumTranscriptsInRegion(
+  conn: XeniumDuckDbConnection,
+  transcriptUrl: string,
+  selectionInput: RoiSelectionInput,
+  options: TranscriptViewportQueryOptions = {},
+): Promise<TranscriptRegionResult> {
+  const pointLimit = Math.max(1, Math.floor(options.pointLimit ?? 100_000))
+  const filter = transcriptRegionFilterSql(normalizeRoiSelection(selectionInput), options)
+  const stmt = await conn.prepare(`
+SELECT transcript_id,
+       cell_id,
+       feature_name,
+       x_location,
+       y_location,
+       z_location,
+       qv,
+       fov_name,
+       overlaps_nucleus,
+       nucleus_distance,
+       is_gene
+FROM read_parquet( ? )
+WHERE ${filter.sql}
+LIMIT ?
+`)
+  const rows = await stmt
+    .query(transcriptUrl, ...filter.params, pointLimit + 1)
+    .then((result) => result.toArray())
+
+  return {
+    points: rows.slice(0, pointLimit).map(parseTranscriptPointRow),
+    hitPointLimit: rows.length > pointLimit,
   }
 }
 

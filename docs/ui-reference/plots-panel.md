@@ -15,9 +15,9 @@ it, rather than narrower. Its grip resizes it from 320 × 280 px up to the
 canvas, and its title bar and `Move the plots panel` move it, as the
 Embedding panel's do.
 
-- `Plot`: `Dot plot`, `Violin`, `Heatmap` or `Neighbourhoods` (which classes sit
-  next to which, below), kept in the link as `plot=`. Switching reads nothing
-  again
+- `Plot`: `Dot plot`, `Violin`, `Heatmap`, `Neighbourhoods` (which classes sit
+  next to which, below) or `Gene vs gene` (one gene against another, below),
+  kept in the link as `plot=`. Switching reads nothing again
 - `Group by`: Under `Loaded`, the sets loaded in Cells › Clusters, as the lists
   there group them: the dataset's set, each imported file's sets, and selections
   kept with `Save ROI` ("Loaded annotations"). Under `In the dataset`, the
@@ -45,6 +45,22 @@ Embedding panel's do.
   to find the pairs expected by chance: 100 at first, then 200, 500 or 1,000 (up
   to 200 on a compact device)
 - `Value`: Neighbourhoods: `Z-score`, or `log2(observed / expected)`
+- `X gene`, `Y gene`: Gene vs gene: the genes along the bottom and up the side,
+  from those selected in Cells › Genes; the first two at first. Only these two
+  are read
+- Gate: Gene vs gene: `{gene} from` and `{gene} to` for each gene, in the
+  matrix's stored values (counts), bounds included; an empty field leaves that
+  side open. Dragging a box on the plot fills them; a box reaching the plot's
+  edge leaves that side open; a click clears them. The line under them says how
+  many cells are inside
+- `Save As Class`: Gene vs gene, with a gate: adds the cells inside it as a
+  class of the Queries set, named in the field beside it ("Gate 1" and so on
+  when left empty), and colours cells by annotations, as Cell Query's
+  `Save As Class` does. The plot keeps its `Group by`
+- `Add To Query`: Gene vs gene, with a gate: puts the gate in Cell Query as
+  conditions on the two genes (`At least`, `At most` or `Between`; none on a
+  gene whose sides are both open), in place of any there on those genes, and
+  opens the window
 - `Show numbers`: Swaps the plot for a table of each group and gene: cells, %
   expressing and the mean (dot plot, heatmap) or the median and quartiles shown
   (violin). It is also the plot's text alternative
@@ -54,11 +70,11 @@ Embedding panel's do.
 - `Read`: Shown when a read is over 32 MiB: reads the genes. Its title gives the
   size
 - `Export SVG`: The plot as `{dataset}-{plot}-{set}.svg` (`dot-plot`, `violin`,
-  `heatmap` or `neighbourhoods`; `{dataset}` is the file name in the address,
-  decoded and without its data extensions such as `.h5ad` or `.zarr.zip`;
-  letters of any script are kept), drawn from the same model with its colours
-  and font written out, so it looks the same outside the app. The heatmap's file
-  is drawn from its model too
+  `heatmap`, `neighbourhoods` or `gene-vs-gene`; `{dataset}` is the file name in
+  the address, decoded and without its data extensions such as `.h5ad` or
+  `.zarr.zip`; letters of any script are kept), drawn from the same model with
+  its colours and font written out, so it looks the same outside the app. The
+  heatmap's file is drawn from its model too
 - `Export PNG`: The same drawing as a PNG at twice its size,
   `{dataset}-{plot}-{set}.png`. If the browser cannot draw it, a note under the
   plot says so
@@ -67,7 +83,9 @@ Embedding panel's do.
   minimum and maximum over every cell, and the median and quartiles of the
   expressing cells. Under Neighbourhoods, one row per pair of classes: the
   radius, unit and shuffles, each class's cells, the pairs seen and expected,
-  their standard deviation, the z-score and the log2 ratio
+  their standard deviation, the z-score and the log2 ratio. Under Gene vs gene,
+  one row per class and for the cells in none: cells, each gene's mean on the
+  scale and, with a gate, the cells inside it and its bounds
 
 The dot plot has groups down and genes across, as in Scanpy. A dot's area is
 the share of the group's cells expressing the gene (the key shows 20 to
@@ -126,6 +144,32 @@ expected, the z-score and the log2 ratio. The status line says
   radius makes and asks for a smaller one. On the Xenium demo, 20 µm makes
   14.5 million pairs, found in about 1 s, and each shuffle takes about
   60 ms: 100 shuffles in about 8 s.
+
+`Gene vs gene` plots one selected gene against another, a point per cell,
+coloured by the `Group by` set's classes
+([plan 35](../plan/phases/35-expression-gating.md);
+`src/features/plots/plotScatter.ts`, `scatterPlot.ts`, `ScatterFigure.tsx`).
+It is for gating: finding the cells above or below values of two genes,
+such as CD3E and CD8A, and saving them as a class or as Cell Query
+conditions. The status line says "CD8A against CD3E by leiden".
+
+- Every cell of the matrix is a point; a cell with nothing stored for a
+  gene is at 0. The points are counted into a grid of 2 px squares, each in
+  the mean colour of its cells' first classes and more opaque with more
+  cells, so a million cells draw at once and no class hides another by
+  being drawn last. Cells in no shown class are grey (`No class` in the
+  legend). Counts fall on a lattice of whole numbers; with few squares
+  filled they are drawn 4 or 6 px across.
+- `Scale` applies to the axes as for the other plots. The gate is on the
+  stored values whatever the scale, as Cell Query's conditions are, so a
+  gate and its conditions match the same cells.
+- The selection is not coloured, as it overlaps the classes; a cell in
+  several classes takes its first class's colour and counts in each in the
+  table. `Group by` › `Datasets` is not offered. Without a class set every
+  cell is grey.
+- Both genes and the bins stay in the panel's worker: on the Xenium demo,
+  SNAP25 and AQP4 read in 0.24 s (2.1 MiB) and their 1.4 million cells bin
+  in about 0.1 s; a gate counts in a few tens of milliseconds.
 
 `Gene order` › `Diagonal` moves each gene to the group where its mean, on the
 plot's scale, is highest, so a marker panel reads as a diagonal; in the violin

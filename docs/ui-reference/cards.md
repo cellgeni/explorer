@@ -45,7 +45,9 @@ exports) removes the selection, with [Undo](canvas.md#undo); closing the card ke
 in the list. Areas are in µm², or "units²" for a SpatialData dataset whose
 units are unknown, as its scale bar and tooltips are. A box holding no bin
 gives its tier's bin size, never 0. `Export Transcripts` is offered only
-where transcripts are read: Xenium, and Atera's selected genes.
+where transcripts are read: Xenium, and Atera's selected genes. There,
+`View in 3D` (before the exports) shows the selection's transcripts in the
+[3D selection view](canvas.md#3d-selection-view).
 
 - Genes: Genes ranked as Enriched or Most abundant, with % of cells expressing
   inside and outside (see [Genes tab](#genes-tab))

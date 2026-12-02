@@ -1,6 +1,7 @@
 import { asCellId, transcriptCellId } from '../data/cellid'
 import { micrometers } from '../data/coords'
-import { betweenSql } from '../data/gexSelection'
+import { betweenSql, selectionToSql } from '../data/gexSelection'
+import { roiSelectionToSpatialSelection, type RoiSelection } from '../data/roiSelection'
 import type { CellId } from '../data/cellid'
 import type { BBox, DataPoint } from '../data/coords'
 import type {
@@ -429,18 +430,37 @@ export function transcriptViewportFilterSql(
   bbox: BBox,
   options: TranscriptViewportQueryOptions,
 ): SqlFragment {
-  const clauses = [
-    betweenSql('x_location', 'FLOAT'),
-    betweenSql('y_location', 'FLOAT'),
-    'qv >= ?',
-  ]
-  const params: SqlParameter[] = [
-    bbox.minX,
-    bbox.maxX,
-    bbox.minY,
-    bbox.maxY,
-    options.minQv ?? 20,
-  ]
+  return transcriptFilterSql(
+    {
+      sql: `${betweenSql('x_location', 'FLOAT')}\n  AND ${betweenSql('y_location', 'FLOAT')}`,
+      params: [bbox.minX, bbox.maxX, bbox.minY, bbox.maxY],
+    },
+    options,
+  )
+}
+
+// The transcripts in a selection (plan 36): its box, or a lasso through the
+// spatial extension as the ROI export reads it, with the viewport's filters.
+export function transcriptRegionFilterSql(
+  selection: RoiSelection,
+  options: TranscriptViewportQueryOptions,
+): SqlFragment {
+  const spatialSelection = roiSelectionToSpatialSelection(selection)
+
+  return spatialSelection === null
+    ? transcriptViewportFilterSql(selection.bbox, options)
+    : transcriptFilterSql(
+        selectionToSql(spatialSelection, 'x_location', 'y_location', 'FLOAT'),
+        options,
+      )
+}
+
+function transcriptFilterSql(
+  location: SqlFragment,
+  options: TranscriptViewportQueryOptions,
+): SqlFragment {
+  const clauses = [location.sql, 'qv >= ?']
+  const params: SqlParameter[] = [...location.params, options.minQv ?? 20]
 
   if (options.geneOnly ?? true) {
     clauses.push('is_gene = true')

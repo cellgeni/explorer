@@ -129,6 +129,13 @@ export interface TranscriptViewportResult {
   readonly hitPointLimit: boolean
 }
 
+// The transcripts in a selection, for its 3D view (plan 36): each with its
+// cell and z where the files give them.
+export interface TranscriptRegionResult {
+  readonly points: readonly TranscriptPoint[]
+  readonly hitPointLimit: boolean
+}
+
 export interface TranscriptAggregateResult {
   readonly bins: readonly TranscriptAggregateBin[]
   readonly level: TranscriptLodLevel

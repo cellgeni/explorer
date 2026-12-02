@@ -330,7 +330,10 @@ Where the items went on 2026-12-02:
 - The 2026-11-28 review's open items: its
   [Remaining](../phases/review-hardening-pass.md#remaining).
 - The gaps only phase files listed were already there; MERSCOPE's
-  [Later](../phases/18-merscope.md#later) and the neighbourhoods'
-  [Known Gaps](../phases/33-neighbourhood-analysis.md#known-gaps) became
-  checkboxes, so the list picks them up.
+  [Later](../phases/18-merscope.md#later) and the Known Gaps of
+  [neighbourhoods](../phases/33-neighbourhood-analysis.md#known-gaps),
+  [expression gating](../phases/35-expression-gating.md#known-gaps) and
+  [transcripts in 3D](../phases/36-region-transcripts-3d.md#known-gaps)
+  became checkboxes, so the list picks them up. The last item added to the
+  page, on 2026-12-02, summed up Phase 36's.
 - What was not pursued: [decisions](../decisions.md#not-pursued).

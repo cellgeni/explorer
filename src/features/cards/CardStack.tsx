@@ -242,6 +242,15 @@ function RegionSelectionCard({ card }: { readonly card: RegionSelectionCardModel
         )}
       </Tabs>
       <div className="shell-card-actions">
+        {card.onView3d === undefined || card.onView3d === null ? null : (
+          <Button
+            title="Show the selection's transcripts at their depth, with the cells' outlines, in 3D"
+            variant="ghost"
+            onClick={card.onView3d}
+          >
+            View in 3D
+          </Button>
+        )}
         {card.exports.map((action) => (
           <Button
             key={action.label}

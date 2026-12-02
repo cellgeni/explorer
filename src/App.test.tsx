@@ -16,6 +16,7 @@ import {
   type GenePanelLoader,
   type RoiCellsLoader,
   type RoiGeneStatsLoader,
+  type RegionTranscriptsLoader,
   type RoiTranscriptsLoader,
   type TranscriptAggregateLoader,
   type TranscriptCapabilitiesLoader,
@@ -8440,6 +8441,31 @@ ${cd16Negative},CD16- NK cells`,
       ],
     )
 
+    const loadRegionTranscripts: ReturnType<typeof vi.fn<RegionTranscriptsLoader>> =
+      vi.fn(async () => ({
+        points: [
+          {
+            id: '1',
+            cellId,
+            featureName: 'Actb',
+            fovName: null,
+            position: { x: micrometers(10), y: micrometers(20) },
+            zLocation: 1,
+            qv: 35,
+          },
+          {
+            id: '2',
+            cellId: null,
+            featureName: 'Gad1',
+            fovName: null,
+            position: { x: micrometers(11), y: micrometers(20) },
+            zLocation: 1.5,
+            qv: 35,
+          },
+        ],
+        hitPointLimit: false,
+      }))
+
     try {
       render(
         <TestApp
@@ -8448,6 +8474,7 @@ ${cd16Negative},CD16- NK cells`,
           loadRoiCells={loadRoiCells}
           loadRoiGeneStats={loadRoiGeneStats}
           loadRoiTranscripts={loadRoiTranscripts}
+          loadRegionTranscripts={loadRegionTranscripts}
         />,
       )
       openControls('open-dataset')
@@ -8540,6 +8567,35 @@ ${cd16Negative},CD16- NK cells`,
       })
       expect(createObjectUrlSpy).toHaveBeenCalled()
       expect(downloadClickSpy).toHaveBeenCalled()
+
+      // The selection's transcripts in 3D (plan 36), read with the
+      // Transcripts section's settings, and in the link while open.
+      fireEvent.click(within(selectionCard).getByRole('button', { name: 'View in 3D' }))
+      const regionView = await screen.findByRole('region', {
+        name: '3D view of the selection',
+      })
+      await waitFor(() => {
+        expect(regionView).toHaveTextContent(
+          '2 transcripts at QV ≥ 20 in 1 cell (1 unassigned), z 1 to 1.5 µm.',
+        )
+      })
+      expect(loadRegionTranscripts).toHaveBeenCalledWith(
+        DEMO_DATASET_URL,
+        expect.objectContaining({ kind: 'box' }),
+        expect.objectContaining({
+          pointLimit: 100_000,
+          minQv: 20,
+          geneOnly: true,
+          featureNames: [],
+        }),
+      )
+      await waitFor(() => {
+        expect(window.location.hash).toContain('roiView=3d')
+      })
+      fireEvent.click(within(regionView).getByRole('button', { name: '2D View' }))
+      expect(
+        screen.queryByRole('region', { name: '3D view of the selection' }),
+      ).toBeNull()
 
       fireEvent.click(screen.getByRole('button', { name: 'Save ROI' }))
 

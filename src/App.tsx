@@ -179,6 +179,11 @@ import {
 } from './features/collection/LinkedSections'
 import type { LinkedSectionsScreenshot } from './features/collection/panelScreenshot'
 import { SectionStackViewer } from './features/collection/SectionStackViewer'
+import { RegionTranscriptsViewer } from './features/region3d/RegionTranscriptsViewer'
+import type {
+  RegionReadRequest,
+  RegionTranscriptLoaders,
+} from './features/region3d/useRegionTranscripts'
 import { sectionSplitLink } from './features/collection/sectionSplitModel'
 import { useSectionColumns } from './features/collection/useSectionColumns'
 import {
@@ -259,6 +264,7 @@ import {
   loadPlatformCellTranscriptDistribution,
   loadPlatformGeneExpression,
   loadPlatformNucleusBoundaryElements,
+  loadPlatformRegionTranscripts,
   loadPlatformRoiTranscripts,
   loadPlatformTranscriptAggregates,
   loadPlatformTranscriptCapabilities,
@@ -529,6 +535,7 @@ const EMPTY_SPATIAL_ELEMENTS: readonly SpatialElement[] = []
 const EMPTY_GENE_EXPRESSION_ELEMENTS: readonly OverviewCellDatum[] = []
 const EMPTY_ANNOTATIONS: readonly Annotation[] = []
 const EMPTY_GROUPS: readonly { readonly id: string; readonly label: string }[] = []
+const EMPTY_GENE_NAMES: readonly string[] = []
 const NO_MORPHOLOGY_CHANNELS: readonly MorphologyImageChannel[] = []
 
 export type {
@@ -548,6 +555,7 @@ export type {
   MorphologyImageLoader,
   CustomMorphologyLayerLoader,
   RoiCellsLoader,
+  RegionTranscriptsLoader,
   RoiGeneStatsLoader,
   RoiTranscriptsLoader,
   SpatialDatasetDetector,
@@ -590,7 +598,13 @@ export function App({ dependencies }: AppProps = {}) {
     spatialElements: { loadBoundaryElements },
     annotations: { loadAnnotationGroups, loadAnnotations },
     analysis: { loadAnalysisEmbeddings },
-    roi: { loadRoiCells, loadRoiGeneStats, loadRoiTranscripts, loadCellRow },
+    roi: {
+      loadRoiCells,
+      loadRoiGeneStats,
+      loadRoiTranscripts,
+      loadRegionTranscripts,
+      loadCellRow,
+    },
     transcripts: {
       loadCellTranscriptDistribution,
       loadTranscriptAggregates,
@@ -4405,12 +4419,29 @@ export function App({ dependencies }: AppProps = {}) {
     cellViewDatasetUrl === loadedDatasetUrl &&
     !volumeViewShown &&
     !sectionStackShown
+  // The selection's transcripts in 3D (plan 36), over the 2D view as the
+  // others are, for whichever selection is active while it is open for the
+  // dataset.
+  const [regionViewDatasetUrl, setRegionViewDatasetUrl] = useState<string | null>(null)
+  const regionViewAvailable = platformAdapter.capabilities.transcripts
+  const regionViewShown =
+    regionViewAvailable &&
+    regionViewDatasetUrl !== null &&
+    regionViewDatasetUrl === loadedDatasetUrl &&
+    roiState.status !== 'idle' &&
+    !volumeViewShown &&
+    !cellViewShown &&
+    !sectionStackShown
   const setVolumeViewOpen = useCallback(
     (open: boolean) => {
       setVolumeViewDatasetUrl(open ? loadedDatasetUrl : null)
-      if (open) setCellViewDatasetUrl(null)
+
+      if (open) {
+        setCellViewDatasetUrl(null)
+        setRegionViewDatasetUrl(null)
+      }
     },
-    [loadedDatasetUrl, setCellViewDatasetUrl],
+    [loadedDatasetUrl, setCellViewDatasetUrl, setRegionViewDatasetUrl],
   )
   const setCellViewOpen = useCallback(
     (open: boolean) => {
@@ -4419,10 +4450,101 @@ export function App({ dependencies }: AppProps = {}) {
       if (open) {
         setVolumeViewDatasetUrl(null)
         setSectionStackCollectionUrl(null)
+        setRegionViewDatasetUrl(null)
       }
     },
-    [loadedDatasetUrl, setCellViewDatasetUrl],
+    [loadedDatasetUrl, setCellViewDatasetUrl, setRegionViewDatasetUrl],
   )
+  const setRegionViewOpen = useCallback(
+    (open: boolean) => {
+      setRegionViewDatasetUrl(open ? loadedDatasetUrl : null)
+
+      if (open) {
+        setVolumeViewDatasetUrl(null)
+        setCellViewDatasetUrl(null)
+        setSectionStackCollectionUrl(null)
+      }
+    },
+    [loadedDatasetUrl, setCellViewDatasetUrl, setRegionViewDatasetUrl],
+  )
+  // The view reads its selection's transcripts as Export Transcripts does,
+  // and its cells' outlines as the 2D view does.
+  const regionTranscriptLoaders = useMemo(
+    (): RegionTranscriptLoaders => ({
+      loadTranscripts: (url, selection, options) =>
+        loadPlatformRegionTranscripts(
+          platformAdapter,
+          { getSpatialDataset, loadRegionTranscripts },
+          url,
+          selection,
+          options,
+        ),
+      loadOutlines: async (url, bbox, options) => {
+        const dataset = await getSpatialDataset(url, { signal: options.signal })
+        const meta = await dataset.meta()
+
+        return meta.capabilities.cellBoundaries
+          ? loadActiveBoundaryElements(url, bbox, options)
+          : null
+      },
+    }),
+    [
+      getSpatialDataset,
+      loadActiveBoundaryElements,
+      loadRegionTranscripts,
+      platformAdapter,
+    ],
+  )
+  // The Transcripts section's settings: Atera reads the selected genes, and
+  // Xenium too when the Feature filter is on Selected genes.
+  const regionViewGenes =
+    platformAdapter.kind === 'atera' ||
+    effectiveTranscriptFeatureFilterMode === 'selected'
+      ? selectedGenes
+      : NO_PER_GENE_TRANSCRIPT_GENES
+  const regionViewSelection = roiState.status === 'idle' ? null : roiState.selection
+  const regionViewCellCount = roiState.status === 'ready' ? roiState.cells.length : null
+  const regionViewRequest = useMemo(
+    (): RegionReadRequest | null =>
+      loadedDatasetUrl === null || regionViewSelection === null
+        ? null
+        : {
+            url: loadedDatasetUrl,
+            selection: regionViewSelection,
+            pointLimit: transcriptExactPointLimit,
+            minQv: transcriptMinQv,
+            geneOnly: transcriptGeneOnly,
+            featureNames: regionViewGenes,
+            boundaryCellLimit,
+            selectionCellCount: regionViewCellCount,
+          },
+    [
+      boundaryCellLimit,
+      loadedDatasetUrl,
+      regionViewCellCount,
+      regionViewGenes,
+      regionViewSelection,
+      transcriptExactPointLimit,
+      transcriptGeneOnly,
+      transcriptMinQv,
+    ],
+  )
+  // Deleting or closing the selection shown closes the view, so a selection
+  // drawn later opens in 2D.
+  const [regionViewWasShown, setRegionViewWasShown] = useState(false)
+  if (regionViewWasShown !== regionViewShown) {
+    setRegionViewWasShown(regionViewShown)
+    if (!regionViewShown && roiState.status === 'idle') setRegionViewDatasetUrl(null)
+  }
+  // In the link while shown, and while the dataset the link opened it for
+  // loads.
+  const shareableRoiView =
+    regionViewShown ||
+    (regionViewDatasetUrl !== null &&
+      regionViewDatasetUrl === datasetUrl &&
+      loadState.status !== 'ready')
+      ? '3d'
+      : undefined
   const shareableCellView = cellViewAvailable ? (cellViewShown ? '3d' : '2d') : undefined
   // In the link while the image can be shown in 3D; while the image opens, a
   // 3D view the link or manifest asked for stays in it.
@@ -4680,6 +4802,7 @@ export function App({ dependencies }: AppProps = {}) {
       setCellPointScale,
       setVolumeViewDatasetUrl,
       setCellViewDatasetUrl,
+      setRegionViewDatasetUrl,
       setImageLayerOpacity,
       setShowTranscriptOverlay,
       setDatasetAbout,
@@ -5320,6 +5443,7 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyPosition: shareableMorphologyPosition,
       imageView: shareableImageView,
       cellView: shareableCellView,
+      roiView: shareableRoiView,
       observationColorMode,
       shouldLoadMorphology,
       showCellBoundaries,
@@ -6376,6 +6500,18 @@ export function App({ dependencies }: AppProps = {}) {
   // Distances between cells (plan 33) need cells placed in space, not by a
   // UMAP.
   const neighbourhoodUnit = coordinateEmbedding === null ? dataUnitLabel : null
+  // Plots' gate joins Cell Query's conditions in place of those on its
+  // genes, and opens the window (plan 35-D9).
+  const handleQueryGateConditions = useCallback(
+    (conditions: readonly CellQueryCondition[], replacing: readonly string[]) => {
+      setQueryConditions((current) => [
+        ...current.filter((condition) => !replacing.includes(condition.columnId)),
+        ...conditions,
+      ])
+      setShellPanels((current) => ({ ...current, queryOpen: true }))
+    },
+    [],
+  )
   const plots = usePlotsModel({
     open: shellPanels.plotsOpen,
     plotKind,
@@ -6413,6 +6549,8 @@ export function App({ dependencies }: AppProps = {}) {
       pairLimit: performanceBudget.neighbourPairLimit,
       maxPermutations: performanceBudget.neighbourPermutationLimit,
     },
+    onSaveClass: handleSaveQueryAnnotation,
+    onQueryConditions: handleQueryGateConditions,
   })
 
   // The Cell Query window (plan 23): the cells matching conditions on their
@@ -6455,6 +6593,28 @@ export function App({ dependencies }: AppProps = {}) {
       }),
     [morphologyChannelSettings, morphologyChannels],
   )
+  // The dataset's expression matrix by gene, for Cell Query's gene columns
+  // (plan 35) and the Python console's `cells.gene`.
+  const geneSourcePlatformLabel = PLATFORM_NAMES[platformAdapter.kind]
+  const openGeneValuesSource = useCallback(
+    async (url: string) => {
+      const opened = await openPlotsSource(
+        getSpatialDataset,
+        url,
+        geneSourcePlatformLabel,
+      )
+      return opened.kind === 'ready' ? opened.source : null
+    },
+    [geneSourcePlatformLabel, getSpatialDataset],
+  )
+  // Every gene the dataset lists, which a gene condition may name; null
+  // while they load.
+  const cellQueryGeneNames =
+    genePanelState.status === 'loading'
+      ? null
+      : genePanelState.status === 'ready'
+        ? genePanelState.genes
+        : EMPTY_GENE_NAMES
   // Cell Query's columns, read once for it and the Python console. Cell
   // Query's model gives it the loaders.
   const [cellColumnReader] = useState(() => new CellColumnReader())
@@ -6485,6 +6645,10 @@ export function App({ dependencies }: AppProps = {}) {
     loadSelectionCells: loadActiveRoiCells,
     metadataTracks: cellMetadataTracks,
     loadMetadataTrackValues: loadActiveCellMetadataTrackValues,
+    genes: readGenes,
+    geneNames: cellQueryGeneNames,
+    openGeneSource: openGeneValuesSource,
+    expressionMatrix,
     conditions: queryConditions,
     onConditionsChange: setQueryConditions,
     selectedCellId: selectedCell?.id ?? null,
@@ -6504,14 +6668,6 @@ export function App({ dependencies }: AppProps = {}) {
   // The Python console (plan 29): the cells Cell Query reads, as NumPy
   // arrays, answered from the dataset as it stands when Python asks.
   const pythonAvailable = shellPanelAvailability.python && loadState.status === 'ready'
-  const pythonPlatformLabel = PLATFORM_NAMES[platformAdapter.kind]
-  const openPythonGeneSource = useCallback(
-    async (url: string) => {
-      const opened = await openPlotsSource(getSpatialDataset, url, pythonPlatformLabel)
-      return opened.kind === 'ready' ? opened.source : null
-    },
-    [getSpatialDataset, pythonPlatformLabel],
-  )
   const pythonView = useCallback(() => {
     const detail = lastViewportDetailRef.current
     if (detail === null) return null
@@ -6535,7 +6691,7 @@ export function App({ dependencies }: AppProps = {}) {
     metadataTracks: cellMetadataTracks,
     columnReader: cellColumnReader,
     geneNames: geneOptions,
-    openGeneSource: openPythonGeneSource,
+    openGeneSource: openGeneValuesSource,
     savedSelections: selectionList.selections,
     currentSelection: activeRoiSelection,
     features: geometricAnnotations,
@@ -6655,6 +6811,12 @@ export function App({ dependencies }: AppProps = {}) {
                 : null,
               onNameChange: handleSelectionNameChange,
               onSave: handleSaveRoiAnnotation,
+              // The selection's transcripts in 3D (plan 36), likewise.
+              onView3d: regionViewAvailable
+                ? () => {
+                    setRegionViewOpen(true)
+                  }
+                : null,
               roiState,
               status: roiHeaderCopy,
               summary: roiSummary,
@@ -6819,7 +6981,7 @@ export function App({ dependencies }: AppProps = {}) {
     showStartScreen ||
     sectionStackShown ||
     (collectionView === 'grid' && datasetCollection.state.status === 'ready')
-  const viewerCoreCovered = volumeViewShown || cellViewShown
+  const viewerCoreCovered = volumeViewShown || cellViewShown || regionViewShown
   const narrowWindowShown =
     narrowScreen &&
     ((shellPanelAvailability.embedding && shellPanels.embeddingOpen) ||
@@ -6999,6 +7161,24 @@ export function App({ dependencies }: AppProps = {}) {
               screenshot={screenshotRunner}
               onClose={() => {
                 setCellViewOpen(false)
+              }}
+            />
+          ) : null}
+          {regionViewShown && regionViewRequest !== null ? (
+            <RegionTranscriptsViewer
+              key={loadedDatasetUrl}
+              loaders={regionTranscriptLoaders}
+              request={regionViewRequest}
+              geneColor={transcriptGenes.featureColor}
+              hiddenGenes={transcriptGenes.hiddenGenes}
+              opacity={transcriptOpacity}
+              pointSize={transcriptPointSize}
+              hoverTooltips={showHoverTooltips}
+              unitLabel={dataUnitLabel}
+              perGene={platformAdapter.kind === 'atera'}
+              screenshot={screenshotRunner}
+              onClose={() => {
+                setRegionViewOpen(false)
               }}
             />
           ) : null}
@@ -7189,7 +7369,10 @@ export function App({ dependencies }: AppProps = {}) {
                         setSectionStackCollectionUrl(
                           sectionStackShown ? null : openCollectionUrl,
                         )
-                        if (!sectionStackShown) setCellViewDatasetUrl(null)
+                        if (!sectionStackShown) {
+                          setCellViewDatasetUrl(null)
+                          setRegionViewDatasetUrl(null)
+                        }
                       },
                     },
                   })}

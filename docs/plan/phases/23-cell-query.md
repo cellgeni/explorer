@@ -45,7 +45,8 @@ Goals:
 
 Non-goals:
 
-- Conditions on gene expression. See [Later](#later).
+- Conditions on gene expression. Built in
+  [Phase 35](35-expression-gating.md) (2026-12-02).
 - Nested or OR-combined conditions (D3).
 - Fading the cells that do not match as conditions change (D7). See
   [Later](#later).
@@ -487,10 +488,8 @@ Changed from the plan while building:
   mode: a row mask where point colours are packed (`packCellPointColors`,
   `ViewerCore.tsx:906`) and in the boundary styler, about M.
 - Pictures fitted to each cell's outline.
-- Conditions on gene expression, for example "CD3E above 2". The Plots
-  panel's whole-dataset reader (`GeneValuesSource`, `geneValues.ts:50`) and
-  read budget (`plotReadDecision`, `plotsPanelModel.ts:489`) make this about
-  M.
+- Conditions on gene expression, for example "CD3E above 2". Built in
+  [Phase 35](35-expression-gating.md) (2026-12-02).
 - Text conditions on cell IDs.
 - Visium HD bins and segmented cells.
 - A gallery view: larger pictures in a grid.

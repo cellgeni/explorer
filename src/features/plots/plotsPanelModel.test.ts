@@ -434,7 +434,8 @@ describe('Plot kinds (plan 22-D2, 22-D8)', () => {
   it('reads plot= and falls back to the dot plot', () => {
     expect(parsePlotKind('violin')).toBe('violin')
     expect(parsePlotKind('heatmap')).toBe('heatmap')
-    expect(parsePlotKind('scatter')).toBe('dot')
+    expect(parsePlotKind('scatter')).toBe('scatter')
+    expect(parsePlotKind('pie')).toBe('dot')
     expect(parsePlotKind(undefined)).toBe('dot')
   })
 

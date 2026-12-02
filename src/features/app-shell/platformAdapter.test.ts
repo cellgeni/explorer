@@ -7,6 +7,7 @@ import type {
   BoundaryElementsLoader,
   CellTranscriptDistributionLoader,
   GeneExpressionLoader,
+  RegionTranscriptsLoader,
   RoiTranscriptsLoader,
   SpatialDatasetLoader,
   TranscriptAggregateLoader,
@@ -28,6 +29,7 @@ import {
   loadPlatformCellTranscriptDistribution,
   loadPlatformGeneExpression,
   loadPlatformNucleusBoundaryElements,
+  loadPlatformRegionTranscripts,
   loadPlatformRoiTranscripts,
   loadPlatformTranscriptAggregates,
   loadPlatformTranscriptCapabilities,
@@ -1137,6 +1139,69 @@ describe('platformAdapter', () => {
     ).rejects.toThrow(
       'H5AD and SpatialData datasets do not support ROI transcript export.',
     )
+  })
+
+  it("reads a selection's transcripts for 3D: Atera's selected genes, Xenium's own loader (plan 36)", async () => {
+    const point = {
+      id: '0,0:0',
+      cellId: asCellId('aaaaaaaa-1'),
+      featureName: 'UMOD',
+      fovName: null,
+      position: { x: micrometers(1), y: micrometers(1) },
+      zLocation: 2,
+      qv: 30,
+    }
+    const dataset = {
+      transcriptCapabilities: vi.fn(),
+      transcriptAggregates: vi.fn(),
+      transcriptViewport: vi.fn(async () => ({
+        points: [point],
+        groups: [],
+        hitPointLimit: true,
+      })),
+    }
+    const getSpatialDataset = vi.fn(
+      async () => dataset,
+    ) as unknown as SpatialDatasetLoader
+    const loadRegionTranscripts = vi.fn(async () => ({
+      points: [],
+      hitPointLimit: false,
+    })) as RegionTranscriptsLoader
+
+    await expect(
+      loadPlatformRegionTranscripts(
+        appPlatformAdapterFor(readyLoadState, 'atera'),
+        { getSpatialDataset, loadRegionTranscripts },
+        readyLoadState.url,
+        selection,
+        { featureNames: ['UMOD'], pointLimit: 50, minQv: 25 },
+      ),
+    ).resolves.toEqual({ points: [point], hitPointLimit: true })
+    expect(dataset.transcriptViewport).toHaveBeenCalledWith(
+      selection.bbox,
+      expect.objectContaining({ featureNames: ['UMOD'], pointLimit: 50, minQv: 25 }),
+    )
+    expect(loadRegionTranscripts).not.toHaveBeenCalled()
+
+    await loadPlatformRegionTranscripts(
+      appPlatformAdapterFor(readyLoadState, 'xenium'),
+      { getSpatialDataset, loadRegionTranscripts },
+      readyLoadState.url,
+      selection,
+      { minQv: 30 },
+    )
+    expect(loadRegionTranscripts).toHaveBeenCalledWith(readyLoadState.url, selection, {
+      minQv: 30,
+    })
+
+    await expect(
+      loadPlatformRegionTranscripts(
+        appPlatformAdapterFor(readyLoadState, 'merscope'),
+        { getSpatialDataset, loadRegionTranscripts },
+        readyLoadState.url,
+        selection,
+      ),
+    ).rejects.toThrow('MERSCOPE datasets have no transcripts to show in 3D.')
   })
 
   it('rejects Atera transcript requests when the dataset has no transcript readers', async () => {

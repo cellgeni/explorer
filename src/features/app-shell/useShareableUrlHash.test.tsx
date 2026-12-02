@@ -88,6 +88,7 @@ function ShareableUrlHashProbe({
       morphologyPosition: undefined,
       imageView: undefined,
       cellView: undefined,
+      roiView: undefined,
       observationColorMode: 'transcript-count',
       shouldLoadMorphology: true,
       showCellBoundaries: false,

@@ -20,16 +20,18 @@ or spots but Visium HD, whose bins are not listed one by one.
   `Group by` lists: the loaded sets, the dataset's other sets (read for the
   query alone, leaving the map and Clusters as they are), and `Selections`. A
   condition on a dataset set keeps matching when Clusters loads that set or
-  moves on to another, read for the query alone where needed. Under `Metadata`,
-  the metadata tracks. Under `Neighbourhood`, `Distance to a {set} class` for
-  each set under `Classes` (below), where the cells are placed in space. Under
-  `Image`, each fluorescence channel's `{channel} mean` and
-  `{channel} % above {threshold}`, measured under every cell (below); an RGB
-  image, or one that cannot be measured yet, lists a note instead
+  moves on to another, read for the query alone where needed. Under `Genes`, the
+  genes selected in Cells › Genes that the matrix holds (with none selected, a
+  note says where to choose them). Under `Metadata`, the metadata tracks. Under
+  `Neighbourhood`, `Distance to a {set} class` for each set under `Classes`
+  (below), where the cells are placed in space. Under `Image`, each fluorescence
+  channel's `{channel} mean` and `{channel} % above {threshold}`, measured under
+  every cell (below); an RGB image, or one that cannot be measured yet, lists a
+  note instead
 - Comparison: Classes: `Is one of` or `Is not one of` the classes ticked below.
   Numbers: `Between`, `At least` or `At most`, with `From` and `To` fields that
   apply on Enter or when they lose focus. A number condition starts at the
-  column's whole range
+  column's whole range; a gene's at `At least` 1
 - Classes: A tick per class with its count of cells on the map (as Clusters
   counts them, so Visium spots off the tissue are left out), under its current
   name; a search field over 12 classes. Up to 200 are listed at once; search for
@@ -63,6 +65,10 @@ or spots but Visium HD, whose bins are not listed one by one.
   OME-Zarr, chunks decoded) waits for `Measure` ("Measuring DAPI reads 1.6
   GiB."); one over 8 GiB is refused, suggesting a coarser resolution. A table
   column no condition uses shows the same line below the conditions
+- `Read`: Shown with genes whose read is over 32 MiB ("Reading CD3E reads about
+  640 MiB of the matrix, uncompressed."): reads them, and later genes of up to
+  that size for the dataset without asking. A read over 256 MiB is refused, as
+  in Plots
 - Class name: The name `Save As Class` gives; "Query 1", "Query 2" and so on
   when left empty
 - `Save As Class`: Adds the matching cells as one class of a set named Queries,
@@ -113,6 +119,21 @@ How it matches:
 - Imported cell IDs that are not on the map are left out, with a note.
 - A condition on a column the dataset does not list, such as one from another
   dataset's link, says so and is left out.
+
+How gene columns work ([plan 35](../plan/phases/35-expression-gating.md)):
+
+- A gene's value is what the matrix Cells › Genes reads stores for the cell
+  (counts on Xenium and Atera), not log1p. A cell the matrix lists with
+  nothing stored is 0; a cell the matrix does not list has no value and
+  never matches. The range under the bounds is the gene's lowest to highest.
+- Genes are read with Plots' reader and budget, once per gene for the
+  dataset; genes needed together are read together, so a CSR table is
+  scanned once for them. Their values are placed on the cells in the
+  panel's worker. On the Xenium demo, SNAP25 and AQP4 read in one 2.3 s
+  read and matched in 0.7 s while the dataset was still loading.
+- A condition from a link keeps its gene whether or not it is selected; it
+  waits for the gene list, and says so if the matrix has no such gene. The
+  link names the gene in the column (`gene:{name}`).
 
 How distances work ([plan 33](../plan/phases/33-neighbourhood-analysis.md)):
 

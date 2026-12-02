@@ -59,7 +59,22 @@ import { openPlotsSource, usePlotsWorkflow, type PlotsData } from './usePlotsWor
 import { violinPlotModel } from './violinPlot'
 import type { Annotation } from '../../data/annotation'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
-import { DEFAULT_NEIGHBOURHOOD_DISTANCE } from '../query/cellQueryModel'
+import {
+  DEFAULT_NEIGHBOURHOOD_DISTANCE,
+  geneColumnId,
+  queryClassId,
+} from '../query/cellQueryModel'
+import type { CellQueryCondition } from '../query/cellQuery'
+import type { PlotGate } from './plotScatter'
+import {
+  gateConditions,
+  gateSentence,
+  isOpenGate,
+  scatterCsv,
+  scatterImage,
+  scatterPlotModel,
+} from './scatterPlot'
+import { useScatterPlot } from './useScatterPlot'
 import {
   useNeighbourhoodEnrichment,
   type NeighbourhoodState,
@@ -116,6 +131,33 @@ export interface PlotsModel {
   // The neighbourhood matrix's controls (plan 33-D6, D7); null for the
   // other plots.
   readonly neighbourhood: PlotsNeighbourhoodControls | null
+  // Gene against gene's genes and gate (plan 35); null for the other plots.
+  readonly scatter: PlotsScatterControls | null
+}
+
+export interface PlotsScatterControls {
+  // "cells", or "spots" on Visium.
+  readonly noun: string
+  // The selected genes, to choose X and Y from.
+  readonly genes: readonly string[]
+  readonly xGene: string | null
+  readonly yGene: string | null
+  readonly onXGeneChange: (gene: string) => void
+  readonly onYGeneChange: (gene: string) => void
+  // What the gate's bounds are in: the stored values ("counts").
+  readonly storedLabel: string
+  readonly gate: PlotGate | null
+  readonly onGateChange: (gate: PlotGate | null) => void
+  // "1,234 of 56,789 cells in the gate (2.2%).", or null without a gate.
+  readonly gateSummary: string | null
+  readonly gateName: string
+  readonly gatePlaceholder: string
+  readonly onGateNameChange: (name: string) => void
+  readonly canSaveGate: boolean
+  readonly savingGate: boolean
+  readonly onSaveGate: () => void
+  // Adds the gate to Cell Query as conditions; null where it cannot.
+  readonly onQueryGate: (() => void) | null
 }
 
 export interface PlotsNeighbourhoodControls {
@@ -187,9 +229,22 @@ export interface PlotsModelInput {
   readonly cells?: readonly OverviewCellDatum[]
   readonly neighbourhoodUnit?: string | null
   readonly neighbourhoodLimits?: PlotsNeighbourhoodLimits
+  // The gate's cells as a class (plan 35-D9), and its bounds as Cell Query
+  // conditions in place of any on the columns `replacing` names; neither
+  // offered without.
+  readonly onSaveClass?: (name: string, cellIds: readonly string[]) => void
+  readonly onQueryConditions?: (
+    conditions: readonly CellQueryCondition[],
+    replacing: readonly string[],
+  ) => void
 }
 
 const NO_COLLECTION_DATASETS: readonly PlotCollectionDataset[] = []
+// Gene against gene needs no classes: without any, every cell is grey.
+const NO_GROUPS_REQUEST = {
+  key: 'no-groups',
+  input: { classes: [], selection: null },
+} as const
 
 // Ids for objects, so a key changes when a class's or the selection's cell
 // list is replaced.
@@ -234,6 +289,8 @@ export function usePlotsModel({
   cells = NO_CELLS,
   neighbourhoodUnit = null,
   neighbourhoodLimits = DEFAULT_NEIGHBOURHOOD_LIMITS,
+  onSaveClass,
+  onQueryConditions,
 }: PlotsModelInput): PlotsModel {
   const [chosenSetId, setChosenSetId] = useState<string | null>(null)
   const [chosenScale, setChosenScale] = useState<PlotScale | null>(null)
@@ -250,6 +307,15 @@ export function usePlotsModel({
   const kindInfo = plotKindInfo(plotKind)
   const active = open && available && datasetReady
   const neighbourhoodMode = plotKind === 'neighbourhood'
+  const scatterMode = plotKind === 'scatter'
+  const [chosenX, setChosenX] = useState<string | null>(null)
+  const [chosenY, setChosenY] = useState<string | null>(null)
+  const [gateState, setGateState] = useState<{
+    readonly genesKey: string
+    readonly gate: PlotGate
+  } | null>(null)
+  const [gateName, setGateName] = useState('')
+  const [savingGate, setSavingGate] = useState(false)
   const permutations = Math.min(chosenPermutations, neighbourhoodLimits.maxPermutations)
   // The set Group by shows before a dataset set's classes are known; a set
   // Plots reads alone is the one chosen, or the default.
@@ -322,6 +388,22 @@ export function usePlotsModel({
           },
     [collectionMode, panel.groups],
   )
+  // Gene against gene (plan 35-D6): X and Y from the selected genes, the
+  // first two unless chosen; only they are read.
+  const xGene =
+    chosenX !== null && panel.genes.includes(chosenX) ? chosenX : (panel.genes[0] ?? null)
+  const yGene =
+    chosenY !== null && panel.genes.includes(chosenY)
+      ? chosenY
+      : (panel.genes.find((gene) => gene !== xGene) ?? null)
+  const scatterGenes = useMemo(
+    () => (xGene === null || yGene === null ? [] : [...new Set([xGene, yGene])]),
+    [xGene, yGene],
+  )
+  const plottedGenes = scatterMode ? scatterGenes : panel.genes
+  const workflowGroups = scatterMode
+    ? (groupsRequest ?? NO_GROUPS_REQUEST)
+    : groupsRequest
   const openSource = useCallback(
     (url: string) => openPlotsSource(getSpatialDataset, url, platformLabel),
     [getSpatialDataset, platformLabel],
@@ -331,8 +413,8 @@ export function usePlotsModel({
     datasetUrl,
     openSource,
     ...(expressionMatrix === undefined ? {} : { matrix: expressionMatrix }),
-    genes: panel.genes,
-    groups: groupsRequest,
+    genes: plottedGenes,
+    groups: workflowGroups,
     appendDebugEvent,
   })
   const collectionUrls = useMemo(
@@ -419,24 +501,27 @@ export function usePlotsModel({
 
   // Stats for these groups, in the genes' order.
   const current =
-    collectionMode || (data.groupsKey !== null && data.groupsKey === groupsRequest?.key)
+    collectionMode || (data.groupsKey !== null && data.groupsKey === workflowGroups?.key)
   const genes = useMemo<readonly PlotGene[]>(
     () =>
-      panel.genes.map((gene) => ({
+      plottedGenes.map((gene) => ({
         gene,
         stats: current ? (statsByGene.get(gene) ?? null) : null,
       })),
-    [current, panel.genes, statsByGene],
+    [current, plottedGenes, statsByGene],
   )
   const loadedStats = genes.flatMap(({ stats }) => (stats === null ? [] : [stats]))
   // While new groups are sent to the worker, the genes' last statistics
   // still say how their values look, which no group changes.
-  const knownStats = panel.genes.flatMap((gene) => {
+  const knownStats = plottedGenes.flatMap((gene) => {
     const stats = statsByGene.get(gene)
     return stats === undefined ? [] : [stats]
   })
   const regrouping =
-    groupsRequest !== null && !current && data.status === 'ready' && knownStats.length > 0
+    workflowGroups !== null &&
+    !current &&
+    data.status === 'ready' &&
+    knownStats.length > 0
   const log1pAvailable = knownStats.every((stats) => !stats.negative)
   const wholeNumbers = knownStats.every((stats) => stats.wholeNumbers)
   const scale: PlotScale = !log1pAvailable
@@ -453,8 +538,74 @@ export function usePlotsModel({
     [geneOrder, genes, plotGroups, scale],
   )
 
+  // Gene against gene's classes and colours (35-D6): the set's classes, not
+  // the selection, which overlaps them.
+  const scatterClasses = useMemo(
+    () => panel.groups.filter((group) => group.kind === 'class'),
+    [panel.groups],
+  )
+  const scatterColours = useMemo(
+    () => scatterClasses.map((group) => group.color),
+    [scatterClasses],
+  )
+  const xyKey = `${xGene ?? ''}\u0000${yGene ?? ''}`
+  const gate = gateState !== null && gateState.genesKey === xyKey ? gateState.gate : null
+  const onGateChange = useCallback(
+    (next: PlotGate | null) => {
+      setGateState(
+        next === null || isOpenGate(next) ? null : { genesKey: xyKey, gate: next },
+      )
+    },
+    [xyKey],
+  )
+  const scatterReady =
+    scatterMode &&
+    current &&
+    workflowGroups !== null &&
+    scatterGenes.length > 0 &&
+    scatterGenes.every((gene) => statsByGene.has(gene))
+  const scatterState = useScatterPlot({
+    workflow: data,
+    x: xGene,
+    y: yGene,
+    scale,
+    groupsKey: scatterReady ? (workflowGroups?.key ?? null) : null,
+    classColours: scatterColours,
+    gate,
+    appendDebugEvent,
+  })
+  const scatterResult = scatterState.result
+  const scatterPicture = useMemo(
+    () => (scatterResult === null ? null : scatterImage(scatterResult)),
+    [scatterResult],
+  )
+  const scatterPlot = useMemo((): PlotView | null => {
+    if (!scatterMode || scatterResult === null) return null
+    return {
+      kind: 'scatter',
+      model: scatterPlotModel({
+        result: scatterResult,
+        classes: scatterClasses,
+        storedLabel,
+        setLabel: scatterClasses.length === 0 ? null : panel.setLabel,
+        gate,
+        gateCount: gate === null ? null : scatterState.gateCount,
+        image: scatterPicture,
+      }),
+    }
+  }, [
+    gate,
+    panel.setLabel,
+    scatterClasses,
+    scatterMode,
+    scatterPicture,
+    scatterResult,
+    scatterState.gateCount,
+    storedLabel,
+  ])
+
   const genePlot = useMemo((): PlotView | null => {
-    if (neighbourhoodMode) return null
+    if (neighbourhoodMode || scatterMode) return null
     if (genes.every(({ stats }) => stats === null)) return null
 
     const input = {
@@ -485,9 +636,14 @@ export function usePlotsModel({
     plotGroups,
     plotKind,
     scale,
+    scatterMode,
     valueLabel,
   ])
-  const plot = neighbourhoodMode ? neighbourhoodPlot : genePlot
+  const plot = neighbourhoodMode
+    ? neighbourhoodPlot
+    : scatterMode
+      ? scatterPlot
+      : genePlot
   const fileName = (extension: string) =>
     collectionMode && collectionFileStem !== null
       ? plotFileNameForName(
@@ -500,74 +656,108 @@ export function usePlotsModel({
         ? null
         : plotFileName(datasetUrl, kindInfo.fileName, panel.setLabel, extension)
   const plotName = kindInfo.label.toLowerCase()
+  // Gates save as Cell Query's classes do, numbered with them (35-D9).
+  const gatePlaceholder = `Gate ${queryClassId(annotations, '').number.toLocaleString()}`
 
   // A PNG that could not be drawn, until the next export.
   const [exportError, setExportError] = useState<string | null>(null)
   const largeRead = collectionMode || neighbourhoodMode ? null : largeReadNotice(data)
-  const message = neighbourhoodMode
-    ? neighbourhoodMessage({
+  const message = scatterMode
+    ? scatterMessage({
         available,
         datasetReady,
-        unit: neighbourhoodUnit,
         collectionMode,
-        panel,
-        hasClasses: neighbourhoodGroups.length > 0,
-        state: enrichment.state,
-        radius,
-        hasPlot: plot !== null,
-        platformLabel,
-        elementNoun,
-      })
-    : plotsMessage({
-        available,
-        datasetReady,
-        collection: collectionView,
         data,
-        hasGenes: panel.genes.length > 0,
-        hasGroups: panel.groups.length > 0,
+        geneCount: panel.genes.length,
         pendingSelectionCount: panel.pendingSelectionCount,
         pendingSetLabel: panel.pendingDatasetSet ? panel.setLabel : null,
         datasetSetError:
           panel.datasetSetError === null
             ? null
             : `${panel.setLabel ?? 'The set'} could not be read: ${panel.datasetSetError}`,
+        scatterError: scatterState.error,
+        failedGenes: scatterGenes.filter((gene) => data.geneErrors.has(gene)),
         hasPlot: plot !== null,
-        regrouping,
         platformLabel,
         elementNoun,
         largeRead,
       })
-  // With genes already plotted, the large read is a note under the plot.
-  const notes = neighbourhoodMode
-    ? [
-        ...neighbourhoodNotes(
+    : neighbourhoodMode
+      ? neighbourhoodMessage({
+          available,
+          datasetReady,
+          unit: neighbourhoodUnit,
+          collectionMode,
           panel,
-          enrichmentOutcome,
-          cells.length,
-          selection !== null,
+          hasClasses: neighbourhoodGroups.length > 0,
+          state: enrichment.state,
+          radius,
+          hasPlot: plot !== null,
+          platformLabel,
           elementNoun,
-        ),
-        ...(exportError === null ? [] : [exportError]),
-      ]
-    : [
+        })
+      : plotsMessage({
+          available,
+          datasetReady,
+          collection: collectionView,
+          data,
+          hasGenes: panel.genes.length > 0,
+          hasGroups: panel.groups.length > 0,
+          pendingSelectionCount: panel.pendingSelectionCount,
+          pendingSetLabel: panel.pendingDatasetSet ? panel.setLabel : null,
+          datasetSetError:
+            panel.datasetSetError === null
+              ? null
+              : `${panel.setLabel ?? 'The set'} could not be read: ${panel.datasetSetError}`,
+          hasPlot: plot !== null,
+          regrouping,
+          platformLabel,
+          elementNoun,
+          largeRead,
+        })
+  // With genes already plotted, the large read is a note under the plot.
+  const notes = scatterMode
+    ? [
         ...(plot !== null && largeRead !== null ? [largeRead] : []),
-        ...plotsNotes(
+        ...scatterNotes({
           panel,
-          collectionMode ? null : data.summary,
+          summary: data.summary,
+          nonFinite: scatterResult?.nonFinite ?? 0,
           elementNoun,
           log1pAvailable,
-          plotKind,
-        ),
-        ...(collectionView?.notes ?? []),
-        ...plotNonFiniteNotes(loadedStats, elementNoun),
+        }),
         ...(exportError === null ? [] : [exportError]),
       ]
+    : neighbourhoodMode
+      ? [
+          ...neighbourhoodNotes(
+            panel,
+            enrichmentOutcome,
+            cells.length,
+            selection !== null,
+            elementNoun,
+          ),
+          ...(exportError === null ? [] : [exportError]),
+        ]
+      : [
+          ...(plot !== null && largeRead !== null ? [largeRead] : []),
+          ...plotsNotes(
+            panel,
+            collectionMode ? null : data.summary,
+            elementNoun,
+            log1pAvailable,
+            plotKind,
+          ),
+          ...(collectionView?.notes ?? []),
+          ...plotNonFiniteNotes(loadedStats, elementNoun),
+          ...(exportError === null ? [] : [exportError]),
+        ]
   // A dataset of the collection that could not read a gene says so in the
   // notes, by dataset.
   const geneErrors =
     collectionMode || neighbourhoodMode
       ? []
-      : panel.genes.flatMap((gene) => {
+      : plottedGenes.flatMap((gene) => {
           const error = data.geneErrors.get(gene)
           return error === undefined ? [] : [error]
         })
@@ -579,11 +769,13 @@ export function usePlotsModel({
       (data.status === 'reading' || data.status === 'preparing'))
 
   return {
-    status: neighbourhoodMode
-      ? neighbourhoodStatus(panel, neighbourhoodGroups.length, enrichment.state)
-      : collectionView === null
-        ? plotsStatus(panel, data)
-        : collectionPlotsStatus(collectionView, panel.genes.length),
+    status: scatterMode
+      ? scatterStatus(panel, data, xGene, yGene, scatterClasses.length > 0)
+      : neighbourhoodMode
+        ? neighbourhoodStatus(panel, neighbourhoodGroups.length, enrichment.state)
+        : collectionView === null
+          ? plotsStatus(panel, data)
+          : collectionPlotsStatus(collectionView, panel.genes.length),
     loading:
       reading ||
       (!neighbourhoodMode && regrouping) ||
@@ -693,6 +885,11 @@ export function usePlotsModel({
         appendDebugEvent(`Plots: exported the ${plotName} numbers as CSV`)
         return
       }
+      if (plot.kind === 'scatter') {
+        downloadTextFile(name, scatterCsv(plot.model))
+        appendDebugEvent(`Plots: exported the ${plotName} numbers as CSV`)
+        return
+      }
       downloadTextFile(
         name,
         plotStatsCsv({
@@ -722,7 +919,221 @@ export function usePlotsModel({
             onValueChange: setNeighbourhoodValue,
           }
         : null,
+    scatter: scatterMode
+      ? {
+          noun: elementNoun,
+          genes: panel.genes,
+          xGene,
+          yGene,
+          onXGeneChange: setChosenX,
+          onYGeneChange: setChosenY,
+          storedLabel,
+          gate,
+          onGateChange,
+          gateSummary:
+            gate === null
+              ? null
+              : scatterState.gateCount === null || scatterResult === null
+                ? `Counting the ${elementNoun} in the gate…`
+                : gateSentence(
+                    scatterState.gateCount.cells,
+                    scatterResult.cells,
+                    elementNoun,
+                  ),
+          gateName,
+          gatePlaceholder,
+          onGateNameChange: setGateName,
+          canSaveGate:
+            onSaveClass !== undefined &&
+            gate !== null &&
+            !savingGate &&
+            (scatterState.gateCount?.cells ?? 0) > 0,
+          savingGate,
+          onSaveGate: () => {
+            if (onSaveClass === undefined || gate === null) return
+            if (xGene === null || yGene === null) return
+            const name = gateName.trim() === '' ? gatePlaceholder : gateName.trim()
+            // The saved class joins the loaded sets; the plot keeps its
+            // colours rather than following a default that may now be it.
+            if (chosenSetId === null && panel.setId !== null) setChosenSetId(panel.setId)
+            setSavingGate(true)
+            setExportError(null)
+            data.gateCellIds({ x: xGene, y: yGene, gate }).then(
+              (outcome) => {
+                setSavingGate(false)
+                if (outcome.kind === 'missing') {
+                  data.reread(outcome.genes)
+                  return
+                }
+                onSaveClass(name, outcome.cellIds)
+                setGateName('')
+                appendDebugEvent(
+                  `Plots: saved ${outcome.cellIds.length.toLocaleString()} ${elementNoun} in the gate as ${name}`,
+                )
+              },
+              (error: unknown) => {
+                setSavingGate(false)
+                const reason = error instanceof Error ? error.message : String(error)
+                setExportError(`The gate could not be saved: ${reason}`)
+              },
+            )
+          },
+          onQueryGate:
+            onQueryConditions === undefined ||
+            gate === null ||
+            xGene === null ||
+            yGene === null
+              ? null
+              : () => {
+                  onQueryConditions(gateConditions(gate, xGene, yGene), [
+                    geneColumnId(xGene),
+                    geneColumnId(yGene),
+                  ])
+                  appendDebugEvent('Plots: added the gate to Cell Query')
+                },
+        }
+      : null,
   }
+}
+
+// What gene against gene shows in place of a plot (35-D6).
+function scatterMessage({
+  available,
+  datasetReady,
+  collectionMode,
+  data,
+  geneCount,
+  pendingSelectionCount,
+  pendingSetLabel,
+  datasetSetError,
+  scatterError,
+  failedGenes,
+  hasPlot,
+  platformLabel,
+  elementNoun,
+  largeRead,
+}: {
+  readonly available: boolean
+  readonly datasetReady: boolean
+  readonly collectionMode: boolean
+  readonly data: PlotsData
+  readonly geneCount: number
+  readonly pendingSelectionCount: number
+  readonly pendingSetLabel: string | null
+  readonly datasetSetError: string | null
+  readonly scatterError: string | null
+  // X or Y genes whose read failed.
+  readonly failedGenes: readonly string[]
+  readonly hasPlot: boolean
+  readonly platformLabel: string
+  readonly elementNoun: string
+  readonly largeRead: string | null
+}): string | null {
+  if (!available) {
+    return `${platformLabel} ${elementNoun} have no annotation sets to group by.`
+  }
+  if (!datasetReady) return 'Plots show once the dataset has loaded.'
+  if (collectionMode) {
+    return `Gene against gene is of one dataset's ${elementNoun}: choose a class set in Group by.`
+  }
+  if (data.status === 'unavailable') return data.message
+  if (geneCount === 0) return 'Select genes in Cells › Genes to plot them.'
+  if (geneCount === 1) {
+    return 'Select a second gene in Cells › Genes to plot one against the other.'
+  }
+  if (pendingSetLabel !== null) return `Reading the classes of ${pendingSetLabel}…`
+  if (datasetSetError !== null) return datasetSetError
+  if (pendingSelectionCount > 0) return `Finding the ${elementNoun} in each selection…`
+  if (data.status === 'error') return `Plots failed: ${data.message ?? 'unknown error'}`
+  if (scatterError !== null) return `Gene against gene failed: ${scatterError}`
+  if (failedGenes.length > 0) {
+    return `${plotGenesPhrase(failedGenes)} could not be read: choose another gene.`
+  }
+  if (hasPlot) return null
+  if (largeRead !== null) return largeRead
+  if (data.status === 'cancelled') return 'Reading cancelled.'
+  return data.status === 'ready'
+    ? `Plotting the ${elementNoun}…`
+    : 'Reading the selected genes…'
+}
+
+function scatterStatus(
+  panel: ReturnType<typeof plotsPanelGroups>,
+  data: PlotsData,
+  xGene: string | null,
+  yGene: string | null,
+  coloured: boolean,
+): string {
+  if (panel.pendingDatasetSet) return `Reading ${panel.setLabel ?? 'the set'}`
+  if (data.status === 'reading') {
+    const count = data.readingGenes.length
+    return `Reading ${count.toLocaleString()} ${count === 1 ? 'gene' : 'genes'}`
+  }
+  if (data.status === 'preparing') return 'Preparing'
+  if (data.status === 'confirm') return 'Waiting for Read'
+  if (data.status === 'too-large') return 'Too large to read'
+  if (xGene === null || yGene === null) return 'Nothing to plot'
+  const against = `${yGene} against ${xGene}`
+  return coloured && panel.setLabel !== null ? `${against} by ${panel.setLabel}` : against
+}
+
+function scatterNotes({
+  panel,
+  summary,
+  nonFinite,
+  elementNoun,
+  log1pAvailable,
+}: {
+  readonly panel: ReturnType<typeof plotsPanelGroups>
+  readonly summary: PlotGroupsSummary | null
+  readonly nonFinite: number
+  readonly elementNoun: string
+  readonly log1pAvailable: boolean
+}): readonly string[] {
+  const notes: string[] = []
+  const classNouns = (count: number) => (count === 1 ? 'class' : 'classes')
+
+  if (panel.hiddenClassCount > 0) {
+    notes.push(
+      `${panel.hiddenClassCount.toLocaleString()} hidden ${classNouns(panel.hiddenClassCount)} left out; their ${elementNoun} are grey.`,
+    )
+  }
+  if (panel.omittedClassCount > 0) {
+    const shown = panel.groups.filter((group) => group.kind === 'class').length
+    notes.push(
+      `Colouring the first ${shown.toLocaleString()} of ${(shown + panel.omittedClassCount).toLocaleString()} classes; the others' ${elementNoun} are grey.`,
+    )
+  }
+  if (panel.groups.some((group) => group.kind === 'selection')) {
+    notes.push('The selection is not coloured: it overlaps the classes.')
+  }
+  for (const name of panel.limitedSelections) {
+    notes.push(
+      `${name} holds its first ${elementNoun} only: the query stopped at its limit.`,
+    )
+  }
+  for (const error of panel.selectionErrors) {
+    notes.push(`Left out, as its ${elementNoun} could not be found: ${error}`)
+  }
+  if (summary !== null && summary.unmatchedIds > 0) {
+    notes.push(
+      `${summary.unmatchedIds.toLocaleString()} listed ${elementNoun} match no ${elementNoun.replace(/s$/, '')} in the matrix and are left out.`,
+    )
+  }
+  if (summary !== null && summary.repeatedCells > 0) {
+    notes.push(
+      `${summary.repeatedCells.toLocaleString()} ${elementNoun} are in more than one class: each takes its first class's colour and counts in every class.`,
+    )
+  }
+  if (nonFinite > 0) {
+    notes.push(
+      `${nonFinite.toLocaleString()} ${elementNoun} hold a value that cannot be plotted and are left out.`,
+    )
+  }
+  if (!log1pAvailable) {
+    notes.push('The matrix holds negative values, so it looks scaled: log1p is off.')
+  }
+  return notes
 }
 
 // What the neighbourhood matrix shows in place of a plot (33-D5, D8).

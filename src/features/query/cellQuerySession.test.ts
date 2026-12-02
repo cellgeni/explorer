@@ -88,6 +88,39 @@ describe('cell query session (plan 23-D4)', () => {
     expect(Array.from(result.rows)).toEqual([1])
   })
 
+  it("places genes through the matrix's cells, again on this thread after a failure", async () => {
+    const worker = new FakeCellQueryWorker()
+    const session = createCellQuerySession(() => worker)
+    session.setRows(['a', 'b', 'c'])
+    session.setMatrixRows(['c', 'a'])
+    const gene = {
+      type: 'gene-column',
+      columnId: 'gene:CD3E',
+      rows: Uint32Array.from([0]),
+      values: Float32Array.from([3]),
+    } as const
+    const atLeastOne = {
+      kind: 'number',
+      columnId: 'gene:CD3E',
+      operator: 'at-least',
+      min: 1,
+      max: Infinity,
+    } as const
+
+    expect(await session.setColumn(gene)).toEqual({
+      unmatchedIds: 0,
+      range: { min: 0, max: 3 },
+    })
+    expect(Array.from((await session.run([atLeastOne], null)).rows)).toEqual([2])
+
+    worker.fail()
+    const result = await session.run(
+      [{ ...atLeastOne, operator: 'at-most', max: 0 }],
+      null,
+    )
+    expect(Array.from(result.rows)).toEqual([0])
+  })
+
   it('runs on this thread without a Worker, and rejects after dispose', async () => {
     const session = createCellQuerySession(null)
     session.setRows(['a', 'b'])

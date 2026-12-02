@@ -1,0 +1,707 @@
+import type { Color, OrbitViewState, PickingInfo } from '@deck.gl/core'
+import { DeckGL } from '@deck.gl/react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
+import { OrbitAxes } from '../../components/OrbitAxes'
+import { viewAlongAxis, type OrbitAxisName } from '../../components/orbitAxesModel'
+import { handleOrbitKey, orbitCanvasProps } from '../../components/orbitKeyboard'
+import { PointerTooltip } from '../../components/PointerTooltip'
+import { ReleasingDeck } from '../../components/releasingDeck'
+import {
+  Button,
+  CloseIcon,
+  FitIcon,
+  IconButton,
+  Segmented,
+  Slider,
+  Switch,
+} from '../../components/ui'
+import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
+import { TranscriptHoverTooltip } from '../../components/viewerHoverTooltips'
+import { VolumeViewerHint } from '../../components/VolumeViewerHint'
+import type { TranscriptPoint } from '../../data/transcriptOverlay'
+import { transcriptFeatureColor } from '../../rendering/transcriptColors'
+import { transcriptPointsToLayerData } from '../../rendering/transcriptRenderer'
+import type {
+  ScreenshotCoverSource,
+  ScreenshotRunner,
+} from '../screenshot/screenshotRunner'
+import {
+  FLAT_REGION_VIEW,
+  REGION_VIEW,
+  regionLayers,
+  regionPick,
+  type RegionLayerInput,
+  type RegionPick,
+} from './regionTranscriptsLayers'
+import {
+  fittedRegionViewState,
+  MAX_REGION_DEPTH_SCALE_LOG2,
+  MIN_REGION_DEPTH_SCALE_LOG2,
+  openingRegionDepthScaleLog2,
+  packRegionTranscripts,
+  REGION_CELL_PALETTE,
+  regionCellBoxes,
+  regionCellPaletteIndices,
+  regionCells,
+  regionExtent,
+  regionFrame,
+  regionGeneLegend,
+  regionLimitText,
+  regionOutlinePaths,
+  regionOutlineRings,
+  regionOutlines,
+  regionSummaryText,
+  UNASSIGNED_COLOR,
+  type RegionColorBy,
+  type RegionStyle,
+} from './regionTranscriptsModel'
+import {
+  useRegionTranscripts,
+  type RegionOutlinesState,
+  type RegionReadRequest,
+  type RegionTranscriptLoaders,
+} from './useRegionTranscripts'
+
+// A selection's transcripts in 3D (plan 36), over the 2D view, which stays
+// mounted underneath so leaving 3D returns to the same place: each transcript
+// at its own z, the cells' outlines as columns, coloured by gene or by cell.
+
+export interface RegionTranscriptsViewerProps {
+  readonly loaders: RegionTranscriptLoaders
+  readonly request: RegionReadRequest
+  // The 2D view's gene colours and the genes hidden in its legend.
+  readonly geneColor?: ((featureName: string) => Color) | undefined
+  readonly hiddenGenes?: ReadonlySet<string> | undefined
+  // The Transcripts section's opacity (0 to 1) and point size (pixels).
+  readonly opacity: number
+  readonly pointSize: number
+  // Settings › Hover tooltips; transcript tooltips show regardless, as in 2D.
+  readonly hoverTooltips: boolean
+  readonly unitLabel: string
+  // True where transcripts are read per gene (Atera): only the selected
+  // genes are shown, which the view says.
+  readonly perGene: boolean
+  readonly screenshot?: ScreenshotRunner | null
+  readonly onClose: () => void
+}
+
+interface RegionHover {
+  readonly pick: RegionPick
+  readonly x: number
+  readonly y: number
+}
+
+// @deck.gl/react redraws every layer after each render of <DeckGL>, even
+// when its props are unchanged: skip those, so a hover tooltip does not
+// redraw the points on each pointer move.
+const MemoDeckGL = memo(DeckGL) as typeof DeckGL
+const DEFAULT_SIZE = { width: 800, height: 600 }
+const PICKING_RADIUS_PIXELS = 6
+const POINTER_HINTS = ['Click a transcript or outline to focus its cell']
+const NO_HIDDEN_GENES: ReadonlySet<string> = new Set()
+const MAX_LEGEND_GENES = 4
+const COLOR_BY_OPTIONS = [
+  {
+    value: 'cell',
+    label: 'Cell',
+    title:
+      'Colour each transcript by the cell it is assigned to, and each outline by its cell; unassigned transcripts are grey',
+  },
+  {
+    value: 'gene',
+    label: 'Gene',
+    title: 'Colour each transcript by its gene, as the 2D view does',
+  },
+] as const
+
+export function RegionTranscriptsViewer({
+  loaders,
+  request,
+  geneColor = transcriptFeatureColor,
+  hiddenGenes = NO_HIDDEN_GENES,
+  opacity,
+  pointSize,
+  hoverTooltips,
+  unitLabel,
+  perGene,
+  screenshot = null,
+  onClose,
+}: RegionTranscriptsViewerProps) {
+  const read = useRegionTranscripts(loaders, request)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const canvasHostRef = useRef<HTMLDivElement>(null)
+  const keysId = useId()
+  const webgl2 = useDeckWebgl2()
+  // The canvas's size, and how much of its left the cards cover.
+  const [size, setSize] = useState<{
+    readonly width: number
+    readonly height: number
+    readonly leftInset: number
+  } | null>(null)
+  const [viewState, setViewState] = useState<OrbitViewState | null>(null)
+  const [depthScaleLog2, setDepthScaleLog2] = useState<number | null>(null)
+  const [colorBy, setColorBy] = useState<RegionColorBy>('cell')
+  const [showBoundaries, setShowBoundaries] = useState(true)
+  const [showUnassigned, setShowUnassigned] = useState(true)
+  const [perspective, setPerspective] = useState(true)
+  const view = perspective ? REGION_VIEW : FLAT_REGION_VIEW
+  // The focused cell by ID, for the read it was chosen in.
+  const [focused, setFocused] = useState<{
+    readonly key: string
+    readonly cellId: string
+  } | null>(null)
+  const [hover, setHover] = useState<RegionHover | null>(null)
+  const handleDeckLoad = useCallback(() => {
+    removeDeckFromTabOrder(canvasHostRef.current)
+  }, [])
+
+  const { selection } = request
+  const result = read.transcripts.status === 'ready' ? read.transcripts.result : null
+  const points: readonly TranscriptPoint[] = result?.points ?? NO_POINTS
+  const elements = read.outlines.status === 'ready' ? read.outlines.elements : null
+  const rings = useMemo(
+    () => (elements === null ? [] : regionOutlineRings(elements, selection, points)),
+    [elements, points, selection],
+  )
+  const cells = useMemo(
+    () =>
+      regionCells(
+        points,
+        rings.map((ring) => ring.cellId),
+      ),
+    [points, rings],
+  )
+  const outlines = useMemo(() => regionOutlines(rings, cells), [cells, rings])
+  const frame = useMemo(() => regionFrame(selection, points), [points, selection])
+  const cellPalette = useMemo(
+    () => regionCellPaletteIndices(cells, regionCellBoxes(cells, points, outlines)),
+    [cells, outlines, points],
+  )
+  const focusCellId = focused?.key === read.key ? focused.cellId : null
+  const focus = focusCellId === null ? null : (cells.slotById.get(focusCellId) ?? null)
+  const style = useMemo(
+    (): RegionStyle => ({
+      colorBy,
+      cellPalette,
+      geneColor,
+      hiddenGenes,
+      showUnassigned,
+      focus,
+      opacity,
+    }),
+    [cellPalette, colorBy, focus, geneColor, hiddenGenes, opacity, showUnassigned],
+  )
+  const transcripts = useMemo(
+    () => packRegionTranscripts(points, cells, frame, style),
+    [cells, frame, points, style],
+  )
+  const outlinePaths = useMemo(
+    () => (showBoundaries ? regionOutlinePaths(outlines, frame, style) : null),
+    [frame, outlines, showBoundaries, style],
+  )
+  const layerInput = useMemo(
+    (): RegionLayerInput => ({ transcripts, outlines: outlinePaths, pointSize }),
+    [outlinePaths, pointSize, transcripts],
+  )
+  const shownDepthScaleLog2 = depthScaleLog2 ?? openingRegionDepthScaleLog2(frame)
+  const depthScale = 2 ** shownDepthScaleLog2
+  const createLayers = useCallback(
+    () => regionLayers(layerInput, depthScale),
+    [depthScale, layerInput],
+  )
+  const layers = useMemo(() => createLayers(), [createLayers])
+  const extent = useMemo(() => regionExtent(frame, depthScale), [depthScale, frame])
+  // The same object while nothing moves, so a screenshot knows when it last
+  // moved.
+  const shownViewState = useMemo(
+    () =>
+      viewState ??
+      fittedRegionViewState(extent, size ?? DEFAULT_SIZE, size?.leftInset ?? 0),
+    [extent, size, viewState],
+  )
+  const lookAlong = (name: OrbitAxisName) => {
+    setViewState(viewAlongAxis(shownViewState, name))
+  }
+  const focusCell = useCallback(
+    (cellId: string | null) => {
+      setFocused((previous) =>
+        cellId === null || (previous?.key === read.key && previous.cellId === cellId)
+          ? null
+          : { key: read.key, cellId },
+      )
+    },
+    [read.key],
+  )
+  const handleHover = useCallback(
+    (info: PickingInfo) => {
+      const pick = regionPick(info, layerInput)
+      setHover(pick === null ? null : { pick, x: info.x, y: info.y })
+    },
+    [layerInput],
+  )
+  const handleClick = useCallback(
+    (info: PickingInfo) => {
+      const pick = regionPick(info, layerInput)
+
+      if (pick === null) {
+        focusCell(null)
+      } else if (pick.kind === 'transcript') {
+        const cellId = points[pick.index]?.cellId ?? null
+        if (cellId !== null) focusCell(cellId)
+      } else {
+        const outline = outlines[pick.outline]
+        if (outline !== undefined) focusCell(outline.cellId)
+      }
+    },
+    [focusCell, layerInput, outlines, points],
+  )
+  const handleViewStateChange = useCallback(
+    ({ viewState: next }: { readonly viewState: unknown }) => {
+      setViewState(next as OrbitViewState)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    const element = containerRef.current
+
+    if (element === null || typeof ResizeObserver === 'undefined') {
+      return
+    }
+
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry !== undefined) {
+        setSize({
+          width: entry.contentRect.width,
+          height: entry.contentRect.height,
+          leftInset: cardsLeftInset(element),
+        })
+      }
+    })
+
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+    }
+  }, [])
+
+  const geneLegend = useMemo(
+    () => (colorBy === 'gene' ? regionGeneLegend(points, style) : []),
+    [colorBy, points, style],
+  )
+  const focusCount = focus === null ? null : (cells.transcriptCounts[focus] ?? 0)
+  const statusLines = regionStatusLines({
+    read,
+    points,
+    cells,
+    frame,
+    request,
+    perGene,
+    outlineCount: outlines.length,
+  })
+
+  // Screenshots draw the view as it is when one is taken. The runner never
+  // changes, so connecting it redraws nothing.
+  const viewChangedAtRef = useRef(0)
+  useEffect(() => {
+    viewChangedAtRef.current = performance.now()
+  }, [shownViewState])
+  const screenshotSourceRef = useRef<ScreenshotCoverSource>(() => null)
+  useLayoutEffect(() => {
+    screenshotSourceRef.current = () => {
+      const element = canvasHostRef.current
+      if (element === null) return null
+      const placed = element.getBoundingClientRect()
+      if (placed.width <= 0 || placed.height <= 0) return null
+      const drawn = transcripts.front.length + transcripts.faint.length
+
+      return {
+        orbit: { view, viewState: shownViewState },
+        viewport: { width: placed.width, height: placed.height },
+        origin: { x: placed.left, y: placed.top },
+        layers: createLayers,
+        overlays: { scaleBar: null, axes: null, legend: [], selections: [] },
+        label: '3D view',
+        description: [
+          "3D view of the selection's transcripts",
+          `${drawn.toLocaleString('en')} ${drawn === 1 ? 'transcript' : 'transcripts'}`,
+          `coloured by ${colorBy}`,
+          ...(focusCellId === null ? [] : [`cell ${focusCellId} in front`]),
+          `depth ${formatDepthScale(depthScale)}`,
+          ...(perspective ? [] : ['orthographic']),
+        ].join(', '),
+        loading:
+          read.transcripts.status === 'loading' || read.outlines.status === 'loading',
+        covers: 'main',
+        viewChangedAt: viewChangedAtRef.current,
+      }
+    }
+  })
+  useEffect(
+    () => screenshot?.connectCover(() => screenshotSourceRef.current()),
+    [screenshot],
+  )
+
+  return (
+    <section
+      className="volume-viewer region-viewer"
+      aria-label="3D view of the selection"
+      ref={containerRef}
+      onPointerLeave={() => {
+        setHover(null)
+      }}
+    >
+      <div
+        className="volume-viewer-canvas"
+        ref={canvasHostRef}
+        {...orbitCanvasProps('3D selection canvas area', keysId)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && focusCellId !== null) {
+            event.preventDefault()
+            event.stopPropagation()
+            focusCell(null)
+            return
+          }
+
+          handleOrbitKey(
+            event,
+            () => {
+              setViewState(null)
+            },
+            lookAlong,
+          )
+        }}
+      >
+        <MemoDeckGL
+          Deck={ReleasingDeck}
+          views={view}
+          viewState={shownViewState}
+          onViewStateChange={handleViewStateChange}
+          onHover={handleHover}
+          onClick={handleClick}
+          pickingRadius={PICKING_RADIUS_PIXELS}
+          controller
+          layers={layers}
+          onLoad={handleDeckLoad}
+          onDeviceInitialized={webgl2.onDeviceInitialized}
+          onError={webgl2.onError}
+        />
+      </div>
+      <OrbitAxes
+        rotationX={shownViewState.rotationX ?? 0}
+        rotationOrbit={shownViewState.rotationOrbit ?? 0}
+        onLookAlong={lookAlong}
+      />
+      <div
+        className="volume-viewer-toolbar"
+        role="group"
+        aria-label="3D selection settings"
+      >
+        <Segmented
+          title="What colours the transcripts"
+          label="Colour by"
+          value={colorBy}
+          options={COLOR_BY_OPTIONS}
+          onChange={setColorBy}
+        />
+        <Slider
+          className="volume-viewer-depth"
+          title="Stretch or flatten the transcripts along z; ×1 is their true depth"
+          label="Depth"
+          min={MIN_REGION_DEPTH_SCALE_LOG2}
+          max={MAX_REGION_DEPTH_SCALE_LOG2}
+          step={1}
+          value={shownDepthScaleLog2}
+          formatValue={(value) => formatDepthScale(2 ** value)}
+          onChange={setDepthScaleLog2}
+        />
+        {loaders.loadOutlines === null ? null : (
+          <Switch
+            title="Draw each cell's outline at the bottom and the top of the transcripts' depth"
+            label="Boundaries"
+            checked={showBoundaries}
+            onChange={setShowBoundaries}
+          />
+        )}
+        <Switch
+          title="Show the transcripts that are not assigned to a cell"
+          label="Unassigned"
+          checked={showUnassigned}
+          onChange={setShowUnassigned}
+        />
+        <Switch
+          title="Draw nearer things larger. Off draws every depth at one scale, so that from above each outline's rings line up and a transcript is over the part of the cell it is in"
+          label="Perspective"
+          checked={perspective}
+          onChange={setPerspective}
+        />
+        {colorBy === 'gene' && geneLegend.length > 0 ? (
+          <p
+            className="section-stack-summary section-stack-transcripts"
+            title="The genes drawn, most transcripts first, each in its colour"
+          >
+            {geneLegend.slice(0, MAX_LEGEND_GENES).map((gene) => (
+              <span className="section-stack-transcript-gene" key={gene.name}>
+                <Swatch color={gene.color} />
+                {gene.name}
+              </span>
+            ))}
+            {geneLegend.length > MAX_LEGEND_GENES
+              ? ` +${(geneLegend.length - MAX_LEGEND_GENES).toLocaleString()}`
+              : null}
+          </p>
+        ) : null}
+        {colorBy === 'cell' && result !== null && cells.unassignedCount > 0 ? (
+          <p
+            className="section-stack-summary section-stack-transcripts"
+            title="Each cell has its own colour, which its neighbours do not share where the palette allows"
+          >
+            <span className="section-stack-transcript-gene">
+              <Swatch color={UNASSIGNED_COLOR} />
+              Unassigned
+            </span>
+            <span className="section-stack-transcript-gene">
+              {REGION_CELL_PALETTE.slice(0, 4).map((color) => (
+                <Swatch color={color} key={color.join()} />
+              ))}
+              A cell each
+            </span>
+          </p>
+        ) : null}
+        {focusCellId === null ? null : (
+          <div className="region-viewer-focus">
+            <p className="section-stack-summary" aria-live="polite">
+              <span className="region-viewer-focus-cell">Cell {focusCellId}</span>:{' '}
+              {plural(focusCount ?? 0, 'transcript', 'transcripts')} in view
+            </p>
+            <IconButton
+              title="Show every cell again (Escape)"
+              icon={<CloseIcon />}
+              onClick={() => {
+                focusCell(null)
+              }}
+            />
+          </div>
+        )}
+        <div className="volume-viewer-actions">
+          <IconButton
+            title="Reset the 3D view"
+            icon={<FitIcon />}
+            onClick={() => {
+              setViewState(null)
+            }}
+          />
+          <Button title="Return to the 2D view" onClick={onClose}>
+            2D View
+          </Button>
+        </div>
+      </div>
+      <div className="volume-viewer-status">
+        {statusLines.map((line) => (
+          <p
+            className={
+              line.error ? 'viewport-message viewport-message-error' : 'viewport-message'
+            }
+            key={line.text}
+            aria-live={line.error ? 'assertive' : 'polite'}
+          >
+            {line.text}
+          </p>
+        ))}
+        {webgl2.unavailable ? (
+          <p className="viewport-message viewport-message-error" role="status">
+            {noWebgl2Notice('The transcripts')}
+          </p>
+        ) : null}
+      </div>
+      {hover === null ? null : (
+        <RegionHoverTooltip
+          hover={hover}
+          points={points}
+          outlines={outlines}
+          cells={cells}
+          geneColor={geneColor}
+          hoverTooltips={hoverTooltips}
+          unitLabel={unitLabel}
+        />
+      )}
+      <VolumeViewerHint keysId={keysId} pointerHints={POINTER_HINTS} />
+    </section>
+  )
+}
+
+const NO_POINTS: readonly TranscriptPoint[] = []
+
+// How much of the view's left the cards cover (the Selection card stays open
+// beside the view), so the region is fitted right of them.
+function cardsLeftInset(container: HTMLElement): number {
+  const cards = container.ownerDocument.querySelector('.shell-card-stack')
+  if (cards === null) return 0
+
+  const view = container.getBoundingClientRect()
+  const covered = cards.getBoundingClientRect()
+
+  return covered.width > 0 &&
+    covered.height > 0 &&
+    covered.left < view.left + view.width / 2
+    ? Math.max(0, covered.right - view.left)
+    : 0
+}
+
+function Swatch({ color }: { readonly color: Color }) {
+  return (
+    <span
+      className="section-stack-transcript-swatch"
+      style={{ background: `rgb(${color.slice(0, 3).join(',')})` }}
+      aria-hidden="true"
+    />
+  )
+}
+
+// A transcript shows the 2D view's tooltip; an outline names its cell and
+// counts its transcripts in view (Settings › Hover tooltips applies to it).
+function RegionHoverTooltip({
+  hover,
+  points,
+  outlines,
+  cells,
+  geneColor,
+  hoverTooltips,
+  unitLabel,
+}: {
+  readonly hover: RegionHover
+  readonly points: readonly TranscriptPoint[]
+  readonly outlines: ReturnType<typeof regionOutlines>
+  readonly cells: ReturnType<typeof regionCells>
+  readonly geneColor: (featureName: string) => Color
+  readonly hoverTooltips: boolean
+  readonly unitLabel: string
+}) {
+  const screen = { x: hover.x, y: hover.y }
+
+  if (hover.pick.kind === 'transcript') {
+    const point = points[hover.pick.index]
+    const [transcript] =
+      point === undefined
+        ? []
+        : transcriptPointsToLayerData([point], 'feature', { featureColor: geneColor })
+
+    return transcript === undefined ? null : (
+      <TranscriptHoverTooltip detail={{ transcript, screen }} unitLabel={unitLabel} />
+    )
+  }
+
+  const outline = outlines[hover.pick.outline]
+  if (outline === undefined || !hoverTooltips) return null
+  const count = cells.transcriptCounts[outline.cell] ?? 0
+
+  return (
+    <PointerTooltip x={screen.x} y={screen.y} className="linked-section-tooltip">
+      <p>Cell {outline.cellId}</p>
+      <p>{plural(count, 'transcript', 'transcripts')} in view</p>
+    </PointerTooltip>
+  )
+}
+
+interface StatusLine {
+  readonly text: string
+  readonly error: boolean
+}
+
+// What the view says under its canvas: what it read, what it could not.
+function regionStatusLines({
+  read,
+  points,
+  cells,
+  frame,
+  request,
+  perGene,
+  outlineCount,
+}: {
+  readonly read: ReturnType<typeof useRegionTranscripts>
+  readonly points: readonly TranscriptPoint[]
+  readonly cells: ReturnType<typeof regionCells>
+  readonly frame: ReturnType<typeof regionFrame>
+  readonly request: RegionReadRequest
+  readonly perGene: boolean
+  readonly outlineCount: number
+}): readonly StatusLine[] {
+  const lines: StatusLine[] = []
+  const { transcripts } = read
+
+  if (transcripts.status === 'loading') {
+    lines.push({ text: "Reading the selection's transcripts…", error: false })
+  } else if (transcripts.status === 'error') {
+    lines.push({ text: transcripts.message, error: true })
+  } else {
+    lines.push({
+      text: regionSummaryText(points, cells, frame, request.minQv),
+      error: false,
+    })
+
+    if (transcripts.result.hitPointLimit) {
+      lines.push({ text: regionLimitText(request.pointLimit), error: false })
+    }
+
+    if (perGene && request.featureNames.length > 0) {
+      lines.push({
+        text: `The selected genes only, as this dataset stores transcripts by gene: ${geneNames(request.featureNames)}.`,
+        error: false,
+      })
+    }
+  }
+
+  const outlineLine = outlineStatus(read.outlines, outlineCount, transcripts.status)
+  if (outlineLine !== null) lines.push(outlineLine)
+
+  return lines
+}
+
+function outlineStatus(
+  outlines: RegionOutlinesState,
+  outlineCount: number,
+  transcripts: 'loading' | 'error' | 'ready',
+): StatusLine | null {
+  switch (outlines.status) {
+    case 'none':
+      return null
+    case 'loading':
+      return { text: 'Reading cell outlines…', error: false }
+    case 'error':
+      return { text: `Cell outlines could not be read: ${outlines.message}`, error: true }
+    case 'over-limit':
+      return {
+        text: `Cell outlines are not drawn: the selection holds ${
+          outlines.count === null ? 'more' : outlines.count.toLocaleString()
+        } cells, over the Boundary limit of ${outlines.limit.toLocaleString()}. Draw a smaller region, or raise the limit in Settings.`,
+        error: false,
+      }
+    case 'ready':
+      return transcripts === 'ready' && outlineCount === 0
+        ? { text: 'No cell outlines in the selection.', error: false }
+        : null
+  }
+}
+
+function geneNames(names: readonly string[]): string {
+  const shown = names.slice(0, 3).join(', ')
+  return names.length > 3 ? `${shown} +${(names.length - 3).toLocaleString()}` : shown
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count.toLocaleString()} ${count === 1 ? one : many}`
+}
+
+function formatDepthScale(scale: number): string {
+  return `×${Number(scale.toFixed(2)).toString()}`
+}
