@@ -476,7 +476,8 @@ Changed from the plan while building:
 - Visium HD bins and segmented cells.
 - A gallery view: larger pictures in a grid.
 - Exporting the pictures as one image.
-- Neighbourhood conditions: within a distance of a class.
+- Neighbourhood conditions: within a distance of a class. Built in
+  [Phase 33](33-neighbourhood-analysis.md) (2026-12-02).
 - Queries across the sections of a collection.
 - Conditions on image channels: a cell's mean intensity and the share of
   its pixels above a threshold. Planned in

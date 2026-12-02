@@ -708,10 +708,34 @@ cells where a marker covers most of the cell:
    least 40% of their pixels above the threshold. Up to three channels can
    be used at once; `Save As Class` and `Export CSV` work as above.
 
+To find cells near a class, such as immune cells within 20 µm of tumour
+cells:
+
+1. Under `Add condition` › `Neighbourhood`, choose `Distance to a {set}
+class` for the set the class is in, and tick the class (or several).
+   Each cell's distance to the nearest other cell of them is worked out from
+   the cells' centres.
+2. The condition starts at `At most` 20 µm; change the bound, or choose
+   `At least` for the cells far from the class. Add a condition on the set
+   itself to keep the immune cells alone.
+3. `Colour Cells` colours every cell by its distance, as a metadata track
+   you can remove in Annotations; `Export CSV` saves the distances with the
+   table.
+
 The conditions go into the link, so a shared link opens with the same query,
 measuring its image channels as it opens. The panel works on every platform
 except Visium HD and image-only datasets. See the
 [UI reference](ui-reference.md#cell-query-panel).
+
+To see which classes sit next to which, choose `Plot` › `Neighbourhoods` in
+the Plots panel. Every pair of classes of the `Group by` set gets a tile:
+red where its cells are neighbours (centres within `Radius`, 20 µm at first)
+more often than when the classes are shuffled among the cells, blue where
+less often. `Value` switches between the z-score, as squidpy's
+`nhood_enrichment` gives it, and log2 of the pairs seen over those expected;
+`Shuffles` trades time for steadier numbers. It reads no gene, and on the
+Xenium demo's 1.4 million cells takes about 10 s. See the
+[UI reference](ui-reference.md#plots-panel).
 
 ## Standard Visium
 

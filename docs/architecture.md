@@ -43,6 +43,7 @@ Some dependencies are patched on install by `patch-package` (`patches/`):
 | `src/features/shell/`                   | The shell (15.2): top bar, tools, the shortcut table, layer panel, info drawer, the Embedding, Plots and Cell Query windows, link panel state, narrow layout                             |
 | `src/features/plots/`                   | The Plots panel (plan 22): what it groups, the stats store and its worker session, the dot plot, violin and heatmap models, their SVGs and the heatmap canvas, exports                   |
 | `src/features/query/`                   | The Cell Query panel (plan 23): the columns it offers, the query store and its worker session, the conditions editor, the paged table, `query=`                                          |
+| `src/features/neighbourhood/`           | Neighbourhoods (plan 33): nearest-distance and radius searches over cell centres, the enrichment shuffles, the neighbourhood worker's session and the Plots panel's hook                 |
 | `src/features/cards/`                   | The cards (15.2-D): Selection, Cell, Transcript and Magic Lens, built by `useCardStackModel`                                                                                             |
 | `src/features/start/`                   | The start screen (15.3-A): the example gallery read from `examples/index.json` at runtime, recent datasets in `localStorage`, and the lists the dataset menu shares                      |
 | `src/features/collection/`              | [Dataset collections](./dataset-collections.md) (`collection=`): the collection bar and its previews, and registered sections shown side by side in panels sharing one camera            |
@@ -723,6 +724,7 @@ which zarrita's `ZipFileStore` reads without one.
 | `vectorSegmentation.worker.ts`        | `readVectorSegmentationInWorker`        | An image's imported GeoJSON, WKT or Parquet segmentation, by URL or picked file: parse it into shape columns (one per read)                                             |
 | `plotStats.worker.ts`                 | `createPlotStatsSession`                | The Plots panel's numbers: one dataset's rows, the plotted groups and up to 128 MiB of gene values (one per dataset)                                                    |
 | `cellQuery.worker.ts`                 | `createCellQuerySession`                | The Cell Query panel's columns by cell, its matching, sorting and the table's values (one per dataset)                                                                  |
+| `neighbourhood.worker.ts`             | `createNeighbourhoodSession`            | The Plots panel's neighbourhood matrix: one dataset's cell IDs and positions, the neighbour pairs of the last radius, and the shuffles (one per dataset)                |
 | `outlineDetail.worker.ts`             | `createOutlineDetailSession`            | Large outline sets simplified for the zoom: each set's rings, copied in once, simplified and cut into triangles per half zoom level (one per page)                      |
 | `python.worker.ts`                    | `PythonSession`                         | The Python console: Pyodide and NumPy from the build's `pyodide/` folder, running inputs one at a time; Python's reads block on the main thread's replies (one per tab) |
 
@@ -884,6 +886,33 @@ compares whole numbers by value and other text by character code, as a
 collator would take seconds over a million IDs. If the worker fails, or there
 is no `Worker`, the same store runs on the main thread, given the rows and
 columns again. See [plan 23](plan/phases/23-cell-query.md).
+
+Distances to classes (plan 33-D3) are columns the query worker works out
+itself. With the first one it is sent the overview's positions, one
+`Float64Array` per axis, and a `nearest-distance-column` request carries the
+chosen classes' cell IDs. `nearestTargetDistances`
+(`src/features/neighbourhood/neighbourSearch.ts`) builds a k-d tree over
+those cells, each node keeping the box around its cells so a search skips
+nodes no nearer than its best, and finds every cell's nearest other target:
+0.4 s for the Xenium demo's 1.4 million cells. The column's range comes back
+with its summary. Ticking another class makes another column, and the hook
+deletes the distance columns nothing uses, as each holds a value per cell.
+
+The Plots panel's neighbourhood matrix (plan 33-D5, D9) runs in a
+`neighbourhood.worker.ts` per dataset, given the cells' IDs and positions
+once (`useNeighbourhoodEnrichment`). A run maps each class's cell IDs to rows,
+then finds the pairs within the radius with a bucket grid as wide as the
+radius, counting them before storing them as adjacency lists of 4 bytes a
+pair, each pair once; past the device's limit
+(`neighbourPairLimit` in the performance budget) it answers with the count
+instead. The pairs are kept for the radius. `EnrichmentRun`
+(`neighbourhoodEnrichment.ts`) counts the pairs by class, then shuffles the
+classes among the labelled cells (Fisher–Yates, seeded mulberry32) and
+counts again, keeping each pair of classes' running mean and variance
+(Welford). It shuffles in steps of about 100 ms and yields to the worker's
+message queue between them with `setTimeout`, so progress reaches the panel
+and a cancel or a new run is taken. Without a `Worker`, or after one fails,
+the same handler runs on the main thread.
 
 What a column's values are, and the reads they wait on, is
 `CellColumnReader` (`src/features/query/cellColumnReader.ts`), outside
