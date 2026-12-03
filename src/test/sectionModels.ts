@@ -428,6 +428,7 @@ export function testAnnotationsSectionModel(
       linkNotice: null,
       pixelCoordinatesAvailable: false,
       defaultCoordinateUnit: 'micrometer',
+      exportedSelectionCount: 0,
       onImportFile: vi.fn(),
       onExport: vi.fn(),
       onClear: vi.fn(),

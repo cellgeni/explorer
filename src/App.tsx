@@ -388,7 +388,12 @@ import { useRoiWorkflow } from './features/roi/useRoiWorkflow'
 import { useSelectionList } from './features/roi/useSelectionList'
 import { useTranscriptGeneLegend } from './features/transcripts/useTranscriptGeneLegend'
 import { useTranscriptHover } from './features/transcripts/useTranscriptHover'
-import { selectionDatasetKey, selectionOutlines } from './features/roi/selectionListModel'
+import {
+  selectionDatasetKey,
+  selectionOutlines,
+  selectionsAsGeometricAnnotations,
+  type SavedSelection,
+} from './features/roi/selectionListModel'
 import { referenceSampleIndices } from './features/roi/roiEnrichmentModel'
 import { useVisiumHdRoiWorkflow } from './features/roi/useVisiumHdRoiWorkflow'
 import {
@@ -3922,21 +3927,24 @@ export function App({ dependencies }: AppProps = {}) {
     ],
   )
   const handleExportGeometricAnnotations = useCallback(
-    (unit: GeoJsonCoordinateUnit) => {
-      if (geometricAnnotations.length === 0) {
+    (unit: GeoJsonCoordinateUnit, selections: readonly SavedSelection[]) => {
+      if (geometricAnnotations.length === 0 && selections.length === 0) {
         return
       }
 
       downloadTextFile(
         'geometric-annotations.geojson',
-        geometricAnnotationsToGeoJson(geometricAnnotations, {
-          coordinateUnit: unit,
-          pixelFrame: geometricAnnotationPixelFrame(),
-        }),
+        geometricAnnotationsToGeoJson(
+          [...selectionsAsGeometricAnnotations(selections), ...geometricAnnotations],
+          {
+            coordinateUnit: unit,
+            pixelFrame: geometricAnnotationPixelFrame(),
+          },
+        ),
         'application/geo+json;charset=utf-8',
       )
       appendDebugEvent(
-        `GeoJSON annotations exported: ${geometricAnnotations.length.toLocaleString()} shapes in ${unit}s`,
+        `GeoJSON annotations exported: ${selections.length.toLocaleString()} selections and ${geometricAnnotations.length.toLocaleString()} shapes in ${unit}s`,
       )
     },
     [appendDebugEvent, geometricAnnotationPixelFrame, geometricAnnotations],

@@ -115,6 +115,8 @@ export interface GeometricShapesModel {
   // units used until others are chosen.
   readonly pixelCoordinatesAvailable: boolean
   readonly defaultCoordinateUnit: GeoJsonCoordinateUnit
+  // Saved selections Export GeoJSON writes with the shapes.
+  readonly exportedSelectionCount: number
   readonly onImportFile: (file: File | null, unit: GeoJsonCoordinateUnit) => void
   readonly onExport: (unit: GeoJsonCoordinateUnit) => void
   readonly onClear: () => void
@@ -156,7 +158,10 @@ export interface AnnotationsSectionModelInput {
   readonly handleClearAnnotations: () => void
   readonly handleClearGeometricAnnotations: () => void
   readonly handleExportAnnotations: () => void
-  readonly handleExportGeometricAnnotations: (unit: GeoJsonCoordinateUnit) => void
+  readonly handleExportGeometricAnnotations: (
+    unit: GeoJsonCoordinateUnit,
+    selections: readonly SavedSelection[],
+  ) => void
   readonly handleGeometricAnnotationColorChange: (
     annotationId: string,
     color: string,
@@ -233,6 +238,7 @@ export function useAnnotationsSectionModel({
   setAnnotationImportUrl,
 }: AnnotationsSectionModelInput): AnnotationsSectionModel {
   const [isImportingUrl, setIsImportingUrl] = useState(false)
+  const exportedSelections = selectionsAvailable ? selectionList.selections : []
 
   return {
     headerCopy: annotationHeaderCopy,
@@ -315,10 +321,13 @@ export function useAnnotationsSectionModel({
       linkNotice: geometricAnnotationLinkNotice,
       pixelCoordinatesAvailable: geometricAnnotationPixelsAvailable,
       defaultCoordinateUnit: geometricAnnotationDefaultUnit,
+      exportedSelectionCount: exportedSelections.length,
       onImportFile: (file, unit) => {
         void handleImportGeometricAnnotations(file, unit)
       },
-      onExport: handleExportGeometricAnnotations,
+      onExport: (unit) => {
+        handleExportGeometricAnnotations(unit, exportedSelections)
+      },
       onClear: handleClearGeometricAnnotations,
       onColorChange: handleGeometricAnnotationColorChange,
       onVisibilityChange: handleGeometricAnnotationVisibilityChange,

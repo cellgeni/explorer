@@ -346,8 +346,12 @@ export function GeometricShapesPanel({
         <button
           type="button"
           className="secondary-action"
-          disabled={shapes.length === 0}
-          title="Export GeoJSON"
+          disabled={shapes.length === 0 && model.exportedSelectionCount === 0}
+          title={
+            model.exportedSelectionCount > 0
+              ? 'Export saved selections and shapes as GeoJSON'
+              : 'Export GeoJSON'
+          }
           onClick={() => {
             model.onExport(unit)
           }}

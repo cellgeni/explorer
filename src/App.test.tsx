@@ -8617,10 +8617,19 @@ ${cd16Negative},CD16- NK cells`,
     }
   })
 
-  it('keeps each drawn selection and shows the chosen one in the card', async () => {
+  it('keeps each drawn selection, shows the chosen one in the card and exports them', async () => {
     const viewport = installAppViewportFixture(
       appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),
     )
+    const createObjectUrlSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:selections')
+    const revokeObjectUrlSpy = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => undefined)
+    const downloadClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined)
     const cellId = intToCellId(1, 1)
     const loadDatasetOverview = vi.fn(async () => [
       {
@@ -8727,8 +8736,26 @@ ${cd16Negative},CD16- NK cells`,
           .getAllByRole('listitem')
           .map((item) => within(item).getAllByRole('button')[0]?.textContent),
       ).toEqual(['Cortex', 'ROI 2'])
+
+      // With no shapes loaded, Export GeoJSON writes the selections.
+      fireEvent.click(screen.getByRole('button', { name: 'Export GeoJSON' }))
+      expect(downloadClickSpy).toHaveBeenCalledTimes(1)
+      const blob = createObjectUrlSpy.mock.calls[0]?.[0]
+      expect(blob).toBeInstanceOf(Blob)
+      if (blob instanceof Blob) {
+        const exported = JSON.parse(await blob.text()) as {
+          readonly features: readonly { readonly properties: { readonly name: string } }[]
+        }
+        expect(exported.features.map((feature) => feature.properties.name)).toEqual([
+          'Cortex',
+          'ROI 2',
+        ])
+      }
     } finally {
       viewport.restore()
+      createObjectUrlSpy.mockRestore()
+      revokeObjectUrlSpy.mockRestore()
+      downloadClickSpy.mockRestore()
     }
   })
 
