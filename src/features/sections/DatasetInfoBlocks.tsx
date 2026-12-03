@@ -19,7 +19,10 @@ import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { BOUNDARY_LIMIT_HELP, SIMPLIFY_OUTLINES_HELP } from '../shell/helpText'
 import { isH5Url } from '../store-structure/h5StructureModel'
 import { isParquetUrl } from '../store-structure/parquetStructureModel'
-import { isZarrStoreUrl } from '../store-structure/storeStructureModel'
+import {
+  isFolderBrowsableAddress,
+  isZarrStoreUrl,
+} from '../store-structure/storeStructureModel'
 import {
   DATASET_READER_NAMES,
   DATASET_READERS,
@@ -200,6 +203,18 @@ export function OpenDatasetForm({
             }}
           >
             Browse File
+          </button>
+        ) : null}
+        {isFolderBrowsableAddress(open.datasetUrl) ? (
+          <button
+            type="button"
+            className="dataset-browse"
+            title="List the folder this address is in, with its other files and folders, where the host allows listing"
+            onClick={() => {
+              open.onBrowseFolder(open.datasetUrl.trim())
+            }}
+          >
+            Browse Folder
           </button>
         ) : null}
         {browseLocalFile ? (

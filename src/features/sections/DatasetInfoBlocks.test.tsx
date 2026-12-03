@@ -71,6 +71,30 @@ describe('OpenDatasetForm', () => {
     expect(open.onSubmit).not.toHaveBeenCalled()
   })
 
+  it('offers Browse Folder for any web or S3 address, whose host may or may not list', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: '  https://bucket.test/run/sample.h5ad  ' },
+    })
+    const { rerender } = render(<OpenDatasetForm open={open} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Folder' }))
+    expect(open.onBrowseFolder).toHaveBeenCalledWith(
+      'https://bucket.test/run/sample.h5ad',
+    )
+
+    for (const datasetUrl of ['s3://bucket/run/', 'http://127.0.0.1:9200/bucket/']) {
+      rerender(<OpenDatasetForm open={{ ...open, datasetUrl }} />)
+      expect(screen.getByRole('button', { name: 'Browse Folder' })).toBeInTheDocument()
+    }
+
+    for (const datasetUrl of ['', 'not an address', 's3://', 'ftp://host.test/run/']) {
+      rerender(<OpenDatasetForm open={{ ...open, datasetUrl }} />)
+      expect(
+        screen.queryByRole('button', { name: 'Browse Folder' }),
+      ).not.toBeInTheDocument()
+    }
+  })
+
   it('offers Browse File for Parquet file addresses', () => {
     const { open } = testDatasetInfoModel({
       open: { datasetUrl: 'https://bucket.test/run/cells.parquet' },

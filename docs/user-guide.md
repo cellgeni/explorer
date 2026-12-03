@@ -115,6 +115,31 @@ A zip that holds no Zarr store, such as a Xenium or Atera run folder zipped
 whole (`<run>_outs.zip`), is listed too, as a plain folder of its files, so
 you can see what it holds and open its HDF5 files (see below).
 
+### Browsing A Folder
+
+`Browse Folder` appears next to `Load Dataset` for any web or S3 address. It
+opens the Folder listing drawer on the folder the address is in (or on the
+folder itself, for an address ending in `/`), with the address's own entry
+marked:
+
+- The folder's path from the bucket (or host) down, each part a link up.
+- Its folders and files, with sizes where the host gives them, `Filter by
+name` for folders of more than 20 entries, and 500 rows at a time.
+- A folder's name lists it. `Load` loads an entry as a dataset, as if its
+  address were typed in, and closes the drawer. `Browse` opens a Zarr store,
+  Parquet file or HDF5 file in the drawer, with `Back to Folder`.
+
+Whether a host lists its folders cannot be told from the address, so the
+viewer asks: first for an S3 listing (ListObjectsV2, at the bucket an `s3://`
+address names, or for an HTTPS address at the host as a virtual-hosted bucket
+and then at its first path segment as a path-style one), then for an index
+page. An S3 bucket whose policy lets anyone read files but not list them
+answers with an `AccessDenied` error, and the drawer then says "This bucket
+does not allow listing" with the bucket's name: its files still load by
+address, and its owner can allow public listing (`s3:ListBucket`) to make it
+browsable. A host that answers neither way gets "This host offers no folder
+listing". A private bucket lists with credentials that allow `s3:ListBucket`.
+
 ### Browsing A Parquet File
 
 When the address is a Parquet file (ending in `.parquet`, `.parq` or `.pq`),

@@ -41,6 +41,7 @@ export type LoadErrorSource =
   | 'Cell transcripts'
   | 'Dataset diagnostics'
   | 'Store structure'
+  | 'Folder listing'
 
 export interface StructuredLoadError {
   readonly source: LoadErrorSource

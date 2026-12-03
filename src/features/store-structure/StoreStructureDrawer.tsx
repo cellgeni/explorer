@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Button, Disclosure, Drawer } from '../../components/ui'
 import type { H5FileRef } from '../../data/h5Structure'
 import type { ParquetFileRef } from '../../data/parquetStructure'
@@ -8,6 +8,7 @@ import type {
   ZarrStructureNode,
   ZarrStructureNodeKind,
 } from '../../zarr/zarrStructure'
+import type { S3Settings } from '../../utils/s3Address'
 import type { ZarrValuePreview } from '../../zarr/zarrValuePreview'
 import { h5FileOf, h5ZipEntryNote } from './h5StructureModel'
 import { H5FileView } from './H5StructureView'
@@ -32,7 +33,9 @@ import {
   zarrPreviewReadBound,
   zarrPreviewUnavailable,
 } from './storeStructureModel'
+import { StorageFolderView } from './StorageFolderView'
 import {
+  BackButton,
   Fact,
   JsonBlock,
   NodeAddress,
@@ -54,15 +57,24 @@ import type {
 } from './useStoreStructure'
 import { ValuesPanel, ValuesTable } from './ValuesPanel'
 
-// The drawer of Browse Store and Browse File: the groups and arrays of the
-// Zarr store, the columns of the Parquet file, or the groups and datasets of
-// the HDF5 file, at the address in the dataset field, read without opening it
-// as a dataset. A Parquet or HDF5 file in the store opens in its place, with a
-// way back. It sits over the right of the canvas and is not modal.
-export function StoreStructureDrawer({ store }: { readonly store: StoreStructureStore }) {
+// The drawer of Browse Store, Browse File and Browse Folder: the groups and
+// arrays of the Zarr store, the columns of the Parquet file, the groups and
+// datasets of the HDF5 file, or the folder the address is in, at the address
+// in the dataset field, read without opening it as a dataset. A Parquet or
+// HDF5 file in the store, or a store or file in the folder, opens in its
+// place, with a way back. It sits over the right of the canvas and is not
+// modal. `onLoad` loads an entry of the folder as a dataset.
+export function StoreStructureDrawer({
+  store,
+  onLoad,
+}: {
+  readonly store: StoreStructureStore
+  readonly onLoad?: (address: string, s3?: S3Settings) => void
+}) {
   const storeViewRef = useRef<HTMLDivElement>(null)
   const fileViewRef = useRef<HTMLDivElement>(null)
   const h5ViewRef = useRef<HTMLDivElement>(null)
+  const folderViewRef = useRef<HTMLDivElement>(null)
   const shownViewRef = useRef(store.view)
   // Where focus was in each view when it was left, to go back to.
   const lastFocusRef = useRef<Partial<Record<StructureView, HTMLElement>>>({})
@@ -72,8 +84,14 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
   // focus moves to the view shown, where it was when that view was left.
   useLayoutEffect(() => {
     const viewElement = (view: StructureView) =>
-      (view === 'store' ? storeViewRef : view === 'file' ? fileViewRef : h5ViewRef)
-        .current
+      (
+        ({
+          store: storeViewRef,
+          file: fileViewRef,
+          h5: h5ViewRef,
+          folder: folderViewRef,
+        }) as const
+      )[view].current
     const left = shownViewRef.current
     shownViewRef.current = store.view
     if (left === store.view) return
@@ -94,6 +112,11 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
     )?.focus()
   }, [store.view])
 
+  const backProps = (view: 'file' | 'h5') => {
+    const to = store.backTo[view]
+    return to === 'store' || to === 'folder' ? { onBack: store.back, backTo: to } : {}
+  }
+
   return (
     <Drawer
       title={STORE_STRUCTURE_DRAWER_TITLES[store.view]}
@@ -102,7 +125,21 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
       onClose={store.close}
       className="store-structure-drawer"
     >
-      {/* Both stay mounted, so going back keeps the store's open groups. */}
+      {/* All stay mounted, so going back keeps the store's open groups. */}
+      <div
+        ref={folderViewRef}
+        className="store-structure-view"
+        hidden={store.view !== 'folder'}
+        tabIndex={-1}
+      >
+        <StorageFolderView
+          state={store.folder}
+          onOpenFolder={store.openFolder}
+          onBrowse={store.browseFromFolder}
+          onRetry={store.retry}
+          {...(onLoad === undefined ? {} : { onLoad })}
+        />
+      </div>
       <div
         ref={storeViewRef}
         className="store-structure-view"
@@ -116,6 +153,7 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
           onRetry={store.retry}
           onBrowseFile={store.browseFile}
           onBrowseH5File={store.browseH5File}
+          {...(store.backTo.store === 'folder' ? { onBack: store.back } : {})}
         />
       </div>
       <div
@@ -129,7 +167,7 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
           readRows={store.readRows}
           active={store.open && store.view === 'file'}
           onRetry={store.retry}
-          {...(store.fileFromStore ? { onBack: store.back } : {})}
+          {...backProps('file')}
         />
       </div>
       <div
@@ -138,11 +176,7 @@ export function StoreStructureDrawer({ store }: { readonly store: StoreStructure
         hidden={store.view !== 'h5'}
         tabIndex={-1}
       >
-        <H5FileView
-          state={store.h5}
-          onRetry={store.retry}
-          {...(store.fileFromStore ? { onBack: store.back } : {})}
-        />
+        <H5FileView state={store.h5} onRetry={store.retry} {...backProps('h5')} />
       </div>
     </Drawer>
   )
@@ -155,6 +189,7 @@ export function StoreStructureView({
   onRetry,
   onBrowseFile,
   onBrowseH5File,
+  onBack,
 }: {
   readonly state: StoreStructureState
   readonly readValues: ReadZarrValues
@@ -162,13 +197,18 @@ export function StoreStructureView({
   readonly onRetry: () => void
   readonly onBrowseFile: (file: ParquetFileRef) => void
   readonly onBrowseH5File: (file: H5FileRef) => void
+  // Set when the store was opened from a folder listing.
+  readonly onBack?: () => void
 }) {
+  const back = onBack === undefined ? null : <BackButton to="folder" onBack={onBack} />
+
   switch (state.status) {
     case 'idle':
       return <p className="shell-drawer-empty">No store is open.</p>
     case 'loading':
       return (
         <div className="store-structure-status">
+          {back}
           <StructureAddress url={state.target} />
           <p role="status">
             {state.progress === 0
@@ -180,6 +220,7 @@ export function StoreStructureView({
     case 'error':
       return (
         <div className="store-structure-status">
+          {back}
           <StructureAddress url={state.target} />
           <div className="store-structure-error" role="alert">
             <strong>{state.error.title}</strong>
@@ -200,6 +241,7 @@ export function StoreStructureView({
           listFolder={listFolder}
           onBrowseFile={onBrowseFile}
           onBrowseH5File={onBrowseH5File}
+          back={back}
         />
       )
   }
@@ -211,12 +253,14 @@ function ZarrStructureBrowser({
   listFolder,
   onBrowseFile,
   onBrowseH5File,
+  back,
 }: {
   readonly structure: ZarrStructure
   readonly readValues: ReadZarrValues
   readonly listFolder: ListStoreFolder
   readonly onBrowseFile: (file: ParquetFileRef) => void
   readonly onBrowseH5File: (file: H5FileRef) => void
+  readonly back: ReactNode
 }) {
   // A consolidated store's files are listed as its folders are asked for.
   const listing = useStoreFolderListing(read, listFolder)
@@ -254,6 +298,7 @@ function ZarrStructureBrowser({
       )}
       header={
         <>
+          {back}
           <StructureAddress url={structure.url} />
           <dl className="store-structure-summary">
             <Fact label="Format">{structureFormatLabel(structure)}</Fact>

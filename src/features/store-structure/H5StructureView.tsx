@@ -28,7 +28,7 @@ import {
 } from './h5StructureModel'
 import { formatBytes, formatCount, formatShape } from './storeStructureModel'
 import {
-  BackToStoreButton,
+  BackButton,
   Fact,
   JsonBlock,
   NodeAddress,
@@ -46,13 +46,15 @@ export function H5FileView({
   state,
   onRetry,
   onBack,
+  backTo = 'store',
 }: {
   readonly state: H5FileState
   readonly onRetry: () => void
-  // Set when the file was opened from a store's tree.
+  // Set when the file was opened from a store's tree or a folder listing.
   readonly onBack?: () => void
+  readonly backTo?: 'store' | 'folder'
 }) {
-  const back = onBack === undefined ? null : <BackToStoreButton onBack={onBack} />
+  const back = onBack === undefined ? null : <BackButton to={backTo} onBack={onBack} />
 
   switch (state.status) {
     case 'idle':

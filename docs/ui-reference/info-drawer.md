@@ -101,6 +101,12 @@ Examples below it, and shows on the [start screen](start-screen.md)
   - Notes: Only for a Parquet file address (`isParquetUrl`) or an HDF5 file
     address (`isH5Url`). Opens the drawer on the file, as [Parquet
     file](#parquet-file-view) or [HDF5 file](#hdf5-file-view)
+- `Browse Folder`
+  - Type: Button
+  - Notes: For any web or S3 address (`isFolderBrowsableAddress`). Opens the
+    drawer as [Folder listing](#folder-listing-view) on the folder the
+    address is in; an S3 address lists with the `S3 endpoint` settings. From
+    the dataset menu, the menu closes
 - `Browse Local File`
   - Type: Picker
   - Values / default: `.h5`, `.h5ad`, `.hdf5`, `.loom`, `.he5` first
@@ -260,6 +266,46 @@ compression means for the file is said in its details (`h5ZipEntryNote`):
 - Deflated, > 300 MiB: Turned off, with a note that it is over the 315 MB limit
   for reading a compressed file whole, and `zip -0 -r` or hosting the file
   unzipped as the way round it
+
+### Folder Listing View
+
+`Browse Folder` opens the drawer titled "Folder listing" (`StorageFolderView`,
+`src/features/store-structure/StorageFolderView.tsx`; `Close Folder listing`).
+`openStorageFolder` (`src/data/storageListing.ts`) lists the folder an address
+ending in `/` names, or else the folder holding its last segment, which is
+then marked (`aria-current`, the selected row's tint and bar) and scrolled to:
+
+- `s3://` address: ListObjectsV2 at the bucket the address and the
+  `S3 endpoint` settings name, one request per 1,000 entries
+- HTTPS address: ListObjectsV2 at the origin (a virtual-hosted bucket), then
+  at the first path segment (a path-style bucket), then the folder's index
+  page; a private bucket's own route when a grant covers the address
+- At most 20 pages (20,000 entries); the summary then says only the first
+  are listed
+
+An S3 `<Error>` answer (XML, `AccessDenied` or `AllAccessDisabled`) to either
+listing is a bucket that refuses to list (`requestS3Listing`,
+`src/data/s3Listing.ts`): the view says "This bucket does not allow listing",
+names the bucket from the answer's `BucketName` (or the host or path segment
+tried), and says files still load by address. A host that gives neither an S3
+listing nor an index page gets "This host offers no folder listing". Both
+have `Retry`, as has a failed listing of another folder.
+
+Once listed:
+
+- `Folder path` navigation: the bucket (or the host of an index page), then
+  each folder of the path; all but the last list that folder
+- The folder's address (`s3://` for an S3 address), and "N folders, M files,
+  from the bucket's listing" (or "from an index page")
+- `Filter by name`: Over 20 entries; matches names, case-insensitive
+- `Folder contents` list: folders, then files, in the host's order; 500 rows,
+  then `Show More (N entries left)`
+- A folder's name lists it; a file's size shows where the listing gives it
+- `Browse`: For an entry `Browse Store` or `Browse File` would offer
+  (`isZarrStoreUrl`, `isParquetUrl`, `isH5Url`); opens it in the drawer by its
+  HTTPS address with `Back to Folder` above it, focus going with the view
+- `Load`: Loads the entry as a dataset (`handleOpenDataset`, with the S3
+  settings it was listed with) and closes the drawer
 
 ### Parquet File View
 

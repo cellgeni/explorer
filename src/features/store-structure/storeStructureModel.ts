@@ -15,6 +15,21 @@ import { folderFileUrl } from '../../utils/folderUrl'
 // inside one, a Zarr metadata file, a zipped store, or an Icechunk
 // repository. Other folders may be Zarr stores too, but only opening them
 // would tell.
+// Whether Browse Folder can ask the address's host for a listing: a web or S3
+// address. Whether the host lists is only known by asking.
+export function isFolderBrowsableAddress(value: string): boolean {
+  const address = value.trim()
+
+  if (/^s3:\/\/[^/]/i.test(address)) return true
+
+  try {
+    const { protocol } = new URL(address)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 export function isZarrStoreUrl(value: string): boolean {
   const url = value.trim()
 
@@ -42,6 +57,7 @@ export const STORE_STRUCTURE_DRAWER_TITLES = {
   store: 'Store structure',
   file: 'Parquet file',
   h5: 'HDF5 file',
+  folder: 'Folder listing',
 } as const
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const

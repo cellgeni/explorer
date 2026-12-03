@@ -1,5 +1,6 @@
 import { datasetFetch } from '../data/datasetFetch'
 import { readFolderListing } from '../data/folderListing'
+import { requestS3Listing, type ListedFile } from '../data/s3Listing'
 import { s3AccessFor } from '../data/s3Access'
 import { urlSafeStoreKey } from './zarrStores'
 
@@ -9,12 +10,7 @@ import { urlSafeStoreKey } from './zarrStores'
 // server with index pages. This lists a store's folders where the host does.
 
 export type FolderListingKind = 'S3 listing' | 'index page'
-
-export interface ListedFile {
-  readonly name: string
-  // Bytes, when the listing gives them (S3 does; index pages do not).
-  readonly size?: number
-}
+export type { ListedFile }
 
 export interface FolderEntries {
   // Child folder names, without a trailing '/'.
@@ -30,7 +26,6 @@ export interface ZarrFolderLister {
   kind(): FolderListingKind | null
 }
 
-const LISTING_TIMEOUT_MS = 15_000
 const MAX_S3_LISTING_PAGES = 20
 
 // The kind of listing is settled on first use: S3 ListObjectsV2 at a
@@ -155,99 +150,12 @@ async function listS3Folder(
   endpointUrl: string,
   prefix: string,
 ): Promise<FolderEntries | null> {
-  const folders: string[] = []
-  const files: ListedFile[] = []
-  let continuationToken: string | undefined
-
-  for (let page = 0; page < MAX_S3_LISTING_PAGES; page += 1) {
-    const query = [
-      'list-type=2',
-      'delimiter=%2F',
-      `prefix=${encodeURIComponent(prefix)}`,
-      ...(continuationToken === undefined
-        ? []
-        : [`continuation-token=${encodeURIComponent(continuationToken)}`]),
-    ].join('&')
-    let text: string
-
-    try {
-      const response = await fetcher(`${endpointUrl}?${query}`, {
-        signal: AbortSignal.timeout(LISTING_TIMEOUT_MS),
-      })
-
-      if (!response.ok) {
-        await response.body?.cancel()
-        return null
-      }
-
-      text = await response.text()
-    } catch {
-      return null
-    }
-
-    if (!/<ListBucketResult[\s>]/.test(text)) {
-      return null
-    }
-
-    for (const match of text.matchAll(/<CommonPrefixes>\s*<Prefix>([^<]*)<\/Prefix>/g)) {
-      const name = childName(decodeXmlText(match[1] ?? ''), prefix).replace(/\/$/, '')
-
-      if (name.length > 0) {
-        folders.push(name)
-      }
-    }
-
-    for (const match of text.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
-      const body = match[1] ?? ''
-      const key = /<Key>([^<]*)<\/Key>/.exec(body)?.[1]
-      const name = key === undefined ? '' : childName(decodeXmlText(key), prefix)
-      const size = Number(/<Size>\s*(\d+)\s*<\/Size>/.exec(body)?.[1] ?? Number.NaN)
-
-      if (name.length > 0 && !name.includes('/')) {
-        files.push(Number.isFinite(size) ? { name, size } : { name })
-      }
-    }
-
-    const nextToken = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(
-      text,
-    )?.[1]
-
-    if (!/<IsTruncated>\s*true\s*<\/IsTruncated>/.test(text) || nextToken === undefined) {
-      return { folders, files }
-    }
-
-    continuationToken = decodeXmlText(nextToken)
-  }
-
-  return { folders, files }
-}
-
-function childName(key: string, prefix: string): string {
-  return key.startsWith(prefix) ? key.slice(prefix.length) : ''
-}
-
-const XML_ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-}
-
-// A reference past U+10FFFF is left as written: String.fromCodePoint would
-// throw outside the listing's catch.
-function decodeXmlText(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
-    if (name.startsWith('#')) {
-      const codePoint =
-        name.startsWith('#x') || name.startsWith('#X')
-          ? Number.parseInt(name.slice(2), 16)
-          : Number.parseInt(name.slice(1), 10)
-      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
-    }
-
-    return XML_ENTITIES[name.toLowerCase()] ?? entity
+  const response = await requestS3Listing(fetcher, endpointUrl, prefix, {
+    maxPages: MAX_S3_LISTING_PAGES,
   })
+  return response?.kind === 'listed'
+    ? { folders: response.folders, files: response.files }
+    : null
 }
 
 // A store address with a stray `%`, such as `100%.zarr`, keeps its path as
