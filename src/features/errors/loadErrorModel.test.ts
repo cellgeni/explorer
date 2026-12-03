@@ -1,3 +1,4 @@
+import { S3AddressError } from '../../utils/s3Address'
 import { asyncBufferFromUrl } from 'hyparquet'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DuckDbExtensionLoadError } from '../../data/duckdb'
@@ -554,6 +555,17 @@ describe('loadErrorModel', () => {
     expect(error).toMatchObject({ code: 'not-found', title: 'Not a web address' })
     expect(error.message).toContain('"data.example.org/run-1"')
     expect(error.action).toContain('https://')
+  })
+
+  it('says why an S3 address cannot be read, before any request', () => {
+    const error = createStructuredLoadError(
+      'Dataset overview',
+      new S3AddressError('The S3 endpoint http://s3.example.test is not https.'),
+    )
+
+    expect(error).toMatchObject({ code: 'not-found', title: 'S3 address cannot be read' })
+    expect(error.message).toContain('is not https')
+    expect(error.action).toContain('S3 endpoint, region and addressing')
   })
 
   it('asks for an address without a user name or password (S3)', () => {

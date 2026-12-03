@@ -1,3 +1,4 @@
+import { s3SourceOf } from '../../utils/s3Address'
 import {
   annDataSectionUrl,
   isSectionColumnName,
@@ -56,9 +57,14 @@ export function sectionSplitLink({
   if (split === undefined) return null
 
   const collectionUrl = annDataSectionUrl(datasetUrl, split.column)
+  // A file opened by an S3 address is linked by it (s3Address.ts).
+  const s3 = s3SourceOf(collectionUrl)
 
   return {
-    href: collectionLinkHref(shareableUrl(collectionUrl), pathname),
+    href:
+      s3 === undefined
+        ? collectionLinkHref(shareableUrl(collectionUrl), pathname)
+        : collectionLinkHref(s3.address, pathname, s3.settings),
     collectionUrl,
     column: split.column,
     sectionCount: split.sectionCount,

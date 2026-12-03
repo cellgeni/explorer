@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { urlWithoutCredentials } from '../../utils/urlCredentials'
+import { parseS3Style, s3SourceOf, type S3Settings } from '../../utils/s3Address'
 
 // Recently opened datasets (plan 15.3-A), newest first, kept in
 // this browser's localStorage. Storage can be missing or refuse, which only
@@ -19,6 +20,9 @@ export interface RecentDataset {
   // The address carried a signature or token, left out of `url`, so the
   // dataset reopens only from its full address (EXP-026).
   readonly signed?: boolean
+  // The endpoint settings an S3 address (`s3://bucket/key`) was opened with,
+  // when not the defaults; it reopens with them.
+  readonly s3?: S3Settings
 }
 
 function isRecentDataset(value: unknown): value is RecentDataset {
@@ -30,14 +34,40 @@ function isRecentDataset(value: unknown): value is RecentDataset {
     typeof entry.name === 'string' &&
     (entry.platform === undefined || typeof entry.platform === 'string') &&
     (entry.reader === undefined || typeof entry.reader === 'string') &&
-    (entry.signed === undefined || typeof entry.signed === 'boolean')
+    (entry.signed === undefined || typeof entry.signed === 'boolean') &&
+    (entry.s3 === undefined || isS3Settings(entry.s3))
+  )
+}
+
+function isS3Settings(value: unknown): value is S3Settings {
+  if (typeof value !== 'object' || value === null) return false
+  const settings = value as Record<string, unknown>
+  return (
+    (settings.endpoint === undefined || typeof settings.endpoint === 'string') &&
+    (settings.region === undefined || typeof settings.region === 'string') &&
+    (settings.style === undefined ||
+      (typeof settings.style === 'string' &&
+        parseS3Style(settings.style) === settings.style))
   )
 }
 
 // The entry as kept in storage: an address that carries a credential keeps
 // no query string, since a presigned URL's other parameters are part of its
-// signature, and is marked as signed.
+// signature, and is marked as signed. An address read from an S3 address is
+// kept as the S3 address, with the settings it was read with.
 export function recentDatasetEntry(dataset: RecentDataset): RecentDataset {
+  const source = s3SourceOf(dataset.url)
+
+  if (source !== undefined) {
+    return {
+      url: source.address,
+      name: dataset.name,
+      ...(dataset.platform === undefined ? {} : { platform: dataset.platform }),
+      ...(dataset.reader === undefined ? {} : { reader: dataset.reader }),
+      ...(Object.keys(source.settings).length === 0 ? {} : { s3: source.settings }),
+    }
+  }
+
   const { url, signed } = urlWithoutCredentials(dataset.url)
   return signed ? { ...dataset, url, signed: true } : dataset
 }
@@ -85,6 +115,7 @@ function storedEntries(entries: readonly RecentDataset[]): readonly RecentDatase
         name: known.name,
         ...(known.platform === undefined ? {} : { platform: known.platform }),
         ...(known.reader === undefined ? {} : { reader: known.reader }),
+        ...(known.s3 === undefined ? {} : { s3: known.s3 }),
       }
     }
   }
@@ -237,7 +268,8 @@ export function useRecentDatasets(
           first.name === dataset.name &&
           first.platform === dataset.platform &&
           first.reader === dataset.reader &&
-          first.signed === dataset.signed
+          first.signed === dataset.signed &&
+          JSON.stringify(first.s3) === JSON.stringify(dataset.s3)
           ? null
           : withRecentDataset(current, dataset)
       })

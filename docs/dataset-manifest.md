@@ -137,12 +137,17 @@ reported instead of falling back to the standard name.
 
 ### Paths
 
-Each path is either relative or an `http://` / `https://` URL. Relative paths
-resolve against `root` when it is set, otherwise against the folder the
-manifest is in, as links in a web page do: `../` is allowed, and a path
-starting with `/` starts from the host. A leading `./` and trailing `/` are
-dropped, except a `./` before a name with a colon (`./run:1/cells.parquet`),
-which would otherwise read as a scheme. Other schemes such as `s3://` are
+Each path is relative, an `http://` / `https://` URL, or an
+[S3 address](./host-your-own-data.md#s3-addresses) (`s3://bucket/key`), read
+with the settings of the S3 address the manifest was opened by, or else the
+link's. Relative paths resolve against `root` when it is set, otherwise
+against the folder the manifest is in, as links in a web page do: `../` is
+allowed, and a path starting with `/` starts from the host. In a manifest
+opened by an S3 address they resolve as S3 addresses in its bucket: `../`
+stops at the bucket and `/` starts there, whatever the endpoint's addressing,
+and a `?` or `#` is refused. A leading `./` and trailing `/` are dropped,
+except a `./` before a name with a colon (`./run:1/cells.parquet`), which
+would otherwise read as a scheme. Other schemes, such as `gs://`, are
 rejected: the browser can only read HTTP(S). So are paths with control
 characters such as tabs or line breaks, and text that does not parse as a URL,
 such as a host with a space.

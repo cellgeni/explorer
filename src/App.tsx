@@ -241,6 +241,7 @@ import {
 } from './datasets/datasetCollection'
 import type { DatasetLibraryModel } from './features/start/datasetLibraryModel'
 import { EXAMPLES_INDEX_URL } from './features/start/examplesIndex'
+import { isS3Address, type S3Settings } from './utils/s3Address'
 import { useRecentDatasets } from './features/start/recentDatasets'
 import { useExamplesIndex } from './features/start/useExamplesIndex'
 import { datasetDisplayName, documentTitle } from './features/app-shell/documentTitle'
@@ -737,6 +738,8 @@ export function App({ dependencies }: AppProps = {}) {
   )
   const setDatasetUrl = useViewerStore((state) => state.setDatasetUrl)
   const setDatasetReader = useViewerStore((state) => state.setDatasetReader)
+  const s3Settings = useViewerStore((state) => state.s3Settings)
+  const setS3Settings = useViewerStore((state) => state.setS3Settings)
   const appState = useAppDomainState({ initialShareableState, performanceBudget })
   const {
     annotations: {
@@ -4832,6 +4835,7 @@ export function App({ dependencies }: AppProps = {}) {
       setCustomImageLayerOpacities,
       setDatasetUrl,
       setDatasetReader,
+      setS3Settings,
       setDatasetPlatform,
       setDatasetWarmupState,
       setDiagnosticsState,
@@ -5674,6 +5678,8 @@ export function App({ dependencies }: AppProps = {}) {
     setSimplifyOutlines,
     setDatasetUrl,
     setDatasetReader,
+    s3Settings,
+    setS3Settings,
     setDebugLog,
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
@@ -5705,11 +5711,15 @@ export function App({ dependencies }: AppProps = {}) {
   // An example or recent dataset opens in place, like Load Dataset, a recent
   // one with the reader it was opened with.
   const handleOpenDataset = useCallback(
-    (url: string, reader: DatasetReader | null = null) => {
+    (url: string, reader: DatasetReader | null = null, s3?: S3Settings) => {
+      // A recent S3 address reopens with the settings it was read with.
+      if (isS3Address(url)) {
+        setS3Settings(s3 ?? {})
+      }
       setDatasetUrl(url)
       void startDatasetLoadRef.current?.(url, shouldLoadMorphology, undefined, reader)
     },
-    [setDatasetUrl, shouldLoadMorphology],
+    [setDatasetUrl, setS3Settings, shouldLoadMorphology],
   )
   // A dataset of the open collection, restoring what its opening carries the
   // way a shared link's state is restored.

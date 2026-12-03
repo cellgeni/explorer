@@ -35,7 +35,7 @@ import {
 } from '../../data/morphologyImage'
 import { type RoiSelection } from '../../data/roiSelection'
 import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
-import type { ShareableState } from '../../data/shareableState'
+import { s3SettingsFromLink, type ShareableState } from '../../data/shareableState'
 import { toolFromLink } from '../shell/shellLinkModel'
 import {
   datasetManifestAbout,
@@ -282,6 +282,7 @@ import {
   type GridCellColumns,
 } from '../../rendering/gridCellColumns'
 import { parseGeneScaleRange, type GeneScaleRange } from '../genes/geneScaleRange'
+import { displayAddress, readableAddress, type S3Settings } from '../../utils/s3Address'
 import { parseCellView } from '../sections/cellsSectionModel'
 import { parseImageView } from '../sections/imageSectionModel'
 import type { AnnotationGroupOption } from '../../data/annotation'
@@ -548,6 +549,8 @@ interface UseDatasetLifecycleSetters {
   readonly setDatasetUrl: (datasetUrl: string) => void
   // The address field's reader menu.
   readonly setDatasetReader?: (reader: DatasetReader | null) => void
+  // The S3 endpoint settings beside the address field.
+  readonly setS3Settings?: (settings: S3Settings) => void
   readonly setDatasetPlatform: Setter<Platform | null>
   readonly setDatasetWarmupState: Setter<DatasetWarmupState>
   readonly setDiagnosticsState: Setter<DatasetDiagnosticsState<StructuredLoadError>>
@@ -754,6 +757,7 @@ export function useDatasetLifecycle({
     setCustomImageLayerOpacities,
     setDatasetUrl,
     setDatasetReader,
+    setS3Settings,
     setDatasetPlatform,
     setDatasetWarmupState,
     setDiagnosticsState,
@@ -832,20 +836,23 @@ export function useDatasetLifecycle({
     }
 
     didApplyInitialDatasetUrlRef.current = true
+    // Before the link's dataset and collection are read: S3 addresses they
+    // list read with the link's settings, as the address field does.
+    setS3Settings?.(s3SettingsFromLink(initialShareableState))
 
     if (
       initialShareableState.datasetUrl !== undefined &&
       initialShareableState.datasetUrl.trim() !== ''
     ) {
-      setDatasetUrl(initialShareableState.datasetUrl)
+      setDatasetUrl(displayAddress(initialShareableState.datasetUrl.trim()))
       setDatasetReader?.(parseDatasetReader(initialShareableState.datasetReader))
     }
   }, [
     didApplyInitialDatasetUrlRef,
-    initialShareableState.datasetReader,
-    initialShareableState.datasetUrl,
+    initialShareableState,
     setDatasetReader,
     setDatasetUrl,
+    setS3Settings,
   ])
 
   useEffect(() => {
@@ -1035,7 +1042,9 @@ export function useDatasetLifecycle({
     viewChange?: DatasetViewChange,
     requestedReader: DatasetReader | null = null,
   ) {
-    const requestedUrl = datasetUrl.trim()
+    // An S3 address is read at its HTTPS address, with the settings beside
+    // the address field; links write it as the S3 address again.
+    const requestedUrl = readableAddress(datasetUrl.trim())
     const reader =
       viewChange === undefined ? requestedReader : openDatasetReaderRef.current
 
@@ -1498,7 +1507,7 @@ export function useDatasetLifecycle({
         }
       }
 
-      setDatasetUrl(requestedUrl)
+      setDatasetUrl(displayAddress(requestedUrl))
       setDatasetReader?.(reader)
 
       if (isDatasetLoaded) {

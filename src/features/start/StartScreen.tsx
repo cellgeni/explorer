@@ -30,6 +30,7 @@ import {
 import type { RecentDataset } from './recentDatasets'
 import { parseDatasetReader, type DatasetReader } from '../../datasets/datasetReader'
 import { ReloadAppButton } from '../errors/ReloadAppButton'
+import type { S3Settings } from '../../utils/s3Address'
 
 interface StartScreenProps {
   readonly open: OpenDatasetModel
@@ -124,6 +125,7 @@ function StartScreenError({ error }: { readonly error: StructuredLoadError }) {
 export function DatasetLink({
   url,
   reader = null,
+  s3,
   onOpen,
   className,
   children,
@@ -131,7 +133,9 @@ export function DatasetLink({
   readonly url: string
   // The reader a recent dataset was opened with, in place of detection.
   readonly reader?: DatasetReader | null
-  readonly onOpen: (url: string, reader?: DatasetReader | null) => void
+  // The S3 endpoint settings a recent S3 address was opened with.
+  readonly s3?: S3Settings | undefined
+  readonly onOpen: (url: string, reader?: DatasetReader | null, s3?: S3Settings) => void
   readonly className?: string | undefined
   readonly children: ReactNode
 }) {
@@ -139,7 +143,9 @@ export function DatasetLink({
     if (!isPlainLeftClick(event)) return
 
     event.preventDefault()
-    if (reader === null) {
+    if (s3 !== undefined) {
+      onOpen(url, reader, s3)
+    } else if (reader === null) {
       onOpen(url)
     } else {
       onOpen(url, reader)
@@ -149,7 +155,7 @@ export function DatasetLink({
   return (
     <a
       className={className}
-      href={datasetLinkHref(url, window.location.pathname, reader)}
+      href={datasetLinkHref(url, window.location.pathname, reader, s3)}
       onClick={handleClick}
     >
       {children}
@@ -347,7 +353,7 @@ export function RecentDatasetList({
   onRemove,
 }: {
   readonly recent: readonly RecentDataset[]
-  readonly onOpen: (url: string, reader?: DatasetReader | null) => void
+  readonly onOpen: (url: string, reader?: DatasetReader | null, s3?: S3Settings) => void
   readonly onRemove: (url: string) => void
 }) {
   const listRef = useRef<HTMLUListElement>(null)
@@ -400,6 +406,7 @@ export function RecentDatasetList({
               <DatasetLink
                 url={dataset.url}
                 reader={parseDatasetReader(dataset.reader)}
+                s3={dataset.s3}
                 onOpen={onOpen}
               >
                 {dataset.name}
@@ -409,6 +416,7 @@ export function RecentDatasetList({
               {[
                 platform,
                 dataset.url,
+                dataset.s3?.endpoint ?? null,
                 dataset.signed === true ? 'signed address not kept' : null,
               ]
                 .filter((part) => part !== null)

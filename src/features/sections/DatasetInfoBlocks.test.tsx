@@ -152,6 +152,91 @@ describe('OpenDatasetForm', () => {
   })
 })
 
+describe('OpenDatasetForm S3 endpoint', () => {
+  it('stays out of the way of an HTTPS address', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: 'https://example.test/run.h5ad' },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    expect(screen.queryByRole('group', { name: 'S3 endpoint' })).toBeNull()
+  })
+
+  it('shows the endpoint, region and addressing for an S3 address, and where it reads', () => {
+    const { open } = testDatasetInfoModel({
+      open: {
+        datasetUrl: ' s3://gbmspace/run/image.ome.zarr/ ',
+        s3Settings: { endpoint: 'https://cog.sanger.ac.uk', style: 'virtual' },
+      },
+    })
+    render(<OpenDatasetForm open={open} />)
+    const group = screen.getByRole('group', { name: 'S3 endpoint' })
+
+    expect(group).toHaveAccessibleDescription(
+      'Reads https://gbmspace.cog.sanger.ac.uk/run/image.ome.zarr/',
+    )
+    expect(screen.getByRole('textbox', { name: 'Endpoint' })).toHaveValue(
+      'https://cog.sanger.ac.uk',
+    )
+    expect(screen.getByRole('combobox', { name: 'Region' })).toHaveAttribute(
+      'placeholder',
+      'us-east-1',
+    )
+    expect(screen.getByRole('combobox', { name: 'Addressing' })).toHaveValue('virtual')
+  })
+
+  it('changes one setting at a time, an emptied one back to its default', () => {
+    const { open } = testDatasetInfoModel({
+      open: {
+        datasetUrl: 's3://bucket/a.h5ad',
+        s3Settings: { endpoint: 'https://s3.example.test', style: 'path' },
+      },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Region' }), {
+      target: { value: 'eu-west-2' },
+    })
+    expect(open.onS3SettingsChange).toHaveBeenLastCalledWith({
+      endpoint: 'https://s3.example.test',
+      style: 'path',
+      region: 'eu-west-2',
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Endpoint' }), {
+      target: { value: '' },
+    })
+    expect(open.onS3SettingsChange).toHaveBeenLastCalledWith({ style: 'path' })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Addressing' }), {
+      target: { value: '' },
+    })
+    expect(open.onS3SettingsChange).toHaveBeenLastCalledWith({
+      endpoint: 'https://s3.example.test',
+    })
+  })
+
+  it('says why an S3 address cannot be read before it is loaded', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: 's3://bucket/a/../b', s3Settings: {} },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    expect(
+      screen.getByRole('group', { name: 'S3 endpoint' }),
+    ).toHaveAccessibleDescription(/would resolve to another key/)
+  })
+
+  it('stays shown for changed settings while the address is another', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: '', s3Settings: { region: 'eu-west-2' } },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    expect(
+      screen.getByRole('group', { name: 'S3 endpoint' }),
+    ).toHaveAccessibleDescription('Applies to S3 addresses (s3://bucket/key).')
+  })
+})
+
 describe('OpenDatasetForm reader menu', () => {
   it('detects by default and offers each reader from the cog', () => {
     const { open } = testDatasetInfoModel()

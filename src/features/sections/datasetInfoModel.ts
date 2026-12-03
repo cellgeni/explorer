@@ -4,6 +4,7 @@ import { scaffoldDeckLayerCount } from '../../components/viewerCoreModel'
 import type { PerformanceBudget } from '../../data/performanceBudget'
 import type { AnnDataVisiumView } from '../../datasets/h5adDataset'
 import { DATASET_READER_NAMES, type DatasetReader } from '../../datasets/datasetReader'
+import type { S3Settings } from '../../utils/s3Address'
 import type { SpatialDataSelection } from '../../datasets/spatialDataDataset'
 import type { VisiumImageKind } from '../../datasets/visiumFormat'
 import type { VisiumHdBinSizeMicrometers } from '../../datasets/visiumHdDataset'
@@ -239,6 +240,10 @@ export interface OpenDatasetModel {
   // opens the address with, or null to detect it.
   readonly datasetReader: DatasetReader | null
   readonly onDatasetReaderChange: (reader: DatasetReader | null) => void
+  // How an S3 address (`s3://bucket/key`) in the field is read: the endpoint,
+  // region and addressing style beside it (src/utils/s3Address.ts).
+  readonly s3Settings: S3Settings
+  readonly onS3SettingsChange: (settings: S3Settings) => void
   readonly shouldLoadMorphology: boolean
   readonly onShouldLoadMorphologyChange: (enabled: boolean) => void
   // "Tissue image" on Visium and Visium HD, "Morphology image" elsewhere.
@@ -361,6 +366,8 @@ export interface DatasetInfoModelInput {
   readonly setSimplifyOutlines: Dispatch<SetStateAction<boolean>>
   readonly setDatasetUrl: (url: string) => void
   readonly setDatasetReader: (reader: DatasetReader | null) => void
+  readonly s3Settings: S3Settings
+  readonly setS3Settings: (settings: S3Settings) => void
   readonly setDebugLog: Dispatch<SetStateAction<readonly DebugLogEntry[]>>
   readonly setShouldLoadMorphology: Dispatch<SetStateAction<boolean>>
   // The link for the current state, which the address shows up to 160 ms
@@ -410,6 +417,8 @@ export function useDatasetInfoModel({
   setSimplifyOutlines,
   setDatasetUrl,
   setDatasetReader,
+  s3Settings,
+  setS3Settings,
   setDebugLog,
   setShouldLoadMorphology,
   shareUrl,
@@ -444,6 +453,8 @@ export function useDatasetInfoModel({
             : `Reader: ${DATASET_READER_NAMES[reader]}`,
         )
       },
+      s3Settings,
+      onS3SettingsChange: setS3Settings,
       shouldLoadMorphology,
       onShouldLoadMorphologyChange: (checked) => {
         setShouldLoadMorphology(checked)

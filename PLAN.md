@@ -169,6 +169,11 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Phase 36](docs/plan/phases/36-region-transcripts-3d.md)
   - Scope: A selection's transcripts in 3D: z, cell outlines, colours by cell
   - Status: Built 2026-12-02; checked against DuckDB on the Xenium demo
+- [Phase 37](docs/plan/phases/37-s3-buckets.md)
+  - Scope: S3 addresses (`s3://bucket/key`) on Amazon and S3-compatible
+    endpoints; private buckets with the reader's own credentials
+  - Status: M1 (public S3 links) built 2026-12-03; M2 (private access) not
+    built, DuckDB spike done
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

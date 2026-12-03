@@ -5047,3 +5047,260 @@ test('loads Visium HD clusters for each bin size @live', async ({ page }) => {
   await expect(labels).toHaveCount(0, { timeout: VISIUM_HD_LOAD_TIMEOUT_MS })
   await expect(annotationSet).toHaveValue('none')
 })
+
+// Public S3 addresses (plan 37): objects served at the HTTPS addresses an
+// S3 address reads, on Amazon (virtual-hosted, eu-west-2) and on an
+// S3-compatible endpoint (path style). Records each request, to check the
+// address it went to and that none was signed.
+interface S3Request {
+  readonly method: string
+  readonly url: string
+  readonly authorization: boolean
+}
+
+async function routeS3Objects(
+  page: Page,
+  objects: ReadonlyMap<string, { readonly body: Buffer; readonly type: string }>,
+  requests: S3Request[],
+) {
+  const hosts = new Set([...objects.keys()].map((url) => new URL(url).host))
+
+  await page.route(
+    (url) => hosts.has(url.host),
+    async (route) => {
+      const request = route.request()
+      requests.push({
+        method: request.method(),
+        url: request.url(),
+        authorization: (await request.allHeaders()).authorization !== undefined,
+      })
+      const cors = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': '*',
+        'Access-Control-Expose-Headers': 'Content-Range, Content-Length, ETag',
+      }
+
+      if (request.method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: cors })
+        return
+      }
+
+      const object = objects.get(request.url())
+      if (object === undefined) {
+        await route.fulfill({ status: 404, headers: cors })
+        return
+      }
+
+      const headers = {
+        ...cors,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(object.body.byteLength),
+        'Content-Type': object.type,
+      }
+      await route.fulfill(
+        request.method() === 'HEAD'
+          ? { status: 200, headers }
+          : { status: 200, headers, body: object.body },
+      )
+    },
+  )
+}
+
+function linkParams(page: Page): URLSearchParams {
+  return new URLSearchParams(new URL(page.url()).hash.slice(1))
+}
+
+function expectUnsigned(requests: readonly S3Request[]) {
+  expect(requests.length).toBeGreaterThan(0)
+  for (const request of requests) {
+    expect(request.authorization, request.url).toBe(false)
+    expect(request.url, request.url).not.toMatch(/[?&]X-Amz-/i)
+  }
+}
+
+test('opens public S3 addresses from the form, a link and a collection, and reopens the copied link @smoke', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(180_000)
+
+  const h5ad = Buffer.from(await createTinyH5adFixture())
+  const json = (value: unknown) => ({
+    body: Buffer.from(JSON.stringify(value)),
+    type: 'application/json',
+  })
+  const file = { body: h5ad, type: 'application/octet-stream' }
+  const amazon = 'https://explorer-test.s3.eu-west-2.amazonaws.com'
+  const objects = new Map([
+    [
+      `${amazon}/study/collection.json`,
+      json({
+        version: 1,
+        datasets: [
+          { dataset: 'a/explorer.json', name: 'Relative' },
+          { dataset: 's3://explorer-other/b+1.h5ad', name: 'Absolute S3' },
+          { dataset: 'https://public.example.test/c.h5ad', name: 'HTTPS' },
+        ],
+      }),
+    ],
+    [
+      `${amazon}/study/a/explorer.json`,
+      json({ version: 1, platform: 'h5ad', files: { h5ad: '../shared/tiny.h5ad' } }),
+    ],
+    [`${amazon}/study/shared/tiny.h5ad`, file],
+    ['https://explorer-other.s3.eu-west-2.amazonaws.com/b%2B1.h5ad', file],
+    ['https://public.example.test/c.h5ad', file],
+    ['https://s3.example.test/bucket-a/run%201/tiny.h5ad', file],
+  ])
+  const requests: S3Request[] = []
+  await routeS3Objects(page, objects, requests)
+
+  // The form, on Amazon in another region.
+  await page.goto('/')
+  const form = await openControls(page, 'open-dataset')
+  await form
+    .getByLabel('Dataset or image URL')
+    .fill('s3://explorer-test/study/shared/tiny.h5ad')
+  const s3 = form.getByRole('group', { name: 'S3 endpoint' })
+  await s3.getByRole('combobox', { name: 'Region' }).fill('eu-west-2')
+  // The fieldset's description in Chromium's tree; Playwright's own
+  // description check skips an <output>.
+  await expect(s3.getByRole('status')).toHaveText(
+    `Reads ${amazon}/study/shared/tiny.h5ad`,
+  )
+  await form.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect
+    .poll(() => linkParams(page).get('dataset'))
+    .toBe('s3://explorer-test/study/shared/tiny.h5ad')
+  expect(linkParams(page).get('s3Region')).toBe('eu-west-2')
+  expect(new Set(requests.map((request) => request.url))).toEqual(
+    new Set([`${amazon}/study/shared/tiny.h5ad`]),
+  )
+
+  // A link on another endpoint, path style by default.
+  requests.length = 0
+  await page.goto(
+    `/#${new URLSearchParams({
+      dataset: 's3://bucket-a/run 1/tiny.h5ad',
+      s3Endpoint: 'https://s3.example.test',
+    }).toString()}`,
+  )
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  expect(new Set(requests.map((request) => request.url))).toEqual(
+    new Set(['https://s3.example.test/bucket-a/run%201/tiny.h5ad']),
+  )
+  const menu = await openControls(page, 'open-dataset')
+  await expect(menu.getByLabel('Dataset or image URL')).toHaveValue(
+    's3://bucket-a/run 1/tiny.h5ad',
+  )
+  await expect(menu.getByRole('textbox', { name: 'Endpoint' })).toHaveValue(
+    'https://s3.example.test',
+  )
+  await expect
+    .poll(() => linkParams(page).get('dataset'))
+    .toBe('s3://bucket-a/run 1/tiny.h5ad')
+  expect(linkParams(page).get('s3Endpoint')).toBe('https://s3.example.test')
+
+  // A collection of a relative manifest, an absolute S3 address and an
+  // HTTPS address, opened by its S3 address.
+  requests.length = 0
+  await page.goto(
+    `/#${new URLSearchParams({
+      collection: 's3://explorer-test/study/collection.json',
+      s3Region: 'eu-west-2',
+    }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(
+    bar.getByRole('button', { name: 'Relative', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect
+    .poll(() => linkParams(page).get('dataset'))
+    .toBe('s3://explorer-test/study/a/explorer.json')
+  expect(linkParams(page).get('collection')).toBe(
+    's3://explorer-test/study/collection.json',
+  )
+  expect(linkParams(page).get('s3Region')).toBe('eu-west-2')
+
+  await bar.getByRole('button', { name: 'Absolute S3', exact: true }).click()
+  await expect(
+    bar.getByRole('button', { name: 'Absolute S3', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect
+    .poll(() => linkParams(page).get('dataset'))
+    .toBe('s3://explorer-other/b+1.h5ad')
+
+  await bar.getByRole('button', { name: 'HTTPS', exact: true }).click()
+  await expect(bar.getByRole('button', { name: 'HTTPS', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  await expect
+    .poll(() => linkParams(page).get('dataset'))
+    .toBe('https://public.example.test/c.h5ad')
+  // Back reloads the previous dataset's link, with its S3 address.
+  await page.goBack()
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Collection' })
+      .getByRole('button', { name: 'Absolute S3', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  expect(linkParams(page).get('dataset')).toBe('s3://explorer-other/b+1.h5ad')
+  await page.goForward()
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Collection' })
+      .getByRole('button', { name: 'HTTPS', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  // Every request went to the bucket or host an entry names: its objects,
+  // and the manifest folder's listing, which the viewer looks for.
+  const read = new Set(requests.map((request) => request.url))
+  for (const url of [
+    `${amazon}/study/collection.json`,
+    `${amazon}/study/a/explorer.json`,
+    `${amazon}/study/shared/tiny.h5ad`,
+    'https://explorer-other.s3.eu-west-2.amazonaws.com/b%2B1.h5ad',
+    'https://public.example.test/c.h5ad',
+  ]) {
+    expect(read).toContain(url)
+  }
+  for (const url of read) {
+    expect(
+      url.startsWith(`${amazon}/study/`) ||
+        url.startsWith('https://explorer-other.s3.eu-west-2.amazonaws.com/') ||
+        url.startsWith('https://public.example.test/'),
+      url,
+    ).toBe(true)
+  }
+
+  // The copied link, in a browser context of its own.
+  const link = page.url()
+  expect(link).not.toContain('amazonaws.com')
+  const context = await browser.newContext()
+  try {
+    const fresh = await context.newPage()
+    const freshRequests: S3Request[] = []
+    await routeLocalExamplesIndex(fresh)
+    await routeS3Objects(fresh, objects, freshRequests)
+    await fresh.goto(link)
+    const freshBar = fresh.getByRole('navigation', { name: 'Collection' })
+    await expect(
+      freshBar.getByRole('button', { name: 'HTTPS', exact: true }),
+    ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+    expect(freshRequests.map((request) => request.url)).toContain(
+      `${amazon}/study/collection.json`,
+    )
+    expectUnsigned(freshRequests)
+  } finally {
+    await context.close()
+  }
+
+  expectUnsigned(requests)
+})

@@ -39,9 +39,10 @@ Important rules:
 
 ## Dataset Addresses
 
-Enter the full address, starting with `https://` (or `http://`), or a path on
-the viewer's own server starting with `/`. An address without its scheme, such
-as `data.example.org/run-1`, is refused as "Not a web address" before anything
+Enter the full address, starting with `https://` (or `http://`), a path on
+the viewer's own server starting with `/`, or an [S3 address](#s3-addresses)
+(`s3://bucket/key`). An address without its scheme, such as
+`data.example.org/run-1`, is refused as "Not a web address" before anything
 is requested.
 
 A folder's address can end in a query string, such as a token or an Azure SAS
@@ -50,6 +51,58 @@ with that query after it: `…/run-1?token=abc` reads
 `…/run-1/cells.parquet?token=abc`. A fragment (`#…`) is dropped. A presigned
 URL signs a single object, so it opens a single file (an `.h5ad`, an image or a
 zip), not a folder.
+
+## S3 Addresses
+
+A bucket's objects can be given as S3 addresses, `s3://bucket/key`, in the
+address field, a link, a [manifest](./dataset-manifest.md#paths) or a
+[collection](./dataset-collections.md#datasets). The viewer reads each at its
+unsigned HTTPS address, so the bucket must allow public reads and browser
+reads ([CORS](./s3-cors-playbook.md)) as for an HTTPS address. Links, recent
+datasets and the collection bar keep the S3 address and the settings it was
+read with, never the HTTPS address in its place; an HTTPS address is never
+taken for an S3 one, however it looks.
+
+Beside the address field, an S3 address shows `S3 endpoint` with three
+settings and the HTTPS address it reads:
+
+- `Endpoint`: an S3-compatible endpoint, such as `https://cog.sanger.ac.uk`.
+  Empty for Amazon S3. It must be `https://` (plain `http://` only for this
+  computer, for a test store), with no user name, password, query or
+  fragment. A path after the host is kept.
+- `Region`: the bucket's region, `us-east-1` when empty. On Amazon it names
+  the host, so a bucket in another region needs its own (the list offers
+  Amazon's); another endpoint's region is only used to sign requests.
+- `Addressing`: `Virtual-hosted` puts the bucket in the host
+  (`bucket.host/key`), `Path-style` in the path (`host/bucket/key`).
+  `Automatic` is virtual-hosted on Amazon and path style elsewhere. A bucket
+  name with dots or capitals is read path style on Amazon, as its certificate
+  covers one host label, and is refused virtual-hosted.
+
+Examples:
+
+- `s3://bucket/run/` with no settings reads
+  `https://bucket.s3.us-east-1.amazonaws.com/run/`.
+- `s3://bucket/a.h5ad` with `Region` `eu-west-2` reads
+  `https://bucket.s3.eu-west-2.amazonaws.com/a.h5ad`.
+- `s3://gbmspace/run/image.ome.zarr/` with `Endpoint`
+  `https://cog.sanger.ac.uk` and `Virtual-hosted`, as Sanger names its
+  buckets, reads `https://gbmspace.cog.sanger.ac.uk/run/image.ome.zarr/`. Its
+  link is
+  `#dataset=s3%3A%2F%2Fgbmspace%2Frun%2Fimage.ome.zarr%2F&s3Endpoint=https%3A%2F%2Fcog.sanger.ac.uk&s3Style=virtual`.
+
+The key is written as in a URL: `%20` stands for a space, and a space, a plus
+sign, capitals, repeated slashes and a trailing slash are kept as written;
+the HTTPS address encodes each byte as S3 signs keys, so `+` is read as a
+plus sign, not a space. Refused before any request, as the browser would read
+another key or none: a `?` or `#` (write `%3F` and `%23`), `.` or `..` as a
+folder name, a `%` that starts no escape, control characters, and bucket
+names outside 3 to 255 letters, digits, dots, hyphens and underscores.
+
+A changed setting is another place to read from: it applies when the address
+is loaded again, and the settings a link carries apply to its S3 addresses
+only. A link writes one set of settings; an address opened with others is
+written as its HTTPS address.
 
 ## Shared Origins On github.io
 

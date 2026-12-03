@@ -40,7 +40,7 @@
     "source": { "$ref": "#/$defs/source" },
     "root": {
       "$ref": "#/$defs/path",
-      "description": "Base for relative paths instead of the manifest's folder. Relative to the manifest, or an http(s) URL."
+      "description": "Base for relative paths instead of the manifest's folder. Relative to the manifest, an http(s) URL, or an S3 address."
     },
     "files": { "type": "object" },
     "options": { "type": "object" },
@@ -415,8 +415,8 @@
     "path": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^(?=[\\s\\S]*\\S)(?![A-Za-z][A-Za-z0-9+.-]*:)|^[Hh][Tt][Tt][Pp][Ss]?://",
-      "description": "A path relative to the manifest folder (or `root`), or an http(s) URL."
+      "pattern": "^(?=[\\s\\S]*\\S)(?![A-Za-z][A-Za-z0-9+.-]*:)|^[Hh][Tt][Tt][Pp][Ss]?://|^[Ss]3://[A-Za-z0-9][A-Za-z0-9._-]{1,253}[A-Za-z0-9](?:/[^?#]*)?$",
+      "description": "A path relative to the manifest folder (or `root`), an http(s) URL, or an S3 address (s3://bucket/key) read with the link's S3 endpoint settings. In a manifest opened by an S3 address, relative paths stay inside its bucket."
     },
     "absentablePath": {
       "anyOf": [

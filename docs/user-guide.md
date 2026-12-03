@@ -9,7 +9,10 @@ With no dataset open, the canvas shows the start screen: paste a source URL
 in `Dataset or image URL` and choose `Load Dataset`, or pick an example or a
 recent dataset. Later, open another dataset from the dataset name menu in the
 top bar, which has the same form, recent datasets and examples. A link that
-names a dataset (`?dataset=…`) opens it straight away. Supported sources are:
+names a dataset (`?dataset=…`) opens it straight away. Any of these can be
+given by its `https://` address or, in a public bucket, by its
+[S3 address](./host-your-own-data.md#s3-addresses) (`s3://bucket/key`), with
+the endpoint, region and addressing beside the field. Supported sources are:
 
 - Xenium output folders containing `experiment.xenium`.
 - Atera output folders containing `experiment.spatial`, or such a folder

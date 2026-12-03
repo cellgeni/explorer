@@ -6,6 +6,7 @@ import {
   type Example,
 } from './examplesIndex'
 import type { RecentDataset } from './recentDatasets'
+import type { S3Settings } from '../../utils/s3Address'
 import type { ExamplesState } from './useExamplesIndex'
 
 // Datasets to open with one click (plan 15.3-A): the example
@@ -18,9 +19,9 @@ export interface DatasetLibraryModel {
   readonly onRetryExamples: () => void
   readonly recent: readonly RecentDataset[]
   readonly onRemoveRecent: (url: string) => void
-  // Opens the dataset in place, as Load Dataset does, with the reader a
-  // recent dataset was opened with.
-  readonly onOpen: (url: string, reader?: DatasetReader | null) => void
+  // Opens the dataset in place, as Load Dataset does, with the reader and S3
+  // endpoint settings a recent dataset was opened with.
+  readonly onOpen: (url: string, reader?: DatasetReader | null, s3?: S3Settings) => void
   // Opens the collection in place, in the place of any collection open.
   readonly onOpenCollection: (url: string) => void
 }
@@ -32,16 +33,32 @@ export function datasetLinkHref(
   datasetUrl: string,
   pathname: string,
   reader: DatasetReader | null = null,
+  s3?: S3Settings,
 ): string {
-  const href = `${pathname}?dataset=${encodeURIComponent(datasetUrl)}`
+  const href = `${pathname}?dataset=${encodeURIComponent(datasetUrl)}${s3LinkQuery(s3)}`
   return reader === null ? href : `${href}&reader=${reader}`
+}
+
+// The S3 endpoint settings an S3 address is read with, for a link to it.
+function s3LinkQuery(s3: S3Settings | undefined): string {
+  if (s3 === undefined) return ''
+
+  return [
+    s3.endpoint === undefined ? '' : `&s3Endpoint=${encodeURIComponent(s3.endpoint)}`,
+    s3.region === undefined ? '' : `&s3Region=${encodeURIComponent(s3.region)}`,
+    s3.style === undefined ? '' : `&s3Style=${s3.style}`,
+  ].join('')
 }
 
 // The address that opens a collection, on this deployment. A click in the
 // viewer opens the collection in place (CollectionLink); the address is what
 // a new tab, or a copied link, opens.
-export function collectionLinkHref(collectionUrl: string, pathname: string): string {
-  return `${pathname}?collection=${encodeURIComponent(collectionUrl)}`
+export function collectionLinkHref(
+  collectionUrl: string,
+  pathname: string,
+  s3?: S3Settings,
+): string {
+  return `${pathname}?collection=${encodeURIComponent(collectionUrl)}${s3LinkQuery(s3)}`
 }
 
 // Whether a click on a link is the plain one that the app answers itself: a

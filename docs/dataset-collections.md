@@ -147,7 +147,9 @@ Unknown fields are errors, as in a dataset manifest.
   - Required: Yes
   - Value: What `dataset=` opens: a dataset folder, file or store, a [dataset
     manifest](./dataset-manifest.md), or [one section of a
-    table](#sections-of-one-table). Relative or http(s)
+    table](#sections-of-one-table). Relative, http(s), or an [S3
+    address](./host-your-own-data.md#s3-addresses), resolved as manifest
+    [paths](./dataset-manifest.md#paths) are
 - `name`
   - Required: No
   - Value: Label in the bar. Without it, the bar shows the last part of the
@@ -157,8 +159,8 @@ Unknown fields are errors, as in a dataset manifest.
   - Value: Group label, such as a time point or donor
 - `image`
   - Required: No
-  - Value: An image to show under an AnnData dataset's cells. Relative or
-    http(s). See [Images](#images)
+  - Value: An image to show under an AnnData dataset's cells. Relative,
+    http(s) or S3. See [Images](#images)
 - `coordinates`
   - Required: No
   - Value: `micrometers` (default) or `image-pixels`: what the dataset's cell
@@ -1207,6 +1209,11 @@ the bar opens the same way. `collectionOrder=expression` keeps the order by
 mean expression, and is left out for the collection's order. Opening a
 dataset that is not in the collection, from the dataset menu or `Load
 Dataset`, closes the collection; so does the bar's close button.
+
+A collection opened by an [S3 address](./host-your-own-data.md#s3-addresses)
+keeps its datasets' S3 addresses in the link, as `dataset=` and `compare=`,
+with the collection's `s3Endpoint=`, `s3Region=` and `s3Style=`; so does an
+S3 address listed in an HTTPS collection.
 
 A collection link without `dataset=` opens the first dataset. A collection
 that cannot be read shows its error in the bar; without a `dataset=` to
