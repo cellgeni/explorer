@@ -49,6 +49,8 @@ describe('InfoDrawer', () => {
             coordinateSystem: 'global',
             coordinateSystems: ['global'],
             images: [],
+            cellLabels: [],
+            cellShapesOptions: [],
             units: { micrometersPerUnit: 1, source: 'declared', detail: '' },
             selection: {},
           },
@@ -90,6 +92,8 @@ describe('InfoDrawer', () => {
             coordinateSystem: 'global',
             coordinateSystems: ['global', 'aligned'],
             images: [],
+            cellLabels: [],
+            cellShapesOptions: [],
             units: { micrometersPerUnit: 0.27, source: 'declared', detail: '' },
             selection: { table: 'square_016um', image: 'hires' },
           },
@@ -114,6 +118,72 @@ describe('InfoDrawer', () => {
       table: 'square_016um',
       coordinateSystem: 'aligned',
     })
+  })
+
+  it('places the cells of a labels table by its labels or by a chosen shapes element', () => {
+    const onSelectionChange = vi.fn()
+    const info = testDatasetInfoModel({
+      viewOptions: {
+        spatialData: {
+          state: {
+            status: 'ready',
+            table: 'table',
+            tables: ['table'],
+            coordinateSystem: 'global',
+            coordinateSystems: ['global'],
+            image: 'raw_image',
+            images: ['raw_image'],
+            cellLabels: ['cell_labels'],
+            cellShapesOptions: ['cell_shapes', 'cell_shapes_expanded'],
+            units: { micrometersPerUnit: 1, source: 'unknown', detail: '' },
+            selection: { image: 'raw_image', micrometersPerUnit: 0.5 },
+          },
+          onSelectionChange,
+        },
+      },
+    })
+    render(<InfoDrawer info={info} open onClose={vi.fn()} />)
+    const cellsFrom = within(
+      screen.getByRole('region', { name: 'SpatialData view' }),
+    ).getByLabelText('Cells from')
+
+    expect(cellsFrom).toHaveValue('')
+    expect(
+      Array.from(cellsFrom.querySelectorAll('option'), (option) => option.textContent),
+    ).toEqual(['Labels cell_labels', 'Shapes cell_shapes', 'Shapes cell_shapes_expanded'])
+
+    // The image and units stay: they belong to the coordinate system.
+    fireEvent.change(cellsFrom, { target: { value: 'cell_shapes_expanded' } })
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      image: 'raw_image',
+      micrometersPerUnit: 0.5,
+      coordinateSystem: 'global',
+      cellShapes: 'cell_shapes_expanded',
+    })
+  })
+
+  it('has no Cells from choice for a table that annotates shapes', () => {
+    const info = testDatasetInfoModel({
+      viewOptions: {
+        spatialData: {
+          state: {
+            status: 'ready',
+            table: 'table',
+            tables: ['table'],
+            coordinateSystem: 'global',
+            coordinateSystems: ['global'],
+            images: [],
+            cellLabels: [],
+            cellShapesOptions: [],
+            units: { micrometersPerUnit: 1, source: 'declared', detail: '' },
+            selection: {},
+          },
+        },
+      },
+    })
+    render(<InfoDrawer info={info} open onClose={vi.fn()} />)
+
+    expect(screen.queryByLabelText('Cells from')).not.toBeInTheDocument()
   })
 
   it('lists issues and, in debug mode, the layer stack under Diagnostics', () => {

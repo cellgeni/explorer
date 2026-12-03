@@ -1243,6 +1243,33 @@ function SpatialDataDatasetControls({
           ))}
         </select>
       </label>
+      {state.cellLabels.length === 0 || state.cellShapesOptions.length === 0 ? null : (
+        <label className="visium-bin-control">
+          <span>Cells from</span>
+          <select
+            title="Place and outline the table's cells by its labels, or by a shapes element matched to the table's instance ids"
+            value={state.cellShapes ?? ''}
+            disabled={disabled}
+            onChange={(event) => {
+              const { cellShapes: _previous, ...rest } = state.selection
+              void _previous
+              const cellShapes = event.currentTarget.value
+              onSelectionChange({
+                ...rest,
+                coordinateSystem: state.coordinateSystem,
+                ...(cellShapes === '' ? {} : { cellShapes }),
+              })
+            }}
+          >
+            <option value="">Labels {state.cellLabels.join(', ')}</option>
+            {state.cellShapesOptions.map((shapes) => (
+              <option key={shapes} value={shapes}>
+                Shapes {shapes}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <form
         className="visium-bin-control spatialdata-units-control"
         onSubmit={(event) => {

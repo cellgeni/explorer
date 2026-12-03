@@ -710,6 +710,105 @@ describe('spatial dataset detection', () => {
     })
   })
 
+  // Early spatialdata wrote only a `.zgroup` at the root, as in
+  // webatlasdata1.cog.sanger.ac.uk/SE_ISS/mouse.sdata.
+  const legacySpatialDataMetadata = {
+    zarr_consolidated_format: 1,
+    metadata: {
+      '.zgroup': { zarr_format: 2 },
+      'images/.zgroup': { zarr_format: 2 },
+      'labels/.zgroup': { zarr_format: 2 },
+      'tables/.zgroup': { zarr_format: 2 },
+      'tables/table/.zattrs': {
+        'encoding-type': 'anndata',
+        'spatialdata-encoding-type': 'ngff:regions_table',
+        region: 'cell_labels',
+      },
+    },
+  }
+
+  it('detects a SpatialData store without root attributes by its consolidated metadata, after every other platform', async () => {
+    const fetcher = fetcherForJsonPaths({
+      '/SE_ISS/mouse.sdata/.zgroup': { zarr_format: 2 },
+      '/SE_ISS/mouse.sdata/zmetadata': legacySpatialDataMetadata,
+    })
+    const url = 'https://example.test/SE_ISS/mouse.sdata'
+
+    await expect(detectSpatialDataset(`${url}/`, { fetcher })).resolves.toMatchObject({
+      platform: 'spatialdata',
+      baseUrl: url,
+      spatialDataUrl: url,
+      checked: expect.arrayContaining([
+        {
+          path: 'zmetadata (SpatialData images, labels, tables)',
+          url: `${url}/zmetadata`,
+          ok: true,
+          status: 200,
+        },
+      ]),
+    })
+    const requested = vi
+      .mocked(fetcher)
+      .mock.calls.map(([input]) => new URL(String(input)).pathname)
+    // Looked for last, after an AnnData obs dataframe.
+    expect(new Set(requested.slice(-3))).toEqual(
+      new Set([
+        '/SE_ISS/mouse.sdata/obs/.zattrs',
+        '/SE_ISS/mouse.sdata/zmetadata',
+        '/SE_ISS/mouse.sdata/.zmetadata',
+      ]),
+    )
+  })
+
+  it('detects a SpatialData store without root attributes on a .zarr URL', async () => {
+    const fetcher = fetcherForJsonPaths({
+      '/stores/old.zarr/.zmetadata': legacySpatialDataMetadata,
+    })
+
+    await expect(
+      detectSpatialDataset('https://example.test/stores/old.zarr', { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'spatialdata',
+      spatialDataUrl: 'https://example.test/stores/old.zarr',
+      checked: expect.arrayContaining([
+        expect.objectContaining({
+          path: '.zmetadata (SpatialData images, labels, tables)',
+          ok: true,
+        }),
+      ]),
+    })
+    // Found by the Zarr probes, so no other platform was looked for.
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining('spatial/tissue_positions'),
+      expect.anything(),
+    )
+  })
+
+  it('does not take consolidated metadata without SpatialData element groups for SpatialData', async () => {
+    const fetcher = fetcherForJsonPaths({
+      '/stores/plain/zmetadata': {
+        zarr_consolidated_format: 1,
+        metadata: { '.zgroup': { zarr_format: 2 }, 'data/.zgroup': { zarr_format: 2 } },
+      },
+      '/stores/image/zmetadata': {
+        zarr_consolidated_format: 1,
+        metadata: {
+          '.zattrs': { multiscales: [{ datasets: [{ path: '0' }] }] },
+          'labels/.zgroup': { zarr_format: 2 },
+        },
+      },
+    })
+
+    for (const url of [
+      'https://example.test/stores/plain',
+      'https://example.test/stores/image',
+    ]) {
+      await expect(detectSpatialDataset(url, { fetcher })).resolves.toMatchObject({
+        platform: 'unknown',
+      })
+    }
+  })
+
   it('keeps SpatialData image elements on the OME-Zarr image path', async () => {
     const fetcher = fetcherForJsonPaths({
       '/stores/sample.zarr/images/he/.zattrs': {

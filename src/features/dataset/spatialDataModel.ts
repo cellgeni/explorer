@@ -17,6 +17,11 @@ export type SpatialDataControlState =
       readonly images: readonly string[]
       // The nucleus shapes element, when the store has one.
       readonly nuclei?: string
+      // The labels the table annotates, the shapes elements that can place
+      // its rows instead, and the one that does.
+      readonly cellLabels: readonly string[]
+      readonly cellShapesOptions: readonly string[]
+      readonly cellShapes?: string
       readonly units: SpatialDataUnits
       readonly selection: SpatialDataSelection
     }
@@ -35,7 +40,7 @@ export function spatialDataViewLogLine(summary: SpatialDataSummary): string {
 
   return `SpatialData view: coordinate system ${summary.coordinateSystem}; image ${image}; table ${
     summary.table ?? 'none'
-  }${
+  }${summary.cellShapes === undefined ? '' : `; cells from shapes ${summary.cellShapes}`}${
     summary.skippedElements.length > 0
       ? `; not shown ${summary.skippedElements.join(', ')}`
       : ''
@@ -55,6 +60,9 @@ export function spatialDataControlReady(
     ...(summary.image === undefined ? {} : { image: summary.image }),
     images: summary.images,
     ...(summary.nuclei === undefined ? {} : { nuclei: summary.nuclei }),
+    cellLabels: summary.cellLabels,
+    cellShapesOptions: summary.cellShapesOptions,
+    ...(summary.cellShapes === undefined ? {} : { cellShapes: summary.cellShapes }),
     units: summary.units,
     selection,
   }
@@ -82,6 +90,7 @@ export function spatialDataSelectionFromShareable(state: {
   readonly spatialDataCoordinateSystem?: string
   readonly spatialDataImage?: string
   readonly spatialDataMicrometersPerUnit?: number
+  readonly spatialDataCellShapes?: string
 }): SpatialDataSelection {
   return {
     ...(state.spatialDataTable === undefined ? {} : { table: state.spatialDataTable }),
@@ -92,6 +101,9 @@ export function spatialDataSelectionFromShareable(state: {
     ...(state.spatialDataMicrometersPerUnit === undefined
       ? {}
       : { micrometersPerUnit: state.spatialDataMicrometersPerUnit }),
+    ...(state.spatialDataCellShapes === undefined
+      ? {}
+      : { cellShapes: state.spatialDataCellShapes }),
   }
 }
 
@@ -100,12 +112,14 @@ export function spatialDataSelectionToShareable(state: SpatialDataControlState):
   readonly spatialDataCoordinateSystem?: string
   readonly spatialDataImage?: string
   readonly spatialDataMicrometersPerUnit?: number
+  readonly spatialDataCellShapes?: string
 } {
   if (state.status === 'idle') {
     return {}
   }
 
-  const { table, coordinateSystem, image, micrometersPerUnit } = state.selection
+  const { table, coordinateSystem, image, micrometersPerUnit, cellShapes } =
+    state.selection
 
   return {
     ...(table === undefined ? {} : { spatialDataTable: table }),
@@ -116,5 +130,6 @@ export function spatialDataSelectionToShareable(state: SpatialDataControlState):
     ...(micrometersPerUnit === undefined
       ? {}
       : { spatialDataMicrometersPerUnit: micrometersPerUnit }),
+    ...(cellShapes === undefined ? {} : { spatialDataCellShapes: cellShapes }),
   }
 }

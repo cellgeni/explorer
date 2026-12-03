@@ -416,6 +416,7 @@ export interface SpatialDataDatasetManifest extends DatasetManifestBase {
     readonly coordinateSystem?: string
     readonly image?: string
     readonly micrometersPerUnit?: number
+    readonly cellShapes?: string
   }
 }
 
@@ -897,18 +898,20 @@ export function parseDatasetManifest(
     coordinateSystem?: string
     image?: string
     micrometersPerUnit?: number
+    cellShapes?: string
   } = {}
 
   if (options !== undefined) {
     checkKeys(
       options,
-      ['table', 'coordinateSystem', 'image', 'micrometersPerUnit'],
+      ['table', 'coordinateSystem', 'image', 'micrometersPerUnit', 'cellShapes'],
       'options.',
       fail,
     )
     const table = optionalString(options, 'table', 'options.', fail)
     const coordinateSystem = optionalString(options, 'coordinateSystem', 'options.', fail)
     const image = optionalString(options, 'image', 'options.', fail)
+    const cellShapes = optionalString(options, 'cellShapes', 'options.', fail)
 
     if (table !== undefined) {
       parsedOptions.table = table
@@ -920,6 +923,10 @@ export function parseDatasetManifest(
 
     if (image !== undefined) {
       parsedOptions.image = image
+    }
+
+    if (cellShapes !== undefined) {
+      parsedOptions.cellShapes = cellShapes
     }
 
     if (options.micrometersPerUnit !== undefined) {

@@ -669,21 +669,24 @@ describe('shareableState', () => {
     expect(parseShareableState(hash)).toEqual({ linkVersion: 2, ateraImage: '3d' })
   })
 
-  it('round-trips the SpatialData table, coordinate system, image, and scale', () => {
+  it('round-trips the SpatialData table, coordinate system, image, scale, and cell shapes', () => {
     const hash = formatShareableState({
       spatialDataTable: 'square_008um',
       spatialDataCoordinateSystem: 'global',
       spatialDataImage: 'hires_image',
       spatialDataMicrometersPerUnit: 0.2737,
+      spatialDataCellShapes: 'cell_shapes_expanded',
     })
 
     expect(hash).toContain('sdTable=square_008um')
+    expect(hash).toContain('sdShapes=cell_shapes_expanded')
     expect(parseShareableState(hash)).toEqual({
       linkVersion: 2,
       spatialDataTable: 'square_008um',
       spatialDataCoordinateSystem: 'global',
       spatialDataImage: 'hires_image',
       spatialDataMicrometersPerUnit: 0.2737,
+      spatialDataCellShapes: 'cell_shapes_expanded',
     })
   })
 

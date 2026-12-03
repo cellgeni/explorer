@@ -5048,6 +5048,9 @@ export function App({ dependencies }: AppProps = {}) {
             ? null
             : `coordinate system ${selection.coordinateSystem}`,
           selection.image === undefined ? null : `image ${selection.image}`,
+          selection.cellShapes === undefined
+            ? null
+            : `cells from shapes ${selection.cellShapes}`,
           selection.micrometersPerUnit === undefined
             ? 'estimated units'
             : `${selection.micrometersPerUnit.toString()} µm per unit`,

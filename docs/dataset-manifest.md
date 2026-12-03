@@ -632,6 +632,11 @@ Segmentation section keeps it removed until the dataset is opened again. See
   - Key: `micrometersPerUnit`
   - Value: µm per coordinate unit, used instead of what the store declares;
     shown as the `µm per unit` value
+- `spatialdata`
+  - Key: `cellShapes`
+  - Value: Shapes element name, without `shapes/`, that places and outlines the
+    rows of a table annotating labels in place of the labels; the table's
+    instance ids are matched to the shapes' index. Shown as `Cells from`
 - `h5ad`
   - Key: `coordinateKey`
   - Value: The obsm key holding the cells' coordinates, such as

@@ -17,6 +17,8 @@ const SUMMARY: SpatialDataSummary = {
   table: 'table',
   tables: ['table', 'table_nuclei'],
   regions: ['cell_boundaries'],
+  cellLabels: [],
+  cellShapesOptions: [],
   boundaries: 'cell_boundaries',
   skippedElements: ['points'],
   units: { micrometersPerUnit: 0.2125, source: 'declared', detail: 'axes in micrometer' },
@@ -34,9 +36,31 @@ describe('spatialDataModel', () => {
       coordinateSystems: ['global', 'aligned'],
       image: 'morphology_focus',
       images: ['morphology_focus', 'he_image'],
+      cellLabels: [],
+      cellShapesOptions: [],
       units: SUMMARY.units,
       selection,
     })
+  })
+
+  it('carries the labels a table annotates and the shapes that can place its cells', () => {
+    expect(
+      spatialDataControlReady(
+        {
+          ...SUMMARY,
+          regions: ['cell_shapes_expanded'],
+          cellLabels: ['cell_labels'],
+          cellShapesOptions: ['cell_shapes', 'cell_shapes_expanded'],
+          cellShapes: 'cell_shapes_expanded',
+        },
+        { cellShapes: 'cell_shapes_expanded' },
+      ),
+    ).toMatchObject({
+      cellLabels: ['cell_labels'],
+      cellShapesOptions: ['cell_shapes', 'cell_shapes_expanded'],
+      cellShapes: 'cell_shapes_expanded',
+    })
+    expect(spatialDataControlReady(SUMMARY, {})).not.toHaveProperty('cellShapes')
   })
 
   it('leaves the image and table out when the summary has none', () => {
@@ -47,6 +71,8 @@ describe('spatialDataModel', () => {
         images: [],
         tables: [],
         regions: ['cell_boundaries'],
+        cellLabels: [],
+        cellShapesOptions: [],
         skippedElements: [],
         units: SUMMARY.units,
       },
@@ -70,10 +96,21 @@ describe('spatialDataModel', () => {
           images: [],
           tables: [],
           regions: [],
+          cellLabels: [],
+          cellShapesOptions: [],
           skippedElements: [],
           units: SUMMARY.units,
         }),
       ).toBe('SpatialData view: coordinate system global; image none; table none')
+      expect(
+        spatialDataViewLogLine({
+          ...SUMMARY,
+          cellShapes: 'cell_shapes_expanded',
+          skippedElements: ['labels/cell_labels'],
+        }),
+      ).toBe(
+        'SpatialData view: coordinate system global; image morphology_focus; table table; cells from shapes cell_shapes_expanded; not shown labels/cell_labels',
+      )
     })
 
     it('says how far a rotated or sheared image is turned', () => {
@@ -158,6 +195,7 @@ describe('spatialDataModel', () => {
       spatialDataCoordinateSystem: 'global',
       spatialDataImage: 'morphology_focus',
       spatialDataMicrometersPerUnit: 1.5,
+      spatialDataCellShapes: 'cell_shapes_expanded',
     },
   ])('round-trips shareable fields %o through a loading state', (shareable) => {
     const ready = spatialDataControlReady(SUMMARY, {})

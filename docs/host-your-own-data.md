@@ -649,7 +649,9 @@ are read by byte range, so storing them uncompressed (`zip -0`, or
 entries are downloaded whole.
 
 The store is detected from `spatialdata_attrs` in the root `.zattrs` or
-`zarr.json`. It must be written with consolidated metadata (`zmetadata`,
+`zarr.json`, or, for a store from an early spatialdata version that wrote no
+root attributes, from the element groups its consolidated metadata lists. It
+must be written with consolidated metadata (`zmetadata`,
 `.zmetadata`, or `consolidated_metadata` in the root `zarr.json`), which
 `spatialdata` does by default. The browser cannot list object-store prefixes,
 so the consolidated metadata is how the app finds elements. Re-consolidate with
@@ -673,7 +675,11 @@ What the app reads:
   shares the same index is drawn instead.
 - Labels (segmentation masks) annotated by the table. Rows are placed at their
   `obsm` spatial coordinates, read as label-pixel positions and mapped through
-  the labels transform. Cell outlines are traced from the label pixels of the
+  the labels transform. A table without them has its rows placed at the
+  centroids of their labels, read from a level of at most 32 million pixels
+  when the store opens. The View options' `Cells from` can instead place and
+  outline them by a shapes element in the same coordinate system, matching the
+  table's instance ids to the shapes' index. Cell outlines are traced from the label pixels of the
   visible area when you zoom in below `Boundary limit`. Label ids come from the
   `instance_key` column when it holds integers, otherwise from an integer `obs`
   column named like `cell_labels`.

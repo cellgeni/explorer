@@ -74,7 +74,8 @@
     - Doc: [h5ad.md](./modalities/h5ad.md)
   - SpatialData
     - Input: Zarr store root
-    - Detected by: `spatialdata_attrs` in root metadata
+    - Detected by: `spatialdata_attrs` in root metadata, or element groups in
+      the consolidated metadata of a store without root attributes
     - Doc: [spatialdata.md](./modalities/spatialdata.md)
   - Image
     - Input: OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr URL
