@@ -410,10 +410,19 @@ commits:
   shows and which disables `Load Dataset`.
 - The loading list's `Loading dataset` shows the load's step and start
   (`DatasetLoadProgress`, set by `startDatasetLoad`): the format being
-  detected, the platform being opened, then the steps the AnnData-based
-  readers report (`onH5adLoadProgress`), which go to the activity log too.
-  A dataset is cached with the reporter it first opened with, so the
-  readers report through one function that reaches the load under way.
+  detected, the platform being opened, then the steps the readers report
+  (`LoadStepReporter` in `src/data/loadProgress.ts`), which go to the
+  activity log too: the AnnData-based readers' and Visium HD's through
+  `onH5adLoadProgress`, Xenium's through `loadDatasetOverview`'s
+  `onProgress`. A dataset is cached with the reporter it first opened
+  with, so the readers report through one function that reaches the load
+  under way.
+- Xenium's `cells.parquet` and a Visium HD tier's `tissue_positions.parquet`
+  report the rows decoded (`readParquetColumns`' `onRowsRead`), counted as
+  hyparquet hands over each column chunk. Their workers post it at most
+  twice a second, and only when the whole percent changes
+  (`throttleRowProgress`); the log keeps one line per read (a coalesce
+  key).
 
 | Platform    | Awaited before "ready"                                                          | Started in the background                               |
 | ----------- | ------------------------------------------------------------------------------- | ------------------------------------------------------- |

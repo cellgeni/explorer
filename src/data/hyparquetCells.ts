@@ -14,6 +14,7 @@ import type { AsyncBuffer, Compressors } from 'hyparquet'
 import type { CellId } from './cellid'
 import type { DataPoint } from './coords'
 import type { PersistentByteRangeCache } from './persistentByteRangeCache'
+import type { RowProgressListener } from './loadProgress'
 
 export const CELL_OVERVIEW_COLUMNS = [
   'cell_id',
@@ -77,6 +78,7 @@ export interface HyparquetReadColumnsOptions {
   readonly columns: readonly string[]
   readonly rowEnd?: number
   readonly compressors?: Compressors
+  readonly onRowsRead?: RowProgressListener
 }
 
 // Each requested column the file has, with one value per row from row 0.
@@ -99,6 +101,8 @@ export interface ReadCellsOverviewOptions {
   readonly readColumns?: HyparquetColumnReader
   readonly byteRangeCache?: PersistentByteRangeCache | null
   readonly onFallback?: FallbackNotifier
+  // Cells decoded so far, for the loading list.
+  readonly onRowsRead?: RowProgressListener
   readonly signal?: AbortSignal
 }
 
@@ -136,6 +140,7 @@ export async function readCellsOverviewColumns(
           columns: readableColumns,
           compressors,
           ...(options.limit === undefined ? {} : { rowEnd: options.limit }),
+          ...(options.onRowsRead === undefined ? {} : { onRowsRead: options.onRowsRead }),
         },
         readColumns,
         options.url,

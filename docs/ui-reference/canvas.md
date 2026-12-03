@@ -537,10 +537,23 @@ the coordinate readout says the same.
   got and show none.
 - `Loading dataset` shows the load's step on a line under it: "Detecting the
   format" (with a reader chosen, "Checking the Xenium files"), then "Opening
-  Xenium dataset" ("Opening the image" for an image), then each step an
-  AnnData-based reader writes to the activity log, such as "Opening AnnData
-  Zarr store …". Beside its name, the time the load has taken, from the
-  first second ("12 s", "2 min 5 s"). Screen readers are not read the time.
+  Xenium dataset" ("Opening the image" for an image), then the reader's
+  steps, which the activity log lists too:
+  - Xenium: "Checking cells.parquet" (whether its host answers range
+    requests), then "Reading cells.parquet: 45% of 1,414,155 cells", the
+    share of the cells decoded so far.
+  - Visium HD: "Reading the 16 µm bins (tissue_positions.parquet)", then
+    "Reading the 16 µm bins: 45% of 175,561"; the 2 µm tier "Reading the
+    2 µm bins (barcodes.tsv.gz)". A tier placed from another tier's grid
+    reads that one at the same time, so the line can switch between them
+    (the reference run's 16 µm tier reads the 8 µm one, "… of 702,244").
+  - AnnData-based readers: their own steps, such as "Opening AnnData Zarr
+    store …".
+
+  The percentages change at most twice a second and are one line in the
+  log. Beside the task's name, the time the load has taken, from the first
+  second ("12 s", "2 min 5 s"). Screen readers are not read the time.
+
 - Under the tasks, while any shows: a host a read has waited on for 10 s
   with no bytes from it, "Waiting for {host} · no data for 14 s" (the
   seconds are not read out), or else, for 10 s, the last retry, "Trying

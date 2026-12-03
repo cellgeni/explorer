@@ -244,6 +244,8 @@ export interface DetectSpatialDatasetOptions {
 }
 
 export interface CreateSpatialDatasetOptions extends DetectSpatialDatasetOptions {
+  // A reader's steps, for the loading list and the activity log: the
+  // AnnData-based readers' and Visium HD's.
   readonly onH5adLoadProgress?: H5adLoadProgressReporter
   // The detection the load already made, used instead of probing the
   // dataset again when it is of this URL (EXP-024). It is passed with each
@@ -2730,6 +2732,9 @@ export async function createSpatialDataset(
     return new VisiumHdDataset({
       baseUrl: detection.baseUrl,
       bins: detection.bins,
+      ...(options.onH5adLoadProgress === undefined
+        ? {}
+        : { onProgress: options.onH5adLoadProgress }),
       ...(featureSlice === undefined ? {} : { featureSliceH5Path: featureSlice.path }),
       ...(defaultBinSize === undefined
         ? {}

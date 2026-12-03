@@ -152,6 +152,7 @@ import {
   type LoadDatasetAnnotationsOptions,
 } from '../data/annotation'
 import { fetchWithRetry } from '../data/fetchRetry'
+import type { LoadStepReporter } from '../data/loadProgress'
 
 export interface AnnDataH5adDatasetOptions {
   readonly url: string
@@ -285,7 +286,7 @@ interface H5adLabelCells {
   readonly error?: string
 }
 
-export type H5adLoadProgressReporter = (message: string) => void
+export type H5adLoadProgressReporter = LoadStepReporter
 
 // Why gene reads are slow, and what would make them fast (geneReadNote).
 export interface GeneReadNote {

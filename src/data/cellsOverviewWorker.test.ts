@@ -77,6 +77,25 @@ describe('readCellsOverviewInWorker', () => {
     )
   })
 
+  it('passes on the cells the worker has decoded, before its answer', async () => {
+    vi.stubGlobal('fetch', rangeFetcher(xeniumCellsFixtureBytes('cells.parquet')))
+    const reports: [number, number][] = []
+
+    const cells = await readCellsOverviewInWorker({
+      url: CELLS_URL,
+      workerFactory: () => new CloningCellsOverviewWorker(),
+      onRowsRead: (rowsRead, rows) => {
+        reports.push([rowsRead, rows])
+      },
+    })
+
+    expect(cells).toHaveLength(10)
+    expect(reports).toEqual([
+      [0, 10],
+      [10, 10],
+    ])
+  })
+
   it('sends the row limit and the cell ID choice', async () => {
     vi.stubGlobal('fetch', rangeFetcher(xeniumCellsFixtureBytes('cells.parquet')))
     const worker = new CloningCellsOverviewWorker()
@@ -200,6 +219,24 @@ describe('readCellsOverviewInWorker', () => {
 
     expect(cells).toHaveLength(10)
     expect(workerFactory).not.toHaveBeenCalled()
+  })
+
+  it('reports progress on this thread as the worker would', async () => {
+    const reports: [number, number][] = []
+
+    await readCellsOverviewInWorker({
+      url: CELLS_URL,
+      fetcher: rangeFetcher(xeniumCellsFixtureBytes('cells.parquet')),
+      byteRangeCache: null,
+      onRowsRead: (rowsRead, rows) => {
+        reports.push([rowsRead, rows])
+      },
+    })
+
+    expect(reports).toEqual([
+      [0, 10],
+      [10, 10],
+    ])
   })
 
   it('reads on this thread where there is no Worker', async () => {

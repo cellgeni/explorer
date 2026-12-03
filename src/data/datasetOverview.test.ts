@@ -90,6 +90,33 @@ describe('dataset overview loader', () => {
     ])
   })
 
+  it('reports its steps: the range check, then the cells read, whose lines replace each other in the log', async () => {
+    const onProgress = vi.fn()
+
+    await loadDatasetOverview('https://example.test/xenium/', {
+      limit: null,
+      onProgress,
+      validateRangeSupport: async () => {
+        expect(onProgress.mock.calls).toEqual([['Checking cells.parquet']])
+      },
+      readCells: async (options) => {
+        options.onRowsRead?.(0, 1_414_155)
+        options.onRowsRead?.(707_078, 1_414_155)
+        return []
+      },
+    })
+
+    const reading = {
+      coalesceKey: 'dataset-overview-read:https://example.test/xenium/cells.parquet',
+    }
+    expect(onProgress.mock.calls).toEqual([
+      ['Checking cells.parquet'],
+      ['Reading cells.parquet', reading],
+      ['Reading cells.parquet: 0% of 1,414,155 cells', reading],
+      ['Reading cells.parquet: 50% of 1,414,155 cells', reading],
+    ])
+  })
+
   it('falls back to DuckDB-compatible overview reads after a parquet decode failure', async () => {
     const onFallback = vi.fn()
     const readCells = vi.fn(async () => {

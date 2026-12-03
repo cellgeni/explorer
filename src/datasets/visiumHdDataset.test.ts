@@ -419,6 +419,35 @@ describe('Visium HD dataset readers', () => {
     expect(overview.grid.basis.colStep.y).toBeCloseTo(0)
   })
 
+  it('reports the tier it reads, and how many of its bins are decoded', async () => {
+    const onProgress = vi.fn()
+    const dataset = new VisiumHdDataset({
+      baseUrl: 'https://example.test/visium/',
+      bins: [bin16],
+      tissuePositionsReader: async (options) => {
+        options.onRowsRead?.(0, 4)
+        options.onRowsRead?.(2, 4)
+        return parseVisiumHdTissuePositionRows([
+          visiumPositionRow('BC-0', 1, 0, 0, 400, 200),
+          visiumPositionRow('BC-1', 1, 1, 0, 402, 232),
+          visiumPositionRow('BC-2', 1, 0, 1, 432, 204),
+          visiumPositionRow('BC-3', 1, 2, 3, 500, 276),
+        ])
+      },
+      scalefactorsReader: async () => scalefactors,
+      onProgress,
+    })
+
+    await dataset.readBinnedOverview(16)
+
+    const reading = { coalesceKey: 'visium-hd-bins:https://example.test/visium:16' }
+    expect(onProgress.mock.calls).toEqual([
+      ['Reading the 16 µm bins (tissue_positions.parquet)', reading],
+      ['Reading the 16 µm bins: 0% of 4', reading],
+      ['Reading the 16 µm bins: 50% of 4', reading],
+    ])
+  })
+
   it('exposes Visium HD metadata and bbox-filtered grid cells through the dataset', async () => {
     const positions = parseVisiumHdTissuePositionRows([
       visiumPositionRow('BC-0', 1, 0, 0, 400, 200),
@@ -891,6 +920,7 @@ describe('Visium HD dataset readers', () => {
         visiumPositionRow('BC-2', 1, 0, 1, 432, 204),
       ]),
     )
+    const onProgress = vi.fn()
     const filteredMatrixBarcodeReader = vi.fn(async () =>
       barcodeColumns(['s_002um_000001_000002-1']),
     )
@@ -903,11 +933,18 @@ describe('Visium HD dataset readers', () => {
           ? { ...scalefactors, binSizeMicrometers: 2, spotDiameterFullres: 4 }
           : scalefactors,
       filteredMatrixBarcodeReader,
+      onProgress,
     })
 
     await expect(dataset.readBinnedOverview(2)).resolves.toMatchObject({
       binSizeMicrometers: 2,
     })
+    // The 2 µm bins are placed from their barcodes, and the 16 µm tier's basis.
+    expect(onProgress).toHaveBeenCalledWith('Reading the 2 µm bins (barcodes.tsv.gz)')
+    expect(onProgress).toHaveBeenCalledWith(
+      'Reading the 16 µm bins (tissue_positions.parquet)',
+      expect.anything(),
+    )
     expect(filteredMatrixBarcodeReader).toHaveBeenCalledWith(
       'https://example.test/visium',
       bin2,

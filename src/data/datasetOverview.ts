@@ -3,6 +3,7 @@ import { isCellsParquetDecodeError } from './hyparquetCells'
 import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import { assertHttpRangeSupport } from './rangeSupport'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
+import { rowProgressText, type LoadStepReporter } from './loadProgress'
 import type { CellOverviewPoint, ReadCellsOverviewOptions } from './hyparquetCells'
 import type { ReadCellsOverviewWithDuckDbOptions } from './duckdbCells'
 import type { AssertHttpRangeSupportOptions } from './rangeSupport'
@@ -26,6 +27,8 @@ export interface LoadDatasetOverviewOptions {
   readonly readFallbackCells?: CellsOverviewReader
   readonly validateRangeSupport?: DatasetRangeValidator
   readonly onFallback?: FallbackNotifier
+  // The read's steps, for the loading list and the activity log.
+  readonly onProgress?: LoadStepReporter
   readonly signal?: AbortSignal
 }
 
@@ -38,12 +41,17 @@ export async function loadDatasetOverview(
   const url = cellsParquetUrl(baseUrl)
   const limit =
     options.limit === null ? undefined : (options.limit ?? DEFAULT_OVERVIEW_CELL_LIMIT)
+  const label = datasetFileLabelFor(baseUrl, 'cells')
+  const { onProgress } = options
+  const readingKey = { coalesceKey: `dataset-overview-read:${url}` }
 
+  onProgress?.(`Checking ${label}`)
   await validateRangeSupport(url, {
-    label: datasetFileLabelFor(baseUrl, 'cells'),
+    label,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
 
+  onProgress?.(`Reading ${label}`, readingKey)
   const readOptions: ReadCellsOverviewOptions = {
     url,
     ...(options.includeCellIds === undefined
@@ -51,6 +59,16 @@ export async function loadDatasetOverview(
       : { includeCellIds: options.includeCellIds }),
     ...(limit === undefined ? {} : { limit }),
     ...(options.onFallback === undefined ? {} : { onFallback: options.onFallback }),
+    ...(onProgress === undefined
+      ? {}
+      : {
+          onRowsRead: (rowsRead: number, rows: number) => {
+            onProgress(
+              `Reading ${label}: ${rowProgressText(rowsRead, rows)} cells`,
+              readingKey,
+            )
+          },
+        }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   }
 
@@ -72,6 +90,7 @@ export async function loadDatasetOverview(
       detail: error instanceof Error ? error.message : String(error),
       coalesceKey: `dataset-overview-duckdb:${url}`,
     })
+    onProgress?.(`Reading ${label} with DuckDB`)
     return readFallbackCells(readOptions)
   }
 }

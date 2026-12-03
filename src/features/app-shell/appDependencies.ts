@@ -3,6 +3,7 @@ import {
   loadDatasetAnnotations,
 } from '../../data/datasetAnnotations'
 import type { ImagePyramidPlane } from '../../data/imagePyramid'
+import type { LoadStepReporter } from '../../data/loadProgress'
 import { loadDatasetBoundaryElements } from '../../data/datasetBoundaries'
 import {
   loadDatasetAnalysisEmbeddings,
@@ -103,6 +104,7 @@ export type DatasetOverviewLoader = (
     readonly limit?: number | null
     readonly includeCellIds?: boolean
     readonly onFallback?: FallbackNotifier
+    readonly onProgress?: LoadStepReporter
     readonly signal?: AbortSignal
   },
 ) => Promise<readonly CellOverviewPoint[]>

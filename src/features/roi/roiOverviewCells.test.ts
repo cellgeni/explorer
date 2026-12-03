@@ -147,6 +147,7 @@ describe('xeniumOverviewCells', () => {
     await handleCellsOverviewRequest(
       { url: 'https://example.test/xenium/cells.parquet', includeCellIds: true },
       (response) => {
+        if ('progress' in response) return
         if (!response.ok) throw new Error(response.error)
         columns = response.columns
       },
