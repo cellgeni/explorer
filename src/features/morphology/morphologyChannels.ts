@@ -217,8 +217,33 @@ export function needsAutoContrastOnEnable(
 ): boolean {
   return (
     channel.info.alphaFromIntensity !== false &&
-    setting?.contrastSet !== true &&
     setting?.histogram === undefined &&
+    hasDefaultWindow(channel, setting)
+  )
+}
+
+// With a link's or manifest's provisionalContrast, a channel that is being
+// auto-contrasted and still has its default window is drawn in the window of
+// its loaded tiles until auto-contrast sets one. A window the user, manifest,
+// or collection set is drawn as it is.
+export function drawsProvisionalWindow(
+  channel: MorphologyImageChannel,
+  setting: MorphologyChannelSetting | undefined,
+  autoContrasting: boolean,
+): boolean {
+  return (
+    autoContrasting &&
+    channel.info.alphaFromIntensity !== false &&
+    hasDefaultWindow(channel, setting)
+  )
+}
+
+function hasDefaultWindow(
+  channel: MorphologyImageChannel,
+  setting: MorphologyChannelSetting | undefined,
+): boolean {
+  return (
+    setting?.contrastSet !== true &&
     (setting?.contrastMin ?? channel.info.contrast.min) === channel.info.contrast.min &&
     (setting?.contrastMax ?? channel.info.contrast.max) === channel.info.contrast.max
   )

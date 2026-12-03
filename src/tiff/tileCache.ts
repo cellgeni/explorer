@@ -117,6 +117,7 @@ export class TileCache {
   private readonly onError: (error: Error) => void
   private readonly onEvict: (evictedTileCount: number) => void
   private firstTileWindow: DisplayWindow | undefined
+  private widestTileWindow: DisplayWindow | undefined
 
   constructor(options: TileCacheOptions = {}) {
     this.maxTiles = options.maxTiles ?? 150
@@ -131,6 +132,15 @@ export class TileCache {
   // stretching its own contrast. Undefined until a tile of samples is read.
   get autoWindow(): DisplayWindow | undefined {
     return this.firstTileWindow
+  }
+
+  // The window of a channel drawn before auto-contrast sets its own (a
+  // link's or manifest's provisionalContrast): the darkest 2nd percentile and
+  // the brightest 98th of the tiles decoded so far. It widens as tiles come,
+  // so a first tile of background does not stretch its noise over the
+  // others. Undefined until a tile of samples is read.
+  get loadedWindow(): DisplayWindow | undefined {
+    return this.widestTileWindow
   }
 
   key(level: number, col: number, row: number): string {
@@ -264,6 +274,7 @@ export class TileCache {
     this.cache.clear()
     this.order.splice(0)
     this.firstTileWindow = undefined
+    this.widestTileWindow = undefined
   }
 
   private async load(
@@ -314,6 +325,7 @@ export class TileCache {
 
       if (raster.kind === 'samples') {
         this.firstTileWindow ??= { lo: raster.lo, hi: raster.hi }
+        this.widestTileWindow = widerWindow(this.widestTileWindow, raster)
       }
 
       this.cache.set(key, ready)
@@ -454,3 +466,16 @@ function failedTile(bounds: BBox, error: Error, failures: number): TileErrorEntr
 function noop(): void {}
 
 function noopNumber(): void {}
+
+function widerWindow(
+  window: DisplayWindow | undefined,
+  tile: DisplayWindow,
+): DisplayWindow {
+  if (window === undefined) {
+    return { lo: tile.lo, hi: tile.hi }
+  }
+
+  return tile.lo < window.lo || tile.hi > window.hi
+    ? { lo: Math.min(window.lo, tile.lo), hi: Math.max(window.hi, tile.hi) }
+    : window
+}

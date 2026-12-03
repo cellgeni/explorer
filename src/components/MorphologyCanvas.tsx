@@ -15,7 +15,10 @@ import {
 } from '../rendering/morphologyCanvas'
 import { tileSchedulingForLoader } from '../rendering/morphologyTileScheduling'
 import { MorphologyTileStore } from '../rendering/morphologyTileStore'
-import { visibleMorphologyChannels } from './morphologyCanvasChannels'
+import {
+  channelDisplayWindow,
+  visibleMorphologyChannels,
+} from './morphologyCanvasChannels'
 import type { DisplayWindow } from '../codecs/jpeg2000'
 import type { CssViewportSize } from '../rendering/morphologyCanvas'
 import {
@@ -92,6 +95,10 @@ export interface MorphologyCanvasChannel {
   readonly enabled: boolean
   readonly color: readonly [number, number, number]
   readonly contrast?: DisplayWindow
+  // Drawn in its loaded tiles' window (TileCache.loadedWindow) rather than
+  // `contrast` while auto-contrast runs: a link's or manifest's
+  // provisionalContrast.
+  readonly provisionalWindow?: boolean
   readonly alphaFromIntensity?: boolean
   readonly opacity?: number
 }
@@ -534,7 +541,7 @@ function channelTileBatches(
 ): readonly ChannelTileBatch[] {
   return requests.map((request) => {
     const { placement } = request.channel.loader
-    const displayWindow = request.channel.contrast ?? request.cache.autoWindow
+    const displayWindow = channelDisplayWindow(request.channel, request.cache)
 
     return {
       color: request.channel.color,

@@ -139,6 +139,7 @@ export function manifestDefaultsToShareableState(
     transcriptOverlay: defaults.transcripts,
     imageView,
     cellView,
+    provisionalContrast: defaults.provisionalContrast,
     ...customImages,
     annotationGroupIds:
       defaults.annotationSet === undefined ? undefined : [defaults.annotationSet],

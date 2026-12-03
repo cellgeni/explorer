@@ -42,6 +42,7 @@ function initialSettings(initialShareableState: ShareableState = {}) {
     coordinateUnit: layers.coordinateUnit,
     measurementUnit: layers.measurementUnit,
     shouldLoadMorphology: morphology.shouldLoadMorphology,
+    provisionalContrast: morphology.provisionalContrast,
     imageOpacity: layers.imageLayerOpacity,
     cellFillOpacity: layers.cellFillOpacity,
     cellPointScale: layers.cellPointScale,

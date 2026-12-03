@@ -215,6 +215,41 @@ describe('TileCache', () => {
     expect(cache.autoWindow).toBeUndefined()
   })
 
+  // provisionalContrast: a first tile of background must not set the window
+  // the tissue tiles after it are drawn in.
+  it('widens the loaded tiles window as tiles of samples are decoded', async () => {
+    const source = new FakeTileSource()
+    const rasters: TileRaster[] = [
+      samplesRaster(100, 140),
+      bitmapRaster(),
+      samplesRaster(120, 9_000),
+      samplesRaster(0, 600),
+      samplesRaster(50, 700),
+    ]
+    const cache = new TileCache({
+      decodeTile: async () => {
+        const raster = rasters.shift()
+        if (raster === undefined) throw new Error('No test raster available.')
+        return raster
+      },
+    })
+
+    expect(cache.loadedWindow).toBeUndefined()
+    await cache.request(source, 0, 0, 0)
+    expect(cache.loadedWindow).toEqual({ lo: 100, hi: 140 })
+    await cache.request(source, 0, 1, 0)
+    await cache.request(source, 0, 2, 0)
+    expect(cache.loadedWindow).toEqual({ lo: 100, hi: 9_000 })
+    await cache.request(source, 0, 3, 0)
+    await cache.request(source, 0, 4, 0)
+    expect(cache.loadedWindow).toEqual({ lo: 0, hi: 9_000 })
+    // The first tile's window stays the window of a channel without one.
+    expect(cache.autoWindow).toEqual({ lo: 100, hi: 140 })
+
+    cache.clear()
+    expect(cache.loadedWindow).toBeUndefined()
+  })
+
   it('lets the next tile set the window when the first decode fails', async () => {
     const source = new FakeTileSource()
     let failFirst: (error: Error) => void = () => {}

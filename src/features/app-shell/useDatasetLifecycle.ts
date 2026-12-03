@@ -516,6 +516,9 @@ interface UseDatasetLifecycleSetters {
   readonly setCellViewDatasetUrl?: Setter<string | null>
   // The dataset the selection's 3D view (plan 36) is open for.
   readonly setRegionViewDatasetUrl?: Setter<string | null>
+  // Whether the dataset's channels are drawn in their loaded tiles' window
+  // while they are auto-contrasted: from its link, else its manifest.
+  readonly setProvisionalContrast?: Setter<boolean>
   // What the info drawer shows about a dataset with a manifest.
   readonly setDatasetAbout?: Setter<DatasetManifestAbout | null>
   // The manifest's defaults, which the dataset's links leave out.
@@ -732,6 +735,7 @@ export function useDatasetLifecycle({
     setRegionViewDatasetUrl,
     setImageLayerOpacity,
     setShowTranscriptOverlay,
+    setProvisionalContrast,
     setDatasetAbout,
     setDatasetManifestDefaults,
     setCustomImagesToOpen,
@@ -1580,6 +1584,13 @@ export function useDatasetLifecycle({
             ? {}
             : { position: restoreState.morphologyPosition }),
         }
+        // Each dataset's own: off unless its link or manifest turns it on.
+        const provisionalContrast = restoreState.provisionalContrast === true
+
+        whenCommitted(() => {
+          setProvisionalContrast?.(provisionalContrast)
+        })
+
         const restoredImageView = parseImageView(restoreState.imageView)
 
         if (restoredImageView !== undefined) {

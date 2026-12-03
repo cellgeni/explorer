@@ -15,6 +15,7 @@
     "image": "https://ftp.ebi.ac.uk/biostudies/fire/S-BIAD/491/S-BIAD2491/Files/LyophilizationTest_FigS2/100124_fresh_lyo_Pap_noOT2_Slide1.er.qptiff"
   },
   "defaults": {
-    "channels": ["DAPI", "CD3", "CD20", "Ki-67"]
+    "channels": ["DAPI", "CD3", "CD20", "Ki-67"],
+    "provisionalContrast": true
   }
 }

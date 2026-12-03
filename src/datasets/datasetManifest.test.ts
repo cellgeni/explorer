@@ -787,6 +787,7 @@ describe('parseDatasetManifest', () => {
           cellPointScale: 4,
           channels: ['DAPI'],
           transcripts: true,
+          provisionalContrast: true,
           geneRange: [null, 40],
           imageView: '3d',
           cellView: '3d',
@@ -804,6 +805,7 @@ describe('parseDatasetManifest', () => {
       cellPointScale: 4,
       channels: ['DAPI'],
       transcripts: true,
+      provisionalContrast: true,
       geneRange: [null, 40],
       imageView: '3d',
       cellView: '3d',
@@ -823,6 +825,9 @@ describe('parseDatasetManifest', () => {
     )
     expect(defaults({ cellBoundaries: 'yes' })).toContain(
       '"defaults.cellBoundaries" must be true or false',
+    )
+    expect(defaults({ provisionalContrast: 1 })).toContain(
+      '"defaults.provisionalContrast" must be true or false',
     )
     expect(defaults({ imageView: true })).toContain(
       '"defaults.imageView" must be a non-empty string',

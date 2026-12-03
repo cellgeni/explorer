@@ -14,6 +14,10 @@
 //   --delay <ms>
 //     Answers each request this long after it arrives, as a distant host
 //     would. Requests wait in parallel.
+//   --connect-delay <ms>
+//     Answers the first request on each connection this much later again, as
+//     a host with a slow TLS handshake would: the BioImage Archive's took
+//     2–12 s at busy times.
 //   --log
 //     Prints a line per request: method, path, range, status, bytes and time.
 //   --fail <share>[:<status>]
@@ -60,6 +64,8 @@ const portIndex = args.indexOf('--port')
 const mirrorIndex = args.indexOf('--mirror')
 const delayIndex = args.indexOf('--delay')
 const delayMs = delayIndex < 0 ? 0 : Number(args[delayIndex + 1])
+const connectDelayIndex = args.indexOf('--connect-delay')
+const connectDelayMs = connectDelayIndex < 0 ? 0 : Number(args[connectDelayIndex + 1])
 const logRequests = args.includes('--log')
 const validators = args.includes('--validators')
 const serverStarted = new Date()
@@ -69,7 +75,8 @@ const bodyStall = shareOption('--stall-body', 90_000)
 const seedIndex = args.indexOf('--seed')
 const random = seededRandom(seedIndex < 0 ? 1 : Number(args[seedIndex + 1]))
 const options =
-  '[--port N] [--delay MS] [--log] [--fail SHARE[:STATUS]] [--stall SHARE[:MS]] ' +
+  '[--port N] [--delay MS] [--connect-delay MS] [--log] [--fail SHARE[:STATUS]] ' +
+  '[--stall SHARE[:MS]] ' +
   '[--stall-body SHARE[:MS]] [--seed N] [--validators]'
 const usage =
   `Usage: node scripts/range-server.mjs <folder> ${options}\n` +
@@ -86,10 +93,19 @@ const source =
     ? await folderSource(resolve(args[0]))
     : await mirrorSource(args[mirrorIndex + 1], resolve(args[mirrorIndex + 2]))
 
+// Connections that have had a request, for --connect-delay.
+const answeredConnections = new WeakSet()
+
 createServer((request, response) => {
+  const connectionDelayMs = answeredConnections.has(request.socket) ? 0 : connectDelayMs
+
+  answeredConnections.add(request.socket)
+
   if (request.method === 'OPTIONS') {
-    response.writeHead(204, CORS)
-    response.end()
+    void delay(connectionDelayMs).then(() => {
+      response.writeHead(204, CORS)
+      response.end()
+    })
     return
   }
 
@@ -106,7 +122,7 @@ createServer((request, response) => {
     })
   }
 
-  delay(delayMs + (fault?.kind === 'stall' ? fault.value : 0))
+  delay(delayMs + connectionDelayMs + (fault?.kind === 'stall' ? fault.value : 0))
     .then(() => {
       if (fault?.kind === 'fail') {
         response.writeHead(fault.value, CORS)

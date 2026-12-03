@@ -291,7 +291,10 @@ using the layout rules in `src/tiff/qptiff.ts`:
   recently opened QPTIFFs. Akoya writes the IFDs together at the start of the
   file, so the walk reads through a geotiff block cache (1 MiB blocks, at most
   16 kept) instead of one request per IFD: the 61-channel, 81 GB PhenoCycler
-  scan below opens with 8 range requests (8.4 MB) instead of 370.
+  scan below opens with 8 range requests (8.4 MB) instead of 370. The
+  block cache answers the walk's reads without a timer turn each (patched
+  geotiff; see [Architecture](../architecture.md#overview)), which took
+  about 0.5 s over the gallery tonsil's 117 IFDs.
 - **Layout.** Channels are the leading IFDs the size of the first, with
   `ImageType` `FullResolution`. Each pyramid level is a later run of
   `ReducedResolution` IFDs with one IFD per channel; without QPI descriptions,
@@ -614,6 +617,11 @@ transform.
   request at a time use a URL's HTTP cache entry, so `Range` requests to one
   file waited for each other: four concurrent 1 s requests took 4.05 s, and
   1.02 s with `no-store`.
+- A remote TIFF's first read warms its host: five one-byte reads open the
+  other connections the tiles will use while the header is read
+  ([Host warming](../architecture.md#http-requirements-in-code)). With 3 s
+  handshakes, the tonsil QPTIFF's four channels were auto-contrasted in
+  4.0 s rather than 7.1 s.
 - A zero-length tile (one the file leaves out) is drawn transparent and
   skipped by auto-contrast.
 - Decoding runs in `TileDecodeWorkerPool` (`src/workers/tileDecodePool.ts`,
@@ -1105,6 +1113,16 @@ runs after an image loads and when a channel's `Auto` button is pressed.
 Native RGB channels (H&E slides, RGB OME-TIFF and SpatialData images) are not
 auto-contrasted when the image loads: they are drawn without a window, and
 the coarsest level of an SVS slide can be over a hundred tiles.
+
+While auto-contrast runs, a channel keeps its pixel type's window, which
+shows a 16-bit image nearly black. With `provisionalContrast` in the dataset
+manifest's defaults or the link, the main view draws such a channel in
+`TileCache.loadedWindow` (`channelDisplayWindow`,
+`src/components/morphologyCanvasChannels.ts`), the darkest 2nd percentile and
+brightest 98th of its tiles decoded so far, until auto-contrast sets its
+window; its Min and Max still show the pixel type's
+([Defaults](../dataset-manifest.md#defaults)). The gallery's tonsil scan
+(BIA S-BIAD2491) turns it on.
 
 An image with more than six channels auto-contrasts only the channels that are
 on when it loads. Any other channel is auto-contrasted when it is first turned

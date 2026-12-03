@@ -4,6 +4,7 @@ import type {
   FlatMorphologyCanvasImage,
   MorphologyCanvasChannel,
 } from '../../components/MorphologyCanvas'
+import { channelDisplayWindow } from '../../components/morphologyCanvasChannels'
 import { normalizeLayerOpacity } from '../../rendering/layerOpacity'
 import {
   addMorphologyTileChannels,
@@ -208,7 +209,7 @@ export class ScreenshotImageComposer {
   ): readonly MorphologyChannelTileBatch[] {
     return this.reads.map((read, index) => {
       const { placement } = read.channel.loader
-      const displayWindow = read.channel.contrast ?? read.cache.autoWindow
+      const displayWindow = channelDisplayWindow(read.channel, read.cache)
 
       return {
         color: read.channel.color,

@@ -160,6 +160,10 @@ Other options, for testing how the viewer copes with a host that misbehaves:
 
 - `--log`: Print a line per request: method, path, range, status, bytes, time,
   and any fault
+- `--connect-delay <ms>`: Answer the first request on each connection this
+  much later again, as a host with a slow TLS handshake would (the BioImage
+  Archive's took 2–12 s at busy times). The request waits on its connection,
+  where a browser would hand it to whichever connection opened first
 - `--fail <share>[:<status>]`: Answer this share of range requests (0 to 1) with
   `<status>` (default 503)
 - `--stall <share>[:<ms>]`: Hold this share of range requests for `<ms>`

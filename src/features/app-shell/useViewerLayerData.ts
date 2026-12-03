@@ -47,6 +47,7 @@ import {
   type TranscriptLayerState,
 } from '../transcripts/transcriptLayerModel'
 import {
+  drawsProvisionalWindow,
   normalizeChannelContrast,
   type MorphologyChannelSetting,
 } from '../morphology/morphologyChannels'
@@ -63,6 +64,7 @@ import {
 
 const EMPTY_ANNOTATION_STYLE_COLORS: readonly AnnotationColorStyle[] = []
 const EMPTY_MORPHOLOGY_CHANNEL_OPACITIES: ReadonlyMap<string, number> = new Map()
+const NO_CHANNEL_IDS: readonly string[] = []
 const EMPTY_SPATIAL_ELEMENTS: readonly SpatialElement[] = []
 
 interface ViewerLayerAnnotationOptions {
@@ -116,6 +118,11 @@ interface ViewerLayerMorphologyOptions {
   readonly morphologyChannels: readonly MorphologyImageChannel[]
   readonly morphologyChannelSettings: readonly MorphologyChannelSetting[]
   readonly morphologyChannelOpacities?: ReadonlyMap<string, number>
+  // The channels being auto-contrasted, and whether they are drawn in their
+  // loaded tiles' window meanwhile (a link's or manifest's
+  // provisionalContrast).
+  readonly autoContrastChannelIds?: readonly string[]
+  readonly provisionalContrast?: boolean
 }
 
 interface ViewerLayerBoundaryOptions {
@@ -172,11 +179,18 @@ export function useViewerLayerData({
     transcriptPointColorMode,
   } = transcripts
   const {
+    autoContrastChannelIds = NO_CHANNEL_IDS,
     morphologyChannelOpacities = EMPTY_MORPHOLOGY_CHANNEL_OPACITIES,
     morphologyChannelSettings,
     morphologyChannels,
     morphologyImage,
+    provisionalContrast = false,
   } = morphology
+  // Without the option the canvas channels do not change as auto-contrast
+  // starts and ends.
+  const provisionalChannelIds = provisionalContrast
+    ? autoContrastChannelIds
+    : NO_CHANNEL_IDS
   const {
     boundaryElements,
     boundaryLineColor,
@@ -396,19 +410,31 @@ export function useViewerLayerData({
           max: setting?.contrastMax ?? channel.info.contrast.max,
         })
 
+        const provisionalWindow = drawsProvisionalWindow(
+          channel,
+          setting,
+          provisionalChannelIds.includes(channel.info.id),
+        )
+
         return {
           id: channel.info.id,
           loader: channel.loader,
           enabled: setting?.enabled ?? false,
           color: setting?.color ?? channel.info.color,
           contrast,
+          ...(provisionalWindow ? { provisionalWindow } : {}),
           opacity: morphologyChannelOpacities.get(channel.info.id) ?? 1,
           ...(channel.info.alphaFromIntensity === undefined
             ? {}
             : { alphaFromIntensity: channel.info.alphaFromIntensity }),
         }
       }),
-    [morphologyChannelOpacities, morphologyChannelSettings, morphologyChannels],
+    [
+      morphologyChannelOpacities,
+      morphologyChannelSettings,
+      morphologyChannels,
+      provisionalChannelIds,
+    ],
   )
   const morphologyMicrometersPerPixel = morphologyImage?.loader.units?.micrometersPerPixel
   const boundaryLayerData = useMemo(

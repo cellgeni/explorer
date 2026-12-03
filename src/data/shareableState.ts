@@ -199,6 +199,9 @@ export interface ShareableState {
   // `3d` when the selection's transcripts are shown in 3D (plan 36):
   // `roiView=`.
   readonly roiView?: string
+  // Image channels are drawn in a window from their loaded tiles while they
+  // are auto-contrasted: `provisionalContrast=1`.
+  readonly provisionalContrast?: boolean
   readonly transcriptOverlay?: boolean
   readonly transcriptDetailMode?: string
   readonly transcriptMinQv?: number
@@ -334,6 +337,7 @@ export function parseShareableState(hash: string): ShareableState {
   const imageView = readString(params, 'imageView')
   const cellView = readString(params, 'cellView')
   const roiView = readString(params, 'roiView')
+  const provisionalContrast = parseBoolean(params.get('provisionalContrast'))
   const transcriptOverlay = parseBoolean(params.get('tx'))
   const transcriptDetailMode = readString(params, 'txDetail')
   const transcriptMinQv = parseNonNegativeInteger(params.get('txQv'))
@@ -658,6 +662,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (roiView !== undefined) {
     state.roiView = roiView
+  }
+
+  if (provisionalContrast !== undefined) {
+    state.provisionalContrast = provisionalContrast
   }
 
   if (transcriptOverlay !== undefined) {
@@ -1064,6 +1072,10 @@ export function formatShareableState(state: ShareableState): string {
   setOptionalString(params, 'imageView', state.imageView)
   setOptionalString(params, 'cellView', state.cellView)
   setOptionalString(params, 'roiView', state.roiView)
+
+  if (state.provisionalContrast !== undefined) {
+    params.set('provisionalContrast', state.provisionalContrast ? '1' : '0')
+  }
 
   if (state.transcriptOverlay !== undefined) {
     params.set('tx', state.transcriptOverlay ? '1' : '0')

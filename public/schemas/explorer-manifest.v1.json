@@ -885,6 +885,10 @@
           "type": "boolean",
           "description": "Show the transcript overlay (Xenium, Atera)."
         },
+        "provisionalContrast": {
+          "type": "boolean",
+          "description": "Draw each image channel being auto-contrasted in a window from its tiles loaded so far (the darkest tile's 2nd percentile to the brightest's 98th) until auto-contrast finishes, instead of its pixel type's whole range, which shows a 16-bit image nearly black. A link's provisionalContrast wins."
+        },
         "imageView": {
           "anyOf": [
             { "enum": ["2d", "3d"] },
