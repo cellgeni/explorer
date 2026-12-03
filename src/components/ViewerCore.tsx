@@ -2715,34 +2715,42 @@ function ViewerSurface({
               placement={legendMovable ? legendPlacement : null}
               onPlacementChange={legendMovable ? setLegendPlacement : undefined}
             />
-            <LoadingIndicator tasks={loadingTasks} onCancel={onCancelLoadingTask} />
-            {viewportMessage === null ? null : viewportMessage.kind === 'error' ? (
-              <div className="viewport-message viewport-message-error">
-                <p aria-live="assertive">{viewportMessage.text}</p>
-                <IconButton
-                  title="Dismiss"
-                  icon={<CloseIcon />}
-                  onClick={() => {
-                    keepFocusOnDismiss()
-                    setDismissedViewportError(viewportMessage.text)
-                  }}
-                />
-              </div>
-            ) : (
-              <p className="viewport-message" aria-live="polite">
-                {viewportMessage.text}
-              </p>
-            )}
-            {deviceLoss.notice === null ? null : (
-              <div
-                className={`viewport-message ${deviceLoss.notice === 'redrawn' ? 'viewport-message-notice' : 'viewport-message-error'}`}
-              >
-                <p role="status">{DEVICE_LOSS_NOTICES[deviceLoss.notice]}</p>
-                <IconButton
-                  title="Dismiss"
-                  icon={<CloseIcon />}
-                  onClick={deviceLoss.dismissNotice}
-                />
+            {loadingTasks.length === 0 &&
+            viewportMessage === null &&
+            deviceLoss.notice === null ? null : (
+              // Over the legend's foot rather than under it, so the legend
+              // stays put as loads come and go.
+              <div className="viewport-notices">
+                <LoadingIndicator tasks={loadingTasks} onCancel={onCancelLoadingTask} />
+                {viewportMessage === null ? null : viewportMessage.kind === 'error' ? (
+                  <div className="viewport-message viewport-message-error">
+                    <p aria-live="assertive">{viewportMessage.text}</p>
+                    <IconButton
+                      title="Dismiss"
+                      icon={<CloseIcon />}
+                      onClick={() => {
+                        keepFocusOnDismiss()
+                        setDismissedViewportError(viewportMessage.text)
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <p className="viewport-message" aria-live="polite">
+                    {viewportMessage.text}
+                  </p>
+                )}
+                {deviceLoss.notice === null ? null : (
+                  <div
+                    className={`viewport-message ${deviceLoss.notice === 'redrawn' ? 'viewport-message-notice' : 'viewport-message-error'}`}
+                  >
+                    <p role="status">{DEVICE_LOSS_NOTICES[deviceLoss.notice]}</p>
+                    <IconButton
+                      title="Dismiss"
+                      icon={<CloseIcon />}
+                      onClick={deviceLoss.dismissNotice}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

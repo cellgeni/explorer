@@ -873,6 +873,51 @@ describe('ViewerCore', () => {
     expect(viewportStatus.closest('.viewport-notification-stack')).toBe(stack)
   })
 
+  // The notices share the legend's cell and lie over its foot (viewer.css),
+  // so the legend stays put as loads come and go.
+  it('keeps the notices in a group of their own beside the legend', () => {
+    const { rerender } = render(
+      <ViewerCore
+        legendSections={[
+          {
+            kind: 'categories',
+            id: 'cells',
+            title: 'graphclust',
+            items: [
+              { id: 'c1', label: 'Cluster 1', color: '#4cc39a', count: 1, visible: true },
+            ],
+          },
+        ]}
+        loadingTasks={[{ id: 'gene-panel', label: 'Loading gene panel' }]}
+      />,
+    )
+
+    const legend = screen.getByText('graphclust').closest('.viewer-legend')
+    const notices = screen
+      .getByRole('status', { name: 'Active loading tasks' })
+      .closest('.viewport-notices')
+
+    expect(notices).not.toBeNull()
+    expect(legend?.parentElement).toBe(notices?.parentElement)
+    expect(legend?.parentElement).toHaveClass('viewport-notification-stack')
+
+    rerender(
+      <ViewerCore
+        legendSections={[
+          {
+            kind: 'categories',
+            id: 'cells',
+            title: 'graphclust',
+            items: [
+              { id: 'c1', label: 'Cluster 1', color: '#4cc39a', count: 1, visible: true },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(document.querySelector('.viewport-notices')).toBeNull()
+  })
+
   it('does not duplicate boundary loading between queued tasks and viewport status', () => {
     render(
       <ViewerCore

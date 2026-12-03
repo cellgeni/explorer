@@ -1172,6 +1172,61 @@ test('keeps an open card clear of a raised toast at 1024 px @smoke @cross-browse
   ).toBe(true)
 })
 
+// The Cell card moves like a window: dragged by its title bar it leaves the
+// stack for where it is dropped and stays inside the canvas; it folds to its
+// header, and a double-click on the title bar puts it back.
+test('moves, folds and docks the Cell card @cross-browser', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad#card=cell%3Acell-b')
+  const cellCard = page.getByRole('region', { name: 'Cell', exact: true })
+  await expect(cellCard).toContainText('n_genes', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  const canvas = await page.locator('.shell-canvas').boundingBox()
+  const title = cellCard.getByRole('heading', { name: 'Cell', exact: true })
+  if (canvas === null) throw new Error('No canvas')
+
+  async function dragTitle(dx: number, dy: number) {
+    const box = await title.boundingBox()
+    if (box === null) throw new Error('No title')
+    await page.mouse.move(box.x + 4, box.y + 4)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 4 + dx, box.y + 4 + dy, { steps: 5 })
+    await page.mouse.up()
+  }
+  const cardPlace = async () => {
+    const box = await cellCard.boundingBox()
+    if (box === null) throw new Error('No card')
+    return { left: box.x - canvas.x, top: box.y - canvas.y, right: box.x + box.width }
+  }
+
+  // The fitted view, which the app writes to the link after it loads.
+  await expect(page).toHaveURL(/[#&]view=/)
+  const view = () => /[#&]view=([^&]*)/.exec(page.url())?.[1]
+  const fitted = view()
+
+  expect(await cardPlace()).toMatchObject({ left: 12, top: 12 })
+  await dragTitle(300, 100)
+  await expect.poll(cardPlace).toMatchObject({ left: 312, top: 112 })
+
+  // Past the canvas's right edge (over the layer panel, as the pointer
+  // must stay in the page) it stops 12 px inside it.
+  await dragTitle(500, 0)
+  await expect
+    .poll(async () => (await cardPlace()).right)
+    .toBe(canvas.x + canvas.width - 12)
+  // Dragging the card did not pan the view.
+  expect(view()).toBe(fitted)
+
+  await cellCard.getByRole('button', { name: 'Collapse Cell' }).click()
+  await expect(cellCard.getByText('n_genes')).toBeHidden()
+  await cellCard.getByRole('button', { name: 'Expand Cell' }).click()
+  await expect(cellCard.getByText('n_genes')).toBeVisible()
+
+  await title.dblclick()
+  await expect.poll(cardPlace).toMatchObject({ left: 12, top: 12 })
+})
+
 // Review tasks 1-5 (plan 15.5-D) with the keyboard alone: open a
 // dataset, colour cells by a gene, show clusters and hide one, open a cell,
 // and select a region and read its genes.

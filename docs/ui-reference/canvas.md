@@ -295,8 +295,10 @@ view in the main view's place, with no scale bar, axes or selections.
 
 ## Legend
 
-`ViewerLegend` (`src/components/ViewerLegend.tsx`) sits at the bottom left,
-above the loading indicator, and explains what the canvas shows. The `Legend`
+`ViewerLegend` (`src/components/ViewerLegend.tsx`) sits at the bottom left
+and explains what the canvas shows. The loading indicator and viewport
+messages lie over its foot rather than lift it, so it stays put as loads come
+and go. The `Legend`
 header collapses it, and Settings › `Show legend` hides it. It has a section
 for each of these, scales first and category lists last:
 
@@ -346,7 +348,7 @@ from the right"). A moved legend keeps to the corner nearer its centre as the
 window resizes or the legend opens and closes, and stays 12 px inside the
 view, its list scrolling where the view is short. Dropping it in the
 bottom-left corner, Home on the grip or a double-click on it puts it back
-above the loading indicator. The place lasts while the legend is hidden or
+in that corner. The place lasts while the legend is hidden or
 has nothing to show, and across datasets, but not a reload. Cards and toasts
 stop treating the bottom-left corner as taken while it is moved. Under 860 px
 it stays in the corner, without the grip, and goes back to its place on a
@@ -511,7 +513,8 @@ the coordinate readout says the same.
   is left moves down, so hiding one leaves no gap.
 - Bottom left: the legend, the loading indicator (current task plus up to 3
   more) and viewport messages ("Loading overview cells…", "Reading OME-TIFF
-  image…", errors).
+  image…", errors). The indicator and messages lie over the legend's foot,
+  taking the clicks there, so the legend does not move as they come and go.
 - Tasks that can be stopped have `Cancel` in the loading indicator (Phase
   15.3-D), named after the task ("Cancel querying ROI genes"), 24 px tall. They are never
   folded into "+n more". Cancelling stops the requests and returns that part

@@ -443,7 +443,7 @@ export function ShellLayout({
             />
             {children}
             {storeStructure}
-            <CardStack cards={cards} onCardShown={cardShown} />
+            <CardStack cards={cards} onCardShown={cardShown} movable={!narrow} />
             {embedding === null ? null : (
               <EmbeddingWindow
                 embedding={embedding}
