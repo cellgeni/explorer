@@ -103,6 +103,46 @@ describe('loadErrorModel', () => {
     })
   })
 
+  it('blames the host, not the field, for a named file the host did not serve', () => {
+    const notReadable = (reason: string) =>
+      createStructuredLoadError(
+        'Dataset overview',
+        Object.assign(
+          new Error(
+            `S-BIAD2376.json: "files.cellByGene" (https://ftp.example.org/region_0/baysor_cell_by_gene.csv) is not readable (${reason}).`,
+          ),
+          { name: 'DatasetManifestError' },
+        ),
+      )
+
+    expect(notReadable('Request timed out after 15,000 ms.')).toMatchObject({
+      code: 'network',
+      title: 'Host not responding',
+      message: expect.stringContaining('baysor_cell_by_gene.csv') as string,
+    })
+    expect(notReadable('Failed to fetch')).toMatchObject({
+      code: 'network',
+      title: 'Network request failed',
+    })
+    expect(notReadable('HTTP 503')).toMatchObject({
+      code: 'http',
+      title: 'Host server error',
+    })
+    expect(notReadable('HTTP 429').title).toBe('Too many requests')
+    // A file that is not there, or not listed, may be a wrong path.
+    for (const reason of [
+      'HTTP 404',
+      'HTTP 403',
+      'not in the folder listing',
+      'no readable response, most likely missing',
+    ]) {
+      expect(notReadable(reason)).toMatchObject({
+        code: 'manifest',
+        title: 'Dataset manifest is invalid',
+      })
+    }
+  })
+
   it('explains incomplete Zarr stores instead of the downstream decode error', () => {
     const chunkError = Object.assign(
       new Error(

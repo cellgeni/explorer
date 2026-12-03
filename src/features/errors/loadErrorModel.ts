@@ -87,6 +87,9 @@ const ACCESS_DENIED_ACTION =
   'Make the files public, or open them through a public or presigned address.'
 const RATE_LIMITED_ACTION =
   'The host is limiting how often it is read. Wait a minute, then reload.'
+const HOST_NOT_RESPONDING_ACTION =
+  'Check the address and the network connection, then load again. Run Diagnostics shows each request.'
+const NETWORK_FAILED_ACTION = 'Check dataset URL, CORS, and network access.'
 
 const CHOSEN_READER_TITLE = 'Not readable with the chosen reader'
 const CHOSEN_READER_ACTION =
@@ -537,6 +540,17 @@ export function createStructuredLoadError(
       )
     }
 
+    const fileHostError = manifestFileHostError(
+      source,
+      message,
+      normalizedMessage,
+      insecureAction,
+    )
+
+    if (fileHostError !== undefined) {
+      return withOptionalDetail(fileHostError, detail)
+    }
+
     return withOptionalDetail(
       {
         source,
@@ -651,8 +665,7 @@ export function createStructuredLoadError(
         code: 'network',
         title: 'Host not responding',
         message,
-        action:
-          'Check the address and the network connection, then load again. Run Diagnostics shows each request.',
+        action: HOST_NOT_RESPONDING_ACTION,
       },
       detail,
     )
@@ -665,7 +678,7 @@ export function createStructuredLoadError(
         code: 'network',
         title: 'Network request failed',
         message,
-        action: insecureAction ?? 'Check dataset URL, CORS, and network access.',
+        action: insecureAction ?? NETWORK_FAILED_ACTION,
       },
       detail,
     )
@@ -1136,6 +1149,64 @@ function manifestReadError(
   }
 }
 
+// DatasetManifestError's `"files.<role>" (<url>) is not readable (…)`
+// (src/datasets/datasetFactory.ts) for a file the host did not serve: its
+// request timed out or got no response, or the host answered 429 or 5xx. The
+// field may well be right, so the advice is the host's. A 403 or 404, or a
+// file the folder listing leaves out, still points at the field.
+function manifestFileHostError(
+  source: LoadErrorSource,
+  message: string,
+  normalizedMessage: string,
+  insecureAction: string | undefined,
+): Omit<StructuredLoadError, 'detail'> | undefined {
+  const reason = /\bis not readable \((.+)\)\.$/.exec(normalizedMessage)?.[1]
+
+  if (reason === undefined) {
+    return undefined
+  }
+
+  const status = /^http (\d{3})$/.exec(reason)?.[1]
+
+  if (status !== undefined) {
+    const statusCode = Number(status)
+
+    if (isServerErrorStatus(statusCode)) {
+      return {
+        source,
+        code: 'http',
+        title: 'Host server error',
+        message,
+        action: SERVER_ERROR_ACTION,
+      }
+    }
+
+    return statusCode === 429
+      ? { source, ...httpStatusError(statusCode), message }
+      : undefined
+  }
+
+  if (/\brequest timed out\b/.test(reason)) {
+    return {
+      source,
+      code: 'network',
+      title: 'Host not responding',
+      message,
+      action: HOST_NOT_RESPONDING_ACTION,
+    }
+  }
+
+  return isNetworkErrorMessage(reason)
+    ? {
+        source,
+        code: 'network',
+        title: 'Network request failed',
+        message,
+        action: insecureAction ?? NETWORK_FAILED_ACTION,
+      }
+    : undefined
+}
+
 function isBrowserLoadLimitError(error: unknown, normalizedMessage: string): boolean {
   return (
     (error instanceof Error &&
@@ -1202,8 +1273,7 @@ const DATASET_DETECTION_ERRORS: Record<
   timeout: {
     code: 'network',
     title: 'Host not responding',
-    action:
-      'Check the address and the network connection, then load again. Run Diagnostics shows each request.',
+    action: HOST_NOT_RESPONDING_ACTION,
   },
   'server-error': {
     code: 'http',
