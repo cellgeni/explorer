@@ -1479,7 +1479,20 @@ export function App({ dependencies }: AppProps = {}) {
   useEffect(() => {
     document.title = documentTitle(loadedDatasetName)
   }, [loadedDatasetName])
-  const platformAdapter = appPlatformAdapterFor(loadState, datasetPlatform)
+  const platformAdapter = appPlatformAdapterFor(
+    loadState,
+    datasetPlatform,
+    spatialDataControlState.status === 'idle'
+      ? undefined
+      : spatialDataControlState.points,
+  )
+  // Points without a quality score (SpatialData) are coloured by feature
+  // while Point color is on QV.
+  const effectiveTranscriptPointColorMode =
+    platformAdapter.capabilities.transcriptQualityScores ||
+    transcriptPointColorMode !== 'quality'
+      ? transcriptPointColorMode
+      : 'feature'
   const nucleusSegmentation = useNucleusSegmentation(
     loadState.status === 'ready' ? loadState.url : null,
     platformAdapter.kind,
@@ -1492,6 +1505,15 @@ export function App({ dependencies }: AppProps = {}) {
     platformAdapter.kind,
     getSpatialDataset,
   )
+  // The data's length unit: "units" for a SpatialData dataset whose units
+  // are unknown (EXP-052) and for a UMAP, t-SNE or PCA drawn as the main
+  // view, else µm.
+  const dataUnitLabel =
+    coordinateEmbedding !== null ||
+    (spatialDataControlState.status !== 'idle' &&
+      spatialDataControlState.units.source === 'unknown')
+      ? 'units'
+      : MICROMETERS
   const lensRadiusScale = magicLensRadiusScale(coordinateEmbedding?.extent ?? null)
   // SpatialData cells outlined from a labels element can be drawn as a raster
   // too. The choice is kept for the dataset it was made on, and is not in the
@@ -1751,7 +1773,7 @@ export function App({ dependencies }: AppProps = {}) {
   // saved gene set's with Point color on Gene set.
   const transcriptGenes = useTranscriptGeneLegend({
     appendDebugEvent,
-    colorMode: transcriptPointColorMode,
+    colorMode: effectiveTranscriptPointColorMode,
     colors: transcriptGeneColors,
     densityColorScale: transcriptDensityColorScale,
     filterMode: effectiveTranscriptFeatureFilterMode,
@@ -1839,7 +1861,7 @@ export function App({ dependencies }: AppProps = {}) {
       transcriptGeneOnly,
       transcriptLayerState,
       transcriptMinQv,
-      transcriptPointColorMode,
+      transcriptPointColorMode: effectiveTranscriptPointColorMode,
     },
   })
   // Gene expression colours cells only when it is the colour mode (D2), so
@@ -2438,6 +2460,7 @@ export function App({ dependencies }: AppProps = {}) {
                   colorScale: transcriptDensityColorScale,
                   labels: transcriptDensityScaleLabels,
                   content: transcriptDensityContent,
+                  lengthUnit: dataUnitLabel,
                 }
               : null,
           // Loaded points, not drawn ones: hiding every gene in view keeps
@@ -2445,7 +2468,7 @@ export function App({ dependencies }: AppProps = {}) {
           pointColorMode:
             effectiveShowTranscriptOverlay &&
             transcriptPointsForRendering(transcriptLayerState).length > 0
-              ? transcriptPointColorMode
+              ? effectiveTranscriptPointColorMode
               : null,
           genes: transcriptGenes.legend,
         },
@@ -2453,6 +2476,7 @@ export function App({ dependencies }: AppProps = {}) {
     [
       activeCellMetadataTrack,
       cellMetadataNonFiniteCount,
+      dataUnitLabel,
       effectiveShowTranscriptOverlay,
       expressionMatrixPath,
       layerVisibility.cells,
@@ -2475,7 +2499,7 @@ export function App({ dependencies }: AppProps = {}) {
       transcriptGenes.legend,
       transcriptGenes.markersShown,
       transcriptLayerState,
-      transcriptPointColorMode,
+      effectiveTranscriptPointColorMode,
     ],
   )
   const magicLensAvailability = platformAdapter.magicLensAvailability(
@@ -6274,6 +6298,7 @@ export function App({ dependencies }: AppProps = {}) {
     effectiveTranscriptFeatureFilterMode,
     geneLegend: transcriptGenes.model,
     geneOnlyFilterEnabled: platformAdapter.capabilities.transcriptGeneOnlyFilter,
+    qualityScores: platformAdapter.capabilities.transcriptQualityScores,
     geneOptions,
     genePanelState,
     handlePinTranscript,
@@ -6308,7 +6333,7 @@ export function App({ dependencies }: AppProps = {}) {
     transcriptLayerState,
     transcriptMinQv,
     transcriptOpacity,
-    transcriptPointColorMode,
+    transcriptPointColorMode: effectiveTranscriptPointColorMode,
     transcriptPointSize,
     transcriptViewportKeyRef,
     visibleTranscriptEstimate,
@@ -6561,15 +6586,6 @@ export function App({ dependencies }: AppProps = {}) {
     () => (readyCollection === null ? [] : collectionPlotDatasets(readyCollection)),
     [readyCollection],
   )
-  // The data's length unit: "units" for a SpatialData dataset whose units
-  // are unknown (EXP-052) and for a UMAP, t-SNE or PCA drawn as the main
-  // view, else µm.
-  const dataUnitLabel =
-    coordinateEmbedding !== null ||
-    (spatialDataControlState.status !== 'idle' &&
-      spatialDataControlState.units.source === 'unknown')
-      ? 'units'
-      : MICROMETERS
   // Distances between cells (plan 33) need cells placed in space, not by a
   // UMAP.
   const neighbourhoodUnit = coordinateEmbedding === null ? dataUnitLabel : null

@@ -269,8 +269,12 @@ matrices.
   pixels, and cell outlines are traced from the label raster on demand. A
   chosen shapes element (`cellShapes`) can place and outline them instead,
   matched by the table's instance ids to its index.
-- Not read: `points` (transcripts), extra images, extra tables, and nucleus
-  labels.
+- Points: the first points element placed in the coordinate system, read
+  whole from `points.parquet` (Dask parts, or one file) when it holds at most
+  5,000,000 points. Columns are only those spatialdata defines: x, y and z
+  from the element's `axes`, and the columns `spatialdata_attrs` names as
+  `feature_key` and `instance_key`.
+- Not read: extra images, extra points elements, and extra tables.
 
 ## 5.7 Dataset Manifest (Phase 11)
 

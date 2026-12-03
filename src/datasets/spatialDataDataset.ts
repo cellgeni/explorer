@@ -27,6 +27,15 @@ import {
   type ImagePyramidPlane,
 } from '../data/imagePyramid'
 import { datasetFileUrl } from '../data/datasetFiles'
+import { fetchHead } from '../data/hostResponses'
+import { isParquetFileName } from '../data/parquetStructure'
+import type {
+  TranscriptAggregateResult,
+  TranscriptCapabilities,
+  TranscriptGridLevelMetadata,
+  TranscriptViewportResult,
+} from '../data/transcriptOverlay'
+import { createZarrFolderLister } from '../zarr/zarrFolderLister'
 import {
   openOmeZarrImageWithOptions,
   type OmeZarrPlanarTransform,
@@ -41,6 +50,7 @@ import {
 } from './h5adDataset'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { sharedLoadSlot } from '../utils/sharedLoad'
+import { throwIfAborted } from '../utils/abort'
 import {
   describeMissingChunks,
   openSpatialDataStore,
@@ -61,6 +71,19 @@ import {
 } from './spatialDataShapes'
 import { shapePolygonGeometry } from './shapeElementGeometry'
 import { readSpatialDataShapesInWorker } from './spatialDataShapesWorker'
+import {
+  SPATIALDATA_POINTS_ROW_LIMIT,
+  spatialDataPointsLayout,
+  type SpatialDataPoints,
+  type SpatialDataPointsPart,
+  type SpatialDataPointsReader,
+} from './spatialDataPoints'
+import {
+  spatialDataPointsDensity,
+  spatialDataPointsGridCounts,
+  spatialDataPointsViewport,
+} from './spatialDataPointsQuery'
+import { readSpatialDataPointsInWorker } from './spatialDataPointsWorker'
 import {
   affineScale,
   affineTurn,
@@ -160,6 +183,10 @@ export interface SpatialDataDatasetOptions extends SpatialDataSelection {
   readonly fetcher?: typeof fetch
   readonly onProgress?: H5adLoadProgressReporter
   readonly readShapes?: SpatialDataShapesReader
+  readonly readPoints?: SpatialDataPointsReader
+  // Most points a points element may hold to be read; SPATIALDATA_POINTS_ROW_LIMIT
+  // by default.
+  readonly pointsRowLimit?: number
   readonly openImage?: SpatialDataImageOpener
   readonly openLabels?: SpatialDataLabelsOpener
 }
@@ -183,6 +210,8 @@ export interface SpatialDataSummary {
   readonly boundaries?: string
   // The shapes element drawn as the nucleus layer.
   readonly nuclei?: string
+  // The points element shown as transcripts.
+  readonly points?: string
   readonly skippedElements: readonly string[]
   readonly units: SpatialDataUnits
 }
@@ -268,7 +297,34 @@ const DEFAULT_SPATIALDATA_UNITS: UnitsDescriptor = {
   imageYAxis: 'down',
 }
 
+// A points element read whole, with the counts behind its visible-point
+// estimate.
+interface PointsLayer {
+  readonly label: string
+  readonly points: SpatialDataPoints
+  readonly gridCounts: TranscriptGridLevelMetadata
+}
+
+export interface SpatialDataTranscriptViewportOptions {
+  readonly featureNames: readonly string[]
+  readonly pointLimit?: number
+  readonly groupLimit?: number
+  readonly contains?: (point: DataPoint) => boolean
+  readonly signal?: AbortSignal
+}
+
+export interface SpatialDataTranscriptAggregateOptions {
+  readonly featureNames: readonly string[]
+  readonly maxBins?: number
+  readonly signal?: AbortSignal
+}
+
 const CIRCLE_BOUNDARY_SEGMENTS = 32
+const DEFAULT_TRANSCRIPT_POINT_LIMIT = 100_000
+const DEFAULT_TRANSCRIPT_GROUP_LIMIT = 18
+const DEFAULT_TRANSCRIPT_MAX_BINS = 1_500
+// Parts of a points element probed at once where the host lists no folders.
+const POINTS_PART_PROBE_CONCURRENCY = 6
 const AREA_COLUMNS = ['cell_area', 'area'] as const
 const LABEL_COLUMN_PATTERN = /label/i
 
@@ -283,6 +339,8 @@ export class SpatialDataDataset
   private readonly onProgress: H5adLoadProgressReporter | undefined
   private readonly selection: SpatialDataSelection
   private readonly readShapes: SpatialDataShapesReader
+  private readonly readPoints: SpatialDataPointsReader
+  private readonly pointsRowLimit: number
   private readonly openImage: SpatialDataImageOpener
   private readonly openLabels: SpatialDataLabelsOpener
   private statePromise: Promise<SpatialDataState> | null = null
@@ -290,6 +348,8 @@ export class SpatialDataDataset
   // Placing the image can read the table for its units, so the image is
   // opened under the signal of the callers waiting on it (see sharedLoad).
   private readonly imageLoad = sharedLoadSlot((signal) => this.openImageLoader(signal))
+  // The points element, read whole once transcripts are first asked for.
+  private readonly pointsLoad = sharedLoadSlot((signal) => this.readPointsLayer(signal))
   private boundaryIndexPromise: Promise<BoundaryIndex> | null = null
   private nucleusIndexPromise: Promise<BoundaryIndex> | null = null
   private nucleusLabelsPromise: Promise<NucleusLabelsLayer> | null = null
@@ -324,6 +384,8 @@ export class SpatialDataDataset
       ...(options.cellShapes === undefined ? {} : { cellShapes: options.cellShapes }),
     }
     this.readShapes = options.readShapes ?? readSpatialDataShapesInWorker
+    this.readPoints = options.readPoints ?? readSpatialDataPointsInWorker
+    this.pointsRowLimit = options.pointsRowLimit ?? SPATIALDATA_POINTS_ROW_LIMIT
     this.openLabels =
       options.openLabels ??
       ((request) =>
@@ -379,6 +441,7 @@ export class SpatialDataDataset
       ...(nucleusSource(view) === undefined
         ? {}
         : { nuclei: nucleusSource(view)?.entry.element.name ?? '' }),
+      ...(view.points === undefined ? {} : { points: view.points.element.name }),
       skippedElements: view.skippedElements.map(
         (element) => `${element.kind}/${element.name}`,
       ),
@@ -419,6 +482,7 @@ export class SpatialDataDataset
     )
     this.presetUnitsPromise = null
     this.imageLoad.clear()
+    this.pointsLoad.clear()
     this.boundaryIndexPromise = null
     this.nucleusIndexPromise = null
     this.nucleusLabelsPromise = null
@@ -783,6 +847,64 @@ export class SpatialDataDataset
           ...(signal === undefined ? {} : { signal }),
         }),
     }
+  }
+
+  // Transcripts come from the view's points element, read whole on the first
+  // call; a store without one has none.
+  async transcriptCapabilities(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<TranscriptCapabilities> {
+    const layer = await this.pointsLoad.wait(options.signal)
+
+    if (layer === null) {
+      const { view } = await this.state()
+      return {
+        rawParquet: false,
+        nativeZarr: false,
+        rawParquetError: `The store has no points element in coordinate system ${view.coordinateSystem}.`,
+      }
+    }
+
+    // Exact points and density squares both come from the points read whole.
+    return {
+      rawParquet: true,
+      nativeZarr: true,
+      nativeZarrGridCounts: layer.gridCounts,
+      pointsElement: layer.label,
+    }
+  }
+
+  async transcriptViewport(
+    bbox: BBox,
+    options: SpatialDataTranscriptViewportOptions,
+  ): Promise<TranscriptViewportResult> {
+    const layer = await this.pointsLoad.wait(options.signal)
+
+    return layer === null
+      ? { points: [], groups: [], hitPointLimit: false }
+      : spatialDataPointsViewport(layer.points, bbox, {
+          featureNames: options.featureNames,
+          pointLimit: options.pointLimit ?? DEFAULT_TRANSCRIPT_POINT_LIMIT,
+          groupLimit: options.groupLimit ?? DEFAULT_TRANSCRIPT_GROUP_LIMIT,
+          ...(options.contains === undefined ? {} : { contains: options.contains }),
+        })
+  }
+
+  async transcriptAggregates(
+    bbox: BBox,
+    options: SpatialDataTranscriptAggregateOptions,
+  ): Promise<TranscriptAggregateResult> {
+    const layer = await this.pointsLoad.wait(options.signal)
+
+    if (layer === null) {
+      throw new Error('The store has no points element to show as transcripts.')
+    }
+
+    return spatialDataPointsDensity(layer.points, bbox, {
+      featureNames: options.featureNames,
+      maxBins: options.maxBins ?? DEFAULT_TRANSCRIPT_MAX_BINS,
+      sourceFile: layer.label,
+    })
   }
 
   imageUrl(): Promise<string | null> {
@@ -1730,6 +1852,147 @@ export class SpatialDataDataset
     })
   }
 
+  private async readPointsLayer(signal: AbortSignal): Promise<PointsLayer | null> {
+    const { view } = await this.state()
+    const entry = view.points
+
+    if (entry === undefined) {
+      return null
+    }
+
+    const label = entry.element.path
+    const layout = spatialDataPointsLayout(entry.element.attrs, label)
+    const [{ micrometersPerUnit }, parts] = await Promise.all([
+      this.units({ signal }),
+      this.pointsParts(entry, signal),
+    ])
+    const points = await this.readPoints({
+      label,
+      parts,
+      layout,
+      affine: scaleAffine(entry.affine, micrometersPerUnit),
+      rowLimit: this.pointsRowLimit,
+      ...(this.storeFetcher === undefined ? {} : { fetcher: this.storeFetcher }),
+      signal,
+    })
+
+    return { label, points, gridCounts: spatialDataPointsGridCounts(points) }
+  }
+
+  // The Parquet files of a points element. spatialdata writes it with Dask,
+  // as a folder `points.parquet` of parts named part.0.parquet, part.1.parquet
+  // and on. They are found in a zip's directory, in the host's folder listing,
+  // or, on hosts that list no folders, by asking for those names in turn until
+  // one is missing; a single `points.parquet` file is read when there are no
+  // parts.
+  private async pointsParts(
+    entry: SpatialDataPlacedElement,
+    signal: AbortSignal,
+  ): Promise<readonly SpatialDataPointsPart[]> {
+    const folder = `${entry.element.path}/points.parquet`
+    const { zip } = await this.state()
+
+    if (zip !== undefined) {
+      const prefix = `${folder}/`
+      const paths = sortedParts(
+        zip
+          .paths()
+          .filter((path) => path.startsWith(prefix))
+          .map((path) => path.slice(prefix.length)),
+      ).map((name) => `${prefix}${name}`)
+      const files = (paths.length === 0 ? [folder] : paths).flatMap((path) => {
+        const file = zip.file(path)
+        return file === null ? [] : [{ url: this.elementUrl(path), file }]
+      })
+
+      if (files.length === 0) {
+        throw new Error(
+          `SpatialData points ${entry.element.name}: ${folder} is missing from the zip.`,
+        )
+      }
+
+      return files
+    }
+
+    const listed = await createZarrFolderLister(this.url, this.storeFetcher).list(folder)
+    throwIfAborted(signal)
+    const listedParts = sortedParts(listed?.files.map((file) => file.name) ?? [])
+
+    if (listed !== null && listedParts.length > 0) {
+      const sizes = new Map(listed.files.map((file) => [file.name, file.size]))
+
+      return listedParts.map((name) => {
+        const size = sizes.get(name)
+        return {
+          url: this.elementUrl(`${folder}/${name}`),
+          ...(size === undefined ? {} : { byteLength: size }),
+        }
+      })
+    }
+
+    const parts: SpatialDataPointsPart[] = []
+
+    for (let first = 0; ; first += POINTS_PART_PROBE_CONCURRENCY) {
+      const probed = await Promise.all(
+        Array.from({ length: POINTS_PART_PROBE_CONCURRENCY }, (_, offset) =>
+          this.probePointsFile(`${folder}/part.${first + offset}.parquet`, signal),
+        ),
+      )
+      const missing = probed.findIndex((part) => part === null)
+      parts.push(
+        ...probed
+          .slice(0, missing < 0 ? probed.length : missing)
+          .filter((part): part is SpatialDataPointsPart => part !== null),
+      )
+
+      if (missing >= 0) {
+        break
+      }
+    }
+
+    if (parts.length > 0) {
+      return parts
+    }
+
+    const single = await this.probePointsFile(folder, signal)
+
+    if (single === null) {
+      throw new Error(
+        `SpatialData points ${entry.element.name}: neither ${folder}/part.0.parquet nor ${folder} could be read.`,
+      )
+    }
+
+    return [single]
+  }
+
+  // The file with its size, or null when the host does not serve it: a
+  // bucket that denies listing answers 403 for a missing key, and a host
+  // without CORS headers on errors fails the request.
+  private async probePointsFile(
+    path: string,
+    signal: AbortSignal,
+  ): Promise<SpatialDataPointsPart | null> {
+    const url = this.elementUrl(path)
+    let response: Response
+
+    try {
+      response = await fetchHead(this.fetcher, url, { signal })
+    } catch (cause) {
+      if (signal.aborted) {
+        throw cause
+      }
+
+      return null
+    }
+
+    if (!response.ok) {
+      return null
+    }
+
+    const size = Number(response.headers.get('Content-Length') ?? Number.NaN)
+    return Number.isFinite(size) && size > 0 ? { url, byteLength: size } : { url }
+  }
+
   private elementUrl(path: string): string {
     return datasetFileUrl(this.url, path)
   }
@@ -1738,6 +2001,21 @@ export class SpatialDataDataset
 const UNPLACED_POINT: DataPoint = {
   x: Number.NaN as DataPoint['x'],
   y: Number.NaN as DataPoint['y'],
+}
+
+// The Parquet parts among a folder's file names: names that start with `.`
+// or `_` (Dask's _metadata) are not parts. Numbers sort as numbers, so
+// part.2 comes before part.10.
+function sortedParts(names: readonly string[]): readonly string[] {
+  return names
+    .filter(
+      (name) =>
+        !name.includes('/') &&
+        !name.startsWith('.') &&
+        !name.startsWith('_') &&
+        isParquetFileName(name),
+    )
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
 }
 
 function dataPoint(x: number, y: number): DataPoint {

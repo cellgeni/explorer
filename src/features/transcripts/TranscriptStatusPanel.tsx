@@ -7,6 +7,7 @@ import type { TranscriptPointDatum } from '../../rendering/deckLayers'
 import {
   transcriptAggregateRenderedLabel,
   transcriptCapabilityLabel,
+  transcriptsHaveFieldsOfView,
 } from './transcriptLabels'
 import type {
   TranscriptCapabilityState,
@@ -40,8 +41,7 @@ export function TranscriptStatusPanel({
     capabilityState.status === 'ready' ? capabilityState.capabilities : null
   const exactLoadRequestKey =
     layerState.status === 'waiting' ? layerState.exactLoadRequestKey : undefined
-  // Per-gene outputs (Atera) have no FOVs.
-  const isPerGene = capabilities?.geneRanges !== undefined
+  const showFov = transcriptsHaveFieldsOfView(capabilities)
 
   return (
     <div className="transcript-status-panel">
@@ -114,21 +114,21 @@ export function TranscriptStatusPanel({
       {layerState.status === 'ready' && layerState.groups.length > 0 ? (
         <div
           className={
-            isPerGene
-              ? 'transcript-group-panel transcript-group-panel-no-fov'
-              : 'transcript-group-panel'
+            showFov
+              ? 'transcript-group-panel'
+              : 'transcript-group-panel transcript-group-panel-no-fov'
           }
         >
           <div className="transcript-group-heading">
             <span>Gene</span>
-            {isPerGene ? null : <span>FOV</span>}
+            {showFov ? <span>FOV</span> : null}
             <span>Count</span>
           </div>
           <ol className="transcript-group-list" aria-label="Top transcript groups">
             {layerState.groups.map((group) => (
               <li key={`${group.featureName}:${group.fovName ?? 'none'}`}>
                 <span>{group.featureName}</span>
-                {isPerGene ? null : <span>{group.fovName ?? 'Unassigned'}</span>}
+                {showFov ? <span>{group.fovName ?? 'Unassigned'}</span> : null}
                 <strong>{group.count.toLocaleString()}</strong>
               </li>
             ))}
@@ -139,7 +139,7 @@ export function TranscriptStatusPanel({
       {!showInspection || pinnedTranscript === null ? null : (
         <TranscriptInspectionPanel
           detail={pinnedTranscript}
-          showFov={!isPerGene}
+          showFov={showFov}
           title={transcriptInspectionTitle('Pinned', pinnedTranscript)}
           actionLabel="Clear"
           onAction={onClearPinnedTranscript}
@@ -148,7 +148,7 @@ export function TranscriptStatusPanel({
       {!showInspection || hoveredTranscript === null ? null : (
         <TranscriptInspectionPanel
           detail={hoveredTranscript}
-          showFov={!isPerGene}
+          showFov={showFov}
           title={transcriptInspectionTitle('Hovered', hoveredTranscript)}
           actionLabel="Pin"
           onAction={() => {
@@ -205,10 +205,13 @@ export function TranscriptInspectionPanel({
               <dd>{cellLabel}</dd>
             </div>
           )}
-          <div>
-            <dt>QV</dt>
-            <dd>{formatOptionalNumber(transcript.qv)}</dd>
-          </div>
+          {/* SpatialData points have no quality score. */}
+          {Number.isFinite(transcript.qv) ? (
+            <div>
+              <dt>QV</dt>
+              <dd>{formatOptionalNumber(transcript.qv)}</dd>
+            </div>
+          ) : null}
           <div>
             <dt>X/Y</dt>
             <dd>

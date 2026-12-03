@@ -692,6 +692,7 @@ export function useTranscriptWorkflow({
                       mode: plan.mode,
                       selectedFeatureCount: result.selectedFeatureNames.length,
                       binCount: result.bins.length,
+                      sourceFile: result.sourceFile,
                     }),
               visibleTranscriptEstimate: plan.visibleTranscriptEstimate,
               scaleMax: result.scaleMax,

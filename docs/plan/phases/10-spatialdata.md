@@ -55,14 +55,26 @@ planned in advance.
     Outer rings are now `Float32Array`s with bounds in typed arrays, and
     `elements(bbox)` builds elements only for cells in view: 2.3 GB peak,
     1.4 GB settled.
+- [x] Points as transcripts (2026-12-03): the first points element in the
+      coordinate system is read whole, up to 5,000,000 points, in a worker,
+      and drives the Transcripts section through the dataset, as Atera's
+      transcripts do: exact points, density squares and the visible-point
+      estimate from a grid of the points, export and the selection's 3D view.
+      Only the columns spatialdata defines are read (x, y, z from `axes`, and
+      `feature_key` and `instance_key`), so there is no QV filter or colour.
+      Parts are found by the zip's directory, a folder listing, or probing
+      Dask's `part.N.parquet` names. Checked on the SE_ISS mouse store
+      (541,355 points in one part): read in 1.9 s; the app's points in a box
+      matched pyarrow's.
 
 ## Known Gaps
 
 Checked against the code on 2026-11-17. Ordered roughly by how soon they
 matter on real stores.
 
-- [ ] SpatialData: `points` (transcripts) and viewport-scoped
-      shape reads; also HTTP diagnostics that probe at most 2,000
+- [ ] SpatialData: `points` over 5,000,000 (read whole below that since
+      2026-12-03; SpatialData points in collection panels and the 3D stack
+      too), and viewport-scoped shape reads; also HTTP diagnostics that probe at most 2,000
       table chunks (spread over every array since 2026-11-29) and only the
       first chunk of the coarsest level. Since 2026-11-30
       rotated and sheared images are drawn in place, labels can be drawn as a
@@ -71,8 +83,8 @@ matter on real stores.
       drawer picks one table and one image at a time (a Visium HD store opens
       on its coarsest bins). Since 2026-11-17 nucleus shapes are drawn,
       flipped and axis-swapped images (STHELAR's H&E) are shown, and zipped
-      stores have every chunk diagnosed. Points are not read; the 460-plex
-      store's carry x/y row-group statistics but no page index, so a 100 µm
+      stores have every chunk diagnosed. Points over the limit are not read;
+      the 460-plex store's carry x/y row-group statistics but no page index, so a 100 µm
       view would read 4.7 million rows. Shapes are read whole, in a worker
       since 2026-11-13, then filtered to the viewport. spatialdata-io's
       `shapes.parquet` cannot be read by viewport: the 460-plex

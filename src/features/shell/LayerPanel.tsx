@@ -51,7 +51,10 @@ import {
   TranscriptFilterControls,
   TranscriptPointStyleControls,
 } from '../sections/TranscriptsSectionBlocks'
-import type { TranscriptsSectionModel } from '../sections/transcriptsSectionModel'
+import {
+  transcriptFiltersShown,
+  type TranscriptsSectionModel,
+} from '../sections/transcriptsSectionModel'
 import { TranscriptGeneList } from '../sections/TranscriptGeneListBlock'
 import type {
   LayerAnchor,
@@ -436,8 +439,12 @@ function TranscriptsSection({
       <TranscriptColourControls transcripts={transcripts} />
       <TranscriptPointStyleControls transcripts={transcripts} />
 
-      <SubHeading>Filters</SubHeading>
-      <TranscriptFilterControls transcripts={transcripts} />
+      {transcriptFiltersShown(transcripts) ? (
+        <>
+          <SubHeading>Filters</SubHeading>
+          <TranscriptFilterControls transcripts={transcripts} />
+        </>
+      ) : null}
 
       <Disclosure title="Advanced transcript options" summary="Advanced">
         <TranscriptBudget transcripts={transcripts} />

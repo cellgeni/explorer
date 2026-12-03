@@ -34,6 +34,9 @@ export interface TranscriptCapabilities {
   // density, and `geneRanges` is exact points from each gene's rows.
   readonly geneRanges?: boolean
   readonly geneRangesError?: string
+  // Set for a SpatialData points element read whole, as `points/<name>`: it
+  // is both the exact and the density source, and has no fields of view.
+  readonly pointsElement?: string
 }
 
 export interface TranscriptPoint {

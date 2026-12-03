@@ -305,7 +305,8 @@ export function roiTranscriptsToCsv(transcripts: readonly DatasetTranscript[]): 
       String(transcript.position.x),
       String(transcript.position.y),
       transcript.zLocation === undefined ? '' : String(transcript.zLocation),
-      String(transcript.qv),
+      // Left empty for points without a quality score (SpatialData).
+      Number.isFinite(transcript.qv) ? String(transcript.qv) : '',
       transcript.overlapsNucleus === undefined ? '' : String(transcript.overlapsNucleus),
       transcript.isGene === undefined ? '' : String(transcript.isGene),
     ]),

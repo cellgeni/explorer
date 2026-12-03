@@ -1105,6 +1105,14 @@ the zip store and its byte-range cache stay on the main thread. The worker
 ends once it has answered, or on abort. If it fails to start, or there is no
 `Worker`, the file is read on the main thread.
 
+A SpatialData points worker (`spatialDataPoints.worker.ts`) reads every
+Parquet part of a points element the same way, each part fetched by URL or
+handed over slice by slice. It reads the footers first and stops past the
+row limit, then decodes x, y, z, feature and instance into typed columns
+sorted into a grid, all transferred. The dataset keeps them and answers
+exact, density and estimate reads by box on the main thread, visiting only
+the grid cells in the box.
+
 The MERSCOPE table, MEX matrix and zip entry workers each fetch their files
 themselves and send back progress messages, then the result by transfer. The
 Visium HD segmentation index worker fetches nothing: the main thread fetches
