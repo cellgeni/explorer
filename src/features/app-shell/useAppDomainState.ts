@@ -428,6 +428,13 @@ export function useAppDomainState({
   const [autoContrastChannelIds, setAutoContrastChannelIds] = useState<readonly string[]>(
     [],
   )
+  // The open dataset's link or manifest sets provisionalContrast: channels
+  // being auto-contrasted are drawn in their loaded tiles' window meanwhile.
+  // Each dataset load sets it again.
+  const [provisionalContrast, setProvisionalContrast] = useState(
+    initialShareableState.provisionalContrast ??
+      DEFAULT_SHAREABLE_STATE.provisionalContrast,
+  )
   const [boundaryElements, setBoundaryElements] = useState<readonly SpatialElement[]>([])
   const [nucleusBoundaryElements, setNucleusBoundaryElements] = useState<
     readonly SpatialElement[]
@@ -727,6 +734,7 @@ export function useAppDomainState({
       morphologyChannelSettings,
       morphologyImage,
       nucleusBoundaryElements,
+      provisionalContrast,
       setAutoContrastChannelIds,
       setBoundaryElements,
       setCustomImageLayerOpacities,
@@ -736,6 +744,7 @@ export function useAppDomainState({
       setMorphologyChannelSettings,
       setMorphologyImage,
       setNucleusBoundaryElements,
+      setProvisionalContrast,
       setShouldLoadMorphology,
       shouldLoadMorphology,
     },

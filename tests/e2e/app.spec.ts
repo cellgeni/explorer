@@ -3376,6 +3376,65 @@ test('draws an image channel in the colour picked for it @smoke @cross-browser',
     .toBe(true)
 })
 
+test("draws an image in its loaded tiles' window while it is auto-contrasted, with provisionalContrast @smoke", async ({
+  baseURL,
+  page,
+}) => {
+  // Dim 8-bit samples, 20 to 51: nearly black in the type's 0–255 window.
+  const omeXml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06">',
+    '<Image ID="Image:0"><Pixels ID="Pixels:0" DimensionOrder="XYCZT" Type="uint8"',
+    ' SizeX="64" SizeY="64" SizeC="1" SizeZ="1" SizeT="1"',
+    ' PhysicalSizeX="0.5" PhysicalSizeY="0.5">',
+    '<Channel ID="Channel:0:0" Name="dim" Color="-1" SamplesPerPixel="1"/>',
+    '<TiffData IFD="0" PlaneCount="1"/></Pixels></Image></OME>',
+  ].join('')
+  await routeRangeFiles(page, '/provisional-contrast', {
+    'slide.ome.tif': tinyTiff(64, 64, 8, (x, y) => 20 + ((x + y) % 32), omeXml),
+  })
+  // Auto-contrast's code loads when it starts; held, it does not finish.
+  let releaseAutoContrast = () => {}
+  const autoContrastHeld = new Promise<void>((resolve) => {
+    releaseAutoContrast = resolve
+  })
+  await page.route('**/morphologyContrast*', async (route) => {
+    await autoContrastHeld
+    await route.continue()
+  })
+  const brightness = async () => {
+    const [red = 0, green = 0, blue = 0] = await meanImageColour(page)
+    return (red + green + blue) / 3
+  }
+  const slide = new URL('/provisional-contrast/slide.ome.tif', baseURL).toString()
+
+  const imageLoaded = page.getByRole('status').filter({ hasText: 'Image · 1 channel' })
+
+  // Without the option, the image waits for auto-contrast in the dark.
+  await page.goto(`/#dataset=${encodeURIComponent(slide)}`)
+  await expect(imageLoaded).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const image = await openControls(page, 'image')
+  await expect(image.getByLabel('dim maximum')).toHaveValue('255')
+  // Read back unpremultiplied, the mean is about the windowed value: 36 of
+  // 255 in the type's window, about 128 in the tiles' (20 to 51).
+  await expect.poll(brightness).toBeGreaterThan(0)
+  expect(await brightness()).toBeLessThan(60)
+
+  // A new document: a hash change alone keeps the open dataset.
+  await page.goto('about:blank')
+  await page.goto(`/#dataset=${encodeURIComponent(slide)}&provisionalContrast=1`)
+  await expect(imageLoaded).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const provisional = await openControls(page, 'image')
+  await expect.poll(brightness).toBeGreaterThan(90)
+  // The channel keeps the type's window until auto-contrast sets one.
+  await expect(provisional.getByLabel('dim maximum')).toHaveValue('255')
+  await expect(page).toHaveURL(/provisionalContrast=1/)
+
+  releaseAutoContrast()
+  await expect(provisional.getByLabel('dim maximum')).not.toHaveValue('255')
+  expect(await brightness()).toBeGreaterThan(90)
+})
+
 // The mean red, green and blue over the middle of the image canvas.
 async function meanImageColour(page: Page): Promise<readonly number[]> {
   return meanCanvasColour(page.locator('canvas.morphology-canvas'))

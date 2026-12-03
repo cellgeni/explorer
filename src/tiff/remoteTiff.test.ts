@@ -1,5 +1,6 @@
 import { fromCustomClient } from 'geotiff'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { configureHostWarming } from '../data/hostConnections'
 import { openRemoteTiff, remoteTiffVersion } from './remoteTiff'
 import type { BaseClient, GeoTIFF } from 'geotiff'
 
@@ -83,6 +84,28 @@ describe('remote TIFF reads', () => {
     await client.request({ headers: { Range: 'bytes=100000-116383' } })
 
     expect(fetch.mock.calls.map(rangeOf)).toEqual(['bytes=0-1023', 'bytes=100000-116383'])
+  })
+
+  it("opens the host's other connections once, after sending the first read", async () => {
+    const restoreWarming = configureHostWarming(true)
+
+    try {
+      const fetch = stubFile(numberedBytes(200_000))
+      const client = await openClient()
+
+      await client.request({ headers: { Range: 'bytes=0-1023' } })
+      await client.request({ headers: { Range: 'bytes=100000-100099' } })
+      await vi.waitFor(() => {
+        expect(fetch).toHaveBeenCalledTimes(7)
+      })
+
+      const ranges = fetch.mock.calls.map(rangeOf)
+      expect(ranges[0]).toBe('bytes=0-65535')
+      expect(ranges.filter((range) => range === 'bytes=0-0')).toHaveLength(5)
+      expect(ranges).toContain('bytes=100000-116383')
+    } finally {
+      restoreWarming()
+    }
   })
 
   it('gives geotiff a read that is not answered 206 as it came', async () => {

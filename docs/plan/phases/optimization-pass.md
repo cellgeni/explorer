@@ -50,6 +50,7 @@ One page per change, in the order they were recorded.
 - [Outlines Simplified For The Zoom](./optimization-pass/2026-11-29-outlines-simplified-for-the-zoom.md) (2026-11-29)
 - [Tiles Decoded Once, Windowed On The GPU](./optimization-pass/2026-12-02-tiles-decoded-once-windowed-on-the-gpu.md) (2026-12-02)
 - [Selections And Overlay Cells From The Overview](./optimization-pass/2026-12-02-selections-and-overlay-cells-from-the-overview.md) (2026-12-02)
+- [Cold TIFF Hosts Warmed While The Header Reads](./optimization-pass/2026-12-03-cold-tiff-hosts-warmed-while-the-header-reads.md) (2026-12-03)
 
 ## Known Gaps
 

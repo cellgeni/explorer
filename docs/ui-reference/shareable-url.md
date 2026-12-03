@@ -196,6 +196,11 @@ anchor, reloads nothing: the address the page wrote is put back.
   entries by channel ID, comma-separated and written as `genes` is, such as
   `Channel:0:ff00ff`. A colour set back is left out. Contrast windows are not in
   the link
+- `provisionalContrast`: `1` draws image channels in a window from their
+  loaded tiles while they are auto-contrasted (see
+  [Auto-Contrast](../modalities/image.md#auto-contrast)); `0` only to undo a
+  manifest's `true`. For that dataset only: one opened next without it has it
+  off
 - `z`: Zero-based z plane of an OME-TIFF, OME-Zarr, ND2 or NDPI (focal plane)
   z-stack dataset image
 - `t`: Zero-based time point of an OME-Zarr dataset image with a `t` axis, or of

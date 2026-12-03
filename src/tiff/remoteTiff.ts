@@ -8,6 +8,7 @@ import type {
 } from 'geotiff'
 import { byteRangeFileVersion, responseValidator } from '../data/persistentByteRangeCache'
 import { fetchWithRetry } from '../data/fetchRetry'
+import { warmHostConnections } from '../data/hostConnections'
 
 // The version of each file opened by openRemoteTiff (see
 // byteRangeFileVersion), which its tiles are cached under.
@@ -71,6 +72,7 @@ class VersionedFetchClient implements BaseClient {
   version: string | undefined
   private readonly windows: ReadAheadWindow[] = []
   private inFlight = 0
+  private hostWarmed = false
 
   // `allowFullFile` is geotiff's option to take a whole file for a range.
   constructor(
@@ -197,7 +199,16 @@ class VersionedFetchClient implements BaseClient {
     this.inFlight += 1
 
     try {
-      const response = await fetchWithRetry(this.url, init)
+      const sent = fetchWithRetry(this.url, init)
+
+      // Tiles are read many at a time once the file is open; their
+      // connections open while the header is read.
+      if (!this.hostWarmed) {
+        this.hostWarmed = true
+        warmHostConnections(this.url)
+      }
+
+      const response = await sent
 
       if (this.version === undefined && response.status === 206) {
         this.version = byteRangeFileVersion(

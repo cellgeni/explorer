@@ -27,6 +27,7 @@ describe('manifestDefaultsToShareableState', () => {
         cellBoundaryOpacity: 0.75,
         cellPointScale: 10,
         transcripts: true,
+        provisionalContrast: true,
         imageView: '3d',
         cellView: '3d',
       }),
@@ -49,6 +50,7 @@ describe('manifestDefaultsToShareableState', () => {
         transcriptOverlay: true,
         imageView: '3d',
         cellView: '3d',
+        provisionalContrast: true,
       },
       ignored: [],
     })

@@ -34,6 +34,7 @@ export const DEFAULT_SHAREABLE_STATE = {
   imageOpacity: 1,
   imageView: '2d',
   cellView: '2d',
+  provisionalContrast: false,
   cellFillOpacity: DEFAULT_CELL_FILL_OPACITY,
   cellPointScale: DEFAULT_CELL_POINT_SCALE,
   showCellBoundaries: true,

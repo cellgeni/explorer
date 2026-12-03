@@ -177,6 +177,10 @@ export interface DatasetManifestDefaults {
   // The Cell point size multiplier; snapped to the slider's steps.
   readonly cellPointScale?: number
   readonly transcripts?: boolean
+  // Draws each image channel being auto-contrasted in a window from its tiles
+  // loaded so far, rather than its pixel type's whole range, until
+  // auto-contrast gives it one.
+  readonly provisionalContrast?: boolean
   // `3d` opens an OME-Zarr z-stack in the 3D view.
   readonly imageView?: string
   // `3d` opens cells placed in 3D in the 3D view.
@@ -1132,6 +1136,7 @@ const DEFAULT_BOOLEAN_KEYS = [
   'cellBoundaries',
   'nucleusBoundaries',
   'transcripts',
+  'provisionalContrast',
 ] as const
 const DEFAULT_OPACITY_KEYS = [
   'imageOpacity',

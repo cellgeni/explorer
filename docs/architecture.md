@@ -30,7 +30,11 @@ files. Parsing happens in the browser:
 Some dependencies are patched on install by `patch-package` (`patches/`):
 `hyparquet`, for the bit-packed groups Polars cuts short, and
 `hyparquet-compressors`, whose LZ4 decoder misread matches of 15 bytes and of
-19 or more, and so could return wrong bytes without an error.
+19 or more, and so could return wrong bytes without an error. `geotiff`'s
+block source waited a timer turn before every read, even one its cache
+answered; browsers hold a timer set from a timer for 4 ms, so a QPTIFF's
+117-IFD walk sat idle for about 0.5 s. It now waits only when the read has
+blocks to fetch.
 
 ## Source Layout
 
@@ -724,6 +728,17 @@ All screen↔data conversions go through `coords.ts`.
   out with its header read, its SubIFDs are read with its description, and
   the other files of a multi-file OME-TIFF are opened as soon as its OME-XML
   names them (up to the four files kept open).
+- **Host warming.** Over HTTP/1.1 a browser opens a connection to a host
+  only when a request needs one, up to six. A TIFF's tiles are read many at
+  a time once its header has been read, so the five connections they need
+  would open only then, each with a TLS handshake (2–12 s at
+  `ftp.ebi.ac.uk` at busy times). With a remote TIFF's first read,
+  `warmHostConnections` (`src/data/hostConnections.ts`) sends five one-byte
+  reads (`Range: bytes=0-0`, `no-store`, low priority) 50 ms later, so their
+  handshakes run while the header's does; the delay lets the header's read,
+  which goes through the HTTP cache, take an idle connection first. A host
+  is warmed at most once in 10 s, a body sent whole is cancelled, and
+  failures are ignored. Unit tests turn it off (`configureHostWarming`).
 - **Zipped run folders.** A zip that holds an Atera run instead of a Zarr
   store is registered as a folder (`registerZipFolder`,
   `src/data/zipFolder.ts`), and `installZipFolderFetch` (called from

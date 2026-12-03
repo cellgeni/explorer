@@ -718,6 +718,10 @@ Display settings applied each time the dataset loads.
 - `transcripts`
   - Control: `Show transcripts`
   - Value: `true` / `false` (Xenium, Atera)
+- `provisionalContrast`
+  - Control: none; how image channels look while they are auto-contrasted
+  - Value: `true` / `false` (default): `true` draws them in a window from
+    their loaded tiles until auto-contrast finishes. See below
 - `imageView`
   - Control: Image `View`
   - Value: `2d` / `3d`: `3d` opens an OME-Zarr z-stack in the 3D view
@@ -777,6 +781,17 @@ How defaults combine with other settings:
   levels differ; a number compares the levels themselves. Percentiles run
   from `"p1"` to `"p100"` (the highest score); links write it the same way,
   `geneRange=,p95`.
+- `provisionalContrast: true` suits large images on slow hosts, where
+  auto-contrast, which reads every tile of the coarsest level, can finish
+  seconds after the tiles in view have arrived. Until then a channel with its
+  pixel type's window (0 to 65535 for a 16-bit image) is drawn nearly black;
+  with the option it is drawn from the darkest 2nd percentile to the
+  brightest 98th of its tiles loaded so far, a window that widens as tiles
+  arrive. That is usually brighter than auto-contrast's 0.5 to 99.8
+  percentiles, so the image dims a little when auto-contrast finishes. A
+  window set in `channelSettings`, or typed in while auto-contrast runs, is
+  drawn as it is. It applies to the dataset's main view, not to panels shown
+  beside it or the 3D view.
 - `colorCellsBy: "annotations"` takes effect once annotations are loaded.
 - `annotationSet` loads that set once the dataset lists its sets, as
   choosing it and pressing `Load Annotations` would. Without `genes` or

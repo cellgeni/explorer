@@ -1,0 +1,60 @@
+diff --git a/node_modules/geotiff/dist-module/source/blockedsource.js b/node_modules/geotiff/dist-module/source/blockedsource.js
+index 6634ec1..0b51fbd 100644
+--- a/node_modules/geotiff/dist-module/source/blockedsource.js
++++ b/node_modules/geotiff/dist-module/source/blockedsource.js
+@@ -92,8 +92,13 @@ export class BlockedSource extends BaseSource {
+             }
+         }
+         // allow additional block requests to accumulate
+-        await wait();
+-        this.fetchBlocks(signal);
++        // (patched: only when this fetch has blocks to read; a fetch answered
++        // from cached or pending blocks waits for no timer, which browsers
++        // clamp to 4 ms when nested, ~0.5 s over a 117-IFD walk)
++        if (missingBlockIds.length > 0) {
++            await wait();
++            this.fetchBlocks(signal);
++        }
+         // Gather all of the new requests that this fetch call is contributing to `fetch`.
+         const missingRequests = [];
+         for (const blockId of missingBlockIds) {
+diff --git a/node_modules/geotiff/dist-node/source/blockedsource.js b/node_modules/geotiff/dist-node/source/blockedsource.js
+index ab3f2b4..8d6f8a4 100644
+--- a/node_modules/geotiff/dist-node/source/blockedsource.js
++++ b/node_modules/geotiff/dist-node/source/blockedsource.js
+@@ -98,8 +98,13 @@ class BlockedSource extends basesource_js_1.BaseSource {
+             }
+         }
+         // allow additional block requests to accumulate
+-        await (0, utils_js_1.wait)();
+-        this.fetchBlocks(signal);
++        // (patched: only when this fetch has blocks to read; a fetch answered
++        // from cached or pending blocks waits for no timer, which browsers
++        // clamp to 4 ms when nested, ~0.5 s over a 117-IFD walk)
++        if (missingBlockIds.length > 0) {
++            await (0, utils_js_1.wait)();
++            this.fetchBlocks(signal);
++        }
+         // Gather all of the new requests that this fetch call is contributing to `fetch`.
+         const missingRequests = [];
+         for (const blockId of missingBlockIds) {
+diff --git a/node_modules/geotiff/src/source/blockedsource.js b/node_modules/geotiff/src/source/blockedsource.js
+index 7137277..e582193 100644
+--- a/node_modules/geotiff/src/source/blockedsource.js
++++ b/node_modules/geotiff/src/source/blockedsource.js
+@@ -108,8 +108,13 @@ export class BlockedSource extends BaseSource {
+     }
+ 
+     // allow additional block requests to accumulate
+-    await wait();
+-    this.fetchBlocks(signal);
++    // (patched: only when this fetch has blocks to read; a fetch answered
++    // from cached or pending blocks waits for no timer, which browsers
++    // clamp to 4 ms when nested, ~0.5 s over a 117-IFD walk)
++    if (missingBlockIds.length > 0) {
++      await wait();
++      this.fetchBlocks(signal);
++    }
+ 
+     // Gather all of the new requests that this fetch call is contributing to `fetch`.
+     const missingRequests = [];

@@ -6,6 +6,7 @@ import {
   channelsToAutoContrastOnLoad,
   createMorphologyChannelSettings,
   defaultEnabledChannelIds,
+  drawsProvisionalWindow,
   MAX_DEFAULT_ENABLED_CHANNELS,
   mergeMorphologyChannelDefaults,
   morphologyPatchLabel,
@@ -260,6 +261,37 @@ describe('morphologyChannels', () => {
       needsAutoContrastOnEnable(
         { ...channel, info: { ...channel.info, alphaFromIntensity: false } },
         setting,
+      ),
+    ).toBe(false)
+  })
+
+  it('draws a channel in its loaded tiles window only while auto-contrast runs on its default window', () => {
+    const [channel] = testChannels(1) as [MorphologyImageChannel]
+    const setting = {
+      id: 'c0',
+      enabled: true,
+      color: [255, 255, 255] as const,
+      contrastMin: 0,
+      contrastMax: 65_535,
+    }
+
+    expect(drawsProvisionalWindow(channel, setting, true)).toBe(true)
+    expect(drawsProvisionalWindow(channel, undefined, true)).toBe(true)
+    // Not being auto-contrasted, or finished.
+    expect(drawsProvisionalWindow(channel, setting, false)).toBe(false)
+    // A window the user set while it ran, or the manifest set.
+    expect(
+      drawsProvisionalWindow(channel, { ...setting, contrastMax: 4_000 }, true),
+    ).toBe(false)
+    expect(
+      drawsProvisionalWindow(channel, { ...setting, contrastSet: true as const }, true),
+    ).toBe(false)
+    // Native RGB is drawn without a window.
+    expect(
+      drawsProvisionalWindow(
+        { ...channel, info: { ...channel.info, alphaFromIntensity: false } },
+        setting,
+        true,
       ),
     ).toBe(false)
   })

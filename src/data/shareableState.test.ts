@@ -632,6 +632,22 @@ describe('shareableState', () => {
     expect(parseShareableState(hash)).toEqual({ linkVersion: 2, cellView: '3d' })
   })
 
+  it('round-trips provisionalContrast', () => {
+    const hash = formatShareableState({ provisionalContrast: true })
+
+    expect(hash).toContain('provisionalContrast=1')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      provisionalContrast: true,
+    })
+    expect(parseShareableState('#provisionalContrast=0')).toMatchObject({
+      provisionalContrast: false,
+    })
+    expect(parseShareableState('#provisionalContrast=maybe')).not.toHaveProperty(
+      'provisionalContrast',
+    )
+  })
+
   it("round-trips the selection's transcripts in 3D (plan 36)", () => {
     const hash = formatShareableState({ roiView: '3d' })
 
