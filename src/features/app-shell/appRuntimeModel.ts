@@ -41,6 +41,19 @@ export interface LoadingTask {
   readonly cancellable?: boolean
   // How far the task has got, 0 to 1, where it knows.
   readonly progress?: number
+  // What the task is doing, on a line of its own.
+  readonly note?: string
+  // When the task began, for the time it has taken.
+  readonly startedAt?: number
+}
+
+// A dataset load's current step, for its line in the loading list: what
+// the load is doing ("Detecting the format", "Opening Xenium dataset"), or
+// the reader's latest step, which the activity log lists too.
+export interface DatasetLoadProgress {
+  readonly url: string
+  readonly startedAt: number
+  readonly step: string
 }
 
 // Tasks the loading list can cancel (15.3-D). App maps each to the workflow
@@ -101,6 +114,8 @@ export interface LatestRequest {
 
 interface LoadingTaskStateInputs {
   readonly loadState: LoadingUrlState
+  // The step of the load of loadState's URL.
+  readonly datasetLoadProgress?: DatasetLoadProgress | null | undefined
   readonly datasetWarmupState: LoadingUrlState
   readonly diagnosticsState: LoadingUrlState
   readonly genePanelState: LoadingStatusState
@@ -171,6 +186,7 @@ interface LoadingRoiGeneStatsState extends LoadingStatusState {
 
 export function createLoadingTasks({
   loadState,
+  datasetLoadProgress,
   datasetWarmupState,
   diagnosticsState,
   genePanelState,
@@ -205,11 +221,17 @@ export function createLoadingTasks({
   const tasks: LoadingTask[] = []
 
   if (isLoadingWithUrl(loadState)) {
+    const progress =
+      datasetLoadProgress?.url === loadState.url ? datasetLoadProgress : undefined
+
     tasks.push({
       id: 'dataset',
       area: 'dataset',
       label: 'Loading dataset',
       detail: shortDatasetLabel(loadState.url),
+      ...(progress === undefined
+        ? {}
+        : { note: progress.step, startedAt: progress.startedAt }),
     })
   }
 

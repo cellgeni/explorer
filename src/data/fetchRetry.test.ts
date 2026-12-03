@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addFetchNetworkListener,
   addFetchRetryListener,
   configureFetchRetry,
   fetchWithRetry,
   FetchTimeoutError,
+  hasAskedOrigin,
+  noteFetchRetry,
   TruncatedBodyError,
+  type FetchNetworkEvent,
   type FetchRetry,
 } from './fetchRetry'
 import { clearHostResponses } from './hostResponses'
@@ -745,5 +749,137 @@ describe('fetchWithRetry (O7)', () => {
       { url: URL_A, attempt: 2, attempts: 3, reason: 'no data for 40 ms', delayMs: 0 },
       { url: URL_A, attempt: 3, attempts: 3, reason: 'HTTP 502', delayMs: 0 },
     ])
+  })
+
+  describe('network events, for the loading list', () => {
+    it('says a read has stalled once its host has been quiet a while, and when it resumes', async () => {
+      vi.useFakeTimers()
+      const restore = configureFetchRetry({ stallNoticeMs: 100 })
+      const events: FetchNetworkEvent[] = []
+      const remove = addFetchNetworkListener((event) => {
+        events.push(event)
+      })
+
+      try {
+        // The second chunk comes 150 ms after the first.
+        const fetcher = (async () =>
+          new Response(
+            new ReadableStream<Uint8Array<ArrayBuffer>>({
+              start(controller) {
+                controller.enqueue(new Uint8Array([1]))
+                setTimeout(() => {
+                  controller.enqueue(new Uint8Array([2]))
+                  controller.close()
+                }, 150)
+              },
+            }),
+          )) as typeof fetch
+        const body = fetchWithRetry(URL_A, {}, { fetcher, idleTimeoutMs: 1_000 }).then(
+          (response) => response.arrayBuffer(),
+        )
+        const startedAt = Date.now()
+
+        await vi.advanceTimersByTimeAsync(99)
+        expect(events).toEqual([])
+        await vi.advanceTimersByTimeAsync(1)
+        expect(events).toEqual([
+          {
+            kind: 'stalled',
+            read: expect.any(String) as string,
+            origin: 'https://example.org',
+            since: startedAt,
+          },
+        ])
+        await vi.advanceTimersByTimeAsync(50)
+        expect(bytes(await body)).toEqual([1, 2])
+        // The same read, by name.
+        const [stall] = events
+        expect(events.slice(1)).toEqual([
+          { kind: 'resumed', read: stall?.kind === 'stalled' ? stall.read : null },
+        ])
+        expect(hasAskedOrigin('https://example.org')).toBe(true)
+      } finally {
+        remove()
+        restore()
+        vi.useRealTimers()
+      }
+    })
+
+    it('says nothing of a wait shorter than the notice', async () => {
+      const events: FetchNetworkEvent[] = []
+      const remove = addFetchNetworkListener((event) => {
+        events.push(event)
+      })
+      const fake = fakeFetch([{ kind: 'hang' }, { kind: 'answer', chunks: [[1]] }])
+
+      try {
+        await fetchWithRetry(URL_A, {}, options(fake.fetcher))
+      } finally {
+        remove()
+      }
+
+      // The 10 s notice is longer than the 40 ms timeout: only the retry.
+      expect(events.map((event) => event.kind)).toEqual(['retry'])
+    })
+
+    it('tells them about retries, here and from the H5 worker', async () => {
+      const events: FetchNetworkEvent[] = []
+      const remove = addFetchNetworkListener((event) => {
+        events.push(event)
+      })
+      const fake = fakeFetch([{ kind: 'answer', status: 503 }, { kind: 'answer' }])
+      const h5Retry = {
+        url: URL_A,
+        attempt: 2,
+        attempts: 3,
+        reason: 'HTTP 500',
+        delayMs: 0,
+      }
+
+      try {
+        await fetchWithRetry(URL_A, {}, options(fake.fetcher))
+        noteFetchRetry(h5Retry)
+      } finally {
+        remove()
+      }
+
+      expect(events).toEqual([
+        {
+          kind: 'retry',
+          retry: { url: URL_A, attempt: 2, attempts: 3, reason: 'HTTP 503', delayMs: 0 },
+          at: expect.any(Number) as number,
+        },
+        { kind: 'retry', retry: h5Retry, at: expect.any(Number) as number },
+      ])
+    })
+
+    it("hears the page's other realms, and ignores what is not an event", async () => {
+      const restore = configureFetchRetry({ shareActivity: true })
+      const worker = new BroadcastChannel('cellgeni-fetch-activity')
+      const events: FetchNetworkEvent[] = []
+      const remove = addFetchNetworkListener((event) => {
+        events.push(event)
+      })
+      const stalled = {
+        kind: 'stalled',
+        read: 'worker:1',
+        origin: 'https://example.org',
+        since: 5,
+      }
+
+      try {
+        worker.postMessage({ network: { kind: 'stalled', read: 'worker:2' } })
+        worker.postMessage({ network: { kind: 'shrug' } })
+        worker.postMessage({ network: stalled })
+        worker.postMessage({ network: { kind: 'resumed', read: 'worker:1' } })
+        await vi.waitFor(() => {
+          expect(events).toEqual([stalled, { kind: 'resumed', read: 'worker:1' }])
+        })
+      } finally {
+        remove()
+        worker.close()
+        restore()
+      }
+    })
   })
 })

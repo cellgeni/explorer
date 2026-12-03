@@ -115,7 +115,8 @@ its scheme gets "Not a web address". Enter in `Boundary limit` applies the
 limit and does not load the dataset.
 
 The open dataset stays on screen and usable while another loads (Phase
-15.1-F); the loading list shows "Loading dataset {name}", with `Cancel`,
+15.1-F); the loading list shows "Loading dataset {name}", with the load's
+step and the time it has taken ([canvas](canvas.md)), and `Cancel`,
 which drops the new load and keeps the open one (15.3-D). If the new one
 fails, the open one stays and a toast at the bottom of the view says so
 ("Dataset not found: missing could not be opened; {open dataset} is still

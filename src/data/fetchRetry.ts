@@ -31,6 +31,9 @@ import { hidesErrorResponses, noteReadableResponse } from './hostResponses'
 
 export const FETCH_IDLE_TIMEOUT_MS = 30_000
 export const FETCH_ATTEMPTS = 3
+// How long a read waits on a quiet host before the loading list names the
+// host (FetchNetworkEvent).
+export const FETCH_STALL_NOTICE_MS = 10_000
 
 type Fetch = typeof fetch
 
@@ -54,6 +57,22 @@ export interface FetchRetry {
   readonly reason: string
   readonly delayMs: number
 }
+
+// What the reads are waiting on, for the loading list: a read that has waited
+// `stallNoticeMs` on a host that has sent nothing in that time, then that
+// read's end, and each retry. Each realm says so to the page's others on the
+// activity channel, so the page hears of its workers' reads.
+export type FetchNetworkEvent =
+  | {
+      readonly kind: 'stalled'
+      // The realm and the read, which 'resumed' names when the wait ends.
+      readonly read: string
+      readonly origin: string
+      // When the host last sent bytes, or the read began to wait if later.
+      readonly since: number
+    }
+  | { readonly kind: 'resumed'; readonly read: string }
+  | { readonly kind: 'retry'; readonly retry: FetchRetry; readonly at: number }
 
 export class FetchTimeoutError extends Error {
   constructor(url: string, idleTimeoutMs: number, options?: ErrorOptions) {
@@ -84,6 +103,8 @@ interface FetchRetryDefaults {
   // and hears from them. Tests turn it off: test files in other threads
   // would hear each other.
   shareActivity: boolean
+  // How long a read waits on a quiet host before it says it has stalled.
+  stallNoticeMs: number
 }
 
 const defaults: FetchRetryDefaults = {
@@ -91,8 +112,15 @@ const defaults: FetchRetryDefaults = {
   attempts: FETCH_ATTEMPTS,
   retryDelayMs: backOffMs,
   shareActivity: true,
+  stallNoticeMs: FETCH_STALL_NOTICE_MS,
 }
 const retryListeners = new Set<(retry: FetchRetry) => void>()
+const networkListeners = new Set<(event: FetchNetworkEvent) => void>()
+// This realm, in the names of its stalled reads.
+const REALM = Math.random().toString(36).slice(2, 10)
+let stalledReads = 0
+// The origins this realm has sent requests to.
+const askedOrigins = new Set<string>()
 
 // When each origin last sent bytes to a request: in this realm, or in another
 // of the page's realms (the page and its workers), which say so at most once
@@ -115,6 +143,17 @@ export function noteFetchActivity(url: string): void {
 export function clearFetchActivity(): void {
   originBytesAt.clear()
   sharedBytesAt.clear()
+  askedOrigins.clear()
+}
+
+// When `origin` last sent bytes to a read in any of the page's realms.
+export function originBytesReceivedAt(origin: string): number | undefined {
+  return originBytesAt.get(origin)
+}
+
+// Whether this realm has sent a request to `origin`.
+export function hasAskedOrigin(origin: string): boolean {
+  return askedOrigins.has(origin)
 }
 
 function noteOriginBytes(origin: string | undefined): void {
@@ -138,10 +177,20 @@ function openActivityChannel(): BroadcastChannel | null {
         ? new BroadcastChannel(ACTIVITY_CHANNEL)
         : null
     activityChannel?.addEventListener('message', (event: MessageEvent<unknown>) => {
-      const { origin, at } = (event.data ?? {}) as { origin?: unknown; at?: unknown }
+      const { origin, at, network } = (event.data ?? {}) as {
+        origin?: unknown
+        at?: unknown
+        network?: unknown
+      }
 
       if (typeof origin === 'string' && typeof at === 'number') {
         originBytesAt.set(origin, Math.max(originBytesAt.get(origin) ?? at, at))
+      }
+
+      if (isFetchNetworkEvent(network)) {
+        for (const listener of networkListeners) {
+          listener(network)
+        }
       }
     })
     // Node's channel would otherwise keep a test run alive.
@@ -174,6 +223,70 @@ export function addFetchRetryListener(listener: (retry: FetchRetry) => void): ()
   retryListeners.add(listener)
   return () => {
     retryListeners.delete(listener)
+  }
+}
+
+// Called with this realm's network events and the page's other realms'. The
+// app's other tabs are heard too.
+export function addFetchNetworkListener(
+  listener: (event: FetchNetworkEvent) => void,
+): () => void {
+  openActivityChannel()
+  networkListeners.add(listener)
+  return () => {
+    networkListeners.delete(listener)
+  }
+}
+
+// A retry made another way: the H5 worker's synchronous requests.
+export function noteFetchRetry(retry: FetchRetry): void {
+  for (const listener of retryListeners) {
+    listener(retry)
+  }
+
+  emitNetworkEvent({ kind: 'retry', retry, at: Date.now() })
+}
+
+function emitNetworkEvent(event: FetchNetworkEvent): void {
+  for (const listener of networkListeners) {
+    listener(event)
+  }
+
+  openActivityChannel()?.postMessage({ network: event })
+}
+
+function isFetchNetworkEvent(value: unknown): value is FetchNetworkEvent {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+
+  const event = value as Record<string, unknown>
+
+  switch (event.kind) {
+    case 'stalled':
+      return (
+        typeof event.read === 'string' &&
+        typeof event.origin === 'string' &&
+        typeof event.since === 'number'
+      )
+    case 'resumed':
+      return typeof event.read === 'string'
+    case 'retry': {
+      const retry = event.retry as Partial<Record<keyof FetchRetry, unknown>> | null
+
+      return (
+        typeof event.at === 'number' &&
+        typeof retry === 'object' &&
+        retry !== null &&
+        typeof retry.url === 'string' &&
+        typeof retry.attempt === 'number' &&
+        typeof retry.attempts === 'number' &&
+        typeof retry.reason === 'string' &&
+        typeof retry.delayMs === 'number'
+      )
+    }
+    default:
+      return false
   }
 }
 
@@ -223,6 +336,9 @@ class RetryingRequest {
 
     this.#url = request?.url ?? String(input)
     this.#origin = originOf(this.#url)
+    if (this.#origin !== undefined) {
+      askedOrigins.add(this.#origin)
+    }
     this.#request = request
     this.#init = rest
     this.#signal = signal ?? request?.signal ?? undefined
@@ -324,16 +440,13 @@ class RetryingRequest {
   async #retry(reason: string, atLeastMs: number): Promise<void> {
     const delayMs = Math.max(atLeastMs, this.#retryDelayMs(this.#attempt + 1))
 
-    for (const listener of retryListeners) {
-      listener({
-        url: this.#url,
-        attempt: this.#attempt + 1,
-        attempts: this.#attempts,
-        reason,
-        delayMs,
-      })
-    }
-
+    noteFetchRetry({
+      url: this.#url,
+      attempt: this.#attempt + 1,
+      attempts: this.#attempts,
+      reason,
+      delayMs,
+    })
     await wait(delayMs, this.#signal)
   }
 
@@ -546,7 +659,8 @@ class RetryingResponse extends Response {
 }
 
 // Times one wait for bytes. It runs out once the wait, and the origin's
-// silence, have both lasted `ms`; `stop` says whether it did.
+// silence, have both lasted `ms`; `stop` says whether it did. A wait that
+// lasts `stallNoticeMs` on a quiet origin says it has stalled, until it ends.
 class IdleTimer {
   readonly #ms: number
   readonly #origin: string | undefined
@@ -554,6 +668,8 @@ class IdleTimer {
   #timer: ReturnType<typeof setTimeout> | undefined
   #waitStart = 0
   #fired = false
+  // The name the wait stalled under.
+  #stalled: string | undefined
 
   constructor(ms: number, origin: string | undefined, onIdle: () => void) {
     this.#ms = ms
@@ -586,12 +702,34 @@ class IdleTimer {
       return
     }
 
+    const noticeDue = quietSince + defaults.stallNoticeMs
+
+    if (this.#stalled === undefined && this.#origin !== undefined && noticeDue < due) {
+      if (now < noticeDue) {
+        this.#timer = setTimeout(this.#check, noticeDue - now)
+        return
+      }
+
+      stalledReads += 1
+      this.#stalled = `${REALM}:${stalledReads}`
+      emitNetworkEvent({
+        kind: 'stalled',
+        read: this.#stalled,
+        origin: this.#origin,
+        since: quietSince,
+      })
+    }
+
     this.#timer = setTimeout(this.#check, due - now)
   }
 
   stop(): boolean {
     clearTimeout(this.#timer)
     this.#timer = undefined
+    if (this.#stalled !== undefined) {
+      emitNetworkEvent({ kind: 'resumed', read: this.#stalled })
+      this.#stalled = undefined
+    }
     return this.#fired
   }
 }

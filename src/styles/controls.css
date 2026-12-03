@@ -52,10 +52,40 @@
   white-space: nowrap;
 }
 
-.loading-task-progress {
+.loading-task-progress,
+.loading-task-elapsed {
   color: var(--text-1);
   font-size: var(--font-control);
   font-variant-numeric: tabular-nums;
+}
+
+.loading-task-elapsed {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+/* The first task's step and the host the reads wait on, under its label,
+   two lines at most. */
+.loading-task-note,
+.loading-fetch-notice {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 2px 0 0 18px;
+  color: var(--text-2);
+  font-size: var(--font-control);
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* About the network, not the task above it. */
+.loading-fetch-notice {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-1);
+  font-weight: 700;
 }
 
 /* Cancel (15.3-D). The list lets pointer events through to the canvas;

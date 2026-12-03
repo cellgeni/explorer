@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Disclosure } from './ui'
 import { MemoryUsage } from './MemoryUsage'
+import { fetchNotice, subscribeFetchNotice } from '../data/fetchNotice'
 import type { MemoryReport } from '../data/memoryTelemetry'
 import { ReloadAppButton } from '../features/errors/ReloadAppButton'
 import {
@@ -43,6 +44,10 @@ export interface LoadingTaskSummary {
   readonly cancellable?: boolean
   // 0 to 1, where the task knows how far it has got.
   readonly progress?: number
+  // What the task is doing, on a line of its own under the first task.
+  readonly note?: string
+  // When the task began, for the time it has taken.
+  readonly startedAt?: number
 }
 
 const SECONDARY_LOADING_TASK_LIMIT = 3
@@ -260,6 +265,9 @@ export function LoadingIndicator({
         <span className="loading-spinner" aria-hidden="true" />
         <LoadingTaskRow task={primaryTask} onCancel={onCancel} />
       </div>
+      {primaryTask.note === undefined ? null : (
+        <p className="loading-task-note">{primaryTask.note}</p>
+      )}
       {visibleSecondaryTasks.length === 0 ? null : (
         <ol aria-label="Additional loading tasks">
           {visibleSecondaryTasks.map((task) => (
@@ -276,7 +284,34 @@ export function LoadingIndicator({
           ) : null}
         </ol>
       )}
+      <FetchNoticeLine />
     </section>
+  )
+}
+
+// A host the reads wait on, or a retry (fetchNotice.ts). The seconds are left
+// out of the live region, which would otherwise be read out every second.
+function FetchNoticeLine() {
+  const notice = useSyncExternalStore(subscribeFetchNotice, fetchNotice)
+
+  if (notice === null) {
+    return null
+  }
+
+  return (
+    <p className="loading-fetch-notice">
+      {notice.kind === 'waiting' ? (
+        <>
+          Waiting for {notice.host}
+          <span aria-hidden="true">
+            {' '}
+            · no data for {notice.seconds.toLocaleString()} s
+          </span>
+        </>
+      ) : (
+        `Trying ${notice.host} again (attempt ${notice.attempt} of ${notice.attempts}): ${notice.reason}`
+      )}
+    </p>
   )
 }
 
@@ -293,6 +328,9 @@ function LoadingTaskRow({
     <>
       <span className="loading-task-label">{task.label}</span>
       {task.detail === undefined ? null : <small>{task.detail}</small>}
+      {task.startedAt === undefined ? null : (
+        <ElapsedTime key={task.startedAt} startedAt={task.startedAt} />
+      )}
       {task.progress === undefined ? null : (
         <span className="loading-task-progress">
           {formatLoadingProgress(task.progress)}
@@ -313,6 +351,44 @@ function LoadingTaskRow({
       ) : null}
     </>
   )
+}
+
+// The time a task has taken, from its first second. Out of the live region,
+// which would otherwise be read out every second.
+function ElapsedTime({ startedAt }: { readonly startedAt: number }) {
+  const [seconds, setSeconds] = useState(0)
+
+  // Nothing shows before the first tick.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setSeconds(Math.floor((Date.now() - startedAt) / 1_000))
+    }, 1_000)
+
+    return () => {
+      clearInterval(timer)
+    }
+  }, [startedAt])
+
+  if (seconds < 1) {
+    return null
+  }
+
+  return (
+    <span className="loading-task-elapsed" aria-hidden="true">
+      {formatLoadingElapsed(seconds)}
+    </span>
+  )
+}
+
+// "45 s", "2 min 5 s".
+function formatLoadingElapsed(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds.toLocaleString()} s`
+  }
+
+  const minutes = Math.floor(seconds / 60)
+
+  return `${minutes.toLocaleString()} min ${(seconds % 60).toLocaleString()} s`
 }
 
 // Whole percent, rounded down.
