@@ -62,6 +62,19 @@ and [`docs/ui-reference.md`](../../ui-reference.md) (Store Structure Drawer).
       canvas, and the drawer takes the rest. With a dataset open, a narrow
       window from 660 px also puts the drawer beside the info drawer
       (`store-structure.css`).
+- [x] **Browse Folder** (2026-12-03) beside `Load Dataset` for any web or
+      S3 address: the folder the address is in, as the host lists it, with
+      its path up to the bucket, `Load` and `Browse` per entry and
+      `Back to Folder`. `openStorageFolder` (`src/data/storageListing.ts`)
+      asks the bucket an `s3://` address names, or for HTTPS tries
+      virtual-hosted, then path-style ListObjectsV2, then an index page. An
+      S3 `AccessDenied` answer is reported as a bucket that does not allow
+      listing (`requestS3Listing`, `src/data/s3Listing.ts`, now shared with
+      `zarrFolderLister.ts`). Checked live: webatlasdata1 (refuses: "does not
+      allow listing"), sciatlas (28 folders and 13 files beside the Burnside
+      Xenium stores, a store browsed and one loaded), the Census bucket by
+      `s3://` with region `us-west-2` (1,845 files over 2 pages) and EBI FTP
+      index pages.
 
 Measured live:
 

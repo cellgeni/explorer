@@ -95,6 +95,13 @@
     outline-color: CanvasText;
   }
 
+  /* Browse Folder's marked entry holds buttons, which keep their own
+     colours, so it is outlined rather than filled. */
+  .storage-entry.is-selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
   .ui-switch-track {
     border-color: CanvasText;
   }

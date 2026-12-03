@@ -169,8 +169,8 @@ What the bucket and the credentials need:
 - **Read-only, short-lived credentials.** `s3:GetObject` on the bucket, or on
   the prefix the datasets are under, is enough. `s3:ListBucket` is optional:
   with it a missing file answers 404, without it 403, which the viewer also
-  takes for missing; folder listings (Browse Store, Zarr groups without
-  consolidated metadata) need it. Prefer temporary credentials (an AWS STS
+  takes for missing; folder listings (Browse Folder, Browse Store, Zarr groups
+  without consolidated metadata) need it. Prefer temporary credentials (an AWS STS
   session, or your store's equivalent) limited to reading; never give keys
   that can write or delete.
 - **The computer's clock.** Reads are dated by it; a store refuses a clock

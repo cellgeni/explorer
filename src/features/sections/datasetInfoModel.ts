@@ -4,7 +4,7 @@ import { scaffoldDeckLayerCount } from '../../components/viewerCoreModel'
 import type { PerformanceBudget } from '../../data/performanceBudget'
 import type { AnnDataVisiumView } from '../../datasets/h5adDataset'
 import { DATASET_READER_NAMES, type DatasetReader } from '../../datasets/datasetReader'
-import type { S3Settings } from '../../utils/s3Address'
+import { isS3Address, type S3Settings } from '../../utils/s3Address'
 import {
   grantS3Access,
   revokeS3Access,
@@ -271,6 +271,8 @@ export interface OpenDatasetModel {
   // Opens the structure drawer on a Zarr store's, a Parquet file's or an HDF5
   // file's address.
   readonly onBrowseStructure: (url: string) => void
+  // Opens it on the folder an address names or is in, as its host lists it.
+  readonly onBrowseFolder: (address: string) => void
   // Opens it on an HDF5 file picked from disk, which is read in place.
   readonly onBrowseLocalFile: (file: File) => void
 }
@@ -368,6 +370,7 @@ export interface DatasetInfoModelInput {
   readonly diagnosticsState: DatasetDiagnosticsState<StructuredLoadError>
   readonly fallbackNotices: readonly FallbackNoticeEntry[]
   readonly handleBrowseStructure: (url: string) => void
+  readonly handleBrowseFolder: (address: string, s3?: S3Settings) => void
   readonly handleBrowseLocalFile: (file: File) => void
   readonly handleDatasetSubmit: FormEventHandler<HTMLFormElement>
   readonly handleDownloadDiagnostics: () => void
@@ -421,6 +424,7 @@ export function useDatasetInfoModel({
   diagnosticsState,
   fallbackNotices,
   handleBrowseStructure,
+  handleBrowseFolder,
   handleBrowseLocalFile,
   handleDatasetSubmit,
   handleDownloadDiagnostics,
@@ -518,6 +522,10 @@ export function useDatasetInfoModel({
       isLoading,
       onSubmit: handleDatasetSubmit,
       onBrowseStructure: handleBrowseStructure,
+      // An S3 address lists with the endpoint settings beside the field.
+      onBrowseFolder: (address) => {
+        handleBrowseFolder(address, isS3Address(address) ? s3Settings : undefined)
+      },
       onBrowseLocalFile: handleBrowseLocalFile,
     },
     share: {

@@ -3,6 +3,7 @@ import { LazyPanel } from '../../components/LazyPanel'
 import { Drawer } from '../../components/ui'
 import { useOpenedOnce } from '../../components/useOpenedOnce'
 import { STORE_STRUCTURE_DRAWER_TITLES } from './storeStructureModel'
+import type { S3Settings } from '../../utils/s3Address'
 import type { StoreStructureStore } from './useStoreStructure'
 
 // Browse Store and Browse File load the first time the drawer opens, not with
@@ -17,8 +18,10 @@ const StoreStructureDrawer = lazy(async () => {
 // line saying so.
 export function LazyStoreStructureDrawer({
   store,
+  onLoad,
 }: {
   readonly store: StoreStructureStore
+  readonly onLoad?: (address: string, s3?: S3Settings) => void
 }) {
   const opened = useOpenedOnce(store.open)
 
@@ -41,7 +44,7 @@ export function LazyStoreStructureDrawer({
         </Drawer>
       )}
     >
-      <StoreStructureDrawer store={store} />
+      <StoreStructureDrawer store={store} {...(onLoad === undefined ? {} : { onLoad })} />
     </LazyPanel>
   )
 }

@@ -26,6 +26,7 @@ function input(overrides: Partial<DatasetInfoModelInput> = {}): DatasetInfoModel
     diagnosticsState: { status: 'idle' },
     fallbackNotices: [],
     handleBrowseStructure: vi.fn(),
+    handleBrowseFolder: vi.fn(),
     handleBrowseLocalFile: vi.fn(),
     handleDatasetSubmit: vi.fn(),
     handleDownloadDiagnostics: vi.fn(),

@@ -7,7 +7,9 @@ Until a dataset opens, the canvas shows the start screen
 
 - The `Dataset or image URL` field, `Morphology image` and `Load Dataset`,
   with `Browse Store` beside it for a Zarr store or zip address, or
-  `Browse File` for a Parquet or HDF5 file. The field starts
+  `Browse File` for a Parquet or HDF5 file, and `Browse Folder` for any web
+  or S3 address ([Folder listing](info-drawer.md#folder-listing-view)). The
+  field starts
   empty. The boundary limit is in Settings.
 - For an [S3 address](../host-your-own-data.md#s3-addresses) in the field
   (`s3://bucket/key`), or once a setting is changed, `S3 endpoint`:

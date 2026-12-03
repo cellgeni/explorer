@@ -632,3 +632,147 @@
   color: var(--text-3);
   font-style: italic;
 }
+
+/* Browse Folder: the folder's path, then its entries in a list that takes the
+   height the header leaves, as the store's tree does. */
+.storage-folder {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.storage-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-control);
+  list-style: none;
+}
+
+.storage-crumbs li {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.storage-crumbs li + li::before {
+  margin: 0 4px;
+  color: var(--text-3);
+  content: '/';
+}
+
+.storage-crumbs [aria-current='page'] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.storage-crumb {
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.storage-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-control);
+}
+
+.storage-unlisted {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.storage-unlisted p {
+  margin: 0;
+}
+
+.storage-entries {
+  flex: 1 1 0;
+  min-height: 120px;
+  margin: 0;
+  padding: 2px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2);
+  background: var(--surface-0);
+  list-style: none;
+}
+
+.storage-entry {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 var(--space-1) 0 6px;
+  font-size: var(--font-control);
+}
+
+.storage-entry:hover {
+  background: var(--accent-faint);
+}
+
+/* The entry the address named, marked as the store's selected row is. */
+.storage-entry.is-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.storage-entry-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.storage-entry-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+button.storage-entry-name:hover {
+  text-decoration: underline;
+}
+
+.storage-entry-size {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-entry-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.storage-entry-actions .ui-button {
+  min-height: 22px;
+  padding: 0 6px;
+}
+
+.storage-show-more {
+  align-self: flex-start;
+}
