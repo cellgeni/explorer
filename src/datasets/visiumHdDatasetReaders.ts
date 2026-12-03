@@ -757,7 +757,9 @@ export class VisiumHdDatasetReaderController {
 
     const { onProgress } = this
     const reading = `Reading the ${binSizeMicrometers} µm bins`
-    const readingKey = { coalesceKey: `visium-hd-bins:${this.baseUrl}:${binSizeMicrometers}` }
+    const readingKey = {
+      coalesceKey: `visium-hd-bins:${this.baseUrl}:${binSizeMicrometers}`,
+    }
 
     onProgress?.(`${reading} (${urlFileName(bin.tissuePositionsPath)})`, readingKey)
     return readVisiumHdBinnedOverviewLazy({

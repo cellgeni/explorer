@@ -55,8 +55,10 @@ export async function readParquetColumns(
       chunks.get(columnName)?.push({ rowStart: start, values: columnData })
       if (onRowsRead !== undefined) {
         // A chunk holds whole pages, which can reach outside the rows asked for.
-        valuesRead +=
-          Math.max(0, Math.min(rowCount, start + columnData.length) - Math.max(0, start))
+        valuesRead += Math.max(
+          0,
+          Math.min(rowCount, start + columnData.length) - Math.max(0, start),
+        )
         onRowsRead(Math.floor(valuesRead / Math.max(1, columns.length)), rowCount)
       }
     },
