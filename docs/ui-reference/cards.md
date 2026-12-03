@@ -13,6 +13,25 @@ card is about (`zoomToBbox`). A card that closes while it holds keyboard
 focus hands it to the card now in its place, or to the spatial view. In the
 Selection card's tabs, the arrow keys, `Home` and `End` move between tabs.
 
+**Moving and folding.** The Selection (and New shape) and Cell (Spot, Bin)
+cards fold and move like windows (`CardStack`,
+`src/features/cards/cardPlaceModel.ts`). The chevron before the grip,
+`Collapse {title}` (`Expand {title}` while folded), folds the card to its
+header; the body stays mounted, so the tab and scroll are kept. Dragging the
+title bar (not its buttons) more than 3 px takes the card out of the stack to
+where it is dropped, drawn fixed over the canvas so the stack's scrolling box
+does not clip it; the grip, `Move the selection card` (`cell card`, `spot
+card`, `bin card`), moves it 20 px per arrow key, and says where it is. A
+moved card keeps 12 px inside the canvas at its full height where the canvas
+has room: one that grows or unfolds near the bottom slides up, and one taller
+than the canvas sits at the top and scrolls. `Home` on the grip, or a
+double-click on the title bar, puts it back in the stack. The place and fold
+belong to the card, not to what it shows: the next selection or cell opens
+where the last was left, folded or not, as does a card closed and opened
+again. Of two moved cards, the one last pressed or focused is drawn over the
+other. Under 860 px the cards dock at the bottom and do not move (no grip),
+but still fold. Transcript and Magic Lens cards neither fold nor move.
+
 **Which is in front.** Where the canvas is small, the info drawer, the store
 structure drawer, the cards, the Embedding, Plots and Cell Query windows and,
 under 860 px, the layer sheet overlap. The one last opened, pressed or

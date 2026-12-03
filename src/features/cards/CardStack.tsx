@@ -5,10 +5,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
-import { Button, Card } from '../../components/ui'
+import { Button, Card, GripIcon, IconButton } from '../../components/ui'
+import { classNames } from '../../components/ui/classNames'
 import { focusFirst } from '../../components/ui/useDismiss'
 import { BoundaryCellInfoPanel } from '../cells/BoundaryCellInfoPanel'
 import { CellInfoPanel } from '../cells/CellInfoPanel'
@@ -24,69 +28,256 @@ import type {
   SelectionLensModel,
   TranscriptCardModel,
 } from './cardModels'
+import {
+  CARD_INSET,
+  CARD_MOVE_THRESHOLD,
+  cardKeyStep,
+  cardPlaceDescription,
+  cardWidth,
+  clampCardPlace,
+  type CardCanvasBox,
+  type CardPlace,
+  type CardSize,
+} from './cardPlaceModel'
+
+// The cards that move and fold like windows.
+type MovableCard = 'selection' | 'cell'
+
+interface CardWindow {
+  // Null until moved: until then it stays in the stack.
+  readonly place: CardPlace | null
+  readonly collapsed: boolean
+}
+
+const IN_STACK: CardWindow = { place: null, collapsed: false }
+
+// How a slot moves and folds its card.
+interface CardPlacement {
+  // Names the card in the Move button's title, such as "cell card".
+  readonly name: string
+  readonly place: CardPlace | null
+  readonly collapsed: boolean
+  // Under 860 px the cards dock at the bottom and do not move.
+  readonly movable: boolean
+  readonly canvas: CardCanvasBox | null
+  // Drawn over the other moved card: the one last pressed or focused.
+  readonly front: boolean
+  readonly onActivate: () => void
+  readonly onPlace: (place: CardPlace | null) => void
+  readonly onCollapsedChange: (collapsed: boolean) => void
+}
+
+// What a slot gives its card: the collapse state, and the Move button for
+// its header.
+interface CardFrame {
+  readonly collapsed: boolean
+  readonly onCollapsedChange: (collapsed: boolean) => void
+  readonly controls: ReactNode
+}
 
 // The cards (plan 15.2-D), top left over the canvas: Selection,
 // Cell (Spot, Bin), Transcript and Magic Lens. onCardShown is told when a
 // card appears, or shows another cell, so the shell can bring it forward.
+// Selection and Cell also fold to their header and move like windows: one
+// dragged by its title bar leaves the stack for the place it is dropped,
+// and keeps that place and fold for the next selection or cell until put
+// back.
 export function CardStack({
   cards,
   onCardShown,
+  movable = true,
 }: {
   readonly cards: CardStackModel
   readonly onCardShown?: (() => void) | undefined
+  readonly movable?: boolean | undefined
 }) {
   const { selection, cell, transcript, magicLens, unitLabel } = cards
+  const stackRef = useRef<HTMLDivElement>(null)
+  const [windows, setWindows] = useState<Readonly<Record<MovableCard, CardWindow>>>({
+    selection: IN_STACK,
+    cell: IN_STACK,
+  })
+  const [front, setFront] = useState<MovableCard | null>(null)
+  const open =
+    selection !== null || cell !== null || transcript !== null || magicLens !== null
+  const moved =
+    movable && open && (windows.selection.place !== null || windows.cell.place !== null)
+  const canvas = useCanvasBox(stackRef, moved)
 
-  if (selection === null && cell === null && transcript === null && magicLens === null) {
-    return null
+  if (!open) return null
+
+  function placement(kind: MovableCard, name: string): CardPlacement {
+    const current = windows[kind]
+    const update = (next: Partial<CardWindow>) => {
+      setWindows((all) => ({ ...all, [kind]: { ...all[kind], ...next } }))
+    }
+    return {
+      name,
+      place: movable ? current.place : null,
+      collapsed: current.collapsed,
+      movable,
+      canvas,
+      front: front === kind,
+      onActivate: () => {
+        setFront(kind)
+      },
+      onPlace: (place) => {
+        update({ place })
+      },
+      onCollapsedChange: (collapsed) => {
+        update({ collapsed })
+      },
+    }
   }
 
   return (
-    <div className="shell-card-stack">
+    <div ref={stackRef} className="shell-card-stack">
       {selection === null ? null : (
-        <CardSlot key={`selection:${selection.variant}`} onShown={onCardShown}>
-          <SelectionCard card={selection} />
+        <CardSlot
+          key={`selection:${selection.variant}`}
+          onShown={onCardShown}
+          placement={placement('selection', 'selection card')}
+        >
+          {(frame) => <SelectionCard card={selection} frame={frame} />}
         </CardSlot>
       )}
       {cell === null ? null : (
-        <CardSlot key={cellKey(cell)} onShown={onCardShown}>
-          <CellCard card={cell} unitLabel={unitLabel} />
+        <CardSlot
+          key={cellKey(cell)}
+          onShown={onCardShown}
+          placement={placement('cell', `${cell.title.toLowerCase()} card`)}
+        >
+          {(frame) => <CellCard card={cell} unitLabel={unitLabel} frame={frame} />}
         </CardSlot>
       )}
       {transcript === null ? null : (
         <CardSlot key="transcript" onShown={onCardShown}>
-          <TranscriptCard card={transcript} />
+          {() => <TranscriptCard card={transcript} />}
         </CardSlot>
       )}
       {magicLens === null ? null : (
         <CardSlot key="magic-lens" onShown={onCardShown}>
-          <MagicLensCard card={magicLens} />
+          {() => <MagicLensCard card={magicLens} />}
         </CardSlot>
       )}
     </div>
   )
 }
 
+// The canvas's box in the page while a card is moved: a moved card is drawn
+// fixed over it, so the stack's scrolling box does not clip it. Null until
+// measured, or where the canvas has no size.
+function useCanvasBox(
+  stackRef: RefObject<HTMLElement | null>,
+  active: boolean,
+): CardCanvasBox | null {
+  const [box, setBox] = useState<CardCanvasBox | null>(null)
+
+  useLayoutEffect(() => {
+    const canvas = stackRef.current?.parentElement
+    if (!active || canvas === null || canvas === undefined) return
+
+    const update = () => {
+      const bounds = canvas.getBoundingClientRect()
+      setBox((current) =>
+        bounds.width === 0
+          ? null
+          : current !== null &&
+              current.left === bounds.left &&
+              current.top === bounds.top &&
+              current.width === bounds.width &&
+              current.height === bounds.height
+            ? current
+            : {
+                left: bounds.left,
+                top: bounds.top,
+                width: bounds.width,
+                height: bounds.height,
+              },
+      )
+    }
+    update()
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(canvas)
+    window.addEventListener('resize', update)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [active, stackRef])
+
+  return active ? box : null
+}
+
 // A card that appears, or a new cell, scrolls into view if the stack has
 // grown past the canvas, and says so. A card that closes while it holds
 // focus hands focus to the card now in its place, or else to the canvas
-// (15.5-D).
+// (15.5-D). With a placement, the card folds, and moves by its title bar or
+// by the arrow keys on its Move button; Home on that button, or a
+// double-click on the title bar, puts it back in the stack.
 function CardSlot({
   children,
   onShown,
+  placement,
 }: {
-  readonly children: ReactNode
+  readonly children: (frame: CardFrame | undefined) => ReactNode
   readonly onShown?: (() => void) | undefined
+  readonly placement?: CardPlacement | undefined
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const positionId = useId()
+  const dragRef = useRef<{
+    x: number
+    y: number
+    place: CardPlace
+    size: CardSize
+    canvas: CardSize
+    moving: boolean
+  } | null>(null)
+  // Whether each of the last two presses was on the title bar and left the
+  // card where it was. A double-click puts the card back only after two such
+  // presses: a press captures the pointer, so the double-click arrives at
+  // the slot rather than where it was made, and a quick second drag from
+  // where the first ended counts as a double-click too.
+  const stillPressesRef = useRef<readonly boolean[]>([])
+  // The card's own height while moved, which may be more than the room
+  // below its place: it then slides up, as far as the canvas's top.
+  const [cardHeight, setCardHeight] = useState(0)
+  const canvas = placement?.canvas ?? null
+  const place = placement?.place ?? null
+  const floating = place !== null && canvas !== null
+  const width = cardWidth(canvas)
+  const drawn =
+    place === null || canvas === null
+      ? null
+      : clampCardPlace(place, { width, height: cardHeight }, canvas)
+  const movable = placement?.movable === true
+
   const shown = useEffectEvent(() => {
+    if (!floating) ref.current?.scrollIntoView?.({ block: 'nearest' })
     onShown?.()
   })
 
   useEffect(() => {
-    ref.current?.scrollIntoView?.({ block: 'nearest' })
     shown()
   }, [])
+
+  useLayoutEffect(() => {
+    const card = ref.current?.firstElementChild
+    if (!floating || !(card instanceof HTMLElement)) return
+
+    const update = () => {
+      setCardHeight(card.offsetHeight)
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(card)
+    return () => {
+      observer.disconnect()
+    }
+  }, [floating])
 
   // A layout cleanup runs while the card is still in the page.
   useLayoutEffect(() => {
@@ -114,9 +305,165 @@ function CardSlot({
     }
   }, [])
 
+  // Where the card is drawn in the canvas now, in the stack or moved, and
+  // its size there.
+  function measure(): {
+    place: CardPlace
+    size: CardSize
+    canvas: CardSize
+  } | null {
+    const slot = ref.current
+    const canvasElement = slot?.parentElement?.parentElement
+    if (slot === null || canvasElement === null || canvasElement === undefined) {
+      return null
+    }
+    const bounds = canvasElement.getBoundingClientRect()
+    if (bounds.width === 0) return null
+    const box = slot.getBoundingClientRect()
+    const card = slot.firstElementChild
+    const canvasSize = { width: bounds.width, height: bounds.height }
+    return {
+      place: { left: box.left - bounds.left, top: box.top - bounds.top },
+      size: {
+        width: cardWidth(canvasSize),
+        height: card instanceof HTMLElement ? card.offsetHeight : box.height,
+      },
+      canvas: canvasSize,
+    }
+  }
+
+  // The card's own title bar, less its buttons other than Move.
+  function isTitleBar(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false
+    const header = target.closest('.ui-card-header')
+    if (header === null || header.parentElement !== ref.current?.firstElementChild) {
+      return false
+    }
+    return target.closest('button:not(.shell-card-move), input, select, a[href]') === null
+  }
+
+  function recordPress(still: boolean) {
+    stillPressesRef.current = [...stillPressesRef.current.slice(-1), still]
+  }
+
+  function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (!movable || event.button !== 0 || !isTitleBar(event.target)) {
+      recordPress(false)
+      return
+    }
+    const start = measure()
+    if (start === null) return
+
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    dragRef.current = { x: event.clientX, y: event.clientY, ...start, moving: false }
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current
+    if (drag === null || placement === undefined) return
+
+    const dx = event.clientX - drag.x
+    const dy = event.clientY - drag.y
+    if (!drag.moving && Math.hypot(dx, dy) < CARD_MOVE_THRESHOLD) return
+
+    drag.moving = true
+    placement.onPlace(
+      clampCardPlace(
+        { left: drag.place.left + dx, top: drag.place.top + dy },
+        drag.size,
+        drag.canvas,
+      ),
+    )
+  }
+
+  function handlePointerUp(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current
+    if (drag === null) return
+    dragRef.current = null
+    recordPress(!drag.moving)
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+  }
+
+  function handleMoveKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (placement === undefined) return
+    if (event.key === 'Home') {
+      event.preventDefault()
+      placement.onPlace(null)
+      return
+    }
+
+    const step = cardKeyStep(event.key)
+    const start = step === undefined ? null : measure()
+    if (step === undefined || start === null) return
+
+    event.preventDefault()
+    placement.onPlace(
+      clampCardPlace(
+        { left: start.place.left + step.left, top: start.place.top + step.top },
+        start.size,
+        start.canvas,
+      ),
+    )
+  }
+
+  const frame: CardFrame | undefined =
+    placement === undefined
+      ? undefined
+      : {
+          collapsed: placement.collapsed,
+          onCollapsedChange: placement.onCollapsedChange,
+          controls: movable ? (
+            <IconButton
+              className="shell-card-move"
+              title={`Move the ${placement.name}: drag its title bar, or use the arrow keys. Home, or a double-click on the title bar, puts it back in the stack`}
+              aria-label={`Move the ${placement.name}`}
+              aria-describedby={positionId}
+              icon={<GripIcon />}
+              onKeyDown={handleMoveKeyDown}
+            />
+          ) : null,
+        }
+
+  const style: CSSProperties | undefined =
+    !floating || drawn === null
+      ? undefined
+      : {
+          left: canvas.left + drawn.left,
+          top: canvas.top + drawn.top,
+          width,
+          maxHeight: Math.max(0, canvas.height - drawn.top - CARD_INSET),
+        }
+
   return (
-    <div ref={ref} className="shell-card-slot">
-      {children}
+    <div
+      ref={ref}
+      className={classNames(
+        'shell-card-slot',
+        movable && 'is-movable',
+        floating && 'is-floating',
+        floating && placement?.front === true && 'is-front',
+      )}
+      style={style}
+      onPointerDownCapture={placement?.onActivate}
+      onFocus={placement?.onActivate}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onDoubleClick={() => {
+        const presses = stillPressesRef.current
+        if (!movable || place === null || presses.length < 2 || !presses.every(Boolean)) {
+          return
+        }
+        placement?.onPlace(null)
+      }}
+    >
+      {children(frame)}
+      {movable ? (
+        <span id={positionId} className="visually-hidden" aria-live="polite">
+          {cardPlaceDescription(floating ? drawn : null)}
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -147,7 +494,13 @@ function SelectionName({ card }: { readonly card: SelectionCardModel }) {
   )
 }
 
-export function SelectionCard({ card }: { readonly card: SelectionCardModel }) {
+export function SelectionCard({
+  card,
+  frame,
+}: {
+  readonly card: SelectionCardModel
+  readonly frame?: CardFrame | undefined
+}) {
   if (card.variant === 'geometry') {
     return (
       <Card
@@ -156,6 +509,7 @@ export function SelectionCard({ card }: { readonly card: SelectionCardModel }) {
         closeTitle={card.closeTitle}
         onClose={card.onClose}
         className="shell-card"
+        {...frame}
       >
         <SelectionName card={card} />
         <p className="shell-card-hint">
@@ -165,12 +519,18 @@ export function SelectionCard({ card }: { readonly card: SelectionCardModel }) {
     )
   }
 
-  return <RegionSelectionCard card={card} />
+  return <RegionSelectionCard card={card} frame={frame} />
 }
 
 type SelectionTab = 'genes' | 'elements' | 'lens'
 
-function RegionSelectionCard({ card }: { readonly card: RegionSelectionCardModel }) {
+function RegionSelectionCard({
+  card,
+  frame,
+}: {
+  readonly card: RegionSelectionCardModel
+  readonly frame?: CardFrame | undefined
+}) {
   const [tab, setTab] = useState<SelectionTab>('genes')
   const tabs: readonly { readonly id: SelectionTab; readonly label: string }[] = [
     { id: 'genes', label: 'Genes' },
@@ -191,6 +551,7 @@ function RegionSelectionCard({ card }: { readonly card: RegionSelectionCardModel
       closeTitle={card.closeTitle}
       onClose={card.onClose}
       className="shell-card"
+      {...frame}
     >
       <div className="shell-card-name-row">
         <SelectionName card={card} />
@@ -381,9 +742,11 @@ function GoToButton({
 export function CellCard({
   card,
   unitLabel,
+  frame,
 }: {
   readonly card: CellCardModel
   readonly unitLabel?: string | undefined
+  readonly frame?: CardFrame | undefined
 }) {
   return (
     <Card
@@ -402,6 +765,7 @@ export function CellCard({
       closeTitle={`Clear selected ${card.title.toLowerCase()}`}
       onClose={card.onClose}
       className="shell-card"
+      {...frame}
     >
       {card.kind === 'boundary' ? (
         <BoundaryCellInfoPanel
