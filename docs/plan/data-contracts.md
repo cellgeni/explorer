@@ -242,6 +242,10 @@ matrices.
   SpatialData when it holds `images`, `labels`, `points`, `shapes`, or
   `tables` groups and its attributes do not mark an image or AnnData, because
   some writers leave root attributes out.
+- An unzipped store with no root attributes (early spatialdata wrote only a
+  `.zgroup`) is SpatialData when its consolidated metadata lists those groups
+  and its root attributes there do not mark an image or AnnData; this is looked
+  for last, as for AnnData written before 0.8.
 - Consolidated metadata is required.
 - Elements are `<kind>/<name>` groups under `images`, `labels`, `points`,
   `shapes`, and `tables`. Supported transforms: `identity`, `scale`,
@@ -260,8 +264,11 @@ matrices.
 - Shapes: `shapes.parquet` (GeoParquet or WKB; Point, Polygon, MultiPolygon).
   Points become circles from the `radius` column. Polygons keep every ring of
   every part (outer rings and holes), read from WKB into a `Float32Array`.
-- Labels: rows are placed from `obsm` through the labels transform, and cell
-  outlines are traced from the label raster on demand.
+- Labels: rows are placed from `obsm` through the labels transform, else at
+  their labels' centroids from one pass over a level of at most 32 million
+  pixels, and cell outlines are traced from the label raster on demand. A
+  chosen shapes element (`cellShapes`) can place and outline them instead,
+  matched by the table's instance ids to its index.
 - Not read: `points` (transcripts), extra images, extra tables, and nucleus
   labels.
 

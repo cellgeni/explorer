@@ -72,6 +72,12 @@ import {
 } from './spatialDataTransforms'
 import type { LabelRasterDataset, LabelRasterSource } from './labelRaster'
 import { SpatialDataLabelsReader } from './spatialDataLabels'
+import {
+  labelCentroid,
+  labelCentroidLevel,
+  readLabelCentroids,
+  type LabelCentroids,
+} from './spatialDataLabelCentroids'
 import { SpatialDataLabelRasterRegion } from './spatialDataLabelRaster'
 import { LABEL_OUTLINE_MAX_PIXELS } from './spatialDataLabelTrace'
 import {
@@ -144,6 +150,9 @@ export interface SpatialDataSelection {
   readonly coordinateSystem?: string
   readonly image?: string
   readonly micrometersPerUnit?: number
+  // A shapes element that places the rows of a table annotating labels, in
+  // place of the labels (matched by the table's instance ids to its index).
+  readonly cellShapes?: string
 }
 
 export interface SpatialDataDatasetOptions extends SpatialDataSelection {
@@ -166,6 +175,11 @@ export interface SpatialDataSummary {
   readonly table?: string
   readonly tables: readonly string[]
   readonly regions: readonly string[]
+  // For a table that annotates labels: those labels, the shapes elements that
+  // can place its rows instead, and the one chosen.
+  readonly cellLabels: readonly string[]
+  readonly cellShapesOptions: readonly string[]
+  readonly cellShapes?: string
   readonly boundaries?: string
   // The shapes element drawn as the nucleus layer.
   readonly nuclei?: string
@@ -307,6 +321,7 @@ export class SpatialDataDataset
       ...(options.micrometersPerUnit === undefined
         ? {}
         : { micrometersPerUnit: options.micrometersPerUnit }),
+      ...(options.cellShapes === undefined ? {} : { cellShapes: options.cellShapes }),
     }
     this.readShapes = options.readShapes ?? readSpatialDataShapesInWorker
     this.openLabels =
@@ -351,6 +366,11 @@ export class SpatialDataDataset
       regions: [...view.regionShapes, ...view.regionLabels].map(
         (entry) => entry.element.name,
       ),
+      cellLabels: view.annotatedLabels.map((entry) => entry.element.name),
+      cellShapesOptions: view.cellShapesCandidates.map((entry) => entry.element.name),
+      ...(view.cellShapes === undefined
+        ? {}
+        : { cellShapes: view.cellShapes.element.name }),
       ...(boundaries === null
         ? {}
         : {
@@ -799,6 +819,9 @@ export class SpatialDataDataset
         ? {}
         : { coordinateSystem: this.selection.coordinateSystem }),
       ...(this.selection.image === undefined ? {} : { image: this.selection.image }),
+      ...(this.selection.cellShapes === undefined
+        ? {}
+        : { cellShapes: this.selection.cellShapes }),
     })
     const staticUnits =
       (this.selection.micrometersPerUnit === undefined
@@ -961,19 +984,29 @@ export class SpatialDataDataset
       view.regionLabels.length > 0
         ? await readLabelValues(obs, instances, table.instanceKey)
         : null
+    // Without obsm coordinates, rows sit at their labels' centroids.
+    const centroidsByRegion =
+      view.regionLabels.length > 0 && obsmPoints === null
+        ? await this.labelCentroids(view.regionLabels, signal)
+        : null
     const defaultRegion = table.regions.length === 1 ? table.regions[0] : undefined
     const labelAffines = new Map(
       view.regionLabels.map((entry) => [entry.element.name, entry.affine]),
     )
     const labelRowsByRegion = new Map<string, Map<number, number>>()
     const placements: RawPlacement[] = []
+    // Element coordinates of the rows placed in labels regions.
+    const labelPoints: ({ readonly x: number; readonly y: number } | undefined)[] = []
 
     obs.cellIds.forEach((cellId, row) => {
       const instanceId =
         instances === null ? cellId : instanceIdString(instances[row] ?? null)
       const regionValue = regions?.[row]
       const region = typeof regionValue === 'string' ? regionValue : defaultRegion
-      const regionShapes = region === undefined ? undefined : shapesByRegion.get(region)
+      const regionShapes =
+        region === undefined
+          ? undefined
+          : shapesByRegion.get(view.shapesForRegion.get(region) ?? region)
       const index =
         instanceId === null || regionShapes === undefined
           ? -1
@@ -1000,7 +1033,13 @@ export class SpatialDataDataset
         labelRowsByRegion.set(region, rows)
       }
 
-      const point = obsmPoints?.[row]
+      const centroids = centroidsByRegion?.get(region)
+      const point =
+        obsmPoints?.[row] ??
+        (label === undefined || label === null || centroids === undefined
+          ? undefined
+          : labelCentroid(centroids, label))
+      labelPoints[row] = point
       placements.push(
         point === undefined
           ? null
@@ -1024,7 +1063,7 @@ export class SpatialDataDataset
         obs,
         placements,
         shapesByRegion,
-        obsmPoints,
+        labelPoints,
         labelRowsByRegion,
       })) ??
       UNKNOWN_SPATIALDATA_UNITS
@@ -1061,10 +1100,11 @@ export class SpatialDataDataset
     this.onProgress?.(`SpatialData units: ${formatSpatialDataUnits(units)}`)
 
     if (placedRows === 0) {
+      const placedBy = [...view.regionShapes, ...view.regionLabels]
+        .map((entry) => entry.element.name)
+        .join(', ')
       throw new Error(
-        view.regionShapes.length === 0 && obsmPoints === null
-          ? `SpatialData table ${table.name} annotates labels ${table.regions.join(', ')} but has no obsm spatial coordinates to place its rows.`
-          : `SpatialData table ${table.name} rows did not match any ${table.regions.join(', ')} instances in coordinate system ${view.coordinateSystem}.`,
+        `SpatialData table ${table.name} rows did not match any ${placedBy} instances in coordinate system ${view.coordinateSystem}.`,
       )
     }
 
@@ -1076,7 +1116,10 @@ export class SpatialDataDataset
     readonly obs: AnnDataObsAccess
     readonly placements: readonly RawPlacement[]
     readonly shapesByRegion: ReadonlyMap<string, RegionShapes>
-    readonly obsmPoints: readonly { readonly x: number; readonly y: number }[] | null
+    // Element coordinates of rows placed in labels regions, by row.
+    readonly labelPoints: readonly (
+      { readonly x: number; readonly y: number } | undefined
+    )[]
     readonly labelRowsByRegion: ReadonlyMap<string, ReadonlyMap<number, number>>
   }): Promise<SpatialDataUnits | null> {
     const { view, obs, placements } = context
@@ -1120,11 +1163,11 @@ export class SpatialDataDataset
       for (const entry of view.regionLabels) {
         const rows = context.labelRowsByRegion.get(entry.element.name)
 
-        if (rows === undefined || rows.size === 0 || context.obsmPoints === null) {
+        if (rows === undefined || rows.size === 0) {
           continue
         }
 
-        const pairs = await this.labelAreaPairs(entry, rows, context.obsmPoints, areas)
+        const pairs = await this.labelAreaPairs(entry, rows, context.labelPoints, areas)
         const fromLabels = estimateUnitsFromAreas(
           pairs,
           `${areaColumn} vs ${entry.element.name} label pixels`,
@@ -1160,7 +1203,7 @@ export class SpatialDataDataset
   private async labelAreaPairs(
     entry: SpatialDataPlacedElement,
     rowsByLabel: ReadonlyMap<number, number>,
-    obsmPoints: readonly { readonly x: number; readonly y: number }[],
+    points: readonly ({ readonly x: number; readonly y: number } | undefined)[],
     areas: readonly (string | number | null)[],
   ): Promise<
     readonly { readonly micrometersSquared: number; readonly unitsSquared: number }[]
@@ -1168,8 +1211,8 @@ export class SpatialDataDataset
     const reader = await this.labelsReader(entry)
     const counts = new Map<string, { col: number; row: number; count: number }>()
 
-    for (const point of obsmPoints) {
-      const chunk = reader.chunkAtElementPoint(0, point)
+    for (const point of points) {
+      const chunk = point === undefined ? null : reader.chunkAtElementPoint(0, point)
 
       if (chunk === null) {
         continue
@@ -1249,6 +1292,39 @@ export class SpatialDataDataset
       `SpatialData shapes ${entry.element.name} ready: ${shapes.ids.length.toLocaleString()} geometries`,
     )
     return shapes
+  }
+
+  // Each labels region's label centroids, for a table without obsm
+  // coordinates (spatialDataLabelCentroids.ts).
+  private async labelCentroids(
+    regions: readonly SpatialDataPlacedElement[],
+    signal: AbortSignal | undefined,
+  ): Promise<ReadonlyMap<string, LabelCentroids>> {
+    const entries = await Promise.all(
+      regions.map(async (entry) => {
+        const reader = await this.labelsReader(entry)
+        const level = labelCentroidLevel(reader.levels)
+        const meta = reader.levels[level]
+        const started = performance.now()
+        this.onProgress?.(
+          `SpatialData labels ${entry.element.name}: no obsm coordinates, reading label centroids at level ${level.toString()}${
+            meta === undefined
+              ? ''
+              : ` (${meta.width.toLocaleString()} × ${meta.height.toLocaleString()} pixels)`
+          }`,
+        )
+        const centroids = await readLabelCentroids(
+          reader,
+          signal === undefined ? {} : { signal },
+        )
+        this.onProgress?.(
+          `SpatialData labels ${entry.element.name}: ${centroids.indexOf.size.toLocaleString()} label centroids from ${centroids.chunks.toLocaleString()} chunks in ${((performance.now() - started) / 1000).toFixed(1)} s`,
+        )
+        return [entry.element.name, centroids] as const
+      }),
+    )
+
+    return new Map(entries)
   }
 
   private labelsReader(

@@ -788,6 +788,12 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "Micrometres per coordinate-system unit, when the store does not declare it."
+        },
+        "cellShapes": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Shapes element name, without the shapes/ prefix, that places the rows of a table annotating labels in place of the labels: the table's instance ids are matched to the shapes' index."
         }
       },
       "additionalProperties": false

@@ -802,17 +802,23 @@ async function detectSpatialDatasetLayout(
     )
   }
 
-  // An AnnData store written before anndata 0.8 has no root metadata the Zarr
-  // probes find, so a folder that is nothing else is looked at for an obs
-  // dataframe after the platforms above (a `.zarr` folder was looked at with
+  // An AnnData store written before anndata 0.8, or a SpatialData store from
+  // early spatialdata, has no root metadata the Zarr probes find, so a folder
+  // that is nothing else is looked at for an obs dataframe or consolidated
+  // metadata after the platforms above (a `.zarr` folder was looked at with
   // the Zarr probes).
-  const legacyAnnData = isZarrStoreUrl(normalizedBaseUrl)
+  const legacyStore = isZarrStoreUrl(normalizedBaseUrl)
     ? null
-    : await probeLegacyAnnDataRoot(normalizedBaseUrl, options)
+    : await probeLegacyZarrRoot(normalizedBaseUrl, options)
 
-  if (legacyAnnData !== null) {
-    checked.push(legacyAnnData.probe)
-    return zarrStoreDetection(normalizedBaseUrl, normalizedBaseUrl, 'AnnData', checked)
+  if (legacyStore !== null) {
+    checked.push(legacyStore.probe)
+    return zarrStoreDetection(
+      normalizedBaseUrl,
+      normalizedBaseUrl,
+      legacyStore.content,
+      checked,
+    )
   }
 
   // Last, so no dataset above makes the request: a file whose name does not
@@ -1140,10 +1146,9 @@ async function detectZarrZip(
     {}
   // Some writers leave the root attributes out. A zip lists its files, so a
   // root holding SpatialData element groups is recognised without them.
-  const elementGroups = SPATIALDATA_ELEMENT_GROUPS.filter(
-    (kind) =>
-      zip.entry(`${kind}/.zgroup`) !== undefined ||
-      zip.entry(`${kind}/zarr.json`) !== undefined,
+  const elementGroups = rootSpatialDataElementGroups(
+    (path) => zip.entry(path) !== undefined,
+    rootAttributes,
   )
   const rootLabel = `${zip.root}${rootPath}`
 
@@ -1152,12 +1157,7 @@ async function detectZarrZip(
     return { platform: 'spatialdata', baseUrl: url, spatialDataUrl: url, checked }
   }
 
-  if (
-    elementGroups.length > 0 &&
-    !('multiscales' in rootAttributes) &&
-    !('ome' in rootAttributes) &&
-    !('encoding-type' in rootAttributes)
-  ) {
+  if (elementGroups.length > 0) {
     checked.push({
       path: `${zip.root || '/'} in the zip (SpatialData ${elementGroups.join(', ')})`,
       url,
@@ -1291,6 +1291,26 @@ const SPATIALDATA_ELEMENT_GROUPS = [
   'shapes',
   'tables',
 ] as const
+
+// The SpatialData element groups at a Zarr root whose attributes do not make
+// it an OME-Zarr image or AnnData; `hasKey` tells whether the store holds a
+// key, such as `images/.zgroup`.
+function rootSpatialDataElementGroups(
+  hasKey: (path: string) => boolean,
+  rootAttributes: Readonly<Record<string, unknown>>,
+): readonly string[] {
+  if (
+    'multiscales' in rootAttributes ||
+    'ome' in rootAttributes ||
+    'encoding-type' in rootAttributes
+  ) {
+    return []
+  }
+
+  return SPATIALDATA_ELEMENT_GROUPS.filter(
+    (kind) => hasKey(`${kind}/.zgroup`) || hasKey(`${kind}/zarr.json`),
+  )
+}
 
 function objectOrNull(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -2905,10 +2925,10 @@ type ZarrStoreContent = 'SpatialData' | 'AnnData'
 
 // Reads the root metadata the probes found and names the store's content when
 // it is SpatialData or AnnData. Other Zarr roots are taken as OME-Zarr images.
-// AnnData before 0.8 wrote no root attributes, so a store without them is
-// AnnData when obs is a dataframe: one whose root `.zattrs` is there but
-// empty, or any at a `.zarr` URL. Folder detection looks for one that answered
-// neither probe last (legacyAnnDataFolder).
+// AnnData before 0.8 and early spatialdata wrote no root attributes, so a
+// store without them is looked at by probeLegacyZarrRoot: one whose root
+// `.zattrs` is there but empty, or any at a `.zarr` URL. Folder detection
+// looks for one that answered neither probe last.
 async function probeZarrRootContent(
   rootUrl: string,
   metadataProbes: readonly DatasetProbeResult[],
@@ -2961,11 +2981,26 @@ async function probeZarrRootContent(
   return rootAttributes ||
     (!metadataProbes.some((probe) => probe.ok) && !isZarrStoreUrl(rootUrl))
     ? null
-    : probeLegacyAnnDataRoot(rootUrl, options)
+    : probeLegacyZarrRoot(rootUrl, options)
 }
 
 function isZarrStoreUrl(url: string): boolean {
   return /\.zarr\/*$/i.test(new URL(url).pathname)
+}
+
+// A Zarr store without root attributes: AnnData by its obs dataframe, else
+// SpatialData by the element groups its consolidated metadata lists.
+async function probeLegacyZarrRoot(
+  rootUrl: string,
+  options: DetectSpatialDatasetOptions,
+): Promise<{
+  readonly content: ZarrStoreContent
+  readonly probe: DatasetProbeResult
+} | null> {
+  return (
+    (await probeLegacyAnnDataRoot(rootUrl, options)) ??
+    probeLegacySpatialDataRoot(rootUrl, options)
+  )
 }
 
 async function probeLegacyAnnDataRoot(
@@ -3004,6 +3039,76 @@ async function probeLegacyAnnDataRoot(
   } catch {
     return null
   }
+}
+
+// spatialdata before its root `spatialdata_attrs` wrote only a `.zgroup` at
+// the root. The SpatialData reader needs consolidated metadata, whose keys
+// show the element groups, as a zip's entries do (detectZarrZip).
+async function probeLegacySpatialDataRoot(
+  rootUrl: string,
+  options: DetectSpatialDatasetOptions,
+): Promise<{
+  readonly content: ZarrStoreContent
+  readonly probe: DatasetProbeResult
+} | null> {
+  // A folder listing without any element group shows there is none.
+  if (
+    SPATIALDATA_ELEMENT_GROUPS.every(
+      (kind) => folderListingMissing(joinUrl(rootUrl, `${kind}/.zgroup`)) !== undefined,
+    )
+  ) {
+    return null
+  }
+
+  const found = await Promise.all(
+    ['zmetadata', '.zmetadata'].map(async (path) => {
+      const url = joinUrl(rootUrl, path)
+
+      if (folderListingMissing(url) !== undefined) {
+        return null
+      }
+
+      try {
+        const response = await fetchWithTimeout(
+          options.fetcher ?? datasetFetch,
+          url,
+          {},
+          options.signal,
+          DATASET_PROBE_TIMEOUT_MS,
+        )
+
+        noteReadableResponse(url, response.status)
+        const consolidated = response.ok ? objectOrNull(await response.json()) : null
+        const metadata =
+          consolidated?.zarr_consolidated_format === 1
+            ? objectOrNull(consolidated.metadata)
+            : null
+        const groups =
+          metadata === null
+            ? []
+            : rootSpatialDataElementGroups(
+                (key) => key in metadata,
+                objectOrNull(metadata['.zattrs']) ?? {},
+              )
+
+        return groups.length === 0
+          ? null
+          : {
+              content: 'SpatialData' as const,
+              probe: {
+                path: `${path} (SpatialData ${groups.join(', ')})`,
+                url,
+                ok: true,
+                status: response.status,
+              },
+            }
+      } catch {
+        return null
+      }
+    }),
+  )
+
+  return found.find((entry) => entry !== null) ?? null
 }
 
 // `metadata` is a v3 zarr.json or a v2 .zattrs.

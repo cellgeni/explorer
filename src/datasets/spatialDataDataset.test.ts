@@ -183,6 +183,8 @@ describe('SpatialDataDataset', () => {
       table: 'table',
       tables: ['table'],
       regions: ['cells'],
+      cellLabels: [],
+      cellShapesOptions: [],
       boundaries: 'cells',
       skippedElements: [],
       units: {
@@ -931,6 +933,127 @@ describe('SpatialDataDataset units and labels', () => {
     // Label 1 spans both chunks and is drawn as one outline.
     expect(bounds.get('cell-a')).toEqual([0, 8, 0, 4])
     expect(bounds.get('cell-b')).toEqual([10, 12, 2, 6])
+  })
+})
+
+describe('SpatialDataDataset labels tables without obsm', () => {
+  const everywhere = {
+    minX: micrometers(0),
+    maxX: micrometers(100),
+    minY: micrometers(0),
+    maxY: micrometers(100),
+  }
+  const square = (x: number, y: number, id: string) => ({
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, y],
+          [x + 2, y],
+          [x + 2, y + 2],
+          [x, y + 2],
+          [x, y],
+        ],
+      ],
+    },
+    id,
+  })
+
+  it('places rows at the centroids of their labels, and outlines them', async () => {
+    const progress: string[] = []
+    const fetcher = inMemoryZarrFetcher(withoutObsm(labelsStoreFixture()))
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher,
+      openImage: imageOpenerFixture(),
+      onProgress: (message) => {
+        progress.push(message)
+      },
+    })
+
+    // Label 1 covers x 0-4, y 0-2 and label 2 x 5-6, y 1-3 in label pixels,
+    // scaled by 2 into global.
+    const overview = await dataset.overview()
+    expect(overview.map((cell) => [cell.cellId, cell.position])).toEqual([
+      ['cell-a', { x: 4, y: 2 }],
+      ['cell-b', { x: 11, y: 4 }],
+    ])
+    expect(progress).toContain(
+      'SpatialData labels seg: no obsm coordinates, reading label centroids at level 0 (6 × 4 pixels)',
+    )
+    expect(
+      progress.some((message) =>
+        message.startsWith('SpatialData labels seg: 2 label centroids from 2 chunks in '),
+      ),
+    ).toBe(true)
+    expect(progress).toContain('SpatialData placed 2 of 2 table rows in global')
+    await expect(dataset.summary()).resolves.toMatchObject({
+      regions: ['seg'],
+      boundaries: 'seg',
+      cellLabels: ['seg'],
+      cellShapesOptions: [],
+    })
+    expect(
+      (await dataset.elements(everywhere)).elements.map((element) => element.id).sort(),
+    ).toEqual(['cell-a', 'cell-b'])
+  })
+
+  it('places and outlines rows by a chosen shapes element, matched on the instance key', async () => {
+    const fetcher = inMemoryZarrFetcher(
+      withoutObsm(labelsStoreFixture({ shapes: 'cell_polygons' })),
+    )
+    const readShapes = shapesReaderFixture({
+      // The instance key, cell_id, holds aa and bb; shapes are matched by
+      // their index, in any order.
+      cell_polygons: [square(20, 10, 'bb'), square(0, 0, 'aa'), square(40, 0, 'zz')],
+    })
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher,
+      readShapes,
+      openImage: imageOpenerFixture(),
+      cellShapes: 'cell_polygons',
+    })
+
+    const overview = await dataset.overview()
+    expect(overview.map((cell) => [cell.cellId, cell.position])).toEqual([
+      ['cell-a', { x: 1, y: 1 }],
+      ['cell-b', { x: 21, y: 11 }],
+    ])
+    await expect(dataset.summary()).resolves.toMatchObject({
+      regions: ['cell_polygons'],
+      boundaries: 'cell_polygons',
+      cellLabels: ['seg'],
+      cellShapesOptions: ['cell_polygons'],
+      cellShapes: 'cell_polygons',
+      skippedElements: ['labels/seg'],
+    })
+    await expect(dataset.labelRaster()).resolves.toBeNull()
+    expect(
+      (await dataset.elements(everywhere)).elements.map((element) => element.id).sort(),
+    ).toEqual(['cell-a', 'cell-b'])
+    // The labels are not read.
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining('/labels/seg/0/'),
+      expect.anything(),
+    )
+  })
+
+  it('offers the shapes beside labels and keeps the labels first', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(labelsStoreFixture({ shapes: 'cell_polygons' })),
+      readShapes: shapesReaderFixture({ cell_polygons: [square(0, 0, 'aa')] }),
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.summary()).resolves.toMatchObject({
+      regions: ['seg'],
+      boundaries: 'seg',
+      cellLabels: ['seg'],
+      cellShapesOptions: ['cell_polygons'],
+    })
+    expect((await dataset.summary()).cellShapes).toBeUndefined()
   })
 })
 
@@ -1965,6 +2088,8 @@ function longTableFixture(rows: number): ReadonlyMap<string, Uint8Array> {
 function labelsStoreFixture(
   options: {
     readonly nucleusBoundaries?: boolean
+    // A shapes element of this name beside the labels, not annotated.
+    readonly shapes?: string
     readonly timeLapse?: boolean
     // A `nucleus_labels` element beside `seg`: its 4 x 6 pixels, row by row,
     // in chunks of `chunkWidth` columns (the cells' are 3).
@@ -1980,18 +2105,24 @@ function labelsStoreFixture(
   const metadata: Record<string, unknown> = {
     '.zgroup': { zarr_format: 2 },
     '.zattrs': { spatialdata_attrs: { version: '0.1' } },
-    ...(options.nucleusBoundaries === true
-      ? {
-          'shapes/.zgroup': { zarr_format: 2 },
-          'shapes/nucleus_boundaries/.zgroup': { zarr_format: 2 },
-          'shapes/nucleus_boundaries/.zattrs': {
+    ...Object.fromEntries(
+      [
+        ...(options.nucleusBoundaries === true ? ['nucleus_boundaries'] : []),
+        ...(options.shapes === undefined ? [] : [options.shapes]),
+      ].flatMap((name) => [
+        ['shapes/.zgroup', { zarr_format: 2 }],
+        [`shapes/${name}/.zgroup`, { zarr_format: 2 }],
+        [
+          `shapes/${name}/.zattrs`,
+          {
             'encoding-type': 'ngff:shapes',
             coordinateTransformations: [
               { type: 'identity', input: XY, output: { name: 'global', axes: XY.axes } },
             ],
           },
-        }
-      : {}),
+        ],
+      ]),
+    ),
     'labels/.zgroup': { zarr_format: 2 },
     'labels/seg/.zgroup': { zarr_format: 2 },
     'labels/seg/.zattrs': {
@@ -2358,6 +2489,29 @@ function inMemoryZarrFetcher(
       ? new Response(null, { status: options.missingStatus ?? 403 })
       : new Response(Uint8Array.from(body), { status: 200 })
   }) as unknown as typeof fetch
+}
+
+// The store without its table's obsm/spatial, as early spatialdata wrote a
+// table annotating labels.
+function withoutObsm(
+  files: ReadonlyMap<string, Uint8Array>,
+): ReadonlyMap<string, Uint8Array> {
+  const consolidated = JSON.parse(new TextDecoder().decode(files.get('/zmetadata'))) as {
+    metadata: Record<string, unknown>
+  }
+  const metadata = Object.fromEntries(
+    Object.entries(consolidated.metadata).filter(
+      ([key]) => !key.startsWith('tables/table/obsm/spatial'),
+    ),
+  )
+
+  return new Map([
+    ...withoutFiles(files, '/tables/table/obsm/spatial/0.0'),
+    [
+      '/zmetadata',
+      new TextEncoder().encode(JSON.stringify({ ...consolidated, metadata })),
+    ],
+  ])
 }
 
 function withoutFiles(

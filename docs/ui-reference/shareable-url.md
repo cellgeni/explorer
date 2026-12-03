@@ -230,8 +230,9 @@ anchor, reloads nothing: the address the page wrote is put back.
   and 1–6 are brought within them
 - `lensScope`, `lensRadius`: Magic Lens controls (`lens=1` in older links turns
   the lens on; their `lensQv` is ignored)
-- `sdTable`, `sdCs`, `sdImage`, `sdUm`: SpatialData table, coordinate system,
-  image, and µm-per-unit override
+- `sdTable`, `sdCs`, `sdImage`, `sdUm`, `sdShapes`: SpatialData table,
+  coordinate system, image, µm-per-unit override, and the shapes element that
+  places a labels table's cells (`Cells from`)
 - `mimg`: MERSCOPE `.vzg` image as `<stain>_z<plane>`, or `none`
 - `aimg`: Atera: `3d` while the 3D DAPI stack is shown instead of the 2D image
   (`Morphology`)

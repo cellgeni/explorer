@@ -776,6 +776,7 @@ describe('parseDatasetManifest', () => {
           coordinateSystem: 'global',
           image: 'he',
           micrometersPerUnit: 0.2125,
+          cellShapes: 'cell_shapes_expanded',
         },
       }),
     ).toMatchObject({
@@ -785,6 +786,7 @@ describe('parseDatasetManifest', () => {
         coordinateSystem: 'global',
         image: 'he',
         micrometersPerUnit: 0.2125,
+        cellShapes: 'cell_shapes_expanded',
       },
     })
     expect(

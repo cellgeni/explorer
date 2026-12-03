@@ -62,10 +62,24 @@ export interface SpatialDataView {
   readonly table?: SpatialDataTableInfo
   // Every table in the store, in catalog order; one is read at a time.
   readonly tables: readonly SpatialDataTableInfo[]
-  // Shapes elements annotated by the table; their geometry places each row.
+  // Shapes elements annotated by the table, or chosen in place of its labels
+  // (`cellShapes`); their geometry places each row.
   readonly regionShapes: readonly SpatialDataPlacedElement[]
-  // Labels elements annotated by the table; rows fall back to obsm coordinates.
+  // Labels elements annotated by the table; rows are placed at obsm
+  // coordinates, else at the centroids of their labels. Empty when shapes
+  // were chosen in their place.
   readonly regionLabels: readonly SpatialDataPlacedElement[]
+  // The labels elements the table annotates, whether or not shapes replace
+  // them, and the shapes elements that can: those placed in this coordinate
+  // system that the table does not annotate.
+  readonly annotatedLabels: readonly SpatialDataPlacedElement[]
+  readonly cellShapesCandidates: readonly SpatialDataPlacedElement[]
+  // The shapes element that places the rows of each labels region, by the
+  // table's instance ids matched to the shapes' index.
+  readonly cellShapes?: SpatialDataPlacedElement
+  // The shapes element that places a region's rows when it is not the region
+  // itself: labels region name -> `cellShapes` name.
+  readonly shapesForRegion: ReadonlyMap<string, string>
   // Polygon shapes that can replace circle regions as drawn boundaries, such as
   // Xenium `cell_boundaries` sharing the `cell_circles` index.
   readonly boundaryCandidates: readonly SpatialDataPlacedElement[]
@@ -278,6 +292,8 @@ export function selectSpatialDataView(
     readonly coordinateSystem?: string
     readonly image?: string
     readonly table?: string
+    // A shapes element to place the rows of a table that annotates labels.
+    readonly cellShapes?: string
   } = {},
 ): SpatialDataView {
   const spatialElements = catalog.elements.filter((element) => element.kind !== 'tables')
@@ -319,12 +335,34 @@ export function selectSpatialDataView(
     .map(place)
     .filter((entry): entry is SpatialDataPlacedElement => entry !== null)
   const regionNames = new Set(regionElements.map((element) => element.name))
-  const regionShapes = placed.filter(
+  const annotatedShapes = placed.filter(
     (entry) => entry.element.kind === 'shapes' && regionNames.has(entry.element.name),
   )
-  const regionLabels = placed.filter(
+  const annotatedLabels = placed.filter(
     (entry) => entry.element.kind === 'labels' && regionNames.has(entry.element.name),
   )
+  const cellShapesCandidates =
+    annotatedLabels.length === 0
+      ? []
+      : placed.filter(
+          (entry) =>
+            entry.element.kind === 'shapes' && !regionNames.has(entry.element.name),
+        )
+  // Chosen shapes place the labels regions' rows, and draw them, in place of
+  // the labels.
+  const cellShapes = cellShapesCandidates.find(
+    (entry) => entry.element.name === options.cellShapes,
+  )
+  const regionShapes =
+    cellShapes === undefined ? annotatedShapes : [...annotatedShapes, cellShapes]
+  const regionLabels = cellShapes === undefined ? annotatedLabels : []
+  const shapesForRegion = new Map(
+    cellShapes === undefined
+      ? []
+      : annotatedLabels.map((entry) => [entry.element.name, cellShapes.element.name]),
+  )
+  const isCellShapes = (entry: SpatialDataPlacedElement) =>
+    entry.element === cellShapes?.element
   // Every image whose affine can be undone. One that only scales, flips or
   // swaps axes keeps just those (its negligible turn is dropped), so it is
   // drawn as snapped rectangles; a rotated or sheared one keeps its whole
@@ -348,12 +386,14 @@ export function selectSpatialDataView(
     (entry) =>
       entry.element.kind === 'shapes' &&
       !regionNames.has(entry.element.name) &&
+      !isCellShapes(entry) &&
       BOUNDARY_SHAPES_NAME_PATTERN.test(entry.element.name),
   )
   const nucleusCandidates = placed.filter(
     (entry) =>
       entry.element.kind === 'shapes' &&
       !regionNames.has(entry.element.name) &&
+      !isCellShapes(entry) &&
       NUCLEUS_SHAPES_NAME_PATTERN.test(entry.element.name),
   )
   const nucleusLabelCandidates = placed.filter(
@@ -384,6 +424,10 @@ export function selectSpatialDataView(
     tables: catalog.tables,
     regionShapes,
     regionLabels,
+    annotatedLabels,
+    cellShapesCandidates,
+    ...(cellShapes === undefined ? {} : { cellShapes }),
+    shapesForRegion,
     boundaryCandidates,
     nucleusCandidates,
     nucleusLabelCandidates,

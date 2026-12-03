@@ -148,6 +148,84 @@ describe('SpatialData catalog', () => {
     ])
   })
 
+  it('offers shapes elements to place a labels table rows, and uses the chosen one in place of the labels', () => {
+    // As in SE_ISS mouse.sdata: the table annotates labels, and polygons of
+    // the same cells sit beside them.
+    const catalog: SpatialDataCatalog = {
+      ...catalogFixture([
+        element('images', 'raw_image', [['global', {}]]),
+        element('labels', 'cell_labels', [['global', {}]]),
+        element('shapes', 'cell_shapes', [['global', {}]]),
+        element('shapes', 'cell_shapes_expanded', [['global', {}]]),
+        element('shapes', 'elsewhere', [['other', {}]]),
+      ]),
+      tables: [
+        {
+          name: 'table',
+          path: 'tables/table',
+          regions: ['cell_labels'],
+          regionKey: 'region',
+          instanceKey: 'instance_id',
+        },
+      ],
+    }
+    const names = (entries: readonly { readonly element: SpatialDataElement }[]) =>
+      entries.map((entry) => entry.element.name)
+
+    // Labels first.
+    const labels = selectSpatialDataView(catalog)
+    expect(names(labels.regionLabels)).toEqual(['cell_labels'])
+    expect(names(labels.regionShapes)).toEqual([])
+    expect(names(labels.annotatedLabels)).toEqual(['cell_labels'])
+    // Shapes placed in another coordinate system are not offered.
+    expect(names(labels.cellShapesCandidates)).toEqual([
+      'cell_shapes',
+      'cell_shapes_expanded',
+    ])
+    expect(labels.cellShapes).toBeUndefined()
+    expect(labels.shapesForRegion.size).toBe(0)
+
+    const shapes = selectSpatialDataView(catalog, { cellShapes: 'cell_shapes_expanded' })
+    expect(names(shapes.regionShapes)).toEqual(['cell_shapes_expanded'])
+    expect(shapes.regionLabels).toEqual([])
+    expect(names(shapes.annotatedLabels)).toEqual(['cell_labels'])
+    expect(shapes.cellShapes?.element.name).toBe('cell_shapes_expanded')
+    expect(shapes.shapesForRegion).toEqual(
+      new Map([['cell_labels', 'cell_shapes_expanded']]),
+    )
+    // The coordinate system is still chosen by the table's regions.
+    expect(shapes.coordinateSystem).toBe('global')
+    expect(shapes.skippedElements.map((entry) => entry.name)).toEqual([
+      'cell_labels',
+      'cell_shapes',
+      'elsewhere',
+    ])
+
+    // A name that is not a candidate keeps the labels.
+    for (const cellShapes of ['gone', 'elsewhere', 'cell_labels']) {
+      expect(names(selectSpatialDataView(catalog, { cellShapes }).regionLabels)).toEqual([
+        'cell_labels',
+      ])
+    }
+  })
+
+  it('offers no shapes in place of a table that annotates shapes', () => {
+    const view = selectSpatialDataView(
+      catalogFixture([
+        element('shapes', 'spots', [['global', {}]]),
+        element('shapes', 'cell_boundaries', [['global', {}]]),
+      ]),
+      { cellShapes: 'cell_boundaries' },
+    )
+
+    expect(view.cellShapesCandidates).toEqual([])
+    expect(view.cellShapes).toBeUndefined()
+    expect(view.regionShapes.map((entry) => entry.element.name)).toEqual(['spots'])
+    expect(view.boundaryCandidates.map((entry) => entry.element.name)).toEqual([
+      'cell_boundaries',
+    ])
+  })
+
   it('keeps nucleus shapes as the nucleus layer over nucleus labels', () => {
     const view = selectSpatialDataView(
       catalogFixture([
