@@ -2003,6 +2003,7 @@ describe('App', () => {
       await screen.findAllByText(/Visium HD ready/)
       // The dataset is made from the load's detection, not probed again.
       expect(getSpatialDataset).toHaveBeenCalledWith(visiumUrl, {
+        onH5adLoadProgress: expect.any(Function),
         detection: await detectSpatialDataset.mock.results[0]?.value,
         signal: expect.any(AbortSignal),
       })

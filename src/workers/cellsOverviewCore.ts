@@ -2,6 +2,7 @@ import {
   readCellsOverviewColumns,
   type CellsOverviewColumns,
 } from '../data/hyparquetCells'
+import { throttleRowProgress } from '../data/loadProgress'
 import type {
   CellsOverviewWorkerRequest,
   CellsOverviewWorkerResponse,
@@ -21,6 +22,9 @@ export async function handleCellsOverviewRequest(
       url: request.url,
       includeCellIds: request.includeCellIds,
       ...(request.limit === undefined ? {} : { limit: request.limit }),
+      onRowsRead: throttleRowProgress((rowsRead, rows) => {
+        respond({ progress: true, rowsRead, rows }, [])
+      }),
     })
     respond({ ok: true, columns }, cellsOverviewTransferables(columns))
   } catch (cause) {

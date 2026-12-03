@@ -28,6 +28,7 @@ import type {
 import type { Compressors } from 'hyparquet'
 import type { BBox } from '../data/coords'
 import type { PersistentByteRangeCache } from '../data/persistentByteRangeCache'
+import type { LoadStepReporter } from '../data/loadProgress'
 import type {
   DatasetMeta,
   ElementBatch,
@@ -103,6 +104,8 @@ export interface VisiumHdDatasetOptions {
   readonly readObjects?: VisiumHdParquetObjectReader
   readonly loadCompressors?: () => Promise<Compressors>
   readonly byteRangeCache?: PersistentByteRangeCache | null
+  // The bins being read, for the loading list and the activity log.
+  readonly onProgress?: LoadStepReporter
 }
 
 export interface VisiumHdGeneExpressionQueryOptions extends GeneExpressionQueryOptions {

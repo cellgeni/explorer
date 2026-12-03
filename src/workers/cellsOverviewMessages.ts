@@ -10,6 +10,11 @@ export interface CellsOverviewWorkerRequest {
   readonly limit?: number
 }
 
-export type CellsOverviewWorkerResponse =
+export type CellsOverviewWorkerAnswer =
   | { readonly ok: true; readonly columns: CellsOverviewColumns }
   | { readonly ok: false; readonly error: string; readonly errorName?: string }
+
+export type CellsOverviewWorkerResponse =
+  | CellsOverviewWorkerAnswer
+  // Cells decoded so far, a few times a second, before the answer.
+  | { readonly progress: true; readonly rowsRead: number; readonly rows: number }

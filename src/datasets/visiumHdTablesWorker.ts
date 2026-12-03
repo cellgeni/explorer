@@ -1,4 +1,5 @@
 import { runWorkerOnce, type OneShotWorker } from '../workers/runWorkerOnce'
+import { throttleRowProgress, type RowProgressListener } from '../data/loadProgress'
 import type {
   VisiumHdTablesWorkerRequest,
   VisiumHdTablesWorkerResponse,
@@ -55,7 +56,12 @@ export function visiumHdTablesWorkerReaders(
     tissuePositions: async (options) => {
       const readHere = async () => {
         const { readVisiumHdTissuePositions } = await import('./visiumHdOverview')
-        return readVisiumHdTissuePositions(options)
+        // As few progress reports as the worker posts.
+        return readVisiumHdTissuePositions(
+          options.onRowsRead === undefined
+            ? options
+            : { ...options, onRowsRead: throttleRowProgress(options.onRowsRead) },
+        )
       }
 
       if (
@@ -82,6 +88,7 @@ export function visiumHdTablesWorkerReaders(
         options.signal,
         readHere,
         (response) => (response.type === 'positions' ? response.positions : undefined),
+        (rowsRead, rows) => options.onRowsRead?.(rowsRead, rows),
       )
     },
     barcodeMappingRanges: (request, signal) => {
@@ -139,6 +146,7 @@ function readInWorker<Result>(
   signal: AbortSignal | undefined,
   fallback: () => Promise<Result>,
   value: (response: VisiumHdTablesWorkerResponse) => Result | undefined,
+  onRowsRead?: RowProgressListener,
 ): Promise<Result> {
   return runWorkerOnce(worker, request, {
     signal,
@@ -147,6 +155,11 @@ function readInWorker<Result>(
     onMessage: (response) => {
       if (response.type === 'error') {
         return response
+      }
+
+      if (response.type === 'progress') {
+        onRowsRead?.(response.rowsRead, response.rows)
+        return undefined
       }
 
       const result = value(response)

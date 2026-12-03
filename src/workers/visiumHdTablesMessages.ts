@@ -31,6 +31,8 @@ export type VisiumHdTablesWorkerRequest =
 
 export type VisiumHdTablesWorkerResponse =
   | { readonly type: 'positions'; readonly positions: VisiumHdTissuePositions }
+  // Bins decoded so far, a few times a second, before the positions.
+  | { readonly type: 'progress'; readonly rowsRead: number; readonly rows: number }
   | {
       readonly type: 'mappings'
       readonly mappings: readonly VisiumHdBarcodeMapping[]

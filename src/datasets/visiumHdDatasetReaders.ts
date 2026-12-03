@@ -37,6 +37,7 @@ import {
   VisiumHdTwoMicrometerOverviewDisabledError,
   normalizeVisiumHdBarcodeMappingRowBudget,
   normalizeVisiumHdTwoMicrometerFilteredBarcodeBudget,
+  visiumHdFilteredBarcodesPath,
 } from './visiumHdStrategy'
 import {
   micrometers,
@@ -52,6 +53,8 @@ import {
 } from './spatialGrid'
 import type { Compressors } from 'hyparquet'
 import type { PersistentByteRangeCache } from '../data/persistentByteRangeCache'
+import { rowProgressText, type LoadStepReporter } from '../data/loadProgress'
+import { urlFileName } from '../data/urlFileName'
 import type {
   DatasetMeta,
   ElementBatch,
@@ -160,6 +163,7 @@ export interface VisiumHdDatasetReaderControllerOptions {
   readonly readObjects?: VisiumHdParquetObjectReader
   readonly loadCompressors?: () => Promise<Compressors>
   readonly byteRangeCache?: PersistentByteRangeCache | null
+  readonly onProgress?: LoadStepReporter
 }
 
 const readVisiumHdScalefactorsLazy = async (
@@ -272,6 +276,7 @@ export class VisiumHdDatasetReaderController {
   private readonly readObjects: VisiumHdParquetObjectReader | undefined
   private readonly loadCompressors: (() => Promise<Compressors>) | undefined
   private readonly byteRangeCache: PersistentByteRangeCache | null | undefined
+  private readonly onProgress: LoadStepReporter | undefined
   // Shared by every caller, and cancelled only once they all have, such as
   // when the load that opened the dataset is.
   private readonly overviewLoads = new Map<
@@ -357,6 +362,7 @@ export class VisiumHdDatasetReaderController {
     this.readObjects = options.readObjects
     this.loadCompressors = options.loadCompressors
     this.byteRangeCache = options.byteRangeCache
+    this.onProgress = options.onProgress
   }
 
   // Forgets every read kept, so the next read starts afresh.
@@ -749,10 +755,24 @@ export class VisiumHdDatasetReaderController {
             ),
           )
 
+    const { onProgress } = this
+    const reading = `Reading the ${binSizeMicrometers} µm bins`
+    const readingKey = {
+      coalesceKey: `visium-hd-bins:${this.baseUrl}:${binSizeMicrometers}`,
+    }
+
+    onProgress?.(`${reading} (${urlFileName(bin.tissuePositionsPath)})`, readingKey)
     return readVisiumHdBinnedOverviewLazy({
       baseUrl: this.baseUrl,
       bin,
       ...(basis === undefined ? {} : { basis }),
+      ...(onProgress === undefined
+        ? {}
+        : {
+            onRowsRead: (rowsRead: number, rows: number) => {
+              onProgress(`${reading}: ${rowProgressText(rowsRead, rows)}`, readingKey)
+            },
+          }),
       ...this.callerFetcherOption(),
       tissuePositionsReader: this.tissuePositionsReader,
       scalefactorsReader: this.scalefactorsReader,
@@ -772,6 +792,10 @@ export class VisiumHdDatasetReaderController {
   ): Promise<VisiumHdBinnedOverview> {
     const bin = findBin(this.bins, 2)
     const sourceBinSize = preferredTwoMicrometerBasisSourceBinSize(this.bins)
+
+    this.onProgress?.(
+      `Reading the 2 µm bins (${urlFileName(visiumHdFilteredBarcodesPath(bin.outputPath))})`,
+    )
     const [basisSource, scalefactors, barcodes, overviewModule] = await Promise.all([
       sourceBinSize === undefined
         ? this.featureSliceMetadataForBasis()

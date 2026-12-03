@@ -1,6 +1,7 @@
 import { readVisiumHdBarcodeMappingRangesFromSource } from '../datasets/visiumHdBarcodeMappings'
 import { readVisiumHdFilteredMatrixBarcodesAt } from '../datasets/visiumHdBarcodes'
 import { readVisiumHdTissuePositions } from '../datasets/visiumHdOverview'
+import { throttleRowProgress } from '../data/loadProgress'
 import type {
   VisiumHdTablesWorkerRequest,
   VisiumHdTablesWorkerResponse,
@@ -16,7 +17,7 @@ export function visiumHdTablesHandler(
   respond: VisiumHdTablesResponder,
 ): (request: VisiumHdTablesWorkerRequest) => Promise<void> {
   return (request) =>
-    readTable(request).then(
+    readTable(request, respond).then(
       ([response, transfer]) => {
         respond(response, transfer)
       },
@@ -37,6 +38,7 @@ export function visiumHdTablesHandler(
 
 async function readTable(
   request: VisiumHdTablesWorkerRequest,
+  respond: VisiumHdTablesResponder,
 ): Promise<[VisiumHdTablesWorkerResponse, Transferable[]]> {
   switch (request.type) {
     case 'positions': {
@@ -44,6 +46,9 @@ async function readTable(
         url: request.url,
         ...(request.limit === undefined ? {} : { limit: request.limit }),
         ...(request.head === undefined ? {} : { head: request.head }),
+        onRowsRead: throttleRowProgress((rowsRead, rows) => {
+          respond({ type: 'progress', rowsRead, rows }, [])
+        }),
       })
 
       return [

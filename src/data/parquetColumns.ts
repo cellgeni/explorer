@@ -1,5 +1,6 @@
 import { parquetMetadataAsync, parquetRead, parquetSchema } from 'hyparquet'
 import type { AsyncBuffer, Compressors, FileMetaData } from 'hyparquet'
+import type { RowProgressListener } from './loadProgress'
 
 // Reads Parquet columns as hyparquet decodes them, without building an
 // object per row: on hundreds of thousands of rows those objects cost more
@@ -13,6 +14,9 @@ export interface ReadParquetColumnsOptions {
   readonly rowStart?: number
   readonly rowEnd?: number
   readonly compressors?: Compressors
+  // Rows decoded so far, once the footer is read and as chunks arrive,
+  // averaged over the columns read.
+  readonly onRowsRead?: RowProgressListener
 }
 
 // Each requested column the file has, with one value per row from
@@ -34,7 +38,10 @@ export async function readParquetColumns(
   const rowStart = options.rowStart ?? 0
   const rowCount = Math.max(0, Math.min(fileRows, options.rowEnd ?? Infinity) - rowStart)
   const chunks = new Map<string, ColumnChunk[]>(columns.map((column) => [column, []]))
+  const { onRowsRead } = options
+  let valuesRead = 0
 
+  onRowsRead?.(0, rowCount)
   await parquetRead({
     file: options.file,
     metadata,
@@ -43,9 +50,17 @@ export async function readParquetColumns(
     ...(options.rowStart === undefined ? {} : { rowStart: options.rowStart }),
     ...(options.rowEnd === undefined ? {} : { rowEnd: options.rowEnd }),
     onChunk: ({ columnName, columnData, rowStart: chunkStart }) => {
-      chunks
-        .get(columnName)
-        ?.push({ rowStart: chunkStart - rowStart, values: columnData })
+      const start = chunkStart - rowStart
+
+      chunks.get(columnName)?.push({ rowStart: start, values: columnData })
+      if (onRowsRead !== undefined) {
+        // A chunk holds whole pages, which can reach outside the rows asked for.
+        valuesRead += Math.max(
+          0,
+          Math.min(rowCount, start + columnData.length) - Math.max(0, start),
+        )
+        onRowsRead(Math.floor(valuesRead / Math.max(1, columns.length)), rowCount)
+      }
     },
   })
 

@@ -1948,6 +1948,56 @@ describe('useDatasetLifecycle', () => {
     expect(appendDebugEvent).toHaveBeenCalledWith('Opening H5AD arrays')
   })
 
+  it("shows a Xenium load's cells read, logging its percentages as one line", async () => {
+    const refs = createLifecycleRefs()
+    const startDatasetLoadRef = {
+      current: null as ((datasetUrl: string, loadImage: boolean) => Promise<void>) | null,
+    }
+    const datasetUrl = 'https://example.test/xenium'
+    const progress: { current: DatasetLoadProgress | null } = { current: null }
+    const steps: string[] = []
+    const setDatasetLoadProgress = vi.fn(
+      (next: SetStateAction<DatasetLoadProgress | null>) => {
+        progress.current = typeof next === 'function' ? next(progress.current) : next
+        if (progress.current !== null) steps.push(progress.current.step)
+      },
+    )
+    const appendDebugEvent = vi.fn()
+    const reading = { coalesceKey: 'dataset-overview-read:cells' }
+    const loadDatasetOverview = vi.fn<LifecycleOptions['loaders']['loadDatasetOverview']>(
+      async (_url, options) => {
+        options?.onProgress?.('Checking cells.parquet')
+        options?.onProgress?.('Reading cells.parquet: 50% of 4 cells', reading)
+        return []
+      },
+    )
+
+    render(
+      <Probe
+        refs={refs}
+        appendDebugEvent={appendDebugEvent}
+        loadDatasetOverview={loadDatasetOverview}
+        extraSetters={{ setDatasetLoadProgress }}
+        startDatasetLoadRef={startDatasetLoadRef}
+      />,
+    )
+
+    await act(async () => {
+      await startDatasetLoadRef.current?.(datasetUrl, false)
+    })
+
+    expect(steps).toEqual([
+      'Detecting the format',
+      'Opening Xenium dataset',
+      'Checking cells.parquet',
+      'Reading cells.parquet: 50% of 4 cells',
+    ])
+    expect(appendDebugEvent).toHaveBeenCalledWith(
+      'Reading cells.parquet: 50% of 4 cells',
+      reading,
+    )
+  })
+
   it('keeps an .h5ad without uns/spatial on the H5AD platform', async () => {
     const refs = createLifecycleRefs()
     const startDatasetLoadRef = {
@@ -2666,6 +2716,7 @@ describe('useDatasetLifecycle', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(getSpatialDataset).toHaveBeenCalledWith(datasetUrl, {
+      onH5adLoadProgress: expect.any(Function),
       detection: expect.objectContaining({ platform: 'visium-hd', baseUrl: datasetUrl }),
       signal: expect.any(AbortSignal),
     })
@@ -2829,6 +2880,7 @@ describe('useDatasetLifecycle', () => {
     })
 
     expect(getSpatialDataset).toHaveBeenCalledWith(datasetUrl, {
+      onH5adLoadProgress: expect.any(Function),
       detection: expect.objectContaining({ platform: 'visium-hd', baseUrl: datasetUrl }),
       signal: expect.any(AbortSignal),
     })

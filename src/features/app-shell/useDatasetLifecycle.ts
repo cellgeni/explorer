@@ -20,6 +20,7 @@ import {
   NO_ANNOTATION_GROUP_ID,
 } from '../../data/datasetAnnotations'
 import type { WarmDatasetForRoiResult } from '../../data/datasetWarmup'
+import type { LoadStepReporter } from '../../data/loadProgress'
 import {
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
@@ -821,9 +822,9 @@ export function useDatasetLifecycle({
   // reporter it was first opened with, so readers report through this,
   // which reaches whichever load is under way.
   const datasetStepRef = useRef<((step: string) => void) | null>(null)
-  const reportDatasetStep = (message: string) => {
-    appendDebugEvent(message)
-    datasetStepRef.current?.(message)
+  const reportDatasetStep: LoadStepReporter = (...step) => {
+    appendDebugEvent(...step)
+    datasetStepRef.current?.(step[0])
   }
 
   useEffect(() => {
@@ -2621,6 +2622,7 @@ export function useDatasetLifecycle({
             setShowNucleusBoundaries(restoreState.showNucleusBoundaries ?? false)
           })
           const dataset = await getSpatialDataset(detection.baseUrl, {
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             signal,
           })
@@ -2829,6 +2831,10 @@ export function useDatasetLifecycle({
           limit: null,
           signal,
           onFallback: notifyFallbackWhenCommitted,
+          onProgress: (...step) => {
+            appendDebugEvent(...step)
+            showStep(step[0])
+          },
         })
 
         if (!isCurrentDatasetLoad()) {

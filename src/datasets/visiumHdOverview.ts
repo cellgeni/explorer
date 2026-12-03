@@ -21,6 +21,7 @@ import type { AsyncBuffer, Compressors } from 'hyparquet'
 import type { DataPoint } from '../data/coords'
 import type { VisiumFeatureSliceMetadata } from '../data/visiumFeatureSliceH5'
 import type { PersistentByteRangeCache } from '../data/persistentByteRangeCache'
+import type { RowProgressListener } from '../data/loadProgress'
 import type {
   GridCellBatch,
   SpatialGrid,
@@ -90,6 +91,8 @@ export interface ReadVisiumHdTissuePositionsOptions {
   readonly loadCompressors?: () => Promise<Compressors>
   readonly readObjects?: VisiumHdParquetObjectReader
   readonly byteRangeCache?: PersistentByteRangeCache | null
+  // Bins decoded so far, when read as columns.
+  readonly onRowsRead?: RowProgressListener
   readonly signal?: AbortSignal
 }
 
@@ -115,6 +118,8 @@ export interface ReadVisiumHdBinnedOverviewOptions {
   readonly readObjects?: VisiumHdParquetObjectReader
   readonly loadCompressors?: () => Promise<Compressors>
   readonly byteRangeCache?: PersistentByteRangeCache | null
+  // Bins of the tissue positions decoded so far.
+  readonly onRowsRead?: RowProgressListener
   readonly signal?: AbortSignal
 }
 
@@ -171,6 +176,7 @@ export async function readVisiumHdBinnedOverview(
       ...(options.byteRangeCache === undefined
         ? {}
         : { byteRangeCache: options.byteRangeCache }),
+      ...(options.onRowsRead === undefined ? {} : { onRowsRead: options.onRowsRead }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     }),
     (options.scalefactorsReader ?? readVisiumHdScalefactors)(scalefactorsUrl, {
@@ -309,6 +315,7 @@ export async function readVisiumHdTissuePositions(
         columns: VISIUM_HD_TISSUE_POSITION_COLUMNS,
         compressors,
         ...(options.limit === undefined ? {} : { rowEnd: options.limit }),
+        ...(options.onRowsRead === undefined ? {} : { onRowsRead: options.onRowsRead }),
       })
     } catch (error) {
       throw isLowLevelParquetReadFailure(error)

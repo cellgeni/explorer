@@ -139,6 +139,26 @@ describe('visiumHdTablesWorkerReaders (O16)', () => {
     expect(worker.terminated).toBe(true)
   })
 
+  it('passes on the bins the worker has decoded, before the positions', async () => {
+    vi.stubGlobal('fetch', fixtureFetch())
+    const reports: [number, number][] = []
+
+    const positions = await visiumHdTablesWorkerReaders(
+      () => new FakeWorker(),
+    ).tissuePositions({
+      url: POSITIONS_URL,
+      onRowsRead: (rowsRead, rows) => {
+        reports.push([rowsRead, rows])
+      },
+    })
+
+    expect(positions.ids).toHaveLength(30)
+    expect(reports).toEqual([
+      [0, 30],
+      [30, 30],
+    ])
+  })
+
   it("reads the bins' barcode mappings in the worker, with the footer read here", async () => {
     vi.stubGlobal('fetch', fixtureFetch())
     const worker = new FakeWorker()

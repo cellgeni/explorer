@@ -5,6 +5,7 @@ import {
 } from './hyparquetCells'
 import type { CellOverviewPoint, ReadCellsOverviewOptions } from './hyparquetCells'
 import { runWorkerOnce, type OneShotWorker } from '../workers/runWorkerOnce'
+import { throttleRowProgress } from './loadProgress'
 import type {
   CellsOverviewWorkerRequest,
   CellsOverviewWorkerResponse,
@@ -37,7 +38,12 @@ export async function readCellsOverviewInWorker(
     (typeof Worker === 'undefined' ? null : createDefaultCellsOverviewWorker)
 
   if (workerFactory === null || options.url === undefined || !workerCanRead(options)) {
-    return readCellsOverview(options)
+    // As few progress reports as the worker posts.
+    return readCellsOverview(
+      options.onRowsRead === undefined
+        ? options
+        : { ...options, onRowsRead: throttleRowProgress(options.onRowsRead) },
+    )
   }
 
   const columns = await runWorkerOnce(
@@ -51,7 +57,14 @@ export async function readCellsOverviewInWorker(
       signal: options.signal,
       errorName: 'CellsOverviewWorkerError',
       failureMessage: 'The cells.parquet overview worker failed.',
-      onMessage: (response) => (response.ok ? { value: response.columns } : response),
+      onMessage: (response) => {
+        if ('progress' in response) {
+          options.onRowsRead?.(response.rowsRead, response.rows)
+          return undefined
+        }
+
+        return response.ok ? { value: response.columns } : response
+      },
     },
   )
   notifyMissingCellOverviewColumns(columns.missingColumns, options.onFallback)
