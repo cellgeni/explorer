@@ -439,7 +439,7 @@ export async function fetchWithS3Access(
     if (again !== 'none' && again !== 'unknown' && again !== 'denied') {
       throw refusalError(again, access.grant.label, second.response.status)
     }
-    return second.response
+    return unsignedResponse(second.response, address)
   }
 
   if (refusal !== 'none' && refusal !== 'unknown' && refusal !== 'denied') {
@@ -447,7 +447,15 @@ export async function fetchWithS3Access(
     throw refusalError(refusal, access.grant.label, first.response.status)
   }
 
-  return first.response
+  return unsignedResponse(first.response, address)
+}
+
+// The response as the reader asked for it: its `url` is the object's own
+// address, so a reader that names it in a message or a log never shows the
+// signed one.
+function unsignedResponse(response: Response, address: string): Response {
+  Object.defineProperty(response, 'url', { value: splitAddress(address).withoutFragment })
+  return response
 }
 
 function endedError(address: string): S3AccessError | undefined {

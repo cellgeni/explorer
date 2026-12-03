@@ -308,6 +308,8 @@ describe('fetchWithS3Access', () => {
       headers: { Range: 'bytes=0-1' },
     })
     expect(new Headers(init?.headers).has('authorization')).toBe(false)
+    // The reader is told its own address, never the signed one.
+    expect(response.url).toBe(object)
   })
 
   it('leaves other addresses as they are', async () => {

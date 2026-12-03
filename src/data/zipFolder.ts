@@ -1,4 +1,4 @@
-import { datasetFetch } from './datasetFetch'
+import { answerDatasetFetchOnPage, datasetFetch } from './datasetFetch'
 import {
   readZipEntry,
   ZIP_METHOD_DEFLATED,
@@ -157,6 +157,11 @@ export function installZipFolderFetch(): void {
 
   installed = true
   globalThis.fetch = withZipFolders(globalThis.fetch.bind(globalThis))
+  // So a private bucket's zip folder is answered from its zip, not signed and
+  // asked of the bucket (datasetFetch.ts).
+  answerDatasetFetchOnPage(
+    (input) => zipFolders.size > 0 && zipFolderFile(input) !== undefined,
+  )
 }
 
 // A fetch that answers URLs in registered zip folders from the zip, and
