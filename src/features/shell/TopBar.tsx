@@ -326,6 +326,10 @@ function DatasetMenu({
             open.onBrowseStructure(url)
             setMenuOpen(false)
           },
+          onBrowseFolder: (address) => {
+            open.onBrowseFolder(address)
+            setMenuOpen(false)
+          },
           onBrowseLocalFile: (file) => {
             open.onBrowseLocalFile(file)
             setMenuOpen(false)

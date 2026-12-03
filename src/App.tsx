@@ -5674,6 +5674,7 @@ export function App({ dependencies }: AppProps = {}) {
     diagnosticsState,
     fallbackNotices,
     handleBrowseStructure: storeStructure.browse,
+    handleBrowseFolder: storeStructure.browseFolder,
     handleBrowseLocalFile: storeStructure.browseLocalFile,
     handleDatasetSubmit,
     handleDownloadDiagnostics,
@@ -5767,6 +5768,16 @@ export function App({ dependencies }: AppProps = {}) {
       void startDatasetLoadRef.current?.(url, shouldLoadMorphology, undefined, reader)
     },
     [setDatasetUrl, setS3Settings, shouldLoadMorphology],
+  )
+  // An entry of Browse Folder's listing loads like Load Dataset, an S3 one with
+  // the settings it was listed with, and the drawer closes to show it.
+  const { close: closeStoreStructure } = storeStructure
+  const handleLoadFromFolder = useCallback(
+    (address: string, s3?: S3Settings) => {
+      closeStoreStructure()
+      handleOpenDataset(address, null, s3)
+    },
+    [closeStoreStructure, handleOpenDataset],
   )
   // A dataset of the open collection, restoring what its opening carries the
   // way a shared link's state is restored.
@@ -7384,7 +7395,12 @@ export function App({ dependencies }: AppProps = {}) {
         panels={shellPanels}
         onPanelsChange={setShellPanels}
         layerReveal={layerReveal}
-        storeStructure={<LazyStoreStructureDrawer store={storeStructure} />}
+        storeStructure={
+          <LazyStoreStructureDrawer
+            store={storeStructure}
+            onLoad={handleLoadFromFolder}
+          />
+        }
         collection={
           datasetCollection.state.status === 'idle' ? null : (
             <CollectionBar

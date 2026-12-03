@@ -33,7 +33,18 @@ import {
   type ZarrValuePreview,
 } from '../../zarr/zarrValuePreview'
 import {
+  listStorageFolder,
+  openStorageFolder,
+  type OpenStorageFolderOptions,
+  type StorageFolder,
+  type StorageListing,
+  type StorageListingOptions,
+  type StorageSource,
+} from '../../data/storageListing'
+import type { S3Settings } from '../../utils/s3Address'
+import {
   createStructuredLoadError,
+  type LoadErrorSource,
   type StructuredLoadError,
 } from '../errors/loadErrorModel'
 import { isH5Url, sameH5File } from './h5StructureModel'
@@ -59,8 +70,14 @@ export type ParquetFileState = StructureReadState<ParquetFileRef, ParquetStructu
 // An HDF5 file by address, zip entry or picked File; progress counts the
 // objects read.
 export type H5FileState = StructureReadState<H5FileRef, H5Structure>
+// A folder by the address in the dataset field, or by its path in a source
+// that has listed one.
+export type StorageFolderTarget =
+  | { readonly address: string; readonly s3?: S3Settings }
+  | { readonly source: StorageSource; readonly path: string }
+export type StorageFolderState = StructureReadState<StorageFolderTarget, StorageListing>
 
-export type StructureView = 'store' | 'file' | 'h5'
+export type StructureView = 'store' | 'file' | 'h5' | 'folder'
 
 // Reads the first values of an array in a store that has been read.
 export type ReadZarrValues = (
@@ -71,22 +88,34 @@ export type ReadZarrValues = (
 
 // The structure drawer: Browse Store or Browse File opens it on an address,
 // Browse File in the store's tree opens a Parquet or HDF5 file the store
-// holds, and a picked local HDF5 file opens it too. It keeps what it read while closed, so reopening it on the same address
-// shows the same tree; an HDF5 file's worker stays open for its values until
+// holds, and a picked local HDF5 file opens it too. Browse Folder opens it on
+// the folder an address is in, from which a store or file opens in turn. It
+// keeps what it read while closed, so reopening it on the same address shows
+// the same tree; an HDF5 file's worker stays open for its values until
 // another file replaces it.
 export interface StoreStructureStore {
   readonly store: StoreStructureState
   readonly file: ParquetFileState
   readonly h5: H5FileState
+  readonly folder: StorageFolderState
   // What the drawer shows.
   readonly view: StructureView
-  // The Parquet or HDF5 file shown was opened from the store's tree, so Back
-  // returns there.
-  readonly fileFromStore: boolean
+  // The view Back returns to from each view, as it was last opened: the
+  // store's tree a file was opened from, or the folder a store or file was
+  // opened from. A view opened by address has none.
+  readonly backTo: Readonly<Partial<Record<StructureView, StructureView>>>
   readonly open: boolean
   // Opens the drawer on a Zarr store, a Parquet file or an HDF5 file, and
   // reads it unless the drawer holds it already.
   readonly browse: (url: string) => void
+  // Opens the drawer on the folder an address names or is in, with the
+  // endpoint settings of an S3 address, and lists it unless the drawer holds
+  // that listing already.
+  readonly browseFolder: (address: string, s3?: S3Settings) => void
+  // Lists another folder of the listed source.
+  readonly openFolder: (source: StorageSource, path: string) => void
+  // Opens a store or file listed in the folder, with a way back to it.
+  readonly browseFromFolder: (url: string) => void
   // Opens a Parquet file from the store's tree.
   readonly browseFile: (file: ParquetFileRef) => void
   // Opens an HDF5 file from the store's tree, in a zip or a listed folder.
@@ -133,6 +162,15 @@ interface UseStoreStructureOptions {
     path: string,
     options: ListStoreFolderOptions,
   ) => Promise<StoreFolderListing | null>
+  readonly openStorage?: (
+    address: string,
+    options: OpenStorageFolderOptions,
+  ) => Promise<StorageListing>
+  readonly listStorage?: (
+    source: StorageSource,
+    path: string,
+    options: StorageListingOptions,
+  ) => Promise<StorageFolder>
   readonly fetcher?: typeof fetch
 }
 
@@ -143,11 +181,26 @@ export function useStoreStructure({
   readZarrValues: readValuesOf = readZarrValues,
   readH5 = readH5Structure,
   listFolder: listFolderOf = listStoreFolder,
+  openStorage = openStorageFolder,
+  listStorage = listStorageFolder,
   fetcher,
 }: UseStoreStructureOptions = {}): StoreStructureStore {
   const [open, setOpen] = useState(false)
-  const [view, setView] = useState<StructureView>('store')
-  const [fileFromStore, setFileFromStore] = useState(false)
+  const [{ view, backTo }, setShown] = useState<{
+    readonly view: StructureView
+    readonly backTo: Readonly<Partial<Record<StructureView, StructureView>>>
+  }>({ view: 'store', backTo: {} })
+  // Shows `next`, which Back leaves for `from` (or nothing). Where Back goes
+  // from a view stays once it is left, so its Back button stays in the hidden
+  // view, and keeps focus until the view it returns to takes it.
+  const showView = useCallback((next: StructureView, from?: StructureView) => {
+    setShown((shown) => {
+      const backTo = { ...shown.backTo }
+      if (from === undefined) delete backTo[next]
+      else backTo[next] = from
+      return { view: next, backTo }
+    })
+  }, [])
   const readStore = useCallback(
     (url: string, signal: AbortSignal, onProgress: (count: number) => void) =>
       read(url, { signal, onProgress, ...(fetcher === undefined ? {} : { fetcher }) }),
@@ -198,77 +251,117 @@ export function useStoreStructure({
       }),
     [fetcher, readH5],
   )
+  const readFolder = useCallback(
+    async (target: StorageFolderTarget, signal: AbortSignal): Promise<StorageListing> => {
+      const options = { signal, ...(fetcher === undefined ? {} : { fetcher }) }
+
+      if ('address' in target) {
+        return openStorage(target.address, {
+          ...options,
+          ...(target.s3 === undefined ? {} : { s3: target.s3 }),
+        })
+      }
+
+      return {
+        status: 'listed',
+        folder: await listStorage(target.source, target.path, options),
+      }
+    },
+    [fetcher, listStorage, openStorage],
+  )
   const store = useStructureRead(readStore, sameStore)
   const file = useStructureRead(readFile, sameParquetFile)
   const h5 = useStructureRead(readH5File, sameH5File)
+  const folder = useStructureRead(readFolder, sameFolder, 'Folder listing')
   const { ensure: ensureStore, retry: retryStore, stop: stopStore } = store
   const { ensure: ensureFile, retry: retryFile, stop: stopFile } = file
   const { ensure: ensureH5, retry: retryH5, stop: stopH5 } = h5
+  const { ensure: ensureFolder, retry: retryFolder, stop: stopFolder } = folder
   useCloseReplaced(h5.state)
 
-  const openFile = useCallback(
-    (target: ParquetFileRef) => {
+  // Opens the store or file at `url` in the view that reads it.
+  const show = useCallback(
+    (url: string): StructureView => {
       setOpen(true)
-      setView('file')
-      ensureFile(target)
-    },
-    [ensureFile],
-  )
 
-  const openH5 = useCallback(
-    (target: H5FileRef, fromStore: boolean) => {
-      setFileFromStore(fromStore)
-      setOpen(true)
-      setView('h5')
-      ensureH5(target)
+      if (isParquetUrl(url)) {
+        ensureFile({ url })
+        return 'file'
+      }
+
+      if (isH5Url(url)) {
+        ensureH5({ url })
+        return 'h5'
+      }
+
+      ensureStore(url)
+      return 'store'
     },
-    [ensureH5],
+    [ensureFile, ensureH5, ensureStore],
   )
 
   const browse = useCallback(
     (url: string) => {
-      if (isParquetUrl(url)) {
-        setFileFromStore(false)
-        openFile({ url })
-        return
-      }
-
-      if (isH5Url(url)) {
-        openH5({ url }, false)
-        return
-      }
-
-      setOpen(true)
-      setView('store')
-      ensureStore(url)
+      showView(show(url))
     },
-    [ensureStore, openFile, openH5],
+    [show, showView],
+  )
+
+  const browseFolder = useCallback(
+    (address: string, s3?: S3Settings) => {
+      setOpen(true)
+      showView('folder')
+      ensureFolder(s3 === undefined ? { address } : { address, s3 })
+    },
+    [ensureFolder, showView],
+  )
+
+  const openFolder = useCallback(
+    (source: StorageSource, path: string) => {
+      ensureFolder({ source, path })
+    },
+    [ensureFolder],
+  )
+
+  const browseFromFolder = useCallback(
+    (url: string) => {
+      showView(show(url), 'folder')
+    },
+    [show, showView],
   )
 
   const browseFile = useCallback(
     (target: ParquetFileRef) => {
-      setFileFromStore(true)
-      openFile(target)
+      setOpen(true)
+      showView('file', 'store')
+      ensureFile(target)
     },
-    [openFile],
+    [ensureFile, showView],
   )
 
   const browseH5File = useCallback(
     (target: H5FileRef) => {
-      openH5(target, true)
+      setOpen(true)
+      showView('h5', 'store')
+      ensureH5(target)
     },
-    [openH5],
+    [ensureH5, showView],
   )
 
   const browseLocalFile = useCallback(
     (file: File) => {
-      openH5({ file }, false)
+      setOpen(true)
+      showView('h5')
+      ensureH5({ file })
     },
-    [openH5],
+    [ensureH5, showView],
   )
 
   const back = useCallback(() => {
-    setView('store')
+    setShown((shown) => {
+      const to = shown.backTo[shown.view]
+      return to === undefined ? shown : { ...shown, view: to }
+    })
   }, [])
 
   const close = useCallback(() => {
@@ -276,22 +369,28 @@ export function useStoreStructure({
     stopStore()
     stopFile()
     stopH5()
-  }, [stopFile, stopH5, stopStore])
+    stopFolder()
+  }, [stopFile, stopFolder, stopH5, stopStore])
 
   const retry = useCallback(() => {
     if (view === 'file') retryFile()
     else if (view === 'h5') retryH5()
+    else if (view === 'folder') retryFolder()
     else retryStore()
-  }, [retryFile, retryH5, retryStore, view])
+  }, [retryFile, retryFolder, retryH5, retryStore, view])
 
   return {
     store: store.state,
     file: file.state,
     h5: h5.state,
+    folder: folder.state,
     view,
-    fileFromStore,
+    backTo,
     open,
     browse,
+    browseFolder,
+    openFolder,
+    browseFromFolder,
     browseFile,
     browseH5File,
     browseLocalFile,
@@ -306,6 +405,19 @@ export function useStoreStructure({
 
 function sameStore(a: string, b: string): boolean {
   return a === b
+}
+
+function sameFolder(a: StorageFolderTarget, b: StorageFolderTarget): boolean {
+  if ('address' in a || 'address' in b) {
+    return (
+      'address' in a &&
+      'address' in b &&
+      a.address === b.address &&
+      JSON.stringify(a.s3 ?? {}) === JSON.stringify(b.s3 ?? {})
+    )
+  }
+
+  return a.source === b.source && a.path === b.path
 }
 
 // Closes an HDF5 file's worker once the drawer no longer holds its structure:
@@ -350,6 +462,7 @@ function useStructureRead<Target, Value>(
     onProgress: (count: number) => void,
   ) => Promise<Value>,
   same: (a: Target, b: Target) => boolean,
+  errorSource: LoadErrorSource = 'Store structure',
 ): StructureRead<Target, Value> {
   const [state, setState] = useState<StructureReadState<Target, Value>>({
     status: 'idle',
@@ -391,12 +504,12 @@ function useStructureRead<Target, Value>(
           update({
             status: 'error',
             target,
-            error: createStructuredLoadError('Store structure', error),
+            error: createStructuredLoadError(errorSource, error),
           })
         },
       )
     },
-    [read, update],
+    [errorSource, read, update],
   )
 
   const ensure = useCallback(
