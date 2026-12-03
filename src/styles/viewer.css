@@ -991,13 +991,32 @@
   pointer-events: none;
 }
 
+/* The legend and the notices (loading list, messages) share one cell, foot
+   to foot, the notices on top: a load lies over the legend's foot rather
+   than lift it, so the legend does not jump as loads come and go. */
 .viewport-notification-stack {
   display: grid;
+  align-items: end;
   width: min(420px, calc(100% - 24px));
+}
+
+.viewport-notification-stack > * {
+  grid-area: 1 / 1;
+}
+
+.viewport-notices {
+  z-index: 1;
+  display: grid;
   gap: 6px;
 }
 
-/* Canvas legend (ViewerLegend.tsx), top of the bottom-left stack. */
+/* Over the legend the notices take the clicks, which would otherwise reach
+   the legend rows hidden under them. */
+.viewport-notification-stack:has(> .viewer-legend:not(.is-moved)) .viewport-notices > * {
+  pointer-events: auto;
+}
+
+/* Canvas legend (ViewerLegend.tsx), in the bottom-left stack. */
 .viewer-legend {
   justify-self: start;
   width: min(260px, 100%);
