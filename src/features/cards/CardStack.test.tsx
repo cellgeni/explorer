@@ -444,22 +444,69 @@ describe('CardStack', () => {
       'aria-selected',
       'true',
     )
-    // Transcript and Magic Lens cards do not fold.
-    rerender(
-      <CardStack
-        cards={{
-          ...NO_CARDS,
-          magicLens: {
-            scope: 'cursor',
-            status: 'Move the cursor',
-            loading: false,
-            state: { status: 'idle' },
-            onClose: vi.fn(),
-          } as MagicLensCardModel,
-        }}
-      />,
+  })
+
+  it('folds and moves the Transcript and Magic Lens cards too', () => {
+    const transcript = (id: string) => ({
+      title: 'Transcript',
+      detail: {
+        transcript: {
+          id,
+          featureName: 'SNAP25',
+          fovName: 'fov_1',
+          cellId: null,
+          cellAssignment: 'unassigned',
+          qv: 31,
+          position: [10, -20],
+        },
+      } as unknown as ViewerTranscriptHoverDetail,
+      showFov: true,
+      onGoTo: vi.fn(),
+      onClose: vi.fn(),
+    })
+    const magicLens: MagicLensCardModel = {
+      scope: 'cursor',
+      status: 'Move cursor',
+      loading: false,
+      state: { status: 'idle' },
+      onClose: vi.fn(),
+    }
+    const { container, rerender } = render(
+      <CardStack cards={{ ...NO_CARDS, transcript: transcript('t1'), magicLens }} />,
     )
-    expect(screen.queryByRole('button', { name: /^Collapse/ })).not.toBeInTheDocument()
+    stubCanvas(container)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Magic Lens' }))
+    expect(screen.getByText(/^Move the cursor over the tissue/)).not.toBeVisible()
+    expect(screen.getByRole('button', { name: 'Expand Magic Lens' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    const transcriptGrip = screen.getByRole('button', {
+      name: 'Move the transcript card',
+    })
+    fireEvent.keyDown(transcriptGrip, { key: 'ArrowRight' })
+    expect(transcriptGrip).toHaveAccessibleDescription(
+      '12 px from the top, 32 px from the left',
+    )
+
+    const lensTitle = screen.getByRole('heading', { name: 'Magic Lens' })
+    fireEvent.pointerDown(lensTitle, { clientX: 200, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(lensTitle, { clientX: 300, clientY: 150, pointerId: 1 })
+    fireEvent.pointerUp(lensTitle, { pointerId: 1 })
+    expect(
+      screen.getByRole('button', { name: 'Move the Magic Lens card' }),
+    ).toHaveAccessibleDescription('62 px from the top, 112 px from the left')
+
+    // Another pinned transcript stays where the card was left.
+    rerender(
+      <CardStack cards={{ ...NO_CARDS, transcript: transcript('t2'), magicLens }} />,
+    )
+    expect(
+      screen.getByRole('button', { name: 'Move the transcript card' }),
+    ).toHaveAccessibleDescription('12 px from the top, 32 px from the left')
+    expect(container.querySelectorAll('.shell-card-slot.is-floating')).toHaveLength(2)
   })
 
   it('moves a card out of the stack by its title bar, and back with a double-click', () => {
