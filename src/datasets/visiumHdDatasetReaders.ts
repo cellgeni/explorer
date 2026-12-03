@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { datasetFileUrl } from '../data/datasetFiles'
 import { notifyFallback } from '../data/fallbackNotice'
 import { isListedAsMissing } from '../data/folderListing'
@@ -328,7 +329,7 @@ export class VisiumHdDatasetReaderController {
     this.bins = options.bins
     this.defaultBinSizeMicrometers =
       options.defaultBinSizeMicrometers ?? preferredDefaultBinSize(options.bins)
-    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+    this.fetcher = options.fetcher ?? datasetFetch
     this.callerFetcher = options.fetcher
     this.tissuePositionsReader =
       options.tissuePositionsReader ?? visiumHdTablesInWorker.tissuePositions

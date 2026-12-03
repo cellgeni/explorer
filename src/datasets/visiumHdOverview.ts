@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { asyncBufferFromUrl } from 'hyparquet'
 import { datasetFileUrl } from '../data/datasetFiles'
 import { isGeneFeature } from '../data/geneFeatures'
@@ -201,7 +202,7 @@ export async function readVisiumHdScalefactors(
   url: string,
   options: ReadVisiumHdScalefactorsOptions = {},
 ): Promise<VisiumHdScalefactors> {
-  const response = await (options.fetcher ?? fetch)(url, {
+  const response = await (options.fetcher ?? datasetFetch)(url, {
     method: 'GET',
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
@@ -220,7 +221,7 @@ export async function readVisiumHdFeatureGenePanel(
   bin: VisiumHdBinDescriptor,
   options: ReadVisiumHdFeatureGenePanelOptions = {},
 ): Promise<readonly string[]> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const url = datasetFileUrl(
     normalizeBaseUrl(baseUrl),
     `${bin.outputPath}/filtered_feature_bc_matrix/features.tsv.gz`,

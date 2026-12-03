@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { grantS3Access, resetS3Access } from '../data/s3Access'
 import { createZarrFolderLister } from './zarrFolderLister'
 
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  resetS3Access()
 })
 
 interface PageSpec {
@@ -716,4 +718,50 @@ describe('Zarr folder listings', () => {
       })
     })
   })
+})
+
+describe('a private bucket’s folder listings', () => {
+  const KEYS = { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret-key' }
+
+  it.each([
+    [
+      'path-style',
+      { endpoint: 'https://s3.example.test' },
+      'https://s3.example.test/lab',
+      'https://s3.example.test/lab/run/s.zarr',
+    ],
+    [
+      'virtual-hosted',
+      { endpoint: 'https://s3.example.test', style: 'virtual' as const },
+      'https://lab.s3.example.test/',
+      'https://lab.s3.example.test/run/s.zarr',
+    ],
+  ])(
+    'lists a %s bucket at its own route, signed, and nowhere else',
+    async (_style, settings, listing, store) => {
+      grantS3Access({ bucket: 'lab', settings }, KEYS)
+      const fetched: string[] = []
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          fetched.push(String(input))
+          return xml(
+            s3Page({ folders: ['run/s.zarr/0/'], files: [['run/s.zarr/zarr.json', 9]] }),
+          )
+        }),
+      )
+
+      const lister = createZarrFolderLister(store, undefined)
+
+      await expect(lister.list('')).resolves.toEqual({
+        folders: ['0'],
+        files: [{ name: 'zarr.json', size: 9 }],
+      })
+      expect(fetched).toHaveLength(1)
+      const sent = new URL(fetched[0] ?? '')
+      expect(`${sent.origin}${sent.pathname}`).toBe(listing)
+      expect(sent.searchParams.get('prefix')).toBe('run/s.zarr/')
+      expect(sent.searchParams.has('X-Amz-Signature')).toBe(true)
+    },
+  )
 })

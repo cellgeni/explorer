@@ -105,7 +105,9 @@ blocks to fetch.
   (`@cornerstonejs/codec-openjpeg`, hyparquet's `encoding.js`)
 - `tests/config/`: Vitest tests of `vite.config.ts`
 - `tests/e2e/`: Playwright tests: `@smoke` tests run offline on fixtures;
-  `@live` tests load hosted datasets and every example in `examples/`
+  `@live` tests load hosted datasets and every example in `examples/`;
+  `@private-s3` tests read a private bucket on an S3-compatible store
+  (`privateBucket.spec.ts`), and are skipped, saying why, without one
 
 Readers in `src/datasets` import from `src/data`, so a `src/data` module they
 import must not lead back to them through its own imports, types included, or
@@ -125,7 +127,13 @@ network. `npm run test:coverage` adds V8 coverage over `src/` with
 minimum thresholds; CI runs it too and uploads the report, in a job that is
 allowed to fail. The full Playwright suite, which adds the `@live` tests on
 hosted datasets and every example in `examples/`, runs on a weekday schedule
-(`.github/workflows/e2e-live.yml`). `npm audit` runs on every pull request,
+(`.github/workflows/e2e-live.yml`). The `@private-s3` tests need a store and
+its root credentials, which only seed the bucket and mint read-only temporary
+credentials for the browser: for example MinIO, started with
+`MINIO_ROOT_USER=… MINIO_ROOT_PASSWORD=… minio server <dir> --address
+127.0.0.1:9200`, then `E2E_S3_ROOT_USER=… E2E_S3_ROOT_PASSWORD=… npx
+playwright test --grep @private-s3 --project chromium` (`E2E_S3_ENDPOINT`
+names another store). They keep no trace, screenshot or video. `npm audit` runs on every pull request,
 on pushes to `main` and each weekday morning (`.github/workflows/audit.yml`):
 any advisory in a package the app ships fails it, and in the dev tools a
 high or critical one does. It is a workflow of its own so that a newly published

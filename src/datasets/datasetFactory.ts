@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import {
   collectionImageFor,
   datasetFileUrl,
@@ -93,6 +94,12 @@ import type { SpatialDataSelection } from './spatialDataDataset'
 import type { SegmentedImageView } from './segmentedImageModel'
 import { FetchTimeoutError, fetchWithRetry } from '../data/fetchRetry'
 import { hasUrlUserinfo } from '../utils/urlCredentials'
+import {
+  isS3Address,
+  resolveS3Path,
+  s3AddressProblem,
+  s3SourceOf,
+} from '../utils/s3Address'
 
 export type AnySpatialDataset = SpatialDataset<CellId> | SpatialDataset<SpatialElementId>
 
@@ -464,6 +471,12 @@ export async function detectSpatialDataset(
   baseUrl: string,
   options: DetectSpatialDatasetOptions = {},
 ): Promise<SpatialDatasetDetection> {
+  // An S3 address arrives here as its HTTPS address (s3Address.ts); one still
+  // written as s3:// could not be turned into one, and says why.
+  if (isS3Address(baseUrl)) {
+    throw s3AddressProblem(baseUrl)
+  }
+
   // Before any request: an address without its https:// would otherwise be
   // requested from this page's host, or fail as a network error.
   if (!isWebAddress(baseUrl)) {
@@ -661,7 +674,7 @@ async function detectSpatialDatasetLayout(
 
   await registerFolderListing(normalizedBaseUrl, options)
 
-  const manifestUrl = joinUrl(normalizedBaseUrl, DATASET_MANIFEST_FILE)
+  const manifestUrl = manifestUrlIn(normalizedBaseUrl)
   const [readManifest, xeniumManifest, ateraManifest] = await Promise.all([
     readDatasetManifest(manifestUrl, 'optional', options, checked),
     probeDatasetPath(normalizedBaseUrl, 'experiment.xenium', options),
@@ -833,7 +846,7 @@ async function sniffImageFile(
 ): Promise<SpatialDatasetDetection | null> {
   // The fragment names a view of the file (`#ifd=N`), not the file.
   const fileUrl = url.split('#')[0] ?? url
-  const fetcher = options.fetcher ?? fetch
+  const fetcher = options.fetcher ?? datasetFetch
   const read: ReadSniffRange = async (start, length) => {
     const response = await fetchWithTimeout(
       fetcher,
@@ -1369,7 +1382,7 @@ async function readDatasetManifest(
 
   try {
     response = await fetchWithTimeout(
-      options.fetcher ?? fetch,
+      options.fetcher ?? datasetFetch,
       url,
       { cache: 'no-cache' },
       options.signal,
@@ -2846,7 +2859,7 @@ async function probeDirectDatasetUrl(
   }
 
   try {
-    const fetcher = options.fetcher ?? fetch
+    const fetcher = options.fetcher ?? datasetFetch
     const response = await fetchWithTimeout(
       (input, init) => fetchHead(fetcher, String(input), init),
       url,
@@ -2915,7 +2928,7 @@ async function probeZarrRootContent(
 
     try {
       const response = await fetchWithTimeout(
-        options.fetcher ?? fetch,
+        options.fetcher ?? datasetFetch,
         url,
         {},
         options.signal,
@@ -2972,7 +2985,7 @@ async function probeLegacyAnnDataRoot(
 
   try {
     const response = await fetchWithTimeout(
-      options.fetcher ?? fetch,
+      options.fetcher ?? datasetFetch,
       url,
       {},
       options.signal,
@@ -3077,7 +3090,7 @@ async function registerFolderListing(
   folderUrl: string,
   options: DetectSpatialDatasetOptions,
 ): Promise<void> {
-  const fetcher = options.fetcher ?? fetch
+  const fetcher = options.fetcher ?? datasetFetch
   const listing = await readFolderListing(folderUrl, {
     fetcher: (input, init) =>
       fetchWithTimeout(
@@ -3122,6 +3135,15 @@ function normalizeBaseUrl(baseUrl: string): string {
 // an earlier detection of the same URL.
 function joinUrl(baseUrl: string, path: string): string {
   return folderFileUrl(baseUrl, path)
+}
+
+// The manifest a folder may hold. In a folder opened by an S3 address it is
+// remembered as that address's file, so its paths resolve inside the bucket.
+function manifestUrlIn(baseUrl: string): string {
+  const s3 = s3SourceOf(baseUrl)
+  return s3 === undefined
+    ? joinUrl(baseUrl, DATASET_MANIFEST_FILE)
+    : resolveS3Path(s3, DATASET_MANIFEST_FILE).url
 }
 
 function isH5adUrl(url: string): boolean {

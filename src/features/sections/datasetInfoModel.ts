@@ -4,6 +4,16 @@ import { scaffoldDeckLayerCount } from '../../components/viewerCoreModel'
 import type { PerformanceBudget } from '../../data/performanceBudget'
 import type { AnnDataVisiumView } from '../../datasets/h5adDataset'
 import { DATASET_READER_NAMES, type DatasetReader } from '../../datasets/datasetReader'
+import type { S3Settings } from '../../utils/s3Address'
+import {
+  grantS3Access,
+  revokeS3Access,
+  s3AccessGrants,
+  subscribeS3Access,
+  type S3AccessDestination,
+  type S3AccessGrant,
+  type S3Credentials,
+} from '../../data/s3Access'
 import type { SpatialDataSelection } from '../../datasets/spatialDataDataset'
 import type { VisiumImageKind } from '../../datasets/visiumFormat'
 import type { VisiumHdBinSizeMicrometers } from '../../datasets/visiumHdDataset'
@@ -239,6 +249,12 @@ export interface OpenDatasetModel {
   // opens the address with, or null to detect it.
   readonly datasetReader: DatasetReader | null
   readonly onDatasetReaderChange: (reader: DatasetReader | null) => void
+  // How an S3 address (`s3://bucket/key`) in the field is read: the endpoint,
+  // region and addressing style beside it (src/utils/s3Address.ts).
+  readonly s3Settings: S3Settings
+  readonly onS3SettingsChange: (settings: S3Settings) => void
+  // Credentials for private buckets, held by this tab only (s3Access.ts).
+  readonly s3Access: S3AccessModel
   readonly shouldLoadMorphology: boolean
   readonly onShouldLoadMorphologyChange: (enabled: boolean) => void
   // "Tissue image" on Visium and Visium HD, "Morphology image" elsewhere.
@@ -257,6 +273,15 @@ export interface OpenDatasetModel {
   readonly onBrowseStructure: (url: string) => void
   // Opens it on an HDF5 file picked from disk, which is read in place.
   readonly onBrowseLocalFile: (file: File) => void
+}
+
+export interface S3AccessModel {
+  // The buckets this tab has credentials for.
+  readonly grants: readonly S3AccessGrant[]
+  // Binds credentials to one bucket, in place of any for it; throws with a
+  // message for the form when they cannot be used.
+  readonly onGrant: (destination: S3AccessDestination, credentials: S3Credentials) => void
+  readonly onRevoke: (grant: S3AccessGrant) => void
 }
 
 // `copied-without-access` when the link leaves out credentials this tab
@@ -361,6 +386,8 @@ export interface DatasetInfoModelInput {
   readonly setSimplifyOutlines: Dispatch<SetStateAction<boolean>>
   readonly setDatasetUrl: (url: string) => void
   readonly setDatasetReader: (reader: DatasetReader | null) => void
+  readonly s3Settings: S3Settings
+  readonly setS3Settings: (settings: S3Settings) => void
   readonly setDebugLog: Dispatch<SetStateAction<readonly DebugLogEntry[]>>
   readonly setShouldLoadMorphology: Dispatch<SetStateAction<boolean>>
   // The link for the current state, which the address shows up to 160 ms
@@ -410,6 +437,8 @@ export function useDatasetInfoModel({
   setSimplifyOutlines,
   setDatasetUrl,
   setDatasetReader,
+  s3Settings,
+  setS3Settings,
   setDebugLog,
   setShouldLoadMorphology,
   shareUrl,
@@ -428,6 +457,7 @@ export function useDatasetInfoModel({
     subscribeZarrCodecWorkerFailure,
     zarrCodecWorkerFailure,
   )
+  const s3Grants = useSyncExternalStore(subscribeS3Access, s3AccessGrants)
 
   return {
     facts: datasetFactsInput === null ? [] : datasetFacts(datasetFactsInput),
@@ -443,6 +473,19 @@ export function useDatasetInfoModel({
             ? 'Reader: detect automatically'
             : `Reader: ${DATASET_READER_NAMES[reader]}`,
         )
+      },
+      s3Settings,
+      onS3SettingsChange: setS3Settings,
+      s3Access: {
+        grants: s3Grants,
+        onGrant: (destination, credentials) => {
+          const grant = grantS3Access(destination, credentials)
+          appendDebugEvent(`Credentials applied for ${grant.label}`)
+        },
+        onRevoke: (grant) => {
+          revokeS3Access(grant.generation)
+          appendDebugEvent(`Credentials disconnected for ${grant.label}`)
+        },
       },
       shouldLoadMorphology,
       onShouldLoadMorphologyChange: (checked) => {

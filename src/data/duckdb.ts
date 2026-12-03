@@ -8,6 +8,12 @@ import {
   registerMemoryReporter,
   sumReportedBytes,
 } from './memoryTelemetry'
+import {
+  isPrivateS3Address,
+  presignS3Url,
+  signedS3UrlNow,
+  subscribeS3Access,
+} from './s3Access'
 
 export interface DuckDbQueryConnection {
   query(sql: string): Promise<unknown>
@@ -165,6 +171,109 @@ export function loadDuckDbSpatial(conn: DuckDbQueryConnection): Promise<void> {
   return load
 }
 
+// Private buckets (plan 37, M2). DuckDB runs in a wrapper worker
+// (duckdbHttp.worker.ts) that reads a private object at the presigned GET
+// address the page posts it before each query that reads it, while DuckDB
+// itself only ever sees the object's own address. The address is renewed
+// before a query unless it has five minutes left; a query that fails with an
+// address all but ended runs once more.
+const DUCKDB_URLS_MESSAGE = 'explorerDuckDbUrls'
+const SIGNED_QUERY_MARGIN_MS = 5 * 60_000
+const SIGNED_QUERY_ENDING_MS = 30_000
+
+export class DuckDbPresignedUrls {
+  // The address last posted for each object.
+  private readonly posted = new Map<string, string>()
+
+  constructor(private readonly worker: Pick<Worker, 'postMessage'>) {}
+
+  // Posts the presigned address of each private object among a query's
+  // parameters that has changed, and returns those objects.
+  async prepare(params: readonly unknown[]): Promise<readonly string[]> {
+    const addresses = [
+      ...new Set(
+        params.filter(
+          (param): param is string =>
+            typeof param === 'string' && isPrivateS3Address(param),
+        ),
+      ),
+    ]
+    const changed: Record<string, string> = {}
+
+    for (const address of addresses) {
+      const url = await presignS3Url('GET', address, {
+        atLeastMs: SIGNED_QUERY_MARGIN_MS,
+      })
+
+      if (this.posted.get(address) !== url) {
+        changed[address] = url
+        this.posted.set(address, url)
+      }
+    }
+
+    if (Object.keys(changed).length > 0) {
+      this.worker.postMessage({ [DUCKDB_URLS_MESSAGE]: changed })
+    }
+
+    return addresses
+  }
+
+  // Whether any of the objects' addresses has ended, or all but.
+  ended(addresses: readonly string[]): boolean {
+    return addresses.some(
+      (address) => signedS3UrlNow('GET', address, SIGNED_QUERY_ENDING_MS) === undefined,
+    )
+  }
+
+  // Drops every address: credentials were given, replaced or disconnected.
+  clear(): void {
+    if (this.posted.size === 0) return
+    this.posted.clear()
+    this.worker.postMessage({ [DUCKDB_URLS_MESSAGE]: null })
+  }
+}
+
+interface PreparingConnection {
+  prepare(sql: string): Promise<{ query(...params: unknown[]): Promise<unknown> }>
+}
+
+// Has every statement the connection prepares post its private objects'
+// addresses before it runs, and run once more if one ended part way.
+export function presignPreparedQueries(
+  conn: PreparingConnection,
+  urls: DuckDbPresignedUrls,
+): void {
+  const prepare = conn.prepare.bind(conn)
+
+  conn.prepare = async (sql) => {
+    const statement = await prepare(sql)
+    const query = statement.query.bind(statement)
+
+    statement.query = async (...params) => {
+      const addresses = await urls.prepare(params)
+
+      try {
+        return await query(...params)
+      } catch (error) {
+        if (addresses.length === 0 || !urls.ended(addresses)) throw error
+        await urls.prepare(params)
+        return query(...params)
+      }
+    }
+
+    return statement
+  }
+}
+
+// The DuckDB worker, wrapped (duckdbHttp.worker.ts). Its classic script loads
+// DuckDB's from the address in its name.
+function createDuckDbWorker(mainWorker: string): Worker {
+  return new Worker(new URL('../workers/duckdbHttp.worker.ts', import.meta.url), {
+    type: 'classic',
+    name: JSON.stringify({ duckdb: new URL(mainWorker, globalThis.location.href).href }),
+  })
+}
+
 export async function createDuckDbClient(
   options: CreateDuckDbClientOptions = {},
 ): Promise<DuckDbClient> {
@@ -174,7 +283,11 @@ export async function createDuckDbClient(
     throw new Error('Selected DuckDB-WASM bundle does not include a browser worker.')
   }
 
-  const worker = new Worker(bundle.mainWorker)
+  const worker = createDuckDbWorker(bundle.mainWorker)
+  const presignedUrls = new DuckDbPresignedUrls(worker)
+  const unsubscribe = subscribeS3Access(() => {
+    presignedUrls.clear()
+  })
   let db: duckdb.AsyncDuckDB | null = null
   let conn: duckdb.AsyncDuckDBConnection | null = null
 
@@ -191,6 +304,11 @@ export async function createDuckDbClient(
     )
 
     conn = await db.connect()
+
+    if (typeof conn.prepare === 'function') {
+      presignPreparedQueries(conn as unknown as PreparingConnection, presignedUrls)
+    }
+
     await configureDuckDb(conn, {
       // Remote reads still work through DuckDB-WASM's own HTTP file system, but
       // counting cells.parquet that way took 3.7 s instead of 0.5 s.
@@ -215,10 +333,12 @@ export async function createDuckDbClient(
       loadSpatial: () => loadDuckDbSpatial(client.conn),
       close: () => {
         liveClients.delete(memory)
+        unsubscribe()
         return shutDownDuckDb(client)
       },
     }
   } catch (error) {
+    unsubscribe()
     await shutDownDuckDb({ db, conn, worker }).catch(() => undefined)
     throw error
   }

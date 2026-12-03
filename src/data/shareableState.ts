@@ -2,6 +2,14 @@ import { micrometers, type BBox, type DataPoint } from './coords'
 import { expressionMatrixFromLink, expressionMatrixToLink } from './expressionMatrix'
 import type { RoiSelection } from './roiSelection'
 import { accessUrl, hasRememberedAccess, shareableUrl } from '../utils/urlCredentials'
+import {
+  isS3Address,
+  parseS3Style,
+  readableAddress,
+  readsSameWith,
+  s3SourceOf,
+  type S3Settings,
+} from '../utils/s3Address'
 
 // Version 2 (15.1-L) leaves default values out, so a missing field means its
 // default; version 1 wrote every field. The parser reads both.
@@ -33,6 +41,14 @@ export interface ShareableViewState {
 export interface ShareableState {
   // The link's xv; links without one are version 1.
   readonly linkVersion?: number
+  // How the link's S3 addresses (`s3://bucket/key`) are read: `s3Endpoint=`
+  // an S3-compatible endpoint in place of Amazon S3, `s3Region=` its region
+  // (us-east-1 when left out) and `s3Style=` `virtual` (the bucket in the
+  // host) or `path`. Written as the addresses were opened with them; the
+  // other addresses are not affected.
+  readonly s3Endpoint?: string
+  readonly s3Region?: string
+  readonly s3Style?: string
   // The dataset collection the dataset was opened from: `collection=`.
   readonly collectionUrl?: string
   // How the collection bar shows its datasets when not in a row:
@@ -245,7 +261,13 @@ export function parseShareableState(hash: string): ShareableState {
   const params = new URLSearchParams(rawHash)
   const state: MutableShareableState = {}
   const linkVersion = parsePositiveInteger(params.get('xv'))
-  const collectionUrl = readAddress(params, 'collection')
+  const s3Endpoint = readString(params, 's3Endpoint')?.trim()
+  const s3Region = readString(params, 's3Region')?.trim()
+  const s3Style = readString(params, 's3Style')?.trim()
+  // The link's S3 addresses are read with its settings.
+  const s3: S3Settings = readS3Settings(params)
+  const withAccess = (value: string) => addressToRead(value, s3)
+  const collectionUrl = readAddress(params, 'collection', s3)
   const collectionView = readString(params, 'collectionView')
   const collectionOrder = readString(params, 'collectionOrder')
   const collectionPreviewSize = parsePositiveInteger(params.get('collectionPreviewSize'))
@@ -270,16 +292,16 @@ export function parseShareableState(hash: string): ShareableState {
   const sectionCamera = readString(params, 'sectionCamera')
   const sectionDepth = readString(params, 'sectionDepth')
   const sectionRange = readString(params, 'sectionRange')
-  const datasetUrl = readAddress(params, 'dataset')
+  const datasetUrl = readAddress(params, 'dataset', s3)
   const datasetReader = readString(params, 'reader')
-  const annotationUrl = readAddress(params, 'annotationUrl')
+  const annotationUrl = readAddress(params, 'annotationUrl', s3)
   const annotationGroupIds = readEscapedCsv(params, 'groups')
   const customImageUrls = params.has('customImageUrl')
     ? (readStrings(params, 'customImageUrl')?.map(withAccess) ?? [])
     : undefined
   const customImageOpacities = readUnitNumbers(params, 'customImageOpacity')
   const customImageZPlanes = readOptionalIndices(params, 'customImageZ')
-  const segmentationUrl = readAddress(params, 'segmentation')
+  const segmentationUrl = readAddress(params, 'segmentation', s3)
   const segmentationFormat = readString(params, 'segmentationFormat')
   const segmentationUnits = readString(params, 'segmentationUnits')
   // An empty value is no level, not level 0.
@@ -364,6 +386,18 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (linkVersion !== undefined) {
     state.linkVersion = linkVersion
+  }
+
+  if (s3Endpoint !== undefined) {
+    state.s3Endpoint = s3Endpoint
+  }
+
+  if (s3Region !== undefined) {
+    state.s3Region = s3Region
+  }
+
+  if (s3Style !== undefined) {
+    state.s3Style = s3Style
   }
 
   if (collectionUrl !== undefined) {
@@ -765,11 +799,20 @@ export function parseShareableState(hash: string): ShareableState {
 
 export function formatShareableState(state: ShareableState): string {
   const params = new URLSearchParams()
+  const s3 = linkS3Settings(state)
+  const linkAddress = (value: string | undefined) => addressInLink(value, s3)
 
   params.set('xv', HASH_VERSION)
 
+  // Before the addresses, so a link cut short keeps how they are read.
+  if (s3 !== undefined) {
+    setOptionalString(params, 's3Endpoint', s3.endpoint)
+    setOptionalString(params, 's3Region', s3.region)
+    setOptionalString(params, 's3Style', s3.style)
+  }
+
   if (state.collectionUrl !== undefined && state.collectionUrl.trim() !== '') {
-    params.set('collection', shareableUrl(state.collectionUrl.trim()))
+    params.set('collection', linkAddress(state.collectionUrl) ?? '')
   }
 
   setOptionalString(params, 'collectionView', state.collectionView)
@@ -852,7 +895,7 @@ export function formatShareableState(state: ShareableState): string {
   setOptionalString(params, 'sectionRange', state.sectionRange)
 
   if (state.datasetUrl !== undefined && state.datasetUrl.trim() !== '') {
-    params.set('dataset', shareableUrl(state.datasetUrl.trim()))
+    params.set('dataset', linkAddress(state.datasetUrl) ?? '')
     setOptionalString(params, 'reader', state.datasetReader)
   }
 
@@ -896,7 +939,7 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   if (state.segmentationUrl !== undefined && state.segmentationUrl.trim() !== '') {
-    params.set('segmentation', shareableUrl(state.segmentationUrl.trim()))
+    params.set('segmentation', linkAddress(state.segmentationUrl) ?? '')
     setOptionalString(params, 'segmentationFormat', state.segmentationFormat)
     setOptionalString(params, 'segmentationUnits', state.segmentationUnits)
 
@@ -1196,19 +1239,89 @@ const LINK_ADDRESS_PARAMETERS: ReadonlySet<string> = new Set([
   'segmentation',
 ])
 
-function readAddress(params: URLSearchParams, name: string): string | undefined {
+function readAddress(
+  params: URLSearchParams,
+  name: string,
+  s3: S3Settings,
+): string | undefined {
   const value = readString(params, name)
-  return value === undefined ? undefined : withAccess(value)
+  return value === undefined ? undefined : addressToRead(value, s3)
 }
 
-function withAccess(value: string): string {
+// The address to read for one in a link: an S3 address as the HTTPS address
+// it is read from with the link's settings, or the signed address this tab
+// opened it with (accessUrl). An S3 address that cannot be read stays as
+// written, for the load to say why.
+function addressToRead(value: string, s3: S3Settings): string {
   const trimmed = value.trim()
+
+  if (isS3Address(trimmed)) {
+    return readableAddress(trimmed, s3)
+  }
+
   const restored = accessUrl(trimmed)
   return restored === trimmed ? value : restored
 }
 
-function linkAddress(value: string | undefined): string | undefined {
-  return value === undefined || value.trim() === '' ? value : shareableUrl(value.trim())
+// The S3 settings a link gives, for the address field.
+export function s3SettingsFromLink(state: ShareableState): S3Settings {
+  const style = parseS3Style(state.s3Style)
+
+  return {
+    ...(state.s3Endpoint === undefined ? {} : { endpoint: state.s3Endpoint }),
+    ...(state.s3Region === undefined ? {} : { region: state.s3Region }),
+    ...(style === undefined ? {} : { style }),
+  }
+}
+
+function readS3Settings(params: URLSearchParams): S3Settings {
+  const endpoint = readString(params, 's3Endpoint')?.trim()
+  const region = readString(params, 's3Region')?.trim()
+  const style = parseS3Style(readString(params, 's3Style'))
+
+  return {
+    ...(endpoint === undefined ? {} : { endpoint }),
+    ...(region === undefined ? {} : { region }),
+    ...(style === undefined ? {} : { style }),
+  }
+}
+
+// The settings a link writes for its S3 addresses: those the first of them,
+// the collection's or else the dataset's, was opened with. An address opened
+// with other settings is written as the HTTPS address it is read from.
+function linkS3Settings(state: ShareableState): S3Settings | undefined {
+  const addresses = [
+    state.collectionUrl,
+    state.datasetUrl,
+    ...(state.compareUrls ?? []),
+    ...(state.customImageUrls ?? []),
+    state.annotationUrl,
+    state.segmentationUrl,
+  ]
+
+  for (const address of addresses) {
+    const source = address === undefined ? undefined : s3SourceOf(address.trim())
+    if (source !== undefined) return source.settings
+  }
+
+  return undefined
+}
+
+// The address a link shows: the S3 address an address was built from, when
+// the link's settings read it there, else the address without credentials,
+// which this tab remembers (shareableUrl).
+function addressInLink(
+  value: string | undefined,
+  s3: S3Settings | undefined,
+): string | undefined {
+  if (value === undefined || value.trim() === '') return value
+
+  const trimmed = value.trim()
+  const source = s3 === undefined ? undefined : s3SourceOf(trimmed)
+
+  return source !== undefined && s3 !== undefined && readsSameWith(source, s3)
+    ? source.address
+    : shareableUrl(trimmed)
 }
 
 // A link's hash or query string with its addresses as formatShareableState
@@ -1216,12 +1329,13 @@ function linkAddress(value: string | undefined): string | undefined {
 export function withShareableAddresses(raw: string): string {
   const prefix = raw.startsWith('#') || raw.startsWith('?') ? raw[0] : ''
   const params = new URLSearchParams(prefix === '' ? raw : raw.slice(1))
+  const s3 = readS3Settings(params)
   const next = new URLSearchParams()
   let changed = false
 
   for (const [key, value] of params) {
     const written = LINK_ADDRESS_PARAMETERS.has(key)
-      ? (linkAddress(value) ?? value)
+      ? (addressInLink(value, s3) ?? value)
       : value
     changed ||= written !== value
     next.append(key, written)

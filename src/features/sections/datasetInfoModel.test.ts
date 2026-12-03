@@ -52,6 +52,8 @@ function input(overrides: Partial<DatasetInfoModelInput> = {}): DatasetInfoModel
     setSimplifyOutlines: vi.fn(),
     setDatasetUrl: vi.fn(),
     setDatasetReader: vi.fn(),
+    s3Settings: {},
+    setS3Settings: vi.fn(),
     setDebugLog: vi.fn(),
     setShouldLoadMorphology: vi.fn(),
     shareUrl: () => 'https://example.test/#dataset=a',

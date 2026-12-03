@@ -36,7 +36,7 @@ import {
 } from '../../data/morphologyImage'
 import { type RoiSelection } from '../../data/roiSelection'
 import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
-import type { ShareableState } from '../../data/shareableState'
+import { s3SettingsFromLink, type ShareableState } from '../../data/shareableState'
 import { toolFromLink } from '../shell/shellLinkModel'
 import {
   datasetManifestAbout,
@@ -283,6 +283,7 @@ import {
   type GridCellColumns,
 } from '../../rendering/gridCellColumns'
 import { parseGeneScaleRange, type GeneScaleRange } from '../genes/geneScaleRange'
+import { displayAddress, readableAddress, type S3Settings } from '../../utils/s3Address'
 import { parseCellView } from '../sections/cellsSectionModel'
 import { parseImageView } from '../sections/imageSectionModel'
 import type { AnnotationGroupOption } from '../../data/annotation'
@@ -549,6 +550,8 @@ interface UseDatasetLifecycleSetters {
   readonly setDatasetUrl: (datasetUrl: string) => void
   // The address field's reader menu.
   readonly setDatasetReader?: (reader: DatasetReader | null) => void
+  // The S3 endpoint settings beside the address field.
+  readonly setS3Settings?: (settings: S3Settings) => void
   readonly setDatasetPlatform: Setter<Platform | null>
   readonly setDatasetWarmupState: Setter<DatasetWarmupState>
   readonly setDiagnosticsState: Setter<DatasetDiagnosticsState<StructuredLoadError>>
@@ -644,6 +647,11 @@ interface UseDatasetLifecycleResult {
   // dataset on screen is dropped and that dataset stays; a load with nothing
   // on screen goes back to no dataset.
   readonly cancelDatasetLoad: () => void
+  // Closes the dataset on screen, and any being opened in its place, as a
+  // failed load that `error` explains: the start screen shows it. For a
+  // dataset whose bucket credentials were disconnected or replaced
+  // (s3AccessCleanup.ts).
+  readonly closeDataset: (url: string, error: Error) => void
   readonly handleDatasetSubmit: (event: FormEvent<HTMLFormElement>) => void
   // The reader the dataset on screen was opened with, or null when it was
   // detected: the link's reader=.
@@ -755,6 +763,7 @@ export function useDatasetLifecycle({
     setCustomImageLayerOpacities,
     setDatasetUrl,
     setDatasetReader,
+    setS3Settings,
     setDatasetPlatform,
     setDatasetWarmupState,
     setDiagnosticsState,
@@ -833,20 +842,23 @@ export function useDatasetLifecycle({
     }
 
     didApplyInitialDatasetUrlRef.current = true
+    // Before the link's dataset and collection are read: S3 addresses they
+    // list read with the link's settings, as the address field does.
+    setS3Settings?.(s3SettingsFromLink(initialShareableState))
 
     if (
       initialShareableState.datasetUrl !== undefined &&
       initialShareableState.datasetUrl.trim() !== ''
     ) {
-      setDatasetUrl(initialShareableState.datasetUrl)
+      setDatasetUrl(displayAddress(initialShareableState.datasetUrl.trim()))
       setDatasetReader?.(parseDatasetReader(initialShareableState.datasetReader))
     }
   }, [
     didApplyInitialDatasetUrlRef,
-    initialShareableState.datasetReader,
-    initialShareableState.datasetUrl,
+    initialShareableState,
     setDatasetReader,
     setDatasetUrl,
+    setS3Settings,
   ])
 
   useEffect(() => {
@@ -1036,7 +1048,9 @@ export function useDatasetLifecycle({
     viewChange?: DatasetViewChange,
     requestedReader: DatasetReader | null = null,
   ) {
-    const requestedUrl = datasetUrl.trim()
+    // An S3 address is read at its HTTPS address, with the settings beside
+    // the address field; links write it as the S3 address again.
+    const requestedUrl = readableAddress(datasetUrl.trim())
     const reader =
       viewChange === undefined ? requestedReader : openDatasetReaderRef.current
 
@@ -1499,7 +1513,7 @@ export function useDatasetLifecycle({
         }
       }
 
-      setDatasetUrl(requestedUrl)
+      setDatasetUrl(displayAddress(requestedUrl))
       setDatasetReader?.(reader)
 
       if (isDatasetLoaded) {
@@ -3013,6 +3027,26 @@ export function useDatasetLifecycle({
     appendDebugEvent(`Cancelled loading ${shortDatasetLabel(latest.url)}`)
   }
 
+  function closeDataset(url: string, error: Error) {
+    const pending = pendingLoadRef.current
+
+    if (pending !== null) {
+      dropPendingDatasetLoad(pending)
+    }
+
+    latestLoadRef.current?.controller.abort()
+    abortActiveRequest(datasetAbortRef)
+    clearUnreadyDataset(
+      datasetLoadFailed(
+        url,
+        createStructuredLoadError('Dataset overview', error, { url }),
+      ),
+    )
+    setDatasetAbout?.(null)
+    setDatasetManifestDefaults?.({})
+    appendDebugEvent(`Closed ${shortDatasetLabel(url)}: ${error.message}`)
+  }
+
   // A form's submit handler returns nothing; the load reports its own
   // failures, as for the other callers.
   function handleDatasetSubmit(event: FormEvent<HTMLFormElement>) {
@@ -3072,7 +3106,7 @@ export function useDatasetLifecycle({
     startDatasetLoadRef,
   ])
 
-  return { cancelDatasetLoad, handleDatasetSubmit, openDatasetReader }
+  return { cancelDatasetLoad, closeDataset, handleDatasetSubmit, openDatasetReader }
 }
 
 export function mergeMorphologyChannelSettings(options: {

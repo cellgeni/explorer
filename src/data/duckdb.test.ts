@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DuckDbExtensionLoadError,
+  DuckDbPresignedUrls,
   configureDuckDb,
   createDuckDbClient,
   getDuckDbBundles,
   loadDuckDbSpatial,
+  presignPreparedQueries,
 } from './duckdb'
+import {
+  grantS3Access,
+  resetS3Access,
+  revokeS3Access,
+  setS3AccessClock,
+} from './s3Access'
 import type { DuckDbQueryConnection } from './duckdb'
 
 const duckDbWasm = vi.hoisted(() => ({
@@ -316,5 +324,125 @@ describe('DuckDB-WASM bootstrap', () => {
     expect(bundles.mvp.mainModule).toMatch(/duckdb-mvp\.wasm/)
     expect(bundles.eh?.mainWorker).toMatch(/duckdb-browser-eh\.worker\.js/)
     expect(bundles.coi).toBeUndefined()
+  })
+})
+
+describe('private buckets in DuckDB queries', () => {
+  const OBJECT = 'https://s3.example.test/private/run/cells.parquet'
+  const PUBLIC = 'https://public.example.test/run/cells.parquet'
+  let now = Date.UTC(2026, 11, 3, 12)
+
+  beforeEach(() => {
+    now = Date.UTC(2026, 11, 3, 12)
+    setS3AccessClock(() => now)
+    grantS3Access(
+      { bucket: 'private', settings: { endpoint: 'https://s3.example.test' } },
+      { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret-key' },
+    )
+  })
+
+  afterEach(() => {
+    resetS3Access()
+  })
+
+  // A connection whose statements run `run` with their parameters.
+  function preparedConnection(run: (params: unknown[]) => Promise<unknown>) {
+    const worker = { postMessage: vi.fn() }
+    const urls = new DuckDbPresignedUrls(worker)
+    const conn: Parameters<typeof presignPreparedQueries>[0] = {
+      prepare: async () => ({
+        query: (...params: unknown[]) => run(params),
+      }),
+    }
+    presignPreparedQueries(conn, urls)
+    return { worker, urls, conn }
+  }
+
+  const posted = (worker: { postMessage: ReturnType<typeof vi.fn> }) =>
+    worker.postMessage.mock.calls.map(([message]) => message as Record<string, unknown>)
+
+  it('posts a private object’s presigned address before its query, and only when it changes', async () => {
+    const { worker, conn } = preparedConnection(async () => 'rows')
+    const statement = await conn.prepare('SELECT count(*) FROM read_parquet( ? )')
+
+    await expect(statement.query(OBJECT, 5)).resolves.toBe('rows')
+    await statement.query(OBJECT, 6)
+    await statement.query(PUBLIC)
+
+    const messages = posted(worker)
+    expect(messages).toHaveLength(1)
+    const urls = messages[0]?.explorerDuckDbUrls as Record<string, string>
+    expect(Object.keys(urls)).toEqual([OBJECT])
+    expect(new URL(urls[OBJECT] ?? '').searchParams.has('X-Amz-Signature')).toBe(true)
+
+    // With four minutes left, the next query is given a new one first.
+    now += 11 * 60_000
+    await statement.query(OBJECT)
+    expect(posted(worker)).toHaveLength(2)
+  })
+
+  it('runs a query once more when its address ended part way', async () => {
+    let runs = 0
+    const { worker, conn } = preparedConnection(async () => {
+      runs += 1
+      if (runs === 1) {
+        now += 16 * 60_000
+        throw new Error('HTTP 403')
+      }
+      return 'rows'
+    })
+    const statement = await conn.prepare('SELECT * FROM read_parquet( ? )')
+
+    await expect(statement.query(OBJECT)).resolves.toBe('rows')
+    expect(runs).toBe(2)
+    expect(posted(worker)).toHaveLength(2)
+  })
+
+  it('passes other failures on as they are', async () => {
+    const { conn } = preparedConnection(async () => {
+      throw new Error('Binder Error')
+    })
+    const statement = await conn.prepare('SELECT nothing FROM read_parquet( ? )')
+
+    await expect(statement.query(OBJECT)).rejects.toThrow('Binder Error')
+  })
+
+  it('clears the worker’s addresses when the credentials change', async () => {
+    duckDbWasm.connect.mockResolvedValue(
+      Object.assign(new ClosableConnection(), {
+        prepare: async () => ({ query: async () => 'rows' }),
+      }),
+    )
+    const workers: { posted: unknown[] }[] = []
+    vi.stubGlobal(
+      'Worker',
+      class {
+        readonly record = { posted: [] as unknown[] }
+        constructor(
+          readonly url: URL,
+          readonly options: WorkerOptions,
+        ) {
+          workers.push(this.record)
+        }
+        postMessage(message: unknown) {
+          this.record.posted.push(message)
+        }
+        terminate() {}
+      },
+    )
+
+    try {
+      const client = await createDuckDbClient()
+      const statement = await client.conn.prepare('SELECT * FROM read_parquet( ? )')
+      await statement.query(OBJECT)
+      revokeS3Access()
+      expect(workers[0]?.posted).toEqual([
+        { explorerDuckDbUrls: { [OBJECT]: expect.stringContaining('X-Amz-Signature=') } },
+        { explorerDuckDbUrls: null },
+      ])
+      await client.close()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

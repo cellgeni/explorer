@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
+import { datasetFetch } from './datasetFetch'
+import { grantS3Access, resetS3Access } from './s3Access'
 import { readZipDirectory, type ZipDirectory } from './zipArchive'
 import {
   clearZipFolders,
+  installZipFolderFetch,
   registerZipFolder,
   withZipFolders,
   ZipFolderError,
@@ -390,5 +393,40 @@ describe('zip folders', () => {
     ).toBe('run/')
     expect(zipFolderRoot(['experiment.spatial'], 'experiment.spatial')).toBe('')
     expect(zipFolderRoot(['a/experiment.xenium'], 'experiment.spatial')).toBeUndefined()
+  })
+})
+
+describe('a zip folder in a private bucket', () => {
+  afterEach(() => {
+    resetS3Access()
+    vi.unstubAllGlobals()
+  })
+
+  it('answers its files from the zip, which alone is read signed', async () => {
+    const zip = 'https://s3.example.test/lab/run_outs.zip'
+    grantS3Access(
+      { bucket: 'lab', settings: { endpoint: 'https://s3.example.test' } },
+      { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret-key' },
+    )
+    const sent: string[] = []
+    const files = byteRangeFetcher(new Map([[zip, archive(false)]]), [])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        sent.push(String(input))
+        return files(String(input).split('?')[0] ?? '', init)
+      }),
+    )
+    installZipFolderFetch()
+
+    const directory = await readZipDirectory(zip, { fetcher: datasetFetch })
+    registerZipFolder({ url: zip, root: 'outs/', directory })
+    const response = await datasetFetch(`${zip}/experiment.spatial`)
+
+    expect(await response.text()).toBe('{"pixel_size": 0.2125}')
+    expect(sent.length).toBeGreaterThan(0)
+    expect(
+      sent.every((url) => url.startsWith(`${zip}?`) && url.includes('X-Amz-Signature=')),
+    ).toBe(true)
   })
 })

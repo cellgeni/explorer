@@ -9,6 +9,23 @@ Until a dataset opens, the canvas shows the start screen
   with `Browse Store` beside it for a Zarr store or zip address, or
   `Browse File` for a Parquet or HDF5 file. The field starts
   empty. The boundary limit is in Settings.
+- For an [S3 address](../host-your-own-data.md#s3-addresses) in the field
+  (`s3://bucket/key`), or once a setting is changed, `S3 endpoint`:
+  `Endpoint` (placeholder "Amazon S3"), `Region` (placeholder `us-east-1`,
+  with Amazon's regions offered), `Addressing` (`Automatic`,
+  `Virtual-hosted`, `Path-style`), and the HTTPS address the field reads, or
+  why it cannot be read. The settings are kept in the viewer store
+  (`src/store/viewerStore.ts`), start from a link's `s3Endpoint=`,
+  `s3Region=` and `s3Style=`, and apply at the next `Load Dataset`. Below
+  them, `Credentials for a private bucket` (closed at first): `Bucket`,
+  `Access key ID`, `Secret access key`, `Session token (optional)` and
+  `Credentials expire (optional)`, with no `name` so `Load Dataset` never
+  sends them, and `Use for s3://bucket on host (region)`; Enter in a field
+  applies them. Applied credentials empty the key fields and list the bucket
+  under `Buckets with credentials`, with `Replace` and `Disconnect`. They are
+  kept in the tab's memory only ([Private
+  Buckets](../host-your-own-data.md#private-buckets),
+  `src/data/s3Access.ts`). The same fields are in the dataset menu's form.
 - "What can I open?", a link to [Loading data](../user-guide.md#loading-data)
   in the user guide.
 - **Recent**: the last eight datasets opened in this browser, newest first,
@@ -23,7 +40,9 @@ from recent datasets`), which moves focus to the next entry's ×, or to the
   full address. This holds for addresses on the viewer's own site
   (`/data/run.h5ad?token=…`) too. Opening a listed dataset again by a signed
   address keeps its entry openable. A list saved before signatures were left
-  out is cleaned the same way when the app first runs. The list follows other
+  out is cleaned the same way when the app first runs. A dataset opened by an
+  S3 address is listed by it, with the endpoint, and reopens with the
+  settings it was read with. The list follows other
   tabs when it changes here: × on an entry another tab removed takes it off.
 - **Examples**: a card per entry of `examples/index.json` with name,
   platform, description, and source and licence (the source links to the
@@ -45,7 +64,8 @@ from recent datasets`), which moves focus to the next entry's ×, or to the
 Each example and recent dataset is a link to `?dataset=<url>` on this
 deployment, never the index's `viewerUrl`; a recent dataset opened with a
 [chosen reader](info-drawer.md#open-another-dataset) adds `&reader=` and opens with it
-again. A plain click opens it in place,
+again, and one opened by an S3 address adds its `s3Endpoint=`, `s3Region=` and
+`s3Style=`. A plain click opens it in place,
 as `Load Dataset` would; a middle or modified click opens a new tab. A link
 that names a dataset skips the start screen. If a load fails with no other
 dataset open, the start screen comes back with the error above the form

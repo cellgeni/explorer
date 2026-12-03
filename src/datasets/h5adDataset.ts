@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { H5AD_MAX_FILE_BYTES, H5adRangeOnlyError } from './h5adFormat'
 import { ReferenceStore } from '@zarrita/storage'
 import * as zarr from 'zarrita'
@@ -915,7 +916,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     } else {
       coordinateKeys.set(options.url, options.coordinateKey)
     }
-    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+    this.fetcher = options.fetcher ?? datasetFetch
     this.onProgress = options.onProgress
     this.zarrSource = options.zarrSource
     this.memorySource = options.memorySource
@@ -3323,10 +3324,7 @@ async function readAnnDataZarrStore(
         ? {}
         : { fetcher }
       : {
-          fetcher: fetcherWithSignal(
-            fetcher ?? globalThis.fetch.bind(globalThis),
-            signal,
-          ),
+          fetcher: fetcherWithSignal(fetcher ?? datasetFetch, signal),
         }),
     obsmKeys: Array.from(
       new Set([

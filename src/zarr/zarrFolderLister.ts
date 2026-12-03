@@ -1,4 +1,6 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { readFolderListing } from '../data/folderListing'
+import { s3AccessFor } from '../data/s3Access'
 import { urlSafeStoreKey } from './zarrStores'
 
 // Zarr has no listing of its own, and plain HTTP has none either, so stores
@@ -42,18 +44,34 @@ export function createZarrFolderLister(
   const rootPath = root.pathname.replace(/\/+$/, '')
   const rootKey = decodePath(rootPath.replace(/^\/+/, ''))
   const [bucket = '', ...bucketKey] = rootKey.split('/')
-  const fetchFn = fetcher ?? globalThis.fetch.bind(globalThis)
-  const s3Endpoints: readonly S3Endpoint[] = [
-    { url: `${root.origin}/`, prefix: rootKey },
-    ...(bucket === ''
-      ? []
-      : [
+  const fetchFn = fetcher ?? datasetFetch
+  const privateBucket = s3AccessFor(rootUrl)?.grant
+  // A private bucket's listing is its own route (s3Access.ts), whose
+  // addressing is known; another bucket's is guessed.
+  const s3Endpoints: readonly S3Endpoint[] =
+    privateBucket !== undefined
+      ? [
           {
-            url: `${root.origin}/${encodeURIComponent(bucket)}`,
-            prefix: bucketKey.join('/'),
+            url:
+              new URL(privateBucket.root).pathname === '/'
+                ? privateBucket.root
+                : privateBucket.root.slice(0, -1),
+            prefix: decodePath(
+              rootUrl.slice(privateBucket.root.length).replace(/\/+$/, ''),
+            ),
           },
-        ]),
-  ]
+        ]
+      : [
+          { url: `${root.origin}/`, prefix: rootKey },
+          ...(bucket === ''
+            ? []
+            : [
+                {
+                  url: `${root.origin}/${encodeURIComponent(bucket)}`,
+                  prefix: bucketKey.join('/'),
+                },
+              ]),
+        ]
   type Mode =
     | { readonly kind: 'S3 listing'; readonly endpoint: S3Endpoint }
     | { readonly kind: 'index page' }

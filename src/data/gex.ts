@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import { ZipFileStore } from '@zarrita/storage'
 import * as zarr from 'zarrita'
 import { cellIdToInt, intToCellId, transcriptCellId } from './cellid'
@@ -1534,7 +1535,11 @@ async function assertFullFileReadWithinBudget(
     throw new RangeError(`Full-file matrix byte budget must be non-negative.`)
   }
 
-  const response = await fetchHead(fetch, url, signal === undefined ? {} : { signal })
+  const response = await fetchHead(
+    datasetFetch,
+    url,
+    signal === undefined ? {} : { signal },
+  )
 
   if (!response.ok) {
     throw new Error(`cell_feature_matrix.h5 HEAD returned HTTP ${response.status}.`)

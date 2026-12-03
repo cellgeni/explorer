@@ -6,6 +6,7 @@
 // embeddings exactly as for a Visium .h5ad file. Tissue images stay hosted
 // PNGs.
 
+import { datasetFetch } from '../data/datasetFetch'
 import { parseAnalysisEmbeddingCsv } from '../data/analysisEmbeddings'
 import { isListedAsMissing } from '../data/folderListing'
 import { h5TreeNodeAt, openH5WorkerFile } from '../data/h5WorkerFile'
@@ -63,7 +64,7 @@ const EMBEDDING_OBSM_KEYS: Readonly<
 }
 
 export function createVisiumDataset(options: VisiumDatasetOptions): AnnDataH5adDataset {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const readMex = options.readMex ?? readFeatureBarcodeMexInWorker
   // A custom fetcher keeps the read on this thread.
   const readMexMatrix: MexMatrixReader = (urls, onProgress) =>

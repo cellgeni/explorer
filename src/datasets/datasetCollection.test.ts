@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   collectionEntryFor,
   collectionGroups,
@@ -12,8 +12,18 @@ import {
   DatasetManifestError,
   parseDatasetManifest,
 } from './datasetManifest'
+import {
+  displayAddress,
+  forgetS3Sources,
+  resolveS3Address,
+  setActiveS3Settings,
+} from '../utils/s3Address'
 
 const COLLECTION_URL = 'https://example.test/studies/injury/collection.json'
+
+afterEach(() => {
+  forgetS3Sources()
+})
 
 function parse(json: unknown) {
   return parseDatasetCollection(json, COLLECTION_URL)
@@ -143,8 +153,8 @@ describe('parseDatasetCollection', () => {
     expect(parseError({ version: 2, groupsFirst: true, datasets: [] })).toBe(
       'collection.json: "version" 2 is not supported; this viewer reads version 1.',
     )
-    expect(parseError({ version: 1, datasets: [{ dataset: 's3://bucket/a' }] })).toBe(
-      'collection.json: "datasets[0].dataset" must be a relative path or an http(s) URL.',
+    expect(parseError({ version: 1, datasets: [{ dataset: 'gs://bucket/a' }] })).toBe(
+      'collection.json: "datasets[0].dataset" must be a relative path, an http(s) URL or an S3 address.',
     )
   })
 
@@ -253,9 +263,9 @@ describe('parseDatasetCollection', () => {
 
   it('rejects bad image entries', () => {
     expect(
-      parseError({ version: 1, datasets: [{ dataset: 'a', image: 's3://bucket/a' }] }),
+      parseError({ version: 1, datasets: [{ dataset: 'a', image: 'gs://bucket/a' }] }),
     ).toBe(
-      'collection.json: "datasets[0].image" must be a relative path or an http(s) URL.',
+      'collection.json: "datasets[0].image" must be a relative path, an http(s) URL or an S3 address.',
     )
     expect(
       parseError({
@@ -649,6 +659,73 @@ describe('parseDatasetCollection', () => {
   })
 })
 
+describe('parseDatasetCollection from S3', () => {
+  const custom = { endpoint: 'https://s3.example.test' }
+
+  it('resolves relative entries inside the bucket, and writes them as S3 addresses', () => {
+    const { url } = resolveS3Address('s3://study/injury/collection.json', custom)
+    const collection = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [
+          { dataset: 'sham a/explorer.json', image: 'images/sham a.ome.tif' },
+          { dataset: '../../../shared/b.zarr/' },
+          { dataset: 's3://other-bucket/c.h5ad' },
+          { dataset: 'https://public.example.test/d.h5ad' },
+        ],
+      },
+      url,
+    )
+
+    expect(collection.datasets.map((entry) => entry.url)).toEqual([
+      'https://s3.example.test/study/injury/sham%20a/explorer.json',
+      // Path style: `..` stops at the bucket, not at the endpoint. A path's
+      // trailing slash is dropped, as for any host.
+      'https://s3.example.test/study/shared/b.zarr',
+      'https://s3.example.test/other-bucket/c.h5ad',
+      'https://public.example.test/d.h5ad',
+    ])
+    expect(collection.datasets.map((entry) => displayAddress(entry.url))).toEqual([
+      's3://study/injury/sham a/explorer.json',
+      's3://study/shared/b.zarr',
+      's3://other-bucket/c.h5ad',
+      'https://public.example.test/d.h5ad',
+    ])
+    expect(collection.datasets[0]?.image?.url).toBe(
+      'https://s3.example.test/study/injury/images/sham%20a.ome.tif',
+    )
+  })
+
+  it('resolves entries against an S3 root', () => {
+    const { url } = resolveS3Address('s3://study/injury/collection.json', custom)
+    const collection = parseDatasetCollection(
+      { version: 1, root: '/runs/', datasets: [{ dataset: 'a.h5ad' }] },
+      url,
+    )
+
+    expect(displayAddress(collection.datasets[0]?.url ?? '')).toBe(
+      's3://study/runs/a.h5ad',
+    )
+  })
+
+  it('reads an S3 entry of an HTTPS collection with the link’s settings', () => {
+    setActiveS3Settings({ endpoint: 'https://cog.sanger.ac.uk', style: 'virtual' })
+
+    expect(
+      parse({ version: 1, datasets: [{ dataset: 's3://gbmspace/a.h5ad' }] }).datasets[0]
+        ?.url,
+    ).toBe('https://gbmspace.cog.sanger.ac.uk/a.h5ad')
+  })
+
+  it('refuses a path an S3 folder cannot hold', () => {
+    const { url } = resolveS3Address('s3://study/injury/collection.json', custom)
+
+    expect(() =>
+      parseDatasetCollection({ version: 1, datasets: [{ dataset: 'a.zarr?x=1' }] }, url),
+    ).toThrow(/no query, fragment or host/)
+  })
+})
+
 describe('parseDatasetManifest', () => {
   it('points a collection opened as a dataset at collection=', () => {
     const parseCollection = () =>
@@ -733,6 +810,16 @@ describe('fetchDatasetCollection', () => {
       COLLECTION_URL,
       expect.objectContaining({ cache: 'no-cache' }),
     )
+  })
+
+  it('says why an S3 address it was given cannot be read', async () => {
+    setActiveS3Settings({ endpoint: 'http://s3.example.test' })
+    const fetchImpl = vi.fn<typeof fetch>()
+
+    await expect(
+      fetchDatasetCollection('s3://study/collection.json', { fetchImpl }),
+    ).rejects.toThrow(/not https/)
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('reads only a web address or a path on this site', async () => {

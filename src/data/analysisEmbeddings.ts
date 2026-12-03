@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import {
   datasetFileAbsent,
   datasetFileUrl,
@@ -113,7 +114,7 @@ export async function loadDatasetAnalysisEmbeddings(
   baseUrl: string,
   options: LoadDatasetAnalysisEmbeddingsOptions = {},
 ): Promise<readonly AnalysisEmbedding[]> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const candidates = analysisEmbeddingCandidates(
     baseUrl,
     options.visiumHdBinSizeMicrometers,

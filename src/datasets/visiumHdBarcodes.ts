@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { datasetFileUrl } from '../data/datasetFiles'
 import { forEachMaybeGzipLine } from '../data/readMaybeGzipText'
 import {
@@ -62,7 +63,7 @@ export async function readVisiumHdFilteredMatrixBarcodesAt(
   binSizeMicrometers: VisiumHdBinSizeMicrometers,
   options: ReadVisiumHdFilteredMatrixBarcodesOptions = {},
 ): Promise<VisiumHdSquareBarcodeColumns> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const response =
     options.signal === undefined
       ? await fetcher(url)

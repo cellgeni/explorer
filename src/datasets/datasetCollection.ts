@@ -5,6 +5,7 @@
 // or store, or a dataset manifest). The format is described in
 // docs/dataset-collections.md and public/schemas/explorer-collection.v1.json.
 
+import { datasetFetch } from '../data/datasetFetch'
 import {
   checkKeys,
   optionalPath,
@@ -24,6 +25,7 @@ import {
 } from './datasetManifest'
 import { FetchTimeoutError, fetchWithRetry } from '../data/fetchRetry'
 import { isWebAddress } from './datasetDetectionError'
+import { isS3Address, s3AddressProblem } from '../utils/s3Address'
 import type { Affine2D } from './spatialDataTransforms'
 
 export const DATASET_COLLECTION_VERSION = 1
@@ -469,12 +471,18 @@ export interface FetchDatasetCollectionOptions {
 export async function fetchDatasetCollection(
   url: string,
   {
-    fetchImpl = fetch,
+    fetchImpl = datasetFetch,
     signal,
     timeoutMs = COLLECTION_FETCH_TIMEOUT_MS,
   }: FetchDatasetCollectionOptions = {},
 ): Promise<DatasetCollection> {
   signal?.throwIfAborted()
+
+  // An S3 address arrives here as its HTTPS address; one still written as
+  // s3:// could not be turned into one, and says why.
+  if (isS3Address(url)) {
+    throw new DatasetCollectionError(url, s3AddressProblem(url).message)
+  }
 
   // As a dataset's address: read from the web, or from a path on this site.
   // A data: address would carry the collection in the link, with no host to

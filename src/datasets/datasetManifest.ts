@@ -6,6 +6,15 @@
 
 import { isIcechunkUrl } from '../zarr/icechunkUrl'
 import {
+  activeS3Settings,
+  isS3Address,
+  parseS3Address,
+  resolveS3Address,
+  resolveS3Path,
+  s3ParentOf,
+  s3SourceOf,
+} from '../utils/s3Address'
+import {
   isSegmentationFormat,
   SEGMENTATION_FORMATS,
   segmentationFormatFromName,
@@ -1652,8 +1661,22 @@ export function optionalPath(
     )
   }
 
+  if (isS3Address(value)) {
+    try {
+      parseS3Address(value)
+    } catch (error) {
+      return fail(
+        `"${prefix}${key}": ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+
+    return value
+  }
+
   if (isAbsoluteUrl(value) && !/^https?:\/\//i.test(value)) {
-    return fail(`"${prefix}${key}" must be a relative path or an http(s) URL.`)
+    return fail(
+      `"${prefix}${key}" must be a relative path, an http(s) URL or an S3 address.`,
+    )
   }
 
   if (!isParsableUrl(value)) {
@@ -1707,10 +1730,24 @@ function optionalRecord(
 }
 
 // Relative paths resolve inside the base folder. A query on the base, such as
-// a token that grants the folder, is kept on the files it resolves.
+// a token that grants the folder, is kept on the files it resolves. In a
+// folder opened by an S3 address (`s3://bucket/key`), a path resolves as the
+// S3 address it stands for, inside the bucket, and an absolute S3 address
+// takes the folder's endpoint settings; elsewhere it takes the link's. Either
+// is read at its HTTPS address, which links write as the S3 address again.
 function resolve(baseUrl: string, path: string): string {
+  const s3Base = s3SourceOf(baseUrl)
+
+  if (isS3Address(path)) {
+    return resolveS3Address(path, s3Base?.settings ?? activeS3Settings()).url
+  }
+
   if (isAbsoluteUrl(path)) {
     return path
+  }
+
+  if (s3Base !== undefined) {
+    return resolveS3Path(s3Base, path).url
   }
 
   const folder = new URL(baseUrl)
@@ -1728,6 +1765,12 @@ function resolve(baseUrl: string, path: string): string {
 }
 
 export function parentUrl(url: string): string {
+  const s3 = s3SourceOf(url)
+
+  if (s3 !== undefined) {
+    return s3ParentOf(s3).url
+  }
+
   const parsed = new URL(url)
   parsed.hash = ''
   parsed.search = ''

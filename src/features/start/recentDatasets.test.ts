@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { memoryStorage } from '../../test/memoryStorage'
+import { forgetS3Sources, resolveS3Address } from '../../utils/s3Address'
 import {
   clearRecentDatasets,
   MAX_RECENT_DATASETS,
@@ -17,6 +18,56 @@ import {
 function dataset(index: number): RecentDataset {
   return { url: `https://example.test/run-${index}`, name: `run-${index}` }
 }
+
+describe('recent S3 datasets', () => {
+  afterEach(() => {
+    forgetS3Sources()
+  })
+
+  it('keeps the S3 address and the settings it was read with, not the HTTPS address', () => {
+    const custom = resolveS3Address('s3://gbmspace/run/', {
+      endpoint: 'https://cog.sanger.ac.uk',
+      style: 'virtual',
+    })
+    const amazon = resolveS3Address('s3://bucket/a.h5ad')
+
+    expect(
+      recentDatasetEntry({ url: custom.url, name: 'run', reader: 'xenium' }),
+    ).toEqual({
+      url: 's3://gbmspace/run/',
+      name: 'run',
+      reader: 'xenium',
+      s3: { endpoint: 'https://cog.sanger.ac.uk', style: 'virtual' },
+    })
+    expect(recentDatasetEntry({ url: amazon.url, name: 'a' })).toEqual({
+      url: 's3://bucket/a.h5ad',
+      name: 'a',
+    })
+  })
+
+  it('reads stored S3 entries back, and drops malformed settings', () => {
+    const storage = memoryStorage()
+    storage.setItem(
+      RECENT_DATASETS_KEY,
+      JSON.stringify([
+        {
+          url: 's3://a/x',
+          name: 'x',
+          s3: { endpoint: 'https://s3.example.test', style: 'path' },
+        },
+        { url: 's3://b/y', name: 'y', s3: { style: 'sideways' } },
+      ]),
+    )
+
+    expect(readRecentDatasets(storage)).toEqual([
+      {
+        url: 's3://a/x',
+        name: 'x',
+        s3: { endpoint: 'https://s3.example.test', style: 'path' },
+      },
+    ])
+  })
+})
 
 describe('recent datasets', () => {
   it('puts the newest first, once, and keeps eight', () => {

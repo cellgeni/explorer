@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { testDatasetInfoModel } from '../../test/sectionModels'
 import {
@@ -16,6 +16,7 @@ import {
   VisiumTissueImageSelect,
 } from './DatasetInfoBlocks'
 import { SIMPLIFY_OUTLINES_HELP } from '../shell/helpText'
+import type { S3AccessModel } from './datasetInfoModel'
 
 const VISIUM_VIEW_OPTIONS = testDatasetInfoModel({
   viewOptions: {
@@ -149,6 +150,208 @@ describe('OpenDatasetForm', () => {
     expect(screen.getByRole('button', { name: 'Load Dataset' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Browse Store' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Browse File' })).not.toBeInTheDocument()
+  })
+})
+
+describe('OpenDatasetForm S3 endpoint', () => {
+  it('stays out of the way of an HTTPS address', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: 'https://example.test/run.h5ad' },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    expect(screen.queryByRole('group', { name: 'S3 endpoint' })).toBeNull()
+  })
+
+  it('shows the endpoint, region and addressing for an S3 address, and where it reads', () => {
+    const { open } = testDatasetInfoModel({
+      open: {
+        datasetUrl: ' s3://gbmspace/run/image.ome.zarr/ ',
+        s3Settings: { endpoint: 'https://cog.sanger.ac.uk', style: 'virtual' },
+      },
+    })
+    render(<OpenDatasetForm open={open} />)
+    const group = screen.getByRole('group', { name: 'S3 endpoint' })
+
+    expect(group).toHaveAccessibleDescription(
+      'Reads https://gbmspace.cog.sanger.ac.uk/run/image.ome.zarr/',
+    )
+    expect(screen.getByRole('textbox', { name: 'Endpoint' })).toHaveValue(
+      'https://cog.sanger.ac.uk',
+    )
+    expect(screen.getByRole('combobox', { name: 'Region' })).toHaveAttribute(
+      'placeholder',
+      'us-east-1',
+    )
+    expect(screen.getByRole('combobox', { name: 'Addressing' })).toHaveValue('virtual')
+  })
+
+  it('changes one setting at a time, an emptied one back to its default', () => {
+    const { open } = testDatasetInfoModel({
+      open: {
+        datasetUrl: 's3://bucket/a.h5ad',
+        s3Settings: { endpoint: 'https://s3.example.test', style: 'path' },
+      },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Region' }), {
+      target: { value: 'eu-west-2' },
+    })
+    expect(open.onS3SettingsChange).toHaveBeenLastCalledWith({
+      endpoint: 'https://s3.example.test',
+      style: 'path',
+      region: 'eu-west-2',
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Endpoint' }), {
+      target: { value: '' },
+    })
+    expect(open.onS3SettingsChange).toHaveBeenLastCalledWith({ style: 'path' })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Addressing' }), {
+      target: { value: '' },
+    })
+    expect(open.onS3SettingsChange).toHaveBeenLastCalledWith({
+      endpoint: 'https://s3.example.test',
+    })
+  })
+
+  it('says why an S3 address cannot be read before it is loaded', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: 's3://bucket/a/../b', s3Settings: {} },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    expect(
+      screen.getByRole('group', { name: 'S3 endpoint' }),
+    ).toHaveAccessibleDescription(/would resolve to another key/)
+  })
+
+  it('stays shown for changed settings while the address is another', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: '', s3Settings: { region: 'eu-west-2' } },
+    })
+    render(<OpenDatasetForm open={open} />)
+
+    expect(
+      screen.getByRole('group', { name: 'S3 endpoint' }),
+    ).toHaveAccessibleDescription('Applies to S3 addresses (s3://bucket/key).')
+  })
+})
+
+describe('OpenDatasetForm private bucket credentials', () => {
+  const settings = { endpoint: 'https://s3.example.test', region: 'eu-west-2' }
+
+  function renderForm(grants: S3AccessModel['grants'] = []) {
+    const { open } = testDatasetInfoModel({
+      open: {
+        datasetUrl: 's3://lab/run/a.h5ad',
+        s3Settings: settings,
+        s3Access: { grants, onGrant: vi.fn(), onRevoke: vi.fn() },
+      },
+    })
+    const submitted = vi.fn()
+    render(
+      <OpenDatasetForm
+        open={{
+          ...open,
+          onSubmit: (event) => {
+            event.preventDefault()
+            submitted([...new FormData(event.currentTarget).keys()])
+          },
+        }}
+      />,
+    )
+    fireEvent.click(screen.getByText('Credentials for a private bucket'))
+    return { open, submitted }
+  }
+
+  it('names the destination before applying, and binds the credentials to it', () => {
+    const { open } = renderForm()
+
+    expect(screen.getByRole('textbox', { name: 'Bucket' })).toHaveValue('lab')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Access key ID' }), {
+      target: { value: 'AKIDTEST' },
+    })
+    fireEvent.change(screen.getByLabelText('Secret access key'), {
+      target: { value: 'test-secret' },
+    })
+    fireEvent.change(screen.getByLabelText('Session token (optional)'), {
+      target: { value: 'token' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Use for s3://lab on s3.example.test (eu-west-2)',
+      }),
+    )
+
+    expect(open.s3Access.onGrant).toHaveBeenCalledWith(
+      { bucket: 'lab', settings },
+      { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret', sessionToken: 'token' },
+    )
+    expect(screen.getByLabelText('Secret access key')).toHaveValue('')
+    expect(screen.getByLabelText('Session token (optional)')).toHaveValue('')
+    expect(
+      screen.getByText(
+        'Reading s3://lab on s3.example.test (eu-west-2) with these credentials, in this tab only.',
+      ),
+    ).toHaveRole('status')
+  })
+
+  it('applies on Enter, never submitting Load Dataset with the credentials', () => {
+    const { open, submitted } = renderForm()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Access key ID' }), {
+      target: { value: 'AKIDTEST' },
+    })
+    fireEvent.change(screen.getByLabelText('Secret access key'), {
+      target: { value: 'test-secret' },
+    })
+    fireEvent.keyDown(screen.getByLabelText('Secret access key'), { key: 'Enter' })
+    expect(open.s3Access.onGrant).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load Dataset' }))
+    expect(submitted).toHaveBeenCalledWith(
+      expect.not.arrayContaining(['accessKeyId', 'secretAccessKey', 'sessionToken']),
+    )
+  })
+
+  it('says why credentials cannot be used', () => {
+    const { open } = renderForm()
+    vi.mocked(open.s3Access.onGrant).mockImplementation(() => {
+      throw new Error('An access key ID and a secret access key are needed.')
+    })
+
+    expect(screen.getByRole('button', { name: /^Use for/ })).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Access key ID' }), {
+      target: { value: 'AKID' },
+    })
+    fireEvent.change(screen.getByLabelText('Secret access key'), {
+      target: { value: 'x' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^Use for/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'An access key ID and a secret access key are needed.',
+    )
+    // What was typed stays, to correct.
+    expect(screen.getByLabelText('Secret access key')).toHaveValue('x')
+  })
+
+  it('lists each bucket with credentials, to replace or disconnect', () => {
+    const grant = {
+      generation: 'g1',
+      bucket: 'shared',
+      settings,
+      region: 'eu-west-2',
+      root: 'https://s3.example.test/shared/',
+      label: 's3://shared on s3.example.test (eu-west-2)',
+    }
+    const { open } = renderForm([grant])
+    const list = screen.getByRole('list', { name: 'Buckets with credentials' })
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Replace' }))
+    expect(screen.getByRole('textbox', { name: 'Bucket' })).toHaveValue('shared')
+    fireEvent.click(within(list).getByRole('button', { name: 'Disconnect' }))
+    expect(open.s3Access.onRevoke).toHaveBeenCalledWith(grant)
   })
 })
 

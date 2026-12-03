@@ -1,3 +1,4 @@
+import { displayAddress, forgetS3Sources, resolveS3Address } from '../utils/s3Address'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   clearCollectionDatasets,
@@ -1611,6 +1612,52 @@ describe('dataset manifests', () => {
         setDatasetManifest(url, undefined)
       }
     }
+  })
+
+  it('resolves the manifest of a folder opened by an S3 address inside its bucket', async () => {
+    const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+    const folder = resolveS3Address('s3://bucket/runs/a/', {
+      endpoint: 'https://s3.example.test',
+    })
+    const fetcher = byteRangeFetcher(
+      new Map([
+        [
+          'https://s3.example.test/bucket/runs/a/explorer.json',
+          json({ version: 1, platform: 'h5ad', files: { h5ad: '../../../x 1.h5ad' } }),
+        ],
+        [
+          'https://s3.example.test/bucket/x%201.h5ad',
+          new Uint8Array([0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]),
+        ],
+      ]),
+    )
+
+    try {
+      // Path style: `..` stops at the bucket, where the endpoint's root
+      // would be another bucket's.
+      await expect(detectSpatialDataset(folder.url, { fetcher })).resolves.toMatchObject({
+        platform: 'h5ad',
+        h5adUrl: 'https://s3.example.test/bucket/x%201.h5ad',
+      })
+      expect(displayAddress('https://s3.example.test/bucket/x%201.h5ad')).toBe(
+        's3://bucket/x 1.h5ad',
+      )
+    } finally {
+      setDatasetManifest(folder.url.replace(/\/+$/, ''), undefined)
+      forgetS3Sources()
+    }
+  })
+
+  it('requests nothing for an S3 address it was given unread, and says why', async () => {
+    const fetcher = fetcherForOkPaths([])
+
+    await expect(
+      detectSpatialDataset('s3://bucket/a/../b.h5ad', { fetcher }),
+    ).rejects.toMatchObject({
+      name: 'S3AddressError',
+      message: expect.stringMatching(/would resolve to another key/) as unknown as string,
+    })
+    expect(fetcher).not.toHaveBeenCalled()
   })
 
   it('reads zipped and pre-0.8 AnnData Zarr stores named by an H5AD manifest', async () => {

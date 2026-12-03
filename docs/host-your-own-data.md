@@ -39,9 +39,10 @@ Important rules:
 
 ## Dataset Addresses
 
-Enter the full address, starting with `https://` (or `http://`), or a path on
-the viewer's own server starting with `/`. An address without its scheme, such
-as `data.example.org/run-1`, is refused as "Not a web address" before anything
+Enter the full address, starting with `https://` (or `http://`), a path on
+the viewer's own server starting with `/`, or an [S3 address](#s3-addresses)
+(`s3://bucket/key`). An address without its scheme, such as
+`data.example.org/run-1`, is refused as "Not a web address" before anything
 is requested.
 
 A folder's address can end in a query string, such as a token or an Azure SAS
@@ -50,6 +51,137 @@ with that query after it: `…/run-1?token=abc` reads
 `…/run-1/cells.parquet?token=abc`. A fragment (`#…`) is dropped. A presigned
 URL signs a single object, so it opens a single file (an `.h5ad`, an image or a
 zip), not a folder.
+
+## S3 Addresses
+
+A bucket's objects can be given as S3 addresses, `s3://bucket/key`, in the
+address field, a link, a [manifest](./dataset-manifest.md#paths) or a
+[collection](./dataset-collections.md#datasets). The viewer reads each at its
+unsigned HTTPS address, so the bucket must allow public reads and browser
+reads ([CORS](./s3-cors-playbook.md)) as for an HTTPS address, unless this
+tab has [credentials for it](#private-buckets). Links, recent
+datasets and the collection bar keep the S3 address and the settings it was
+read with, never the HTTPS address in its place; an HTTPS address is never
+taken for an S3 one, however it looks.
+
+Beside the address field, an S3 address shows `S3 endpoint` with three
+settings and the HTTPS address it reads:
+
+- `Endpoint`: an S3-compatible endpoint, such as `https://cog.sanger.ac.uk`.
+  Empty for Amazon S3. It must be `https://` (plain `http://` only for this
+  computer, for a test store), with no user name, password, query or
+  fragment. A path after the host is kept.
+- `Region`: the bucket's region, `us-east-1` when empty. On Amazon it names
+  the host, so a bucket in another region needs its own (the list offers
+  Amazon's); another endpoint's region is only used to sign requests.
+- `Addressing`: `Virtual-hosted` puts the bucket in the host
+  (`bucket.host/key`), `Path-style` in the path (`host/bucket/key`).
+  `Automatic` is virtual-hosted on Amazon and path style elsewhere. A bucket
+  name with dots or capitals is read path style on Amazon, as its certificate
+  covers one host label, and is refused virtual-hosted.
+
+Examples:
+
+- `s3://bucket/run/` with no settings reads
+  `https://bucket.s3.us-east-1.amazonaws.com/run/`.
+- `s3://bucket/a.h5ad` with `Region` `eu-west-2` reads
+  `https://bucket.s3.eu-west-2.amazonaws.com/a.h5ad`.
+- `s3://gbmspace/run/image.ome.zarr/` with `Endpoint`
+  `https://cog.sanger.ac.uk` and `Virtual-hosted`, as Sanger names its
+  buckets, reads `https://gbmspace.cog.sanger.ac.uk/run/image.ome.zarr/`. Its
+  link is
+  `#dataset=s3%3A%2F%2Fgbmspace%2Frun%2Fimage.ome.zarr%2F&s3Endpoint=https%3A%2F%2Fcog.sanger.ac.uk&s3Style=virtual`.
+
+The key is written as in a URL: `%20` stands for a space, and a space, a plus
+sign, capitals, repeated slashes and a trailing slash are kept as written;
+the HTTPS address encodes each byte as S3 signs keys, so `+` is read as a
+plus sign, not a space. Refused before any request, as the browser would read
+another key or none: a `?` or `#` (write `%3F` and `%23`), `.` or `..` as a
+folder name, a `%` that starts no escape, control characters, and bucket
+names outside 3 to 255 letters, digits, dots, hyphens and underscores.
+
+A changed setting is another place to read from: it applies when the address
+is loaded again, and the settings a link carries apply to its S3 addresses
+only. A link writes one set of settings; an address opened with others is
+written as its HTTPS address.
+
+### Private Buckets
+
+A bucket that does not allow public reads can be read with your own
+credentials. They are used in this browser tab only: the viewer has no server,
+and nothing is sent anywhere but the bucket.
+
+1. Put the S3 address in the field, with its `Endpoint`, `Region` and
+   `Addressing`.
+2. Open `Credentials for a private bucket` under `S3 endpoint`. Give the
+   `Bucket` (filled in from the address), the `Access key ID` and the
+   `Secret access key`, and for temporary credentials the `Session token`
+   and, if you know it, when they end (`Credentials expire`).
+3. Press `Use for s3://bucket on host (region)`, which names the one bucket,
+   endpoint, addressing and region the credentials are used for, then
+   `Load Dataset`.
+
+How they are used:
+
+- **One bucket.** The credentials sign reads of that bucket's objects, and its
+  listing, at that endpoint and region only. A link, a manifest entry, a
+  collection or a redirect never takes them to another bucket or host; a
+  second bucket needs its own.
+- **Signed one read at a time.** Each read is a presigned GET or HEAD
+  (Signature Version 4, signed in the address's query, so no `Authorization`
+  header), made in the tab just before it is sent. A presigned address lasts
+  15 minutes, and never past `Credentials expire`, and is renewed a minute
+  before it ends. Reads that a presigned address cannot serve are not tried
+  another way: nothing is downloaded whole instead, and a redirect (a wrong
+  region or endpoint) stops the read.
+- **Kept in the tab only.** The credentials and the presigned addresses are in
+  the tab's memory: never in storage, a link, Recent, the history, the log or
+  an error. Reloading, another tab, or a copied link needs them again. The
+  viewer's workers are given the bucket's address and ask the tab to sign each
+  read; they never hold the keys.
+- **Not cached.** A private bucket's reads are not kept in the file-range cache
+  (IndexedDB), nor answered from a copy cached before without credentials.
+- **Replace and Disconnect.** Each bucket with credentials is listed with
+  `Replace` and `Disconnect`. Either closes the dataset, and any panel beside
+  it, read with the old credentials, and the bucket's reads are refused,
+  without being sent, until credentials are given for it again. `Clear Saved
+Data` in Settings disconnects every bucket.
+
+What the bucket and the credentials need:
+
+- **CORS.** The bucket must allow the viewer's origin to `GET` and `HEAD` with
+  the `Range` header, and expose `Content-Range`, `Content-Length` and `ETag`:
+  DuckDB reads a Parquet file's size from `Content-Range`. For example, on
+  Amazon S3:
+
+  ```json
+  [
+    {
+      "AllowedOrigins": ["https://viewer.example.org"],
+      "AllowedMethods": ["GET", "HEAD"],
+      "AllowedHeaders": ["Range"],
+      "ExposeHeaders": ["Content-Range", "Content-Length", "ETag"],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+  ```
+
+- **Read-only, short-lived credentials.** `s3:GetObject` on the bucket, or on
+  the prefix the datasets are under, is enough. `s3:ListBucket` is optional:
+  with it a missing file answers 404, without it 403, which the viewer also
+  takes for missing; folder listings (Browse Store, Zarr groups without
+  consolidated metadata) need it. Prefer temporary credentials (an AWS STS
+  session, or your store's equivalent) limited to reading; never give keys
+  that can write or delete.
+- **The computer's clock.** Reads are dated by it; a store refuses a clock
+  more than a few minutes out, and the viewer says so.
+- **An origin of its own.** Give credentials only to a viewer served from an
+  origin no other site shares: another page on a shared origin can script the
+  viewer's tab (see [Shared Origins On github.io](#shared-origins-on-githubio)).
+
+Not supported: a zero-byte Parquet file in a private bucket (DuckDB's size
+check reads its first byte), and buckets that need `Authorization` headers
+rather than presigned addresses.
 
 ## Shared Origins On github.io
 
@@ -64,8 +196,9 @@ viewer keeps there, and the viewer can read what they keep:
   IndexedDB cache of file ranges, and, in `sessionStorage` for the open tab, the
   signed addresses it opened ([Access Credentials In
   Addresses](./plan/decisions.md#412-access-credentials-in-addresses-review-2026-11-28)).
-- **What follows.** Do not open datasets with signed addresses, or store
-  anything else that is sensitive, from an origin that other pages share. A page
+- **What follows.** Do not open datasets with signed addresses, give
+  [private bucket](#private-buckets) credentials, or store anything else that
+  is sensitive, from an origin that other pages share. A page
   on the same origin can also open the viewer in a window and script it. For
   private data, serve the viewer from an origin of its own: a custom domain for
   GitHub Pages, or a bucket and CDN as in

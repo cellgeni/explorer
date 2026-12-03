@@ -1,3 +1,10 @@
+import { datasetFetch } from '../data/datasetFetch'
+import {
+  S3AccessError,
+  isPrivateS3Address,
+  presignS3Url,
+  signedS3UrlNow,
+} from '../data/s3Access'
 import {
   featureBarcodeMatrixH5Reader,
   type H5FileLike,
@@ -75,6 +82,13 @@ export interface H5FileHandlerOptions {
 // kept for the session; the Xenium demo's 1.4 million are kept.
 const MAX_KEPT_MATRIX_BARCODES = 2_000_000
 
+// h5wasm reads a remote file synchronously, so it cannot wait for a private
+// bucket's presigned address (s3Access.ts) part way through a request. The
+// address is renewed before each request unless it has this long left, and a
+// request that fails with its address all but ended runs once more.
+const SIGNED_READ_MARGIN_MS = 5 * 60_000
+const SIGNED_READ_ENDING_MS = 30_000
+
 // The most a file may be when it is downloaded whole into the worker: because
 // its host ignores Range requests or hides its size, or because there is no
 // synchronous range read here. The H5AD whole-file limit
@@ -129,6 +143,8 @@ export function createH5FileHandler(
   options: H5FileHandlerOptions = {},
 ): H5FileHandler {
   let open: OpenH5File | null = null
+  // The open file's address, when it is a private bucket's.
+  let privateUrl: string | null = null
   let matrixReader: MatrixReader | null = null
   let featureSlice: VisiumFeatureSliceCache | null = null
   // CSR matrices kept whole (`csr-keep`), by data path, and their arrays by
@@ -157,8 +173,22 @@ export function createH5FileHandler(
     return matrix
   }
 
-  const processRequest = async (request: H5FileWorkerRequest): Promise<void> => {
+  const processRequest = async (
+    request: H5FileWorkerRequest,
+    replay = true,
+  ): Promise<void> => {
+    const signedUrl =
+      request.op === 'open'
+        ? request.source.kind === 'url' && isPrivateS3Address(request.source.url)
+          ? request.source.url
+          : null
+        : privateUrl
+
     try {
+      if (signedUrl !== null) {
+        await presignS3Url('GET', signedUrl, { atLeastMs: SIGNED_READ_MARGIN_MS })
+      }
+
       switch (request.op) {
         case 'open': {
           if (open !== null) {
@@ -179,6 +209,7 @@ export function createH5FileHandler(
           }
 
           open = opened
+          privateUrl = signedUrl
           respond(
             { id: request.id, ok: true, op: 'open', tree, range: rangeStats(opened) },
             [],
@@ -398,6 +429,17 @@ export function createH5FileHandler(
     } catch (thrown) {
       // A failed range read explains whatever h5wasm threw after it.
       const cause = open?.range?.takeError() ?? thrown
+
+      if (
+        replay &&
+        signedUrl !== null &&
+        !(cause instanceof S3AccessError) &&
+        signedS3UrlNow('GET', signedUrl, SIGNED_READ_ENDING_MS) === undefined
+      ) {
+        await processRequest(request, false)
+        return
+      }
+
       respond(
         {
           id: request.id,
@@ -421,6 +463,7 @@ export function createH5FileHandler(
     close() {
       const current = open
       open = null
+      privateUrl = null
       matrixReader = null
       featureSlice = null
       keptCsr.clear()
@@ -710,7 +753,7 @@ async function openLocalFile(
 // (fetchHead).
 async function headContentLength(url: string): Promise<number | null> {
   try {
-    const response = await fetchHead((input, init) => fetch(input, init), url)
+    const response = await fetchHead(datasetFetch, url)
     const size = Number(response.headers.get('content-length') ?? Number.NaN)
 
     return response.ok && Number.isSafeInteger(size) && size > 0 ? size : null

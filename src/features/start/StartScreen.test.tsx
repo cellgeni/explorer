@@ -80,6 +80,21 @@ describe('datasetLibraryModel', () => {
     )
   })
 
+  it('links to an S3 address with its endpoint settings', () => {
+    expect(
+      datasetLinkHref('s3://gbmspace/run/', '/', 'h5ad', {
+        endpoint: 'https://cog.sanger.ac.uk',
+        region: 'default',
+        style: 'virtual',
+      }),
+    ).toBe(
+      '/?dataset=s3%3A%2F%2Fgbmspace%2Frun%2F&s3Endpoint=https%3A%2F%2Fcog.sanger.ac.uk&s3Region=default&s3Style=virtual&reader=h5ad',
+    )
+    expect(collectionLinkHref('s3://study/c.json', '/', { region: 'eu-west-2' })).toBe(
+      '/?collection=s3%3A%2F%2Fstudy%2Fc.json&s3Region=eu-west-2',
+    )
+  })
+
   it('links to a collection with it in the query', () => {
     expect(collectionLinkHref(LIVER.collectionUrl, '/explorer/')).toBe(
       `/explorer/?collection=${encodeURIComponent(LIVER.collectionUrl)}`,

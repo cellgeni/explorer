@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { forgetAccessUrls } from '../utils/urlCredentials'
 import {
+  forgetS3Sources,
+  resolveS3Address,
+  resolveS3Path,
+  s3ParentOf,
+} from '../utils/s3Address'
+import {
   formatShareableState,
   linkLeavesOutAccess,
   parseShareableState,
+  s3SettingsFromLink,
   withShareableAddresses,
   shareableViewStateKey,
   viewStateToShareable,
@@ -976,5 +983,154 @@ describe('shareableState', () => {
         parseShareableState(`#matrix=${encodeURIComponent(value)}`),
       ).not.toHaveProperty('expressionMatrix')
     }
+  })
+})
+
+describe('shareableState with S3 addresses', () => {
+  afterEach(() => {
+    forgetS3Sources()
+    forgetAccessUrls()
+  })
+
+  const SANGER_LINK =
+    '#dataset=s3%3A%2F%2Fgbmspace%2Frun%2Fimage.ome.zarr%2F&s3Endpoint=https%3A%2F%2Fcog.sanger.ac.uk&s3Style=virtual'
+
+  it('reads an S3 address at its HTTPS address, with the link’s settings', () => {
+    const state = parseShareableState(SANGER_LINK)
+
+    expect(state.datasetUrl).toBe('https://gbmspace.cog.sanger.ac.uk/run/image.ome.zarr/')
+    expect(state).toMatchObject({
+      s3Endpoint: 'https://cog.sanger.ac.uk',
+      s3Style: 'virtual',
+    })
+    expect(s3SettingsFromLink(state)).toEqual({
+      endpoint: 'https://cog.sanger.ac.uk',
+      style: 'virtual',
+    })
+  })
+
+  it('writes the S3 address and its settings back, ahead of the addresses', () => {
+    const hash = formatShareableState(parseShareableState(SANGER_LINK))
+    const params = new URLSearchParams(hash.slice(1))
+
+    expect(params.get('dataset')).toBe('s3://gbmspace/run/image.ome.zarr/')
+    expect(params.get('s3Endpoint')).toBe('https://cog.sanger.ac.uk')
+    expect(params.get('s3Style')).toBe('virtual')
+    expect(params.has('s3Region')).toBe(false)
+    expect([...params.keys()].indexOf('s3Endpoint')).toBeLessThan(
+      [...params.keys()].indexOf('dataset'),
+    )
+    // And reads the same again.
+    expect(parseShareableState(hash).datasetUrl).toBe(
+      'https://gbmspace.cog.sanger.ac.uk/run/image.ome.zarr/',
+    )
+  })
+
+  it('round-trips Amazon S3 with a region, and writes no settings left at their defaults', () => {
+    const regional = parseShareableState(
+      '#dataset=s3%3A%2F%2Fbucket%2Fa%20b%2Bc.h5ad&s3Region=eu-west-2',
+    )
+
+    expect(regional.datasetUrl).toBe(
+      'https://bucket.s3.eu-west-2.amazonaws.com/a%20b%2Bc.h5ad',
+    )
+    expect(formatShareableState(regional)).toBe(
+      '#xv=2&s3Region=eu-west-2&dataset=s3%3A%2F%2Fbucket%2Fa+b%2Bc.h5ad',
+    )
+
+    const plain = parseShareableState('#dataset=s3%3A%2F%2Fbucket%2Fa.h5ad')
+    expect(formatShareableState(plain)).toBe('#xv=2&dataset=s3%3A%2F%2Fbucket%2Fa.h5ad')
+  })
+
+  it('writes every S3 address of a link as S3, the collection’s settings first', () => {
+    const custom = { endpoint: 'https://s3.example.test' }
+    const collection = resolveS3Address('s3://study/c/collection.json', custom)
+    const folder = s3ParentOf(collection)
+    const dataset = resolveS3Path(folder, 'a.zarr')
+    const compare = resolveS3Path(folder, 'b.zarr')
+    const image = resolveS3Path(folder, 'he.ome.tif')
+    const hash = formatShareableState({
+      collectionUrl: collection.url,
+      datasetUrl: dataset.url,
+      compareUrls: [compare.url, 'https://public.example.test/x.h5ad'],
+      customImageUrls: [image.url],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    expect(params.get('s3Endpoint')).toBe('https://s3.example.test')
+    expect(params.get('collection')).toBe('s3://study/c/collection.json')
+    expect(params.get('dataset')).toBe('s3://study/c/a.zarr')
+    expect(params.getAll('compare')).toEqual([
+      's3://study/c/b.zarr',
+      'https://public.example.test/x.h5ad',
+    ])
+    expect(params.get('customImageUrl')).toBe('s3://study/c/he.ome.tif')
+
+    // A fresh tab reads the same addresses from the link alone.
+    forgetS3Sources()
+    const reopened = parseShareableState(hash)
+    expect(reopened.collectionUrl).toBe(collection.url)
+    expect(reopened.datasetUrl).toBe(dataset.url)
+    expect(reopened.compareUrls).toEqual([
+      compare.url,
+      'https://public.example.test/x.h5ad',
+    ])
+    expect(reopened.customImageUrls).toEqual([image.url])
+  })
+
+  it('writes an S3 address opened with other settings as the HTTPS address it is read at', () => {
+    const first = resolveS3Address('s3://bucket/a.zarr', {
+      endpoint: 'https://s3.example.test',
+    })
+    const other = resolveS3Address('s3://bucket/b.zarr', { region: 'eu-west-2' })
+    const params = new URLSearchParams(
+      formatShareableState({ datasetUrl: first.url, compareUrls: [other.url] }).slice(1),
+    )
+
+    expect(params.get('dataset')).toBe('s3://bucket/a.zarr')
+    expect(params.get('compare')).toBe('https://bucket.s3.eu-west-2.amazonaws.com/b.zarr')
+  })
+
+  it('never writes an HTTPS address it did not build as an S3 one', () => {
+    expect(
+      formatShareableState({
+        datasetUrl: 'https://gbmspace.cog.sanger.ac.uk/run/a.h5ad',
+      }),
+    ).toBe('#xv=2&dataset=https%3A%2F%2Fgbmspace.cog.sanger.ac.uk%2Frun%2Fa.h5ad')
+  })
+
+  it('keeps an S3 address its settings cannot read, for the load to say why', () => {
+    expect(
+      parseShareableState(
+        '#dataset=s3%3A%2F%2Fbucket%2Fa&s3Endpoint=http%3A%2F%2Fevil.example',
+      ).datasetUrl,
+    ).toBe('s3://bucket/a')
+    expect(parseShareableState('#dataset=s3%3A%2F%2Fbucket%2Fa%3Fx%3D1').datasetUrl).toBe(
+      's3://bucket/a?x=1',
+    )
+  })
+
+  it('keeps an AnnData section of an S3 file as the S3 address', () => {
+    const state = parseShareableState(
+      '#collection=s3%3A%2F%2Fbucket%2Fa.h5ad%23obs.sample',
+    )
+
+    expect(state.collectionUrl).toBe(
+      'https://bucket.s3.us-east-1.amazonaws.com/a.h5ad#obs.sample',
+    )
+    expect(
+      new URLSearchParams(formatShareableState(state).slice(1)).get('collection'),
+    ).toBe('s3://bucket/a.h5ad#obs.sample')
+  })
+
+  it('rewrites a copied link’s addresses with its own S3 settings', () => {
+    resolveS3Address('s3://bucket/a.h5ad', { region: 'eu-west-2' })
+
+    expect(
+      withShareableAddresses(
+        '#s3Region=eu-west-2&dataset=https%3A%2F%2Fbucket.s3.eu-west-2.amazonaws.com%2Fa.h5ad',
+      ),
+    ).toBe('#s3Region=eu-west-2&dataset=s3%3A%2F%2Fbucket%2Fa.h5ad')
+    expect(withShareableAddresses(SANGER_LINK)).toBe(SANGER_LINK)
   })
 })

@@ -150,6 +150,45 @@ export function createStructuredLoadError(
     )
   }
 
+  // S3AddressError (src/utils/s3Address.ts): an s3:// address, or its
+  // endpoint settings, that make no address to read. Nothing was requested.
+  if (error instanceof Error && error.name === 'S3AddressError') {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'not-found',
+        title: 'S3 address cannot be read',
+        message,
+        action:
+          'Check the bucket and key, and the S3 endpoint, region and addressing beside the address.',
+      },
+      detail,
+    )
+  }
+
+  // S3AccessError (src/data/s3Access.ts): a private bucket's read that could
+  // not be signed, was refused for its credentials, or was redirected. Its
+  // message names the bucket, never a signed address.
+  if (error instanceof Error && error.name === 'S3AccessError') {
+    const needsCredentials = (error as { needsCredentials?: unknown }).needsCredentials
+    return withOptionalDetail(
+      {
+        source,
+        code: 'access-denied',
+        title:
+          needsCredentials === true
+            ? 'Private bucket needs credentials'
+            : 'Private bucket read failed',
+        message,
+        action:
+          needsCredentials === true
+            ? 'Give credentials for the bucket under Private bucket, beside the address, and load it again.'
+            : 'Check the S3 endpoint, region and addressing beside the address, and the computer’s clock.',
+      },
+      detail,
+    )
+  }
+
   // DatasetAddressCredentialsError: nothing was requested either (S3).
   if (error instanceof Error && error.name === 'DatasetAddressCredentialsError') {
     return withOptionalDetail(

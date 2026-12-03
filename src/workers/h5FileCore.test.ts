@@ -18,6 +18,8 @@ import {
 } from './h5FileMessages'
 import { unpackGexResult } from './h5MatrixCellsPayload'
 import { clearHostResponses } from '../data/hostResponses'
+import { grantS3Access, resetS3Access, setS3AccessClock } from '../data/s3Access'
+import { createRemoteRangeRead } from './h5RangeFile'
 import { zipArchive } from '../test/zipFixtures'
 
 type RequestWithoutId = H5FileWorkerRequest extends infer Request
@@ -1356,5 +1358,147 @@ describe('createH5FileHandler for a zip entry and a local file', () => {
     ).resolves.toMatchObject({
       response: { ok: false, error: 'The file is not a readable HDF5 file.' },
     })
+  })
+})
+
+describe('createH5FileHandler for a private bucket', () => {
+  const url = 'https://s3.example.test/private/m.h5'
+  const source = { kind: 'url', url, label: 'm.h5' } as const
+
+  afterEach(() => {
+    resetS3Access()
+    vi.unstubAllGlobals()
+  })
+
+  // A bucket that answers only presigned reads, by fetch (the first read and
+  // HEAD) and by synchronous XHR (h5wasm's), hiding Content-Range as CORS
+  // often does. `onRead` runs before each XHR read is answered.
+  function privateBucket(bytes: Uint8Array, onRead: () => void = () => undefined) {
+    const fetched: { readonly method: string; readonly url: string }[] = []
+    const xhrUrls: string[] = []
+    const signedFor = (sent: string) =>
+      sent.startsWith(`${url}?`) && new URL(sent).searchParams.has('X-Amz-Signature')
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const sent = String(input)
+        const method = init?.method ?? 'GET'
+        fetched.push({ method, url: sent })
+        if (!signedFor(sent)) return new Response(null, { status: 403 })
+        if (method === 'HEAD') {
+          return new Response(null, {
+            headers: { 'content-length': String(bytes.byteLength) },
+          })
+        }
+        const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(
+          new Headers(init?.headers).get('range') ?? '',
+        ) ?? ['', '0', '0']
+        return new Response(bytes.slice(Number(start), Number(end) + 1), { status: 206 })
+      }),
+    )
+
+    class BucketXhr {
+      status = 0
+      response: ArrayBuffer | null = null
+      responseURL = ''
+      responseType = ''
+      timeout = 0
+      private sent = ''
+      private range = ''
+      open(_method: string, sent: string) {
+        this.sent = sent
+      }
+      setRequestHeader(name: string, value: string) {
+        if (name === 'Range') this.range = value
+      }
+      getResponseHeader() {
+        return null
+      }
+      send() {
+        onRead()
+        xhrUrls.push(this.sent)
+        this.responseURL = this.sent
+        if (!signedFor(this.sent)) {
+          this.status = 403
+          return
+        }
+        const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(this.range) ?? ['', '0', '0']
+        this.status = 206
+        this.response = bytes.slice(Number(start), Number(end) + 1).buffer
+      }
+    }
+
+    const options: H5FileHandlerOptions = {
+      createRangeRead: (readUrl, label) =>
+        createRemoteRangeRead(readUrl, label, {
+          createRequest: () => new BucketXhr() as unknown as XMLHttpRequest,
+        }),
+    }
+
+    return { fetched, xhrUrls, options }
+  }
+
+  const signedAt = (sent: string) => new URL(sent).searchParams.get('X-Amz-Date')
+
+  it('reads at presigned addresses, a HEAD signed as one, and renews before a late query', async () => {
+    let now = Date.UTC(2026, 11, 3, 12)
+    setS3AccessClock(() => now)
+    grantS3Access(
+      { bucket: 'private', settings: { endpoint: 'https://s3.example.test' } },
+      { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret-key' },
+    )
+    const { bytes, matrix } = await createLargeMatrixFile()
+    const { fetched, xhrUrls, options } = privateBucket(bytes)
+    const harness = createHarness(options)
+
+    await expect(
+      harness.send({ op: 'open', source, tree: false }),
+    ).resolves.toMatchObject({ response: { ok: true, op: 'open' } })
+    // The first read, then HEAD for the size Content-Range does not give,
+    // each signed for its own method.
+    expect(fetched.map(({ method }) => method)).toEqual(['GET', 'HEAD'])
+    const [get, head] = fetched.map((request) => request.url)
+    expect(new URL(head ?? '').searchParams.get('X-Amz-Signature')).not.toBe(
+      new URL(get ?? '').searchParams.get('X-Amz-Signature'),
+    )
+
+    // Eleven minutes on, the address signed at open has four left: it is
+    // renewed before a query, whose reads h5wasm makes synchronously.
+    now += 11 * 60_000
+    const late = matrix.barcodes[39_000] ?? ''
+    expect(
+      cellsOf(await harness.send({ op: 'matrix-cells', elementIds: [late] })).get(late),
+    ).toEqual(matrix.cell(39_000))
+    expect(signedAt(get ?? '')).toBe('20261203T120000Z')
+    expect(xhrUrls.length).toBeGreaterThan(0)
+    expect(xhrUrls.every((sent) => signedAt(sent) === '20261203T121100Z')).toBe(true)
+  })
+
+  it('runs a request once more when its address ends part way', async () => {
+    let now = Date.UTC(2026, 11, 3, 12)
+    let endPartWay = false
+    setS3AccessClock(() => now)
+    grantS3Access(
+      { bucket: 'private', settings: { endpoint: 'https://s3.example.test' } },
+      { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret-key' },
+    )
+    const { bytes, matrix } = await createLargeMatrixFile()
+    const { xhrUrls, options } = privateBucket(bytes, () => {
+      // The request outlives its address at its first read.
+      if (endPartWay) {
+        endPartWay = false
+        now += 16 * 60_000
+      }
+    })
+    const harness = createHarness(options)
+    await harness.send({ op: 'open', source, tree: false })
+
+    endPartWay = true
+    const id = matrix.barcodes[77] ?? ''
+    const reply = await harness.send({ op: 'matrix-cells', elementIds: [id] })
+
+    expect(cellsOf(reply).get(id)).toEqual(matrix.cell(77))
+    expect(xhrUrls.some((sent) => signedAt(sent) === '20261203T121600Z')).toBe(true)
   })
 })

@@ -9,6 +9,8 @@
 // read on each of the other connections alongside the header's read, so that
 // their handshakes run while the header's does.
 
+import { isPrivateS3Address } from './s3Access'
+
 // Connections Chromium, Firefox and Safari open to one host.
 const HOST_CONNECTIONS = 6
 // A host warmed this recently keeps its connections; the BioImage Archive
@@ -33,7 +35,9 @@ const warmedOrigins = new Map<string, number>()
 export function warmHostConnections(url: string, now = Date.now()): void {
   const origin = httpOrigin(url)
 
-  if (!warmingEnabled || origin === undefined) {
+  // A private bucket's reads are presigned one by one; unsigned warming
+  // reads would only be refused.
+  if (!warmingEnabled || origin === undefined || isPrivateS3Address(url)) {
     return
   }
 

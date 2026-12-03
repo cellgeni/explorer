@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { imagePixels, micrometers } from '../data/coords'
 import { zchunkStoreDeclaredAbsent } from '../data/datasetFiles'
 import { isListedAsMissing } from '../data/folderListing'
@@ -154,6 +155,7 @@ function cachedSidecarJson(
   url: string,
   fetcher: typeof fetch | undefined,
 ): Promise<unknown> {
+  // Keyed by the page's fetch too, so a replaced fetch (tests) reads anew.
   const cacheKey = fetcher ?? globalThis.fetch
   const now = Date.now()
   let entries = sidecarCache.get(cacheKey)
@@ -176,10 +178,7 @@ function cachedSidecarJson(
   }
 
   const cacheEntries = entries
-  const json = requestSidecarJson(
-    url,
-    fetcher ?? globalThis.fetch.bind(globalThis),
-  ).catch(() => {
+  const json = requestSidecarJson(url, fetcher ?? datasetFetch).catch(() => {
     // Network and parse errors are not cached, so a later open retries.
     cacheEntries.delete(url)
     return null

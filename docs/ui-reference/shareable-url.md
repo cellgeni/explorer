@@ -45,6 +45,15 @@ link typed or pasted into the address bar for the open dataset reloads the
 page with that link too. A hash with no link values in it, such as an in-page
 anchor, reloads nothing: the address the page wrote is put back.
 
+- `s3Endpoint`, `s3Region`, `s3Style`: How the link's [S3
+  addresses](../host-your-own-data.md#s3-addresses) (`s3://bucket/key`) are
+  read: an S3-compatible endpoint in place of Amazon S3, the bucket's region
+  (`us-east-1` when left out), and `virtual` or `path` addressing. Written
+  before the addresses, as the first S3 address of the link (the collection's,
+  else the dataset's) was opened with them; each left out at its default.
+  They apply to S3 addresses only. An address opened with other settings is
+  written as the HTTPS address it is read at. An S3 address the settings
+  cannot read is kept, and the load says why
 - `collection`: The open [dataset collection](../dataset-collections.md)'s URL
 - `collectionView`: How the collection bar shows its datasets: `grid` (`Expand`)
   or `names` (`Previews` off). Left out for the previews in a row. Written only
@@ -71,8 +80,9 @@ anchor, reloads nothing: the address the page wrote is put back.
 - `sectionRange`: The depths, in µm, of the first and last section the stack
   shows (`First section`, `Last section`) while not all are. Written only with
   `sectionView=3d`
-- `dataset`: The loaded dataset's URL (loaded automatically). Typing in the
-  address box does not change it until that dataset loads
+- `dataset`: The loaded dataset's URL (loaded automatically), or the S3
+  address it was opened by. Typing in the address box does not change it
+  until that dataset loads
 - `reader`: The reader the loaded dataset was opened with in place of detection
   (the address field's cog): `xenium`, `atera`, `visium`, `visium-hd`,
   `merscope`, `h5ad`, `spatialdata` or `image`. Written only with `dataset`, and

@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import * as zarr from 'zarrita'
 import {
   micrometers,
@@ -197,7 +198,7 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.files = options.files ?? {}
     this.absent = new Set(options.absent)
-    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+    this.fetcher = options.fetcher ?? datasetFetch
     this.onProgress = options.onProgress
     this.openZipStore = options.openZipStore ?? cachedZipFileStoreWithEntries
     this.openImage = options.openImage ?? openImagePyramid

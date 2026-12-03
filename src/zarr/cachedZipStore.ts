@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { ZipFileStore } from '@zarrita/storage'
 import { fetchHead, readRangeReply } from '../data/hostResponses'
 import { fetchWithRetry } from '../data/fetchRetry'
@@ -16,6 +17,19 @@ import {
 // directory and chunks already fetched.
 export function cachedZipFileStoreFromUrl(url: string): ZipFileStore {
   const reader = new CachedHttpRangeReader(url, defaultPersistentByteRangeCache())
+
+  return new ZipFileStore(reader, {
+    transformEntries: (entries) => {
+      reader.noteEntries(entries)
+      return entries
+    },
+  })
+}
+
+// A zipped store read over byte ranges with `fetcher`, without the
+// persistent cache.
+export function uncachedZipFileStore(url: string, fetcher: typeof fetch): ZipFileStore {
+  const reader = new CachedHttpRangeReader(url, null, fetcher)
 
   return new ZipFileStore(reader, {
     transformEntries: (entries) => {
@@ -106,7 +120,7 @@ export class CachedHttpRangeReader {
   constructor(
     readonly url: string,
     private readonly cache: PersistentByteRangeCache | null,
-    private readonly fetcher: typeof fetch = (input, init) => fetch(input, init),
+    private readonly fetcher: typeof fetch = datasetFetch,
   ) {}
 
   async getLength(): Promise<number> {

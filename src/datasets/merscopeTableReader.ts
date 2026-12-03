@@ -2,6 +2,7 @@
 // fetched whole, gunzipped when its bytes are gzip (GEO gzips every file),
 // and parsed into columns; see merscopeFormat.ts.
 
+import { datasetFetch } from '../data/datasetFetch'
 import { inflateMaybeGzipBytes } from '../data/readMaybeGzipText'
 import { urlFileName as fileName } from '../data/urlFileName'
 import {
@@ -54,7 +55,7 @@ export class MerscopeCsvTooLargeError extends Error {
 }
 
 export const readMerscopeTable: MerscopeTableReader = async (options) => {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const { files, onProgress, signal } = options
   const [countsText, metadataText] = await Promise.all([
     readCsvText(files.cellByGene, fetcher, signal, onProgress),

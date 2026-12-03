@@ -35,9 +35,10 @@ const READ_AHEAD_WINDOWS = 8
 export async function openRemoteTiff(
   url: string,
   options: RemoteSourceOptions & BlockedSourceOptions,
+  signal?: AbortSignal,
 ): Promise<GeoTIFF> {
   const client = new VersionedFetchClient(url, options.allowFullFile === true)
-  const tiff = await fromCustomClient(client, options)
+  const tiff = await fromCustomClient(client, options, signal)
 
   remoteTiffVersions.set(tiff, client.version ?? '')
   return tiff

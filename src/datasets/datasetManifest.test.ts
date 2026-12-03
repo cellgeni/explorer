@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   DatasetManifestError,
   isDatasetManifestUrl,
@@ -9,6 +9,12 @@ import {
   manifestZchunkStoreUrl,
   parseDatasetManifest,
 } from './datasetManifest'
+import {
+  displayAddress,
+  forgetS3Sources,
+  resolveS3Address,
+  setActiveS3Settings,
+} from '../utils/s3Address'
 
 const MANIFEST_URL = 'https://example.test/runs/sample-1/explorer.json'
 
@@ -26,6 +32,71 @@ function parseError(json: unknown): string {
 
   throw new Error('Expected the manifest to be rejected.')
 }
+
+afterEach(() => {
+  forgetS3Sources()
+})
+
+describe('parseDatasetManifest from S3', () => {
+  const sanger = { endpoint: 'https://cog.sanger.ac.uk', style: 'virtual' } as const
+
+  it('resolves files inside the bucket, and absolute S3 files with its settings', () => {
+    const { url } = resolveS3Address('s3://gbmspace/run 1/explorer.json', sanger)
+    const manifest = parseDatasetManifest(
+      {
+        version: 1,
+        platform: 'xenium',
+        files: {
+          cells: 'cells+v2.parquet',
+          transcripts: '../../shared/transcripts.parquet',
+          morphology: 's3://images/he.ome.tif',
+          analysis: 'https://public.example.test/analysis.zarr.zip',
+        },
+        defaults: { customImages: [{ url: 'post/he.ome.tif' }] },
+      },
+      url,
+    )
+
+    expect(manifest.rootUrl).toBe('https://gbmspace.cog.sanger.ac.uk/run%201')
+    expect(manifest.files).toMatchObject({
+      cells: { url: 'https://gbmspace.cog.sanger.ac.uk/run%201/cells%2Bv2.parquet' },
+      transcripts: {
+        url: 'https://gbmspace.cog.sanger.ac.uk/shared/transcripts.parquet',
+      },
+      morphology: { url: 'https://images.cog.sanger.ac.uk/he.ome.tif' },
+      analysis: { url: 'https://public.example.test/analysis.zarr.zip' },
+    })
+    // A layer the link writes is written as its S3 address.
+    expect(displayAddress(manifest.defaults?.customImages?.[0]?.url ?? '')).toBe(
+      's3://gbmspace/run 1/post/he.ome.tif',
+    )
+  })
+
+  it('resolves a root inside the bucket', () => {
+    const { url } = resolveS3Address('s3://bucket/manifests/a/explorer.json', {
+      endpoint: 'https://s3.example.test',
+    })
+    const manifest = parseDatasetManifest(
+      { version: 1, platform: 'h5ad', root: '/data/', files: { h5ad: 'a.h5ad' } },
+      url,
+    )
+
+    expect(manifest.files).toMatchObject({
+      h5ad: { url: 'https://s3.example.test/bucket/data/a.h5ad' },
+    })
+  })
+
+  it('reads an S3 file of an HTTPS manifest with the link’s settings', () => {
+    setActiveS3Settings({ region: 'eu-west-2' })
+
+    expect(
+      parse({ version: 1, platform: 'h5ad', files: { h5ad: 's3://bucket/a.h5ad' } })
+        .files,
+    ).toMatchObject({
+      h5ad: { url: 'https://bucket.s3.eu-west-2.amazonaws.com/a.h5ad' },
+    })
+  })
+})
 
 describe('parseDatasetManifest', () => {
   it('resolves Xenium file paths against the manifest folder', () => {
@@ -593,9 +664,16 @@ describe('parseDatasetManifest', () => {
       parseError({
         version: 1,
         platform: 'xenium',
-        files: { cells: 's3://bucket/cells.parquet' },
+        files: { cells: 'gs://bucket/cells.parquet' },
       }),
-    ).toContain('"files.cells" must be a relative path or an http(s) URL')
+    ).toContain('"files.cells" must be a relative path, an http(s) URL or an S3 address')
+    expect(
+      parseError({
+        version: 1,
+        platform: 'xenium',
+        files: { cells: 's3://bucket/cells.parquet?versionId=2' },
+      }),
+    ).toContain('"files.cells": s3://bucket/cells.parquet?versionId=2 holds "?" or "#"')
   })
 
   it('checks paths as URLs, not as text (EXP-211)', () => {
@@ -918,8 +996,8 @@ describe('parseDatasetManifest', () => {
     expect(customImages([{ opacity: 0.5 }])).toContain(
       '"defaults.customImages[0].url" is required',
     )
-    expect(customImages([{ url: 's3://bucket/he.ome.tif' }])).toContain(
-      '"defaults.customImages[0].url" must be a relative path or an http(s) URL',
+    expect(customImages([{ url: 'gs://bucket/he.ome.tif' }])).toContain(
+      '"defaults.customImages[0].url" must be a relative path, an http(s) URL or an S3 address',
     )
     expect(customImages([{ url: 'he.ome.tif', opacity: 2 }])).toContain(
       '"defaults.customImages[0].opacity" must be a number from 0 to 1',
