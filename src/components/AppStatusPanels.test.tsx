@@ -8,6 +8,7 @@ import {
   type LoadingTaskSummary,
 } from './AppStatusPanels'
 import type { DatasetDiagnosticCheck } from '../data/datasetDiagnostics'
+import { fetchWithRetry, noteFetchRetry } from '../data/fetchRetry'
 import type { MemoryReport } from '../data/memoryTelemetry'
 
 const TASKS: readonly LoadingTaskSummary[] = [
@@ -70,6 +71,111 @@ describe('LoadingIndicator', () => {
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(screen.getByText('+3 more')).toBeInTheDocument()
+  })
+
+  it("shows the first task's step under it, and its time from the first second, out of the live region", () => {
+    vi.useFakeTimers()
+
+    try {
+      const [dataset, ...rest] = TASKS
+      render(
+        <LoadingIndicator
+          tasks={[
+            {
+              ...dataset!,
+              note: 'Opening Xenium dataset',
+              startedAt: Date.now(),
+            },
+            ...rest,
+          ]}
+        />,
+      )
+      const list = screen.getByRole('status', { name: 'Active loading tasks' })
+
+      expect(within(list).getByText('Opening Xenium dataset')).toHaveClass(
+        'loading-task-note',
+      )
+      expect(list.querySelector('.loading-task-elapsed')).toBeNull()
+
+      act(() => {
+        vi.advanceTimersByTime(1_000)
+      })
+      expect(within(list).getByText('1 s')).toHaveAttribute('aria-hidden', 'true')
+
+      act(() => {
+        vi.advanceTimersByTime(124_000)
+      })
+      expect(within(list).getByText('2 min 5 s')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('names a host a read has waited on for 10 s, leaving the seconds out of the live region', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+
+    try {
+      const read = fetchWithRetry(
+        'https://data.example.org/cells.parquet',
+        { signal: controller.signal },
+        {
+          fetcher: (_input, init) =>
+            new Promise<Response>((_, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                reject(init.signal?.reason)
+              })
+            }),
+        },
+      ).catch(() => null)
+      render(<LoadingIndicator tasks={TASKS} />)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000)
+      })
+      const notice = within(
+        screen.getByRole('status', { name: 'Active loading tasks' }),
+      ).getByText(/^Waiting for data\.example\.org/)
+
+      expect(notice).toHaveTextContent('Waiting for data.example.org · no data for 12 s')
+      expect(within(notice).getByText('· no data for 12 s')).toHaveAttribute(
+        'aria-hidden',
+        'true',
+      )
+
+      controller.abort()
+      await act(async () => {
+        await read
+      })
+      expect(screen.queryByText(/^Waiting for/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('names a host the reads are trying again', async () => {
+    await fetchWithRetry(
+      'https://data.example.org/cells.parquet',
+      {},
+      { fetcher: async () => new Response('') },
+    )
+    render(<LoadingIndicator tasks={TASKS} />)
+
+    act(() => {
+      noteFetchRetry({
+        url: 'https://data.example.org/cells.parquet',
+        attempt: 2,
+        attempts: 3,
+        reason: 'HTTP 503',
+        delayMs: 0,
+      })
+    })
+
+    expect(
+      within(screen.getByRole('status', { name: 'Active loading tasks' })).getByText(
+        'Trying data.example.org again (attempt 2 of 3): HTTP 503',
+      ),
+    ).toHaveClass('loading-fetch-notice')
   })
 })
 

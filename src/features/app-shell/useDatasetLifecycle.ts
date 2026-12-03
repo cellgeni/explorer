@@ -174,6 +174,7 @@ import {
   readTimestamp,
   shortDatasetLabel,
   startLatestRequest,
+  type DatasetLoadProgress,
   type DebugLogAppendOptions,
 } from './appRuntimeModel'
 import { parseObservationColorMode, sharedObservationColorMode } from './appShellModel'
@@ -558,6 +559,8 @@ interface UseDatasetLifecycleSetters {
   readonly setHoveredTranscript: Setter<ViewerTranscriptHoverDetail | null>
   readonly setLoadState: Setter<DatasetLoadState<StructuredLoadError>>
   readonly setPendingDatasetLoadState: Setter<DatasetLoadState<StructuredLoadError>>
+  // The load's current step, for the loading list.
+  readonly setDatasetLoadProgress?: Setter<DatasetLoadProgress | null>
   readonly setMagicLensActive: Setter<boolean>
   readonly setMagicLensState: Setter<MagicLensState<StructuredLoadError>>
   readonly setManualTranscriptExactRequestKey: Setter<string | null>
@@ -761,6 +764,7 @@ export function useDatasetLifecycle({
     setHoveredTranscript,
     setLoadState,
     setPendingDatasetLoadState,
+    setDatasetLoadProgress,
     setMagicLensActive,
     setMagicLensState,
     setManualTranscriptExactRequestKey,
@@ -809,6 +813,14 @@ export function useDatasetLifecycle({
   // The reader of the dataset on screen, set when a load replaces it.
   const [openDatasetReader, setOpenDatasetReader] = useState<DatasetReader | null>(null)
   const openDatasetReaderRef = useRef<DatasetReader | null>(null)
+  // Sets the step of the load under way. A dataset is cached with the
+  // reporter it was first opened with, so readers report through this,
+  // which reaches whichever load is under way.
+  const datasetStepRef = useRef<((step: string) => void) | null>(null)
+  const reportDatasetStep = (message: string) => {
+    appendDebugEvent(message)
+    datasetStepRef.current?.(message)
+  }
 
   useEffect(() => {
     if (didApplyInitialDatasetUrlRef.current) {
@@ -1045,6 +1057,14 @@ export function useDatasetLifecycle({
         initialShareableStateRef.current = null
       }
       appendDebugEvent(`Loading dataset ${shortDatasetLabel(requestedUrl)}`)
+      setDatasetLoadProgress?.({
+        url: requestedUrl,
+        startedAt: loadStartedAt,
+        step:
+          reader === null
+            ? 'Detecting the format'
+            : `Checking the ${DATASET_READER_NAMES[reader]} files`,
+      })
       const replacedLoad = pendingLoadRef.current
       replacedLoad?.controller.abort()
       // A view change this load replaces never opens, so its control goes
@@ -1072,6 +1092,16 @@ export function useDatasetLifecycle({
         (load.datasetRequestId === null
           ? pendingLoadRef.current === load
           : loadRequestIdRef.current === load.datasetRequestId)
+      const showStep = (step: string) => {
+        if (isCurrentDatasetLoad()) {
+          setDatasetLoadProgress?.((current) =>
+            current?.url === requestedUrl && current.startedAt === loadStartedAt
+              ? { ...current, step }
+              : current,
+          )
+        }
+      }
+      datasetStepRef.current = showStep
       const whenCommitted = (update: () => void) => {
         if (load.datasetRequestId === null) {
           load.queued.push(update)
@@ -1482,6 +1512,14 @@ export function useDatasetLifecycle({
 
         if (!isCurrentDatasetLoad()) {
           return
+        }
+
+        if (detection.platform !== 'unknown') {
+          showStep(
+            detection.platform === 'image'
+              ? 'Opening the image'
+              : `Opening ${DATASET_READER_NAMES[detection.platform]} dataset`,
+          )
         }
 
         // Dataset manifest defaults sit under a shared link for this dataset:
@@ -1913,7 +1951,7 @@ export function useDatasetLifecycle({
             setVisiumView(requestedUrl, visiumView)
           })
           const dataset = await getSpatialDataset(detection.baseUrl, {
-            onH5adLoadProgress: appendDebugEvent,
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             visiumView,
             signal,
@@ -1984,7 +2022,7 @@ export function useDatasetLifecycle({
             setVisiumView(requestedUrl, visiumView)
           })
           const dataset = await getSpatialDataset(detection.baseUrl, {
-            onH5adLoadProgress: appendDebugEvent,
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             visiumView,
             signal,
@@ -2021,7 +2059,7 @@ export function useDatasetLifecycle({
             })
           }
           const dataset = await getSpatialDataset(detection.baseUrl, {
-            onH5adLoadProgress: appendDebugEvent,
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             ...(spatialDataSelection === undefined ? {} : { spatialDataSelection }),
             signal,
@@ -2075,7 +2113,7 @@ export function useDatasetLifecycle({
             setGenePanelState(genePanelLoadStarted(requestedUrl))
           })
           const dataset = await getSpatialDataset(detection.baseUrl, {
-            onH5adLoadProgress: appendDebugEvent,
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             signal,
           })
@@ -2158,7 +2196,7 @@ export function useDatasetLifecycle({
             setGenePanelState(genePanelLoadStarted(requestedUrl))
           })
           const dataset = await getSpatialDataset(detection.baseUrl, {
-            onH5adLoadProgress: appendDebugEvent,
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             signal,
           })
@@ -2326,7 +2364,7 @@ export function useDatasetLifecycle({
             setGenePanelState(genePanelLoadStarted(requestedUrl))
           })
           const dataset = await getSpatialDataset(detection.baseUrl, {
-            onH5adLoadProgress: appendDebugEvent,
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             signal,
           })
@@ -2431,7 +2469,7 @@ export function useDatasetLifecycle({
             setGenePanelState(genePanelLoadStarted(requestedUrl))
           })
           const dataset = await getSpatialDataset(detection.baseUrl, {
-            onH5adLoadProgress: appendDebugEvent,
+            onH5adLoadProgress: reportDatasetStep,
             detection,
             imageCellsView,
             signal,

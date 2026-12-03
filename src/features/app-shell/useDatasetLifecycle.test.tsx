@@ -16,6 +16,7 @@ import type {
 } from '../../datasets/visiumHdDataset'
 import type { FlatMorphologyCanvasImage } from '../../components/MorphologyCanvas'
 import { AUTO_GENE_SCALE_RANGE, type GeneScaleRange } from '../genes/geneScaleRange'
+import type { DatasetLoadProgress } from './appRuntimeModel'
 import {
   mergeMorphologyChannelSettings,
   useDatasetLifecycle,
@@ -66,6 +67,7 @@ function geneScaleRangeState() {
 
 function Probe({
   refs,
+  appendDebugEvent = vi.fn(),
   appendFallbackNotice = vi.fn(),
   extraSetters = {},
   detectSpatialDataset = vi.fn(async () => ({
@@ -105,6 +107,7 @@ function Probe({
   warmDatasetForRoi = vi.fn(async () => undefined),
 }: {
   readonly refs: ReturnType<typeof createLifecycleRefs>
+  readonly appendDebugEvent?: LifecycleOptions['callbacks']['appendDebugEvent']
   readonly appendFallbackNotice?: LifecycleOptions['callbacks']['appendFallbackNotice']
   readonly extraSetters?: Partial<LifecycleOptions['setters']>
   readonly detectSpatialDataset?: LifecycleOptions['loaders']['detectSpatialDataset']
@@ -139,7 +142,7 @@ function Probe({
 
   const result = useDatasetLifecycle({
     callbacks: {
-      appendDebugEvent: vi.fn(),
+      appendDebugEvent,
       appendFallbackNotice,
       ...(onBeforeDatasetLoad === undefined ? {} : { onBeforeDatasetLoad }),
       ...(onDatasetIsCollection === undefined ? {} : { onDatasetIsCollection }),
@@ -1875,6 +1878,74 @@ describe('useDatasetLifecycle', () => {
       expect(dataset.tissueImage).toHaveBeenCalledWith('lowres')
     })
     setVisiumView(datasetUrl, undefined)
+  })
+
+  it("shows the load's step: the format, then the reader's steps, which the log lists too", async () => {
+    const refs = createLifecycleRefs()
+    const startDatasetLoadRef = {
+      current: null as ((datasetUrl: string, loadImage: boolean) => Promise<void>) | null,
+    }
+    const datasetUrl = 'https://example.test/cells.h5ad'
+    const progress: { current: DatasetLoadProgress | null } = { current: null }
+    const steps: string[] = []
+    const setDatasetLoadProgress = vi.fn(
+      (next: SetStateAction<DatasetLoadProgress | null>) => {
+        progress.current = typeof next === 'function' ? next(progress.current) : next
+        if (progress.current !== null) steps.push(progress.current.step)
+      },
+    )
+    const appendDebugEvent = vi.fn()
+    let reportStep: ((message: string) => void) | undefined
+    const dataset = {
+      overview: vi.fn(async () => {
+        reportStep?.('Opening H5AD arrays')
+        return []
+      }),
+      genePanel: vi.fn(async () => []),
+      annotationGroups: vi.fn(async () => []),
+      embeddingOptions: vi.fn(async () => []),
+      metadataTracks: vi.fn(async () => []),
+      meta: vi.fn(),
+      visiumSummary: vi.fn(async () => null),
+      tissueImage: vi.fn(),
+    }
+    const getSpatialDataset = vi.fn(
+      async (
+        _url: string,
+        options?: { onH5adLoadProgress?: (message: string) => void },
+      ) => {
+        reportStep = options?.onH5adLoadProgress
+        return dataset
+      },
+    ) as unknown as LifecycleOptions['loaders']['getSpatialDataset']
+
+    render(
+      <Probe
+        refs={refs}
+        appendDebugEvent={appendDebugEvent}
+        detectSpatialDataset={vi.fn(async () => ({
+          platform: 'h5ad' as const,
+          baseUrl: datasetUrl,
+          h5adUrl: datasetUrl,
+          checked: [],
+        }))}
+        getSpatialDataset={getSpatialDataset}
+        extraSetters={{ setDatasetLoadProgress }}
+        startDatasetLoadRef={startDatasetLoadRef}
+      />,
+    )
+
+    await act(async () => {
+      await startDatasetLoadRef.current?.(datasetUrl, false)
+    })
+
+    expect(steps).toEqual([
+      'Detecting the format',
+      'Opening H5AD dataset',
+      'Opening H5AD arrays',
+    ])
+    expect(progress.current).toMatchObject({ url: datasetUrl })
+    expect(appendDebugEvent).toHaveBeenCalledWith('Opening H5AD arrays')
   })
 
   it('keeps an .h5ad without uns/spatial on the H5AD platform', async () => {

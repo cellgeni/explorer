@@ -535,6 +535,17 @@ the coordinate readout says the same.
 - Exact transcript points from `transcripts.zarr.zip` show a percentage: the
   share of the view's tiles read. Other tasks do not know how far they have
   got and show none.
+- `Loading dataset` shows the load's step on a line under it: "Detecting the
+  format" (with a reader chosen, "Checking the Xenium files"), then "Opening
+  Xenium dataset" ("Opening the image" for an image), then each step an
+  AnnData-based reader writes to the activity log, such as "Opening AnnData
+  Zarr store …". Beside its name, the time the load has taken, from the
+  first second ("12 s", "2 min 5 s"). Screen readers are not read the time.
+- Under the tasks, while any shows: a host a read has waited on for 10 s
+  with no bytes from it, "Waiting for {host} · no data for 14 s" (the
+  seconds are not read out), or else, for 10 s, the last retry, "Trying
+  {host} again (attempt 2 of 3): HTTP 503". Only hosts this tab has asked
+  are named.
 - Bottom, above the readout: toasts (`.viewer-toasts`): a failed load
   while another dataset stays open, and [Undo](#undo). Wider than 860 px they
   centre between the legend and loading list and the minimap, so they cover

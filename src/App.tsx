@@ -331,6 +331,7 @@ import {
   downloadTextFile,
   invalidateLatestRequest,
   type CancellableLoadingTaskId,
+  type DatasetLoadProgress,
   type DebugLogAppendOptions,
 } from './features/app-shell/appRuntimeModel'
 import {
@@ -636,6 +637,9 @@ export function App({ dependencies }: AppProps = {}) {
   const [queryConditions, setQueryConditions] = useState<readonly CellQueryCondition[]>(
     () => parseCellQueryLink(initialShareableState.query),
   )
+  // The dataset load's current step, for the loading list.
+  const [datasetLoadProgress, setDatasetLoadProgress] =
+    useState<DatasetLoadProgress | null>(null)
   const [collectionView, setCollectionView] = useState<CollectionView>(() =>
     collectionViewFromLink(initialShareableState),
   )
@@ -3430,6 +3434,7 @@ export function App({ dependencies }: AppProps = {}) {
           pendingDatasetLoadState.status === 'loading'
             ? pendingDatasetLoadState
             : loadState,
+        datasetLoadProgress,
         magicLensState,
         magicLensLoadingScopeLabel:
           magicLensState.status === 'loading'
@@ -3478,6 +3483,7 @@ export function App({ dependencies }: AppProps = {}) {
       cellDetailState,
       cellTranscriptDistributionState,
       activeVisiumHdExpressionProfileState,
+      datasetLoadProgress,
       datasetWarmupState,
       diagnosticsState,
       embeddingElementLabel,
@@ -4835,6 +4841,7 @@ export function App({ dependencies }: AppProps = {}) {
       setHoveredTranscript,
       setLoadState,
       setPendingDatasetLoadState,
+      setDatasetLoadProgress,
       setMagicLensActive,
       setMagicLensState,
       setManualTranscriptExactRequestKey,

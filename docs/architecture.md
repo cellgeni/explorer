@@ -408,6 +408,12 @@ commits:
   holds the error, which the Issues card and a toast (`DatasetLoadToast`)
   show. While a load is pending it is `loading`, which the loading list
   shows and which disables `Load Dataset`.
+- The loading list's `Loading dataset` shows the load's step and start
+  (`DatasetLoadProgress`, set by `startDatasetLoad`): the format being
+  detected, the platform being opened, then the steps the AnnData-based
+  readers report (`onH5adLoadProgress`), which go to the activity log too.
+  A dataset is cached with the reporter it first opened with, so the
+  readers report through one function that reaches the load under way.
 
 | Platform    | Awaited before "ready"                                                          | Started in the background                               |
 | ----------- | ------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -690,6 +696,14 @@ All screen↔data conversions go through `coords.ts`.
     stands for a hidden 404.
   - Each retry on the main thread is written to the activity log. A read
     whose last attempt timed out is reported as "Host not responding".
+  - A read that has waited 10 s on a host that has sent nothing in that
+    time says so, and again when the wait ends; so does each retry,
+    including the H5 worker's (`addFetchNetworkListener`). Each realm tells
+    the others on the activity channel. The loading list names the host
+    (`src/data/fetchNotice.ts`): the longest-quiet host, else the last retry
+    for 10 s. The app's other tabs share the channel, so only hosts the page
+    has sent requests to are named. A synchronous read in the H5 worker
+    cannot say it is waiting, so its stall is not named.
   - Detection probes and the examples index are sent once, with their own
     limits (15 s and 5 s); collections wait 15 s per attempt.
   - The H5 worker reads synchronously for h5wasm (`createXhrRangeRead`), and

@@ -79,6 +79,36 @@ describe('appRuntimeModel', () => {
     expect(tasks[6]).toMatchObject({ detail: '2 channels' })
   })
 
+  it("gives the dataset task its load's step and start, for that load's URL only", () => {
+    const url = 'https://example.test/output'
+    const progress = { url, startedAt: 1_000, step: 'Opening Xenium dataset' }
+
+    expect(
+      createLoadingTasks(
+        loadingInputs({
+          loadState: { status: 'loading', url },
+          datasetLoadProgress: progress,
+        }),
+      )[0],
+    ).toMatchObject({
+      id: 'dataset',
+      label: 'Loading dataset',
+      detail: 'output',
+      note: 'Opening Xenium dataset',
+      startedAt: 1_000,
+    })
+
+    const otherLoad = createLoadingTasks(
+      loadingInputs({
+        loadState: { status: 'loading', url: 'https://example.test/other' },
+        datasetLoadProgress: progress,
+      }),
+    )[0]
+
+    expect(otherLoad).not.toHaveProperty('note')
+    expect(otherLoad).not.toHaveProperty('startedAt')
+  })
+
   it('lists cell and nucleus outline loads as separate tasks', () => {
     const tasks = createLoadingTasks(
       loadingInputs({

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { addFetchNetworkListener, type FetchNetworkEvent } from '../data/fetchRetry'
 import {
   featureBarcodeMatrixH5Reader,
   type H5FileLike,
@@ -279,6 +280,37 @@ describe('createXhrRangeRead', () => {
     expect(() => read(0, 3)).toThrow(
       'm.h5 bytes 0-2 failed after 3 attempts: NetworkError',
     )
+  })
+
+  it('says so to the loading list before each attempt that follows', () => {
+    const events: FetchNetworkEvent[] = []
+    const remove = addFetchNetworkListener((event) => {
+      events.push(event)
+    })
+    const { createRequest } = fakeRequests([
+      { error: new Error('NetworkError') },
+      { status: 0 },
+      { status: 503 },
+    ])
+    const read = createXhrRangeRead('https://example.test/m.h5', 'm.h5', {
+      createRequest,
+    })
+
+    try {
+      expect(() => read(0, 3)).toThrow('m.h5 returned HTTP 503 for bytes 0-2.')
+    } finally {
+      remove()
+    }
+
+    // None after the last attempt.
+    expect(
+      events.map((event) =>
+        event.kind === 'retry' ? [event.retry.attempt, event.retry.reason] : null,
+      ),
+    ).toEqual([
+      [2, 'NetworkError'],
+      [3, 'no HTTP status'],
+    ])
   })
 
   it('tries 408, 429 and 5xx again, and times an attempt by its size', () => {

@@ -3,6 +3,7 @@ import {
   FETCH_IDLE_TIMEOUT_MS,
   isRetriedStatus,
   noteFetchActivity,
+  noteFetchRetry,
 } from '../data/fetchRetry'
 import type { RangeBlockCache, SyncRangeRead } from './rangeBlockCache'
 
@@ -116,6 +117,12 @@ export function createXhrRangeRead(
   return (start, end) => {
     const range = `bytes ${start}-${end - 1}`
     let failure: unknown = null
+    // The loading list names the host, as for the page's retries.
+    const retrying = (attempt: number, reason: string) => {
+      if (attempt < attempts - 1) {
+        noteFetchRetry({ url, attempt: attempt + 2, attempts, reason, delayMs: 0 })
+      }
+    }
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       const request = createRequest()
@@ -130,16 +137,19 @@ export function createXhrRangeRead(
         request.send()
       } catch (cause) {
         failure = cause
+        retrying(attempt, cause instanceof Error ? cause.message : String(cause))
         continue
       }
 
       if (request.status === 0) {
         failure = new Error(`${label} ${range} failed without an HTTP status.`)
+        retrying(attempt, 'no HTTP status')
         continue
       }
 
       if (isRetriedStatus(request.status) && attempt < attempts - 1) {
         failure = new Error(`${label} returned HTTP ${request.status} for ${range}.`)
+        retrying(attempt, `HTTP ${request.status}`)
         continue
       }
 
