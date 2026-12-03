@@ -2015,21 +2015,18 @@
   );
 }
 
+/* The legend's list scrolls where the view is short. */
 .shell-body.is-narrow .viewport-notification-stack {
-  display: flex;
-  flex-direction: column;
+  grid-template-rows: minmax(0, 1fr);
   width: min(420px, calc(100% - 8px - 110px));
   max-height: 100%;
-}
-
-.shell-body.is-narrow .viewport-notification-stack > :not(.viewer-legend) {
-  flex: none;
 }
 
 .shell-body.is-narrow .viewer-legend {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  max-height: 100%;
 }
 
 .shell-floating.is-full-width {
