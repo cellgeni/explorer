@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { micrometers } from '../data/coords'
 import {
   datasetFileAbsent,
@@ -238,7 +239,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
 
   constructor(options: XeniumDatasetOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl)
-    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+    this.fetcher = options.fetcher ?? datasetFetch
     this.tiffOpener = options.openTiff ?? openTiffLazy
     this.matrixReader = options.matrixReader ?? gexFromCellFeatureMatrixZarrLazy
     this.geneExpressionMatrixReader =

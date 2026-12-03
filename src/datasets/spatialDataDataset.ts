@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import * as zarr from 'zarrita'
 import {
   micrometers,
@@ -294,7 +295,7 @@ export class SpatialDataDataset
 
   constructor(options: SpatialDataDatasetOptions) {
     this.url = options.url.replace(/\/+$/, '')
-    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+    this.fetcher = options.fetcher ?? datasetFetch
     this.storeFetcher = options.fetcher
     this.onProgress = options.onProgress
     this.selection = {

@@ -6,6 +6,7 @@
 // straight into the barcodes × features CSR arrays the .h5 reader returns, so
 // the inflated text is never held whole.
 
+import { datasetFetch } from '../data/datasetFetch'
 import { readMaybeGzipText } from '../data/readMaybeGzipText'
 import { urlFileName as fileName } from '../data/urlFileName'
 import type { FeatureBarcodeMatrix } from './visiumDataset'
@@ -382,7 +383,7 @@ export function parseMexFeatures(text: string): MexFeatures {
 }
 
 export const readFeatureBarcodeMex: FeatureBarcodeMexReader = async (options) => {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const { urls, signal, onProgress } = options
   const [csr, barcodes, features] = await Promise.all([
     readMatrix(urls.matrix, fetcher, signal),

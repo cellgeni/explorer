@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import {
   readZipEntry,
   ZIP_METHOD_DEFLATED,
@@ -94,7 +95,7 @@ export function registerZipFolder(folder: ZipFolder, fetcher?: typeof fetch): vo
   zipFolders.set(prefix, {
     ...folder,
     prefix,
-    fetcher: fetcher ?? ((input, init) => globalThis.fetch(input, init)),
+    fetcher: fetcher ?? datasetFetch,
     dataStarts: new Map(),
     inflated: new Map(),
   })

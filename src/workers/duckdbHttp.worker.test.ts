@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+
+// The wrapper is a classic worker script, so it is run here as a worker runs
+// it: in a scope of its own, with DuckDB's script loaded by importScripts.
+
+const KEY = 'https://s3.example.test/private/run/cells.parquet'
+const SIGNED = `${KEY}?X-Amz-Signature=abc`
+
+interface Sent {
+  method: string
+  url: string
+  headers: Record<string, string>
+}
+
+// A host answering with a 206 for a Range and the object's size in
+// Content-Range, as a bucket that exposes it does.
+function nativeXhr(sent: Sent[], options: { redirectTo?: string } = {}) {
+  return class {
+    status = 0
+    statusText = ''
+    readyState = 0
+    responseType = ''
+    responseURL = ''
+    response: unknown = null
+    responseText = ''
+    timeout = 0
+    withCredentials = false
+    private request: Sent = { method: '', url: '', headers: {} }
+    open(method: string, url: string) {
+      this.request = { method, url, headers: {} }
+    }
+    setRequestHeader(name: string, value: string) {
+      this.request.headers[name] = value
+    }
+    send() {
+      sent.push(this.request)
+      this.responseURL = options.redirectTo ?? this.request.url
+      this.status = this.request.headers.Range === undefined ? 200 : 206
+      this.response = new ArrayBuffer(this.status === 206 ? 1 : 10)
+    }
+    getResponseHeader(name: string) {
+      return name === 'Content-Range' && this.status === 206 ? 'bytes 0-0/4242' : null
+    }
+    getAllResponseHeaders() {
+      return ''
+    }
+    overrideMimeType() {}
+    abort() {}
+    addEventListener() {}
+    removeEventListener() {}
+  }
+}
+
+function runWrapper(options: { redirectTo?: string } = {}) {
+  const source = ts.transpileModule(
+    readFileSync(join('src', 'workers', 'duckdbHttp.worker.ts'), 'utf8'),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
+  ).outputText
+  const sent: Sent[] = []
+  const scope = Object.assign(new EventTarget(), {
+    name: JSON.stringify({ duckdb: 'https://app.test/duckdb-browser-eh.worker.js' }),
+    XMLHttpRequest: nativeXhr(sent, options) as unknown as typeof XMLHttpRequest,
+  })
+  const importScripts = vi.fn()
+
+  runInNewContext(source, { self: scope, importScripts, JSON, Map, Object, ArrayBuffer })
+
+  // What DuckDB's own handler, set up after the wrapper's, is given.
+  const duckDbSaw: unknown[] = []
+  scope.addEventListener('message', (event) => {
+    duckDbSaw.push((event as MessageEvent).data)
+  })
+  const post = (data: unknown) => {
+    scope.dispatchEvent(Object.assign(new Event('message'), { data }))
+  }
+
+  return { scope, sent, importScripts, duckDbSaw, post }
+}
+
+describe('the DuckDB worker wrapper', () => {
+  it('loads DuckDB’s worker script from the address in its name', () => {
+    const { importScripts } = runWrapper()
+    expect(importScripts).toHaveBeenCalledWith(
+      'https://app.test/duckdb-browser-eh.worker.js',
+    )
+  })
+
+  it('sends DuckDB’s reads of a private object to its presigned address', () => {
+    const { scope, sent, duckDbSaw, post } = runWrapper()
+    post({ explorerDuckDbUrls: { [KEY]: SIGNED } })
+    expect(duckDbSaw).toEqual([])
+
+    // The HEAD, as a GET of the first byte that DuckDB sees as a HEAD.
+    const head = new scope.XMLHttpRequest()
+    head.open('HEAD', KEY, false)
+    head.send()
+    expect(sent.at(-1)).toEqual({
+      method: 'GET',
+      url: SIGNED,
+      headers: { Range: 'bytes=0-0' },
+    })
+    expect(head.status).toBe(200)
+    expect(head.getResponseHeader('Content-Length')).toBe('4242')
+    expect(head.getResponseHeader('Content-Range')).toBeNull()
+    expect(head.responseURL).toBe(KEY)
+
+    // A ranged GET as it is.
+    const get = new scope.XMLHttpRequest()
+    get.open('GET', KEY, false)
+    get.setRequestHeader('Range', 'bytes=100-199')
+    get.send()
+    expect(sent.at(-1)).toEqual({
+      method: 'GET',
+      url: SIGNED,
+      headers: { Range: 'bytes=100-199' },
+    })
+    expect(get.status).toBe(206)
+    expect(get.responseURL).toBe(KEY)
+  })
+
+  it('sends other reads unchanged, and forgets the addresses when told', () => {
+    const { scope, sent, post } = runWrapper()
+    const other = new scope.XMLHttpRequest()
+    other.open('HEAD', 'https://public.example.test/cells.parquet', false)
+    other.send()
+    expect(sent.at(-1)).toEqual({
+      method: 'HEAD',
+      url: 'https://public.example.test/cells.parquet',
+      headers: {},
+    })
+
+    post({ explorerDuckDbUrls: { [KEY]: SIGNED } })
+    post({ explorerDuckDbUrls: null })
+    const unsigned = new scope.XMLHttpRequest()
+    unsigned.open('GET', KEY, false)
+    unsigned.send()
+    expect(sent.at(-1)?.url).toBe(KEY)
+  })
+
+  it('fails a signed read that was redirected', () => {
+    const { scope, post } = runWrapper({ redirectTo: 'https://elsewhere.test/x' })
+    post({ explorerDuckDbUrls: { [KEY]: SIGNED } })
+    const get = new scope.XMLHttpRequest()
+    get.open('GET', KEY, false)
+    get.send()
+    expect(get.status).toBe(0)
+    expect(get.response).toBeNull()
+  })
+})

@@ -24,6 +24,7 @@
     "open-items": "node scripts/open-items.ts"
   },
   "dependencies": {
+    "@aws-crypto/sha256-js": "5.2.0",
     "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-python": "6.2.1",
@@ -38,6 +39,7 @@
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
     "@luma.gl/engine": "9.4.2",
     "@math.gl/polygon": "4.1.1",
+    "@smithy/signature-v4": "5.7.5",
     "@zarrita/storage": "0.2.1",
     "fflate": "0.8.3",
     "geotiff": "3.0.5",

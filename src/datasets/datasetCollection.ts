@@ -5,6 +5,7 @@
 // or store, or a dataset manifest). The format is described in
 // docs/dataset-collections.md and public/schemas/explorer-collection.v1.json.
 
+import { datasetFetch } from '../data/datasetFetch'
 import {
   checkKeys,
   optionalPath,
@@ -470,7 +471,7 @@ export interface FetchDatasetCollectionOptions {
 export async function fetchDatasetCollection(
   url: string,
   {
-    fetchImpl = fetch,
+    fetchImpl = datasetFetch,
     signal,
     timeoutMs = COLLECTION_FETCH_TIMEOUT_MS,
   }: FetchDatasetCollectionOptions = {},

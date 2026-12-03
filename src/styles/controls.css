@@ -285,6 +285,46 @@ h2 {
   color: var(--danger);
 }
 
+.dataset-s3-access,
+.dataset-s3-credentials {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dataset-s3-credentials[open] {
+  padding-bottom: 4px;
+}
+
+.dataset-s3-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-control);
+}
+
+.dataset-s3-grants {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dataset-s3-grants li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: var(--font-control);
+}
+
+.dataset-s3-grants li > span {
+  flex: 1 1 12em;
+  min-width: 0;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
 /* A disabled field looks it, as Select and NumberField do (EXP-313). */
 .dataset-form input:disabled,
 .analysis-section input:disabled,

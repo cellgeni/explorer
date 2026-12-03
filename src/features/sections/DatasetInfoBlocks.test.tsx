@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { testDatasetInfoModel } from '../../test/sectionModels'
 import {
@@ -16,6 +16,7 @@ import {
   VisiumTissueImageSelect,
 } from './DatasetInfoBlocks'
 import { SIMPLIFY_OUTLINES_HELP } from '../shell/helpText'
+import type { S3AccessModel } from './datasetInfoModel'
 
 const VISIUM_VIEW_OPTIONS = testDatasetInfoModel({
   viewOptions: {
@@ -234,6 +235,123 @@ describe('OpenDatasetForm S3 endpoint', () => {
     expect(
       screen.getByRole('group', { name: 'S3 endpoint' }),
     ).toHaveAccessibleDescription('Applies to S3 addresses (s3://bucket/key).')
+  })
+})
+
+describe('OpenDatasetForm private bucket credentials', () => {
+  const settings = { endpoint: 'https://s3.example.test', region: 'eu-west-2' }
+
+  function renderForm(grants: S3AccessModel['grants'] = []) {
+    const { open } = testDatasetInfoModel({
+      open: {
+        datasetUrl: 's3://lab/run/a.h5ad',
+        s3Settings: settings,
+        s3Access: { grants, onGrant: vi.fn(), onRevoke: vi.fn() },
+      },
+    })
+    const submitted = vi.fn()
+    render(
+      <OpenDatasetForm
+        open={{
+          ...open,
+          onSubmit: (event) => {
+            event.preventDefault()
+            submitted([...new FormData(event.currentTarget).keys()])
+          },
+        }}
+      />,
+    )
+    fireEvent.click(screen.getByText('Credentials for a private bucket'))
+    return { open, submitted }
+  }
+
+  it('names the destination before applying, and binds the credentials to it', () => {
+    const { open } = renderForm()
+
+    expect(screen.getByRole('textbox', { name: 'Bucket' })).toHaveValue('lab')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Access key ID' }), {
+      target: { value: 'AKIDTEST' },
+    })
+    fireEvent.change(screen.getByLabelText('Secret access key'), {
+      target: { value: 'test-secret' },
+    })
+    fireEvent.change(screen.getByLabelText('Session token (optional)'), {
+      target: { value: 'token' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Use for s3://lab on s3.example.test (eu-west-2)',
+      }),
+    )
+
+    expect(open.s3Access.onGrant).toHaveBeenCalledWith(
+      { bucket: 'lab', settings },
+      { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret', sessionToken: 'token' },
+    )
+    expect(screen.getByLabelText('Secret access key')).toHaveValue('')
+    expect(screen.getByLabelText('Session token (optional)')).toHaveValue('')
+    expect(
+      screen.getByText(
+        'Reading s3://lab on s3.example.test (eu-west-2) with these credentials, in this tab only.',
+      ),
+    ).toHaveRole('status')
+  })
+
+  it('applies on Enter, never submitting Load Dataset with the credentials', () => {
+    const { open, submitted } = renderForm()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Access key ID' }), {
+      target: { value: 'AKIDTEST' },
+    })
+    fireEvent.change(screen.getByLabelText('Secret access key'), {
+      target: { value: 'test-secret' },
+    })
+    fireEvent.keyDown(screen.getByLabelText('Secret access key'), { key: 'Enter' })
+    expect(open.s3Access.onGrant).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load Dataset' }))
+    expect(submitted).toHaveBeenCalledWith(
+      expect.not.arrayContaining(['accessKeyId', 'secretAccessKey', 'sessionToken']),
+    )
+  })
+
+  it('says why credentials cannot be used', () => {
+    const { open } = renderForm()
+    vi.mocked(open.s3Access.onGrant).mockImplementation(() => {
+      throw new Error('An access key ID and a secret access key are needed.')
+    })
+
+    expect(screen.getByRole('button', { name: /^Use for/ })).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Access key ID' }), {
+      target: { value: 'AKID' },
+    })
+    fireEvent.change(screen.getByLabelText('Secret access key'), {
+      target: { value: 'x' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^Use for/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'An access key ID and a secret access key are needed.',
+    )
+    // What was typed stays, to correct.
+    expect(screen.getByLabelText('Secret access key')).toHaveValue('x')
+  })
+
+  it('lists each bucket with credentials, to replace or disconnect', () => {
+    const grant = {
+      generation: 'g1',
+      bucket: 'shared',
+      settings,
+      region: 'eu-west-2',
+      root: 'https://s3.example.test/shared/',
+      label: 's3://shared on s3.example.test (eu-west-2)',
+    }
+    const { open } = renderForm([grant])
+    const list = screen.getByRole('list', { name: 'Buckets with credentials' })
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Replace' }))
+    expect(screen.getByRole('textbox', { name: 'Bucket' })).toHaveValue('shared')
+    fireEvent.click(within(list).getByRole('button', { name: 'Disconnect' }))
+    expect(open.s3Access.onRevoke).toHaveBeenCalledWith(grant)
   })
 })
 

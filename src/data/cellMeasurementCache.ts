@@ -1,4 +1,6 @@
+import { datasetFetch } from './datasetFetch'
 import { hasUrlCredentials } from '../utils/urlCredentials'
+import { isPrivateS3Address } from './s3Access'
 import { byteRangeFileVersion, responseValidator } from './persistentByteRangeCache'
 
 // Channel means measured under a segmentation's cells (plan 34-D11), kept in
@@ -45,13 +47,14 @@ export function cellMeasurementKey(key: CellMeasurementKey): string {
 
 // A file's version as the byte-range cache names it (its size and ETag or
 // Last-Modified), from a HEAD; null when the host gives neither or refuses
-// HEAD, and for an address with credentials, whose measurements are not kept.
+// HEAD, and for an address with credentials or a private bucket's
+// (s3Access.ts), whose measurements are not kept.
 export async function fileVersion(
   url: string,
   options: { readonly fetcher?: typeof fetch; readonly signal?: AbortSignal } = {},
 ): Promise<string | null> {
-  if (hasUrlCredentials(url)) return null
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  if (hasUrlCredentials(url) || isPrivateS3Address(url)) return null
+  const fetcher = options.fetcher ?? datasetFetch
 
   try {
     const response = await fetcher(url, {

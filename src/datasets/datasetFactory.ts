@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import {
   collectionImageFor,
   datasetFileUrl,
@@ -843,7 +844,7 @@ async function sniffImageFile(
 ): Promise<SpatialDatasetDetection | null> {
   // The fragment names a view of the file (`#ifd=N`), not the file.
   const fileUrl = url.split('#')[0] ?? url
-  const fetcher = options.fetcher ?? fetch
+  const fetcher = options.fetcher ?? datasetFetch
   const read: ReadSniffRange = async (start, length) => {
     const response = await fetchWithTimeout(
       fetcher,
@@ -1379,7 +1380,7 @@ async function readDatasetManifest(
 
   try {
     response = await fetchWithTimeout(
-      options.fetcher ?? fetch,
+      options.fetcher ?? datasetFetch,
       url,
       { cache: 'no-cache' },
       options.signal,
@@ -2853,7 +2854,7 @@ async function probeDirectDatasetUrl(
   }
 
   try {
-    const fetcher = options.fetcher ?? fetch
+    const fetcher = options.fetcher ?? datasetFetch
     const response = await fetchWithTimeout(
       (input, init) => fetchHead(fetcher, String(input), init),
       url,
@@ -2922,7 +2923,7 @@ async function probeZarrRootContent(
 
     try {
       const response = await fetchWithTimeout(
-        options.fetcher ?? fetch,
+        options.fetcher ?? datasetFetch,
         url,
         {},
         options.signal,
@@ -2979,7 +2980,7 @@ async function probeLegacyAnnDataRoot(
 
   try {
     const response = await fetchWithTimeout(
-      options.fetcher ?? fetch,
+      options.fetcher ?? datasetFetch,
       url,
       {},
       options.signal,
@@ -3084,7 +3085,7 @@ async function registerFolderListing(
   folderUrl: string,
   options: DetectSpatialDatasetOptions,
 ): Promise<void> {
-  const fetcher = options.fetcher ?? fetch
+  const fetcher = options.fetcher ?? datasetFetch
   const listing = await readFolderListing(folderUrl, {
     fetcher: (input, init) =>
       fetchWithTimeout(

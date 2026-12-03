@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from 'hyparquet'
 import type { AsyncBuffer, Compressors, FileMetaData, ParquetParsers } from 'hyparquet'
 import { retryingFetch } from '../data/fetchRetry'
@@ -135,7 +136,7 @@ export const readSpatialDataShapes: SpatialDataShapesReader = async (options) =>
 async function fetchWholeFile(
   options: ReadSpatialDataShapesOptions,
 ): Promise<AsyncBuffer> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const response = await fetcher(
     options.url,
     options.signal === undefined ? {} : { signal: options.signal },

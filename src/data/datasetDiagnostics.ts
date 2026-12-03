@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import {
   ANNDATA_LAYER_PROBE_MAX,
   type AnnDataDiagnosticRow,
@@ -1382,7 +1383,7 @@ async function probeChunks(
 
       try {
         const response = await fetchHead(
-          options.fetcher ?? fetch,
+          options.fetcher ?? datasetFetch,
           datasetFileUrl(url, target.key),
           options.signal === undefined ? {} : { signal: options.signal },
         )
@@ -1786,7 +1787,7 @@ async function gzipInflatedSize(
   options: DatasetDiagnosticsOptions,
 ): Promise<number | undefined> {
   try {
-    const response = await (options.fetcher ?? fetch)(url, {
+    const response = await (options.fetcher ?? datasetFetch)(url, {
       headers: { Range: 'bytes=-4' },
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
@@ -1821,7 +1822,7 @@ async function checkH5adFile(
 
   try {
     const response = await fetchHead(
-      options.fetcher ?? fetch,
+      options.fetcher ?? datasetFetch,
       url,
       options.signal === undefined ? {} : { signal: options.signal },
     )
@@ -1931,7 +1932,7 @@ async function checkHeadFile(
 
     try {
       response = await fetchHead(
-        options.fetcher ?? fetch,
+        options.fetcher ?? datasetFetch,
         url,
         options.signal === undefined ? {} : { signal: options.signal },
       )
@@ -2414,7 +2415,7 @@ async function getForCheck(
   let response: Response
 
   try {
-    response = await (options.fetcher ?? fetch)(url, {
+    response = await (options.fetcher ?? datasetFetch)(url, {
       method: 'GET',
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
@@ -2559,7 +2560,7 @@ async function checkZarrAnnData(
   const id = 'anndata-zarr-store'
   const label = 'AnnData Zarr store'
   const use = { requests: 0, bytes: 0 }
-  const counted = countingFetcher(options.fetcher ?? fetch.bind(globalThis), use)
+  const counted = countingFetcher(options.fetcher ?? datasetFetch, use)
   const fetcher =
     options.signal === undefined ? counted : fetcherWithSignal(counted, options.signal)
   let opened: OpenedAnnDataZarrStore | undefined

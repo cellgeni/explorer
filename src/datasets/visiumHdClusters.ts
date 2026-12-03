@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { formatGroupingName } from '../data/analysisAnnotations'
 import { datasetFileUrl } from '../data/datasetFiles'
 import { fetchHead, noteReadableResponse } from '../data/hostResponses'
@@ -70,7 +71,7 @@ export async function readVisiumHdClusteringGroups(
   bin: VisiumHdBinDescriptor,
   options: VisiumHdClusterReadOptions = {},
 ): Promise<readonly AnnotationGroupOption[]> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const present = await Promise.all(
     VISIUM_HD_CLUSTERINGS.map(async (clustering) => {
       const url = datasetFileUrl(baseUrl, visiumHdClusteringPath(bin, clustering))
@@ -129,7 +130,7 @@ export async function readVisiumHdClusterAnnotations(
   clustering: string,
   options: VisiumHdClusterReadOptions = {},
 ): Promise<readonly Annotation<SpatialElementId>[]> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const path = visiumHdClusteringPath(bin, clustering)
   const response = await fetcher(
     datasetFileUrl(baseUrl, path),

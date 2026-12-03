@@ -7,6 +7,7 @@
 // entries of up to a few hundred MB. A deflate stream cannot be read from the
 // middle, so an entry is always read whole.
 
+import { datasetFetch } from './datasetFetch'
 import {
   checkRangeReply,
   fetchHead,
@@ -115,7 +116,7 @@ export async function readZipDirectory(
   url: string,
   options: ZipReadOptions = {},
 ): Promise<ZipDirectory> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const head = await fetchHead(
     fetcher,
     url,
@@ -410,7 +411,7 @@ export async function readZipEntry(
     )
   }
 
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const requestRange = async (
     start: number,
     stop: number,
@@ -602,7 +603,7 @@ export async function readZipEntryDataStart(
     url,
     entry.localHeaderOffset,
     entry.localHeaderOffset + LOCAL_HEADER_SIZE,
-    options.fetcher ?? globalThis.fetch.bind(globalThis),
+    options.fetcher ?? datasetFetch,
     options.signal,
   )
   const headerView = view(header)

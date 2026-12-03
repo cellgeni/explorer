@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import { folderFileUrl } from '../utils/folderUrl'
 import { noteReadableResponse } from './hostResponses'
 
@@ -45,7 +46,7 @@ export async function readFolderListing(
   options: ReadFolderListingOptions = {},
 ): Promise<FolderListing | null> {
   const url = withTrailingSlash(folderUrl)
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
 
   try {
     const response = await fetcher(url, {

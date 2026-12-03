@@ -14,9 +14,11 @@ import type { TranscriptPoint, TranscriptGridLevelMetadata } from './transcriptO
 const zarrMock = vi.hoisted(() => ({
   open: vi.fn(),
 }))
-const zipStoreMock = vi.hoisted(() => ({
-  fromUrl: vi.fn(() => ({ kind: 'zip-store' })),
-}))
+const zipStoreMock = vi.hoisted(() =>
+  vi.fn(function ZipFileStore() {
+    return { kind: 'zip-store' }
+  }),
+)
 
 vi.mock('zarrita', () => zarrMock)
 vi.mock('@zarrita/storage', () => ({
@@ -25,7 +27,7 @@ vi.mock('@zarrita/storage', () => ({
 
 beforeEach(() => {
   zarrMock.open.mockReset()
-  zipStoreMock.fromUrl.mockClear()
+  zipStoreMock.mockClear()
 })
 
 describe('transcriptZarr', () => {

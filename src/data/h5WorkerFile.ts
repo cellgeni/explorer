@@ -1,3 +1,4 @@
+import { connectS3Access } from './s3Access'
 import { workerFailureError } from '../workers/workerStartError'
 import { transferablesOf } from '../workers/h5FileTransfer'
 import { unpackGexResult } from '../workers/h5MatrixCellsPayload'
@@ -608,9 +609,21 @@ function createDefaultH5Worker(): H5WorkerLike {
     return createInProcessH5Worker()
   }
 
-  return new Worker(new URL('../workers/h5File.worker.ts', import.meta.url), {
+  const worker = new Worker(new URL('../workers/h5File.worker.ts', import.meta.url), {
     type: 'module',
   })
+  // Private buckets' routes and signing port go first (s3Access.ts).
+  const closeS3Access = connectS3Access(worker)
+
+  if (closeS3Access !== undefined) {
+    const terminate = worker.terminate.bind(worker)
+    worker.terminate = () => {
+      closeS3Access()
+      terminate()
+    }
+  }
+
+  return worker
 }
 
 // Runs the worker's handler on this thread, for environments without Worker.

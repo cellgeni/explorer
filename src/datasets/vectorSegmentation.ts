@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetRead } from 'hyparquet'
 import type { AsyncBuffer, Compressors, FileMetaData, ParquetParsers } from 'hyparquet'
 import { retryingFetch } from '../data/fetchRetry'
@@ -284,7 +285,7 @@ async function textResponse(options: ReadVectorSegmentationOptions): Promise<Res
     return new Response(options.file.file)
   }
 
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const response = await fetcher(
     options.file.url,
     options.signal === undefined ? {} : { signal: options.signal },

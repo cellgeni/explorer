@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
 import { openTiff, tiffFocalPlaneUrl, tiffImageSelectionUrl } from '../tiff/loader'
 import { readTiffVolume } from '../tiff/tiffVolume'
@@ -143,7 +144,7 @@ export async function loadMorphologyImage(
   baseUrl: string,
   options: LoadMorphologyImageOptions = {},
 ): Promise<MorphologyImage> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const openImage = options.openImage ?? openImagePyramid
   const manifestImage = xeniumManifestFileFor(baseUrl, 'morphology')
 

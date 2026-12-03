@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import { abortError } from '../utils/abort'
 import { hidesErrorResponses, noteReadableResponse } from './hostResponses'
 
@@ -342,7 +343,7 @@ class RetryingRequest {
     this.#request = request
     this.#init = rest
     this.#signal = signal ?? request?.signal ?? undefined
-    this.#fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+    this.#fetcher = options.fetcher ?? datasetFetch
     this.#idleTimeoutMs = options.idleTimeoutMs ?? defaults.idleTimeoutMs
     this.#attempts =
       method === 'GET' || method === 'HEAD'

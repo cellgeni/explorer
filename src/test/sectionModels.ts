@@ -217,6 +217,7 @@ export function testDatasetInfoModel(
       onDatasetReaderChange: vi.fn(),
       s3Settings: {},
       onS3SettingsChange: vi.fn(),
+      s3Access: { grants: [], onGrant: vi.fn(), onRevoke: vi.fn() },
       shouldLoadMorphology: true,
       onShouldLoadMorphologyChange: vi.fn(),
       morphologyLabel: 'Morphology image',

@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import { parseCsvRows } from '../utils/csv'
 
 // A run's QC metrics: the `metrics_summary.csv` that Xenium Onboard Analysis
@@ -60,7 +61,7 @@ export async function loadRunMetrics(
   url: string,
   options: { readonly fetcher?: typeof fetch; readonly signal?: AbortSignal } = {},
 ): Promise<RunMetrics | null> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const response = await fetcher(
     url,
     options.signal === undefined ? {} : { signal: options.signal },

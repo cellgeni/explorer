@@ -1,4 +1,5 @@
 import { S3AddressError } from '../../utils/s3Address'
+import { S3AccessError } from '../../data/s3Access'
 import { asyncBufferFromUrl } from 'hyparquet'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DuckDbExtensionLoadError } from '../../data/duckdb'
@@ -566,6 +567,35 @@ describe('loadErrorModel', () => {
     expect(error).toMatchObject({ code: 'not-found', title: 'S3 address cannot be read' })
     expect(error.message).toContain('is not https')
     expect(error.action).toContain('S3 endpoint, region and addressing')
+  })
+
+  it('asks for a private bucket’s credentials, or says why its read failed', () => {
+    const needed = createStructuredLoadError(
+      'Dataset overview',
+      new S3AccessError(
+        'The credentials for s3://lab on s3.example.test (eu-west-2) have expired (HTTP 403). Give new ones to keep reading.',
+        {
+          bucketLabel: 's3://lab on s3.example.test (eu-west-2)',
+          status: 403,
+          needsCredentials: true,
+        },
+      ),
+    )
+    expect(needed).toMatchObject({
+      code: 'access-denied',
+      title: 'Private bucket needs credentials',
+    })
+    expect(needed.action).toContain('Private bucket')
+
+    // As a worker reports it: the name, not the class.
+    const reported = new Error(
+      's3://lab on s3.example.test (eu-west-2) answered with a redirect',
+    )
+    reported.name = 'S3AccessError'
+    expect(createStructuredLoadError('Dataset overview', reported)).toMatchObject({
+      code: 'access-denied',
+      title: 'Private bucket read failed',
+    })
   })
 
   it('asks for an address without a user name or password (S3)', () => {

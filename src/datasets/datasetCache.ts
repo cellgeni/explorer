@@ -111,6 +111,11 @@ export function dropDatasets(baseUrl: string): void {
   for (const cache of caches) cache.delete((_key, entryUrl) => entryUrl === url)
 }
 
+// Drops every dataset whose URL `matches`, as dropDatasets does for one.
+export function dropDatasetsWhere(matches: (url: string) => boolean): void {
+  for (const cache of caches) cache.delete((_key, entryUrl) => matches(entryUrl))
+}
+
 function isRetained(url: string): boolean {
   return retainedUrls.has(url)
 }

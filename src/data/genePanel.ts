@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { isGeneFeature } from './geneFeatures'
@@ -22,7 +23,7 @@ export async function loadGenePanel(
   baseUrl: string,
   options: LoadGenePanelOptions = {},
 ): Promise<readonly string[]> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const url = datasetFileUrlFor(baseUrl, 'genePanel')
 
   // Without gene_panel.json, as the manifest declares, the names come from

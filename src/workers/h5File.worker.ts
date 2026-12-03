@@ -1,16 +1,19 @@
 /// <reference lib="webworker" />
 
+import { acceptS3Access } from '../data/s3Access'
 import { createH5FileHandler } from './h5FileCore'
 import type { H5FileWorkerRequest } from './h5FileMessages'
-import { createFileReaderSyncRead, createXhrRangeRead } from './h5RangeFile'
+import { createFileReaderSyncRead, createRemoteRangeRead } from './h5RangeFile'
 
 const workerScope = self as DedicatedWorkerGlobalScope
+// The page's signing port for private buckets, before any request.
+acceptS3Access(workerScope)
 const handler = createH5FileHandler(
   (response, transfer) => {
     workerScope.postMessage(response, transfer)
   },
   {
-    createRangeRead: (url, label) => createXhrRangeRead(url, label),
+    createRangeRead: (url, label) => createRemoteRangeRead(url, label),
     createFileRead: (file) => createFileReaderSyncRead(file),
   },
 )

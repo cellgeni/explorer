@@ -1,3 +1,4 @@
+import { datasetFetch } from '../../data/datasetFetch'
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import {
   customAnnotationImportOnMap,
@@ -552,7 +553,7 @@ export function useAnnotationWorkflow({
         const { sourceName, url: fetchUrl } = annotationImportUrl(url)
         appendDebugEvent(`Importing annotation URL ${shortIdentifier(sourceName)}`)
         const signal = datasetAbortRef.current?.signal
-        const response = await fetch(
+        const response = await datasetFetch(
           fetchUrl,
           signal === undefined ? undefined : { signal },
         )

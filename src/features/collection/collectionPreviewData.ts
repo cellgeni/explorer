@@ -1,3 +1,4 @@
+import { datasetFetch } from '../../data/datasetFetch'
 import { micrometers, type BBox } from '../../data/coords'
 import type { CellOverviewPoint } from '../../data/hyparquetCells'
 import type { SpatialDatasetDetection } from '../../datasets/datasetFactory'
@@ -885,7 +886,7 @@ async function planWholeFileReads(
   fetchImpl: typeof fetch | undefined,
   signal: AbortSignal | undefined,
 ): Promise<PreviewReadPlan> {
-  const head = fetchImpl ?? fetch
+  const head = fetchImpl ?? datasetFetch
 
   if (detection.platform === 'merscope') {
     const { baseUrl, files } = detection

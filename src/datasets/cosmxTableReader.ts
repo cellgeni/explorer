@@ -2,6 +2,7 @@
 // into a table, and the polygons file as cell outlines. Each CSV is streamed
 // and gunzipped when its bytes are gzip; see cosmxFormat.ts.
 
+import { datasetFetch } from '../data/datasetFetch'
 import {
   streamCsvRows,
   type CsvFields,
@@ -66,7 +67,7 @@ export class CosmxCsvTooLargeError extends Error {
 }
 
 export const readCosmxTable: CosmxTableReader = async (options) => {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const { files, onProgress, signal } = options
   const exprMatLabel = fileName(files.exprMat)
   const metadataLabel = fileName(files.metadata)
@@ -117,7 +118,7 @@ export const readCosmxTable: CosmxTableReader = async (options) => {
 }
 
 export const readCosmxPolygons: CosmxPolygonsReader = async (options) => {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const label = fileName(options.url)
   const builder = new CosmxPolygonsBuilder(label, options.micronsPerPixel)
   await readCsv(options.url, builder, fetcher, {
