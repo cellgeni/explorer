@@ -81,7 +81,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-07-10); z planes and bioformats2raw 2026-11-14
 - [Phase 10](docs/plan/phases/10-spatialdata.md)
   - Scope: SpatialData stores
-  - Status: Done (2026-11-06); image no longer waits for shapes 2026-11-18
+  - Status: Done (2026-11-06); image no longer waits for shapes 2026-11-18;
+    points shown as transcripts 2026-12-03
 - [Phase 11](docs/plan/phases/11-dataset-manifest.md)
   - Scope: Dataset manifest (`explorer.json`)
   - Status: Done (2026-11-09)

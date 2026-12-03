@@ -14,6 +14,7 @@ import type {
   CellTranscriptDistributionState,
 } from '../cells/cellDetailModel'
 import type { CellExpressionProfileState } from '../cells/cellExpressionProfileModel'
+import { transcriptsHaveFieldsOfView } from '../transcripts/transcriptLabels'
 import type { CellGeneExpressionStatus } from '../cells/cellGeneExpressionStatus'
 import type { GridCellAssignmentState } from '../cells/gridCellAssignmentModel'
 import type { MagicLensScope, MagicLensState } from '../roi/magicLensModel'
@@ -644,7 +645,7 @@ export interface TranscriptCardModel {
   // "Transcript", "Density bin" or "Feature bin".
   readonly title: string
   readonly detail: ViewerTranscriptHoverDetail
-  // Per-gene outputs (Atera) have no FOVs.
+  // Per-gene outputs (Atera) and SpatialData points have no FOVs.
   readonly showFov: boolean
   readonly onGoTo: () => void
   readonly onClose: () => void
@@ -673,9 +674,9 @@ export function transcriptCard({
   return {
     title,
     detail: pinned,
-    showFov:
-      capabilityState.status !== 'ready' ||
-      capabilityState.capabilities.geneRanges === undefined,
+    showFov: transcriptsHaveFieldsOfView(
+      capabilityState.status === 'ready' ? capabilityState.capabilities : null,
+    ),
     onGoTo: () => {
       const position = pinned.transcript?.position ?? pinned.aggregate?.position ?? []
       const binSize = pinned.aggregate?.binSizeMicrometers ?? 0

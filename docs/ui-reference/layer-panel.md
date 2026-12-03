@@ -595,8 +595,8 @@ For Visium HD, gene overlays colour bins (see
 
 ## Transcripts
 
-Xenium and Atera. The header says what is shown ("SNAP25 · density", "All
-features · points", "Off").
+Xenium, Atera, and SpatialData stores with a points element. The header says
+what is shown ("SNAP25 · density", "All features · points", "Off").
 
 Atera stores transcripts per gene (see
 [Atera](../modalities/atera.md#transcripts)), so on Atera:
@@ -618,6 +618,20 @@ Atera stores transcripts per gene (see
   says so.
 - `Export Transcripts` and the Cell card's z histogram cover the selected
   genes, and ask for genes when none are selected.
+
+On SpatialData (see [SpatialData](../modalities/spatialdata.md#points)):
+
+- The section shows only for a store whose view has a points element. The
+  points are read whole the first time the section opens or the layer is
+  shown; over 5,000,000 points the layer says how many there are instead.
+- Genes are the values of the element's feature column.
+- `Point color` offers Feature and Gene set, and there is no Filters block:
+  SpatialData defines no QV and no gene-only calls. Transcripts have no FOV,
+  and the Source is the element, as "points/transcripts".
+- Density squares count the points, with a power-of-two side in the data's
+  unit ("units" where it has none).
+- `Export Transcripts` covers the selected genes, or every point when none is
+  selected. There is no Cell card z histogram.
 
 - `Show transcripts`
   - Type: Checkbox
@@ -661,14 +675,14 @@ Atera stores transcripts per gene (see
     squares. Gene markers: see below
 - `Point color`
   - Type: Select
-  - Range / default: **Feature**, Gene set, QV
+  - Range / default: **Feature**, Gene set, QV (not on SpatialData)
   - Notes: Exact points. Gene set colours by saved gene set (see below), gene
     markers too
 - `Min QV`
   - Type: Number
   - Range / default: 0–40; 20
   - Notes: Exact points; Atera density too. Applies on Enter or when left; Esc
-    puts it back
+    puts it back. Not on SpatialData
 - `Gene-only calls`
   - Type: Checkbox
   - Range / default: On

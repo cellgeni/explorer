@@ -1063,6 +1063,84 @@ describe('platformAdapter', () => {
     expect(getSpatialDataset).toHaveBeenCalledTimes(3)
   })
 
+  it('gives a SpatialData store transcripts from the dataset only when it has points', async () => {
+    const point = {
+      id: '4',
+      cellId: null,
+      cellAssignment: 'unassigned' as const,
+      featureName: 'Actb',
+      fovName: null,
+      position: { x: micrometers(2), y: micrometers(3) },
+      qv: Number.NaN,
+    }
+    const viewport = { points: [point], groups: [], hitPointLimit: false }
+    const dataset = {
+      transcriptCapabilities: vi.fn(async () => ({ rawParquet: true, nativeZarr: true })),
+      transcriptAggregates: vi.fn(),
+      transcriptViewport: vi.fn(async () => viewport),
+    }
+    const getSpatialDataset = vi.fn(
+      async () => dataset,
+    ) as unknown as SpatialDatasetLoader
+    const withPoints = appPlatformAdapterFor(readyLoadState, 'spatialdata', 'transcripts')
+    const withoutPoints = appPlatformAdapterFor(readyLoadState, 'spatialdata')
+    const signal = new AbortController().signal
+
+    expect(withoutPoints.capabilities).toMatchObject({
+      transcripts: false,
+      transcriptQualityScores: false,
+    })
+    expect(withoutPoints.effectiveTranscriptOverlay(true)).toBe(false)
+    expect(withPoints.kind).toBe('spatialdata')
+    expect(withPoints.capabilities).toMatchObject({
+      transcripts: true,
+      transcriptGeneOnlyFilter: false,
+      transcriptQualityScores: false,
+      cellTranscriptDistribution: false,
+    })
+    expect(withPoints.effectiveTranscriptOverlay(true)).toBe(true)
+
+    await loadPlatformTranscriptCapabilities(
+      withPoints,
+      { getSpatialDataset, loadTranscriptCapabilities: vi.fn() },
+      readyLoadState.url,
+      { signal },
+    )
+    expect(dataset.transcriptCapabilities).toHaveBeenCalledWith({ signal })
+
+    // Without selected genes, the export and the 3D view take every point.
+    await expect(
+      loadPlatformRoiTranscripts(
+        withPoints,
+        { getSpatialDataset, loadRoiTranscripts: vi.fn(), selectedGenes: [] },
+        readyLoadState.url,
+        selection,
+      ),
+    ).resolves.toEqual([
+      {
+        cellId: null,
+        featureName: 'Actb',
+        position: point.position,
+        zLocation: undefined,
+        qv: Number.NaN,
+        overlapsNucleus: undefined,
+        isGene: undefined,
+      },
+    ])
+    await expect(
+      loadPlatformRegionTranscripts(
+        withPoints,
+        { getSpatialDataset, loadRegionTranscripts: vi.fn() },
+        readyLoadState.url,
+        selection,
+      ),
+    ).resolves.toEqual({ points: [point], hitPointLimit: false })
+    expect(dataset.transcriptViewport).toHaveBeenCalledWith(
+      selection.bbox,
+      expect.objectContaining({ featureNames: [] }),
+    )
+  })
+
   it('exports and bins Atera transcripts for the selected genes only', async () => {
     const point = {
       id: '0,0:0',
@@ -1213,7 +1291,7 @@ describe('platformAdapter', () => {
         { getSpatialDataset, loadTranscriptCapabilities: vi.fn() },
         readyLoadState.url,
       ),
-    ).rejects.toThrow('Loaded dataset does not expose per-gene transcripts.')
+    ).rejects.toThrow('Loaded dataset does not read its own transcripts.')
   })
 
   it('loads Visium HD boundary, nucleus, and expression data through dataset capabilities', async () => {

@@ -123,17 +123,20 @@ export interface LoadPerGeneRoiTranscriptsOptions {
   readonly signal?: AbortSignal
   readonly limit?: number
   readonly minQv?: number
+  // Reads every gene when none is selected, for a reader that holds every
+  // transcript (SpatialData points) rather than reading them per gene.
+  readonly allGenesWithoutSelection?: boolean
 }
 
-// ROI transcripts from a dataset that stores them per gene (Atera). Only the
-// selected genes are exported: every gene would mean reading every row of
-// each tile the ROI touches.
+// ROI transcripts from a dataset that reads its own transcripts. Atera stores
+// them per gene, so only the selected genes are exported: every gene would
+// mean reading every row of each tile the ROI touches.
 export async function loadPerGeneRoiTranscripts(
   readTranscripts: PerGeneTranscriptReader,
   selectionInput: RoiSelectionInput,
   options: LoadPerGeneRoiTranscriptsOptions,
 ): Promise<readonly DatasetTranscript[]> {
-  if (options.featureNames.length === 0) {
+  if (options.featureNames.length === 0 && options.allGenesWithoutSelection !== true) {
     throw new Error(
       'Select genes to export their transcripts. This dataset stores transcripts by gene, so the export covers the selected genes.',
     )
@@ -155,16 +158,16 @@ export async function loadPerGeneRoiTranscripts(
   return result.points.map(datasetTranscriptFromPoint)
 }
 
-// A selection's transcripts from a dataset that stores them per gene (Atera)
-// for its 3D view (plan 36): the selected genes only, as its export.
+// A selection's transcripts from a dataset that reads its own transcripts for
+// its 3D view (plan 36): Atera's selected genes only, as its export.
 export async function loadPerGeneRegionTranscripts(
   readTranscripts: PerGeneTranscriptReader,
   selectionInput: RoiSelectionInput,
-  options: LoadRegionTranscriptsOptions,
+  options: LoadRegionTranscriptsOptions & { readonly allGenesWithoutSelection?: boolean },
 ): Promise<TranscriptRegionResult> {
   const featureNames = options.featureNames ?? []
 
-  if (featureNames.length === 0) {
+  if (featureNames.length === 0 && options.allGenesWithoutSelection !== true) {
     throw new Error(
       'Select genes to see their transcripts in 3D. This dataset stores transcripts by gene, so the view shows the selected genes.',
     )

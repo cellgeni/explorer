@@ -292,7 +292,9 @@ export function TranscriptColourControls({ transcripts }: TranscriptsProps) {
           }
         }}
       >
-        {TRANSCRIPT_POINT_COLOR_MODE_OPTIONS.map((option) => (
+        {TRANSCRIPT_POINT_COLOR_MODE_OPTIONS.filter(
+          (option) => transcripts.qualityScores || option.id !== 'quality',
+        ).map((option) => (
           <option key={option.id} value={option.id}>
             {option.label}
           </option>
@@ -309,15 +311,19 @@ export function TranscriptFilterControls({ transcripts }: TranscriptsProps) {
 
   return (
     <>
-      <div className="ui-label-row">
-        <label htmlFor={minQvInputId}>Min QV</label>
-        <InfoTip title="Min QV">{MIN_QV_HELP}</InfoTip>
-      </div>
-      <MinQvInput
-        id={minQvInputId}
-        value={transcripts.minQv}
-        onChange={transcripts.onMinQvChange}
-      />
+      {transcripts.qualityScores ? (
+        <>
+          <div className="ui-label-row">
+            <label htmlFor={minQvInputId}>Min QV</label>
+            <InfoTip title="Min QV">{MIN_QV_HELP}</InfoTip>
+          </div>
+          <MinQvInput
+            id={minQvInputId}
+            value={transcripts.minQv}
+            onChange={transcripts.onMinQvChange}
+          />
+        </>
+      ) : null}
 
       <label className="dataset-toggle" htmlFor={geneOnlyInputId}>
         <input

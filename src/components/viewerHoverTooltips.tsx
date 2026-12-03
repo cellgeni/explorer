@@ -388,10 +388,13 @@ export function TranscriptHoverTooltip({
             <dd>{transcriptCellLabel}</dd>
           </div>
         )}
-        <div>
-          <dt>QV</dt>
-          <dd>{formatCoordinateValue(transcript.qv)}</dd>
-        </div>
+        {/* SpatialData points have no quality score. */}
+        {Number.isFinite(transcript.qv) ? (
+          <div>
+            <dt>QV</dt>
+            <dd>{formatCoordinateValue(transcript.qv)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>X/Y</dt>
           <dd>

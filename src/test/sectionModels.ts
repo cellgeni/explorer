@@ -334,6 +334,7 @@ export function testTranscriptsSectionModel(
     onMinQvChange: vi.fn(),
     geneOnly: true,
     geneOnlyFilterEnabled: true,
+    qualityScores: true,
     onGeneOnlyChange: vi.fn(),
     opacity: 1,
     onOpacityPercentChange: vi.fn(),

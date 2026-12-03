@@ -15,6 +15,12 @@ import {
 } from './spatialDataShapes'
 import { withCellMetadata } from '../test/cellMetadataFixtures'
 import { byteRangeFetcher, zipArchive, type ZipFixtureFile } from '../test/zipFixtures'
+import { readSpatialDataPoints, type SpatialDataPointsReader } from './spatialDataPoints'
+import {
+  SPATIALDATA_POINTS_FIXTURE_PARTS,
+  spatialDataPointsFixtureBytes,
+} from '../test/spatialDataPointsFixtures'
+import { asyncBufferFromBytes } from '../test/xeniumCellsFixtures'
 
 const STORE_URL = 'https://example.test/sample.sdata.zarr'
 const XY = { name: 'xy', axes: [{ name: 'x' }, { name: 'y' }] }
@@ -1764,10 +1770,161 @@ describe('SpatialDataDataset zipped stores', () => {
   })
 })
 
+describe('SpatialDataDataset points', () => {
+  const ZIP_URL = 'https://example.test/points.zarr.zip'
+  const box = {
+    minX: micrometers(0),
+    maxX: micrometers(30),
+    minY: micrometers(0),
+    maxY: micrometers(30),
+  }
+
+  it('shows its points element as transcripts, finding the parts one by one', async () => {
+    const readPoints = pointsReaderFixture()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ points: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      readPoints,
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.summary()).resolves.toMatchObject({
+      points: 'transcripts',
+      skippedElements: [],
+    })
+    await expect(dataset.transcriptCapabilities()).resolves.toMatchObject({
+      rawParquet: true,
+      nativeZarr: true,
+      nativeZarrGridCounts: { level: 0 },
+    })
+
+    const request = vi.mocked(readPoints).mock.calls[0]?.[0]
+    // The host lists no folders, so part.2.parquet answering 403 ends the parts.
+    expect(request?.parts.map((part) => part.url)).toEqual(
+      SPATIALDATA_POINTS_FIXTURE_PARTS.map(
+        (part) => `${STORE_URL}/points/transcripts/points.parquet/${part}`,
+      ),
+    )
+    expect(request).toMatchObject({
+      label: 'points/transcripts',
+      layout: { x: 'x', y: 'y', featureKey: 'gene', instanceKey: 'cell' },
+      affine: { a: 2, b: 0, c: 0, d: 0, e: 2, f: 0 },
+    })
+
+    // Scaled by 2 into global, at 1 µm per unit: row 0 at (1, 1) is at (2, 2).
+    const viewport = await dataset.transcriptViewport(box, { featureNames: ['Actb'] })
+    expect(viewport.points.map((point) => [point.id, point.position])).toEqual([
+      ['0', { x: 2, y: 2 }],
+      ['4', { x: 18, y: 18 }],
+    ])
+    await expect(
+      dataset.transcriptAggregates(box, { featureNames: [], maxBins: 1 }),
+    ).resolves.toMatchObject({
+      visibleTranscriptCount: 5,
+      sourceFile: 'points/transcripts',
+    })
+    // The points are read once.
+    expect(readPoints).toHaveBeenCalledTimes(1)
+  })
+
+  it('has no transcripts without a points element', async () => {
+    const readPoints = pointsReaderFixture()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      readPoints,
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.summary()).resolves.not.toHaveProperty('points')
+    await expect(dataset.transcriptCapabilities()).resolves.toEqual({
+      rawParquet: false,
+      nativeZarr: false,
+      rawParquetError: 'The store has no points element in coordinate system global.',
+    })
+    expect(readPoints).not.toHaveBeenCalled()
+  })
+
+  it('says when the points are too many to read whole', async () => {
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ points: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      readPoints: pointsReaderFixture(),
+      pointsRowLimit: 4,
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.transcriptCapabilities()).rejects.toThrow(
+      'points/transcripts has 7 points. Points are read whole, up to 4, so these are not shown.',
+    )
+  })
+
+  it('reads the parts of a zipped store from its directory', async () => {
+    const readPoints = pointsReaderFixture()
+    const dataset = new SpatialDataDataset({
+      url: ZIP_URL,
+      fetcher: zippedStoreFetcher(
+        ZIP_URL,
+        [
+          // Placing the table, for its units, reads the region shapes.
+          {
+            name: 'sample.zarr/shapes/cells/shapes.parquet',
+            data: new TextEncoder().encode('PAR1 shapes PAR1'),
+          },
+          ...SPATIALDATA_POINTS_FIXTURE_PARTS.map((part) => ({
+            name: `sample.zarr/points/transcripts/points.parquet/${part}`,
+            data: spatialDataPointsFixtureBytes(part),
+          })),
+        ],
+        { points: true },
+      ),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      readPoints,
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.transcriptCapabilities()).resolves.toMatchObject({
+      rawParquet: true,
+    })
+    const request = vi.mocked(readPoints).mock.calls[0]?.[0]
+    expect(request?.parts.map((part) => part.url)).toEqual(
+      SPATIALDATA_POINTS_FIXTURE_PARTS.map(
+        (part) => `${ZIP_URL}/points/transcripts/points.parquet/${part}`,
+      ),
+    )
+    expect(request?.parts.every((part) => part.file !== undefined)).toBe(true)
+  })
+})
+
+// Reads the fixture parts by their names, whatever URL the dataset gives them.
+function pointsReaderFixture(): SpatialDataPointsReader {
+  return vi.fn<SpatialDataPointsReader>(async (options) =>
+    readSpatialDataPoints({
+      ...options,
+      parts: options.parts.map((part) => {
+        const name = SPATIALDATA_POINTS_FIXTURE_PARTS.find((candidate) =>
+          part.url.endsWith(`/${candidate}`),
+        )
+
+        return part.file !== undefined || name === undefined
+          ? part
+          : { ...part, file: asyncBufferFromBytes(spatialDataPointsFixtureBytes(name)) }
+      }),
+    }),
+  )
+}
+
 // storeFixture() zipped in a sample.zarr/ folder, with the matrix chunks
 // deflated and the rest stored.
-function zippedStoreFetcher(url: string, extra: readonly ZipFixtureFile[]): typeof fetch {
-  const files = Array.from(storeFixture(), ([path, data]) => ({
+function zippedStoreFetcher(
+  url: string,
+  extra: readonly ZipFixtureFile[],
+  options: Parameters<typeof storeFixture>[0] = {},
+): typeof fetch {
+  const files = Array.from(storeFixture(options), ([path, data]) => ({
     name: `sample.zarr${path}`,
     data,
     deflate: path.startsWith('/tables/table/X/'),
@@ -1793,6 +1950,9 @@ function storeFixture(
     readonly cellIds?: readonly bigint[]
     // A layer `counts` over X's genes, and raw/X over one more gene, Sst.
     readonly matrices?: boolean
+    // points/transcripts, scaled by 2 into global, with the points fixture's
+    // two parts (src/test/spatialDataPointsFixtures.ts).
+    readonly points?: boolean
   } = {},
 ): ReadonlyMap<string, Uint8Array> {
   const shapesTransform = (name: string) => ({
@@ -1906,6 +2066,29 @@ function storeFixture(
           'shapes/nucleus_boundaries/.zattrs': shapesTransform('nucleus_boundaries'),
         }
       : {}),
+    ...(options.points === true
+      ? {
+          'points/.zgroup': { zarr_format: 2 },
+          'points/transcripts/.zgroup': { zarr_format: 2 },
+          'points/transcripts/.zattrs': {
+            axes: ['x', 'y'],
+            'encoding-type': 'ngff:points',
+            coordinateTransformations: [
+              {
+                type: 'scale',
+                scale: [2, 2],
+                input: XY,
+                output: { name: 'global', axes: XY.axes },
+              },
+            ],
+            spatialdata_attrs: {
+              feature_key: 'gene',
+              instance_key: 'cell',
+              version: '0.1',
+            },
+          },
+        }
+      : {}),
     'tables/.zgroup': { zarr_format: 2 },
     'tables/table/.zgroup': { zarr_format: 2 },
     'tables/table/.zattrs': {
@@ -1994,6 +2177,15 @@ function storeFixture(
           ['/tables/table/raw/X/indices/0', bytes(new Int32Array([0, 2, 0, 2]))],
           ['/tables/table/raw/X/indptr/0', bytes(new Int32Array([0, 1, 2, 4]))],
         ] as const)
+      : []),
+    ...(options.points === true
+      ? SPATIALDATA_POINTS_FIXTURE_PARTS.map(
+          (part) =>
+            [
+              `/points/transcripts/points.parquet/${part}`,
+              spatialDataPointsFixtureBytes(part),
+            ] as const,
+        )
       : []),
   ])
 }

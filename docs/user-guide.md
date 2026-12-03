@@ -925,9 +925,13 @@ as they do for H5AD. A store with nucleus outlines (spatialdata-io's Xenium
 Images that are flipped or have x and y swapped (such as the H&E in the
 STHELAR stores), or that their transformation rotates or shears, are shown in
 place under the cells; the activity log says by how much a rotated or sheared
-image is turned. Transcripts
-(`points`) are not available for SpatialData yet. See [SpatialData](./modalities/spatialdata.md) for how the
-coordinate system, table, shapes, labels, and image are chosen.
+image is turned. A store with a `points` element offers it in the
+Transcripts section: its points are read whole, up to 5,000,000, and drawn as
+exact points or density squares, coloured by the element's `feature_key`
+column. SpatialData defines no quality score or gene-only calls, so there is
+no `Min QV`, QV colour or `Gene-only calls`. See
+[SpatialData](./modalities/spatialdata.md) for how the coordinate system,
+table, shapes, labels, points, and image are chosen.
 
 ## Image-Only Sources
 

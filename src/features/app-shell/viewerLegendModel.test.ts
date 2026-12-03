@@ -330,6 +330,13 @@ describe('viewerLegendSections', () => {
         binSizeMicrometers: undefined,
       }),
     ).toBe('All transcripts per bin')
+    // A SpatialData store without length units.
+    expect(
+      transcriptDensityDetail(
+        { ...content, binSizeMicrometers: 1024, featureNames: [] },
+        'units',
+      ),
+    ).toBe('All transcripts per 1,024 units bin')
   })
 
   it('shortens long gene lists', () => {

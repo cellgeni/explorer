@@ -17,6 +17,8 @@ export type SpatialDataControlState =
       readonly images: readonly string[]
       // The nucleus shapes element, when the store has one.
       readonly nuclei?: string
+      // The points element shown as transcripts, when the store has one.
+      readonly points?: string
       // The labels the table annotates, the shapes elements that can place
       // its rows instead, and the one that does.
       readonly cellLabels: readonly string[]
@@ -41,6 +43,8 @@ export function spatialDataViewLogLine(summary: SpatialDataSummary): string {
   return `SpatialData view: coordinate system ${summary.coordinateSystem}; image ${image}; table ${
     summary.table ?? 'none'
   }${summary.cellShapes === undefined ? '' : `; cells from shapes ${summary.cellShapes}`}${
+    summary.points === undefined ? '' : `; transcripts from points ${summary.points}`
+  }${
     summary.skippedElements.length > 0
       ? `; not shown ${summary.skippedElements.join(', ')}`
       : ''
@@ -60,6 +64,7 @@ export function spatialDataControlReady(
     ...(summary.image === undefined ? {} : { image: summary.image }),
     images: summary.images,
     ...(summary.nuclei === undefined ? {} : { nuclei: summary.nuclei }),
+    ...(summary.points === undefined ? {} : { points: summary.points }),
     cellLabels: summary.cellLabels,
     cellShapesOptions: summary.cellShapesOptions,
     ...(summary.cellShapes === undefined ? {} : { cellShapes: summary.cellShapes }),

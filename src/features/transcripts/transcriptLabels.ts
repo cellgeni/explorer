@@ -22,7 +22,22 @@ export function transcriptGenesLabel(featureNames: readonly string[]): string {
   return `${featureNames.slice(0, -1).join(', ')} and ${featureNames.at(-1) ?? ''}`
 }
 
+// Xenium transcripts carry a field of view; per-gene outputs (Atera) and
+// SpatialData points have none.
+export function transcriptsHaveFieldsOfView(
+  capabilities: TranscriptCapabilities | null,
+): boolean {
+  return (
+    capabilities === null ||
+    (capabilities.geneRanges === undefined && capabilities.pointsElement === undefined)
+  )
+}
+
 export function transcriptCapabilityLabel(capabilities: TranscriptCapabilities): string {
+  if (capabilities.pointsElement !== undefined) {
+    return capabilities.pointsElement
+  }
+
   if (capabilities.geneRanges !== undefined) {
     if (capabilities.nativeZarr && capabilities.geneRanges) {
       return 'Per-gene LOD + exact'

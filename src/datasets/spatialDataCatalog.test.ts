@@ -78,10 +78,29 @@ describe('SpatialData catalog', () => {
     expect(view.boundaryCandidates.map((entry) => entry.element.name)).toEqual([
       'cell_boundaries',
     ])
-    expect(view.skippedElements.map((entry) => entry.name)).toEqual([
-      'hires',
-      'transcripts',
+    // The points element is shown as transcripts.
+    expect(view.points?.element.name).toBe('transcripts')
+    expect(view.skippedElements.map((entry) => entry.name)).toEqual(['hires'])
+  })
+
+  it('shows the first points element placed in the coordinate system', () => {
+    const catalog = catalogFixture([
+      element('points', 'aligned', [['aligned', {}]]),
+      element('points', 'transcripts', [['global', {}]]),
+      element('points', 'z_transcripts', [['global', {}]]),
+      element('shapes', 'spots', [['global', {}]]),
     ])
+
+    const view = selectSpatialDataView(catalog)
+    expect(view.points?.element.name).toBe('transcripts')
+    expect(view.skippedElements.map((entry) => entry.name)).toEqual([
+      'aligned',
+      'z_transcripts',
+    ])
+    expect(
+      selectSpatialDataView(catalog, { coordinateSystem: 'aligned' }).points?.element
+        .name,
+    ).toBe('aligned')
   })
 
   it('draws nucleus shapes that are not a region as the nucleus layer', () => {

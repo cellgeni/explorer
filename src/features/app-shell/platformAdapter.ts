@@ -18,6 +18,7 @@ import type { VisiumHdControlState } from '../dataset/visiumHdModel'
 import type { RoiState } from '../roi/roiModel'
 import { IDLE_VISIUM_HD_ROI_STATE, type VisiumHdRoiState } from '../roi/visiumHdRoiModel'
 import type { AteraDataset } from '../../datasets/ateraDataset'
+import type { TranscriptCapabilities } from '../../data/transcriptOverlay'
 import type { ImportedSegmentation } from '../../datasets/importedSegmentation'
 import { loadPerGeneCellTranscriptDistribution } from '../../data/datasetCellTranscripts'
 import {
@@ -77,6 +78,9 @@ export interface AppPlatformCapabilities {
   readonly cellTranscriptDistribution: boolean
   // The Transcripts section's gene-only filter; per-gene outputs only hold genes.
   readonly transcriptGeneOnlyFilter: boolean
+  // Transcripts carry a quality score (QV): the Min QV filter, the QV point
+  // colour, and QV in transcript details. SpatialData points define none.
+  readonly transcriptQualityScores: boolean
   // The Segmentation section: outlines imported from a label mask or polygon
   // file onto a plain image.
   readonly segmentationImport: boolean
@@ -128,6 +132,7 @@ const XENIUM_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: true,
     cellTranscriptDistribution: true,
     transcriptGeneOnlyFilter: true,
+    transcriptQualityScores: true,
     segmentationImport: false,
   },
   pointSizeFullViewScale: 1,
@@ -159,6 +164,7 @@ const ATERA_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: true,
     cellTranscriptDistribution: true,
     transcriptGeneOnlyFilter: false,
+    transcriptQualityScores: true,
     segmentationImport: false,
   },
   pointSizeFullViewScale: 1,
@@ -187,6 +193,7 @@ const VISIUM_HD_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: false,
     cellTranscriptDistribution: false,
     transcriptGeneOnlyFilter: false,
+    transcriptQualityScores: false,
     segmentationImport: false,
   },
   pointSizeFullViewScale: 1,
@@ -224,6 +231,7 @@ const H5AD_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: false,
     cellTranscriptDistribution: false,
     transcriptGeneOnlyFilter: false,
+    transcriptQualityScores: false,
     segmentationImport: false,
   },
   pointSizeFullViewScale: 0.5,
@@ -256,6 +264,7 @@ const VISIUM_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: false,
     cellTranscriptDistribution: false,
     transcriptGeneOnlyFilter: false,
+    transcriptQualityScores: false,
     segmentationImport: false,
   },
   pointSizeFullViewScale: 1,
@@ -286,6 +295,7 @@ const MERSCOPE_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: false,
     cellTranscriptDistribution: false,
     transcriptGeneOnlyFilter: false,
+    transcriptQualityScores: false,
     segmentationImport: false,
   },
   pointSizeFullViewScale: 1,
@@ -312,7 +322,8 @@ const COSMX_PLATFORM_ADAPTER: AppPlatformAdapter = {
 // Nuclei come from a nucleus shapes element (`nucleus_boundaries`); the
 // checkbox shows only for stores that have one
 // (`nucleusBoundaryControlsVisibleFor`). Cell outlines are read only while
-// shown, so nuclei alone do not wait for the cell shapes.
+// shown, so nuclei alone do not wait for the cell shapes. Transcripts are on
+// for a store with a points element (SPATIALDATA_POINTS_PLATFORM_ADAPTER).
 const SPATIALDATA_PLATFORM_ADAPTER: AppPlatformAdapter = {
   kind: 'spatialdata',
   labels: { embeddingElementPlural: 'cells' },
@@ -325,6 +336,7 @@ const SPATIALDATA_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: false,
     cellTranscriptDistribution: false,
     transcriptGeneOnlyFilter: false,
+    transcriptQualityScores: false,
     segmentationImport: false,
   },
   pointSizeFullViewScale: 0.5,
@@ -340,6 +352,17 @@ const SPATIALDATA_PLATFORM_ADAPTER: AppPlatformAdapter = {
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
 }
 
+// A store with a points element: the points are its transcripts, read whole
+// by the dataset. They have no quality score and no gene-only calls.
+const SPATIALDATA_POINTS_PLATFORM_ADAPTER: AppPlatformAdapter = {
+  ...SPATIALDATA_PLATFORM_ADAPTER,
+  capabilities: {
+    ...SPATIALDATA_PLATFORM_ADAPTER.capabilities,
+    transcripts: true,
+  },
+  effectiveTranscriptOverlay: (showTranscriptOverlay) => showTranscriptOverlay,
+}
+
 const IMAGE_PLATFORM_ADAPTER: AppPlatformAdapter = {
   kind: 'image',
   labels: { embeddingElementPlural: 'cells' },
@@ -352,6 +375,7 @@ const IMAGE_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcripts: false,
     cellTranscriptDistribution: false,
     transcriptGeneOnlyFilter: false,
+    transcriptQualityScores: false,
     segmentationImport: true,
   },
   pointSizeFullViewScale: 1,
@@ -399,15 +423,24 @@ const PLATFORM_ADAPTERS: Readonly<Record<Platform, AppPlatformAdapter>> = {
 // The committed dataset's platform decides from its commit on, while its
 // load finishes too: the Xenium adapter in between offered Transcripts and
 // Cells sections for an image or an H5AD file that vanished once it was ready.
-// A failed or cancelled load clears the platform (clearUnreadyDataset).
+// A failed or cancelled load clears the platform (clearUnreadyDataset). A
+// SpatialData store has transcripts when its view has a points element,
+// `spatialDataPoints`.
 export function appPlatformAdapterFor(
   loadState: DatasetLoadState,
   datasetPlatform: Platform | null,
+  spatialDataPoints?: string,
 ): AppPlatformAdapter {
-  return datasetPlatform !== null &&
-    (loadState.status === 'ready' || loadState.status === 'loading')
-    ? PLATFORM_ADAPTERS[datasetPlatform]
-    : XENIUM_PLATFORM_ADAPTER
+  if (
+    datasetPlatform === null ||
+    (loadState.status !== 'ready' && loadState.status !== 'loading')
+  ) {
+    return XENIUM_PLATFORM_ADAPTER
+  }
+
+  return datasetPlatform === 'spatialdata' && spatialDataPoints !== undefined
+    ? SPATIALDATA_POINTS_PLATFORM_ADAPTER
+    : PLATFORM_ADAPTERS[datasetPlatform]
 }
 
 // The adapter of a dataset's platform, whether or not it is the open one, as
@@ -798,12 +831,27 @@ export async function loadPlatformGeneExpression(
   })
 }
 
-type PerGeneTranscriptDataset = Pick<
-  AteraDataset,
-  'transcriptCapabilities' | 'transcriptAggregates' | 'transcriptViewport'
->
+// A dataset that reads its own transcripts: Atera's per selected gene, and
+// SpatialData's from its points element. Options a dataset has no use for
+// (Min QV for SpatialData) are left unread.
+interface DatasetTranscriptSource {
+  transcriptCapabilities(options?: {
+    readonly signal?: AbortSignal
+  }): Promise<TranscriptCapabilities>
+  transcriptAggregates: AteraDataset['transcriptAggregates']
+  transcriptViewport: AteraDataset['transcriptViewport']
+}
 
-// Atera transcripts come from the dataset, per selected gene; every other
+// Whether the platform's transcripts come from the dataset rather than the
+// Xenium transcript loaders.
+function readsDatasetTranscripts(adapter: AppPlatformAdapter): boolean {
+  return (
+    adapter.kind === 'atera' ||
+    (adapter.kind === 'spatialdata' && adapter.capabilities.transcripts)
+  )
+}
+
+// Atera and SpatialData transcripts come from the dataset; every other
 // platform keeps the Xenium transcript loaders.
 export async function loadPlatformTranscriptCapabilities(
   adapter: AppPlatformAdapter,
@@ -815,13 +863,13 @@ export async function loadPlatformTranscriptCapabilities(
 ): ReturnType<TranscriptCapabilitiesLoader> {
   const [baseUrl, options = {}] = args
 
-  if (adapter.kind !== 'atera') {
+  if (!readsDatasetTranscripts(adapter)) {
     return dependencies.loadTranscriptCapabilities(baseUrl, options)
   }
 
   return (
-    await perGeneTranscriptDataset(dependencies.getSpatialDataset, baseUrl)
-  ).transcriptCapabilities()
+    await datasetTranscriptSource(dependencies.getSpatialDataset, baseUrl)
+  ).transcriptCapabilities(options.signal === undefined ? {} : { signal: options.signal })
 }
 
 export async function loadPlatformTranscriptAggregates(
@@ -834,12 +882,12 @@ export async function loadPlatformTranscriptAggregates(
 ): ReturnType<TranscriptAggregateLoader> {
   const [baseUrl, bbox, options = {}] = args
 
-  if (adapter.kind !== 'atera') {
+  if (!readsDatasetTranscripts(adapter)) {
     return dependencies.loadTranscriptAggregates(baseUrl, bbox, options)
   }
 
   return (
-    await perGeneTranscriptDataset(dependencies.getSpatialDataset, baseUrl)
+    await datasetTranscriptSource(dependencies.getSpatialDataset, baseUrl)
   ).transcriptAggregates(bbox, {
     featureNames: options.featureNames ?? [],
     ...(options.maxBins === undefined ? {} : { maxBins: options.maxBins }),
@@ -848,7 +896,8 @@ export async function loadPlatformTranscriptAggregates(
   })
 }
 
-// Atera transcripts are all genes, so the gene-only filter does not apply.
+// Atera transcripts are all genes, so the gene-only filter does not apply;
+// SpatialData points define no gene-only calls either.
 export async function loadPlatformTranscriptViewport(
   adapter: AppPlatformAdapter,
   dependencies: {
@@ -859,12 +908,12 @@ export async function loadPlatformTranscriptViewport(
 ): ReturnType<TranscriptViewportLoader> {
   const [baseUrl, bbox, options = {}] = args
 
-  if (adapter.kind !== 'atera') {
+  if (!readsDatasetTranscripts(adapter)) {
     return dependencies.loadTranscriptViewport(baseUrl, bbox, options)
   }
 
   return (
-    await perGeneTranscriptDataset(dependencies.getSpatialDataset, baseUrl)
+    await datasetTranscriptSource(dependencies.getSpatialDataset, baseUrl)
   ).transcriptViewport(bbox, {
     featureNames: options.featureNames ?? [],
     ...(options.pointLimit === undefined ? {} : { pointLimit: options.pointLimit }),
@@ -874,8 +923,9 @@ export async function loadPlatformTranscriptViewport(
   })
 }
 
-// Atera exports the selected genes' transcripts from transcripts.zarr.zip;
-// the other AnnData platforms have no transcripts to export.
+// Atera exports the selected genes' transcripts from transcripts.zarr.zip,
+// and SpatialData the points in the selection, of the selected genes when
+// there are any; the other AnnData platforms have no transcripts to export.
 export async function loadPlatformRoiTranscripts(
   adapter: AppPlatformAdapter,
   dependencies: {
@@ -887,16 +937,17 @@ export async function loadPlatformRoiTranscripts(
 ): ReturnType<RoiTranscriptsLoader> {
   const [baseUrl, selection, options = {}] = args
 
-  if (adapter.kind === 'atera') {
-    const dataset = await perGeneTranscriptDataset(
-      dependencies.getSpatialDataset,
-      baseUrl,
-    )
+  if (readsDatasetTranscripts(adapter)) {
+    const dataset = await datasetTranscriptSource(dependencies.getSpatialDataset, baseUrl)
 
     return loadPerGeneRoiTranscripts(
       (bbox, readOptions) => dataset.transcriptViewport(bbox, readOptions),
       selection,
-      { ...options, featureNames: dependencies.selectedGenes },
+      {
+        ...options,
+        featureNames: dependencies.selectedGenes,
+        allGenesWithoutSelection: adapter.kind === 'spatialdata',
+      },
     )
   }
 
@@ -916,7 +967,8 @@ export async function loadPlatformRoiTranscripts(
 }
 
 // A selection's transcripts for its 3D view (plan 36): Atera's selected genes
-// from transcripts.zarr.zip, Xenium's from transcripts.parquet.
+// from transcripts.zarr.zip, SpatialData's points (of the selected genes when
+// there are any), Xenium's from transcripts.parquet.
 export async function loadPlatformRegionTranscripts(
   adapter: AppPlatformAdapter,
   dependencies: {
@@ -927,16 +979,13 @@ export async function loadPlatformRegionTranscripts(
 ): ReturnType<RegionTranscriptsLoader> {
   const [baseUrl, selection, options = {}] = args
 
-  if (adapter.kind === 'atera') {
-    const dataset = await perGeneTranscriptDataset(
-      dependencies.getSpatialDataset,
-      baseUrl,
-    )
+  if (readsDatasetTranscripts(adapter)) {
+    const dataset = await datasetTranscriptSource(dependencies.getSpatialDataset, baseUrl)
 
     return loadPerGeneRegionTranscripts(
       (bbox, readOptions) => dataset.transcriptViewport(bbox, readOptions),
       selection,
-      options,
+      { ...options, allGenesWithoutSelection: adapter.kind === 'spatialdata' },
     )
   }
 
@@ -971,7 +1020,7 @@ export async function loadPlatformCellTranscriptDistribution(
     throw new Error('Atera cell transcript z distribution needs the cell outline.')
   }
 
-  const dataset = await perGeneTranscriptDataset(dependencies.getSpatialDataset, baseUrl)
+  const dataset = await datasetTranscriptSource(dependencies.getSpatialDataset, baseUrl)
 
   return loadPerGeneCellTranscriptDistribution(
     (bbox, readOptions) => dataset.transcriptViewport(bbox, readOptions),
@@ -986,10 +1035,10 @@ export async function loadPlatformCellTranscriptDistribution(
   )
 }
 
-async function perGeneTranscriptDataset(
+async function datasetTranscriptSource(
   getSpatialDataset: SpatialDatasetLoader,
   baseUrl: string,
-): Promise<PerGeneTranscriptDataset> {
+): Promise<DatasetTranscriptSource> {
   const dataset: unknown = await getSpatialDataset(baseUrl)
 
   if (
@@ -997,10 +1046,10 @@ async function perGeneTranscriptDataset(
     !hasMethod(dataset, 'transcriptAggregates') ||
     !hasMethod(dataset, 'transcriptViewport')
   ) {
-    throw new Error('Loaded dataset does not expose per-gene transcripts.')
+    throw new Error('Loaded dataset does not read its own transcripts.')
   }
 
-  return dataset as PerGeneTranscriptDataset
+  return dataset as DatasetTranscriptSource
 }
 
 function hasMethod(value: unknown, name: string): boolean {

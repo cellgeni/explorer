@@ -13,8 +13,9 @@ Current behaviour is documented in
 - **DECISION:** Stack the sections of a collection's coordinate system, not
   read 3D from SpatialData points or OME-Zarr. Serial sections come from
   several files in their own formats, which the collection already opens and
-  registers; SpatialData points are not read yet (see
-  [Phase 10](10-spatialdata.md#known-gaps)) and OME-Zarr has no points.
+  registers; SpatialData points are read only for one store's 2D view, up to
+  5,000,000 (see [Phase 10](10-spatialdata.md#known-gaps)), and OME-Zarr has
+  no points.
   Reading a SpatialData store's transformations into the same placement is a
   later step.
 - **DECISION:** A section's depth is a collection field, `z`, in the units of

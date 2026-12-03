@@ -14,6 +14,7 @@ function input(
     effectiveTranscriptFeatureFilterMode: 'selected',
     geneLegend: testTranscriptsSectionModel().geneLegend,
     geneOnlyFilterEnabled: true,
+    qualityScores: true,
     geneOptions: ['Actb', 'Gad1'],
     genePanelState: {
       status: 'ready',

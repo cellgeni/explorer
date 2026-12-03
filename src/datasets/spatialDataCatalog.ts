@@ -90,6 +90,9 @@ export interface SpatialDataView {
   // such as spatialdata-io's Xenium `nucleus_labels`. The first is the nucleus
   // layer when there is no nucleus shapes element.
   readonly nucleusLabelCandidates: readonly SpatialDataPlacedElement[]
+  // The points element shown as transcripts: the first, by name, placed in
+  // this coordinate system. Others are skipped.
+  readonly points?: SpatialDataPlacedElement
   readonly skippedElements: readonly SpatialDataElement[]
 }
 
@@ -406,6 +409,7 @@ export function selectSpatialDataView(
   // there are any; the first nucleus labels element is otherwise.
   const nucleusLabels =
     nucleusCandidates.length === 0 ? nucleusLabelCandidates[0] : undefined
+  const points = placed.find((entry) => entry.element.kind === 'points')
   const usedElements = new Set<SpatialDataElement>([
     ...regionShapes.map((entry) => entry.element),
     ...regionLabels.map((entry) => entry.element),
@@ -413,6 +417,7 @@ export function selectSpatialDataView(
     ...nucleusCandidates.map((entry) => entry.element),
     ...(nucleusLabels === undefined ? [] : [nucleusLabels.element]),
     ...(image === undefined ? [] : [image.element]),
+    ...(points === undefined ? [] : [points.element]),
   ])
 
   return {
@@ -431,6 +436,7 @@ export function selectSpatialDataView(
     boundaryCandidates,
     nucleusCandidates,
     nucleusLabelCandidates,
+    ...(points === undefined ? {} : { points }),
     skippedElements: catalog.elements.filter((element) =>
       element.kind === 'tables'
         ? element.name !== table?.name

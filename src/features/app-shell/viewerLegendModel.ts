@@ -19,7 +19,7 @@ import {
   TRANSCRIPT_QUALITY_SCALE_MAX,
   transcriptQualityGradient,
 } from '../../rendering/transcriptColors'
-import { withMicrometers } from '../../data/units'
+import { MICROMETERS, withMicrometers } from '../../data/units'
 import { formatGeneScaleValue } from '../genes/geneControlsModel'
 import { transcriptGenesLabel } from '../transcripts/transcriptLabels'
 import type { TranscriptGeneLegend } from '../transcripts/transcriptGeneLegendModel'
@@ -82,6 +82,9 @@ export interface ViewerLegendInput {
       readonly colorScale: TranscriptDensityColorScale
       readonly labels: readonly [string, string, string]
       readonly content: TranscriptDensityContent
+      // The square side's unit: µm by default, "units" where the data has
+      // none (EXP-052).
+      readonly lengthUnit?: string
     } | null
     readonly pointColorMode: TranscriptPointColorMode | null
     // Genes coloured on the canvas, with points by gene (15.4-C) or gene
@@ -108,7 +111,7 @@ export function viewerLegendSections(input: ViewerLegendInput): ViewerLegendSect
       kind: 'continuous',
       id: 'transcript-density',
       title: 'Transcript density',
-      detail: transcriptDensityDetail(density.content),
+      detail: transcriptDensityDetail(density.content, density.lengthUnit),
       gradient: transcriptDensityScaleGradient(density.colorScale),
       min: density.labels[0],
       max: density.labels[2],
@@ -265,12 +268,17 @@ function formatLegendNumber(value: number): string {
 }
 
 // "SNAP25 transcripts per 40 µm bin", "Transcripts of 8 selected genes per
-// 40 µm bin" or "All transcripts per 160 µm bin" (15.1-J).
-export function transcriptDensityDetail(content: TranscriptDensityContent): string {
+// 40 µm bin" or "All transcripts per 160 µm bin" (15.1-J); "per 1,024 units
+// bin" where the data has no length unit.
+export function transcriptDensityDetail(
+  content: TranscriptDensityContent,
+  lengthUnit: string = MICROMETERS,
+): string {
+  const side = Math.round(content.binSizeMicrometers ?? 0).toLocaleString()
   const bin =
     content.binSizeMicrometers === undefined
       ? 'per bin'
-      : `per ${withMicrometers(Math.round(content.binSizeMicrometers).toLocaleString())} bin`
+      : `per ${lengthUnit === MICROMETERS ? withMicrometers(side) : `${side} ${lengthUnit}`} bin`
   const genes = transcriptGenesLabel(content.featureNames)
 
   if (content.featureNames.length === 0) {

@@ -178,16 +178,17 @@ coordinate system.
 
 ## Files Read
 
-| Store path                               | Read by                                                         | Library                                              | Used for                                    |
-| ---------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------- |
-| `zarr.json` / `.zattrs` (root)           | `probeZarrRootContent`                                          | fetch + JSON                                         | Detection                                   |
-| `zarr.json` / `zmetadata` / `.zmetadata` | `readConsolidatedZarrMetadata`                                  | fetch + JSON                                         | Element discovery                           |
-| `tables/<table>/obs`, `var`, `X`, `obsm` | `AnnDataH5adDataset` (`readAnnDataZarr`)                        | `zarrita` + decode worker (codecs)                   | Cells, genes, annotations, embeddings       |
-| `shapes/<name>/shapes.parquet`           | `readSpatialDataShapes` (`src/datasets/spatialDataShapes.ts`)   | `hyparquet` in a worker (range reads, or zip slices) | Cell positions, cell and nucleus boundaries |
-| `images/<name>/<level>/…`                | `openOmeZarrImageWithOptions` (`src/zarr/omeZarrLoader.ts`)     | `zarrita`                                            | Morphology layer                            |
-| `labels/<name>/<level>/…`                | `SpatialDataLabelsReader` (`src/datasets/spatialDataLabels.ts`) | `zarrita` + decode worker                            | Cell outlines, raster, nucleus outlines     |
+| Store path                                    | Read by                                                         | Library                                              | Used for                                    |
+| --------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------- |
+| `zarr.json` / `.zattrs` (root)                | `probeZarrRootContent`                                          | fetch + JSON                                         | Detection                                   |
+| `zarr.json` / `zmetadata` / `.zmetadata`      | `readConsolidatedZarrMetadata`                                  | fetch + JSON                                         | Element discovery                           |
+| `tables/<table>/obs`, `var`, `X`, `obsm`      | `AnnDataH5adDataset` (`readAnnDataZarr`)                        | `zarrita` + decode worker (codecs)                   | Cells, genes, annotations, embeddings       |
+| `shapes/<name>/shapes.parquet`                | `readSpatialDataShapes` (`src/datasets/spatialDataShapes.ts`)   | `hyparquet` in a worker (range reads, or zip slices) | Cell positions, cell and nucleus boundaries |
+| `images/<name>/<level>/…`                     | `openOmeZarrImageWithOptions` (`src/zarr/omeZarrLoader.ts`)     | `zarrita`                                            | Morphology layer                            |
+| `labels/<name>/<level>/…`                     | `SpatialDataLabelsReader` (`src/datasets/spatialDataLabels.ts`) | `zarrita` + decode worker                            | Cell outlines, raster, nucleus outlines     |
+| `points/<name>/points.parquet/part.N.parquet` | `readSpatialDataPoints` (`src/datasets/spatialDataPoints.ts`)   | `hyparquet` in a worker (range reads, or zip slices) | Transcripts                                 |
 
-`points` (transcripts), extra images, and extra tables are not read. Label
+Extra images, extra points elements, and extra tables are not read. Label
 chunks in view are decoded and traced into cell outlines in the Zarr decode
 worker when you zoom in below `Boundary limit`. Views share a chunk's read; if
 the view that started it is panned away and cancels it, a view still waiting
@@ -559,8 +560,65 @@ Gating is in `SPATIALDATA_PLATFORM_ADAPTER`
 (`src/features/app-shell/platformAdapter.ts`): boundaries come from
 `dataset.elements(bbox)` and nuclei from `segmentationElements`, with the
 nucleus checkbox shown only when `summary().nuclei` names an element
-(`nucleusBoundaryControlsVisibleFor`); transcripts are off. The Magic Lens
-reads the table's cells and expression rows, as for H5AD.
+(`nucleusBoundaryControlsVisibleFor`). A store whose `summary().points` names
+a points element gets `SPATIALDATA_POINTS_PLATFORM_ADAPTER`, with the
+Transcripts section; its transcripts come from the dataset, as Atera's do
+(see [Points](#points)). The Magic Lens reads the table's cells and expression
+rows, as for H5AD.
+
+## Points
+
+A points element is a Dask dataframe that spatialdata writes as Parquet, one
+file per partition, in `points/<name>/points.parquet/`. The view shows the
+first points element, by name, placed in its coordinate system; the others are
+listed as not shown.
+
+Only what spatialdata defines is read (`src/datasets/spatialDataPoints.ts`):
+
+- x and y, and z when the element's `axes` attribute lists it: PointsModel
+  names the coordinate columns after the axes. Without `axes`, x and y.
+- The feature column that `spatialdata_attrs.feature_key` names, which colours
+  the points and fills the gene list. Without one, every point is one feature
+  named after the element. A missing value is "(missing)".
+- The instance column that `spatialdata_attrs.instance_key` names, shown as
+  each point's cell. A missing or empty value leaves the point unassigned.
+  Values are shown as stored; none is read as "no cell".
+
+Other columns, such as a quality score, have no defined name and are left
+out, so the Transcripts section has no `Min QV`, QV colour or `Gene-only
+calls`, and points have no FOV. A column the attributes name and the files
+lack fails the read with its name.
+
+The parts are found in a zip's directory, in the host's folder listing, or,
+where the host lists no folders (as on the Sanger S3 buckets), by asking for
+`part.0.parquet`, `part.1.parquet` and on, six at a time, until one is
+missing; a single `points.parquet` file is read when there are no parts.
+
+The points are read whole, once transcripts are first shown or the section
+is opened, in a worker (`spatialDataPoints.worker.ts`): x and y through the
+element's transformation into µm, z as stored (a planar transformation leaves
+it alone), the feature and instance columns as codes into their distinct
+values, and the points sorted into a grid of about 128 cells along the longer
+side. The footers are read first, and an element over 5,000,000 points
+(`SPATIALDATA_POINTS_ROW_LIMIT`, about 120 MB once read) is not read: the
+Transcripts section says how many it has. Reads by box
+(`src/datasets/spatialDataPointsQuery.ts`) then visit only the grid cells the
+box touches:
+
+- Exact points: those in the view, of the selected features (matched without
+  regard to case) when the Feature filter is on Selected genes. A point's ID
+  is its row in the element.
+- Density: squares of the power-of-two side that puts at most 1,500 over the
+  view, aligned to the origin, counting every point or the selected
+  features', with a gene marker per feature.
+- The grid's counts per cell are the visible-point estimate that Auto and the
+  `Exact points` meter use.
+
+`Export Transcripts` and a selection's 3D view read the points in the
+selection: the selected genes when there are any, else every point.
+
+On the SE_ISS mouse store (541,355 points in one 14 MB part) the whole read
+took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
 
 ## Source Files
 
@@ -570,6 +628,11 @@ reads the table's cells and expression rows, as for H5AD.
 - `src/datasets/spatialDataTransforms.ts`: Transform parsing and affine maths
 - `src/datasets/spatialDataShapes.ts`: GeoParquet / WKB shapes reader and shape
   columns, run in a worker by `spatialDataShapesWorker.ts` (`src/workers/`)
+- `src/datasets/spatialDataPoints.ts`: Points reader: layout from the
+  element's attributes, parts, grid sort; run in a worker by
+  `spatialDataPointsWorker.ts`
+- `src/datasets/spatialDataPointsQuery.ts`: Exact points, density squares and
+  grid counts over the points read
 - `src/datasets/shapeElementGeometry.ts`: A polygon shape's rings and parts as
   an element's geometry
 - `src/datasets/spatialDataLabels.ts`: Label outline tracing and caching
@@ -593,15 +656,18 @@ reads the table's cells and expression rows, as for H5AD.
   shapes and points, which are Parquet files. Copy every Zarr key
   (`zarr.json` and chunk keys) into the repository's store; tested with
   spatialdata's `blobs` example (labels, image, table).
-- `points` (transcripts), additional images, and additional tables are not
-  shown. Labels elements are drawn as traced outlines or, for the cells a
-  table annotates, a raster too (see [Labels As A Raster](#labels-as-a-raster)).
+- Additional images, points elements, and tables are not shown. Labels
+  elements are drawn as traced outlines or, for the cells a table annotates,
+  a raster too (see [Labels As A Raster](#labels-as-a-raster)).
+- A points element over 5,000,000 points is not shown (see [Points](#points)),
+  and collection panels and the 3D section stack do not show SpatialData
+  points.
 - `Browse Store` reads a points element as one table from the folder of
   Parquet parts it keeps in `points/<name>/points.parquet`, once the tree lists
   the parts (a zip's directory, a walk's listing, or a consolidated store's
   folder listing): the schema (the first part's), the rows summed over the
   parts, and the rows a page at a time, each page read from one part.
-- `points` could be read by viewport only coarsely. In the 460-plex example
+- Larger `points` could be read by viewport only coarsely. In the 460-plex example
   (503.5 million transcripts, 8.8 GB in 190 Parquet parts, stored in the zip)
   every row group carries x/y min/max: parts are x strips 250-1,000 µm wide
   and row groups are y bands of about a million rows within them. There is

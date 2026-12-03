@@ -2,9 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { testTranscriptsSectionModel } from '../../test/sectionModels'
 import {
+  TranscriptColourControls,
   TranscriptFeatureControls,
   TranscriptFilterControls,
 } from './TranscriptsSectionBlocks'
+import { transcriptFiltersShown } from './transcriptsSectionModel'
 
 describe('TranscriptFilterControls', () => {
   function renderMinQv() {
@@ -70,5 +72,34 @@ describe('TranscriptFeatureControls', () => {
     expect(
       screen.getByRole('group', { name: 'Transcript feature options' }),
     ).toHaveTextContent('SNAP25')
+  })
+})
+
+describe('Transcript controls without quality scores', () => {
+  it('leaves out Min QV and the QV point colour, and the Filters block with them', () => {
+    const transcripts = testTranscriptsSectionModel({
+      qualityScores: false,
+      geneOnlyFilterEnabled: false,
+    })
+    render(
+      <>
+        <TranscriptColourControls transcripts={transcripts} />
+        <TranscriptFilterControls transcripts={transcripts} />
+      </>,
+    )
+
+    expect(screen.queryByRole('spinbutton', { name: 'Min QV' })).not.toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole('option')
+        .filter((option) => option.closest('select')?.title === 'Transcript point color')
+        .map((option) => option.textContent),
+    ).toEqual(['Feature', 'Gene set'])
+    expect(transcriptFiltersShown(transcripts)).toBe(false)
+    expect(
+      transcriptFiltersShown(
+        testTranscriptsSectionModel({ geneOnlyFilterEnabled: false }),
+      ),
+    ).toBe(true)
   })
 })

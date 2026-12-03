@@ -49,6 +49,9 @@ export interface TranscriptsSectionModel {
   readonly geneOnly: boolean
   // Off for outputs that hold only gene transcripts (Atera).
   readonly geneOnlyFilterEnabled: boolean
+  // Off for transcripts without a quality score (SpatialData points): no Min
+  // QV filter or QV point colour.
+  readonly qualityScores: boolean
   readonly onGeneOnlyChange: (enabled: boolean) => void
   // 0–1; the control shows percent.
   readonly opacity: number
@@ -78,6 +81,7 @@ export interface TranscriptsSectionModelInput {
   readonly effectiveTranscriptFeatureFilterMode: TranscriptFeatureFilterMode
   readonly geneLegend: TranscriptGeneLegendModel
   readonly geneOnlyFilterEnabled: boolean
+  readonly qualityScores: boolean
   readonly geneOptions: readonly string[]
   readonly genePanelState: GenePanelState<StructuredLoadError>
   readonly handlePinTranscript: (detail: ViewerTranscriptHoverDetail) => void
@@ -129,6 +133,7 @@ export function useTranscriptsSectionModel({
   effectiveTranscriptFeatureFilterMode,
   geneLegend,
   geneOnlyFilterEnabled,
+  qualityScores,
   geneOptions,
   genePanelState,
   handlePinTranscript,
@@ -242,6 +247,7 @@ export function useTranscriptsSectionModel({
     onMinQvChange: handleTranscriptMinQvChange,
     geneOnly: transcriptGeneOnly,
     geneOnlyFilterEnabled,
+    qualityScores,
     onGeneOnlyChange: handleTranscriptGeneOnlyChange,
     opacity: transcriptOpacity,
     onOpacityPercentChange: handleTranscriptOpacityPercentChange,
@@ -254,4 +260,12 @@ export function useTranscriptsSectionModel({
       setPinnedTranscript(null)
     },
   }
+}
+
+// Whether the Filters block has a control to show: transcripts without a
+// quality score or gene-only calls (SpatialData points) have none.
+export function transcriptFiltersShown(
+  transcripts: Pick<TranscriptsSectionModel, 'qualityScores' | 'geneOnlyFilterEnabled'>,
+): boolean {
+  return transcripts.qualityScores || transcripts.geneOnlyFilterEnabled
 }
