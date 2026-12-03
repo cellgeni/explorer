@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ViewerTranscriptHoverDetail } from '../../components/ViewerCore'
 import type { OverviewCellDatum } from '../../rendering/deckLayers'
 import type {
   CardStackModel,
+  CellCardModel,
   MagicLensCardModel,
   RegionSelectionCardModel,
 } from './cardModels'
@@ -89,6 +90,63 @@ function selection(
     ...overrides,
   }
 }
+
+function cellCard(id: string): CellCardModel {
+  return {
+    kind: 'cell',
+    title: 'Cell',
+    status: 'Selected',
+    loading: false,
+    onGoTo: vi.fn(),
+    onClose: vi.fn(),
+    cell: { id, position: [0, 0], transcriptCount: 8 } as unknown as OverviewCellDatum,
+    nuclei: [],
+    annotationLabels: [],
+    state: { status: 'idle' },
+    distributionState: { status: 'idle' },
+    distributionVisible: false,
+    variant: 'default',
+  }
+}
+
+function box(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    x: left,
+    y: top,
+    right: left + width,
+    bottom: top + height,
+    toJSON: () => ({}),
+  }
+}
+
+// The canvas (the stack's parent) at 100, 50 in the page, 1000 by 800 px;
+// a card in the stack at its top left inset, a moved one where it is drawn.
+function stubCanvas(canvas: HTMLElement) {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: Element,
+  ) {
+    if (this === canvas) return box(100, 50, 1000, 800)
+    if (this instanceof HTMLElement && this.classList.contains('shell-card-slot')) {
+      return this.classList.contains('is-floating')
+        ? box(
+            Number.parseFloat(this.style.left),
+            Number.parseFloat(this.style.top),
+            360,
+            0,
+          )
+        : box(112, 62, 360, 0)
+    }
+    return box(0, 0, 0, 0)
+  })
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('CardStack', () => {
   it('renders nothing without cards', () => {
@@ -357,5 +415,186 @@ describe('CardStack', () => {
 
     expect(screen.getByLabelText('Magic lens results')).toHaveTextContent('Viewport')
     expect(screen.getByRole('button', { name: 'Clear Magic Lens' })).toBeInTheDocument()
+  })
+
+  it('folds the Selection and Cell cards to their header, keeping their tab', () => {
+    const cards = { ...NO_CARDS, selection: selection(), cell: cellCard('cell-1') }
+    const { rerender } = render(<CardStack cards={cards} />)
+    const region = screen.getByRole('region', { name: 'ROI 1' })
+    fireEvent.click(within(region).getByRole('tab', { name: 'Cells' }))
+
+    const collapse = within(region).getByRole('button', { name: 'Collapse ROI 1' })
+    expect(collapse).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(collapse)
+    expect(within(region).getByRole('button', { name: 'Expand ROI 1' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    expect(within(region).queryByRole('tabpanel')).not.toBeInTheDocument()
+    expect(within(region).getByText('2 cells · 5,000 µm²')).toBeVisible()
+
+    // Another cell keeps the Cell card's fold.
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Cell' }))
+    rerender(<CardStack cards={{ ...cards, cell: cellCard('cell-2') }} />)
+    expect(screen.getByRole('button', { name: 'Expand Cell' })).toBeInTheDocument()
+    expect(screen.queryByText('cell-2')).not.toBeVisible()
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Expand ROI 1' }))
+    expect(within(region).getByRole('tab', { name: 'Cells' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    // Transcript and Magic Lens cards do not fold.
+    rerender(
+      <CardStack
+        cards={{
+          ...NO_CARDS,
+          magicLens: {
+            scope: 'cursor',
+            status: 'Move the cursor',
+            loading: false,
+            state: { status: 'idle' },
+            onClose: vi.fn(),
+          } as MagicLensCardModel,
+        }}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: /^Collapse/ })).not.toBeInTheDocument()
+  })
+
+  it('moves a card out of the stack by its title bar, and back with a double-click', () => {
+    const { container, rerender } = render(
+      <CardStack cards={{ ...NO_CARDS, cell: cellCard('cell-1') }} />,
+    )
+    stubCanvas(container)
+    const heading = screen.getByRole('heading', { name: 'Cell' })
+    const grip = screen.getByRole('button', { name: 'Move the cell card' })
+    expect(grip).toHaveAccessibleDescription('In the card stack')
+
+    // Under the threshold, a press only brings the card forward.
+    fireEvent.pointerDown(heading, { clientX: 200, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(heading, { clientX: 201, clientY: 101, pointerId: 1 })
+    expect(grip).toHaveAccessibleDescription('In the card stack')
+    fireEvent.pointerMove(heading, { clientX: 260, clientY: 140, pointerId: 1 })
+    fireEvent.pointerUp(heading, { clientX: 260, clientY: 140, pointerId: 1 })
+
+    const slot = container.querySelector<HTMLElement>('.shell-card-slot')
+    expect(slot).toHaveClass('is-floating')
+    expect(slot?.style.left).toBe(`${100 + 12 + 60}px`)
+    expect(slot?.style.top).toBe(`${50 + 12 + 40}px`)
+    expect(slot?.style.maxHeight).toBe(`${800 - 52 - 12}px`)
+    expect(grip).toHaveAccessibleDescription('52 px from the top, 72 px from the left')
+
+    // Past the canvas's edge it stops at the inset.
+    fireEvent.pointerDown(heading, { clientX: 200, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(heading, { clientX: 2000, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(heading, { pointerId: 1 })
+    expect(grip).toHaveAccessibleDescription('52 px from the top, 628 px from the left')
+
+    // The next cell opens where the card was left.
+    rerender(<CardStack cards={{ ...NO_CARDS, cell: cellCard('cell-2') }} />)
+    expect(container.querySelector('.shell-card-slot')).toHaveClass('is-floating')
+    expect(
+      screen.getByRole('button', { name: 'Move the cell card' }),
+    ).toHaveAccessibleDescription('52 px from the top, 628 px from the left')
+
+    // Buttons in the title bar do not drag it.
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Go To' }), {
+      clientX: 200,
+      clientY: 100,
+      pointerId: 1,
+    })
+    fireEvent.pointerMove(screen.getByRole('heading', { name: 'Cell' }), {
+      clientX: 100,
+      clientY: 100,
+      pointerId: 1,
+    })
+    expect(
+      screen.getByRole('button', { name: 'Move the cell card' }),
+    ).toHaveAccessibleDescription('52 px from the top, 628 px from the left')
+
+    // A double-click puts it back after two still presses on the title bar:
+    // not in the body, nor after drags (a quick second drag from where the
+    // first ended counts as a double-click). The press captures the
+    // pointer, so the double-click reaches the slot.
+    const slotAfter = container.querySelector<HTMLElement>('.shell-card-slot')
+    if (slotAfter === null) throw new Error('No slot')
+    const title = screen.getByRole('heading', { name: 'Cell' })
+    function press(target: HTMLElement, moveBy = 0) {
+      fireEvent.pointerDown(target, { clientX: 200, clientY: 100, pointerId: 1 })
+      fireEvent.pointerMove(target, { clientX: 200 - moveBy, clientY: 100, pointerId: 1 })
+      fireEvent.pointerUp(target, { pointerId: 1 })
+    }
+    press(screen.getByText('cell-2'))
+    press(screen.getByText('cell-2'))
+    fireEvent.doubleClick(slotAfter)
+    expect(slotAfter).toHaveClass('is-floating')
+    press(title, 40)
+    press(title, 40)
+    fireEvent.doubleClick(slotAfter)
+    expect(slotAfter).toHaveClass('is-floating')
+    expect(
+      screen.getByRole('button', { name: 'Move the cell card' }),
+    ).toHaveAccessibleDescription('52 px from the top, 548 px from the left')
+    press(title)
+    press(title)
+    fireEvent.doubleClick(slotAfter)
+    expect(container.querySelector('.shell-card-slot')).not.toHaveClass('is-floating')
+    expect(
+      screen.getByRole('button', { name: 'Move the cell card' }),
+    ).toHaveAccessibleDescription('In the card stack')
+  })
+
+  it('moves a card by arrow keys on its Move button, and back with Home', () => {
+    const { container } = render(
+      <CardStack
+        cards={{ ...NO_CARDS, selection: selection(), cell: cellCard('cell-1') }}
+      />,
+    )
+    stubCanvas(container)
+    const grip = screen.getByRole('button', { name: 'Move the selection card' })
+    grip.focus()
+
+    fireEvent.keyDown(grip, { key: 'ArrowRight' })
+    fireEvent.keyDown(grip, { key: 'ArrowDown' })
+    expect(grip).toHaveAccessibleDescription('32 px from the top, 32 px from the left')
+    expect(grip).toHaveFocus()
+    // Only the moved card leaves the stack.
+    const [moved, docked] = container.querySelectorAll('.shell-card-slot')
+    expect(moved).toHaveClass('is-floating')
+    expect(docked).not.toHaveClass('is-floating')
+
+    // The moved card last pressed is drawn over the other.
+    fireEvent.pointerDown(screen.getByRole('heading', { name: 'Cell' }))
+    expect(moved).not.toHaveClass('is-front')
+    fireEvent.pointerDown(screen.getByRole('heading', { name: 'ROI 1' }))
+    expect(moved).toHaveClass('is-front')
+
+    fireEvent.keyDown(grip, { key: 'Home' })
+    expect(grip).toHaveAccessibleDescription('In the card stack')
+    expect(moved).not.toHaveClass('is-floating')
+  })
+
+  it('keeps the cards in the stack where they cannot move (under 860 px)', () => {
+    const { container } = render(
+      <CardStack cards={{ ...NO_CARDS, cell: cellCard('cell-1') }} movable={false} />,
+    )
+    stubCanvas(container)
+    expect(
+      screen.queryByRole('button', { name: 'Move the cell card' }),
+    ).not.toBeInTheDocument()
+    fireEvent.pointerDown(screen.getByRole('heading', { name: 'Cell' }), {
+      clientX: 200,
+      clientY: 100,
+      pointerId: 1,
+    })
+    fireEvent.pointerMove(screen.getByRole('heading', { name: 'Cell' }), {
+      clientX: 300,
+      clientY: 200,
+      pointerId: 1,
+    })
+    expect(container.querySelector('.shell-card-slot')).not.toHaveClass('is-floating')
+    // It still folds.
+    expect(screen.getByRole('button', { name: 'Collapse Cell' })).toBeInTheDocument()
   })
 })

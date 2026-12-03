@@ -590,6 +590,23 @@ button.ui-chip-label {
   font-size: var(--font-body);
 }
 
+/* A collapsed card is its header alone; the chevron points right. */
+.ui-card-body[hidden] {
+  display: none;
+}
+
+.ui-card.is-collapsed .ui-card-header {
+  border-bottom: 0;
+}
+
+.ui-card-collapse .ui-icon {
+  transition: transform 120ms ease;
+}
+
+.ui-card.is-collapsed .ui-card-collapse .ui-icon {
+  transform: rotate(-90deg);
+}
+
 .ui-drawer {
   position: absolute;
   z-index: var(--z-drawer);
