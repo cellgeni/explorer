@@ -48,7 +48,7 @@ describe('useShapesLink', () => {
   it('has no value for no shapes', () => {
     const { result } = renderHook(() => useShapesLink([]))
 
-    expect(result.current).toEqual({ value: undefined, notice: null })
+    expect(result.current).toEqual({ value: undefined, notice: null, pending: false })
   })
 
   it('compresses the shapes as they change, leaving a value out until its own is made', async () => {
@@ -60,25 +60,28 @@ describe('useShapesLink', () => {
       { initialProps: { shapes: one } },
     )
 
-    // Not held over from other shapes.
-    expect(result.current.value).toBeUndefined()
+    // Not held over from other shapes, and said to be on its way.
+    expect(result.current).toEqual({ value: undefined, notice: null, pending: true })
     await waitFor(() => {
       expect(result.current.value).toBeDefined()
     })
+    expect(result.current.pending).toBe(false)
     const first = result.current.value ?? ''
     expect((await decodeShapesLink(first)).shapes).toHaveLength(1)
 
     rerender({ shapes: two })
     expect(result.current.value).toBeUndefined()
+    expect(result.current.pending).toBe(true)
     await waitFor(() => {
       expect(result.current.value).not.toBe(first)
       expect(result.current.value).toBeDefined()
     })
+    expect(result.current.pending).toBe(false)
     expect((await decodeShapesLink(result.current.value ?? '')).shapes).toHaveLength(2)
 
     // None left: no value at once, and not the last shapes'.
     rerender({ shapes: [] })
-    expect(result.current).toEqual({ value: undefined, notice: null })
+    expect(result.current).toEqual({ value: undefined, notice: null, pending: false })
   })
 
   it('leaves shapes out that are too large for the link, and says how many', async () => {
@@ -91,5 +94,6 @@ describe('useShapesLink', () => {
       )
     })
     expect(result.current.value).toBeUndefined()
+    expect(result.current.pending).toBe(false)
   })
 })

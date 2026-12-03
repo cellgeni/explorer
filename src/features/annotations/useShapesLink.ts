@@ -13,13 +13,19 @@ export interface ShapesLink {
   // What the link leaves out, such as shapes too large for it; null when it
   // keeps them all.
   readonly notice: string | null
+  // Whether the value for the shapes now is still being made: there are
+  // shapes, but no value or notice for them yet.
+  readonly pending: boolean
 }
 
-const NO_SHAPES_LINK: ShapesLink = { value: undefined, notice: null }
+const NO_SHAPES_LINK: ShapesLink = { value: undefined, notice: null, pending: false }
+const PENDING_SHAPES_LINK: ShapesLink = { value: undefined, notice: null, pending: true }
 
 // Compresses the shapes for the link as they change. Encoding is
 // asynchronous (CompressionStream), so the value follows the shapes by a
 // moment, during which it is left out rather than held from other shapes.
+// `pending` says when that is, so a caller that knows the value the shapes
+// came from (the link's own, as they are opened) can hold that one instead.
 export function useShapesLink(shapes: readonly GeometricAnnotationFeature[]): ShapesLink {
   const [encoded, setEncoded] = useState<{
     readonly shapes: readonly GeometricAnnotationFeature[]
@@ -40,11 +46,12 @@ export function useShapesLink(shapes: readonly GeometricAnnotationFeature[]): Sh
   }, [shapes])
 
   if (encoded?.shapes !== shapes) {
-    return NO_SHAPES_LINK
+    return shapes.length === 0 ? NO_SHAPES_LINK : PENDING_SHAPES_LINK
   }
 
   return {
     value: encoded.encoding.status === 'ready' ? encoded.encoding.value : undefined,
     notice: shapesLinkNotice(encoded.encoding),
+    pending: false,
   }
 }
