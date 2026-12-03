@@ -1041,6 +1041,39 @@
   flex: 0 0 auto;
 }
 
+/* Selection and Cell move by their title bar; the Move button beside Close
+   moves them by arrow keys. */
+.shell-card-slot.is-movable > .ui-card > .ui-card-header {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.shell-card-move.ui-button {
+  cursor: move;
+}
+
+/* A moved card leaves the stack for where it was dropped: fixed, so the
+   stack's scrolling box does not clip it, at the place CardStack keeps
+   inside the canvas. It scrolls where the room below its place is short,
+   and draws the card's shadow, which its scrolling box would clip. */
+.shell-card-slot.is-floating {
+  position: fixed;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-3);
+  box-shadow: var(--shadow-1);
+}
+
+.shell-card-slot.is-floating > .shell-card {
+  box-shadow: none;
+}
+
+/* The moved card last pressed or focused is drawn over the other. */
+.shell-card-slot.is-floating.is-front {
+  z-index: 1;
+}
+
 .shell-card {
   width: 100%;
 }
@@ -1982,21 +2015,18 @@
   );
 }
 
+/* The legend's list scrolls where the view is short. */
 .shell-body.is-narrow .viewport-notification-stack {
-  display: flex;
-  flex-direction: column;
+  grid-template-rows: minmax(0, 1fr);
   width: min(420px, calc(100% - 8px - 110px));
   max-height: 100%;
-}
-
-.shell-body.is-narrow .viewport-notification-stack > :not(.viewer-legend) {
-  flex: none;
 }
 
 .shell-body.is-narrow .viewer-legend {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  max-height: 100%;
 }
 
 .shell-floating.is-full-width {
