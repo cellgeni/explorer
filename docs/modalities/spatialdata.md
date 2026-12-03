@@ -126,7 +126,13 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    options overrides it (`sdCs` in the shareable URL). A store with a table but
    no element placed in any system opens under `global`, and the table's rows
    are placed from `obsm`.
-3. **Region shapes / labels**: region elements placed in that system.
+3. **Region shapes / labels**: region elements placed in that system. For a
+   table that annotates labels, the `Cells from` select in the View options
+   (`sdShapes` in the shareable URL, `options.cellShapes` in a manifest) can
+   name a shapes element placed in the system that the table does not
+   annotate. That element then places and outlines the labels regions' rows,
+   matched by the table's instance ids to the shapes' index, and the labels are
+   listed as skipped. Labels are the default.
 4. **Image**: every image whose affine can be undone, including rotated and
    sheared ones. An affine that only scales, flips, or swaps x and y
    (`axisPermutingAffine`) first drops off-axis terms under 1e-4 of the scale
@@ -210,6 +216,14 @@ table annotates regions in the chosen coordinate system:
 - Rows annotating a labels region use their `obsm` spatial point mapped through
   the labels element's affine. Traced label values are exact up to 2^53, as
   the table's ids are, so 32- and 64-bit ids find their rows.
+- A table without `obsm` spatial coordinates (early spatialdata wrote none, as
+  in the SE_ISS mouse store) has its labels-region rows placed at their labels'
+  centroids (`readLabelCentroids`, `spatialDataLabelCentroids.ts`). One pass
+  reads the finest level of at most 32 million pixels chunk by chunk, label ids
+  decoded in the Zarr workers, and averages each label's pixel centres. On the
+  SE_ISS store (20,482² labels) that is level 2: 400 chunks, about 13 MB, 3.6 s.
+  Its centroids are within 3.6 px (median) of level 0's, and every table label
+  is still there; labels a coarse level drops leave their rows unplaced.
 - Rows that match nothing get `NaN` coordinates and are hidden. If no row is
   placed, the load fails.
 - Without region elements in the chosen system, the H5AD `obsm` key order is

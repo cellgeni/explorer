@@ -888,6 +888,8 @@ describe('useDatasetLifecycle', () => {
           images: ['he'],
           tables: [],
           regions: [],
+          cellLabels: [],
+          cellShapesOptions: [],
           skippedElements: [],
           units: { micrometersPerUnit: 1, source: 'unknown', detail: '' },
         })),
@@ -1162,6 +1164,8 @@ describe('useDatasetLifecycle', () => {
         readonly images: readonly string[]
         readonly tables: readonly string[]
         readonly regions: readonly string[]
+        readonly cellLabels: readonly string[]
+        readonly cellShapesOptions: readonly string[]
         readonly skippedElements: readonly string[]
         readonly units: { micrometersPerUnit: number; source: string; detail: string }
       }>()
@@ -1215,6 +1219,8 @@ describe('useDatasetLifecycle', () => {
           images: [],
           tables: ['table'],
           regions: [],
+          cellLabels: [],
+          cellShapesOptions: [],
           skippedElements: [],
           units: { micrometersPerUnit: 1, source: 'unknown', detail: '' },
         })
@@ -1579,6 +1585,8 @@ describe('useDatasetLifecycle', () => {
         coordinateSystem: 'global',
         coordinateSystems: ['global'],
         regions: ['cells'],
+        cellLabels: [],
+        cellShapesOptions: [],
         skippedElements: [],
       })),
     }

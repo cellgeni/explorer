@@ -235,6 +235,7 @@ export interface ShareableState {
   readonly spatialDataCoordinateSystem?: string
   readonly spatialDataImage?: string
   readonly spatialDataMicrometersPerUnit?: number
+  readonly spatialDataCellShapes?: string
   // Standard Visium: tissue image (`hires`, `lowres`, or `none`), library,
   // and whether spots off the tissue are shown.
   readonly visiumImage?: string
@@ -377,6 +378,7 @@ export function parseShareableState(hash: string): ShareableState {
   const spatialDataCoordinateSystem = readString(params, 'sdCs')
   const spatialDataImage = readString(params, 'sdImage')
   const spatialDataMicrometersPerUnit = parsePositiveNumber(params.get('sdUm'))
+  const spatialDataCellShapes = readString(params, 'sdShapes')
   const visiumImage = readString(params, 'vimg')
   const merscopeImage = readString(params, 'mimg')
   const ateraImage = readString(params, 'aimg')
@@ -768,6 +770,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (spatialDataMicrometersPerUnit !== undefined) {
     state.spatialDataMicrometersPerUnit = spatialDataMicrometersPerUnit
+  }
+
+  if (spatialDataCellShapes !== undefined) {
+    state.spatialDataCellShapes = spatialDataCellShapes
   }
 
   if (visiumImage !== undefined) {
@@ -1189,6 +1195,8 @@ export function formatShareableState(state: ShareableState): string {
       Number(state.spatialDataMicrometersPerUnit.toPrecision(6)).toString(),
     )
   }
+
+  setOptionalString(params, 'sdShapes', state.spatialDataCellShapes)
 
   setOptionalString(params, 'vimg', state.visiumImage)
   setOptionalString(params, 'mimg', state.merscopeImage)

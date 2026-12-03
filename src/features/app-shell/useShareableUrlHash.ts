@@ -84,6 +84,7 @@ interface ShareableDatasetHashOptions {
     readonly spatialDataCoordinateSystem?: string
     readonly spatialDataImage?: string
     readonly spatialDataMicrometersPerUnit?: number
+    readonly spatialDataCellShapes?: string
   }
   readonly visiumSelection?: {
     readonly visiumImage?: string
@@ -320,6 +321,7 @@ export function useShareableUrlHash({
   const spatialDataImage = dataset.spatialDataSelection?.spatialDataImage
   const spatialDataMicrometersPerUnit =
     dataset.spatialDataSelection?.spatialDataMicrometersPerUnit
+  const spatialDataCellShapes = dataset.spatialDataSelection?.spatialDataCellShapes
   const visiumImage = dataset.visiumSelection?.visiumImage
   const visiumLibrary = dataset.visiumSelection?.visiumLibrary
   const visiumOffTissue = dataset.visiumSelection?.visiumOffTissue
@@ -594,6 +596,7 @@ export function useShareableUrlHash({
           ...(spatialDataMicrometersPerUnit === undefined
             ? {}
             : { spatialDataMicrometersPerUnit }),
+          ...(spatialDataCellShapes === undefined ? {} : { spatialDataCellShapes }),
           ...(visiumImage === undefined ? {} : { visiumImage }),
           ...(visiumLibrary === undefined ? {} : { visiumLibrary }),
           ...(visiumOffTissue === undefined ? {} : { visiumOffTissue }),
@@ -710,6 +713,7 @@ export function useShareableUrlHash({
     spatialDataCoordinateSystem,
     spatialDataImage,
     spatialDataMicrometersPerUnit,
+    spatialDataCellShapes,
     visiumImage,
     visiumLibrary,
     visiumOffTissue,

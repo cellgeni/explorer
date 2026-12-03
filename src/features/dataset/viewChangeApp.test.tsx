@@ -247,6 +247,8 @@ describe('a cancelled or failed SpatialData coordinate system change', () => {
           table: 'table',
           tables: ['table'],
           regions: ['cells'],
+          cellLabels: [],
+          cellShapesOptions: [],
           skippedElements: [],
           units: { micrometersPerUnit: 1, source: 'declared' as const, detail: 'test' },
         }),

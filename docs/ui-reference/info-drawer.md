@@ -505,6 +505,14 @@ then to the `Values` heading, or to `Retry` if the read fails.
   - Values / default: Highest-resolution image in the system, or None
   - Notes: SpatialData. Disabled with fewer than two images. Changing it reloads
     the store
+- `Cells from`
+  - Type: Select
+  - Values / default: `Labels <name>`, then `Shapes <name>` for each shapes
+    element in the coordinate system that the table does not annotate
+  - Notes: SpatialData, shown only for a table that annotates labels when such
+    shapes exist. A shapes element places and outlines the cells instead of the
+    labels, matched by the table's instance ids to its index. Changing it
+    reloads the store and keeps the image and units
 - `µm per unit` + `Set` / `Auto`
   - Type: Number + buttons
   - Values / default: Declared, estimated, or unknown
