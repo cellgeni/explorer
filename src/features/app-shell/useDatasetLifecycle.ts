@@ -646,6 +646,11 @@ interface UseDatasetLifecycleResult {
   // dataset on screen is dropped and that dataset stays; a load with nothing
   // on screen goes back to no dataset.
   readonly cancelDatasetLoad: () => void
+  // Closes the dataset on screen, and any being opened in its place, as a
+  // failed load that `error` explains: the start screen shows it. For a
+  // dataset whose bucket credentials were disconnected or replaced
+  // (s3AccessCleanup.ts).
+  readonly closeDataset: (url: string, error: Error) => void
   readonly handleDatasetSubmit: (event: FormEvent<HTMLFormElement>) => void
   // The reader the dataset on screen was opened with, or null when it was
   // detected: the link's reader=.
@@ -3016,6 +3021,26 @@ export function useDatasetLifecycle({
     appendDebugEvent(`Cancelled loading ${shortDatasetLabel(latest.url)}`)
   }
 
+  function closeDataset(url: string, error: Error) {
+    const pending = pendingLoadRef.current
+
+    if (pending !== null) {
+      dropPendingDatasetLoad(pending)
+    }
+
+    latestLoadRef.current?.controller.abort()
+    abortActiveRequest(datasetAbortRef)
+    clearUnreadyDataset(
+      datasetLoadFailed(
+        url,
+        createStructuredLoadError('Dataset overview', error, { url }),
+      ),
+    )
+    setDatasetAbout?.(null)
+    setDatasetManifestDefaults?.({})
+    appendDebugEvent(`Closed ${shortDatasetLabel(url)}: ${error.message}`)
+  }
+
   // A form's submit handler returns nothing; the load reports its own
   // failures, as for the other callers.
   function handleDatasetSubmit(event: FormEvent<HTMLFormElement>) {
@@ -3075,7 +3100,7 @@ export function useDatasetLifecycle({
     startDatasetLoadRef,
   ])
 
-  return { cancelDatasetLoad, handleDatasetSubmit, openDatasetReader }
+  return { cancelDatasetLoad, closeDataset, handleDatasetSubmit, openDatasetReader }
 }
 
 export function mergeMorphologyChannelSettings(options: {

@@ -1,6 +1,7 @@
 import { clearCellMeasurementCache } from '../../data/cellMeasurementCache'
 import { clearPersistentByteRangeCache } from '../../data/persistentByteRangeCache'
 import { forgetAccessUrls } from '../../utils/urlCredentials'
+import { revokeS3Access } from '../../data/s3Access'
 import { clearReadAllCollectionPreviews } from '../collection/collectionModel'
 import { clearPythonHistory } from '../python/pythonHistory'
 import { clearPromptHeight } from '../python/pythonPromptHeight'
@@ -33,7 +34,7 @@ export const SAVED_DATA_CLEARED_MESSAGE = 'Saved data cleared.'
 
 // What is deleted, for the confirmation and its tooltip.
 export const SAVED_DATA_SUMMARY =
-  'Recent datasets, the Python input history, cached file ranges, kept cell measurements, signed addresses this tab remembers, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
+  'Recent datasets, the Python input history, cached file ranges, kept cell measurements, signed addresses this tab remembers, private bucket credentials, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
 
 // The switches that stop the app keeping history or acting on single keys
 // are kept: clearing must not quietly store history again, or give a speech
@@ -52,6 +53,8 @@ export async function clearSavedData(
   clearReadAllCollectionPreviews(targets.local)
   clearAllCachedExamples(targets.session)
   forgetAccessUrls()
+  // Credentials for private buckets, which only this tab's memory holds.
+  revokeS3Access()
 
   try {
     await targets.clearByteRanges()

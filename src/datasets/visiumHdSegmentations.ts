@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { micrometers, type BBox, type DataPoint } from '../data/coords'
 import { datasetFileUrl } from '../data/datasetFiles'
 import { createGeojsonFeatureStream } from '../data/geojsonFeatureStream'
@@ -181,7 +182,7 @@ export async function readVisiumHdSegmentationElements(
   options: ReadVisiumHdSegmentationElementsOptions,
 ): Promise<readonly SpatialElement[]> {
   const url = datasetFileUrl(baseUrl, options.path)
-  const fetcher = options.fetcher ?? fetch
+  const fetcher = options.fetcher ?? datasetFetch
 
   if (isTiffPath(options.path)) {
     return readVisiumHdNucleusInstanceMaskElements(url, options)
@@ -454,8 +455,10 @@ async function readVisiumHdNucleusInstanceMaskRasterFromTiff(
   options: ReadVisiumHdNucleusInstanceMaskRasterOptions,
 ): Promise<VisiumHdNucleusInstanceMaskRaster> {
   assertPositiveMicronsPerPixel(options.scalefactors.micronsPerPixel)
-  const { fromUrl } = await import('geotiff')
-  const tiff = await fromUrl(url, { allowFullFile: false }, options.signal)
+  // Through the app's fetch, as other TIFFs are, so a private bucket's mask
+  // is read with its credentials (plan 37, M2).
+  const { openRemoteTiff } = await import('../tiff/remoteTiff')
+  const tiff = await openRemoteTiff(url, { allowFullFile: false }, options.signal)
   const image = await tiff.getImage(0)
   const window = nucleusMaskWindowForBbox(
     options.bbox,

@@ -1,4 +1,6 @@
-import { ZipFileStore } from '@zarrita/storage'
+import { datasetFetch } from './datasetFetch'
+import { uncachedZipFileStore } from '../zarr/cachedZipStore'
+import type { ZipFileStore } from '@zarrita/storage'
 import * as zarr from 'zarrita'
 import { micrometers } from './coords'
 import type { BBox } from './coords'
@@ -311,10 +313,7 @@ export async function loadTranscriptZarrGenePanel(
   url: string,
   options: TranscriptZarrGenePanelOptions = {},
 ): Promise<readonly string[]> {
-  const store = ZipFileStore.fromUrl(
-    url,
-    options.signal === undefined ? {} : { overrides: { signal: options.signal } },
-  )
+  const store = zipFileStoreAt(url, options.signal)
   const root = await zarr.open(store, { kind: 'group' })
   const rootGenes = parseTranscriptZarrGenePanelAttrs(root.attrs)
 
@@ -1398,7 +1397,7 @@ function cachedTranscriptZarrMetadata(url: string): Promise<TranscriptZarrMetada
 }
 
 async function loadTranscriptZarrMetadata(url: string): Promise<TranscriptZarrMetadata> {
-  const store = ZipFileStore.fromUrl(url)
+  const store = zipFileStoreAt(url)
   const root = await zarr.open(store, { kind: 'group' })
   const grids = await zarr.open(root.resolve('grids'), { kind: 'group' })
   const gridKeysByLevel = readNestedStringArrayAttribute(grids.attrs, 'grid_keys')
@@ -1830,4 +1829,16 @@ function expectNumericStride(value: unknown, label: string): readonly number[] {
   }
 
   return value
+}
+
+// A zipped store read through the app's fetch (zarrita's fromUrl reads with
+// the page's), so a private bucket's zip is read with its credentials. Not
+// kept in the byte-range cache, as before.
+function zipFileStoreAt(url: string, signal?: AbortSignal): ZipFileStore {
+  const fetcher: typeof fetch =
+    signal === undefined
+      ? datasetFetch
+      : (input, init) => datasetFetch(input, { ...init, signal })
+
+  return uncachedZipFileStore(url, fetcher)
 }

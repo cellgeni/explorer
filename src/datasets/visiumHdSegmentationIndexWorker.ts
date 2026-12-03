@@ -1,3 +1,4 @@
+import { datasetFetch } from '../data/datasetFetch'
 import { datasetFileUrl } from '../data/datasetFiles'
 import type { VisiumHdSegmentationIndex } from './visiumHdSegmentationIndex'
 import {
@@ -57,7 +58,7 @@ export function visiumHdSegmentationIndexReader(
 ): VisiumHdSegmentationIndexReader {
   return async (baseUrl, options) => {
     const url = datasetFileUrl(baseUrl, options.path)
-    const fetcher = options.fetcher ?? fetch
+    const fetcher = options.fetcher ?? datasetFetch
     const parserOptions: VisiumHdSegmentationIndexParserOptions = {
       kind: options.kind,
       scalefactors: { micronsPerPixel: options.scalefactors.micronsPerPixel },

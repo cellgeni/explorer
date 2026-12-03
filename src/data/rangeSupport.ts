@@ -1,3 +1,4 @@
+import { datasetFetch } from './datasetFetch'
 import { fetchWithRetry } from './fetchRetry'
 import { fileNotListedError } from './folderListing'
 import { likelyMissingFileError, noteReadableResponse } from './hostResponses'
@@ -42,7 +43,7 @@ export async function assertHttpRangeSupportUncached(
   url: string,
   options: AssertHttpRangeSupportOptions,
 ): Promise<void> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+  const fetcher = options.fetcher ?? datasetFetch
   const notListed = fileNotListedError(readTargetLabel(options.label), url)
 
   if (notListed !== undefined) {

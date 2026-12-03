@@ -1,6 +1,7 @@
 import { abortError } from '../utils/abort'
 import { workerFailureError } from './workerStartError'
 import { workerTally } from '../data/memoryTelemetry'
+import { connectS3Access } from '../data/s3Access'
 
 // Runs one request in a worker of its own and settles with its answer. The
 // worker is terminated once it has answered, failed to run or been aborted.
@@ -56,8 +57,10 @@ export function runWorkerOnce<Request, Response, Result>(
 
   return new Promise<Result>((resolve, reject) => {
     let finished = false
+    let closeS3Access: (() => void) | undefined
     const finish = () => {
       finished = true
+      closeS3Access?.()
       signal?.removeEventListener('abort', handleAbort)
       worker.onmessage = null
       worker.onerror = null
@@ -117,6 +120,12 @@ export function runWorkerOnce<Request, Response, Result>(
     signal?.addEventListener('abort', handleAbort, { once: true })
 
     try {
+      // Private buckets' routes and signing port go first (s3Access.ts).
+      closeS3Access = connectS3Access({
+        postMessage(message, transfer) {
+          worker.postMessage(message as Request, transfer)
+        },
+      })
       worker.postMessage(request)
     } catch (cause) {
       finish()

@@ -16,8 +16,16 @@ Until a dataset opens, the canvas shows the start screen
   `Virtual-hosted`, `Path-style`), and the HTTPS address the field reads, or
   why it cannot be read. The settings are kept in the viewer store
   (`src/store/viewerStore.ts`), start from a link's `s3Endpoint=`,
-  `s3Region=` and `s3Style=`, and apply at the next `Load Dataset`. The same
-  fields are in the dataset menu's form.
+  `s3Region=` and `s3Style=`, and apply at the next `Load Dataset`. Below
+  them, `Credentials for a private bucket` (closed at first): `Bucket`,
+  `Access key ID`, `Secret access key`, `Session token (optional)` and
+  `Credentials expire (optional)`, with no `name` so `Load Dataset` never
+  sends them, and `Use for s3://bucket on host (region)`; Enter in a field
+  applies them. Applied credentials empty the key fields and list the bucket
+  under `Buckets with credentials`, with `Replace` and `Disconnect`. They are
+  kept in the tab's memory only ([Private
+  Buckets](../host-your-own-data.md#private-buckets),
+  `src/data/s3Access.ts`). The same fields are in the dataset menu's form.
 - "What can I open?", a link to [Loading data](../user-guide.md#loading-data)
   in the user guide.
 - **Recent**: the last eight datasets opened in this browser, newest first,

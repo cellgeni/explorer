@@ -5,6 +5,7 @@ import {
   noteFetchActivity,
   noteFetchRetry,
 } from '../data/fetchRetry'
+import { isPrivateS3Address, signedS3UrlNow } from '../data/s3Access'
 import type { RangeBlockCache, SyncRangeRead } from './rangeBlockCache'
 
 // A remote HDF5 file in h5wasm's file system, read by range on demand, so
@@ -93,12 +94,43 @@ export interface XhrRangeReadOptions {
   readonly timeoutMs?: number
   readonly attempts?: number
   readonly createRequest?: () => XMLHttpRequest
+  // The address to send each attempt to, for a private bucket's object: its
+  // current presigned address (s3Access.ts). It throws once that has ended.
+  // Such a read is not followed to another address: a synchronous request
+  // follows a redirect before it can be seen, so one fails the read.
+  readonly signedUrl?: () => string
 }
 
 // A synchronous request reports no progress, so its timeout covers the whole
 // read: the app's 30 s with no bytes (fetchRetry.ts), plus the time the bytes
 // take at 256 kB/s, 64 s for the largest read (16 MiB).
 const RANGE_TIMEOUT_BYTES_PER_MS = 256
+
+// A remote file's synchronous range reads: a private bucket's (s3Access.ts)
+// at its current presigned address, which the handler renews before each
+// request (h5FileCore.ts), any other at its own address.
+export function createRemoteRangeRead(
+  url: string,
+  label: string,
+  options: XhrRangeReadOptions = {},
+): SyncRangeRead {
+  if (!isPrivateS3Address(url)) {
+    return createXhrRangeRead(url, label, options)
+  }
+
+  return createXhrRangeRead(url, label, {
+    ...options,
+    signedUrl: () => {
+      const signed = signedS3UrlNow('GET', url)
+
+      if (signed === undefined) {
+        throw new Error(`${label}'s presigned address ended during the read.`)
+      }
+
+      return signed
+    },
+  })
+}
 
 // Synchronous range requests, allowed for binary responses only in workers.
 // The rules are fetchWithRetry's: a dropped connection, a timeout, and 408,
@@ -126,7 +158,8 @@ export function createXhrRangeRead(
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       const request = createRequest()
-      request.open('GET', url, false)
+      const sentUrl = options.signedUrl?.() ?? url
+      request.open('GET', sentUrl, false)
       request.responseType = 'arraybuffer'
       request.timeout =
         (options.timeoutMs ?? FETCH_IDLE_TIMEOUT_MS) +
@@ -139,6 +172,16 @@ export function createXhrRangeRead(
         failure = cause
         retrying(attempt, cause instanceof Error ? cause.message : String(cause))
         continue
+      }
+
+      if (
+        options.signedUrl !== undefined &&
+        request.responseURL !== '' &&
+        request.responseURL !== sentUrl
+      ) {
+        throw new Error(
+          `${label} answered ${range} with a redirect, which signed reads do not follow: check the bucket's region and endpoint.`,
+        )
       }
 
       if (request.status === 0) {

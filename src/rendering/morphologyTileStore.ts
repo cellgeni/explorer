@@ -1,3 +1,5 @@
+import { datasetFetch } from '../data/datasetFetch'
+import { isPrivateS3Address } from '../data/s3Access'
 import { TileCache } from '../tiff/tileCache'
 import { TileRequestScheduler, TileRequestSlots } from '../tiff/tileRequestScheduler'
 import type { ImagePyramidLoader } from '../data/imagePyramid'
@@ -228,7 +230,32 @@ export class FlatImageLoadError extends Error {
   }
 }
 
-function decodeFlatImage(url: string): Promise<HTMLImageElement> {
+// An image element reads with the page's fetch, unsigned, so a private
+// bucket's image is read through the app's fetch into a blob first (plan 37,
+// M2). The decoded image outlives its blob URL.
+async function decodeFlatImage(url: string): Promise<HTMLImageElement> {
+  if (!isPrivateS3Address(url)) {
+    return decodeImageElement(url, url)
+  }
+
+  const response = await datasetFetch(url)
+
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new FlatImageLoadError(url, new Error(`HTTP ${response.status}`))
+  }
+
+  const blobUrl = URL.createObjectURL(await response.blob())
+
+  try {
+    return await decodeImageElement(blobUrl, url)
+  } finally {
+    URL.revokeObjectURL(blobUrl)
+  }
+}
+
+// Decodes the image at `source`; errors name `url`.
+function decodeImageElement(source: string, url: string): Promise<HTMLImageElement> {
   const image = new Image()
   image.crossOrigin = 'anonymous'
 
@@ -244,7 +271,7 @@ function decodeFlatImage(url: string): Promise<HTMLImageElement> {
           }
         })
 
-  image.src = url
+  image.src = source
 
   return (ready ?? image.decode()).then(
     () => image,

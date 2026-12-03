@@ -5,6 +5,15 @@ import type { PerformanceBudget } from '../../data/performanceBudget'
 import type { AnnDataVisiumView } from '../../datasets/h5adDataset'
 import { DATASET_READER_NAMES, type DatasetReader } from '../../datasets/datasetReader'
 import type { S3Settings } from '../../utils/s3Address'
+import {
+  grantS3Access,
+  revokeS3Access,
+  s3AccessGrants,
+  subscribeS3Access,
+  type S3AccessDestination,
+  type S3AccessGrant,
+  type S3Credentials,
+} from '../../data/s3Access'
 import type { SpatialDataSelection } from '../../datasets/spatialDataDataset'
 import type { VisiumImageKind } from '../../datasets/visiumFormat'
 import type { VisiumHdBinSizeMicrometers } from '../../datasets/visiumHdDataset'
@@ -244,6 +253,8 @@ export interface OpenDatasetModel {
   // region and addressing style beside it (src/utils/s3Address.ts).
   readonly s3Settings: S3Settings
   readonly onS3SettingsChange: (settings: S3Settings) => void
+  // Credentials for private buckets, held by this tab only (s3Access.ts).
+  readonly s3Access: S3AccessModel
   readonly shouldLoadMorphology: boolean
   readonly onShouldLoadMorphologyChange: (enabled: boolean) => void
   // "Tissue image" on Visium and Visium HD, "Morphology image" elsewhere.
@@ -262,6 +273,15 @@ export interface OpenDatasetModel {
   readonly onBrowseStructure: (url: string) => void
   // Opens it on an HDF5 file picked from disk, which is read in place.
   readonly onBrowseLocalFile: (file: File) => void
+}
+
+export interface S3AccessModel {
+  // The buckets this tab has credentials for.
+  readonly grants: readonly S3AccessGrant[]
+  // Binds credentials to one bucket, in place of any for it; throws with a
+  // message for the form when they cannot be used.
+  readonly onGrant: (destination: S3AccessDestination, credentials: S3Credentials) => void
+  readonly onRevoke: (grant: S3AccessGrant) => void
 }
 
 // `copied-without-access` when the link leaves out credentials this tab
@@ -437,6 +457,7 @@ export function useDatasetInfoModel({
     subscribeZarrCodecWorkerFailure,
     zarrCodecWorkerFailure,
   )
+  const s3Grants = useSyncExternalStore(subscribeS3Access, s3AccessGrants)
 
   return {
     facts: datasetFactsInput === null ? [] : datasetFacts(datasetFactsInput),
@@ -455,6 +476,17 @@ export function useDatasetInfoModel({
       },
       s3Settings,
       onS3SettingsChange: setS3Settings,
+      s3Access: {
+        grants: s3Grants,
+        onGrant: (destination, credentials) => {
+          const grant = grantS3Access(destination, credentials)
+          appendDebugEvent(`Credentials applied for ${grant.label}`)
+        },
+        onRevoke: (grant) => {
+          revokeS3Access(grant.generation)
+          appendDebugEvent(`Credentials disconnected for ${grant.label}`)
+        },
+      },
       shouldLoadMorphology,
       onShouldLoadMorphologyChange: (checked) => {
         setShouldLoadMorphology(checked)

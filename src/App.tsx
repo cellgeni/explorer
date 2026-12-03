@@ -1,3 +1,5 @@
+import { forgetEndedS3Access } from './data/s3AccessCleanup'
+import { S3AccessError } from './data/s3Access'
 import {
   useCallback,
   useEffect,
@@ -4893,7 +4895,8 @@ export function App({ dependencies }: AppProps = {}) {
       setImageCellsState,
     },
   })
-  const { cancelDatasetLoad, handleDatasetSubmit, openDatasetReader } = datasetLifecycle
+  const { cancelDatasetLoad, closeDataset, handleDatasetSubmit, openDatasetReader } =
+    datasetLifecycle
   const keepViewForViewChange = useCallback(
     (url: string) => {
       const view = linkedViewChannel.getView()
@@ -5701,6 +5704,41 @@ export function App({ dependencies }: AppProps = {}) {
   useLayoutEffect(() => {
     cancelDatasetLoadRef.current = cancelDatasetLoad
   })
+  // Credentials for a private bucket disconnected or replaced (plan 37, M2):
+  // what was read with them is dropped, and the dataset and compare panels
+  // read from that bucket close, the start screen saying why.
+  const closeDatasetRef = useRef(closeDataset)
+  useLayoutEffect(() => {
+    closeDatasetRef.current = closeDataset
+  })
+  const datasetUrlsOnScreenRef = useRef<readonly string[]>([])
+  useLayoutEffect(() => {
+    datasetUrlsOnScreenRef.current = [shownDatasetUrl, openingDatasetUrl].filter(
+      (url): url is string => url !== null,
+    )
+  })
+  useEffect(
+    () =>
+      forgetEndedS3Access((ended) => {
+        setComparePanels((current) => {
+          const kept = current.filter((panel) => !ended.reads(panel.url))
+          return kept.length === current.length ? current : kept
+        })
+
+        const closing = datasetUrlsOnScreenRef.current.find(ended.reads)
+
+        if (closing !== undefined) {
+          closeDatasetRef.current(
+            closing,
+            new S3AccessError(
+              `The credentials for ${ended.label} were disconnected or replaced, so its dataset was closed. Give credentials for it and load it again.`,
+              { bucketLabel: ended.label, needsCredentials: true },
+            ),
+          )
+        }
+      }),
+    [],
+  )
   const handleOpenCollection = useCallback(
     (collectionUrl: string) => {
       cancelDatasetLoadRef.current?.()

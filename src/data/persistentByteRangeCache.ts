@@ -1,3 +1,5 @@
+import { isPrivateS3Address } from './s3Access'
+import { datasetFetch } from './datasetFetch'
 import { throwIfAborted } from '../utils/abort'
 import { fetchWithRetry } from './fetchRetry'
 import { readRangeReply } from './hostResponses'
@@ -273,9 +275,11 @@ async function fetchUncachedRange(
 // kept in IndexedDB (S2): the key would hold the credentials, and the bytes
 // are ones that only the credentials' holder may read. Their readers keep
 // their own in-memory caches. Stripping the signature from the key instead
-// would serve one access's bytes to another.
+// would serve one access's bytes to another. Nor are a private bucket's
+// (s3Access.ts), read with this tab's credentials: neither kept nor answered
+// from a copy read earlier without them.
 export function persistsRangesOf(url: string): boolean {
-  return !hasUrlCredentials(url)
+  return !hasUrlCredentials(url) && !isPrivateS3Address(url)
 }
 
 export function byteRangeCacheRecordId(key: ByteRangeCacheKey): string {
@@ -316,9 +320,10 @@ export function responseValidator(headers: Headers): string | undefined {
 
 // Wraps a fetch to keep the validator of its first successful response, such
 // as the HEAD a Parquet reader makes for the file's size.
-export function fetchKeepingValidator(
-  fetcher: typeof fetch = (input, init) => fetch(input, init),
-): { readonly fetch: typeof fetch; validator(): string | undefined } {
+export function fetchKeepingValidator(fetcher: typeof fetch = datasetFetch): {
+  readonly fetch: typeof fetch
+  validator(): string | undefined
+} {
   let validator: string | undefined
   let seen = false
 
@@ -621,7 +626,7 @@ function deleteRangesWithCredentials(transaction: IDBTransaction): void {
     // The record id is namespace, URL, version, start and end, one per line.
     const url = entry.id.split('\n')[1] ?? ''
 
-    if (!persistsRangesOf(url)) {
+    if (hasUrlCredentials(url)) {
       bytesStore.delete(entry.id)
       cursor.delete()
       entries += 1

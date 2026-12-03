@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import {
   ActivityLog,
   DataAccessNotes,
@@ -31,6 +31,7 @@ import {
   DEFAULT_S3_REGION,
   hasS3Settings,
   isS3Address,
+  parseS3Address,
   parseS3Style,
   previewS3Address,
   type S3AddressingStyle,
@@ -52,7 +53,9 @@ import type {
   DatasetDiagnosticsModel,
   DatasetViewOptionsModel,
   OpenDatasetModel,
+  S3AccessModel,
 } from './datasetInfoModel'
+import { s3DestinationLabel } from '../../data/s3Access'
 
 // The files Browse Local File offers first: HDF5 by name (`isH5FileName`).
 const H5_FILE_ACCEPT = '.h5,.h5ad,.hdf5,.loom,.he5'
@@ -305,8 +308,235 @@ function S3AddressFields({ open }: { readonly open: OpenDatasetModel }) {
           <span className="dataset-s3-error">{preview.error}</span>
         )}
       </output>
+      <PrivateBucketFields
+        access={open.s3Access}
+        settings={settings}
+        addressBucket={s3 ? s3BucketOf(address) : undefined}
+      />
     </fieldset>
   )
+}
+
+// Credentials for a private bucket, bound to the bucket named here and the
+// endpoint, region and addressing above, and to nothing else. They stay in
+// this tab's memory: the fields are emptied once applied, and are left out
+// of the form, so Load Dataset never sends them. The button names the
+// destination before anything is applied; each bucket with credentials is
+// listed with Replace and Disconnect.
+function PrivateBucketFields({
+  access,
+  settings,
+  addressBucket,
+}: {
+  readonly access: S3AccessModel
+  readonly settings: S3Settings
+  readonly addressBucket: string | undefined
+}) {
+  const bucketId = useId()
+  const keyId = useId()
+  const secretId = useId()
+  const tokenId = useId()
+  const expiresId = useId()
+  const [open, setOpen] = useState(false)
+  const [bucket, setBucket] = useState<string | null>(null)
+  const [accessKeyId, setAccessKeyId] = useState('')
+  const [secretAccessKey, setSecretAccessKey] = useState('')
+  const [sessionToken, setSessionToken] = useState('')
+  const [expires, setExpires] = useState('')
+  const [status, setStatus] = useState<{
+    readonly error: boolean
+    readonly text: string
+  } | null>(null)
+  const shownBucket = (bucket ?? addressBucket ?? '').trim()
+  const destination = { bucket: shownBucket, settings }
+  const label = shownBucket === '' ? undefined : s3DestinationLabel(destination)
+
+  const apply = () => {
+    if (label === undefined) {
+      setStatus({
+        error: true,
+        text: 'Give the bucket, and an endpoint and region that make an address.',
+      })
+      return
+    }
+
+    const expiration = expires.trim() === '' ? undefined : new Date(expires)
+
+    if (expiration !== undefined && Number.isNaN(expiration.getTime())) {
+      setStatus({ error: true, text: 'The expiry is not a date and time.' })
+      return
+    }
+
+    try {
+      access.onGrant(destination, {
+        accessKeyId,
+        secretAccessKey,
+        ...(sessionToken.trim() === '' ? {} : { sessionToken }),
+        ...(expiration === undefined ? {} : { expiration }),
+      })
+    } catch (error) {
+      setStatus({
+        error: true,
+        text: error instanceof Error ? error.message : String(error),
+      })
+      return
+    }
+
+    setAccessKeyId('')
+    setSecretAccessKey('')
+    setSessionToken('')
+    setExpires('')
+    setStatus({
+      error: false,
+      text: `Reading ${label} with these credentials, in this tab only.`,
+    })
+  }
+  // Enter applies the credentials; it never submits Load Dataset with them.
+  const applyOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      apply()
+    }
+  }
+
+  return (
+    <div className="dataset-s3-access">
+      {access.grants.length === 0 ? null : (
+        <ul className="dataset-s3-grants" aria-label="Buckets with credentials">
+          {access.grants.map((grant) => (
+            <li key={grant.generation}>
+              <span>{grant.label}</span>
+              <button
+                type="button"
+                className="dataset-browse"
+                title={`Give other credentials for ${grant.label}`}
+                onClick={() => {
+                  setBucket(grant.bucket)
+                  setStatus(null)
+                  setOpen(true)
+                }}
+              >
+                Replace
+              </button>
+              <button
+                type="button"
+                className="dataset-browse"
+                title={`Forget the credentials for ${grant.label}`}
+                onClick={() => {
+                  access.onRevoke(grant)
+                  setStatus({ error: false, text: `Disconnected ${grant.label}.` })
+                }}
+              >
+                Disconnect
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Disclosure
+        title="Private bucket"
+        summary="Credentials for a private bucket"
+        className="dataset-s3-credentials"
+        open={open}
+        onOpenChange={setOpen}
+      >
+        <p className="dataset-s3-note">
+          Kept in this tab only: never saved, shared or put in a link. Reloading needs
+          them again.
+        </p>
+        <label htmlFor={bucketId}>Bucket</label>
+        <input
+          id={bucketId}
+          type="text"
+          title="The bucket these credentials read, as in s3://bucket/key"
+          autoComplete="off"
+          spellCheck={false}
+          value={shownBucket}
+          onChange={(event) => {
+            setBucket(event.currentTarget.value)
+          }}
+          onKeyDown={applyOnEnter}
+        />
+        <label htmlFor={keyId}>Access key ID</label>
+        <input
+          id={keyId}
+          type="text"
+          title="The access key ID, such as AKIA… or ASIA… for temporary credentials"
+          autoComplete="off"
+          spellCheck={false}
+          value={accessKeyId}
+          onChange={(event) => {
+            setAccessKeyId(event.currentTarget.value)
+          }}
+          onKeyDown={applyOnEnter}
+        />
+        <label htmlFor={secretId}>Secret access key</label>
+        <input
+          id={secretId}
+          type="password"
+          title="The secret access key; kept in this tab only"
+          autoComplete="off"
+          spellCheck={false}
+          value={secretAccessKey}
+          onChange={(event) => {
+            setSecretAccessKey(event.currentTarget.value)
+          }}
+          onKeyDown={applyOnEnter}
+        />
+        <label htmlFor={tokenId}>Session token (optional)</label>
+        <input
+          id={tokenId}
+          type="password"
+          title="The session token of temporary credentials; empty for long-term keys"
+          autoComplete="off"
+          spellCheck={false}
+          value={sessionToken}
+          onChange={(event) => {
+            setSessionToken(event.currentTarget.value)
+          }}
+          onKeyDown={applyOnEnter}
+        />
+        <label htmlFor={expiresId}>Credentials expire (optional)</label>
+        <input
+          id={expiresId}
+          type="datetime-local"
+          title="When temporary credentials end, in local time; reads stop then"
+          step="1"
+          value={expires}
+          onChange={(event) => {
+            setExpires(event.currentTarget.value)
+          }}
+          onKeyDown={applyOnEnter}
+        />
+        <button
+          type="button"
+          className="dataset-browse"
+          title="Sign reads of this bucket with these credentials, in this tab only"
+          disabled={accessKeyId.trim() === '' || secretAccessKey.trim() === ''}
+          onClick={apply}
+        >
+          {label === undefined ? 'Use credentials' : `Use for ${label}`}
+        </button>
+      </Disclosure>
+      {status === null ? null : (
+        <p
+          className={status.error ? 'dataset-s3-error' : 'dataset-s3-preview'}
+          role={status.error ? 'alert' : 'status'}
+        >
+          {status.text}
+        </p>
+      )}
+    </div>
+  )
+}
+
+// The bucket an S3 address names, for the credentials' bucket field.
+function s3BucketOf(address: string): string | undefined {
+  try {
+    return parseS3Address(address).bucket
+  } catch {
+    return undefined
+  }
 }
 
 const S3_STYLE_OPTIONS: readonly SelectOption<'' | S3AddressingStyle>[] = [
