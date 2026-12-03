@@ -49,6 +49,74 @@ usable alone: public S3 links (M1) and private access (M2).
   endpoint. `http://localhost`, `*.localhost`, `127.0.0.1` and `[::1]` are
   accepted too, for a local test store such as MinIO (M2's browser tests),
   which browsers treat as secure.
+- **D7. A grant per destination, in module memory.** `src/data/s3Access.ts`
+  holds each grant (bucket, endpoint, addressing, signing region, key ID,
+  secret, optional session token and end time) in its module's memory: never
+  in storage, the store, a link, a log or an error. A grant reads only its
+  bucket's own route: an object under its HTTPS root (only `versionId` in the
+  query), or its ListObjectsV2 listing (only the listing's parameters). Giving
+  or replacing credentials makes an opaque generation; signed addresses are
+  cached by generation, method and address.
+- **D8. An injected fetch, not a patched one.** `datasetFetch`
+  (`src/data/datasetFetch.ts`) is every reader's default fetch: a granted
+  address is presigned (GET or HEAD only), sent with `redirect: 'manual'` and
+  `cache: 'no-store'`, and a redirect fails the read; anything else goes to
+  the page's fetch unchanged. Readers that read on their own (geotiff's
+  `fromUrl`, zarrita's `ZipFileStore.fromUrl`, `new Image()`) were moved onto
+  it; a private flat image is fetched into a blob URL. The global fetch is not
+  replaced.
+- **D9. Presigned in the query, 15 minutes.** SigV4 query presigning
+  (`@smithy/signature-v4` with `@aws-crypto/sha256-js`, loaded on first use),
+  service `s3`, `UNSIGNED-PAYLOAD`, `host` the only signed header, so Range is
+  unsigned and one GET address serves every range. An address lasts 15
+  minutes, never past the credentials' end, and is renewed a minute (or half
+  its life) before; one renewal per address at a time. smithy's presign needs
+  `x-amz-content-sha256` both unhoistable and unsignable to give Amazon's
+  published example signature, which a unit test checks.
+- **D10. Refusals.** An S3 error body (when CORS lets the page read it) says
+  whether a 403 is an expired signature (renewed and sent once more), ended or
+  refused credentials or a skewed clock (`S3AccessError`, "Private bucket needs
+  credentials" or "Private bucket read failed"), or a plain denial (returned
+  as the 403 it is, which readers take for a missing file as before). A HEAD
+  or a hidden body whose signature has ended is renewed once too.
+- **D11. Workers sign on the page.** `connectS3Access` gives a worker the
+  grants' routes (no credentials) and a MessagePort before its first request;
+  `acceptS3Access` in each worker that fetches takes them, ahead of the
+  worker's own handler. The worker asks the page to sign each address; the
+  page signs it only if one of its grants of the same generation reads it, so
+  a worker cannot reach another bucket or outlive a replaced grant. Routes
+  follow the page's grants while the port is open.
+- **D12. h5wasm.** The H5 worker's synchronous XHR reads a private file at the
+  current presigned GET address (`signedS3UrlNow`). Before each request the
+  handler renews it unless it has 5 minutes left; a request that fails with
+  its address ended (or under 30 s left) runs once more. HEAD (the file's size
+  when CORS hides `Content-Range`) is signed as a HEAD through `datasetFetch`.
+  A synchronous request follows a redirect before it can be seen, so a
+  redirected signed read fails afterwards rather than being refused.
+- **D13. DuckDB.** DuckDB runs in `duckdbHttp.worker.ts`, a classic worker
+  (no imports, so Vite's development server serves it as written) that
+  installs an XHR adapter and then `importScripts` DuckDB's own worker. Before
+  each prepared query, the page posts the presigned GET address of each
+  private object among its parameters on DuckDB's own channel; the adapter
+  sends DuckDB's HEAD as `GET Range: bytes=0-0` (size from `Content-Range`)
+  and its GETs to that address, while DuckDB sees only the object's own
+  address, so its caches hold across renewals and no signed address reaches
+  its errors. The same 5-minute margin and one replay as h5wasm. The CSP's
+  `worker-src 'self'` rules out a blob-URL wrapper.
+- **D14. Caches.** `persistsRangesOf` and the cell-measurement cache keep a
+  private bucket's reads out of IndexedDB, reads and writes, so a public copy
+  cached earlier is not answered either. Host warming skips private
+  addresses.
+- **D15. Ending a grant.** Disconnect, Replace and Clear Data end a grant: the
+  bucket's root is remembered as ended, and its reads are refused unsent
+  (`S3AccessError`) until credentials are given for it again, and still kept
+  out of the caches. `forgetEndedS3Access` drops the bucket's datasets from
+  the dataset caches (disposed, with their files, once nothing shows them)
+  and forgets folder listings; the app closes the dataset on screen and the
+  compare panels read from the bucket, the start screen saying why.
+- **D16. Listing.** A private bucket's folder listing is its own known route
+  (virtual-hosted root, or path-style `host/bucket`), not the two guesses a
+  public bucket gets.
 
 ## M1. Public S3 Links
 
@@ -87,32 +155,61 @@ usable alone: public S3 links (M1) and private access (M2).
 
 ## M2. Private Access
 
-Not built. In dependency order (plan 2A–2D):
+Built on `claude/s3-private-access`, stacked on M1. In dependency order (plan
+2A–2D):
 
-- [ ] A. Credentials bound to one destination: endpoint, bucket, addressing,
+- [x] A. Credentials bound to one destination: endpoint, bucket, addressing,
       signing region, key ID, secret and optional session token, in tab memory
       only, with replace and disconnect and an opaque generation per profile. A
       link, redirect, manifest entry or collection switch never carries it to
       another bucket.
-- [ ] B. A dataset-scoped transport: fetch a resolved request, or give a
+- [x] B. A dataset-scoped transport: fetch a resolved request, or give a
       short-lived method-specific URL to a reader that does its own I/O. SigV4
       query presigning (service `s3`, the exact GET or HEAD, Range unsigned),
       no Authorization header, no automatic redirects for signed reads, no
       patched global fetch; external presigned links unchanged.
-- [ ] C. Every request path inventoried and routed: discovery, manifests,
+- [x] C. Every request path inventoried and routed: discovery, manifests,
       collections, Zarr and its listing (the known bucket route), TIFF tiles,
       Parquet and range readers, workers (signing over a MessagePort, no key
       material in messages), H5 (separate GET and HEAD URLs, a replaceable GET
       URL for the synchronous reads, one replay after expiry) and DuckDB (below).
-- [ ] D. Expiry (15 min, renewed 60 s early, deduplicated), private reads
+- [x] D. Expiry (15 min, renewed 60 s early, deduplicated), private reads
       kept out of the IndexedDB byte-range cache (reads and writes, and no public
       hit for a private object), clean-up on disconnect, replacement and Clear
       Data, and errors, logs and SQL free of signed URLs.
-- [ ] E. Browser tests against a private S3-compatible bucket on another
+- [x] E. Browser tests against a private S3-compatible bucket on another
       origin (anonymous refused; collection → manifest → Zarr chunk, H5 gene,
       TIFF tile, DuckDB Parquet result; listing and no-listing identities;
-      expiry and leak scans), a 150 ms RTT comparison with the public run, and a
-      check on a private Sanger bucket.
+      expiry and leak scans). Not done: the 150 ms RTT comparison with the
+      public run, and a check on a private Sanger bucket (no credentials
+      here).
+
+### M2 Verification (2026-12-03)
+
+- Unit: the AWS published example signature; GET and HEAD signed apart and
+  reused until renewed; one renewal at a time; session token; credentials'
+  end; route boundaries (another bucket, endpoint, listing query); replace
+  and revoke; no secret in a grant or a worker message; redirects refused;
+  expired signatures renewed once; refusals classified; workers signed on the
+  page and refused after a replacement; h5wasm renewal before a late request
+  and one replay; the DuckDB adapter run as a worker script (`vm`), the URL
+  table posted on change, replay, cleared on a grant change; a disconnected
+  bucket refused unsent; the known listing route; load error titles.
+- Browser (`tests/e2e/privateBucket.spec.ts`, `@private-s3`, MinIO on
+  `127.0.0.1:9200`, temporary credentials from STS AssumeRole with session
+  policies; fixtures from `tests/e2e/fixtures/private-s3/make_fixtures.py`):
+  anonymous refused; a Xenium run's cells through DuckDB (its HEAD as `GET
+bytes=0-0`) and its OME-TIFF's tiles; an H5AD's gene read by range past its
+  first 1 MiB in h5wasm's worker; a collection, its dataset's manifest and the
+  AnnData Zarr store it names. Every request to the store presigned, GET or
+  HEAD, with no `Authorization`. No key, secret, token or `X-Amz-` query in
+  the address, storage, IndexedDB keys, page text or console; no private range
+  in IndexedDB. The copied link opens in a new context without access.
+  Disconnect closes the dataset and sends nothing more. A read-only identity
+  without `ListBucket` opens the run; one without access is refused. 3 tests,
+  7 s.
+- Development server: DuckDB starts through the wrapper worker (`SELECT 42`,
+  v1.5.4, 1.0 s).
 
 ### DuckDB-WASM Spike (2026-12-03)
 
@@ -141,12 +238,18 @@ on another origin with a 110 MB, 24-row-group Parquet file:
 
 ## Known Gaps
 
-- [ ] Private buckets (M2 above).
+- [ ] M2's 150 ms RTT comparison with a public run, and a check on a private
+      Sanger bucket.
+- [ ] CI does not run the `@private-s3` tests: it would need a store (MinIO)
+      started in the job.
+- [ ] A worker's error loses `S3AccessError.needsCredentials` (only the name
+      and message cross), so such an error is titled "Private bucket read
+      failed" though its message asks for credentials.
 - [ ] A manifest or collection cannot give its own endpoint settings: its
       absolute S3 entries take those of the S3 address it was opened by, or the
       link's.
-- [ ] The bucket folder listing still guesses virtual or path style from the
-      HTTPS address (`zarrFolderLister.ts`); M2's signed listing uses the known
-      route.
+- [ ] A public bucket's folder listing still guesses virtual or path style
+      from the HTTPS address (`zarrFolderLister.ts`); a private one's uses its
+      known route.
 - [ ] `versionId` and other S3 queries cannot be given: `?` is refused in an
       S3 address.

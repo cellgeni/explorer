@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "platform": "xenium",
+  "name": "Private Xenium",
+  "files": {
+    "morphology": "morphology.ome.tif",
+    "morphologyZchunkstore": null,
+    "cellFeatureMatrixH5": null,
+    "nucleusBoundaries": null,
+    "transcripts": null,
+    "transcriptsZarr": null,
+    "analysis": null
+  }
+}
