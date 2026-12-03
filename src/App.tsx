@@ -5307,13 +5307,20 @@ export function App({ dependencies }: AppProps = {}) {
   // The link's shapes are read once the dataset it names is ready, in the
   // frame the load set (a load clears the shapes of the one before), and the
   // link keeps them until then. Another dataset opening drops them, and so
-  // does a link that names none.
+  // does a link that names none. Once read, the link still keeps its own
+  // value until the shapes link has one for the shapes now (compressing them
+  // again takes a moment), so the address and Copy Link never drop it in
+  // between. Shapes changed after that are left out while theirs is made.
   const shapesLink = useShapesLink(geometricAnnotations)
   const [linkShapesPending, setLinkShapesPending] = useState(
     () => initialShareableState.shapes !== undefined && linkNamesDataset,
   )
   if (linkShapesPending && linkDatasetLoaded === false) {
     setLinkShapesPending(false)
+  }
+  const [linkShapesHeld, setLinkShapesHeld] = useState(false)
+  if (linkShapesHeld && !shapesLink.pending) {
+    setLinkShapesHeld(false)
   }
   const linkShapes = initialShareableState.shapes
   const linkShapesReady = linkDatasetLoaded === true && loadState.status === 'ready'
@@ -5325,6 +5332,7 @@ export function App({ dependencies }: AppProps = {}) {
       if (cancelled) return
 
       setLinkShapesPending(false)
+      setLinkShapesHeld(true)
       setGeometricAnnotations((current) => [...shapes, ...current])
       setGeometricAnnotationImportMessage(message)
       appendDebugEvent(
@@ -5414,8 +5422,9 @@ export function App({ dependencies }: AppProps = {}) {
       // back to the app default is kept, so the manifest does not replace it.
       datasetDefaults: datasetManifestDefaults,
       annotationGroupIds: sharedAnnotationGroupIds,
-      // Until the link's are read, the link keeps the shapes it was opened with.
-      shapes: linkShapesPending ? linkShapes : shapesLink.value,
+      // Until the link's are read, and compressed again, the link keeps the
+      // shapes it was opened with.
+      shapes: linkShapesPending || linkShapesHeld ? linkShapes : shapesLink.value,
       annotationColors: sharedAnnotationColors,
       hiddenAnnotationIds: sharedHiddenAnnotationIds,
       shownAnnotationIds: sharedShownAnnotationIds,
