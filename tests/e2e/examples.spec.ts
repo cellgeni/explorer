@@ -18,6 +18,10 @@ interface ExampleEntry {
 }
 
 const EXAMPLE_LOAD_TIMEOUT_MS = 180_000
+// The log entries of a load that finished and of one that failed.
+const LOADED_ENTRY =
+  /(?:Dataset|Atera|H5AD|SpatialData|Image|Visium HD|Visium|MERSCOPE|CosMx) ready: /
+const LOAD_FAILED_ENTRY = /Dataset load failed/
 const RAW_EXAMPLES_URL =
   'https://raw.githubusercontent.com/cellgeni/explorer/main/examples/'
 const examplesDir = join(process.cwd(), 'examples')
@@ -53,11 +57,24 @@ for (const example of examples) {
         : `/?collection=${encodeURIComponent(example.collectionUrl)}`,
     )
 
+    // A load that fails stops the wait too, and the failure gives the Load
+    // issues alert's reason, which the log does not.
     await expectLogEntry(
       page,
-      /(?:Dataset|Atera|H5AD|SpatialData|Image|Visium HD|Visium|MERSCOPE|CosMx) ready: /,
+      new RegExp(`${LOADED_ENTRY.source}|${LOAD_FAILED_ENTRY.source}`),
       { timeout: EXAMPLE_LOAD_TIMEOUT_MS },
     )
+
+    if (
+      await page
+        .getByRole('region', { name: 'Activity log' })
+        .getByText(LOAD_FAILED_ENTRY)
+        .isVisible()
+    ) {
+      const issues = await page.getByRole('alert', { name: 'Load issues' }).innerText()
+      throw new Error(`The example did not load.\n${issues}`)
+    }
+
     await expect(
       example.collectionUrl === undefined
         ? page.getByRole('region', { name: 'About this dataset' })

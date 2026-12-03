@@ -868,6 +868,12 @@ with a post-Xenium H&E, for example.
   field at fault. One that cannot be read (when entered directly, as the
   gallery examples are) appears as "Dataset manifest could not be read", with
   advice for its HTTP status, or for a request that got no response.
+- A file the manifest names that the host did not serve when the dataset was
+  opened is the host's error, not the manifest's: "Host not responding" for a
+  check that timed out, "Network request failed" for one that got no
+  response, and "Host server error" or "Too many requests" for a 5xx or 429.
+  A `404` or `403` is still "Dataset manifest is invalid", as the path may be
+  wrong.
 - A file named in the manifest that is missing fails where it is read, and the
   message shows the manifest path and the full URL. For files read by byte
   range, a `404`, or a `403` from a bucket that denies listing, is titled "File
