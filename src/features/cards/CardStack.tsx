@@ -40,8 +40,8 @@ import {
   type CardSize,
 } from './cardPlaceModel'
 
-// The cards that move and fold like windows.
-type MovableCard = 'selection' | 'cell'
+// The cards, each of which moves and folds like a window.
+type MovableCard = 'selection' | 'cell' | 'transcript' | 'magicLens'
 
 interface CardWindow {
   // Null until moved: until then it stays in the stack.
@@ -60,7 +60,7 @@ interface CardPlacement {
   // Under 860 px the cards dock at the bottom and do not move.
   readonly movable: boolean
   readonly canvas: CardCanvasBox | null
-  // Drawn over the other moved card: the one last pressed or focused.
+  // Drawn over the other moved cards: the one last pressed or focused.
   readonly front: boolean
   readonly onActivate: () => void
   readonly onPlace: (place: CardPlace | null) => void
@@ -78,9 +78,9 @@ interface CardFrame {
 // The cards (plan 15.2-D), top left over the canvas: Selection,
 // Cell (Spot, Bin), Transcript and Magic Lens. onCardShown is told when a
 // card appears, or shows another cell, so the shell can bring it forward.
-// Selection and Cell also fold to their header and move like windows: one
-// dragged by its title bar leaves the stack for the place it is dropped,
-// and keeps that place and fold for the next selection or cell until put
+// Each also folds to its header and moves like a window: one dragged by
+// its title bar leaves the stack for the place it is dropped, and keeps
+// that place and fold for the next selection, cell or transcript until put
 // back.
 export function CardStack({
   cards,
@@ -96,12 +96,14 @@ export function CardStack({
   const [windows, setWindows] = useState<Readonly<Record<MovableCard, CardWindow>>>({
     selection: IN_STACK,
     cell: IN_STACK,
+    transcript: IN_STACK,
+    magicLens: IN_STACK,
   })
   const [front, setFront] = useState<MovableCard | null>(null)
   const open =
     selection !== null || cell !== null || transcript !== null || magicLens !== null
   const moved =
-    movable && open && (windows.selection.place !== null || windows.cell.place !== null)
+    movable && open && Object.values(windows).some((card) => card.place !== null)
   const canvas = useCanvasBox(stackRef, moved)
 
   if (!open) return null
@@ -151,13 +153,21 @@ export function CardStack({
         </CardSlot>
       )}
       {transcript === null ? null : (
-        <CardSlot key="transcript" onShown={onCardShown}>
-          {() => <TranscriptCard card={transcript} />}
+        <CardSlot
+          key="transcript"
+          onShown={onCardShown}
+          placement={placement('transcript', `${transcript.title.toLowerCase()} card`)}
+        >
+          {(frame) => <TranscriptCard card={transcript} frame={frame} />}
         </CardSlot>
       )}
       {magicLens === null ? null : (
-        <CardSlot key="magic-lens" onShown={onCardShown}>
-          {() => <MagicLensCard card={magicLens} />}
+        <CardSlot
+          key="magic-lens"
+          onShown={onCardShown}
+          placement={placement('magicLens', 'Magic Lens card')}
+        >
+          {(frame) => <MagicLensCard card={magicLens} frame={frame} />}
         </CardSlot>
       )}
     </div>
@@ -213,17 +223,17 @@ function useCanvasBox(
 // A card that appears, or a new cell, scrolls into view if the stack has
 // grown past the canvas, and says so. A card that closes while it holds
 // focus hands focus to the card now in its place, or else to the canvas
-// (15.5-D). With a placement, the card folds, and moves by its title bar or
-// by the arrow keys on its Move button; Home on that button, or a
-// double-click on the title bar, puts it back in the stack.
+// (15.5-D). The card folds, and moves by its title bar or by the arrow keys
+// on its Move button; Home on that button, or a double-click on the title
+// bar, puts it back in the stack.
 function CardSlot({
   children,
   onShown,
   placement,
 }: {
-  readonly children: (frame: CardFrame | undefined) => ReactNode
+  readonly children: (frame: CardFrame) => ReactNode
   readonly onShown?: (() => void) | undefined
-  readonly placement?: CardPlacement | undefined
+  readonly placement: CardPlacement
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const positionId = useId()
@@ -244,15 +254,13 @@ function CardSlot({
   // The card's own height while moved, which may be more than the room
   // below its place: it then slides up, as far as the canvas's top.
   const [cardHeight, setCardHeight] = useState(0)
-  const canvas = placement?.canvas ?? null
-  const place = placement?.place ?? null
+  const { canvas, place, movable } = placement
   const floating = place !== null && canvas !== null
   const width = cardWidth(canvas)
   const drawn =
     place === null || canvas === null
       ? null
       : clampCardPlace(place, { width, height: cardHeight }, canvas)
-  const movable = placement?.movable === true
 
   const shown = useEffectEvent(() => {
     if (!floating) ref.current?.scrollIntoView?.({ block: 'nearest' })
@@ -360,7 +368,7 @@ function CardSlot({
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
     const drag = dragRef.current
-    if (drag === null || placement === undefined) return
+    if (drag === null) return
 
     const dx = event.clientX - drag.x
     const dy = event.clientY - drag.y
@@ -385,7 +393,6 @@ function CardSlot({
   }
 
   function handleMoveKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (placement === undefined) return
     if (event.key === 'Home') {
       event.preventDefault()
       placement.onPlace(null)
@@ -406,23 +413,20 @@ function CardSlot({
     )
   }
 
-  const frame: CardFrame | undefined =
-    placement === undefined
-      ? undefined
-      : {
-          collapsed: placement.collapsed,
-          onCollapsedChange: placement.onCollapsedChange,
-          controls: movable ? (
-            <IconButton
-              className="shell-card-move"
-              title={`Move the ${placement.name}: drag its title bar, or use the arrow keys. Home, or a double-click on the title bar, puts it back in the stack`}
-              aria-label={`Move the ${placement.name}`}
-              aria-describedby={positionId}
-              icon={<GripIcon />}
-              onKeyDown={handleMoveKeyDown}
-            />
-          ) : null,
-        }
+  const frame: CardFrame = {
+    collapsed: placement.collapsed,
+    onCollapsedChange: placement.onCollapsedChange,
+    controls: movable ? (
+      <IconButton
+        className="shell-card-move"
+        title={`Move the ${placement.name}: drag its title bar, or use the arrow keys. Home, or a double-click on the title bar, puts it back in the stack`}
+        aria-label={`Move the ${placement.name}`}
+        aria-describedby={positionId}
+        icon={<GripIcon />}
+        onKeyDown={handleMoveKeyDown}
+      />
+    ) : null,
+  }
 
   const style: CSSProperties | undefined =
     !floating || drawn === null
@@ -441,11 +445,11 @@ function CardSlot({
         'shell-card-slot',
         movable && 'is-movable',
         floating && 'is-floating',
-        floating && placement?.front === true && 'is-front',
+        floating && placement.front && 'is-front',
       )}
       style={style}
-      onPointerDownCapture={placement?.onActivate}
-      onFocus={placement?.onActivate}
+      onPointerDownCapture={placement.onActivate}
+      onFocus={placement.onActivate}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -455,7 +459,7 @@ function CardSlot({
         if (!movable || place === null || presses.length < 2 || !presses.every(Boolean)) {
           return
         }
-        placement?.onPlace(null)
+        placement.onPlace(null)
       }}
     >
       {children(frame)}
@@ -801,7 +805,13 @@ export function CellCard({
   )
 }
 
-export function TranscriptCard({ card }: { readonly card: TranscriptCardModel }) {
+export function TranscriptCard({
+  card,
+  frame,
+}: {
+  readonly card: TranscriptCardModel
+  readonly frame?: CardFrame | undefined
+}) {
   return (
     <Card
       title={card.title}
@@ -814,13 +824,20 @@ export function TranscriptCard({ card }: { readonly card: TranscriptCardModel })
       closeTitle="Clear pinned transcript"
       onClose={card.onClose}
       className="shell-card"
+      {...frame}
     >
       <TranscriptInspectionPanel detail={card.detail} showFov={card.showFov} />
     </Card>
   )
 }
 
-export function MagicLensCard({ card }: { readonly card: MagicLensCardModel }) {
+export function MagicLensCard({
+  card,
+  frame,
+}: {
+  readonly card: MagicLensCardModel
+  readonly frame?: CardFrame | undefined
+}) {
   return (
     <Card
       title="Magic Lens"
@@ -832,6 +849,7 @@ export function MagicLensCard({ card }: { readonly card: MagicLensCardModel }) {
       closeTitle={card.scope === 'cursor' ? 'Turn off Magic Lens' : 'Clear Magic Lens'}
       onClose={card.onClose}
       className="shell-card"
+      {...frame}
     >
       {card.state.status === 'idle' ? (
         <p className="shell-card-hint">
