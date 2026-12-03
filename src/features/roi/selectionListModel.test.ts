@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { micrometers } from '../../data/coords'
+import { micrometers, scaledImagePixelFrame } from '../../data/coords'
 import type { RoiSelection } from '../../data/roiSelection'
+import { geometricAnnotationsToGeoJson } from '../annotations/geometricAnnotationModel'
 import {
   EMPTY_SELECTION_LIST,
   SELECTION_PALETTE,
@@ -15,6 +16,7 @@ import {
   selectionDisplayName,
   selectionListFor,
   selectionOutlines,
+  selectionsAsGeometricAnnotations,
   setSelectionVisible,
   type SelectionListState,
 } from './selectionListModel'
@@ -229,6 +231,55 @@ describe('selectionListModel', () => {
       'selection-1',
     )
     expect(findSelectionByGeometry(state.selections, box(0.01, 0, 1, 1))).toBeUndefined()
+  })
+
+  it('exports selections as shapes with their names, colours and visibility', () => {
+    const state = setSelectionVisible(
+      renameSelection(listWith(box(0, 0, 4, 2), LASSO), 'selection-1', '  '),
+      'selection-2',
+      false,
+    )
+    const { features } = JSON.parse(
+      geometricAnnotationsToGeoJson(selectionsAsGeometricAnnotations(state.selections), {
+        coordinateUnit: 'pixel',
+        pixelFrame: scaledImagePixelFrame(0.5),
+      }),
+    ) as {
+      readonly features: readonly {
+        readonly properties: Record<string, unknown>
+        readonly geometry: { readonly coordinates: readonly unknown[] }
+      }[]
+    }
+
+    expect(
+      features.map(({ properties: { name, color, visible } }) => ({
+        name,
+        color,
+        visible,
+      })),
+    ).toEqual([
+      // A blank name goes out as the card shows it.
+      { name: 'Selection', color: [240, 200, 75], visible: true },
+      { name: 'ROI 2', color: [75, 214, 240], visible: false },
+    ])
+    // In the image's pixels, as QuPath reads them.
+    expect(features[0]?.geometry.coordinates).toEqual([
+      [
+        [0, 0],
+        [8, 0],
+        [8, 4],
+        [0, 4],
+        [0, 0],
+      ],
+    ])
+    expect(features[1]?.geometry.coordinates).toEqual([
+      [
+        [0, 0],
+        [20, 0],
+        [20, 20],
+        [0, 0],
+      ],
+    ])
   })
 
   it('keys selections by dataset and frame', () => {

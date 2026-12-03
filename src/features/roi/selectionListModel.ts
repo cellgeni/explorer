@@ -1,5 +1,9 @@
 import type { ViewerSelectionOutline } from '../../components/viewerCoreTypes'
 import type { RoiSelection } from '../../data/roiSelection'
+import {
+  geometricAnnotationFromRoiSelection,
+  type GeometricAnnotationFeature,
+} from '../annotations/geometricAnnotationModel'
 import { defaultRoiName } from './roiModel'
 
 // Saved selections (plan 15.4-A). Each box or lasso drawn on a
@@ -285,6 +289,22 @@ function sameGeometry(first: RoiSelection, second: RoiSelection): boolean {
       return other !== undefined && near(point.x, other.x) && near(point.y, other.y)
     })
   )
+}
+
+// The selections as GeoJSON shapes, so Export GeoJSON writes them with
+// their names, colours and visibility, in the units the shapes go out in.
+export function selectionsAsGeometricAnnotations(
+  selections: readonly SavedSelection[],
+): readonly GeometricAnnotationFeature[] {
+  return selections.map((selection) => ({
+    ...geometricAnnotationFromRoiSelection({
+      id: selection.id,
+      label: selectionDisplayName(selection),
+      color: selection.color,
+      selection: selection.selection,
+    }),
+    visible: selection.visible,
+  }))
 }
 
 export function selectionKindLabel(selection: RoiSelection): string {

@@ -386,7 +386,8 @@ image. Completing the drawing saves the geometry as a GeoJSON shape in the
 Annotations section instead of querying cells or genes.
 
 Use `Export GeoJSON` in the Annotations section to download all loaded
-geometric annotations as `geometric-annotations.geojson`, in the units
+geometric annotations, with any saved selections first, as
+`geometric-annotations.geojson`, in the units
 `Shape coordinates` names, with `coordinate_unit` set so the file imports
 back the same way. Each feature is written as QuPath reads an annotation: the
 shape's UUID as the feature `id`, `objectType: "annotation"`, the label as

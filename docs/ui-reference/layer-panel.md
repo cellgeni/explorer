@@ -813,7 +813,9 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
   array of features (QuPath's export); Polygon and MultiPolygon features, other
   features skipped
 - `Export GeoJSON`: Downloads `geometric-annotations.geojson` in the
-  `Shape coordinates` units, as QuPath reads annotations
+  `Shape coordinates` units, as QuPath reads annotations: the saved
+  selections (name, colour, visibility) and then the shapes. Enabled when
+  there is either
 - `Clear GeoJSON`: Removes all shapes
 - `Shape coordinates`: Image pixels or Micrometres, for export and for imported
   features without `coordinate_unit`. Shown with an image; Image pixels on

@@ -77,6 +77,25 @@ describe('AnnotationSetControls', () => {
 })
 
 describe('GeometricShapesPanel', () => {
+  it('exports saved selections when no shapes are loaded', () => {
+    const { shapes } = testAnnotationsSectionModel()
+    const { rerender } = render(<GeometricShapesPanel shapes={shapes} />)
+
+    expect(screen.getByRole('button', { name: 'Export GeoJSON' })).toBeDisabled()
+
+    rerender(<GeometricShapesPanel shapes={{ ...shapes, exportedSelectionCount: 2 }} />)
+    const exportButton = screen.getByRole('button', { name: 'Export GeoJSON' })
+    fireEvent.click(exportButton)
+
+    expect(exportButton).toHaveAttribute(
+      'title',
+      'Export saved selections and shapes as GeoJSON',
+    )
+    expect(shapes.onExport).toHaveBeenCalledWith('micrometer')
+    // Clear GeoJSON is for loaded shapes only.
+    expect(screen.getByRole('button', { name: 'Clear GeoJSON' })).toBeDisabled()
+  })
+
   it('says what the share link leaves out of the shapes, apart from an import message', () => {
     const { shapes } = testAnnotationsSectionModel({
       shapes: {
