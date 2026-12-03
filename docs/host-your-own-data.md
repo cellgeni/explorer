@@ -649,7 +649,9 @@ are read by byte range, so storing them uncompressed (`zip -0`, or
 entries are downloaded whole.
 
 The store is detected from `spatialdata_attrs` in the root `.zattrs` or
-`zarr.json`. It must be written with consolidated metadata (`zmetadata`,
+`zarr.json`, or, for a store from an early spatialdata version that wrote no
+root attributes, from the element groups its consolidated metadata lists. It
+must be written with consolidated metadata (`zmetadata`,
 `.zmetadata`, or `consolidated_metadata` in the root `zarr.json`), which
 `spatialdata` does by default. The browser cannot list object-store prefixes,
 so the consolidated metadata is how the app finds elements. Re-consolidate with

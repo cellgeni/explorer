@@ -32,6 +32,14 @@ A Zarr store without `spatialdata_attrs` opens as [AnnData](./h5ad.md) when
 its root says `encoding-type: anndata`, and otherwise falls through to the
 [OME-Zarr image](./image.md) path.
 
+Early spatialdata versions wrote no root attributes, only a `.zgroup`. A store
+whose root answers neither probe (a `.zarr` URL at once, any other folder after
+every other platform, as for AnnData written before 0.8) is SpatialData when
+its consolidated metadata (`zmetadata` or `.zmetadata`, both requested) lists
+`images`, `labels`, `points`, `shapes`, or `tables` groups and its root
+attributes there do not mark an image or AnnData (`probeLegacySpatialDataRoot`).
+A folder index page without any of those groups skips the request.
+
 A URL whose path ends in `.icechunk` is an [Icechunk](https://icechunk.io/)
 repository; it is SpatialData when its root group has `spatialdata_attrs` (see
 [AnnData in Icechunk](./h5ad.md#anndata-in-icechunk) for how it is opened).

@@ -242,6 +242,10 @@ matrices.
   SpatialData when it holds `images`, `labels`, `points`, `shapes`, or
   `tables` groups and its attributes do not mark an image or AnnData, because
   some writers leave root attributes out.
+- An unzipped store with no root attributes (early spatialdata wrote only a
+  `.zgroup`) is SpatialData when its consolidated metadata lists those groups
+  and its root attributes there do not mark an image or AnnData; this is looked
+  for last, as for AnnData written before 0.8.
 - Consolidated metadata is required.
 - Elements are `<kind>/<name>` groups under `images`, `labels`, `points`,
   `shapes`, and `tables`. Supported transforms: `identity`, `scale`,
