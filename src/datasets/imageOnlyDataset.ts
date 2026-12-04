@@ -1,6 +1,6 @@
 import { micrometers, micrometersPerPixelY } from '../data/coords'
 import { openImagePyramid, openImagePyramidOptions } from '../data/morphologyImage'
-import type { FallbackNotifier } from '../data/fallbackNotice'
+import type { FallbackNotice, FallbackNotifier } from '../data/fallbackNotice'
 import type { GexResult } from '../data/gex'
 import type { ImagePyramidLoader, ImagePyramidOpener } from '../data/imagePyramid'
 import type {
@@ -24,6 +24,9 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
   private readonly zchunkStoreUrl: string | undefined
   private readonly openImage: ImagePyramidOpener
   private loaderPromise: Promise<ImagePyramidLoader> | null = null
+  // What opening the image noted (a pixel size it assumed, say): the image
+  // opens once, for meta() as well as the viewer.
+  private openingNotices: FallbackNotice[] = []
 
   constructor(options: ImageOnlyDatasetOptions) {
     this.imageUrl = options.imageUrl
@@ -69,6 +72,10 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
     }
   }
 
+  imageNotices(): readonly FallbackNotice[] {
+    return this.openingNotices
+  }
+
   async annotations(): Promise<readonly Annotation<SpatialElementId>[]> {
     return []
   }
@@ -85,7 +92,11 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
   // A failed open is not kept, so asking again opens the image again.
   private loader(): Promise<ImagePyramidLoader> {
     if (this.loaderPromise === null) {
-      const promise = this.openSourceImage(this.imageUrl)
+      const notices: FallbackNotice[] = []
+      this.openingNotices = notices
+      const promise = this.openSourceImage(this.imageUrl, undefined, (notice) => {
+        notices.push(notice)
+      })
       this.loaderPromise = promise
       promise.catch(() => {
         if (this.loaderPromise === promise) {

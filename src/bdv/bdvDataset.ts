@@ -16,10 +16,16 @@
 import type * as zarr from 'zarrita'
 import type { ImagePyramidPositionNoun } from '../data/imagePyramid'
 import { micrometersPerLengthUnit } from '../data/lengthUnits'
+import { urlFileName } from '../data/urlFileName'
 import { zenodoFilePath } from '../tiff/omeCompanion'
 import { retryingFetch } from '../data/fetchRetry'
 import type { PersistentByteRangeCache } from '../data/persistentByteRangeCache'
-import { Hdf5File, Hdf5UnsupportedError, type Hdf5Dataset } from '../hdf5/hdf5File'
+import {
+  Hdf5File,
+  Hdf5SignatureError,
+  Hdf5UnsupportedError,
+  type Hdf5Dataset,
+} from '../hdf5/hdf5File'
 import { createHdf5HttpSource } from '../hdf5/hdf5HttpSource'
 import { hdf5FilterName } from '../hdf5/hdf5Filters'
 import { SUPPORTED_HDF5_FILTERS } from '../hdf5/hdf5File'
@@ -34,6 +40,7 @@ import {
   type BdvSpimData,
   type BdvViewSetup,
 } from './bdvXml'
+import { isBdvHdf5CandidateUrl } from './bdvUrl'
 
 // An array chunk aims for no more bytes than this, and no more than this many
 // pixels on a side.
@@ -104,6 +111,12 @@ export interface BdvNotice {
   readonly key: string
 }
 
+// An `.h5` that is not a BigDataViewer HDF5 file (a 10x feature-barcode
+// matrix, say), for detection to try the address as something else.
+export class BdvNotBdvError extends Error {
+  override readonly name = 'BdvNotBdvError'
+}
+
 export class BdvDataset {
   readonly xmlUrl: string
   readonly spim: BdvSpimData
@@ -139,23 +152,131 @@ export class BdvDataset {
     this.options = options.datasetOptions
   }
 
-  static async open(
-    xmlUrl: string,
-    options: BdvDatasetOptions = {},
-  ): Promise<BdvDataset> {
+  // Opens a dataset by its XML, or by its HDF5 file: through the XML beside it
+  // when there is one that names the file, else from the file alone.
+  static async open(url: string, options: BdvDatasetOptions = {}): Promise<BdvDataset> {
+    if (isBdvHdf5CandidateUrl(url)) {
+      return BdvDataset.openHdf5(url, options)
+    }
+
     const fetcher = retryingFetch(
       options.fetcher === undefined ? {} : { fetcher: options.fetcher },
     )
-    const response = await fetcher(xmlUrl)
+    const response = await fetcher(url)
 
     if (!response.ok) {
-      throw new Error(`${xmlUrl} could not be read (HTTP ${response.status.toString()}).`)
+      throw new Error(`${url} could not be read (HTTP ${response.status.toString()}).`)
     }
 
     const spim = parseBdvXml(
       decodeBdvXmlText(new Uint8Array(await response.arrayBuffer())),
     )
 
+    return BdvDataset.fromSpim(url, spim, options)
+  }
+
+  // An HDF5 file opened by itself. BigDataViewer writes `<name>.xml` beside
+  // `<name>.h5`; without it, the setups and timepoints are the file's `s{SS}`
+  // and `t{TTTTT}` groups, with no voxel sizes, names or attributes.
+  private static async openHdf5(
+    url: string,
+    options: BdvDatasetOptions,
+  ): Promise<BdvDataset> {
+    const sibling = await siblingXml(url, options)
+
+    if (sibling !== undefined) {
+      return BdvDataset.fromSpim(sibling.url, sibling.spim, options)
+    }
+
+    const name = urlFileName(url)
+    let file: Hdf5File
+    let members: readonly string[]
+
+    try {
+      file = await Hdf5File.open(createHdf5HttpSource(url, sourceOptions(options)))
+      members = (await file.members('/')) ?? []
+    } catch (cause) {
+      if (cause instanceof Hdf5SignatureError || cause instanceof Hdf5UnsupportedError) {
+        throw new BdvNotBdvError(`${name} is not a BigDataViewer HDF5 file.`, { cause })
+      }
+
+      throw cause
+    }
+
+    const ids = (pattern: RegExp) =>
+      members
+        .flatMap((member) => {
+          const id = pattern.exec(member)?.[1]
+          return id === undefined ? [] : [Number(id)]
+        })
+        .sort((left, right) => left - right)
+    const setupIds = ids(/^s(\d+)$/)
+    const timepoints = ids(/^t(\d+)$/)
+    const firstTimepoint = timepoints[0]
+
+    if (setupIds.length === 0 || firstTimepoint === undefined) {
+      throw new BdvNotBdvError(
+        `${name} is not a BigDataViewer HDF5 file: it has no s00 and t00000 groups.`,
+      )
+    }
+
+    // Each setup's size, from its first timepoint's cells, so that setups of
+    // other sizes are other images.
+    const setups = await Promise.all(
+      setupIds.map(async (id): Promise<BdvViewSetup> => {
+        const cells = await file.dataset(
+          `t${pad(firstTimepoint, 5)}/s${pad(id, 2)}/0/cells`,
+        )
+        const [z, y, x] = cells?.shape ?? []
+
+        return {
+          id,
+          attributes: new Map(),
+          ...(x === undefined || y === undefined || z === undefined
+            ? {}
+            : { size: [x, y, z] as const }),
+        }
+      }),
+    )
+    const xmlName = name.replace(/\.h5$/i, '.xml')
+
+    return BdvDataset.fromSpim(
+      url,
+      {
+        imageLoaderFormat: 'bdv.hdf5',
+        hdf5: { path: name, type: 'relative' },
+        partitions: [],
+        basePath: { path: '.', type: 'relative' },
+        setups,
+        attributeNames: new Map(),
+        timepoints,
+        missingViews: new Set(),
+      },
+      options,
+      {
+        file,
+        url,
+        notices: [
+          {
+            key: 'no-xml',
+            message: `${name} has no BigDataViewer XML beside it (${xmlName}), so its voxel size is unknown (the scale bar counts pixels), and each setup is shown as a channel: only the XML tells channels from tiles and angles.`,
+          },
+        ],
+      },
+    )
+  }
+
+  private static async fromSpim(
+    xmlUrl: string,
+    spim: BdvSpimData,
+    options: BdvDatasetOptions,
+    // The HDF5 file when it was opened by itself.
+    opened?: {
+      readonly file: Hdf5File
+      readonly url: string
+      readonly notices: readonly BdvNotice[]
+    },
+  ): Promise<BdvDataset> {
     if (spim.imageLoaderFormat !== 'bdv.hdf5') {
       throw new Hdf5UnsupportedError(
         `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; only HDF5 (bdv.hdf5) is read.`,
@@ -170,11 +291,12 @@ export class BdvDataset {
       throw new Error('The BigDataViewer XML lists no view setups.')
     }
 
-    const notices: BdvNotice[] = []
-    const mainUrl = resolveBdvPath(xmlUrl, spim, spim.hdf5.path, spim.hdf5.type, notices)
-    const main = await Hdf5File.open(
-      createHdf5HttpSource(mainUrl, sourceOptions(options)),
-    )
+    const notices: BdvNotice[] = [...(opened?.notices ?? [])]
+    const mainUrl =
+      opened?.url ?? resolveBdvPath(xmlUrl, spim, spim.hdf5.path, spim.hdf5.type, notices)
+    const main =
+      opened?.file ??
+      (await Hdf5File.open(createHdf5HttpSource(mainUrl, sourceOptions(options))))
     const setupInfo = new Map(
       await Promise.all(
         spim.setups.map(
@@ -949,6 +1071,50 @@ function json(value: unknown): Uint8Array {
 }
 
 // --- Paths --------------------------------------------------------------------------
+
+// The XML BigDataViewer writes beside an HDF5 file (`<name>.xml`), when it is
+// there and names that file. Read without retries: most files opened by
+// their `.h5` have none, and a host that hides its 404s (EBI) fails at once.
+async function siblingXml(
+  h5Url: string,
+  options: BdvDatasetOptions,
+): Promise<{ readonly url: string; readonly spim: BdvSpimData } | undefined> {
+  try {
+    const xmlUrl = resolveBdvPath(
+      h5Url,
+      { basePath: { path: '.', type: 'relative' } },
+      urlFileName(h5Url).replace(/\.h5$/i, '.xml'),
+      'relative',
+      [],
+    )
+    const response = await (options.fetcher ?? fetch)(xmlUrl)
+
+    if (!response.ok) {
+      return undefined
+    }
+
+    const spim = parseBdvXml(
+      decodeBdvXmlText(new Uint8Array(await response.arrayBuffer())),
+    )
+
+    return spim.imageLoaderFormat === 'bdv.hdf5' &&
+      sameFile(bdvMainFileUrl(xmlUrl, spim), h5Url)
+      ? { url: xmlUrl, spim }
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function sameFile(left: string, right: string): boolean {
+  const withoutHash = (url: string) => {
+    const parsed = new URL(url)
+    parsed.hash = ''
+    return parsed.toString()
+  }
+
+  return withoutHash(left) === withoutHash(right)
+}
 
 // The URL of the HDF5 file the XML names, for checks that read nothing else.
 export function bdvMainFileUrl(xmlUrl: string, spim: BdvSpimData): string {

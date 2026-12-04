@@ -33,6 +33,12 @@ URL shape before any Xenium probe:
   - Check: One `HEAD` on the URL
   - Result: Image (`imageKind: 'bdv'`), read by the
     [BigDataViewer](#bigdataviewer) reader
+- Ends in `.h5`, or `.h5/content` (Zenodo) (query/hash allowed)
+  - Check: One `HEAD` on the URL, then a `GET` of `<name>.xml` beside it and,
+    without one, the HDF5 file's root group
+  - Result: Image (`imageKind: 'bdv'`) when the XML names the file or the root
+    holds `s00` and `t00000` groups; any other `.h5` (a 10x feature-barcode
+    matrix) is probed as a folder, as other addresses are
 - Any other folder URL
   - Check: After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` /
     `.zattrs`
@@ -76,7 +82,9 @@ BigDataViewer datasets in the [BigDataViewer](#bigdataviewer) reader.
 - `meta()`: platform `image`; units from the loader; extent from `0` to image
   width/height × µm/px; capabilities `cellBoundaries: false` (an imported
   segmentation draws its own outlines); the channels are listed in `channels`.
-- `image()` returns `{ kind: 'pyramid', loader }`.
+- `image()` returns `{ kind: 'pyramid', loader }`. The image opens once, for
+  `meta()` as well; what opening it noted (a pixel size it assumed, say) is
+  kept for `imageNotices()`, which the viewer lists under Data access notes.
 - `elements()`, `matrix()`, and `annotations()` return nothing.
 
 With an imported segmentation measured into cells (plan 34), the same URL
@@ -818,7 +826,14 @@ BigDataViewer, BigStitcher, MaMuT and ELEPHANT keep a dataset as an XML file
 (`src/bdv/bdvLoader.ts`; the XML in `bdvXml.ts`, the dataset in
 `bdvDataset.ts`, the chunk bundles in `bdvChunkCodec.ts`), which reads the
 HDF5 file with the app's own reader (`src/hdf5/`; see
-[Phase 38](../plan/phases/38-bdv.md) for why not h5wasm):
+[Phase 38](../plan/phases/38-bdv.md) for why not h5wasm). An `.h5` URL opens
+the same way through the `<name>.xml` BigDataViewer writes beside it, when
+that XML names the file. Without it, the file is read alone: its `s{SS}`
+groups are the setups (each a channel, "Setup N", since only the XML tells
+channels from tiles and angles) and its `t{TTTTT}` groups the timepoints,
+with no voxel size (1 µm per pixel, no plane spacing) and a notice. An `.h5`
+whose root holds neither is not a BigDataViewer file (`BdvNotBdvError`), and
+detection goes on as for any address.
 
 - **XML.** `ViewSetups` (each setup's size, voxel size and unit, name, and
   `channel`, `tile`, `angle` and `illumination` attributes, named under

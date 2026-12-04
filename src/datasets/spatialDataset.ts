@@ -5,6 +5,7 @@ import type {
   Micrometers,
   UnitsDescriptor,
 } from '../data/coords'
+import type { FallbackNotice } from '../data/fallbackNotice'
 import type { GexResult, Selection, TranscriptScope } from '../data/gex'
 import type {
   GeneExpressionStageTiming,
@@ -308,6 +309,10 @@ export interface SpatialDataset<ElementId extends SpatialElementId = SpatialElem
     options?: AnalysisAnnotationQueryOptions,
   ): Promise<readonly Annotation<ElementId>[]>
   image(): Promise<ImageSource | null>
+  // What opening the image noted, such as a pixel size it assumed, once
+  // image() has answered: for an image the dataset opens before any viewer
+  // asks, so that there is no one to tell at the time.
+  imageNotices?(): readonly FallbackNotice[]
   transcripts?(
     selection: Selection,
     scope: TranscriptScope,

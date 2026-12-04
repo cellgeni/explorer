@@ -34,7 +34,7 @@ describe('ImageOnlyDataset', () => {
       [
         'https://example.test/sample.ome.tif',
         undefined,
-        undefined,
+        expect.any(Function),
         { zchunkStoreUrl: 'https://sidecars.example.test/sample.zchunkstore' },
       ],
       [
@@ -44,6 +44,37 @@ describe('ImageOnlyDataset', () => {
         { zchunkStoreUrl: 'https://sidecars.example.test/sample.zchunkstore' },
       ],
     ])
+  })
+
+  it('keeps the notices of opening the image for the viewer', async () => {
+    const loader = tiffLoaderFixture({
+      imageWidth: imagePixels(400),
+      imageHeight: imagePixels(200),
+      micrometersPerPixel: 1,
+      channelCount: 1,
+    })
+    const notice = { source: 'Image', message: 'The pixel size is unknown.' }
+    const openImage = vi.fn(
+      async (
+        _url: string,
+        _signal?: AbortSignal,
+        onFallback?: (value: typeof notice) => void,
+      ) => {
+        onFallback?.(notice)
+        return loader
+      },
+    )
+    const dataset = new ImageOnlyDataset({
+      imageUrl: 'https://example.test/elephant-demo.h5',
+      openImage,
+    })
+
+    // meta() opens the image before the viewer asks for it.
+    await dataset.meta()
+    await dataset.image()
+
+    expect(openImage).toHaveBeenCalledTimes(1)
+    expect(dataset.imageNotices()).toEqual([notice])
   })
 
   it('opens the image again after a failed open', async () => {
@@ -109,7 +140,7 @@ describe('ImageOnlyDataset', () => {
     expect(openImage).toHaveBeenCalledWith(
       'https://example.test/sample.ome.tif',
       undefined,
-      undefined,
+      expect.any(Function),
       undefined,
     )
   })

@@ -45,9 +45,10 @@ export function fixtureByteSource(name: string): CountingByteSource {
 
 // A fetch that serves the fixture folder at https://example.org/bdv/ with
 // Range support, Content-Range exposed, and the requests it got; `extra`
-// adds files of its own, such as an XML written by a test.
+// adds files of its own, such as an XML written by a test, or hides a
+// fixture (null).
 export function bdvFixtureFetcher(
-  extra: Readonly<Record<string, string>> = {},
+  extra: Readonly<Record<string, string | null>> = {},
 ): typeof fetch & {
   readonly requests: { readonly url: string; readonly range: string | null }[]
 } {
@@ -61,6 +62,10 @@ export function bdvFixtureFetcher(
     let bytes: Uint8Array
 
     const own = extra[name]
+
+    if (own === null) {
+      return new Response('missing', { status: 404 })
+    }
 
     try {
       bytes = own === undefined ? bdvFixtureBytes(name) : new TextEncoder().encode(own)

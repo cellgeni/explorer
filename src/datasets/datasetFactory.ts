@@ -39,7 +39,7 @@ import { omeZarrImageRootUrl } from '../zarr/omeZarrLoader'
 import { isOmeZarrImageUrl } from '../zarr/omeZarrUrl'
 import { urlFileName } from '../data/urlFileName'
 import { isNd2Url } from '../nd2/nd2Url'
-import { isBdvUrl } from '../bdv/bdvUrl'
+import { isBdvHdf5CandidateUrl, isBdvUrl } from '../bdv/bdvUrl'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
 import { isSvsUrl } from '../tiff/svs'
@@ -673,6 +673,16 @@ async function detectSpatialDatasetLayout(
         }
   }
 
+  // An .h5 that is a BigDataViewer HDF5 file opens as an image; any other
+  // (a 10x feature-barcode matrix) is detected as before.
+  if (isBdvHdf5CandidateUrl(normalizedBaseUrl)) {
+    const bdv = await detectBdvHdf5(normalizedBaseUrl, options, checked)
+
+    if (bdv !== undefined) {
+      return bdv
+    }
+  }
+
   await registerFolderListing(normalizedBaseUrl, options)
 
   const manifestUrl = manifestUrlIn(normalizedBaseUrl)
@@ -988,6 +998,35 @@ async function detectWithReader(
     : visiumHdDetection(url, bins, segmentedOutputs, undefined, checked)
 }
 
+// A BigDataViewer HDF5 file, told by its groups (or the XML beside it); the
+// dataset opened to tell is kept for the image. Undefined for any other
+// file, or one that does not answer.
+async function detectBdvHdf5(
+  url: string,
+  options: DetectSpatialDatasetOptions,
+  checked: DatasetProbeResult[],
+): Promise<SpatialDatasetDetection | undefined> {
+  const probe = await probeDirectDatasetUrl(url, imagePathLabel(url), options)
+
+  if (!probe.ok) {
+    return undefined
+  }
+
+  const { isBdvHdf5File } = await import('../bdv/bdvLoader')
+  const bdv = await isBdvHdf5File(
+    url,
+    options.signal,
+    options.fetcher === undefined ? {} : { fetcher: options.fetcher },
+  )
+
+  if (!bdv) {
+    return undefined
+  }
+
+  checked.push(probe)
+  return { platform: 'image', baseUrl: url, imageUrl: url, imageKind: 'bdv', checked }
+}
+
 // The readers of one file or store. A Zarr group (`zarr.json` or `.zgroup`)
 // opens as AnnData Zarr or a SpatialData store, and one with OME-Zarr
 // metadata (`zarr.json` or `.zattrs`) as an image, whatever its root
@@ -1033,7 +1072,7 @@ async function detectFileWithReader(
       : unknown
   }
 
-  if (!isImageFileUrl(url)) {
+  if (!isImageFileUrl(url) && !isBdvHdf5CandidateUrl(url)) {
     const group = await zarrMetadata(['zarr.json', '.zattrs'])
 
     if (group !== undefined) {
@@ -3276,7 +3315,7 @@ function imageFileKind(url: string): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' 
     return 'nd2'
   }
 
-  if (isBdvUrl(url)) {
+  if (isBdvUrl(url) || isBdvHdf5CandidateUrl(url)) {
     return 'bdv'
   }
 
