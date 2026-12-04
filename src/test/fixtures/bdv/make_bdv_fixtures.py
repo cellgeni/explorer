@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["h5py==3.15.1", "numpy==2.3.5"]
+# dependencies = ["h5py==3.15.1", "hdf5plugin==7.1.0", "numpy==2.3.5"]
 # ///
 """Writes the BigDataViewer fixtures for src/bdv and src/hdf5 tests, with the
 HDF5 C library through h5py:
@@ -26,6 +26,9 @@ HDF5 C library through h5py:
   whose fixed array index is split into pages of 1,024 entries.
 - spread-btree.h5: a dataset of 800 chunks in the BDV layout's format, whose
   version 1 B-tree leaves sit between the chunks, past the first 256 KiB.
+- zstd.h5: two setups with no XML, compressed with the Zstandard plugin
+  filter (hdf5plugin's build of H5Zzstd): setup 0 alone, setup 1 after
+  shuffle. Each chunk is 160 KiB, more than one Zstandard block holds.
 
 Cell values follow `value()` below, which the tests repeat.
 """
@@ -34,6 +37,7 @@ import sys
 from pathlib import Path
 
 import h5py
+import hdf5plugin
 import numpy as np
 
 
@@ -180,6 +184,20 @@ def spread_btree(folder):
         f.create_dataset("data", data=data, chunks=(1, 1, 512))
 
 
+def zstd(folder):
+    shape = (4, 128, 320)
+    filters = {
+        0: dict(**hdf5plugin.Zstd()),
+        1: dict(shuffle=True, **hdf5plugin.Zstd(clevel=9)),
+    }
+    with h5py.File(folder / "zstd.h5", "w") as f:
+        for setup in range(2):
+            write_setup_info(f, setup, [[1, 1, 1]], [[160, 128, 4]])
+            data = cells(setup, 0, 0, shape).astype(np.uint16).view(np.int16)
+            f.create_dataset(f"t00000/s{setup:02d}/0/cells", data=data,
+                             chunks=(4, 128, 160), **filters[setup])
+
+
 def write_xml(path, h5, setups, channels, tiles, timepoints, unit, missing=""):
     setup_xml = "\n".join(
         f"""      <ViewSetup>
@@ -248,3 +266,4 @@ if __name__ == "__main__":
     many_timepoints(out)
     paged_fixed_array(out)
     spread_btree(out)
+    zstd(out)

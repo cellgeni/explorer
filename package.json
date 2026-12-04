@@ -42,6 +42,7 @@
     "@smithy/signature-v4": "5.7.5",
     "@zarrita/storage": "0.2.1",
     "fflate": "0.8.3",
+    "fzstd": "0.1.1",
     "geotiff": "3.0.5",
     "h5wasm": "0.10.3",
     "hyparquet": "1.33.2",

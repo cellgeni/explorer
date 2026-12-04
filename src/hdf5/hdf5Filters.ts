@@ -1,8 +1,9 @@
 // Decodes a stored HDF5 chunk through its filter pipeline: deflate, shuffle,
 // Fletcher-32 and scale-offset on integers, the filters BigDataViewer writers
-// use. Runs in the Zarr decode workers (see src/bdv/bdvChunkCodec.ts) as well as
-// on the main thread for small datasets.
+// use, and the Zstandard plugin filter. Runs in the Zarr decode workers (see
+// src/bdv/bdvChunkCodec.ts) as well as on the main thread for small datasets.
 import { unzlibSync } from 'fflate'
+import { decompress as decompressZstd } from 'fzstd'
 import {
   FILTER_DEFLATE,
   FILTER_FLETCHER32,
@@ -10,6 +11,7 @@ import {
   FILTER_SCALEOFFSET,
   FILTER_SHUFFLE,
   FILTER_SZIP,
+  FILTER_ZSTD,
 } from './hdf5Format'
 
 export interface Hdf5FilterSpec {
@@ -63,6 +65,9 @@ export function decodeHdf5Chunk(
       case FILTER_SCALEOFFSET:
         bytes = decodeScaleOffset(bytes, filter.clientData)
         break
+      case FILTER_ZSTD:
+        bytes = decompressZstd(bytes)
+        break
       default:
         throw new Hdf5FilterError(
           `HDF5 ${hdf5FilterName(filter)} chunks cannot be decoded.`,
@@ -95,7 +100,7 @@ export function hdf5FilterName(filter: Pick<Hdf5FilterSpec, 'id' | 'name'>): str
       return 'LZ4'
     case 32008:
       return 'Bitshuffle'
-    case 32015:
+    case FILTER_ZSTD:
       return 'Zstandard'
     default:
       return filter.name === undefined || filter.name === ''

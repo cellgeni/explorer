@@ -242,6 +242,20 @@ describe('openBdvImage on an .h5 URL', () => {
     expect((await tileValues(at5)).every((value) => value === 0)).toBe(true)
   })
 
+  it('reads chunks compressed with Zstandard', async () => {
+    // Setup 0: Zstandard alone. Setup 1: shuffle, then Zstandard.
+    const { loader } = await open(`${BASE}/zstd.h5`)
+    const channel1 = await openBdvImage(`${BASE}/zstd.h5#c=1`, undefined, undefined, {
+      fetcher: bdvFixtureFetcher(),
+      byteRangeCache: null,
+    })
+    const z = loader.zStack?.defaultZPlane ?? 0
+
+    expect(loader.channels.map((channel) => channel.name)).toEqual(['Setup 0', 'Setup 1'])
+    expect(await tileValues(loader)).toEqual(expectedPlane(0, 0, 0, z, 320, 128))
+    expect(await tileValues(channel1)).toEqual(expectedPlane(1, 0, 0, z, 320, 128))
+  })
+
   it('ignores an XML beside the file that names another file', async () => {
     const xml = new TextDecoder()
       .decode(bdvFixtureBytes('tiny.xml'))
