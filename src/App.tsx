@@ -3246,6 +3246,23 @@ export function App({ dependencies }: AppProps = {}) {
     volumeViewAvailable &&
     volumeViewDatasetUrl !== null &&
     volumeViewDatasetUrl === loadedDatasetUrl
+  // The 3D view's `Planes` (a CZI stack read at every few planes), kept for
+  // the dataset it was chosen on across 2D and 3D: another dataset reads
+  // every plane.
+  const [volumePlaneStride, setVolumePlaneStride] = useState<{
+    readonly datasetUrl: string | null
+    readonly stride: number
+  } | null>(null)
+  const shownVolumePlaneStride =
+    volumePlaneStride !== null && volumePlaneStride.datasetUrl === loadedDatasetUrl
+      ? volumePlaneStride.stride
+      : 1
+  const changeVolumePlaneStride = useCallback(
+    (stride: number) => {
+      setVolumePlaneStride({ datasetUrl: loadedDatasetUrl, stride })
+    },
+    [loadedDatasetUrl],
+  )
   // The dataset image's plane, and the plane the canvas shows while the next
   // one loads (plan 28-D6).
   const morphologyFrame = useMemo(
@@ -7253,6 +7270,8 @@ export function App({ dependencies }: AppProps = {}) {
               channelOpacities={morphologyChannelOpacities}
               shownFrame={shownVolumeFrame}
               overlay={volumeOverlay}
+              planeStride={shownVolumePlaneStride}
+              onPlaneStrideChange={changeVolumePlaneStride}
               screenshot={screenshotRunner}
               onClose={() => {
                 setVolumeViewOpen(false)

@@ -13,6 +13,7 @@ import {
   JPEG_XR_FIXTURE_WIDTH,
   jpegXrFixture,
 } from '../test/jpegXrFixtures'
+import type { VolumePlaneCache, VolumePlaneKey } from '../data/volumePlaneCache'
 import { nd2RangeFetcher as rangeFetcher } from '../test/nd2Fixtures'
 import { clearOpenCziFiles, CZI_TILE_SIZE, isCziUrl, openCziImage } from './cziLoader'
 
@@ -131,14 +132,32 @@ async function open(
   hash = '',
   onFallback = vi.fn(),
   hostOptions: { readonly exposeContentRange?: boolean } = {},
+  volumePlaneCache: VolumePlaneCache | null = null,
 ) {
   const { fetcher, requests } = rangeFetcher(buildCziFile(options), hostOptions)
   const loader = await openCziImage(`${URL}${hash}`, undefined, onFallback, {
     fetcher,
     byteRangeCache: null,
+    volumePlaneCache,
   })
 
   return { loader, requests, onFallback, fetcher }
+}
+
+// The volume plane cache in memory.
+function memoryVolumePlanes() {
+  const planes = new Map<string, ArrayBuffer>()
+  const id = (key: VolumePlaneKey) =>
+    [key.namespace, key.url, key.version, key.plane, key.factor].join('\n')
+  const cache: VolumePlaneCache = {
+    read: (key) => Promise.resolve(planes.get(id(key))?.slice(0) ?? null),
+    write: (key, bytes) => {
+      planes.set(id(key), bytes.slice().buffer)
+      return Promise.resolve()
+    },
+  }
+
+  return { cache, planes, id }
 }
 
 beforeEach(() => {
@@ -782,6 +801,91 @@ describe('CZI volumes', () => {
     // Plane 0's band again: the volume did not keep it.
     await loader.atPlane({ z: 0 }).fetchTileBytes(0, 0, 0)
     expect(requests.length - opened).toBe(7)
+  })
+
+  it('lists every few planes when asked, as far apart as they are', async () => {
+    const { loader } = await open(STACK)
+    const everyOther = loader.volumeLevels(2)
+
+    expect(everyOther[0]).toEqual({
+      level: 0,
+      width: WIDTH,
+      height: HEIGHT,
+      depth: 2,
+      voxelSize: { x: 1.25033945, y: 1.25033945, z: 2 * 2.6792555 },
+      planeStride: 2,
+    })
+    expect(loader.atPlane({ z: 1 }).volumeLevels(2)).toBe(everyOther)
+    expect(loader.volumeLevels(1)).toBe(loader.volumeLevels())
+    expect(() => loader.volumeLevels(0)).toThrow(/whole number from 1/)
+  })
+
+  it('reads only every few planes, from the first', async () => {
+    const { loader, requests } = await open(STACK, '#c=1')
+    const opened = requests.length
+    const onProgress = vi.fn()
+    const volume = await loader.loadVolume(0, undefined, onProgress, 2)
+    const planeSize = WIDTH * HEIGHT
+
+    expect(volume).toMatchObject({ width: WIDTH, height: HEIGHT, depth: 2 })
+    expect([volume.data[3], volume.data[planeSize + 3]]).toEqual([
+      sample(1, 0, 3, 0),
+      sample(1, 2, 3, 0),
+    ])
+    expect(onProgress.mock.calls.map(([planes]) => planes as number)).toEqual([1, 2])
+    // Planes 0 and 2: a header and a band each.
+    expect(requests.length - opened).toBe(4)
+  })
+
+  it('keeps each plane read, and reads none it kept', async () => {
+    const kept = memoryVolumePlanes()
+    const first = await open(STACK, '#c=1', vi.fn(), {}, kept.cache)
+    const volume = await first.loader.loadVolume(0)
+
+    await vi.waitFor(() => {
+      expect(kept.planes.size).toBe(3)
+    })
+
+    // Another visit: the file opened again, no plane read.
+    clearOpenCziFiles()
+    const again = await open(STACK, '#c=1', vi.fn(), {}, kept.cache)
+    const opened = again.requests.length
+    const onProgress = vi.fn()
+
+    expect(await again.loader.loadVolume(0, undefined, onProgress)).toEqual(volume)
+    expect(again.requests.length).toBe(opened)
+    expect(onProgress).toHaveBeenCalledTimes(3)
+    // Every other plane is among them.
+    expect((await again.loader.loadVolume(0, undefined, undefined, 2)).depth).toBe(2)
+    expect(again.requests.length).toBe(opened)
+    // The other channel's subblocks are not.
+    const dapi = await openCziImage(URL, undefined, vi.fn(), {
+      fetcher: again.fetcher,
+      byteRangeCache: null,
+      volumePlaneCache: kept.cache,
+    })
+    await dapi.loadVolume(0)
+    expect(again.requests.length).toBeGreaterThan(opened)
+  })
+
+  it('reads a plane again when the one kept has another size', async () => {
+    const kept = memoryVolumePlanes()
+    const { loader, requests } = await open(STACK, '', vi.fn(), {}, kept.cache)
+    const opened = requests.length
+
+    await loader.loadVolume(0)
+    await vi.waitFor(() => {
+      expect(kept.planes.size).toBe(3)
+    })
+    for (const key of kept.planes.keys()) kept.planes.set(key, new ArrayBuffer(4))
+    clearOpenCziFiles()
+
+    const again = await open(STACK, '', vi.fn(), {}, kept.cache)
+    const reopened = again.requests.length
+    const volume = await again.loader.loadVolume(0)
+
+    expect(volume.data[WIDTH + 2]).toBe(sample(0, 0, 2, 1))
+    expect(again.requests.length - reopened).toBe(requests.length - opened)
   })
 
   it('stops when aborted, and refuses a level it does not have', async () => {

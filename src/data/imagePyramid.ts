@@ -189,6 +189,9 @@ export interface ImagePyramidVolumeLevel {
     readonly y: number
     readonly z?: number
   }
+  // The level takes every so many planes of the stack, from the first; every
+  // plane when unset. Only loaders with `volumePlaneStrides` take others.
+  readonly planeStride?: number
 }
 
 // One channel of a z-stack level, plane after plane, each row by row.
@@ -310,14 +313,21 @@ export interface ImagePyramidLoader {
   // the loader cannot read along z. A TIFF stack's planes are separate loaders
   // (see `loadVolume` of `MorphologyImage.volume`): its levels are listed
   // here, and they are read plane by plane.
-  volumeLevels?(): readonly ImagePyramidVolumeLevel[]
-  // The loader's channel at every plane of a level. `onProgress` gets the
-  // planes read so far.
+  // With `volumePlaneStrides`, `planeStride` lists them taking every so many
+  // planes instead (1, every plane, by default).
+  volumeLevels?(planeStride?: number): readonly ImagePyramidVolumeLevel[]
+  // The loader's channel at every plane of a level, or every `planeStride`th.
+  // `onProgress` gets the planes read so far.
   loadVolume?(
     level: number,
     signal?: AbortSignal,
     onProgress?: (planesRead: number) => void,
+    planeStride?: number,
   ): Promise<ImagePyramidVolume>
+  // True when `volumeLevels` and `loadVolume` take a plane stride: a stack
+  // with no reduced levels (CZI), whose planes are each read whole, so that
+  // reading fewer is the only way to read less.
+  readonly volumePlaneStrides?: boolean
   // The same channel at another z plane, time point or stage position, made
   // from what this loader has already opened, without requests. Its URL
   // names the plane, so caches keyed by URL keep planes apart. It returns

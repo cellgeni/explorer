@@ -183,7 +183,8 @@ limit back, and a field left empty keeps it.
 Data` first asks (`Clear` or `Cancel`), then deletes the recent datasets, the
 Python input history and the height of its input, the choice of `Read every
 preview` for collections, the cached examples list, the signed addresses the
-tab remembers, and the IndexedDB cache of file ranges, puts `Single-key
+tab remembers, the IndexedDB cache of file ranges, and the planes the 3D
+view kept for CZI stacks, puts `Single-key
 shortcuts` back on, and says so in a status line. It deletes these keys one by
 one and never clears all of `localStorage`, which other pages on
 `cellgeni.github.io` share. The choice to stop keeping the Python history

@@ -180,16 +180,38 @@ export function volumeVoxels(
 }
 
 // The volume's extent in the image's units, x by y by z. A plane is as thick
-// as a voxel is wide when the image does not give its spacing, and
+// as a voxel is wide when the image does not give its spacing (times the
+// plane stride, so that taking fewer planes keeps the depth), and
 // `depthScale` stretches z.
 export function volumeExtent(
-  level: Pick<ImagePyramidVolumeLevel, 'width' | 'height' | 'depth' | 'voxelSize'>,
+  level: Pick<
+    ImagePyramidVolumeLevel,
+    'width' | 'height' | 'depth' | 'voxelSize' | 'planeStride'
+  >,
   depthScale = 1,
 ): readonly [number, number, number] {
   const { x, y } = level.voxelSize
-  const z = level.voxelSize.z ?? x
+  const z = level.voxelSize.z ?? x * (level.planeStride ?? 1)
 
   return [level.width * x, level.height * y, level.depth * z * depthScale]
+}
+
+// A strided volume keeps at least this many planes.
+const MIN_STRIDED_PLANES = 4
+
+// The plane strides offered for a stack of `depth` planes whose loader takes
+// them: every plane, then every 2nd, 4th, 8th… while at least
+// MIN_STRIDED_PLANES are left. Powers of two, so that the planes of a larger
+// stride are among those of a smaller one, which keeps them in the volume
+// plane cache for it.
+export function volumePlaneStrideChoices(depth: number): readonly number[] {
+  const strides = [1]
+
+  for (let stride = 2; Math.ceil(depth / stride) >= MIN_STRIDED_PLANES; stride *= 2) {
+    strides.push(stride)
+  }
+
+  return strides
 }
 
 // Where a custom layer's volume sits against the dataset image's in the 3D

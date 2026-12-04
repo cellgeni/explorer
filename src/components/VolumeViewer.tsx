@@ -27,13 +27,15 @@ import { ReleasingDeck } from './releasingDeck'
 import { OverviewCellHoverTooltip, TranscriptHoverTooltip } from './viewerHoverTooltips'
 import { volumePick, type VolumeOverlay, type VolumePick } from './volumeOverlayPicking'
 import { noWebgl2Notice, useDeckWebgl2 } from './useDeckDeviceLoss'
-import { Button, FitIcon, IconButton, Segmented, Slider } from './ui'
+import { Button, FitIcon, IconButton, Segmented, Select, Slider } from './ui'
 import {
   fittedVolumeViewState,
   volumeLayerStatus,
+  volumePlaneStrideLabel,
   volumeSceneExtent,
   volumeSpacingNote,
   volumeStatus,
+  volumeVoxelsText,
   type VolumeViewerLayer,
 } from './volumeViewerModel'
 import { VolumeViewerHint } from './VolumeViewerHint'
@@ -50,6 +52,11 @@ export interface VolumeViewerProps {
   // The level read, or null when no level fits.
   readonly level: ImagePyramidVolumeLevel | null
   readonly levelCount: number
+  // The plane strides the stack can be read at, every plane first, and the
+  // one read; `Planes` offers them when there is more than one.
+  readonly planeStride?: number
+  readonly planeStrides?: readonly number[]
+  readonly onPlaneStrideChange?: (stride: number) => void
   readonly channels: readonly VolumeLayerChannel[]
   // Channels turned on in the image controls; some may still be loading.
   readonly enabledChannelCount: number
@@ -72,6 +79,7 @@ export interface VolumeViewerProps {
 }
 
 const NO_LAYERS: readonly VolumeViewerLayer[] = []
+const EVERY_PLANE: readonly number[] = [1]
 interface VolumeHover {
   readonly pick: VolumePick
   readonly x: number
@@ -106,6 +114,9 @@ const RENDER_MODE_OPTIONS = [
 export function VolumeViewer({
   level,
   levelCount,
+  planeStride = 1,
+  planeStrides = EVERY_PLANE,
+  onPlaneStrideChange,
   channels,
   enabledChannelCount,
   progress,
@@ -330,9 +341,7 @@ export function VolumeViewer({
           '3D view of the z-stack',
           ...(level === null
             ? []
-            : [
-                `${level.width.toString()} × ${level.height.toString()} × ${level.depth.toString()} voxels (level ${(level.level + 1).toString()})`,
-              ]),
+            : [`${volumeVoxelsText(level)} (level ${(level.level + 1).toString()})`]),
           ...(drawnLayers.length === 0
             ? []
             : [
@@ -428,6 +437,21 @@ export function VolumeViewer({
             value={densityPercent}
             formatValue={(value) => `${value.toString()}%`}
             onChange={setDensityPercent}
+          />
+        ) : null}
+        {planeStrides.length > 1 && onPlaneStrideChange !== undefined ? (
+          <Select
+            className="volume-viewer-planes"
+            title="Read every plane, or every few: the file has no smaller copies, so each plane is read whole, and fewer planes read faster"
+            label="Planes"
+            value={planeStride.toString()}
+            options={planeStrides.map((stride) => ({
+              value: stride.toString(),
+              label: volumePlaneStrideLabel(stride),
+            }))}
+            onChange={(value) => {
+              onPlaneStrideChange(Number(value))
+            }}
           />
         ) : null}
         <div className="volume-viewer-actions">

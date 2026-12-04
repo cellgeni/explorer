@@ -68,6 +68,17 @@ for the user (M4), who revived it on 2026-12-04.
 - **DECISION (M2):** A volume's reads pass the band cache (using a band it
   already holds, adding none) and read the persistent cache without adding
   to it, so a 7 GB stack does not push out what the 2D view keeps.
+- **DECISION (2026-12-04, user):** The 3D view can read every few planes
+  instead, chosen in `Planes`; every plane stays the default. This revises
+  M2's decision not to thin z: the reader already ran at the connection's
+  speed (8.6 of about 9 MB/s for the test file), so fewer planes was the
+  only way to read less. Strides are powers of two, so a larger stride's
+  planes are among a smaller one's, and the planner takes the finest level
+  that fits the fewer planes.
+- **DECISION (2026-12-04, user):** Keep each plane's voxels in IndexedDB, in
+  a store of their own (`cellgeni-volume-planes`, 512 MiB), so that leaving
+  and reopening 3D, a reload, or another stride at the same level reads no
+  plane already made, and a stopped read keeps what it finished.
 - **DECISION (M2):** Key a volume by the image's position as well as its
   level and time point, so a CZI's other scene (or a BigDataViewer dataset's
   other view) is read rather than the last one shown again.
@@ -159,6 +170,21 @@ for the user (M4), who revived it on 2026-12-04.
       mosaics decoded under Node against imagecodecs. See
       [CZI](../../modalities/image.md#czi).
 
+## Delivered (3D reading speed)
+
+- [x] `Planes` in the 3D view toolbar (CZI only): every plane, every 2nd,
+      4th… while at least four planes are left; kept for the dataset across
+      2D and 3D. Levels list the planes they take (`planeStride`), with the
+      plane spacing widened to match, and the status says which.
+- [x] Planes kept by subblock position and averaging factor in their own
+      IndexedDB store (`src/data/volumePlaneCache.ts`), read before the
+      subblock; deleted by Clear Saved Data.
+- [x] Unit tests: strided levels and reads, kept planes read again without
+      requests, one of the wrong size read again, the store's keys and
+      deletion, the planner's strides, the control and status.
+- [x] Checked on `Image 4_Stitch.czi`: see
+      [CZI](../../modalities/image.md#czi).
+
 ## Next Milestones
 
 - **M3.** Mosaics: tiles assembled from the subblocks under them, in their
@@ -178,8 +204,11 @@ for the user (M4), who revived it on 2026-12-04.
 - Under Node (tests), the package's Emscripten glue adds `process` handlers
   for uncaught exceptions and unhandled rejections.
 - The 3D view reads every plane whole, since the file has no reduced
-  levels: all 7.25 GB of the test file for its two channels. Converting a
-  large stack to OME-Zarr with `bioformats2raw` gives it reduced levels.
+  levels: all 7.25 GB of the test file for its two channels, unless
+  `Planes` takes fewer. Converting a large stack to OME-Zarr with
+  `bioformats2raw` gives it reduced levels.
+- `Planes` is not in the link, so a link or reload that opens in 3D reads
+  every plane until it is changed.
 - A volume's block averages are made on the main thread, a band at a time
   (about 3 million samples each for the test file), and Zstd1's low and
   high bytes are put back together there, once per subblock.
