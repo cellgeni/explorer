@@ -5693,6 +5693,9 @@ export function App({ dependencies }: AppProps = {}) {
             zPlaneCount: morphologyImage?.zStack?.sizeZ ?? 1,
             timePointCount: morphologyImage?.timeSeries?.sizeT ?? 1,
             positionCount: morphologyImage?.positions?.sizeP ?? 1,
+            ...(morphologyImage?.positions?.noun === undefined
+              ? {}
+              : { positionPlural: morphologyImage.positions.noun.plural }),
             imageLoading: morphologyState.status === 'loading',
             hasFlatImage: flatMorphologyImage !== null,
             imageSize: datasetImageSize(

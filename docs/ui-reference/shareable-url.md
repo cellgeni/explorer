@@ -211,12 +211,14 @@ anchor, reloads nothing: the address the page wrote is put back.
   [Auto-Contrast](../modalities/image.md#auto-contrast)); `0` only to undo a
   manifest's `true`. For that dataset only: one opened next without it has it
   off
-- `z`: Zero-based z plane of an OME-TIFF, OME-Zarr, ND2 or NDPI (focal plane)
-  z-stack dataset image
+- `z`: Zero-based z plane of an OME-TIFF, OME-Zarr, ND2, BigDataViewer or NDPI
+  (focal plane) z-stack dataset image
 - `t`: Zero-based time point of an OME-Zarr dataset image with a `t` axis, or of
-  an ND2 time-lapse; while Play runs, the time point it started from until it
-  stops
+  an ND2 or BigDataViewer time-lapse; while Play runs, the time point it
+  started from until it stops
 - `p`: Zero-based stage position of an ND2 dataset image taken at several
+  stage positions, or view (tile, angle, illumination) of a BigDataViewer
+  dataset image
 - `imageView`: `3d` while the [3D view](canvas.md#3d-view) is open; `2d` only to
   undo a manifest's `3d`
 - `cellView`: `3d` while the [3D cell view](canvas.md#3d-cell-view) is open;

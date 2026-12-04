@@ -60,6 +60,9 @@ export interface ImageSectionModel {
 export interface ImageChoicesModel {
   readonly choices: ImagePyramidImageChoices['choices']
   readonly selected: number
+  // "Slide image" unless the file names the choice otherwise.
+  readonly label?: string
+  readonly title?: string
   // A choice opens as a dataset, so the control waits while one is opening.
   readonly disabled: boolean
   readonly onChange: (index: number) => void
@@ -231,6 +234,12 @@ export function useImageSectionModel({
         : {
             choices: morphologyImageChoices.choices,
             selected: morphologyImageChoices.selected,
+            ...(morphologyImageChoices.label === undefined
+              ? {}
+              : { label: morphologyImageChoices.label }),
+            ...(morphologyImageChoices.title === undefined
+              ? {}
+              : { title: morphologyImageChoices.title }),
             disabled: imageChoicesDisabled,
             onChange: (index) => {
               const choice = morphologyImageChoices.choices[index]
@@ -239,7 +248,9 @@ export function useImageSectionModel({
                 return
               }
 
-              appendDebugEvent(`Slide image: ${choice.label}`)
+              appendDebugEvent(
+                `${morphologyImageChoices.label ?? 'Slide image'}: ${choice.label}`,
+              )
               openImageChoice(choice.url)
             },
           },

@@ -9,6 +9,7 @@ import {
   type StructuredLoadError,
 } from '../errors/loadErrorModel'
 import { morphologyImagePlane } from './morphologyFrame'
+import { morphologyPositionNoun } from './morphologyPosition'
 
 interface MutableRef<T> {
   current: T
@@ -195,7 +196,7 @@ function planeDescription(
       : `time point ${(plane.t + 1).toString()} of ${image.timeSeries.sizeT.toString()}`,
     image.positions === undefined || plane.p === undefined
       ? null
-      : `position ${(plane.p + 1).toString()} of ${image.positions.sizeP.toString()}`,
+      : `${morphologyPositionNoun(image.positions).singular} ${(plane.p + 1).toString()} of ${image.positions.sizeP.toString()}`,
   ].filter((part) => part !== null)
   const description = parts.join(' · ')
 

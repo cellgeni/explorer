@@ -1,0 +1,124 @@
+# Phase 38 — BigDataViewer (BDV) Datasets
+
+Requested 2026-12-03 as support for BigStitcher HDF5 files, then narrowed to
+the BigDataViewer XML + HDF5 layout BigStitcher, Fiji's BigDataViewer, and
+MaMuT/ELEPHANT write, with no gallery example. M1 built 2026-12-03.
+
+The first file offered, BioImage Archive S-BIAD4427's `Cam_short_00000.lux.h5`,
+is a Luxendo `.lux.h5` (raw camera stacks), not BDV; Luxendo files are not
+in this phase.
+
+## Product Decisions
+
+- **DECISION:** Open a BDV dataset by its XML (SpimData 0.2), as BigDataViewer
+  does: the XML holds the view setups, their channel, tile, angle and
+  illumination attributes, voxel sizes, timepoints, missing views and the
+  HDF5 file (and partitions); the HDF5 holds each setup's `resolutions`,
+  `subdivisions` and `t{TTTTT}/s{SS}/{level}/cells`. An `.xml` URL is a BDV
+  dataset unless it is `.ome.xml`; Zenodo's `.xml/content` form too.
+- **DECISION:** Read HDF5 with a reader written for the app (`src/hdf5/`),
+  not h5wasm: only the structures BDV writers use are needed (symbol-table
+  and link-message groups, version 1 B-trees, fixed array, single-chunk and
+  implicit chunk indexes, attributes, global heap strings), and reading them
+  directly lets the chunk index be walked by batched range requests, in
+  parallel and through the byte-range cache, where h5wasm's lazy files read
+  one block at a time, synchronously, in a worker.
+- **DECISION:** Present each BDV image as an OME-Zarr 0.4 store in memory
+  (`BdvGroupStore`) and open it with the OME-Zarr loader, so tiles, z planes,
+  time points, the 3D view, auto-contrast and the share link work as for
+  OME-Zarr. An array chunk is the HDF5 chunk's depth and up to 512 pixels a
+  side (8 MiB at most); its bytes are a bundle of the HDF5 chunks under it,
+  decoded by a `bdv-hdf5` codec in the Zarr decode workers.
+- **DECISION:** Decode the filters BDV writers use: deflate, shuffle,
+  Fletcher-32, and integer scale-offset (alone or before deflate in the
+  three BioImage Archive studies tried, and in ELEPHANT's demo). Other
+  filters (LZF, Blosc, SZIP, N-bit, floating-point
+  scale-offset) are refused with their names.
+- **DECISION:** Take the cell type from the setup's `dataType` attribute, and
+  without it read int16 as uint16, as BigDataViewer does (its "legacy int16"
+  rule): older writers stored uint16 data as int16.
+- **DECISION:** Group setups into images by size, voxel size, pyramid,
+  chunking and type. Within an image, setups that differ only by channel are
+  its channels; the other attributes (tile, angle, illumination) make views,
+  shown one at a time on a plane axis (`p`) as an ND2's stage positions are.
+  The picker is named after what varies: `Tile`, `Angle` or `Illumination`
+  when only that attribute varies, else `View`. Images that differ in size
+  (MagC's EM volume and its light-microscopy channels) are separate images,
+  chosen with `Image` in the Image section as an NDPI's macro image is, each
+  opening as a dataset of its own (`#image=N`).
+- **DECISION:** Keep channel colours unset: the XML carries none, and
+  `.settings.xml` (BigDataViewer's display settings) is not read in M1.
+  Channel names come from the channel attribute's name, else the setup's
+  name.
+- **DECISION:** Read files the XML names only on the XML's own host, over
+  http(s), as OME companion files are: the names come from the file. A path
+  on the writer's disk (`type="absolute"`) is looked for beside the XML,
+  with a notice.
+- **DECISION:** Read the HDF5 metadata in 64 KiB blocks, the first 256 KiB
+  with a `HEAD` alongside for the size (the BioImage Archive and Zenodo hide
+  `Content-Range`); block runs asked for in the same turn of the event loop
+  (a B-tree level's nodes) share a request when a block or less apart.
+
+## Delivered (M1)
+
+- [x] `.xml` and Zenodo `.xml/content` URLs detected as image-only datasets
+      (`imageKind: 'bdv'`), in manifests and by URL; BDV in
+      `Diagnose Dataset` (the XML, then a range check on the HDF5 file it
+      names).
+- [x] HDF5 reader (`src/hdf5/`): superblocks 0 to 3, object headers 1 and 2
+      with continuations, symbol-table and link-message groups, version 1
+      B-trees for groups and chunks, fixed array (paged too), single-chunk and
+      implicit chunk indexes, fill values, attributes with fixed and
+      variable-length strings, small datasets read whole.
+- [x] Filters: deflate, shuffle, Fletcher-32, integer scale-offset (with the
+      fill value marker), chunks that skip filters (filter mask), unfiltered
+      edge chunks.
+- [x] XML: view setups and their attributes and names, voxel sizes and units,
+      timepoints (range, pattern, list), missing views, the base path, the
+      HDF5 file and partitions (with mapped timepoints and setups).
+- [x] Images as OME-Zarr: channels, views (`Tile`, `Angle`, `Illumination`
+      or `View`, by name), z planes (from the middle), time points, pyramid
+      levels from `resolutions`, scale from the voxel size; the 3D view;
+      missing views and chunks never written shown as zeros; `#image=`,
+      `#c=`, `#z=`, `#t=` and `#p=` on the URL; `p=` in the share link; "15
+      tiles" in Dataset info.
+- [x] Unit tests on files written by the HDF5 library through h5py
+      (`src/test/fixtures/bdv/make_bdv_fixtures.py`): every format and index
+      above, each filter, partly written datasets, many-node root groups,
+      batched metadata reads, the XML forms, the codec, the loader, the
+      wording of the views.
+- [x] Checked in the app (built, in the desktop app's browser) on four
+      Zenodo deposits and two BioImage Archive studies: see
+      [BigDataViewer](../../modalities/image.md#bigdataviewer).
+
+## Next Milestones
+
+- **M2.** Tiles placed by their registrations: the XML's `ViewRegistrations`
+  (affine transforms per view and timepoint) as a mosaic of the views, or
+  each view at its place, rather than one view at a time; angles registered
+  the same way. Channel colours and contrast from `.settings.xml`.
+- **M3.** Other BDV image loaders: `bdv.n5` and `bdv.ome.zarr` (BigStitcher's
+  newer outputs), and Luxendo `.lux.h5` stacks if asked for.
+
+## Known Gaps
+
+- [ ] BDV views are shown one at a time, not placed by their registrations;
+      `.settings.xml` colours and ranges are not read (M2).
+- [ ] `bdv.n5` and `bdv.ome.zarr` datasets are refused (M3).
+- HDF5 structures BDV writers do not use are refused with a message: dense
+  link storage (groups of more than 8 links in files written in the HDF5 1.8
+  format or later; BDV's Java writers use the older format), extensible array and version 2 B-tree chunk indexes,
+  external links (partition files are found from the XML instead).
+- Floating-point scale-offset, LZF, Blosc, SZIP and N-bit chunks are refused.
+- A time step reads the time point's groups (about ten small reads, one after
+  another, from the root group to the cells): 1.2 s from Zenodo before any
+  chunk. Play's prefetch hides it while playing.
+- A z plane reads whole HDF5 chunks, as deep as the file's chunks
+  (`subdivisions`), so a plane costs that many planes' bytes.
+- Zenodo answers a burst of about 130 requests with 429s; they are retried
+  (after `Retry-After` where the page can read it), which stalls tile loading
+  for a while. No 429 was seen while checking the four Zenodo deposits, but stepping
+  through time points of a large deposit quickly could meet one.
+- Real files tried: see [BigDataViewer](../../modalities/image.md#bigdataviewer).
+  BioImage Archive S-BIAD332 (96 setups) was not opened: EBI refused
+  connections while this was checked.

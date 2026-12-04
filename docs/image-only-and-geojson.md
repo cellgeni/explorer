@@ -17,11 +17,13 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.ome.zarr`, `.zarr`, `zarr.json`, or `.zattrs`
 - `.ndpi` (Hamamatsu NanoZoomer brightfield slides), see below
 - `.nd2` (Nikon NIS-Elements), see below
+- `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file), see
+  below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
 A Zenodo file URL, which ends in `/content` after the file name
 (`https://zenodo.org/api/records/<id>/files/<name>/content`), opens as the
-file it names: a TIFF, QPTIFF, SVS, NDPI or ND2.
+file it names: a TIFF, QPTIFF, SVS, NDPI, ND2 or BigDataViewer XML.
 
 A TIFF or NDPI at an address whose name does not say so (`.../files/slide`, or
 a download link) opens too, once no other dataset layout matches: the viewer
@@ -78,6 +80,23 @@ with lossy compression, larger compressed frames, 32-bit images, and the
 original JPEG 2000 ND2 files are not read; convert them to OME-TIFF, for
 example with `bfconvert`.
 See [ND2](./modalities/image.md#nd2).
+
+BigDataViewer datasets, as BigStitcher, Fiji's BigDataViewer, MaMuT and
+ELEPHANT save them, open from their `.xml`, which names the HDF5 file (or
+one file per time point, for a partitioned dataset) on the same host.
+Channels open with their names, z-stacks on the middle plane, time-lapses
+with `Time point`, and the voxel size sets the scale. A dataset of several
+tiles, angles or illuminations shows one at a time: `Tile`, `Angle`,
+`Illumination`, or `View` where more than one varies, lists them, `#p=N` on
+the URL opens another, and the share link keeps it. Tiles are not stitched
+or placed by the dataset's registrations, and BigDataViewer's
+`.settings.xml` (colours and display ranges) is not read. Setups of
+different sizes, such as an electron microscopy volume beside light
+microscopy channels, are separate images: `Image` in the Image section
+switches between them, and `#image=N` opens one. Only HDF5 datasets are
+read, not BigDataViewer's N5 or OME-Zarr ones; Luxendo `.lux.h5` files are
+not BigDataViewer datasets and are not read.
+See [BigDataViewer](./modalities/image.md#bigdataviewer).
 
 QPTIFF files are read as they come from the scanner: the pyramid levels stored
 as top-level IFDs are used, each channel is named by its biomarker and drawn in

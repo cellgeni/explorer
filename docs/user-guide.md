@@ -38,6 +38,8 @@ which stay in the tab. Supported sources are:
   such as `sample.zarr.zip`.
 - Icechunk repository URLs ending in `.icechunk` that hold AnnData,
   SpatialData, or an OME-Zarr image.
+- A BigDataViewer or BigStitcher dataset's `.xml` URL, with its HDF5 file
+  beside it.
 - Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr image URLs, including
   a zipped OME-Zarr such as `image.ome.zarr.zip`. An OME-Zarr written by
   bioformats2raw (as in the BioImage Archive) opens
@@ -451,7 +453,12 @@ whole once it has loaded, or tile by tile after 2 s on a slow connection.
 For an ND2 taken at several stage positions (a multipoint time-lapse, for
 example), `Position` picks the field of view shown, by the names the file
 gives the positions where it names them; it keeps the time point and z
-plane, and the share link keeps the position.
+plane, and the share link keeps the position. A BigDataViewer dataset of
+several tiles, angles or illuminations shows one at a time the same way,
+with `Tile`, `Angle`, `Illumination` or `View` (when more than one of these
+varies) in place of `Position`; tiles are not stitched together. Where its
+setups differ in size, such as an electron microscopy volume beside light
+microscopy channels, `Image` switches between them.
 Label outlines with z planes or time points (SpatialData labels, AnnData
 labels, an imported OME-Zarr mask) follow the image, and a new plane is shown
 once its outlines have loaded too; cells and tables stay the same at every

@@ -105,6 +105,15 @@ export interface ImagePyramidPositions {
   readonly defaultPosition: number
   // Each position's name, where the file gives one.
   readonly names?: readonly (string | undefined)[]
+  // What the positions are, where they are not stage positions: a
+  // BigDataViewer dataset's tiles, angles or views.
+  readonly noun?: ImagePyramidPositionNoun
+}
+
+// A word for positions in the controls and summaries, in lower case.
+export interface ImagePyramidPositionNoun {
+  readonly singular: string
+  readonly plural: string
 }
 
 // A plane of an image with z planes, time points or stage positions. An
@@ -334,6 +343,9 @@ export interface ImagePyramidImageChoices {
   readonly choices: readonly ImagePyramidImageChoice[]
   // The index in `choices` of the image the loader reads.
   readonly selected: number
+  // The control's label and tooltip, for files other than slides.
+  readonly label?: string
+  readonly title?: string
 }
 
 export interface ImagePyramidImageChoice {

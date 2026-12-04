@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import { ALL_ANNOTATION_GROUP_ID } from '../../data/datasetAnnotations'
 import { opacityToPercent } from '../../rendering/layerOpacity'
 import type { AppendDebugEvent, LoadingTaskArea } from '../app-shell/appRuntimeModel'
+import { morphologyPositionNoun } from '../morphology/morphologyPosition'
 import type { AppPlatformCapabilities } from '../app-shell/platformAdapter'
 import type { LayerVisibility } from '../app-shell/useAppDomainState'
 import type {
@@ -77,7 +78,7 @@ export function imageSummary(image: ImageSectionModel, imageAvailable: boolean):
   if (image.positions !== undefined) {
     const position = image.requestedPosition ?? image.positions.position
     parts.push(
-      `position ${(position + 1).toLocaleString()} of ${image.positions.sizeP.toLocaleString()}`,
+      `${morphologyPositionNoun(image.positions).singular} ${(position + 1).toLocaleString()} of ${image.positions.sizeP.toLocaleString()}`,
     )
   }
 

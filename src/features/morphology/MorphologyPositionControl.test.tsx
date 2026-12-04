@@ -56,5 +56,30 @@ describe('MorphologyPositionControl', () => {
   it('names a position by its number when the file gives no name', () => {
     expect(morphologyPositionName({}, 0)).toBe('Position 1')
     expect(morphologyPositionName({ names: ['  Well B3 '] }, 0)).toBe('Well B3')
+    expect(
+      morphologyPositionName({ noun: { singular: 'tile', plural: 'tiles' } }, 4),
+    ).toBe('Tile 5')
+  })
+
+  it('takes its wording from what the positions are', () => {
+    render(
+      <MorphologyPositionControl
+        positions={{
+          sizeP: 15,
+          position: 0,
+          names: ['Tile 0'],
+          noun: { singular: 'tile', plural: 'tiles' },
+        }}
+        requestedPosition={null}
+        onPositionChange={vi.fn()}
+      />,
+    )
+    const list = screen.getByRole('combobox', { name: 'Tile' })
+
+    expect(list).toHaveAttribute(
+      'title',
+      "Tile: which of the dataset's tiles the image shows",
+    )
+    expect(screen.getAllByRole('option')[1]).toHaveTextContent('Tile 2')
   })
 })
