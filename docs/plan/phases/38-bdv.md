@@ -34,6 +34,12 @@ in this phase.
   three BioImage Archive studies tried, and in ELEPHANT's demo). Other
   filters (LZF, Blosc, SZIP, N-bit, floating-point
   scale-offset) are refused with their names.
+- **DECISION:** Decode Zstandard chunks too (2026-12-04): the HDF Group's
+  registered plugin filter 32015, which `hdf5plugin.Zstd()` and the H5Zzstd
+  plugin write, each chunk one or more Zstandard frames. They are decoded
+  with fzstd, which is pure JavaScript and synchronous like the other
+  filters, needs no WebAssembly (nor `'unsafe-eval'`), and was already in the
+  bundle through hyparquet-compressors.
 - **DECISION:** Take the cell type from the setup's `dataType` attribute, and
   without it read int16 as uint16, as BigDataViewer does (its "legacy int16"
   rule): older writers stored uint16 data as int16.
@@ -78,7 +84,9 @@ in this phase.
       variable-length strings, small datasets read whole.
 - [x] Filters: deflate, shuffle, Fletcher-32, integer scale-offset (with the
       fill value marker), chunks that skip filters (filter mask), unfiltered
-      edge chunks.
+      edge chunks. Zstandard (plugin filter 32015) since 2026-12-04, tested on
+      `zstd.h5` (hdf5plugin's H5Zzstd, alone and after shuffle, chunks of two
+      Zstandard blocks).
 - [x] XML: view setups and their attributes and names, voxel sizes and units,
       timepoints (range, pattern, list), missing views, the base path, the
       HDF5 file and partitions (with mapped timepoints and setups).

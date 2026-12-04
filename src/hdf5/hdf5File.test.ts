@@ -313,3 +313,25 @@ describe('Hdf5File on newer formats', () => {
     }
   })
 })
+
+describe('Hdf5File on chunks compressed with Zstandard', () => {
+  it.each([
+    [0, 'Zstandard', [32015]],
+    [1, 'shuffle and Zstandard', [2, 32015]],
+  ])('decodes the chunks of setup %i (%s)', async (setup, _filters, ids) => {
+    const { file } = await openFixture('zstd.h5')
+    const dataset = await requireDataset(file, `t00000/s0${setup.toString()}/0/cells`)
+
+    expect(dataset.filters.map((filter) => filter.id)).toEqual(ids)
+
+    // Each chunk is 160 KiB, two Zstandard blocks.
+    for (const coords of [
+      [0, 0, 0],
+      [0, 0, 1],
+    ]) {
+      expectChunk(await chunkValues(file, dataset, coords), dataset, coords, (z, y, x) =>
+        bdvFixtureValue(setup, 0, 0, z, y, x),
+      )
+    }
+  })
+})

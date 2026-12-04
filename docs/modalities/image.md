@@ -896,11 +896,12 @@ detection goes on as for any address.
 - **Types and filters.** The setup's `dataType` attribute gives the type;
   without it, int16 cells are read as uint16, as BigDataViewer reads them.
   Chunks are decoded in the Zarr decode workers: deflate, shuffle,
-  Fletcher-32, and integer scale-offset (`H5Zscaleoffset.c`'s packing: the
+  Fletcher-32, integer scale-offset (`H5Zscaleoffset.c`'s packing: the
   chunk's minimum, then each value less the minimum in `minbits` bits, most
-  significant first, all ones standing for the fill value). Chunks that
-  skip a filter (the filter mask) and unfiltered edge chunks are read;
-  chunks never written read as zeros.
+  significant first, all ones standing for the fill value), and Zstandard
+  (plugin filter 32015, as `hdf5plugin.Zstd()` writes it; decoded with
+  fzstd). Chunks that skip a filter (the filter mask) and unfiltered edge
+  chunks are read; chunks never written read as zeros.
 
 Each image of the dataset is presented as an OME-Zarr 0.4 store in memory
 (`BdvGroupStore`) and opened by the [OME-Zarr](#ome-zarr) loader, so levels,

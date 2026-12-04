@@ -755,6 +755,9 @@ export const FILTER_FLETCHER32 = 3
 export const FILTER_SZIP = 4
 export const FILTER_NBIT = 5
 export const FILTER_SCALEOFFSET = 6
+// A plugin filter in the HDF Group's registry (H5Zzstd, hdf5plugin.Zstd):
+// each chunk one or more Zstandard frames.
+export const FILTER_ZSTD = 32015
 
 export function parseFilterPipeline(data: Uint8Array): readonly Hdf5Filter[] {
   const cursor = new ByteCursor(data)
