@@ -24,6 +24,7 @@ files. Parsing happens in the browser:
   matrices and Feature Slice)
 - `geotiff`: TIFF/OME-TIFF structure and non-JPEG 2000 codecs
 - `@cornerstonejs/codec-openjpeg`: JPEG 2000 tiles
+- `jpegxr`: JPEG XR CZI subblocks (jxrlib in WebAssembly)
 - `deck.gl`: Cells, bins, boundaries, transcripts, ROI geometry
 - `zustand`: Dataset URL store
 
@@ -102,7 +103,7 @@ blocks to fetch.
 - `src/test/`: Vitest setup, the App test harness, idle section models, and
   fixture builders; fixture files and the scripts that write them in `fixtures/`
 - `src/types/`: Type declarations for modules that ship none
-  (`@cornerstonejs/codec-openjpeg`, hyparquet's `encoding.js`)
+  (`@cornerstonejs/codec-openjpeg`, `jpegxr`, hyparquet's `encoding.js`)
 - `tests/config/`: Vitest tests of `vite.config.ts`
 - `tests/e2e/`: Playwright tests: `@smoke` tests run offline on fixtures;
   `@live` tests load hosted datasets and every example in `examples/`;

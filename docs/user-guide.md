@@ -41,7 +41,7 @@ which stay in the tab. Supported sources are:
 - A BigDataViewer or BigStitcher dataset's `.xml` URL, with its HDF5 file
   beside it, or the `.h5` itself (without its XML, the voxel size and
   channel names are unknown).
-- Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr image URLs, including
+- Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, or OME-Zarr image URLs, including
   a zipped OME-Zarr such as `image.ome.zarr.zip`. An OME-Zarr written by
   bioformats2raw (as in the BioImage Archive) opens
   its first image series. An OME-Zarr z-stack opens on the plane its OMERO
@@ -458,7 +458,8 @@ gives the positions where it names them; it keeps the time point and z
 plane, and the share link keeps the position. A BigDataViewer dataset of
 several tiles, angles or illuminations shows one at a time the same way,
 with `Tile`, `Angle`, `Illumination` or `View` (when more than one of these
-varies) in place of `Position`; tiles are not stitched together. Where its
+varies) in place of `Position`; tiles are not stitched together. A CZI of
+several scenes has `Scene`. Where its
 setups differ in size, such as an electron microscopy volume beside light
 microscopy channels, `Image` switches between them.
 Label outlines with z planes or time points (SpatialData labels, AnnData

@@ -744,7 +744,13 @@ OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 and without a pyramid every band is read to show the whole image. QPTIFF,
 SVS, NDPI, and ND2 files can be hosted unchanged, except NDPI files over 4 GB
 and ND2 files saved with lossy compression (or with lossless compression and
-frames over 128 MB), which need converting to pyramidal OME-TIFF.
+frames over 128 MB), which need converting to pyramidal OME-TIFF. CZI files
+can be hosted unchanged when they hold one image per plane (a stack or a
+stitched tile scan), uncompressed or JPEG, JPEG XR, LZW or Zstandard;
+mosaics (most Axioscan slides among them) need converting, for example to
+OME-Zarr with
+`bioformats2raw`, which also gives a large stack the reduced levels its
+3D view reads instead of every plane.
 BigDataViewer datasets can be hosted as saved, the `.xml` beside its `.h5`;
 an XML that names its HDF5 file by a path on the writing computer is read
 with the file of that name beside it. OME-Zarr sources must expose
@@ -758,7 +764,7 @@ and GeoJSON shape annotation import/export available.
 ## Quick Validation
 
 Use the app's `Diagnose Dataset` button against the hosted source before sharing
-the link. For an image-only dataset it reads a TIFF, QPTIFF, SVS, NDPI or ND2 file
+the link. For an image-only dataset it reads a TIFF, QPTIFF, SVS, NDPI, ND2 or CZI file
 by a one-byte Range request, as its tiles are read, a BigDataViewer dataset's
 XML and then its HDF5 file the same way, and an OME-Zarr image's multiscale
 metadata. For command-line validation, run a one-byte Range check against a key

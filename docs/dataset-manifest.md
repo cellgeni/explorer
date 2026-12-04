@@ -533,9 +533,10 @@ probed as usual.
   - Value: Required. The Zarr store root
 - `image`
   - Key: `image`
-  - Value: Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, BigDataViewer
-    `.xml`, or OME-Zarr; the type is taken from the path. An ND2 path can end in
-    `#p=N&t=N` to open on a stage position and time point, a BigDataViewer one
+  - Value: Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI,
+    BigDataViewer `.xml`, or OME-Zarr; the type is taken from the path. An ND2
+    path can end in `#p=N&t=N` to open on a stage position and time point, a
+    CZI one in `#p=N&z=N` to open on a scene and z plane, a BigDataViewer one
     in `#image=N&p=N&t=N` to open on an image, view and time point
 - `image`
   - Key: `zchunkstore`
@@ -735,7 +736,8 @@ Display settings applied each time the dataset loads.
     their loaded tiles until auto-contrast finishes. See below
 - `imageView`
   - Control: Image `View`
-  - Value: `2d` / `3d`: `3d` opens an OME-Zarr z-stack in the 3D view
+  - Value: `2d` / `3d`: `3d` opens a z-stack (OME-Zarr, OME-TIFF,
+    BigDataViewer or CZI) in the 3D view
 - `cellView`
   - Control: Cells `View`
   - Value: `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view

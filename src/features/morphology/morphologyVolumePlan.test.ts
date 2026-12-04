@@ -119,6 +119,28 @@ describe('planMorphologyVolumes', () => {
     expect(planned?.drawnChannels).toHaveLength(1)
   })
 
+  it('reads another volume for another position, but not for another z plane', () => {
+    const at = (url: string, position: number) => {
+      const image = stackImage(url)
+      return plan([
+        input(IMAGE_VOLUME_ID, {
+          ...image,
+          positions: { sizeP: 3, position },
+        }),
+      ])[0]?.sourceKey
+    }
+
+    expect(at('https://example.test/a.czi#z=4&p=1', 1)).toBe(
+      'https://example.test/a.czi#p=1\n0\n',
+    )
+    expect(at('https://example.test/a.czi#z=9&p=1', 1)).toBe(
+      at('https://example.test/a.czi#z=4&p=1', 1),
+    )
+    expect(at('https://example.test/a.czi#p=2', 2)).not.toBe(
+      at('https://example.test/a.czi#p=1', 1),
+    )
+  })
+
   it('places a layer by its own origin and voxel size against the image', () => {
     const image = input(IMAGE_VOLUME_ID, stackImage('https://example.test/a.ome.tif'))
     const layer = input(

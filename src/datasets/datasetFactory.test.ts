@@ -555,6 +555,8 @@ describe('spatial dataset detection', () => {
     ['SVS', 'https://example.test/images/CMU-1.svs'],
     ['ND2', 'https://example.test/images/ecoli_MC1.nd2'],
     ['Zenodo ND2', 'https://zenodo.org/api/records/1/files/safranine.nd2/content'],
+    ['CZI', 'https://example.test/3D/Zeiss/Image%204_Stitch.czi'],
+    ['Zenodo CZI', 'https://zenodo.org/api/records/1/files/stack.czi/content'],
     ['BigDataViewer XML', 'https://example.test/images/dataset.xml'],
     [
       'Zenodo BigDataViewer XML',
@@ -588,6 +590,8 @@ describe('spatial dataset detection', () => {
     ['svs', 'https://example.test/images/CMU-1.svs'],
     ['nd2', 'https://example.test/images/ecoli_MC1.nd2#p=3'],
     ['nd2', 'https://zenodo.org/api/records/1/files/run.nd2/content'],
+    ['czi', 'https://example.test/3D/Zeiss/Image%204_Stitch.czi#z=96'],
+    ['czi', 'https://zenodo.org/api/records/1/files/stack.czi/content'],
     ['bdv', 'https://example.test/images/dataset.xml#image=1'],
     ['svs', 'https://zenodo.org/api/records/1/files/CMU-1.svs/content'],
     ['ndpi', 'https://zenodo.org/api/records/1/files/CMU-1.ndpi/content'],
@@ -640,6 +644,8 @@ describe('spatial dataset detection', () => {
     expect(isImageOnlyUrl('https://example.test/sample.svs')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.nd2')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.nd2#c=1')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/sample.czi')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/sample.czi#z=4')).toBe(true)
     expect(isImageOnlyUrl('https://zenodo.org/api/records/1/files/a.nd2/content')).toBe(
       true,
     )

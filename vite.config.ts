@@ -133,7 +133,8 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@duckdb/duckdb-wasm', 'h5wasm'],
     // The decode-only OpenJPEG glue is CommonJS; its .wasm is a separate asset.
-    include: ['@cornerstonejs/codec-openjpeg/decodewasmjs'],
+    // jpegxr's glue is CommonJS too, with its .wasm inlined.
+    include: ['@cornerstonejs/codec-openjpeg/decodewasmjs', 'jpegxr'],
   },
   plugins: [react(), buildCommitMeta(), contentSecurityPolicyMeta(), pyodideRuntime()],
   preview: {

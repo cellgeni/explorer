@@ -6,6 +6,8 @@ import type { OmeZarrImagePyramidLoader } from '../zarr/omeZarrLoader'
 import type { TiffPyramidLoader } from '../tiff/loader'
 import { openNd2Image } from '../nd2/nd2Loader'
 import type { Nd2ImagePyramidLoader } from '../nd2/nd2Loader'
+import { openCziImage } from '../czi/cziLoader'
+import type { CziImagePyramidLoader } from '../czi/cziLoader'
 
 vi.mock('../zarr/omeZarrLoader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../zarr/omeZarrLoader')>()),
@@ -15,6 +17,11 @@ vi.mock('../zarr/omeZarrLoader', async (importOriginal) => ({
 vi.mock('../nd2/nd2Loader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../nd2/nd2Loader')>()),
   openNd2Image: vi.fn(),
+}))
+
+vi.mock('../czi/cziLoader', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../czi/cziLoader')>()),
+  openCziImage: vi.fn(),
 }))
 
 vi.mock('../tiff/loader', async (importOriginal) => ({
@@ -67,6 +74,24 @@ describe('openImagePyramid', () => {
 
     expect(openNd2Image).toHaveBeenCalledWith(
       'https://example.test/run.nd2#c=1&t=4',
+      undefined,
+      onFallback,
+    )
+    expect(openTiff).not.toHaveBeenCalled()
+  })
+
+  it('opens CZI files with the CZI reader, channel and plane selections included', async () => {
+    const onFallback = vi.fn()
+    vi.mocked(openCziImage).mockResolvedValue({} as CziImagePyramidLoader)
+
+    await openImagePyramid(
+      'https://example.test/stack.czi#c=1&z=40',
+      undefined,
+      onFallback,
+    )
+
+    expect(openCziImage).toHaveBeenCalledWith(
+      'https://example.test/stack.czi#c=1&z=40',
       undefined,
       onFallback,
     )

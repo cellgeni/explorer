@@ -17,13 +17,14 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.ome.zarr`, `.zarr`, `zarr.json`, or `.zattrs`
 - `.ndpi` (Hamamatsu NanoZoomer brightfield slides), see below
 - `.nd2` (Nikon NIS-Elements), see below
+- `.czi` (Zeiss ZEN), see below
 - `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file), or
   that HDF5 file's `.h5`, see below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
 A Zenodo file URL, which ends in `/content` after the file name
 (`https://zenodo.org/api/records/<id>/files/<name>/content`), opens as the
-file it names: a TIFF, QPTIFF, SVS, NDPI, ND2 or BigDataViewer XML.
+file it names: a TIFF, QPTIFF, SVS, NDPI, ND2, CZI or BigDataViewer XML.
 
 A TIFF or NDPI at an address whose name does not say so (`.../files/slide`, or
 a download link) opens too, once no other dataset layout matches: the viewer
@@ -80,6 +81,21 @@ with lossy compression, larger compressed frames, 32-bit images, and the
 original JPEG 2000 ND2 files are not read; convert them to OME-TIFF, for
 example with `bfconvert`.
 See [ND2](./modalities/image.md#nd2).
+
+CZI files from ZEN open as they were saved when each channel, z plane, time
+point and scene is one image: a confocal stack, or a tile scan that ZEN has
+stitched. They open with their channel names and dyes, colours and display
+ranges, pixel size and z spacing, and `Z plane`, `Time point` and `Scene`
+controls; `#c=N`, `#z=N`, `#t=N` and `#p=N` (the scene) at the end of the URL
+open on another, counted from 0. Images are read in bands of whole rows, with
+no pyramid, so a large image is read whole to show it whole. Uncompressed
+files, and JPEG, JPEG XR, LZW and Zstandard ones, are read. A z-stack has a 3D view,
+which reads every plane whole and averages it down to fit, so a large stack
+takes as long as its whole file to download. Mosaics that ZEN has not
+stitched (slide scans, unstitched tile scans, so most Axioscan JPEG XR
+files), 32-bit and floating-point pixels, and multi-file CZIs are not read; convert them to
+OME-Zarr, for example with `bioformats2raw`.
+See [CZI](./modalities/image.md#czi).
 
 BigDataViewer datasets, as BigStitcher, Fiji's BigDataViewer, MaMuT and
 ELEPHANT save them, open from their `.xml`, which names the HDF5 file (or

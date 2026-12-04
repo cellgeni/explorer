@@ -80,7 +80,10 @@ TypeScript and modules are non-negotiable; React is the recommended default.
   layer: that would have changed the renderer, and each panel and picture
   would have needed a context of its own
   ([optimization pass](phases/optimization-pass/2026-12-02-tiles-decoded-once-windowed-on-the-gpu.md)).
-- **JPEG XR — Dropped** by the user on 2026-06-07.
+- **JPEG XR — Dropped** by the user on 2026-06-07; revived for CZI subblocks
+  on 2026-12-04 (Phase 39 M4), with the npm `jpegxr` package (jxrlib in
+  WebAssembly) as it is published, the user's choice over building jxrlib
+  here.
 - LZW and uncompressed custom image layers decode through geotiff.js. The common
   no-predictor LZW path decodes into a preallocated buffer.
 
