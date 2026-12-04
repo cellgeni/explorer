@@ -326,6 +326,32 @@ describe('StripBandCache', () => {
     await expect(cache.get('d', failing, undefined)).rejects.toThrow('offline')
     expect(failing).toHaveBeenCalledTimes(2)
   })
+
+  it('gives a band already read without reading or reordering', async () => {
+    const cache = new StripBandCache(12)
+    let resolve: (bytes: Uint8Array) => void = () => {}
+    const pending = cache.get(
+      'a',
+      () =>
+        new Promise<Uint8Array>((settle) => {
+          resolve = settle
+        }),
+      undefined,
+    )
+
+    expect(cache.peek('a')).toBeUndefined()
+    resolve(new Uint8Array(6))
+    await pending
+    await expect(cache.peek('a')).resolves.toEqual(new Uint8Array(6))
+    expect(cache.peek('b')).toBeUndefined()
+
+    // A peek does not make 'a' the most recently used, so 'c' evicts it.
+    await cache.get('b', async () => new Uint8Array(6), undefined)
+    void cache.peek('a')
+    await cache.get('c', async () => new Uint8Array(6), undefined)
+    expect(cache.peek('a')).toBeUndefined()
+    expect(cache.peek('b')).toBeDefined()
+  })
 })
 
 describe('openTiff with a stripped image', () => {

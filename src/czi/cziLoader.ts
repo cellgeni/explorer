@@ -4,10 +4,18 @@
 // (a stack ZEN saved stitched, or a single field); mosaics of tiles are
 // refused for now. A frame has no pyramid, so the loader shows one level,
 // in tiles cut from bands of rows read once for every tile across them, as
-// a stripped TIFF's are (see src/tiff/strips.ts). A Zstandard frame is
-// decoded whole in the strip decode workers and kept as one band. The
-// container's layout is in cziFormat.ts.
-import { TIFF_COMPRESSION_NONE, type TiffTileDecodeMetadata } from '../codecs/tiffTile'
+// a stripped TIFF's are (see src/tiff/strips.ts). A JPEG, LZW or Zstandard
+// frame is decoded whole in the strip decode workers and kept as one band.
+// The 3D view reads every plane whole and averages it down to levels the
+// loader makes, since the file has none. The container's layout is in
+// cziFormat.ts.
+import { jpegFrameHeader } from '../codecs/jpegSequential'
+import {
+  TIFF_COMPRESSION_JPEG,
+  TIFF_COMPRESSION_LZW,
+  TIFF_COMPRESSION_NONE,
+  type TiffTileDecodeMetadata,
+} from '../codecs/tiffTile'
 import {
   decodeTiffStripBand,
   type TiffStripBandDecodeOptions,
@@ -33,6 +41,8 @@ import {
   type ImagePyramidPlane,
   type ImagePyramidPositions,
   type ImagePyramidTimeSeries,
+  type ImagePyramidVolume,
+  type ImagePyramidVolumeLevel,
   type ImagePyramidZStack,
 } from '../data/imagePyramid'
 import {
@@ -50,9 +60,12 @@ import {
 } from '../data/planeSelection'
 import { fetchFileRange, readFileBytes, type KnownBytes } from '../data/rangeFileReads'
 import { StripBandCache } from '../tiff/strips'
+import { throwIfAborted } from '../utils/abort'
 import { abortable } from '../utils/abortable'
 import { sharedStripDecodePool } from '../workers/tileDecodePool'
 import {
+  CZI_COMPRESSION_JPEG,
+  CZI_COMPRESSION_LZW,
   CZI_COMPRESSION_NONE,
   CZI_COMPRESSION_ZSTD0,
   CZI_COMPRESSION_ZSTD1,
@@ -106,6 +119,20 @@ const BAND_CACHE_BYTES = 256 * 1024 * 1024
 const MAX_COMPRESSED_FRAME_BYTES = BAND_CACHE_BYTES / 2
 // geotiff decodes TIFF compression 50000 as Zstandard.
 const TIFF_COMPRESSION_ZSTD = 50000
+// The compressions a subblock can be read in, as the TIFF compression codes
+// the strip decode workers take: CZI's LZW is TIFF's, and a JPEG subblock is
+// a whole JPEG file.
+const DECODED_COMPRESSIONS: ReadonlyMap<number, number> = new Map([
+  [CZI_COMPRESSION_JPEG, TIFF_COMPRESSION_JPEG],
+  [CZI_COMPRESSION_LZW, TIFF_COMPRESSION_LZW],
+  [CZI_COMPRESSION_ZSTD0, TIFF_COMPRESSION_ZSTD],
+  [CZI_COMPRESSION_ZSTD1, TIFF_COMPRESSION_ZSTD],
+])
+// Planes of a volume read at once, for each channel: each is a few bands,
+// so two keep a browser's six connections to a host busy for two channels.
+const VOLUME_PLANE_LANES = 2
+// Volume levels halve the image until both sides are this small or smaller.
+const MIN_VOLUME_SIDE = 64
 const OPEN_FILE_LIMIT = 4
 // Loaders derived for other planes, kept by the loader they come from.
 const CACHED_PLANE_LOADERS = 8
@@ -234,6 +261,8 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
   private readonly root: CziImagePyramidLoader
   // On the root: loaders derived for other planes, most recent last.
   private readonly planeLoaders = new Map<string, CziImagePyramidLoader>()
+  // On the root: volumeLevels, once worked out.
+  private volumeLevelList: readonly ImagePyramidVolumeLevel[] | undefined
 
   constructor(options: CziLoaderOptions, root?: CziImagePyramidLoader) {
     const { file, selection } = options
@@ -439,12 +468,10 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     row: number,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
-    const { file, pixelType } = this
+    const { pixelType } = this
     const pixelBytes = (pixelType.samplesPerPixel * pixelType.bitsPerSample) / 8
     const tile = new Uint8Array(this.tileWidth * this.tileHeight * pixelBytes)
-    const frame = file.layout.frames.get(
-      cziFrameKey({ c: this.channelIndex, z: this.z, t: this.t, s: this.p }),
-    )
+    const frame = this.frameAt(this.z)
 
     // A plane the file does not have is blank, as is the part of a tile past
     // a frame smaller than the image.
@@ -465,21 +492,37 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       return tile
     }
 
+    const frameKey = this.frameKey(frame)
+    const data = await this.subBlockData(frameKey, frame, signal)
     const rowBytes = frame.width * pixelBytes
-    const frameKey = `${file.sourceUrl}|${file.version}|${frame.entry.filePosition.toString()}`
-    const bands =
-      frame.entry.compression === CZI_COMPRESSION_NONE
-        ? await this.readBands(frameKey, frame, rowBytes, window, signal)
-        : [
-            {
-              top: 0,
-              bytes: await frameBands.get(
-                `${frameKey}:decoded`,
-                (frameSignal) => this.readCompressedFrame(frameKey, frame, frameSignal),
-                signal,
-              ),
-            },
-          ]
+    const bands = data.raw
+      ? await Promise.all(
+          bandsForRows(
+            rowBandLayout(rowBytes, frame.height),
+            window.top,
+            window.top + window.height,
+          ).map((band) =>
+            this.readBand({
+              frameKey,
+              frame,
+              data,
+              rowBytes,
+              band,
+              signal,
+              shared: true,
+            }),
+          ),
+        )
+      : [
+          {
+            top: 0,
+            bytes: await frameBands.get(
+              `${frameKey}:decoded`,
+              (frameSignal) => this.decodeFrame(frame, data, frameSignal, true),
+              signal,
+            ),
+          },
+        ]
 
     cutCziTile({
       bands,
@@ -488,72 +531,261 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       tileWidth: this.tileWidth,
       rowBytes,
       pixelType,
+      // A JPEG decodes to red, green, blue.
+      bgr:
+        pixelType.bgr && (data.raw || frame.entry.compression !== CZI_COMPRESSION_JPEG),
     })
 
     return tile
   }
 
-  private async readBands(
-    frameKey: string,
-    frame: CziFrame,
-    rowBytes: number,
-    window: { readonly top: number; readonly height: number },
-    signal: AbortSignal | undefined,
-  ): Promise<{ readonly top: number; readonly bytes: Uint8Array }[]> {
-    const data = await this.subBlockData(frameKey, frame, signal)
-    const frameBytes = frame.height * rowBytes
+  // The levels the 3D view can read this channel's z-stack at: the image and
+  // its halvings in x and y, each with every z plane, made from the whole
+  // planes as they are read, since the file has no reduced levels. Colour
+  // channels are not read in 3D.
+  volumeLevels(): readonly ImagePyramidVolumeLevel[] {
+    const root = this.root
 
-    if (data.size < frameBytes) {
-      throw new Error(
-        `The CZI subblock at byte ${frame.entry.filePosition.toString()} holds ${data.size.toString()} bytes, fewer than its ${frame.width.toString()} × ${frame.height.toString()} pixels take.`,
-      )
+    if (root !== this) {
+      return root.volumeLevels()
     }
 
-    const layout = rowBandLayout(rowBytes, frame.height)
+    if (this.volumeLevelList !== undefined) {
+      return this.volumeLevelList
+    }
 
-    return Promise.all(
-      bandsForRows(layout, window.top, window.top + window.height).map(async (band) => {
-        const top = band * layout.bandRows
-        const bottom = Math.min(frame.height, top + layout.bandRows)
+    const sizeZ = this.file.layout.zPlanes.length
+    const levels: ImagePyramidVolumeLevel[] = []
+    const { micrometersPerPixel } = this.units
+    const micrometersPerPlane = this.file.metadata.micrometersPerPlane
 
-        return {
-          top,
-          bytes: await frameBands.get(
-            `${frameKey}:${band.toString()}`,
-            (bandSignal) =>
-              this.readCached(
-                data.start + top * rowBytes,
-                data.start + bottom * rowBytes,
-                bandSignal,
-              ),
-            signal,
-          ),
+    if (sizeZ > 1 && this.pixelType.samplesPerPixel === 1) {
+      for (let level = 0; ; level += 1) {
+        const factor = 2 ** level
+        const width = Math.ceil(this.imageWidth / factor)
+        const height = Math.ceil(this.imageHeight / factor)
+
+        levels.push({
+          level,
+          width,
+          height,
+          depth: sizeZ,
+          voxelSize: {
+            x: micrometersPerPixel * factor,
+            y: micrometersPerPixel * factor,
+            ...(micrometersPerPlane === undefined ? {} : { z: micrometersPerPlane }),
+          },
+        })
+
+        if (Math.max(width, height) <= MIN_VOLUME_SIDE) {
+          break
         }
-      }),
+      }
+    }
+
+    this.volumeLevelList = levels
+    return levels
+  }
+
+  // Reads every plane of this channel, at the loader's time point and scene,
+  // whole, and averages each `2 ** level`-pixel square into a voxel. Planes
+  // are read past the band cache, and the persistent cache is read but not
+  // added to, so a stack does not push out what the 2D view keeps.
+  async loadVolume(
+    level: number,
+    signal?: AbortSignal,
+    onProgress?: (planesRead: number) => void,
+  ): Promise<ImagePyramidVolume> {
+    const volumeLevel = this.volumeLevels().find((candidate) => candidate.level === level)
+
+    if (volumeLevel === undefined) {
+      throw new Error(`The CZI image has no level ${level.toString()} to show in 3D.`)
+    }
+
+    const { width, height, depth } = volumeLevel
+    const planeSize = width * height
+    const data =
+      this.pixelType.bitsPerSample === 8
+        ? new Uint8Array(planeSize * depth)
+        : new Uint16Array(planeSize * depth)
+    // Stops the other planes once one fails, as well as on the caller's abort.
+    const controller = new AbortController()
+    const stop = () => {
+      controller.abort(signal?.reason)
+    }
+    let next = 0
+    let planesRead = 0
+
+    signal?.addEventListener('abort', stop, { once: true })
+
+    if (signal?.aborted === true) {
+      stop()
+    }
+
+    const lane = async (): Promise<void> => {
+      for (let z = next++; z < depth; z = next++) {
+        await this.reduceVolumePlane({
+          z,
+          factor: 2 ** level,
+          output: data.subarray(z * planeSize, (z + 1) * planeSize),
+          width,
+          height,
+          signal: controller.signal,
+        })
+        planesRead += 1
+        onProgress?.(planesRead)
+      }
+    }
+
+    try {
+      await Promise.all(
+        Array.from({ length: Math.min(VOLUME_PLANE_LANES, depth) }, () =>
+          lane().catch((cause: unknown) => {
+            controller.abort(cause)
+            throw cause
+          }),
+        ),
+      )
+    } finally {
+      signal?.removeEventListener('abort', stop)
+    }
+
+    throwIfAborted(signal)
+    return { data, width, height, depth }
+  }
+
+  // One plane of a volume: its whole frame read, each square of `factor`
+  // pixels summed as its rows arrive, then averaged into `output`.
+  private async reduceVolumePlane(options: {
+    readonly z: number
+    readonly factor: number
+    readonly output: Uint8Array | Uint16Array
+    readonly width: number
+    readonly height: number
+    readonly signal: AbortSignal
+  }): Promise<void> {
+    const { factor, output, width, signal } = options
+    const frame = this.frameAt(options.z)
+
+    // A plane the file does not have is blank.
+    if (frame === undefined) {
+      return
+    }
+
+    const sampleBytes = this.pixelType.bitsPerSample / 8
+    const rowBytes = frame.width * sampleBytes
+    const frameKey = this.frameKey(frame)
+    const data = await this.subBlockData(frameKey, frame, signal)
+    const sums = new Float64Array(output.length)
+    const add = (band: { readonly top: number; readonly bytes: Uint8Array }) => {
+      addBlockSums({ sums, band, frameWidth: frame.width, factor, width, sampleBytes })
+    }
+
+    if (data.raw) {
+      const layout = rowBandLayout(rowBytes, frame.height)
+
+      await Promise.all(
+        Array.from({ length: layout.bandCount }, async (_value, band) => {
+          add(
+            await this.readBand({
+              frameKey,
+              frame,
+              data,
+              rowBytes,
+              band,
+              signal,
+              shared: false,
+            }),
+          )
+        }),
+      )
+    } else {
+      add({ top: 0, bytes: await this.decodeFrame(frame, data, signal, false) })
+    }
+
+    throwIfAborted(signal)
+
+    for (let row = 0; row < options.height; row += 1) {
+      const blockHeight = Math.min(factor, frame.height - row * factor)
+
+      for (let col = 0; col < width; col += 1) {
+        const blockWidth = Math.min(factor, frame.width - col * factor)
+
+        if (blockHeight > 0 && blockWidth > 0) {
+          const index = row * width + col
+          output[index] = Math.round((sums[index] ?? 0) / (blockWidth * blockHeight))
+        }
+      }
+    }
+  }
+
+  private frameAt(z: number): CziFrame | undefined {
+    return this.file.layout.frames.get(
+      cziFrameKey({ c: this.channelIndex, z, t: this.t, s: this.p }),
     )
   }
 
-  // The whole subblock's data is read and decoded in the strip decode
+  private frameKey(frame: CziFrame): string {
+    const { file } = this
+    return `${file.sourceUrl}|${file.version}|${frame.entry.filePosition.toString()}`
+  }
+
+  // A band of a frame stored raw. `shared` keeps it in the band cache and the
+  // persistent cache, for the 2D view; a volume's read uses either cache's
+  // copy but adds to neither.
+  private async readBand(options: {
+    readonly frameKey: string
+    readonly frame: CziFrame
+    readonly data: CziSubBlockData
+    readonly rowBytes: number
+    readonly band: number
+    readonly signal: AbortSignal | undefined
+    readonly shared: boolean
+  }): Promise<{ readonly top: number; readonly bytes: Uint8Array }> {
+    const { frame, data, rowBytes, band, signal } = options
+    const layout = rowBandLayout(rowBytes, frame.height)
+    const top = band * layout.bandRows
+    const bottom = Math.min(frame.height, top + layout.bandRows)
+    const key = `${options.frameKey}:${band.toString()}`
+    const read = (readSignal: AbortSignal) =>
+      this.readCached(
+        data.start + top * rowBytes,
+        data.start + bottom * rowBytes,
+        readSignal,
+        options.shared,
+      )
+
+    return {
+      top,
+      bytes: options.shared
+        ? await frameBands.get(key, read, signal)
+        : await (frameBands.peek(key) ?? read(signal ?? NEVER_ABORTED)),
+    }
+  }
+
+  // The whole subblock's data, read and decoded in the strip decode
   // workers; Zstd1's low and high bytes are put back together here.
-  private async readCompressedFrame(
-    frameKey: string,
+  private async decodeFrame(
     frame: CziFrame,
+    data: CziSubBlockData,
     signal: AbortSignal,
+    write: boolean,
   ): Promise<Uint8Array> {
     const { pixelType } = this
-    const data = await this.subBlockData(frameKey, frame, signal)
-    const bytes = await this.readCached(data.start, data.start + data.size, signal)
+    const { compression } = frame.entry
+    const bytes = await this.readCached(data.start, data.start + data.size, signal, write)
     const zstd1 =
-      frame.entry.compression === CZI_COMPRESSION_ZSTD1
-        ? readCziZstd1Header(bytes)
-        : undefined
+      compression === CZI_COMPRESSION_ZSTD1 ? readCziZstd1Header(bytes) : undefined
     const payload = bytes.subarray(zstd1?.payloadOffset ?? 0)
-    const rowBytes =
-      (frame.width * pixelType.samplesPerPixel * pixelType.bitsPerSample) / 8
+
+    if (compression === CZI_COMPRESSION_JPEG) {
+      assertJpegFrame(payload, frame, pixelType)
+    }
+
     const options: TiffStripBandDecodeOptions = {
-      compression: TIFF_COMPRESSION_ZSTD,
+      compression: DECODED_COMPRESSIONS.get(compression) ?? TIFF_COMPRESSION_NONE,
       width: frame.width,
-      rowBytes,
+      rowBytes: (frame.width * pixelType.samplesPerPixel * pixelType.bitsPerSample) / 8,
       stripRows: [frame.height],
       stripByteLengths: [payload.byteLength],
       bitsPerSample: Array.from(
@@ -572,13 +804,17 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     return zstd1?.hiLoByteUnpack === true ? interleaveCziHiLoBytes(decoded) : decoded
   }
 
-  // Where a subblock's pixels start and how many bytes they take, from its
-  // header, which is read once and kept with the bands.
+  // Where a subblock's pixels start, how many bytes they take, and whether
+  // they are stored raw, from its header, which is read once and kept with
+  // the bands. A subblock whose data is exactly its pixels' size is raw
+  // whatever its compression says, as czifile reads it: some writers set
+  // the compression of subblocks they stored uncompressed.
   private async subBlockData(
     frameKey: string,
     frame: CziFrame,
     signal: AbortSignal | undefined,
-  ): Promise<{ readonly start: number; readonly size: number }> {
+  ): Promise<CziSubBlockData> {
+    const { pixelType } = this
     const position = frame.entry.filePosition
     const header = readCziSubBlockHeader(
       await frameBands.get(
@@ -588,18 +824,31 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
             position,
             position + cziSubBlockHeaderByteLength(frame.entry.dimensions.size),
             headerSignal,
+            true,
           ),
         signal,
       ),
     )
+    const frameBytes =
+      (frame.width * frame.height * pixelType.samplesPerPixel * pixelType.bitsPerSample) /
+      8
+    const raw =
+      frame.entry.compression === CZI_COMPRESSION_NONE || header.dataSize === frameBytes
 
-    return { start: position + header.dataOffset, size: header.dataSize }
+    if (raw && header.dataSize < frameBytes) {
+      throw new Error(
+        `The CZI subblock at byte ${position.toString()} holds ${header.dataSize.toString()} bytes, fewer than its ${frame.width.toString()} × ${frame.height.toString()} pixels take.`,
+      )
+    }
+
+    return { start: position + header.dataOffset, size: header.dataSize, raw }
   }
 
   private readCached(
     start: number,
     end: number,
     signal: AbortSignal,
+    write: boolean,
   ): Promise<Uint8Array> {
     const { file } = this
 
@@ -611,6 +860,7 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       start,
       end,
       signal,
+      write,
       fetchRange: async (rangeSignal) =>
         (
           await fetchFileRange(
@@ -622,6 +872,76 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
           )
         ).bytes,
     })
+  }
+}
+
+interface CziSubBlockData {
+  readonly start: number
+  readonly size: number
+  // Stored as rows of pixels, read in bands; else decoded whole.
+  readonly raw: boolean
+}
+
+const NEVER_ABORTED = new AbortController().signal
+
+// A JPEG subblock must be a JPEG of the subblock's size and samples.
+function assertJpegFrame(bytes: Uint8Array, frame: CziFrame, pixelType: CziPixelType) {
+  const header = jpegFrameHeader(bytes)
+  const where = `The CZI subblock at byte ${frame.entry.filePosition.toString()}`
+
+  if (header === undefined) {
+    throw new Error(`${where} is not a JPEG the viewer can read.`)
+  }
+
+  if (
+    header.width !== frame.width ||
+    header.height !== frame.height ||
+    header.components !== pixelType.samplesPerPixel ||
+    header.precision > pixelType.bitsPerSample
+  ) {
+    throw new Error(
+      `${where} holds a ${header.width.toString()} × ${header.height.toString()} JPEG of ${header.components.toString()} ${header.precision.toString()}-bit components; the directory gives ${frame.width.toString()} × ${frame.height.toString()} ${pixelType.name} pixels.`,
+    )
+  }
+}
+
+// Adds each sample of a band of a plane to the sum of the `factor`-pixel
+// square it falls in (`width` squares a row).
+function addBlockSums(options: {
+  readonly sums: Float64Array
+  readonly band: { readonly top: number; readonly bytes: Uint8Array }
+  readonly frameWidth: number
+  readonly factor: number
+  readonly width: number
+  readonly sampleBytes: number
+}): void {
+  const { sums, band, frameWidth, factor, width, sampleBytes } = options
+  const samples =
+    sampleBytes === 1
+      ? band.bytes
+      : new Uint16Array(
+          band.bytes.byteOffset % 2 === 0 ? band.bytes.buffer : band.bytes.slice().buffer,
+          band.bytes.byteOffset % 2 === 0 ? band.bytes.byteOffset : 0,
+          Math.floor(band.bytes.byteLength / 2),
+        )
+  const rows = Math.floor(samples.length / frameWidth)
+  const blocks = Math.min(width, Math.ceil(frameWidth / factor))
+
+  for (let row = 0; row < rows; row += 1) {
+    const sumRow = Math.floor((band.top + row) / factor) * width
+    const rowStart = row * frameWidth
+
+    for (let block = 0; block < blocks; block += 1) {
+      const first = rowStart + block * factor
+      const last = rowStart + Math.min(frameWidth, (block + 1) * factor)
+      let sum = 0
+
+      for (let index = first; index < last; index += 1) {
+        sum += samples[index] ?? 0
+      }
+
+      sums[sumRow + block] = (sums[sumRow + block] ?? 0) + sum
+    }
   }
 }
 
@@ -648,7 +968,7 @@ function bandsForRows(layout: RowBandLayout, top: number, bottom: number): numbe
 
 // Copies the rows and columns in `window` of a frame's bands into `tile`
 // (`tileWidth` pixels per row, zero outside the window), turning
-// blue-green-red pixels red-green-blue.
+// blue-green-red pixels red-green-blue when `bgr` is set.
 export function cutCziTile(options: {
   readonly bands: readonly { readonly top: number; readonly bytes: Uint8Array }[]
   readonly tile: Uint8Array
@@ -661,6 +981,7 @@ export function cutCziTile(options: {
   readonly tileWidth: number
   readonly rowBytes: number
   readonly pixelType: CziPixelType
+  readonly bgr: boolean
 }): void {
   const { bands, tile, window, rowBytes, pixelType } = options
   const sampleBytes = pixelType.bitsPerSample / 8
@@ -679,7 +1000,7 @@ export function cutCziTile(options: {
 
       tile.set(band.bytes.subarray(source, source + windowRowBytes), target)
 
-      if (!pixelType.bgr) {
+      if (!options.bgr) {
         continue
       }
 
@@ -937,13 +1258,9 @@ function assertReadableLayout(layout: CziImageLayout): void {
   for (const frame of layout.frames.values()) {
     const { compression } = frame.entry
 
-    if (
-      compression !== CZI_COMPRESSION_NONE &&
-      compression !== CZI_COMPRESSION_ZSTD0 &&
-      compression !== CZI_COMPRESSION_ZSTD1
-    ) {
+    if (compression !== CZI_COMPRESSION_NONE && !DECODED_COMPRESSIONS.has(compression)) {
       throw new Error(
-        `This CZI's images are compressed with ${cziCompressionName(compression)}, which the viewer cannot decode; uncompressed and Zstandard-compressed CZI files can be read. Convert it to OME-Zarr (for example with bioformats2raw).`,
+        `This CZI's images are compressed with ${cziCompressionName(compression)}, which the viewer cannot decode; uncompressed CZI files, and JPEG, LZW and Zstandard ones, can be read. Convert it to OME-Zarr (for example with bioformats2raw).`,
       )
     }
 

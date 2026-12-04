@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { decodeSequentialJpeg, JpegDecodeError, jpegPrecision } from './jpegSequential'
+import {
+  decodeSequentialJpeg,
+  JpegDecodeError,
+  jpegFrameHeader,
+  jpegPrecision,
+} from './jpegSequential'
 
 // src/test/fixtures/jpeg12 (see make_fixtures.py there): streams encoded by
 // libjpeg-turbo and Pillow, with libjpeg-turbo's decoded samples. The
@@ -130,6 +135,16 @@ describe('decodeSequentialJpeg', () => {
     expect(jpegPrecision(fixture('merscope_tile.jpg'))).toBe(12)
     expect(jpegPrecision(fixture('restart_8bit.jpg'))).toBe(8)
     expect(jpegPrecision(fixture('gradient_12bit_tables.jpg'))).toBeUndefined()
+  })
+
+  it('reads the size and components from the frame header', () => {
+    expect(jpegFrameHeader(fixture('merscope_tile.jpg'))).toEqual({
+      precision: 12,
+      width: 384,
+      height: 384,
+      components: 1,
+    })
+    expect(jpegFrameHeader(fixture('gradient_12bit_tables.jpg'))).toBeUndefined()
   })
 
   it('refuses streams it cannot decode', () => {

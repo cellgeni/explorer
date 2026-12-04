@@ -137,6 +137,37 @@ export function decodeSequentialJpeg(
 // The precision of a stream's frame, or undefined when it has none before
 // its first scan. Reads marker segments only.
 export function jpegPrecision(bytes: Uint8Array): number | undefined {
+  const position = frameSegmentPosition(bytes)
+  return position === undefined ? undefined : bytes[position + 4]
+}
+
+export interface JpegFrameHeader {
+  readonly precision: number
+  readonly width: number
+  readonly height: number
+  readonly components: number
+}
+
+// The stream's frame header (its start-of-frame segment), or undefined when
+// it has none before its first scan or it is cut short. Reads marker
+// segments only.
+export function jpegFrameHeader(bytes: Uint8Array): JpegFrameHeader | undefined {
+  const position = frameSegmentPosition(bytes)
+
+  if (position === undefined || position + 10 > bytes.length) {
+    return undefined
+  }
+
+  return {
+    precision: bytes[position + 4] ?? 0,
+    height: readUint16(bytes, position + 5),
+    width: readUint16(bytes, position + 7),
+    components: bytes[position + 9] ?? 0,
+  }
+}
+
+// Where the start-of-frame marker is.
+function frameSegmentPosition(bytes: Uint8Array): number | undefined {
   let position = 2
 
   while (position + 4 <= bytes.length) {
@@ -162,7 +193,7 @@ export function jpegPrecision(bytes: Uint8Array): number | undefined {
       marker !== 0xc8 &&
       marker !== 0xcc
     ) {
-      return bytes[position + 4]
+      return position
     }
 
     position += 2 + readUint16(bytes, position + 2)

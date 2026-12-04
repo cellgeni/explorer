@@ -736,7 +736,8 @@ Display settings applied each time the dataset loads.
     their loaded tiles until auto-contrast finishes. See below
 - `imageView`
   - Control: Image `View`
-  - Value: `2d` / `3d`: `3d` opens an OME-Zarr z-stack in the 3D view
+  - Value: `2d` / `3d`: `3d` opens a z-stack (OME-Zarr, OME-TIFF,
+    BigDataViewer or CZI) in the 3D view
 - `cellView`
   - Control: Cells `View`
   - Value: `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view

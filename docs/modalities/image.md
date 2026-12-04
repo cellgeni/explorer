@@ -843,10 +843,13 @@ reads it:
   read at their first, with a notice.
 - **Pixels.** `Gray8`, `Gray16`, `Bgr24` and `Bgr48`, stored row by row with
   no padding; colour pixels are stored blue, green, red and swapped as tiles
-  are cut. Compression 0 is none; 5 (Zstd0) is one Zstandard frame; 6
-  (Zstd1) has a header (its length, then chunks, of which type 1 says whether
-  16-bit samples were split into all their low bytes, then all their high
-  bytes, across the whole frame) before the frame.
+  are cut. Compression 0 is none; 1 is a whole JPEG file, which decodes to
+  red, green, blue and is not swapped; 2 is TIFF's LZW; 5 (Zstd0) is one
+  Zstandard frame; 6 (Zstd1) has a header (its length, then chunks, of which
+  type 1 says whether 16-bit samples were split into all their low bytes,
+  then all their high bytes, across the whole frame) before the frame. These
+  follow `czifile`. A subblock whose data is exactly its pixels' size is
+  read as raw rows whatever its compression says, as `czifile` reads it.
 - **Metadata.** `ImageDocument/Metadata`: `Scaling/Items/Distance` (metres)
   for the pixel size and z step; `Information/Image/ComponentBitCount`;
   `Information/Image/Dimensions/Channels/Channel` (`Name`, `Fluor`) and
@@ -864,10 +867,11 @@ Each plane is one level, shown in 512-pixel tiles cut from bands of whole
 rows of about 8 MiB, split evenly over the frame, as for [ND2](#nd2). Each
 channel is its own loader (`#c=N`) and its own subblock, so bands are shared
 by every tile across them rather than across channels. A compressed subblock
-is read whole and decoded once in the strip decode workers (geotiff's
-Zstandard decoder), then kept as one band; Zstd1's low and high bytes are put
-back together on the main thread. Subblocks that decode to more than 128 MB
-are refused when the file opens. Tiles are uncompressed TIFF tiles of the
+is read whole and decoded once in the strip decode workers (as a TIFF strip
+of JPEG, LZW or geotiff's Zstandard), then kept as one band; Zstd1's low and
+high bytes are put back together on the main thread. A JPEG's frame header
+must give the subblock's size and samples. Subblocks that decode to more
+than 128 MB are refused when the file opens. Tiles are uncompressed TIFF tiles of the
 channel's samples (three for colour), and the loader sets
 `tilesFromSharedReads`.
 
@@ -890,13 +894,20 @@ channel's samples (three for colour), and the loader sets
   URL, each from 0.
 - **Pixel size.** `Scaling`'s `X` distance; otherwise 1 µm per pixel, with a
   notice.
+- **3D.** A z-stack of grey channels has a [3D View](#3d-view). The file has
+  no reduced levels, so the loader lists its own: the image and its halvings
+  in x and y, down to 64 pixels a side, each with every plane. `loadVolume`
+  reads each plane whole (two at a time per channel), adds each sample to its
+  square's sum as the plane's bands arrive, and averages the squares into
+  voxels. Its reads use a band the 2D view already holds but add none to the
+  band cache or the persistent cache.
 
 Not read, each with a message: mosaics (more than one full-resolution
-subblock per plane: slide scans and tile scans ZEN has not stitched), JPEG,
-JPEG XR and LZW compression, other pixel types (32-bit, floating-point,
-`Bgra32`), compressed subblocks over 128 MB, and multi-file CZIs. A large
-image is one subblock with no reduced levels, so a zoomed-out view reads all
-of it. There is no 3D view for CZI z-stacks.
+subblock per plane: slide scans and tile scans ZEN has not stitched), JPEG
+XR, lossless JPEG and chunked compression, other pixel types (32-bit,
+floating-point, `Bgra32`), compressed subblocks over 128 MB, and multi-file
+CZIs. A large image is one subblock with no reduced levels, so a zoomed-out
+view reads all of it, and the 3D view reads every plane whole.
 
 Checked against `Image 4_Stitch.czi` (7.25 GB), a confocal z-stack from a
 Zeiss LSM 700 (ZEN 2014, Plan-Apochromat 10×/0.45) stitched by ZEN: 2
@@ -917,6 +928,27 @@ subblock header and three 6.2 MB bands per channel, over a connection that
 gave about 9 MB/s. Zooming in on a plane already read makes no requests.
 The plane the app showed was checked against a standalone render of the
 same subblocks' bytes.
+
+Other real files, through a local mirror that adds CORS headers
+(`scripts/range-server.mjs --mirror`):
+
+- OpenSlide's `Zeiss-5-SlidePreview-Zstd0.czi` and
+  `Zeiss-5-SlidePreview-Zstd1-HiLo.czi` (CC0): one 1,260 × 615 `Bgr48`
+  subblock each, Zstd0 and Zstd1 with its bytes split. The loader's pixels
+  matched Python's own decode of the same subblocks (`compression.zstd`)
+  at the five points compared, in both files.
+- idr0011's `Plate1-Blue-A-02-Scene-1-P2-E1-01.czi` (43.6 MB, from OME's
+  samples): 3 channels (TagYFP, mRFP1.2, TL DIC) × 21 planes of 672 × 512
+  `Gray16`, uncompressed. In 3D at full resolution, 672 × 512 × 21 voxels:
+  8 s, 131 requests, 43.2 MB, the whole file.
+
+`Image 4_Stitch.czi` in 3D (same setup as the table): the planner takes
+level 4 of 7, 357 × 410 × 194 voxels a channel, which is two channels within
+64 Mi voxels. The read is the whole file. Two planes at a time per channel
+read at about 9.5 MB/s: 206 of the 388 planes (3.8 GB) in 400 s.
+
+No public JPEG or LZW CZI was found; those are tried on synthetic files
+only.
 
 ## BigDataViewer
 
@@ -1115,9 +1147,10 @@ include the detection `HEAD`:
 
 ### 3D View
 
-An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
-3D: `View` › `3D` in the Image section (OME-Zarr 2026-11-18, OME-TIFF
-2026-11-30), with the z-stacks among its custom image layers (2026-11-30).
+An OME-Zarr, OME-TIFF, BigDataViewer or CZI z-stack opened as the dataset
+image can be shown in 3D: `View` › `3D` in the Image section (OME-Zarr
+2026-11-18, OME-TIFF 2026-11-30, CZI 2026-12-04), with the z-stacks among its
+custom image layers (2026-11-30).
 
 - **Level.** `volumeLevels()` lists each level's size and voxel size.
   `chooseVolumeLevel` (`src/data/imageVolume.ts`) takes the finest level
@@ -1137,8 +1170,8 @@ An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
   zarrita reads. Up to six enabled channels are
   read, each once while the 3D view stays open; moving the `Z plane` slider
   does not read them again. Leaving 3D drops them.
-- **Time points.** Volumes are keyed by the image, level and time point
-  (plan 28-D11). A `Time point` step reads the new time point's channels while
+- **Time points.** Volumes are keyed by the image (with its position: a
+  CZI scene, a BigDataViewer view), level and time point (plan 28-D11). A `Time point` step reads the new time point's channels while
   the last one's stay drawn, and draws them together once all are read or
   have failed; a step made during a read stops it. Until then the slider shows
   the time point as loading: in 3D it follows the volume, not the 2D canvas
@@ -1163,6 +1196,9 @@ An OME-Zarr or OME-TIFF z-stack opened as the dataset image can be shown in
   leaves out is zeros. A stack of RGB samples (`SamplesPerPixel` 3) has no
   3D view. A file without `SubIFDs` has one level, which must itself fit,
   or the status says the image is too large.
+- **CZI.** The loader makes its own levels, halving x and y and keeping
+  every plane, and reads each plane whole to average it down: see
+  [CZI](#czi).
 - **Plane spacing.** An OME-TIFF stack's is `PhysicalSizeZ` with its unit.
   Without it the spacing is unknown, as for an OME-Zarr `z` axis without a
   length unit: planes are drawn as thick as a pixel is wide, and the status
@@ -1442,7 +1478,8 @@ fails, tiles are decoded and sampled on the main thread.
 - CZI
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
     compressed subblocks ≤ 128 MB; 4 open files; 256 KiB read ahead for the
-    directory (≤ 64 MiB) and metadata (≤ 16 MiB)
+    directory (≤ 64 MiB) and metadata (≤ 16 MiB); volume levels halved to
+    64 px a side, 2 planes read at once per channel
   - File: `cziLoader.ts`
 - BigDataViewer
   - Value: 64 KiB metadata blocks, 32 MiB kept; 256 KiB first read; array
@@ -1512,7 +1549,7 @@ fails, tiles are decoded and sampled on the main thread.
   A manifest or collection entry's `customImages` cannot name a plane, and
   a layer's plane change does not wait for the whole view as the dataset
   image's does.
-- The 3D view shows OME-Zarr, BigDataViewer and OME-TIFF z-stacks, as the
+- The 3D view shows OME-Zarr, BigDataViewer, OME-TIFF and CZI z-stacks, as the
   dataset image and as custom layers. It draws the cells and transcripts of the main view as
   points ([3D View](#3d-view)), but no outlines, ROI or measurement. A custom
   layer that is not a z-stack is not drawn, and layers are placed by their

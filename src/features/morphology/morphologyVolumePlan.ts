@@ -190,6 +190,7 @@ export function planMorphologyVolumes(
               input.image.url,
               level.level,
               input.image.timeSeries?.timePoint,
+              input.image.positions?.position,
             ),
       offset:
         index === 0 || level === null || imageLevel === null
@@ -213,13 +214,20 @@ function frameOrigin(image: MorphologyImage): { x: number; y: number } {
   return { x: bounds.minX, y: bounds.minY }
 }
 
-// The image root, level and time point. A plane loader's URL names its z
-// plane, which the volume covers.
-function volumeSourceKey(url: string, level: number, timePoint: number | undefined) {
+// The image root and position (a CZI's scene, an ND2's stage position, a
+// BigDataViewer view), level and time point. A plane loader's URL names its
+// z plane, which the volume covers, and its position, which it does not.
+function volumeSourceKey(
+  url: string,
+  level: number,
+  timePoint: number | undefined,
+  position: number | undefined,
+) {
   const hashIndex = url.indexOf('#')
   const root = hashIndex < 0 ? url : url.slice(0, hashIndex)
+  const image = position === undefined ? root : `${root}#p=${position.toString()}`
 
-  return `${root}\n${level.toString()}\n${timePoint?.toString() ?? ''}`
+  return `${image}\n${level.toString()}\n${timePoint?.toString() ?? ''}`
 }
 
 // The key without its time point: the volumes of the same image and level at

@@ -204,12 +204,13 @@ matrices.
   (default 1).
 - Direct `.czi` URLs, and Zenodo's `.czi/content` ones (Zeiss ZEN), are read
   by their own loader (`src/czi/cziLoader.ts`, Phase 39) when every channel,
-  z plane, time point and scene is one full-resolution subblock, uncompressed
-  or Zstandard (Zstd0, Zstd1 with or without its byte split), of Gray8,
-  Gray16, Bgr24 or Bgr48 pixels, in one file: one level, tiles cut from bands
-  of whole rows (a compressed subblock decoded whole), a loader per channel,
-  z, time and scenes as planes (`#c=`, `#z=`, `#t=`, `#p=`). Pixel size and z
-  step from the metadata's `Scaling` (default 1 µm); names, dyes, colours and
+  z plane, time point and scene is one full-resolution subblock, uncompressed,
+  JPEG, LZW or Zstandard (Zstd0, Zstd1 with or without its byte split), of
+  Gray8, Gray16, Bgr24 or Bgr48 pixels, in one file: one level, tiles cut
+  from bands of whole rows (a compressed subblock decoded whole), a loader
+  per channel, z, time and scenes as planes (`#c=`, `#z=`, `#t=`, `#p=`), and
+  3D volume levels the loader makes from whole planes. Pixel size and z step
+  from the metadata's `Scaling` (default 1 µm); names, dyes, colours and
   display windows from `Information` and `DisplaySetting`.
 - BigDataViewer `.xml` URLs (not `.ome.xml`), and Zenodo's `.xml/content`
   ones: SpimData 0.2 with a `bdv.hdf5` image loader (Phase 38). Each group of

@@ -3,10 +3,12 @@
 // src/czi/cziFormat.ts). Pixels are given as stored; colour pixels in blue,
 // green, red order.
 import { zstdCompressSync } from 'node:zlib'
+import { encodeTiffLzw } from './lzwFixtures'
 
 export interface TestCziSubBlock {
   readonly pixelType: number
-  // Default 0 (none); 5 Zstd0, 6 Zstd1, or another code to test refusals.
+  // Default 0 (none); 2 LZW, 5 Zstd0, 6 Zstd1, or another code (with `data`
+  // for a JPEG, 1) to test refusals.
   readonly compression?: number
   // Zstd1 only: split 16-bit samples into low and high bytes first.
   readonly hiLo?: boolean
@@ -18,6 +20,9 @@ export interface TestCziSubBlock {
     >
   >
   readonly pixels: Uint8Array
+  // The subblock's data as stored, in place of `pixels` compressed: a JPEG
+  // file for compression 1.
+  readonly data?: Uint8Array
   // The subblock's own metadata XML, which sits before its pixels.
   readonly metadata?: string
   readonly filePart?: number
@@ -207,7 +212,13 @@ function directoryEntry(subBlock: TestCziSubBlock, filePosition: number): Entry 
 }
 
 function subBlockData(subBlock: TestCziSubBlock): Uint8Array {
+  if (subBlock.data !== undefined) {
+    return subBlock.data
+  }
+
   switch (subBlock.compression ?? 0) {
+    case 2:
+      return encodeTiffLzw(subBlock.pixels).bytes
     case 5:
       return new Uint8Array(zstdCompressSync(subBlock.pixels))
     case 6: {

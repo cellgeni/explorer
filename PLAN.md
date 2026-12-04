@@ -182,8 +182,10 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     M3 (N5, OME-Zarr loaders) not built
 - [Phase 39](docs/plan/phases/39-czi.md)
   - Scope: CZI (Zeiss ZEN) images: one image per plane (stacks, stitched tile
-    scans), uncompressed or Zstandard, channels, z, time, scenes
-  - Status: M1 built 2026-12-04; M2 (mosaics) and M3 (JPEG XR) not built
+    scans), uncompressed, JPEG, LZW or Zstandard, channels, z, time, scenes,
+    3D
+  - Status: M1 and M2 (JPEG, LZW, 3D) built 2026-12-04; M3 (mosaics) and M4
+    (JPEG XR) not built
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

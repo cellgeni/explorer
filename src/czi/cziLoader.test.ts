@@ -7,6 +7,7 @@ import {
   type TestCziOptions,
   type TestCziSubBlock,
 } from '../test/cziFixtures'
+import { JFIF_YCBCR_TILE, JPEG_FIXTURE_COLOR } from '../test/jpegFixtures'
 import { nd2RangeFetcher as rangeFetcher } from '../test/nd2Fixtures'
 import { clearOpenCziFiles, CZI_TILE_SIZE, isCziUrl, openCziImage } from './cziLoader'
 
@@ -37,6 +38,19 @@ function plane(
     },
     pixels: gray16Pixels(WIDTH, HEIGHT, (x, y) => sample(c, z, x, y)),
     ...extra,
+  }
+}
+
+// One Bgr24 frame; its pixels are set by the test.
+function colourPlane(width: number, height: number): TestCziSubBlock {
+  return {
+    pixelType: 3,
+    dimensions: {
+      X: { start: 0, size: width },
+      Y: { start: 0, size: height },
+      C: { start: 0, size: 1 },
+    },
+    pixels: new Uint8Array(width * height * 3),
   }
 }
 
@@ -247,6 +261,7 @@ describe('openCziImage', () => {
   })
 
   it.each([
+    ['LZW', { compression: 2 }],
     ['Zstd0', { compression: 5 }],
     ['Zstd1', { compression: 6 }],
     ['Zstd1 with its bytes split', { compression: 6, hiLo: true }],
@@ -307,6 +322,82 @@ describe('openCziImage', () => {
     })
     expect(Array.from(tile.subarray(0, 6))).toEqual([0, 20, 30, 1, 20, 30])
     expect(Array.from(tile.subarray(WIDTH * 3, WIDTH * 3 + 3))).toEqual([0, 0, 0])
+  })
+
+  it('turns LZW colour frames red-green-blue, as uncompressed ones', async () => {
+    const pixels = new Uint8Array(WIDTH * HEIGHT * 3)
+
+    for (let index = 0; index < WIDTH * HEIGHT; index += 1) {
+      pixels.set([30, 20, index % 256], index * 3)
+    }
+
+    const { loader } = await open({
+      subBlocks: [{ ...colourPlane(WIDTH, HEIGHT), pixels, compression: 2 }],
+      metadataXml: null,
+    })
+    const tile = await loader.fetchTileBytes(0, 0, 0)
+
+    expect(Array.from(tile.subarray(0, 6))).toEqual([0, 20, 30, 1, 20, 30])
+  })
+
+  it('decodes JPEG frames, which are red-green-blue already', async () => {
+    // A 16 × 16 JFIF of one colour, written by Pillow.
+    const { loader, requests } = await open({
+      subBlocks: [
+        {
+          ...colourPlane(16, 16),
+          pixels: new Uint8Array(0),
+          data: JFIF_YCBCR_TILE,
+          compression: 1,
+        },
+      ],
+      metadataXml: null,
+    })
+    const opened = requests.length
+    const tile = await loader.fetchTileBytes(0, 0, 0)
+
+    for (const [index, value] of JPEG_FIXTURE_COLOR.entries()) {
+      expect(Math.abs((tile[index] ?? 0) - value)).toBeLessThanOrEqual(3)
+      expect(Math.abs((tile[15 * 3 + index] ?? 0) - value)).toBeLessThanOrEqual(3)
+    }
+
+    expect(Array.from(tile.subarray(16 * 3, 16 * 3 + 3))).toEqual([0, 0, 0])
+    expect(requests.length - opened).toBe(2)
+  })
+
+  it('refuses a JPEG frame of another size than its subblock', async () => {
+    const { loader } = await open({
+      subBlocks: [
+        {
+          ...colourPlane(20, 16),
+          pixels: new Uint8Array(0),
+          data: JFIF_YCBCR_TILE,
+          compression: 1,
+        },
+      ],
+      metadataXml: null,
+    })
+
+    await expect(loader.fetchTileBytes(0, 0, 0)).rejects.toThrow(
+      /holds a 16 × 16 JPEG of 3 8-bit components; the directory gives 20 × 16 Bgr24/,
+    )
+  })
+
+  it('reads a frame stored raw under a compression flag as rows', async () => {
+    const { loader, requests } = await open({
+      ...STACK,
+      subBlocks: STACK.subBlocks.map((subBlock) => ({
+        ...subBlock,
+        compression: 5,
+        data: subBlock.pixels,
+      })),
+    })
+    const opened = requests.length
+
+    expect(tileSamples(await loader.fetchTileBytes(0, 0, 0))).toEqual(
+      expectedTile(WIDTH, HEIGHT, (x, y) => sample(0, 1, x, y)),
+    )
+    expect(requests.length - opened).toBe(2)
   })
 
   it('shows scenes as positions, each frame from the top left', async () => {
@@ -462,9 +553,9 @@ describe('openCziImage', () => {
       /compressed with JPEG XR/,
     ],
     [
-      'JPEG frames',
-      { subBlocks: [{ ...plane(0, 0), compression: 1 }] },
-      /compressed with JPEG,/,
+      'lossless JPEG frames',
+      { subBlocks: [{ ...plane(0, 0), compression: 3 }] },
+      /compressed with code 3,/,
     ],
     [
       'floating-point pixels',
@@ -487,4 +578,139 @@ describe('openCziImage', () => {
       await expect(open(options)).rejects.toThrow(message)
     },
   )
+})
+
+describe('CZI volumes', () => {
+  it('lists the image and its halvings in x and y, every plane kept', async () => {
+    const { loader } = await open({
+      subBlocks: [0, 1, 2].map((z) => ({
+        ...plane(0, z),
+        dimensions: {
+          X: { start: 0, size: 200 },
+          Y: { start: 0, size: 150 },
+          Z: { start: z, size: 1 },
+        },
+        pixels: new Uint8Array(200 * 150 * 2),
+      })),
+      metadataXml: cziMetadataXml({ scaling: { x: 0.5, y: 0.5, z: 2 } }),
+    })
+
+    expect(loader.volumeLevels()).toEqual([
+      {
+        level: 0,
+        width: 200,
+        height: 150,
+        depth: 3,
+        voxelSize: { x: 0.5, y: 0.5, z: 2 },
+      },
+      { level: 1, width: 100, height: 75, depth: 3, voxelSize: { x: 1, y: 1, z: 2 } },
+      { level: 2, width: 50, height: 38, depth: 3, voxelSize: { x: 2, y: 2, z: 2 } },
+    ])
+    expect(loader.atPlane({ z: 2 }).volumeLevels()).toBe(loader.volumeLevels())
+  })
+
+  it('has none for a single plane or a colour channel', async () => {
+    const single = await open({ subBlocks: [plane(0, 0)], metadataXml: null })
+    const colour = await open({
+      subBlocks: [0, 1].map((z) => ({
+        ...colourPlane(WIDTH, HEIGHT),
+        dimensions: {
+          ...colourPlane(WIDTH, HEIGHT).dimensions,
+          Z: { start: z, size: 1 },
+        },
+      })),
+      metadataXml: null,
+    })
+
+    expect(single.loader.volumeLevels()).toEqual([])
+    expect(colour.loader.volumeLevels()).toEqual([])
+  })
+
+  it("reads the channel's every plane at full resolution", async () => {
+    const { loader } = await open(STACK, '#c=1')
+    const onProgress = vi.fn()
+    const volume = await loader.loadVolume(0, undefined, onProgress)
+
+    expect(volume).toMatchObject({ width: WIDTH, height: HEIGHT, depth: 3 })
+    expect(volume.data).toBeInstanceOf(Uint16Array)
+    expect(
+      Array.from(volume.data.subarray(2 * WIDTH * HEIGHT, 2 * WIDTH * HEIGHT + 3)),
+    ).toEqual([sample(1, 2, 0, 0), sample(1, 2, 1, 0), sample(1, 2, 2, 0)])
+    expect(volume.data[WIDTH * HEIGHT + 5 * WIDTH + 7]).toBe(sample(1, 1, 7, 5))
+    expect(onProgress.mock.calls.map(([planes]) => planes as number)).toEqual([1, 2, 3])
+  })
+
+  it('averages each square of pixels into a voxel, at the edges too', async () => {
+    // 129 × 3 pixels of x + 10y (+ 100 at z 1), read at half size: 65 × 2
+    // voxels, the last column and row from one pixel's width or height.
+    const { loader } = await open({
+      subBlocks: [0, 1].map((z) => ({
+        pixelType: 0,
+        dimensions: {
+          X: { start: 0, size: 129 },
+          Y: { start: 0, size: 3 },
+          Z: { start: z, size: 1 },
+        },
+        pixels: Uint8Array.from(
+          { length: 129 * 3 },
+          (_value, index) => (index % 129) + 10 * Math.floor(index / 129) + 100 * z,
+        ),
+      })),
+      metadataXml: null,
+    })
+    const volume = await loader.loadVolume(1)
+    const voxel = (z: number, row: number, col: number) =>
+      volume.data[z * 130 + row * 65 + col]
+
+    expect(loader.volumeLevels()[1]).toMatchObject({ width: 65, height: 2, depth: 2 })
+    expect(volume.data).toBeInstanceOf(Uint8Array)
+    // (0 + 1 + 10 + 11) / 4 = 5.5, and row 2 alone: (20 + 21) / 2 = 20.5.
+    expect([voxel(0, 0, 0), voxel(0, 1, 0), voxel(0, 0, 10)]).toEqual([6, 21, 26])
+    // Column 128 alone: (128 + 138) / 2, then 148.
+    expect([voxel(0, 0, 64), voxel(0, 1, 64), voxel(1, 1, 64)]).toEqual([133, 148, 248])
+  })
+
+  it('reads compressed frames whole, and leaves missing planes blank', async () => {
+    const { loader } = await open({
+      ...STACK,
+      subBlocks: STACK.subBlocks
+        .filter((_subBlock, index) => index !== 2)
+        .map((subBlock) => ({ ...subBlock, compression: 6, hiLo: true })),
+    })
+    const volume = await loader.loadVolume(0)
+    const planeSize = WIDTH * HEIGHT
+
+    expect(
+      volume.data.subarray(planeSize, 2 * planeSize).every((value) => value === 0),
+    ).toBe(true)
+    expect(volume.data[2 * planeSize + 3]).toBe(sample(0, 2, 3, 0))
+  })
+
+  it('uses bands the 2D view read, and keeps none of its own', async () => {
+    const { loader, requests } = await open(STACK)
+    const opened = requests.length
+
+    // The middle plane's header and band, for the 2D view.
+    await loader.fetchTileBytes(0, 0, 0)
+    expect(requests.length - opened).toBe(2)
+
+    // The other two planes' headers and bands.
+    await loader.loadVolume(0)
+    expect(requests.length - opened).toBe(6)
+
+    // Plane 0's band again: the volume did not keep it.
+    await loader.atPlane({ z: 0 }).fetchTileBytes(0, 0, 0)
+    expect(requests.length - opened).toBe(7)
+  })
+
+  it('stops when aborted, and refuses a level it does not have', async () => {
+    const { loader } = await open(STACK)
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(loader.loadVolume(0, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    })
+    await expect(loader.loadVolume(4)).rejects.toThrow(/no level 4/)
+  })
 })

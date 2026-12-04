@@ -467,6 +467,13 @@ export class StripBandCache {
     return entry.wait(signal)
   }
 
+  // A band already read, without reading it or counting it as used;
+  // undefined while it is being read or once it is evicted.
+  peek(key: string): Promise<Uint8Array> | undefined {
+    const entry = this.loads.get(key)
+    return entry !== undefined && this.sizes.has(key) ? entry.promise : undefined
+  }
+
   clear(): void {
     this.loads.clear()
     this.sizes.clear()
