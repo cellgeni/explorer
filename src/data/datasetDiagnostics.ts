@@ -2359,11 +2359,12 @@ const IMAGE_KIND_LABELS = {
   svs: 'SVS slide',
   ndpi: 'NDPI slide',
   nd2: 'ND2 image',
+  czi: 'CZI image',
   bdv: 'BigDataViewer dataset',
   'ome-zarr': 'OME-Zarr image',
 } as const
 
-// An image-only dataset: a TIFF or ND2 is read by byte ranges, as its tiles are; a
+// An image-only dataset: a TIFF, ND2 or CZI is read by byte ranges, as its tiles are; a
 // BigDataViewer dataset's HDF5 file is, after its XML names it; an
 // OME-Zarr image's multiscale metadata is read as the viewer opens it.
 async function checkImage(

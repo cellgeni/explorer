@@ -19,7 +19,7 @@ import {
 import { releaseWithDatasets } from '../data/datasetResources'
 import { notifyFallback, type FallbackNotifier } from '../data/fallbackNotice'
 import { retryingFetch } from '../data/fetchRetry'
-import { fetchHead, readRangeReply } from '../data/hostResponses'
+import { fetchHead } from '../data/hostResponses'
 import {
   DEFAULT_CHANNEL_COLORS,
   type ImagePyramidChannelInfo,
@@ -33,9 +33,16 @@ import {
   byteRangeFileVersion,
   defaultPersistentByteRangeCache,
   fetchByteRangeWithCache,
-  responseValidator,
   type PersistentByteRangeCache,
 } from '../data/persistentByteRangeCache'
+import {
+  clampIndex,
+  middlePlane,
+  parsePlaneSelection,
+  withHashParameters,
+  type PlaneSelection,
+} from '../data/planeSelection'
+import { fetchFileRange, readFileBytes, type KnownBytes } from '../data/rangeFileReads'
 import { StripBandCache } from '../tiff/strips'
 import { abortable } from '../utils/abortable'
 import { isNd2Url } from './nd2Url'
@@ -102,16 +109,6 @@ export interface OpenNd2ImageOptions {
   readonly byteRangeCache?: PersistentByteRangeCache | null
 }
 
-// What `#c=`, `#t=`, `#z=` and `#p=` in the URL select: a channel, time
-// point, z plane and stage position, each counted from 0.
-interface Nd2Selection {
-  readonly sourceUrl: string
-  readonly channel?: number
-  readonly t?: number
-  readonly z?: number
-  readonly p?: number
-}
-
 interface Nd2File {
   readonly sourceUrl: string
   // See byteRangeFileVersion.
@@ -139,7 +136,7 @@ export async function openNd2Image(
   onFallback?: FallbackNotifier,
   options: OpenNd2ImageOptions = {},
 ): Promise<Nd2ImagePyramidLoader> {
-  const selection = parseNd2Selection(url)
+  const selection = parsePlaneSelection(url)
   const fetcher = retryingFetch(
     options.fetcher === undefined ? {} : { fetcher: options.fetcher },
   )
@@ -167,7 +164,7 @@ export async function openNd2Image(
 
 interface Nd2LoaderOptions {
   readonly url: string
-  readonly selection: Nd2Selection
+  readonly selection: PlaneSelection
   readonly file: Nd2File
   readonly fetcher: typeof fetch
   readonly byteRangeCache: PersistentByteRangeCache | null
@@ -558,8 +555,15 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
       end,
       signal,
       fetchRange: async (rangeSignal) =>
-        (await fetchRange(this.options.fetcher, file.sourceUrl, start, end, rangeSignal))
-          .bytes,
+        (
+          await fetchFileRange(
+            this.options.fetcher,
+            file.sourceUrl,
+            start,
+            end,
+            rangeSignal,
+          )
+        ).bytes,
     })
   }
 }
@@ -712,7 +716,14 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
     },
     () => undefined,
   )
-  const head = await fetchRange(fetcher, sourceUrl, 0, HEAD_READ_BYTES, undefined, true)
+  const head = await fetchFileRange(
+    fetcher,
+    sourceUrl,
+    0,
+    HEAD_READ_BYTES,
+    undefined,
+    true,
+  )
   const version = readNd2FileVersion(head.bytes)
 
   if (version.major < 2) {
@@ -728,7 +739,7 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
   }
 
   const tailStart = Math.max(0, byteLength - TAIL_READ_BYTES)
-  const tail = await fetchRange(fetcher, sourceUrl, tailStart, byteLength)
+  const tail = await fetchFileRange(fetcher, sourceUrl, tailStart, byteLength)
   const known: KnownBytes[] = [
     { start: 0, bytes: head.bytes },
     { start: tailStart, bytes: tail.bytes },
@@ -773,7 +784,7 @@ async function readNd2File(sourceUrl: string, fetcher: typeof fetch): Promise<Nd
       metadataChunk(metadataNames.attributes),
       metadataChunk(metadataNames.experiment),
       metadataChunk(metadataNames.picture),
-      readBytes(
+      readFileBytes(
         fetcher,
         sourceUrl,
         known,
@@ -919,11 +930,6 @@ function chunkEndOffsets(
   return ends
 }
 
-interface KnownBytes {
-  readonly start: number
-  readonly bytes: Uint8Array
-}
-
 // The chunk at `offset`, which ends by `end`: from bytes already read when
 // they hold it.
 async function readChunk(
@@ -933,7 +939,7 @@ async function readChunk(
   offset: number,
   end: number,
 ): Promise<{ readonly name: string; readonly data: Uint8Array }> {
-  const bytes = await readBytes(
+  const bytes = await readFileBytes(
     fetcher,
     url,
     known,
@@ -948,105 +954,6 @@ async function readChunk(
   }
 
   return { name: header.name, data: bytes.subarray(header.dataStart, dataEnd) }
-}
-
-async function readBytes(
-  fetcher: typeof fetch,
-  url: string,
-  known: readonly KnownBytes[],
-  start: number,
-  end: number,
-): Promise<Uint8Array> {
-  for (const read of known) {
-    if (start >= read.start && end <= read.start + read.bytes.byteLength) {
-      return read.bytes.subarray(start - read.start, end - read.start)
-    }
-  }
-
-  return (await fetchRange(fetcher, url, start, end)).bytes
-}
-
-interface RangeRead {
-  readonly bytes: Uint8Array
-  // The file size from Content-Range, when the host lets scripts read it.
-  readonly total?: number
-  readonly validator?: string
-}
-
-// Bytes [start, end) of the file. `mayEndEarly` is for the first read, made
-// before the file's size is known.
-async function fetchRange(
-  fetcher: typeof fetch,
-  url: string,
-  start: number,
-  end: number,
-  signal?: AbortSignal,
-  mayEndEarly = false,
-): Promise<RangeRead> {
-  // Chromium's HTTP cache lets one Range request to a URL through at a time;
-  // frames are kept in the byte-range cache instead.
-  const response = await fetcher(url, {
-    headers: { Range: `bytes=${start.toString()}-${(end - 1).toString()}` },
-    cache: 'no-store',
-    ...(signal === undefined ? {} : { signal }),
-  })
-  // Only the headers are read here, so the file's size and validator are
-  // taken before the body is.
-  const total = Number(
-    /\/(\d+)\s*$/.exec(response.headers.get('Content-Range') ?? '')?.[1],
-  )
-  const validator = responseValidator(response.headers)
-
-  return {
-    bytes: await readRangeReply(response, {
-      url,
-      start,
-      end,
-      ...(mayEndEarly ? { mayEndEarly } : {}),
-    }),
-    ...(Number.isSafeInteger(total) && total > 0 ? { total } : {}),
-    ...(validator === undefined ? {} : { validator }),
-  }
-}
-
-function parseNd2Selection(url: string): Nd2Selection {
-  const parsed = new URL(url)
-  const params = new URLSearchParams(parsed.hash.replace(/^#/, ''))
-  const index = (name: string): number | undefined => {
-    const value = params.get(name)
-    const number = value === null || value.trim() === '' ? Number.NaN : Number(value)
-
-    return Number.isInteger(number) && number >= 0 ? number : undefined
-  }
-  const channel = index('c')
-  const t = index('t')
-  const z = index('z')
-  const p = index('p')
-
-  parsed.hash = ''
-
-  return {
-    sourceUrl: parsed.toString(),
-    ...(channel === undefined ? {} : { channel }),
-    ...(t === undefined ? {} : { t }),
-    ...(z === undefined ? {} : { z }),
-    ...(p === undefined ? {} : { p }),
-  }
-}
-
-function withHashParameters(
-  url: string,
-  values: Readonly<Record<string, number>>,
-): string {
-  const parsed = new URL(url)
-  const params = new URLSearchParams(parsed.hash.replace(/^#/, ''))
-
-  for (const [name, value] of Object.entries(values)) {
-    params.set(name, value.toString())
-  }
-
-  parsed.hash = params.toString()
-  return parsed.toString()
 }
 
 // A time step in the largest unit that keeps it at least 1.
@@ -1068,13 +975,4 @@ function timeStepFromMilliseconds(
   }
 
   return { value: period, unit: 'ms' }
-}
-
-// The plane a z-stack opens on, as the morphology image picks it.
-function middlePlane(sizeZ: number): number {
-  return Math.max(0, Math.floor((sizeZ - 1) / 2))
-}
-
-function clampIndex(index: number, size: number): number {
-  return Math.min(Math.max(0, Math.round(index)), Math.max(0, size - 1))
 }

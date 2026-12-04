@@ -78,8 +78,8 @@
       the consolidated metadata of a store without root attributes
     - Doc: [spatialdata.md](./modalities/spatialdata.md)
   - Image
-    - Input: OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, BigDataViewer XML, or
-      OME-Zarr URL
+    - Input: OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, BigDataViewer XML,
+      or OME-Zarr URL
     - Detected by: URL suffix or Zarr metadata
     - Doc: [image.md](./modalities/image.md)
 

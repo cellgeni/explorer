@@ -1,0 +1,490 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { decodeTiffTilePixels } from '../codecs/tiffTile'
+import {
+  buildCziFile,
+  cziMetadataXml,
+  gray16Pixels,
+  type TestCziOptions,
+  type TestCziSubBlock,
+} from '../test/cziFixtures'
+import { nd2RangeFetcher as rangeFetcher } from '../test/nd2Fixtures'
+import { clearOpenCziFiles, CZI_TILE_SIZE, isCziUrl, openCziImage } from './cziLoader'
+
+const URL = 'https://example.test/3D/Zeiss/Image%204_Stitch.czi'
+const WIDTH = 40
+const HEIGHT = 30
+
+// A sample that tells the channel, z plane and pixel apart.
+const sample = (c: number, z: number, x: number, y: number) =>
+  10_000 * c + 1000 * z + 40 * y + x
+
+function plane(
+  c: number,
+  z: number,
+  extra: Partial<TestCziSubBlock> = {},
+): TestCziSubBlock {
+  return {
+    pixelType: 1,
+    dimensions: {
+      X: { start: -2131, size: WIDTH },
+      Y: { start: -1816, size: HEIGHT },
+      Z: { start: z, size: 1 },
+      T: { start: 0, size: 1 },
+      C: { start: c, size: 1 },
+      M: { start: 0, size: 1 },
+      V: { start: 0, size: 1 },
+      B: { start: 0, size: 1 },
+    },
+    pixels: gray16Pixels(WIDTH, HEIGHT, (x, y) => sample(c, z, x, y)),
+    ...extra,
+  }
+}
+
+// Two channels at three z planes, channel fastest, as the LSM 700 stack
+// `Image 4_Stitch.czi` is stored.
+const STACK: TestCziOptions = {
+  subBlocks: [0, 1, 2].flatMap((z) => [0, 1].map((c) => plane(c, z))),
+  metadataXml: cziMetadataXml({
+    scaling: { x: 1.25033945, y: 1.25033945, z: 2.6792555 },
+    componentBitCount: 12,
+    channels: [
+      {
+        name: 'Ch2-T1',
+        fluor: 'Alexa Fluor 568',
+        color: '#FF00FF',
+        low: 0,
+        high: 0.0622558,
+      },
+      {
+        name: 'Ch1-T2',
+        fluor: 'DAPI',
+        color: '#0000FF',
+        low: 0,
+        high: 0.0616911,
+      },
+    ],
+  }),
+  metadataFirst: true,
+}
+
+function expectedTile(
+  width: number,
+  height: number,
+  value: (x: number, y: number) => number,
+) {
+  const samples = new Array<number>(CZI_TILE_SIZE * CZI_TILE_SIZE).fill(0)
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      samples[y * CZI_TILE_SIZE + x] = value(x, y)
+    }
+  }
+
+  return samples
+}
+
+function tileSamples(tile: Uint8Array): number[] {
+  return Array.from(new Uint16Array(tile.buffer, tile.byteOffset, tile.byteLength / 2))
+}
+
+async function open(
+  options: TestCziOptions,
+  hash = '',
+  onFallback = vi.fn(),
+  hostOptions: { readonly exposeContentRange?: boolean } = {},
+) {
+  const { fetcher, requests } = rangeFetcher(buildCziFile(options), hostOptions)
+  const loader = await openCziImage(`${URL}${hash}`, undefined, onFallback, {
+    fetcher,
+    byteRangeCache: null,
+  })
+
+  return { loader, requests, onFallback, fetcher }
+}
+
+beforeEach(() => {
+  clearOpenCziFiles()
+})
+
+describe('isCziUrl', () => {
+  it('recognizes CZI file names, with a query, hash or Zenodo /content', () => {
+    expect(isCziUrl('https://example.test/a/Image%204_Stitch.czi')).toBe(true)
+    expect(isCziUrl('https://example.test/a/SLIDE.CZI?token=1')).toBe(true)
+    expect(isCziUrl('https://example.test/a/stack.czi#c=1&z=40')).toBe(true)
+    expect(isCziUrl('https://zenodo.org/api/records/1/files/a.czi/content')).toBe(true)
+    expect(isCziUrl('https://example.test/a/stack.czi.json')).toBe(false)
+    expect(isCziUrl('https://example.test/a/stack.czi/contents')).toBe(false)
+  })
+})
+
+describe('openCziImage', () => {
+  it('reads the stack, its channels and z planes from the directory and metadata', async () => {
+    const { loader, requests, onFallback } = await open(STACK)
+
+    expect(loader.imageWidth).toBe(WIDTH)
+    expect(loader.imageHeight).toBe(HEIGHT)
+    expect(loader.numLevels).toBe(1)
+    expect(loader.units.micrometersPerPixel).toBeCloseTo(1.25034, 5)
+    expect(loader.channels).toEqual([
+      {
+        id: 'Channel:0',
+        index: 0,
+        name: 'Ch2-T1 (Alexa Fluor 568)',
+        color: [255, 0, 255],
+        // The display window, as a fraction of the 16-bit range.
+        contrast: { min: 0, max: 4080 },
+        zPlanes: [{ zIndex: 0 }, { zIndex: 1 }, { zIndex: 2 }],
+      },
+      {
+        id: 'Channel:1',
+        index: 1,
+        name: 'Ch1-T2 (DAPI)',
+        color: [0, 0, 255],
+        contrast: { min: 0, max: 4043 },
+        sourceUrl: `${URL}#c=1`,
+        zPlanes: [{ zIndex: 0 }, { zIndex: 1 }, { zIndex: 2 }],
+      },
+    ])
+    expect(loader.zStack).toEqual({
+      sizeZ: 3,
+      micrometersPerPlane: 2.6792555,
+      defaultZPlane: 1,
+    })
+    expect(loader.timeSeries).toBeUndefined()
+    expect(loader.positions).toBeUndefined()
+    expect(onFallback).not.toHaveBeenCalled()
+    // The header, then the directory and the metadata together, with a HEAD
+    // for the size alongside the first read.
+    expect(requests).toHaveLength(4)
+    expect(requests).toContain('HEAD')
+  })
+
+  it('reads a channel’s tile from its own subblock, as an uncompressed 16-bit TIFF tile', async () => {
+    const { loader, requests } = await open(STACK, '#c=1')
+    const opened = requests.length
+    const decoded = await decodeTiffTilePixels(
+      await loader.fetchTileBytes(0, 0, 0),
+      loader.tileDecodeOptions(),
+    )
+
+    expect(decoded.width).toBe(CZI_TILE_SIZE)
+    expect(Array.from(decoded.pixels as Uint16Array)).toEqual(
+      expectedTile(WIDTH, HEIGHT, (x, y) => sample(1, 1, x, y)),
+    )
+    // The subblock's header, then its rows.
+    expect(requests.length - opened).toBe(2)
+
+    await loader.fetchTileBytes(0, 0, 0)
+    expect(requests.length - opened).toBe(2)
+  })
+
+  it('opens other z planes and channels from the loader', async () => {
+    const { loader } = await open(STACK)
+    const top = loader.atPlane({ z: 2 })
+
+    expect(top.url).toBe(`${URL}#z=2`)
+    expect(top.zStack?.defaultZPlane).toBe(2)
+    expect(loader.atPlane({ z: 2 })).toBe(top)
+    expect(top.atPlane({ z: 1 })).toBe(loader)
+    expect(tileSamples(await top.fetchTileBytes(0, 0, 0))).toEqual(
+      expectedTile(WIDTH, HEIGHT, (x, y) => sample(0, 2, x, y)),
+    )
+
+    const dapi = await openCziImage(
+      loader.channels[1]?.sourceUrl ?? '',
+      undefined,
+      undefined,
+      { fetcher: (await open(STACK)).fetcher, byteRangeCache: null },
+    )
+    expect(tileSamples(await dapi.atPlane({ z: 0 }).fetchTileBytes(0, 0, 0))).toEqual(
+      expectedTile(WIDTH, HEIGHT, (x, y) => sample(1, 0, x, y)),
+    )
+  })
+
+  it('cuts every tile across a band from one read', async () => {
+    const width = 1200
+    const { loader, requests } = await open({
+      subBlocks: [
+        {
+          ...plane(0, 0),
+          dimensions: {
+            X: { start: 0, size: width },
+            Y: { start: 0, size: 20 },
+            C: { start: 0, size: 1 },
+          },
+          pixels: gray16Pixels(width, 20, (x, y) => (x + y) % 65_536),
+        },
+      ],
+      metadataXml: null,
+    })
+    const opened = requests.length
+    const tiles = await Promise.all(
+      [0, 1, 2].map((col) => loader.fetchTileBytes(0, col, 0)),
+    )
+
+    expect(requests.length - opened).toBe(2)
+    expect(tileSamples(tiles[2] ?? new Uint8Array())).toEqual(
+      expectedTile(
+        width - 2 * CZI_TILE_SIZE,
+        20,
+        (x, y) => (x + 2 * CZI_TILE_SIZE + y) % 65_536,
+      ),
+    )
+  })
+
+  it('skips each subblock’s own metadata to its pixels', async () => {
+    const { loader } = await open({
+      ...STACK,
+      subBlocks: STACK.subBlocks.map((subBlock, index) => ({
+        ...subBlock,
+        metadata: `<METADATA><Tags><AcquisitionTime>${'x'.repeat(index * 7)}</AcquisitionTime></Tags></METADATA>`,
+      })),
+    })
+
+    expect(tileSamples(await loader.atPlane({ z: 2 }).fetchTileBytes(0, 0, 0))).toEqual(
+      expectedTile(WIDTH, HEIGHT, (x, y) => sample(0, 2, x, y)),
+    )
+  })
+
+  it.each([
+    ['Zstd0', { compression: 5 }],
+    ['Zstd1', { compression: 6 }],
+    ['Zstd1 with its bytes split', { compression: 6, hiLo: true }],
+  ])('decodes %s frames whole, once for every tile', async (_name, compression) => {
+    const { loader, requests } = await open({
+      ...STACK,
+      subBlocks: STACK.subBlocks.map((subBlock) => ({ ...subBlock, ...compression })),
+    })
+    const opened = requests.length
+
+    expect(tileSamples(await loader.fetchTileBytes(0, 0, 0))).toEqual(
+      expectedTile(WIDTH, HEIGHT, (x, y) => sample(0, 1, x, y)),
+    )
+    await loader.fetchTileBytes(0, 0, 0)
+    // The subblock's header, then its data.
+    expect(requests.length - opened).toBe(2)
+  })
+
+  it('shows a colour camera’s frames as one RGB channel', async () => {
+    const pixels = new Uint8Array(WIDTH * HEIGHT * 3)
+
+    for (let index = 0; index < WIDTH * HEIGHT; index += 1) {
+      // Blue, green, red.
+      pixels.set([30, 20, index % 256], index * 3)
+    }
+
+    const { loader } = await open({
+      subBlocks: [
+        {
+          pixelType: 3,
+          dimensions: {
+            X: { start: 0, size: WIDTH },
+            Y: { start: 0, size: HEIGHT },
+            C: { start: 0, size: 1 },
+          },
+          pixels,
+        },
+      ],
+      metadataXml: cziMetadataXml({ scaling: { x: 0.22, y: 0.22 } }),
+    })
+    const tile = await loader.fetchTileBytes(0, 0, 0)
+
+    expect(loader.channels).toEqual([
+      {
+        id: 'Channel:0',
+        index: 0,
+        name: 'RGB',
+        color: [255, 255, 255],
+        contrast: { min: 0, max: 255 },
+        samplesPerPixel: 3,
+        alphaFromIntensity: false,
+      },
+    ])
+    expect(loader.tileDecodeOptions()).toMatchObject({
+      bitsPerSample: [8, 8, 8],
+      samplesPerPixel: 3,
+      photometric: 2,
+    })
+    expect(Array.from(tile.subarray(0, 6))).toEqual([0, 20, 30, 1, 20, 30])
+    expect(Array.from(tile.subarray(WIDTH * 3, WIDTH * 3 + 3))).toEqual([0, 0, 0])
+  })
+
+  it('shows scenes as positions, each frame from the top left', async () => {
+    const scene = (s: number, width: number, height: number): TestCziSubBlock => ({
+      pixelType: 0,
+      dimensions: {
+        X: { start: 5000 * s, size: width },
+        Y: { start: 0, size: height },
+        C: { start: 0, size: 1 },
+        S: { start: s, size: 1 },
+      },
+      pixels: new Uint8Array(width * height).fill(10 + s),
+    })
+    const { loader } = await open(
+      {
+        subBlocks: [scene(0, 20, 10), scene(1, 12, 16)],
+        metadataXml: cziMetadataXml({
+          scenes: [
+            { index: 0, name: 'Left' },
+            { index: 1, name: 'Right' },
+          ],
+        }),
+      },
+      '#p=1',
+    )
+
+    expect(loader.imageWidth).toBe(20)
+    expect(loader.imageHeight).toBe(16)
+    expect(loader.positions).toEqual({
+      sizeP: 2,
+      defaultPosition: 1,
+      names: ['Left', 'Right'],
+      noun: { singular: 'scene', plural: 'scenes' },
+    })
+
+    const right = await loader.fetchTileBytes(0, 0, 0)
+    const left = await loader.atPlane({ p: 0 }).fetchTileBytes(0, 0, 0)
+
+    expect([right[0], right[11], right[12], right[15 * CZI_TILE_SIZE]]).toEqual([
+      11, 11, 0, 11,
+    ])
+    expect([left[19], left[9 * CZI_TILE_SIZE], left[10 * CZI_TILE_SIZE]]).toEqual([
+      10, 10, 0,
+    ])
+  })
+
+  it('leaves a plane the file does not have blank, without reading', async () => {
+    const { loader, requests } = await open({
+      ...STACK,
+      subBlocks: STACK.subBlocks.filter((_subBlock, index) => index !== 4),
+    })
+    const opened = requests.length
+    const tile = await loader.atPlane({ z: 2 }).fetchTileBytes(0, 0, 0)
+
+    expect(tile.every((byte) => byte === 0)).toBe(true)
+    expect(requests.length).toBe(opened)
+  })
+
+  it('reads a directory longer than the first read in a second', async () => {
+    // 92-byte entries: more than the 256 KiB read ahead.
+    const planes = 3000
+    const { loader, requests } = await open({
+      subBlocks: Array.from({ length: planes }, (_value, z) => ({
+        pixelType: 0,
+        dimensions: {
+          X: { start: 0, size: 1 },
+          Y: { start: 0, size: 1 },
+          Z: { start: z, size: 1 },
+        },
+        pixels: Uint8Array.of(z % 256),
+      })),
+      metadataXml: null,
+    })
+
+    expect(loader.zStack?.sizeZ).toBe(planes)
+    // HEAD, the header, and the directory in two reads.
+    expect(requests).toHaveLength(4)
+    expect((await loader.atPlane({ z: 2900 }).fetchTileBytes(0, 0, 0))[0]).toBe(
+      2900 % 256,
+    )
+  })
+
+  it('asks for the size when the host hides Content-Range', async () => {
+    const { loader, requests } = await open(STACK, '', vi.fn(), {
+      exposeContentRange: false,
+    })
+
+    expect(loader.imageWidth).toBe(WIDTH)
+    expect(requests).toContain('HEAD')
+  })
+
+  it('opens with defaults, and says so, when the metadata is missing or unreadable', async () => {
+    const missing = await open({ ...STACK, metadataXml: null })
+
+    expect(missing.loader.channels.map((channel) => channel.name)).toEqual([
+      'Channel 1',
+      'Channel 2',
+    ])
+    expect(missing.loader.channels[0]?.contrast).toEqual({ min: 0, max: 65_535 })
+    expect(missing.loader.units.micrometersPerPixel).toBe(1)
+    expect(missing.onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'CZI image',
+        message: expect.stringContaining('the file has no metadata segment') as unknown,
+      }),
+    )
+
+    clearOpenCziFiles()
+    const broken = await open({ ...STACK, metadataXml: '<ImageDocument><Metadata>' })
+
+    expect(broken.loader.imageWidth).toBe(WIDTH)
+    expect(broken.onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('not well-formed') as unknown,
+      }),
+    )
+  })
+
+  it('says when it shows only the first of other dimensions', async () => {
+    const { onFallback } = await open({
+      ...STACK,
+      subBlocks: [0, 1].map((h) => ({
+        ...plane(0, 0),
+        dimensions: { ...plane(0, 0).dimensions, H: { start: h, size: 1 } },
+      })),
+    })
+
+    expect(onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'The file has 2 phases; the viewer shows the first.',
+      }),
+    )
+  })
+
+  it.each([
+    [
+      'a mosaic',
+      {
+        subBlocks: [0, 1].map((m) => ({
+          ...plane(0, 0),
+          dimensions: {
+            X: { start: m * 30, size: WIDTH },
+            Y: { start: 0, size: HEIGHT },
+            M: { start: m, size: 1 },
+          },
+        })),
+      },
+      /mosaic of up to 2 tiles/,
+    ],
+    [
+      'JPEG XR frames',
+      { subBlocks: [{ ...plane(0, 0), compression: 4 }] },
+      /compressed with JPEG XR/,
+    ],
+    [
+      'JPEG frames',
+      { subBlocks: [{ ...plane(0, 0), compression: 1 }] },
+      /compressed with JPEG,/,
+    ],
+    [
+      'floating-point pixels',
+      { subBlocks: [{ ...plane(0, 0), pixelType: 2 }] },
+      /stores Gray32Float pixels/,
+    ],
+    [
+      'subblocks in other files',
+      { subBlocks: [{ ...plane(0, 0), filePart: 1 }] },
+      /multi-file CZI/,
+    ],
+    [
+      'a later part of a multi-file CZI',
+      { subBlocks: [plane(0, 0)], filePart: 2 },
+      /part 3/,
+    ],
+  ] satisfies [string, TestCziOptions, RegExp][])(
+    'refuses %s',
+    async (_name, options, message) => {
+      await expect(open(options)).rejects.toThrow(message)
+    },
+  )
+})

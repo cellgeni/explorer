@@ -3,8 +3,8 @@
 This page covers two things:
 
 - The **image-only** modality: a direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI,
-  ND2, BigDataViewer (XML and HDF5), or OME-Zarr URL loaded without any omics
-  tables.
+  ND2, CZI, BigDataViewer (XML and HDF5), or OME-Zarr URL loaded without any
+  omics tables.
 - The shared **image pyramid pipeline** used by every platform for morphology
   images (Xenium), SpatialData images, and custom image layers.
 
@@ -28,6 +28,9 @@ URL shape before any Xenium probe:
 - Ends in `.nd2`, or `.nd2/content` (Zenodo) (query/hash allowed)
   - Check: One `HEAD` on the URL
   - Result: Image (`imageKind: 'nd2'`), read by the [ND2](#nd2) reader
+- Ends in `.czi`, or `.czi/content` (Zenodo) (query/hash allowed)
+  - Check: One `HEAD` on the URL
+  - Result: Image (`imageKind: 'czi'`), read by the [CZI](#czi) reader
 - Ends in `.xml`, or `.xml/content` (Zenodo), but not `.ome.xml` (query/hash
   allowed)
   - Check: One `HEAD` on the URL
@@ -68,8 +71,9 @@ as its own OME-Zarr image; the enclosing store is not read.
 `omeZarrImageRootUrl` strips a trailing `/zarr.json` or `/.zattrs` to find the
 store root. `createSpatialDataset` builds an `ImageOnlyDataset`
 (`src/datasets/imageOnlyDataset.ts`). NDPI files open in the TIFF loader's
-[NDPI](#ndpi) reader, ND2 files in their own [ND2](#nd2) reader, and
-BigDataViewer datasets in the [BigDataViewer](#bigdataviewer) reader.
+[NDPI](#ndpi) reader, ND2 files in their own [ND2](#nd2) reader, CZI files in
+theirs ([CZI](#czi)), and BigDataViewer datasets in the
+[BigDataViewer](#bigdataviewer) reader.
 
 ## ImageOnlyDataset
 
@@ -810,6 +814,110 @@ include the proxy:
 The frames the app read from `wtf_DIC.nd2` were checked against a
 standalone read at the same offsets.
 
+## CZI
+
+Zeiss ZEN writes CZI. `openImagePyramid` sends `.czi` URLs, and Zenodo's
+`.czi/content` ones, to `openCziImage` (`src/czi/cziLoader.ts`; the container
+in `cziFormat.ts`, the planes in `cziLayout.ts`, the metadata in
+`cziMetadata.ts`). The layout follows Zeiss's CZI specification, as libCZI
+reads it:
+
+- **Container.** A run of segments, each a 32-byte header (a 16-byte id, the
+  allocated and used size of its data) and its data. The file header, at 0,
+  gives where the subblock directory and the metadata segment are. The
+  directory lists every subblock (one image frame) with its pixel type,
+  compression, file position, and its start and size on each dimension: `X`
+  and `Y` in full-resolution pixels, with the stored size beside them (less
+  for a pyramid's reduced copies), `C`, `Z`, `T`, `S` (scene), `M` (mosaic
+  tile), and others.
+- **Subblocks.** A subblock segment repeats its directory entry, padded to
+  256 bytes, then holds its own metadata XML, its pixels, and attachments.
+  The directory gives where a subblock starts but not the size of its
+  metadata, so the pixels' offset comes from the subblock's own header: one
+  read of 288 bytes (more for entries of over 11 dimensions), kept with the
+  bands and in the byte-range cache.
+- **Planes.** Each channel, z plane, time point and scene is one subblock at
+  full resolution (`cziImageLayout`): a confocal stack, or a tile scan ZEN
+  has stitched. Reduced copies are left out. Other dimensions (phase,
+  rotation, illumination, view, block) with more than one coordinate are
+  read at their first, with a notice.
+- **Pixels.** `Gray8`, `Gray16`, `Bgr24` and `Bgr48`, stored row by row with
+  no padding; colour pixels are stored blue, green, red and swapped as tiles
+  are cut. Compression 0 is none; 5 (Zstd0) is one Zstandard frame; 6
+  (Zstd1) has a header (its length, then chunks, of which type 1 says whether
+  16-bit samples were split into all their low bytes, then all their high
+  bytes, across the whole frame) before the frame.
+- **Metadata.** `ImageDocument/Metadata`: `Scaling/Items/Distance` (metres)
+  for the pixel size and z step; `Information/Image/ComponentBitCount`;
+  `Information/Image/Dimensions/Channels/Channel` (`Name`, `Fluor`) and
+  `DisplaySetting/Channels/Channel` (`Low`, `High`, `Color`, `ColorMode`),
+  paired by order as libCZI pairs them; and the scenes' names under
+  `Dimensions/S/Scenes`.
+
+Opening reads the first 4 KiB (the file header) with a `HEAD` alongside for
+the size, then the directory and the metadata together, each read 256 KiB
+ahead of its header and the rest, if longer, in a second read. That is 4 to
+6 range requests. Metadata that cannot be parsed leaves the image to open
+with defaults and a notice; a failed read of it fails the open.
+
+Each plane is one level, shown in 512-pixel tiles cut from bands of whole
+rows of about 8 MiB, split evenly over the frame, as for [ND2](#nd2). Each
+channel is its own loader (`#c=N`) and its own subblock, so bands are shared
+by every tile across them rather than across channels. A compressed subblock
+is read whole and decoded once in the strip decode workers (geotiff's
+Zstandard decoder), then kept as one band; Zstd1's low and high bytes are put
+back together on the main thread. Subblocks that decode to more than 128 MB
+are refused when the file opens. Tiles are uncompressed TIFF tiles of the
+channel's samples (three for colour), and the loader sets
+`tilesFromSharedReads`.
+
+- **Channels.** The channel's `Name`, followed by its dye in brackets when
+  the file gives one that differs (`Ch2-T1 (Alexa Fluor 568)`). The colour is
+  the display setting's `Color`, read as Bio-Formats reads it: `#AARRGGBB`,
+  or `#RRGGBB` in older files (libCZI reads only the first); a `ColorMode` of
+  `None` is grey. The contrast window is the display setting's `Low` and
+  `High`, which libCZI defines as fractions of the pixel type's range (so
+  `0.0623` of a 16-bit channel is 4,080); without them, the significant bits.
+  A colour channel is one RGB channel, drawn in its own colours.
+- **Z planes, time points and scenes.** Planes of the loader (`atPlane`), as
+  for ND2: a z-stack opens on its middle plane, with the `Scaling` z step as
+  the plane spacing; time points have no time step; scenes are the `p` axis,
+  named `Scene` in the Image section and listed by the names the file gives.
+  A scene smaller than the largest is drawn from the top left; frames are
+  not placed at their stage coordinates. A plane the file does not have is
+  blank.
+- **URL selections.** `#c=`, `#z=`, `#t=`, and `#p=` (the scene) on the image
+  URL, each from 0.
+- **Pixel size.** `Scaling`'s `X` distance; otherwise 1 µm per pixel, with a
+  notice.
+
+Not read, each with a message: mosaics (more than one full-resolution
+subblock per plane: slide scans and tile scans ZEN has not stitched), JPEG,
+JPEG XR and LZW compression, other pixel types (32-bit, floating-point,
+`Bgra32`), compressed subblocks over 128 MB, and multi-file CZIs. A large
+image is one subblock with no reduced levels, so a zoomed-out view reads all
+of it. There is no 3D view for CZI z-stacks.
+
+Checked against `Image 4_Stitch.czi` (7.25 GB), a confocal z-stack from a
+Zeiss LSM 700 (ZEN 2014, Plan-Apochromat 10×/0.45) stitched by ZEN: 2
+channels (Alexa Fluor 568 and DAPI, 12 bits in 16-bit samples) at 194 z
+planes, each an uncompressed 2,851 × 3,277 subblock, 1.25 µm per pixel and
+2.68 µm between planes. In headless Chromium with the GPU at 1,400 × 900,
+from a cold cache, on the dev server, timed from navigation or the slider
+key to the last band read:
+
+| View                                 | Last band read | Requests | Bytes   |
+| ------------------------------------ | -------------- | -------- | ------- |
+| Open, middle plane, both channels    | 5.2 s          | 13       | 37.8 MB |
+| Next plane from the `Z plane` slider | 4.1–4.6 s      | 8        | 37.4 MB |
+
+The opening reads are 2 `HEAD`s (detection and the loader), the header, the
+149 KB directory and 256 KB of metadata; each plane is then a 288-byte
+subblock header and three 6.2 MB bands per channel, over a connection that
+gave about 9 MB/s. Zooming in on a plane already read makes no requests.
+The plane the app showed was checked against a standalone render of the
+same subblocks' bytes.
+
 ## BigDataViewer
 
 BigDataViewer, BigStitcher, MaMuT and ELEPHANT keep a dataset as an XML file
@@ -1276,7 +1384,7 @@ fails, tiles are decoded and sampled on the main thread.
 - Channels are prefixed with the layer name (the file name, decoded unless it
   holds a `%` that is not an escape). A layer without channel metadata gets one
   white channel.
-- A layer whose image is a z-stack (an OME-TIFF, OME-Zarr or ND2 with more
+- A layer whose image is a z-stack (an OME-TIFF, OME-Zarr, ND2 or CZI with more
   than one z plane) gets its own `Z plane` slider in its row, named for the
   layer. It opens on the middle plane, or the `defaultZ` an OME-Zarr names,
   like the dataset image, and the physical depth shows where the file gives
@@ -1331,6 +1439,11 @@ fails, tiles are decoded and sampled on the main thread.
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
     compressed frames ≤ 128 MB; 4 open files; 1 MiB end read
   - File: `nd2Loader.ts`
+- CZI
+  - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
+    compressed subblocks ≤ 128 MB; 4 open files; 256 KiB read ahead for the
+    directory (≤ 64 MiB) and metadata (≤ 16 MiB)
+  - File: `cziLoader.ts`
 - BigDataViewer
   - Value: 64 KiB metadata blocks, 32 MiB kept; 256 KiB first read; array
     chunks ≤ 512 px a side and 8 MiB; chunk reads merged within 64 KiB, up to
@@ -1355,6 +1468,11 @@ fails, tiles are decoded and sampled on the main thread.
 - `src/tiff/strips.ts`: Stripped levels: bands, reads, and tiles cut from them
 - `src/nd2/nd2Loader.ts`, `nd2Format.ts`, `nd2Variant.ts`, `nd2Xml.ts`,
   `nd2Url.ts`: ND2 opening, chunk map and metadata, frame bands and tiles
+- `src/czi/cziLoader.ts`, `cziFormat.ts`, `cziLayout.ts`, `cziMetadata.ts`,
+  `cziUrl.ts`: CZI opening, segments and directory, planes, metadata XML,
+  subblock bands and tiles
+- `src/data/rangeFileReads.ts`, `planeSelection.ts`: Range reads and the
+  `#c=`, `#z=`, `#t=`, `#p=` selections the ND2 and CZI readers share
 - `src/bdv/bdvLoader.ts`, `bdvDataset.ts`, `bdvXml.ts`, `bdvChunkCodec.ts`,
   `bdvUrl.ts`: BigDataViewer datasets as OME-Zarr stores, the XML, chunk
   bundles
@@ -1386,7 +1504,7 @@ fails, tiles are decoded and sampled on the main thread.
   and tile size, and for a complete tile list. A stale sidecar with the same
   sizes, or a root sidecar for the focus images picked up by a same-sized
   `morphology.ome.tif`, fetches the wrong bytes.
-- Only `t = 0` of OME-TIFFs is shown. OME-Zarr, ND2 and BigDataViewer time
+- Only `t = 0` of OME-TIFFs is shown. OME-Zarr, ND2, CZI and BigDataViewer time
   points play in 2D only ([Phase 28](../plan/phases/28-time-points.md)). Label TIFFs and polygon
   segmentations are the same at every plane.
 - Custom image layers have a `Z plane` slider but no `Time point` or
