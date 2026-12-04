@@ -997,8 +997,10 @@ Other real files, through a local mirror that adds CORS headers
 
 `Image 4_Stitch.czi` in 3D (same setup as the table): the planner takes
 level 4 of 7, 357 × 410 × 194 voxels a channel, which is two channels within
-64 Mi voxels. The read is the whole file. Two planes at a time per channel
-read at about 9.5 MB/s: 206 of the 388 planes (3.8 GB) in 400 s.
+64 Mi voxels. The read is the whole file: all 388 planes in 839 s, 1,557
+requests and 7.23 GB, about 8.6 MB/s (the machine also ran the unit tests
+for part of it). The volume shows the stack as one curved piece of tissue,
+which the single planes cut in two.
 
 No public JPEG or LZW CZI was found; those are tried on synthetic files
 only. The other public JPEG XR CZIs are mosaics, which are refused:
