@@ -80,6 +80,19 @@ describe('layer section summaries', () => {
         true,
       ),
     ).toBe('position 10 of 25 · t 100 of 107')
+    expect(
+      imageSummary(
+        testImageSectionModel({
+          positions: {
+            sizeP: 15,
+            position: 0,
+            noun: { singular: 'tile', plural: 'tiles' },
+          },
+          zStack: { sizeZ: 5, zPlane: 2 },
+        }),
+        true,
+      ),
+    ).toBe('tile 1 of 15 · z 3 of 5')
   })
 
   it('says what colours the cells', () => {

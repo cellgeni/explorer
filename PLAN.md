@@ -175,6 +175,11 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     endpoints; private buckets with the reader's own credentials
   - Status: M1 (public S3 links) and M2 (private access) built 2026-12-03;
     M2 checked against a private MinIO bucket
+- [Phase 38](docs/plan/phases/38-bdv.md)
+  - Scope: BigDataViewer / BigStitcher datasets (XML and HDF5): channels,
+    tiles and other views, time, z, partitions
+  - Status: M1 built 2026-12-03; M2 (tiles placed by their registrations) and
+    M3 (N5, OME-Zarr loaders) not built
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

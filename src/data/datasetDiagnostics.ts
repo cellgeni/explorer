@@ -2359,16 +2359,22 @@ const IMAGE_KIND_LABELS = {
   svs: 'SVS slide',
   ndpi: 'NDPI slide',
   nd2: 'ND2 image',
+  bdv: 'BigDataViewer dataset',
   'ome-zarr': 'OME-Zarr image',
 } as const
 
-// An image-only dataset: a TIFF or ND2 is read by byte ranges, as its tiles are; an
+// An image-only dataset: a TIFF or ND2 is read by byte ranges, as its tiles are; a
+// BigDataViewer dataset's HDF5 file is, after its XML names it; an
 // OME-Zarr image's multiscale metadata is read as the viewer opens it.
 async function checkImage(
   detection: Extract<SpatialDatasetDetection, { readonly platform: 'image' }>,
   options: DatasetDiagnosticsOptions,
 ): Promise<DatasetDiagnosticCheck> {
   const label = IMAGE_KIND_LABELS[detection.imageKind ?? 'tiff']
+
+  if (detection.imageKind === 'bdv') {
+    return checkBdvDataset(detection.imageUrl, label, options)
+  }
 
   if (detection.imageKind !== 'ome-zarr') {
     return checkDirectRangeFile(detection.imageUrl, 'image-file', label, true, options)
@@ -2402,6 +2408,52 @@ async function checkImage(
       startedAt,
     })
   }
+}
+
+// A BigDataViewer dataset: its XML is read for the HDF5 file it names, which
+// is checked for byte ranges.
+async function checkBdvDataset(
+  url: string,
+  label: string,
+  options: DatasetDiagnosticsOptions,
+): Promise<DatasetDiagnosticCheck> {
+  const startedAt = Date.now()
+  let hdf5Url: string
+
+  try {
+    const response = await getForCheck(url, label, options)
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status.toString()} for the dataset's XML.`)
+    }
+
+    const [{ decodeBdvXmlText, parseBdvXml }, { bdvMainFileUrl }] = await Promise.all([
+      import('../bdv/bdvXml'),
+      import('../bdv/bdvDataset'),
+    ])
+    const spim = parseBdvXml(
+      decodeBdvXmlText(new Uint8Array(await response.arrayBuffer())),
+    )
+    hdf5Url = bdvMainFileUrl(url, spim)
+  } catch (cause) {
+    return diagnosticCheck({
+      id: 'image-file',
+      label,
+      url,
+      required: true,
+      status: 'fail',
+      message: errorMessage(cause),
+      startedAt,
+    })
+  }
+
+  return checkDirectRangeFile(
+    hdf5Url,
+    'image-file',
+    'BigDataViewer HDF5 file',
+    true,
+    options,
+  )
 }
 
 // A GET for a check. On a host that hides its error responses (EBI FTP), a

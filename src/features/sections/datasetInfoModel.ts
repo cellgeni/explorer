@@ -91,6 +91,9 @@ export interface DatasetFactsInput {
   readonly timePointCount?: number
   // Stage positions of the dataset image (plan 31), the same way.
   readonly positionCount?: number
+  // What the positions are, in the plural: a BigDataViewer dataset's tiles or
+  // views (plan 38). Stage positions by default.
+  readonly positionPlural?: string
   // The dataset image is still being read (it reads after the cells).
   readonly imageLoading: boolean
   // A single RGB tissue image (Visium) rather than channels.
@@ -193,7 +196,9 @@ function imageFact(input: DatasetFactsInput): string {
     channels,
     input.zPlaneCount > 1 ? `${input.zPlaneCount.toLocaleString()} z planes` : null,
     timePointCount > 1 ? `${timePointCount.toLocaleString()} time points` : null,
-    positionCount > 1 ? `${positionCount.toLocaleString()} stage positions` : null,
+    positionCount > 1
+      ? `${positionCount.toLocaleString()} ${input.positionPlural ?? 'stage positions'}`
+      : null,
   ]
     .filter((part) => part !== null)
     .join(' · ')

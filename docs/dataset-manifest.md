@@ -533,9 +533,10 @@ probed as usual.
   - Value: Required. The Zarr store root
 - `image`
   - Key: `image`
-  - Value: Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, or OME-Zarr; the
-    type is taken from the path. An ND2 path can end in `#p=N&t=N` to open on a
-    stage position and time point
+  - Value: Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, BigDataViewer
+    `.xml`, or OME-Zarr; the type is taken from the path. An ND2 path can end in
+    `#p=N&t=N` to open on a stage position and time point, a BigDataViewer one
+    in `#image=N&p=N&t=N` to open on an image, view and time point
 - `image`
   - Key: `zchunkstore`
   - Value: Optional. [`.zchunkstore` sidecar](./zchunkstore.md) for a TIFF

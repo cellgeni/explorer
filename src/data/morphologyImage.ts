@@ -1,5 +1,6 @@
 import { datasetFetch } from './datasetFetch'
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
+import { isBdvUrl, openBdvImage } from '../bdv/bdvLoader'
 import { openTiff, tiffFocalPlaneUrl, tiffImageSelectionUrl } from '../tiff/loader'
 import { readTiffVolume } from '../tiff/tiffVolume'
 import { requireOmeCompanionUrl } from '../tiff/omeCompanion'
@@ -28,6 +29,7 @@ import {
   type ImagePyramidLoader,
   type ImagePyramidOpener,
   type ImagePyramidPlane,
+  type ImagePyramidPositionNoun,
   type ImagePyramidTiffPlaneRef,
   type ImagePyramidVolume,
   type ImagePyramidVolumeLevel,
@@ -96,6 +98,8 @@ export interface MorphologyImagePositions {
   readonly position: number
   // Each position's name, where the image gives one.
   readonly names?: readonly (string | undefined)[]
+  // What the positions are, where they are not stage positions.
+  readonly noun?: ImagePyramidPositionNoun
 }
 
 export interface MorphologyImageChannel {
@@ -658,6 +662,7 @@ async function createMorphologyImage(
               sizeP: positions.sizeP,
               position,
               ...(positions.names === undefined ? {} : { names: positions.names }),
+              ...(positions.noun === undefined ? {} : { noun: positions.noun }),
             },
           }),
       ...(volume === undefined ? {} : { volume }),
@@ -846,6 +851,10 @@ export async function openImagePyramid(
 
   if (isNd2Url(url)) {
     return openNd2Image(url, signal, onFallback)
+  }
+
+  if (isBdvUrl(url)) {
+    return openBdvImage(url, signal, onFallback)
   }
 
   return openTiff(url, signal, onFallback, options)

@@ -202,6 +202,15 @@ matrices.
   z and stage position loops as planes, one position at a time (`Position`,
   `p=` in the link, `#p=N` on the image URL). Pixel size from `dCalibration`
   (default 1).
+- BigDataViewer `.xml` URLs (not `.ome.xml`), and Zenodo's `.xml/content`
+  ones: SpimData 0.2 with a `bdv.hdf5` image loader (Phase 38). Each group of
+  setups alike in size, voxel size, pyramid and type is an image, presented
+  as OME-Zarr 0.4 (`src/bdv/bdvDataset.ts`) over the HDF5 reader
+  (`src/hdf5/`): `t`, `p` (tiles, angles, illuminations) and `c` axes where
+  there is more than one, levels from `s{SS}/resolutions`, cells from
+  `t{TTTTT}/s{SS}/{level}/cells`, partitions from the XML. µm per voxel from
+  the setup's `voxelSize`; `#image=N` picks an image. Files the XML names
+  must be on its host.
 - µm/px comes from OME-XML `PhysicalSizeX` (default 0.2125). `Channel@Color` is
   a signed 32-bit RGBA integer with red in the high byte (`3e1a8d5`).
 - Extent is image dimensions × microns per pixel.

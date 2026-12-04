@@ -1,0 +1,1035 @@
+// A BigDataViewer dataset (an XML and the HDF5 files it names) presented as
+// OME-Zarr images, which the OME-Zarr loader then shows: tiles, z planes, time
+// points, channels and the 3D view come from there.
+//
+// BDV stores each view setup (one channel of one tile, angle and
+// illumination) at each timepoint as its own pyramid, `t{T}/s{S}/{level}/cells`
+// of z, y, x. Setups of the same size, voxel size, pyramid and data type
+// form one image: an array per level of (t, p, c, z, y, x), where c is the
+// setups' channel and p their view (the other attributes that vary), with
+// axes of one entry left out. Setups that differ (an EM and a light
+// microscopy image) are separate images, opened one at a time.
+//
+// An array chunk is a bundle of the file's chunks under it (bdvChunkCodec.ts),
+// larger than BDV's 32 × 32 × 4 so a tile is not a thousand pixels; each file
+// chunk is located through the HDF5 chunk index when its tile is first read.
+import type * as zarr from 'zarrita'
+import type { ImagePyramidPositionNoun } from '../data/imagePyramid'
+import { micrometersPerLengthUnit } from '../data/lengthUnits'
+import { zenodoFilePath } from '../tiff/omeCompanion'
+import { retryingFetch } from '../data/fetchRetry'
+import type { PersistentByteRangeCache } from '../data/persistentByteRangeCache'
+import { Hdf5File, Hdf5UnsupportedError, type Hdf5Dataset } from '../hdf5/hdf5File'
+import { createHdf5HttpSource } from '../hdf5/hdf5HttpSource'
+import { hdf5FilterName } from '../hdf5/hdf5Filters'
+import { SUPPORTED_HDF5_FILTERS } from '../hdf5/hdf5File'
+import {
+  BDV_CHUNK_CODEC,
+  encodeBdvChunkBundle,
+  type BdvChunkBundleHeader,
+} from './bdvChunkCodec'
+import {
+  decodeBdvXmlText,
+  parseBdvXml,
+  type BdvSpimData,
+  type BdvViewSetup,
+} from './bdvXml'
+
+// An array chunk aims for no more bytes than this, and no more than this many
+// pixels on a side.
+const TARGET_CHUNK_BYTES = 8 * 1024 * 1024
+const MAX_CHUNK_SIDE = 512
+// Attributes that tell views apart, in the order their names are joined.
+const VIEW_ATTRIBUTE_ORDER = ['tile', 'angle', 'illumination']
+const VIEW_ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
+  tile: 'Tile',
+  angle: 'Angle',
+  illumination: 'Illumination',
+}
+const VIEW_ATTRIBUTE_PLURALS: Readonly<Record<string, string>> = {
+  tile: 'tiles',
+  angle: 'angles',
+  illumination: 'illuminations',
+}
+
+export interface BdvDatasetOptions {
+  readonly fetcher?: typeof fetch
+  readonly byteRangeCache?: PersistentByteRangeCache | null
+}
+
+export interface BdvChannel {
+  readonly name: string
+}
+
+export interface BdvImageGroup {
+  readonly index: number
+  // What the image shows, for the image choice control.
+  readonly label: string
+  readonly setupIds: readonly number[]
+  readonly channels: readonly BdvChannel[]
+  // Names of the views, shown one at a time.
+  readonly viewNames: readonly string[]
+  // What the views are: tiles, angles or illuminations where only that
+  // attribute varies, and views where more than one does.
+  readonly viewNoun: ImagePyramidPositionNoun
+  // The setup of each view and channel; undefined where the dataset has none.
+  readonly grid: readonly (readonly (number | undefined)[])[]
+  // Micrometres per voxel, x, y, z; undefined when the XML gives no length unit.
+  readonly voxelMicrometers?: readonly [number, number, number]
+}
+
+export interface BdvLevel {
+  // Downsampling of level 0, x, y, z.
+  readonly factors: readonly [number, number, number]
+  // z, y, x.
+  readonly shape: readonly [number, number, number]
+  readonly chunk: readonly [number, number, number]
+}
+
+export interface BdvGroupLayout {
+  readonly levels: readonly BdvLevel[]
+  // Zarr v2 dtype, little-endian.
+  readonly dtype: string
+  readonly elementSize: number
+}
+
+export interface BdvCells {
+  readonly file: Hdf5File
+  readonly dataset: Hdf5Dataset
+}
+
+// Something about the dataset the viewer should mention.
+export interface BdvNotice {
+  readonly message: string
+  readonly key: string
+}
+
+export class BdvDataset {
+  readonly xmlUrl: string
+  readonly spim: BdvSpimData
+  readonly timepoints: readonly number[]
+  readonly groups: readonly BdvImageGroup[]
+  readonly notices: readonly BdvNotice[]
+  private readonly main: Hdf5File
+  private readonly mainUrl: string
+  private readonly options: BdvDatasetOptions
+  private readonly setupInfo: ReadonlyMap<number, BdvSetupInfo>
+  private readonly partitionFiles = new Map<string, Promise<Hdf5File>>()
+  private readonly cellsByView = new Map<string, Promise<BdvCells | undefined>>()
+  private readonly layouts = new Map<number, Promise<BdvGroupLayout>>()
+
+  private constructor(options: {
+    readonly xmlUrl: string
+    readonly spim: BdvSpimData
+    readonly main: Hdf5File
+    readonly mainUrl: string
+    readonly setupInfo: ReadonlyMap<number, BdvSetupInfo>
+    readonly groups: readonly BdvImageGroup[]
+    readonly notices: readonly BdvNotice[]
+    readonly datasetOptions: BdvDatasetOptions
+  }) {
+    this.xmlUrl = options.xmlUrl
+    this.spim = options.spim
+    this.timepoints = options.spim.timepoints
+    this.main = options.main
+    this.mainUrl = options.mainUrl
+    this.setupInfo = options.setupInfo
+    this.groups = options.groups
+    this.notices = options.notices
+    this.options = options.datasetOptions
+  }
+
+  static async open(
+    xmlUrl: string,
+    options: BdvDatasetOptions = {},
+  ): Promise<BdvDataset> {
+    const fetcher = retryingFetch(
+      options.fetcher === undefined ? {} : { fetcher: options.fetcher },
+    )
+    const response = await fetcher(xmlUrl)
+
+    if (!response.ok) {
+      throw new Error(`${xmlUrl} could not be read (HTTP ${response.status.toString()}).`)
+    }
+
+    const spim = parseBdvXml(
+      decodeBdvXmlText(new Uint8Array(await response.arrayBuffer())),
+    )
+
+    if (spim.imageLoaderFormat !== 'bdv.hdf5') {
+      throw new Hdf5UnsupportedError(
+        `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; only HDF5 (bdv.hdf5) is read.`,
+      )
+    }
+
+    if (spim.hdf5 === undefined) {
+      throw new Error('The BigDataViewer XML does not name its HDF5 file.')
+    }
+
+    if (spim.setups.length === 0) {
+      throw new Error('The BigDataViewer XML lists no view setups.')
+    }
+
+    const notices: BdvNotice[] = []
+    const mainUrl = resolveBdvPath(xmlUrl, spim, spim.hdf5.path, spim.hdf5.type, notices)
+    const main = await Hdf5File.open(
+      createHdf5HttpSource(mainUrl, sourceOptions(options)),
+    )
+    const setupInfo = new Map(
+      await Promise.all(
+        spim.setups.map(
+          async (setup) => [setup.id, await readSetupInfo(main, setup)] as const,
+        ),
+      ),
+    )
+    const groups = groupSetups(spim, setupInfo, notices)
+
+    return new BdvDataset({
+      xmlUrl,
+      spim,
+      main,
+      mainUrl,
+      setupInfo,
+      groups,
+      notices,
+      datasetOptions: options,
+    })
+  }
+
+  // The cells of a view at a level, from the main file or the partition that
+  // holds it; undefined for a view the files do not have.
+  cells(timepoint: number, setup: number, level: number): Promise<BdvCells | undefined> {
+    const key = `${timepoint.toString()}:${setup.toString()}:${level.toString()}`
+    const known = this.cellsByView.get(key)
+
+    if (known !== undefined) {
+      return known
+    }
+
+    const promise = (async (): Promise<BdvCells | undefined> => {
+      if (this.spim.missingViews.has(`${timepoint.toString()}:${setup.toString()}`)) {
+        return undefined
+      }
+
+      const place = this.viewPlace(timepoint, setup)
+      const file = await place.file
+      const dataset = await file.dataset(
+        `t${pad(place.timepoint, 5)}/s${pad(place.setup, 2)}/${level.toString()}/cells`,
+      )
+      return dataset === undefined ? undefined : { file, dataset }
+    })()
+
+    this.cellsByView.set(key, promise)
+    promise.catch(() => this.cellsByView.delete(key))
+    return promise
+  }
+
+  private viewPlace(
+    timepoint: number,
+    setup: number,
+  ): {
+    readonly file: Promise<Hdf5File>
+    readonly timepoint: number
+    readonly setup: number
+  } {
+    for (const partition of this.spim.partitions) {
+      const t = partition.timepoints.indexOf(timepoint)
+      const s = partition.setups.indexOf(setup)
+
+      if (t < 0 || s < 0) {
+        continue
+      }
+
+      const url = resolveBdvPath(
+        this.xmlUrl,
+        this.spim,
+        partition.path,
+        partition.pathType,
+        [],
+      )
+      let file = this.partitionFiles.get(url)
+
+      if (file === undefined) {
+        file = Hdf5File.open(createHdf5HttpSource(url, sourceOptions(this.options)))
+        this.partitionFiles.set(url, file)
+        file.catch(() => this.partitionFiles.delete(url))
+      }
+
+      return {
+        file,
+        timepoint: partition.timepointsMapped[t] ?? timepoint,
+        setup: partition.setupsMapped[s] ?? setup,
+      }
+    }
+
+    return { file: Promise.resolve(this.main), timepoint, setup }
+  }
+
+  // The levels and data type of an image, from the first view the files hold.
+  layout(groupIndex: number): Promise<BdvGroupLayout> {
+    const known = this.layouts.get(groupIndex)
+
+    if (known !== undefined) {
+      return known
+    }
+
+    const promise = this.readLayout(groupIndex)
+    this.layouts.set(groupIndex, promise)
+    promise.catch(() => this.layouts.delete(groupIndex))
+    return promise
+  }
+
+  private async readLayout(groupIndex: number): Promise<BdvGroupLayout> {
+    const group = this.requireGroup(groupIndex)
+    const firstSetup = group.setupIds[0]
+    const info = firstSetup === undefined ? undefined : this.setupInfo.get(firstSetup)
+
+    if (firstSetup === undefined || info === undefined) {
+      throw new Error('The BigDataViewer image has no setups.')
+    }
+
+    const view = await this.firstView(group)
+
+    if (view === undefined) {
+      throw new Error('The BigDataViewer HDF5 file holds none of the image’s views.')
+    }
+
+    const levels = await Promise.all(
+      info.resolutions.map(async (factors, level) => {
+        const cells = await this.cells(view.timepoint, view.setup, level)
+
+        if (cells === undefined) {
+          return undefined
+        }
+
+        return { factors, cells }
+      }),
+    )
+    // Levels stop at the first the file does not have.
+    const missing = levels.findIndex((level) => level === undefined)
+    const present = missing < 0 ? levels : levels.slice(0, missing)
+    const first = present[0]
+
+    if (first === undefined) {
+      throw new Error('The BigDataViewer HDF5 file has no full-resolution level.')
+    }
+
+    const { dtype, elementSize } = zarrDataType(first.cells.dataset, info.dataType)
+
+    return {
+      dtype,
+      elementSize,
+      levels: present.flatMap((level) => {
+        if (level === undefined) {
+          return []
+        }
+
+        const { dataset } = level.cells
+        assertReadableCells(dataset)
+        const [z = 1, y = 1, x = 1] = dataset.shape
+        const shape: [number, number, number] = [z, y, x]
+        const fileChunk =
+          dataset.layout.kind === 'chunked' ? dataset.layout.chunkDims : [z, y, x]
+
+        return [
+          {
+            factors: level.factors,
+            shape,
+            chunk: arrayChunk(
+              shape,
+              [fileChunk[0] ?? 1, fileChunk[1] ?? 1, fileChunk[2] ?? 1],
+              elementSize,
+            ),
+          },
+        ]
+      }),
+    }
+  }
+
+  private async firstView(
+    group: BdvImageGroup,
+  ): Promise<{ readonly timepoint: number; readonly setup: number } | undefined> {
+    // The first timepoint's setups first, then later timepoints; a few tries.
+    const candidates = this.timepoints
+      .slice(0, 4)
+      .flatMap((timepoint) => group.setupIds.map((setup) => ({ timepoint, setup })))
+
+    for (const candidate of candidates.slice(0, 16)) {
+      if ((await this.cells(candidate.timepoint, candidate.setup, 0)) !== undefined) {
+        return candidate
+      }
+    }
+
+    return undefined
+  }
+
+  private requireGroup(index: number): BdvImageGroup {
+    const group = this.groups[index]
+
+    if (group === undefined) {
+      throw new Error(`The BigDataViewer dataset has no image ${index.toString()}.`)
+    }
+
+    return group
+  }
+
+  // The image as a Zarr v2 store holding one OME-Zarr multiscale image.
+  async store(groupIndex: number): Promise<zarr.AsyncReadable> {
+    const group = this.requireGroup(groupIndex)
+    const layout = await this.layout(groupIndex)
+    return new BdvGroupStore(this, group, layout)
+  }
+
+  get mainFileUrl(): string {
+    return this.mainUrl
+  }
+}
+
+// --- Setups and images --------------------------------------------------------
+
+interface BdvSetupInfo {
+  readonly resolutions: readonly (readonly [number, number, number])[]
+  readonly subdivisions: readonly (readonly [number, number, number])[]
+  // From the setup group's `dataType` attribute; undefined for BDV's legacy
+  // files, whose int16 cells hold uint16 values.
+  readonly dataType?: string
+}
+
+async function readSetupInfo(file: Hdf5File, setup: BdvViewSetup): Promise<BdvSetupInfo> {
+  const group = `s${pad(setup.id, 2)}`
+  const [resolutions, subdivisions, dataType] = await Promise.all([
+    file.dataset(`${group}/resolutions`),
+    file.dataset(`${group}/subdivisions`),
+    file.stringAttribute(group, 'dataType'),
+  ])
+
+  if (resolutions === undefined) {
+    throw new Error(
+      `The BigDataViewer HDF5 file has no ${group}/resolutions for setup ${setup.id.toString()}.`,
+    )
+  }
+
+  const triples = (values: readonly number[]) =>
+    Array.from({ length: Math.floor(values.length / 3) }, (_value, index) => {
+      const triple: readonly [number, number, number] = [
+        values[index * 3] ?? 1,
+        values[index * 3 + 1] ?? 1,
+        values[index * 3 + 2] ?? 1,
+      ]
+      return triple
+    })
+
+  return {
+    resolutions: triples(await file.readNumbers(resolutions)),
+    subdivisions:
+      subdivisions === undefined ? [] : triples(await file.readNumbers(subdivisions)),
+    ...(dataType === undefined || dataType === '' ? {} : { dataType }),
+  }
+}
+
+function groupSetups(
+  spim: BdvSpimData,
+  setupInfo: ReadonlyMap<number, BdvSetupInfo>,
+  notices: BdvNotice[],
+): readonly BdvImageGroup[] {
+  const byKey = new Map<string, BdvViewSetup[]>()
+
+  for (const setup of [...spim.setups].sort((left, right) => left.id - right.id)) {
+    const info = setupInfo.get(setup.id)
+    const key = JSON.stringify([
+      setup.size,
+      setup.voxelSize,
+      info?.resolutions,
+      info?.subdivisions,
+      info?.dataType,
+    ])
+    const list = byKey.get(key) ?? []
+    list.push(setup)
+    byKey.set(key, list)
+  }
+
+  return [...byKey.values()].map((setups, index) =>
+    imageGroup(spim, setups, index, notices),
+  )
+}
+
+function imageGroup(
+  spim: BdvSpimData,
+  setups: readonly BdvViewSetup[],
+  index: number,
+  notices: BdvNotice[],
+): BdvImageGroup {
+  const channelIds = distinct(setups.map((setup) => setup.attributes.get('channel')))
+  const viewAttributes = [
+    ...new Set(setups.flatMap((setup) => [...setup.attributes.keys()])),
+  ]
+    .filter((name) => name !== 'channel')
+    .filter(
+      (name) => distinct(setups.map((setup) => setup.attributes.get(name))).length > 1,
+    )
+    .sort(
+      (left, right) =>
+        attributeRank(left) - attributeRank(right) || left.localeCompare(right),
+    )
+  // Setups without a channel attribute are each their own channel.
+  const channelOf = (setup: BdvViewSetup) =>
+    channelIds.length === 1 && channelIds[0] === undefined
+      ? String(setup.id)
+      : String(setup.attributes.get('channel'))
+  const viewOf = (setup: BdvViewSetup) =>
+    JSON.stringify(viewAttributes.map((name) => setup.attributes.get(name) ?? null))
+  const channelKeys = distinctStrings(setups.map(channelOf))
+  const viewKeys = distinctStrings(setups.map(viewOf)).sort(compareViewKeys)
+  const grid = viewKeys.map((view) =>
+    channelKeys.map(
+      (channel) =>
+        setups.find((setup) => viewOf(setup) === view && channelOf(setup) === channel)
+          ?.id,
+    ),
+  )
+  const channels = channelKeys.map((key) => ({
+    name: channelName(
+      spim,
+      setups,
+      key,
+      channelIds[0] === undefined && channelIds.length === 1,
+    ),
+  }))
+  const viewNames = viewKeys.map((key) => {
+    const values = JSON.parse(key) as (number | null)[]
+    return viewAttributes
+      .map((name, position) => {
+        const value = values[position]
+        const valueName =
+          value === null || value === undefined
+            ? '–'
+            : (spim.attributeNames.get(name)?.get(value) ?? String(value))
+        return `${VIEW_ATTRIBUTE_LABELS[name] ?? name} ${valueName}`
+      })
+      .join(', ')
+  })
+  const first = setups[0]
+  const voxel = first?.voxelSize
+  const micrometersPerUnit =
+    voxel === undefined ? undefined : micrometersPerLengthUnit(voxel.unit)
+
+  if (voxel !== undefined && micrometersPerUnit === undefined) {
+    notices.push({
+      key: `unit:${voxel.unit}`,
+      message: `The XML gives voxel sizes in "${voxel.unit}", which is not a length unit, so the scale bar counts voxels.`,
+    })
+  }
+
+  return {
+    index,
+    label: channels.map((channel) => channel.name).join(', '),
+    setupIds: setups.map((setup) => setup.id),
+    channels,
+    viewNames,
+    viewNoun: viewNoun(viewAttributes),
+    grid,
+    ...(voxel === undefined || micrometersPerUnit === undefined
+      ? {}
+      : {
+          voxelMicrometers: [
+            voxel.size[0] * micrometersPerUnit,
+            voxel.size[1] * micrometersPerUnit,
+            voxel.size[2] * micrometersPerUnit,
+          ],
+        }),
+  }
+}
+
+// A channel's name: the channel attribute's name, or the setup's own name
+// where the attribute only numbers it.
+function channelName(
+  spim: BdvSpimData,
+  setups: readonly BdvViewSetup[],
+  key: string,
+  bySetup: boolean,
+): string {
+  if (bySetup) {
+    const setup = setups.find((candidate) => String(candidate.id) === key)
+    return setup?.name ?? `Setup ${key}`
+  }
+
+  const attributeName = spim.attributeNames.get('channel')?.get(Number(key))
+
+  if (attributeName !== undefined && !/^\d+$/.test(attributeName)) {
+    return attributeName
+  }
+
+  const names = distinctStrings(
+    setups
+      .filter((setup) => String(setup.attributes.get('channel')) === key)
+      .map((setup) => setup.name ?? ''),
+  )
+  const only = names.length === 1 ? names[0] : undefined
+
+  return only !== undefined && only !== '' && !/^\d+$/.test(only)
+    ? only
+    : `Channel ${attributeName ?? key}`
+}
+
+function viewNoun(viewAttributes: readonly string[]): ImagePyramidPositionNoun {
+  const [only] = viewAttributes
+  const plural = only === undefined ? undefined : VIEW_ATTRIBUTE_PLURALS[only]
+
+  return viewAttributes.length === 1 && only !== undefined && plural !== undefined
+    ? { singular: only, plural }
+    : { singular: 'view', plural: 'views' }
+}
+
+function attributeRank(name: string): number {
+  const rank = VIEW_ATTRIBUTE_ORDER.indexOf(name)
+  return rank < 0 ? VIEW_ATTRIBUTE_ORDER.length : rank
+}
+
+function compareViewKeys(left: string, right: string): number {
+  const a = JSON.parse(left) as (number | null)[]
+  const b = JSON.parse(right) as (number | null)[]
+
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] ?? -1) - (b[index] ?? -1)
+
+    if (difference !== 0) {
+      return difference
+    }
+  }
+
+  return 0
+}
+
+function distinct<T>(values: readonly T[]): T[] {
+  return [...new Set(values)]
+}
+
+function distinctStrings(values: readonly string[]): string[] {
+  return [...new Set(values)].sort((left, right) => {
+    const a = Number(left)
+    const b = Number(right)
+    return Number.isFinite(a) && Number.isFinite(b) ? a - b : left.localeCompare(right)
+  })
+}
+
+// --- Data types and chunks --------------------------------------------------------
+
+const BDV_DATA_TYPES: Readonly<Record<string, string>> = {
+  uint8: '|u1',
+  int8: '|i1',
+  uint16: '<u2',
+  int16: '<i2',
+  uint32: '<u4',
+  int32: '<i4',
+  float32: '<f4',
+  float64: '<f8',
+}
+
+// The cells' type: the setup's `dataType` attribute where it has one, else
+// BDV's legacy rule that int16 cells hold uint16 values, else the HDF5 type.
+function zarrDataType(
+  dataset: Hdf5Dataset,
+  dataType: string | undefined,
+): { readonly dtype: string; readonly elementSize: number } {
+  const { datatype } = dataset
+
+  if (datatype.kind !== 'integer' && datatype.kind !== 'float') {
+    throw new Hdf5UnsupportedError(
+      'BigDataViewer cells that are not numbers cannot be shown.',
+    )
+  }
+
+  const fromFile =
+    datatype.kind === 'float'
+      ? `float${(datatype.size * 8).toString()}`
+      : `${datatype.signed ? 'int' : 'uint'}${(datatype.size * 8).toString()}`
+  const name = dataType ?? (fromFile === 'int16' ? 'uint16' : fromFile)
+  const dtype = BDV_DATA_TYPES[name]
+
+  if (dtype === undefined) {
+    throw new Hdf5UnsupportedError(`BigDataViewer cells of type ${name} cannot be shown.`)
+  }
+
+  const elementSize = Number(/\d+$/.exec(dtype)?.[0] ?? '1')
+
+  if (elementSize !== datatype.size) {
+    throw new Error(
+      `The BigDataViewer setup says its cells are ${name}, but the HDF5 file stores ${datatype.size.toString()}-byte values.`,
+    )
+  }
+
+  return { dtype, elementSize }
+}
+
+function assertReadableCells(dataset: Hdf5Dataset): void {
+  const { layout } = dataset
+
+  if (dataset.shape.length !== 3) {
+    throw new Hdf5UnsupportedError(`${dataset.path} is not three-dimensional.`)
+  }
+
+  if (layout.kind !== 'chunked') {
+    throw new Hdf5UnsupportedError(`${dataset.path} is not stored in chunks.`)
+  }
+
+  if (layout.index?.kind === 'unsupported') {
+    throw new Hdf5UnsupportedError(
+      `${dataset.path} indexes its chunks with a ${layout.index.name}, which is not read yet.`,
+    )
+  }
+
+  const unsupported = dataset.filters.find(
+    (filter) => !SUPPORTED_HDF5_FILTERS.has(filter.id) && (filter.flags & 0x01) === 0,
+  )
+
+  if (unsupported !== undefined) {
+    throw new Hdf5UnsupportedError(
+      `${dataset.path} is compressed with ${hdf5FilterName(unsupported)}, which cannot be decoded.`,
+    )
+  }
+}
+
+// An array chunk: the file's chunk depth, and as many of its chunks across as
+// keep it within TARGET_CHUNK_BYTES and MAX_CHUNK_SIDE pixels.
+export function arrayChunk(
+  shape: readonly [number, number, number],
+  fileChunk: readonly [number, number, number],
+  elementSize: number,
+): [number, number, number] {
+  const [depth, chunkHeight, chunkWidth] = fileChunk
+  const planePixels = Math.max(
+    chunkHeight * chunkWidth,
+    Math.floor(TARGET_CHUNK_BYTES / Math.max(1, depth * elementSize)),
+  )
+  const side = Math.min(MAX_CHUNK_SIDE, Math.floor(Math.sqrt(planePixels)))
+  const fit = (fileSize: number, levelSize: number) =>
+    Math.min(
+      Math.max(fileSize, Math.floor(side / fileSize) * fileSize),
+      Math.ceil(levelSize / fileSize) * fileSize,
+    )
+
+  return [depth, fit(chunkHeight, shape[1]), fit(chunkWidth, shape[2])]
+}
+
+// --- The store ---------------------------------------------------------------------
+
+const encoder = new TextEncoder()
+
+class BdvGroupStore implements zarr.AsyncReadable {
+  private readonly axes: readonly ('t' | 'p' | 'c')[]
+
+  constructor(
+    private readonly dataset: BdvDataset,
+    private readonly group: BdvImageGroup,
+    private readonly layout: BdvGroupLayout,
+  ) {
+    this.axes = [
+      ...(dataset.timepoints.length > 1 ? (['t'] as const) : []),
+      ...(group.viewNames.length > 1 ? (['p'] as const) : []),
+      ...(group.channels.length > 1 ? (['c'] as const) : []),
+    ]
+  }
+
+  async get(key: zarr.AbsolutePath): Promise<Uint8Array | undefined> {
+    const parts = key.split('/').filter((part) => part !== '')
+
+    if (parts.length === 1 && parts[0] === '.zgroup') {
+      return json({ zarr_format: 2 })
+    }
+
+    if (parts.length === 1 && parts[0] === '.zattrs') {
+      return json(this.attributes())
+    }
+
+    const [levelPart, name] = parts
+
+    if (
+      parts.length !== 2 ||
+      levelPart === undefined ||
+      name === undefined ||
+      !/^\d+$/.test(levelPart)
+    ) {
+      return undefined
+    }
+
+    const level = this.layout.levels[Number(levelPart)]
+
+    if (level === undefined) {
+      return undefined
+    }
+
+    if (name === '.zarray') {
+      return json(this.arrayMetadata(level))
+    }
+
+    if (!/^\d+(?:\.\d+)*$/.test(name)) {
+      return undefined
+    }
+
+    return this.chunk(Number(levelPart), level, name.split('.').map(Number))
+  }
+
+  private shapeOf(level: BdvLevel): number[] {
+    return [
+      ...this.axes.map((axis) =>
+        axis === 't'
+          ? this.dataset.timepoints.length
+          : axis === 'p'
+            ? this.group.viewNames.length
+            : this.group.channels.length,
+      ),
+      ...level.shape,
+    ]
+  }
+
+  private arrayMetadata(level: BdvLevel): Record<string, unknown> {
+    return {
+      zarr_format: 2,
+      shape: this.shapeOf(level),
+      chunks: [...this.axes.map(() => 1), ...level.chunk],
+      dtype: this.layout.dtype,
+      compressor: { id: BDV_CHUNK_CODEC },
+      filters: null,
+      fill_value: 0,
+      order: 'C',
+      dimension_separator: '.',
+    }
+  }
+
+  private attributes(): Record<string, unknown> {
+    const voxel = this.group.voxelMicrometers
+    const unit = voxel === undefined ? {} : { unit: 'micrometer' }
+
+    return {
+      multiscales: [
+        {
+          version: '0.4',
+          name: this.group.label,
+          axes: [
+            ...this.axes.map((axis) =>
+              axis === 't'
+                ? { name: 't', type: 'time' }
+                : axis === 'p'
+                  ? { name: 'p', type: 'position' }
+                  : { name: 'c', type: 'channel' },
+            ),
+            { name: 'z', type: 'space', ...unit },
+            { name: 'y', type: 'space', ...unit },
+            { name: 'x', type: 'space', ...unit },
+          ],
+          datasets: this.layout.levels.map((level, index) => ({
+            path: index.toString(),
+            coordinateTransformations: [
+              {
+                type: 'scale',
+                scale: [
+                  ...this.axes.map(() => 1),
+                  (voxel?.[2] ?? 1) * level.factors[2],
+                  (voxel?.[1] ?? 1) * level.factors[1],
+                  (voxel?.[0] ?? 1) * level.factors[0],
+                ],
+              },
+            ],
+          })),
+        },
+      ],
+      omero: {
+        channels: this.group.channels.map((channel) => ({
+          label: channel.name,
+          active: true,
+        })),
+      },
+    }
+  }
+
+  private async chunk(
+    levelIndex: number,
+    level: BdvLevel,
+    coords: readonly number[],
+  ): Promise<Uint8Array | undefined> {
+    const at = (axis: 't' | 'p' | 'c') => {
+      const position = this.axes.indexOf(axis)
+      return position < 0 ? 0 : (coords[position] ?? 0)
+    }
+    const [zChunk = 0, yChunk = 0, xChunk = 0] = coords.slice(this.axes.length)
+    const setup = this.group.grid[at('p')]?.[at('c')]
+    const timepoint = this.dataset.timepoints[at('t')]
+
+    if (setup === undefined || timepoint === undefined) {
+      return undefined
+    }
+
+    const cells = await this.dataset.cells(timepoint, setup, levelIndex)
+
+    if (cells === undefined) {
+      return undefined
+    }
+
+    const { file, dataset } = cells
+    const { layout } = dataset
+
+    if (layout.kind !== 'chunked') {
+      return undefined
+    }
+
+    const [fileDepth = 1, fileHeight = 1, fileWidth = 1] = layout.chunkDims
+    const [depth, height, width] = level.chunk
+    const [sizeZ = 0, sizeY = 0, sizeX = 0] = dataset.shape
+    const origin = [zChunk * depth, yChunk * height, xChunk * width] as const
+    const zRange = chunkRange(origin[0], depth, sizeZ, fileDepth)
+    const yRange = chunkRange(origin[1], height, sizeY, fileHeight)
+    const xRange = chunkRange(origin[2], width, sizeX, fileWidth)
+    const fileCoords: [number, number, number][] = []
+
+    for (let z = zRange[0]; z < zRange[1]; z += 1) {
+      for (let y = yRange[0]; y < yRange[1]; y += 1) {
+        for (let x = xRange[0]; x < xRange[1]; x += 1) {
+          fileCoords.push([z, y, x])
+        }
+      }
+    }
+
+    const locations = await file.chunkLocations(dataset, fileCoords)
+    const present = fileCoords.flatMap((chunk, index) => {
+      const location = locations[index]
+      return location === undefined ? [] : [{ chunk, location }]
+    })
+
+    if (present.length === 0) {
+      return undefined
+    }
+
+    const stored = await file.readChunks(present.map((entry) => entry.location))
+    const reachesEdge = (chunk: readonly [number, number, number]) =>
+      (chunk[0] + 1) * fileDepth > sizeZ ||
+      (chunk[1] + 1) * fileHeight > sizeY ||
+      (chunk[2] + 1) * fileWidth > sizeX
+    const header: BdvChunkBundleHeader = {
+      shape: level.chunk,
+      elementSize: this.layout.elementSize,
+      bigEndian:
+        (dataset.datatype.kind === 'integer' || dataset.datatype.kind === 'float') &&
+        dataset.datatype.bigEndian,
+      ...(dataset.fillValue === undefined ? {} : { fill: [...dataset.fillValue] }),
+      chunk: [fileDepth, fileHeight, fileWidth],
+      filters: dataset.filters.map((filter) => ({
+        id: filter.id,
+        ...(filter.name === undefined ? {} : { name: filter.name }),
+        clientData: filter.clientData,
+      })),
+      entries: present.map(({ chunk, location }, index) => [
+        chunk[0] * fileDepth - origin[0],
+        chunk[1] * fileHeight - origin[1],
+        chunk[2] * fileWidth - origin[2],
+        location.filterMask,
+        stored[index]?.byteLength ?? 0,
+        layout.unfilteredEdgeChunks === true && reachesEdge(chunk) ? 1 : 0,
+      ]),
+    }
+
+    return encodeBdvChunkBundle(header, stored)
+  }
+}
+
+// The file chunks along one axis under an array chunk, first and past-last.
+function chunkRange(
+  start: number,
+  length: number,
+  size: number,
+  fileChunk: number,
+): readonly [number, number] {
+  const end = Math.min(start + length, size)
+  return end <= start
+    ? [0, 0]
+    : [Math.floor(start / fileChunk), Math.floor((end - 1) / fileChunk) + 1]
+}
+
+function json(value: unknown): Uint8Array {
+  return encoder.encode(JSON.stringify(value))
+}
+
+// --- Paths --------------------------------------------------------------------------
+
+// The URL of the HDF5 file the XML names, for checks that read nothing else.
+export function bdvMainFileUrl(xmlUrl: string, spim: BdvSpimData): string {
+  if (spim.imageLoaderFormat !== 'bdv.hdf5' || spim.hdf5 === undefined) {
+    throw new Hdf5UnsupportedError(
+      `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; only HDF5 (bdv.hdf5) is read.`,
+    )
+  }
+
+  return resolveBdvPath(xmlUrl, spim, spim.hdf5.path, spim.hdf5.type, [])
+}
+
+// The URL of a file the XML names. Paths are relative to the base path, which
+// is relative to the XML; beside a Zenodo file's `…/files/<name>/content` lies
+// `…/files/<other>/content`. An absolute path is a path on the writer's disk,
+// which cannot be read over HTTP: its file name is looked for beside the XML.
+// The name comes from the file, so, as for OME companion files, it must
+// resolve to an http(s) address on the XML's own host.
+export function resolveBdvPath(
+  xmlUrl: string,
+  spim: Pick<BdvSpimData, 'basePath'>,
+  path: string,
+  type: 'relative' | 'absolute',
+  notices: BdvNotice[],
+): string {
+  const zenodoPath = zenodoFilePath(xmlUrl)
+  const xmlFolder = new URL(
+    '.',
+    zenodoPath === null ? xmlUrl : new URL(zenodoPath, xmlUrl),
+  )
+  let resolved: URL
+
+  if (
+    type === 'absolute' ||
+    spim.basePath.type === 'absolute' ||
+    /^[a-z]:[\\/]|^\//i.test(path)
+  ) {
+    const name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+    notices.push({
+      key: `absolute-path:${path}`,
+      message: `The XML names its HDF5 file by a path on another computer (${path}), so ${name} is read from beside the XML.`,
+    })
+    resolved = new URL(encodePath(name), xmlFolder)
+  } else {
+    const base = spim.basePath.path === '' ? '.' : spim.basePath.path
+    const baseFolder = new URL(`${encodePath(base.replace(/\/*$/, ''))}/`, xmlFolder)
+    resolved = new URL(encodePath(path), baseFolder)
+  }
+
+  if (zenodoPath !== null) {
+    resolved.pathname = `${resolved.pathname}/content`
+  }
+
+  if (
+    (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') ||
+    resolved.origin !== new URL(xmlUrl).origin
+  ) {
+    throw new Error(
+      `The BigDataViewer XML names "${path}", which is not read: its files must be on the XML's own host (${new URL(xmlUrl).origin}).`,
+    )
+  }
+
+  return resolved.toString()
+}
+
+function encodePath(path: string): string {
+  return path
+    .split(/[\\/]/)
+    .map((part) => (part === '.' || part === '..' ? part : encodeURIComponent(part)))
+    .join('/')
+}
+
+function pad(value: number, width: number): string {
+  return value.toString().padStart(width, '0')
+}
+
+function sourceOptions(options: BdvDatasetOptions) {
+  return {
+    ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
+    ...(options.byteRangeCache === undefined
+      ? {}
+      : { byteRangeCache: options.byteRangeCache }),
+  }
+}

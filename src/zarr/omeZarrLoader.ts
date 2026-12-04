@@ -16,7 +16,10 @@ import {
   type ImagePyramidChunkRead,
   type ImagePyramidLoader,
   type ImagePyramidPixelArray,
+  type ImagePyramidImageChoices,
   type ImagePyramidPlane,
+  type ImagePyramidPositionNoun,
+  type ImagePyramidPositions,
   type ImagePyramidTilePixels,
   type ImagePyramidTimeSeries,
   type ImagePyramidVolume,
@@ -84,6 +87,21 @@ interface OpenOmeZarrImageOptions {
   // Decodes tiles in workers; null decodes on the main thread. Defaults to the
   // shared pool when workers are available.
   readonly decodePool?: ZarrDecodePool | null
+  // With `location`: the URL that names the image's channels and planes, and
+  // keys its caches, in place of the opened URL without its selection. A
+  // reader that presents another format as OME-Zarr (BigDataViewer) keeps its
+  // own selection in it.
+  readonly sourceUrl?: string
+  // An axis of views shown one at a time, such as BigDataViewer's tiles and
+  // angles, chosen with `p` as an ND2's stage positions are. OME-Zarr itself
+  // has no such axis.
+  readonly positionAxis?: {
+    readonly name: string
+    readonly names?: readonly (string | undefined)[]
+    readonly noun?: ImagePyramidPositionNoun
+  }
+  // Other images of the file, shown in place of this one.
+  readonly imageChoices?: ImagePyramidImageChoices
 }
 
 export interface OmeZarrPlanarTransform {
@@ -101,6 +119,7 @@ interface OmeZarrImageSelection {
   readonly channelIndex?: number
   readonly zIndex?: number
   readonly tIndex?: number
+  readonly pIndex?: number
 }
 
 interface OmeZarrAxis {
@@ -155,6 +174,7 @@ interface OmeZarrLoaderOptions {
   readonly yAxis: number
   readonly zAxis?: number
   readonly tAxis?: number
+  readonly pAxis?: number
   readonly channelAxis?: number
   readonly selectedChannelIndex?: number
   // Index read on each axis other than x, y and channel, at level 0.
@@ -162,6 +182,8 @@ interface OmeZarrLoaderOptions {
   readonly channels: readonly ImagePyramidChannelInfo[]
   readonly zStack?: ImagePyramidZStack
   readonly timeSeries?: ImagePyramidTimeSeries
+  readonly positions?: ImagePyramidPositions
+  readonly imageChoices?: ImagePyramidImageChoices
   readonly units: UnitsDescriptor
   readonly origin?: { readonly x: number; readonly y: number }
   readonly placement?: ImageFramePlacement
@@ -179,8 +201,12 @@ export async function openOmeZarrImageWithOptions(
   url: string,
   options: OpenOmeZarrImageOptions = {},
 ): Promise<OmeZarrImagePyramidLoader> {
-  const selection = parseOmeZarrImageSelection(url)
-  const sourceUrl = omeZarrImageRootUrl(selection.sourceUrl)
+  const parsedSelection = parseOmeZarrImageSelection(url)
+  const selection =
+    options.sourceUrl === undefined
+      ? parsedSelection
+      : { ...parsedSelection, sourceUrl: options.sourceUrl }
+  const sourceUrl = options.sourceUrl ?? omeZarrImageRootUrl(parsedSelection.sourceUrl)
   const location = options.location ?? (await openImageStore(sourceUrl, options))
   const rootGroup = await zarr.open(location, {
     kind: 'group',
@@ -215,6 +241,12 @@ export async function openOmeZarrImageWithOptions(
   const channelAxis = findOptionalChannelAxis(axes)
   const zAxis = findOptionalZAxis(axes)
   const tAxis = findOptionalTAxis(axes)
+  const positionAxisName = options.positionAxis?.name
+  const pAxisIndex =
+    positionAxisName === undefined
+      ? -1
+      : axes.findIndex((axis) => axis.name === positionAxisName)
+  const pAxis = pAxisIndex >= 0 ? pAxisIndex : undefined
   const declaredLevels = await Promise.all(
     multiscale.datasets.map(async (dataset) => {
       const array =
@@ -265,11 +297,14 @@ export async function openOmeZarrImageWithOptions(
     attrs: group.attrs,
     zAxis,
     tAxis,
+    pAxis,
     ...(selection.zIndex === undefined ? {} : { selectedZIndex: selection.zIndex }),
     ...(selection.tIndex === undefined ? {} : { selectedTIndex: selection.tIndex }),
+    ...(selection.pIndex === undefined ? {} : { selectedPIndex: selection.pIndex }),
   })
   const sizeZ = zAxis === undefined ? 1 : (firstArray.shape[zAxis] ?? 1)
   const sizeT = tAxis === undefined ? 1 : (firstArray.shape[tAxis] ?? 1)
+  const sizeP = pAxis === undefined ? 1 : (firstArray.shape[pAxis] ?? 1)
   const channels = buildOmeZarrChannels({
     array: firstArray,
     attrs: group.attrs,
@@ -307,6 +342,20 @@ export async function openOmeZarrImageWithOptions(
           defaultTimePoint: planeIndices[tAxis] ?? 0,
           ...(timeStep === undefined ? {} : { timeStep }),
         }
+  const positionNames = options.positionAxis?.names
+  const positions: ImagePyramidPositions | undefined =
+    pAxis === undefined || sizeP <= 1 || channels.length === 0
+      ? undefined
+      : {
+          sizeP,
+          defaultPosition: planeIndices[pAxis] ?? 0,
+          ...(positionNames?.some((name) => name !== undefined) === true
+            ? { names: positionNames }
+            : {}),
+          ...(options.positionAxis?.noun === undefined
+            ? {}
+            : { noun: options.positionAxis.noun }),
+        }
 
   return new OmeZarrImagePyramidLoader({
     url,
@@ -317,6 +366,7 @@ export async function openOmeZarrImageWithOptions(
     yAxis,
     ...(zStack === undefined || zAxis === undefined ? {} : { zAxis }),
     ...(timeSeries === undefined || tAxis === undefined ? {} : { tAxis }),
+    ...(positions === undefined || pAxis === undefined ? {} : { pAxis }),
     ...(channelAxis === undefined ? {} : { channelAxis }),
     ...(selection.channelIndex === undefined
       ? {}
@@ -325,6 +375,8 @@ export async function openOmeZarrImageWithOptions(
     channels,
     ...(zStack === undefined ? {} : { zStack }),
     ...(timeSeries === undefined ? {} : { timeSeries }),
+    ...(positions === undefined ? {} : { positions }),
+    ...(options.imageChoices === undefined ? {} : { imageChoices: options.imageChoices }),
     units,
     ...(planarTransform === undefined
       ? {}
@@ -431,10 +483,15 @@ function omeZarrSelectionUrl(
   selection: {
     readonly zIndex?: number | undefined
     readonly tIndex?: number | undefined
+    readonly pIndex?: number | undefined
   },
 ): string {
+  const withPosition =
+    selection.pIndex === undefined ? url : withHashParameter(url, 'p', selection.pIndex)
   const withTime =
-    selection.tIndex === undefined ? url : withHashParameter(url, 't', selection.tIndex)
+    selection.tIndex === undefined
+      ? withPosition
+      : withHashParameter(withPosition, 't', selection.tIndex)
 
   return selection.zIndex === undefined
     ? withTime
@@ -463,6 +520,8 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
   readonly channels: readonly ImagePyramidChannelInfo[]
   readonly zStack?: ImagePyramidZStack
   readonly timeSeries?: ImagePyramidTimeSeries
+  readonly positions?: ImagePyramidPositions
+  readonly imageChoices?: ImagePyramidImageChoices
   readonly placement?: ImageFramePlacement
   private readonly options: OmeZarrLoaderOptions
   // The loader `atPlane` derives planes from: this one, unless it was derived.
@@ -475,6 +534,7 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
   private readonly yAxis: number
   private readonly zAxis: number | undefined
   private readonly tAxis: number | undefined
+  private readonly pAxis: number | undefined
   private readonly channelAxis: number | undefined
   private readonly selectedChannelIndex: number | undefined
   private readonly planeIndices: readonly number[]
@@ -499,6 +559,7 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     this.yAxis = options.yAxis
     this.zAxis = options.zAxis
     this.tAxis = options.tAxis
+    this.pAxis = options.pAxis
     this.channelAxis = options.channelAxis
     this.selectedChannelIndex = options.selectedChannelIndex
     this.planeIndices = options.planeIndices
@@ -510,6 +571,14 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
 
     if (options.timeSeries !== undefined) {
       this.timeSeries = options.timeSeries
+    }
+
+    if (options.positions !== undefined) {
+      this.positions = options.positions
+    }
+
+    if (options.imageChoices !== undefined) {
+      this.imageChoices = options.imageChoices
     }
 
     if (options.placement !== undefined) {
@@ -536,10 +605,12 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     if (root !== this) {
       const z = plane.z ?? this.planeIndexOn(this.zAxis)
       const t = plane.t ?? this.planeIndexOn(this.tAxis)
+      const p = plane.p ?? this.planeIndexOn(this.pAxis)
 
       return root.atPlane({
         ...(z === undefined ? {} : { z }),
         ...(t === undefined ? {} : { t }),
+        ...(p === undefined ? {} : { p }),
       })
     }
 
@@ -556,6 +627,7 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
 
     select(this.zAxis, plane.z)
     select(this.tAxis, plane.t)
+    select(this.pAxis, plane.p)
 
     if (planeIndices.every((index, axis) => index === this.planeIndices[axis])) {
       return this
@@ -563,6 +635,7 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
 
     const z = this.zAxis === undefined ? undefined : planeIndices[this.zAxis]
     const t = this.tAxis === undefined ? undefined : planeIndices[this.tAxis]
+    const p = this.pAxis === undefined ? undefined : planeIndices[this.pAxis]
     const key = planeIndices.join(',')
     const known = this.planeLoaders.get(key)
 
@@ -572,11 +645,11 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
       return known
     }
 
-    const { zStack, timeSeries } = this.options
+    const { zStack, timeSeries, positions } = this.options
     const loader = new OmeZarrImagePyramidLoader(
       {
         ...this.options,
-        url: omeZarrSelectionUrl(this.url, { zIndex: z, tIndex: t }),
+        url: omeZarrSelectionUrl(this.url, { zIndex: z, tIndex: t, pIndex: p }),
         planeIndices,
         ...(zStack === undefined || z === undefined
           ? {}
@@ -584,6 +657,9 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
         ...(timeSeries === undefined || t === undefined
           ? {}
           : { timeSeries: { ...timeSeries, defaultTimePoint: t } }),
+        ...(positions === undefined || p === undefined
+          ? {}
+          : { positions: { ...positions, defaultPosition: p } }),
       },
       root,
     )
@@ -1238,6 +1314,7 @@ function parseOmeZarrImageSelection(url: string): OmeZarrImageSelection {
   const channelIndex = hashParameterIndex(params.get('c') ?? params.get('channel'))
   const zIndex = hashParameterIndex(params.get('z'))
   const tIndex = hashParameterIndex(params.get('t'))
+  const pIndex = hashParameterIndex(params.get('p'))
   parsedUrl.hash = ''
 
   return {
@@ -1245,6 +1322,7 @@ function parseOmeZarrImageSelection(url: string): OmeZarrImageSelection {
     ...(channelIndex === undefined ? {} : { channelIndex }),
     ...(zIndex === undefined ? {} : { zIndex }),
     ...(tIndex === undefined ? {} : { tIndex }),
+    ...(pIndex === undefined ? {} : { pIndex }),
   }
 }
 
@@ -1431,8 +1509,10 @@ function initialPlaneIndices(options: {
   readonly attrs: Readonly<Record<string, unknown>>
   readonly zAxis: number | undefined
   readonly tAxis: number | undefined
+  readonly pAxis?: number | undefined
   readonly selectedZIndex?: number
   readonly selectedTIndex?: number
+  readonly selectedPIndex?: number
 }): readonly number[] {
   const { attrs } = options
   const omero = objectRecord(attrs.omero) ?? objectRecord(objectRecord(attrs.ome)?.omero)
@@ -1445,7 +1525,9 @@ function initialPlaneIndices(options: {
         ? [options.selectedZIndex, rdefs?.defaultZ, Math.floor((size - 1) / 2)]
         : index === options.tAxis
           ? [options.selectedTIndex, rdefs?.defaultT]
-          : []
+          : index === options.pAxis
+            ? [options.selectedPIndex]
+            : []
 
     return (
       preferred.find(

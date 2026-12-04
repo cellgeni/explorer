@@ -1,4 +1,6 @@
 import * as zarr from 'zarrita'
+// BigDataViewer chunks are decoded by a codec of their own.
+import '../bdv/bdvChunkCodec'
 import { measureTileCellShapes, type TileCellSums } from '../data/tileCellMeasure'
 import {
   sampleDecodedTile,

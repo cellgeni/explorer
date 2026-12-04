@@ -1,4 +1,5 @@
 import * as zarr from 'zarrita'
+import { BDV_CHUNK_CODEC } from '../bdv/bdvChunkCodec'
 import { ZarrDecodeWorkerError, sharedZarrDecodePool } from '../workers/zarrDecodePool'
 import { reportZarrCodecWorkerFailure } from './zarrCodecWorkerStatus'
 import type {
@@ -21,6 +22,8 @@ const WORKER_CODECS = {
   zlib: 'bytes_to_bytes',
   'vlen-utf8': 'array_to_bytes',
   json2: 'array_to_bytes',
+  // BigDataViewer chunk bundles (inflating and placing HDF5 chunks).
+  [BDV_CHUNK_CODEC]: 'bytes_to_bytes',
 } as const satisfies Record<string, NonNullable<ZarrCodecEntry['kind']>>
 
 export interface ZarrCodecDecoder {

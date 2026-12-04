@@ -735,13 +735,18 @@ Enter a direct image URL in `Dataset or image URL`. Supported URL forms are:
 - `.svs`, as written by Aperio and Leica scanners
 - `.ome.zarr`, `.zarr`, `zarr.json`, and `.zattrs`
 - `.ndpi`, as written by Hamamatsu NanoZoomer scanners
+- `.xml`, a BigDataViewer or BigStitcher dataset, with the HDF5 file (or
+  partition files) it names on the same host
 
 OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 `SubIFDs`. Stripped TIFFs open too, but they are read in bands of whole rows,
 and without a pyramid every band is read to show the whole image. QPTIFF,
 SVS, NDPI, and ND2 files can be hosted unchanged, except NDPI files over 4 GB
 and ND2 files saved with lossy compression (or with lossless compression and
-frames over 128 MB), which need converting to pyramidal OME-TIFF. OME-Zarr sources must expose
+frames over 128 MB), which need converting to pyramidal OME-TIFF.
+BigDataViewer datasets can be hosted as saved, the `.xml` beside its `.h5`;
+an XML that names its HDF5 file by a path on the writing computer is read
+with the file of that name beside it. OME-Zarr sources must expose
 OME multiscales metadata. See
 [Image-only and GeoJSON](./image-only-and-geojson.md#supported-image-urls).
 
@@ -753,8 +758,9 @@ and GeoJSON shape annotation import/export available.
 
 Use the app's `Diagnose Dataset` button against the hosted source before sharing
 the link. For an image-only dataset it reads a TIFF, QPTIFF, SVS, NDPI or ND2 file
-by a one-byte Range request, as its tiles are read, and an OME-Zarr image's
-multiscale metadata. For command-line validation, run a one-byte Range check against a key
+by a one-byte Range request, as its tiles are read, a BigDataViewer dataset's
+XML and then its HDF5 file the same way, and an OME-Zarr image's multiscale
+metadata. For command-line validation, run a one-byte Range check against a key
 large file. This example checks Xenium `cells.parquet`; substitute a Visium HD
 positions Parquet, H5AD file, SpatialData `shapes.parquet`, image TIFF, or
 other large asset for other source types:

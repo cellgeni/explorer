@@ -52,8 +52,9 @@ export function ImagePositionControl({ image }: { readonly image: ImageSectionMo
   )
 }
 
-// The slide or its macro image, for a slide file that holds both (NDPI). Each
-// opens as a dataset of its own, so the choice reloads the dataset.
+// The slide or its macro image, for a slide file that holds both (NDPI), or
+// one of a BigDataViewer dataset's images of different sizes. Each opens as a
+// dataset of its own, so the choice reloads the dataset.
 export function ImageChoiceSelect({ image }: { readonly image: ImageSectionModel }) {
   const model = image.imageChoices
 
@@ -64,8 +65,11 @@ export function ImageChoiceSelect({ image }: { readonly image: ImageSectionModel
   return (
     <Select<string>
       className="ui-field--inline"
-      label="Slide image"
-      title="Show the slide, or its macro image (a photograph of the whole glass slide). Each opens as a dataset of its own."
+      label={model.label ?? 'Slide image'}
+      title={
+        model.title ??
+        'Show the slide, or its macro image (a photograph of the whole glass slide). Each opens as a dataset of its own.'
+      }
       value={String(model.selected)}
       disabled={model.disabled}
       options={model.choices.map((choice, index) => ({
