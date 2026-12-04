@@ -473,7 +473,9 @@ which way x, y and z run (click one to look along it), `Max intensity` and
 is unknown; `2D View` returns to the plane. It draws the first six enabled
 channels and says so when more are on. In 3D, `Time point` loads that time
 point's volume and keeps showing the last one until it is ready; `Play` is
-2D only. Xenium, H5AD,
+2D only. A CZI file keeps no smaller copies of its planes, so 3D reads each
+plane whole: `Planes` reads every 2nd, 4th… plane instead, which is faster,
+and planes already read are kept in the browser for next time. Xenium, H5AD,
 and cell-like views expose cell fill and boundary opacity under Cells ›
 Appearance when cells are available. `Nucleus boundaries` there draws Xenium
 `nucleus_boundaries.parquet`, Atera nuclei, and a SpatialData store's

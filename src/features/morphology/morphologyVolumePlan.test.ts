@@ -35,17 +35,35 @@ interface StackOptions {
   readonly placement?: ImageFramePlacement
   // A 2D image: no volume levels.
   readonly flat?: boolean
+  // Its loader takes plane strides (as CZI's does).
+  readonly strided?: boolean
 }
 
 // A z-stack image of one or more channels, or a flat one.
 function stackImage(url: string, options: StackOptions = {}): MorphologyImage {
   const origin = options.origin ?? { x: 0, y: 0 }
   const levels = options.levels ?? [level(0, 100, 50, 10, 1)]
+  // Every `stride`th plane of each level, as a loader that takes strides
+  // lists them.
+  const stridedLevels = new Map<number, readonly ImagePyramidVolumeLevel[]>()
+  const volumeLevels = (stride = 1) => {
+    if (options.strided !== true || stride === 1) return levels
+    const known = stridedLevels.get(stride)
+    if (known !== undefined) return known
+    const strided = levels.map((candidate) => ({
+      ...candidate,
+      depth: Math.ceil(candidate.depth / stride),
+      planeStride: stride,
+    }))
+    stridedLevels.set(stride, strided)
+    return strided
+  }
   const loader = {
     url,
     ...(options.flat === true
       ? {}
-      : { volumeLevels: () => levels, loadVolume: () => Promise.reject(new Error('')) }),
+      : { volumeLevels, loadVolume: () => Promise.reject(new Error('')) }),
+    ...(options.strided === true ? { volumePlaneStrides: true } : {}),
     tileBounds: () => ({
       minX: micrometers(origin.x),
       minY: micrometers(origin.y),
@@ -115,7 +133,8 @@ describe('planMorphologyVolumes', () => {
       leftOut: null,
       offset: [0, 0, 0],
     })
-    expect(planned?.sourceKey).toBe('https://example.test/a.ome.tif\n0\n')
+    expect(planned?.sourceKey).toBe('https://example.test/a.ome.tif\n0\n1\n')
+    expect(planned).toMatchObject({ planeStride: 1, planeStrides: [1] })
     expect(planned?.drawnChannels).toHaveLength(1)
   })
 
@@ -131,7 +150,7 @@ describe('planMorphologyVolumes', () => {
     }
 
     expect(at('https://example.test/a.czi#z=4&p=1', 1)).toBe(
-      'https://example.test/a.czi#p=1\n0\n',
+      'https://example.test/a.czi#p=1\n0\n1\n',
     )
     expect(at('https://example.test/a.czi#z=9&p=1', 1)).toBe(
       at('https://example.test/a.czi#z=4&p=1', 1),
@@ -189,7 +208,7 @@ describe('planMorphologyVolumes', () => {
     // 40M + 40M is over 64 Mi; the layer, which has the lower priority, steps.
     expect(planned).toMatchObject({ level: { level: 0 }, sharesBudget: false })
     expect(plannedLayer).toMatchObject({ level: { level: 1 }, sharesBudget: true })
-    expect(plannedLayer?.sourceKey).toBe('https://example.test/b.ome.tif\n1\n')
+    expect(plannedLayer?.sourceKey).toBe('https://example.test/b.ome.tif\n1\n1\n')
   })
 
   it('counts a layer’s enabled channels against the memory, and not a layer with none', () => {
@@ -312,6 +331,48 @@ describe('planMorphologyVolumes', () => {
     expect(planned[1]).toMatchObject({ level: null, leftOut: null, sourceKey: null })
   })
 
+  it('reads the image at a plane stride its loader takes, planning levels for the planes read', () => {
+    // Two channels of 1,000 × 1,000 × 64: level 0 fits only at every 4th plane.
+    const levels = [level(0, 1000, 1000, 64), level(1, 500, 500, 64)]
+    const image = input(
+      IMAGE_VOLUME_ID,
+      stackImage('https://example.test/a.czi', { levels, channels: 2, strided: true }),
+    )
+    const layer = input(
+      'layer',
+      stackImage('https://example.test/b.czi', { levels, strided: true }),
+    )
+    const at = (stride: number) =>
+      planMorphologyVolumes([image, layer], settingsFor([image, layer]), stride)
+
+    const [everyPlane] = at(1)
+    expect(everyPlane).toMatchObject({
+      planeStride: 1,
+      planeStrides: [1, 2, 4, 8, 16],
+      level: { level: 1, depth: 64 },
+    })
+
+    const [image4, layer4] = at(4)
+    expect(image4).toMatchObject({
+      planeStride: 4,
+      level: { level: 0, depth: 16, planeStride: 4 },
+      sourceKey: 'https://example.test/a.czi\n0\n4\n',
+    })
+    // Layers read every plane.
+    expect(layer4).toMatchObject({ planeStride: 1, level: { depth: 64 } })
+
+    // A stride the stack is too shallow for reads every plane.
+    expect(at(32)[0]).toMatchObject({ planeStride: 1, level: { depth: 64 } })
+  })
+
+  it('reads every plane of a stack whose loader takes no stride', () => {
+    const image = input(IMAGE_VOLUME_ID, stackImage('https://example.test/a.ome.zarr'))
+    const [planned] = planMorphologyVolumes([image], settingsFor([image]), 4)
+
+    expect(planned).toMatchObject({ planeStride: 1, planeStrides: [1] })
+    expect(planned?.level?.planeStride).toBeUndefined()
+  })
+
   it('keeps the same levels for the same image while only settings change', () => {
     const image = input(IMAGE_VOLUME_ID, stackImage('https://example.test/a.ome.tif'))
     const first = plan([image])[0]?.level
@@ -353,6 +414,27 @@ describe('morphologyVolumeReader', () => {
     }
 
     await expect(morphologyVolumeReader(image)?.load(channel, 1)).resolves.toBe(volume)
-    expect(loadVolume).toHaveBeenCalledWith(1, undefined, undefined)
+    expect(loadVolume).toHaveBeenCalledWith(1, undefined, undefined, 1)
+  })
+
+  it('passes its plane stride to a loader that takes one, and keeps a reader per stride', async () => {
+    const image = stackImage('https://example.test/a.czi', { strided: true })
+    const loadVolume = vi.fn(() =>
+      Promise.resolve({ data: new Uint8Array(1), width: 1, height: 1, depth: 1 }),
+    )
+    const channel = {
+      ...(image.channelLoaders[0] as NonNullable<(typeof image.channelLoaders)[0]>),
+      loader: { loadVolume } as unknown as ImagePyramidLoader,
+    }
+    const reader = morphologyVolumeReader(image, 2)
+
+    expect(reader).toBe(morphologyVolumeReader(image, 2))
+    expect(reader).not.toBe(morphologyVolumeReader(image))
+    expect(reader?.levels[0]).toMatchObject({ depth: 5, planeStride: 2 })
+    await reader?.load(channel, 0)
+    expect(loadVolume).toHaveBeenCalledWith(0, undefined, undefined, 2)
+    // A loader that takes none is read at every plane.
+    const zarr = stackImage('https://example.test/a.ome.zarr')
+    expect(morphologyVolumeReader(zarr, 2)).toBe(morphologyVolumeReader(zarr))
   })
 })

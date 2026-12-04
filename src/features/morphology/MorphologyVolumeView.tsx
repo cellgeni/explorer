@@ -17,7 +17,9 @@ const NO_LAYERS: readonly CustomMorphologyLayer[] = []
 // is drawn, for the plane controls (plan 28-D11). Each volume is as opaque as
 // 2D draws its channels: `channelOpacities` is by channel id. The cells and
 // transcripts it draws with the volumes come from `overlay`, which is what
-// the main view holds; they are placed in the dataset image's volume.
+// the main view holds; they are placed in the dataset image's volume. A stack
+// whose planes are each read whole (CZI) is read at every `planeStride`th
+// plane, which `Planes` changes.
 export function MorphologyVolumeView({
   image,
   settings,
@@ -25,6 +27,8 @@ export function MorphologyVolumeView({
   channelOpacities,
   shownFrame,
   overlay,
+  planeStride = 1,
+  onPlaneStrideChange,
   screenshot = null,
   onClose,
 }: {
@@ -34,11 +38,13 @@ export function MorphologyVolumeView({
   readonly channelOpacities?: ReadonlyMap<string, number>
   readonly shownFrame: ShownMorphologyFrame
   readonly overlay: VolumeOverlaySources
+  readonly planeStride?: number
+  readonly onPlaneStrideChange?: (stride: number) => void
   // Takes screenshots of the views (plan 27).
   readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }) {
-  const volume = useMorphologyVolumeWorkflow({ image, settings, layers })
+  const volume = useMorphologyVolumeWorkflow({ image, settings, layers, planeStride })
   const frame = useMemo(() => morphologyImageFrame(image), [image])
   const volumeOverlay = useVolumeOverlay({ image, level: volume.level, sources: overlay })
 
@@ -69,6 +75,9 @@ export function MorphologyVolumeView({
     <VolumeViewer
       level={volume.level}
       levelCount={volume.levelCount}
+      planeStride={volume.planeStride}
+      planeStrides={volume.planeStrides}
+      {...(onPlaneStrideChange === undefined ? {} : { onPlaneStrideChange })}
       channels={volume.channels}
       enabledChannelCount={volume.enabledChannelCount}
       progress={volume.progress}

@@ -155,13 +155,34 @@ export function volumeSpacingNote(
   return label === undefined ? note : `${label}: ${note}`
 }
 
+// What `Planes` offers: every plane, every 2nd, every 4th…
+export function volumePlaneStrideLabel(stride: number): string {
+  return stride === 1 ? 'Every plane' : `Every ${ordinal(stride)}`
+}
+
+// The voxels of a level, and which planes they come from when not every one.
+export function volumeVoxelsText(level: ImagePyramidVolumeLevel): string {
+  const voxels = `${level.width.toLocaleString()} × ${level.height.toLocaleString()} × ${level.depth.toLocaleString()} voxels`
+  const stride = level.planeStride ?? 1
+
+  return stride === 1 ? voxels : `${voxels} from every ${ordinal(stride)} plane`
+}
+
+function ordinal(value: number): string {
+  const lastTwo = value % 100
+  const suffix =
+    lastTwo >= 11 && lastTwo <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][value % 10] ?? 'th')
+
+  return `${value.toLocaleString()}${suffix}`
+}
+
 function volumeReadStatus(
   level: ImagePyramidVolumeLevel,
   levelCount: number,
   channels: readonly unknown[],
   progress: { readonly planesRead: number; readonly planesTotal: number } | null,
 ): string | null {
-  const voxels = `${level.width.toLocaleString()} × ${level.height.toLocaleString()} × ${level.depth.toLocaleString()} voxels`
+  const voxels = volumeVoxelsText(level)
   const resolution =
     levelCount > 1
       ? `Level ${(level.level + 1).toString()} of ${levelCount.toString()}, ${voxels}`

@@ -8,6 +8,7 @@ import {
   planVolumeLevels,
   volumeExtent,
   volumeOffset,
+  volumePlaneStrideChoices,
   volumeTextureData,
 } from './imageVolume'
 
@@ -270,6 +271,25 @@ describe('volumeExtent', () => {
     expect(
       volumeExtent({ width: 10, height: 20, depth: 5, voxelSize: { x: 4, y: 4 } }),
     ).toEqual([40, 80, 20])
+    // Every 2nd plane, each standing for two.
+    expect(
+      volumeExtent({
+        width: 10,
+        height: 20,
+        depth: 3,
+        voxelSize: { x: 4, y: 4 },
+        planeStride: 2,
+      }),
+    ).toEqual([40, 80, 24])
+  })
+})
+
+describe('volumePlaneStrideChoices', () => {
+  it('offers powers of two while four planes or more are left', () => {
+    expect(volumePlaneStrideChoices(194)).toEqual([1, 2, 4, 8, 16, 32, 64])
+    expect(volumePlaneStrideChoices(21)).toEqual([1, 2, 4])
+    expect(volumePlaneStrideChoices(7)).toEqual([1, 2])
+    expect(volumePlaneStrideChoices(5)).toEqual([1])
   })
 })
 

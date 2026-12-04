@@ -61,6 +61,7 @@ import {
   type PlaneSelection,
 } from '../data/planeSelection'
 import { fetchFileRange, readFileBytes, type KnownBytes } from '../data/rangeFileReads'
+import { defaultVolumePlaneCache, type VolumePlaneCache } from '../data/volumePlaneCache'
 import { StripBandCache } from '../tiff/strips'
 import { throwIfAborted } from '../utils/abort'
 import { abortable } from '../utils/abortable'
@@ -141,6 +142,8 @@ const OPEN_FILE_LIMIT = 4
 // Loaders derived for other planes, kept by the loader they come from.
 const CACHED_PLANE_LOADERS = 8
 const SCENE_NOUN = { singular: 'scene', plural: 'scenes' } as const
+// What the volume plane cache keeps a subblock's averaged plane as.
+const VOLUME_PLANE_NAMESPACE = 'czi-plane'
 // Dimensions a file may have more than one coordinate on, which the viewer
 // reads the first of, by their names in notices.
 const OTHER_DIMENSION_NAMES: Readonly<Record<string, string>> = {
@@ -166,6 +169,9 @@ export function clearOpenCziFiles(): void {
 export interface OpenCziImageOptions {
   readonly fetcher?: typeof fetch
   readonly byteRangeCache?: PersistentByteRangeCache | null
+  // Where the 3D view's averaged planes are kept; the default store when
+  // unset, opened when a volume is first read.
+  readonly volumePlaneCache?: VolumePlaneCache | null
 }
 
 interface CziFile {
@@ -201,6 +207,9 @@ export async function openCziImage(
       options.byteRangeCache === undefined
         ? defaultPersistentByteRangeCache()
         : options.byteRangeCache,
+    ...(options.volumePlaneCache === undefined
+      ? {}
+      : { volumePlaneCache: options.volumePlaneCache }),
   })
 }
 
@@ -237,6 +246,7 @@ interface CziLoaderOptions {
   readonly file: CziFile
   readonly fetcher: typeof fetch
   readonly byteRangeCache: PersistentByteRangeCache | null
+  readonly volumePlaneCache?: VolumePlaneCache | null
 }
 
 export class CziImagePyramidLoader implements ImagePyramidLoader {
@@ -253,6 +263,8 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
   readonly positions?: ImagePyramidPositions
   // Tiles are cut from bands of rows read once for many tiles.
   readonly tilesFromSharedReads = true
+  // Each plane of a volume is read whole: the file has no reduced levels.
+  readonly volumePlaneStrides = true
   private readonly options: CziLoaderOptions
   private readonly file: CziFile
   private readonly channelIndex: number
@@ -265,8 +277,11 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
   private readonly root: CziImagePyramidLoader
   // On the root: loaders derived for other planes, most recent last.
   private readonly planeLoaders = new Map<string, CziImagePyramidLoader>()
-  // On the root: volumeLevels, once worked out.
-  private volumeLevelList: readonly ImagePyramidVolumeLevel[] | undefined
+  // On the root: volumeLevels, once worked out, by plane stride.
+  private readonly volumeLevelLists = new Map<
+    number,
+    readonly ImagePyramidVolumeLevel[]
+  >()
 
   constructor(options: CziLoaderOptions, root?: CziImagePyramidLoader) {
     const { file, selection } = options
@@ -547,18 +562,22 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
   }
 
   // The levels the 3D view can read this channel's z-stack at: the image and
-  // its halvings in x and y, each with every z plane, made from the whole
-  // planes as they are read, since the file has no reduced levels. Colour
-  // channels are not read in 3D.
-  volumeLevels(): readonly ImagePyramidVolumeLevel[] {
+  // its halvings in x and y, each with every z plane, or every
+  // `planeStride`th from the first, made from the whole planes as they are
+  // read, since the file has no reduced levels. Colour channels are not read
+  // in 3D.
+  volumeLevels(planeStride = 1): readonly ImagePyramidVolumeLevel[] {
     const root = this.root
 
     if (root !== this) {
-      return root.volumeLevels()
+      return root.volumeLevels(planeStride)
     }
 
-    if (this.volumeLevelList !== undefined) {
-      return this.volumeLevelList
+    const stride = checkedPlaneStride(planeStride)
+    const known = this.volumeLevelLists.get(stride)
+
+    if (known !== undefined) {
+      return known
     }
 
     const sizeZ = this.file.layout.zPlanes.length
@@ -576,12 +595,15 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
           level,
           width,
           height,
-          depth: sizeZ,
+          depth: Math.ceil(sizeZ / stride),
           voxelSize: {
             x: micrometersPerPixel * factor,
             y: micrometersPerPixel * factor,
-            ...(micrometersPerPlane === undefined ? {} : { z: micrometersPerPlane }),
+            ...(micrometersPerPlane === undefined
+              ? {}
+              : { z: micrometersPerPlane * stride }),
           },
+          ...(stride === 1 ? {} : { planeStride: stride }),
         })
 
         if (Math.max(width, height) <= MIN_VOLUME_SIDE) {
@@ -590,25 +612,31 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       }
     }
 
-    this.volumeLevelList = levels
+    this.volumeLevelLists.set(stride, levels)
     return levels
   }
 
-  // Reads every plane of this channel, at the loader's time point and scene,
-  // whole, and averages each `2 ** level`-pixel square into a voxel. Planes
-  // are read past the band cache, and the persistent cache is read but not
-  // added to, so a stack does not push out what the 2D view keeps.
+  // Reads every plane of this channel, or every `planeStride`th, at the
+  // loader's time point and scene, whole, and averages each `2 ** level`-pixel
+  // square into a voxel. Planes are read past the band cache, and the
+  // persistent cache is read but not added to, so a stack does not push out
+  // what the 2D view keeps. Each plane's voxels are kept in the volume plane
+  // cache instead, and a plane kept there is not read.
   async loadVolume(
     level: number,
     signal?: AbortSignal,
     onProgress?: (planesRead: number) => void,
+    planeStride = 1,
   ): Promise<ImagePyramidVolume> {
-    const volumeLevel = this.volumeLevels().find((candidate) => candidate.level === level)
+    const volumeLevel = this.volumeLevels(planeStride).find(
+      (candidate) => candidate.level === level,
+    )
 
     if (volumeLevel === undefined) {
       throw new Error(`The CZI image has no level ${level.toString()} to show in 3D.`)
     }
 
+    const stride = volumeLevel.planeStride ?? 1
     const { width, height, depth } = volumeLevel
     const planeSize = width * height
     const data =
@@ -630,11 +658,11 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     }
 
     const lane = async (): Promise<void> => {
-      for (let z = next++; z < depth; z = next++) {
+      for (let index = next++; index < depth; index = next++) {
         await this.reduceVolumePlane({
-          z,
+          z: index * stride,
           factor: 2 ** level,
-          output: data.subarray(z * planeSize, (z + 1) * planeSize),
+          output: data.subarray(index * planeSize, (index + 1) * planeSize),
           width,
           height,
           signal: controller.signal,
@@ -662,7 +690,8 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
   }
 
   // One plane of a volume: its whole frame read, each square of `factor`
-  // pixels summed as its rows arrive, then averaged into `output`.
+  // pixels summed as its rows arrive, then averaged into `output` and kept;
+  // or the voxels kept from an earlier read.
   private async reduceVolumePlane(options: {
     readonly z: number
     readonly factor: number
@@ -676,6 +705,32 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
 
     // A plane the file does not have is blank.
     if (frame === undefined) {
+      return
+    }
+
+    const cache =
+      this.options.volumePlaneCache === undefined
+        ? defaultVolumePlaneCache()
+        : this.options.volumePlaneCache
+    const key = {
+      namespace: VOLUME_PLANE_NAMESPACE,
+      url: this.file.sourceUrl,
+      version: this.file.version,
+      plane: frame.entry.filePosition,
+      factor,
+    }
+    const outputBytes = new Uint8Array(
+      output.buffer,
+      output.byteOffset,
+      output.byteLength,
+    )
+    const kept = await cache?.read(key).catch(() => null)
+
+    throwIfAborted(signal)
+
+    // One of another size was kept for another version of the reader.
+    if (kept !== undefined && kept !== null && kept.byteLength === output.byteLength) {
+      outputBytes.set(new Uint8Array(kept))
       return
     }
 
@@ -724,6 +779,8 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
         }
       }
     }
+
+    void cache?.write(key, outputBytes.slice()).catch(noop)
   }
 
   private frameAt(z: number): CziFrame | undefined {
@@ -890,6 +947,19 @@ interface CziSubBlockData {
 }
 
 const NEVER_ABORTED = new AbortController().signal
+
+function noop(): void {}
+
+// A plane stride is a whole number of planes, at least one.
+function checkedPlaneStride(stride: number): number {
+  if (!Number.isSafeInteger(stride) || stride < 1) {
+    throw new Error(
+      `A plane stride must be a whole number from 1, not ${String(stride)}.`,
+    )
+  }
+
+  return stride
+}
 
 // A JPEG subblock must be a JPEG of the subblock's size and samples.
 function assertJpegFrame(bytes: Uint8Array, frame: CziFrame, pixelType: CziPixelType) {

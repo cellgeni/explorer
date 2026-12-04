@@ -34,6 +34,10 @@ export interface MorphologyVolumeState {
   // The level read, or null when no level fits the 3D view.
   readonly level: ImagePyramidVolumeLevel | null
   readonly levelCount: number
+  // The plane strides the image's stack can be read at, every plane first
+  // (just that one for most stacks), and the one it is read at.
+  readonly planeStrides: readonly number[]
+  readonly planeStride: number
   // The enabled channels read so far, in channel order.
   readonly channels: readonly MorphologyVolumeChannel[]
   // Channels turned on in the image controls, including any past the
@@ -101,6 +105,7 @@ const NO_VOLUMES: LoadedVolumes = {
 }
 
 const NO_LAYERS: readonly CustomMorphologyLayer[] = []
+const EVERY_PLANE: readonly number[] = [1]
 const NO_LOADED: ReadonlyMap<string, LoadedVolumes> = new Map()
 
 // Reads the enabled channels of the dataset image's z-stack and of the custom
@@ -109,15 +114,19 @@ const NO_LOADED: ReadonlyMap<string, LoadedVolumes> = new Map()
 // the image, level and time point stay, so turning a channel off and on does
 // not read it again; another z plane is the same image. Another time point is
 // read whole while the last one stays drawn, as the 2D view swaps whole
-// planes (28-D11). Volumes are dropped with the 3D view.
+// planes (28-D11). Volumes are dropped with the 3D view. The image's stack is
+// read at `planeStride` when it can be (planMorphologyVolumes); another
+// stride is another volume.
 export function useMorphologyVolumeWorkflow({
   image,
   settings,
   layers = NO_LAYERS,
+  planeStride = 1,
 }: {
   readonly image: MorphologyImage | null
   readonly settings: readonly MorphologyChannelSetting[]
   readonly layers?: readonly CustomMorphologyLayer[]
+  readonly planeStride?: number
 }): MorphologyVolumeState {
   const inputs = useMemo(
     (): readonly MorphologyVolumeInput[] =>
@@ -139,7 +148,10 @@ export function useMorphologyVolumeWorkflow({
           ],
     [image, layers],
   )
-  const plan = useMemo(() => planMorphologyVolumes(inputs, settings), [inputs, settings])
+  const plan = useMemo(
+    () => planMorphologyVolumes(inputs, settings, planeStride),
+    [inputs, planeStride, settings],
+  )
   const [loaded, setLoaded] = useState<ReadonlyMap<string, LoadedVolumes>>(NO_LOADED)
 
   // Another image, level or time point, or a layer that is gone: drop the
@@ -319,6 +331,8 @@ function volumeState(
     return {
       level: null,
       levelCount: 0,
+      planeStrides: EVERY_PLANE,
+      planeStride: 1,
       channels: [],
       enabledChannelCount: 0,
       progress: null,
@@ -332,6 +346,8 @@ function volumeState(
   return {
     level: imagePlan.level,
     levelCount: imagePlan.levels.length,
+    planeStrides: imagePlan.planeStrides,
+    planeStride: imagePlan.planeStride,
     channels: imageState.channels,
     enabledChannelCount: imagePlan.enabledChannels.length,
     progress: imageState.progress,

@@ -943,11 +943,18 @@ channel's samples (three for colour), and the loader sets
   notice.
 - **3D.** A z-stack of grey channels has a [3D View](#3d-view). The file has
   no reduced levels, so the loader lists its own: the image and its halvings
-  in x and y, down to 64 pixels a side, each with every plane. `loadVolume`
-  reads each plane whole (two at a time per channel), adds each sample to its
-  square's sum as the plane's bands arrive, and averages the squares into
-  voxels. Its reads use a band the 2D view already holds but add none to the
-  band cache or the persistent cache.
+  in x and y, down to 64 pixels a side, each with every plane, or with every
+  2nd, 4th… plane from the first when `Planes` says so (`planeStride`, the
+  plane spacing widened to match). `loadVolume` reads each plane whole (two
+  at a time per channel), adds each sample to its square's sum as the
+  plane's bands arrive, and averages the squares into voxels. Its reads use
+  a band the 2D view already holds but add none to the band cache or the
+  persistent cache. Each plane's voxels are kept instead in an IndexedDB
+  store of their own (`src/data/volumePlaneCache.ts`, `cellgeni-volume-planes`,
+  512 MiB, least recently used dropped first), keyed by the file's version,
+  the subblock's position and the averaging factor, and a kept plane is not
+  read: leaving 3D and coming back, a reload, or another stride at the same
+  level reads only planes not yet made. Clear Saved Data deletes them.
 
 Not read, each with a message: mosaics (more than one full-resolution
 subblock per plane: slide scans and tile scans ZEN has not stitched),
@@ -1000,7 +1007,17 @@ level 4 of 7, 357 × 410 × 194 voxels a channel, which is two channels within
 64 Mi voxels. The read is the whole file: all 388 planes in 839 s, 1,557
 requests and 7.23 GB, about 8.6 MB/s (the machine also ran the unit tests
 for part of it). The volume shows the stack as one curved piece of tissue,
-which the single planes cut in two.
+which the single planes cut in two. The host gave about 9 MB/s however many
+planes were read at once (one 18.7 MB plane in 2.3 s, six in 12.2 s), so
+the read ran at the connection's speed.
+
+With `Planes` (on the dev server at 800 × 600, 2026-12-04): every 32nd plane
+is 7 planes a channel, and the planner then takes level 2 of 7, 1,426 ×
+1,639 × 7 voxels; read in 23 s. After a reload, the same choice drew it in
+0.4 s with no request to the host, and leaving 3D and coming back kept
+`Every 32nd` and drew it again in 0.4 s. `Every 16th` (13 planes, the same
+level) then read only the 6 new planes a channel, in 22 s, and after another
+reload drew in 0.7 s without a request.
 
 No public JPEG or LZW CZI was found; those are tried on synthetic files
 only. The other public JPEG XR CZIs are mosaics, which are refused:
@@ -1265,8 +1282,11 @@ custom image layers (2026-11-30).
   3D view. A file without `SubIFDs` has one level, which must itself fit,
   or the status says the image is too large.
 - **CZI.** The loader makes its own levels, halving x and y and keeping
-  every plane, and reads each plane whole to average it down: see
-  [CZI](#czi).
+  every plane, and reads each plane whole to average it down. `Planes` in
+  the toolbar reads every 2nd, 4th… plane instead (powers of two, while at
+  least four planes are left), kept for the dataset across 2D and 3D, and
+  the planner takes the finest level that fits the planes read. Each plane's
+  voxels are kept in IndexedDB, so a plane is read once: see [CZI](#czi).
 - **Plane spacing.** An OME-TIFF stack's is `PhysicalSizeZ` with its unit.
   Without it the spacing is unknown, as for an OME-Zarr `z` axis without a
   length unit: planes are drawn as thick as a pixel is wide, and the status

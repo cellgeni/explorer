@@ -3,6 +3,7 @@ import {
   MAX_VOLUME_CHANNELS,
   planVolumeLevels,
   volumeOffset,
+  volumePlaneStrideChoices,
   type VolumeLeftOut,
 } from '../../data/imageVolume'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
@@ -21,7 +22,10 @@ export const IMAGE_VOLUME_ID = 'image'
 export interface MorphologyVolumeReader {
   // The levels it reads, finest first.
   readonly levels: readonly ImagePyramidVolumeLevel[]
-  // The channel at every plane of a level.
+  // The plane strides it can read at, every plane first; just 1 for a stack
+  // whose loader reads every plane.
+  readonly planeStrides: readonly number[]
+  // The channel at every plane of a level, or every so many (the levels').
   readonly load: (
     channel: MorphologyImageChannel,
     level: number,
@@ -32,50 +36,76 @@ export interface MorphologyVolumeReader {
 
 // An OME-Zarr z-stack's channel loaders read the stack themselves; a TIFF
 // z-stack's planes are read one IFD at a time (`MorphologyImage.volume`).
-// Null for an image that is not a z-stack the 3D view can read.
+// Null for an image that is not a z-stack the 3D view can read. A loader
+// with `volumePlaneStrides` (CZI) reads every `planeStride`th plane; other
+// readers read every plane whatever it is.
 export function morphologyVolumeReader(
   image: MorphologyImage | null,
+  planeStride = 1,
 ): MorphologyVolumeReader | null {
   if (image === null) {
     return null
   }
 
-  // Once per stack, so that the levels (and the level chosen) keep their
-  // identity while the channel settings change, and across the z planes the
-  // 2D controls open, which are other images of the same loader.
+  // Once per stack and stride, so that the levels (and the level chosen)
+  // keep their identity while the channel settings change, and across the z
+  // planes the 2D controls open, which are other images of the same loader.
   const key = image.volume ?? image.loader
-  let reader = readers.get(key)
+  const stride =
+    image.volume === undefined && image.loader.volumePlaneStrides === true
+      ? planeStride
+      : 1
+  let byStride = readers.get(key)
+
+  if (byStride === undefined) {
+    byStride = new Map()
+    readers.set(key, byStride)
+  }
+
+  let reader = byStride.get(stride)
 
   if (reader === undefined) {
-    reader = createReader(image)
-    readers.set(key, reader)
+    reader = createReader(image, stride)
+    byStride.set(stride, reader)
   }
 
   return reader
 }
 
-const readers = new WeakMap<object, MorphologyVolumeReader | null>()
+const readers = new WeakMap<object, Map<number, MorphologyVolumeReader | null>>()
 
-function createReader(image: MorphologyImage): MorphologyVolumeReader | null {
-  const { volume } = image
+const EVERY_PLANE = [1] as const
+
+function createReader(
+  image: MorphologyImage,
+  planeStride: number,
+): MorphologyVolumeReader | null {
+  const { volume, loader } = image
 
   if (volume !== undefined) {
     return {
       levels: volume.levels,
+      planeStrides: EVERY_PLANE,
       load: (channel, level, signal, onProgress) =>
         volume.loadChannel(channel.info.index, level, signal, onProgress),
     }
   }
 
   const levels =
-    image.loader.loadVolume === undefined ? [] : (image.loader.volumeLevels?.() ?? [])
+    loader.loadVolume === undefined ? [] : (loader.volumeLevels?.(planeStride) ?? [])
+  const planeDepth =
+    planeStride === 1 ? levels[0]?.depth : loader.volumeLevels?.(1)[0]?.depth
 
   return levels.length === 0
     ? null
     : {
         levels,
+        planeStrides:
+          loader.volumePlaneStrides === true && planeDepth !== undefined
+            ? volumePlaneStrideChoices(planeDepth)
+            : EVERY_PLANE,
         load: (channel, level, signal, onProgress) =>
-          channel.loader.loadVolume?.(level, signal, onProgress) ??
+          channel.loader.loadVolume?.(level, signal, onProgress, planeStride) ??
           Promise.reject(new Error(`${channel.info.name} cannot be read in 3D.`)),
       }
 }
@@ -98,6 +128,10 @@ export interface PlannedMorphologyVolume {
   readonly reader: MorphologyVolumeReader | null
   // The levels it can be read at, finest first.
   readonly levels: readonly ImagePyramidVolumeLevel[]
+  // The plane strides it can be read at (see MorphologyVolumeReader), and the
+  // one it is read at.
+  readonly planeStrides: readonly number[]
+  readonly planeStride: number
   // The channels turned on in the image controls, in channel order, and the
   // first MAX_VOLUME_CHANNELS of them, which are drawn.
   readonly enabledChannels: readonly MorphologyImageChannel[]
@@ -120,17 +154,24 @@ const NO_OFFSET = [0, 0, 0] as const
 // Plans the volumes of the dataset image (first) and the layers, in priority
 // order. A layer is read only when it is a z-stack, has a channel turned on,
 // can be placed against the dataset image, and the dataset image itself can
-// be drawn.
+// be drawn. The dataset image is read at `planeStride` when its reader takes
+// it (layers at every plane), and the levels are planned for the planes read.
 export function planMorphologyVolumes(
   inputs: readonly MorphologyVolumeInput[],
   settings: readonly MorphologyChannelSetting[],
+  planeStride = 1,
 ): readonly PlannedMorphologyVolume[] {
   const enabledIds = new Set(
     settings.filter((setting) => setting.enabled).map((setting) => setting.id),
   )
   const imagePlaced = isPlaced(inputs[0]?.image)
   const prepared = inputs.map((input, index) => {
-    const reader = morphologyVolumeReader(input.image)
+    const everyPlane = morphologyVolumeReader(input.image)
+    // A stride the stack is too shallow for reads every plane.
+    const reader =
+      index === 0 && (everyPlane?.planeStrides.includes(planeStride) ?? false)
+        ? morphologyVolumeReader(input.image, planeStride)
+        : everyPlane
     const enabledChannels = input.channels.filter((channel) =>
       enabledIds.has(channel.info.id),
     )
@@ -177,6 +218,8 @@ export function planMorphologyVolumes(
       image: input.image,
       reader,
       levels: reader?.levels ?? [],
+      planeStrides: reader?.planeStrides ?? EVERY_PLANE,
+      planeStride: reader?.levels[0]?.planeStride ?? 1,
       enabledChannels,
       drawnChannels: enabledChannels.slice(0, MAX_VOLUME_CHANNELS),
       level,
@@ -188,7 +231,7 @@ export function planMorphologyVolumes(
           ? null
           : volumeSourceKey(
               input.image.url,
-              level.level,
+              level,
               input.image.timeSeries?.timePoint,
               input.image.positions?.position,
             ),
@@ -215,23 +258,25 @@ function frameOrigin(image: MorphologyImage): { x: number; y: number } {
 }
 
 // The image root and position (a CZI's scene, an ND2's stage position, a
-// BigDataViewer view), level and time point. A plane loader's URL names its
-// z plane, which the volume covers, and its position, which it does not.
+// BigDataViewer view), level, plane stride and time point. A plane loader's
+// URL names its z plane, which the volume covers, and its position, which it
+// does not.
 function volumeSourceKey(
   url: string,
-  level: number,
+  level: ImagePyramidVolumeLevel,
   timePoint: number | undefined,
   position: number | undefined,
 ) {
   const hashIndex = url.indexOf('#')
   const root = hashIndex < 0 ? url : url.slice(0, hashIndex)
   const image = position === undefined ? root : `${root}#p=${position.toString()}`
+  const stride = level.planeStride ?? 1
 
-  return `${image}\n${level.toString()}\n${timePoint?.toString() ?? ''}`
+  return `${image}\n${level.level.toString()}\n${stride.toString()}\n${timePoint?.toString() ?? ''}`
 }
 
-// The key without its time point: the volumes of the same image and level at
-// another time point are held while this one's are read.
+// The key without its time point: the volumes of the same image, level and
+// plane stride at another time point are held while this one's are read.
 export function volumeImageKey(key: string): string {
   return key.slice(0, key.lastIndexOf('\n'))
 }

@@ -4,6 +4,10 @@ import {
   createIndexedDbByteRangeCache,
   clearPersistentByteRangeCache,
 } from '../../data/persistentByteRangeCache'
+import {
+  clearVolumePlaneCache,
+  createVolumePlaneCache,
+} from '../../data/volumePlaneCache'
 import { memoryStorage } from '../../test/memoryStorage'
 import {
   forgetAccessUrls,
@@ -86,6 +90,16 @@ async function filledTargets(): Promise<{
     },
     new Uint8Array([1, 2, 3, 4]),
   )
+  await createVolumePlaneCache({ indexedDB: indexedDb })?.write(
+    {
+      namespace: 'czi-plane',
+      url: 'https://example.invalid/stack.czi',
+      version: '18686304',
+      plane: 544,
+      factor: 16,
+    },
+    new Uint8Array([5, 6]),
+  )
 
   // Other pages on cellgeni.github.io share both storages.
   local.setItem('other-project.theme', 'dark')
@@ -97,6 +111,7 @@ async function filledTargets(): Promise<{
       local,
       session,
       clearByteRanges: () => clearPersistentByteRangeCache(indexedDb),
+      clearVolumePlanes: () => clearVolumePlaneCache(indexedDb),
     },
     local,
     session,
@@ -129,10 +144,9 @@ describe('Clear Saved Data', () => {
       'https://bucket.example.invalid/run.h5ad',
     )
     expect(session.getItem('explorer.accessUrls')).toBeNull()
-    const databases = await indexedDb.databases()
-    expect(databases.map((database) => database.name)).not.toContain(
-      'cellgeni-byte-range-cache',
-    )
+    const databases = (await indexedDb.databases()).map((database) => database.name)
+    expect(databases).not.toContain('cellgeni-byte-range-cache')
+    expect(databases).not.toContain('cellgeni-volume-planes')
 
     expect(local.getItem('other-project.theme')).toBe('dark')
     expect(local.getItem('explorer')).toBe('a key that only starts like ours')

@@ -314,6 +314,37 @@ describe('VolumeViewer', () => {
     })
   })
 
+  it('offers every few planes when the stack can be read so, and says which it shows', () => {
+    expect(
+      within(renderViewer().view).queryByRole('combobox', { name: 'Planes' }),
+    ).toBeNull()
+    cleanup()
+
+    const onPlaneStrideChange = vi.fn()
+    const { view } = renderViewer({
+      level: { ...LEVEL, depth: 16, planeStride: 4 },
+      planeStride: 4,
+      planeStrides: [1, 2, 4, 8],
+      onPlaneStrideChange,
+    })
+    const planes = within(view).getByRole('combobox', { name: 'Planes' })
+
+    expect((planes as HTMLSelectElement).value).toBe('4')
+    expect(
+      within(planes)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Every plane', 'Every 2nd', 'Every 4th', 'Every 8th'])
+    expect(
+      within(view).getByText('Level 2 of 3, 256 × 128 × 16 voxels from every 4th plane'),
+    ).toBeTruthy()
+    // Planes of unknown spacing: each of the 16 as thick as 4 pixels are wide.
+    expect(volumeLayer().props.extent).toEqual([512, 256, 128])
+
+    fireEvent.change(planes, { target: { value: '8' } })
+    expect(onPlaneStrideChange).toHaveBeenCalledWith(8)
+  })
+
   it('switches to translucent rendering, with an opacity control', () => {
     const { view } = renderViewer()
 
