@@ -1,7 +1,7 @@
 import { datasetFetch } from './datasetFetch'
 import { isCziUrl, openCziImage } from '../czi/cziLoader'
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
-import { isBdvUrl, openBdvImage } from '../bdv/bdvLoader'
+import { isBdvHdf5CandidateUrl, isBdvUrl, openBdvImage } from '../bdv/bdvLoader'
 import { openTiff, tiffFocalPlaneUrl, tiffImageSelectionUrl } from '../tiff/loader'
 import { readTiffVolume } from '../tiff/tiffVolume'
 import { requireOmeCompanionUrl } from '../tiff/omeCompanion'
@@ -858,7 +858,7 @@ export async function openImagePyramid(
     return openCziImage(url, signal, onFallback)
   }
 
-  if (isBdvUrl(url)) {
+  if (isBdvUrl(url) || isBdvHdf5CandidateUrl(url)) {
     return openBdvImage(url, signal, onFallback)
   }
 

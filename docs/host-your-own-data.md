@@ -736,7 +736,8 @@ Enter a direct image URL in `Dataset or image URL`. Supported URL forms are:
 - `.ome.zarr`, `.zarr`, `zarr.json`, and `.zattrs`
 - `.ndpi`, as written by Hamamatsu NanoZoomer scanners
 - `.xml`, a BigDataViewer or BigStitcher dataset, with the HDF5 file (or
-  partition files) it names on the same host
+  partition files) it names on the same host; or the `.h5`, with its `.xml`
+  of the same name beside it (without it, the voxel size is unknown)
 
 OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 `SubIFDs`. Stripped TIFFs open too, but they are read in bands of whole rows,

@@ -42,6 +42,8 @@ import {
 import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechunkFixtures'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
 import { ndpiFixtureFile } from '../test/ndpiFixtures'
+import { bdvFixtureFetcher } from '../test/bdvFixtures'
+import { clearOpenBdvDatasets } from '../bdv/bdvLoader'
 import { buildTiff, rangeResponse } from '../test/tiffFixtures'
 import { clearZipFolders, withZipFolders } from '../data/zipFolder'
 
@@ -555,6 +557,11 @@ describe('spatial dataset detection', () => {
     ['Zenodo ND2', 'https://zenodo.org/api/records/1/files/safranine.nd2/content'],
     ['CZI', 'https://example.test/3D/Zeiss/Image%204_Stitch.czi'],
     ['Zenodo CZI', 'https://zenodo.org/api/records/1/files/stack.czi/content'],
+    ['BigDataViewer XML', 'https://example.test/images/dataset.xml'],
+    [
+      'Zenodo BigDataViewer XML',
+      'https://zenodo.org/api/records/1/files/elephant-demo.xml/content',
+    ],
     ['Zenodo SVS', 'https://zenodo.org/api/records/1/files/CMU-1.svs/content'],
     ['Zenodo NDPI', 'https://zenodo.org/api/records/1/files/CMU-1.ndpi/content'],
     ['Zenodo OME-TIFF', 'https://zenodo.org/api/records/1/files/a.ome.tiff/content'],
@@ -585,6 +592,7 @@ describe('spatial dataset detection', () => {
     ['nd2', 'https://zenodo.org/api/records/1/files/run.nd2/content'],
     ['czi', 'https://example.test/3D/Zeiss/Image%204_Stitch.czi#z=96'],
     ['czi', 'https://zenodo.org/api/records/1/files/stack.czi/content'],
+    ['bdv', 'https://example.test/images/dataset.xml#image=1'],
     ['svs', 'https://zenodo.org/api/records/1/files/CMU-1.svs/content'],
     ['ndpi', 'https://zenodo.org/api/records/1/files/CMU-1.ndpi/content'],
     ['qptiff', 'https://zenodo.org/api/records/1/files/Scan1.qptiff/content'],
@@ -596,6 +604,34 @@ describe('spatial dataset detection', () => {
       platform: 'image',
       imageKind,
     })
+  })
+
+  it('opens an .h5 that is a BigDataViewer HDF5 file as an image, and others as before', async () => {
+    const fetcher = bdvFixtureFetcher({ 'tiny.xml': null })
+
+    try {
+      await expect(
+        detectSpatialDataset('https://example.org/bdv/tiny.h5', { fetcher }),
+      ).resolves.toMatchObject({
+        platform: 'image',
+        imageKind: 'bdv',
+        imageUrl: 'https://example.org/bdv/tiny.h5',
+      })
+
+      // Any other HDF5 file (a 10x feature-barcode matrix) is probed as a
+      // folder, as before.
+      const other = await detectSpatialDataset(
+        'https://example.org/bdv/paged-fixed-array.h5',
+        { fetcher },
+      )
+
+      expect(other.platform).toBe('unknown')
+      expect(fetcher.requests.map((request) => request.url)).toContain(
+        'https://example.org/bdv/paged-fixed-array.h5/experiment.xenium',
+      )
+    } finally {
+      clearOpenBdvDatasets()
+    }
   })
 
   it('classifies only direct image extensions as image-only URLs', () => {
@@ -614,6 +650,12 @@ describe('spatial dataset detection', () => {
       true,
     )
     expect(isImageOnlyUrl('https://zenodo.org/api/records/1/files/a.csv/content')).toBe(
+      false,
+    )
+    expect(isImageOnlyUrl('https://example.test/dataset.xml')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/image.ome.xml')).toBe(false)
+    // Only its contents tell a BigDataViewer .h5 from a 10x matrix.
+    expect(isImageOnlyUrl('https://example.test/filtered_feature_bc_matrix.h5')).toBe(
       false,
     )
     expect(isImageOnlyUrl('https://example.test/sample.ome.zarr')).toBe(true)

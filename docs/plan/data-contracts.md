@@ -220,7 +220,9 @@ matrices.
   there is more than one, levels from `s{SS}/resolutions`, cells from
   `t{TTTTT}/s{SS}/{level}/cells`, partitions from the XML. µm per voxel from
   the setup's `voxelSize`; `#image=N` picks an image. Files the XML names
-  must be on its host.
+  must be on its host. An `.h5` URL opens through the `<name>.xml` beside it
+  that names it, else from its `s{SS}` and `t{TTTTT}` groups alone (setups
+  as channels, 1 µm per pixel); other `.h5` files are not images.
 - µm/px comes from OME-XML `PhysicalSizeX` (default 0.2125). `Channel@Color` is
   a signed 32-bit RGBA integer with red in the high byte (`3e1a8d5`).
 - Extent is image dimensions × microns per pixel.

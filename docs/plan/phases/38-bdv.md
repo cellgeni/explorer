@@ -50,6 +50,12 @@ in this phase.
   `.settings.xml` (BigDataViewer's display settings) is not read in M1.
   Channel names come from the channel attribute's name, else the setup's
   name.
+- **DECISION:** Open an `.h5` URL too, as BigDataViewer's HDF5 file: through
+  the `<name>.xml` beside it when that XML names the file, else from the
+  file's own `s{SS}` and `t{TTTTT}` groups, each setup a channel and the scale
+  in pixels, with a notice (2026-12-04). An `.h5` is told from a 10x
+  feature-barcode matrix by its root groups only; other `.h5` files are not
+  recognised and go on to folder detection, as before (the user's call).
 - **DECISION:** Read files the XML names only on the XML's own host, over
   http(s), as OME companion files are: the names come from the file. A path
   on the writer's disk (`type="absolute"`) is looked for beside the XML,
@@ -82,6 +88,12 @@ in this phase.
       missing views and chunks never written shown as zeros; `#image=`,
       `#c=`, `#z=`, `#t=` and `#p=` on the URL; `p=` in the share link; "15
       tiles" in Dataset info.
+- [x] `.h5` and Zenodo `.h5/content` URLs: through the XML beside the file,
+      or from the file alone (`Hdf5File.members` lists its groups); other
+      HDF5 files go on to folder detection. An image-only dataset's notices
+      from opening its first image now reach Data access notes
+      (`imageNotices()`); before, only those of its other channels did, so a
+      single-channel image's were lost (ND2's and TIFF's too).
 - [x] Unit tests on files written by the HDF5 library through h5py
       (`src/test/fixtures/bdv/make_bdv_fixtures.py`): every format and index
       above, each filter, partly written datasets, many-node root groups,
@@ -105,6 +117,10 @@ in this phase.
 - [ ] BDV views are shown one at a time, not placed by their registrations;
       `.settings.xml` colours and ranges are not read (M2).
 - [ ] `bdv.n5` and `bdv.ome.zarr` datasets are refused (M3).
+- An `.h5` opened without its XML has no voxel size, channel names, or tile
+  and angle attributes: each setup is a channel, and the scale bar counts
+  pixels. Its root group is listed whole, which on a file of many time
+  points means reading every symbol node of the root.
 - HDF5 structures BDV writers do not use are refused with a message: dense
   link storage (groups of more than 8 links in files written in the HDF5 1.8
   format or later; BDV's Java writers use the older format), extensible array and version 2 B-tree chunk indexes,

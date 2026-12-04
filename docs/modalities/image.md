@@ -36,6 +36,12 @@ URL shape before any Xenium probe:
   - Check: One `HEAD` on the URL
   - Result: Image (`imageKind: 'bdv'`), read by the
     [BigDataViewer](#bigdataviewer) reader
+- Ends in `.h5`, or `.h5/content` (Zenodo) (query/hash allowed)
+  - Check: One `HEAD` on the URL, then a `GET` of `<name>.xml` beside it and,
+    without one, the HDF5 file's root group
+  - Result: Image (`imageKind: 'bdv'`) when the XML names the file or the root
+    holds `s00` and `t00000` groups; any other `.h5` (a 10x feature-barcode
+    matrix) is probed as a folder, as other addresses are
 - Any other folder URL
   - Check: After the `experiment.xenium` probe fails, `HEAD` on `zarr.json` /
     `.zattrs`
@@ -80,7 +86,9 @@ theirs ([CZI](#czi)), and BigDataViewer datasets in the
 - `meta()`: platform `image`; units from the loader; extent from `0` to image
   width/height × µm/px; capabilities `cellBoundaries: false` (an imported
   segmentation draws its own outlines); the channels are listed in `channels`.
-- `image()` returns `{ kind: 'pyramid', loader }`.
+- `image()` returns `{ kind: 'pyramid', loader }`. The image opens once, for
+  `meta()` as well; what opening it noted (a pixel size it assumed, say) is
+  kept for `imageNotices()`, which the viewer lists under Data access notes.
 - `elements()`, `matrix()`, and `annotations()` return nothing.
 
 With an imported segmentation measured into cells (plan 34), the same URL
@@ -135,7 +143,8 @@ lists the label, macro, and thumbnail.
    `src/tiff/omeMetadata.ts`). A `PerkinElmer-QPI-ImageDescription` there
    sends the file to the QPTIFF reader, a description starting with
    `Aperio` to the SVS reader, and the NDPI format tag (65420) on IFD 0 to
-   the NDPI reader.
+   the NDPI reader. A description starting with `ImageJ=` gives an
+   [ImageJ stack](#imagej-stacks)'s channels and slices.
 3. Tries a `.zchunkstore` sidecar (`src/tiff/zchunkStore.ts`) for precomputed
    tile offsets. A sidecar named by the dataset manifest
    (`files.morphologyZchunkstore`, or `files.zchunkstore` for `image`) is the
@@ -193,6 +202,36 @@ so each needs its own `SubIFDs` pyramid; a `.zchunkstore` for a single-channel
 stack lists planes on its channel axis. An NDPI's focal planes have the same
 control, but each plane opens as `#z=N` on the slide's address, a pyramid of
 its own (see [NDPI](#ndpi)).
+
+### ImageJ Stacks
+
+ImageJ (and tifffile with `imagej=True`) writes a stack's shape in IFD 0's
+`ImageDescription` (`images=`, `channels=`, `slices=`, `frames=`) and stores
+each image as a page, channel fastest, then slice, then frame
+(`src/tiff/imagej.ts`). A stack with more than one channel or slice, of one
+sample per pixel, opens as channels, with `zPlanes` per slice at the first
+frame, so slices get the [Z-Stacks](#z-stacks) slider and `#ifd=N` loaders.
+Frames after the first are not read, and a stack of frames alone, a single
+image, or an RGB stack opens at its first image as before.
+
+- **Over 4 GB.** ImageJ writes the first IFD only, with the other images'
+  pixels following its own. When IFD 0 has no next IFD and its strips are
+  uncompressed and back to back, `#ifd=N` reads IFD 0's strips N image
+  lengths further on. Without that layout the stack opens at its first image.
+- **Channels.** `Channel 1`, `Channel 2`, …, coloured by the end of each
+  channel's lookup table and windowed by its display range, both from the
+  IJMetadata tags (50838, 50839), as ImageJ shows them. A table ending at
+  black, or none, gives the palette colour, and no range the sample type's.
+- **Calibration.** `unit=` (written escaped, as `\u00B5m`) with
+  `XResolution`, in pixels per unit, gives the pixel size when the unit is a
+  length and `YResolution` matches; `spacing=` gives `micrometersPerPlane`.
+
+The 72 GB Alpenglow light-sheet stack at
+`https://webatlasdata1.cog.sanger.ac.uk/3D/Alpenglow/he_test-Non-stained_lg.tif`
+(2 channels × 6015 slices of 3292 × 912 16-bit pixels, one IFD) opens at
+slice 3008, whose two images are 6 MB each and are read in one band
+apiece. Read as a single image, it showed only its first slice, which is
+empty. It is far over the 3D view's voxel budget.
 
 ### Stripped TIFFs
 
@@ -271,7 +310,8 @@ TIFF it already holds and place it:
 
 - `Pixels@PhysicalSizeX` (+ unit): µm/px, from any OME-XML length unit, `Mm` not
   `mm` (`src/data/lengthUnits.ts`). Without OME-XML the default is 0.2125 (the
-  Xenium pixel size). TIFF resolution tags are ignored.
+  Xenium pixel size). TIFF resolution tags are ignored, except in
+  [ImageJ stacks](#imagej-stacks).
 - `Pixels@PhysicalSizeY` (+ unit): Checked only: pixels must be square, so an
   image whose size differs from `PhysicalSizeX` fails with both sizes, unless a
   pixel size is given with it
@@ -958,7 +998,14 @@ BigDataViewer, BigStitcher, MaMuT and ELEPHANT keep a dataset as an XML file
 (`src/bdv/bdvLoader.ts`; the XML in `bdvXml.ts`, the dataset in
 `bdvDataset.ts`, the chunk bundles in `bdvChunkCodec.ts`), which reads the
 HDF5 file with the app's own reader (`src/hdf5/`; see
-[Phase 38](../plan/phases/38-bdv.md) for why not h5wasm):
+[Phase 38](../plan/phases/38-bdv.md) for why not h5wasm). An `.h5` URL opens
+the same way through the `<name>.xml` BigDataViewer writes beside it, when
+that XML names the file. Without it, the file is read alone: its `s{SS}`
+groups are the setups (each a channel, "Setup N", since only the XML tells
+channels from tiles and angles) and its `t{TTTTT}` groups the timepoints,
+with no voxel size (1 µm per pixel, no plane spacing) and a notice. An `.h5`
+whose root holds neither is not a BigDataViewer file (`BdvNotBdvError`), and
+detection goes on as for any address.
 
 - **XML.** `ViewSetups` (each setup's size, voxel size and unit, name, and
   `channel`, `tile`, `angle` and `illumination` attributes, named under

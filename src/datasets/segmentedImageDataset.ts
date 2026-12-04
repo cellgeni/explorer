@@ -39,6 +39,7 @@ import {
   pickedFileVersion,
   type CellMeasurementCache,
 } from '../data/cellMeasurementCache'
+import type { FallbackNotice } from '../data/fallbackNotice'
 import type { CellFeatureMatrixReadOptions, GexResult } from '../data/gex'
 import type { CellOverviewPoint } from '../data/hyparquetCells'
 import type { GeneValuesRead, GeneValuesReadEstimate } from '../data/geneValues'
@@ -230,6 +231,10 @@ export class SegmentedImageDataset implements SpatialDataset<SpatialElementId> {
 
   async image(): Promise<ImageSource | null> {
     return this.imageDataset.image()
+  }
+
+  imageNotices(): readonly FallbackNotice[] {
+    return this.imageDataset.imageNotices()
   }
 
   async elements(

@@ -18,8 +18,8 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.ndpi` (Hamamatsu NanoZoomer brightfield slides), see below
 - `.nd2` (Nikon NIS-Elements), see below
 - `.czi` (Zeiss ZEN), see below
-- `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file), see
-  below
+- `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file), or
+  that HDF5 file's `.h5`, see below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
 A Zenodo file URL, which ends in `/content` after the file name
@@ -111,7 +111,11 @@ different sizes, such as an electron microscopy volume beside light
 microscopy channels, are separate images: `Image` in the Image section
 switches between them, and `#image=N` opens one. Only HDF5 datasets are
 read, not BigDataViewer's N5 or OME-Zarr ones; Luxendo `.lux.h5` files are
-not BigDataViewer datasets and are not read.
+not BigDataViewer datasets and are not read. The `.h5` itself opens too:
+through the `.xml` of the same name beside it, or, without one, from the
+file alone, with each setup as a channel and the scale in pixels (Data
+access notes says so). Other `.h5` files, such as a 10x feature-barcode
+matrix, are not images and are not opened this way.
 See [BigDataViewer](./modalities/image.md#bigdataviewer).
 
 QPTIFF files are read as they come from the scanner: the pyramid levels stored

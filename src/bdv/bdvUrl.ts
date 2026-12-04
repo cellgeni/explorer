@@ -8,3 +8,10 @@ export function isBdvUrl(url: string): boolean {
     !/\.ome\.xml(?:\/content)?(?:$|[?#])/i.test(url)
   )
 }
+
+// An `.h5` URL (or Zenodo's `.h5/content`), which may be a BigDataViewer HDF5
+// file: only its contents tell, since a 10x feature-barcode matrix is an `.h5`
+// too.
+export function isBdvHdf5CandidateUrl(url: string): boolean {
+  return /\.h5(?:\/content)?(?:$|[?#])/i.test(url)
+}

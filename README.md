@@ -190,11 +190,12 @@ Enter a source in the `Dataset or image URL` field:
 - SpatialData: Zarr store root (v2 or v3) with consolidated metadata, an AnnData
   table annotating a shapes or labels element, and optionally image elements;
   or the same store zipped as one `.zarr.zip` file.
-- Image-only: direct OME-TIFF, TIFF, QPTIFF, SVS (Aperio H&E), NDPI
-  (Hamamatsu), ND2 (Nikon), CZI (Zeiss), BigDataViewer / BigStitcher (the
-  `.xml` with its HDF5 file), or OME-Zarr URL. NDPI files over 4 GB, ND2 files
-  with lossy compression, CZI mosaics and JPEG XR CZI files, and BigDataViewer
-  datasets stored as N5 or OME-Zarr are not read.
+- Image-only: direct OME-TIFF, TIFF (ImageJ hyperstacks included), QPTIFF,
+  SVS (Aperio H&E), NDPI (Hamamatsu), ND2 (Nikon), CZI (Zeiss),
+  BigDataViewer / BigStitcher (the `.xml`, or its `.h5`), or OME-Zarr URL.
+  NDPI files over 4 GB, ND2 files with lossy compression, CZI mosaics and
+  JPEG XR CZI files, and BigDataViewer datasets stored as N5 or OME-Zarr are
+  not read.
 - Icechunk: a `.icechunk` repository URL holding AnnData, SpatialData (images,
   labels, and tables), or an OME-Zarr image.
 

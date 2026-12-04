@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ImagePyramidLoader } from '../data/imagePyramid'
 import { openImagePyramid } from '../data/morphologyImage'
 import { bdvFixtureBytes, bdvFixtureFetcher, bdvFixtureValue } from '../test/bdvFixtures'
-import { clearOpenBdvDatasets, openBdvImage } from './bdvLoader'
+import { clearOpenBdvDatasets, isBdvHdf5File, openBdvImage } from './bdvLoader'
 
 const BASE = 'https://example.org/bdv'
 
@@ -10,7 +10,7 @@ afterEach(() => {
   clearOpenBdvDatasets()
 })
 
-async function open(url: string, extra: Readonly<Record<string, string>> = {}) {
+async function open(url: string, extra: Readonly<Record<string, string | null>> = {}) {
   const fetcher = bdvFixtureFetcher(extra)
   const notices: string[] = []
   const loader = await openBdvImage(
@@ -183,5 +183,94 @@ describe('openBdvImage', () => {
 
   it('is opened by the image opener for .xml URLs', async () => {
     await expect(openImagePyramid(`${BASE}/missing.xml`)).rejects.toThrow()
+  })
+})
+
+describe('openBdvImage on an .h5 URL', () => {
+  it('opens the dataset through the XML beside the file', async () => {
+    const { loader, notices } = await open(`${BASE}/tiny.h5`)
+
+    expect(loader.channels.map((channel) => channel.name)).toEqual(['488 nm', '561 nm'])
+    expect(loader.positions?.names).toEqual(['Tile 0', 'Tile 1'])
+    expect(loader.units.micrometersPerPixel).toBe(0.5)
+    expect(notices).toEqual([])
+    expect(await tileValues(loader)).toEqual(expectedPlane(0, 0, 0, 2, 72, 24))
+  })
+
+  it('opens a file without its XML from its groups', async () => {
+    const { loader, notices, fetcher } = await open(`${BASE}/tiny.h5`, {
+      'tiny.xml': null,
+    })
+
+    // Without the XML, every setup is a channel, and the scale is in pixels.
+    expect(loader.channels.map((channel) => channel.name)).toEqual([
+      'Setup 0',
+      'Setup 1',
+      'Setup 2',
+      'Setup 3',
+    ])
+    expect(loader.positions).toBeUndefined()
+    expect(loader.timeSeries).toMatchObject({ sizeT: 2 })
+    expect(loader.zStack).toMatchObject({ sizeZ: 6 })
+    expect(loader.zStack?.micrometersPerPlane).toBeUndefined()
+    expect(loader.units.micrometersPerPixel).toBe(1)
+    expect(notices).toEqual([
+      expect.stringContaining('tiny.h5 has no BigDataViewer XML beside it (tiny.xml)'),
+    ])
+    expect(fetcher.requests.map((request) => request.url)).toContain(`${BASE}/tiny.xml`)
+
+    const channel3 = await openBdvImage(`${BASE}/tiny.h5#c=3&z=5`, undefined, undefined, {
+      fetcher: bdvFixtureFetcher({ 'tiny.xml': null }),
+      byteRangeCache: null,
+    })
+
+    expect(await tileValues(channel3)).toEqual(expectedPlane(3, 0, 0, 5, 72, 24))
+
+    // The second timepoint group is t00002.
+    const later = loader.atPlane?.({ t: 1, z: 0 }) as ImagePyramidLoader
+
+    expect(await tileValues(later, 1)).toEqual(expectedPlane(0, 2, 1, 0, 36, 12))
+  })
+
+  it('takes timepoints the file has no cells for as empty', async () => {
+    const { loader } = await open(`${BASE}/many-timepoints.h5`)
+    const at17 = loader.atPlane?.({ t: 17 }) as ImagePyramidLoader
+    const at5 = loader.atPlane?.({ t: 5 }) as ImagePyramidLoader
+
+    expect(loader.timeSeries).toMatchObject({ sizeT: 40 })
+    expect(await tileValues(at17)).toEqual(expectedPlane(0, 17, 0, 0, 4, 4))
+    expect((await tileValues(at5)).every((value) => value === 0)).toBe(true)
+  })
+
+  it('ignores an XML beside the file that names another file', async () => {
+    const xml = new TextDecoder()
+      .decode(bdvFixtureBytes('tiny.xml'))
+      .replace('>tiny.h5<', '>other.h5<')
+    const { loader } = await open(`${BASE}/tiny.h5`, { 'tiny.xml': xml })
+
+    expect(loader.channels[0]?.name).toBe('Setup 0')
+  })
+
+  it('tells BigDataViewer files from other HDF5 files', async () => {
+    const fetcher = bdvFixtureFetcher({ 'tiny.xml': null })
+
+    await expect(
+      isBdvHdf5File(`${BASE}/tiny.h5`, undefined, { fetcher, byteRangeCache: null }),
+    ).resolves.toBe(true)
+    // A 10x feature-barcode matrix, say: an HDF5 file without s00 and t00000.
+    await expect(
+      isBdvHdf5File(`${BASE}/paged-fixed-array.h5`, undefined, {
+        fetcher,
+        byteRangeCache: null,
+      }),
+    ).resolves.toBe(false)
+    // Not an HDF5 file at all.
+    await expect(
+      isBdvHdf5File(`${BASE}/notes.h5`, undefined, {
+        fetcher: bdvFixtureFetcher({ 'notes.h5': 'plain text, not HDF5' }),
+        byteRangeCache: null,
+      }),
+    ).resolves.toBe(false)
+    await expect(openImagePyramid(`${BASE}/missing.h5`)).rejects.toThrow()
   })
 })

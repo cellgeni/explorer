@@ -89,6 +89,18 @@ describe('Hdf5File on files in the format BigStitcher writes (superblock 0)', ()
     expect(await file.resolve('t00001')).toBeUndefined()
   })
 
+  it('lists the members of groups', async () => {
+    const { file } = await openFixture('tiny.h5')
+    const root = await file.members('/')
+
+    expect(root).toEqual(
+      expect.arrayContaining(['s00', 's01', 's02', 's03', 't00000', 't00002']),
+    )
+    expect(root).not.toContain('t00001')
+    expect(await file.members('t00000/s01')).toEqual(['0', '1'])
+    expect(await file.members('t00001')).toBeUndefined()
+  })
+
   it('reads small numeric datasets', async () => {
     const { file } = await openFixture('tiny.h5')
 
@@ -202,6 +214,16 @@ describe('Hdf5File on files in the format BigStitcher writes (superblock 0)', ()
     expect(await file.resolve('t00005')).toBeTypeOf('number')
     expect(await file.resolve('t00005/s00')).toBeUndefined()
     expect(await file.resolve('t00040')).toBeUndefined()
+
+    const names = (await file.members('/')) ?? []
+
+    expect(names.filter((name) => name.startsWith('t'))).toEqual(
+      Array.from(
+        { length: 40 },
+        (_value, index) => `t${index.toString().padStart(5, '0')}`,
+      ),
+    )
+    expect(names).toContain('s00')
   })
 })
 
@@ -236,6 +258,7 @@ describe('Hdf5File on newer formats', () => {
     const dataset = await requireDataset(file, 't00000/s00/0/cells')
 
     expect(file.superblock.version).toBe(2)
+    expect(await file.members('/')).toEqual(expect.arrayContaining(['s00', 't00000']))
     expect(await file.stringAttribute('s00', 'dataType')).toBe('uint8')
     expect(dataset.datatype).toMatchObject({ kind: 'integer', size: 1, signed: false })
     expect(
