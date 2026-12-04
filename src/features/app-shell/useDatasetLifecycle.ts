@@ -2566,6 +2566,10 @@ export function useDatasetLifecycle({
             return
           }
 
+          for (const notice of dataset.imageNotices?.() ?? []) {
+            notifyFallbackWhenCommitted(notice)
+          }
+
           if (imageSource?.kind !== 'pyramid') {
             throw new Error('Image-only sources must expose a tiled TIFF pyramid.')
           }

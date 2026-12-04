@@ -87,6 +87,11 @@ export class Hdf5UnsupportedError extends Error {
   override readonly name = 'Hdf5UnsupportedError'
 }
 
+// The bytes are not an HDF5 file.
+export class Hdf5SignatureError extends Error {
+  override readonly name = 'Hdf5SignatureError'
+}
+
 export const HDF5_METADATA_BLOCK_BYTES = 64 * 1024
 // The superblock, root group and the first objects written are near the start.
 export const HDF5_FIRST_READ_BYTES = 256 * 1024
@@ -163,7 +168,9 @@ export class Hdf5File {
     const offset = findSuperblockOffset(first)
 
     if (offset === undefined) {
-      throw new Error(`${source.url} is not an HDF5 file: it has no HDF5 signature.`)
+      throw new Hdf5SignatureError(
+        `${source.url} is not an HDF5 file: it has no HDF5 signature.`,
+      )
     }
 
     const version = first[offset + 8] ?? 0
@@ -213,6 +220,88 @@ export class Hdf5File {
     this.paths.set(key, promise)
     promise.catch(() => this.paths.delete(key))
     return promise
+  }
+
+  // The names of a group's members, or undefined when the path does not
+  // exist. Groups in dense storage throw Hdf5UnsupportedError.
+  async members(path: string): Promise<readonly string[] | undefined> {
+    const group = await this.resolve(path)
+
+    if (group === undefined) {
+      return undefined
+    }
+
+    const rootTable =
+      group === this.superblock.rootObjectHeader
+        ? this.superblock.rootSymbolTable
+        : undefined
+
+    if (rootTable !== undefined) {
+      return this.symbolNames(rootTable)
+    }
+
+    const messages = await this.objectHeader(group)
+    const symbolTable = messages.find((message) => message.type === MESSAGE_SYMBOL_TABLE)
+
+    if (symbolTable !== undefined) {
+      return this.symbolNames(
+        parseSymbolTableMessage(symbolTable.data, this.superblock.sizes),
+      )
+    }
+
+    const linkInfo = messages.find((message) => message.type === MESSAGE_LINK_INFO)
+
+    if (linkInfo !== undefined && linkInfoIsDense(linkInfo.data, this.superblock.sizes)) {
+      throw new Hdf5UnsupportedError(
+        `The HDF5 group /${path.replace(/^\/+/, '')} keeps its links in dense storage, which is not read yet.`,
+      )
+    }
+
+    return messages
+      .filter((message) => message.type === MESSAGE_LINK)
+      .map((message) => parseLinkMessage(message.data, this.superblock.sizes).name)
+  }
+
+  // Every name in a symbol table, its B-tree read a level at a time.
+  private async symbolNames(table: Hdf5SymbolTable): Promise<string[]> {
+    const names = await this.localHeapData(table.heap)
+    const decoder = new TextDecoder()
+    const result: string[] = []
+    let level = [table.btree]
+
+    for (let depth = 0; level.length > 0; depth += 1) {
+      if (depth >= 64) {
+        throw new Error('HDF5 group B-tree is too deep.')
+      }
+
+      const nodes = await Promise.all(
+        level.map((address) => this.btreeNode(address, 0, 0)),
+      )
+      const leaves: number[] = []
+      level = []
+
+      for (const node of nodes) {
+        if (node.type !== 0) {
+          throw new Error('HDF5 group B-tree holds chunk nodes.')
+        }
+
+        if (node.level > 0) {
+          level.push(...node.children)
+        } else {
+          leaves.push(...node.children)
+        }
+      }
+
+      for (const entries of await Promise.all(
+        leaves.map((address) => this.symbolNode(address)),
+      )) {
+        for (const entry of entries) {
+          result.push(decoder.decode(heapName(names, entry.nameOffset)))
+        }
+      }
+    }
+
+    return result
   }
 
   private async child(

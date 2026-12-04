@@ -191,8 +191,8 @@ Enter a source in the `Dataset or image URL` field:
   table annotating a shapes or labels element, and optionally image elements;
   or the same store zipped as one `.zarr.zip` file.
 - Image-only: direct OME-TIFF, TIFF, QPTIFF, SVS (Aperio H&E), NDPI
-  (Hamamatsu), ND2 (Nikon), BigDataViewer / BigStitcher (the `.xml` with its
-  HDF5 file), or OME-Zarr URL. NDPI files over 4 GB, ND2 files with lossy
+  (Hamamatsu), ND2 (Nikon), BigDataViewer / BigStitcher (the `.xml`, or its
+  `.h5`), or OME-Zarr URL. NDPI files over 4 GB, ND2 files with lossy
   compression, and BigDataViewer datasets stored as N5 or OME-Zarr are not
   read.
 - Icechunk: a `.icechunk` repository URL holding AnnData, SpatialData (images,

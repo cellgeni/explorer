@@ -68,6 +68,7 @@ import { H5AD_MAX_FILE_BYTES } from '../datasets/h5adFormat'
 import { visiumHdFilteredBarcodesPath } from '../datasets/visiumHdStrategy'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { isIcechunkUrl } from '../zarr/icechunkUrl'
+import { isBdvHdf5CandidateUrl } from '../bdv/bdvUrl'
 import type { IcechunkRepository } from '../zarr/icechunkStore'
 import { fetcherWithSignal, isAbortError } from '../utils/abort'
 import {
@@ -2411,12 +2412,22 @@ async function checkImage(
 }
 
 // A BigDataViewer dataset: its XML is read for the HDF5 file it names, which
-// is checked for byte ranges.
+// is checked for byte ranges; one opened by its HDF5 file is checked directly.
 async function checkBdvDataset(
   url: string,
   label: string,
   options: DatasetDiagnosticsOptions,
 ): Promise<DatasetDiagnosticCheck> {
+  if (isBdvHdf5CandidateUrl(url)) {
+    return checkDirectRangeFile(
+      url,
+      'image-file',
+      'BigDataViewer HDF5 file',
+      true,
+      options,
+    )
+  }
+
   const startedAt = Date.now()
   let hdf5Url: string
 
