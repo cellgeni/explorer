@@ -112,6 +112,14 @@ import type {
   NdpiPlane,
 } from './ndpi'
 import { omeCompanionUrl, zenodoFilePath } from './omeCompanion'
+import {
+  IJ_METADATA_BYTE_COUNTS_TAG,
+  IJ_METADATA_TAG,
+  imageJStack,
+  parseImageJDescription,
+  parseImageJMetadata,
+  type ImageJStack,
+} from './imagej'
 import type { TiffChannelInfo } from './omeMetadata'
 import type {
   ImagePyramidAssociatedImage,
@@ -404,8 +412,15 @@ async function openTiffImage(
   }
 
   const omeMetadata = parseOmeTiffMetadata(description)
+  // An ImageJ stack's channels and slices are its images.
+  const imagej = await readImageJStack(metadataDirectory, description)
+  const micrometersPerPixel =
+    imagej?.micrometersPerPixel ?? omeMetadata.micrometersPerPixel
   const pixelSizeRecorded =
-    recordedPhysicalSizeMicrometersPerPixel(description) !== undefined
+    recordedPhysicalSizeMicrometersPerPixel(description) !== undefined ||
+    imagej?.micrometersPerPixel !== undefined
+  const channels = imagej?.channels ?? omeMetadata.channels
+  const zStack = imagej === undefined ? omeMetadata.zStack : imagej.zStack
   if (options.bytes === undefined) {
     openOtherChannelFiles(
       selection.sourceUrl,
@@ -419,11 +434,15 @@ async function openTiffImage(
   }
   const channelIndex =
     selection.ifdIndex ?? channelIndexForUrl(selection.sourceUrl, omeMetadata.channels)
+  const imageOffset = contiguousImageOffset(imagej, selection.ifdIndex ?? 0)
 
   // The sidecar request runs while the selected IFD's tags load.
   const [{ firstImage, decodeMetadata }, zchunkStoreOptions] = await Promise.all([
     (async () => {
-      const image = await tiff.getImage(selection.ifdIndex ?? 0)
+      // An image after the first of a stack with one IFD is read through it.
+      const image = await tiff.getImage(
+        imageOffset === undefined ? (selection.ifdIndex ?? 0) : 0,
+      )
       const decodeMetadata = await readTileDecodeMetadata(tiff, image.getFileDirectory())
       refuseUnreadableSamples(decodeMetadata, options)
       return { firstImage: image, decodeMetadata }
@@ -463,12 +482,12 @@ async function openTiffImage(
       units: {
         ...zchunkStoreOptions.units,
         micrometersPerPixel: micrometers(
-          options.micrometersPerPixel ?? omeMetadata.micrometersPerPixel,
+          options.micrometersPerPixel ?? micrometersPerPixel,
         ),
       },
       ...(pixelSizeRecorded ? { pixelSizeRecorded } : {}),
-      channels: omeMetadata.channels,
-      ...(omeMetadata.zStack === undefined ? {} : { zStack: omeMetadata.zStack }),
+      channels,
+      ...(zStack === undefined ? {} : { zStack }),
     })
   }
 
@@ -490,9 +509,7 @@ async function openTiffImage(
   const units: UnitsDescriptor = {
     dataUnit: 'micrometer',
     imageUnit: 'pixel',
-    micrometersPerPixel: micrometers(
-      options.micrometersPerPixel ?? omeMetadata.micrometersPerPixel,
-    ),
+    micrometersPerPixel: micrometers(options.micrometersPerPixel ?? micrometersPerPixel),
     origin: 'top-left',
     imageYAxis: 'down',
   }
@@ -506,7 +523,9 @@ async function openTiffImage(
       (await readSubIfdDirectories(tiff, firstDirectory, Promise.resolve(false))) ??
       []),
   ]
-  const levelStripTags = await Promise.all(levelDirectories.map(readStripTags))
+  const levelStripTags = (await Promise.all(levelDirectories.map(readStripTags))).map(
+    (tags) => (imageOffset === undefined ? tags : offsetStrips(tags, imageOffset)),
+  )
   // Tiled levels keep their tiles; stripped levels are cut into tiles of
   // the same size.
   const tileSize =
@@ -610,9 +629,128 @@ async function openTiffImage(
     ...(pixelSizeRecorded ? { pixelSizeRecorded } : {}),
     imageWidth,
     imageHeight,
-    channels: omeMetadata.channels,
-    ...(omeMetadata.zStack === undefined ? {} : { zStack: omeMetadata.zStack }),
+    channels,
+    ...(zStack === undefined ? {} : { zStack }),
   })
+}
+
+// The channels and slices of an ImageJ stack; undefined for any other
+// image, for an RGB stack, and for a stack of frames only, which open at
+// their first image as before.
+async function readImageJStack(
+  directory: ImageFileDirectory,
+  description: string | undefined,
+): Promise<ImageJStack | undefined> {
+  const shape = parseImageJDescription(description)
+
+  if (shape === undefined || (shape.channels === 1 && shape.slices === 1)) {
+    return undefined
+  }
+
+  // Over 4 GB, ImageJ writes the first IFD only.
+  const oneIfd = !(directory.nextIFDByteOffset > 0)
+  const [
+    samplesPerPixel,
+    bitsPerSample,
+    compression,
+    xResolution,
+    yResolution,
+    metadata,
+    strips,
+  ] = await Promise.all([
+    readOptionalNumberTag(directory, 'SamplesPerPixel'),
+    readNumberArrayTag(directory, 'BitsPerSample'),
+    readOptionalNumberTag(directory, 'Compression'),
+    readOptionalRationalTag(directory, 'XResolution'),
+    readOptionalRationalTag(directory, 'YResolution'),
+    readImageJMetadata(directory),
+    oneIfd ? readStripTags(directory) : Promise.resolve(undefined),
+  ])
+  const contiguousImageBytes =
+    strips === undefined ||
+    (compression ?? TIFF_COMPRESSION_NONE) !== TIFF_COMPRESSION_NONE
+      ? undefined
+      : contiguousStripBytes(strips)
+
+  // ImageJ keeps an RGB image's samples in one image, not in channels. A
+  // stack with one IFD is read only when its images follow each other;
+  // otherwise its first image opens on its own, as before.
+  if ((samplesPerPixel ?? 1) !== 1 || (oneIfd && contiguousImageBytes === undefined)) {
+    return undefined
+  }
+
+  return imageJStack({
+    description: shape,
+    ...(metadata === undefined ? {} : { metadata }),
+    bitsPerSample: bitsPerSample[0] ?? 8,
+    ...(xResolution === undefined ? {} : { xResolution }),
+    ...(yResolution === undefined ? {} : { yResolution }),
+    ...(contiguousImageBytes === undefined ? {} : { contiguousImageBytes }),
+  })
+}
+
+async function readImageJMetadata(
+  directory: ImageFileDirectory,
+): Promise<ReturnType<typeof parseImageJMetadata>> {
+  try {
+    const [byteCounts, bytes] = await Promise.all([
+      readNumberArrayTag(directory, IJ_METADATA_BYTE_COUNTS_TAG),
+      readOptionalByteArrayTag(directory, IJ_METADATA_TAG),
+    ])
+
+    return bytes === undefined ? undefined : parseImageJMetadata(byteCounts, bytes)
+  } catch {
+    // Display settings only: the image opens without them.
+    return undefined
+  }
+}
+
+// The bytes of an image whose strips are stored one after another, or
+// undefined when they are not.
+function contiguousStripBytes(strips: TiffStripTags): number | undefined {
+  let end = strips.offsets[0]
+
+  for (const [index, offset] of strips.offsets.entries()) {
+    const byteCount = strips.byteCounts[index]
+
+    if (end === undefined || offset !== end || byteCount === undefined) {
+      return undefined
+    }
+
+    end = offset + byteCount
+  }
+
+  const start = strips.offsets[0]
+
+  return start === undefined || end === undefined ? undefined : end - start
+}
+
+// Where image `index` of an ImageJ stack with one IFD starts, from the first
+// image's pixels; undefined for a file whose images each have an IFD.
+function contiguousImageOffset(
+  imagej: ImageJStack | undefined,
+  index: number,
+): number | undefined {
+  if (imagej?.contiguousImageBytes === undefined) {
+    return undefined
+  }
+
+  if (index >= imagej.images) {
+    throw new Error(
+      `The ImageJ stack has ${imagej.images.toString()} images, so it has no image ${index.toString()}.`,
+    )
+  }
+
+  return index * imagej.contiguousImageBytes
+}
+
+function offsetStrips(
+  strips: TiffStripTags | undefined,
+  offset: number,
+): TiffStripTags | undefined {
+  return strips === undefined
+    ? undefined
+    : { ...strips, offsets: strips.offsets.map((stripOffset) => stripOffset + offset) }
 }
 
 // A tiled level's own tile size, or the given one where its tags are missing.
@@ -3725,7 +3863,7 @@ export async function readOptionalNumberTag(
 
 export async function readNumberArrayTag(
   directory: TiffDirectoryValueLoader,
-  key: string,
+  key: string | number,
 ): Promise<readonly number[]> {
   const value = await directory.loadValue(key)
 
@@ -3743,7 +3881,7 @@ export async function readNumberArrayTag(
     )
   }
 
-  throw new Error(`Expected TIFF tag ${key} to be a number array.`)
+  throw new Error(`Expected TIFF tag ${String(key)} to be a number array.`)
 }
 
 // FLOAT or signed tags, such as NDPI's magnification of 2.5 or -1.
@@ -3789,7 +3927,7 @@ async function readOptionalRationalTag(
 
 async function readOptionalByteArrayTag(
   directory: TiffDirectoryValueLoader,
-  key: string,
+  key: string | number,
 ): Promise<Uint8Array | undefined> {
   const value = await directory.loadValue(key)
 
@@ -3813,18 +3951,18 @@ async function readOptionalByteArrayTag(
     return new Uint8Array(value)
   }
 
-  throw new Error(`Expected TIFF tag ${key} to be a byte array.`)
+  throw new Error(`Expected TIFF tag ${String(key)} to be a byte array.`)
 }
 
 function bytesFromNumberLikes(
   values: ArrayLike<number | bigint>,
-  key: string,
+  key: string | number,
 ): Uint8Array {
   return Uint8Array.from(values, (item) => {
     const byte = numberLikeToNumber(item, key)
 
     if (byte < 0 || byte > 255) {
-      throw new Error(`Expected TIFF tag ${key} to contain byte values.`)
+      throw new Error(`Expected TIFF tag ${String(key)} to contain byte values.`)
     }
 
     return byte
@@ -3835,11 +3973,11 @@ function isNumberLike(value: unknown): value is number | bigint {
   return typeof value === 'number' || typeof value === 'bigint'
 }
 
-function numberLikeToNumber(value: number | bigint, key: string): number {
+function numberLikeToNumber(value: number | bigint, key: string | number): number {
   const numberValue = typeof value === 'bigint' ? Number(value) : value
 
   if (!Number.isFinite(numberValue) || !Number.isSafeInteger(numberValue)) {
-    throw new Error(`Expected TIFF tag ${key} to contain a safe finite number.`)
+    throw new Error(`Expected TIFF tag ${String(key)} to contain a safe finite number.`)
   }
 
   return numberValue

@@ -437,10 +437,11 @@ file records the dpi, the dataset, the view in µm and when it was made.
 
 The layer panel's Image section controls dataset image opacity, image
 channels, and custom image layers. Hover tooltips and the coordinate unit are
-in Settings, and the Measure tool (`M`) measures distances. For an OME-TIFF
-or OME-Zarr z-stack (such as Xenium `morphology.ome.tif`, the Atera 3D DAPI
-stack chosen under `Morphology`, or a BioImage Archive OME-Zarr), `Z plane`
-picks the plane shown; it opens at the middle plane, or at the plane an OME-Zarr's OMERO
+in Settings, and the Measure tool (`M`) measures distances. For an OME-TIFF,
+ImageJ or OME-Zarr z-stack (such as Xenium `morphology.ome.tif`, the Atera 3D
+DAPI stack chosen under `Morphology`, a Fiji hyperstack, or a BioImage Archive
+OME-Zarr), `Z plane` picks the plane shown; it opens at the middle plane, or
+at the plane an OME-Zarr's OMERO
 rendering settings name. For an OME-Zarr with time points (a time-lapse, such
 as IDR's idr0052A), `Time point` picks the time shown; it opens at the time
 point the OMERO rendering settings name, else the first, and keeps the z
