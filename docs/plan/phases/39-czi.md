@@ -4,7 +4,8 @@ Requested 2026-12-04 as Zeiss CZI support, after a feasibility check, with
 `Image 4_Stitch.czi` (a 7.25 GB LSM 700 confocal z-stack on the
 webatlasdata1 bucket) as the test file; the user asked for 2D support
 first. M1 built 2026-12-04; M2 (JPEG and LZW subblocks, the 3D view), asked
-for next, built the same day.
+for next, built the same day; M4 (JPEG XR subblocks), asked for after it,
+also the same day, ahead of mosaics (M3).
 
 The feasibility check sorted CZI files into three kinds. Stacks and fields
 whose planes are one image each (confocal stacks, tile scans ZEN has
@@ -12,8 +13,8 @@ stitched) need only a container reader, and are M1. Mosaics (slide scans
 and unstitched tile scans: overlapping frames at arbitrary positions, drawn
 in order, with optional reduced copies) need tiles assembled from the
 frames under them, and are M3. Most Axioscan slides store JPEG XR, which no
-browser decodes; JPEG XR was dropped on 2026-06-07 (Phase 3), so it waits
-for the user (M4).
+browser decodes; JPEG XR was dropped on 2026-06-07 (Phase 3), so it waited
+for the user (M4), who revived it on 2026-12-04.
 
 ## Product Decisions
 
@@ -70,6 +71,24 @@ for the user (M4).
 - **DECISION (M2):** Key a volume by the image's position as well as its
   level and time point, so a CZI's other scene (or a BigDataViewer dataset's
   other view) is read rather than the last one shown again.
+- **DECISION (M4):** Decode JPEG XR with the npm `jpegxr` package (0.3.0,
+  Microsoft's jxrlib built to WebAssembly, BSD; one file
+  with the WebAssembly inlined), as published: the user chose it over
+  building jxrlib here with emscripten, which would have given a binary that
+  can be checked against its source.
+- **DECISION (M4):** Decode JPEG XR subblocks whole in the strip decode
+  workers, as JPEG ones are, under TIFF's JPEG XR code (22610) in
+  `decodeTiffChunkSamples`, which every TIFF path shares, so JPEG XR TIFF
+  tiles reach the decoder too (none has been tried). The image must be the
+  subblock's size, samples and bit depth; grey and red-green-blue images of
+  8- or 16-bit samples are read, and alpha, fixed and floating-point formats
+  refused.
+- **DECISION (M4):** Return JPEG XR pixels red first, as imagecodecs does
+  and so `czifile` takes them: jxrlib gives samples in the pixel format the
+  image names, and Zeiss writes `Bgr24` as `24bppBGR` (turned) but `Bgr48`
+  as `48bppRGB` (left). The loader does not swap them again.
+- **DECISION (M4):** Scope: JPEG XR only. Almost every public JPEG XR CZI is
+  an Axioscan mosaic, which stays refused until M3 (the user's choice).
 
 ## Delivered (M1)
 
@@ -122,19 +141,42 @@ for the user (M4).
       (pixels against Python's own decode), an IDR stack and
       `Image 4_Stitch.czi` in 3D: see [CZI](../../modalities/image.md#czi).
 
+## Delivered (M4)
+
+- [x] JPEG XR subblocks (`src/codecs/jpegXr.ts`): `Gray8`, `Gray16`, `Bgr24`
+      and `Bgr48`, decoded whole in the strip decode workers by the `jpegxr`
+      package, the image checked against the subblock, colour returned red
+      first.
+- [x] Unit tests with the real WebAssembly: lossless 8- and 16-bit grey,
+      `24bppBGR` (turned) and `48bppRGB` (not) fixtures written by
+      imagecodecs (`src/test/fixtures/jpegxr/make_fixtures.py`), alpha and
+      bytes that are not JPEG XR refused, a module that decodes again after
+      a failure, sizes checked, big-endian samples, TIFF code 22610; CZI
+      frames of each kind, red first, and one of the wrong size refused.
+- [x] Checked on OpenSlide's `Zeiss-5-SlidePreview-JXR.czi` (`48bppRGB`) in
+      the app, against imagecodecs and against the Zstd0 copy of the same
+      preview; frames of the Axioscan (`24bppBGR`) and Zenodo (`Gray16`)
+      mosaics decoded under Node against imagecodecs. See
+      [CZI](../../modalities/image.md#czi).
+
 ## Next Milestones
 
 - **M3.** Mosaics: tiles assembled from the subblocks under them, in their
   `M` order, using the reduced copies for zoomed-out levels (factor 2 or 3,
-  as the file has them); scenes placed at their coordinates.
-- **M4.** JPEG XR (Axioscan slides), if the user revives it: the npm
-  `jpegxr` package (jxrlib in WebAssembly) is the only candidate found, and
-  is untested for 16-bit and 48-bit pixels and for speed.
+  as the file has them); scenes placed at their coordinates. Most JPEG XR
+  CZI files (Axioscan slides) need it.
 
 ## Known Gaps
 
-- [ ] CZI mosaics (slide scans, unstitched tile scans) are refused (M3).
-- [ ] JPEG XR CZI files are refused (M4, needs the user's decision).
+- [ ] CZI mosaics (slide scans, unstitched tile scans) are refused (M3),
+      and with them almost every JPEG XR CZI found.
+- The `jpegxr` package is one 2021 release, its WebAssembly inlined as
+  base64 and not built here. The strip decode worker is a classic worker, so
+  the package is bundled into it rather than loaded when needed: about
+  225 KB (80 KB gzipped) more for every image dataset, compiled only on the
+  first JPEG XR frame.
+- Under Node (tests), the package's Emscripten glue adds `process` handlers
+  for uncaught exceptions and unhandled rejections.
 - The 3D view reads every plane whole, since the file has no reduced
   levels: all 7.25 GB of the test file for its two channels. Converting a
   large stack to OME-Zarr with `bioformats2raw` gives it reduced levels.
@@ -148,7 +190,8 @@ for the user (M4).
 - Real files tried: `Image 4_Stitch.czi` (uncompressed, 2 channels × 194 z
   planes), OpenSlide's `Zeiss-5-SlidePreview-Zstd0.czi` and `-Zstd1-HiLo.czi`
   (Bgr48), and idr0011's `Plate1-Blue-A-02-Scene-1-P2-E1-01.czi`
-  (uncompressed, 3 channels × 21 planes). No public JPEG or LZW CZI was
-  found (OpenSlide's and OME's samples are JPEG XR, Zstandard or
+  (uncompressed, 3 channels × 21 planes), and OpenSlide's
+  `Zeiss-5-SlidePreview-JXR.czi` (`Bgr48` JPEG XR). No public JPEG or LZW
+  CZI was found (OpenSlide's and OME's samples are JPEG XR, Zstandard or
   uncompressed), so those, scenes and other dimensions have been tried
   only as synthetic files.

@@ -4,14 +4,16 @@
 // (a stack ZEN saved stitched, or a single field); mosaics of tiles are
 // refused for now. A frame has no pyramid, so the loader shows one level,
 // in tiles cut from bands of rows read once for every tile across them, as
-// a stripped TIFF's are (see src/tiff/strips.ts). A JPEG, LZW or Zstandard
-// frame is decoded whole in the strip decode workers and kept as one band.
+// a stripped TIFF's are (see src/tiff/strips.ts). A JPEG, JPEG XR, LZW or
+// Zstandard frame is decoded whole in the strip decode workers and kept as
+// one band.
 // The 3D view reads every plane whole and averages it down to levels the
 // loader makes, since the file has none. The container's layout is in
 // cziFormat.ts.
 import { jpegFrameHeader } from '../codecs/jpegSequential'
 import {
   TIFF_COMPRESSION_JPEG,
+  TIFF_COMPRESSION_JPEG_XR,
   TIFF_COMPRESSION_LZW,
   TIFF_COMPRESSION_NONE,
   type TiffTileDecodeMetadata,
@@ -65,6 +67,7 @@ import { abortable } from '../utils/abortable'
 import { sharedStripDecodePool } from '../workers/tileDecodePool'
 import {
   CZI_COMPRESSION_JPEG,
+  CZI_COMPRESSION_JPEG_XR,
   CZI_COMPRESSION_LZW,
   CZI_COMPRESSION_NONE,
   CZI_COMPRESSION_ZSTD0,
@@ -120,10 +123,11 @@ const MAX_COMPRESSED_FRAME_BYTES = BAND_CACHE_BYTES / 2
 // geotiff decodes TIFF compression 50000 as Zstandard.
 const TIFF_COMPRESSION_ZSTD = 50000
 // The compressions a subblock can be read in, as the TIFF compression codes
-// the strip decode workers take: CZI's LZW is TIFF's, and a JPEG subblock is
-// a whole JPEG file.
+// the strip decode workers take: CZI's LZW is TIFF's, and a JPEG or JPEG XR
+// subblock is a whole JPEG or JPEG XR file.
 const DECODED_COMPRESSIONS: ReadonlyMap<number, number> = new Map([
   [CZI_COMPRESSION_JPEG, TIFF_COMPRESSION_JPEG],
+  [CZI_COMPRESSION_JPEG_XR, TIFF_COMPRESSION_JPEG_XR],
   [CZI_COMPRESSION_LZW, TIFF_COMPRESSION_LZW],
   [CZI_COMPRESSION_ZSTD0, TIFF_COMPRESSION_ZSTD],
   [CZI_COMPRESSION_ZSTD1, TIFF_COMPRESSION_ZSTD],
@@ -531,9 +535,12 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       tileWidth: this.tileWidth,
       rowBytes,
       pixelType,
-      // A JPEG decodes to red, green, blue.
+      // A JPEG decodes to red, green, blue, and so does a JPEG XR here.
       bgr:
-        pixelType.bgr && (data.raw || frame.entry.compression !== CZI_COMPRESSION_JPEG),
+        pixelType.bgr &&
+        (data.raw ||
+          (frame.entry.compression !== CZI_COMPRESSION_JPEG &&
+            frame.entry.compression !== CZI_COMPRESSION_JPEG_XR)),
     })
 
     return tile
@@ -1260,7 +1267,7 @@ function assertReadableLayout(layout: CziImageLayout): void {
 
     if (compression !== CZI_COMPRESSION_NONE && !DECODED_COMPRESSIONS.has(compression)) {
       throw new Error(
-        `This CZI's images are compressed with ${cziCompressionName(compression)}, which the viewer cannot decode; uncompressed CZI files, and JPEG, LZW and Zstandard ones, can be read. Convert it to OME-Zarr (for example with bioformats2raw).`,
+        `This CZI's images are compressed with ${cziCompressionName(compression)}, which the viewer cannot decode; uncompressed CZI files, and JPEG, JPEG XR, LZW and Zstandard ones, can be read. Convert it to OME-Zarr (for example with bioformats2raw).`,
       )
     }
 

@@ -501,7 +501,8 @@ Code structure:
     2026
 - JPEG XR
   - Planned: WASM decoder
-  - Outcome: **Dropped**
+  - Outcome: **Dropped**; revived for CZI subblocks in Phase 39 (`jpegxr`,
+    jxrlib in WebAssembly)
 - CSV
   - Planned: papaparse
   - Outcome: Not adopted; not a dependency. CSV parsing is hand-written;

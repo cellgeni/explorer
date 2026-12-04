@@ -8,6 +8,11 @@ import {
   type TestCziSubBlock,
 } from '../test/cziFixtures'
 import { JFIF_YCBCR_TILE, JPEG_FIXTURE_COLOR } from '../test/jpegFixtures'
+import {
+  JPEG_XR_FIXTURE_HEIGHT,
+  JPEG_XR_FIXTURE_WIDTH,
+  jpegXrFixture,
+} from '../test/jpegXrFixtures'
 import { nd2RangeFetcher as rangeFetcher } from '../test/nd2Fixtures'
 import { clearOpenCziFiles, CZI_TILE_SIZE, isCziUrl, openCziImage } from './cziLoader'
 
@@ -95,6 +100,26 @@ function expectedTile(
   }
 
   return samples
+}
+
+// The top left `width` × `height` pixels of a tile, as bytes.
+function tileImage(
+  tile: Uint8Array,
+  width: number,
+  height: number,
+  bytesPerPixel: number,
+): Uint8Array {
+  const image = new Uint8Array(width * height * bytesPerPixel)
+
+  for (let y = 0; y < height; y += 1) {
+    const start = y * CZI_TILE_SIZE * bytesPerPixel
+    image.set(
+      tile.subarray(start, start + width * bytesPerPixel),
+      y * width * bytesPerPixel,
+    )
+  }
+
+  return image
 }
 
 function tileSamples(tile: Uint8Array): number[] {
@@ -383,6 +408,62 @@ describe('openCziImage', () => {
     )
   })
 
+  it.each([
+    ['Gray16', 1, 'gradient_gray16.jxr', 'gradient_gray16.u16', 2],
+    ['Bgr24, stored blue-green-red,', 3, 'gradient_bgr24.jxr', 'gradient_bgr24.u8', 3],
+    ['Bgr48, stored red-green-blue,', 4, 'gradient_rgb48.jxr', 'gradient_rgb48.u16', 6],
+  ])(
+    'decodes JPEG XR %s frames, red first',
+    async (_name, pixelType, encoded, source, bytesPerPixel) => {
+      const { loader, requests } = await open({
+        subBlocks: [
+          {
+            pixelType,
+            dimensions: {
+              X: { start: 0, size: JPEG_XR_FIXTURE_WIDTH },
+              Y: { start: 0, size: JPEG_XR_FIXTURE_HEIGHT },
+              C: { start: 0, size: 1 },
+            },
+            pixels: new Uint8Array(0),
+            data: jpegXrFixture(encoded),
+            compression: 4,
+          },
+        ],
+        metadataXml: null,
+      })
+      const opened = requests.length
+      const tile = await loader.fetchTileBytes(0, 0, 0)
+
+      expect(
+        tileImage(tile, JPEG_XR_FIXTURE_WIDTH, JPEG_XR_FIXTURE_HEIGHT, bytesPerPixel),
+      ).toEqual(jpegXrFixture(source))
+      expect(requests.length - opened).toBe(2)
+    },
+  )
+
+  it('refuses a JPEG XR frame of another size than its subblock', async () => {
+    const { loader } = await open({
+      subBlocks: [
+        {
+          ...plane(0, 0),
+          dimensions: {
+            X: { start: 0, size: JPEG_XR_FIXTURE_WIDTH + 1 },
+            Y: { start: 0, size: JPEG_XR_FIXTURE_HEIGHT },
+            C: { start: 0, size: 1 },
+          },
+          pixels: new Uint8Array(0),
+          data: jpegXrFixture('gradient_gray16.jxr'),
+          compression: 4,
+        },
+      ],
+      metadataXml: null,
+    })
+
+    await expect(loader.fetchTileBytes(0, 0, 0)).rejects.toThrow(
+      'The JPEG XR image is 45 × 37 pixels of 1 16-bit sample(s); 46 × 37 pixels of 1 16-bit sample(s) were expected.',
+    )
+  })
+
   it('reads a frame stored raw under a compression flag as rows', async () => {
     const { loader, requests } = await open({
       ...STACK,
@@ -548,9 +629,9 @@ describe('openCziImage', () => {
       /mosaic of up to 2 tiles/,
     ],
     [
-      'JPEG XR frames',
-      { subBlocks: [{ ...plane(0, 0), compression: 4 }] },
-      /compressed with JPEG XR/,
+      'chunked frames',
+      { subBlocks: [{ ...plane(0, 0), compression: 7 }] },
+      /compressed with code 7,/,
     ],
     [
       'lossless JPEG frames',

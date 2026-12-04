@@ -2,6 +2,7 @@ import { getDecoder } from 'geotiff'
 import { convertYCbCrToRgb, jpegTileColorSpace } from './jpeg'
 import { decodeSequentialJpeg } from './jpegSequential'
 import { decodeJpeg2000 } from './jpeg2000'
+import { decodeJpegXrSamples } from './jpegXr'
 import type { DecodedJpeg2000, Jpeg2000Pixels } from './jpeg2000'
 
 export const TIFF_COMPRESSION_NONE = 1
@@ -11,6 +12,9 @@ const TIFF_PREDICTOR_HORIZONTAL = 2
 export const TIFF_COMPRESSION_JPEG = 7
 export const TIFF_COMPRESSION_DEFLATE = 8
 export const TIFF_COMPRESSION_ADOBE_DEFLATE = 32946
+// JPEG XR, each tile or strip a whole JPEG XR image. CZI subblocks are
+// decoded under this code (see src/codecs/jpegXr.ts).
+export const TIFF_COMPRESSION_JPEG_XR = 22610
 
 const TIFF_COMPRESSION_JPEG_2000 = 34712
 const TIFF_COMPRESSION_JPEG_2000_LOSSLESS = 33003
@@ -96,7 +100,7 @@ async function decodeGeotiffCompressedTile(
 
 // The sample bytes of one tile or strip (`tileWidth` by `tileHeight`
 // pixels), decompressed but in the file's byte order. JPEG YCbCr comes back
-// as RGB.
+// as RGB, as does JPEG XR stored blue-green-red.
 export async function decodeTiffChunkSamples(
   bytes: Uint8Array,
   metadata: TiffTileDecodeMetadata,
@@ -145,31 +149,39 @@ export async function decodeTiffChunkSamples(
               littleEndian: metadata.littleEndian ?? true,
             },
           )
-        : compression === TIFF_COMPRESSION_JPEG && metadata.jpegDcOnly === true
-          ? decodeDcOnlyJpeg(bytes, metadata, {
+        : compression === TIFF_COMPRESSION_JPEG_XR
+          ? await decodeJpegXrSamples(bytes, {
+              width: tileWidth,
+              height: tileHeight,
               samplesPerPixel,
-              tileHeight,
-              tileWidth,
+              bitsPerSample: bitsPerSample[0] ?? 8,
+              littleEndian: metadata.littleEndian ?? true,
             })
-          : compression === TIFF_COMPRESSION_JPEG && (bitsPerSample[0] ?? 8) > 8
-            ? decodeHighBitDepthJpeg(bytes, metadata, {
+          : compression === TIFF_COMPRESSION_JPEG && metadata.jpegDcOnly === true
+            ? decodeDcOnlyJpeg(bytes, metadata, {
                 samplesPerPixel,
                 tileHeight,
                 tileWidth,
               })
-            : await decodeWithGeotiff(bytes, {
-                bitsPerSample,
-                compression,
-                ...(metadata.jpegTables === undefined
-                  ? {}
-                  : { jpegTables: metadata.jpegTables }),
-                littleEndian: metadata.littleEndian ?? true,
-                planarConfiguration,
-                predictor,
-                samplesPerPixel,
-                tileHeight,
-                tileWidth,
-              })
+            : compression === TIFF_COMPRESSION_JPEG && (bitsPerSample[0] ?? 8) > 8
+              ? decodeHighBitDepthJpeg(bytes, metadata, {
+                  samplesPerPixel,
+                  tileHeight,
+                  tileWidth,
+                })
+              : await decodeWithGeotiff(bytes, {
+                  bitsPerSample,
+                  compression,
+                  ...(metadata.jpegTables === undefined
+                    ? {}
+                    : { jpegTables: metadata.jpegTables }),
+                  littleEndian: metadata.littleEndian ?? true,
+                  planarConfiguration,
+                  predictor,
+                  samplesPerPixel,
+                  tileHeight,
+                  tileWidth,
+                })
 
   // geotiff's JPEG decoder returns the stream's components unconverted.
   if (

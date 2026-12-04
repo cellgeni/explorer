@@ -89,11 +89,11 @@ ranges, pixel size and z spacing, and `Z plane`, `Time point` and `Scene`
 controls; `#c=N`, `#z=N`, `#t=N` and `#p=N` (the scene) at the end of the URL
 open on another, counted from 0. Images are read in bands of whole rows, with
 no pyramid, so a large image is read whole to show it whole. Uncompressed
-files, and JPEG, LZW and Zstandard ones, are read. A z-stack has a 3D view,
+files, and JPEG, JPEG XR, LZW and Zstandard ones, are read. A z-stack has a 3D view,
 which reads every plane whole and averages it down to fit, so a large stack
 takes as long as its whole file to download. Mosaics that ZEN has not
-stitched (slide scans, unstitched tile scans), JPEG XR, 32-bit and
-floating-point pixels, and multi-file CZIs are not read; convert them to
+stitched (slide scans, unstitched tile scans, so most Axioscan JPEG XR
+files), 32-bit and floating-point pixels, and multi-file CZIs are not read; convert them to
 OME-Zarr, for example with `bioformats2raw`.
 See [CZI](./modalities/image.md#czi).
 

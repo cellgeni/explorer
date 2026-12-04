@@ -8,7 +8,7 @@ import { encodeTiffLzw } from './lzwFixtures'
 export interface TestCziSubBlock {
   readonly pixelType: number
   // Default 0 (none); 2 LZW, 5 Zstd0, 6 Zstd1, or another code (with `data`
-  // for a JPEG, 1) to test refusals.
+  // for JPEG, 1, and JPEG XR, 4) to test refusals.
   readonly compression?: number
   // Zstd1 only: split 16-bit samples into low and high bytes first.
   readonly hiLo?: boolean
@@ -21,7 +21,7 @@ export interface TestCziSubBlock {
   >
   readonly pixels: Uint8Array
   // The subblock's data as stored, in place of `pixels` compressed: a JPEG
-  // file for compression 1.
+  // file for compression 1, a JPEG XR one for 4.
   readonly data?: Uint8Array
   // The subblock's own metadata XML, which sits before its pixels.
   readonly metadata?: string

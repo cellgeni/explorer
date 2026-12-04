@@ -619,9 +619,10 @@ at 0.4 s each on that network.
   (`src/codecs/jpegSequential.ts`), 16-bit samples
 - 7 (JPEG), NDPI blocks: `geotiff`, in the strip-band decode workers; the DC
   level the built-in decoder's `dcOnly` mode
+- 22610 (JPEG XR): jxrlib in WebAssembly (the `jpegxr` package,
+  `src/codecs/jpegXr.ts`), the tile one whole image of its size; written for
+  [CZI](#czi) subblocks, and tried on no JPEG XR TIFF
 - Other (JPEG, Deflate, PackBits, LERC, Zstd, WebP): `geotiff` `getDecoder`
-
-JPEG-XR is not supported.
 
 **12-bit JPEG.** geotiff's JPEG decoder clips samples to 8 bits, and browsers
 decode only 8-bit JPEG. Tiles with `BitsPerSample` above 8 (MERSCOPE `.vzg`
@@ -884,7 +885,10 @@ reads it:
 - **Pixels.** `Gray8`, `Gray16`, `Bgr24` and `Bgr48`, stored row by row with
   no padding; colour pixels are stored blue, green, red and swapped as tiles
   are cut. Compression 0 is none; 1 is a whole JPEG file, which decodes to
-  red, green, blue and is not swapped; 2 is TIFF's LZW; 5 (Zstd0) is one
+  red, green, blue and is not swapped; 2 is TIFF's LZW; 4 is a whole JPEG XR
+  image, which names its own pixel format (Zeiss writes `Bgr24` as
+  `24bppBGR`, which the decoder turns red, green, blue as imagecodecs does,
+  and `Bgr48` as `48bppRGB`), so it is not swapped either; 5 (Zstd0) is one
   Zstandard frame; 6 (Zstd1) has a header (its length, then chunks, of which
   type 1 says whether 16-bit samples were split into all their low bytes,
   then all their high bytes, across the whole frame) before the frame. These
@@ -908,9 +912,12 @@ rows of about 8 MiB, split evenly over the frame, as for [ND2](#nd2). Each
 channel is its own loader (`#c=N`) and its own subblock, so bands are shared
 by every tile across them rather than across channels. A compressed subblock
 is read whole and decoded once in the strip decode workers (as a TIFF strip
-of JPEG, LZW or geotiff's Zstandard), then kept as one band; Zstd1's low and
-high bytes are put back together on the main thread. A JPEG's frame header
-must give the subblock's size and samples. Subblocks that decode to more
+of JPEG, JPEG XR, LZW or geotiff's Zstandard), then kept as one band; Zstd1's
+low and high bytes are put back together on the main thread. A JPEG's frame
+header must give the subblock's size and samples, and a JPEG XR image must
+have them too. JPEG XR is decoded by Microsoft's jxrlib, built to
+WebAssembly in the `jpegxr` package (`src/codecs/jpegXr.ts`): 8- and 16-bit
+grey and colour, without alpha. Subblocks that decode to more
 than 128 MB are refused when the file opens. Tiles are uncompressed TIFF tiles of the
 channel's samples (three for colour), and the loader sets
 `tilesFromSharedReads`.
@@ -943,8 +950,8 @@ channel's samples (three for colour), and the loader sets
   band cache or the persistent cache.
 
 Not read, each with a message: mosaics (more than one full-resolution
-subblock per plane: slide scans and tile scans ZEN has not stitched), JPEG
-XR, lossless JPEG and chunked compression, other pixel types (32-bit,
+subblock per plane: slide scans and tile scans ZEN has not stitched),
+lossless JPEG and chunked compression, other pixel types (32-bit,
 floating-point, `Bgra32`), compressed subblocks over 128 MB, and multi-file
 CZIs. A large image is one subblock with no reduced levels, so a zoomed-out
 view reads all of it, and the 3D view reads every plane whole.
@@ -977,6 +984,12 @@ Other real files, through a local mirror that adds CORS headers
   subblock each, Zstd0 and Zstd1 with its bytes split. The loader's pixels
   matched Python's own decode of the same subblocks (`compression.zstd`)
   at the five points compared, in both files.
+- OpenSlide's `Zeiss-5-SlidePreview-JXR.czi` (1.8 MB, CC0): the same
+  preview as one JPEG XR subblock (`48bppRGB`). Opening and showing it took
+  8 requests, 1.76 MB, the whole file. The decoder's pixels equal
+  imagecodecs' decode of the subblock (jxrlib too), and are within 341 of
+  65,535 of the Zstd0 file's red, green and blue, and nowhere near them
+  swapped.
 - idr0011's `Plate1-Blue-A-02-Scene-1-P2-E1-01.czi` (43.6 MB, from OME's
   samples): 3 channels (TagYFP, mRFP1.2, TL DIC) × 21 planes of 672 × 512
   `Gray16`, uncompressed. In 3D at full resolution, 672 × 512 × 21 voxels:
@@ -988,7 +1001,12 @@ level 4 of 7, 357 × 410 × 194 voxels a channel, which is two channels within
 read at about 9.5 MB/s: 206 of the 388 planes (3.8 GB) in 400 s.
 
 No public JPEG or LZW CZI was found; those are tried on synthetic files
-only.
+only. The other public JPEG XR CZIs are mosaics, which are refused:
+OpenSlide's Axioscan `Zeiss-5-Flat.czi`, `-JXR.czi` and `-Cropped.czi`
+(`Bgr24` as `24bppBGR`, 2,056 × 2,464 frames) and the Zenodo files in OME's
+samples (`Gray16`, 1,504 × 2,048 frames). A frame of each, decoded by the
+`jpegxr` package under Node, equalled imagecodecs' decode (blue and red
+swapped back for `24bppBGR`), in 56 ms and 27 ms.
 
 ## BigDataViewer
 

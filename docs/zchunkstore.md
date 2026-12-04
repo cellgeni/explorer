@@ -175,8 +175,8 @@ How it works:
 
 The script accepts any TIFF compression. The viewer decodes sidecar tiles the
 same way as without a sidecar, so the compression only has to be one the viewer
-can decode at all (JPEG-XR cannot be). The script refuses input the viewer
-cannot use through a sidecar:
+can decode at all. The script refuses input the viewer cannot use through a
+sidecar:
 
 - Untiled (stripped) TIFFs.
 - More than one sample per pixel (RGB).
