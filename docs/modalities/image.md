@@ -139,7 +139,8 @@ lists the label, macro, and thumbnail.
    `src/tiff/omeMetadata.ts`). A `PerkinElmer-QPI-ImageDescription` there
    sends the file to the QPTIFF reader, a description starting with
    `Aperio` to the SVS reader, and the NDPI format tag (65420) on IFD 0 to
-   the NDPI reader.
+   the NDPI reader. A description starting with `ImageJ=` gives an
+   [ImageJ stack](#imagej-stacks)'s channels and slices.
 3. Tries a `.zchunkstore` sidecar (`src/tiff/zchunkStore.ts`) for precomputed
    tile offsets. A sidecar named by the dataset manifest
    (`files.morphologyZchunkstore`, or `files.zchunkstore` for `image`) is the
@@ -197,6 +198,36 @@ so each needs its own `SubIFDs` pyramid; a `.zchunkstore` for a single-channel
 stack lists planes on its channel axis. An NDPI's focal planes have the same
 control, but each plane opens as `#z=N` on the slide's address, a pyramid of
 its own (see [NDPI](#ndpi)).
+
+### ImageJ Stacks
+
+ImageJ (and tifffile with `imagej=True`) writes a stack's shape in IFD 0's
+`ImageDescription` (`images=`, `channels=`, `slices=`, `frames=`) and stores
+each image as a page, channel fastest, then slice, then frame
+(`src/tiff/imagej.ts`). A stack with more than one channel or slice, of one
+sample per pixel, opens as channels, with `zPlanes` per slice at the first
+frame, so slices get the [Z-Stacks](#z-stacks) slider and `#ifd=N` loaders.
+Frames after the first are not read, and a stack of frames alone, a single
+image, or an RGB stack opens at its first image as before.
+
+- **Over 4 GB.** ImageJ writes the first IFD only, with the other images'
+  pixels following its own. When IFD 0 has no next IFD and its strips are
+  uncompressed and back to back, `#ifd=N` reads IFD 0's strips N image
+  lengths further on. Without that layout the stack opens at its first image.
+- **Channels.** `Channel 1`, `Channel 2`, …, coloured by the end of each
+  channel's lookup table and windowed by its display range, both from the
+  IJMetadata tags (50838, 50839), as ImageJ shows them. A table ending at
+  black, or none, gives the palette colour, and no range the sample type's.
+- **Calibration.** `unit=` (written escaped, as `\u00B5m`) with
+  `XResolution`, in pixels per unit, gives the pixel size when the unit is a
+  length and `YResolution` matches; `spacing=` gives `micrometersPerPlane`.
+
+The 72 GB Alpenglow light-sheet stack at
+`https://webatlasdata1.cog.sanger.ac.uk/3D/Alpenglow/he_test-Non-stained_lg.tif`
+(2 channels × 6015 slices of 3292 × 912 16-bit pixels, one IFD) opens at
+slice 3008, whose two images are 6 MB each and are read in one band
+apiece. Read as a single image, it showed only its first slice, which is
+empty. It is far over the 3D view's voxel budget.
 
 ### Stripped TIFFs
 
@@ -275,7 +306,8 @@ TIFF it already holds and place it:
 
 - `Pixels@PhysicalSizeX` (+ unit): µm/px, from any OME-XML length unit, `Mm` not
   `mm` (`src/data/lengthUnits.ts`). Without OME-XML the default is 0.2125 (the
-  Xenium pixel size). TIFF resolution tags are ignored.
+  Xenium pixel size). TIFF resolution tags are ignored, except in
+  [ImageJ stacks](#imagej-stacks).
 - `Pixels@PhysicalSizeY` (+ unit): Checked only: pixels must be square, so an
   image whose size differs from `PhysicalSizeX` fails with both sizes, unless a
   pixel size is given with it
