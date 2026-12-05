@@ -174,7 +174,8 @@ for the user (M4), who revived it on 2026-12-04.
 
 - [x] `Planes` in the 3D view toolbar (CZI only): every plane, every 2nd,
       4th… while at least four planes are left; kept for the dataset across
-      2D and 3D. Levels list the planes they take (`planeStride`), with the
+      2D and 3D, and in the link as `planeStride=` (2026-12-05, user), so a
+      link or reload that opens in 3D reads the planes it names. Levels list the planes they take (`planeStride`), with the
       plane spacing widened to match, and the status says which.
 - [x] Planes kept by subblock position and averaging factor in their own
       IndexedDB store (`src/data/volumePlaneCache.ts`), read before the
@@ -207,8 +208,6 @@ for the user (M4), who revived it on 2026-12-04.
   levels: all 7.25 GB of the test file for its two channels, unless
   `Planes` takes fewer. Converting a large stack to OME-Zarr with
   `bioformats2raw` gives it reduced levels.
-- `Planes` is not in the link, so a link or reload that opens in 3D reads
-  every plane until it is changed.
 - A volume's block averages are made on the main thread, a band at a time
   (about 3 million samples each for the test file), and Zstd1's low and
   high bytes are put back together there, once per subblock.

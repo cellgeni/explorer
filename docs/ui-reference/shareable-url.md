@@ -221,6 +221,10 @@ anchor, reloads nothing: the address the page wrote is put back.
   illumination) of a BigDataViewer dataset image
 - `imageView`: `3d` while the [3D view](canvas.md#3d-view) is open; `2d` only to
   undo a manifest's `3d`
+- `planeStride`: The 3D view's `Planes` for a CZI stack: `4` reads every 4th
+  plane. Left out at every plane, and for a stack whose planes the 3D view
+  cannot thin (OME-Zarr, OME-TIFF, BigDataViewer); a stride the stack is too
+  shallow for reads every plane
 - `cellView`: `3d` while the [3D cell view](canvas.md#3d-cell-view) is open;
   `2d` only to undo a manifest's `3d`
 - `roiView`: `3d` while the [3D selection view](canvas.md#3d-selection-view) of

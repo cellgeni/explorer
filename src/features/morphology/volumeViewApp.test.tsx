@@ -97,9 +97,42 @@ function zStackLoader(stack = true): ImagePyramidLoader {
   } as unknown as ImagePyramidLoader
 }
 
-function imageDataset() {
+// A CZI-like stack of 16 planes whose loader reads every `planeStride`th.
+function stridedStackLoader(): ImagePyramidLoader {
   const loader = zStackLoader()
+  const levels = new Map<number, unknown>()
 
+  return {
+    ...loader,
+    volumePlaneStrides: true,
+    volumeLevels: (planeStride = 1) => {
+      const known = levels.get(planeStride)
+      if (known !== undefined) return known
+      const list = [
+        {
+          level: 0,
+          width: 2,
+          height: 2,
+          depth: Math.ceil(16 / planeStride),
+          voxelSize: { x: 0.5, y: 0.5 },
+          ...(planeStride === 1 ? {} : { planeStride }),
+        },
+      ]
+      levels.set(planeStride, list)
+      return list
+    },
+    loadVolume: vi.fn(
+      async (_level: number, _signal, _onProgress, planeStride: number = 1) => ({
+        data: new Uint8Array(4 * Math.ceil(16 / planeStride)),
+        width: 2,
+        height: 2,
+        depth: Math.ceil(16 / planeStride),
+      }),
+    ),
+  } as unknown as ImagePyramidLoader
+}
+
+function imageDataset(loader = zStackLoader()) {
   return {
     meta: vi.fn(async () => ({
       platform: 'image' as const,
@@ -180,6 +213,85 @@ describe('App with a z-stack image', () => {
     // The link had imageView=3d, so only the 2D view's write passes.
     await waitForLink((link) => {
       expect(link.has('imageView')).toBe(false)
+    })
+  })
+
+  it('reads every few planes of a stack as its link says, and keeps Planes in the link', async () => {
+    const loader = stridedStackLoader()
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&imageView=3d&planeStride=4`,
+    )
+
+    render(
+      <TestApp
+        detectSpatialDataset={detectImage()}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset(loader))}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+    const planes = within(view).getByRole('combobox', { name: 'Planes' })
+    expect((planes as HTMLSelectElement).value).toBe('4')
+    await waitFor(() => {
+      expect(loader.loadVolume).toHaveBeenCalledWith(
+        0,
+        expect.any(AbortSignal),
+        expect.any(Function),
+        4,
+      )
+    })
+    await waitForLink((link) => {
+      expect(link.get('planeStride')).toBe('4')
+    })
+
+    fireEvent.change(planes, { target: { value: '2' } })
+    await waitForLink((link) => {
+      expect(link.get('planeStride')).toBe('2')
+    })
+
+    // Kept in 2D, for the next 3D view.
+    fireEvent.click(within(view).getByRole('button', { name: '2D View' }))
+    await waitForLink((link) => {
+      expect(link.has('imageView')).toBe(false)
+      expect(link.get('planeStride')).toBe('2')
+    })
+
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Image view' })).getByRole('button', {
+        name: '3D',
+      }),
+    )
+    const reopened = await screen.findByRole('region', { name: '3D view' })
+    fireEvent.change(within(reopened).getByRole('combobox', { name: 'Planes' }), {
+      target: { value: '1' },
+    })
+    await waitForLink((link) => {
+      expect(link.get('imageView')).toBe('3d')
+      expect(link.has('planeStride')).toBe(false)
+    })
+  })
+
+  it('leaves a plane stride out of the link of a stack read at every plane', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&imageView=3d&planeStride=4`,
+    )
+
+    render(
+      <TestApp
+        detectSpatialDataset={detectImage()}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset())}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+    expect(within(view).queryByRole('combobox', { name: 'Planes' })).toBeNull()
+    await waitForLink((link) => {
+      expect(link.get('imageView')).toBe('3d')
+      expect(link.has('planeStride')).toBe(false)
     })
   })
 

@@ -40,14 +40,14 @@ Focused, Shift with an arrow key rotates, arrow keys pan, + and − zoom, X, Y
 and Z look along an axis, and Home returns to the first view; the hint under
 the canvas lists these keys in place of the pointer ones.
 
-| Control     | Type                                  | Default       | Notes                                                                   |
-| ----------- | ------------------------------------- | ------------- | ----------------------------------------------------------------------- |
-| `Rendering` | Segmented: Max intensity, Translucent | Max intensity | Brightest value along each line of sight, or nearer structures in front |
-| `Depth`     | Slider ×0.25–×16, in powers of 2      | ×1            | Stretches z; planes of unknown spacing are as thick as a voxel is wide  |
-| `Opacity`   | Slider 0–100%, step 5                 | 50%           | Translucent only: how much bright structures hide what is behind them   |
-| `Planes`    | Select: Every plane, Every 2nd, 4th…  | Every plane   | CZI only: reads fewer planes, which is faster; kept for the dataset     |
-| Reset (fit) | Icon button                           |               | Back to the first, tilted view of the whole volume                      |
-| `2D View`   | Button                                |               | Returns to the 2D view, which kept its place                            |
+| Control     | Type                                  | Default       | Notes                                                                       |
+| ----------- | ------------------------------------- | ------------- | --------------------------------------------------------------------------- |
+| `Rendering` | Segmented: Max intensity, Translucent | Max intensity | Brightest value along each line of sight, or nearer structures in front     |
+| `Depth`     | Slider ×0.25–×16, in powers of 2      | ×1            | Stretches z; planes of unknown spacing are as thick as a voxel is wide      |
+| `Opacity`   | Slider 0–100%, step 5                 | 50%           | Translucent only: how much bright structures hide what is behind them       |
+| `Planes`    | Select: Every plane, Every 2nd, 4th…  | Every plane   | CZI only: reads fewer planes, which is faster; in the link (`planeStride=`) |
+| Reset (fit) | Icon button                           |               | Back to the first, tilted view of the whole volume                          |
+| `2D View`   | Button                                |               | Returns to the 2D view, which kept its place                                |
 
 The status at the bottom left gives the level read ("Level 4 of 7, 1,097 ×
 281 × 41 voxels"), planes read while loading, why nothing is drawn (no

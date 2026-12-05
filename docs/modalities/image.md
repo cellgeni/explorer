@@ -1284,8 +1284,9 @@ custom image layers (2026-11-30).
 - **CZI.** The loader makes its own levels, halving x and y and keeping
   every plane, and reads each plane whole to average it down. `Planes` in
   the toolbar reads every 2nd, 4th… plane instead (powers of two, while at
-  least four planes are left), kept for the dataset across 2D and 3D, and
-  the planner takes the finest level that fits the planes read. Each plane's
+  least four planes are left), kept for the dataset across 2D and 3D and in
+  the link (`planeStride=`), and the planner takes the finest level that
+  fits the planes read. Each plane's
   voxels are kept in IndexedDB, so a plane is read once: see [CZI](#czi).
 - **Plane spacing.** An OME-TIFF stack's is `PhysicalSizeZ` with its unit.
   Without it the spacing is unknown, as for an OME-Zarr `z` axis without a

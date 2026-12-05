@@ -632,6 +632,23 @@ describe('shareableState', () => {
     expect(parseShareableState(hash)).toEqual({ linkVersion: 2, imageView: '3d' })
   })
 
+  it('round-trips the plane stride of the 3D view, a whole number from 1', () => {
+    const hash = formatShareableState({ imageView: '3d', imagePlaneStride: 16 })
+
+    expect(hash).toContain('planeStride=16')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      imageView: '3d',
+      imagePlaneStride: 16,
+    })
+
+    for (const value of ['0', '-2', '1.5', 'every']) {
+      expect(
+        parseShareableState(`#planeStride=${value}`).imagePlaneStride,
+      ).toBeUndefined()
+    }
+  })
+
   it('round-trips the 3D view of cells placed in 3D', () => {
     const hash = formatShareableState({ cellView: '3d' })
 
