@@ -33,6 +33,7 @@ export const DEFAULT_SHAREABLE_STATE = {
   shouldLoadMorphology: true,
   imageOpacity: 1,
   imageView: '2d',
+  imagePlaneStride: 1,
   cellView: '2d',
   provisionalContrast: false,
   cellFillOpacity: DEFAULT_CELL_FILL_OPACITY,

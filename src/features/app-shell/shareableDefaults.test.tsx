@@ -29,6 +29,8 @@ function initialSettings(initialShareableState: ShareableState = {}) {
     plot: parsePlotKind(initialShareableState.plot),
     // App keeps the image view too, and the load applies the link's.
     imageView: parseImageView(initialShareableState.imageView) ?? '2d',
+    // So does the 3D view's plane stride.
+    imagePlaneStride: initialShareableState.imagePlaneStride ?? 1,
     cellView: parseCellView(initialShareableState.cellView) ?? '2d',
     hiddenLayers: (['image', 'cells', 'annotations'] as const).filter(
       (layer) => !layers.layerVisibility[layer],
@@ -221,6 +223,13 @@ describe('DEFAULT_SHAREABLE_STATE', () => {
     expect(withoutShareableDefaults({ imageView: '3d' }, { imageView: '3d' })).toEqual({})
     expect(withoutShareableDefaults({ imageView: '2d' }, { imageView: '3d' })).toEqual({
       imageView: '2d',
+    })
+  })
+
+  it('writes the 3D view’s plane stride only when it is not every plane', () => {
+    expect(withoutShareableDefaults({ imagePlaneStride: 1 })).toEqual({})
+    expect(withoutShareableDefaults({ imagePlaneStride: 8 })).toEqual({
+      imagePlaneStride: 8,
     })
   })
 

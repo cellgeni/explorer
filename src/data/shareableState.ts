@@ -209,6 +209,9 @@ export interface ShareableState {
   readonly morphologyPosition?: number
   // `3d` when an OME-Zarr z-stack is shown in the 3D view: `imageView=`.
   readonly imageView?: string
+  // The 3D view reads every so many planes of a CZI stack (`Planes`):
+  // `planeStride=`, 1 (every plane) by default.
+  readonly imagePlaneStride?: number
   // `3d` when cells placed in 3D (a third spatial coordinate) are shown in
   // the 3D view: `cellView=`.
   readonly cellView?: string
@@ -358,6 +361,7 @@ export function parseShareableState(hash: string): ShareableState {
   const morphologyTimePoint = parseNonNegativeInteger(params.get('t'))
   const morphologyPosition = parseNonNegativeInteger(params.get('p'))
   const imageView = readString(params, 'imageView')
+  const imagePlaneStride = parsePositiveInteger(params.get('planeStride'))
   const cellView = readString(params, 'cellView')
   const roiView = readString(params, 'roiView')
   const provisionalContrast = parseBoolean(params.get('provisionalContrast'))
@@ -690,6 +694,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (imageView !== undefined) {
     state.imageView = imageView
+  }
+
+  if (imagePlaneStride !== undefined) {
+    state.imagePlaneStride = imagePlaneStride
   }
 
   if (cellView !== undefined) {
@@ -1119,6 +1127,14 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'imageView', state.imageView)
+
+  if (
+    state.imagePlaneStride !== undefined &&
+    Number.isSafeInteger(state.imagePlaneStride) &&
+    state.imagePlaneStride > 0
+  ) {
+    params.set('planeStride', state.imagePlaneStride.toString())
+  }
   setOptionalString(params, 'cellView', state.cellView)
   setOptionalString(params, 'roiView', state.roiView)
 

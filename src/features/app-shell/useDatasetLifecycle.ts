@@ -300,6 +300,12 @@ import type {
 
 type Setter<T> = Dispatch<SetStateAction<T>>
 
+// The 3D view's plane stride (`Planes`), for the dataset it was chosen on.
+export interface DatasetPlaneStride {
+  readonly datasetUrl: string | null
+  readonly stride: number
+}
+
 interface MutableRef<T> {
   current: T
 }
@@ -513,6 +519,8 @@ interface UseDatasetLifecycleSetters {
   // The dataset the 3D view is open for, which shows it once its image is a
   // z-stack.
   readonly setVolumeViewDatasetUrl?: Setter<string | null>
+  // The plane stride its 3D view reads a CZI stack at (`Planes`).
+  readonly setVolumePlaneStride?: Setter<DatasetPlaneStride | null>
   // The dataset the 3D view of cells is open for, which shows it once its
   // cells are placed in 3D.
   readonly setCellViewDatasetUrl?: Setter<string | null>
@@ -740,6 +748,7 @@ export function useDatasetLifecycle({
     setCellFillOpacity,
     setCellPointScale,
     setVolumeViewDatasetUrl,
+    setVolumePlaneStride,
     setCellViewDatasetUrl,
     setRegionViewDatasetUrl,
     setImageLayerOpacity,
@@ -1611,6 +1620,19 @@ export function useDatasetLifecycle({
         if (restoredImageView !== undefined) {
           whenCommitted(() => {
             setVolumeViewDatasetUrl?.(restoredImageView === '3d' ? requestedUrl : null)
+          })
+        }
+
+        // A stride the stack is too shallow for reads every plane
+        // (planMorphologyVolumes).
+        const restoredPlaneStride = restoreState.imagePlaneStride
+
+        if (restoredPlaneStride !== undefined) {
+          whenCommitted(() => {
+            setVolumePlaneStride?.({
+              datasetUrl: requestedUrl,
+              stride: restoredPlaneStride,
+            })
           })
         }
 
