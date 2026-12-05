@@ -527,7 +527,7 @@ Each task takes all or part of an item in [Open Items](../../archive/history.md#
   optimisations ([Phase 18](../18-merscope.md#later)).
 - Splitting `startDatasetLoad` and the large modules: the code-structure
   item, kept apart from behaviour work by the
-  [refactor rules](../../../../PLAN.md#refactor-rules-2026-06-07).
+  [refactor rules](../../../../CLAUDE.md#refactor-rules-2026-06-07).
 
 ## Docs To Update
 
