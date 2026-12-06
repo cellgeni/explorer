@@ -269,6 +269,7 @@ import {
   loadPlatformGeneExpression,
   loadPlatformNucleusBoundaryElements,
   loadPlatformRegionTranscripts,
+  openPlatformRegionScan,
   loadPlatformRoiTranscripts,
   loadPlatformTranscriptAggregates,
   loadPlatformTranscriptCapabilities,
@@ -4544,6 +4545,11 @@ export function App({ dependencies }: AppProps = {}) {
           selection,
           options,
         ),
+      openScan:
+        platformAdapter.kind === 'atera'
+          ? (url, selection) =>
+              openPlatformRegionScan(platformAdapter, getSpatialDataset, url, selection)
+          : null,
       loadOutlines: async (url, bbox, options) => {
         const dataset = await getSpatialDataset(url, { signal: options.signal })
         const meta = await dataset.meta()

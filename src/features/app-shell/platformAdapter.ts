@@ -1,4 +1,5 @@
-import type { RoiSelection } from '../../data/roiSelection'
+import { normalizeRoiSelection, type RoiSelection } from '../../data/roiSelection'
+import type { TranscriptScan } from '../../data/transcriptScan'
 import {
   isCellOutlineDataset,
   type CellOutlineRequest,
@@ -995,6 +996,32 @@ export async function loadPlatformRegionTranscripts(
 
   throw new Error(
     `${PLATFORM_NAMES[adapter.kind]} datasets have no transcripts to show in 3D.`,
+  )
+}
+
+// Every gene's transcripts in a selection, scanned from the tiles it touches:
+// Atera only, whose per-gene reads cannot give every gene (plan 36's
+// follow-up).
+export async function openPlatformRegionScan(
+  adapter: AppPlatformAdapter,
+  getSpatialDataset: SpatialDatasetLoader,
+  baseUrl: string,
+  selection: RoiSelection,
+): Promise<TranscriptScan> {
+  if (adapter.kind !== 'atera') {
+    throw new Error(
+      `${PLATFORM_NAMES[adapter.kind]} datasets read every gene without a scan.`,
+    )
+  }
+
+  const dataset: unknown = await getSpatialDataset(baseUrl)
+
+  if (!hasMethod(dataset, 'transcriptScan')) {
+    throw new Error('Loaded dataset cannot scan its transcripts.')
+  }
+
+  return (dataset as Pick<AteraDataset, 'transcriptScan'>).transcriptScan(
+    normalizeRoiSelection(selection),
   )
 }
 

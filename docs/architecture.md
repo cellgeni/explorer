@@ -982,6 +982,12 @@ which zarrita's `ZipFileStore` reads without one.
   - Created by: `readFeatureBarcodeMexInWorker`
   - Purpose: A standard Visium MEX matrix folder: fetch, inflate and parse it
     into CSR arrays (one per read)
+- `ateraScan.worker.ts`
+  - Created by: `AteraScanPool` (up to four, for one scan)
+  - Purpose: Atera's Read All Genes in the 3D selection view: decode runs of
+    `transcripts.zarr.zip` chunk files fetched on the main thread, keeping
+    the selection's rows of `location` and the other arrays' values at those
+    rows (`src/datasets/ateraTranscriptScan.ts`)
 - `zipEntry.worker.ts`
   - Created by: `readZipEntryInWorker`
   - Purpose: One zip entry, a MERSCOPE `.vzg` image pyramid: fetch and inflate

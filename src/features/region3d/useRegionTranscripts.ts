@@ -4,6 +4,7 @@ import type { RoiSelection } from '../../data/roiSelection'
 import type { TranscriptRegionResult } from '../../data/transcriptOverlay'
 import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset'
 import { isAbortError } from '../../utils/abort'
+import type { RegionScanOpener } from './useRegionScan'
 
 // Reads a selection's transcripts and its cells' outlines for its 3D view
 // (plan 36), again whenever the selection or the Transcripts section's
@@ -21,6 +22,9 @@ export interface RegionTranscriptLoaders {
       readonly featureNames: readonly string[]
     },
   ) => Promise<TranscriptRegionResult>
+  // Opens the scan of every gene in a selection, where transcripts are read
+  // per gene (Atera); left out elsewhere.
+  readonly openScan?: RegionScanOpener | null | undefined
   // Null where the platform has no cell outlines; resolves to null where the
   // dataset has none.
   readonly loadOutlines:
