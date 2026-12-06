@@ -182,6 +182,7 @@ import {
 import type { LinkedSectionsScreenshot } from './features/collection/panelScreenshot'
 import { SectionStackViewer } from './features/collection/SectionStackViewer'
 import { RegionTranscriptsViewer } from './features/region3d/RegionTranscriptsViewer'
+import { regionGeneRanking } from './features/region3d/regionTopGenes'
 import type {
   RegionReadRequest,
   RegionTranscriptLoaders,
@@ -268,6 +269,7 @@ import {
   loadPlatformGeneExpression,
   loadPlatformNucleusBoundaryElements,
   loadPlatformRegionTranscripts,
+  openPlatformRegionScan,
   loadPlatformRoiTranscripts,
   loadPlatformTranscriptAggregates,
   loadPlatformTranscriptCapabilities,
@@ -4543,6 +4545,11 @@ export function App({ dependencies }: AppProps = {}) {
           selection,
           options,
         ),
+      openScan:
+        platformAdapter.kind === 'atera'
+          ? (url, selection) =>
+              openPlatformRegionScan(platformAdapter, getSpatialDataset, url, selection)
+          : null,
       loadOutlines: async (url, bbox, options) => {
         const dataset = await getSpatialDataset(url, { signal: options.signal })
         const meta = await dataset.meta()
@@ -4592,6 +4599,12 @@ export function App({ dependencies }: AppProps = {}) {
       transcriptGeneOnly,
       transcriptMinQv,
     ],
+  )
+  // Atera's view offers the selection's most abundant genes while none is
+  // selected, as the Selection card's Genes tab ranks them.
+  const regionViewGeneRanking = useMemo(
+    () => regionGeneRanking(roiGeneStatsState, geneOptions),
+    [geneOptions, roiGeneStatsState],
   )
   // Deleting or closing the selection shown closes the view, so a selection
   // drawn later opens in 2D.
@@ -7320,6 +7333,7 @@ export function App({ dependencies }: AppProps = {}) {
               hoverTooltips={showHoverTooltips}
               unitLabel={dataUnitLabel}
               perGene={platformAdapter.kind === 'atera'}
+              geneRanking={regionViewGeneRanking}
               screenshot={screenshotRunner}
               onClose={() => {
                 setRegionViewOpen(false)

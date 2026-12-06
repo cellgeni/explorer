@@ -140,16 +140,95 @@ View` took it out of the link.
   loaders, the platform routing, the card, the link, the App flow, and a
   live E2E test on the Xenium demo.
 
+## Follow-Up: Atera's Most Abundant Genes
+
+Asked 2026-12-06: on Atera the view showed nothing until genes were
+selected. Two options were weighed: the selection's most abundant genes
+(A, this section), and scanning the tiles under the selection for every gene
+(B, 2.6 GB and about 100 s for tile `3,2` at the measured 26–28 MB/s), built
+after it as `Read All Genes` (next section).
+
+- With no gene selected the view reads no transcripts, draws the outlines,
+  and offers `Show the top 10 genes`, enabled once the Selection card has
+  counted the selection's genes. It is a button: the view does not pick
+  genes by itself.
+- The genes are the Genes tab's counts in `Most abundant` order (the matrix
+  rows of the selection's cells, up to 10,000 sampled), gene features only.
+  They are read as selected genes are. `Top genes` (5, 10, 20, 50) changes
+  how many; the choice lasts while the view is open, across selections.
+- Selected genes always win: selecting any shows only those, and clearing
+  them returns to the top genes.
+- The status names the genes, the cells counted and the genes' share of
+  those cells' transcripts. Coloured by gene, the top genes take the gene
+  palette in rank order (colours from their names repeat within ten genes).
+- Breast run, the 100 µm box above: the top 10 held 3% of the 101 cells'
+  transcripts, 8,866 transcripts read in 15.5 s (4.8 s with the byte-range
+  cache warm); the top 50 held 7%, 22,693 transcripts in 23 s.
+- Code: `regionTopGenes.ts` (ranking, share, text, colours), the viewer's
+  prompt and `Top genes`, `useRegionTranscripts`'s idle state.
+
+## Follow-Up: Read All Genes On Atera
+
+Asked 2026-12-06, after A: option B, an explicit read of every gene in the
+selection. Code: `src/datasets/ateraTranscriptScan.ts` (plan, fetch, kept
+rows), `src/workers/ateraScan*.ts` (decode and filter), `scan()` in
+`ateraTranscripts.ts`, `useRegionScan.ts` and `regionScanModel.ts` in the
+view.
+
+- **Why every row.** `transcripts.zarr.zip` keeps each 2,000 µm tile's rows
+  sorted by gene, and within a gene in a few runs each sorted by x, so a
+  selection's rows are spread over every chunk of each tile it touches.
+- **Ranges.** The zip's directory (`entryPlace` from
+  `cachedZipFileStoreWithEntries`) says where each chunk file is; files lying
+  together are read in one range of up to 8 MB, six at a time (Chromium's
+  per-host limit), with no-store and around the byte-range cache. The breast
+  run's writer alternated two tiles' files (tile `3,2`'s `location` with
+  `5,2`'s), so most ranges are one file of about 0.5 MB: about 4,200 per
+  tile. Reading through the other tile's files would nearly double the bytes
+  (2.12 GB of `location` for 1.33 GB), and the host (HTTP/1.1, ~0.1 s to the
+  first byte) answers no multi-range requests. A chunk file the zip
+  compresses is refused.
+- **Workers.** Each range goes to one of up to four `ateraScan.worker.ts`
+  workers, which find each file from its local header, decode it with the
+  array's compressor (zarrita's registry: blosc zstd here), and keep the
+  selection's rows (`roiSelectionContains` for a lasso).
+- **Order.** `location` for every tile first, with each row's gene from
+  `gene_offset` (`codeword_identity` is not read): the view draws every gene
+  about halfway, at every QV and as unassigned. Then `quality_score`,
+  `cell_id` and `overlaps_nucleus`, only for chunks holding a kept row. The
+  top genes (A) are read first, and stay those of the first ranking ready, so
+  a refined ranking does not read again during the scan.
+- **Kept.** Only the selection's rows, in columns (about 34 bytes a row), up
+  to 1,000,000 rows, the Exact budget's maximum; over it the scan stops and
+  says so. The Exact budget itself does not apply: a 100 µm box holds about
+  260,000 transcripts at QV ≥ 20 on the breast run, over its default.
+- **Cancel and reopen.** `Cancel`, closing the view or choosing another
+  selection stops the scan and keeps what it read; `Continue Reading` reads
+  the rest. The dataset keeps the scans of the last three selections, so
+  the view opened again on one shows its rows at once (until the page is
+  reloaded).
+- **Breast run, 2026-12-06** (headless Chromium on the Mac's GPU, from the
+  Mac to the mp33 bucket, where curl measured 6–7 MB/s with one or four
+  streams): `box:7743.796,4100,7843.796,4200` (tile `3,2`, 2.58 GB) gave
+  74,226 transcripts at QV ≥ 20 in 157 cells (17,137 unassigned), z
+  10.4–23.1 µm, in 7 min 48 s: positions after about half the bytes, then
+  quality scores, cells and nucleus overlap. The box at the reference view
+  straddles tiles `3,1` and `3,2` (5.06 GB): its positions took 8 min 17 s,
+  347,876 rows at every QV. The JS heap stayed near the dataset's own ~1 GB.
+  At the 26–28 MB/s measured before, a tile is about 100 s.
+
 ## Known Gaps
 
 - [ ] Nucleus outlines are not drawn, though the readers exist (Xenium
       `nucleus_boundaries.parquet`, Atera's nuclei in `cells.zarr.zip`); they
       would show which transcripts `overlaps_nucleus` marks.
-- [ ] Atera reads the selected genes only: every gene would read every row of
-      each 2,000 µm tile the selection touches.
+- [ ] Atera reads every gene only by `Read All Genes`, which reads the
+      whole of each 2,000 µm tile the selection touches (gigabytes); the
+      scans are kept in memory only, so a reload reads again.
 - [ ] Xenium needs `transcripts.parquet`, as `Export Transcripts` does; a run
       with only the Zarr has no cells for its transcripts.
 - [ ] Clicking focuses a cell but opens no Cell card.
-- [ ] The camera, `Colour by`, `Depth` and the switches are not in the link.
+- [ ] The camera, `Colour by`, `Depth`, `Top genes` and the switches are not
+      in the link.
 - [ ] Over the budget the read keeps the first transcripts in file order (by
       field of view on Xenium), not an even sample of the region.

@@ -4,6 +4,7 @@ import type { RoiSelection } from '../../data/roiSelection'
 import type { TranscriptRegionResult } from '../../data/transcriptOverlay'
 import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset'
 import { isAbortError } from '../../utils/abort'
+import type { RegionScanOpener } from './useRegionScan'
 
 // Reads a selection's transcripts and its cells' outlines for its 3D view
 // (plan 36), again whenever the selection or the Transcripts section's
@@ -21,6 +22,9 @@ export interface RegionTranscriptLoaders {
       readonly featureNames: readonly string[]
     },
   ) => Promise<TranscriptRegionResult>
+  // Opens the scan of every gene in a selection, where transcripts are read
+  // per gene (Atera); left out elsewhere.
+  readonly openScan?: RegionScanOpener | null | undefined
   // Null where the platform has no cell outlines; resolves to null where the
   // dataset has none.
   readonly loadOutlines:
@@ -47,6 +51,8 @@ export interface RegionReadRequest {
 }
 
 export type RegionTranscriptsState =
+  // Nothing to read yet: a per-gene dataset with no genes chosen.
+  | { readonly status: 'idle' }
   | { readonly status: 'loading' }
   | { readonly status: 'error'; readonly message: string }
   | { readonly status: 'ready'; readonly result: TranscriptRegionResult }
@@ -91,10 +97,12 @@ interface Keyed<State> {
 }
 
 // The transcripts and the outlines are read apart: the selection's cell count
-// arrives after its selection does, and only refuses the outlines.
+// arrives after its selection does, and only refuses the outlines. With
+// `readTranscripts` false only the outlines are read.
 export function useRegionTranscripts(
   loaders: RegionTranscriptLoaders,
   request: RegionReadRequest,
+  readTranscripts = true,
 ): RegionReadState {
   const { selectionCellCount, boundaryCellLimit } = request
   const overLimit = selectionCellCount !== null && selectionCellCount > boundaryCellLimit
@@ -111,6 +119,8 @@ export function useRegionTranscripts(
   const [outlines, setOutlines] = useState<Keyed<RegionOutlinesState> | null>(null)
 
   useEffect(() => {
+    if (!readTranscripts) return undefined
+
     const controller = new AbortController()
     const { signal } = controller
 
@@ -142,7 +152,7 @@ export function useRegionTranscripts(
     // The key holds every input of the read but the loaders, which App keeps
     // for the dataset.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transcriptKey, loaders])
+  }, [transcriptKey, loaders, readTranscripts])
 
   useEffect(() => {
     const { loadOutlines } = loaders
@@ -189,8 +199,11 @@ export function useRegionTranscripts(
 
   return {
     key: transcriptKey,
-    transcripts:
-      transcripts?.key === transcriptKey ? transcripts.state : { status: 'loading' },
+    transcripts: !readTranscripts
+      ? { status: 'idle' }
+      : transcripts?.key === transcriptKey
+        ? transcripts.state
+        : { status: 'loading' },
     outlines:
       loaders.loadOutlines === null
         ? { status: 'none' }

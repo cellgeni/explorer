@@ -1587,6 +1587,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* With no gene selected on Atera: what the view needs, with the button to
+   show the selection's most abundant genes under it. */
+.region-viewer-genes {
+  flex-direction: column;
+  padding: 4px 10px 8px;
+}
+
 .section-stack {
   background: var(--canvas);
 }

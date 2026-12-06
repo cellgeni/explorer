@@ -232,8 +232,13 @@ settings:
   Selected genes. A lasso is read through DuckDB's spatial extension, as
   `Export Transcripts` reads it.
 - **Atera**: the selected genes' transcripts from `transcripts.zarr.zip`, as
-  its transcript layer and export read them; with no gene selected the view
-  says to select some.
+  its transcript layer and export read them. With no gene selected the view
+  draws the outlines only and offers `Show the top 10 genes`, enabled once
+  the Selection card has counted the selection's genes: it reads the genes
+  most abundant in the selection's cells (the Genes tab's `Most abundant`
+  order, gene features only) the same way. Selecting genes shows those
+  instead; clearing them returns to the top genes. `Read All Genes (2.58
+GB)` beside it reads every gene instead (see below).
 - **SpatialData**: the points in the selection from the points element read
   for the transcript layer, of the selected genes when there are any, each
   with its instance as its cell and its z when the element has one.
@@ -251,6 +256,20 @@ settings:
   - Default: Cell
   - Notes: Cell: each cell a colour of its own, which its neighbours do not
     share where the palette allows; unassigned transcripts grey
+- `Top genes`
+  - Type: Select: 5, 10, 20, 50
+  - Default: 10
+  - Notes: Atera only, after `Show the top 10 genes` and while no gene is
+    selected: how many of the selection's most abundant genes are read
+- `Read All Genes`
+  - Type: Button, then progress and `Cancel`, then `Continue Reading`
+  - Default: Not read
+  - Notes: Atera only, while no gene is selected: reads every transcript of
+    each 2,000 µm tile the selection touches and keeps those inside it. The
+    label gives the bytes (a tile is 0.7–3.3 GB on the breast run); the top
+    genes are read first, and the scan starts once they are drawn. `Cancel`
+    keeps what was read, and `Continue Reading` reads the rest. Up to
+    1,000,000 transcripts, the Exact budget's maximum
 - `Depth`
   - Type: Slider ×¼–×16, powers of 2
   - Default: About a quarter as deep as wide, at most
@@ -283,7 +302,8 @@ settings:
 In `Cell` colours each outline takes its cell's colour; the palette is the
 first twenty annotation colours (tab20) without their greys, given in turn
 from a place set by the cell's ID, so a region read again keeps its
-colours. In `Gene` colours the transcripts take the 2D view's gene colours,
+colours. In `Gene` colours the transcripts take the 2D view's gene colours (Atera's
+top genes take the gene palette in rank order, as selected genes take it),
 genes hidden in its legend are left out, the outlines are light grey, and
 the toolbar lists the genes with most transcripts, each with its colour.
 The Transcripts section's point size and opacity apply as in 2D.
@@ -297,9 +317,23 @@ its cell and counts its transcripts in view (Settings › `Hover tooltips`).
 
 The status at the bottom left says what was read ("76,378 transcripts at QV
 ≥ 20 in 373 cells (444 unassigned), z 12.1 to 27.4 µm."), where the budget
-stopped the read, which genes a per-gene dataset read, and whether the
-outlines are read, over the limit, missing or failed. A screenshot draws the
+stopped the read, which genes a per-gene dataset read (for top genes, how
+many cells were counted and their share of those cells' transcripts: "The 10
+genes most abundant in the selection's 101 cells, with 3% of the transcripts
+assigned to them: CCND1, TRPS1, MIF +7."), and whether the outlines are read,
+over the limit, missing or failed. A screenshot draws the
 view in the main view's place, with no scale bar, axes or selections.
+
+`Read All Genes` (Atera) reads each tile's arrays in turn: `location` first,
+which with `gene_offset` gives every row's position and gene, then
+`quality_score`, `cell_id` and `overlaps_nucleus` where a kept row is. The
+view draws the transcripts as they are placed, at every QV and as unassigned
+until their QV and cells are read, and the status says how far it is
+("Reading all genes, cells: 70% of 2.58 GB, 6 min 6 s.") and, once done,
+"Every gene read: …". The scan's ranges bypass the byte-range cache; the
+selection's rows are kept instead, for the last three selections scanned, so
+the view opened again on one shows them at once. Closing the view cancels
+the scan, keeping what it read.
 
 ## Legend
 

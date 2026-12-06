@@ -358,11 +358,43 @@ the gene filter, as for the transcript layer.
 [controls](../ui-reference/canvas.md#3d-selection-view)) reads the selected genes
 the same way (`loadPlatformRegionTranscripts`), with each transcript's cell
 from `cell_id` and z from `location`, within `Exact budget`, and draws the
-cells' outlines from `cells.zarr.zip` as columns. With no gene selected it
-asks for genes. On the breast run a 100 µm box at
-`view=7793.796,-4034.991,0,3.5` with EPCAM, KRT19, VIM, PTPRC and ACTB held
-721 transcripts in 88 cells (192 unassigned), z 11.5–23.5 µm, ready 18 s
+cells' outlines from `cells.zarr.zip` as columns. On the breast run a 100 µm
+box at `view=7793.796,-4034.991,0,3.5` with EPCAM, KRT19, VIM, PTPRC and ACTB
+held 721 transcripts in 88 cells (192 unassigned), z 11.5–23.5 µm, ready 18 s
 after the link opened with the dataset's own load.
+
+With no gene selected the view draws the outlines and offers `Show the top 10
+genes`: the selection's most abundant genes as the Selection card's Genes tab
+counts them from the matrix rows of its cells (`regionTopGenes.ts`), gene
+features only, read as selected genes are, one range of each array per gene
+per tile. The same box (101 cells counted) on 2026-12-06, from the Mac to the
+mp33 bucket:
+
+| Top genes                  | Share of the cells' transcripts | Transcripts read (QV ≥ 20)           | Time                |
+| -------------------------- | ------------------------------- | ------------------------------------ | ------------------- |
+| 10 (first read)            | 3%                              | 8,866 in 120 cells, 1,480 unassigned | 15.5 s              |
+| 10 (byte-range cache warm) | 3%                              | 8,866                                | 4.8 s               |
+| 20 (10 more genes)         | 4%                              | 13,203, 2,181 unassigned             | 7.0 s, 139 requests |
+| 50 (30 more genes)         | 7%                              | 22,693, 3,653 unassigned             | 23 s, 483 requests  |
+
+On a whole-transcriptome panel the most abundant genes hold a small share:
+the box holds about 260,000 transcripts at QV ≥ 20.
+
+`Read All Genes (2.58 GB)` reads every gene: the whole of each 2,000 µm tile
+the selection touches, since a tile's rows are sorted by gene, and keeps the
+selection's rows (`ateraTranscriptScan.ts`). Chunk files are found from the
+zip's directory and read around the byte-range cache, those lying together
+in one range of up to 8 MB, and decoded in workers. The breast run's writer
+alternated two tiles' files, so most ranges there are one file of about
+0.5 MB, about 4,200 per tile. `location` with `gene_offset` comes first (positions and genes, at
+about half the bytes), then `quality_score`, `cell_id` and
+`overlaps_nucleus`. Per tile on the breast run that is 1.33 GB of
+`location`, 0.25 GB of `quality_score`, 0.94 GB of `cell_id` and 0.05 GB of
+`overlaps_nucleus`; `codeword_identity` (0.09 GB) is not read. A box inside
+tile `3,2` (`box:7743.796,4100,7843.796,4200`) took 7 min 48 s from the
+Mac, at the 6–7 MB/s the bucket gave it that day: 74,226 transcripts at QV
+≥ 20 in 157 cells. See [plan 36](../plan/phases/36-region-transcripts-3d.md)
+for the order, limits and caching.
 
 ### Gene List
 

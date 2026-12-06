@@ -18,6 +18,12 @@ import {
   RegionTranscriptsViewer,
   type RegionTranscriptsViewerProps,
 } from './RegionTranscriptsViewer'
+import type { RegionGeneRanking } from './regionTopGenes'
+import type {
+  TranscriptScan,
+  TranscriptScanPointOptions,
+  TranscriptScanState,
+} from '../../data/transcriptScan'
 import type { RegionReadRequest, RegionTranscriptLoaders } from './useRegionTranscripts'
 
 interface DeckGlMockProps {
@@ -103,6 +109,60 @@ function request(overrides: Partial<RegionReadRequest> = {}): RegionReadRequest 
     selectionCellCount: 2,
     ...overrides,
   }
+}
+
+const RANKED_GENES = Array.from({ length: 12 }, (_value, index) => `G${index + 1}`)
+// 120 to 10 counts, of 1,500 in all: the top 10 hold 750.
+const RANKING: RegionGeneRanking = {
+  status: 'ready',
+  genes: RANKED_GENES.map((gene, index) => ({ gene, count: 120 - index * 10 })),
+  totalCount: 1_500,
+  sampledCellCount: 2,
+  cellCount: 2,
+}
+
+// A scan whose state the test sets, drawing one transcript.
+function fakeScan(initial: Partial<TranscriptScanState> = {}) {
+  let state: TranscriptScanState = {
+    version: 0,
+    running: false,
+    phase: 'positions',
+    complete: false,
+    bytesDone: 0,
+    bytesTotal: 2_570_000_000,
+    tileCount: 1,
+    keptCount: 0,
+    overLimit: false,
+    rowLimit: 1_000_000,
+    elapsedMs: 0,
+    error: null,
+    ...initial,
+  }
+  const runs: AbortSignal[] = []
+  const changes: (() => void)[] = []
+  const fake = {
+    runs,
+    lastPointOptions: null as TranscriptScanPointOptions | null,
+    update(next: Partial<TranscriptScanState>) {
+      state = { ...state, ...next, version: state.version + 1 }
+      for (const change of changes) change()
+    },
+    scan: {
+      bytesTotal: state.bytesTotal,
+      tileCount: 1,
+      state: () => state,
+      points: (options: TranscriptScanPointOptions) => {
+        fake.lastPointOptions = options
+        return [point(20, 18, 'cell-c', 'VIM')]
+      },
+      run: (signal: AbortSignal, onChange: () => void) => {
+        runs.push(signal)
+        changes.push(onChange)
+        return new Promise<void>(() => {})
+      },
+    } satisfies TranscriptScan,
+  }
+  return fake
 }
 
 function props(
@@ -369,6 +429,196 @@ describe('RegionTranscriptsViewer', () => {
     expect(signals).toHaveLength(2)
     expect(signals[0]?.aborted).toBe(true)
     expect(signals[1]?.aborted).toBe(false)
+  })
+
+  it('offers a per-gene dataset with no gene selected its top genes, and reads none until asked', async () => {
+    const shown = props({ perGene: true, geneRanking: { status: 'loading' } })
+    const { rerender } = render(<RegionTranscriptsViewer {...shown} />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).not.toHaveBeenCalled()
+    // The cells' outlines are drawn meanwhile.
+    expect(shown.loaders.loadOutlines).toHaveBeenCalled()
+    expect(
+      screen.getByText(/No genes are selected\. .*Counting the selection's genes…/),
+    ).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Show the top 10 genes' })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+
+    rerender(<RegionTranscriptsViewer {...shown} geneRanking={RANKING} />)
+    expect(shown.loaders.loadTranscripts).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the top 10 genes' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).toHaveBeenCalledTimes(1)
+    expect(shown.loaders.loadTranscripts).toHaveBeenCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ featureNames: RANKED_GENES.slice(0, 10) }),
+    )
+    expect(
+      screen.getByText(
+        "The 10 genes most abundant in the selection's 2 cells, with 50% of the transcripts assigned to them: G1, G2, G3 +7. Selecting genes shows those instead.",
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Show the top 10 genes' })).toBeNull()
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Top genes' }), {
+      target: { value: '5' },
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).toHaveBeenLastCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ featureNames: RANKED_GENES.slice(0, 5) }),
+    )
+  })
+
+  it('shows the selected genes only once some are selected, top genes asked for or not', async () => {
+    const shown = props({ perGene: true, geneRanking: RANKING })
+    const { rerender } = render(<RegionTranscriptsViewer {...shown} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show the top 10 genes' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    rerender(
+      <RegionTranscriptsViewer
+        {...shown}
+        request={request({ featureNames: ['EPCAM', 'KRT19'] })}
+      />,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).toHaveBeenLastCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ featureNames: ['EPCAM', 'KRT19'] }),
+    )
+    expect(screen.queryByRole('combobox', { name: 'Top genes' })).toBeNull()
+    expect(screen.queryByText(/most abundant/)).toBeNull()
+    expect(screen.getByText(/The selected genes only/)).toBeTruthy()
+  })
+
+  it('says when the selection has no genes to offer', async () => {
+    await renderViewer({
+      perGene: true,
+      geneRanking: {
+        status: 'unavailable',
+        message: 'The selection could not be counted.',
+      },
+    })
+
+    expect(
+      screen.getByText(
+        /so select genes to see their transcripts\. The selection could not be counted\./,
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Show the top/ })).toBeNull()
+  })
+
+  it('reads all genes after the top genes, shows progress, and cancels', async () => {
+    const fake = fakeScan()
+    const loadTranscripts = vi.fn(() =>
+      Promise.resolve<TranscriptRegionResult>({ points: POINTS, hitPointLimit: false }),
+    )
+    const shown = props({
+      perGene: true,
+      geneRanking: RANKING,
+      loaders: loaders({ loadTranscripts, openScan: () => Promise.resolve(fake.scan) }),
+    })
+    const { rerender } = render(<RegionTranscriptsViewer {...shown} />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read All Genes (2.57 GB)' }))
+    // The top genes first.
+    expect(fake.runs).toHaveLength(0)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(loadTranscripts).toHaveBeenCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ featureNames: RANKED_GENES.slice(0, 10) }),
+    )
+    expect(fake.runs).toHaveLength(1)
+
+    // A refined ranking does not take bandwidth from the scan.
+    const calls = loadTranscripts.mock.calls.length
+    rerender(
+      <RegionTranscriptsViewer
+        {...shown}
+        geneRanking={
+          RANKING.status === 'ready'
+            ? { ...RANKING, genes: [...RANKING.genes].reverse() }
+            : RANKING
+        }
+      />,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(loadTranscripts).toHaveBeenCalledTimes(calls)
+
+    await act(async () => {
+      fake.update({ running: true, bytesDone: 1_285_000_000, keptCount: 3 })
+      // Updates are drawn at most once a second, on a timer.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Reading all genes: 50% of 2.57 GB')).toBeTruthy()
+    // The scan's genes other than the top genes join the top genes'.
+    expect(fake.lastPointOptions?.excludeGenes).toEqual(
+      new Set(RANKED_GENES.slice(0, 10)),
+    )
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 5 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(fake.runs[0]?.aborted).toBe(true)
+    act(() => {
+      fake.update({ running: false })
+    })
+    expect(
+      screen.getByRole('button', { name: 'Continue Reading (1.29 GB)' }),
+    ).toBeTruthy()
+    expect(screen.getByText(/Reading all genes stopped at 50% of 2.57 GB/)).toBeTruthy()
+  })
+
+  it('draws the scan alone once every gene is read', async () => {
+    const fake = fakeScan({
+      complete: true,
+      phase: null,
+      bytesDone: 2_570_000_000,
+      keptCount: 1,
+      elapsedMs: 95_000,
+    })
+    const loadTranscripts = vi.fn(() =>
+      Promise.resolve<TranscriptRegionResult>({ points: POINTS, hitPointLimit: false }),
+    )
+    await renderViewer({
+      perGene: true,
+      geneRanking: RANKING,
+      loaders: loaders({ loadTranscripts, openScan: () => Promise.resolve(fake.scan) }),
+    })
+
+    expect(loadTranscripts).not.toHaveBeenCalled()
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 1 })
+    expect(
+      screen.getByText('Every gene read: 2.57 GB from 1 tile in 1 min 35 s.'),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: /Read All Genes|Show the top/ }),
+    ).toBeNull()
   })
 
   it('returns to 2D', async () => {

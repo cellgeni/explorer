@@ -35,6 +35,10 @@ import {
   type AteraTranscriptGridTile,
 } from './ateraFormat'
 import { throwIfAborted } from '../utils/abort'
+import type { RoiSelection } from '../data/roiSelection'
+import type { ZipEntryPlace } from '../zarr/cachedZipStore'
+import type { AteraScanArray } from '../workers/ateraScanMessages'
+import { AteraTranscriptScan, type AteraScanTileInput } from './ateraTranscriptScan'
 
 export interface AteraTranscriptFile {
   readonly url: string
@@ -44,7 +48,11 @@ export interface AteraTranscriptFile {
 export interface AteraTranscriptsOptions {
   readonly binned: () => Promise<AteraTranscriptFile>
   readonly transcripts: () => Promise<AteraTranscriptFile>
-  readonly openZipStore: (url: string) => Promise<{ readonly store: zarr.AsyncReadable }>
+  readonly openZipStore: (url: string) => Promise<{
+    readonly store: zarr.AsyncReadable
+    // Where each file is in the zip, for the transcript scan.
+    readonly entryPlace?: ((name: string) => ZipEntryPlace | undefined) | undefined
+  }>
   // ATERA_QV_DENSITY_ROW_LIMIT by default.
   readonly qvDensityRowLimit?: number
 }
@@ -91,6 +99,10 @@ interface BinnedGene {
 
 interface TranscriptStore {
   readonly root: zarr.Location<Store>
+  // The zip's own store, whose .zarray files keep their float16 dtypes.
+  readonly store: Store
+  readonly url: string
+  readonly entryPlace: ((name: string) => ZipEntryPlace | undefined) | undefined
   readonly label: string
   readonly geneNames: readonly string[]
   readonly grid: AteraTranscriptGrid
@@ -116,6 +128,11 @@ const BINNED_BIN_SIZE = 5
 // location and quality_score.
 export const ATERA_QV_DENSITY_ROW_LIMIT = 2_000_000
 const BINNED_GENE_CACHE_LIMIT = 32
+// Selections whose scans, and the rows they kept, are kept.
+const SCAN_CACHE_LIMIT = 3
+const SCAN_ARRAYS = ['location', 'quality_score', 'cell_id', 'overlaps_nucleus'] as const
+// A scan needs these; the others only add detail.
+const REQUIRED_SCAN_ARRAYS: ReadonlySet<string> = new Set(['location', 'quality_score'])
 const LOCATION_CACHE_LIMIT = 48
 const READ_CONCURRENCY = 6
 const DENSITY_FEATURE_SUMMARY_LIMIT = 4
@@ -129,6 +146,7 @@ export class AteraTranscripts {
   private readonly geneOffsets = new Map<string, Promise<ZarrChunk>>()
   private readonly locations = new Map<string, Promise<ZarrChunk>>()
   private readonly qualities = new Map<string, Promise<Float32Array>>()
+  private readonly scans = new Map<string, Promise<AteraTranscriptScan>>()
 
   constructor(options: AteraTranscriptsOptions) {
     this.options = options
@@ -460,6 +478,123 @@ export class AteraTranscripts {
     }
   }
 
+  // Every gene's transcripts in a selection, read by streaming the tiles it
+  // touches (ateraTranscriptScan.ts). The same selection gets the same scan,
+  // so a scan stopped part-way goes on where it stopped and one done is not
+  // read again. `isGene` tells genes from control probes and codewords.
+  scan(
+    selection: RoiSelection,
+    isGene: (name: string) => boolean,
+  ): Promise<AteraTranscriptScan> {
+    const key = JSON.stringify(selection)
+    const cached = this.scans.get(key)
+
+    if (cached !== undefined) {
+      this.scans.delete(key)
+      this.scans.set(key, cached)
+      return cached
+    }
+
+    const promise = this.planScan(selection, isGene).catch((error: unknown) => {
+      this.scans.delete(key)
+      throw error
+    })
+    this.scans.set(key, promise)
+
+    while (this.scans.size > SCAN_CACHE_LIMIT) {
+      const [oldest] = this.scans
+      if (oldest === undefined) break
+      this.scans.delete(oldest[0])
+      void oldest[1].then(
+        (scan) => {
+          scan.dispose()
+        },
+        () => undefined,
+      )
+    }
+
+    return promise
+  }
+
+  private async planScan(
+    selection: RoiSelection,
+    isGene: (name: string) => boolean,
+  ): Promise<AteraTranscriptScan> {
+    const transcripts = await this.transcripts()
+    const { entryPlace } = transcripts
+
+    if (entryPlace === undefined) {
+      throw new Error(
+        `${transcripts.label} cannot be scanned: its zip directory is not readable.`,
+      )
+    }
+
+    const tiles = await Promise.all(
+      ateraTranscriptGridTilesForBbox(transcripts.grid, selection.bbox).map(
+        async (tile): Promise<AteraScanTileInput> => {
+          const [offsets, ...arrays] = await Promise.all([
+            this.tileGeneOffsets(transcripts, tile),
+            ...SCAN_ARRAYS.map((name) => this.scanArray(transcripts, tile, name)),
+          ])
+
+          return {
+            key: tile.key,
+            rowCount: arrays[0]?.array.rowCount ?? 0,
+            // [start, end) per gene, whatever the chunk's order.
+            geneOffsets: Uint32Array.from(
+              { length: (offsets.shape[0] ?? 0) * 2 },
+              (_value, index) => matrixValue(offsets, index >> 1, index & 1),
+            ),
+            arrays: Object.fromEntries(
+              arrays.flatMap((entry) =>
+                entry === null ? [] : [[entry.array.name, entry.array]],
+              ),
+            ),
+            dimensionSeparators: Object.fromEntries(
+              arrays.flatMap((entry) =>
+                entry === null ? [] : [[entry.array.name, entry.separator]],
+              ),
+            ),
+          }
+        },
+      ),
+    )
+
+    return new AteraTranscriptScan({
+      url: transcripts.url,
+      label: transcripts.label,
+      selection,
+      tiles,
+      entryPlace,
+      geneNames: transcripts.geneNames,
+      isGene,
+    })
+  }
+
+  // A tile array's .zarray, from the zip itself: the store the readers use
+  // rewrites float16 dtypes.
+  private async scanArray(
+    transcripts: TranscriptStore,
+    tile: AteraTranscriptGridTile,
+    name: (typeof SCAN_ARRAYS)[number],
+  ): Promise<{ readonly array: AteraScanArray; readonly separator: string } | null> {
+    const path = `grid/${tile.key}/${name}/.zarray`
+    const bytes = await transcripts.store.get(`/${path}`)
+
+    if (bytes === undefined) {
+      if (REQUIRED_SCAN_ARRAYS.has(name)) {
+        throw new Error(`${transcripts.label} has no ${path}.`)
+      }
+      return null
+    }
+
+    return parseScanArray(
+      name,
+      JSON.parse(new TextDecoder().decode(bytes)) as unknown,
+      `${transcripts.label} ${path}`,
+    )
+  }
+
   private binned(): Promise<BinnedStore> {
     if (this.binnedPromise === null) {
       this.binnedPromise = this.readBinned().catch((error: unknown) => {
@@ -610,7 +745,7 @@ export class AteraTranscripts {
 
   private async readTranscripts(): Promise<TranscriptStore> {
     const { url, label } = await this.options.transcripts()
-    const { store } = await this.options.openZipStore(url)
+    const { store, entryPlace } = await this.options.openZipStore(url)
     const halfFloatArrays = new Set<string>()
     const root = zarr.root(float16AsUint16(store, halfFloatArrays))
     const [group, grid] = await Promise.all([
@@ -620,6 +755,9 @@ export class AteraTranscripts {
 
     return {
       root,
+      store,
+      url,
+      entryPlace,
       label,
       geneNames: stringArrayAttr(group.attrs.gene_names, `${label} gene_names`),
       grid: parseAteraTranscriptGrid(grid.attrs, `${label} grid`),
@@ -1005,5 +1143,47 @@ function evictOldest<Key, Value>(cache: Map<Key, Value>, limit: number): void {
     }
 
     cache.delete(oldest.value)
+  }
+}
+
+// A .zarray the scan can read: rows chunked, every column in each chunk, no
+// filters.
+function parseScanArray(
+  name: string,
+  value: unknown,
+  label: string,
+): { readonly array: AteraScanArray; readonly separator: string } {
+  const meta = isRecord(value) ? value : {}
+  const shape = Array.isArray(meta.shape) ? meta.shape : []
+  const chunks = Array.isArray(meta.chunks) ? meta.chunks : []
+  const rowCount = shape[0]
+  const columns = shape[1] ?? 1
+  const chunkRows = chunks[0]
+  const compressor = meta.compressor
+
+  if (
+    typeof rowCount !== 'number' ||
+    typeof columns !== 'number' ||
+    typeof chunkRows !== 'number' ||
+    chunkRows <= 0 ||
+    (chunks[1] ?? columns) !== columns ||
+    typeof meta.dtype !== 'string' ||
+    (meta.filters !== undefined && meta.filters !== null) ||
+    (compressor !== null && !(isRecord(compressor) && typeof compressor.id === 'string'))
+  ) {
+    throw new Error(`${label} is not laid out as the transcript scan reads it.`)
+  }
+
+  return {
+    array: {
+      name,
+      rowCount,
+      columns,
+      chunkRows,
+      dtype: meta.dtype,
+      order: meta.order === 'F' ? 'F' : 'C',
+      compressor: compressor as AteraScanArray['compressor'],
+    },
+    separator: meta.dimension_separator === '/' ? '/' : '.',
   }
 }
