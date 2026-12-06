@@ -82,6 +82,22 @@
       }
     },
     {
+      "id": "bia/S-BIAD4366",
+      "path": "bia/S-BIAD4366.json",
+      "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD4366.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD4366.json",
+      "platform": "image",
+      "name": "Diatoms with a Cellpose-SAM label mask (ND2, NumPy)",
+      "description": "40× widefield snapshot of live Phaeodactylum tricornutum diatoms (axenic strain CCAP 1055/18) after 8 days on F/2 agar: chlorophyll autofluorescence (Cy5 BP) over brightfield (Mono), read directly from a 22 MB Nikon ND2 file. The study's Cellpose-SAM segmentation of the brightfield channel, a 2304 × 2304 NumPy label mask (.npy) of 216 cells in oval, fusiform and triradiate forms, is drawn as outlines, from a study of how peptone and yeast extract shift the balance of these forms.",
+      "source": {
+        "repository": "BioImage Archive",
+        "accession": "S-BIAD4366",
+        "url": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD4366",
+        "license": "CC BY 4.0",
+        "citation": "Bigge BM, MacQuarrie CD, Mets DG (2026) Peptone and yeast extract shift morphotype balance in Phaeodactylum tricornutum. BioImage Archive. doi:10.6019/S-BIAD4366"
+      }
+    },
+    {
       "id": "biostudies/S-BSST1483",
       "path": "biostudies/S-BSST1483.json",
       "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/biostudies/S-BSST1483.json",
@@ -256,6 +272,22 @@
         "url": "https://zenodo.org/records/21110855",
         "license": "CC BY-NC-ND 4.0",
         "citation": "Jin Y et al. (2026) LYNX: a deep generative model for linking spatial dynamics and cell interactions in multimodal spatial data. bioRxiv. doi:10.64898/2026.07.09.737574"
+      }
+    },
+    {
+      "id": "zenodo/7607772",
+      "path": "zenodo/7607772.json",
+      "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/zenodo/7607772.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/zenodo/7607772.json",
+      "platform": "image",
+      "name": "Macrophage–breast cancer spheroids, confocal z-stack (LIF)",
+      "description": "Confocal z-stack of two spheroids of BT-474 breast cancer cells and human macrophages in a microfluidic chip: 51 planes 1 µm apart through a 484 µm field, with three channels, read directly from an 80 MB Leica LIF file. In the study's images Hoechst marks nuclei, Alexa Fluor 488 CD45+ macrophages and the deep-red channel (ALEXA 633) the pre-labelled cancer cells. It opens on the middle plane; Z plane steps through the stack and View › 3D shows it in 3D.",
+      "source": {
+        "repository": "Zenodo",
+        "accession": "7607772",
+        "url": "https://zenodo.org/records/7607772",
+        "license": "CC BY 4.0",
+        "citation": "Rodriguez-Perdigon M et al. (2023) Dual CSF1R inhibition and CD40 activation demonstrates anti-tumor activity in a 3D macrophage-HER2+ breast cancer spheroid model. Frontiers in Bioengineering and Biotechnology 11:1159819. doi:10.3389/fbioe.2023.1159819"
       }
     }
   ]
