@@ -224,6 +224,16 @@ matrices.
   `LUTName`, names from `DyeName`; samples tagged red, green and blue in one
   pixel as one RGB channel. Images of floating-point, 32-bit or packed
   samples, and line scans, are left out with a notice.
+- Direct `.png`, `.jpg`, `.jpeg` and `.jfif` URLs, and Zenodo's `/content`
+  ones, are read by their own loader (`src/raster/rasterLoader.ts`, Phase
+  42): the file read whole in a worker, its format from its first bytes,
+  refused over 256 MiB decoded; PNG decoded by the app (8- and 16-bit,
+  palettes, Adam7), JPEG by the browser or, for 12-bit and where the browser
+  cannot, the app's sequential decoder; the Exif orientation applied; halved
+  levels made in memory, tiles cut from them. Grey is one `Grey` channel,
+  colour one `RGB` (or `RGBA`) channel. 1 µm per pixel always: the
+  resolution the file records (pHYs, JFIF, Exif) is named in a notice, not
+  used.
 - BigDataViewer `.xml` URLs (not `.ome.xml`), and Zenodo's `.xml/content`
   ones: SpimData 0.2 with a `bdv.hdf5` image loader (Phase 38). Each group of
   setups alike in size, voxel size, pyramid and type is an image, presented

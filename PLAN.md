@@ -194,6 +194,10 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Scope: NumPy label masks for imported segmentations: `.npy`, Cellpose's
     `_seg.npy`, `.npz`
   - Status: Built 2026-12-06
+- [Phase 42](docs/plan/phases/42-png-jpeg.md)
+  - Scope: PNG and JPEG images: read whole in a worker, 16-bit PNG, Exif
+    orientation, halved levels, 1 µm per pixel
+  - Status: Built 2026-12-06
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

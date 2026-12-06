@@ -2,6 +2,7 @@ import { datasetFetch } from './datasetFetch'
 import { isCziUrl, openCziImage } from '../czi/cziLoader'
 import { isLifUrl, openLifImage } from '../lif/lifLoader'
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
+import { isRasterImageUrl, openRasterImage } from '../raster/rasterLoader'
 import { isBdvHdf5CandidateUrl, isBdvUrl, openBdvImage } from '../bdv/bdvLoader'
 import { openTiff, tiffFocalPlaneUrl, tiffImageSelectionUrl } from '../tiff/loader'
 import { readTiffVolume } from '../tiff/tiffVolume'
@@ -865,6 +866,15 @@ export async function openImagePyramid(
 
   if (isBdvUrl(url) || isBdvHdf5CandidateUrl(url)) {
     return openBdvImage(url, signal, onFallback)
+  }
+
+  if (isRasterImageUrl(url)) {
+    return openRasterImage(
+      url,
+      signal,
+      onFallback,
+      options?.channelName === undefined ? {} : { channelName: options.channelName },
+    )
   }
 
   return openTiff(url, signal, onFallback, options)

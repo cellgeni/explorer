@@ -41,6 +41,7 @@ import { urlFileName } from '../data/urlFileName'
 import { isNd2Url } from '../nd2/nd2Url'
 import { isCziUrl } from '../czi/cziUrl'
 import { isLifUrl } from '../lif/lifUrl'
+import { isJpegUrl, isPngUrl } from '../raster/rasterUrl'
 import { isBdvHdf5CandidateUrl, isBdvUrl } from '../bdv/bdvUrl'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
@@ -151,7 +152,17 @@ export type SpatialDatasetDetection =
       readonly baseUrl: string
       readonly imageUrl: string
       readonly imageKind?:
-        'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'czi' | 'lif' | 'bdv' | 'ome-zarr'
+        | 'tiff'
+        | 'qptiff'
+        | 'svs'
+        | 'ndpi'
+        | 'nd2'
+        | 'czi'
+        | 'lif'
+        | 'bdv'
+        | 'png'
+        | 'jpeg'
+        | 'ome-zarr'
       readonly manifest?: DatasetManifest
       readonly checked: readonly DatasetProbeResult[]
     }
@@ -3302,22 +3313,24 @@ export function isImageOnlyUrl(url: string): boolean {
   return isImageFileUrl(url) || isZarrImageOnlyUrl(url)
 }
 
-// A single image file: a TIFF (or a variant of it), an ND2, a CZI, a LIF or
-// a BigDataViewer dataset's XML, a query or hash allowed, or Zenodo's
-// `/content` after the file name.
+// A single image file: a TIFF (or a variant of it), an ND2, a CZI, a LIF, a
+// BigDataViewer dataset's XML, a PNG or a JPEG, a query or hash allowed, or
+// Zenodo's `/content` after the file name.
 function isImageFileUrl(url: string): boolean {
   return (
     /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi)(?:\/content)?(?:$|[?#])/i.test(url) ||
     isNd2Url(url) ||
     isCziUrl(url) ||
     isLifUrl(url) ||
-    isBdvUrl(url)
+    isBdvUrl(url) ||
+    isPngUrl(url) ||
+    isJpegUrl(url)
   )
 }
 
 function imageFileKind(
   url: string,
-): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'czi' | 'lif' | 'bdv' {
+): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'czi' | 'lif' | 'bdv' | 'png' | 'jpeg' {
   if (isNd2Url(url)) {
     return 'nd2'
   }
@@ -3332,6 +3345,14 @@ function imageFileKind(
 
   if (isBdvUrl(url) || isBdvHdf5CandidateUrl(url)) {
     return 'bdv'
+  }
+
+  if (isPngUrl(url)) {
+    return 'png'
+  }
+
+  if (isJpegUrl(url)) {
+    return 'jpeg'
   }
 
   if (isQptiffUrl(url)) {

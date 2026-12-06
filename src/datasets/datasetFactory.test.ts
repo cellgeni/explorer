@@ -559,6 +559,9 @@ describe('spatial dataset detection', () => {
     ['Zenodo CZI', 'https://zenodo.org/api/records/1/files/stack.czi/content'],
     ['LIF', 'https://example.test/leica/Experiment%20001.lif'],
     ['Zenodo LIF', 'https://zenodo.org/api/records/1/files/project.lif/content'],
+    ['PNG', 'https://example.test/spatial/tissue_hires_image.png'],
+    ['JPEG', 'https://example.test/images/HE%20section.JPG?download=1'],
+    ['Zenodo JPEG', 'https://zenodo.org/api/records/1/files/section.jpeg/content'],
     ['BigDataViewer XML', 'https://example.test/images/dataset.xml'],
     [
       'Zenodo BigDataViewer XML',
@@ -596,6 +599,10 @@ describe('spatial dataset detection', () => {
     ['czi', 'https://zenodo.org/api/records/1/files/stack.czi/content'],
     ['lif', 'https://example.test/leica/Experiment%20001.lif#image=2&z=4'],
     ['lif', 'https://zenodo.org/api/records/1/files/project.lif/content'],
+    ['png', 'https://example.test/spatial/tissue_lowres_image.png'],
+    ['png', 'https://zenodo.org/api/records/1/files/mask.PNG/content'],
+    ['jpeg', 'https://example.test/images/section.jpg'],
+    ['jpeg', 'https://example.test/images/section.jfif#view'],
     ['bdv', 'https://example.test/images/dataset.xml#image=1'],
     ['svs', 'https://zenodo.org/api/records/1/files/CMU-1.svs/content'],
     ['ndpi', 'https://zenodo.org/api/records/1/files/CMU-1.ndpi/content'],
@@ -652,6 +659,11 @@ describe('spatial dataset detection', () => {
     expect(isImageOnlyUrl('https://example.test/sample.czi#z=4')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.lif')).toBe(true)
     expect(isImageOnlyUrl('https://example.test/sample.lif#image=3')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/sample.png')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/sample.jpg?token=1')).toBe(true)
+    expect(isImageOnlyUrl('https://example.test/sample.jpeg')).toBe(true)
+    // GEO's gzipped Visium images are read by the Visium reader.
+    expect(isImageOnlyUrl('https://example.test/tissue_hires_image.png.gz')).toBe(false)
     expect(isImageOnlyUrl('https://zenodo.org/api/records/1/files/a.nd2/content')).toBe(
       true,
     )

@@ -21,11 +21,13 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.lif` (Leica LAS X and LAS AF), see below
 - `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file), or
   that HDF5 file's `.h5`, see below
+- `.png`, `.jpg`, `.jpeg` or `.jfif`, see below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
 A Zenodo file URL, which ends in `/content` after the file name
 (`https://zenodo.org/api/records/<id>/files/<name>/content`), opens as the
-file it names: a TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF or BigDataViewer XML.
+file it names: a TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, BigDataViewer XML,
+PNG or JPEG.
 
 A TIFF or NDPI at an address whose name does not say so (`.../files/slide`, or
 a download link) opens too, once no other dataset layout matches: the viewer
@@ -137,6 +139,25 @@ file alone, with each setup as a channel and the scale in pixels (Data
 access notes says so). Other `.h5` files, such as a 10x feature-barcode
 matrix, are not images and are not opened this way.
 See [BigDataViewer](./modalities/image.md#bigdataviewer).
+
+PNG and JPEG files open as they were saved: a microscope's export, a
+photograph of a slide, Space Ranger's `tissue_hires_image.png`. Neither
+format can be read in parts, so the file is read whole (the host needs no
+`Range` support), decoded in the background, and kept in memory with halved
+copies for viewing it zoomed out. A PNG keeps 16-bit samples, which a
+browser's own decoder would reduce to 8 bits. A grey image is one channel,
+`Grey`, with its own contrast controls; a colour image is one `RGB` channel
+drawn in its own colours, and transparent parts of a PNG with alpha stay
+transparent. A JPEG is turned the way its Exif orientation says, as browsers
+show it. The scale bar always assumes 1 µm per pixel: the resolution these
+files record (72 or 300 dpi, most often) is a print setting, not a pixel
+size, and Data access notes names the one the file gives. An image that
+decodes to more than 256 MiB (about 9,400 pixels square in colour, or
+16,384 in 8-bit grey) is refused once its header has arrived; convert it to
+a pyramidal OME-TIFF (for example with `vips tiffsave --tile --pyramid`).
+A PNG or JPEG can also be a custom image layer, or the image under an
+AnnData dataset's cells in a manifest or collection.
+See [PNG and JPEG](./modalities/image.md#png-and-jpeg).
 
 QPTIFF files are read as they come from the scanner: the pyramid levels stored
 as top-level IFDs are used, each channel is named by its biomarker and drawn in
