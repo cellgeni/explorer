@@ -79,7 +79,7 @@
     - Doc: [spatialdata.md](./modalities/spatialdata.md)
   - Image
     - Input: OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, BigDataViewer
-      XML, or OME-Zarr URL
+      XML, PNG, JPEG, or OME-Zarr URL
     - Detected by: URL suffix or Zarr metadata
     - Doc: [image.md](./modalities/image.md)
 

@@ -10,6 +10,8 @@ import { openCziImage } from '../czi/cziLoader'
 import type { CziImagePyramidLoader } from '../czi/cziLoader'
 import { openLifImage } from '../lif/lifLoader'
 import type { LifImagePyramidLoader } from '../lif/lifLoader'
+import { openRasterImage } from '../raster/rasterLoader'
+import type { RasterImagePyramidLoader } from '../raster/rasterLoader'
 
 vi.mock('../zarr/omeZarrLoader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../zarr/omeZarrLoader')>()),
@@ -29,6 +31,11 @@ vi.mock('../czi/cziLoader', async (importOriginal) => ({
 vi.mock('../lif/lifLoader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lif/lifLoader')>()),
   openLifImage: vi.fn(),
+}))
+
+vi.mock('../raster/rasterLoader', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../raster/rasterLoader')>()),
+  openRasterImage: vi.fn(),
 }))
 
 vi.mock('../tiff/loader', async (importOriginal) => ({
@@ -120,6 +127,20 @@ describe('openImagePyramid', () => {
       undefined,
       onFallback,
     )
+    expect(openTiff).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['https://example.test/spatial/tissue_hires_image.png', {}],
+    ['https://zenodo.org/api/records/1/files/section.jpg/content', {}],
+    ['https://example.test/he.JPEG', { channelName: 'H&E' }],
+  ])('opens %s with the PNG and JPEG reader', async (url, options) => {
+    const onFallback = vi.fn()
+    vi.mocked(openRasterImage).mockResolvedValue({} as RasterImagePyramidLoader)
+
+    await openImagePyramid(url, undefined, onFallback, options)
+
+    expect(openRasterImage).toHaveBeenCalledWith(url, undefined, onFallback, options)
     expect(openTiff).not.toHaveBeenCalled()
   })
 })

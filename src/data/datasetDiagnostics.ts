@@ -2362,13 +2362,16 @@ const IMAGE_KIND_LABELS = {
   nd2: 'ND2 image',
   czi: 'CZI image',
   lif: 'LIF image',
+  png: 'PNG image',
+  jpeg: 'JPEG image',
   bdv: 'BigDataViewer dataset',
   'ome-zarr': 'OME-Zarr image',
 } as const
 
 // An image-only dataset: a TIFF, ND2, CZI or LIF is read by byte ranges, as its tiles are; a
-// BigDataViewer dataset's HDF5 file is, after its XML names it; an
-// OME-Zarr image's multiscale metadata is read as the viewer opens it.
+// BigDataViewer dataset's HDF5 file is, after its XML names it; a PNG or JPEG
+// is read whole, so it only needs to answer; an OME-Zarr image's multiscale
+// metadata is read as the viewer opens it.
 async function checkImage(
   detection: Extract<SpatialDatasetDetection, { readonly platform: 'image' }>,
   options: DatasetDiagnosticsOptions,
@@ -2377,6 +2380,15 @@ async function checkImage(
 
   if (detection.imageKind === 'bdv') {
     return checkBdvDataset(detection.imageUrl, label, options)
+  }
+
+  if (detection.imageKind === 'png' || detection.imageKind === 'jpeg') {
+    return checkHeadFile(
+      detection.imageUrl,
+      { id: 'image-file', label, path: detection.imageUrl },
+      true,
+      options,
+    )
   }
 
   if (detection.imageKind !== 'ome-zarr') {

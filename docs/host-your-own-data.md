@@ -753,7 +753,10 @@ OME-Zarr with
 3D view reads instead of every plane. LIF files can be hosted as LAS X saves
 them; images of floating-point or 32-bit samples (FLIM results) are left
 out, and a slide-sized image, which has no reduced levels, is better
-converted to pyramidal OME-TIFF or OME-Zarr.
+converted to pyramidal OME-TIFF or OME-Zarr. PNG and JPEG files can be
+hosted as saved, without `Range` support, since they are read whole; one
+that decodes to more than 256 MiB (about 9,400 pixels square in RGB) needs
+converting to pyramidal OME-TIFF, and the scale bar shows 1 µm per pixel.
 BigDataViewer datasets can be hosted as saved, the `.xml` beside its `.h5`;
 an XML that names its HDF5 file by a path on the writing computer is read
 with the file of that name beside it. OME-Zarr sources must expose
@@ -769,8 +772,8 @@ and GeoJSON shape annotation import/export available.
 Use the app's `Diagnose Dataset` button against the hosted source before sharing
 the link. For an image-only dataset it reads a TIFF, QPTIFF, SVS, NDPI, ND2, CZI or LIF file
 by a one-byte Range request, as its tiles are read, a BigDataViewer dataset's
-XML and then its HDF5 file the same way, and an OME-Zarr image's multiscale
-metadata. For command-line validation, run a one-byte Range check against a key
+XML and then its HDF5 file the same way, an OME-Zarr image's multiscale
+metadata, and checks that a PNG or JPEG file answers `HEAD`. For command-line validation, run a one-byte Range check against a key
 large file. This example checks Xenium `cells.parquet`; substitute a Visium HD
 positions Parquet, H5AD file, SpatialData `shapes.parquet`, image TIFF, or
 other large asset for other source types:

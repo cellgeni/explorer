@@ -41,8 +41,10 @@ which stay in the tab. Supported sources are:
 - A BigDataViewer or BigStitcher dataset's `.xml` URL, with its HDF5 file
   beside it, or the `.h5` itself (without its XML, the voxel size and
   channel names are unknown).
-- Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, or OME-Zarr image URLs, including
-  a zipped OME-Zarr such as `image.ome.zarr.zip`. An OME-Zarr written by
+- Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, PNG, JPEG, or OME-Zarr image URLs, including
+  a zipped OME-Zarr such as `image.ome.zarr.zip`. A PNG or JPEG is read
+  whole and shown at 1 µm per pixel, since the resolution these files
+  record is a print setting. An OME-Zarr written by
   bioformats2raw (as in the BioImage Archive) opens
   its first image series. An OME-Zarr z-stack opens on the plane its OMERO
   rendering settings name (`defaultZ`), or the middle plane; `#z=N` on the

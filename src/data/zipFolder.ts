@@ -105,6 +105,12 @@ export function zipFolderFor(url: string): ZipFolder | undefined {
   return zipFolders.get(`${urlPath(url) ?? url}/`)
 }
 
+// Whether the page's fetch answers `url` from a registered zip folder, so a
+// worker, whose fetch is not wrapped, cannot read it.
+export function isZipFolderFileUrl(url: string): boolean {
+  return zipFolders.size > 0 && zipFolderFile(url) !== undefined
+}
+
 export function clearZipFolders(): void {
   zipFolders.clear()
 }

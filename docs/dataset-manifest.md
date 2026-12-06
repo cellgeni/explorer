@@ -534,7 +534,8 @@ probed as usual.
 - `image`
   - Key: `image`
   - Value: Required. OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF,
-    BigDataViewer `.xml`, or OME-Zarr; the type is taken from the path. An ND2
+    BigDataViewer `.xml`, PNG, JPEG, or OME-Zarr; the type is taken from the
+    path. An ND2
     path can end in `#p=N&t=N` to open on a stage position and time point, a
     CZI one in `#p=N&z=N` to open on a scene and z plane, a LIF one in
     `#image=N&z=N` to open on one of the file's images and a z plane, a
