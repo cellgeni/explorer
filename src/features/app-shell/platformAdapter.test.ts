@@ -30,6 +30,7 @@ import {
   loadPlatformGeneExpression,
   loadPlatformNucleusBoundaryElements,
   loadPlatformRegionTranscripts,
+  openPlatformRegionScan,
   loadPlatformRoiTranscripts,
   loadPlatformTranscriptAggregates,
   loadPlatformTranscriptCapabilities,
@@ -1280,6 +1281,41 @@ describe('platformAdapter', () => {
         selection,
       ),
     ).rejects.toThrow('MERSCOPE datasets have no transcripts to show in 3D.')
+  })
+
+  it("opens Atera's scan of every gene in a selection, and no other platform's", async () => {
+    const scan = { bytesTotal: 1 }
+    const dataset = { transcriptScan: vi.fn(async () => scan) }
+    const getSpatialDataset = vi.fn(
+      async () => dataset,
+    ) as unknown as SpatialDatasetLoader
+    const box = {
+      kind: 'box' as const,
+      bbox: {
+        minX: micrometers(0),
+        minY: micrometers(0),
+        maxX: micrometers(5),
+        maxY: micrometers(5),
+      },
+    }
+
+    await expect(
+      openPlatformRegionScan(
+        appPlatformAdapterFor(readyLoadState, 'atera'),
+        getSpatialDataset,
+        readyLoadState.url,
+        box,
+      ),
+    ).resolves.toBe(scan)
+    expect(dataset.transcriptScan).toHaveBeenCalledWith(box)
+    await expect(
+      openPlatformRegionScan(
+        appPlatformAdapterFor(readyLoadState, 'xenium'),
+        getSpatialDataset,
+        readyLoadState.url,
+        box,
+      ),
+    ).rejects.toThrow('Xenium datasets read every gene without a scan.')
   })
 
   it('rejects Atera transcript requests when the dataset has no transcript readers', async () => {

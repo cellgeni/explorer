@@ -43,6 +43,18 @@ export interface ZipStoreWithEntries {
   readonly store: ZipFileStore
   // Every entry path in the zip, without a leading slash.
   readonly entryNames: readonly string[]
+  // Where an entry is in the zip, for readers that fetch many entries in one
+  // range (Atera's transcript scan); undefined for an entry not listed.
+  readonly entryPlace: (name: string) => ZipEntryPlace | undefined
+}
+
+// An entry's local header offset in the zip, the length of its name, its
+// size in the zip, and whether it is stored (not compressed by the zip).
+export interface ZipEntryPlace {
+  readonly offset: number
+  readonly nameLength: number
+  readonly compressedSize: number
+  readonly stored: boolean
 }
 
 // Opens a zipped store and lists its entries, for stores without consolidated
@@ -52,6 +64,7 @@ export async function cachedZipFileStoreWithEntries(
   fetcher?: typeof fetch,
 ): Promise<ZipStoreWithEntries> {
   let entryNames: readonly string[] = []
+  let listed: Readonly<Record<string, unknown>> = {}
   const reader = new CachedHttpRangeReader(
     url,
     defaultPersistentByteRangeCache(),
@@ -61,13 +74,19 @@ export async function cachedZipFileStoreWithEntries(
     transformEntries: (entries) => {
       reader.noteEntries(entries)
       entryNames = Object.keys(entries)
+      listed = entries
       return entries
     },
   })
 
   // Any lookup waits for the central directory, which fills entryNames.
   await store.has('/.zgroup')
-  return { store, entryNames }
+  return {
+    store,
+    entryNames,
+    entryPlace: (name) =>
+      Object.hasOwn(listed, name) ? zipEntryPlace(listed[name]) : undefined,
+  }
 }
 
 // An entry's local header is 30 bytes, followed by its name and extra field,
@@ -292,6 +311,35 @@ export class CachedHttpRangeReader {
       version: byteRangeFileVersion(byteLength, responseValidator(response.headers)),
     }
     return this.head
+  }
+}
+
+// unzipit's entry, read as listedEntry reads it; ZIP method 0 is stored.
+export function zipEntryPlace(value: unknown): ZipEntryPlace | undefined {
+  const entry = value as {
+    readonly compressedSize?: unknown
+    readonly compressionMethod?: unknown
+    readonly nameBytes?: unknown
+    readonly encrypted?: unknown
+    readonly _rawEntry?: { readonly relativeOffsetOfLocalHeader?: unknown }
+  } | null
+  const offset = entry?._rawEntry?.relativeOffsetOfLocalHeader
+
+  if (
+    entry === null ||
+    typeof offset !== 'number' ||
+    typeof entry.compressedSize !== 'number' ||
+    !(entry.nameBytes instanceof Uint8Array) ||
+    entry.encrypted === true
+  ) {
+    return undefined
+  }
+
+  return {
+    offset,
+    nameLength: entry.nameBytes.byteLength,
+    compressedSize: entry.compressedSize,
+    stored: entry.compressionMethod === 0,
   }
 }
 

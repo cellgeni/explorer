@@ -237,7 +237,8 @@ settings:
   the Selection card has counted the selection's genes: it reads the genes
   most abundant in the selection's cells (the Genes tab's `Most abundant`
   order, gene features only) the same way. Selecting genes shows those
-  instead; clearing them returns to the top genes.
+  instead; clearing them returns to the top genes. `Read All Genes (2.58
+GB)` beside it reads every gene instead (see below).
 - **SpatialData**: the points in the selection from the points element read
   for the transcript layer, of the selected genes when there are any, each
   with its instance as its cell and its z when the element has one.
@@ -260,6 +261,15 @@ settings:
   - Default: 10
   - Notes: Atera only, after `Show the top 10 genes` and while no gene is
     selected: how many of the selection's most abundant genes are read
+- `Read All Genes`
+  - Type: Button, then progress and `Cancel`, then `Continue Reading`
+  - Default: Not read
+  - Notes: Atera only, while no gene is selected: reads every transcript of
+    each 2,000 µm tile the selection touches and keeps those inside it. The
+    label gives the bytes (a tile is 0.7–3.3 GB on the breast run); the top
+    genes are read first, and the scan starts once they are drawn. `Cancel`
+    keeps what was read, and `Continue Reading` reads the rest. Up to
+    1,000,000 transcripts, the Exact budget's maximum
 - `Depth`
   - Type: Slider ×¼–×16, powers of 2
   - Default: About a quarter as deep as wide, at most
@@ -313,6 +323,17 @@ genes most abundant in the selection's 101 cells, with 3% of the transcripts
 assigned to them: CCND1, TRPS1, MIF +7."), and whether the outlines are read,
 over the limit, missing or failed. A screenshot draws the
 view in the main view's place, with no scale bar, axes or selections.
+
+`Read All Genes` (Atera) reads each tile's arrays in turn: `location` first,
+which with `gene_offset` gives every row's position and gene, then
+`quality_score`, `cell_id` and `overlaps_nucleus` where a kept row is. The
+view draws the transcripts as they are placed, at every QV and as unassigned
+until their QV and cells are read, and the status says how far it is
+("Reading all genes, cells: 70% of 2.58 GB, 6 min 6 s.") and, once done,
+"Every gene read: …". The scan's ranges bypass the byte-range cache; the
+selection's rows are kept instead, for the last three selections scanned, so
+the view opened again on one shows them at once. Closing the view cancels
+the scan, keeping what it read.
 
 ## Legend
 

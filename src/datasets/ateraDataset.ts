@@ -26,14 +26,15 @@ import type { CellOverviewPoint } from '../data/hyparquetCells'
 import type { FallbackNotifier } from '../data/fallbackNotice'
 import type { ImagePyramidLoader, ImagePyramidOpener } from '../data/imagePyramid'
 import { openImagePyramid, openImagePyramidOptions } from '../data/morphologyImage'
-import type { RoiSelectionInput } from '../data/roiSelection'
+import type { RoiSelection, RoiSelectionInput } from '../data/roiSelection'
 import type {
   TranscriptAggregateResult,
   TranscriptCapabilities,
   TranscriptViewportResult,
 } from '../data/transcriptOverlay'
 import { mapWithConcurrency } from '../utils/mapWithConcurrency'
-import { cachedZipFileStoreWithEntries } from '../zarr/cachedZipStore'
+import { cachedZipFileStoreWithEntries, type ZipEntryPlace } from '../zarr/cachedZipStore'
+import type { TranscriptScan } from '../data/transcriptScan'
 import { consolidatedZarrStore } from '../zarr/zarrStores'
 import {
   ATERA_FILE_DEFAULTS,
@@ -103,6 +104,8 @@ export interface AteraZipStore {
   readonly store: zarr.AsyncReadable
   // Entry paths without a leading slash.
   readonly entryNames: readonly string[]
+  // Where an entry is in the zip, for the transcript scan.
+  readonly entryPlace?: ((name: string) => ZipEntryPlace | undefined) | undefined
 }
 
 export type AteraSegmentationKind = 'cell' | 'nucleus'
@@ -587,6 +590,15 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
     options: AteraTranscriptViewportOptions,
   ): Promise<TranscriptViewportResult> {
     return this.transcriptsReader().viewport(bbox, options)
+  }
+
+  // Every gene's transcripts in a selection, from the whole of each tile it
+  // touches (ateraTranscriptScan.ts), for the 3D selection view.
+  async transcriptScan(selection: RoiSelection): Promise<TranscriptScan> {
+    const { geneNames } = await this.genes()
+    const genes = new Set(geneNames)
+
+    return this.transcriptsReader().scan(selection, (name) => genes.has(name))
   }
 
   async image(): Promise<ImageSource | null> {

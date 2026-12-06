@@ -378,9 +378,23 @@ mp33 bucket:
 | 50 (30 more genes)         | 7%                              | 22,693, 3,653 unassigned             | 23 s, 483 requests  |
 
 On a whole-transcriptome panel the most abundant genes hold a small share:
-the box holds about 260,000 transcripts at QV ≥ 20. Every gene would mean
-reading every row of each 2,000 µm tile the selection touches (2.6 GB for
-tile `3,2`), which the view does not do.
+the box holds about 260,000 transcripts at QV ≥ 20.
+
+`Read All Genes (2.58 GB)` reads every gene: the whole of each 2,000 µm tile
+the selection touches, since a tile's rows are sorted by gene, and keeps the
+selection's rows (`ateraTranscriptScan.ts`). Chunk files are found from the
+zip's directory and read around the byte-range cache, those lying together
+in one range of up to 8 MB, and decoded in workers. The breast run's writer
+alternated two tiles' files, so most ranges there are one file of about
+0.5 MB, about 4,200 per tile. `location` with `gene_offset` comes first (positions and genes, at
+about half the bytes), then `quality_score`, `cell_id` and
+`overlaps_nucleus`. Per tile on the breast run that is 1.33 GB of
+`location`, 0.25 GB of `quality_score`, 0.94 GB of `cell_id` and 0.05 GB of
+`overlaps_nucleus`; `codeword_identity` (0.09 GB) is not read. A box inside
+tile `3,2` (`box:7743.796,4100,7843.796,4200`) took 7 min 48 s from the
+Mac, at the 6–7 MB/s the bucket gave it that day: 74,226 transcripts at QV
+≥ 20 in 157 cells. See [plan 36](../plan/phases/36-region-transcripts-3d.md)
+for the order, limits and caching.
 
 ### Gene List
 

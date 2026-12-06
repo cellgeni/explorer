@@ -78,6 +78,15 @@ import {
   type RegionTopGenes,
 } from './regionTopGenes'
 import {
+  regionScanButtonTitle,
+  regionScanProgress,
+  regionScanStarted,
+  regionScanText,
+} from './regionScanModel'
+import { useRegionScan, type RegionScanView } from './useRegionScan'
+import type { TranscriptScanState } from '../../data/transcriptScan'
+import { formatBytes } from '../store-structure/storeStructureModel'
+import {
   useRegionTranscripts,
   type RegionOutlinesState,
   type RegionReadRequest,
@@ -163,23 +172,72 @@ export function RegionTranscriptsViewer({
   // selected; null until asked for. It lasts while the view is open.
   const [topGeneCount, setTopGeneCount] = useState<number | null>(null)
   const needsGenes = perGene && request.featureNames.length === 0
+  // Read All Genes: every gene in the selection, scanned from the tiles it
+  // touches, the top genes read first. Once done it holds every gene, so the
+  // per-gene read stops.
+  const scan = useRegionScan(
+    loaders.openScan ?? null,
+    request.url,
+    request.selection,
+    perGene,
+  )
+  const scanState = scan.view.status === 'ready' ? scan.view.state : null
+  const scanStarted = scanState !== null && regionScanStarted(scanState)
+  const scanComplete = scanState?.complete === true
+  const selectionKey = JSON.stringify(request.selection)
+  // The selection Read All Genes was last pressed for.
+  const [scanAskedFor, setScanAskedFor] = useState<string | null>(null)
+  // Once a scan is asked for, the top genes stay those of the first ranking
+  // ready: the Selection card refines its counts later, and reading new top
+  // genes would take bandwidth from the scan. Kept while rendering, as
+  // React's "adjusting state" pattern does.
+  const [scanRanking, setScanRanking] = useState<{
+    readonly key: string
+    readonly ranking: RegionGeneRanking
+  } | null>(null)
+  if (
+    (scanStarted || scanAskedFor === selectionKey) &&
+    geneRanking.status === 'ready' &&
+    scanRanking?.key !== selectionKey
+  ) {
+    setScanRanking({ key: selectionKey, ranking: geneRanking })
+  }
+  const shownRanking =
+    scanRanking?.key === selectionKey ? scanRanking.ranking : geneRanking
   const topGenes = useMemo(
     () =>
       needsGenes && topGeneCount !== null
-        ? regionTopGenes(geneRanking, topGeneCount)
+        ? regionTopGenes(shownRanking, topGeneCount)
         : null,
-    [geneRanking, needsGenes, topGeneCount],
+    [needsGenes, shownRanking, topGeneCount],
   )
   const readRequest = useMemo(
     (): RegionReadRequest =>
       topGenes === null ? request : { ...request, featureNames: topGenes.names },
     [request, topGenes],
   )
+  const [scanAsks, setScanAsks] = useState(0)
+  const scanAsksStartedRef = useRef(0)
   const read = useRegionTranscripts(
     loaders,
     readRequest,
-    !needsGenes || topGenes !== null,
+    !scanComplete && (!needsGenes || topGenes !== null),
   )
+  const readLoading = read.transcripts.status === 'loading'
+  const startScan = scan.start
+  // The scan waits for the top genes, so they show while it runs.
+  useEffect(() => {
+    if (scanAsks === scanAsksStartedRef.current || readLoading) return
+    scanAsksStartedRef.current = scanAsks
+    startScan()
+  }, [readLoading, scanAsks, startScan])
+  const readAllGenes = () => {
+    if (needsGenes && topGeneCount === null) {
+      setTopGeneCount(DEFAULT_REGION_TOP_GENE_COUNT)
+    }
+    setScanAskedFor(selectionKey)
+    setScanAsks((asks) => asks + 1)
+  }
   const shownGeneColor = useMemo(() => {
     if (topGenes === null) return geneColor
     const colors = regionTopGeneColors(topGenes.names)
@@ -214,7 +272,39 @@ export function RegionTranscriptsViewer({
 
   const { selection } = request
   const result = read.transcripts.status === 'ready' ? read.transcripts.result : null
-  const points: readonly TranscriptPoint[] = result?.points ?? NO_POINTS
+  const { minQv, geneOnly, featureNames } = request
+  // The scan's rows: every gene once it is done (the selected ones, if any);
+  // until then the genes it has placed other than the top genes, which the
+  // per-gene read has whole.
+  const scanPoints = useMemo(() => {
+    if (scan.view.status !== 'ready' || !scanStarted) return null
+    if (!scanComplete && !needsGenes) return null
+
+    return scan.view.scan.points({
+      minQv,
+      geneOnly,
+      ...(scanComplete
+        ? featureNames.length > 0
+          ? { includeGenes: new Set(featureNames) }
+          : {}
+        : { excludeGenes: new Set(topGenes?.names ?? []) }),
+    })
+  }, [
+    featureNames,
+    geneOnly,
+    minQv,
+    needsGenes,
+    scan.view,
+    scanComplete,
+    scanStarted,
+    topGenes,
+  ])
+  const points = useMemo((): readonly TranscriptPoint[] => {
+    const readPoints = result?.points ?? NO_POINTS
+    if (scanPoints === null) return readPoints
+    if (scanComplete || readPoints.length === 0) return scanPoints
+    return readPoints.concat(scanPoints)
+  }, [result, scanComplete, scanPoints])
   const elements = read.outlines.status === 'ready' ? read.outlines.elements : null
   const rings = useMemo(
     () => (elements === null ? [] : regionOutlineRings(elements, selection, points)),
@@ -355,6 +445,7 @@ export function RegionTranscriptsViewer({
     request,
     perGene,
     topGenes,
+    scan: scanState,
     outlineCount: outlines.length,
   })
 
@@ -462,7 +553,17 @@ export function RegionTranscriptsViewer({
           options={COLOR_BY_OPTIONS}
           onChange={setColorBy}
         />
-        {needsGenes && topGeneCount !== null ? (
+        {scanState !== null &&
+        !scanComplete &&
+        (scanStarted || (needsGenes && topGeneCount !== null)) ? (
+          <RegionScanControl
+            state={scanState}
+            waiting={scanAsks > 0 && readLoading && !scanStarted}
+            onStart={readAllGenes}
+            onCancel={scan.cancel}
+          />
+        ) : null}
+        {needsGenes && topGeneCount !== null && !scanComplete ? (
           <Select
             title="How many of the selection's most abundant genes to show, while no gene is selected"
             label="Top genes"
@@ -521,7 +622,9 @@ export function RegionTranscriptsViewer({
               : null}
           </p>
         ) : null}
-        {colorBy === 'cell' && result !== null && cells.unassignedCount > 0 ? (
+        {colorBy === 'cell' &&
+        (result !== null || scanPoints !== null) &&
+        cells.unassignedCount > 0 ? (
           <p
             className="section-stack-summary section-stack-transcripts"
             title="Each cell has its own colour, which its neighbours do not share where the palette allows"
@@ -567,10 +670,12 @@ export function RegionTranscriptsViewer({
         </div>
       </div>
       <div className="volume-viewer-status">
-        {needsGenes && topGenes === null ? (
+        {needsGenes && topGenes === null && !scanStarted ? (
           <TopGenesPrompt
             ranking={geneRanking}
             asked={topGeneCount !== null}
+            scan={scan.view}
+            onReadAll={readAllGenes}
             onShow={() => {
               setTopGeneCount(DEFAULT_REGION_TOP_GENE_COUNT)
             }}
@@ -696,6 +801,7 @@ function regionStatusLines({
   request,
   perGene,
   topGenes,
+  scan,
   outlineCount,
 }: {
   readonly read: ReturnType<typeof useRegionTranscripts>
@@ -705,22 +811,36 @@ function regionStatusLines({
   readonly request: RegionReadRequest
   readonly perGene: boolean
   readonly topGenes: RegionTopGenes | null
+  readonly scan: TranscriptScanState | null
   readonly outlineCount: number
 }): readonly StatusLine[] {
   const lines: StatusLine[] = []
   const { transcripts } = read
+  const scanStarted = scan !== null && regionScanStarted(scan)
+  // Part-way through a scan the QV and cells of some transcripts are not
+  // read, so only the count is said.
+  const summary =
+    scanStarted && !scan.complete
+      ? `${points.length.toLocaleString()} ${points.length === 1 ? 'transcript' : 'transcripts'} drawn so far.`
+      : regionSummaryText(points, cells, frame, request.minQv)
 
   if (transcripts.status === 'idle') {
-    // The genes prompt says why.
+    // The genes prompt says why, unless a scan holds the transcripts.
+    if (scanStarted) {
+      lines.push({ text: summary, error: false })
+      if (scan.complete && request.featureNames.length > 0) {
+        lines.push({
+          text: `Only the selected genes: ${geneNames(request.featureNames)}.`,
+          error: false,
+        })
+      }
+    }
   } else if (transcripts.status === 'loading') {
     lines.push({ text: "Reading the selection's transcripts…", error: false })
   } else if (transcripts.status === 'error') {
     lines.push({ text: transcripts.message, error: true })
   } else {
-    lines.push({
-      text: regionSummaryText(points, cells, frame, request.minQv),
-      error: false,
-    })
+    lines.push({ text: summary, error: false })
 
     if (transcripts.result.hitPointLimit) {
       lines.push({ text: regionLimitText(request.pointLimit), error: false })
@@ -731,9 +851,14 @@ function regionStatusLines({
         text: `The selected genes only, as this dataset stores transcripts by gene: ${geneNames(request.featureNames)}.`,
         error: false,
       })
-    } else if (topGenes !== null) {
+    } else if (topGenes !== null && !scanStarted) {
       lines.push({ text: regionTopGenesText(topGenes), error: false })
     }
+  }
+
+  const scanText = scan === null ? null : regionScanText(scan)
+  if (scanText !== null) {
+    lines.push({ text: scanText, error: scan?.error !== null })
   }
 
   const outlineLine = outlineStatus(read.outlines, outlineCount, transcripts.status)
@@ -774,11 +899,15 @@ function outlineStatus(
 function TopGenesPrompt({
   ranking,
   asked,
+  scan,
   onShow,
+  onReadAll,
 }: {
   readonly ranking: RegionGeneRanking
   readonly asked: boolean
+  readonly scan: RegionScanView
   readonly onShow: () => void
+  readonly onReadAll: () => void
 }) {
   const offered = !asked && ranking.status !== 'unavailable' && !isEmptyRanking(ranking)
   const text =
@@ -802,7 +931,60 @@ function TopGenesPrompt({
           Show the top {DEFAULT_REGION_TOP_GENE_COUNT.toLocaleString()} genes
         </Button>
       ) : null}
+      {!asked && scan.status === 'ready' ? (
+        <Button title={regionScanButtonTitle(scan.state)} onClick={onReadAll}>
+          Read All Genes ({formatBytes(scan.state.bytesTotal)})
+        </Button>
+      ) : null}
     </div>
+  )
+}
+
+// Read All Genes in the toolbar: its cost, then how far it is with Cancel,
+// then Continue Reading once stopped. A scan over its row limit cannot go on.
+function RegionScanControl({
+  state,
+  waiting,
+  onStart,
+  onCancel,
+}: {
+  readonly state: TranscriptScanState
+  // Asked for, and waiting for the top genes to be read first.
+  readonly waiting: boolean
+  readonly onStart: () => void
+  readonly onCancel: () => void
+}) {
+  if (waiting) {
+    return (
+      <p className="section-stack-summary" aria-live="polite">
+        Reading all genes after the top genes…
+      </p>
+    )
+  }
+
+  if (state.running) {
+    return (
+      <div className="region-viewer-focus">
+        <p className="section-stack-summary" aria-live="polite">
+          Reading all genes: {regionScanProgress(state)}
+        </p>
+        <Button title="Stop reading; the transcripts read so far stay" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    )
+  }
+
+  if (state.overLimit) return null
+
+  const started = regionScanStarted(state)
+
+  return (
+    <Button title={regionScanButtonTitle(state)} onClick={onStart}>
+      {started
+        ? `Continue Reading (${formatBytes(Math.max(0, state.bytesTotal - state.bytesDone))})`
+        : `Read All Genes (${formatBytes(state.bytesTotal)})`}
+    </Button>
   )
 }
 
