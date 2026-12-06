@@ -108,8 +108,9 @@ anchor, reloads nothing: the address the page wrote is put back.
   the planes of the manifest's or collection entry's layers, by position
 - `segmentation`, `segmentationFormat`, `segmentationUnits`: An image's
   [imported segmentation](../image-only-and-geojson.md#imported-segmentations),
-  by URL (a picked file is not written). `segmentationFormat` (`label-tiff`,
-  `label-zarr`, `geojson`, `wkt`, `parquet`) only when the name does not tell
+  by URL (a picked file is not written), including an `.npz` or pickled
+  dict's `#array=`. `segmentationFormat` (`label-tiff`, `label-zarr`,
+  `label-npy`, `geojson`, `wkt`, `parquet`) only when the name does not tell
   it; `segmentationUnits=micrometers` for polygons in micrometres. Opened over
   the link's dataset in place of a manifest's segmentation
 - `cells`: The pyramid level the segmentation's

@@ -1,6 +1,7 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { Select } from '../../components/ui'
 import {
+  isLabelSegmentationFormat,
   SEGMENTATION_FILE_ACCEPT,
   SEGMENTATION_FORMAT_LABELS,
   segmentationDisplayName,
@@ -255,7 +256,7 @@ function SegmentationImportForm({
   const { state } = segmentation
   const loading = state.status === 'loading'
   const options = { format: format === '' ? null : format, coordinates }
-  const labelFormat = format === 'label-tiff' || format === 'label-zarr'
+  const labelFormat = format !== '' && isLabelSegmentationFormat(format)
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -372,10 +373,10 @@ function SegmentationImportForm({
           </span>
         </div>
         <small className="segmentation-hint">
-          A label mask (TIFF or OME-Zarr, 0 is background) or polygons (GeoJSON, WKT or
-          CSV with a WKT column, Parquet). Outlines only, without a cell table; GeoJSON
-          classes are drawn in their colours. Open Folder reads an OME-Zarr label image
-          from disk.
+          A label mask (TIFF, OME-Zarr, or NumPy such as Cellpose’s _seg.npy; 0 is
+          background) or polygons (GeoJSON, WKT or CSV with a WKT column, Parquet).
+          Outlines only, without a cell table; GeoJSON classes are drawn in their colours.
+          Open Folder reads an OME-Zarr label image from disk.
         </small>
       </form>
       {loading ? (

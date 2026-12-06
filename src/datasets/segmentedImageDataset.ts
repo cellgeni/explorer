@@ -823,9 +823,10 @@ async function imageFileVersion(
 
 function segmentationSourceKind(
   format: SegmentationFormat,
-): 'geojson' | 'tiff' | 'zarr' | 'parquet' {
+): 'geojson' | 'tiff' | 'zarr' | 'npy' | 'parquet' {
   if (format === 'label-tiff') return 'tiff'
   if (format === 'label-zarr') return 'zarr'
+  if (format === 'label-npy') return 'npy'
   return format === 'geojson' ? 'geojson' : 'parquet'
 }
 

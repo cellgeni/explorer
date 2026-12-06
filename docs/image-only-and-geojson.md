@@ -274,6 +274,17 @@ outline is one of its cells, name them as the table's
     From a URL, or a folder picked with `Open Folder` (the label image's own
     folder, holding its `.zattrs` or `zarr.json`). With `z` or `t` axes it
     follows the image's z plane and time point
+- Label NumPy
+  - Names: `.npy`, `.npz`
+  - What is read: A `.npy` array of two dimensions (y, x), or three (z, y,
+    x), after axes of length one are dropped: unsigned or signed integers of
+    8 to 64 bits, bools (one label) or floats, either byte order, in C order
+    or (2D only) Fortran order. Cellpose's `_seg.npy`, a pickled dict, gives
+    its `masks`. An `.npz` gives its only integer or bool array of two or
+    three dimensions; with more than one, add `#array=<name>` to the URL
+    (`masks.npz#array=cells`), which also picks another array of a pickled
+    dict. A picked `.npz` must hold one such array. A z-stack follows the
+    image's z plane as an OME-Zarr mask does
 - GeoJSON
   - Names: `.geojson`, `.json`, gzipped too
   - What is read: A FeatureCollection, or a bare array of features as QuPath
@@ -316,8 +327,8 @@ label value, or for polygons the first of these that the file has:
 - **Label masks** cover the image. A mask on the image's own pixel grid
   lines up pixel for pixel; a smaller one, such as Cellpose run on a
   downsampled image, is stretched to fit. The section says so when the mask
-  is not the image's shape. An OME-Zarr mask's z planes cover the image's
-  z-stack the same way: with as many planes they match one for one, and
+  is not the image's shape. An OME-Zarr or NumPy mask's z planes cover the
+  image's z-stack the same way: with as many planes they match one for one, and
   with more or fewer each image plane shows the mask plane at its middle.
 - **Polygons** are in full-resolution image pixels by default, as Cellpose,
   QuPath and StarDist write them, and placed by the image's pixel size: its
@@ -357,7 +368,11 @@ name one for an image with `files.segmentation`.
 On a synthetic 6,000 × 6,000 pixel slide with 81,900 cells, served locally,
 every format opened in 2–3 s and a view of 2,576 cells drew in under a
 second. A million polygons opened in 2.3 s as GeoParquet (142 MB) and 3.3 s as
-WKT CSV (226 MB) (headless Chromium with the GPU).
+WKT CSV (226 MB) (headless Chromium with the GPU). The same kind of slide
+with 81,796 cells as a 32-bit `.npy` (144 MB), a compressed `.npz` (2.4 MB)
+and a stripped Deflate TIFF, served with 100 ms of latency, each drew the
+same 3,564 outlines in about 1.7 s; the `.npy` read 40 MB of whole rows for
+the view, the others 1–3 MB, and a pan drew in 0.5 s for each.
 
 ### Masks For Whole Slides
 
@@ -380,8 +395,16 @@ with tifffile.TiffWriter('slide_masks.ome.tif', bigtiff=True) as tif:
         tif.write(level, subfiletype=1, **options)
 ```
 
-The host must allow CORS, and Range requests for TIFF, OME-Zarr and Parquet,
-which are read in parts; GeoJSON and WKT are read whole as they arrive.
+A NumPy mask is no better: a `.npy` is uncompressed rows, read in bands of
+whole rows (512-pixel tiles are cut from them, as from TIFF strips), and an
+`.npz` saved with `np.savez_compressed` is inflated whole into memory (up to
+1 GiB). Save a whole-slide NumPy mask as the tiled TIFF above
+(`mask = numpy.load('slide_seg.npy', allow_pickle=True).item()['masks']` for
+Cellpose's).
+
+The host must allow CORS, and Range requests for TIFF, OME-Zarr, NumPy and
+Parquet, which are read in parts; GeoJSON and WKT are read whole as they
+arrive.
 
 ### Cells From A Segmentation
 

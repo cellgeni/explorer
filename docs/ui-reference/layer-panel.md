@@ -172,8 +172,8 @@ With none imported, the section is the import form:
   - Type: URL form
   - Notes: An http(s) URL
 - `Format`
-  - Type: Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT,
-    Parquet
+  - Type: Select: From the name, Label TIFF, Label OME-Zarr, Label NumPy,
+    GeoJSON, WKT, Parquet
   - Default: From the name
   - Notes: Needed when the name has no recognised extension
 - `Coordinates`

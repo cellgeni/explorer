@@ -190,6 +190,10 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Scope: LIF (Leica LAS X) images: a project's images one at a time,
     channels planar or interleaved, RGB, z, time, tiles, 3D
   - Status: M1 built 2026-12-06; M2 (tile scans stitched) not built
+- [Phase 41](docs/plan/phases/41-numpy-masks.md)
+  - Scope: NumPy label masks for imported segmentations: `.npy`, Cellpose's
+    `_seg.npy`, `.npz`
+  - Status: Built 2026-12-06
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

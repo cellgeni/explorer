@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { micrometers, type BBox } from '../data/coords'
 import { clearOpenTiffFiles } from '../tiff/loader'
+import { npyFile, pickledDictNpy, testNpyArray } from '../test/npyFixtures'
 import { buildTiff, u32 } from '../test/tiffFixtures'
+import { zipArchive } from '../test/zipFixtures'
 import { openImportedSegmentation, ringArea } from './importedSegmentation'
 import { openSegmentationMask } from './segmentationMask'
 import { labelIdAt } from './spatialDataLabelIds'
@@ -75,7 +77,93 @@ function maskTiff(layout: 'tiled' | 'stripped'): Uint8Array<ArrayBuffer> {
   )
 }
 
+// The same mask as a NumPy file: an array, Cellpose's `_seg.npy` dict, or an
+// archive with an image beside it.
+function maskNpy(kind: 'npy' | 'seg.npy' | 'npz'): Uint8Array<ArrayBuffer> {
+  const values = Array.from({ length: 64 }, (_value, index) =>
+    labelAt(index % 8, Math.floor(index / 8)),
+  )
+  const masks = testNpyArray('<u4', [8, 8], values)
+
+  if (kind === 'npy') return npyFile(masks)
+  if (kind === 'seg.npy') {
+    return pickledDictNpy({
+      entries: [
+        ['outlines', testNpyArray('<u4', [8, 8], [])],
+        ['masks', masks],
+      ],
+    })
+  }
+  return Uint8Array.from(
+    zipArchive([
+      { name: 'image.npy', data: npyFile(testNpyArray('<f4', [8, 8], values)) },
+      { name: 'masks.npy', data: npyFile(masks), deflate: true },
+    ]),
+  )
+}
+
 describe('openImportedSegmentation', () => {
+  it.each(['npy', 'seg.npy', 'npz'] as const)(
+    'traces a NumPy mask (%s) over the image',
+    async (kind) => {
+      const segmentation = await openImportedSegmentation(
+        {
+          url: `cells.${kind}`,
+          file: new Blob([maskNpy(kind)]),
+          format: 'label-npy',
+          coordinates: 'pixels',
+        },
+        PLACEMENT,
+      )
+
+      expect(segmentation.maskSize).toEqual({ width: 8, height: 8 })
+      const batch = await segmentation.outlines(bbox(0, 0, 4, 4))
+      const byId = new Map(batch.elements.map((element) => [element.id, element]))
+
+      expect([...byId.keys()].sort()).toEqual(['2', '70000'])
+      expect(polygonBounds(byId.get('70000') as SpatialElement)).toEqual([0, 0, 2, 2])
+      expect(polygonBounds(byId.get('2') as SpatialElement)).toEqual([2, 2, 4, 4])
+    },
+  )
+
+  it('follows the image’s z plane with a NumPy z-stack, stretched over its planes', async () => {
+    // Two planes: label 5 on the left half of the first, 6 on the right of
+    // the second.
+    const values = Array.from({ length: 128 }, (_value, index) => {
+      const z = Math.floor(index / 64)
+      const x = index % 8
+      return z === 0 ? (x < 4 ? 5 : 0) : x >= 4 ? 6 : 0
+    })
+    const segmentation = await openImportedSegmentation(
+      {
+        url: 'stack.npy',
+        file: new Blob([npyFile(testNpyArray('<u2', [2, 8, 8], values))]),
+        format: 'label-npy',
+        coordinates: 'pixels',
+      },
+      { ...PLACEMENT, imageZPlanes: 4 },
+    )
+    const idsAt = async (z: number) =>
+      (await segmentation.outlines(bbox(0, 0, 4, 4), { plane: { z } })).elements.map(
+        (element) => element.id,
+      )
+
+    expect(await idsAt(0)).toEqual(['5'])
+    expect(await idsAt(1)).toEqual(['5'])
+    expect(await idsAt(3)).toEqual(['6'])
+  })
+
+  it('opens a NumPy mask as a file only', async () => {
+    const folder = { name: 'cells', files: new Map<string, File>() }
+
+    await expect(
+      openImportedSegmentation(
+        { url: 'cells', folder, format: 'label-npy', coordinates: 'pixels' },
+        PLACEMENT,
+      ),
+    ).rejects.toThrow('opened as a file, not a folder')
+  })
+
   it('places pixel polygons by the image pixel size and counts them in a box', async () => {
     const segmentation = await openImportedSegmentation(
       wktSource(
@@ -378,4 +466,21 @@ describe('openSegmentationMask', () => {
       expect(mask.outlines.levels).toHaveLength(1)
     },
   )
+
+  it('reads a NumPy mask chunk by chunk as label ids', async () => {
+    const mask = await openSegmentationMask({
+      url: 'cells_seg.npy',
+      file: new Blob([maskNpy('seg.npy')]),
+      format: 'label-npy',
+      coordinates: 'pixels',
+    })
+    const ids = await mask.ids(0, 0, 0)
+
+    expect([ids.width, ids.height]).toEqual([8, 8])
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        expect(labelIdAt(ids, x, y)).toBe(labelAt(x, y))
+      }
+    }
+  })
 })

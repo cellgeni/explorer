@@ -17,6 +17,11 @@ describe('segmentationFormatFromName', () => {
     expect(segmentationFormatFromName('mask.OME.TIFF')).toBe('label-tiff')
     expect(segmentationFormatFromName('https://x/labels.zarr/')).toBe('label-zarr')
     expect(segmentationFormatFromName('https://x/labels/zarr.json')).toBe('label-zarr')
+    expect(segmentationFormatFromName('https://x/img_seg.npy')).toBe('label-npy')
+    expect(segmentationFormatFromName('https://x/masks.NPZ#array=cells')).toBe(
+      'label-npy',
+    )
+    expect(segmentationFormatFromName('https://x/masks.npy.gz')).toBeNull()
     expect(segmentationFormatFromName('cells.geojson.gz')).toBe('geojson')
     expect(segmentationFormatFromName('cells.json#x')).toBe('geojson')
     expect(segmentationFormatFromName('cells.parquet')).toBe('parquet')

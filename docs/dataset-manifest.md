@@ -654,9 +654,9 @@ Segmentation section keeps it removed until the dataset is opened again. See
     are in. `image-pixels` needs `files.image`
 - `h5ad`
   - Key: `labelsFormat`
-  - Value: `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format
-    of `files.labels` when its name does not tell it, which is otherwise read as
-    OME-Zarr
+  - Value: `label-tiff`, `label-zarr`, `label-npy`, `geojson`, `wkt` or
+    `parquet`: the format of `files.labels` when its name does not tell it,
+    which is otherwise read as OME-Zarr
 - `h5ad`
   - Key: `labelsCoordinates`
   - Value: `micrometers` or `image-pixels`: what the polygon coordinates of
@@ -668,8 +668,9 @@ Segmentation section keeps it removed until the dataset is opened again. See
     Needs `files.labels`
 - `image`
   - Key: `segmentationFormat`
-  - Value: `label-tiff`, `label-zarr`, `geojson`, `wkt` or `parquet`: the format
-    of `files.segmentation` when its name does not tell it
+  - Value: `label-tiff`, `label-zarr`, `label-npy`, `geojson`, `wkt` or
+    `parquet`: the format of `files.segmentation` when its name does not tell
+    it
 - `image`
   - Key: `segmentationCoordinates`
   - Value: `pixels` (default) or `micrometers`: what the segmentation's polygon

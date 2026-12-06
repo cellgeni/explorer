@@ -1,5 +1,5 @@
-// A segmentation imported onto an image: a label mask (TIFF or OME-Zarr) or
-// polygon outlines (GeoJSON, WKT text, Parquet), from a URL, a picked file or
+// A segmentation imported onto an image: a label mask (TIFF, OME-Zarr or
+// NumPy) or polygon outlines (GeoJSON, WKT text, Parquet), from a URL, a picked file or
 // (an OME-Zarr mask) a picked folder.
 
 import type { LocalFolder } from '../zarr/localFolderStore'
@@ -8,6 +8,7 @@ import { DatasetAddressError, isWebAddress } from './datasetDetectionError'
 export const SEGMENTATION_FORMATS = [
   'label-tiff',
   'label-zarr',
+  'label-npy',
   'geojson',
   'wkt',
   'parquet',
@@ -37,6 +38,7 @@ export interface SegmentationSource {
 export const SEGMENTATION_FORMAT_LABELS: Readonly<Record<SegmentationFormat, string>> = {
   'label-tiff': 'Label TIFF',
   'label-zarr': 'Label OME-Zarr',
+  'label-npy': 'Label NumPy',
   geojson: 'GeoJSON',
   wkt: 'WKT',
   parquet: 'Parquet',
@@ -44,17 +46,17 @@ export const SEGMENTATION_FORMAT_LABELS: Readonly<Record<SegmentationFormat, str
 
 // Extensions offered by the file picker.
 export const SEGMENTATION_FILE_ACCEPT =
-  '.tif,.tiff,.geojson,.json,.parquet,.geoparquet,.wkt,.csv,.tsv,.txt,.gz'
+  '.tif,.tiff,.npy,.npz,.geojson,.json,.parquet,.geoparquet,.wkt,.csv,.tsv,.txt,.gz'
 
 export type LabelSegmentationFormat = Extract<
   SegmentationFormat,
-  'label-tiff' | 'label-zarr'
+  'label-tiff' | 'label-zarr' | 'label-npy'
 >
 
 export function isLabelSegmentationFormat(
   format: SegmentationFormat,
 ): format is LabelSegmentationFormat {
-  return format === 'label-tiff' || format === 'label-zarr'
+  return format === 'label-tiff' || format === 'label-zarr' || format === 'label-npy'
 }
 
 // The format of labels a collection or H5AD manifest pairs with an AnnData
@@ -90,6 +92,10 @@ function segmentationFormatFromPath(value: string): SegmentationFormat | null {
 
   if (/\.zarr$/.test(base) || /\/(?:zarr\.json|\.zattrs)$/.test(base)) {
     return path === base ? 'label-zarr' : null
+  }
+
+  if (/\.np[yz]$/.test(base)) {
+    return path === base ? 'label-npy' : null
   }
 
   if (/\.(?:geo)?json$/.test(base)) {
