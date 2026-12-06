@@ -211,17 +211,17 @@ anchor, reloads nothing: the address the page wrote is put back.
   [Auto-Contrast](../modalities/image.md#auto-contrast)); `0` only to undo a
   manifest's `true`. For that dataset only: one opened next without it has it
   off
-- `z`: Zero-based z plane of an OME-TIFF, OME-Zarr, ND2, CZI, BigDataViewer or
+- `z`: Zero-based z plane of an OME-TIFF, OME-Zarr, ND2, CZI, LIF, BigDataViewer or
   NDPI (focal plane) z-stack dataset image
 - `t`: Zero-based time point of an OME-Zarr dataset image with a `t` axis, or of
-  an ND2, CZI or BigDataViewer time-lapse; while Play runs, the time point it
+  an ND2, CZI, LIF or BigDataViewer time-lapse; while Play runs, the time point it
   started from until it stops
 - `p`: Zero-based stage position of an ND2 dataset image taken at several
-  stage positions, scene of a CZI dataset image, or view (tile, angle,
-  illumination) of a BigDataViewer dataset image
+  stage positions, scene of a CZI dataset image, tile of a LIF tile scan, or
+  view (tile, angle, illumination) of a BigDataViewer dataset image
 - `imageView`: `3d` while the [3D view](canvas.md#3d-view) is open; `2d` only to
   undo a manifest's `3d`
-- `planeStride`: The 3D view's `Planes` for a CZI stack: `4` reads every 4th
+- `planeStride`: The 3D view's `Planes` for a CZI or LIF stack: `4` reads every 4th
   plane. Left out at every plane, and for a stack whose planes the 3D view
   cannot thin (OME-Zarr, OME-TIFF, BigDataViewer); a stride the stack is too
   shallow for reads every plane

@@ -40,6 +40,7 @@ import { isOmeZarrImageUrl } from '../zarr/omeZarrUrl'
 import { urlFileName } from '../data/urlFileName'
 import { isNd2Url } from '../nd2/nd2Url'
 import { isCziUrl } from '../czi/cziUrl'
+import { isLifUrl } from '../lif/lifUrl'
 import { isBdvHdf5CandidateUrl, isBdvUrl } from '../bdv/bdvUrl'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
@@ -150,7 +151,7 @@ export type SpatialDatasetDetection =
       readonly baseUrl: string
       readonly imageUrl: string
       readonly imageKind?:
-        'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'czi' | 'bdv' | 'ome-zarr'
+        'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'czi' | 'lif' | 'bdv' | 'ome-zarr'
       readonly manifest?: DatasetManifest
       readonly checked: readonly DatasetProbeResult[]
     }
@@ -3301,27 +3302,32 @@ export function isImageOnlyUrl(url: string): boolean {
   return isImageFileUrl(url) || isZarrImageOnlyUrl(url)
 }
 
-// A single image file: a TIFF (or a variant of it), an ND2, a CZI or a
-// BigDataViewer dataset's XML, a query or hash allowed, or Zenodo's
+// A single image file: a TIFF (or a variant of it), an ND2, a CZI, a LIF or
+// a BigDataViewer dataset's XML, a query or hash allowed, or Zenodo's
 // `/content` after the file name.
 function isImageFileUrl(url: string): boolean {
   return (
     /\.(?:(?:ome\.)?tiff?|qptiff?|svs|ndpi)(?:\/content)?(?:$|[?#])/i.test(url) ||
     isNd2Url(url) ||
     isCziUrl(url) ||
+    isLifUrl(url) ||
     isBdvUrl(url)
   )
 }
 
 function imageFileKind(
   url: string,
-): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'czi' | 'bdv' {
+): 'tiff' | 'qptiff' | 'svs' | 'ndpi' | 'nd2' | 'czi' | 'lif' | 'bdv' {
   if (isNd2Url(url)) {
     return 'nd2'
   }
 
   if (isCziUrl(url)) {
     return 'czi'
+  }
+
+  if (isLifUrl(url)) {
+    return 'lif'
   }
 
   if (isBdvUrl(url) || isBdvHdf5CandidateUrl(url)) {

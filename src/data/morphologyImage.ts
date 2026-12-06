@@ -1,5 +1,6 @@
 import { datasetFetch } from './datasetFetch'
 import { isCziUrl, openCziImage } from '../czi/cziLoader'
+import { isLifUrl, openLifImage } from '../lif/lifLoader'
 import { isNd2Url, openNd2Image } from '../nd2/nd2Loader'
 import { isBdvHdf5CandidateUrl, isBdvUrl, openBdvImage } from '../bdv/bdvLoader'
 import { openTiff, tiffFocalPlaneUrl, tiffImageSelectionUrl } from '../tiff/loader'
@@ -856,6 +857,10 @@ export async function openImagePyramid(
 
   if (isCziUrl(url)) {
     return openCziImage(url, signal, onFallback)
+  }
+
+  if (isLifUrl(url)) {
+    return openLifImage(url, signal, onFallback)
   }
 
   if (isBdvUrl(url) || isBdvHdf5CandidateUrl(url)) {

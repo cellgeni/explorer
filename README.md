@@ -6,7 +6,7 @@ HD Space Ranger output folders, Vizgen MERSCOPE region folders, NanoString /
 Bruker CosMx flat files, AnnData
 `.h5ad` files and AnnData Zarr stores (including Visium AnnData with
 `uns/spatial`), SpatialData Zarr stores, and image-only
-OME-TIFF/TIFF/QPTIFF/SVS/NDPI/ND2/CZI/BigDataViewer/OME-Zarr URLs from object
+OME-TIFF/TIFF/QPTIFF/SVS/NDPI/ND2/CZI/LIF/BigDataViewer/OME-Zarr URLs from object
 storage, and dataset
 collections that list several of them to browse together.
 It renders spatial cells, spots, bins, image pyramids, morphology channels, expression
@@ -191,10 +191,11 @@ Enter a source in the `Dataset or image URL` field:
   table annotating a shapes or labels element, and optionally image elements;
   or the same store zipped as one `.zarr.zip` file.
 - Image-only: direct OME-TIFF, TIFF (ImageJ hyperstacks included), QPTIFF,
-  SVS (Aperio H&E), NDPI (Hamamatsu), ND2 (Nikon), CZI (Zeiss),
+  SVS (Aperio H&E), NDPI (Hamamatsu), ND2 (Nikon), CZI (Zeiss), LIF (Leica),
   BigDataViewer / BigStitcher (the `.xml`, or its `.h5`), or OME-Zarr URL.
-  NDPI files over 4 GB, ND2 files with lossy compression, CZI mosaics, and
-  BigDataViewer datasets stored as N5 or OME-Zarr are not read.
+  NDPI files over 4 GB, ND2 files with lossy compression, CZI mosaics, LIF
+  images of floating-point samples (FLIM), and BigDataViewer datasets stored
+  as N5 or OME-Zarr are not read.
 - Icechunk: a `.icechunk` repository URL holding AnnData, SpatialData (images,
   labels, and tables), or an OME-Zarr image.
 

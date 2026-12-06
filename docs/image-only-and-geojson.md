@@ -18,13 +18,14 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.ndpi` (Hamamatsu NanoZoomer brightfield slides), see below
 - `.nd2` (Nikon NIS-Elements), see below
 - `.czi` (Zeiss ZEN), see below
+- `.lif` (Leica LAS X and LAS AF), see below
 - `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file), or
   that HDF5 file's `.h5`, see below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
 A Zenodo file URL, which ends in `/content` after the file name
 (`https://zenodo.org/api/records/<id>/files/<name>/content`), opens as the
-file it names: a TIFF, QPTIFF, SVS, NDPI, ND2, CZI or BigDataViewer XML.
+file it names: a TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF or BigDataViewer XML.
 
 A TIFF or NDPI at an address whose name does not say so (`.../files/slide`, or
 a download link) opens too, once no other dataset layout matches: the viewer
@@ -96,6 +97,25 @@ stitched (slide scans, unstitched tile scans, so most Axioscan JPEG XR
 files), 32-bit and floating-point pixels, and multi-file CZIs are not read; convert them to
 OME-Zarr, for example with `bioformats2raw`.
 See [CZI](./modalities/image.md#czi).
+
+LIF files from LAS X and LAS AF open as they were saved. A LIF is a project
+of many images: `Image` in the Image section lists them by their place in
+the project (`TileScan 1/Merged`), and each opens as a dataset of its own;
+the share link keeps the one shown as `#image=N` at the end of the image's
+URL (counted from 0), and the URL without it opens the first image the
+viewer can show. Images open with their channel colours (the lookup table
+LAS X shows them with), dye names where the file gives them, pixel size and
+z spacing, and `Z plane` and `Time point` controls; `#c=N`, `#z=N` and
+`#t=N` open on another channel, plane or time point. A colour camera's
+image is one RGB channel. A tile scan shows one tile at a time (`Tile`,
+`#p=N`), not stitched; LAS X's Mosaic Merge saves a stitched copy as
+another image of the file. Images are read in bands of whole rows, with no
+pyramid, so a large image is read whole to show it whole; a z-stack has a 3D
+view, as for CZI. Images of floating-point or 32-bit samples (FLIM
+results), line scans, and LAS X's folder formats (LOF, XLIF, XLEF) are not
+read; the file still opens on its other images, with a notice naming the
+ones it leaves out.
+See [LIF](./modalities/image.md#lif).
 
 BigDataViewer datasets, as BigStitcher, Fiji's BigDataViewer, MaMuT and
 ELEPHANT save them, open from their `.xml`, which names the HDF5 file (or
