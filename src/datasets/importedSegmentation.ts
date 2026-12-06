@@ -162,19 +162,38 @@ async function openLabelSegmentation(
       maskToMicrometers(placement, loader.imageWidth, loader.imageHeight),
     )
   } else {
-    if (source.file !== undefined) {
-      throw new Error(
-        'A Zarr label image is opened from its URL or as a folder, not as a file.',
+    const { SpatialDataLabelsReader } = await import('./spatialDataLabels')
+    let opened: InstanceType<typeof SpatialDataLabelsReader>
+
+    if (source.format === 'label-npy') {
+      if (source.folder !== undefined) {
+        throw new Error('A NumPy mask is opened as a file, not a folder.')
+      }
+
+      const { openNpyLabels } = await import('./npyLabels')
+      opened = await openNpyLabels(
+        source.file === undefined
+          ? { url: source.url }
+          : { url: source.url, file: source.file },
+        signalOptions,
       )
+    } else {
+      if (source.file !== undefined) {
+        throw new Error(
+          'A Zarr label image is opened from its URL or as a folder, not as a file.',
+        )
+      }
+
+      const { openOmeZarrLabels } = await import('./spatialDataLabels')
+      const { localFolderStore } = await import('../zarr/localFolderStore')
+      opened = await openOmeZarrLabels(source.url, {
+        ...signalOptions,
+        ...(source.folder === undefined
+          ? {}
+          : { store: localFolderStore(source.folder) }),
+      })
     }
 
-    const { openOmeZarrLabels, SpatialDataLabelsReader } =
-      await import('./spatialDataLabels')
-    const { localFolderStore } = await import('../zarr/localFolderStore')
-    const opened = await openOmeZarrLabels(source.url, {
-      ...signalOptions,
-      ...(source.folder === undefined ? {} : { store: localFolderStore(source.folder) }),
-    })
     const base = opened.levels[0]
 
     if (base === undefined) {

@@ -2343,12 +2343,16 @@ function obsIdValues(
     : cache.cellIds.map((_cellId, row) => labelAt(text.values, row))
 }
 
-// A label mask: OME-Zarr (including a bioformats2raw store) or TIFF, read in
-// its own pixels.
+// A label mask: OME-Zarr (including a bioformats2raw store), TIFF or NumPy,
+// read in its own pixels.
 async function openAttachedLabelMask(
   url: string,
   format: LabelSegmentationFormat,
 ): Promise<AnnDataLabelsReader> {
+  if (format === 'label-npy') {
+    return (await import('./npyLabels')).openNpyLabels({ url })
+  }
+
   if (format === 'label-tiff') {
     const [{ openTiffLabelLoader, tiffLabelOutlineReader }, { IDENTITY_AFFINE }] =
       await Promise.all([import('./tiffLabels'), import('./spatialDataTransforms')])

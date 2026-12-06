@@ -245,7 +245,7 @@
               },
               "labels": {
                 "$ref": "#/$defs/path",
-                "description": "A segmentation drawn as cell boundaries: a label mask (OME-Zarr or TIFF), where label N outlines the cell whose label value is N, or polygons (Parquet, including Xenium's cell_boundaries.parquet, GeoJSON or WKT), each outlining the cell its ID names (see `labelColumn`). A mask covers `image`. Without an `image`, polygons in micrometres are drawn as they are, and a mask is placed by the pixel size it records itself (length units on an OME-Zarr's x and y axes with their scale, or an OME-TIFF's PhysicalSizeX); a mask that records none fails when boundaries load. The format comes from the name unless `options.labelsFormat` sets it; a name that tells none is read as OME-Zarr."
+                "description": "A segmentation drawn as cell boundaries: a label mask (OME-Zarr, TIFF or NumPy `.npy`/`.npz`), where label N outlines the cell whose label value is N, or polygons (Parquet, including Xenium's cell_boundaries.parquet, GeoJSON or WKT), each outlining the cell its ID names (see `labelColumn`). A mask covers `image`. Without an `image`, polygons in micrometres are drawn as they are, and a mask is placed by the pixel size it records itself (length units on an OME-Zarr's x and y axes with their scale, or an OME-TIFF's PhysicalSizeX; a NumPy mask records none); a mask that records none fails when boundaries load. The format comes from the name unless `options.labelsFormat` sets it; a name that tells none is read as OME-Zarr."
               }
             },
             "additionalProperties": false
@@ -265,7 +265,14 @@
                 "description": "What the table's cell coordinates are in: micrometres, or the image's full-resolution pixels, which are scaled to micrometres by the image's pixel size. `image-pixels` needs `files.image`."
               },
               "labelsFormat": {
-                "enum": ["label-tiff", "label-zarr", "geojson", "wkt", "parquet"],
+                "enum": [
+                  "label-tiff",
+                  "label-zarr",
+                  "label-npy",
+                  "geojson",
+                  "wkt",
+                  "parquet"
+                ],
                 "description": "The format of `files.labels` when its name does not tell it. Needs `files.labels`."
               },
               "labelsCoordinates": {
@@ -333,7 +340,7 @@
                     "segmentation": {
                       "type": "string",
                       "not": {
-                        "pattern": "^[^?#]*(?:\\.(?:[Oo][Mm][Ee]\\.)?[Tt][Ii][Ff][Ff]?|\\.[Zz][Aa][Rr][Rr]|/\\.[Zz][Aa][Tt][Tt][Rr][Ss]|\\.(?:[Gg][Ee][Oo])?[Jj][Ss][Oo][Nn]|\\.(?:[Gg][Ee][Oo])?[Pp][Aa][Rr][Qq][Uu][Ee][Tt]|\\.[Pp][Qq]|\\.(?:[Ww][Kk][Tt]|[Cc][Ss][Vv]|[Tt][Ss][Vv]|[Tt][Xx][Tt]))(?:\\.[Gg][Zz])?/*\\s*(?:[?#][\\s\\S]*)?$"
+                        "pattern": "^[^?#]*(?:\\.(?:[Oo][Mm][Ee]\\.)?[Tt][Ii][Ff][Ff]?|\\.[Zz][Aa][Rr][Rr]|/\\.[Zz][Aa][Tt][Tt][Rr][Ss]|\\.[Nn][Pp][YyZz]|\\.(?:[Gg][Ee][Oo])?[Jj][Ss][Oo][Nn]|\\.(?:[Gg][Ee][Oo])?[Pp][Aa][Rr][Qq][Uu][Ee][Tt]|\\.[Pp][Qq]|\\.(?:[Ww][Kk][Tt]|[Cc][Ss][Vv]|[Tt][Ss][Vv]|[Tt][Xx][Tt]))(?:\\.[Gg][Zz])?/*\\s*(?:[?#][\\s\\S]*)?$"
                       }
                     }
                   }
@@ -379,7 +386,7 @@
               },
               "segmentation": {
                 "$ref": "#/$defs/path",
-                "description": "A segmentation shown as outlines over the image: a label mask (TIFF or OME-Zarr) or polygons (GeoJSON, WKT text or CSV, Parquet). The format comes from the extension unless `options.segmentationFormat` sets it."
+                "description": "A segmentation shown as outlines over the image: a label mask (TIFF, OME-Zarr, or NumPy `.npy`/`.npz` including Cellpose's `_seg.npy`) or polygons (GeoJSON, WKT text or CSV, Parquet). The format comes from the extension unless `options.segmentationFormat` sets it."
               }
             },
             "additionalProperties": false
@@ -389,10 +396,19 @@
             "properties": {
               "segmentationFormat": {
                 "anyOf": [
-                  { "enum": ["label-tiff", "label-zarr", "geojson", "wkt", "parquet"] },
+                  {
+                    "enum": [
+                      "label-tiff",
+                      "label-zarr",
+                      "label-npy",
+                      "geojson",
+                      "wkt",
+                      "parquet"
+                    ]
+                  },
                   {
                     "type": "string",
-                    "pattern": "^\\s*(?:label-tiff|label-zarr|geojson|wkt|parquet)\\s*$"
+                    "pattern": "^\\s*(?:label-tiff|label-zarr|label-npy|geojson|wkt|parquet)\\s*$"
                   }
                 ],
                 "description": "The format of `files.segmentation` when its extension does not tell it."

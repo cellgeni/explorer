@@ -160,6 +160,21 @@ describe('planMorphologyVolumes', () => {
     )
   })
 
+  it('reads another volume for another image of the file', () => {
+    const at = (url: string) =>
+      plan([input(IMAGE_VOLUME_ID, stackImage(url))])[0]?.sourceKey
+
+    expect(at('https://example.test/a.lif#image=2&c=1&z=4')).toBe(
+      'https://example.test/a.lif#image=2\n0\n1\n',
+    )
+    expect(at('https://example.test/a.lif#image=2&z=9')).toBe(
+      at('https://example.test/a.lif#z=4&image=2'),
+    )
+    expect(at('https://example.test/a.lif#image=3')).not.toBe(
+      at('https://example.test/a.lif#image=2'),
+    )
+  })
+
   it('places a layer by its own origin and voxel size against the image', () => {
     const image = input(IMAGE_VOLUME_ID, stackImage('https://example.test/a.ome.tif'))
     const layer = input(

@@ -6,7 +6,8 @@ import type { SegmentationSource } from './segmentationSource'
 // A label mask read whole, for its cells (plan 34-D12): its levels, each
 // chunk of a level as label ids, and its outlines in its own level-0 pixels
 // for the cells view's boundaries. TIFF tiles are decoded in the tile decode
-// workers and Zarr chunks in the Zarr decode workers, where there are any.
+// workers and Zarr chunks (NumPy masks' tiles too) in the Zarr decode
+// workers, where there are any.
 export interface SegmentationMask {
   // Finest first; a level's scale takes its pixels to level-0 pixels.
   readonly levels: readonly LabelLevelGeometry[]
@@ -76,6 +77,27 @@ export async function openSegmentationMask(
           ? tiffLabelIdTile(bytes, decode)
           : pool.labelIds(bytes, decode)
       },
+    }
+  }
+
+  if (source.format === 'label-npy') {
+    if (source.folder !== undefined) {
+      throw new Error('A NumPy mask is opened as a file, not a folder.')
+    }
+
+    const { openNpyLabels } = await import('./npyLabels')
+    const reader = await openNpyLabels(
+      source.file === undefined
+        ? { url: source.url }
+        : { url: source.url, file: source.file },
+      signalOptions,
+    )
+
+    return {
+      levels: reader.levels,
+      outlines: reader,
+      ids: (level, col, row, signal) =>
+        reader.ids(level, col, row, signal === undefined ? {} : { signal }),
     }
   }
 

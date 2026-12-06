@@ -41,7 +41,7 @@ which stay in the tab. Supported sources are:
 - A BigDataViewer or BigStitcher dataset's `.xml` URL, with its HDF5 file
   beside it, or the `.h5` itself (without its XML, the voxel size and
   channel names are unknown).
-- Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, or OME-Zarr image URLs, including
+- Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, or OME-Zarr image URLs, including
   a zipped OME-Zarr such as `image.ome.zarr.zip`. An OME-Zarr written by
   bioformats2raw (as in the BioImage Archive) opens
   its first image series. An OME-Zarr z-stack opens on the plane its OMERO
@@ -459,7 +459,9 @@ plane, and the share link keeps the position. A BigDataViewer dataset of
 several tiles, angles or illuminations shows one at a time the same way,
 with `Tile`, `Angle`, `Illumination` or `View` (when more than one of these
 varies) in place of `Position`; tiles are not stitched together. A CZI of
-several scenes has `Scene`. Where its
+several scenes has `Scene`, and a LIF tile scan `Tile`. A LIF file holds a
+project's images: `Image` switches between them, each opened as a dataset
+of its own. Where a BigDataViewer dataset's
 setups differ in size, such as an electron microscopy volume beside light
 microscopy channels, `Image` switches between them.
 Label outlines with z planes or time points (SpatialData labels, AnnData
@@ -473,7 +475,7 @@ which way x, y and z run (click one to look along it), `Max intensity` and
 is unknown; `2D View` returns to the plane. It draws the first six enabled
 channels and says so when more are on. In 3D, `Time point` loads that time
 point's volume and keeps showing the last one until it is ready; `Play` is
-2D only. A CZI file keeps no smaller copies of its planes, so 3D reads each
+2D only. A CZI or LIF file keeps no smaller copies of its planes, so 3D reads each
 plane whole: `Planes` reads every 2nd, 4th… plane instead, which is faster,
 and planes already read are kept in the browser for next time. Xenium, H5AD,
 and cell-like views expose cell fill and boundary opacity under Cells ›
@@ -979,10 +981,10 @@ import/export. Gene expression, transcripts, cell details, cell annotations,
 and Magic Lens remain hidden because there are no cells or molecules to query.
 
 The Segmentation section draws a cell segmentation over the image as
-outlines: a label mask (TIFF, such as Cellpose's `_cp_masks.tif`, or
-OME-Zarr), or polygons (GeoJSON, as QuPath exports them; WKT, one a line or a
-CSV column; or Parquet, GeoParquet or Xenium's vertex rows). Enter its URL or
-open a local file. Polygons are taken to be in image pixels; choose
+outlines: a label mask (TIFF, such as Cellpose's `_cp_masks.tif`; OME-Zarr;
+or NumPy, such as Cellpose's `_seg.npy`), or polygons (GeoJSON, as QuPath
+exports them; WKT, one a line or a CSV column; or Parquet, GeoParquet or
+Xenium's vertex rows). Enter its URL or open a local file. Polygons are taken to be in image pixels; choose
 Micrometres under Coordinates when they are not. Outlines draw once the view
 holds fewer than the Boundary limit, and hovering one shows its ID and area.
 For whole-slide masks, a tiled pyramidal TIFF reads far faster than Cellpose's

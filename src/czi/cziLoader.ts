@@ -61,6 +61,15 @@ import {
   type PlaneSelection,
 } from '../data/planeSelection'
 import { fetchFileRange, readFileBytes, type KnownBytes } from '../data/rangeFileReads'
+import { bandsForRows, rowBandLayout } from '../data/rowBands'
+import {
+  addBlockSums,
+  averageBlockSums,
+  checkedPlaneStride,
+  readStackVolume,
+  stackVolumeLevels,
+  type StackVolumePlane,
+} from '../data/stackVolume'
 import { defaultVolumePlaneCache, type VolumePlaneCache } from '../data/volumePlaneCache'
 import { StripBandCache } from '../tiff/strips'
 import { throwIfAborted } from '../utils/abort'
@@ -113,9 +122,6 @@ const SEGMENT_READ_AHEAD_BYTES = 256 * 1024
 // Directories and metadata larger than this are not read.
 const MAX_DIRECTORY_BYTES = 64 * 1024 * 1024
 const MAX_METADATA_BYTES = 16 * 1024 * 1024
-// Bands of rows aim for this size, the persistent byte-range cache's entry
-// limit.
-const BAND_TARGET_BYTES = 8 * 1024 * 1024
 // Bands kept in memory, for every open CZI file together.
 const BAND_CACHE_BYTES = 256 * 1024 * 1024
 // A compressed frame is decoded whole and kept as one band, so it must fit
@@ -133,11 +139,6 @@ const DECODED_COMPRESSIONS: ReadonlyMap<number, number> = new Map([
   [CZI_COMPRESSION_ZSTD0, TIFF_COMPRESSION_ZSTD],
   [CZI_COMPRESSION_ZSTD1, TIFF_COMPRESSION_ZSTD],
 ])
-// Planes of a volume read at once, for each channel: each is a few bands,
-// so two keep a browser's six connections to a host busy for two channels.
-const VOLUME_PLANE_LANES = 2
-// Volume levels halve the image until both sides are this small or smaller.
-const MIN_VOLUME_SIDE = 64
 const OPEN_FILE_LIMIT = 4
 // Loaders derived for other planes, kept by the loader they come from.
 const CACHED_PLANE_LOADERS = 8
@@ -581,36 +582,17 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     }
 
     const sizeZ = this.file.layout.zPlanes.length
-    const levels: ImagePyramidVolumeLevel[] = []
-    const { micrometersPerPixel } = this.units
-    const micrometersPerPlane = this.file.metadata.micrometersPerPlane
-
-    if (sizeZ > 1 && this.pixelType.samplesPerPixel === 1) {
-      for (let level = 0; ; level += 1) {
-        const factor = 2 ** level
-        const width = Math.ceil(this.imageWidth / factor)
-        const height = Math.ceil(this.imageHeight / factor)
-
-        levels.push({
-          level,
-          width,
-          height,
-          depth: Math.ceil(sizeZ / stride),
-          voxelSize: {
-            x: micrometersPerPixel * factor,
-            y: micrometersPerPixel * factor,
-            ...(micrometersPerPlane === undefined
-              ? {}
-              : { z: micrometersPerPlane * stride }),
-          },
-          ...(stride === 1 ? {} : { planeStride: stride }),
-        })
-
-        if (Math.max(width, height) <= MIN_VOLUME_SIDE) {
-          break
-        }
-      }
-    }
+    const levels =
+      sizeZ > 1 && this.pixelType.samplesPerPixel === 1
+        ? stackVolumeLevels({
+            width: this.imageWidth,
+            height: this.imageHeight,
+            sizeZ,
+            micrometersPerPixel: this.units.micrometersPerPixel,
+            micrometersPerPlane: this.file.metadata.micrometersPerPlane,
+            stride,
+          })
+        : []
 
     this.volumeLevelLists.set(stride, levels)
     return levels
@@ -636,70 +618,19 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       throw new Error(`The CZI image has no level ${level.toString()} to show in 3D.`)
     }
 
-    const stride = volumeLevel.planeStride ?? 1
-    const { width, height, depth } = volumeLevel
-    const planeSize = width * height
-    const data =
-      this.pixelType.bitsPerSample === 8
-        ? new Uint8Array(planeSize * depth)
-        : new Uint16Array(planeSize * depth)
-    // Stops the other planes once one fails, as well as on the caller's abort.
-    const controller = new AbortController()
-    const stop = () => {
-      controller.abort(signal?.reason)
-    }
-    let next = 0
-    let planesRead = 0
-
-    signal?.addEventListener('abort', stop, { once: true })
-
-    if (signal?.aborted === true) {
-      stop()
-    }
-
-    const lane = async (): Promise<void> => {
-      for (let index = next++; index < depth; index = next++) {
-        await this.reduceVolumePlane({
-          z: index * stride,
-          factor: 2 ** level,
-          output: data.subarray(index * planeSize, (index + 1) * planeSize),
-          width,
-          height,
-          signal: controller.signal,
-        })
-        planesRead += 1
-        onProgress?.(planesRead)
-      }
-    }
-
-    try {
-      await Promise.all(
-        Array.from({ length: Math.min(VOLUME_PLANE_LANES, depth) }, () =>
-          lane().catch((cause: unknown) => {
-            controller.abort(cause)
-            throw cause
-          }),
-        ),
-      )
-    } finally {
-      signal?.removeEventListener('abort', stop)
-    }
-
-    throwIfAborted(signal)
-    return { data, width, height, depth }
+    return readStackVolume({
+      volumeLevel,
+      bitsPerSample: this.pixelType.bitsPerSample,
+      signal,
+      onProgress,
+      readPlane: (plane) => this.reduceVolumePlane(plane),
+    })
   }
 
   // One plane of a volume: its whole frame read, each square of `factor`
   // pixels summed as its rows arrive, then averaged into `output` and kept;
   // or the voxels kept from an earlier read.
-  private async reduceVolumePlane(options: {
-    readonly z: number
-    readonly factor: number
-    readonly output: Uint8Array | Uint16Array
-    readonly width: number
-    readonly height: number
-    readonly signal: AbortSignal
-  }): Promise<void> {
+  private async reduceVolumePlane(options: StackVolumePlane): Promise<void> {
     const { factor, output, width, signal } = options
     const frame = this.frameAt(options.z)
 
@@ -766,19 +697,15 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     }
 
     throwIfAborted(signal)
-
-    for (let row = 0; row < options.height; row += 1) {
-      const blockHeight = Math.min(factor, frame.height - row * factor)
-
-      for (let col = 0; col < width; col += 1) {
-        const blockWidth = Math.min(factor, frame.width - col * factor)
-
-        if (blockHeight > 0 && blockWidth > 0) {
-          const index = row * width + col
-          output[index] = Math.round((sums[index] ?? 0) / (blockWidth * blockHeight))
-        }
-      }
-    }
+    averageBlockSums({
+      sums,
+      output,
+      width,
+      height: options.height,
+      factor,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+    })
 
     void cache?.write(key, outputBytes.slice()).catch(noop)
   }
@@ -950,17 +877,6 @@ const NEVER_ABORTED = new AbortController().signal
 
 function noop(): void {}
 
-// A plane stride is a whole number of planes, at least one.
-function checkedPlaneStride(stride: number): number {
-  if (!Number.isSafeInteger(stride) || stride < 1) {
-    throw new Error(
-      `A plane stride must be a whole number from 1, not ${String(stride)}.`,
-    )
-  }
-
-  return stride
-}
-
 // A JPEG subblock must be a JPEG of the subblock's size and samples.
 function assertJpegFrame(bytes: Uint8Array, frame: CziFrame, pixelType: CziPixelType) {
   const header = jpegFrameHeader(bytes)
@@ -980,67 +896,6 @@ function assertJpegFrame(bytes: Uint8Array, frame: CziFrame, pixelType: CziPixel
       `${where} holds a ${header.width.toString()} × ${header.height.toString()} JPEG of ${header.components.toString()} ${header.precision.toString()}-bit components; the directory gives ${frame.width.toString()} × ${frame.height.toString()} ${pixelType.name} pixels.`,
     )
   }
-}
-
-// Adds each sample of a band of a plane to the sum of the `factor`-pixel
-// square it falls in (`width` squares a row).
-function addBlockSums(options: {
-  readonly sums: Float64Array
-  readonly band: { readonly top: number; readonly bytes: Uint8Array }
-  readonly frameWidth: number
-  readonly factor: number
-  readonly width: number
-  readonly sampleBytes: number
-}): void {
-  const { sums, band, frameWidth, factor, width, sampleBytes } = options
-  const samples =
-    sampleBytes === 1
-      ? band.bytes
-      : new Uint16Array(
-          band.bytes.byteOffset % 2 === 0 ? band.bytes.buffer : band.bytes.slice().buffer,
-          band.bytes.byteOffset % 2 === 0 ? band.bytes.byteOffset : 0,
-          Math.floor(band.bytes.byteLength / 2),
-        )
-  const rows = Math.floor(samples.length / frameWidth)
-  const blocks = Math.min(width, Math.ceil(frameWidth / factor))
-
-  for (let row = 0; row < rows; row += 1) {
-    const sumRow = Math.floor((band.top + row) / factor) * width
-    const rowStart = row * frameWidth
-
-    for (let block = 0; block < blocks; block += 1) {
-      const first = rowStart + block * factor
-      const last = rowStart + Math.min(frameWidth, (block + 1) * factor)
-      let sum = 0
-
-      for (let index = first; index < last; index += 1) {
-        sum += samples[index] ?? 0
-      }
-
-      sums[sumRow + block] = (sums[sumRow + block] ?? 0) + sum
-    }
-  }
-}
-
-interface RowBandLayout {
-  readonly bandRows: number
-  readonly bandCount: number
-}
-
-// Bands of whole rows, of about BAND_TARGET_BYTES each and no more, split
-// evenly over the frame.
-function rowBandLayout(rowBytes: number, height: number): RowBandLayout {
-  const maxRows = Math.max(1, Math.floor(BAND_TARGET_BYTES / rowBytes))
-  const bandCount = Math.ceil(height / maxRows)
-
-  return { bandRows: Math.ceil(height / bandCount), bandCount }
-}
-
-function bandsForRows(layout: RowBandLayout, top: number, bottom: number): number[] {
-  const first = Math.floor(top / layout.bandRows)
-  const last = Math.min(layout.bandCount - 1, Math.floor((bottom - 1) / layout.bandRows))
-
-  return Array.from({ length: last - first + 1 }, (_value, index) => first + index)
 }
 
 // Copies the rows and columns in `window` of a frame's bands into `tile`

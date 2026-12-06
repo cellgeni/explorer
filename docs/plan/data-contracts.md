@@ -212,6 +212,18 @@ matrices.
   3D volume levels the loader makes from whole planes. Pixel size and z step
   from the metadata's `Scaling` (default 1 µm); names, dyes, colours and
   display windows from `Information` and `DisplaySetting`.
+- Direct `.lif` URLs, and Zenodo's `.lif/content` ones (Leica LAS X and LAS
+  AF), are read by their own loader (`src/lif/lifLoader.ts`, Phase 40): the
+  XML lists the images, whose memory blocks follow one another in the XML
+  tree's order; images of unsigned 8- to 16-bit samples, uncompressed, with
+  channels planar or interleaved, open one at a time (`#image=N`, `Image`),
+  with z, time and tiles as planes (`#c=`, `#z=`, `#t=`, `#p=`), one level,
+  tiles cut from bands of whole rows, and 3D volume levels the loader makes
+  from whole planes. Pixel size and z step from the dimensions' `Length` in
+  metres over one fewer elements (default 1 µm); channel colours from
+  `LUTName`, names from `DyeName`; samples tagged red, green and blue in one
+  pixel as one RGB channel. Images of floating-point, 32-bit or packed
+  samples, and line scans, are left out with a notice.
 - BigDataViewer `.xml` URLs (not `.ome.xml`), and Zenodo's `.xml/content`
   ones: SpimData 0.2 with a `bdv.hdf5` image loader (Phase 38). Each group of
   setups alike in size, voxel size, pyramid and type is an image, presented

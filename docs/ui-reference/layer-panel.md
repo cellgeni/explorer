@@ -47,25 +47,26 @@ Enter on the checkbox, the keyboard's route.
   - Notes: When the dataset image is an ND2 taken at several stage positions;
     keeps the time point and z plane. A BigDataViewer dataset's views have it
     as `Tile`, `Angle` or `Illumination` where only that varies, else `View`;
-    a CZI's scenes as `Scene`
+    a CZI's scenes as `Scene`; a LIF tile scan's tiles as `Tile`
 - `Slide image`
   - Type: Select: Slide, Macro
   - Range / default: Slide, or the `#ifd=N` the address names
   - Notes: An NDPI opened from its file. Opens the choice as a dataset (the
     macro as `#ifd=N`); disabled while one opens. A BigDataViewer dataset whose
     setups differ in size has it as `Image`, listing each image's channels
-    (`#image=N`)
+    (`#image=N`); a LIF file of more than one image has it as `Image`, listing
+    the images by their place in the project (`#image=N`)
 - `Z plane`
   - Type: Slider over the planes; shows "plane / count · depth"
   - Range / default: Middle plane or `defaultZ`; NDPI: the plane at 0
-  - Notes: OME-TIFF, OME-Zarr, ND2, CZI or BigDataViewer z-stack, or NDPI focal
+  - Notes: OME-TIFF, OME-Zarr, ND2, CZI, LIF or BigDataViewer z-stack, or NDPI focal
     planes (depth is the Z offset, `0 µm (slide centre)`)
 - `Time point`
   - Type: Slider over the time points; shows "point / count · time"
   - Range / default: `defaultT`, else the first
   - Notes: When the dataset image is an OME-Zarr with a `t` axis, or an ND2,
-    CZI or BigDataViewer time-lapse; the time when `t` has a unit or the ND2
-    loop a period
+    CZI, LIF or BigDataViewer time-lapse; the time when `t` has a unit, the
+    ND2 loop a period or the LIF time axis a length in seconds
 - `Play time points`
   - Type: Icon button left of `Time point`; `Pause time points` while playing
   - Range / default: Paused
@@ -171,8 +172,8 @@ With none imported, the section is the import form:
   - Type: URL form
   - Notes: An http(s) URL
 - `Format`
-  - Type: Select: From the name, Label TIFF, Label OME-Zarr, GeoJSON, WKT,
-    Parquet
+  - Type: Select: From the name, Label TIFF, Label OME-Zarr, Label NumPy,
+    GeoJSON, WKT, Parquet
   - Default: From the name
   - Notes: Needed when the name has no recognised extension
 - `Coordinates`

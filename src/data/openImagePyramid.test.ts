@@ -8,6 +8,8 @@ import { openNd2Image } from '../nd2/nd2Loader'
 import type { Nd2ImagePyramidLoader } from '../nd2/nd2Loader'
 import { openCziImage } from '../czi/cziLoader'
 import type { CziImagePyramidLoader } from '../czi/cziLoader'
+import { openLifImage } from '../lif/lifLoader'
+import type { LifImagePyramidLoader } from '../lif/lifLoader'
 
 vi.mock('../zarr/omeZarrLoader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../zarr/omeZarrLoader')>()),
@@ -22,6 +24,11 @@ vi.mock('../nd2/nd2Loader', async (importOriginal) => ({
 vi.mock('../czi/cziLoader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../czi/cziLoader')>()),
   openCziImage: vi.fn(),
+}))
+
+vi.mock('../lif/lifLoader', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lif/lifLoader')>()),
+  openLifImage: vi.fn(),
 }))
 
 vi.mock('../tiff/loader', async (importOriginal) => ({
@@ -92,6 +99,24 @@ describe('openImagePyramid', () => {
 
     expect(openCziImage).toHaveBeenCalledWith(
       'https://example.test/stack.czi#c=1&z=40',
+      undefined,
+      onFallback,
+    )
+    expect(openTiff).not.toHaveBeenCalled()
+  })
+
+  it('opens LIF files with the LIF reader, image, channel and plane selections included', async () => {
+    const onFallback = vi.fn()
+    vi.mocked(openLifImage).mockResolvedValue({} as LifImagePyramidLoader)
+
+    await openImagePyramid(
+      'https://example.test/project.lif#image=2&c=1&z=40',
+      undefined,
+      onFallback,
+    )
+
+    expect(openLifImage).toHaveBeenCalledWith(
+      'https://example.test/project.lif#image=2&c=1&z=40',
       undefined,
       onFallback,
     )

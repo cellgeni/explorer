@@ -258,9 +258,10 @@ function frameOrigin(image: MorphologyImage): { x: number; y: number } {
 }
 
 // The image root and position (a CZI's scene, an ND2's stage position, a
-// BigDataViewer view), level, plane stride and time point. A plane loader's
-// URL names its z plane, which the volume covers, and its position, which it
-// does not.
+// BigDataViewer view, a LIF tile), level, plane stride and time point. A
+// plane loader's URL names its z plane, which the volume covers, and its
+// position, which it does not. `image=` names which of a file's images it is
+// (a LIF series, a BigDataViewer image), so it stays.
 function volumeSourceKey(
   url: string,
   level: ImagePyramidVolumeLevel,
@@ -269,7 +270,13 @@ function volumeSourceKey(
 ) {
   const hashIndex = url.indexOf('#')
   const root = hashIndex < 0 ? url : url.slice(0, hashIndex)
-  const image = position === undefined ? root : `${root}#p=${position.toString()}`
+  const imageIndex =
+    hashIndex < 0 ? null : new URLSearchParams(url.slice(hashIndex + 1)).get('image')
+  const hash = [
+    ...(imageIndex === null ? [] : [`image=${imageIndex}`]),
+    ...(position === undefined ? [] : [`p=${position.toString()}`]),
+  ].join('&')
+  const image = hash === '' ? root : `${root}#${hash}`
   const stride = level.planeStride ?? 1
 
   return `${image}\n${level.level.toString()}\n${stride.toString()}\n${timePoint?.toString() ?? ''}`

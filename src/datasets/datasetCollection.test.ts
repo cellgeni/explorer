@@ -391,7 +391,7 @@ describe('parseDatasetCollection', () => {
       'collection.json: "datasets[0].labelsCoordinates" needs "datasets[0].labels".',
     )
     expect(entryError({ labels: 'a.parquet', labelsFormat: 'xenium' })).toBe(
-      'collection.json: "datasets[0].labelsFormat" must be one of "label-tiff", "label-zarr", "geojson", "wkt", "parquet".',
+      'collection.json: "datasets[0].labelsFormat" must be one of "label-tiff", "label-zarr", "label-npy", "geojson", "wkt", "parquet".',
     )
     expect(entryError({ labels: 'a.parquet', labelsCoordinates: 'pixels' })).toBe(
       'collection.json: "datasets[0].labelsCoordinates" must be one of "micrometers", "image-pixels".',

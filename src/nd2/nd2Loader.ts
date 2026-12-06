@@ -43,6 +43,7 @@ import {
   type PlaneSelection,
 } from '../data/planeSelection'
 import { fetchFileRange, readFileBytes, type KnownBytes } from '../data/rangeFileReads'
+import { cutChannelTile } from '../data/rowBands'
 import { StripBandCache } from '../tiff/strips'
 import { abortable } from '../utils/abortable'
 import { isNd2Url } from './nd2Url'
@@ -587,57 +588,6 @@ function bandsForRows(layout: Nd2BandLayout, top: number, bottom: number): numbe
   const last = Math.min(layout.bandCount - 1, Math.floor((bottom - 1) / layout.bandRows))
 
   return Array.from({ length: last - first + 1 }, (_value, index) => first + index)
-}
-
-// Copies one channel's samples of the rows and columns in `window` from the
-// bands into `tile` (`tileWidth` pixels per row, zero outside the window).
-export function cutChannelTile(options: {
-  readonly bands: readonly { readonly top: number; readonly bytes: Uint8Array }[]
-  readonly tile: Uint8Array
-  readonly window: {
-    readonly left: number
-    readonly top: number
-    readonly width: number
-    readonly height: number
-  }
-  readonly tileWidth: number
-  readonly widthBytes: number
-  // Bytes per pixel, every channel's together.
-  readonly pixelBytes: number
-  readonly channelOffsetBytes: number
-  readonly channelPixelBytes: number
-}): void {
-  const { bands, tile, window, widthBytes, pixelBytes, channelPixelBytes } = options
-  const tileRowBytes = options.tileWidth * channelPixelBytes
-  const contiguous = channelPixelBytes === pixelBytes
-
-  for (const band of bands) {
-    const bandRows = Math.floor(band.bytes.byteLength / widthBytes)
-    const firstRow = Math.max(window.top, band.top)
-    const lastRow = Math.min(window.top + window.height, band.top + bandRows)
-
-    for (let row = firstRow; row < lastRow; row += 1) {
-      const source =
-        (row - band.top) * widthBytes +
-        window.left * pixelBytes +
-        options.channelOffsetBytes
-      const target = (row - window.top) * tileRowBytes
-
-      if (contiguous) {
-        tile.set(band.bytes.subarray(source, source + window.width * pixelBytes), target)
-        continue
-      }
-
-      for (let x = 0; x < window.width; x += 1) {
-        const from = source + x * pixelBytes
-        const to = target + x * channelPixelBytes
-
-        for (let byte = 0; byte < channelPixelBytes; byte += 1) {
-          tile[to + byte] = band.bytes[from + byte] ?? 0
-        }
-      }
-    }
-  }
 }
 
 function nd2Channels(

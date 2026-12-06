@@ -167,13 +167,14 @@ Unknown fields are errors, as in a dataset manifest.
     coordinates are in. `image-pixels` needs `image`
 - `labels`
   - Required: No
-  - Value: A segmentation drawn as cell boundaries: a label mask (OME-Zarr or
-    TIFF) or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels) for when
-    `image` can be left out
+  - Value: A segmentation drawn as cell boundaries: a label mask (OME-Zarr,
+    TIFF or NumPy) or polygons (Parquet, GeoJSON, WKT). See [Labels](#labels)
+    for when `image` can be left out
 - `labelsFormat`
   - Required: No
-  - Value: `label-zarr`, `label-tiff`, `parquet`, `geojson` or `wkt`: the format
-    of `labels` when its name does not tell it. Needs `labels`
+  - Value: `label-zarr`, `label-tiff`, `label-npy`, `parquet`, `geojson` or
+    `wkt`: the format of `labels` when its name does not tell it. Needs
+    `labels`
 - `labelsCoordinates`
   - Required: No
   - Value: `micrometers` or `image-pixels`: what polygon coordinates are in.
@@ -321,15 +322,16 @@ image with its post-Xenium H&E, for example.
 
 - a **label mask**, whose pixel values are cell labels and 0 is background: an
   OME-Zarr label image, including a `bioformats2raw` store such as the one
-  WebAtlas publishes next to each section (`-label.zarr`), or a TIFF, such as
-  Cellpose's `_cp_masks.tif`;
+  WebAtlas publishes next to each section (`-label.zarr`), a TIFF, such as
+  Cellpose's `_cp_masks.tif`, or a NumPy `.npy` or `.npz`, such as Cellpose's
+  `_seg.npy`;
 - or **polygons**, one per cell: Parquet (GeoParquet, a WKB or WKT column, or
   one row per vertex as in Xenium's `cell_boundaries.parquet`), GeoJSON, or
   WKT text.
 
 These are the formats and readers of an image's
 [imported segmentation](./image-only-and-geojson.md#imported-segmentations).
-The format comes from the name (`.zarr`, `.tif`, `.parquet`, `.geojson`,
+The format comes from the name (`.zarr`, `.tif`, `.npy`, `.parquet`, `.geojson`,
 `.wkt`, `.csv`, …) unless `labelsFormat` sets it. A name that tells none,
 such as `cells.zarr.zip` or `sample.zarr/0`, is read as OME-Zarr.
 
@@ -423,7 +425,7 @@ micrometres while the cells are in image pixels:
 
   A mask that records no size is not given one. bioformats2raw's scale of 1
   beside axes without units, a TIFF with no OME pixel size (Cellpose's
-  `_cp_masks.tif`), a unit that is not a length (OME's `pixel`), and a
+  `_cp_masks.tif`), any NumPy mask, a unit that is not a length (OME's `pixel`), and a
   mask with a translation or another transformation than a scale all show as
   a `Cell boundaries` error when boundaries load: the mask records no pixel
   size, so it needs an `image` to be placed on. The mask's top-left corner
