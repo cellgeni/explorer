@@ -659,7 +659,9 @@ outline to bring that cell to the front, look along z (`Z`) with
 above, or along y for their depth, which `Depth` stretches. Xenium reads
 every gene in the selection from `transcripts.parquet` (or the selected ones,
 with the Feature filter on Selected genes); Atera reads the selected genes,
-as its transcript layer does. The Transcripts section's `Min QV`,
+as its transcript layer does, and with none selected offers `Show the top 10
+genes`, the genes most abundant in the selection's cells (5 to 50 with
+`Top genes`). The Transcripts section's `Min QV`,
 `Gene-only calls` and `Exact budget` apply: a 100 µm square of the Xenium
 demo's brain holds about 76,000 transcripts, which took about 5 seconds to
 open. `2D View` goes back; the link keeps the view open

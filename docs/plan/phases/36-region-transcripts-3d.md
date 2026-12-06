@@ -140,16 +140,44 @@ View` took it out of the link.
   loaders, the platform routing, the card, the link, the App flow, and a
   live E2E test on the Xenium demo.
 
+## Follow-Up: Atera's Most Abundant Genes
+
+Asked 2026-12-06: on Atera the view showed nothing until genes were
+selected. Of the two options weighed, the selection's most abundant genes
+(A) was built; scanning the tiles under the selection for every gene (B,
+2.6 GB and about 100 s for tile `3,2` at the measured 26–28 MB/s) was not.
+
+- With no gene selected the view reads no transcripts, draws the outlines,
+  and offers `Show the top 10 genes`, enabled once the Selection card has
+  counted the selection's genes. It is a button: the view does not pick
+  genes by itself.
+- The genes are the Genes tab's counts in `Most abundant` order (the matrix
+  rows of the selection's cells, up to 10,000 sampled), gene features only.
+  They are read as selected genes are. `Top genes` (5, 10, 20, 50) changes
+  how many; the choice lasts while the view is open, across selections.
+- Selected genes always win: selecting any shows only those, and clearing
+  them returns to the top genes.
+- The status names the genes, the cells counted and the genes' share of
+  those cells' transcripts. Coloured by gene, the top genes take the gene
+  palette in rank order (colours from their names repeat within ten genes).
+- Breast run, the 100 µm box above: the top 10 held 3% of the 101 cells'
+  transcripts, 8,866 transcripts read in 15.5 s (4.8 s with the byte-range
+  cache warm); the top 50 held 7%, 22,693 transcripts in 23 s.
+- Code: `regionTopGenes.ts` (ranking, share, text, colours), the viewer's
+  prompt and `Top genes`, `useRegionTranscripts`'s idle state.
+
 ## Known Gaps
 
 - [ ] Nucleus outlines are not drawn, though the readers exist (Xenium
       `nucleus_boundaries.parquet`, Atera's nuclei in `cells.zarr.zip`); they
       would show which transcripts `overlaps_nucleus` marks.
-- [ ] Atera reads the selected genes only: every gene would read every row of
-      each 2,000 µm tile the selection touches.
+- [ ] Atera reads the selected genes only, or with none selected the
+      selection's most abundant (`Show the top 10 genes`, below): every gene
+      would read every row of each 2,000 µm tile the selection touches.
 - [ ] Xenium needs `transcripts.parquet`, as `Export Transcripts` does; a run
       with only the Zarr has no cells for its transcripts.
 - [ ] Clicking focuses a cell but opens no Cell card.
-- [ ] The camera, `Colour by`, `Depth` and the switches are not in the link.
+- [ ] The camera, `Colour by`, `Depth`, `Top genes` and the switches are not
+      in the link.
 - [ ] Over the budget the read keeps the first transcripts in file order (by
       field of view on Xenium), not an even sample of the region.

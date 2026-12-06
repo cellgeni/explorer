@@ -47,6 +47,8 @@ export interface RegionReadRequest {
 }
 
 export type RegionTranscriptsState =
+  // Nothing to read yet: a per-gene dataset with no genes chosen.
+  | { readonly status: 'idle' }
   | { readonly status: 'loading' }
   | { readonly status: 'error'; readonly message: string }
   | { readonly status: 'ready'; readonly result: TranscriptRegionResult }
@@ -91,10 +93,12 @@ interface Keyed<State> {
 }
 
 // The transcripts and the outlines are read apart: the selection's cell count
-// arrives after its selection does, and only refuses the outlines.
+// arrives after its selection does, and only refuses the outlines. With
+// `readTranscripts` false only the outlines are read.
 export function useRegionTranscripts(
   loaders: RegionTranscriptLoaders,
   request: RegionReadRequest,
+  readTranscripts = true,
 ): RegionReadState {
   const { selectionCellCount, boundaryCellLimit } = request
   const overLimit = selectionCellCount !== null && selectionCellCount > boundaryCellLimit
@@ -111,6 +115,8 @@ export function useRegionTranscripts(
   const [outlines, setOutlines] = useState<Keyed<RegionOutlinesState> | null>(null)
 
   useEffect(() => {
+    if (!readTranscripts) return undefined
+
     const controller = new AbortController()
     const { signal } = controller
 
@@ -142,7 +148,7 @@ export function useRegionTranscripts(
     // The key holds every input of the read but the loaders, which App keeps
     // for the dataset.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transcriptKey, loaders])
+  }, [transcriptKey, loaders, readTranscripts])
 
   useEffect(() => {
     const { loadOutlines } = loaders
@@ -189,8 +195,11 @@ export function useRegionTranscripts(
 
   return {
     key: transcriptKey,
-    transcripts:
-      transcripts?.key === transcriptKey ? transcripts.state : { status: 'loading' },
+    transcripts: !readTranscripts
+      ? { status: 'idle' }
+      : transcripts?.key === transcriptKey
+        ? transcripts.state
+        : { status: 'loading' },
     outlines:
       loaders.loadOutlines === null
         ? { status: 'none' }

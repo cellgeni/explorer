@@ -22,6 +22,7 @@ import {
   FitIcon,
   IconButton,
   Segmented,
+  Select,
   Slider,
   Switch,
 } from '../../components/ui'
@@ -66,10 +67,22 @@ import {
   type RegionStyle,
 } from './regionTranscriptsModel'
 import {
+  DEFAULT_REGION_TOP_GENE_COUNT,
+  geneNames,
+  REGION_TOP_GENE_COUNTS,
+  regionTopGeneColors,
+  regionTopGenes,
+  regionTopGenesPrompt,
+  regionTopGenesText,
+  type RegionGeneRanking,
+  type RegionTopGenes,
+} from './regionTopGenes'
+import {
   useRegionTranscripts,
   type RegionOutlinesState,
   type RegionReadRequest,
   type RegionTranscriptLoaders,
+  type RegionTranscriptsState,
 } from './useRegionTranscripts'
 
 // A selection's transcripts in 3D (plan 36), over the 2D view, which stays
@@ -89,8 +102,11 @@ export interface RegionTranscriptsViewerProps {
   readonly hoverTooltips: boolean
   readonly unitLabel: string
   // True where transcripts are read per gene (Atera): only the selected
-  // genes are shown, which the view says.
+  // genes are shown, which the view says. With none selected it offers the
+  // selection's most abundant genes, ranked as the Selection card's Genes tab
+  // ranks them.
   readonly perGene: boolean
+  readonly geneRanking?: RegionGeneRanking | undefined
   readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
 }
@@ -109,6 +125,11 @@ const DEFAULT_SIZE = { width: 800, height: 600 }
 const PICKING_RADIUS_PIXELS = 6
 const POINTER_HINTS = ['Click a transcript or outline to focus its cell']
 const NO_HIDDEN_GENES: ReadonlySet<string> = new Set()
+const LOADING_RANKING: RegionGeneRanking = { status: 'loading' }
+const TOP_GENE_COUNT_OPTIONS = REGION_TOP_GENE_COUNTS.map((count) => ({
+  value: String(count),
+  label: count.toLocaleString(),
+}))
 const MAX_LEGEND_GENES = 4
 const COLOR_BY_OPTIONS = [
   {
@@ -134,10 +155,36 @@ export function RegionTranscriptsViewer({
   hoverTooltips,
   unitLabel,
   perGene,
+  geneRanking = LOADING_RANKING,
   screenshot = null,
   onClose,
 }: RegionTranscriptsViewerProps) {
-  const read = useRegionTranscripts(loaders, request)
+  // How many of the selection's most abundant genes to show while none is
+  // selected; null until asked for. It lasts while the view is open.
+  const [topGeneCount, setTopGeneCount] = useState<number | null>(null)
+  const needsGenes = perGene && request.featureNames.length === 0
+  const topGenes = useMemo(
+    () =>
+      needsGenes && topGeneCount !== null
+        ? regionTopGenes(geneRanking, topGeneCount)
+        : null,
+    [geneRanking, needsGenes, topGeneCount],
+  )
+  const readRequest = useMemo(
+    (): RegionReadRequest =>
+      topGenes === null ? request : { ...request, featureNames: topGenes.names },
+    [request, topGenes],
+  )
+  const read = useRegionTranscripts(
+    loaders,
+    readRequest,
+    !needsGenes || topGenes !== null,
+  )
+  const shownGeneColor = useMemo(() => {
+    if (topGenes === null) return geneColor
+    const colors = regionTopGeneColors(topGenes.names)
+    return (featureName: string) => colors.get(featureName) ?? geneColor(featureName)
+  }, [geneColor, topGenes])
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasHostRef = useRef<HTMLDivElement>(null)
   const keysId = useId()
@@ -193,13 +240,13 @@ export function RegionTranscriptsViewer({
     (): RegionStyle => ({
       colorBy,
       cellPalette,
-      geneColor,
+      geneColor: shownGeneColor,
       hiddenGenes,
       showUnassigned,
       focus,
       opacity,
     }),
-    [cellPalette, colorBy, focus, geneColor, hiddenGenes, opacity, showUnassigned],
+    [cellPalette, colorBy, focus, hiddenGenes, opacity, shownGeneColor, showUnassigned],
   )
   const transcripts = useMemo(
     () => packRegionTranscripts(points, cells, frame, style),
@@ -307,6 +354,7 @@ export function RegionTranscriptsViewer({
     frame,
     request,
     perGene,
+    topGenes,
     outlineCount: outlines.length,
   })
 
@@ -414,6 +462,18 @@ export function RegionTranscriptsViewer({
           options={COLOR_BY_OPTIONS}
           onChange={setColorBy}
         />
+        {needsGenes && topGeneCount !== null ? (
+          <Select
+            title="How many of the selection's most abundant genes to show, while no gene is selected"
+            label="Top genes"
+            value={String(topGeneCount)}
+            options={TOP_GENE_COUNT_OPTIONS}
+            onChange={(value) => {
+              setTopGeneCount(Number(value))
+            }}
+            className="region-viewer-top-genes"
+          />
+        ) : null}
         <Slider
           className="volume-viewer-depth"
           title="Stretch or flatten the transcripts along z; ×1 is their true depth"
@@ -507,6 +567,15 @@ export function RegionTranscriptsViewer({
         </div>
       </div>
       <div className="volume-viewer-status">
+        {needsGenes && topGenes === null ? (
+          <TopGenesPrompt
+            ranking={geneRanking}
+            asked={topGeneCount !== null}
+            onShow={() => {
+              setTopGeneCount(DEFAULT_REGION_TOP_GENE_COUNT)
+            }}
+          />
+        ) : null}
         {statusLines.map((line) => (
           <p
             className={
@@ -530,7 +599,7 @@ export function RegionTranscriptsViewer({
           points={points}
           outlines={outlines}
           cells={cells}
-          geneColor={geneColor}
+          geneColor={shownGeneColor}
           hoverTooltips={hoverTooltips}
           unitLabel={unitLabel}
         />
@@ -626,6 +695,7 @@ function regionStatusLines({
   frame,
   request,
   perGene,
+  topGenes,
   outlineCount,
 }: {
   readonly read: ReturnType<typeof useRegionTranscripts>
@@ -634,12 +704,15 @@ function regionStatusLines({
   readonly frame: ReturnType<typeof regionFrame>
   readonly request: RegionReadRequest
   readonly perGene: boolean
+  readonly topGenes: RegionTopGenes | null
   readonly outlineCount: number
 }): readonly StatusLine[] {
   const lines: StatusLine[] = []
   const { transcripts } = read
 
-  if (transcripts.status === 'loading') {
+  if (transcripts.status === 'idle') {
+    // The genes prompt says why.
+  } else if (transcripts.status === 'loading') {
     lines.push({ text: "Reading the selection's transcripts…", error: false })
   } else if (transcripts.status === 'error') {
     lines.push({ text: transcripts.message, error: true })
@@ -658,6 +731,8 @@ function regionStatusLines({
         text: `The selected genes only, as this dataset stores transcripts by gene: ${geneNames(request.featureNames)}.`,
         error: false,
       })
+    } else if (topGenes !== null) {
+      lines.push({ text: regionTopGenesText(topGenes), error: false })
     }
   }
 
@@ -670,7 +745,7 @@ function regionStatusLines({
 function outlineStatus(
   outlines: RegionOutlinesState,
   outlineCount: number,
-  transcripts: 'loading' | 'error' | 'ready',
+  transcripts: RegionTranscriptsState['status'],
 ): StatusLine | null {
   switch (outlines.status) {
     case 'none':
@@ -693,9 +768,46 @@ function outlineStatus(
   }
 }
 
-function geneNames(names: readonly string[]): string {
-  const shown = names.slice(0, 3).join(', ')
-  return names.length > 3 ? `${shown} +${(names.length - 3).toLocaleString()}` : shown
+// With no gene selected on a per-gene dataset: what the view needs, and a
+// button to show the selection's most abundant genes once they are counted.
+// Once asked, it waits for the counts of each selection shown.
+function TopGenesPrompt({
+  ranking,
+  asked,
+  onShow,
+}: {
+  readonly ranking: RegionGeneRanking
+  readonly asked: boolean
+  readonly onShow: () => void
+}) {
+  const offered = !asked && ranking.status !== 'unavailable' && !isEmptyRanking(ranking)
+  const text =
+    asked && ranking.status === 'loading'
+      ? "Counting the selection's genes to show its most abundant…"
+      : regionTopGenesPrompt(ranking)
+
+  return (
+    <div className="viewport-message viewport-message-notice region-viewer-genes">
+      <p aria-live="polite">{text}</p>
+      {offered ? (
+        <Button
+          title={
+            ranking.status === 'ready'
+              ? `Read the ${DEFAULT_REGION_TOP_GENE_COUNT.toLocaleString()} genes most abundant in the selection's cells, as the Selection card's Genes tab ranks them`
+              : "Waiting for the Selection card to count the selection's genes"
+          }
+          disabled={ranking.status !== 'ready'}
+          onClick={onShow}
+        >
+          Show the top {DEFAULT_REGION_TOP_GENE_COUNT.toLocaleString()} genes
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+function isEmptyRanking(ranking: RegionGeneRanking): boolean {
+  return ranking.status === 'ready' && ranking.genes.length === 0
 }
 
 function plural(count: number, one: string, many: string): string {

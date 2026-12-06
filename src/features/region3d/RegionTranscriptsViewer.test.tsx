@@ -18,6 +18,7 @@ import {
   RegionTranscriptsViewer,
   type RegionTranscriptsViewerProps,
 } from './RegionTranscriptsViewer'
+import type { RegionGeneRanking } from './regionTopGenes'
 import type { RegionReadRequest, RegionTranscriptLoaders } from './useRegionTranscripts'
 
 interface DeckGlMockProps {
@@ -103,6 +104,16 @@ function request(overrides: Partial<RegionReadRequest> = {}): RegionReadRequest 
     selectionCellCount: 2,
     ...overrides,
   }
+}
+
+const RANKED_GENES = Array.from({ length: 12 }, (_value, index) => `G${index + 1}`)
+// 120 to 10 counts, of 1,500 in all: the top 10 hold 750.
+const RANKING: RegionGeneRanking = {
+  status: 'ready',
+  genes: RANKED_GENES.map((gene, index) => ({ gene, count: 120 - index * 10 })),
+  totalCount: 1_500,
+  sampledCellCount: 2,
+  cellCount: 2,
 }
 
 function props(
@@ -369,6 +380,101 @@ describe('RegionTranscriptsViewer', () => {
     expect(signals).toHaveLength(2)
     expect(signals[0]?.aborted).toBe(true)
     expect(signals[1]?.aborted).toBe(false)
+  })
+
+  it('offers a per-gene dataset with no gene selected its top genes, and reads none until asked', async () => {
+    const shown = props({ perGene: true, geneRanking: { status: 'loading' } })
+    const { rerender } = render(<RegionTranscriptsViewer {...shown} />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).not.toHaveBeenCalled()
+    // The cells' outlines are drawn meanwhile.
+    expect(shown.loaders.loadOutlines).toHaveBeenCalled()
+    expect(
+      screen.getByText(/No genes are selected\. .*Counting the selection's genes…/),
+    ).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Show the top 10 genes' })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+
+    rerender(<RegionTranscriptsViewer {...shown} geneRanking={RANKING} />)
+    expect(shown.loaders.loadTranscripts).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the top 10 genes' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).toHaveBeenCalledTimes(1)
+    expect(shown.loaders.loadTranscripts).toHaveBeenCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ featureNames: RANKED_GENES.slice(0, 10) }),
+    )
+    expect(
+      screen.getByText(
+        "The 10 genes most abundant in the selection's 2 cells, with 50% of the transcripts assigned to them: G1, G2, G3 +7. Selecting genes shows those instead.",
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Show the top 10 genes' })).toBeNull()
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Top genes' }), {
+      target: { value: '5' },
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).toHaveBeenLastCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ featureNames: RANKED_GENES.slice(0, 5) }),
+    )
+  })
+
+  it('shows the selected genes only once some are selected, top genes asked for or not', async () => {
+    const shown = props({ perGene: true, geneRanking: RANKING })
+    const { rerender } = render(<RegionTranscriptsViewer {...shown} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show the top 10 genes' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    rerender(
+      <RegionTranscriptsViewer
+        {...shown}
+        request={request({ featureNames: ['EPCAM', 'KRT19'] })}
+      />,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(shown.loaders.loadTranscripts).toHaveBeenLastCalledWith(
+      'https://example.org/run',
+      SELECTION,
+      expect.objectContaining({ featureNames: ['EPCAM', 'KRT19'] }),
+    )
+    expect(screen.queryByRole('combobox', { name: 'Top genes' })).toBeNull()
+    expect(screen.queryByText(/most abundant/)).toBeNull()
+    expect(screen.getByText(/The selected genes only/)).toBeTruthy()
+  })
+
+  it('says when the selection has no genes to offer', async () => {
+    await renderViewer({
+      perGene: true,
+      geneRanking: {
+        status: 'unavailable',
+        message: 'The selection could not be counted.',
+      },
+    })
+
+    expect(
+      screen.getByText(
+        /so select genes to see their transcripts\. The selection could not be counted\./,
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Show the top/ })).toBeNull()
   })
 
   it('returns to 2D', async () => {
