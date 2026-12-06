@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodeTiffTilePixels } from '../codecs/tiffTile'
 import { micrometers } from '../data/coords'
-import { encodeTestPng, patternSamples, rasterFixture } from '../test/rasterFixtures'
+import {
+  encodeTestPng,
+  patternSamples,
+  pngWithChunks,
+  rasterFixture,
+} from '../test/rasterFixtures'
 import { MAX_RASTER_DECODED_BYTES, RASTER_TILE_SIZE } from './rasterImage'
 import { clearOpenRasterImages, openRasterImage } from './rasterLoader'
 import { halvedRasterLevel, rasterLevels } from './rasterPixels'
@@ -55,6 +60,23 @@ function fileFetcher(
   })
 
   return { fetcher: fetcher as unknown as typeof fetch, state }
+}
+
+// The start of a PNG whose header says 9,000 × 9,000 16-bit RGB (486 MB
+// decoded), with a token of image data: all the size check reads. Writing
+// the whole image took over 30 s under V8 coverage.
+function largePngStart(): Uint8Array {
+  const header = new Uint8Array(13)
+  const view = new DataView(header.buffer)
+  view.setUint32(0, 9000)
+  view.setUint32(4, 9000)
+  header[8] = 16
+  header[9] = 2
+
+  return pngWithChunks([
+    ['IHDR', header],
+    ['IDAT', new Uint8Array([0x78, 0x9c, 0x03, 0x00])],
+  ])
 }
 
 function tileSamples16(tile: Uint8Array): number[] {
@@ -247,15 +269,9 @@ describe('openRasterImage', () => {
   })
 
   it('refuses an image too large to decode once its header has come, before the rest', async () => {
-    // A 9,000-pixel square of 16-bit RGB decodes to 486 MB: only the header
-    // and an empty image stream are needed to tell.
-    const large = encodeTestPng({
-      width: 9000,
-      height: 9000,
-      colorType: 2,
-      bitDepth: 16,
-      samples: [],
-    })
+    // A 9,000-pixel square of 16-bit RGB decodes to 486 MB: the header
+    // tells, so the file is not read on.
+    const large = largePngStart()
     const padded = new Uint8Array(4 * 1024 * 1024)
     padded.set(large)
     const { fetcher, state } = fileFetcher(padded)
@@ -267,13 +283,7 @@ describe('openRasterImage', () => {
   })
 
   it('allocates the size the host states only once the header has passed', async () => {
-    const large = encodeTestPng({
-      width: 9000,
-      height: 9000,
-      colorType: 2,
-      bitDepth: 16,
-      samples: [],
-    })
+    const large = largePngStart()
     const padded = new Uint8Array(600 * 1024)
     padded.set(large)
     // A stated size no array can have: allocating it would throw.
