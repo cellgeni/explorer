@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest'
 import {
   buildCommit,
   buildRelease,
+  DEFAULT_HOME_URL,
   DOCS_BASE_URL,
   HELP_LINKS,
+  homeUrl,
   HOST_YOUR_OWN_DATA_URL,
   PYTHON_API_URL,
   UI_REFERENCE_URL,
@@ -102,5 +104,19 @@ describe('buildRelease', () => {
     expect(buildRelease(undefined)).toBeNull()
     expect(buildRelease('')).toBeNull()
     expect(buildRelease('v1 <script>')).toBeNull()
+  })
+})
+
+describe('homeUrl', () => {
+  it('links the hosted app unless a build sets an http(s) address', () => {
+    expect(DEFAULT_HOME_URL).toBe('https://cellgeni.github.io/explorer/')
+    expect(homeUrl(undefined)).toBe(DEFAULT_HOME_URL)
+    expect(homeUrl('  ')).toBe(DEFAULT_HOME_URL)
+    expect(homeUrl(' https://viewer.example.org/xenium/ ')).toBe(
+      'https://viewer.example.org/xenium/',
+    )
+    expect(homeUrl('http://localhost:5173/')).toBe('http://localhost:5173/')
+    expect(homeUrl('viewer.example.org')).toBe(DEFAULT_HOME_URL)
+    expect(homeUrl('javascript:alert(1)')).toBe(DEFAULT_HOME_URL)
   })
 })

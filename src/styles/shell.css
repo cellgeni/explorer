@@ -1224,6 +1224,23 @@
   font-weight: 700;
 }
 
+/* A link to the hosted app, or the build's VITE_HOME_URL. */
+.shell-brand a {
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+.shell-brand a:hover {
+  text-decoration: underline;
+}
+
+.shell-brand a:focus-visible {
+  border-radius: 2px;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* Where the bar is tight, the summary gives way first, then the name, so
    neither runs under the tools. */
 .shell-top-bar-start > .ui-popover-anchor {

@@ -25,6 +25,23 @@ export const HELP_LINKS: readonly { readonly label: string; readonly href: strin
 
 export const REPOSITORY_URL = 'https://github.com/cellgeni/explorer'
 
+// Where the top bar's "Explorer" links: the hosted app, unless a build sets
+// VITE_HOME_URL to another http(s) address (docs/deploy-to-s3.md).
+export const DEFAULT_HOME_URL = 'https://cellgeni.github.io/explorer/'
+
+export function homeUrl(configured: string | undefined): string {
+  const url = configured?.trim()
+  if (url === undefined || url === '') return DEFAULT_HOME_URL
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'https:' || protocol === 'http:' ? url : DEFAULT_HOME_URL
+  } catch {
+    return DEFAULT_HOME_URL
+  }
+}
+
+export const HOME_URL = homeUrl(import.meta.env.VITE_HOME_URL)
+
 export interface BuildCommit {
   readonly short: string
   readonly href: string
