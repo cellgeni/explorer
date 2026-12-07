@@ -305,8 +305,13 @@ Once listed:
   then `Show More (N entries left)`
 - A folder's name lists it; a file's size shows where the listing gives it
 - `Browse`: For an entry `Browse Store` or `Browse File` would offer
-  (`isZarrStoreUrl`, `isParquetUrl`, `isH5Url`); opens it in the drawer by its
-  HTTPS address with `Back to Folder` above it, focus going with the view
+  (`isZarrStoreUrl`, `isParquetUrl`, `isH5Url`), and for a folder named
+  otherwise whose root `zarr.json` or `.zgroup` the host serves, such as a
+  SpatialData `mouse.sdata/`. Those folders are asked about as their rows come
+  into view, two at a time, once each while the view is open
+  (`useFolderStoreChecks`), so Browse appears on them a moment after the
+  listing. It opens the entry in the drawer by its HTTPS address with
+  `Back to Folder` above it, focus going with the view
 - `Load`: Loads the entry as a dataset (`handleOpenDataset`, with the S3
   settings it was listed with) and closes the drawer
 

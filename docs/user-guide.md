@@ -136,7 +136,10 @@ marked:
 name` for folders of more than 20 entries, and 500 rows at a time.
 - A folder's name lists it. `Load` loads an entry as a dataset, as if its
   address were typed in, and closes the drawer. `Browse` opens a Zarr store,
-  Parquet file or HDF5 file in the drawer, with `Back to Folder`.
+  Parquet file or HDF5 file in the drawer, with `Back to Folder`. A folder
+  that is a Zarr store under another name, such as `mouse.sdata/`, gets
+  `Browse` a moment after the listing shows, once the viewer has read its
+  root `zarr.json` or `.zgroup`.
 
 Whether a host lists its folders cannot be told from the address, so the
 viewer asks: first for an S3 listing (ListObjectsV2, at the bucket an `s3://`

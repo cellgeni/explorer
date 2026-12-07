@@ -136,6 +136,7 @@ export function StoreStructureDrawer({
           state={store.folder}
           onOpenFolder={store.openFolder}
           onBrowse={store.browseFromFolder}
+          isZarrStore={store.isZarrStore}
           onRetry={store.retry}
           {...(onLoad === undefined ? {} : { onLoad })}
         />
