@@ -178,6 +178,22 @@
       }
     },
     {
+      "id": "github/Astrolglial-cell-segmentation",
+      "path": "github/Astrolglial-cell-segmentation.json",
+      "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/github/Astrolglial-cell-segmentation.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/github/Astrolglial-cell-segmentation.json",
+      "platform": "image",
+      "name": "Astroglial cells with a Cellpose GUI segmentation (PNG, _seg.npy)",
+      "description": "Mean image of a motion-corrected brain imaging movie from Suite2p (1,536 × 512 PNG) with the Yaksi Lab's Cellpose segmentation of its astroglial cells, read directly from the _seg.npy file the Cellpose GUI saves: 75 cells outlined with their long processes, the repository's combined result from custom Cellpose 2 models trained on astroglial cell bodies and processes. The PNG records no pixel size, so the scale bar assumes 1 µm per pixel.",
+      "source": {
+        "repository": "GitHub",
+        "accession": "Astrolglial-cell-segmentation",
+        "url": "https://github.com/yaksilab/Astrolglial-cell-segmentation/tree/ceb0610ba12bcf25b65c0fdb1974fd55141a9868",
+        "license": "MIT",
+        "citation": "Yaksi Lab (2024) Astrolglial-cell-segmentation: astroglial cell segmentation from Suite2p mean images with custom Cellpose models. GitHub, yaksilab/Astrolglial-cell-segmentation, commit ceb0610."
+      }
+    },
+    {
       "id": "idr/idr0051-tailbud",
       "path": "idr/idr0051-tailbud.json",
       "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/idr/idr0051-tailbud.json",
