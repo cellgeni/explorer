@@ -17,6 +17,7 @@ describe('appShellModel', () => {
     expect(isObservationColorMode('annotations')).toBe(true)
     expect(isObservationColorMode('metadata')).toBe(true)
     expect(parseObservationColorMode('cell-area')).toBe('cell-area')
+    expect(parseObservationColorMode('distinct')).toBe('distinct')
     expect(parseObservationColorMode('quality')).toBeUndefined()
   })
 

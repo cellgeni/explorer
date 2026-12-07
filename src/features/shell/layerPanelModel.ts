@@ -132,6 +132,8 @@ export function cellsSummary(
       return 'Transcript count'
     case 'cell-area':
       return 'Cell area'
+    case 'distinct':
+      return 'Distinct'
   }
 }
 

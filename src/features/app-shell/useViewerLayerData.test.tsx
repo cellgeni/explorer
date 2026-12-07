@@ -291,6 +291,28 @@ describe('useViewerLayerData', () => {
     expect(result.activeCellMetadataTrack?.id).toBe('metadata:confidence')
   })
 
+  it('colours the cells by their Distinct colours once they are found (plan 43)', () => {
+    const styledCells = (distinctColorIndices: Uint8Array | null) =>
+      renderHook(() =>
+        useViewerLayerData(
+          viewerLayerOptions({
+            annotations: { annotationState: { status: 'idle' } },
+            cells: { observationColorMode: 'distinct', distinctColorIndices },
+          }),
+        ),
+      ).result.current
+
+    const found = styledCells(Uint8Array.from([3]))
+    expect(found.styledOverviewCells[0]?.fillColor).toEqual([67, 99, 216, 230])
+    expect(found.viewerObservationColorMode).toBe('distinct')
+    // Until then, or with the colours of other cells, they keep theirs.
+    for (const indices of [null, Uint8Array.from([3, 4])]) {
+      const waiting = styledCells(indices)
+      expect(waiting.styledOverviewCells).toBe(overviewCells)
+      expect(waiting.viewerObservationColorMode).toBe('transcript-count')
+    }
+  })
+
   it('derives extent from Visium HD grid cells when overview cells are absent', () => {
     // One 16 µm bin from (10, 20) to (26, 36).
     const gridCells = gridCellColumnsFixture([{ id: 'BC-1', row: 0, col: 0 }], {

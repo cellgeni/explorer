@@ -166,8 +166,8 @@ open dataset at its x, y and z (a third column of obsm `spatial`), as balls
 on the `Gene scale`, by the annotation set's classes, or by the metadata
 track's values over its range, in the 2D view's metadata colours. Cells that
 score, are in a shown class, or have a value of the track are solid; the
-others are a faint outline. `Transcript count` and `Cell area` draw every
-cell grey. While the [Python console](python-panel.md) has drawn colour layers
+others are a faint outline. `Transcript count`, `Cell area` and `Distinct`
+draw every cell grey. While the [Python console](python-panel.md) has drawn colour layers
 or hidden cells, they colour the view instead: cells in a colour layer solid
 in its colour, the others faint (`Other cells`), hidden cells not drawn; with
 `show()` alone the shown cells are grey. Highlights ring their cells, and the
@@ -373,6 +373,7 @@ for each of these, scales first and category lists last:
   NaN (a missing value in AnnData) or infinite are drawn as cells without a
   value, and the legend adds "n non-finite values skipped".
 - `Cell color` Cell area: µm² on a square-root scale.
+- `Cell color` Distinct: nothing; its colours only tell neighbours apart.
 - Transcripts drawn as density: what the squares count ("SNAP25 transcripts per
   40 µm bin") with the density scale; points coloured by quality: QV 0 to
   40+; or points coloured by Feature, or gene markers: "Transcripts", each

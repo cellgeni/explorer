@@ -15,6 +15,9 @@ export type ObservationColorMode =
   // Colours come from the selected genes' expression, applied by the gene
   // expression styling rather than here.
   | 'gene-expression'
+  // Neighbouring cells in different colours (plan 43), found in a worker and
+  // applied by styleOverviewCellsByDistinctColors.
+  | 'distinct'
 
 export interface AnnotationColorStyle {
   readonly id: string
@@ -38,6 +41,24 @@ export interface ObservationStyleOptions {
   readonly metadataTrack?: CellMetadataColorStyle | null
 }
 
+// Distinct colours: the first twelve of Trubetskoy's simple distinct colours,
+// with brown for lavender, which is near pink. No two are within CIE76 ΔE 29
+// of each other (the test checks).
+export const DISTINCT_CELL_COLORS: readonly string[] = [
+  '#e6194b',
+  '#3cb44b',
+  '#ffe119',
+  '#4363d8',
+  '#f58231',
+  '#911eb4',
+  '#42d4f4',
+  '#f032e6',
+  '#bfef45',
+  '#fabed4',
+  '#469990',
+  '#9a6324',
+]
+
 const UNSTYLED_OBSERVATION_COLOR: Color = [72, 68, 58, 44]
 // Coloured by class, a cell in no shown class fades back.
 const UNCLASSED_CELL_COLOR: Color = [...DEFAULT_OVERVIEW_CELL_FILL_RGB, FADED_CELL_ALPHA]
@@ -58,6 +79,20 @@ export function styleOverviewCellsByObservation(
     : cells.map((cell) => ({ ...cell, fillColor: colorize(cell) }))
 }
 
+// Each cell in the colour its index names (`distinctColoring`), with the
+// annotation colours' alpha; a cell without one keeps its colour.
+export function styleOverviewCellsByDistinctColors(
+  cells: readonly OverviewCellDatum[],
+  indices: Uint8Array,
+): readonly OverviewCellDatum[] {
+  const colors = DISTINCT_CELL_COLORS.map((color) => hexToRgba(color, 230))
+
+  return cells.map((cell, row) => {
+    const color = colors[indices[row] ?? -1]
+    return color === undefined ? cell : { ...cell, fillColor: color }
+  })
+}
+
 // A cell's colour under the observation mode, or null when the mode leaves
 // cells unchanged. Transcript-count and cell-area colours scale to the largest
 // value among `cells`; annotations take the first annotation listing the cell,
@@ -67,7 +102,8 @@ export function createObservationColorizer(
   mode: ObservationColorMode,
   options: ObservationStyleOptions = {},
 ): ((cell: OverviewCellDatum) => Color) | null {
-  if (mode === 'gene-expression') {
+  // Distinct colours are on the cells already.
+  if (mode === 'gene-expression' || mode === 'distinct') {
     return null
   }
 

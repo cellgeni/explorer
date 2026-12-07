@@ -1096,6 +1096,7 @@ function ViewerSurface({
   const cellBoundaryFillEnabled =
     (observationColorMode === 'annotations' && annotationStyleColors.length > 0) ||
     (observationColorMode === 'metadata' && cellMetadataTrack !== null) ||
+    observationColorMode === 'distinct' ||
     geneExpressionActive ||
     pythonLayers.colors !== null
   // Built when the outlines change; an expression batch, a colour mode or the

@@ -198,6 +198,11 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Scope: PNG and JPEG images: read whole in a worker, 16-bit PNG, Exif
     orientation, halved levels, 1 µm per pixel
   - Status: Built 2026-12-06
+- [Phase 43](docs/plan/phases/43-distinct-cell-colours.md)
+  - Scope: `Cell color` › Distinct: cells near each other in different
+    colours, from 12, found in a worker
+  - Status: Built 2026-12-07; checked against the Xenium demo's touching
+    outlines
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

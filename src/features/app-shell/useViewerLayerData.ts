@@ -9,7 +9,10 @@ import type {
   CellMetadataColorStyle,
   ObservationColorMode,
 } from '../../rendering/cellStyling'
-import { styleOverviewCellsByObservation } from '../../rendering/cellStyling'
+import {
+  styleOverviewCellsByDistinctColors,
+  styleOverviewCellsByObservation,
+} from '../../rendering/cellStyling'
 import {
   boundaryElementsToLayerData,
   geneExpressionElementsToLayerData,
@@ -80,6 +83,8 @@ interface ViewerLayerCellOptions {
   readonly cellMetadataTrack: CellMetadataColorStyle | null
   readonly observationColorMode: ObservationColorMode
   readonly overviewCells: readonly OverviewCellDatum[]
+  // Each overview cell's Distinct colour, once found (useDistinctCellColors).
+  readonly distinctColorIndices?: Uint8Array | null
   readonly gridCells?: GridCellColumns
   readonly currentViewportBbox: BBox | null
 }
@@ -154,6 +159,7 @@ export function useViewerLayerData({
   const {
     cellMetadataTrack,
     currentViewportBbox,
+    distinctColorIndices = null,
     gridCells = EMPTY_GRID_CELL_COLUMNS,
     observationColorMode,
     overviewCells,
@@ -215,6 +221,13 @@ export function useViewerLayerData({
       : EMPTY_ANNOTATION_STYLE_COLORS
   const activeCellMetadataTrack =
     observationColorMode === 'metadata' ? cellMetadataTrack : null
+  // Until the Distinct colours are found, the cells keep theirs.
+  const activeDistinctColorIndices =
+    observationColorMode === 'distinct' &&
+    distinctColorIndices?.length === overviewCells.length
+      ? distinctColorIndices
+      : null
+  // Distinct colours are on the cells, and fill their outlines as classes do.
   const viewerObservationColorMode: ObservationColorMode =
     observationColorMode === 'annotations' &&
     (activeAnnotationStyleColors.length > 0 ||
@@ -222,14 +235,18 @@ export function useViewerLayerData({
       ? 'annotations'
       : observationColorMode === 'metadata' && activeCellMetadataTrack !== null
         ? 'metadata'
-        : 'transcript-count'
+        : activeDistinctColorIndices !== null
+          ? 'distinct'
+          : 'transcript-count'
   const styledOverviewCells = useMemo(() => {
-    if (observationColorMode !== 'cell-area') {
-      return overviewCells
+    if (observationColorMode === 'cell-area') {
+      return styleOverviewCellsByObservation(overviewCells, 'cell-area')
     }
 
-    return styleOverviewCellsByObservation(overviewCells, 'cell-area')
-  }, [observationColorMode, overviewCells])
+    return activeDistinctColorIndices === null
+      ? overviewCells
+      : styleOverviewCellsByDistinctColors(overviewCells, activeDistinctColorIndices)
+  }, [activeDistinctColorIndices, observationColorMode, overviewCells])
   const overviewExtent = useMemo(
     () => spatialLayerDataToBbox(overviewCells, gridCells),
     [gridCells, overviewCells],

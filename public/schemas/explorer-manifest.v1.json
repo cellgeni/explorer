@@ -832,12 +832,13 @@
                 "transcript-count",
                 "cell-area",
                 "annotations",
-                "metadata"
+                "metadata",
+                "distinct"
               ]
             },
             {
               "type": "string",
-              "pattern": "^\\s*(?:gene-expression|transcript-count|cell-area|annotations|metadata)\\s*$"
+              "pattern": "^\\s*(?:gene-expression|transcript-count|cell-area|annotations|metadata|distinct)\\s*$"
             }
           ],
           "description": "The Cell color control. Without it, genes colour cells by gene expression."

@@ -241,6 +241,9 @@ function cellColorLegendSection(input: ViewerLegendInput): ViewerLegendSection |
     }
     case 'transcript-count':
       return null
+    // The colours only tell neighbours apart: there is no scale to read.
+    case 'distinct':
+      return null
   }
 }
 

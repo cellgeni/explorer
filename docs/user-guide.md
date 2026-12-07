@@ -528,6 +528,17 @@ selected cell. Numeric `obs` columns are also listed as `Cell color` →
 you first colour by it. Cells with a missing (NaN) value are drawn like cells
 without a value, and the legend counts them.
 
+`Cell color` → `Distinct` paints cells in 12 colours so that neighbouring
+cells always differ, as Omnipose and similar tools colour a segmentation, to
+tell cells apart where they touch. It works for every platform's cells,
+including an imported segmentation once `Measure Cells` has made it the
+image's cells. Cells count as neighbours when their centres are within a
+reach the line under the select gives ("Cells within 13.8 µm of each other
+have different colours."): a quarter more than the median distance from a
+cell to its sixth nearest, about as far as a cell's touching neighbours are.
+The colours carry no meaning, so the legend shows none. The colours are found
+once per dataset, in the background: about a second for a million cells.
+
 Imported CSV/JSON annotations and metadata tracks (Cells › Clusters) use the
 dataset's own cell IDs: Xenium IDs such as `aaabbbcc-1`, H5AD obs names and
 Visium barcodes, SpatialData instance IDs, MERSCOPE `EntityID` values, or

@@ -234,6 +234,10 @@ describe('viewerLegendSections', () => {
     ).toMatchObject({ title: 'Cell area', max: '412.5' })
   })
 
+  it('shows no cell scale for Distinct colours, which only tell neighbours apart', () => {
+    expect(viewerLegendSections(input({ colorMode: 'distinct' }))).toEqual([])
+  })
+
   it('shows a quality scale for points coloured by QV', () => {
     expect(
       viewerLegendSections(

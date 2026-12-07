@@ -66,6 +66,48 @@ export function nearestTargetDistances(
   return distances
 }
 
+// The median distance from a cell to its `k`th nearest cell at another place,
+// over up to `sampleSize` cells spread evenly through the rows. NaN when no
+// sampled cell has `k` others apart from it.
+export function medianNeighbourDistance(
+  positions: CellPositions,
+  k: number,
+  sampleSize = 4_096,
+): number {
+  const { xs, ys } = positions
+  const positioned: number[] = []
+  for (let row = 0; row < xs.length; row += 1) {
+    if (hasPosition(xs, ys, row)) positioned.push(row)
+  }
+  if (positioned.length <= k) return Number.NaN
+
+  const tree = buildNearestTree(xs, ys, Uint32Array.from(positioned))
+  const stackNodes = new Int32Array(128)
+  const stackBounds = new Float64Array(128)
+  const best = new Float64Array(k)
+  const step = Math.max(1, positioned.length / sampleSize)
+  const distances: number[] = []
+
+  for (let at = 0; at < positioned.length; at += step) {
+    const row = positioned[Math.floor(at)] ?? 0
+    const squared = kthNearestSquared(
+      tree,
+      xs,
+      ys,
+      xs[row] ?? 0,
+      ys[row] ?? 0,
+      best,
+      stackNodes,
+      stackBounds,
+    )
+    if (squared !== Number.POSITIVE_INFINITY) distances.push(Math.sqrt(squared))
+  }
+  if (distances.length === 0) return Number.NaN
+
+  distances.sort((a, b) => a - b)
+  return distances[Math.floor(distances.length / 2)] ?? Number.NaN
+}
+
 function hasPosition(xs: Float64Array, ys: Float64Array, row: number): boolean {
   return Number.isFinite(xs[row]) && Number.isFinite(ys[row])
 }
@@ -226,6 +268,69 @@ function nearestSquared(
   }
 
   return best
+}
+
+// The squared distance from (x, y) to the `best.length`th nearest target at
+// another place, or Infinity when there are fewer. Targets at (x, y) itself,
+// the row's own and any on top of it, are not counted. `best` holds the
+// nearest found so far, in order.
+function kthNearestSquared(
+  tree: NearestTree,
+  xs: Float64Array,
+  ys: Float64Array,
+  x: number,
+  y: number,
+  best: Float64Array,
+  stackNodes: Int32Array,
+  stackBounds: Float64Array,
+): number {
+  const last = best.length - 1
+  best.fill(Number.POSITIVE_INFINITY)
+  stackNodes[0] = 0
+  stackBounds[0] = boxSquared(tree, 0, x, y)
+  let depth = 1
+
+  while (depth > 0) {
+    depth -= 1
+    const node = stackNodes[depth] ?? 0
+    if ((stackBounds[depth] ?? 0) >= (best[last] ?? 0)) continue
+
+    const leftChild = tree.left[node] ?? -1
+    if (leftChild < 0) {
+      const to = tree.end[node] ?? 0
+      for (let index = tree.start[node] ?? 0; index < to; index += 1) {
+        const row = tree.rows[index] ?? 0
+        const dx = (xs[row] ?? 0) - x
+        const dy = (ys[row] ?? 0) - y
+        const squared = dx * dx + dy * dy
+        if (squared === 0 || squared >= (best[last] ?? 0)) continue
+        let at = last
+        while (at > 0 && (best[at - 1] ?? 0) > squared) {
+          best[at] = best[at - 1] ?? 0
+          at -= 1
+        }
+        best[at] = squared
+      }
+      continue
+    }
+
+    const rightChild = tree.right[node] ?? -1
+    const leftBound = boxSquared(tree, leftChild, x, y)
+    const rightBound = boxSquared(tree, rightChild, x, y)
+    const nearLeft = leftBound <= rightBound
+    const far = nearLeft ? rightChild : leftChild
+    const farBound = nearLeft ? rightBound : leftBound
+    if (farBound < (best[last] ?? 0)) {
+      stackNodes[depth] = far
+      stackBounds[depth] = farBound
+      depth += 1
+    }
+    stackNodes[depth] = nearLeft ? leftChild : rightChild
+    stackBounds[depth] = nearLeft ? leftBound : rightBound
+    depth += 1
+  }
+
+  return best[last] ?? Number.POSITIVE_INFINITY
 }
 
 // The squared distance from (x, y) to a node's box; 0 inside it.

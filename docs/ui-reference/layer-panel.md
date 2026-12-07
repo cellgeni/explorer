@@ -336,7 +336,7 @@ screenshots draw the outlines, and compare panels draw no raster. See
 - `Cell color`
   - Type: Select
   - Values / default: Gene expression, **Transcript count**, Cell area,
-    Annotations, Metadata
+    Annotations, Metadata, Distinct
   - Notes: Gene expression colours cells by the selected genes, and is offered
     once a gene is picked; the other modes ignore them. Annotations appears once
     annotations are loaded; Metadata once a metadata track is loaded
@@ -344,13 +344,33 @@ screenshots draw the outlines, and compare panels draw no raster. See
     are listed only when some cell has a value for them (an AnnData table's
     cells have a transcript count of 0 and no area); the mode in use stays
     listed, and both are listed until the overview is read and for Visium HD
-    bins
+    bins. Distinct appears once there are two cells or more (not for Visium HD
+    bins); see below
+- Distinct line
+  - Type: Text
+  - Notes: When `Cell color` is Distinct. "Finding each cell’s neighbours…"
+    while the cells are coloured, then "Cells within 13.8 µm of each other have
+    different colours.", adding "Where every colour is that near, n cells take
+    the one farthest away." for crowded cells, or that neighbours may share
+    colours over the pair limit
 - `Metadata track`
   - Type: Select
   - Values / default: "{label} ({min}-{max})"
   - Notes: When `Cell color` is Metadata. H5AD/SpatialData tracks read their
     values on first selection; a failed read is logged in the activity log and
     tried again when the track, or Metadata, is chosen again
+
+Distinct (`src/features/neighbourhood/distinctColors.ts`, plan 43) colours
+each cell in one of 12 colours that no cell within the reach has. The reach is
+1.25 times the median distance from a cell to its sixth nearest (over 4,096
+cells spread through the table; with fewer than seven cells, the farthest
+other cell), so it takes in a cell's touching neighbours. Each cell prefers a
+colour its row picks, so the colours look varied; a cell whose neighbours
+hold every colour takes the one whose nearest holder is farthest. Points,
+outlines (filled, as for classes), the labels raster, screenshots and the
+image's 3D view take the colours; the legend shows none. The colours are found
+in a worker, once for each set of cells, and kept when another mode is
+chosen. `cellColor=distinct` in the [link](shareable-url.md).
 
 **Genes**
 

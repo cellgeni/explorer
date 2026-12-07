@@ -34,6 +34,8 @@ function input(overrides: Partial<CellsSectionModelInput> = {}): CellsSectionMod
       genes: ['Actb', 'Gad1'],
     },
     hasAnnotationColors: true,
+    offersDistinct: true,
+    distinctCopy: '',
     nucleusBoundaryControlsVisible: true,
     observationColorMode: 'transcript-count',
     rememberGeneExpressionScaleMax: vi.fn(),
