@@ -22,10 +22,12 @@ export type AnalysisEmbeddingState<ErrorType = unknown> =
       readonly embeddings: readonly AnalysisEmbedding[]
       readonly options?: readonly AnalysisEmbeddingOption[]
     }
+  // The views stay listed, so another can be loaded after one fails.
   | {
       readonly status: 'error'
       readonly url: string
       readonly error: ErrorType
+      readonly options?: readonly AnalysisEmbeddingOption[]
     }
 
 export const IDLE_ANALYSIS_EMBEDDING_STATE: AnalysisEmbeddingState<never> = {
@@ -87,7 +89,7 @@ export function analysisEmbeddingCleared<ErrorType>(
     return state
   }
 
-  const options = state.status === 'error' ? undefined : state.options
+  const { options } = state
   return options === undefined || options.length === 0
     ? IDLE_ANALYSIS_EMBEDDING_STATE
     : analysisEmbeddingOptionsReady(state.url, options)
@@ -96,8 +98,14 @@ export function analysisEmbeddingCleared<ErrorType>(
 export function analysisEmbeddingLoadFailed<ErrorType>(
   url: string,
   error: ErrorType,
+  options?: readonly AnalysisEmbeddingOption[],
 ): AnalysisEmbeddingState<ErrorType> {
-  return { status: 'error', url, error }
+  return {
+    status: 'error',
+    url,
+    error,
+    ...(options === undefined ? {} : { options }),
+  }
 }
 
 const pointIdsByEmbedding = new WeakMap<AnalysisEmbedding, ReadonlySet<string>>()
@@ -160,7 +168,11 @@ export function analysisEmbeddingStatusCopy<ErrorType>(
 export function analysisEmbeddingOptionsForState(
   state: AnalysisEmbeddingState,
 ): readonly AnalysisEmbeddingOption[] {
-  if (state.status === 'available' || state.status === 'loading') {
+  if (
+    state.status === 'available' ||
+    state.status === 'loading' ||
+    state.status === 'error'
+  ) {
     return state.options ?? []
   }
 

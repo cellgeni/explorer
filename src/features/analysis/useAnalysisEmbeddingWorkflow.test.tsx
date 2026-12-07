@@ -194,6 +194,62 @@ describe('useAnalysisEmbeddingWorkflow', () => {
     expect(snapshot.debugMessages).toContain('Cancelled embeddings')
   })
 
+  // A view that fails, such as an obsm matrix of NaN rows, leaves the views
+  // listed, to pick another and load it.
+  it('keeps the embeddings on offer after a load fails', async () => {
+    const options = [
+      { kind: 'tsne' as const, label: 't-SNE', sourcePath: '/obsm/X_tsne' },
+      { kind: 'umap' as const, label: 'UMAP', sourcePath: '/obsm/X_umap' },
+    ]
+    const loadAnalysisEmbeddings = vi
+      .fn<AnalysisEmbeddingsLoader>()
+      .mockRejectedValueOnce(
+        new Error('H5AD /obsm/X_tsne places no cells: every x or y is NaN or infinite.'),
+      )
+      .mockResolvedValueOnce([
+        {
+          kind: 'tsne',
+          label: 't-SNE',
+          sourcePath: '/obsm/X_tsne',
+          points: [{ id: asCellId('aaaaaaaa-1'), x: 1, y: 2 }],
+        },
+      ])
+
+    render(
+      <Probe
+        initialState={{
+          status: 'available',
+          url: 'https://example.test/output',
+          options,
+        }}
+        loadAnalysisEmbeddings={loadAnalysisEmbeddings}
+        onReady={(nextApi, nextSnapshot) => {
+          api = nextApi
+          snapshot = nextSnapshot
+        }}
+      />,
+    )
+
+    const load = async () => {
+      act(() => {
+        api.handleLoadAnalysisEmbeddings()
+      })
+      await act(async () => {
+        await Promise.resolve()
+      })
+    }
+
+    await load()
+    expect(snapshot.embeddingState).toMatchObject({
+      status: 'error',
+      error: { source: 'Embeddings', title: 'Embedding has no coordinates' },
+      options,
+    })
+
+    await load()
+    expect(snapshot.embeddingState).toMatchObject({ status: 'ready', options })
+  })
+
   it('selects overview cells from embedding clicks', () => {
     const onSelectedCellFocus = vi.fn()
 

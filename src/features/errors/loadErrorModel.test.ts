@@ -451,6 +451,16 @@ describe('loadErrorModel', () => {
       action:
         'Host the H5AD file where it answers Range requests, or host a DATASET.h5ad.json reference or a DATASET.h5ad.icechunk repository next to it; scripts/make_h5ad_reference.py writes either.',
     })
+    expect(
+      createStructuredLoadError(
+        'Embeddings',
+        new Error('H5AD /obsm/X_prop places no cells: every x or y is NaN or infinite.'),
+      ),
+    ).toMatchObject({
+      code: 'unsupported',
+      title: 'Embedding has no coordinates',
+      action: 'Pick another embedding view: retrying reads the same values.',
+    })
     const h5adCscCellProfileUnavailable = new Error(
       'H5AD CSC matrices read lazily (by range or through a reference) cannot load all genes for selected cells without scanning the whole expression matrix (1,000 cells x 20,000 genes).',
     )

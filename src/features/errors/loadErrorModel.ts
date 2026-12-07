@@ -767,6 +767,20 @@ export function createStructuredLoadError(
     )
   }
 
+  // An obsm matrix whose every row is NaN or infinite (h5adDataset.ts).
+  if (source === 'Embeddings' && normalizedMessage.includes('places no cells')) {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'unsupported',
+        title: 'Embedding has no coordinates',
+        message,
+        action: 'Pick another embedding view: retrying reads the same values.',
+      },
+      detail,
+    )
+  }
+
   if (isH5adAllGeneCscMatrixUnsupportedError(error, normalizedMessage)) {
     return withOptionalDetail(
       {

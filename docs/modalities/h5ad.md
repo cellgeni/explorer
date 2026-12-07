@@ -310,6 +310,11 @@ is shown (see [Feature Read Paths](#feature-read-paths)).
   `spatial`, `umap`, `tsne` or `pca` (any case), so per-cell abundance or
   covariate matrices are left out, ordered `X_umap`, `umap`, `X_tsne`,
   `X_tSNE`, `tsne`, `X_pca`, `X_spatial`, `spatial`, then alphabetically.
+- An embedding plots the cells it gives a finite x and y: a row with NaN or
+  infinity is left out, as CELLxGENE files hold NaN for spots off the tissue.
+  One with no such row fails to load, and the Embedding window keeps its other
+  views to pick. Coordinates that place cells in the view must be finite for
+  every cell.
 
 ### Expression (`/X`)
 
