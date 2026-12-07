@@ -8,6 +8,7 @@ import {
 } from '../../test/sectionModels'
 import { memoryStorage } from '../../test/memoryStorage'
 import { setSingleKeyShortcutsStorage } from './singleKeyShortcuts'
+import { DEFAULT_HOME_URL } from './docLinks'
 import { BuildCommitNote, TopBar } from './TopBar'
 import { toolOptions } from './topBarModel'
 
@@ -28,6 +29,24 @@ function renderTopBar(
 }
 
 describe('TopBar', () => {
+  it('links the brand to the hosted app, except where it is hidden', () => {
+    const { unmount } = renderTopBar()
+
+    const heading = screen.getByRole('heading', { level: 1, name: 'Explorer' })
+    expect(within(heading).getByRole('link', { name: 'Explorer' })).toHaveAttribute(
+      'href',
+      DEFAULT_HOME_URL,
+    )
+
+    unmount()
+    renderTopBar({ narrow: true })
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Explorer' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Explorer' })).toBeNull()
+  })
+
   it('shows the dataset, its summary and the active tool', () => {
     renderTopBar({ model: testTopBarModel({ tools: { active: 'lasso' } }) })
 

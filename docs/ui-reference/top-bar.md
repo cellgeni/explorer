@@ -2,7 +2,10 @@
 
 Part of the [UI reference](../ui-reference.md).
 
-- `Explorer`: The app name
+- `Explorer`: The app name, a link to the hosted app
+  (`https://cellgeni.github.io/explorer/`) or to the build's `VITE_HOME_URL`
+  ([Deploy to S3](../deploy-to-s3.md#build-locally)). Not a link on narrow
+  screens, where it is hidden
 - Dataset name ▾: The loaded dataset's name (manifest name or folder), or "Open
   a dataset". Opens a menu with the [open-dataset
   form](info-drawer.md#open-another-dataset), Recent and Examples ([start

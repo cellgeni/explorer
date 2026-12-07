@@ -58,6 +58,7 @@ import {
   buildCommit,
   buildRelease,
   HELP_LINKS,
+  HOME_URL,
   type BuildCommit,
   type BuildRelease,
 } from './docLinks'
@@ -151,8 +152,11 @@ export function TopBar({
   return (
     <header className="shell-top-bar">
       <div className="shell-top-bar-start">
-        {/* The page's one h1 (15.5-D); under 860 px it is read, not shown. */}
-        <h1 className="shell-brand">Explorer</h1>
+        {/* The page's one h1 (15.5-D); under 860 px it is read, not shown,
+            so it is no link there: a hidden link would still take focus. */}
+        <h1 className="shell-brand">
+          {narrow ? 'Explorer' : <a href={HOME_URL}>Explorer</a>}
+        </h1>
         <DatasetMenu name={model.datasetName} open={info.open} library={library} />
         <SummaryChip summary={model.summary} />
         <InfoButton

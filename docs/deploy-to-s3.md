@@ -60,8 +60,9 @@ wherever the steps below use `dist/`, and skip [Build Locally](#build-locally).
 A release build's `Help` links and its start screen's example gallery are not
 pinned to its tag: they read the documentation and `examples/index.json` on
 `main`, as the hosted app does, so fixes to the docs and examples reach copies
-already deployed. To serve your own gallery instead, build locally with
-`VITE_EXAMPLES_INDEX_URL` set.
+already deployed. Its top bar's `Explorer` links to the hosted app. To serve
+your own gallery, or link `Explorer` to your own deployment, build locally with
+`VITE_EXAMPLES_INDEX_URL` or `VITE_HOME_URL` set.
 
 ## Build Locally
 
@@ -111,6 +112,16 @@ The host must send `Access-Control-Allow-Origin`. If the list cannot be
 read, the start screen says so and offers the demo dataset instead. Example
 links open on the deployment itself (`?dataset=<manifest>`), whatever host
 the list comes from.
+
+The top bar's `Explorer` links to the hosted app,
+`https://cellgeni.github.io/explorer/`. To link it to your own deployment, or
+any other http(s) address, build with:
+
+```sh
+VITE_HOME_URL=https://viewer.example.org/ npm run build
+```
+
+Anything else, such as an address without `https://`, leaves the default.
 
 ## Prepare The App Bucket Or Prefix
 
