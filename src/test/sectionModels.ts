@@ -135,6 +135,8 @@ export function testCellsSectionModel(
       mode: 'transcript-count',
       onModeChange: vi.fn(),
       hasAnnotationColors: false,
+      offersDistinct: false,
+      distinctCopy: '',
       metadataTracks: [],
       selectedMetadataTrackId: null,
       onMetadataTrackChange: vi.fn(),

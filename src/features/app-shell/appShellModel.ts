@@ -35,7 +35,8 @@ export function isObservationColorMode(value: string): value is ObservationColor
     value === 'cell-area' ||
     value === 'annotations' ||
     value === 'metadata' ||
-    value === 'gene-expression'
+    value === 'gene-expression' ||
+    value === 'distinct'
   )
 }
 

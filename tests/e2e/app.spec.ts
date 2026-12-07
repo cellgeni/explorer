@@ -1431,6 +1431,37 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
   await expect(info).toContainText('h5ad-smoke.h5ad')
 })
 
+test('colours neighbouring cells apart with Cell color › Distinct (plan 43)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+
+  await routeTinyH5adFixture(page)
+  await page.goto('/')
+
+  const fixtureUrl = new URL('/h5ad-smoke.h5ad', page.url()).toString()
+  await openControls(page, 'open-dataset')
+  await page.getByLabel('Dataset or image URL').fill(fixtureUrl)
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const colourPanel = await openControls(page, 'color-by')
+  await colourPanel.getByLabel('Cell color').selectOption('distinct')
+  // The worker colours the cells, and the line says how near differ (in
+  // units: the fixture's coordinates have none).
+  await expect(colourPanel.locator('.analysis-status').first()).toHaveText(
+    /^Cells within [\d.]+ units of each other have different colours\.$/,
+  )
+  await expect(page).toHaveURL(/[#&]cellColor=distinct(&|$)/)
+  await expectLogEntry(
+    page,
+    /^Distinct colours: 4 cells; neighbours within [\d.]+ units differ/,
+  )
+})
+
 test.describe('at 390 × 844 px', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 

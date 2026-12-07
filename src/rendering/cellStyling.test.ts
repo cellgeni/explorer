@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { type CellId, intToCellId } from '../data/cellid'
 import {
+  DISTINCT_COLOR_COUNT,
+  NO_DISTINCT_COLOR,
+} from '../features/neighbourhood/distinctColors'
+import { cie76 } from '../test/colorDifference'
+import {
   annotationMembership,
   createElementObservationColorizer,
   createObservationColorizer,
+  DISTINCT_CELL_COLORS,
+  styleOverviewCellsByDistinctColors,
   styleOverviewCellsByObservation,
   type AnnotationColorStyle,
   type CellMetadataColorStyle,
@@ -250,3 +257,32 @@ function countedWalks<T>(items: readonly T[]): {
   })
   return { items: counted, passes: () => passes }
 }
+
+describe('distinct cell colours (plan 43)', () => {
+  it('has a colour for each index, no two within CIE76 ΔE 29', () => {
+    expect(DISTINCT_CELL_COLORS).toHaveLength(DISTINCT_COLOR_COUNT)
+    const close: string[] = []
+    DISTINCT_CELL_COLORS.forEach((first, i) => {
+      DISTINCT_CELL_COLORS.slice(i + 1).forEach((second) => {
+        const distance = cie76(first, second)
+        if (distance < 29) close.push(`${first} ${second} ΔE ${distance.toFixed(1)}`)
+      })
+    })
+    expect(close).toEqual([])
+  })
+
+  it('colours each cell by its index, leaving a cell without one as it is', () => {
+    const styled = styleOverviewCellsByDistinctColors(
+      cells,
+      Uint8Array.from([3, NO_DISTINCT_COLOR]),
+    )
+    expect(styled[0]?.fillColor).toEqual([67, 99, 216, 230])
+    expect(styled[0]?.id).toBe(cellA)
+    expect(styled[1]).toBe(cells[1])
+  })
+
+  it('leaves the colours on the cells to the cells', () => {
+    expect(createObservationColorizer(cells, 'distinct')).toBeNull()
+    expect(createElementObservationColorizer('distinct')).toBeNull()
+  })
+})

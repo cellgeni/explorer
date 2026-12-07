@@ -811,7 +811,15 @@ export function CellColorControls({
         {colour.metadataTracks.length > 0 ? (
           <option value="metadata">Metadata</option>
         ) : null}
+        {colour.offersDistinct || colour.mode === 'distinct' ? (
+          <option value="distinct">Distinct</option>
+        ) : null}
       </select>
+      {colour.mode === 'distinct' ? (
+        <p className="analysis-status" aria-live="polite">
+          {colour.distinctCopy}
+        </p>
+      ) : null}
 
       {colour.metadataTracks.length > 0 && colour.mode === 'metadata' ? (
         <>

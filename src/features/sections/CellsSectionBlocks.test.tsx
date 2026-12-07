@@ -576,6 +576,25 @@ describe('Cell color options', () => {
   it('offers both until the cells are read', () => {
     expect(modes(undefined)).toEqual(['Transcript count', 'Cell area'])
   })
+
+  it('offers Distinct for cells with places, saying what its colours promise', () => {
+    expect(modes(undefined, { offersDistinct: true })).toEqual([
+      'Transcript count',
+      'Cell area',
+      'Distinct',
+    ])
+    expect(screen.queryByText(/different colours/)).toBeNull()
+    cleanup()
+
+    modes(new Set(), {
+      mode: 'distinct',
+      distinctCopy: 'Cells within 13.8 µm of each other have different colours.',
+    })
+    expect(screen.getByLabelText('Cell color')).toHaveValue('distinct')
+    expect(
+      screen.getByText('Cells within 13.8 µm of each other have different colours.'),
+    ).toHaveAttribute('aria-live', 'polite')
+  })
 })
 
 describe('CellBoundaryDrawControl', () => {

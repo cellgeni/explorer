@@ -104,6 +104,10 @@ export interface CellColourModel {
   // Which of these the overview's cells have values for; Transcript count and
   // Cell area are offered where they do (CellColorControls).
   readonly cellFieldsWithValues?: ReadonlySet<'transcriptCount' | 'cellArea'>
+  // Distinct is offered for cells with places (plan 43); the line under the
+  // select says what its colours promise while it is chosen.
+  readonly offersDistinct: boolean
+  readonly distinctCopy: string
   readonly metadataTracks: readonly ContinuousCellMetadataTrack[]
   readonly selectedMetadataTrackId: string | null
   readonly onMetadataTrackChange: (trackId: string) => void
@@ -154,6 +158,8 @@ export interface CellsSectionModelInput {
   readonly genePanelState: GenePanelState<StructuredLoadError>
   readonly hasAnnotationColors: boolean
   readonly cellFieldsWithValues?: ReadonlySet<'transcriptCount' | 'cellArea'>
+  readonly offersDistinct: boolean
+  readonly distinctCopy: string
   readonly nucleusBoundaryControlsVisible: boolean
   readonly labelRaster?: LabelRasterControlModel | null
   readonly observationColorMode: ObservationColorMode
@@ -219,6 +225,8 @@ export function useCellsSectionModel({
   genePanelState,
   hasAnnotationColors,
   cellFieldsWithValues,
+  offersDistinct,
+  distinctCopy,
   nucleusBoundaryControlsVisible,
   labelRaster,
   observationColorMode,
@@ -358,6 +366,8 @@ export function useCellsSectionModel({
       onModeChange: handleObservationColorModeChange,
       hasAnnotationColors,
       ...(cellFieldsWithValues === undefined ? {} : { cellFieldsWithValues }),
+      offersDistinct,
+      distinctCopy,
       metadataTracks: cellMetadataTracks,
       selectedMetadataTrackId: selectedCellMetadataTrackId,
       onMetadataTrackChange: setSelectedCellMetadataTrackId,

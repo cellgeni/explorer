@@ -257,6 +257,10 @@ import {
 import { viewerSelectionHighlight } from './features/app-shell/viewerSelectionHighlight'
 import { changedMorphologyChannelColors } from './features/morphology/morphologyChannels'
 import { colorModeAfterGeneChange } from './features/genes/geneColorModeModel'
+import {
+  distinctColorsCopy,
+  useDistinctCellColors,
+} from './features/neighbourhood/useDistinctCellColors'
 import type { ObservationColorMode } from './rendering/cellStyling'
 import {
   activeVisiumHdRoiStateForPlatform,
@@ -1802,6 +1806,13 @@ export function App({ dependencies }: AppProps = {}) {
     setHiddenTranscriptGenes([])
     setHiddenTranscriptGeneSets([])
   }, [loadedDatasetUrl, setHiddenTranscriptGeneSets, setHiddenTranscriptGenes])
+  // Cell color › Distinct (plan 43): the overview's cells coloured apart.
+  const distinctColors = useDistinctCellColors({
+    enabled: observationColorMode === 'distinct',
+    cells: overviewCells,
+    unitLabel: dataUnitLabel,
+    appendDebugEvent,
+  })
   const {
     activeCellMetadataTrack,
     annotationStyleColors,
@@ -1839,6 +1850,8 @@ export function App({ dependencies }: AppProps = {}) {
     cells: {
       cellMetadataTrack: selectedCellMetadataColorStyle,
       currentViewportBbox: currentViewportDetail?.bbox ?? null,
+      distinctColorIndices:
+        distinctColors.status === 'ready' ? distinctColors.coloring.indices : null,
       gridCells: spatialGridCells,
       observationColorMode,
       overviewCells,
@@ -6281,6 +6294,9 @@ export function App({ dependencies }: AppProps = {}) {
     hasAnnotationColors:
       annotationState.status === 'ready' && annotationState.annotations.length > 0,
     ...(cellFieldsWithValues === undefined ? {} : { cellFieldsWithValues }),
+    // Two cells or more, with places: Visium HD bins are a grid and not here.
+    offersDistinct: overviewCells.length > 1,
+    distinctCopy: distinctColorsCopy(distinctColors, dataUnitLabel),
     nucleusBoundaryControlsVisible: nucleusBoundaryControlsVisibleFor(
       platformAdapter,
       spatialDataControlState.status === 'idle'

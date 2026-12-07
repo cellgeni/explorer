@@ -2520,6 +2520,55 @@ describe('ViewerCore', () => {
     expect(cellLayer?.props?.data?.attributes?.getFilterValue?.value?.[1]).toBe(1)
   })
 
+  it('fills outlines in their cells’ Distinct colours (plan 43)', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    const cellId = asCellId('aaaaaaaa-1')
+    const boundary: CellBoundaryDatum = {
+      id: cellId,
+      polygon: [
+        [-5, -5, 0],
+        [5, -5, 0],
+        [5, 5, 0],
+        [-5, 5, 0],
+      ],
+      fillColor: [32, 102, 83, 34],
+      lineColor: [32, 102, 83, 190],
+    }
+
+    render(
+      <ViewerCore
+        cells={[{ ...overviewCellDatum(), id: cellId, fillColor: [67, 99, 216, 230] }]}
+        boundaries={[boundary]}
+        observationColorMode="distinct"
+      />,
+    )
+
+    await act(async () => {
+      vi.advanceTimersByTime(200)
+    })
+
+    const fillLayer = deckGlMock.layers.find(
+      (layer) => (layer as { readonly id?: string }).id === 'cell-boundary-fills',
+    ) as
+      | {
+          readonly props?: {
+            readonly data?: {
+              readonly attributes?: {
+                readonly getFillColor?: { readonly value?: Uint8Array }
+              }
+            }
+          }
+        }
+      | undefined
+    expect(
+      Array.from(
+        fillLayer?.props?.data?.attributes?.getFillColor?.value?.slice(0, 4) ?? [],
+      ),
+    ).toEqual([67, 99, 216, 128])
+  })
+
   it('colours every outline by its expression at once, and a pan or a batch rebuilds none (O4)', async () => {
     vi.useFakeTimers()
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect)

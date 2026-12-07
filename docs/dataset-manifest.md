@@ -695,7 +695,7 @@ Display settings applied each time the dataset loads.
 - `colorCellsBy`
   - Control: `Cell color`
   - Value: `gene-expression`, `transcript-count`, `cell-area`, `annotations`,
-    `metadata`
+    `metadata`, `distinct`
 - `geneColorScale`
   - Control: `Gene scale`
   - Value: `gold`, `magma`, `viridis`, `plasma`, `cividis`, `teal`, `rose`,

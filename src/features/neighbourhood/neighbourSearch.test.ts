@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
+  medianNeighbourDistance,
   nearestTargetDistances,
   neighbourGraph,
   type CellPositions,
@@ -157,5 +158,59 @@ describe('neighbour graph (plan 33-D1)', () => {
     expect(neighbourGraph(positions, 1, 4)).toEqual({ over: true, pairs: 5 })
     const graph = neighbourGraph(positions, 1, 5)
     expect('over' in graph).toBe(false)
+  })
+})
+
+describe('median neighbour distance (plan 43)', () => {
+  // The kth distance from each placed cell to cells at other places.
+  function bruteMedian(positions: CellPositions, k: number): number {
+    const { xs, ys } = positions
+    const kth: number[] = []
+    for (let row = 0; row < xs.length; row += 1) {
+      const x = xs[row] ?? 0
+      const y = ys[row] ?? 0
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      const distances: number[] = []
+      for (let other = 0; other < xs.length; other += 1) {
+        const distance = Math.hypot((xs[other] ?? 0) - x, (ys[other] ?? 0) - y)
+        if (distance > 0 && Number.isFinite(distance)) distances.push(distance)
+      }
+      distances.sort((a, b) => a - b)
+      const distance = distances[k - 1]
+      if (distance !== undefined) kth.push(distance)
+    }
+    kth.sort((a, b) => a - b)
+    return kth[Math.floor(kth.length / 2)] ?? Number.NaN
+  }
+
+  it('equals the median over every cell when every cell is sampled', () => {
+    fc.assert(
+      fc.property(
+        fc.array(pointArbitrary, { maxLength: 90 }),
+        fc.integer({ min: 1, max: 8 }),
+        (points, k) => {
+          const positions = positionsOf(points)
+          const expected = bruteMedian(positions, k)
+          const found = medianNeighbourDistance(positions, k, 1_000)
+          if (Number.isNaN(expected)) expect(found).toBeNaN()
+          else expect(found).toBeCloseTo(expected, 9)
+        },
+      ),
+      { numRuns: 200 },
+    )
+  })
+
+  it('samples evenly through the rows', () => {
+    // Two halves: cells 1 apart, then cells 3 apart. 64 samples are 32 of
+    // each, and the median is the upper middle; 63 are 32 and 31.
+    const xs = new Float64Array(20_000)
+    const ys = new Float64Array(20_000)
+    for (let row = 0; row < 20_000; row += 1) {
+      xs[row] = row < 10_000 ? row % 100 : 1_000 + (row % 100) * 3
+      ys[row] =
+        row < 10_000 ? Math.floor(row / 100) : Math.floor((row - 10_000) / 100) * 3
+    }
+    expect(medianNeighbourDistance({ xs, ys }, 1, 64)).toBe(3)
+    expect(medianNeighbourDistance({ xs, ys }, 1, 63)).toBe(1)
   })
 })

@@ -1015,6 +1015,10 @@ which zarrita's `ZipFileStore` reads without one.
   - Purpose: The Plots panel's neighbourhood matrix: one dataset's cell IDs and
     positions, the neighbour pairs of the last radius, and the shuffles (one per
     dataset)
+- `distinctColors.worker.ts`
+  - Created by: `colourCellsApartInWorker`
+  - Purpose: `Cell color` › Distinct: one set of cells' positions, their
+    neighbours within the reach and a colour for each (one per run)
 - `outlineDetail.worker.ts`
   - Created by: `createOutlineDetailSession`
   - Purpose: Large outline sets simplified for the zoom: each set's rings,
