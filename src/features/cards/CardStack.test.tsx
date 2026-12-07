@@ -193,6 +193,44 @@ describe('CardStack', () => {
     expect(card.lens?.onRun).toHaveBeenCalledTimes(1)
   })
 
+  it('offers Redraw, pressed while it waits for the shape, where the card has it', () => {
+    const onRedraw = vi.fn()
+    const { rerender } = render(
+      <CardStack cards={{ ...NO_CARDS, selection: selection() }} />,
+    )
+    expect(screen.queryByRole('button', { name: 'Redraw' })).toBeNull()
+
+    rerender(
+      <CardStack
+        cards={{
+          ...NO_CARDS,
+          selection: selection({ redraw: { pressed: false, onRedraw } }),
+        }}
+      />,
+    )
+    const redraw = screen.getByRole('button', { name: 'Redraw' })
+    expect(redraw).toHaveAttribute('aria-pressed', 'false')
+    expect(redraw).toHaveAttribute(
+      'title',
+      'Draw the selection again, keeping its name and colour',
+    )
+    fireEvent.click(redraw)
+    expect(onRedraw).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <CardStack
+        cards={{
+          ...NO_CARDS,
+          selection: selection({ redraw: { pressed: true, onRedraw } }),
+        }}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Redraw' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
   it('renames, saves, exports, goes to, deletes and closes a selection', () => {
     const card = selection()
     render(<CardStack cards={{ ...NO_CARDS, selection: card }} />)

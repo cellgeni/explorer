@@ -168,6 +168,18 @@ export function setSelectionVisible(
   )
 }
 
+// A new outline for a selection, moved, resized or redrawn. It keeps its id,
+// name, colour and visibility, so a Plots or Cell Query group of it stays.
+export function reshapeSelection(
+  state: SelectionListState,
+  id: string,
+  selection: RoiSelection,
+): SelectionListState {
+  return updateSelection(state, id, (saved) =>
+    saved.selection === selection ? saved : { ...saved, selection },
+  )
+}
+
 export function activateSelection(
   state: SelectionListState,
   id: string | null,

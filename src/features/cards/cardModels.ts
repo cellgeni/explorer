@@ -115,7 +115,16 @@ export interface RegionSelectionCardModel extends SelectionCardBase {
   readonly exports: readonly SelectionExport[]
   // Xenium and Atera: the selection's transcripts in 3D (plan 36).
   readonly onView3d?: (() => void) | null
+  // Draws the selection again; left out where it cannot be.
+  readonly redraw?: SelectionRedraw | null
   readonly lens: SelectionLensModel | null
+}
+
+// Redraw turns on the selection's tool, and the next shape replaces its
+// outline, keeping its name and colour. Pressed while it waits.
+export interface SelectionRedraw {
+  readonly pressed: boolean
+  readonly onRedraw: () => void
 }
 
 // On an image, drawing makes a GeoJSON shape; the card names the next one.
@@ -240,6 +249,7 @@ export function cellsSelectionCard({
   onNameChange,
   onSave,
   onView3d = null,
+  redraw = null,
   roiState,
   status,
   summary,
@@ -262,6 +272,7 @@ export function cellsSelectionCard({
   readonly onSave: () => void
   // Null or left out where the platform has no transcripts to show in 3D.
   readonly onView3d?: (() => void) | null
+  readonly redraw?: SelectionRedraw | null
   readonly roiState: RoiState
   readonly status: string
   readonly summary: RoiSummary | null
@@ -362,6 +373,7 @@ export function cellsSelectionCard({
           ]),
     ],
     onView3d,
+    redraw,
     lens: selectionLens(lens),
   }
 }
@@ -376,6 +388,7 @@ export function binsSelectionCard({
   onExportBarcodes,
   onExportGeoJson,
   onNameChange,
+  redraw = null,
   roiState,
   status,
   summary,
@@ -387,6 +400,7 @@ export function binsSelectionCard({
   readonly onDelete: () => void
   readonly onExportBarcodes: () => void
   readonly onExportGeoJson: () => void
+  readonly redraw?: SelectionRedraw | null
   readonly roiState: VisiumHdRoiState
   readonly status: string
   readonly summary: VisiumHdRoiSummary | null
@@ -463,6 +477,7 @@ export function binsSelectionCard({
         onExport: onExportBarcodes,
       },
     ],
+    redraw,
     lens: selectionLens(lens),
   }
 }

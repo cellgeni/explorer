@@ -9,8 +9,9 @@ import type { PlotSavedSelection, PlotSelectionCells } from './plotsPanelModel'
 // The cells of each saved selection, for Group by › Selections. Each outline
 // is looked up once per dataset, as the Selection card looks up the active
 // one; renaming or recolouring keeps the outline, so it reads nothing again.
-// A failed lookup is tried again when the selections are shown again, or on
-// Try again.
+// An outline that leaves the list, moved, resized, redrawn or deleted, is
+// dropped, and its lookup stopped. A failed lookup is tried again when the
+// selections are shown again, or on Try again.
 
 interface SelectionCellsResults {
   readonly url: string | null
@@ -70,6 +71,13 @@ export function useSelectionCells({
 
     const inFlight = inFlightRef.current
     const known = results.url === datasetUrl ? results.cells : null
+    const listed = new Set(selections.map((saved) => saved.selection))
+
+    for (const [selection, controller] of inFlight) {
+      if (listed.has(selection)) continue
+      controller.abort()
+      inFlight.delete(selection)
+    }
 
     for (const saved of selections) {
       const selection = saved.selection
@@ -83,10 +91,11 @@ export function useSelectionCells({
         inFlight.delete(selection)
         setResults((current) => ({
           url: datasetUrl,
-          cells: new Map(current.url === datasetUrl ? current.cells : []).set(
-            selection,
-            cells,
-          ),
+          cells: new Map(
+            current.url === datasetUrl
+              ? [...current.cells].filter(([outline]) => listed.has(outline))
+              : [],
+          ).set(selection, cells),
         }))
       }
 

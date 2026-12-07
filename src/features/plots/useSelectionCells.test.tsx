@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../../data/coords'
 import { ROI_CELL_EXPORT_LIMIT, roiCellsWithin } from '../../data/roiCells'
-import type { RoiSelection } from '../../data/roiSelection'
+import type { RoiSelection, RoiSelectionInput } from '../../data/roiSelection'
 import type { RoiCellsLoader } from '../app-shell/appDependencies'
 import type { SavedSelection } from '../roi/selectionListModel'
 import { useSelectionCells } from './useSelectionCells'
@@ -172,6 +172,52 @@ describe('useSelectionCells', () => {
     })
 
     expect(signal?.aborted).toBe(true)
+  })
+
+  it('stops the lookup of an outline that was replaced, and keeps only listed ones', async () => {
+    const first = box(0)
+    const moved = box(5)
+    const signals = new Map<RoiSelectionInput, AbortSignal | undefined>()
+    let finishMoved: ((value: readonly DatasetCell[]) => void) | undefined
+    const loadCells = vi.fn<RoiCellsLoader>(
+      (_url, selection, options) =>
+        new Promise((resolve) => {
+          signals.set(selection, options?.signal)
+          if (selection === moved) finishMoved = resolve
+        }),
+    )
+    const { result, rerender } = renderHook(
+      ({ selection }) =>
+        useSelectionCells({
+          enabled: true,
+          datasetUrl: URL,
+          selections: [savedSelection('1', selection)],
+          loadCells,
+          appendDebugEvent: vi.fn(),
+        }),
+      { initialProps: { selection: first } },
+    )
+
+    await waitFor(() => {
+      expect(signals.has(first)).toBe(true)
+    })
+    rerender({ selection: moved })
+
+    await waitFor(() => {
+      expect(signals.has(moved)).toBe(true)
+    })
+    expect(signals.get(first)?.aborted).toBe(true)
+
+    act(() => {
+      finishMoved?.(cells('m'))
+    })
+    await waitFor(() => {
+      expect(result.current[0]?.cells).toEqual({
+        status: 'ready',
+        cellIds: ['m'],
+        hitCellLimit: false,
+      })
+    })
   })
 
   it('looks a failed outline up again when shown again, or on Try again', async () => {

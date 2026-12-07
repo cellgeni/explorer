@@ -627,6 +627,16 @@ function RegionSelectionCard({
             {action.busy ? (action.busyLabel ?? action.label) : action.label}
           </Button>
         ))}
+        {card.redraw === undefined || card.redraw === null ? null : (
+          <Button
+            title="Draw the selection again, keeping its name and colour"
+            variant="ghost"
+            aria-pressed={card.redraw.pressed}
+            onClick={card.redraw.onRedraw}
+          >
+            Redraw
+          </Button>
+        )}
         <Button title="Delete selection" variant="danger" onClick={card.onDelete}>
           Delete
         </Button>

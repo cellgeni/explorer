@@ -393,6 +393,7 @@ import { useTranscriptGeneLegend } from './features/transcripts/useTranscriptGen
 import { useTranscriptHover } from './features/transcripts/useTranscriptHover'
 import {
   selectionDatasetKey,
+  selectionDisplayName,
   selectionOutlines,
   selectionsAsGeometricAnnotations,
   type SavedSelection,
@@ -538,8 +539,10 @@ import type {
   ViewerLabelRaster,
   ViewerMagicLensDetail,
   ViewerMagicLensStatus,
+  ViewerRoiRedraw,
   ViewerViewportDetail,
 } from './components/ViewerCore'
+import type { RoiEdit } from './components/viewerRoiEditing'
 import type { Annotation } from './data/annotation'
 
 const EMPTY_CELL_BOUNDARY_DATA: readonly CellBoundaryDatum[] = []
@@ -5645,6 +5648,8 @@ export function App({ dependencies }: AppProps = {}) {
     offerUndo,
     appendDebugEvent,
     zoomToBbox,
+    drawing: roiMode !== 'idle',
+    setDrawMode: handleRoiModeChange,
   })
   // The link's ROI is applied once it is in the list (as "Shared ROI", or as
   // the saved selection with its outline), which a drawn one also ends.
@@ -5670,6 +5675,9 @@ export function App({ dependencies }: AppProps = {}) {
     activeId: activeSelectionId,
     onDelete: deleteSelection,
     onRename: renameSelection,
+    onRedraw: redrawSelection,
+    onReshape: reshapeSelection,
+    redrawId: redrawSelectionId,
   } = selectionList
   const handleSelectionNameChange = useCallback(
     (name: string) => {
@@ -5681,6 +5689,38 @@ export function App({ dependencies }: AppProps = {}) {
   const deleteActiveSelection = useCallback(() => {
     if (activeSelectionId !== null) deleteSelection(activeSelectionId)
   }, [activeSelectionId, deleteSelection])
+  // The card's selection, moved or resized with its handles, or redrawn.
+  const handleRoiEdit = useCallback(
+    (selection: RoiSelection, edit: RoiEdit) => {
+      if (activeSelectionId === null) return
+      reshapeSelection(
+        activeSelectionId,
+        selection,
+        edit === 'move' ? 'moved' : 'resized',
+      )
+    },
+    [activeSelectionId, reshapeSelection],
+  )
+  const activeSelectionRedraw = useMemo(
+    () =>
+      activeSelectionId === null
+        ? null
+        : {
+            pressed: redrawSelectionId === activeSelectionId,
+            onRedraw: () => {
+              redrawSelection(activeSelectionId)
+            },
+          },
+    [activeSelectionId, redrawSelection, redrawSelectionId],
+  )
+  const viewerRoiRedraw = useMemo<ViewerRoiRedraw | null>(() => {
+    const saved = selectionList.selections.find(
+      (selection) => selection.id === redrawSelectionId,
+    )
+    return saved === undefined
+      ? null
+      : { name: selectionDisplayName(saved), color: saved.color }
+  }, [redrawSelectionId, selectionList.selections])
   // Removals that offer Undo (15.3-C).
   const undoable = useUndoableRemovals({
     offerUndo,
@@ -6941,6 +6981,7 @@ export function App({ dependencies }: AppProps = {}) {
               onExportBarcodes: handleExportVisiumHdRoiBarcodes,
               onExportGeoJson: handleExportVisiumHdRoiGeoJson,
               onNameChange: handleSelectionNameChange,
+              redraw: activeSelectionRedraw,
               roiState: activeVisiumHdRoiState,
               status: visiumHdRoiCopy,
               summary: visiumHdRoiSummary,
@@ -6972,6 +7013,7 @@ export function App({ dependencies }: AppProps = {}) {
                     setRegionViewOpen(true)
                   }
                 : null,
+              redraw: activeSelectionRedraw,
               roiState,
               status: roiHeaderCopy,
               summary: roiSummary,
@@ -7236,6 +7278,7 @@ export function App({ dependencies }: AppProps = {}) {
               roiMode={roiMode}
               roiSelection={activeRoiSelection}
               selectionOutlines={viewerSelectionOutlines}
+              roiRedraw={viewerRoiRedraw}
               magicLensActive={magicLensIsCursorActive}
               magicLensRadiusMicrometers={magicLensRadiusMicrometers * lensRadiusScale}
               magicLensStatus={magicLensViewerStatus}
@@ -7262,6 +7305,9 @@ export function App({ dependencies }: AppProps = {}) {
                   ? handleImageRoiComplete
                   : selectionList.onDrawn
               }
+              {...(platformAdapter.kind === 'image' || activeSelectionId === null
+                ? {}
+                : { onRoiEdit: handleRoiEdit })}
               onMagicLensMove={handleMagicLensMove}
               onMagicLensLeave={handleMagicLensLeave}
               linkedView={linkedViewChannel}

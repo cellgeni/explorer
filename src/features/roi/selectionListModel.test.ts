@@ -11,6 +11,7 @@ import {
   recolorSelection,
   removeSelection,
   renameSelection,
+  reshapeSelection,
   restoreSelection,
   selectionDatasetKey,
   selectionDisplayName,
@@ -100,6 +101,23 @@ describe('selectionListModel', () => {
     ])
     expect(renameSelection(hidden, 'selection-1', 'Cortex')).toBe(hidden)
     expect(setSelectionVisible(hidden, 'missing', true)).toBe(hidden)
+  })
+
+  it('gives one selection a new outline and keeps its id, name, colour and order', () => {
+    const state = renameSelection(
+      listWith(box(0, 0, 1, 1), box(2, 2, 3, 3)),
+      'selection-1',
+      'Cortex',
+    )
+    const first = state.selections[0]
+    const reshaped = reshapeSelection(state, 'selection-1', LASSO)
+
+    expect(reshaped.selections[0]).toEqual({ ...first, selection: LASSO })
+    expect(reshaped.selections[1]).toBe(state.selections[1])
+    expect(reshaped.activeId).toBe(state.activeId)
+    expect(reshaped.nextNumber).toBe(state.nextNumber)
+    expect(reshapeSelection(reshaped, 'selection-1', LASSO)).toBe(reshaped)
+    expect(reshapeSelection(reshaped, 'missing', LASSO)).toBe(reshaped)
   })
 
   it('shows a blank name as Selection', () => {

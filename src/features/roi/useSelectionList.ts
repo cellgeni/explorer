@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { RoiDrawMode } from '../../components/viewerCoreTypes'
 import type { BBox } from '../../data/coords'
 import type { RoiSelection } from '../../data/roiSelection'
 import type { AppendDebugEvent } from '../app-shell/appRuntimeModel'
@@ -11,6 +12,7 @@ import {
   recolorSelection,
   removeSelection,
   renameSelection,
+  reshapeSelection,
   restoreSelection,
   selectionDisplayName,
   selectionListFor,
@@ -48,6 +50,20 @@ export interface SelectionListInput {
   readonly offerUndo: (offer: UndoOffer) => void
   readonly appendDebugEvent: AppendDebugEvent
   readonly zoomToBbox: (bbox: BBox) => void
+  // Box or Lasso selection is on. Redraw waits for the next shape only while
+  // it is.
+  readonly drawing: boolean
+  // Turns Box or Lasso selection on, or off with 'idle'.
+  readonly setDrawMode: (mode: RoiDrawMode) => void
+}
+
+// How a selection got its new outline, for the log and Undo.
+export type SelectionReshape = 'moved' | 'resized' | 'redrawn'
+
+const RESHAPE_VERBS: Record<SelectionReshape, string> = {
+  moved: 'Moved',
+  resized: 'Resized',
+  redrawn: 'Redrew',
 }
 
 export interface SelectionList {
@@ -56,8 +72,15 @@ export interface SelectionList {
   readonly activeId: string | null
   readonly active: SavedSelection | null
   readonly canActivate: boolean
-  // Drawing adds a selection and makes it active.
+  // Drawing adds a selection and makes it active, or, after Redraw, gives
+  // that selection the new outline.
   readonly onDrawn: (selection: RoiSelection) => void
+  // The selection whose Redraw is waiting for the next shape.
+  readonly redrawId: string | null
+  // Turns on the selection's tool for its next shape; again, turns it off.
+  readonly onRedraw: (id: string) => void
+  // A new outline for a selection, which it shows and runs. Offers Undo.
+  readonly onReshape: (id: string, selection: RoiSelection, how: SelectionReshape) => void
   readonly onActivate: (id: string) => void
   // Closing the card keeps the selection in the list.
   readonly onCloseActive: () => void
@@ -81,8 +104,15 @@ export function useSelectionList({
   offerUndo,
   appendDebugEvent,
   zoomToBbox,
+  drawing,
+  setDrawMode,
 }: SelectionListInput): SelectionList {
   const [state, setState] = useState<SelectionListState>(EMPTY_SELECTION_LIST)
+  // Redraw's selection. Pan, Esc or the shape it waited for ends it.
+  const [redrawRequest, setRedrawRequest] = useState<string | null>(null)
+  if (redrawRequest !== null && !drawing) {
+    setRedrawRequest(null)
+  }
   // Another dataset (or Visium library, SpatialData view) starts empty, and
   // so does coming back to one. While a load runs the key is null and the
   // list is kept, so a reload of the same view keeps it.
@@ -96,6 +126,11 @@ export function useSelectionList({
     [activeId, list.selections],
   )
   const canActivate = enabled && datasetKey !== null
+  const redrawId =
+    redrawRequest !== null &&
+    list.selections.some((selection) => selection.id === redrawRequest)
+      ? redrawRequest
+      : null
 
   // Undo runs later; it reads the list and the active selection then.
   const latestRef = useRef({ list, activeId, canActivate, runSelection, setRoiName })
@@ -121,12 +156,75 @@ export function useSelectionList({
     [appendDebugEvent, list, runSelection, setRoiName],
   )
 
+  const onReshape = useCallback(
+    (id: string, selection: RoiSelection, how: SelectionReshape) => {
+      const saved = list.selections.find((candidate) => candidate.id === id)
+      if (saved === undefined || !canActivate || saved.selection === selection) return
+
+      const previous = saved.selection
+      setState(activateSelection(reshapeSelection(list, id, selection), id))
+      setRoiName(saved.name)
+      runSelection(selection)
+
+      const message = `${RESHAPE_VERBS[how]} ${selectionDisplayName(saved)}`
+      const key = datasetKey
+      appendDebugEvent(message)
+      offerUndo({
+        message,
+        undo: () => {
+          const latest = latestRef.current
+          const current = latest.list.selections.find((candidate) => candidate.id === id)
+          // A later outline, or another dataset, stays.
+          if (latest.list.datasetKey !== key || current?.selection !== selection) return
+
+          setState(reshapeSelection(latest.list, id, previous))
+          if (latest.activeId === id && latest.canActivate) {
+            latest.runSelection(previous)
+          }
+          appendDebugEvent(`Undone: ${message}`)
+        },
+      })
+    },
+    [
+      appendDebugEvent,
+      canActivate,
+      datasetKey,
+      list,
+      offerUndo,
+      runSelection,
+      setRoiName,
+    ],
+  )
+
   const onDrawn = useCallback(
     (selection: RoiSelection) => {
       if (!canActivate) return
-      add(selection)
+      if (redrawId === null) {
+        add(selection)
+        return
+      }
+
+      setRedrawRequest(null)
+      onReshape(redrawId, selection, 'redrawn')
     },
-    [add, canActivate],
+    [add, canActivate, onReshape, redrawId],
+  )
+
+  const onRedraw = useCallback(
+    (id: string) => {
+      const saved = list.selections.find((candidate) => candidate.id === id)
+      if (saved === undefined || !canActivate) return
+
+      if (redrawId === id) {
+        setDrawMode('idle')
+        return
+      }
+
+      setRedrawRequest(id)
+      setDrawMode(saved.selection.kind)
+      appendDebugEvent(`Redrawing ${selectionDisplayName(saved)}`)
+    },
+    [appendDebugEvent, canActivate, list.selections, redrawId, setDrawMode],
   )
 
   useEffect(() => {
@@ -245,6 +343,9 @@ export function useSelectionList({
     active,
     canActivate,
     onDrawn,
+    redrawId,
+    onRedraw,
+    onReshape,
     onActivate,
     onCloseActive,
     onRename,

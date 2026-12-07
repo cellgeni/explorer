@@ -111,6 +111,8 @@ import {
   roiSelectionFromLasso,
   type RoiDraft,
 } from './viewerRoiInteraction'
+import type { RoiEdit } from './viewerRoiEditing'
+import { useRoiEditing } from './useRoiEditing'
 import { MeasurementOverlay, type MeasurementState } from './viewerMeasurementOverlay'
 import { readViewportMessage, viewportErrorTexts } from './viewerStatus'
 import {
@@ -217,6 +219,7 @@ import type {
   ViewerMagicLensStatus,
   ViewerMagicLensSummary,
   ViewerOverviewCellHoverDetail,
+  ViewerRoiRedraw,
   ViewerSelectionOutline,
   ViewerTranscriptHoverDetail,
   ViewerViewportDetail,
@@ -237,6 +240,7 @@ export type {
   ViewerMagicLensStatus,
   ViewerMagicLensSummary,
   ViewerOverviewCellHoverDetail,
+  ViewerRoiRedraw,
   ViewerSelectionOutline,
   ViewerTranscriptHoverDetail,
   ViewerViewportDetail,
@@ -343,6 +347,7 @@ export function ViewerCore({
   roiBbox = null,
   roiSelection = null,
   selectionOutlines = EMPTY_SELECTION_OUTLINES,
+  roiRedraw = null,
   magicLensActive = false,
   magicLensRadiusMicrometers = 80,
   magicLensStatus = 'idle',
@@ -372,6 +377,7 @@ export function ViewerCore({
   onTranscriptHover,
   onTranscriptClick,
   onRoiComplete,
+  onRoiEdit,
   onMagicLensMove,
   onMagicLensLeave,
 }: ViewerCoreProps) {
@@ -497,6 +503,7 @@ export function ViewerCore({
       roiBbox={roiBbox}
       roiSelection={roiSelection}
       selectionOutlines={selectionOutlines}
+      roiRedraw={roiRedraw}
       magicLensActive={magicLensActive}
       magicLensRadiusMicrometers={magicLensRadiusMicrometers}
       magicLensStatus={magicLensStatus}
@@ -511,6 +518,7 @@ export function ViewerCore({
       {...(onTranscriptHover === undefined ? {} : { onTranscriptHover })}
       {...(onTranscriptClick === undefined ? {} : { onTranscriptClick })}
       {...(onRoiComplete === undefined ? {} : { onRoiComplete })}
+      {...(onRoiEdit === undefined ? {} : { onRoiEdit })}
       {...(onMagicLensMove === undefined ? {} : { onMagicLensMove })}
       {...(onMagicLensLeave === undefined ? {} : { onMagicLensLeave })}
     />
@@ -602,6 +610,7 @@ interface ViewerSurfaceProps {
   readonly roiBbox: BBox | null
   readonly roiSelection: RoiSelection | null
   readonly selectionOutlines: readonly ViewerSelectionOutline[]
+  readonly roiRedraw: ViewerRoiRedraw | null
   readonly magicLensActive: boolean
   readonly magicLensRadiusMicrometers: number
   readonly magicLensStatus: ViewerMagicLensStatus
@@ -617,6 +626,7 @@ interface ViewerSurfaceProps {
   readonly onTranscriptHover?: (detail: ViewerTranscriptHoverDetail | null) => void
   readonly onTranscriptClick?: (detail: ViewerTranscriptHoverDetail) => void
   readonly onRoiComplete?: (selection: RoiSelection) => void
+  readonly onRoiEdit?: (selection: RoiSelection, edit: RoiEdit) => void
   readonly onMagicLensMove?: (detail: ViewerMagicLensDetail) => void
   readonly onMagicLensLeave?: () => void
 }
@@ -701,6 +711,7 @@ function ViewerSurface({
   roiBbox,
   roiSelection,
   selectionOutlines,
+  roiRedraw,
   magicLensActive,
   magicLensRadiusMicrometers,
   magicLensStatus,
@@ -715,6 +726,7 @@ function ViewerSurface({
   onTranscriptHover,
   onTranscriptClick,
   onRoiComplete,
+  onRoiEdit,
   onMagicLensMove,
   onMagicLensLeave,
 }: ViewerSurfaceProps) {
@@ -1355,10 +1367,24 @@ function ViewerSurface({
     visibleCellCount,
     visibleGridCellCount,
   ])
-  const displayedRoiSelection = useMemo<RoiSelection | null>(
+  const cardRoiSelection = useMemo<RoiSelection | null>(
     () => roiSelection ?? (roiBbox === null ? null : { kind: 'box', bbox: roiBbox }),
     [roiBbox, roiSelection],
   )
+  // With Pan on, the card's selection has handles to move and resize it.
+  const roiEditing = useRoiEditing({
+    selection: cardRoiSelection,
+    enabled:
+      onRoiEdit !== undefined &&
+      roiMode === 'idle' &&
+      !measurementEnabled &&
+      !magicLensActive &&
+      onPointPick === undefined,
+    viewState,
+    viewport,
+    onEdit: onRoiEdit,
+  })
+  const displayedRoiSelection = roiEditing.selection
   const roiScreenRect = useMemo(() => {
     if (viewport.width <= 0 || viewport.height <= 0) {
       return null
@@ -1416,10 +1442,12 @@ function ViewerSurface({
       return d === null ? [] : [{ id: outline.id, color: outline.color, d }]
     })
   }, [selectionOutlines, viewState, viewport])
+  // A shape being drawn has the overlay colour, or after Redraw the colour of
+  // the selection it will replace.
   const activeSelectionColor =
     roiDraft === null
       ? selectionOutlines.find((outline) => outline.active)?.color
-      : undefined
+      : roiRedraw?.color
   const activeSelectionStyle =
     activeSelectionColor === undefined
       ? undefined
@@ -1454,6 +1482,7 @@ function ViewerSurface({
     measurementState.resetKey === measurementResetKey ? measurementState.line : null
   const activeToolHint = toolHintText({
     roiMode,
+    redrawName: roiRedraw?.name ?? null,
     measurementEnabled,
     magicLensActive,
     pickingPoint: onPointPick !== undefined,
@@ -2578,6 +2607,26 @@ function ViewerSurface({
               }}
             />
           )}
+          {roiEditing.handles.length === 0 ? null : (
+            <div
+              className={`roi-edit-layer${roiEditing.dragging ? ' is-dragging' : ''}`}
+              style={activeSelectionStyle}
+              onPointerDown={roiEditing.onPointerDown}
+              onPointerMove={roiEditing.onPointerMove}
+              onPointerUp={roiEditing.onPointerUp}
+              onPointerCancel={roiEditing.onPointerCancel}
+            >
+              {roiEditing.handles.map((handle) => (
+                <span
+                  key={handle.id}
+                  className={`roi-handle roi-handle-${handle.handle.kind}`}
+                  data-roi-handle={handle.id}
+                  title={handle.title}
+                  style={{ left: handle.x, top: handle.y, cursor: handle.cursor }}
+                />
+              ))}
+            </div>
+          )}
         </div>
         <div
           className={`measurement-draw-layer${measurementEnabled ? ' active' : ''}`}
@@ -2772,16 +2821,21 @@ const DEVICE_LOSS_NOTICES = {
 // tool is on and how to leave it.
 function toolHintText({
   roiMode,
+  redrawName,
   measurementEnabled,
   magicLensActive,
   pickingPoint,
 }: {
   readonly roiMode: RoiDrawMode
+  readonly redrawName: string | null
   readonly measurementEnabled: boolean
   readonly magicLensActive: boolean
   readonly pickingPoint: boolean
 }): string | null {
   if (pickingPoint) return 'Click the map to write that point into the Python prompt.'
+  if (roiMode !== 'idle' && redrawName !== null) {
+    return `Drag a ${roiMode === 'box' ? 'box' : 'lasso'} to redraw ${redrawName}. Esc cancels.`
+  }
   if (roiMode === 'box') return 'Drag to draw a box. Esc cancels.'
   if (roiMode === 'lasso') return 'Drag to draw a lasso. Esc cancels.'
   if (measurementEnabled) return 'Drag to measure a distance. Esc stops measuring.'
