@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { S3Settings } from '../../utils/s3Address'
 import {
   structureFromFlatNodes,
@@ -86,6 +86,10 @@ async function entryRow(name: string) {
   if (row === undefined) throw new Error(`No entry ${name}`)
   return row
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('Browse Folder', () => {
   it('lists the folder an address is in, marks its entry, and moves down and up', async () => {
@@ -189,6 +193,67 @@ describe('Browse Folder', () => {
     expect(
       within(await entryRow('sample.zarr')).getByRole('button', { name: 'Browse' }),
     ).toHaveFocus()
+  })
+
+  it('browses a listed folder its host says is a Zarr store, whatever its name', async () => {
+    // Every row observed is in view at once.
+    class InViewObserver {
+      constructor(readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        queueMicrotask(() => {
+          this.callback(
+            [{ target, isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          )
+        })
+      }
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', InViewObserver)
+    const requests: string[] = []
+    const fetcher = (async (input: string) => {
+      requests.push(input)
+      if (input === 'https://bucket.s3.test/runs/mouse.sdata/.zgroup') {
+        return new Response('{"zarr_format": 2}')
+      }
+      return input.includes('list-type=2')
+        ? xml(
+            '<ListBucketResult><IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>runs/mouse.sdata/</Prefix></CommonPrefixes><CommonPrefixes><Prefix>runs/sample.zarr/</Prefix></CommonPrefixes><CommonPrefixes><Prefix>runs/xenium/</Prefix></CommonPrefixes></ListBucketResult>',
+          )
+        : new Response('Not found', { status: 404 })
+    }) as typeof fetch
+    const read = vi.fn<Reader>(async (url) =>
+      structureFromFlatNodes({
+        url,
+        source: 'consolidated',
+        zarrFormat: 2,
+        listing: null,
+        truncated: false,
+        flat: [{ path: '', kind: 'group' }],
+      }),
+    )
+    render(
+      <Harness address="https://bucket.s3.test/runs/" fetcher={fetcher} read={read} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Folder' }))
+
+    const browse = await within(await entryRow('mouse.sdata')).findByRole('button', {
+      name: 'Browse',
+    })
+    await vi.waitFor(() => {
+      expect(requests).toContain('https://bucket.s3.test/runs/xenium/.zgroup')
+    })
+    expect(
+      within(await entryRow('xenium')).queryByRole('button', { name: 'Browse' }),
+    ).toBeNull()
+    // A store named as one is not asked about.
+    expect(requests.filter((url) => url.includes('sample.zarr'))).toEqual([])
+
+    fireEvent.click(browse)
+    expect(read).toHaveBeenCalledWith(
+      'https://bucket.s3.test/runs/mouse.sdata/',
+      expect.anything(),
+    )
   })
 
   it('says when the bucket refuses to list', async () => {

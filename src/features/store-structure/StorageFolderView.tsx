@@ -11,6 +11,11 @@ import type { S3Settings } from '../../utils/s3Address'
 import { isH5Url } from './h5StructureModel'
 import { isParquetUrl } from './parquetStructureModel'
 import { formatBytes, formatCount, isZarrStoreUrl } from './storeStructureModel'
+import {
+  useFolderStoreChecks,
+  type FolderStoreChecks,
+  type ZarrStoreCheck,
+} from './folderStoreChecks'
 import { StructureAddress } from './StructureBrowser'
 import type { StorageFolderState, StorageFolderTarget } from './useStoreStructure'
 
@@ -27,6 +32,7 @@ export function StorageFolderView({
   state,
   onOpenFolder,
   onBrowse,
+  isZarrStore,
   onLoad,
   onRetry,
 }: {
@@ -34,10 +40,14 @@ export function StorageFolderView({
   readonly onOpenFolder: (source: StorageSource, path: string) => void
   // Opens a store or file in the drawer by its HTTPS address.
   readonly onBrowse: (url: string) => void
+  // Whether a listed folder whose name does not say so is a Zarr store.
+  readonly isZarrStore: ZarrStoreCheck
   // Loads an entry as a dataset, by the address the dataset field takes.
   readonly onLoad?: (address: string, s3?: S3Settings) => void
   readonly onRetry: () => void
 }) {
+  const storeChecks = useFolderStoreChecks(isZarrStore)
+
   switch (state.status) {
     case 'idle':
       return <p className="shell-drawer-empty">No folder is open.</p>
@@ -71,6 +81,7 @@ export function StorageFolderView({
             key={`${listing.folder.source.root}\n${listing.folder.path}`}
             folder={listing.folder}
             selected={listing.selected}
+            storeChecks={storeChecks}
             onOpenFolder={onOpenFolder}
             onBrowse={onBrowse}
             onLoad={onLoad}
@@ -121,12 +132,14 @@ export function StorageFolderView({
 function FolderListing({
   folder,
   selected,
+  storeChecks,
   onOpenFolder,
   onBrowse,
   onLoad,
 }: {
   readonly folder: StorageFolder
   readonly selected: string | undefined
+  readonly storeChecks: FolderStoreChecks
   readonly onOpenFolder: (source: StorageSource, path: string) => void
   readonly onBrowse: (url: string) => void
   readonly onLoad: ((address: string, s3?: S3Settings) => void) | undefined
@@ -136,6 +149,8 @@ function FolderListing({
   const [query, setQuery] = useState('')
   const [shown, setShown] = useState(ENTRY_PAGE)
   const selectedRef = useRef<HTMLLIElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const { stores, setVisible } = storeChecks
   const needle = query.trim().toLowerCase()
   const matching =
     needle === ''
@@ -148,6 +163,28 @@ function FolderListing({
   useEffect(() => {
     selectedRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [])
+
+  // The folders shown that may be stores are asked about as they come into
+  // view (useFolderStoreChecks): rows change with the filter and Show More.
+  useEffect(() => {
+    const list = listRef.current
+    if (list === null || typeof IntersectionObserver === 'undefined') return
+
+    const rows = [...list.querySelectorAll<HTMLElement>('[data-store-check]')]
+    const urlOf = (row: Element) => (row as HTMLElement).dataset.storeCheck ?? ''
+    const observer = new IntersectionObserver((records) => {
+      for (const record of records) {
+        setVisible(urlOf(record.target), record.isIntersecting)
+      }
+    })
+
+    for (const row of rows) observer.observe(row)
+
+    return () => {
+      observer.disconnect()
+      for (const row of rows) setVisible(urlOf(row), false)
+    }
+  }, [entries, needle, setVisible, shown])
 
   return (
     <div className="storage-folder">
@@ -232,7 +269,7 @@ function FolderListing({
             : 'No entry matches the filter.'}
         </p>
       ) : (
-        <ul className="storage-entries" aria-label="Folder contents">
+        <ul ref={listRef} className="storage-entries" aria-label="Folder contents">
           {matching.slice(0, shown).map((entry) => {
             const isFolder = entry.name.endsWith('/')
             const name = isFolder ? entry.name.slice(0, -1) : entry.name
@@ -240,11 +277,12 @@ function FolderListing({
             const url = storageUrl(source, entryPath)
             const isSelected =
               selected !== undefined && (entry.name === selected || name === selected)
-            const browse = isZarrStoreUrl(url)
-              ? 'store'
-              : isParquetUrl(url) || isH5Url(url)
-                ? 'file'
-                : null
+            const browse =
+              isZarrStoreUrl(url) || stores.has(url)
+                ? 'store'
+                : isParquetUrl(url) || isH5Url(url)
+                  ? 'file'
+                  : null
 
             return (
               <li
@@ -252,6 +290,7 @@ function FolderListing({
                 ref={isSelected ? selectedRef : undefined}
                 className={`storage-entry${isSelected ? ' is-selected' : ''}`}
                 {...(isSelected ? { 'aria-current': 'true' as const } : {})}
+                {...(isFolder && browse === null ? { 'data-store-check': url } : {})}
               >
                 <FolderEntryIcon folder={isFolder} />
                 {isFolder ? (

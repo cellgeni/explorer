@@ -42,6 +42,7 @@ import {
   type StorageSource,
 } from '../../data/storageListing'
 import type { S3Settings } from '../../utils/s3Address'
+import { isZarrStoreRoot } from '../../zarr/zarrStoreProbe'
 import {
   createStructuredLoadError,
   type LoadErrorSource,
@@ -116,6 +117,8 @@ export interface StoreStructureStore {
   readonly openFolder: (source: StorageSource, path: string) => void
   // Opens a store or file listed in the folder, with a way back to it.
   readonly browseFromFolder: (url: string) => void
+  // Whether a listed folder is a Zarr store, by its root metadata.
+  readonly isZarrStore: (url: string) => Promise<boolean>
   // Opens a Parquet file from the store's tree.
   readonly browseFile: (file: ParquetFileRef) => void
   // Opens an HDF5 file from the store's tree, in a zip or a listed folder.
@@ -348,6 +351,11 @@ export function useStoreStructure({
     [ensureH5, showView],
   )
 
+  const isZarrStore = useCallback(
+    (url: string) => isZarrStoreRoot(url, fetcher === undefined ? {} : { fetcher }),
+    [fetcher],
+  )
+
   const browseLocalFile = useCallback(
     (file: File) => {
       setOpen(true)
@@ -391,6 +399,7 @@ export function useStoreStructure({
     browseFolder,
     openFolder,
     browseFromFolder,
+    isZarrStore,
     browseFile,
     browseH5File,
     browseLocalFile,
