@@ -1017,10 +1017,12 @@ describe('createH5FileHandler', () => {
         op: 'open',
         range: { size: bytes.byteLength },
       })
+      // HEAD is sent a second time before the host is taken to refuse it.
       expect(requests).toEqual([
         { method: 'GET', range: 'bytes=0-1048575' },
         { method: 'HEAD', range: null },
         { method: 'GET', range: 'bytes=0-0' },
+        { method: 'HEAD', range: null },
       ])
     })
   })

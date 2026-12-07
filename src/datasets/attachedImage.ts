@@ -58,7 +58,13 @@ export async function openAttachedImage(
   const placement = element === null ? null : await readPlacement(element, options)
 
   if (placement === null) {
-    const { openImagePyramid } = await import('../data/morphologyImage')
+    const [{ openImagePyramid }, { noteExpectedFile }] = await Promise.all([
+      import('../data/morphologyImage'),
+      import('../data/hostResponses'),
+    ])
+
+    // The file names the image, so it should be there.
+    noteExpectedFile(url)
     return { loader: await openImagePyramid(url) }
   }
 

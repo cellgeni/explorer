@@ -10,6 +10,7 @@ import {
   setDatasetManifest,
 } from '../data/datasetFiles'
 import { clearFolderListings, isListedAsMissing } from '../data/folderListing'
+import { configureFetchRetry } from '../data/fetchRetry'
 import { clearHostResponses } from '../data/hostResponses'
 import {
   cachedSpatialDataset,
@@ -721,6 +722,34 @@ describe('spatial dataset detection', () => {
       expect.stringContaining(okPath),
       expect.objectContaining({ method: 'HEAD' }),
     )
+  })
+
+  it('asks again for the file a link names when its host refuses the connection', async () => {
+    const url = 'https://example.test/images/stack.nd2'
+    const requests: string[] = []
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(init?.method ?? 'GET')
+
+      // The HEAD and the GET sent in its place are refused; the retry answers.
+      if (requests.length <= 2) {
+        throw new TypeError('Failed to fetch')
+      }
+
+      return new Response(null, { headers: { 'Content-Length': '1024' } })
+    }) as unknown as typeof fetch
+    const restore = configureFetchRetry({ retryDelayMs: () => 0 })
+
+    try {
+      await expect(detectSpatialDataset(url, { fetcher })).resolves.toMatchObject({
+        platform: 'image',
+        imageUrl: url,
+        imageKind: 'nd2',
+      })
+      expect(requests).toEqual(['HEAD', 'GET', 'HEAD'])
+    } finally {
+      restore()
+      clearHostResponses()
+    }
   })
 
   it('detects OME-Zarr metadata from a plain directory URL after Xenium probing', async () => {

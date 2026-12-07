@@ -1,6 +1,6 @@
 import { datasetFetch } from './datasetFetch'
 import { folderFileUrl } from '../utils/folderUrl'
-import { noteReadableResponse } from './hostResponses'
+import { noteKnownFile, noteReadableResponse } from './hostResponses'
 
 // Hosts that drop CORS headers from error responses (see hostResponses.ts)
 // make a missing file look like a network failure. When such a host serves
@@ -113,6 +113,13 @@ export function setFolderListing(
     folderListings.delete(key)
   } else {
     folderListings.set(key, listing)
+    // The files it lists are there, so a failed fetch for one of them is a
+    // network failure, not an error response the host hid.
+    for (const name of listing.names) {
+      if (!name.endsWith('/')) {
+        noteKnownFile(folderFileUrl(listing.folderUrl, name))
+      }
+    }
   }
 }
 

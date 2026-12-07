@@ -97,6 +97,13 @@ The app works around this in two ways:
   so a folder with no dataset is "Dataset not found" rather than "Request
   blocked".
 
+A refused or dropped connection fails the same way, so the app tries a failed
+request again only for a file it knows is there: one that has answered, that
+the index page lists, that a request sent alongside answers, or that the link
+or manifest names. On 2026-12-06 `ftp.ebi.ac.uk` refused about half of new
+connections for hours; those reads are now retried, one at a time per host,
+while probes for files that may not exist are still sent once.
+
 If you control the host, send CORS headers on every response instead.
 
 ## Hosts That Stall Range Requests

@@ -244,14 +244,21 @@ a `.tif` name.
 
 Every probe is sent once and gives up after 15 s without bytes, its body
 included (`fetchWithRetry`, see
-[HTTP Requirements In Code](#http-requirements-in-code)). When all of steps 4a
-to 4c time out, detection
+[HTTP Requirements In Code](#http-requirements-in-code)). A probe for a file
+the link or the manifest names, or one a folder listing names, is sent a second
+time after a failed fetch, about 1 s later, since a refused or dropped
+connection fails the same way as a host without CORS; a timeout is not tried
+again. When all of steps 4a to 4c time out, detection
 stops there instead of waiting out each later step, and reports "Host not
 responding". A `HEAD` that gets no response, as on a host whose CORS rules allow
 only `GET`, is sent again as a one-byte Range `GET` (`fetchHead`,
-`src/data/hostResponses.ts`). A `HEAD` answered with an error status, such as
-405, is final: the file counts as absent for that platform, and when nothing
-matches, detection reports "Request refused".
+`src/data/hostResponses.ts`). When that `GET` answers, the `HEAD` is sent once
+more before the origin is taken to allow only `GET`, and the `GET` stands in for
+`HEAD` from then on only if it tells the file's size: on a host that hides
+`Content-Range` (the BioImage Archive, Zenodo) only `HEAD` does. A `HEAD`
+answered with an error status, such as 405, is final: the file counts as absent
+for that platform, and when nothing matches, detection reports "Request
+refused".
 
 When nothing matches, the error is named by the probes that did not rule their
 file out (`classifyDatasetDetection`,
@@ -712,10 +719,24 @@ All screen↔data conversions go through `coords.ts`.
     skipped when the request was not a single range; a changed ETag or
     Last-Modified ends it instead. The last answer or error goes to the
     caller.
+  - A host's retries go one at a time: each waits for the one before it to
+    be answered or to fail, so a host that refuses connections or answers
+    429 is asked again by one request at a time from each of the page's
+    realms, not by every read that failed with it. First attempts are not
+    held back.
   - Not tried again: other 4xx, the caller's abort, methods other than `GET`
     and `HEAD`, and a failed fetch on an origin that has answered but never
     with a readable error status (`hidesErrorResponses`), where it most likely
-    stands for a hidden 404.
+    stands for a hidden 404. That is checked again after the back-off, since
+    a host first asked by several requests at once may show only then that
+    it hides its errors.
+  - Except for a file known to be there, whose failed fetch is a refused or
+    dropped connection: one that has answered with a success status or that
+    a registered folder listing names (`isKnownFile`), or one that a request
+    in flight for it answers, such as the range read a loader sends alongside
+    its size `HEAD`. A file the user or a manifest named (the dataset's file,
+    its segmentation, a custom image layer; `isExpectedFile`) is tried again
+    too. The 4,096 most recent known files are kept.
   - Each retry on the main thread is written to the activity log. A read
     whose last attempt timed out is reported as "Host not responding".
   - A read that has waited 10 s on a host that has sent nothing in that
@@ -788,7 +809,8 @@ All screen↔data conversions go through `coords.ts`.
   listing does not include fails the Range probe without a request
   (`FileNotListedError`, "File not found"). Without a listing, a request that
   fails with no response on an origin that has answered other requests, but
-  never with a readable error status, is reported as `LikelyMissingFileError`
+  never with a readable error status, for a file not known to be there (above),
+  is reported as `LikelyMissingFileError`
   ("File most likely missing", `src/data/hostResponses.ts`) by the Range probe
   and the morphology image loader, instead of as blocked Range requests or a
   network failure.

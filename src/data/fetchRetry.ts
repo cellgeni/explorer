@@ -1,6 +1,11 @@
 import { datasetFetch } from './datasetFetch'
 import { abortError } from '../utils/abort'
-import { hidesErrorResponses, noteReadableResponse } from './hostResponses'
+import {
+  hidesErrorResponses,
+  isExpectedFile,
+  isKnownFile,
+  noteReadableResponse,
+} from './hostResponses'
 
 // One fetch for the app's reads of remote files (optimization pass, O7).
 //
@@ -13,6 +18,10 @@ import { hidesErrorResponses, noteReadableResponse } from './hostResponses'
 // - An attempt that times out, fails on the network, or is answered 408, 429
 //   or 5xx is tried again after a back-off, three attempts in all. The last
 //   answer or error goes to the caller, as a plain fetch's would.
+// - A host's retries go one at a time: each waits for the one before it to be
+//   answered or to fail, so a host that refuses connections or asks the page
+//   to slow down is asked again by one request at a time, not by every read
+//   that failed with it.
 // - A body that stops part way resumes after the bytes already read: the rest
 //   of the range for a range read, otherwise the same request with the bytes
 //   read skipped. A 206 body that ends short of the length its headers give
@@ -25,7 +34,12 @@ import { hidesErrorResponses, noteReadableResponse } from './hostResponses'
 // - A 4xx, the caller's abort, and requests other than GET and HEAD are not
 //   tried again. Nor is a failed fetch on a host that hides its error
 //   responses from the page (`hidesErrorResponses`): there it most likely
-//   stands for a 404, as for the optional files zarrita looks for.
+//   stands for a 404, as for the optional files zarrita looks for. Unless the
+//   file is known to be there (`isKnownFile`: it answered before, or a request
+//   for it in flight now answers), which makes the failure a refused or
+//   dropped connection, or the user or a manifest named it (`isExpectedFile`).
+//   That is checked again after the back-off, since a host first asked by
+//   several requests at once may show only then that it hides its errors.
 //
 // It takes and returns what fetch does, so it can be given to the libraries
 // that fetch for themselves.
@@ -47,6 +61,9 @@ export interface FetchRetryOptions {
   readonly attempts?: number
   // How long to wait before attempt `attempt` (2 for the first retry).
   readonly retryDelayMs?: (attempt: number) => number
+  // Whether an attempt that times out is tried again (the default), or only
+  // one that fails or is answered with a status worth another attempt.
+  readonly retryAfterTimeout?: boolean
 }
 
 export interface FetchRetry {
@@ -328,6 +345,7 @@ class RetryingRequest {
   readonly #idleTimeoutMs: number
   readonly #attempts: number
   readonly #retryDelayMs: (attempt: number) => number
+  readonly #retryAfterTimeout: boolean
   #attempt = 0
 
   constructor(input: RequestInfo | URL, init: RequestInit, options: FetchRetryOptions) {
@@ -350,6 +368,7 @@ class RetryingRequest {
         ? Math.max(1, options.attempts ?? defaults.attempts)
         : 1
     this.#retryDelayMs = options.retryDelayMs ?? defaults.retryDelayMs
+    this.#retryAfterTimeout = options.retryAfterTimeout ?? true
   }
 
   async send(): Promise<Response> {
@@ -376,11 +395,16 @@ class RetryingRequest {
     for (;;) {
       this.#attempt += 1
 
+      const endTurn =
+        this.#attempt > 1
+          ? await takeRetryTurn(this.#origin, this.#signal)
+          : () => undefined
       const controller = new AbortController()
       const release = linkAbort(this.#signal, controller)
       const timer = new IdleTimer(this.#idleTimeoutMs, this.#origin, () => {
         controller.abort(new FetchTimeoutError(this.#url, this.#idleTimeoutMs))
       })
+      const settle = trackAttempt(this.#url)
       let response: Response
 
       timer.start()
@@ -391,14 +415,18 @@ class RetryingRequest {
               new Request(this.#request, { ...init, signal: controller.signal }),
             ))
       } catch (error) {
+        settle(false)
+        endTurn()
         release()
         await this.#retryAfterFailure(timer.stop(), error, false)
         continue
       }
 
       timer.stop()
+      endTurn()
       noteOriginBytes(this.#origin)
       noteReadableResponse(this.#url, response.status)
+      settle(response.ok)
       if (!isRetriedStatus(response.status) || this.#attempt >= this.#attempts) {
         return { response, controller, release }
       }
@@ -421,13 +449,14 @@ class RetryingRequest {
     const failure = timedOut
       ? new FetchTimeoutError(this.#url, this.#idleTimeoutMs)
       : error
+    // A failed fetch before any answer, which may be an error response the
+    // host hid.
+    const mayBeHidden = !timedOut && !inBody
 
     if (
-      !(
-        timedOut ||
-        (isNetworkFailure(error) && (inBody || !hidesErrorResponses(this.#url)))
-      ) ||
-      this.#attempt >= this.#attempts
+      !(timedOut ? this.#retryAfterTimeout : isNetworkFailure(error)) ||
+      this.#attempt >= this.#attempts ||
+      (mayBeHidden && (await this.#likelyHiddenErrorResponse()))
     ) {
       throw failure
     }
@@ -436,6 +465,28 @@ class RetryingRequest {
       timedOut ? `no data for ${formatSeconds(this.#idleTimeoutMs)}` : errorText(error),
       0,
     )
+    if (mayBeHidden && (await this.#likelyHiddenErrorResponse())) {
+      throw failure
+    }
+  }
+
+  // Whether a failed fetch for this file most likely stands for an error
+  // response its host hid: the host hides them, and the file is neither known
+  // to be there nor named. A request for it in flight, such as the range read
+  // a loader sends alongside its HEAD, is waited for, since its answer would
+  // tell.
+  async #likelyHiddenErrorResponse(): Promise<boolean> {
+    if (
+      !hidesErrorResponses(this.#url) ||
+      isKnownFile(this.#url) ||
+      isExpectedFile(this.#url)
+    ) {
+      return false
+    }
+
+    await attemptsSettled(this.#url, this.#signal)
+    this.#throwIfAborted(undefined)
+    return !isKnownFile(this.#url)
   }
 
   async #retry(reason: string, atLeastMs: number): Promise<void> {
@@ -782,6 +833,131 @@ function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
 
     signal?.addEventListener('abort', onAbort, { once: true })
   })
+}
+
+// The attempts in flight in this realm for each file, each settling with
+// whether it was answered with a success status.
+const fileAttempts = new Map<string, Set<Promise<boolean>>>()
+
+// Records an attempt for `url` as in flight; returns the function that
+// settles it.
+function trackAttempt(url: string): (answered: boolean) => void {
+  const file = withoutFragment(url)
+  const attempts = fileAttempts.get(file) ?? new Set<Promise<boolean>>()
+  let resolve: (answered: boolean) => void = () => undefined
+  const attempt = new Promise<boolean>((settle) => {
+    resolve = settle
+  })
+
+  attempts.add(attempt)
+  fileAttempts.set(file, attempts)
+  return (answered) => {
+    resolve(answered)
+    attempts.delete(attempt)
+    if (attempts.size === 0 && fileAttempts.get(file) === attempts) {
+      fileAttempts.delete(file)
+    }
+  }
+}
+
+// Resolves once an attempt in flight for `url` is answered with a success
+// status, once they have all settled otherwise, or at the abort.
+function attemptsSettled(url: string, signal: AbortSignal | undefined): Promise<void> {
+  const attempts = [...(fileAttempts.get(withoutFragment(url)) ?? [])]
+
+  if (attempts.length === 0 || signal?.aborted === true) {
+    return Promise.resolve()
+  }
+
+  return new Promise((resolve) => {
+    let left = attempts.length
+    const done = () => {
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+
+    signal?.addEventListener('abort', done, { once: true })
+    for (const attempt of attempts) {
+      void attempt.then((answered) => {
+        left -= 1
+        if (answered || left === 0) {
+          done()
+        }
+      })
+    }
+  })
+}
+
+// The last retry queued for each origin in this realm. A retry waits for the
+// one before it to be answered or to fail (`takeRetryTurn`).
+const originRetryTurns = new Map<string, Promise<void>>()
+
+// Waits for the origin's retries queued before this one; returns the function
+// that lets the next one go, which must be called once this attempt has been
+// answered or has failed. Throws at the caller's abort, letting the next one
+// go when its turn comes.
+async function takeRetryTurn(
+  origin: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<() => void> {
+  if (origin === undefined) {
+    return () => undefined
+  }
+
+  const previous = originRetryTurns.get(origin) ?? Promise.resolve()
+  let end: () => void = () => undefined
+  const done = new Promise<void>((resolve) => {
+    end = resolve
+  })
+  const turn = previous.then(() => done)
+
+  originRetryTurns.set(origin, turn)
+  void turn.then(() => {
+    if (originRetryTurns.get(origin) === turn) {
+      originRetryTurns.delete(origin)
+    }
+  })
+
+  try {
+    await settledOrAborted(previous, signal)
+  } catch (error) {
+    end()
+    throw error
+  }
+
+  return end
+}
+
+function settledOrAborted(
+  promise: Promise<void>,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (signal === undefined) {
+    return promise
+  }
+
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortError(signal))
+      return
+    }
+
+    const onAbort = () => {
+      reject(abortError(signal))
+    }
+
+    signal.addEventListener('abort', onAbort, { once: true })
+    void promise.then(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    })
+  })
+}
+
+function withoutFragment(url: string): string {
+  const hash = url.indexOf('#')
+
+  return hash === -1 ? url : url.slice(0, hash)
 }
 
 // Aborts `controller` when `signal` does; returns a function that stops

@@ -4,7 +4,12 @@ import {
   checkRangeReply,
   clearHostResponses,
   fetchHead,
+  isExpectedFile,
+  isKnownFile,
   likelyMissingFileError,
+  LikelyMissingFileError,
+  noteExpectedFile,
+  noteKnownFile,
   noteReadableResponse,
   RangeReplyError,
   rangeReplyHeadError,
@@ -54,6 +59,38 @@ describe('failed requests on hosts that hide error responses', () => {
     ).toBeUndefined()
   })
 
+  it('keeps the original error for a file that answered before, or that a listing names', () => {
+    const cause = new TypeError('Failed to fetch')
+    const listed = 'https://ftp.example.test/run-1/cells.parquet'
+
+    noteReadableResponse(URL_ON_HOST, 206)
+    noteKnownFile(listed)
+
+    expect(isKnownFile(URL_ON_HOST)).toBe(true)
+    expect(isKnownFile(`${URL_ON_HOST}#c=1`)).toBe(true)
+    expect(likelyMissingFileError('Image', URL_ON_HOST, cause)).toBeUndefined()
+    expect(likelyMissingFileError('Cells', listed, cause)).toBeUndefined()
+  })
+
+  it('still reports a file the user named as likely missing, since a name can be wrong', () => {
+    const named = 'https://ftp.example.test/run-1/masks.npy'
+
+    noteReadableResponse(URL_ON_HOST, 200)
+    noteExpectedFile(named)
+
+    expect(isExpectedFile(named)).toBe(true)
+    expect(isKnownFile(named)).toBe(false)
+    expect(
+      likelyMissingFileError('Segmentation', named, new TypeError('Failed to fetch')),
+    ).toBeInstanceOf(LikelyMissingFileError)
+  })
+
+  it('does not take an error status as a file that is there', () => {
+    noteReadableResponse(URL_ON_HOST, 404)
+
+    expect(isKnownFile(URL_ON_HOST)).toBe(false)
+  })
+
   it('keeps errors that are not failed fetches', () => {
     noteReadableResponse('https://ftp.example.test/run-1/experiment.xenium', 200)
 
@@ -96,11 +133,59 @@ describe('HEAD requests on hosts whose CORS rules allow GET only', () => {
     expect(response.ok).toBe(true)
     expect(response.headers.get('Content-Length')).toBe('53246462')
     expect(response.body).toBeNull()
-    expect(requests).toEqual(['HEAD', 'GET bytes=0-0'])
+    // HEAD is sent a second time before the origin is taken to refuse it.
+    expect(requests).toEqual(['HEAD', 'GET bytes=0-0', 'HEAD'])
 
     // The origin answered GET, so it is not sent HEAD again.
     await fetchHead(fetcher, 'https://bucket.example.test/store.zarr/obs/.zattrs')
-    expect(requests).toEqual(['HEAD', 'GET bytes=0-0', 'GET bytes=0-0'])
+    expect(requests).toEqual(['HEAD', 'GET bytes=0-0', 'HEAD', 'GET bytes=0-0'])
+  })
+
+  it('keeps HEAD for an origin whose HEAD failed once, as a refused connection does', async () => {
+    const requests: string[] = []
+    let refused = false
+    const fetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      requests.push(method)
+
+      if (method === 'HEAD' && !refused) {
+        refused = true
+        throw new TypeError('Failed to fetch')
+      }
+
+      // The BioImage Archive hides Content-Range from the page.
+      return method === 'HEAD'
+        ? new Response(null, { headers: { 'Content-Length': '21778432' } })
+        : new Response(new Uint8Array([1]), { status: 206 })
+    }) as typeof fetch
+
+    const response = await fetchHead(fetcher, FILE_URL)
+
+    expect(response.headers.get('Content-Length')).toBe('21778432')
+    expect(requests).toEqual(['HEAD', 'GET', 'HEAD'])
+
+    await fetchHead(fetcher, 'https://bucket.example.test/other.nd2')
+    expect(requests).toEqual(['HEAD', 'GET', 'HEAD', 'HEAD'])
+  })
+
+  it('tries HEAD again next time when the GET cannot tell the size', async () => {
+    const { fetcher, requests } = getOnlyHost(
+      () => new Response(new Uint8Array([1]), { status: 206 }),
+    )
+
+    const response = await fetchHead(fetcher, FILE_URL)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.has('Content-Length')).toBe(false)
+    await fetchHead(fetcher, FILE_URL)
+    expect(requests).toEqual([
+      'HEAD',
+      'GET bytes=0-0',
+      'HEAD',
+      'HEAD',
+      'GET bytes=0-0',
+      'HEAD',
+    ])
   })
 
   it('passes on the status of a missing file', async () => {

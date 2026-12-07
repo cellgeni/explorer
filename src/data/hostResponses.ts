@@ -5,6 +5,9 @@
 // browser hides their 404s and a missing file looks like a network failure.
 // Detection and Range probes record which origins have answered readably, so
 // a later failure on such an origin can be reported as a likely missing file.
+// They also record the files that have answered, since a file that answered
+// is there: a later failure to read it is a network failure (a refused or
+// dropped connection), not a hidden error response.
 
 interface OriginResponses {
   // The origin has let the app read an error status, so it does send CORS
@@ -15,6 +18,16 @@ interface OriginResponses {
 const originResponses = new Map<string, OriginResponses>()
 // Whether each origin answers HEAD readably, or only GET.
 const originHeadSupport = new Map<string, 'head' | 'get'>()
+// The files known to be there, most recent last: they answered with a success
+// status, or a folder listing names them. Zarr stores have a file per chunk,
+// so only the most recent are kept.
+const knownFiles = new Set<string>()
+const KNOWN_FILES_KEPT = 4_096
+// The files the user or a manifest named, most recent last. They should be
+// there, so a failed fetch for one is tried again; it is still reported as a
+// likely missing file when no attempt is answered, since a name can be wrong.
+const expectedFiles = new Set<string>()
+const EXPECTED_FILES_KEPT = 256
 
 export class LikelyMissingFileError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -33,10 +46,36 @@ export function noteReadableResponse(url: string, status: number): void {
   const record = originResponses.get(origin) ?? { readableError: false }
   record.readableError ||= status >= 400
   originResponses.set(origin, record)
+  if (status >= 200 && status < 300) {
+    noteKnownFile(url)
+  }
+}
+
+// Records that the file at `url` is there: it answered, or a folder listing
+// read from its host names it.
+export function noteKnownFile(url: string): void {
+  keepRecent(knownFiles, fileKey(url), KNOWN_FILES_KEPT)
+}
+
+// Records that the user or a manifest named the file at `url`.
+export function noteExpectedFile(url: string): void {
+  keepRecent(expectedFiles, fileKey(url), EXPECTED_FILES_KEPT)
+}
+
+// Whether the file at `url` was named by the user or a manifest.
+export function isExpectedFile(url: string): boolean {
+  return expectedFiles.has(fileKey(url))
+}
+
+// Whether the file at `url` is known to be there, so that a failed fetch for
+// it is a network failure rather than a hidden error response.
+export function isKnownFile(url: string): boolean {
+  return knownFiles.has(fileKey(url))
 }
 
 // The error to report instead of `cause` when `cause` is a failed fetch on an
-// origin that has answered readably but never with an error status.
+// origin that has answered readably but never with an error status, for a
+// file not known to be there.
 export function likelyMissingFileError(
   label: string,
   url: string,
@@ -45,7 +84,12 @@ export function likelyMissingFileError(
   const origin = originOf(url)
   const record = origin === undefined ? undefined : originResponses.get(origin)
 
-  if (!isFailedFetch(cause) || record === undefined || record.readableError) {
+  if (
+    !isFailedFetch(cause) ||
+    record === undefined ||
+    record.readableError ||
+    isKnownFile(url)
+  ) {
     return undefined
   }
 
@@ -70,7 +114,11 @@ export function hidesErrorResponses(url: string): boolean {
 // fails like a network error. When HEAD fails on an origin where none has
 // succeeded, a one-byte Range GET stands in, returned as a bodiless response
 // whose Content-Length is the file's size from Content-Range. An origin that
-// answers it is sent that GET from then on instead of HEAD.
+// answers it is sent that GET from then on instead of HEAD, once the HEAD has
+// failed a second time, and only if the GET told the size: a refused or
+// dropped connection fails the same way, and the GET cannot tell the size on
+// a host that hides Content-Range (the BioImage Archive, Zenodo), so one
+// failure does not decide it.
 export async function fetchHead(
   fetcher: typeof fetch,
   url: string,
@@ -110,7 +158,25 @@ export async function fetchHead(
       throw cause
     }
 
-    originHeadSupport.set(origin, 'get')
+    if (response.ok) {
+      try {
+        const head = await fetcher(url, { ...init, method: 'HEAD' })
+
+        originHeadSupport.set(origin, 'head')
+        return head
+      } catch (again) {
+        if (isAborted(init.signal)) {
+          throw again
+        }
+      }
+    }
+
+    // A GET that cannot tell the size (the host hides Content-Range) is no
+    // stand-in for HEAD, so HEAD is tried again next time.
+    if (!response.ok || response.headers.has('Content-Length')) {
+      originHeadSupport.set(origin, 'get')
+    }
+
     return response
   }
 }
@@ -466,6 +532,8 @@ export function boundedRangeBody(
 export function clearHostResponses(): void {
   originResponses.clear()
   originHeadSupport.clear()
+  knownFiles.clear()
+  expectedFiles.clear()
 }
 
 function isFailedFetch(cause: unknown): boolean {
@@ -477,5 +545,31 @@ function originOf(url: string): string | undefined {
     return new URL(url).origin
   } catch {
     return undefined
+  }
+}
+
+// Adds `key` to `set` as its most recent entry, dropping the oldest past `kept`.
+function keepRecent(set: Set<string>, key: string, kept: number): void {
+  set.delete(key)
+  set.add(key)
+  if (set.size > kept) {
+    set.delete(set.values().next().value ?? key)
+  }
+}
+
+// Read through a function, since the signal may abort while a request waits.
+function isAborted(signal: AbortSignal | null | undefined): boolean {
+  return signal?.aborted === true
+}
+
+// A file's address as the request sends it: escaped, without its fragment.
+function fileKey(url: string): string {
+  try {
+    const parsed = new URL(url)
+
+    parsed.hash = ''
+    return parsed.href
+  } catch {
+    return url
   }
 }
