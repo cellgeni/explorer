@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { useCallback, useRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import type { RoiDrawMode } from '../../components/viewerCoreTypes'
 import { micrometers } from '../../data/coords'
 import type { RoiSelection } from '../../data/roiSelection'
 import type { UndoOffer } from '../app-shell/useUndoToast'
@@ -24,8 +25,18 @@ interface HarnessOptions {
   readonly shared?: RoiSelection | null
 }
 
+const LASSO: RoiSelection = {
+  kind: 'lasso',
+  bbox: box(0).bbox,
+  points: [
+    { x: micrometers(0), y: micrometers(0) },
+    { x: micrometers(10), y: micrometers(0) },
+    { x: micrometers(10), y: micrometers(10) },
+  ],
+}
+
 // The list over a stand-in for the ROI workflow: running a selection holds
-// it, clearing drops it.
+// it, and ends drawing as finishing a shape does; clearing drops it.
 function useHarness({
   datasetKey = 'https://example.test/a',
   canRun = true,
@@ -37,9 +48,11 @@ function useHarness({
   const sharedRef = useRef<RoiSelection | null>(shared)
   const runs = useRef<RoiSelection[]>([])
   const [zoomToBbox] = useState(() => vi.fn())
+  const [drawMode, setDrawMode] = useState<RoiDrawMode>('idle')
   const runSelection = useCallback((selection: RoiSelection) => {
     runs.current.push(selection)
     setHeld(selection)
+    setDrawMode('idle')
   }, [])
   const clearActiveSelection = useCallback(() => {
     setHeld(null)
@@ -57,9 +70,22 @@ function useHarness({
     offerUndo: setOffer,
     appendDebugEvent: vi.fn(),
     zoomToBbox,
+    drawing: drawMode !== 'idle',
+    setDrawMode,
   })
 
-  return { list, held, roiName, offer, runs, sharedRef, setHeld, zoomToBbox }
+  return {
+    list,
+    held,
+    roiName,
+    offer,
+    runs,
+    sharedRef,
+    setHeld,
+    zoomToBbox,
+    drawMode,
+    setDrawMode,
+  }
 }
 
 describe('useSelectionList', () => {
@@ -369,5 +395,139 @@ describe('useSelectionList', () => {
     ])
     expect(result.current.list.activeId).toBe('selection-1')
     expect(result.current.roiName).toBe('Cortex')
+  })
+
+  it('moves a selection in place, and Undo puts its outline back', () => {
+    const { result } = renderHook(() => useHarness())
+
+    act(() => {
+      result.current.list.onDrawn(box(0))
+    })
+    act(() => {
+      result.current.list.onDrawn(box(20))
+    })
+    const [first] = result.current.list.selections
+    act(() => {
+      result.current.list.onReshape('selection-1', box(5), 'moved')
+    })
+
+    expect(result.current.list.selections).toEqual([
+      { ...first, selection: box(5) },
+      result.current.list.selections[1],
+    ])
+    expect(result.current.list.activeId).toBe('selection-1')
+    expect(result.current.held).toEqual(box(5))
+    expect(result.current.roiName).toBe('ROI 1')
+    expect(result.current.offer?.message).toBe('Moved ROI 1')
+
+    act(() => {
+      result.current.offer?.undo()
+    })
+
+    expect(result.current.list.selections[0]?.selection).toEqual(box(0))
+    expect(result.current.list.activeId).toBe('selection-1')
+    expect(result.current.held).toEqual(box(0))
+    expect(result.current.runs.current).toHaveLength(4)
+  })
+
+  it('leaves a later outline when an earlier reshape is undone', () => {
+    const { result } = renderHook(() => useHarness())
+
+    act(() => {
+      result.current.list.onDrawn(box(0))
+    })
+    act(() => {
+      result.current.list.onReshape('selection-1', box(5), 'resized')
+    })
+    const first = result.current.offer
+    expect(first?.message).toBe('Resized ROI 1')
+    act(() => {
+      result.current.list.onReshape('selection-1', box(9), 'moved')
+    })
+    act(() => {
+      first?.undo()
+    })
+
+    expect(result.current.list.selections[0]?.selection).toEqual(box(9))
+    expect(result.current.held).toEqual(box(9))
+  })
+
+  it('gives the next shape after Redraw to that selection', () => {
+    const { result } = renderHook(() => useHarness())
+
+    act(() => {
+      result.current.list.onDrawn(LASSO)
+    })
+    act(() => {
+      result.current.list.onDrawn(box(20))
+    })
+    act(() => {
+      result.current.list.onRedraw('selection-1')
+    })
+
+    // A lasso's Redraw turns on Lasso selection.
+    expect(result.current.drawMode).toBe('lasso')
+    expect(result.current.list.redrawId).toBe('selection-1')
+
+    act(() => {
+      result.current.list.onDrawn(box(40))
+    })
+
+    expect(result.current.list.selections.map((selection) => selection.name)).toEqual([
+      'ROI 1',
+      'ROI 2',
+    ])
+    expect(result.current.list.selections[0]?.selection).toEqual(box(40))
+    expect(result.current.list.activeId).toBe('selection-1')
+    expect(result.current.held).toEqual(box(40))
+    expect(result.current.list.redrawId).toBeNull()
+    expect(result.current.offer?.message).toBe('Redrew ROI 1')
+
+    // The next shape is a new selection again.
+    act(() => {
+      result.current.setDrawMode('box')
+    })
+    act(() => {
+      result.current.list.onDrawn(box(60))
+    })
+    expect(result.current.list.selections).toHaveLength(3)
+  })
+
+  it('ends Redraw on a second press, or when drawing stops', () => {
+    const { result } = renderHook(() => useHarness())
+
+    act(() => {
+      result.current.list.onDrawn(box(0))
+    })
+    act(() => {
+      result.current.list.onRedraw('selection-1')
+    })
+    expect(result.current.drawMode).toBe('box')
+
+    act(() => {
+      result.current.list.onRedraw('selection-1')
+    })
+    expect(result.current.drawMode).toBe('idle')
+    expect(result.current.list.redrawId).toBeNull()
+
+    act(() => {
+      result.current.list.onRedraw('selection-1')
+    })
+    // Pan, or Esc.
+    act(() => {
+      result.current.setDrawMode('idle')
+    })
+    act(() => {
+      result.current.setDrawMode('box')
+    })
+    expect(result.current.list.redrawId).toBeNull()
+
+    act(() => {
+      result.current.list.onDrawn(box(20))
+    })
+    expect(result.current.list.selections.map((selection) => selection.name)).toEqual([
+      'ROI 1',
+      'ROI 2',
+    ])
   })
 })

@@ -2,6 +2,7 @@ import type { LegendCategoryVisibilityChange } from './ViewerLegend'
 import type { LinkedViewChannel } from './linkedView'
 import type { BBox, DataPoint } from '../data/coords'
 import type { RoiSelection } from '../data/roiSelection'
+import type { RoiEdit } from './viewerRoiEditing'
 import type { ViewerLegendSection } from './viewerLegendTypes'
 import type { LabelRasterSource } from '../datasets/labelRaster'
 import type { LabelRasterStatus } from '../rendering/labelRasterRenderer'
@@ -137,6 +138,9 @@ export interface ViewerCoreProps {
   // Saved selections to outline (plan 15.4-A). The active one
   // gives roiSelection its colour; the rest are drawn dashed.
   readonly selectionOutlines?: readonly ViewerSelectionOutline[]
+  // The selection Redraw waits on: the tool hint names it, and the shape is
+  // drawn in its colour.
+  readonly roiRedraw?: ViewerRoiRedraw | null
   readonly magicLensActive?: boolean
   readonly magicLensRadiusMicrometers?: number
   readonly magicLensStatus?: ViewerMagicLensStatus
@@ -181,6 +185,9 @@ export interface ViewerCoreProps {
   readonly onTranscriptHover?: (detail: ViewerTranscriptHoverDetail | null) => void
   readonly onTranscriptClick?: (detail: ViewerTranscriptHoverDetail) => void
   readonly onRoiComplete?: (selection: RoiSelection) => void
+  // With it, the selection in roiSelection has handles to move it and, for a
+  // box, resize it while Pan is on. The new outline comes here on release.
+  readonly onRoiEdit?: (selection: RoiSelection, edit: RoiEdit) => void
   readonly onMagicLensMove?: (detail: ViewerMagicLensDetail) => void
   readonly onMagicLensLeave?: () => void
 }
@@ -266,6 +273,11 @@ export interface ViewerOverviewCellHoverDetail {
 }
 
 export type RoiDrawMode = 'idle' | 'box' | 'lasso'
+
+export interface ViewerRoiRedraw {
+  readonly name: string
+  readonly color: string
+}
 
 export interface ViewerSelectionOutline {
   readonly id: string

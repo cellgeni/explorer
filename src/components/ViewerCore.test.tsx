@@ -7,7 +7,7 @@ import {
 } from '../data/imageVolume'
 import { LinkedViewChannel } from './linkedView'
 import { ScreenshotRunner } from '../features/screenshot/screenshotRunner'
-import { ViewerCore, type ViewerViewportDetail } from './ViewerCore'
+import { ViewerCore, type ViewerCoreProps, type ViewerViewportDetail } from './ViewerCore'
 import { scaffoldDeckLayerCount } from './viewerCoreModel'
 import { PythonLayerStore } from '../features/python/pythonLayerStore'
 import { pythonLegendSection } from '../features/python/pythonLegend'
@@ -3142,6 +3142,187 @@ describe('ViewerCore', () => {
       '#f04bc8',
     )
     expect(deckGlMock.renderCount).toBe(renderCountBefore)
+  })
+
+  describe('selection handles', () => {
+    // 16 µm per screen px, with data (0, 0) at (100, 50): this box is the
+    // 16 px square from (100, 50) to (116, 66).
+    const cardBox: RoiSelection = {
+      kind: 'box',
+      bbox: {
+        minX: micrometers(0),
+        minY: micrometers(0),
+        maxX: micrometers(256),
+        maxY: micrometers(256),
+      },
+    }
+
+    const VIEW = { target: [0, 0, 0], zoom: -4 } as const
+
+    function handle(id: string): HTMLElement {
+      const element = document.querySelector(`[data-roi-handle="${id}"]`)
+      if (!(element instanceof HTMLElement)) throw new Error(`Expected handle ${id}.`)
+      return element
+    }
+
+    function renderWithHandles(props: Partial<ViewerCoreProps> = {}) {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+      const onRoiEdit = vi.fn()
+      const view = render(
+        <ViewerCore
+          cells={[overviewCellDatum()]}
+          initialViewStateOverride={VIEW}
+          roiSelection={cardBox}
+          onRoiEdit={onRoiEdit}
+          {...props}
+        />,
+      )
+      return { ...view, onRoiEdit }
+    }
+
+    it('moves the box with its grip, without redrawing deck layers, and hands it on once', () => {
+      const { onRoiEdit } = renderWithHandles()
+      const renderCountBefore = deckGlMock.renderCount
+      expect(renderCountBefore).toBeGreaterThan(0)
+      const grip = handle('move')
+
+      expect(grip).toHaveAttribute('title', 'Drag to move the selection')
+      fireEvent.pointerDown(grip, { clientX: 108, clientY: 58, pointerId: 1, button: 0 })
+      fireEvent.pointerMove(grip, { clientX: 110, clientY: 62, pointerId: 1 })
+
+      expect(document.querySelector('.roi-rectangle')).toHaveStyle({
+        left: '102px',
+        top: '54px',
+        width: '16px',
+        height: '16px',
+      })
+      expect(handle('move')).toHaveStyle({ left: '110px', top: '62px' })
+      expect(onRoiEdit).not.toHaveBeenCalled()
+      expect(deckGlMock.renderCount).toBe(renderCountBefore)
+
+      fireEvent.pointerUp(grip, { clientX: 110, clientY: 62, pointerId: 1 })
+
+      expect(onRoiEdit).toHaveBeenCalledTimes(1)
+      expect(onRoiEdit).toHaveBeenCalledWith(
+        {
+          kind: 'box',
+          bbox: { minX: 32, minY: 64, maxX: 288, maxY: 320 },
+        },
+        'move',
+      )
+      expect(deckGlMock.renderCount).toBe(renderCountBefore)
+    })
+
+    it('resizes the box from a corner, and Esc puts it back', () => {
+      const { onRoiEdit } = renderWithHandles()
+      const corner = handle('max-max')
+
+      expect(corner.style.cursor).toBe('nwse-resize')
+      fireEvent.pointerDown(corner, {
+        clientX: 116,
+        clientY: 66,
+        pointerId: 1,
+        button: 0,
+      })
+      fireEvent.pointerMove(corner, { clientX: 124, clientY: 70, pointerId: 1 })
+
+      expect(document.querySelector('.roi-rectangle')).toHaveStyle({
+        left: '100px',
+        top: '50px',
+        width: '24px',
+        height: '20px',
+      })
+
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(document.querySelector('.roi-rectangle')).toHaveStyle({
+        width: '16px',
+        height: '16px',
+      })
+
+      fireEvent.pointerUp(corner, { clientX: 124, clientY: 70, pointerId: 1 })
+      expect(onRoiEdit).not.toHaveBeenCalled()
+
+      // Without Esc the new outline is handed on.
+      fireEvent.pointerDown(corner, {
+        clientX: 116,
+        clientY: 66,
+        pointerId: 2,
+        button: 0,
+      })
+      fireEvent.pointerMove(corner, { clientX: 124, clientY: 70, pointerId: 2 })
+      fireEvent.pointerUp(corner, { clientX: 124, clientY: 70, pointerId: 2 })
+      expect(onRoiEdit).toHaveBeenCalledWith(
+        {
+          kind: 'box',
+          bbox: { minX: 0, minY: 0, maxX: 384, maxY: 320 },
+        },
+        'resize',
+      )
+    })
+
+    it('hands nothing on for a click on a handle', () => {
+      const { onRoiEdit } = renderWithHandles()
+      const grip = handle('move')
+
+      fireEvent.pointerDown(grip, { clientX: 108, clientY: 58, pointerId: 1, button: 0 })
+      fireEvent.pointerUp(grip, { clientX: 108, clientY: 58, pointerId: 1 })
+
+      expect(onRoiEdit).not.toHaveBeenCalled()
+    })
+
+    it('gives a lasso only the move grip', () => {
+      renderWithHandles({
+        roiSelection: {
+          kind: 'lasso',
+          bbox: cardBox.bbox,
+          points: [
+            { x: micrometers(0), y: micrometers(0) },
+            { x: micrometers(256), y: micrometers(0) },
+            { x: micrometers(256), y: micrometers(256) },
+          ],
+        },
+      })
+
+      expect(
+        [...document.querySelectorAll('[data-roi-handle]')].map((element) =>
+          element.getAttribute('data-roi-handle'),
+        ),
+      ).toEqual(['move'])
+    })
+
+    it('shows no handles while a tool is on, or without onRoiEdit', () => {
+      const { rerender } = renderWithHandles({ roiMode: 'box' })
+      expect(document.querySelector('[data-roi-handle]')).toBeNull()
+
+      rerender(<ViewerCore roiSelection={cardBox} measurementEnabled />)
+      expect(document.querySelector('[data-roi-handle]')).toBeNull()
+
+      rerender(<ViewerCore roiSelection={cardBox} />)
+      expect(document.querySelector('[data-roi-handle]')).toBeNull()
+    })
+
+    it('names the selection Redraw waits on, and draws the shape in its colour', () => {
+      renderWithHandles({
+        roiMode: 'box',
+        roiRedraw: { name: 'Cortex', color: '#f04bc8' },
+      })
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Drag a box to redraw Cortex. Esc cancels.',
+      )
+
+      const roiLayer = document.querySelector('.roi-draw-layer')
+      if (!(roiLayer instanceof HTMLElement)) throw new Error('Expected ROI draw layer.')
+      fireEvent.pointerDown(roiLayer, { clientX: 130, clientY: 70, pointerId: 1 })
+      fireEvent.pointerMove(roiLayer, { clientX: 150, clientY: 80, pointerId: 1 })
+
+      const rectangle = document.querySelector('.roi-rectangle')
+      expect(rectangle).toHaveStyle({ left: '130px', width: '20px' })
+      expect((rectangle as HTMLElement).style.getPropertyValue('--selection-color')).toBe(
+        '#f04bc8',
+      )
+    })
   })
 
   it('shows a minimap without redrawing deck layers, and moves the view from it (15.4-D)', async () => {

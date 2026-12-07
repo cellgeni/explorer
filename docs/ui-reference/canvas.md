@@ -515,6 +515,15 @@ coloured edge and a light one outside it; a lasso, and the dashed outline of
 each saved selection, a dark line on both sides of its stroke and a light
 one outside that, so outlines keep 3:1 over bright and dark images.
 
+With Pan on, the selection in the Selection card has handles (15.4-F): a
+round grip at the middle of its bounds moves it, and on a box a square at
+each corner, and at the middle of each side 48 px or longer, moves those
+edges. A lasso moves whole. The outline follows the pointer, and on release
+the selection keeps its name and colour and its queries run again, with
+[Undo](#undo); Esc during the drag puts it back. A box edge dragged past the
+opposite one turns the box over. Elsewhere the map pans and picks as before.
+The handles are not shown while another tool is on.
+
 ## Minimap
 
 The minimap (Phase 15.4-D, `src/components/ViewerMinimap.tsx`) shows the
@@ -622,6 +631,8 @@ where the removal was. A newer removal or another dataset replaces it.
 
 - A selection (`Delete`): Puts it back in its place; if it was in the card and
   no other selection is, shows it there again, rerunning its queries
+- A selection moved, resized or redrawn: Puts its outline back, unless it has
+  changed again since, and reruns it if it is in the card
 - A class (`Remove {set}: {label}`): Puts the class back with its colour,
   visibility and the colour mode
 - A metadata track: Puts the track back

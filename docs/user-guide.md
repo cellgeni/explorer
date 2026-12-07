@@ -648,9 +648,13 @@ explains the method. Annotations ›
 Selections lists every selection with its colour, visibility and area;
 choosing a name shows that selection in the card again, and each row has
 `Go to`, `Rename` and `Delete`. Closing the card keeps the selection; its
-`Delete` button removes it. On image-only sources a New shape card opens, and
-drawn geometry is saved as GeoJSON shapes in the Annotations section instead
-of querying cells or genes.
+`Delete` button removes it. To adjust the selection in the card, drag its
+handles with Pan on: the round grip in the middle moves it, and a box's
+corners and sides resize it. The card's `Redraw` draws it again instead.
+Either way it keeps its name and colour, so Plots and Cell Query groups of it
+follow, and Undo puts the old outline back. On image-only sources a New
+shape card opens, and drawn geometry is saved as GeoJSON shapes in the
+Annotations section instead of querying cells or genes.
 
 On a Xenium or Atera run, the Selection card's `View in 3D` shows the
 selection's transcripts in 3D: each at its own z, with the outlines of their

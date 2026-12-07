@@ -586,6 +586,48 @@
     0 0 0 1px var(--overlay-halo);
 }
 
+/* Handles on the card's selection while Pan is on: the layer passes the
+   pointer through to the map except on a handle. Each takes a 16 px press
+   around a smaller mark, edged dark and light as the outline is. */
+.roi-edit-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.roi-handle {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.roi-handle::after {
+  position: absolute;
+  inset: 4px;
+  content: '';
+  border: 1px solid var(--overlay-shade);
+  background: var(--selection-color, var(--overlay-selection));
+  box-shadow: 0 0 0 1px var(--overlay-halo);
+}
+
+.roi-handle-move::after {
+  inset: 2px;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--overlay-shade), var(--overlay-shade)) center / 6px 1.5px
+      no-repeat,
+    linear-gradient(var(--overlay-shade), var(--overlay-shade)) center / 1.5px 6px
+      no-repeat,
+    var(--selection-color, var(--overlay-selection));
+}
+
+.roi-edit-layer.is-dragging .roi-handle:not(:hover) {
+  opacity: 0.6;
+}
+
 /* Saved selections other than the card's (15.4-A). */
 .roi-saved-path {
   fill: none;

@@ -1444,6 +1444,38 @@ Can be skipped after 15.3 ships if time is short.
       `MemoDeckGL`, and the no-redraw test covers them.
     - Checked on the Xenium demo: −6,000 to 16,000 µm across the fitted view
       in 2,000 µm steps, and 200 µm steps four zoom steps in.
+- [x] **F. Editing selections.** (M) A selection that was slightly off had
+      to be drawn again, which added "ROI 2" in a new colour beside the old
+      one, and a Plots or Cell Query group of the old one did not follow.
+  - Done 2026-12-07. `reshapeSelection` (`selectionListModel`) gives a
+    selection a new outline and keeps its id, name, colour and visibility;
+    `useSelectionList.onReshape` shows it in the card, runs it, and offers
+    Undo ("Moved ROI 1", "Resized ROI 1", "Redrew ROI 1"), which puts the
+    old outline back unless it has changed again since.
+    - Handles (`useRoiEditing`, `viewerRoiEditing.ts`): with Pan on, the
+      card's selection has a move grip at the middle of its bounds and, on a
+      box, a handle at each corner and at the middle of each side 48 px or
+      longer. The rest of the map still pans and picks. The outline follows
+      the drag; on release it is handed on once, and Esc puts it back. A box
+      edge dragged past the opposite one turns it over; under 1 µm it keeps
+      the last size it could have. The handles are spans beside
+      `MemoDeckGL` (the no-redraw test covers a drag), `aria-hidden` with
+      the draw layer, so they are pointer-only, as drawing is.
+    - Lassos move whole. Moving single lasso points was left out: a
+      freehand lasso keeps a point every few pixels, so one point moved
+      makes a dent. Redrawing a stretch of the outline would suit lassos
+      better.
+    - `Redraw` on the Selection card turns on the selection's tool; the
+      next shape replaces its outline. The tool hint names it ("Drag a box
+      to redraw ROI 1") and the shape is drawn in its colour. Pressed while
+      it waits; again, Pan or Esc ends it.
+    - Group by › Selections drops the cells of an outline that left the
+      list and stops its lookup (`useSelectionCells`).
+    - Not on images, where drawing makes GeoJSON shapes, or in compare
+      panels.
+    - Checked on the Xenium demo: a box resized from 131 to 328 cells, moved
+      (315), Undo (328), redrawn (93); a lasso moved (48 to 46 cells, same
+      area). The map did not pan, and the list kept one selection.
 
 ## Review After M4 (2026-11-11)
 

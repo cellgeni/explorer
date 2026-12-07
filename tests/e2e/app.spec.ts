@@ -1172,6 +1172,87 @@ test('keeps an open card clear of a raised toast at 1024 px @smoke @cross-browse
   ).toBe(true)
 })
 
+// The card's selection has handles while Pan is on: the grip moves it and a
+// corner resizes it, and Redraw gives it the next box. Through all three it
+// stays ROI 1, one selection, and the map does not pan.
+test('moves, resizes and redraws a selection in place @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  const boxTool = page.getByRole('button', { name: 'Box selection' })
+  await expect(boxTool).toHaveAttribute('aria-disabled', 'false', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(page).toHaveURL(/[#&]view=/)
+  const canvas = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvas === null) throw new Error('No canvas')
+  const at = (x: number, y: number): [number, number] => [
+    canvas.x + canvas.width * x,
+    canvas.y + canvas.height * y,
+  ]
+  async function drag(from: [number, number], to: [number, number]) {
+    await page.mouse.move(...from)
+    await page.mouse.down()
+    await page.mouse.move(...to, { steps: 8 })
+    await page.mouse.up()
+  }
+  async function handle(id: string): Promise<[number, number]> {
+    const box = await page.locator(`[data-roi-handle="${id}"]`).boundingBox()
+    if (box === null) throw new Error(`No ${id} handle`)
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  // The box's minX, minY, maxX and maxY in the link.
+  const bounds = () =>
+    (linkValue(page, 'roi') ?? '').replace(/^box:/, '').split(',').map(Number)
+
+  await boxTool.click()
+  await drag(at(0.55, 0.3), at(0.7, 0.5))
+  const card = page.getByRole('region', { name: 'ROI 1' })
+  await expect(card).toBeVisible()
+  await expect.poll(() => linkValue(page, 'roi')).toMatch(/^box:/)
+  const drawn = bounds()
+  const view = linkValue(page, 'view')
+
+  const toast = page.locator('.undo-toast')
+  const grip = await handle('move')
+  await drag(grip, [grip[0] + 40, grip[1] + 30])
+  await expect(toast).toContainText('Moved ROI 1')
+  await expect.poll(() => bounds()[0]).toBeGreaterThan(drawn[0] ?? 0)
+  const moved = bounds()
+  expect((moved[2] ?? 0) - (moved[0] ?? 0)).toBeCloseTo((drawn[2] ?? 0) - (drawn[0] ?? 0))
+  expect((moved[3] ?? 0) - (moved[1] ?? 0)).toBeCloseTo((drawn[3] ?? 0) - (drawn[1] ?? 0))
+
+  const corner = await handle('max-max')
+  await drag(corner, [corner[0] + 30, corner[1] + 20])
+  await expect(toast).toContainText('Resized ROI 1')
+  await expect.poll(() => bounds()[2]).toBeGreaterThan(moved[2] ?? 0)
+  const resized = bounds()
+  expect(resized.slice(0, 2)).toEqual(moved.slice(0, 2))
+  expect(resized[3]).toBeGreaterThan(moved[3] ?? 0)
+  expect(linkValue(page, 'view')).toBe(view)
+
+  const redraw = card.getByRole('button', { name: 'Redraw' })
+  await redraw.click()
+  await expect(redraw).toHaveAttribute('aria-pressed', 'true')
+  await expect(boxTool).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Drag a box to redraw ROI 1. Esc cancels.')).toBeVisible()
+  await drag(at(0.45, 0.6), at(0.55, 0.75))
+  await expect(toast).toContainText('Redrew ROI 1')
+  await expect(boxTool).toHaveAttribute('aria-pressed', 'false')
+  await expect(redraw).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => bounds()[1]).toBeGreaterThan(resized[3] ?? 0)
+
+  const selections = await openControls(page, 'selections')
+  await expect(
+    selections.getByRole('list', { name: 'Selections' }).getByRole('listitem'),
+  ).toHaveCount(1)
+})
+
 // The Cell card moves like a window: dragged by its title bar it leaves the
 // stack for where it is dropped and stays inside the canvas; it folds to its
 // header, and a double-click on the title bar puts it back.

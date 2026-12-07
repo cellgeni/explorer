@@ -668,7 +668,9 @@ models instead of separate props
   workflows, which still hold one ROI: the active selection's. Drawing adds a
   selection and runs it; choosing one runs it again; closing the Selection
   card clears the ROI but keeps the selection. The list also replays a link's
-  `roi=`.
+  `roi=`. `onReshape` gives a selection a new outline (15.4-F): ViewerCore's
+  handles (`src/components/useRoiEditing.ts`) move or resize the card's
+  selection, and `Redraw` hands it the next shape drawn.
 
 ## Coordinates
 

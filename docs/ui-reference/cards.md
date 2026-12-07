@@ -52,21 +52,25 @@ and a press on what shows of a covered one brings it forward.
 
 ## Selection
 
-The card shows one selection from Annotations › Selections: the one drawn
-last, or the one chosen there. Under the name, "6,229 cells · 943,210 µm²"
-(count and area), or what is running ("Querying genes"). Xenium reads at most
-50,000 cells of a selection and Visium HD 50,000 bins; one with more inside
-shows "50,000+". Other platforms read every cell inside. Then `ROI name`, which
-renames the selection, and, for cells, `Save ROI`, which adds the
-selection as an annotation and colours by annotations; a selection cut at
-50,000 cells is saved as "{name} (first 50,000 cells)". `Delete` (after the
-exports) removes the selection, with [Undo](canvas.md#undo); closing the card keeps it
-in the list. Areas are in µm², or "units²" for a SpatialData dataset whose
-units are unknown, as its scale bar and tooltips are. A box holding no bin
-gives its tier's bin size, never 0. `Export Transcripts` is offered only
-where transcripts are read: Xenium, and Atera's selected genes. There,
-`View in 3D` (before the exports) shows the selection's transcripts in the
-[3D selection view](canvas.md#3d-selection-view).
+The card shows one selection from Annotations › Selections: the one drawn last,
+or the one chosen there. Under the name, "6,229 cells · 943,210 µm²" (count and
+area), or what is running ("Querying genes"). Xenium reads at most 50,000 cells
+of a selection and Visium HD 50,000 bins; one with more inside shows "50,000+".
+Other platforms read every cell inside. Then `ROI name`, which renames the
+selection, and, for cells, `Save ROI`, which adds the selection as an annotation
+and colours by annotations; a selection cut at 50,000 cells is saved as "{name}
+(first 50,000 cells)". `Redraw` (after the exports) turns on Box or Lasso
+selection, as the selection was drawn, and the next shape replaces its outline,
+keeping its name and colour; it stays pressed until then, and pressing it again,
+Pan or Esc stops it. `Delete` removes the selection, with
+[Undo](canvas.md#undo); closing the card keeps it in the list. The card's
+selection can also be moved and resized on the canvas
+([handles](canvas.md#roi-drawing)). Areas are in µm², or "units²" for a
+SpatialData dataset whose units are unknown, as its scale bar and tooltips are.
+A box holding no bin gives its tier's bin size, never 0. `Export Transcripts` is
+offered only where transcripts are read: Xenium, and Atera's selected genes.
+There, `View in 3D` (before the exports) shows the selection's transcripts in
+the [3D selection view](canvas.md#3d-selection-view).
 
 - Genes: Genes ranked as Enriched or Most abundant, with % of cells expressing
   inside and outside (see [Genes tab](#genes-tab))
