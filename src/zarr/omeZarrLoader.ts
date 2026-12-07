@@ -44,6 +44,8 @@ import { sharedZarrDecodePool, type ZarrDecodePool } from '../workers/zarrDecode
 import { isIcechunkUrl } from './icechunkUrl'
 import { isZarrZipUrl } from './zarrZipUrl'
 import { openWholeShardReader } from './wholeShardReads'
+import { slabPlanes, volumeSlabs, type VolumeSlab } from './volumeSlabs'
+import { checkedPlaneStride } from '../data/stackVolume'
 import { isSupportedPixelArray, newPixelArray } from './omeZarrPixels'
 import { throwIfAborted } from '../utils/abort'
 import { defaultPersistentByteRangeCache } from '../data/persistentByteRangeCache'
@@ -523,6 +525,8 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
   readonly positions?: ImagePyramidPositions
   readonly imageChoices?: ImagePyramidImageChoices
   readonly placement?: ImageFramePlacement
+  // A z-stack's volume can be read at every so many planes (volumeLevels).
+  readonly volumePlaneStrides = true
   private readonly options: OmeZarrLoaderOptions
   // The loader `atPlane` derives planes from: this one, unless it was derived.
   private readonly root: OmeZarrImagePyramidLoader
@@ -798,34 +802,50 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     })
   }
 
-  // Empty unless the image is a z-stack.
-  volumeLevels(): readonly ImagePyramidVolumeLevel[] {
+  // Empty unless the image is a z-stack. Each level takes every plane, or
+  // every `planeStride`th from the first. A level with fewer planes than the
+  // first (z reduced too) takes as many fewer of its own, so that the levels
+  // of a stride take about the same planes of the stack.
+  volumeLevels(planeStride = 1): readonly ImagePyramidVolumeLevel[] {
     const zAxis = this.zAxis
 
     if (zAxis === undefined) {
       return []
     }
 
-    return this.levels.map((meta, level) => ({
-      level,
-      width: meta.width,
-      height: meta.height,
-      depth: meta.array.shape[zAxis] ?? 1,
-      voxelSize: {
-        x: meta.xMicrometersPerPixel,
-        y: meta.yMicrometersPerPixel,
-        ...(meta.zVoxelSize === undefined ? {} : { z: meta.zVoxelSize }),
-      },
-    }))
+    const stride = checkedPlaneStride(planeStride)
+    const baseDepth = this.levelMetaFor(0).array.shape[zAxis] ?? 1
+
+    return this.levels.map((meta, level) => {
+      const depth = meta.array.shape[zAxis] ?? 1
+      const levelStride = levelPlaneStride(stride, depth, baseDepth)
+
+      return {
+        level,
+        width: meta.width,
+        height: meta.height,
+        depth: Math.ceil(depth / levelStride),
+        voxelSize: {
+          x: meta.xMicrometersPerPixel,
+          y: meta.yMicrometersPerPixel,
+          ...(meta.zVoxelSize === undefined ? {} : { z: meta.zVoxelSize * levelStride }),
+        },
+        ...(levelStride === 1 ? {} : { planeStride: levelStride }),
+      }
+    })
   }
 
-  // Reads the level in slabs one chunk deep, so each chunk is decoded once,
-  // several slabs at a time. A sharded level whose slabs take whole shards is
-  // read a shard deep, one request per shard.
+  // Reads every plane of the level, or every `planeStride`th (volumeLevels),
+  // in slabs one chunk deep, so each chunk is decoded once, several slabs at
+  // a time; a chunk with no plane to read is not read. A sharded level whose
+  // slabs take whole shards is read a shard deep, one request per shard,
+  // unless the stride leaves so much of a shard unread that its chunks are
+  // quicker to read one by one (volumeSlabs).
   async loadVolume(
     level: number,
     signal?: AbortSignal,
     onProgress?: (planesRead: number) => void,
+    planeStride = 1,
   ): Promise<ImagePyramidVolume> {
     const zAxis = this.zAxis
 
@@ -833,13 +853,24 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
       throw new Error('This OME-Zarr image has no z axis to show in 3D.')
     }
 
+    const volumeLevel = this.volumeLevels(planeStride).find(
+      (candidate) => candidate.level === level,
+    )
+
+    if (volumeLevel === undefined) {
+      throw new Error(
+        `The OME-Zarr image has no level ${level.toString()} to show in 3D.`,
+      )
+    }
+
     const meta = this.levelMetaFor(level)
-    const { width, height } = meta
-    const depth = meta.array.shape[zAxis] ?? 1
-    const projectionFor = (zStart: number, zEnd: number) =>
+    const { width, height, depth } = volumeLevel
+    const stride = volumeLevel.planeStride ?? 1
+    const stackDepth = meta.array.shape[zAxis] ?? 1
+    const projectionFor = (slab: VolumeSlab) =>
       this.axes.map((_axis, axis) =>
         axis === zAxis
-          ? zarr.slice(zStart, zEnd)
+          ? zarr.slice(slab.start, slab.stop, slab.step)
           : axis === this.xAxis || axis === this.yAxis
             ? zarr.slice(null)
             : axis === this.channelAxis
@@ -852,24 +883,42 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
     const wholeShards =
       shardReader !== null &&
       shardDepth > 0 &&
-      shardReader.covers(projectionFor(0, Math.min(depth, shardDepth)))
+      shardReader.covers(
+        projectionFor({ start: 0, stop: Math.min(stackDepth, shardDepth), step: 1 }),
+      )
         ? shardReader
         : null
-    const slabDepth =
-      wholeShards === null ? Math.max(1, meta.array.chunks[zAxis] ?? 1) : shardDepth
-    const slabStarts = Array.from(
-      { length: Math.ceil(depth / slabDepth) },
-      (_value, index) => index * slabDepth,
-    )
+    const chunkSize = (axis: number) => Math.max(1, meta.array.chunks[axis] ?? 1)
+    // A shard's extent along an axis, cut to the array.
+    const shardSize = (axis: number) =>
+      Math.min(wholeShards?.shardShape[axis] ?? 1, meta.array.shape[axis] ?? 1)
+    const slabs = volumeSlabs({
+      depth: stackDepth,
+      planeStride: stride,
+      chunkDepth: chunkSize(zAxis),
+      ...(wholeShards === null
+        ? {}
+        : {
+            shards: {
+              depth: shardDepth,
+              planeBytes:
+                shardSize(this.xAxis) *
+                shardSize(this.yAxis) *
+                dataTypeBytes(meta.array.dtype),
+              planeChunks:
+                Math.ceil(shardSize(this.xAxis) / chunkSize(this.xAxis)) *
+                Math.ceil(shardSize(this.yAxis) / chunkSize(this.yAxis)),
+            },
+          }),
+    })
     let data: ImagePyramidPixelArray | null = null
     let planesRead = 0
     // Once a slab fails the volume cannot be shown, so no more are started,
     // and those still being read are dropped.
     let failed = false
 
-    const readSlab = async (zStart: number): Promise<void> => {
-      const zEnd = Math.min(depth, zStart + slabDepth)
-      const projection = projectionFor(zStart, zEnd)
+    const readSlab = async (slabToRead: VolumeSlab): Promise<void> => {
+      const projection = projectionFor(slabToRead)
       const slab =
         wholeShards?.covers(projection) === true
           ? await wholeShards.get(projection, signal)
@@ -889,7 +938,7 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
       }
 
       data ??= newPixelArray(slab.data, width * height * depth)
-      copySlabPixels({
+      planesRead += copySlabPixels({
         slab: { data: slab.data, stride: slab.stride },
         outputAxes: projection.flatMap((index, axis) =>
           typeof index === 'number' ? [] : [axis],
@@ -898,24 +947,27 @@ export class OmeZarrImagePyramidLoader implements ImagePyramidLoader {
         target: data,
         width,
         height,
-        zStart,
-        planes: zEnd - zStart,
+        planes: slabToRead,
+        planeStride: stride,
       })
-      planesRead += zEnd - zStart
       onProgress?.(planesRead)
     }
 
     let next = 0
     await Promise.all(
       Array.from(
-        { length: Math.min(VOLUME_SLAB_CONCURRENCY, slabStarts.length) },
+        { length: Math.min(VOLUME_SLAB_CONCURRENCY, slabs.length) },
         async () => {
-          while (!failed && next < slabStarts.length) {
-            const zStart = slabStarts[next] ?? 0
+          while (!failed && next < slabs.length) {
+            const slab = slabs[next]
             next += 1
 
+            if (slab === undefined) {
+              continue
+            }
+
             try {
-              await readSlab(zStart)
+              await readSlab(slab)
             } catch (error) {
               failed = true
               throw error
@@ -2131,8 +2183,10 @@ function copyTilePixels(options: {
   }
 }
 
-// Copies a slab of planes, whose output axes are in array order, into a
-// volume stored plane after plane, each row by row.
+// Copies the planes of a slab that the volume takes (those `planeStride`
+// apart from the first plane of the level), whose output axes are in array
+// order, into a volume stored plane after plane, each row by row. Returns
+// the planes copied.
 function copySlabPixels(options: {
   readonly slab: {
     readonly data: ImagePyramidPixelArray
@@ -2144,34 +2198,54 @@ function copySlabPixels(options: {
   readonly target: ImagePyramidPixelArray
   readonly width: number
   readonly height: number
-  readonly zStart: number
-  readonly planes: number
-}): void {
-  const { slab, target, width, height } = options
+  // The level's planes the slab holds.
+  readonly planes: VolumeSlab
+  readonly planeStride: number
+}): number {
+  const { slab, target, width, height, planes, planeStride } = options
   const strideOf = (axis: number) => slab.stride[options.outputAxes.indexOf(axis)] ?? 0
   const xStride = strideOf(options.axes.x)
   const yStride = strideOf(options.axes.y)
   const zStride = strideOf(options.axes.z)
   const planeSize = width * height
+  const rowsInOrder = xStride === 1 && yStride === width
+  let copied = 0
 
-  if (xStride === 1 && yStride === width && zStride === planeSize) {
-    target.set(
-      slab.data.subarray(0, planeSize * options.planes),
-      options.zStart * planeSize,
-    )
-    return
-  }
+  for (let index = 0; index < slabPlanes(planes); index += 1) {
+    const z = planes.start + index * planes.step
 
-  for (let z = 0; z < options.planes; z += 1) {
-    for (let y = 0; y < height; y += 1) {
-      const source = z * zStride + y * yStride
-      const row = ((options.zStart + z) * height + y) * width
+    if (z % planeStride !== 0) {
+      continue
+    }
 
-      for (let x = 0; x < width; x += 1) {
-        target[row + x] = slab.data[source + x * xStride] ?? 0
+    const output = z / planeStride
+    const source = index * zStride
+
+    if (rowsInOrder) {
+      target.set(slab.data.subarray(source, source + planeSize), output * planeSize)
+    } else {
+      for (let y = 0; y < height; y += 1) {
+        const sourceRow = source + y * yStride
+        const row = (output * height + y) * width
+
+        for (let x = 0; x < width; x += 1) {
+          target[row + x] = slab.data[sourceRow + x * xStride] ?? 0
+        }
       }
     }
+
+    copied += 1
   }
+
+  return copied
+}
+
+// A level's own plane stride for every `stride`th plane of the first level:
+// as many fewer where it has fewer planes, and at least 1.
+function levelPlaneStride(stride: number, depth: number, baseDepth: number): number {
+  return depth === baseDepth
+    ? stride
+    : Math.max(1, Math.round((stride * depth) / Math.max(1, baseDepth)))
 }
 
 function parseOmeroColor(color: unknown): readonly [number, number, number] | undefined {

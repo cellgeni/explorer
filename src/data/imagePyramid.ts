@@ -324,9 +324,10 @@ export interface ImagePyramidLoader {
     onProgress?: (planesRead: number) => void,
     planeStride?: number,
   ): Promise<ImagePyramidVolume>
-  // True when `volumeLevels` and `loadVolume` take a plane stride: a stack
-  // with no reduced levels (CZI), whose planes are each read whole, so that
-  // reading fewer is the only way to read less.
+  // True when `volumeLevels` and `loadVolume` (a TIFF stack's
+  // `MorphologyImage.volume`) take a plane stride, so that the 3D view can
+  // read fewer planes, which is quicker: most of all for a stack with no
+  // reduced levels (CZI, LIF), whose planes are each read whole.
   readonly volumePlaneStrides?: boolean
   // The same channel at another z plane, time point or stage position, made
   // from what this loader has already opened, without requests. Its URL

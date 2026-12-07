@@ -13,7 +13,8 @@ import { sharedStripDecodePool } from '../workers/tileDecodePool'
 // Reads an OME-TIFF z-stack at one pyramid level as a volume for the 3D view.
 // Each z plane is an IFD of its own, so each is a loader of its own (see
 // `MorphologyImage.volume`); this reads the tiles of the level from every
-// plane, decodes them, and sets them into one array, plane after plane.
+// plane (or every `planeStride`th of the level, from the first), decodes them,
+// and sets them into one array, plane after plane.
 
 // The part of a plane's loader that a volume read uses.
 export type TiffVolumePlaneLoader = Pick<
@@ -56,6 +57,7 @@ export async function readTiffVolume(
 ): Promise<ImagePyramidVolume> {
   const { level, onProgress } = options
   const { width, height, depth } = level
+  const stride = level.planeStride ?? 1
   const decodeTile = options.decodeTile ?? decodeTilePixels
   // Stops the other tiles once one fails, as well as on the caller's abort.
   const controller = new AbortController()
@@ -106,9 +108,10 @@ export async function readTiffVolume(
     let planesRead = 0
     let next = 0
 
+    // `z` is the plane of the volume; the stack's is `z * stride`.
     const readTile = async (z: number, index: number): Promise<void> => {
       const tile = tiles[index]
-      const loader = await planeLoader(z)
+      const loader = await planeLoader(z * stride)
       throwIfAborted(signal)
 
       if (tile === undefined || loader.fetchTileBytes === undefined) {

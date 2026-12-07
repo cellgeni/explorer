@@ -17,9 +17,9 @@ const NO_LAYERS: readonly CustomMorphologyLayer[] = []
 // is drawn, for the plane controls (plan 28-D11). Each volume is as opaque as
 // 2D draws its channels: `channelOpacities` is by channel id. The cells and
 // transcripts it draws with the volumes come from `overlay`, which is what
-// the main view holds; they are placed in the dataset image's volume. A stack
-// whose planes are each read whole (CZI) is read at every `planeStride`th
-// plane, which `Planes` changes.
+// the main view holds; they are placed in the dataset image's volume. The
+// image's stack is read at every `planeStride`th plane, which `Planes`
+// changes.
 export function MorphologyVolumeView({
   image,
   settings,

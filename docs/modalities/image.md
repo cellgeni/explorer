@@ -1489,7 +1489,7 @@ custom image layers (2026-11-30).
   `engine.ome.zarr` (256 × 256 × 128) is read at full resolution; S-BIAD493
   (8,781 × 2,253 × 41, 3 channels) at level 4 of 7, 1,097 × 281 × 41.
 - **Reading.** `loadVolume` reads the loader's channel at every plane of the
-  level with `zarr.get`, in slabs one chunk deep so each chunk is decoded
+  level (or every so many, see Planes) with `zarr.get`, in slabs one chunk deep so each chunk is decoded
   once, four slabs at a time, and reports planes read. After a slab fails no
   more are started, and slabs still being read are dropped. zarrita shares a
   shard's index read under the signal of the read that started it, so a 3D
@@ -1525,12 +1525,23 @@ custom image layers (2026-11-30).
   3D view. A file without `SubIFDs` has one level, which must itself fit,
   or the status says the image is too large.
 - **CZI.** The loader makes its own levels, halving x and y and keeping
-  every plane, and reads each plane whole to average it down. `Planes` in
-  the toolbar reads every 2nd, 4th… plane instead (powers of two, while at
-  least four planes are left), kept for the dataset across 2D and 3D and in
-  the link (`planeStride=`), and the planner takes the finest level that
-  fits the planes read. Each plane's
-  voxels are kept in IndexedDB, so a plane is read once: see [CZI](#czi).
+  every plane, and reads each plane whole to average it down, so `Planes`
+  saves the most here. Each plane's voxels are kept in IndexedDB, so a plane
+  is read once: see [CZI](#czi).
+- **Planes.** `Planes` in the toolbar reads every 2nd, 4th… plane of the
+  dataset image's stack from the first (powers of two, while at least four
+  planes are left; CZI 2026-12-04, OME-Zarr, BigDataViewer and OME-TIFF
+  2026-12-07), kept for the dataset across 2D and 3D and in the link
+  (`planeStride=`). The plane spacing widens to match, and the planner takes
+  the finest level that fits the planes read. Custom layers are read at
+  every plane. An OME-Zarr level whose z is reduced takes as many fewer of
+  its own planes: every 4th plane of the image is every 2nd of a level with
+  half the planes. OME-Zarr reads only the chunks that hold a plane to
+  read; a sharded level is still read a whole shard per request unless the
+  planes it would read for nothing cost more than the extra requests of
+  reading its chunks one by one (`src/zarr/volumeSlabs.ts`, which counts a
+  request as 512 KiB). An OME-TIFF stack opens and reads only the IFDs of
+  the planes it takes.
 - **Plane spacing.** An OME-TIFF stack's is `PhysicalSizeZ` with its unit.
   Without it the spacing is unknown, as for an OME-Zarr `z` axis without a
   length unit: planes are drawn as thick as a pixel is wide, and the status

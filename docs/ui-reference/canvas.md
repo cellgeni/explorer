@@ -40,14 +40,14 @@ Focused, Shift with an arrow key rotates, arrow keys pan, + and − zoom, X, Y
 and Z look along an axis, and Home returns to the first view; the hint under
 the canvas lists these keys in place of the pointer ones.
 
-| Control     | Type                                  | Default       | Notes                                                                          |
-| ----------- | ------------------------------------- | ------------- | ------------------------------------------------------------------------------ |
-| `Rendering` | Segmented: Max intensity, Translucent | Max intensity | Brightest value along each line of sight, or nearer structures in front        |
-| `Depth`     | Slider ×0.25–×16, in powers of 2      | ×1            | Stretches z; planes of unknown spacing are as thick as a voxel is wide         |
-| `Opacity`   | Slider 0–100%, step 5                 | 50%           | Translucent only: how much bright structures hide what is behind them          |
-| `Planes`    | Select: Every plane, Every 2nd, 4th…  | Every plane   | CZI and LIF: reads fewer planes, which is faster; in the link (`planeStride=`) |
-| Reset (fit) | Icon button                           |               | Back to the first, tilted view of the whole volume                             |
-| `2D View`   | Button                                |               | Returns to the 2D view, which kept its place                                   |
+| Control     | Type                                  | Default       | Notes                                                                   |
+| ----------- | ------------------------------------- | ------------- | ----------------------------------------------------------------------- |
+| `Rendering` | Segmented: Max intensity, Translucent | Max intensity | Brightest value along each line of sight, or nearer structures in front |
+| `Depth`     | Slider ×0.25–×16, in powers of 2      | ×1            | Stretches z; planes of unknown spacing are as thick as a voxel is wide  |
+| `Opacity`   | Slider 0–100%, step 5                 | 50%           | Translucent only: how much bright structures hide what is behind them   |
+| `Planes`    | Select: Every plane, Every 2nd, 4th…  | Every plane   | Reads fewer planes, which is faster; in the link (`planeStride=`)       |
+| Reset (fit) | Icon button                           |               | Back to the first, tilted view of the whole volume                      |
+| `2D View`   | Button                                |               | Returns to the 2D view, which kept its place                            |
 
 The status at the bottom left gives the level read ("Level 4 of 7, 1,097 ×
 281 × 41 voxels"), planes read while loading, why nothing is drawn (no
@@ -56,11 +56,12 @@ With more than six channels on, it adds "Showing the first 6 of 9 enabled
 channels". When the image gives no spacing between its planes (no
 `PhysicalSizeZ` in an OME-TIFF), a second line says each plane is drawn as
 thick as a pixel is wide. An OME-TIFF stack's planes are read one IFD at a
-time, so the count of planes read moves as each plane's tiles arrive. A CZI
-or LIF stack read at fewer planes says which ("Level 2 of 7, 1,426 × 1,639 × 7
-voxels from every 32nd plane"); its planes are each read whole, so `Planes`
-offers every 2nd, 4th… plane while at least four are left, and the planes
-read are kept in the browser, so a plane already read is not read again.
+time, so the count of planes read moves as each plane's tiles arrive.
+`Planes` offers every 2nd, 4th… plane while at least four are left, and a
+stack read at fewer planes says which ("Level 2 of 7, 1,426 × 1,639 × 7
+voxels from every 32nd plane"); with fewer planes the view may read a finer
+level. A CZI or LIF stack's planes are each read whole, and the planes read
+are kept in the browser, so a plane already read is not read again.
 
 Each custom layer drawn adds a line to the status, starting with its file
 name: its level and planes read ("stain.ome.tif: Level 2 of 4, 512 × 512 × 40

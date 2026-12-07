@@ -452,4 +452,31 @@ describe('morphologyVolumeReader', () => {
     const zarr = stackImage('https://example.test/a.ome.zarr')
     expect(morphologyVolumeReader(zarr, 2)).toBe(morphologyVolumeReader(zarr))
   })
+
+  it('reads a TIFF stack through the image, at the plane stride its loader takes', async () => {
+    const stacked = stackImage('https://example.test/a.ome.tif', { strided: true })
+    const volume = { data: new Uint8Array(1), width: 1, height: 1, depth: 1 }
+    const loadChannel = vi.fn(() => Promise.resolve(volume))
+    const image: MorphologyImage = {
+      ...stacked,
+      volume: {
+        levels: (stride = 1) => [
+          {
+            ...level(0, 100, 50, Math.ceil(10 / stride), 1),
+            ...(stride === 1 ? {} : { planeStride: stride }),
+          },
+        ],
+        loadChannel,
+      },
+    }
+    const channel = image.channelLoaders[0] as NonNullable<
+      (typeof image.channelLoaders)[0]
+    >
+    const reader = morphologyVolumeReader(image, 2)
+
+    expect(reader?.planeStrides).toEqual([1, 2])
+    expect(reader?.levels[0]).toMatchObject({ depth: 5, planeStride: 2 })
+    await expect(reader?.load(channel, 0)).resolves.toBe(volume)
+    expect(loadChannel).toHaveBeenCalledWith(0, 0, undefined, undefined, 2)
+  })
 })

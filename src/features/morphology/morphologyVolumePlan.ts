@@ -36,9 +36,9 @@ export interface MorphologyVolumeReader {
 
 // An OME-Zarr z-stack's channel loaders read the stack themselves; a TIFF
 // z-stack's planes are read one IFD at a time (`MorphologyImage.volume`).
-// Null for an image that is not a z-stack the 3D view can read. A loader
-// with `volumePlaneStrides` (CZI) reads every `planeStride`th plane; other
-// readers read every plane whatever it is.
+// Null for an image that is not a z-stack the 3D view can read. An image
+// whose loader has `volumePlaneStrides` is read at every `planeStride`th
+// plane; others read every plane whatever it is.
 export function morphologyVolumeReader(
   image: MorphologyImage | null,
   planeStride = 1,
@@ -51,10 +51,7 @@ export function morphologyVolumeReader(
   // keep their identity while the channel settings change, and across the z
   // planes the 2D controls open, which are other images of the same loader.
   const key = image.volume ?? image.loader
-  const stride =
-    image.volume === undefined && image.loader.volumePlaneStrides === true
-      ? planeStride
-      : 1
+  const stride = image.loader.volumePlaneStrides === true ? planeStride : 1
   let byStride = readers.get(key)
 
   if (byStride === undefined) {
@@ -81,20 +78,14 @@ function createReader(
   planeStride: number,
 ): MorphologyVolumeReader | null {
   const { volume, loader } = image
-
-  if (volume !== undefined) {
-    return {
-      levels: volume.levels,
-      planeStrides: EVERY_PLANE,
-      load: (channel, level, signal, onProgress) =>
-        volume.loadChannel(channel.info.index, level, signal, onProgress),
-    }
-  }
-
-  const levels =
-    loader.loadVolume === undefined ? [] : (loader.volumeLevels?.(planeStride) ?? [])
-  const planeDepth =
-    planeStride === 1 ? levels[0]?.depth : loader.volumeLevels?.(1)[0]?.depth
+  const levelsAt = (stride: number) =>
+    volume !== undefined
+      ? volume.levels(stride)
+      : loader.loadVolume === undefined
+        ? []
+        : (loader.volumeLevels?.(stride) ?? [])
+  const levels = levelsAt(planeStride)
+  const planeDepth = planeStride === 1 ? levels[0]?.depth : levelsAt(1)[0]?.depth
 
   return levels.length === 0
     ? null
@@ -105,8 +96,16 @@ function createReader(
             ? volumePlaneStrideChoices(planeDepth)
             : EVERY_PLANE,
         load: (channel, level, signal, onProgress) =>
-          channel.loader.loadVolume?.(level, signal, onProgress, planeStride) ??
-          Promise.reject(new Error(`${channel.info.name} cannot be read in 3D.`)),
+          volume !== undefined
+            ? volume.loadChannel(
+                channel.info.index,
+                level,
+                signal,
+                onProgress,
+                planeStride,
+              )
+            : (channel.loader.loadVolume?.(level, signal, onProgress, planeStride) ??
+              Promise.reject(new Error(`${channel.info.name} cannot be read in 3D.`))),
       }
 }
 

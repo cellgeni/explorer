@@ -743,7 +743,7 @@ describe('a TIFF z-stack, whose planes are read one IFD at a time', () => {
       channels: channels.map((channel) => channel.info),
       channelLoaders: channels,
       volume: {
-        levels: LEVELS,
+        levels: () => LEVELS,
         loadChannel: (index, level, signal, onProgress) =>
           new Promise<ImagePyramidVolume>((resolve, reject) => {
             reads.push({
