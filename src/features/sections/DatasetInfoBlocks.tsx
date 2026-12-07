@@ -171,7 +171,7 @@ export function OpenDatasetForm({
         >
           {open.isLoading ? 'Loading…' : 'Load Dataset'}
         </button>
-        {isZarrStoreUrl(open.datasetUrl) ? (
+        {isZarrStoreUrl(open.datasetUrl) || open.zarrStoreAtAddress ? (
           <button
             type="button"
             className="dataset-browse"

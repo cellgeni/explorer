@@ -6,7 +6,8 @@ Until a dataset opens, the canvas shows the start screen
 (`src/features/start/StartScreen.tsx`, 15.3-A), "Open a dataset":
 
 - The `Dataset or image URL` field, `Morphology image` and `Load Dataset`,
-  with `Browse Store` beside it for a Zarr store or zip address, or
+  with `Browse Store` beside it for a Zarr store or zip address (or a web
+  address whose host serves a root `zarr.json` or `.zgroup`), or
   `Browse File` for a Parquet or HDF5 file, and `Browse Folder` for any web
   or S3 address ([Folder listing](info-drawer.md#folder-listing-view)). The
   field starts

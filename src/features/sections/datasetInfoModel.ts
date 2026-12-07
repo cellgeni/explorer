@@ -50,6 +50,7 @@ import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import { micrometersPerPixelY, type UnitsDescriptor } from '../../data/coords'
 import { linkLeavesOutAccess } from '../../data/shareableState'
 import type { SlideImagesSource } from './slideImagesModel'
+import { useZarrStoreAtAddress } from '../store-structure/useZarrStoreAtAddress'
 import { datasetFileUrl } from '../../data/datasetFiles'
 import { RUN_METRICS_FILE, loadRunMetrics, type RunMetrics } from '../../data/runMetrics'
 
@@ -276,6 +277,9 @@ export interface OpenDatasetModel {
   // Opens the structure drawer on a Zarr store's, a Parquet file's or an HDF5
   // file's address.
   readonly onBrowseStructure: (url: string) => void
+  // The host says the address is a Zarr store that its name does not show,
+  // such as a SpatialData `.sdata` folder, so Browse Store is offered.
+  readonly zarrStoreAtAddress: boolean
   // Opens it on the folder an address names or is in, as its host lists it.
   readonly onBrowseFolder: (address: string) => void
   // Opens it on an HDF5 file picked from disk, which is read in place.
@@ -467,6 +471,7 @@ export function useDatasetInfoModel({
     zarrCodecWorkerFailure,
   )
   const s3Grants = useSyncExternalStore(subscribeS3Access, s3AccessGrants)
+  const zarrStoreAtAddress = useZarrStoreAtAddress(datasetUrl)
 
   return {
     facts: datasetFactsInput === null ? [] : datasetFacts(datasetFactsInput),
@@ -527,6 +532,7 @@ export function useDatasetInfoModel({
       isLoading,
       onSubmit: handleDatasetSubmit,
       onBrowseStructure: handleBrowseStructure,
+      zarrStoreAtAddress,
       // An S3 address lists with the endpoint settings beside the field.
       onBrowseFolder: (address) => {
         handleBrowseFolder(address, isS3Address(address) ? s3Settings : undefined)

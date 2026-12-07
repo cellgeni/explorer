@@ -93,8 +93,11 @@ Examples below it, and shows on the [start screen](start-screen.md)
     until then, or until the load is cancelled
 - `Browse Store`
   - Type: Button
-  - Notes: Only for a Zarr store address or a `.zip` (`isZarrStoreUrl`). Opens
-    the [Store structure drawer](#store-structure-drawer) on it without loading
+  - Notes: Only for a Zarr store address or a `.zip` (`isZarrStoreUrl`), or
+    a web address named otherwise whose root `zarr.json` or `.zgroup` the host
+    serves, read 400 ms after the address last changed and not for names of
+    files the viewer reads (`useZarrStoreAtAddress`). Opens the
+    [Store structure drawer](#store-structure-drawer) on it without loading
     it; from the dataset menu, the menu closes
 - `Browse File`
   - Type: Button
