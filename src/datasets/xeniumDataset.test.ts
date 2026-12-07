@@ -313,6 +313,65 @@ describe('XeniumDataset', () => {
     })
   })
 
+  // Expression, Plots and annotation sets all read the H5 then.
+  it('reads cell_feature_matrix.h5 where the manifest declares the Zarr matrix absent', async () => {
+    const conn = new FakeConnection([])
+    setDatasetManifest(
+      'https://example.test/xenium/',
+      parseDatasetManifest(
+        {
+          version: 1,
+          platform: 'xenium',
+          files: { cellFeatureMatrix: null, cellFeatureMatrixH5: 'run.h5' },
+        },
+        'https://example.test/xenium/explorer.json',
+      ),
+    )
+    const h5Url = 'https://example.test/xenium/run.h5'
+    const matrixReader = vi.fn(async (): Promise<GexResult> => ({
+      geneNames: [],
+      cells: new Map(),
+    }))
+    const geneValuesReader = {
+      rowIds: vi.fn(async () => ['cell-1']),
+      estimate: vi.fn(async () => ({ kind: 'read', bytes: 0 }) as const),
+      values: vi.fn(async () => []),
+    }
+    const analysisAnnotationReader = vi.fn(async () => [])
+
+    try {
+      const dataset = makeDataset(conn, {
+        matrixReader,
+        geneValuesReader,
+        analysisAnnotationReader,
+      })
+      const cellId = intToCellId(1, 1)
+
+      await dataset.matrix([cellId])
+      await dataset.geneValuesRowIds()
+      await dataset.estimateGeneValuesRead(['Actb'])
+      await dataset.geneValues(['Actb'])
+      await dataset.annotations()
+
+      expect(matrixReader).toHaveBeenCalledWith(h5Url, [cellId])
+      expect(geneValuesReader.rowIds).toHaveBeenCalledWith(h5Url)
+      expect(geneValuesReader.estimate).toHaveBeenCalledWith(h5Url, ['Actb'])
+      expect(geneValuesReader.values).toHaveBeenCalledWith(h5Url, ['Actb'], {})
+      expect(analysisAnnotationReader).toHaveBeenCalledWith(
+        'https://example.test/xenium/analysis.zarr.zip',
+        h5Url,
+        {},
+      )
+
+      geneValuesReader.values.mockRejectedValueOnce(new Error('gone'))
+      await expect(dataset.geneValues(['Actb'])).rejects.toThrow(
+        'run.h5 could not be read: gone',
+      )
+    } finally {
+      setDatasetManifest('https://example.test/xenium/', undefined)
+    }
+  })
+
   it('lists neither outline set a manifest declares absent, nor reads experiment.xenium', async () => {
     const conn = new FakeConnection([[{ minX: 1, maxX: 20, minY: 2, maxY: 30 }]])
     const fetcher = vi.fn<typeof fetch>(async () => new Response('{}'))

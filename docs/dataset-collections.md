@@ -653,6 +653,13 @@ read or imported.
   over the budget shows "Genes: {size} MiB to read, read when opened" under
   its cells. Where the host does not answer Range requests the file would be
   downloaded whole, so the preview shows its size instead.
+- **Xenium runs without the Zarr matrix.** A run whose manifest declares
+  `cell_feature_matrix.zarr.zip` absent reads its genes from
+  `cell_feature_matrix.h5`, which is stored by cell, so any gene reads all of
+  it (see
+  [Runs without the Zarr matrix](./modalities/xenium.md#runs-without-the-zarr-matrix)).
+  Its preview keeps to the same 32 MiB budget and otherwise shows "Genes:
+  {size} MiB to read, read when opened"; the open dataset's is read.
 
 How much a preview reads depends on how each dataset stores its expression
 matrix. A matrix chunked by gene, such as an AnnData Zarr `X` written in

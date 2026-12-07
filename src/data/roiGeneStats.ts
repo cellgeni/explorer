@@ -178,8 +178,15 @@ async function loadRoiGeneStatsMatrix(
 ): Promise<GexResult> {
   let matrixError: unknown
   const cellIds = cells.map((cell) => cell.id)
+  // Where the manifest declares the Zarr matrix absent, cell_feature_matrix.h5
+  // is the matrix, so it is read with no notice.
+  const zarrAbsent = datasetFileAbsent(baseUrl, 'cellFeatureMatrix')
 
   try {
+    if (zarrAbsent) {
+      throw declaredAbsentError(baseUrl, 'cellFeatureMatrix')
+    }
+
     const [matrix] = await Promise.all([
       dataset.matrixForCells === undefined
         ? dataset.matrix(
@@ -210,7 +217,7 @@ async function loadRoiGeneStatsMatrix(
     matrixError = error
 
     // No switch to an H5 the manifest declares absent.
-    if (!datasetFileAbsent(baseUrl, 'cellFeatureMatrixH5')) {
+    if (!zarrAbsent && !datasetFileAbsent(baseUrl, 'cellFeatureMatrixH5')) {
       notifyFallback(options.onFallback, {
         source: 'ROI genes',
         message:
@@ -374,7 +381,10 @@ function unsupportedRoiGeneStatsError(zarrCause: unknown, h5Cause: unknown): Err
 }
 
 // A file the dataset manifest declares absent, which is not asked for.
-function declaredAbsentError(baseUrl: string, role: 'cellFeatureMatrixH5'): Error {
+function declaredAbsentError(
+  baseUrl: string,
+  role: 'cellFeatureMatrix' | 'cellFeatureMatrixH5',
+): Error {
   return new Error(
     `The dataset manifest declares ${datasetFileLabelFor(baseUrl, role)} absent.`,
   )

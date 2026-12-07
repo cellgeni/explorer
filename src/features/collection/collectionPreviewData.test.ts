@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { asAnyCellId } from '../../data/cellid'
 import { micrometers } from '../../data/coords'
+import { setDatasetManifest } from '../../data/datasetFiles'
 import type { CellOverviewPoint } from '../../data/hyparquetCells'
+import { parseDatasetManifest } from '../../datasets/datasetManifest'
 import type { SpatialDatasetDetection } from '../../datasets/datasetFactory'
 import type {
   GeneExpressionBatch,
@@ -441,6 +443,56 @@ describe('openPreviewSource', () => {
     )
     expect(scores.maxScore).toBe(3)
     expect(getSpatialDataset).not.toHaveBeenCalled()
+  })
+
+  it('keeps a Xenium run read from cell_feature_matrix.h5 to the Plots budget', async () => {
+    setDatasetManifest(
+      URL_A,
+      parseDatasetManifest(
+        { version: 1, platform: 'xenium', files: { cellFeatureMatrix: null } },
+        `${URL_A}/explorer.json`,
+      ),
+    )
+    const loadDatasetOverview = vi.fn(async () => [point(0, 0, 'a'), point(10, 20, 'b')])
+    const loadGeneExpression = vi.fn(async () => ({
+      genes: ['EPCAM'],
+      maxCount: 3,
+      population: 'expressing' as const,
+      elements: [
+        { id: 'a', position: { x: micrometers(0), y: micrometers(0) }, count: 3 },
+      ],
+    }))
+    const estimateH5GeneRead = vi.fn(async () => ({
+      kind: 'read' as const,
+      bytes: 64 * 1024 * 1024,
+    }))
+
+    try {
+      const preview = loaders(
+        { platform: 'xenium' },
+        { loadDatasetOverview, loadGeneExpression, estimateH5GeneRead },
+      )
+      const source = await openPreviewSource(URL_A, preview)
+      const cells = await source.cells()
+
+      await expect(source.scores(cells, ['EPCAM'], 'sum')).rejects.toBeInstanceOf(
+        PreviewScoresUnavailableError,
+      )
+      expect(estimateH5GeneRead).toHaveBeenCalledWith(`${URL_A}/cell_feature_matrix.h5`)
+      expect(loadGeneExpression).not.toHaveBeenCalled()
+
+      // Within the budget, or open in the main view, it is read.
+      estimateH5GeneRead.mockResolvedValueOnce({ kind: 'read', bytes: 1024 })
+      await expect(source.scores(cells, ['EPCAM'], 'sum')).resolves.toMatchObject({
+        maxScore: 3,
+      })
+      const open = await openPreviewSource(URL_A, preview, undefined, { open: true })
+      await open.scores(await open.cells(), ['EPCAM'], 'sum')
+      expect(estimateH5GeneRead).toHaveBeenCalledTimes(2)
+      expect(loadGeneExpression).toHaveBeenCalledTimes(2)
+    } finally {
+      setDatasetManifest(URL_A, undefined)
+    }
   })
 
   it('reads the classes of an annotation set for the drawn cells', async () => {

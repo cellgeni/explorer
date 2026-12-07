@@ -2,14 +2,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { cellIdToInt, intToCellId } from './cellid'
 import {
   aggregateGex,
+  cellFeatureMatrixH5GeneNames,
+  cellFeatureMatrixH5RowIds,
   createGeneFeatureIndex,
+  estimateCellFeatureMatrixH5GeneValues,
   FullFileMatrixBudgetExceededError,
+  geneValuesFromCellFeatureMatrixH5,
   gexFromCellMajorSparseArrays,
   gexFromCellFeatureMatrixH5,
   gexFromFeatureBarcodeMatrixH5,
   gexFromFeatureMajorSparseArrays,
   gexFromTranscriptsParquet,
   isGeneFeature,
+  selectedGeneRowsFromCellFeatureMatrixH5,
   selectionToSql,
 } from './gex'
 import { createH5Bytes } from '../test/h5Fixtures'
@@ -427,6 +432,51 @@ describe('GEX helpers', () => {
         'Expected /matrix/barcodes to be an HDF5 dataset.',
       )
       expect(fetcher).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  // A run without cell_feature_matrix.zarr.zip reads genes whole from the H5.
+  it('reads genes for every cell from a cell_feature_matrix.h5 its worker keeps', async () => {
+    const bytes = await createTinyH5CellFeatureMatrix(['AAAC-1', 'TTGG-1'])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(bytes.slice())),
+    )
+    const url = 'https://example.test/kept/cell_feature_matrix.h5'
+
+    try {
+      // Control probes are not genes.
+      await expect(cellFeatureMatrixH5GeneNames(url)).resolves.toEqual(['Actb', 'Gad1'])
+      await expect(cellFeatureMatrixH5RowIds(url)).resolves.toEqual(['AAAC-1', 'TTGG-1'])
+      // Four values and four indices of 4 bytes, until the matrix is kept.
+      await expect(estimateCellFeatureMatrixH5GeneValues(url)).resolves.toMatchObject({
+        kind: 'read',
+        bytes: 32,
+      })
+
+      const rows = await selectedGeneRowsFromCellFeatureMatrixH5(url, [
+        'gad1',
+        'Actb',
+        'Missing',
+      ])
+      expect(rows?.nCells).toBe(2)
+      expect(rows?.features).toEqual([
+        { gene: 'Gad1', rows: Uint32Array.of(1), counts: Uint32Array.of(3) },
+        { gene: 'Actb', rows: Uint32Array.of(0, 1), counts: Uint32Array.of(5, 2) },
+      ])
+      expect(rows?.cellIdForRow(1)).toBe('TTGG-1')
+      await expect(estimateCellFeatureMatrixH5GeneValues(url)).resolves.toEqual({
+        kind: 'read',
+        bytes: 0,
+      })
+      await expect(
+        geneValuesFromCellFeatureMatrixH5(url, ['Actb', 'Missing']),
+      ).resolves.toEqual([
+        { gene: 'Actb', rows: Uint32Array.of(0, 1), values: Float32Array.of(5, 2) },
+        { gene: 'Missing', error: 'Missing is not a gene in the expression matrix.' },
+      ])
     } finally {
       vi.unstubAllGlobals()
     }

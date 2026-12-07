@@ -50,16 +50,22 @@ export async function warmDatasetForRoi(
       ? cachedXeniumDataset(baseUrl)
       : Promise.resolve(options.getDataset(baseUrl))
 
+  // Without the Zarr matrix, as the manifest declares, expression is read
+  // from cell_feature_matrix.h5 when first asked for.
+  const matrixAbsent = datasetFileAbsent(baseUrl, 'cellFeatureMatrix')
+
   clearCellFeatureMatrixZarrCache(matrixUrl)
-  const matrixWarmup = warmMatrix(matrixUrl).then((capability) => {
-    const normalizedCapability = capability ?? null
+  const matrixWarmup = matrixAbsent
+    ? Promise.resolve(null)
+    : warmMatrix(matrixUrl).then((capability) => {
+        const normalizedCapability = capability ?? null
 
-    if (normalizedCapability !== null) {
-      options.onCellFeatureMatrixCapability?.(normalizedCapability)
-    }
+        if (normalizedCapability !== null) {
+          options.onCellFeatureMatrixCapability?.(normalizedCapability)
+        }
 
-    return normalizedCapability
-  })
+        return normalizedCapability
+      })
 
   const [, , , cellFeatureMatrix] = await Promise.all([
     datasetPromise.then((dataset) => dataset.warm()),
@@ -69,12 +75,14 @@ export async function warmDatasetForRoi(
       validateRangeSupport,
       options,
     ),
-    warmRangeReadableDatasetFile(
-      matrixUrl,
-      datasetFileLabelFor(baseUrl, 'cellFeatureMatrix'),
-      validateRangeSupport,
-      options,
-    ),
+    matrixAbsent
+      ? undefined
+      : warmRangeReadableDatasetFile(
+          matrixUrl,
+          datasetFileLabelFor(baseUrl, 'cellFeatureMatrix'),
+          validateRangeSupport,
+          options,
+        ),
     matrixWarmup,
     datasetFileAbsent(baseUrl, 'cellBoundaries')
       ? undefined

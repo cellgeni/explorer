@@ -98,6 +98,7 @@ export const XENIUM_MANIFEST_ABSENT_FILES = [
   'nucleusBoundaries',
   'transcripts',
   'transcriptsZarr',
+  'cellFeatureMatrix',
   'cellFeatureMatrixH5',
   'analysis',
   'genePanel',
@@ -594,10 +595,25 @@ export function parseDatasetManifest(
     )
     const { entries, absent } = filesAndAbsent(XENIUM_MANIFEST_ABSENT_FILES)
 
-    // The gene list comes from one or the other.
-    if (absent?.includes('genePanel') === true && absent.includes('transcriptsZarr')) {
+    // Expression comes from one matrix or the other.
+    if (
+      absent?.includes('cellFeatureMatrix') === true &&
+      absent.includes('cellFeatureMatrixH5')
+    ) {
       fail(
-        '"files.genePanel" and "files.transcriptsZarr" cannot both be null: the gene list is read from one of them.',
+        '"files.cellFeatureMatrix" and "files.cellFeatureMatrixH5" cannot both be null: expression is read from one of them.',
+      )
+    }
+
+    // The gene list comes from gene_panel.json, transcripts.zarr.zip or,
+    // without both, cell_feature_matrix.h5.
+    if (
+      absent?.includes('genePanel') === true &&
+      absent.includes('transcriptsZarr') &&
+      absent.includes('cellFeatureMatrixH5')
+    ) {
+      fail(
+        '"files.genePanel", "files.transcriptsZarr" and "files.cellFeatureMatrixH5" cannot all be null: the gene list is read from one of them.',
       )
     }
 

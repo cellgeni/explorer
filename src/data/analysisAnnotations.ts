@@ -4,6 +4,7 @@ import { xeniumCellIdText } from './cellid'
 import type { CellId } from './cellid'
 import type { Annotation, AnnotationGroupOption } from './annotation'
 import { cellFeatureMatrixRowIds } from './gex'
+import type { GeneValuesRowIds } from './geneValues'
 import { cachedZipFileStoreFromUrl } from '../zarr/cachedZipStore'
 
 export interface AnalysisGroupingArrays {
@@ -23,14 +24,17 @@ interface NumericIndexArray {
   readonly [index: number]: number | bigint | undefined
 }
 
+// `readRowIds` reads the matrix's cell ID per row: cell_feature_matrix.h5's
+// barcodes for a run without the Zarr matrix.
 export async function readAnalysisZarrAnnotations(
   analysisUrl: string,
   matrixUrl: string,
   options: AnalysisAnnotationQueryOptions = {},
+  readRowIds: (matrixUrl: string) => Promise<GeneValuesRowIds> = cellFeatureMatrixRowIds,
 ): Promise<readonly Annotation[]> {
   const [groupings, cellIdsByRow] = await Promise.all([
     readAnalysisGroupings(analysisUrl, options),
-    readCellIdsByMatrixRow(matrixUrl),
+    readCellIdsByMatrixRow(matrixUrl, readRowIds),
   ])
 
   return annotationsFromAnalysisGroups(groupings, cellIdsByRow)
@@ -216,8 +220,11 @@ async function readAnalysisGroupingMetadata(analysisUrl: string): Promise<{
 // The matrix's cell ID per row, from the cell IDs the gene reads keep for
 // the matrix, built from character codes: intToCellId took about 0.85 s for
 // the demo's 1.4 million cells on every set load.
-async function readCellIdsByMatrixRow(matrixUrl: string): Promise<readonly CellId[]> {
-  const rowIds = await cellFeatureMatrixRowIds(matrixUrl)
+async function readCellIdsByMatrixRow(
+  matrixUrl: string,
+  readRowIds: (matrixUrl: string) => Promise<GeneValuesRowIds>,
+): Promise<readonly CellId[]> {
+  const rowIds = await readRowIds(matrixUrl)
 
   if (Array.isArray(rowIds)) {
     return rowIds as readonly CellId[]

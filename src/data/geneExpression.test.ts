@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { micrometers } from './coords'
+import { setDatasetManifest } from './datasetFiles'
 import { loadDatasetGeneExpression } from './geneExpression'
+import { parseDatasetManifest } from '../datasets/datasetManifest'
 import { cachedXeniumDataset } from './xeniumDatasetCache'
 import type { XeniumDataset } from '../datasets/xeniumDataset'
 
@@ -60,6 +62,32 @@ describe('dataset gene expression loader', () => {
         onStageTiming: expect.any(Function) as (timing: unknown) => void,
       }),
     )
+  })
+
+  it('checks cell_feature_matrix.h5 where the manifest declares the Zarr matrix absent', async () => {
+    const baseUrl = 'https://example.test/xenium-h5-only'
+    setDatasetManifest(
+      baseUrl,
+      parseDatasetManifest(
+        { version: 1, platform: 'xenium', files: { cellFeatureMatrix: null } },
+        `${baseUrl}/explorer.json`,
+      ),
+    )
+    const validateRangeSupport = vi.fn(async () => undefined)
+    vi.mocked(cachedXeniumDataset).mockResolvedValue({
+      geneExpression: async () => ({ elements: [], genes: ['Gad1'], maxCount: 0 }),
+    } as unknown as XeniumDataset)
+
+    try {
+      await loadDatasetGeneExpression(baseUrl, bbox, ['Gad1'], { validateRangeSupport })
+      expect(validateRangeSupport).toHaveBeenCalledWith(
+        `${baseUrl}/cell_feature_matrix.h5`,
+        { label: 'cell_feature_matrix.h5' },
+      )
+      expect(validateRangeSupport).toHaveBeenCalledOnce()
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
   })
 
   it('reports stage timings and preserves them on timed batches', async () => {

@@ -21,6 +21,7 @@ import { mapWithConcurrency } from '../utils/mapWithConcurrency'
 import { waitForSharedLoad, type SharedLoad } from '../utils/sharedLoad'
 import {
   dropSharedH5WorkerFile,
+  h5TreeNodeAt,
   openH5WorkerFileFromUrl,
   type H5WorkerFile,
 } from './h5WorkerFile'
@@ -114,11 +115,16 @@ const zarrMatrixCache = new Map<string, Promise<ZarrMatrixCache>>()
 const zarrMatrixCellIdCache = new Map<string, Promise<ZarrMatrixCellIdCache>>()
 const zarrMatrixCellIdDataCache = new Map<string, Promise<Uint32Array>>()
 const featureMajorMatrixCache = new Map<string, Promise<FeatureMajorMatrix>>()
+const h5MatrixFeaturesCache = new Map<string, Promise<H5MatrixFeatures>>()
+// Matrix files whose arrays their worker keeps, or is reading to keep (see
+// h5MatrixGeneColumns): a read asked for meanwhile waits for that one.
+const keptH5Matrices = new WeakSet<H5WorkerFile>()
 releaseWithDatasets(h5MatrixCache, closeSharedFile)
 releaseWithDatasets(zarrMatrixCache)
 releaseWithDatasets(zarrMatrixCellIdCache)
 releaseWithDatasets(zarrMatrixCellIdDataCache)
 releaseWithDatasets(featureMajorMatrixCache)
+releaseWithDatasets(h5MatrixFeaturesCache)
 interface CellMajorIndptrCacheEntry {
   readonly promise: Promise<Uint32Array>
   state: 'pending' | 'ready'
@@ -747,6 +753,240 @@ export async function geneValuesFromCellFeatureMatrixZarr(
       ? { gene, error: `${gene} is not a gene in the expression matrix.` }
       : { gene, ...column }
   })
+}
+
+// A Xenium run whose manifest declares cell_feature_matrix.zarr.zip absent
+// reads expression from cell_feature_matrix.h5 alone. Its matrix is stored
+// by cell, so a gene is a scan of every value: the H5 worker keeps the
+// arrays once read, as it keeps an H5AD's CSR /X (O17), and scans there.
+const H5_MATRIX_CSR_PATHS = {
+  data: '/matrix/data',
+  indices: '/matrix/indices',
+  indptr: '/matrix/indptr',
+} as const
+
+interface H5MatrixFeatures {
+  readonly featureCount: number
+  // The gene features' names, sorted, as the gene list shows them.
+  readonly geneNames: readonly string[]
+  // Gene features by lower-case name, the first of a name, as the gene list
+  // matches them.
+  readonly featureByGene: ReadonlyMap<
+    string,
+    { readonly gene: string; readonly index: number }
+  >
+  // Each matrix row's cell ID.
+  readonly barcodes: readonly string[]
+}
+
+export async function cellFeatureMatrixH5GeneNames(
+  url: string,
+): Promise<readonly string[]> {
+  return (await loadH5MatrixFeatures(url)).geneNames
+}
+
+// The cells expressing the selected genes, by matrix row, for the gene
+// overlay. A gene not in the matrix is left out.
+export async function selectedGeneRowsFromCellFeatureMatrixH5(
+  url: string,
+  genes: readonly string[],
+  options: CellFeatureMatrixReadOptions = {},
+): Promise<SelectedGeneMatrixRows | null> {
+  const selectedGenes = normalizeSelectedGeneList(genes)
+
+  if (selectedGenes.length === 0) {
+    return null
+  }
+
+  const startedAt = Date.now()
+  const matrix = await loadH5MatrixFeatures(url)
+  throwIfAborted(options.signal)
+  const selectedFeatures = [
+    ...new Map(
+      selectedGenes.flatMap((gene) => {
+        const feature = matrix.featureByGene.get(gene.toLowerCase())
+        return feature === undefined ? [] : [[feature.index, feature] as const]
+      }),
+    ).values(),
+  ]
+  const columns = await h5MatrixGeneColumns(
+    url,
+    selectedFeatures.map((feature) => feature.index),
+    matrix.featureCount,
+    options.signal,
+  )
+  const features = selectedFeatures.map((feature, index) => {
+    const column = columns[index]
+    return {
+      gene: feature.gene,
+      rows: column?.rows ?? new Uint32Array(0),
+      counts: Uint32Array.from(column?.values ?? []),
+    }
+  })
+  options.onStageTiming?.(
+    geneExpressionStageTiming(
+      'matrix-feature-major-selected-genes',
+      'Feature-barcode H5 selected-gene scan',
+      startedAt,
+      `${selectedGenes.length.toLocaleString()} genes, ${features
+        .reduce((total, feature) => total + feature.rows.length, 0)
+        .toLocaleString()} entries`,
+    ),
+  )
+
+  return {
+    nCells: matrix.barcodes.length,
+    features,
+    cellIdForRow: (row) => (matrix.barcodes[row] ?? '') as CellId,
+  }
+}
+
+export async function cellFeatureMatrixH5RowIds(url: string): Promise<GeneValuesRowIds> {
+  return (await loadH5MatrixFeatures(url)).barcodes
+}
+
+// Every value and index until the worker keeps the matrix, then nothing.
+export async function estimateCellFeatureMatrixH5GeneValues(
+  url: string,
+): Promise<GeneValuesReadEstimate> {
+  const file = await loadH5Matrix(url, {})
+
+  if (keptH5Matrices.has(file)) {
+    return { kind: 'read', bytes: 0 }
+  }
+
+  const tree = await file.readTree([
+    H5_MATRIX_CSR_PATHS.data,
+    H5_MATRIX_CSR_PATHS.indices,
+  ])
+  const [data, indices] = [H5_MATRIX_CSR_PATHS.data, H5_MATRIX_CSR_PATHS.indices].map(
+    (path) => {
+      const node = h5TreeNodeAt(tree, path)
+
+      if (node?.kind !== 'dataset' || node.shape === null || node.itemSize === null) {
+        throw new Error(`Expected ${path} to be an HDF5 dataset.`)
+      }
+
+      return { values: node.shape[0] ?? 0, itemSize: node.itemSize }
+    },
+  ) as [{ values: number; itemSize: number }, { values: number; itemSize: number }]
+
+  return {
+    kind: 'read',
+    bytes: data.values * data.itemSize + indices.values * indices.itemSize,
+    detail:
+      'The matrix is stored by cell (CSR), so the first gene reads all of it; later genes read nothing.',
+  }
+}
+
+// Each gene's count in every cell, by matrix row, for the Plots panel.
+export async function geneValuesFromCellFeatureMatrixH5(
+  url: string,
+  genes: readonly string[],
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<readonly GeneValuesRead[]> {
+  const matrix = await loadH5MatrixFeatures(url)
+  throwIfAborted(options.signal)
+  const features = genes.map(
+    (gene) => matrix.featureByGene.get(gene.toLowerCase())?.index,
+  )
+  const columns = await h5MatrixGeneColumns(
+    url,
+    features.filter((feature) => feature !== undefined),
+    matrix.featureCount,
+    options.signal,
+  )
+  let next = 0
+
+  return genes.map((gene, index) => {
+    const column = features[index] === undefined ? undefined : columns[next++]
+    return column === undefined
+      ? { gene, error: `${gene} is not a gene in the expression matrix.` }
+      : { gene, ...column }
+  })
+}
+
+// Each feature's stored values by row, scanned in the worker that keeps the
+// matrix.
+async function h5MatrixGeneColumns(
+  url: string,
+  features: readonly number[],
+  featureCount: number,
+  signal: AbortSignal | undefined,
+): Promise<readonly { readonly rows: Uint32Array; readonly values: Float32Array }[]> {
+  if (features.length === 0) {
+    return []
+  }
+
+  const file = await loadH5Matrix(url, signal === undefined ? {} : { signal })
+
+  try {
+    // Marked again once kept, in case another read's cancel cleared it.
+    keptH5Matrices.add(file)
+    await file.keepCsr(H5_MATRIX_CSR_PATHS, signal)
+    keptH5Matrices.add(file)
+    return await file.csrGeneValues(
+      H5_MATRIX_CSR_PATHS.data,
+      features,
+      featureCount,
+      signal,
+    )
+  } catch (error) {
+    keptH5Matrices.delete(file)
+
+    if (!isAbortError(error)) {
+      dropSharedH5WorkerFile(h5MatrixCache, url, file)
+    }
+
+    throw error
+  }
+}
+
+function loadH5MatrixFeatures(url: string): Promise<H5MatrixFeatures> {
+  const cached = h5MatrixFeaturesCache.get(url)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const promise = loadH5MatrixFeaturesUncached(url).catch((error: unknown) => {
+    if (h5MatrixFeaturesCache.get(url) === promise) {
+      h5MatrixFeaturesCache.delete(url)
+    }
+
+    throw error
+  })
+
+  h5MatrixFeaturesCache.set(url, promise)
+  return promise
+}
+
+async function loadH5MatrixFeaturesUncached(url: string): Promise<H5MatrixFeatures> {
+  const file = await loadH5Matrix(url, {})
+  const [names, featureTypes, barcodes] = (await Promise.all(
+    ['/matrix/features/name', '/matrix/features/feature_type', '/matrix/barcodes'].map(
+      async (path) => expectStringArray(await file.read(path), path),
+    ),
+  )) as [readonly string[], readonly string[], readonly string[]]
+  const geneFeatureIndices = createGeneFeatureIndex(names, featureTypes)
+  const featureByGene = new Map<string, { gene: string; index: number }>()
+
+  names.forEach((gene, index) => {
+    const key = gene.toLowerCase()
+
+    if (geneFeatureIndices.has(index) && !featureByGene.has(key)) {
+      featureByGene.set(key, { gene, index })
+    }
+  })
+
+  return {
+    featureCount: names.length,
+    geneNames: [
+      ...new Set(names.filter((_, index) => geneFeatureIndices.has(index))),
+    ].sort((a, b) => a.localeCompare(b)),
+    featureByGene,
+    barcodes,
+  }
 }
 
 function shouldUseCellMajorSelectedGeneRead(
@@ -1626,6 +1866,14 @@ function expectShapeDimension(
 function expectUint16Array(value: unknown, label: string): Uint16Array {
   if (!(value instanceof Uint16Array)) {
     throw new Error(`Expected ${label} to be a Uint16Array.`)
+  }
+
+  return value
+}
+
+function expectStringArray(value: unknown, label: string): readonly string[] {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new Error(`Expected ${label} to be a string array.`)
   }
 
   return value

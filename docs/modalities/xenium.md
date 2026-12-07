@@ -78,13 +78,19 @@ from waiting behind another (see
   - Used for: Gene overlay, ROI genes, cell details, Magic Lens, annotation
     row→cell mapping
 - `cell_feature_matrix.h5`
-  - Required: Fallback
-  - Read by: `gexFromCellFeatureMatrixH5`
+  - Required: Fallback, or for expression where the manifest declares the
+    Zarr matrix absent
+  - Read by: `gexFromCellFeatureMatrixH5`; without the Zarr matrix also
+    `selectedGeneRowsFromCellFeatureMatrixH5`,
+    `geneValuesFromCellFeatureMatrixH5`, `cellFeatureMatrixH5GeneNames`
   - Library: `h5wasm` in a worker, read by range
   - What is read:
     `/matrix/{barcodes,features/name,features/feature_type,indptr,indices,data}`;
     `data` integer or float
-  - Used for: ROI genes, cell details, Magic Lens when Zarr has no CSC arrays
+  - Used for: ROI genes, cell details, Magic Lens when Zarr has no CSC arrays;
+    without the Zarr matrix, also the gene overlay, Plots, the gene list and
+    annotation row→cell mapping (see [Runs without the Zarr
+    matrix](#runs-without-the-zarr-matrix))
 - `transcripts.zarr.zip`
   - Required: Optional
   - Read by: `src/data/transcriptZarr.ts`
@@ -355,7 +361,36 @@ cache warm and 1.8–2.9 s for the first. Collection previews, which open their
 datasets themselves, still query DuckDB
 ([B3](../plan/phases/optimization-pass/2026-12-02-selections-and-overlay-cells-from-the-overview.md)).
 
-`cell_feature_matrix.h5` is never used for the overlay.
+`cell_feature_matrix.h5` is used for the overlay only where the manifest
+declares the Zarr matrix absent (see below).
+
+### Runs Without The Zarr Matrix
+
+Some deposits keep only the Parquet files, `cell_feature_matrix.h5` and the
+image: BioImage Archive S-BIAD3797, for example, has six files per section
+under prefixed names, with no `gene_panel.json`, `transcripts.zarr.zip` or
+`cell_feature_matrix.zarr.zip`. A dataset manifest names the files and
+declares those three `null`, and expression then comes from the H5:
+
+- The gene list is its gene features (`/matrix/features`, by
+  `feature_type`), sorted as `gene_panel.json`'s are.
+- The 10x matrix is stored by cell, so one gene's cells take a scan of every
+  value. The first gene read keeps `data`, `indices` and `indptr` in the H5
+  worker (`keepCsr`, as an H5AD's CSR `/X` is kept), and each gene is then a
+  scan there (`csrGeneValues`). The overlay joins the rows to cells as the
+  Zarr's feature-major rows are, or by barcode where `cells.parquet` is in
+  another order.
+- Plots reads the same columns. Its estimate is every value and index until
+  the worker keeps the matrix, then nothing, so collection previews over the
+  32 MiB budget show the size instead of reading it.
+- ROI gene stats and cell details read the H5 by cell, with no fallback
+  notice; the Zarr matrix is neither probed nor warmed up.
+- Annotation sets from `analysis.zarr.zip` map rows to cells by the H5's
+  barcodes.
+
+On S-BIAD3797 from EBI (2026-12-07), the first gene took 16 s after the
+cells on a 99,024-cell section (12 MB file) and 51 s on the largest (258,910
+cells, 75.9 million values, 97 MB); a further gene took under 2 s.
 
 ### Transcripts
 
@@ -511,7 +546,8 @@ dataset's own load. The same query in DuckDB from Python gave the same
   graph clusters plots 0.7 s after the clusters load, with no main-thread
   task over 200 ms beyond the load's own.
 - Without a readable `cell_feature_matrix.zarr.zip`, the panel fails with a
-  message naming the file; the H5 is not read.
+  message naming the file; the H5 is read only where the manifest declares
+  the Zarr matrix absent.
 
 ### Selected Cell
 

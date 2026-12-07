@@ -645,9 +645,38 @@ describe('parseDatasetManifest', () => {
       parseError({
         version: 1,
         platform: 'xenium',
-        files: { genePanel: null, transcriptsZarr: null },
+        files: { cellFeatureMatrix: null, cellFeatureMatrixH5: null },
       }),
-    ).toContain('"files.genePanel" and "files.transcriptsZarr" cannot both be null')
+    ).toContain(
+      '"files.cellFeatureMatrix" and "files.cellFeatureMatrixH5" cannot both be null',
+    )
+    expect(
+      parseError({
+        version: 1,
+        platform: 'xenium',
+        files: { genePanel: null, transcriptsZarr: null, cellFeatureMatrixH5: null },
+      }),
+    ).toContain(
+      '"files.genePanel", "files.transcriptsZarr" and "files.cellFeatureMatrixH5" cannot all be null',
+    )
+  })
+
+  // A deposit of the Parquet files, the H5 matrix and the image, as on BIA.
+  it('reads a Xenium run from cell_feature_matrix.h5 alone', () => {
+    expect(
+      parse({
+        version: 1,
+        platform: 'xenium',
+        files: {
+          genePanel: null,
+          transcriptsZarr: null,
+          cellFeatureMatrix: null,
+          cellFeatureMatrixH5: 'run_cell_feature_matrix.h5',
+        },
+      }),
+    ).toMatchObject({
+      absent: ['genePanel', 'transcriptsZarr', 'cellFeatureMatrix'],
+    })
   })
 
   it('names a newer version before its unknown fields (EXP-215)', () => {
