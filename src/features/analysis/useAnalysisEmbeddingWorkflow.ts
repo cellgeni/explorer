@@ -139,6 +139,7 @@ export function useAnalysisEmbeddingWorkflow({
           analysisEmbeddingLoadFailed(
             loadState.url,
             createStructuredLoadError('Embeddings', error),
+            embeddingOptions.length === 0 ? undefined : embeddingOptions,
           ),
         )
         appendDebugEvent('Embeddings failed')

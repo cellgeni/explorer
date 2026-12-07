@@ -99,6 +99,7 @@ import {
   type AnalysisEmbedding,
   type AnalysisEmbeddingKind,
   type AnalysisEmbeddingOption,
+  type AnalysisEmbeddingPoint,
 } from '../data/analysisEmbeddings'
 import { CsrRowSums, sumCsrRows } from '../data/csrRowSums'
 import {
@@ -1410,15 +1411,13 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     for (const embeddingOption of optionsToLoad) {
       throwIfAborted(options.signal)
       const { section } = cache
-      const embedding = await readObsmEmbeddingFromRoot(
-        cache.root,
-        embeddingOption.kind,
-        section?.fileCellIds ?? cache.cellIds,
-      )
       embeddings.push(
-        section === undefined
-          ? embedding
-          : { ...embedding, points: pickRows(embedding.points, section.rows) },
+        await readObsmEmbeddingFromRoot(
+          cache.root,
+          embeddingOption.kind,
+          section?.fileCellIds ?? cache.cellIds,
+          section?.rows,
+        ),
       )
     }
 
@@ -4796,20 +4795,52 @@ async function readObsmEmbeddingFromRoot(
   file: H5GroupLike,
   key: string,
   cellIds: readonly string[],
+  rows?: Uint32Array,
 ): Promise<AnalysisEmbedding> {
   return readObsmEmbedding(
     key,
     expectDataset(file.get(`/obsm/${key}`), `/obsm/${key}`),
     cellIds,
+    rows,
   )
 }
 
+// An obsm matrix's first two columns as an embedding of the cells it places,
+// those of `rows` when given: a row whose x or y is NaN or infinite is a cell
+// the matrix leaves out, as CELLxGENE files hold NaN for spots off the tissue.
 async function readObsmEmbedding(
   key: string,
   dataset: H5DatasetLike,
   cellIds: readonly string[],
+  rows?: Uint32Array,
 ): Promise<AnalysisEmbedding> {
-  return (await readObsmCoordinates(key, dataset, cellIds)).embedding
+  const { values, cols } = await readObsmMatrix(key, dataset, cellIds.length)
+  const points: AnalysisEmbeddingPoint[] = []
+  const addRow = (row: number) => {
+    const x = numericValue(values, row * cols)
+    const y = numericValue(values, row * cols + 1)
+
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      points.push({ id: cellIds[row]!, x, y })
+    }
+  }
+
+  if (rows === undefined) {
+    for (let row = 0; row < cellIds.length; row += 1) addRow(row)
+  } else {
+    for (const row of rows) addRow(row)
+  }
+
+  if (points.length === 0) {
+    throw new Error(`H5AD /obsm/${key} places no cells: every x or y is NaN or infinite.`)
+  }
+
+  return {
+    kind: key,
+    label: analysisEmbeddingLabel(key),
+    sourcePath: `/obsm/${key}`,
+    points,
+  }
 }
 
 // An obsm matrix's first two columns as an embedding and, for a spatial one
@@ -4821,24 +4852,7 @@ async function readObsmCoordinates(
   cellIds: readonly string[],
   options: { readonly spatial?: boolean } = {},
 ): Promise<H5adCoordinateEmbedding> {
-  const shape = dataset.shape
-
-  if (shape === null || shape.length !== 2) {
-    throw new Error(`H5AD /obsm/${key} is not a 2D matrix.`)
-  }
-
-  const rows = readShapeDimension(shape, 0, `/obsm/${key}`)
-  const cols = readShapeDimension(shape, 1, `/obsm/${key}`)
-
-  if (rows !== cellIds.length || cols < 2) {
-    throw new Error(`H5AD /obsm/${key} does not match the cell count.`)
-  }
-
-  const values = readNumericArray(await readDatasetValue(dataset), `/obsm/${key}`)
-
-  if (values.length < rows * cols) {
-    throw new Error(`H5AD /obsm/${key} is shorter than its declared shape.`)
-  }
+  const { values, rows, cols } = await readObsmMatrix(key, dataset, cellIds.length)
 
   const points = cellIds.map((cellId, row) => {
     const x = numericValue(values, row * cols)
@@ -4863,6 +4877,38 @@ async function readObsmCoordinates(
         ? obsmDepths(values, rows, cols)
         : null,
   }
+}
+
+// An obsm matrix with a row per cell and at least two columns, row-major.
+async function readObsmMatrix(
+  key: string,
+  dataset: H5DatasetLike,
+  cellCount: number,
+): Promise<{
+  readonly values: NumericArrayLike
+  readonly rows: number
+  readonly cols: number
+}> {
+  const shape = dataset.shape
+
+  if (shape === null || shape.length !== 2) {
+    throw new Error(`H5AD /obsm/${key} is not a 2D matrix.`)
+  }
+
+  const rows = readShapeDimension(shape, 0, `/obsm/${key}`)
+  const cols = readShapeDimension(shape, 1, `/obsm/${key}`)
+
+  if (rows !== cellCount || cols < 2) {
+    throw new Error(`H5AD /obsm/${key} does not match the cell count.`)
+  }
+
+  const values = readNumericArray(await readDatasetValue(dataset), `/obsm/${key}`)
+
+  if (values.length < rows * cols) {
+    throw new Error(`H5AD /obsm/${key} is shorter than its declared shape.`)
+  }
+
+  return { values, rows, cols }
 }
 
 // The third column, or null when any value is not finite or all are the

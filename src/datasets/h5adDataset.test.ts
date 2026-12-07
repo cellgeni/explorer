@@ -541,6 +541,29 @@ describe('AnnDataH5adDataset', () => {
     ).resolves.toEqual(['X_pca', 'X_spatial', 'UMAP'])
   })
 
+  // CELLxGENE's cell2location matrices hold NaN for the spots off the tissue
+  // (Kanemaru et al. 2023 heart Visium): those cells are left out of the plot.
+  it('leaves out the cells an embedding gives no finite x and y', async () => {
+    const bytes = await createTinyH5ad('dense', {
+      extraObsm: {
+        X_prop: [0.5, 0.25, NaN, NaN, 0.1, Infinity, 0.75, 0],
+        X_empty: [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN],
+      },
+    })
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/cellxgene.h5ad',
+      fetcher: h5adFetcher(bytes),
+    })
+
+    expect((await dataset.embeddings({ kind: 'X_prop' }))[0]?.points).toEqual([
+      { id: 'cell-a', x: 0.5, y: 0.25 },
+      { id: 'cell-d', x: 0.75, y: 0 },
+    ])
+    await expect(dataset.embeddings({ kind: 'X_empty' })).rejects.toThrow(
+      'H5AD /obsm/X_empty places no cells: every x or y is NaN or infinite.',
+    )
+  })
+
   it.each<CategoricalEncoding>(['group', 'dataframe-categories'])(
     'lists genes by a categorical feature_name (%s) and keeps the index as an alias',
     async (categoricalEncoding) => {

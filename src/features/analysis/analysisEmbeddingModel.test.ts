@@ -82,6 +82,23 @@ describe('analysisEmbeddingStatusCopy', () => {
     })
   })
 
+  // One view failing leaves the others to pick and load.
+  it('keeps the listed views when a load fails', () => {
+    const options = [
+      { kind: 'X_prop', label: 'Prop', sourcePath: '/obsm/X_prop' },
+      { kind: 'spatial', label: 'Spatial', sourcePath: '/obsm/spatial' },
+    ]
+    const state = analysisEmbeddingLoadFailed(
+      'https://example.test/output',
+      new Error('failed'),
+      options,
+    )
+
+    expect(state).toMatchObject({ status: 'error', options })
+    expect(analysisEmbeddingOptionsForState(state)).toEqual(options)
+    expect(analysisEmbeddingStatusCopy(state, null, [], null)).toBe('Unavailable')
+  })
+
   it('formats non-ready states', () => {
     expect(
       analysisEmbeddingStatusCopy(
@@ -180,6 +197,11 @@ describe('analysisEmbeddingCleared', () => {
     expect(
       analysisEmbeddingCleared(analysisEmbeddingLoadFailed(url, new Error('failed'))),
     ).toBe(IDLE_ANALYSIS_EMBEDDING_STATE)
+    expect(
+      analysisEmbeddingCleared(
+        analysisEmbeddingLoadFailed(url, new Error('failed'), options),
+      ),
+    ).toEqual(analysisEmbeddingOptionsReady(url, options))
     const available = analysisEmbeddingOptionsReady(url, options)
     expect(analysisEmbeddingCleared(available)).toBe(available)
   })
