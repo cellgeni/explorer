@@ -135,6 +135,7 @@ import { isAbortError } from '../utils/abort'
 import { retryingFetch } from '../data/fetchRetry'
 import { readRangeReply } from '../data/hostResponses'
 import { releaseWithDatasets } from '../data/datasetResources'
+import { checkedPlaneStride } from '../data/stackVolume'
 
 export interface TiffChunk {
   readonly offset: number
@@ -2590,6 +2591,8 @@ export class TiffPyramidLoader {
   readonly channels: readonly (TiffChannelInfo | NdpiChannelInfo)[]
   readonly zStack?: ImagePyramidZStack
   readonly tilesFromSharedReads: boolean
+  // A z-stack's volume can be read at every so many planes (volumeLevels).
+  readonly volumePlaneStrides = true
   readonly overview?: ImagePyramidLoader
   readonly associatedImages?: (
     signal?: AbortSignal,
@@ -2745,11 +2748,13 @@ export class TiffPyramidLoader {
   }
 
   // The levels of an OME-TIFF z-stack as a volume, finest first: each level's
-  // size at every plane. Empty for anything else, and for a stack of RGB
-  // samples, which the 3D view does not draw. The z spacing is PhysicalSizeZ;
-  // without it `voxelSize.z` is left out, not guessed. The planes are other
-  // loaders (one IFD each), which `MorphologyImage.volume` opens and reads.
-  volumeLevels(): readonly ImagePyramidVolumeLevel[] {
+  // size at every plane, or at every `planeStride`th from the first. Empty
+  // for anything else, and for a stack of RGB samples, which the 3D view does
+  // not draw. The z spacing is PhysicalSizeZ; without it `voxelSize.z` is
+  // left out, not guessed. The planes are other loaders (one IFD each), which
+  // `MorphologyImage.volume` opens and reads.
+  volumeLevels(planeStride = 1): readonly ImagePyramidVolumeLevel[] {
+    const stride = checkedPlaneStride(planeStride)
     const sizeZ = this.zStack?.sizeZ ?? 0
     const samplesPerPixel =
       this.decodeMetadata.samplesPerPixel ??
@@ -2770,12 +2775,15 @@ export class TiffPyramidLoader {
         level,
         width: meta.width,
         height: meta.height,
-        depth: sizeZ,
+        depth: Math.ceil(sizeZ / stride),
         voxelSize: {
           x: this.units.micrometersPerPixel * scale.x,
           y: this.units.micrometersPerPixel * scale.y,
-          ...(micrometersPerPlane === undefined ? {} : { z: micrometersPerPlane }),
+          ...(micrometersPerPlane === undefined
+            ? {}
+            : { z: micrometersPerPlane * stride }),
         },
+        ...(stride === 1 ? {} : { planeStride: stride }),
       }
     })
   }

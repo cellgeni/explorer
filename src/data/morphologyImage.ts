@@ -69,15 +69,18 @@ export interface MorphologyImage {
 
 // The planes of a TIFF z-stack read as volumes, one channel at a time.
 export interface MorphologyImageVolume {
-  // The levels `loadChannel` reads, finest first.
-  readonly levels: readonly ImagePyramidVolumeLevel[]
+  // The levels `loadChannel` reads, finest first, each taking every plane or
+  // every `planeStride`th from the first.
+  readonly levels: (planeStride?: number) => readonly ImagePyramidVolumeLevel[]
   // The channel `channelIndex` (an index into `channelLoaders`) at every
-  // plane of a level. `onProgress` gets the planes read so far.
+  // plane of a level, or every `planeStride`th. `onProgress` gets the planes
+  // read so far.
   readonly loadChannel: (
     channelIndex: number,
     level: number,
     signal?: AbortSignal,
     onProgress?: (planesRead: number) => void,
+    planeStride?: number,
   ) => Promise<ImagePyramidVolume>
 }
 
@@ -682,8 +685,8 @@ async function createMorphologyImage(
   return openPlane(options.zPlane, options.timePoint, options.position, options.signal)
 }
 
-// The 3D view's way into a TIFF z-stack: a channel at every plane, each plane
-// opened as the loader of its own IFD. Not for a loader that makes its other
+// The 3D view's way into a TIFF z-stack: a channel at every plane (or every
+// so many), each plane opened as the loader of its own IFD. Not for a loader that makes its other
 // planes itself (it reads the stack whole), nor for a stack the loader cannot
 // give levels of.
 function planeVolume(options: {
@@ -697,9 +700,10 @@ function planeVolume(options: {
   readonly planeChannelLoaders: ReadonlyMap<string, readonly MorphologyImageChannel[]>
 }): MorphologyImageVolume | undefined {
   const { imageUrl, loader, channels, zStack } = options
-  const levels = loader.atPlane === undefined ? (loader.volumeLevels?.() ?? []) : []
+  const levels = (planeStride = 1) =>
+    loader.atPlane === undefined ? (loader.volumeLevels?.(planeStride) ?? []) : []
 
-  if (levels.length === 0 || zStack === undefined) {
+  if (levels().length === 0 || zStack === undefined) {
     return undefined
   }
 
@@ -735,8 +739,10 @@ function planeVolume(options: {
 
   return {
     levels,
-    loadChannel: async (channelIndex, level, signal, onProgress) => {
-      const volumeLevel = levels.find((candidate) => candidate.level === level)
+    loadChannel: async (channelIndex, level, signal, onProgress, planeStride) => {
+      const volumeLevel = levels(planeStride).find(
+        (candidate) => candidate.level === level,
+      )
 
       if (volumeLevel === undefined) {
         throw new Error(`The image has no level ${level.toString()} to show in 3D.`)

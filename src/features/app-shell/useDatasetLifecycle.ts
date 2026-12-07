@@ -519,7 +519,7 @@ interface UseDatasetLifecycleSetters {
   // The dataset the 3D view is open for, which shows it once its image is a
   // z-stack.
   readonly setVolumeViewDatasetUrl?: Setter<string | null>
-  // The plane stride its 3D view reads a CZI stack at (`Planes`).
+  // The plane stride its 3D view reads the stack at (`Planes`).
   readonly setVolumePlaneStride?: Setter<DatasetPlaneStride | null>
   // The dataset the 3D view of cells is open for, which shows it once its
   // cells are placed in 3D.

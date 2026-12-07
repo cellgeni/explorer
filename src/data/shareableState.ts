@@ -209,7 +209,7 @@ export interface ShareableState {
   readonly morphologyPosition?: number
   // `3d` when an OME-Zarr z-stack is shown in the 3D view: `imageView=`.
   readonly imageView?: string
-  // The 3D view reads every so many planes of a CZI stack (`Planes`):
+  // The 3D view reads every so many planes of the stack (`Planes`):
   // `planeStride=`, 1 (every plane) by default.
   readonly imagePlaneStride?: number
   // `3d` when cells placed in 3D (a third spatial coordinate) are shown in

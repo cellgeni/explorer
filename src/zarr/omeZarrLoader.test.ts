@@ -1332,6 +1332,133 @@ describe('OME-Zarr image loader', () => {
     expect(progress.at(-1)).toBe(5)
   })
 
+  it('reads every 2nd plane of a z-stack, leaving the other chunks unread', async () => {
+    const rootUrl = 'https://example.test/images/stack.ome.zarr'
+    const fetcher = fetcherForFiles(
+      zStackOmeZarrFiles('/images/stack.ome.zarr', {
+        zAxisUnit: 'micrometer',
+        zScale: 2,
+      }),
+    )
+    const loader = await openOmeZarrImageWithOptions(`${rootUrl}#c=1&z=0`, { fetcher })
+    const progress: number[] = []
+
+    expect(loader.volumePlaneStrides).toBe(true)
+    expect(loader.volumeLevels(2)).toEqual([
+      {
+        level: 0,
+        width: 2,
+        height: 2,
+        depth: 2,
+        voxelSize: { x: 1, y: 1, z: 4 },
+        planeStride: 2,
+      },
+    ])
+
+    vi.mocked(fetcher).mockClear()
+    const volume = await loader.loadVolume(
+      0,
+      undefined,
+      (planes) => {
+        progress.push(planes)
+      },
+      2,
+    )
+
+    expect(volume).toMatchObject({ width: 2, height: 2, depth: 2 })
+    expect(Array.from(volume.data)).toEqual([11, 11, 11, 11, 13, 13, 13, 13])
+    expect(progress).toEqual([1, 2])
+    // Plane 1's chunk is not read.
+    expect(
+      requestedPaths(fetcher)
+        .filter((path) => !path.endsWith('/.zarray'))
+        .sort(),
+    ).toEqual(['/images/stack.ome.zarr/0/1.0.0.0', '/images/stack.ome.zarr/0/1.2.0.0'])
+  })
+
+  it('takes as many fewer planes of a level whose z is reduced', async () => {
+    const rootPath = '/images/reduced.ome.zarr'
+    const loader = await openOmeZarrImageWithOptions(`https://example.test${rootPath}`, {
+      fetcher: fetcherForFiles(
+        new Map([
+          [`${rootPath}/.zgroup`, jsonBytes({ zarr_format: 2 })],
+          [
+            `${rootPath}/.zattrs`,
+            jsonBytes({
+              multiscales: [
+                {
+                  axes: ['z', 'y', 'x'].map((name) => ({ name, type: 'space' })),
+                  datasets: [
+                    {
+                      path: '0',
+                      coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }],
+                    },
+                    {
+                      path: '1',
+                      coordinateTransformations: [{ type: 'scale', scale: [2, 2, 2] }],
+                    },
+                  ],
+                },
+              ],
+            }),
+          ],
+          [`${rootPath}/0/.zarray`, jsonBytes(v2ArrayMetadata([8, 4, 4], [1, 4, 4]))],
+          [`${rootPath}/1/.zarray`, jsonBytes(v2ArrayMetadata([4, 2, 2], [1, 2, 2]))],
+        ]),
+      ),
+    })
+
+    // Every 4th plane of the image is every 2nd of level 1.
+    expect(
+      loader.volumeLevels(4).map(({ level, depth, planeStride }) => ({
+        level,
+        depth,
+        planeStride,
+      })),
+    ).toEqual([
+      { level: 0, depth: 2, planeStride: 4 },
+      { level: 1, depth: 2, planeStride: 2 },
+    ])
+    expect(loader.volumeLevels(2)[1]).toMatchObject({ depth: 4 })
+    expect(loader.volumeLevels(2)[1]).not.toHaveProperty('planeStride')
+  })
+
+  it('reads every 2nd plane of a sharded z-stack a whole shard per request', async () => {
+    const rootUrl = 'https://example.test/images/sharded.ome.zarr'
+    const requests: ByteRangeRequest[] = []
+    const loader = await openOmeZarrImageWithOptions(rootUrl, {
+      fetcher: byteRangeFetcher(shardedZStackFiles(rootUrl, 1), requests),
+    })
+    const progress: number[] = []
+
+    requests.length = 0
+    const volume = await loader.loadVolume(
+      0,
+      undefined,
+      (planes) => {
+        progress.push(planes)
+      },
+      2,
+    )
+    const planeSize = 3 * 4
+    const voxels = shardedZStackVoxels(0, [2, 3])
+
+    // Planes 0, 2 (in the missing shard) and 4.
+    expect(volume).toMatchObject({ width: 4, height: 3, depth: 3 })
+    expect(Array.from(volume.data)).toEqual([
+      ...voxels.slice(0, planeSize),
+      ...voxels.slice(2 * planeSize, 3 * planeSize),
+      ...voxels.slice(4 * planeSize, 5 * planeSize),
+    ])
+    // Shards this small are quicker read whole than chunk by chunk.
+    expect(shardRequests(rootUrl, requests)).toEqual([
+      'GET c/0/0/0',
+      'GET c/1/0/0',
+      'GET c/2/0/0',
+    ])
+    expect(progress.at(-1)).toBe(3)
+  })
+
   it('range-reads a sharded z-stack whose shards hold every channel', async () => {
     const rootUrl = 'https://example.test/images/sharded-channels.ome.zarr'
     const requests: ByteRangeRequest[] = []

@@ -52,7 +52,7 @@ describe('an OME-TIFF z-stack as a volume', () => {
   it('lists each level at every plane, spaced by PhysicalSizeZ', async () => {
     const { image } = await openStack()
 
-    expect(image.volume?.levels).toEqual([
+    expect(image.volume?.levels()).toEqual([
       { level: 0, width: 8, height: 6, depth: 3, voxelSize: { x: 0.5, y: 0.5, z: 2 } },
       { level: 1, width: 4, height: 3, depth: 3, voxelSize: { x: 1, y: 1, z: 2 } },
     ])
@@ -61,7 +61,7 @@ describe('an OME-TIFF z-stack as a volume', () => {
   it('does not invent a plane spacing the file does not give', async () => {
     const { image } = await openStack(stackFile(''))
 
-    expect(image.volume?.levels.map((level) => level.voxelSize.z)).toEqual([
+    expect(image.volume?.levels().map((level) => level.voxelSize.z)).toEqual([
       undefined,
       undefined,
     ])
@@ -86,6 +86,53 @@ describe('an OME-TIFF z-stack as a volume', () => {
     expect(progress).toEqual([1, 2, 3])
     // Plane 0 is the image's own loader and plane 1 the one it opened at;
     // only plane 2 is opened.
+    expect(openImage.mock.calls.map(([url]) => url)).toEqual([`${URL}#ifd=2`])
+  })
+
+  it('lists each level at every 2nd plane, twice as far apart', async () => {
+    const { image } = await openStack()
+
+    expect(image.volume?.levels(2)).toEqual([
+      {
+        level: 0,
+        width: 8,
+        height: 6,
+        depth: 2,
+        voxelSize: { x: 0.5, y: 0.5, z: 4 },
+        planeStride: 2,
+      },
+      {
+        level: 1,
+        width: 4,
+        height: 3,
+        depth: 2,
+        voxelSize: { x: 1, y: 1, z: 4 },
+        planeStride: 2,
+      },
+    ])
+  })
+
+  it('reads only every 2nd plane at a plane stride of 2', async () => {
+    const { image, openImage } = await openStack()
+    const progress: number[] = []
+
+    openImage.mockClear()
+    const volume = await image.volume?.loadChannel(
+      0,
+      1,
+      undefined,
+      (planes) => {
+        progress.push(planes)
+      },
+      2,
+    )
+
+    expect(volume).toMatchObject({ width: 4, height: 3, depth: 2 })
+    expect(Array.from(volume?.data ?? [])).toEqual([
+      ...new Array<number>(12).fill(100),
+      ...new Array<number>(12).fill(2100),
+    ])
+    expect(progress).toEqual([1, 2])
     expect(openImage.mock.calls.map(([url]) => url)).toEqual([`${URL}#ifd=2`])
   })
 

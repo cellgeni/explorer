@@ -3249,7 +3249,7 @@ export function App({ dependencies }: AppProps = {}) {
     volumeViewAvailable &&
     volumeViewDatasetUrl !== null &&
     volumeViewDatasetUrl === loadedDatasetUrl
-  // The 3D view's `Planes` (a CZI stack read at every few planes), kept for
+  // The 3D view's `Planes` (a stack read at every few planes), kept for
   // the dataset it was chosen on across 2D and 3D, and in the link
   // (planeStride=): another dataset reads every plane.
   const [volumePlaneStride, setVolumePlaneStride] = useState<DatasetPlaneStride | null>(
@@ -4635,8 +4635,8 @@ export function App({ dependencies }: AppProps = {}) {
         volumeViewDatasetUrl === datasetUrl
       ? '3d'
       : undefined
-  // In the link while the image is a stack read at every few planes (CZI);
-  // while the image opens, the stride the link asked for stays in it.
+  // In the link while the image is a stack the 3D view can read at every few
+  // planes; while the image opens, the stride the link asked for stays in it.
   const shareableImagePlaneStride =
     morphologyImage !== null
       ? volumeViewAvailable && morphologyImage.loader.volumePlaneStrides === true
