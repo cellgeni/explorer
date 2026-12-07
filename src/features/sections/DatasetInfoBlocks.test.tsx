@@ -71,6 +71,24 @@ describe('OpenDatasetForm', () => {
     expect(open.onSubmit).not.toHaveBeenCalled()
   })
 
+  it('offers Browse Store for a store its name does not show once the host says it is one', () => {
+    const { open } = testDatasetInfoModel({
+      open: { datasetUrl: ' https://bucket.test/SE_ISS/mouse.sdata ' },
+    })
+    const { rerender } = render(<OpenDatasetForm open={open} />)
+
+    expect(screen.queryByRole('button', { name: 'Browse Store' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Browse Folder' })).toBeInTheDocument()
+
+    rerender(<OpenDatasetForm open={{ ...open, zarrStoreAtAddress: true }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Store' }))
+
+    expect(open.onBrowseStructure).toHaveBeenCalledWith(
+      'https://bucket.test/SE_ISS/mouse.sdata',
+    )
+    expect(screen.getByRole('button', { name: 'Browse Folder' })).toBeInTheDocument()
+  })
+
   it('offers Browse Folder for any web or S3 address, whose host may or may not list', () => {
     const { open } = testDatasetInfoModel({
       open: { datasetUrl: '  https://bucket.test/run/sample.h5ad  ' },

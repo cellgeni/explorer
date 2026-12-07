@@ -234,6 +234,7 @@ export function testDatasetInfoModel(
         event.preventDefault()
       }),
       onBrowseStructure: vi.fn(),
+      zarrStoreAtAddress: false,
       onBrowseFolder: vi.fn(),
       onBrowseLocalFile: vi.fn(),
       ...overrides.open,

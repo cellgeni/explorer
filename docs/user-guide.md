@@ -78,7 +78,11 @@ reader for everyone who opens a dataset you host, write a
 
 When the address is a Zarr store (a `.zarr` folder or a group inside one, a
 `zarr.json` or `.zattrs` file, a zipped store such as `sample.zarr.zip`, or an
-Icechunk repository), `Browse Store` appears next to `Load Dataset`. It opens
+Icechunk repository), `Browse Store` appears next to `Load Dataset`. For a web
+address named otherwise, such as a SpatialData store saved as `mouse.sdata`,
+the viewer reads the folder's root `zarr.json` or `.zgroup` once the address
+has been left unchanged for a moment, and shows `Browse Store` if it is a
+store. It opens
 the Store structure drawer over the right of the canvas, without loading the
 store as a dataset, so it also works for stores the viewer cannot open:
 
