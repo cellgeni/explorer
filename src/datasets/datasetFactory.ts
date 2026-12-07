@@ -14,7 +14,9 @@ import {
 } from '../data/folderListing'
 import {
   fetchHead,
+  isKnownFile,
   likelyMissingFileError,
+  noteExpectedFile,
   noteReadableResponse,
 } from '../data/hostResponses'
 import { responseValidator } from '../data/persistentByteRangeCache'
@@ -593,7 +595,7 @@ async function detectSpatialDatasetLayout(
       normalizedBaseUrl,
       'dataset.h5ad',
       options,
-      { byteLength: true },
+      { byteLength: true, named: true },
     )
     checked.push(h5adProbe)
 
@@ -669,6 +671,7 @@ async function detectSpatialDatasetLayout(
       normalizedBaseUrl,
       imagePathLabel(normalizedBaseUrl),
       options,
+      { named: true },
     )
     checked.push(imageProbe)
 
@@ -1020,7 +1023,9 @@ async function detectBdvHdf5(
   options: DetectSpatialDatasetOptions,
   checked: DatasetProbeResult[],
 ): Promise<SpatialDatasetDetection | undefined> {
-  const probe = await probeDirectDatasetUrl(url, imagePathLabel(url), options)
+  const probe = await probeDirectDatasetUrl(url, imagePathLabel(url), options, {
+    named: true,
+  })
 
   if (!probe.ok) {
     return undefined
@@ -1065,7 +1070,9 @@ async function detectFileWithReader(
   }
   const zarrGroup = () => zarrMetadata(['zarr.json', '.zgroup'])
   const file = async (): Promise<boolean> => {
-    const probe = await probeDirectDatasetUrl(url, imagePathLabel(url), options)
+    const probe = await probeDirectDatasetUrl(url, imagePathLabel(url), options, {
+      named: true,
+    })
     checked.push(probe)
     return probe.ok
   }
@@ -1162,7 +1169,7 @@ async function detectZarrZip(
   options: DetectSpatialDatasetOptions,
   checked: DatasetProbeResult[],
 ): Promise<SpatialDatasetDetection> {
-  const zipProbe = await probeDirectDatasetUrl(url, 'store.zip', options)
+  const zipProbe = await probeDirectDatasetUrl(url, 'store.zip', options, { named: true })
   checked.push(zipProbe)
 
   if (!zipProbe.ok) {
@@ -1678,7 +1685,7 @@ async function detectManifestAnnData(
     // No Zarr metadata: an .h5ad file under another name.
   }
 
-  const probe = await probeDirectDatasetUrl(url, path, options)
+  const probe = await probeDirectDatasetUrl(url, path, options, { named: true })
   checked.push(probe)
 
   if (!probe.ok) {
@@ -1779,11 +1786,13 @@ async function detectVisiumFromManifest(
   checked: DatasetProbeResult[],
 ): Promise<SpatialDatasetDetection> {
   const { files, rootUrl } = manifest
-  const probe = async (path: string) => {
+  // `named`: the manifest names the file.
+  const probe = async (path: string, named = false) => {
     const result = await probeDirectDatasetUrl(
       resolveManifestPath(rootUrl, path),
       path,
       options,
+      { named },
     )
     checked.push(result)
     return result
@@ -1795,7 +1804,7 @@ async function detectVisiumFromManifest(
     const named = files[role]?.path
 
     for (const path of named === undefined ? fallbacks : [named]) {
-      const result = await probe(path)
+      const result = await probe(path, named !== undefined)
 
       if (result.ok) {
         return path
@@ -1822,7 +1831,7 @@ async function detectVisiumFromManifest(
     }
 
     const named = files[role]?.path
-    const result = await probe(named ?? VISIUM_FILE_DEFAULTS[role])
+    const result = await probe(named ?? VISIUM_FILE_DEFAULTS[role], named !== undefined)
 
     if (!result.ok && named !== undefined) {
       throw new DatasetManifestError(
@@ -1859,7 +1868,7 @@ async function detectVisiumFromManifest(
     }
 
     for (const path of candidates) {
-      const result = await probe(path)
+      const result = await probe(path, named !== undefined)
 
       if (result.ok) {
         return path
@@ -1989,7 +1998,7 @@ async function detectMerscopeFromManifest(
       resolveManifestPath(rootUrl, path),
       path,
       options,
-      { byteLength: role === 'cellBoundaries' },
+      { byteLength: role === 'cellBoundaries', named: named !== undefined },
     )
     checked.push(result)
 
@@ -2011,7 +2020,9 @@ async function detectMerscopeFromManifest(
   const namedVzg = files.vzg
 
   if (namedVzg !== undefined) {
-    const result = await probeDirectDatasetUrl(namedVzg.url, namedVzg.path, options)
+    const result = await probeDirectDatasetUrl(namedVzg.url, namedVzg.path, options, {
+      named: true,
+    })
     checked.push(result)
 
     if (!result.ok) {
@@ -2925,11 +2936,22 @@ async function probeDirectDatasetUrl(
   url: string,
   path: string,
   options: DetectSpatialDatasetOptions,
-  // Records the response's Content-Length.
-  { byteLength: withByteLength = false }: { readonly byteLength?: boolean } = {},
+  {
+    byteLength: withByteLength = false,
+    named = false,
+  }: {
+    // Records the response's Content-Length.
+    readonly byteLength?: boolean
+    // The user or a manifest named the file, so it should be there.
+    readonly named?: boolean
+  } = {},
 ): Promise<DatasetProbeResult> {
   if (folderListingMissing(url) !== undefined) {
     return { path, url, ok: false, error: NOT_LISTED }
+  }
+
+  if (named) {
+    noteExpectedFile(url)
   }
 
   try {
@@ -2940,6 +2962,10 @@ async function probeDirectDatasetUrl(
       {},
       options.signal,
       DATASET_PROBE_TIMEOUT_MS,
+      // A file that should be there, or is known to be, is asked for again
+      // after a failed fetch, which is then most likely a refused or dropped
+      // connection. Other probes look for files that may not be there.
+      named || isKnownFile(url) ? 2 : 1,
     )
     noteReadableResponse(url, response.status)
     const byteLength = Number(response.headers.get('Content-Length') ?? Number.NaN)
@@ -3186,15 +3212,17 @@ function zarrStoreDetection(
     : { platform: 'h5ad', baseUrl, h5adUrl: storeUrl, source: 'zarr', checked }
 }
 
-// A detection request, sent once: a probe that goes `timeoutMs` without bytes,
-// its body included, has timed out (fetchWithRetry, O7). Probes are not tried
-// again, so a host without CORS is reported as soon as it fails.
+// A detection request: a probe that goes `timeoutMs` without bytes, its body
+// included, has timed out (fetchWithRetry, O7). Probes are sent once, so a
+// host without CORS is reported as soon as it fails, unless the caller asks
+// for more `attempts`, which a failed fetch may use but a timeout does not.
 async function fetchWithTimeout(
   fetcher: typeof fetch,
   input: RequestInfo | URL,
   init: RequestInit,
   signal: AbortSignal | undefined,
   timeoutMs: number,
+  attempts = 1,
 ): Promise<Response> {
   const sent = signal === undefined ? init : { ...init, signal }
 
@@ -3206,7 +3234,8 @@ async function fetchWithTimeout(
     return await fetchWithRetry(input, sent, {
       fetcher,
       idleTimeoutMs: timeoutMs,
-      attempts: 1,
+      attempts,
+      retryAfterTimeout: false,
     })
   } catch (error) {
     if (error instanceof FetchTimeoutError) {

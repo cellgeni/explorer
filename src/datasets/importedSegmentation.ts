@@ -1,4 +1,5 @@
 import { micrometers, type BBox, type DataPoint } from '../data/coords'
+import { noteExpectedFile } from '../data/hostResponses'
 import { imagePlaneKey, type ImagePyramidPlane } from '../data/imagePyramid'
 import { annotationPaletteColor } from '../rendering/annotationPalette'
 import { MAX_BOUNDARY_VIEWPORT_CELL_LIMIT } from '../rendering/boundaryViewport'
@@ -107,6 +108,11 @@ export async function openImportedSegmentation(
   placement: SegmentationPlacement,
   options: OpenImportedSegmentationOptions = {},
 ): Promise<ImportedSegmentation> {
+  // The user or a manifest named the file, so it should be there.
+  if (source.file === undefined && source.folder === undefined) {
+    noteExpectedFile(source.url)
+  }
+
   if (isLabelSegmentationFormat(source.format)) {
     return openLabelSegmentation(source, placement, options)
   }

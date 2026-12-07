@@ -368,7 +368,14 @@ describe('XeniumDataset', () => {
       const meta = await dataset.meta()
 
       expect(meta.segmentations?.map((segmentation) => segmentation.kind)).toEqual(kinds)
-      expect(heads).toEqual(['https://example.test/xenium/nucleus_boundaries.parquet'])
+      // A HEAD with no answer, whose GET in its place answers, is sent again
+      // before the host is taken to refuse HEAD.
+      expect(heads).toEqual(
+        Array.from(
+          { length: answer === 'no answer' ? 2 : 1 },
+          () => 'https://example.test/xenium/nucleus_boundaries.parquet',
+        ),
+      )
     },
   )
 

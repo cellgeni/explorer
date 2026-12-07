@@ -1,3 +1,4 @@
+import { noteExpectedFile } from '../data/hostResponses'
 import type { PackedLabelIds } from './spatialDataLabelIds'
 import type { LabelLevelGeometry } from './spatialDataLabels'
 import type { AnnDataLabelsReader } from './h5adDataset'
@@ -25,6 +26,11 @@ export async function openSegmentationMask(
   options: { readonly signal?: AbortSignal } = {},
 ): Promise<SegmentationMask> {
   const signalOptions = options.signal === undefined ? {} : { signal: options.signal }
+
+  // The user or a manifest named the file, so it should be there.
+  if (source.file === undefined && source.folder === undefined) {
+    noteExpectedFile(source.url)
+  }
 
   if (source.format === 'label-tiff') {
     if (source.folder !== undefined) {

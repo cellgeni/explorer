@@ -11,10 +11,11 @@ import {
   type FetchNetworkEvent,
   type FetchRetry,
 } from './fetchRetry'
-import { clearHostResponses } from './hostResponses'
+import { clearHostResponses, noteExpectedFile } from './hostResponses'
 
 const IDLE_MS = 40
 const URL_A = 'https://example.org/file.bin'
+const URL_B = 'https://example.org/masks.npy'
 
 // What one call of the fake fetch does. A body sends its chunks, then ends,
 // fails, or waits for the request's abort.
@@ -242,6 +243,197 @@ describe('fetchWithRetry (O7)', () => {
     await fetchWithRetry(`${URL_A}.missing`, {}, options(telling.fetcher))
     expect((await fetchWithRetry(URL_A, {}, options(telling.fetcher))).status).toBe(200)
     expect(telling.calls).toHaveLength(3)
+  })
+
+  describe('on a host that hides its error responses', () => {
+    // The host has served another file, but no error status the page could
+    // read, so a failed fetch there may be a hidden 404.
+    async function hidingHost(fetcher: typeof fetch): Promise<void> {
+      await (await fetchWithRetry(URL_A, {}, options(fetcher))).arrayBuffer()
+    }
+
+    it('tries a failed fetch again for a file that has answered, as a refused connection', async () => {
+      const fake = fakeFetch([
+        { kind: 'answer' },
+        { kind: 'fail' },
+        { kind: 'answer', status: 206, chunks: [[1]] },
+      ])
+
+      await hidingHost(fake.fetcher)
+      const response = await fetchWithRetry(
+        URL_A,
+        { headers: { Range: 'bytes=0-0' } },
+        options(fake.fetcher),
+      )
+
+      expect(response.status).toBe(206)
+      expect(fake.calls).toHaveLength(3)
+    })
+
+    it('tries a failed fetch again for a file the user named', async () => {
+      const fake = fakeFetch([{ kind: 'answer' }, { kind: 'fail' }, { kind: 'answer' }])
+
+      await hidingHost(fake.fetcher)
+      noteExpectedFile(URL_B)
+
+      expect((await fetchWithRetry(URL_B, {}, options(fake.fetcher))).status).toBe(200)
+      expect(fake.calls).toHaveLength(3)
+    })
+
+    it('tries a failed HEAD again when the range read sent alongside it answers', async () => {
+      const calls: string[] = []
+      let heads = 0
+      const fetcher = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = String(input)
+        const method = init.method ?? 'GET'
+
+        calls.push(`${method} ${url}`)
+        if (url === URL_A) {
+          return new Response('served')
+        }
+
+        if (method === 'HEAD') {
+          heads += 1
+          if (heads === 1) {
+            throw new TypeError('Failed to fetch')
+          }
+
+          return new Response(null, { headers: { 'Content-Length': '10' } })
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return new Response(new Uint8Array([1, 2]), { status: 206 })
+      }) as typeof fetch
+
+      await hidingHost(fetcher)
+      const [head, range] = await Promise.all([
+        fetchWithRetry(URL_B, { method: 'HEAD' }, options(fetcher)),
+        fetchWithRetry(URL_B, { headers: { Range: 'bytes=0-1' } }, options(fetcher)),
+      ])
+
+      expect(head.headers.get('Content-Length')).toBe('10')
+      expect(range.status).toBe(206)
+      expect(calls).toEqual([
+        `GET ${URL_A}`,
+        `HEAD ${URL_B}`,
+        `GET ${URL_B}`,
+        `HEAD ${URL_B}`,
+      ])
+    })
+
+    it('takes a failed fetch for a hidden error response when the request alongside fails too', async () => {
+      const calls: string[] = []
+      const fetcher = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = String(input)
+
+        calls.push(`${init.method ?? 'GET'} ${url}`)
+        if (url === URL_A) {
+          return new Response('served')
+        }
+
+        await new Promise((resolve) =>
+          setTimeout(resolve, init.method === 'HEAD' ? 0 : 10),
+        )
+        throw new TypeError('Failed to fetch')
+      }) as typeof fetch
+
+      await hidingHost(fetcher)
+      const results = await Promise.allSettled([
+        fetchWithRetry(URL_B, { method: 'HEAD' }, options(fetcher)),
+        fetchWithRetry(URL_B, {}, options(fetcher)),
+      ])
+
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+      expect(calls).toHaveLength(3)
+    })
+
+    it('does not try a failed fetch again once the back-off shows the host hides its errors', async () => {
+      // A host first asked by two requests at once: the probe of a missing
+      // file fails before the other file answers.
+      const calls: string[] = []
+      const fetcher = (async (input: RequestInfo | URL) => {
+        const url = String(input)
+
+        calls.push(url)
+        if (url.endsWith('.zattrs')) {
+          throw new TypeError('Failed to fetch')
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return new Response('{}')
+      }) as typeof fetch
+      const slowBackOff = { ...options(fetcher), retryDelayMs: () => 30 }
+
+      const [missing, present] = await Promise.allSettled([
+        fetchWithRetry(`${URL_A}.zattrs`, {}, slowBackOff),
+        fetchWithRetry(URL_A, {}, slowBackOff),
+      ])
+
+      expect(missing.status).toBe('rejected')
+      expect(present.status).toBe('fulfilled')
+      expect(calls).toEqual([`${URL_A}.zattrs`, URL_A])
+    })
+  })
+
+  describe('retries to one host', () => {
+    // Fails each URL's first attempt, then answers after `answerMs`.
+    function refusingOnce(answerMs: number) {
+      const tries = new Map<string, number>()
+      let open = 0
+      let most = 0
+      const fetcher = (async (input: RequestInfo | URL) => {
+        const url = String(input)
+        const attempt = (tries.get(url) ?? 0) + 1
+
+        tries.set(url, attempt)
+        if (attempt === 1) {
+          throw new TypeError('Failed to fetch')
+        }
+
+        open += 1
+        most = Math.max(most, open)
+        await new Promise((resolve) => setTimeout(resolve, answerMs))
+        open -= 1
+        return new Response('ok')
+      }) as typeof fetch
+
+      return { fetcher, tries, mostAtOnce: () => most }
+    }
+
+    it('go one at a time', async () => {
+      const host = refusingOnce(5)
+      const urls = [1, 2, 3, 4].map((n) => `https://example.org/tile-${n}`)
+
+      const responses = await Promise.all(
+        urls.map((url) => fetchWithRetry(url, {}, options(host.fetcher))),
+      )
+
+      expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200])
+      expect(host.mostAtOnce()).toBe(1)
+    })
+
+    it("stop waiting for their turn at the caller's abort, which holds up no other", async () => {
+      const host = refusingOnce(30)
+      const controller = new AbortController()
+
+      const first = fetchWithRetry('https://example.org/a', {}, options(host.fetcher))
+      const second = fetchWithRetry(
+        'https://example.org/b',
+        { signal: controller.signal },
+        options(host.fetcher),
+      )
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      controller.abort()
+
+      await expect(second).rejects.toMatchObject({ name: 'AbortError' })
+      expect(host.tries.get('https://example.org/b')).toBe(1)
+      expect((await first).status).toBe(200)
+      // Named, so that its failure on a host that hides errors is retried.
+      noteExpectedFile('https://example.org/c')
+      expect(
+        (await fetchWithRetry('https://example.org/c', {}, options(host.fetcher))).status,
+      ).toBe(200)
+    })
   })
 
   it('resumes a range read that stops part way, from the next byte', async () => {

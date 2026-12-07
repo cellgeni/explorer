@@ -1,4 +1,5 @@
 import { micrometers, micrometersPerPixelY } from '../data/coords'
+import { noteExpectedFile } from '../data/hostResponses'
 import { openImagePyramid, openImagePyramidOptions } from '../data/morphologyImage'
 import type { FallbackNotice, FallbackNotifier } from '../data/fallbackNotice'
 import type { GexResult } from '../data/gex'
@@ -32,6 +33,8 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
     this.imageUrl = options.imageUrl
     this.zchunkStoreUrl = options.zchunkStoreUrl
     this.openImage = options.openImage ?? openImagePyramid
+    // The user or a manifest named the image, so it should be there.
+    noteExpectedFile(this.imageUrl)
   }
 
   async meta(): Promise<DatasetMeta> {

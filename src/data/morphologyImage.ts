@@ -25,7 +25,7 @@ import {
 } from './datasetFiles'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { isListedAsMissing } from './folderListing'
-import { likelyMissingFileError } from './hostResponses'
+import { likelyMissingFileError, noteExpectedFile } from './hostResponses'
 import {
   imagePlaneKey,
   type ImagePyramidChannelInfo,
@@ -297,6 +297,9 @@ export async function loadCustomMorphologyLayer(
 ): Promise<MorphologyImage> {
   const url = normalizeCustomMorphologyLayerUrl(imageUrl)
   const openImage = options.openImage ?? openImagePyramid
+
+  // The user named the image, so it should be there.
+  noteExpectedFile(url)
 
   const loadOptions = {
     openImage,
