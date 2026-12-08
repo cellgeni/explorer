@@ -562,6 +562,28 @@ describe('openTiff with an NDPI', () => {
     ).toEqual(await decodeWholeJpeg('macro'))
   })
 
+  it('draws a slide with no recorded resolution at 1 µm per pixel, with a notice', async () => {
+    const url = 'https://example.test/slides/no-scale.ndpi'
+    // ResolutionUnit 1: no unit, so XResolution is not a length.
+    stubRangeFetch(
+      url,
+      ndpiFixtureFile({
+        levelTags: (name) => (name === 'macro' ? [] : [[296, TIFF_SHORT, [1]]]),
+      }),
+    )
+    const onFallback = vi.fn()
+
+    const loader = await openTiff(url, undefined, onFallback)
+
+    expect(loader.units.micrometersPerPixel).toBe(1)
+    expect(onFallback).toHaveBeenCalledWith({
+      source: 'NDPI image',
+      message:
+        'The file does not give a pixel size, so the scale bar assumes 1 µm per pixel.',
+      coalesceKey: `tiff-pixel-size:${url}`,
+    })
+  })
+
   it('draws a macro image with no recorded resolution at 1 µm per pixel, not at the slide’s', async () => {
     const url = 'https://example.test/slides/macro-no-scale.ndpi'
     // ResolutionUnit 1: no unit, so XResolution is not a length.

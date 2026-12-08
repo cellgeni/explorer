@@ -288,6 +288,14 @@ Amendments made in later phases:
   capabilities and segmentations. On the demo dataset both give 0.2125.
   Code that starts reading Xenium `meta().units` should settle on one source
   first.
+- **TIFFs without a pixel size are 1 µm per pixel (2026-12-08).** An
+  OME-TIFF, plain TIFF, QPTIFF, SVS, NDPI or page pyramid that records no
+  pixel size was drawn at 0.2125 µm, Xenium's, without a notice; it is now
+  drawn at 1 µm with one, as ND2, CZI, LIF, PNG/JPEG, BDV and OME-Zarr images
+  are. A Xenium or Atera run's images keep 0.2125 as a fallback
+  (`loadMorphologyImage`), so they stay over the cells, though every run image
+  checked records its own `PhysicalSizeX`. `view=` links to images without a
+  pixel size moved: their micrometres were 0.2125 per pixel.
 - **Capabilities are the platform adapter's (review 2026-11-28).** The rule
   above, "Gate transcript UI on `capabilities.transcripts`", was never how the
   UI gated: `appPlatformAdapterFor` decides what each platform offers

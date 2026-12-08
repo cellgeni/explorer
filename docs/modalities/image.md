@@ -298,7 +298,8 @@ and each later tiled IFD that shrinks as the next level, the layout SVS uses
 (`svsLayout`). tifffile writes the MERSCOPE `.vzg` pyramids this way. Levels
 whose tile size differs from IFD 0's are left out (the two smallest MERSCOPE
 levels use 32 px tiles). The pixel size comes from `XResolution`, or from
-the opener; MERSCOPE passes 0.108 µm from the run's transform.
+the opener; MERSCOPE passes 0.108 µm from the run's transform. Without
+either, 1 µm per pixel, with a notice.
 
 ### In-Memory Files And Placement
 
@@ -313,13 +314,18 @@ TIFF it already holds and place it:
   subtracts it and `tileBounds` adds it, as the OME-Zarr loader does with a
   SpatialData translation.
 - `micrometersPerPixel` and `channelName` replace the file's.
+- `fallbackMicrometersPerPixel`: the pixel size of a file that records none,
+  in place of 1 µm and its notice. `loadMorphologyImage` passes XOA's
+  0.2125 µm for every image of a Xenium or Atera run, so a run image without
+  one stays over the cells; the runs' OME-TIFFs record their own.
 
 ### OME-XML
 
 - `Pixels@PhysicalSizeX` (+ unit): µm/px, from any OME-XML length unit, `Mm` not
-  `mm` (`src/data/lengthUnits.ts`). Without OME-XML the default is 0.2125 (the
-  Xenium pixel size). TIFF resolution tags are ignored, except in
-  [ImageJ stacks](#imagej-stacks).
+  `mm` (`src/data/lengthUnits.ts`). Without it, or without OME-XML, the image
+  is drawn at 1 µm per pixel with a notice, unless the opener gives a
+  fallback (a Xenium or Atera run's images: 0.2125). TIFF resolution tags are
+  ignored, except in [ImageJ stacks](#imagej-stacks).
 - `Pixels@PhysicalSizeY` (+ unit): Checked only: pixels must be square, so an
   image whose size differs from `PhysicalSizeX` fails with both sizes, unless a
   pixel size is given with it
@@ -369,7 +375,7 @@ using the layout rules in `src/tiff/qptiff.ts`:
   (`Color` as `R,G,B`). Repeated names get ` (2)`, ` (3)`, and so on. A
   three-sample image is native RGB. Channel N opens as `#ifd=<its IFD>`.
 - **Pixel size.** The first IFD's `XResolution` in `ResolutionUnit`
-  (centimetre or inch). Without them, 0.2125 µm/px.
+  (centimetre or inch). Without them, 1 µm per pixel, with a notice.
 - **Tile offsets.** A channel's `TileOffsets` and `TileByteCounts` are read
   when its first tile is fetched, so channels that stay off use no memory.
 - `.zchunkstore` sidecars are not used. A sidecar named by the dataset
@@ -419,7 +425,7 @@ top-level IFD code with QPTIFF (`src/tiff/loader.ts`, layout and metadata in
   notice.
 - **Metadata.** The pixel size is `MPP` from the description (`|`-separated
   `key = value` fields, any spacing around `=`), else `XResolution` in
-  `ResolutionUnit`, else 0.2125 µm. The slide is one channel, `RGB`, drawn as
+  `ResolutionUnit`, else 1 µm with a notice. The slide is one channel, `RGB`, drawn as
   stored; a single-sample slide is one channel with the window of its bit
   depth.
 - **Fluorescence.** Aperio FL scanners write one SVS per channel (16-bit,
@@ -533,7 +539,8 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   tiles. Each is a cut from shared blocks, so the loader sets
   `tilesFromSharedReads` and gets the normal budget.
 - **Metadata.** The pixel size is `XResolution` in `ResolutionUnit`
-  (centimetres). The slide is one channel, `RGB`, drawn as stored.
+  (centimetres), else 1 µm with a notice. The slide is one channel, `RGB`,
+  drawn as stored.
 - **Focal planes.** A slide scanned at several focal planes has the same
   levels again at each, told apart by the Z offset tag (65424), which
   OpenSlide describes as seemingly the offset from the centre focal plane in
@@ -1787,8 +1794,8 @@ fails, tiles are decoded and sampled on the main thread.
 ## Constants
 
 - Default µm/px
-  - Value: 0.2125 (TIFF), 1 (Zarr)
-  - File: `omeMetadata.ts`, `omeZarrLoader.ts`
+  - Value: 1, with a notice for TIFF; 0.2125 for a Xenium or Atera run's TIFF
+  - File: `loader.ts`, `morphologyImage.ts`, `omeZarrLoader.ts`
 - Default tile size
   - Value: 256
   - File: `loader.ts`, `omeZarrLoader.ts`

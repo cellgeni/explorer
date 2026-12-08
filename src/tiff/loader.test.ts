@@ -44,15 +44,15 @@ afterEach(() => {
 })
 
 describe('TIFF metadata parsing', () => {
-  it('parses OME PhysicalSizeX with the Xenium fallback', () => {
+  it('parses OME PhysicalSizeX, and none when it is missing', () => {
     expect(parsePhysicalSizeMicrometersPerPixel('PhysicalSizeX="0.2125"')).toBe(0.2125)
     expect(
       parsePhysicalSizeMicrometersPerPixel(
         'PhysicalSizeX="45206" PhysicalSizeXUnit="cm"',
       ),
     ).toBeCloseTo(0.22120957395036056)
-    expect(parsePhysicalSizeMicrometersPerPixel(undefined)).toBe(0.2125)
-    expect(parsePhysicalSizeMicrometersPerPixel('PhysicalSizeX="-1"')).toBe(0.2125)
+    expect(parsePhysicalSizeMicrometersPerPixel(undefined)).toBeUndefined()
+    expect(parsePhysicalSizeMicrometersPerPixel('PhysicalSizeX="-1"')).toBeUndefined()
   })
 
   it('loads deferred directory scalar and array tags', async () => {
@@ -767,6 +767,86 @@ describe('TiffPyramidLoader', () => {
     )
   })
 
+  it.each([
+    ['a plain TIFF', ''],
+    [
+      'an OME-TIFF without PhysicalSizeX',
+      '<OME><Image><Pixels SizeX="300" SizeY="200"/></Image></OME>',
+    ],
+  ])('draws %s at 1 µm per pixel, with a notice', async (_name, imageDescription) => {
+    mockTiff({
+      width: 300,
+      height: 200,
+      tileWidth: 100,
+      tileHeight: 100,
+      imageDescription,
+    })
+    stubZchunkStoreFetch(null, { sidecarUrl: 'https://example.test/unused.zchunkstore' })
+    const onFallback = vi.fn()
+
+    const loader = await openTiff(
+      'https://example.test/sample.tif',
+      undefined,
+      onFallback,
+    )
+
+    expect(loader.units.micrometersPerPixel).toBe(1)
+    expect(loader.pixelSizeRecorded).toBe(false)
+    expect(onFallback).toHaveBeenCalledOnce()
+    expect(onFallback).toHaveBeenCalledWith({
+      source: 'TIFF image',
+      message:
+        'The file does not give a pixel size, so the scale bar assumes 1 µm per pixel.',
+      coalesceKey: 'tiff-pixel-size:https://example.test/sample.tif',
+    })
+  })
+
+  it("draws a TIFF without a pixel size at the opener's fallback, without a notice", async () => {
+    mockTiff({
+      width: 300,
+      height: 200,
+      tileWidth: 100,
+      tileHeight: 100,
+      imageDescription: '',
+    })
+    stubZchunkStoreFetch(null, { sidecarUrl: 'https://example.test/unused.zchunkstore' })
+    const onFallback = vi.fn()
+
+    const loader = await openTiff(
+      'https://example.test/sample.tif',
+      undefined,
+      onFallback,
+      { fallbackMicrometersPerPixel: 0.2125 },
+    )
+
+    expect(loader.units.micrometersPerPixel).toBe(0.2125)
+    expect(loader.pixelSizeRecorded).toBe(false)
+    expect(onFallback).not.toHaveBeenCalled()
+  })
+
+  it("keeps the pixel size a TIFF records over the opener's fallback", async () => {
+    mockTiff({
+      width: 300,
+      height: 200,
+      tileWidth: 100,
+      tileHeight: 100,
+      imageDescription: '<OME><Image><Pixels PhysicalSizeX="0.5"/></Image></OME>',
+    })
+    stubZchunkStoreFetch(null, { sidecarUrl: 'https://example.test/unused.zchunkstore' })
+
+    const loader = await openTiff(
+      'https://example.test/sample.tif',
+      undefined,
+      undefined,
+      {
+        fallbackMicrometersPerPixel: 0.2125,
+      },
+    )
+
+    expect(loader.units.micrometersPerPixel).toBe(0.5)
+    expect(loader.pixelSizeRecorded).toBe(true)
+  })
+
   it('reports a sidecar the manifest names but the host does not serve', async () => {
     mockTiff({ width: 300, height: 200, tileWidth: 100, tileHeight: 100 })
     stubZchunkStoreFetch(null, { sidecarUrl: 'https://example.test/unused.zchunkstore' })
@@ -1417,6 +1497,10 @@ function tiffDirectory(values: Readonly<Record<string, unknown>>) {
   }
 }
 
+// A morphology image as Xenium writes it: OME-XML with a pixel size.
+const XENIUM_OME_XML =
+  '<OME><Image><Pixels PhysicalSizeX="0.2125" PhysicalSizeY="0.2125"/></Image></OME>'
+
 function mockTiff(size: {
   readonly width: number
   readonly height: number
@@ -1425,7 +1509,7 @@ function mockTiff(size: {
   readonly imageDescription?: string
 }): void {
   const directory = tiffDirectory({
-    ImageDescription: size.imageDescription,
+    ImageDescription: size.imageDescription ?? XENIUM_OME_XML,
     BitsPerSample: new Uint16Array([16]),
     Compression: 8,
     Predictor: 2,
@@ -1514,7 +1598,7 @@ function stubZchunkStoreFetch(
 
 const twoFileOmeXml = `<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06">
   <Image ID="Image:0">
-    <Pixels DimensionOrder="XYZCT" Type="uint16" SizeX="300" SizeY="200" SizeZ="1" SizeC="2" SizeT="1">
+    <Pixels DimensionOrder="XYZCT" Type="uint16" SizeX="300" SizeY="200" SizeZ="1" SizeC="2" SizeT="1" PhysicalSizeX="0.2125" PhysicalSizeY="0.2125">
       <Channel ID="Channel:0" Name="DAPI" SamplesPerPixel="1"/>
       <Channel ID="Channel:1" Name="18S" SamplesPerPixel="1"/>
       <TiffData FirstC="0" PlaneCount="1"><UUID FileName="stain_0000.ome.tif">urn:uuid:0</UUID></TiffData>
@@ -1525,7 +1609,7 @@ const twoFileOmeXml = `<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/201
 
 const zStackOmeXml = `<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06">
   <Image ID="Image:0">
-    <Pixels DimensionOrder="XYZCT" Type="uint16" SizeX="300" SizeY="200" SizeZ="3" SizeC="1" SizeT="1" PhysicalSizeZ="3.0" PhysicalSizeZUnit="µm">
+    <Pixels DimensionOrder="XYZCT" Type="uint16" SizeX="300" SizeY="200" SizeZ="3" SizeC="1" SizeT="1" PhysicalSizeX="0.2125" PhysicalSizeY="0.2125" PhysicalSizeZ="3.0" PhysicalSizeZUnit="µm">
       <Channel ID="Channel:0" Name="DAPI" SamplesPerPixel="1"/>
       <TiffData PlaneCount="3"/>
     </Pixels>

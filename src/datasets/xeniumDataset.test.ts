@@ -658,11 +658,12 @@ describe('XeniumDataset', () => {
       [cellId],
       25,
     )
+    // A run image that records no pixel size is drawn at XOA's.
     expect(openTiff).toHaveBeenCalledWith(
       'https://example.test/xenium/morphology_focus/morphology_focus_0000.ome.tif',
       undefined,
       undefined,
-      undefined,
+      { fallbackMicrometersPerPixel: 0.2125 },
     )
   })
 

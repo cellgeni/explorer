@@ -246,16 +246,17 @@ describe('OME-TIFF metadata parsing', () => {
     ])
   })
 
-  it('falls back to the Xenium pixel size when OME metadata is missing', () => {
-    expect(parseOmeTiffMetadata(undefined)).toEqual({
-      micrometersPerPixel: 0.2125,
-      channels: [],
-    })
-    expect(parsePhysicalSizeMicrometersPerPixel('PhysicalSizeX="-1"')).toBe(0.2125)
+  it('gives no pixel size when OME metadata records none', () => {
+    // The opener picks the size then: 1 µm per pixel unless it is given one.
+    expect(parseOmeTiffMetadata(undefined)).toEqual({ channels: [] })
+    expect(
+      parseOmeTiffMetadata('<OME><Image><Pixels SizeX="2" SizeY="2"/></Image></OME>'),
+    ).toEqual({ channels: [] })
+    expect(parsePhysicalSizeMicrometersPerPixel('PhysicalSizeX="-1"')).toBeUndefined()
   })
 
   it('reports a pixel size only when the description records one', () => {
-    // No stand-in: the Xenium default is not a recorded size.
+    // No stand-in: the opener's 1 µm per pixel is not a recorded size.
     expect(recordedPhysicalSizeMicrometersPerPixel(undefined)).toBeUndefined()
     expect(recordedPhysicalSizeMicrometersPerPixel('<OME><Image/></OME>')).toBeUndefined()
     expect(recordedPhysicalSizeMicrometersPerPixel('PhysicalSizeX="-1"')).toBeUndefined()
