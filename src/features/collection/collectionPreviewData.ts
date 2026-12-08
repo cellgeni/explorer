@@ -191,12 +191,17 @@ export interface PreviewSource {
   readonly cells: (signal?: AbortSignal) => Promise<PreviewCells>
   // Scores for every cell. `matrix` is the AnnData expression matrix the genes
   // are read from, by path (/X by default): a dataset without it has no scores.
+  // `open` says the main view has the dataset open, so a Xenium run's
+  // cell_feature_matrix.h5, which the main view keeps, is read whatever its
+  // size. An .h5ad read by range is not: the preview opens it apart from the
+  // main view.
   readonly scores: (
     cells: PreviewCells,
     genes: readonly string[],
     scoreMode: GeneExpressionScoreMode,
     signal?: AbortSignal,
     matrix?: string,
+    open?: boolean,
   ) => Promise<PreviewScores>
   // The classes of an annotation set, for the drawn cells.
   readonly classes: (
@@ -302,16 +307,18 @@ export async function openPreviewSource(
           }),
           cellSignal,
         ),
-      scores: async (cells, genes, scoreMode, scoreSignal, matrix) => {
+      scores: async (cells, genes, scoreMode, scoreSignal, matrix, open) => {
         // Xenium has one matrix, which is not an AnnData table's.
         if (matrix !== undefined && matrix !== DEFAULT_EXPRESSION_MATRIX) {
           throw new PreviewMatrixUnavailableError(`No ${matrix} in this dataset`)
         }
 
         // Without the Zarr matrix, a gene reads all of cell_feature_matrix.h5,
-        // so the preview keeps to the Plots budget, as a CSR /X's does.
+        // so the preview keeps to the Plots budget, as a CSR /X's does. The
+        // open dataset's is the matrix the main view reads and keeps.
         if (
           options.open !== true &&
+          open !== true &&
           datasetFileAbsent(detection.baseUrl, 'cellFeatureMatrix')
         ) {
           const estimate = await (loaders.estimateH5GeneRead ?? estimateH5GeneReadLazy)(

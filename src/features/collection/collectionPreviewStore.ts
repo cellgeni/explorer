@@ -130,6 +130,8 @@ export class CollectionPreviewStore {
   private values = new Map<string, PreviewValues>()
   private valuesTrackId: string | null = null
   private openTrack: OpenTrackValues | null = null
+  // The dataset the main view has open, read as `open` datasets are.
+  private openUrl: string | null = null
   private request: PreviewRequest = {
     genes: [],
     scoreMode: 'sum',
@@ -315,6 +317,20 @@ export class CollectionPreviewStore {
     this.openTrack = openTrack
     this.changed()
     // A dataset no longer given its values reads them.
+    this.pump()
+  }
+
+  // The dataset the main view opens. Its genes are read whatever their size
+  // (PreviewSource.scores), so a note that they were too large to read, or a
+  // read that may end in one, is dropped and the read made again.
+  setOpenDataset(url: string | null): void {
+    if (url === this.openUrl) return
+
+    this.openUrl = url
+    if (url === null) return
+
+    this.running.get(url)?.request.abort()
+    if (this.notes.delete(url)) this.changed()
     this.pump()
   }
 
@@ -524,6 +540,7 @@ export class CollectionPreviewStore {
           request.scoreMode,
           signal,
           request.matrix,
+          url === this.openUrl,
         )
         if (!signal.aborted) this.scores.set(url, scores)
       }

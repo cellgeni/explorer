@@ -6048,6 +6048,7 @@ export function App({ dependencies }: AppProps = {}) {
   // Read by the bar's previews and by the sections shown side by side.
   const collectionPreviewStore = useCollectionPreviewStore({
     collection: readyCollection,
+    openUrl: collectionEntry?.url ?? null,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
     matrix: expressionMatrix,

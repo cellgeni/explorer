@@ -663,7 +663,9 @@ read or imported.
   it (see
   [Runs without the Zarr matrix](./modalities/xenium.md#runs-without-the-zarr-matrix)).
   Its preview keeps to the same 32 MiB budget and otherwise shows "Genes:
-  {size} MiB to read, read when opened"; the open dataset's is read.
+  {size} MiB to read, read when opened". The open dataset's is read
+  whatever its size, from the matrix the main view keeps, and a section
+  opened from the bar drops its note for its genes.
 
 How much a preview reads depends on how each dataset stores its expression
 matrix. A matrix chunked by gene, such as an AnnData Zarr `X` written in

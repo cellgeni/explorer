@@ -84,6 +84,7 @@ function Bar({
       previews !== undefined && props.state.status === 'ready'
         ? props.state.collection
         : null,
+    openUrl: props.loadedUrl,
     loaders: previews?.loaders ?? NO_LOADERS,
     genes: previews?.genes ?? [],
     scoreMode: previews?.scoreMode ?? 'sum',

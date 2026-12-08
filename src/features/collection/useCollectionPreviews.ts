@@ -22,6 +22,8 @@ interface PreviewStoreRequestOptions {
 interface UseCollectionPreviewStoreOptions extends PreviewStoreRequestOptions {
   // Null while there is nothing to preview.
   readonly collection: DatasetCollection | null
+  // The dataset of the collection the main view has open, if any.
+  readonly openUrl: string | null
 }
 
 // The previews of a collection's datasets, which the bar and the panels of
@@ -31,6 +33,7 @@ interface UseCollectionPreviewStoreOptions extends PreviewStoreRequestOptions {
 // useCollectionPreviewUpdates.
 export function useCollectionPreviewStore({
   collection,
+  openUrl,
   loaders,
   genes,
   matrix,
@@ -51,6 +54,10 @@ export function useCollectionPreviewStore({
     [collection, loaders],
   )
 
+  // Before the start, so the open dataset is never read as any other is.
+  useEffect(() => {
+    store?.setOpenDataset(openUrl)
+  }, [openUrl, store])
   usePreviewStoreRequest(store, {
     genes,
     matrix,
