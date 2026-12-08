@@ -56,7 +56,7 @@
       "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD2491.json",
       "platform": "image",
       "name": "Human tonsil, PhenoCycler 19-plex",
-      "description": "Akoya PhenoCycler-Fusion scan of two FFPE human tonsil sections, stained with fresh (top) and lyophilized (bottom) antibodies, with 18 markers and DAPI, read directly from a 13 GB QPTIFF; opens on CD3 (T cells), CD20 (B cells), and Ki-67 (dividing cells).",
+      "description": "Akoya PhenoCycler-Fusion scan of two FFPE human tonsil sections, stained with fresh (top) and lyophilized (bottom) antibodies, with 18 markers and DAPI, read directly from a 13 GB QPTIFF; opens on CD3 (T cells), CD20 (B cells), and Ki-67 (dividing cells). Channel sets in the Image section group the markers by cell type.",
       "source": {
         "repository": "BioImage Archive",
         "accession": "S-BIAD2491",

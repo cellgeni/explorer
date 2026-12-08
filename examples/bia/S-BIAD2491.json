@@ -3,7 +3,7 @@
   "version": 1,
   "platform": "image",
   "name": "Human tonsil, PhenoCycler 19-plex",
-  "description": "Akoya PhenoCycler-Fusion scan of two FFPE human tonsil sections, stained with fresh (top) and lyophilized (bottom) antibodies, with 18 markers and DAPI, read directly from a 13 GB QPTIFF; opens on CD3 (T cells), CD20 (B cells), and Ki-67 (dividing cells).",
+  "description": "Akoya PhenoCycler-Fusion scan of two FFPE human tonsil sections, stained with fresh (top) and lyophilized (bottom) antibodies, with 18 markers and DAPI, read directly from a 13 GB QPTIFF; opens on CD3 (T cells), CD20 (B cells), and Ki-67 (dividing cells). Channel sets in the Image section group the markers by cell type.",
   "source": {
     "repository": "BioImage Archive",
     "accession": "S-BIAD2491",
@@ -16,6 +16,20 @@
   },
   "defaults": {
     "channels": ["DAPI", "CD3", "CD20", "Ki-67"],
-    "provisionalContrast": true
+    "provisionalContrast": true,
+    "channelSets": {
+      "Tissue structure": ["DAPI", "NaKATPase", "CD45"],
+      "T cells": ["DAPI", "CD3", "CD8", "FoxP3"],
+      "Cytotoxic T cells": ["DAPI", "CD3", "CD8", "Granzyme B"],
+      "Regulatory T cells": ["DAPI", "CD3", "FoxP3"],
+      "Follicular helper T cells": ["DAPI", "CD3", "PD-1"],
+      "B cells": ["DAPI", "CD20", "Pax5"],
+      "Germinal centres": ["DAPI", "CD20", "Ki-67", "PD-1"],
+      "Macrophages": ["DAPI", "CD68", "CD11b", "HLA-DRA"],
+      "Neutrophils": ["DAPI", "CD15", "CD11b"],
+      "NK cells": ["DAPI", "CD56", "Granzyme B", "CD3"],
+      "Immune regulation": ["DAPI", "FoxP3", "PD-1", "IDO-1"],
+      "Histone marks": ["DAPI", "H3K27me3", "H3K27ac"]
+    }
   }
 }
