@@ -61,6 +61,8 @@ Usability and visual consistency have not been reviewed since Phase 15's
   - Code changes during the review itself. Fixes come after checkpoint 2.
   - Sessions with real users: colleagues, external users, or users with
     disabilities (D7). A later round is an open item below.
+  - A screen reader check (D8), so the code review's screen reader gap
+    stays open.
 
 ## Decisions
 
@@ -96,6 +98,12 @@ Usability and visual consistency have not been reviewed since Phase 15's
   - Learned: Claude Code reads `.claude/agents/` only when a session
     starts. A session that was running when the files were written cannot
     start them, so the coordinator runs in a new session.
+  - Learned: a desktop-app session runs in an isolated worktree of its own
+    and cannot be moved. The app refuses Write and Edit on another
+    worktree's files, for the session and for its subagents. So the review
+    worktree must be the coordinator session's own worktree. On 2026-12-08
+    the owner chose to move the review into the coordinator's worktree
+    after both design-system runs hit the block in the first one.
 - **DECISION** D6 (2026-12-08, owner): no paper figures. J2, recreating a
   published view, uses the cited LYNX liver example
   (`examples/zenodo/21110855-liver-sections.json`). Its reference is the
@@ -110,6 +118,13 @@ Usability and visual consistency have not been reviewed since Phase 15's
   - Why: no colleagues are available for interactive sessions.
   - Limit: an agent that has read the plan is not a first-time user, so
     usability evidence is weaker. A round with real users is an open item.
+- **DECISION** D8 (2026-12-08, owner): no screen reader check. The VoiceOver
+  check of J1, J3, J4 and J6 is dropped, which replaces D7's "the screen
+  reader check stays with the owner". The journey tests still save ARIA
+  snapshots and check names, roles, values and announcements in the DOM.
+  - Why: the owner chose to drop it.
+  - Limit: nothing shows how a screen reader announces the app. A screen
+    reader check joins the real-user round in Known Gaps.
 
 ## Baseline
 
@@ -180,7 +195,6 @@ permanent tests.
 - [ ] Week 3:
   - do the usability and visual reviews;
   - run the task walkthroughs (D7);
-  - do a VoiceOver check of J1, J3, J4 and J6;
   - get checkpoint 3 approved.
 - [ ] Week 4:
   - agree priorities and fix waves;
@@ -193,4 +207,5 @@ permanent tests.
     [feature-fix-pass.md](feature-fix-pass.md) to this file;
   - move this record to [`archive/`](../archive/).
 - [ ] A usability round with real users: colleagues, external users and
-      users with disabilities, with SUS. None took part in this review (D7).
+      users with disabilities, with SUS and a screen reader check. None took
+      part in this review (D7, D8).
