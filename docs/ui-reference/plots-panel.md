@@ -160,6 +160,12 @@ conditions. The status line says "CD8A against CD3E by leiden".
   being drawn last. Cells in no shown class are grey (`No class` in the
   legend). Counts fall on a lattice of whole numbers; with few squares
   filled they are drawn 4 or 6 px across.
+- The squares are drawn once, as a PNG at twice the plot's size. The panel
+  shows it from a `blob:` URL, since the build's Content Security Policy
+  refuses `data:` images; until 2026-12-08 it used a `data:` URL, and the
+  plot showed its axes with no squares. `Export SVG` and `Export PNG` hold
+  the PNG as a `data:` URL, so the file carries its image. The plot shows
+  its axes alone for the few milliseconds the PNG takes.
 - `Scale` applies to the axes as for the other plots. The gate is on the
   stored values whatever the scale, as Cell Query's conditions are, so a
   gate and its conditions match the same cells.

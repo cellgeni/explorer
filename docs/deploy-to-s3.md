@@ -314,7 +314,11 @@ What went wrong without each part, in the same tests:
   which adds a `<style>` tag itself to force a font, also failed.
 - With `img-src` lacking `blob:`, `blob:` image URLs were refused (three
   reports in the smoke run).
-- `data:` URLs and `blob:` in `connect-src` were not needed.
+- `data:` URLs and `blob:` in `connect-src` were not needed. A later
+  feature that showed a `data:` image was refused: Gene vs gene (Plots)
+  drew no bins until it moved to a `blob:` URL (2026-12-08). Show images
+  from `blob:` URLs, not `data:` ones; the smoke test of this policy opens
+  Gene vs gene.
 
 **Every build carries a meta policy.** GitHub Pages cannot send headers, so
 the build puts a `<meta http-equiv="Content-Security-Policy">` tag at the top

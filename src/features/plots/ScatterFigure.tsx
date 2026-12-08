@@ -26,8 +26,14 @@ export const ScatterFigure = memo(function ScatterFigure({
   readonly onGateChange: ((gate: PlotGate | null) => void) | null
 }) {
   const idPrefix = useId().replaceAll(':', '')
+  // The panel draws the bins from their blob: URL; files keep the data: URL.
   const node = useMemo(
-    () => scatterSvg(plot, PANEL_PLOT_PAINT, `scatter-plot-${idPrefix}`),
+    () =>
+      scatterSvg(
+        { ...plot, image: plot.screenImage },
+        PANEL_PLOT_PAINT,
+        `scatter-plot-${idPrefix}`,
+      ),
     [idPrefix, plot],
   )
   const [drag, setDrag] = useState<DragBox | null>(null)

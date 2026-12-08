@@ -49,7 +49,7 @@ describe('gene against gene model (plan 35-D6, D11)', () => {
       setLabel: 'leiden',
       gate: null,
       gateCount: null,
-      image: null,
+      picture: null,
     })
     expect(model.groups.map((group) => [group.label, group.cells, group.meanX])).toEqual([
       ['T cells', 4, 2],
@@ -72,7 +72,7 @@ describe('gene against gene model (plan 35-D6, D11)', () => {
       setLabel: 'leiden',
       gate: { xMin: 2, xMax: Infinity, yMin: -Infinity, yMax: Infinity },
       gateCount: { cells: 3, groups: [2, 0, 1] },
-      image: null,
+      picture: null,
     })
     expect(withOthers.valueLabel).toBe('log1p(counts)')
     expect(withOthers.groups.map((group) => [group.label, group.gated])).toEqual([
