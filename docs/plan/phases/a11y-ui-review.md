@@ -130,13 +130,22 @@ Usability and visual consistency have not been reviewed since Phase 15's
 
 ## Checkpoints
 
-| Checkpoint | Approves                                     | Date | Result  |
-| ---------- | -------------------------------------------- | ---- | ------- |
-| 0 Setup    | Models and tools checked                     |      | Pending |
-| 1 Week 1   | Journeys, plot inventory, screen groups      |      |         |
-| 2 Week 2   | Issues from journeys and plots               |      |         |
-| 3 Week 3   | Usability, visual and session issues; scores |      |         |
-| 4 Week 4   | The issue list                               |      |         |
+| Checkpoint | Approves                                     | Date       | Result |
+| ---------- | -------------------------------------------- | ---------- | ------ |
+| 0 Setup    | Models and tools checked                     | 2026-12-08 | Passed |
+| 1 Week 1   | Journeys, plot inventory, screen groups      |            |        |
+| 2 Week 2   | Issues from journeys and plots               |            |        |
+| 3 Week 3   | Usability, visual and session issues; scores |            |        |
+| 4 Week 4   | The issue list                               |            |        |
+
+Checkpoint 0 (2026-12-08, Claude Code 2.1.289 in the desktop app): in a new
+session, `a11y-design-system-auditor` reported the model
+`claude-sonnet-5-5` and the tools Read, Write, Edit and Bash, with no
+`Agent` tool.
+
+- Learned: the subagent files also list Grep and Glob, but this Claude Code
+  build has no separate Grep or Glob tool, for the coordinator or for
+  subagents. They search with Bash.
 
 ## Issues And Fix PRs
 
@@ -160,9 +169,7 @@ permanent tests.
 
 ## Known Gaps
 
-- [ ] Checkpoint 0 and week 1:
-  - update Claude Code and check the subagent model and tools;
-  - write the inputs and `known.md`;
+- [ ] Week 1:
   - run the design-system audit and the plot inventory;
   - get checkpoint 1 approved.
 - [ ] Week 2:
