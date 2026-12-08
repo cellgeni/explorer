@@ -149,7 +149,7 @@ Usability and visual consistency have not been reviewed since Phase 15's
 | ---------- | -------------------------------------------- | ---------- | -------- |
 | 0 Setup    | Models and tools checked                     | 2026-12-08 | Passed   |
 | 1 Week 1   | Journeys, plot inventory, screen groups      | 2026-12-08 | Approved |
-| 2 Week 2   | Issues from journeys and plots               |            |          |
+| 2 Week 2   | Issues from journeys and plots               | 2026-12-08 | Approved |
 | 3 Week 3   | Usability, visual and session issues; scores |            |          |
 | 4 Week 4   | The issue list                               |            |          |
 
@@ -182,11 +182,46 @@ Checkpoint 1 (2026-12-08):
     screen, are 2D canvases, not WebGL or SVG; the legend is HTML; there is
     no polygon selection tool. The working plan was corrected.
 
+Checkpoint 2 (2026-12-08):
+
+- **DECISION** (2026-12-08, owner): fix JT-103 (ISS-058) at once in its own
+  PR, before checkpoint 2, because Gene vs gene drew no bins for anyone.
+  Merged as #606.
+- **DECISION** (2026-12-08, owner): checkpoint 2 approved. Of 129 issues,
+  126 are confirmed and 3 rejected:
+  - ISS-055: a Firefox crash under axe in the test tool, not the app;
+  - ISS-083: contrast windows are not in the share link, a documented limit;
+  - ISS-111: the lasso outline's margin over H&E; its casing works.
+- Week 2 results:
+  - Key journeys J1 to J8 were tested in Chromium, Firefox and WebKit, and
+    both plot groups were checked. The 139 findings were merged into 129
+    issues (ISS-001 to ISS-129).
+  - Confirmed: 4 high, 44 medium, 78 low; none critical.
+  - High: window status lines are not announced (ISS-056); Gene vs gene drew
+    no bins under the build's Content Security Policy (ISS-058, #606); at
+    200 % text the top bar (ISS-064) and the collection bar (ISS-089) cover
+    buttons so that a pointer cannot press them.
+  - Medium examples: focus lost after loads, toasts and saves; results not
+    announced; colour ramps whose low end is under 3:1 on black; the
+    Measure line under 3:1 over H&E, and Measure is drag-only; no keyboard
+    pick and no export in the embedding.
+- Learned:
+  - The build's Content Security Policy refuses `data:` images. The smoke
+    tests ran under it but did not check the Gene vs gene image; the policy
+    smoke test now opens Gene vs gene.
+  - Firefox 1572 (Playwright 1.65.1) crashes under axe when a form control
+    has focus, so Firefox axe coverage is partial in every journey.
+
 ## Issues And Fix PRs
 
-Filled in after checkpoint 2. It will hold counts by severity and status,
-one line per fix PR (`ISS-nnn`: PR, wave), and the review checks that became
-permanent tests.
+After checkpoint 2 (2026-12-08): 129 issues, 126 confirmed (4 high, 44
+medium, 78 low) and 3 rejected. Each issue's evidence and suggested fix are
+in the untracked `issues.csv` (D2).
+
+Fix PRs:
+
+- ISS-058: #606, before checkpoint 2 (owner). Test: the policy smoke test
+  opens Gene vs gene and checks its image and PNG export. Retest in week 4.
 
 ## Fix PR Rules
 
@@ -206,11 +241,8 @@ permanent tests.
 
 - [x] Week 1: design-system audit and plot inventory; checkpoint 1
       approved 2026-12-08.
-- [ ] Week 2:
-  - test the key journeys in Chromium, Firefox and WebKit;
-  - check the plots;
-  - merge the findings into issues;
-  - get checkpoint 2 approved.
+- [x] Week 2: key journeys and plots; findings merged into issues;
+      checkpoint 2 approved 2026-12-08.
 - [ ] Week 3:
   - do the usability and visual reviews;
   - run the task walkthroughs (D7);
