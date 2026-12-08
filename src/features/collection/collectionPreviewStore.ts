@@ -450,6 +450,18 @@ export class CollectionPreviewStore {
       : undefined
   }
 
+  // Whether a dataset is read with its obs columns (PreviewSource.cells): for
+  // the classes or values asked of it, and when the main view has it open,
+  // so the preview reads the table the main view has read.
+  private readsObsColumns(url: string): boolean {
+    return (
+      url === this.openUrl ||
+      this.request.annotationGroupId !== null ||
+      valuesTrackIdOf(this.request) !== null ||
+      this.panelSetsToRead(url).length > 0
+    )
+  }
+
   private shown(url: string): boolean {
     return this.visible.has(url) || this.linked.includes(url)
   }
@@ -492,7 +504,7 @@ export class CollectionPreviewStore {
       let cells = this.cells.get(url)
 
       if (cells === undefined) {
-        cells = await source.cells(all.signal)
+        cells = await source.cells(all.signal, { obsColumns: this.readsObsColumns(url) })
         this.cells.set(url, cells)
         this.changed()
       }
@@ -576,7 +588,10 @@ export class CollectionPreviewStore {
       this.sources,
       url,
       (loadSignal) =>
-        openPreviewSource(url, this.loaders, loadSignal, { open: this.open }),
+        openPreviewSource(url, this.loaders, loadSignal, {
+          open: this.open,
+          obsColumns: this.readsObsColumns(url),
+        }),
       signal,
     )
   }

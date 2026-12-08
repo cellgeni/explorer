@@ -413,6 +413,69 @@ describe('openPreviewSource', () => {
     expect(getSpatialDataset).toHaveBeenCalledTimes(2)
   })
 
+  it('reads an AnnData table’s cells and genes without its obs columns, and its classes with them', async () => {
+    const dataset = {
+      overview: async () => [point(0, 0, 'c1')],
+      geneExpression: vi.fn(async () => ({
+        elements: [],
+        genes: ['Aqp4'],
+        population: 'all' as const,
+        cellCount: 1,
+        maxCount: 0,
+      })),
+      annotations: vi.fn(async () => []),
+    }
+    const getSpatialDataset = vi.fn<CollectionPreviewLoaders['getSpatialDataset']>(
+      async () => dataset as never,
+    )
+    const source = await openPreviewSource(
+      URL_A,
+      loaders(
+        { platform: 'h5ad', h5adUrl: URL_A, source: 'zarr' },
+        { getSpatialDataset },
+      ),
+    )
+    const options = () => getSpatialDataset.mock.calls.map(([, opened]) => opened)
+
+    const cells = await source.cells()
+    await source.scores(cells, ['Aqp4'], 'sum')
+    expect(options()).toEqual([
+      { skipObsColumns: true },
+      { skipObsColumns: true },
+      { skipObsColumns: true },
+    ])
+
+    // Classes, cells read for them, and the genes of the dataset the main
+    // view has open come from the table the main view opens.
+    getSpatialDataset.mockClear()
+    await source.classes(cells, 'analysis:type')
+    await source.cells(undefined, { obsColumns: true })
+    await source.scores(cells, ['Aqp4'], 'sum', undefined, undefined, true)
+    expect(options()).toEqual([{}, {}, {}])
+  })
+
+  it('reads a section of a file, which its obs columns split, with them', async () => {
+    const getSpatialDataset = vi.fn<CollectionPreviewLoaders['getSpatialDataset']>(
+      async () =>
+        ({ overview: async () => [point(0, 0)], geneExpression: vi.fn() }) as never,
+    )
+    const source = await openPreviewSource(
+      URL_A,
+      loaders(
+        {
+          platform: 'h5ad',
+          h5adUrl: URL_A,
+          source: 'zarr',
+          section: { fileUrl: URL_A, column: 'slide', value: 'S1' },
+        },
+        { getSpatialDataset },
+      ),
+    )
+
+    await source.cells()
+    expect(getSpatialDataset.mock.calls.map(([, opened]) => opened)).toEqual([{}, {}])
+  })
+
   it('reads Xenium through the loaders the main view uses', async () => {
     const loadDatasetOverview = vi.fn(async () => [point(1, 1), point(5, 9)])
     const loadGeneExpression = vi.fn(async () => ({
@@ -778,11 +841,13 @@ describe('openPreviewSource', () => {
       expect((await source.cells()).positions).toHaveLength(2)
     }
 
-    // The small file is read whole in the main view's cache entry; the one
-    // of unknown size by range, in a preview's.
+    // The small file is read whole, the one of unknown size by range, each
+    // without its obs columns.
     const options = getSpatialDataset.mock.calls.map(([, opened]) => opened)
-    expect(options).toContainEqual({})
-    expect(options).toContainEqual(expect.objectContaining({ boundedRead: true }))
+    expect(options).toContainEqual({ skipObsColumns: true })
+    expect(options).toContainEqual(
+      expect.objectContaining({ boundedRead: true, skipObsColumns: true }),
+    )
   })
 
   it('leaves an .h5ad of unknown size whose host ignores Range requests to be opened', async () => {

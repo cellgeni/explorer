@@ -263,6 +263,32 @@ describe('CollectionPreviewStore', () => {
     expect(store.entry(B).scores?.maxScore).toBe(50)
   })
 
+  it('opens previews coloured by genes without their obs columns, and the open one with them', async () => {
+    const fake = fakeDatasets()
+    const skipsObsColumns = (url: string) =>
+      vi
+        .mocked(fake.loaders.getSpatialDataset)
+        .mock.calls.filter(([called]) => called === url)
+        .map(([, options]) => options?.skipObsColumns === true)
+    store = new CollectionPreviewStore(URLS, fake.loaders)
+    store.setOpenDataset(A)
+    store.setRequest({ genes: ['Aqp4'], scoreMode: 'sum', annotationGroupId: null })
+    store.start()
+    store.setVisible(A, true)
+    store.setVisible(B, true)
+    await flush()
+
+    // The open dataset is read from the table the main view reads.
+    expect(skipsObsColumns(A)).toEqual([false, false])
+    expect(skipsObsColumns(B)).toEqual([true, true])
+
+    // An annotation set is read from the obs columns, so its cells are too.
+    store.setRequest({ genes: [], scoreMode: 'sum', annotationGroupId: 'analysis:type' })
+    store.setVisible(C, true)
+    await flush()
+    expect(skipsObsColumns(C)).toEqual([false, false])
+  })
+
   it('follows the matrix the main view reads, and notes a dataset without it', async () => {
     const fake = fakeDatasets()
     const reads: { url: string; matrix: string | undefined }[] = []

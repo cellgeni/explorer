@@ -281,6 +281,8 @@ export interface CreateSpatialDatasetOptions extends DetectSpatialDatasetOptions
   readonly imageCellsView?: SegmentedImageView
   // For a preview: see CachedSpatialDatasetOptions.boundedRead.
   readonly boundedRead?: boolean
+  // For a preview: see CachedSpatialDatasetOptions.skipObsColumns.
+  readonly skipObsColumns?: boolean
 }
 
 export interface CachedSpatialDatasetOptions {
@@ -300,6 +302,12 @@ export interface CachedSpatialDatasetOptions {
   // other datasets it changes nothing, so callers set it only for a plain
   // .h5ad file.
   readonly boundedRead?: boolean
+  // Opens an AnnData table for a preview without its obs columns
+  // (H5adDatasetOptions.skipObsColumns), kept apart in the cache as
+  // boundedRead is. A Burnside section's 37 columns were 7 MiB and 180
+  // requests of a preview's reads. Callers set it only for an AnnData table
+  // that is not a section of a file.
+  readonly skipObsColumns?: boolean
   // The caller's cancel. Opening the dataset stops once every caller has
   // cancelled.
   readonly signal?: AbortSignal
@@ -2672,6 +2680,9 @@ export async function createSpatialDataset(
       detection.section === undefined
         ? { rangeMatrixMaxBytes: 0, rangeOnly: true }
         : {}),
+      ...(options.skipObsColumns === true && detection.section === undefined
+        ? { skipObsColumns: true }
+        : {}),
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.onH5adLoadProgress === undefined
         ? {}
@@ -2891,6 +2902,7 @@ export function cachedSpatialDataset(
     collectionImageFor(normalizedBaseUrl),
     options.boundedRead === true,
     imageCellsView,
+    options.skipObsColumns === true,
   )
   const dataset = spatialDatasetCache.get(
     cacheKey,
@@ -2902,6 +2914,7 @@ export function cachedSpatialDataset(
           : { onH5adLoadProgress: options.onH5adLoadProgress }),
         ...(options.detection === undefined ? {} : { detection: options.detection }),
         ...(options.boundedRead === true ? { boundedRead: true } : {}),
+        ...(options.skipObsColumns === true ? { skipObsColumns: true } : {}),
         ...(imageCellsView === undefined ? {} : { imageCellsView }),
         spatialDataSelection,
         signal,
@@ -3460,6 +3473,7 @@ function spatialDatasetCacheKey(
   image: DatasetImageAttachment | undefined,
   boundedRead = false,
   imageCellsView?: SegmentedImageView,
+  skipObsColumns = false,
 ): string {
-  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url ?? ''} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}\ncells=${imageCellsViewKey(imageCellsView)}${boundedRead ? '\nboundedRead' : ''}`
+  return `${baseUrl}\nspatialData=${JSON.stringify(spatialDataSelection ?? {})}\nimage=${image === undefined ? '' : `${image.url ?? ''} ${image.coordinates} ${image.labels?.url ?? ''} ${image.labelsFormat ?? ''} ${image.labelsCoordinates ?? ''} ${image.labelColumn ?? ''}`}\ncells=${imageCellsViewKey(imageCellsView)}${boundedRead ? '\nboundedRead' : ''}${skipObsColumns ? '\nskipObsColumns' : ''}`
 }

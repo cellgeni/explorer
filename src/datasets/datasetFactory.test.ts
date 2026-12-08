@@ -1152,6 +1152,46 @@ describe('spatial dataset detection', () => {
     }
   })
 
+  it("opens an AnnData store for a preview without its obs columns, apart from the main view's", async () => {
+    const url = 'https://example.test/spatial/skip-obs.zarr'
+    const detection = {
+      platform: 'h5ad' as const,
+      baseUrl: url,
+      h5adUrl: url,
+      checked: [],
+      source: 'zarr' as const,
+    }
+    const skips = (dataset: unknown) =>
+      (dataset as { skipObsColumns?: boolean }).skipObsColumns
+
+    try {
+      const main = await cachedSpatialDataset(url, { detection })
+      const preview = await cachedSpatialDataset(url, { detection, skipObsColumns: true })
+
+      expect(preview).toBeInstanceOf(AnnDataH5adDataset)
+      expect(preview).not.toBe(main)
+      expect(skips(main)).toBe(false)
+      expect(skips(preview)).toBe(true)
+      await expect(
+        cachedSpatialDataset(url, { detection, skipObsColumns: true }),
+      ).resolves.toBe(preview)
+
+      // A section is split by its file's obs columns, so it reads them.
+      const section = await cachedSpatialDataset(`${url}#section`, {
+        detection: {
+          ...detection,
+          baseUrl: `${url}#section`,
+          section: { fileUrl: url, column: 'slide', value: 'S1' },
+        },
+        skipObsColumns: true,
+      })
+      expect(skips(section)).toBe(false)
+    } finally {
+      dropDatasets(url)
+      dropDatasets(`${url}#section`)
+    }
+  })
+
   it('opens a dataset afresh once its manifest is edited', async () => {
     const url = 'https://example.test/edited/image.json'
     let image = 'first.ome.zarr'

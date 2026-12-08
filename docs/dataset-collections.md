@@ -607,12 +607,18 @@ read or imported.
 - **What is read.** A preview reads every cell's position once per dataset,
   then the selected genes' scores for every cell, the annotation set's
   classes, or the metadata track's values, whenever the selection changes.
-  Positions
-  come from the same readers as the main view, so a previewed dataset
-  opens faster when chosen. Beyond 200,000 cells, every Nth is drawn, but
-  every cell that scores and every cell of a small shown class is, so a rare
-  cell type still shows. A stored NaN or infinite score counts as none, as in
-  the main view.
+  Positions come from the same readers as the main view. An AnnData table
+  is opened for its preview without its `obs` columns, in a dataset of its
+  own that the main view does not share: gene colours need only `obsm`,
+  `var` and `X`, and a Burnside section's 37 columns were 7 MiB and 180
+  requests of its preview. Annotation classes and metadata track values
+  are read from the table the main view opens, with its columns, as is
+  everything of the open dataset, whose preview reuses what the main view
+  has read: a CSR `X` read for every cell keeps each cell's scores, so the
+  open section's preview reads none of it again. Beyond 200,000 cells,
+  every Nth is drawn, but every cell that scores and every cell of a small
+  shown class is, so a rare cell type still shows. A stored NaN or
+  infinite score counts as none, as in the main view.
   A preview that could not be read is tried again when it comes back into
   view.
 - **Expression matrix.** An AnnData table with several matrices (`/X`,
@@ -636,8 +642,10 @@ read or imported.
 - **When.** Previews in view, and those just beyond the bar's ends or the
   grid's edges, are read first, four datasets at a time; the rest follow,
   two at a time, leaving room for those scrolled into view. None start
-  while the main view loads a dataset. `Read every preview` (the arrow next
-  to "Collection") turned off reads only those in view, which suits a slow
+  while the main view loads the open dataset, its genes, image or cell
+  boundaries, nor until half a second after the last of these ends, so
+  they do not queue ahead of its reads on the host's six connections.
+  `Read every preview` (the arrow next to "Collection") turned off reads only those in view, which suits a slow
   connection or a collection whose previews are slow to read; the browser
   remembers the choice. `Previews` (the picture icon) turns them off and
   lists names only, which reads none.

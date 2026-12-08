@@ -229,6 +229,7 @@ import type {
 import {
   useCollectionPreviewStore,
   useOpenDatasetPreviewStore,
+  usePreviewHold,
 } from './features/collection/useCollectionPreviews'
 import { LinkedViewChannel, type LinkedViewState } from './components/linkedView'
 import type { ManifestOpening } from './features/dataset/datasetManifestModel'
@@ -6045,6 +6046,7 @@ export function App({ dependencies }: AppProps = {}) {
   )
   const collectionPreviewGenes =
     observationColorMode === 'gene-expression' ? selectedGenes : NO_PREVIEW_GENES
+  const previewsHeld = usePreviewHold(loadingTasks)
   // Read by the bar's previews and by the sections shown side by side.
   const collectionPreviewStore = useCollectionPreviewStore({
     collection: readyCollection,
@@ -6056,11 +6058,7 @@ export function App({ dependencies }: AppProps = {}) {
     annotationGroupId: collectionPreviewAnnotations?.groupId ?? null,
     metadataTrackId: collectionPreviewMetadata?.id ?? null,
     openTrack: collectionOpenTrack,
-    // Previews start no reads while the open dataset loads or colours by a
-    // gene, so they do not queue ahead of it on the host's six connections
-    // (review 2026-11-28: gene colour 11.8 → 11.3 s at 150 ms beside four
-    // 1.4M-cell previews). Reads already running go on.
-    paused: isLoading || geneExpressionState.status === 'loading',
+    paused: previewsHeld,
   })
   // How the sections beside the open dataset, and those stacked in 3D, colour
   // their cells: as the main view does.

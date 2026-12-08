@@ -113,11 +113,16 @@ Previews are read by `CollectionPreviewStore`
 and 240 px beyond (sideways in the bar, up and down in the grid), found with
 an `IntersectionObserver`, four datasets at a time, then, with `Read every
 preview` pressed, the rest, two at a time (`setReadAll`), none while the main
-view loads a dataset or the open dataset's genes load for its colours. A read
+view loads the open dataset's first view (the loading list's dataset, genes,
+image and boundaries) or for `PREVIEW_RESUME_DELAY_MS` after (`usePreviewHold`
+in `useCollectionPreviews.ts`). A read
 stops when its preview leaves the view (unless it is beside the main view or
 read with the rest) and when the store stops. `openPreviewSource`
 (`collectionPreviewData.ts`) reads positions, scores and classes with the
-main view's loaders, and `rasterizePreview` (`collectionPreviewRaster.ts`) draws them.
+main view's loaders, an AnnData table's positions and scores from a table
+opened without its `obs` columns (`skipObsColumns`) unless the request
+colours by them or the main view has it open, and `rasterizePreview`
+(`collectionPreviewRaster.ts`) draws them.
 
 ## Sections Side by Side
 
