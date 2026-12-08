@@ -60,7 +60,8 @@ export const DATASET_COLLECTION_ENTRY_KEYS = [
 // The dataset manifest defaults that make sense across datasets. Layer
 // toggles, opacities and which channels are on belong to each dataset's own
 // manifest; a point size suits sections of one kind, which a collection
-// usually holds, and sections stained alike show their channels alike. The
+// usually holds, and sections stained alike show and group their channels
+// alike. The
 // sections of a collection share their annotation sets, so one set can open
 // with the first and stay as the others open.
 export const DATASET_COLLECTION_DEFAULT_KEYS = [
@@ -71,6 +72,7 @@ export const DATASET_COLLECTION_DEFAULT_KEYS = [
   'geneScoreMode',
   'cellPointScale',
   'channelSettings',
+  'channelSets',
   'annotationSet',
 ] as const
 

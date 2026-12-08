@@ -200,6 +200,10 @@ export interface ShareableState {
   readonly morphologyChannelColors?: Readonly<
     Record<string, readonly [number, number, number]>
   >
+  // Named groups of image channels (plan 44): `channelSets=`, in the form
+  // `formatChannelSetsLink` writes. Empty when the user removed the sets the
+  // dataset opens with.
+  readonly channelSets?: string
   // Zero-based z plane of a z-stack dataset image.
   readonly morphologyZPlane?: number
   // Zero-based time point of a time series dataset image (plan 28): `t=`.
@@ -357,6 +361,8 @@ export function parseShareableState(hash: string): ShareableState {
     unescapeCsvEntry,
   )
   const morphologyChannelColors = parseChannelColors(params.get('channelColors'))
+  // An empty channelSets= drops a dataset manifest's sets.
+  const channelSets = params.get('channelSets') ?? undefined
   const morphologyZPlane = parseNonNegativeInteger(params.get('z'))
   const morphologyTimePoint = parseNonNegativeInteger(params.get('t'))
   const morphologyPosition = parseNonNegativeInteger(params.get('p'))
@@ -678,6 +684,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (morphologyChannelColors !== undefined) {
     state.morphologyChannelColors = morphologyChannelColors
+  }
+
+  if (channelSets !== undefined) {
+    state.channelSets = channelSets.trim()
   }
 
   if (morphologyZPlane !== undefined) {
@@ -1106,6 +1116,12 @@ export function formatShareableState(state: ShareableState): string {
         .map(([id, color]) => escapeCsvEntry(`${id}:${formatHexColor(color)}`))
         .join(','),
     )
+  }
+
+  // Written even when empty, which a link does only to drop a manifest's
+  // sets (withoutShareableDefaults leaves out the usual empty value).
+  if (state.channelSets !== undefined) {
+    params.set('channelSets', state.channelSets)
   }
 
   if (state.morphologyZPlane !== undefined && Number.isFinite(state.morphologyZPlane)) {

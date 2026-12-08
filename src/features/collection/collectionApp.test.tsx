@@ -1847,6 +1847,77 @@ describe('App with a dataset collection', () => {
     expect(screen.getByLabelText('Cell boundaries')).not.toBeChecked()
   })
 
+  it("lists the collection's channel sets, which the link keeps once they change", async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(COLLECTION_URL)}&dataset=${encodeURIComponent(SHAM_A)}&channels=Channel%3A0`,
+    )
+    const collection = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [
+          {
+            dataset: 'sham-a.h5ad',
+            image: 'sham-a-raw.zarr',
+            coordinates: 'image-pixels',
+            name: 'Sham A',
+          },
+        ],
+        defaults: {
+          channelSets: { Immune: ['cd3', 'CD8'], Nuclei: ['DAPI'] },
+        },
+      },
+      COLLECTION_URL,
+    )
+    const loader = imageLoaderFixture('https://example.test/injury/sham-a-raw.zarr', [
+      'DAPI',
+      'CD3',
+      'CD8',
+    ])
+    const dataset = {
+      ...h5adDataset(),
+      image: vi.fn(async () => ({ kind: 'pyramid' as const, loader })),
+    }
+    const linkChannelSets = () =>
+      new URLSearchParams(window.location.hash.slice(1)).get('channelSets')
+
+    render(
+      <TestApp
+        loadCollection={vi.fn(async () => collection)}
+        getSpatialDataset={createSpatialDatasetLoaderMock(dataset)}
+        computeAutoChannelContrast={vi.fn(async () => ({
+          min: 0,
+          max: 255,
+          histogram: { bins: [1], maxCount: 1, min: 0, max: 255, sampleCount: 1 },
+        }))}
+      />,
+    )
+
+    openControls('image')
+    const sets = await screen.findByRole('group', { name: 'Channel sets' })
+    expect(within(sets).getByRole('checkbox', { name: 'Nuclei' })).toBeChecked()
+    expect(within(sets).getByRole('checkbox', { name: 'Immune' })).not.toBeChecked()
+
+    fireEvent.click(within(sets).getByRole('checkbox', { name: 'Immune' }))
+
+    expect(screen.getByRole('checkbox', { name: 'CD3' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'CD8' })).toBeChecked()
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.hash.slice(1)).get('channels')).toBe(
+        'Channel:0,Channel:1,Channel:2',
+      )
+    })
+    // The collection's own sets stay out of the link.
+    expect(linkChannelSets()).toBeNull()
+
+    fireEvent.click(within(sets).getByRole('button', { name: 'Remove Nuclei' }))
+
+    await waitFor(() => {
+      expect(linkChannelSets()).toBe('Immune|cd3,CD8')
+    })
+  })
+
   it('opens a dataset with labels alone as cell boundaries, with no image to load', async () => {
     window.history.replaceState(
       null,
@@ -2294,8 +2365,8 @@ describe('App with an image beside itself', () => {
     )
   })
 
-  function renderImageApp() {
-    const loader = imageLoaderFixture(IMAGE_URL)
+  function renderImageApp(channelNames?: readonly string[]) {
+    const loader = imageLoaderFixture(IMAGE_URL, channelNames)
     const dataset = {
       meta: vi.fn(async () => ({
         platform: 'image' as const,
@@ -2370,6 +2441,45 @@ describe('App with an image beside itself', () => {
     expect(await screen.findByRole('region', { name: /, beside 2$/ })).toBeInTheDocument()
   })
 
+  it("opens the link's channel sets, which a panel uses on its own channels", async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&channels=Channel%3A0` +
+        '&channelSets=Tissue%7CDAPI%2CCD3%3BImmune%7CCD3%2CCD8',
+    )
+    const dataset = renderImageApp(['DAPI', 'CD3', 'CD8'])
+
+    await waitFor(() => {
+      expect(dataset.image).toHaveBeenCalledTimes(1)
+    })
+    openControls('image')
+    const layers = screen.getByRole('complementary', { name: 'Layers' })
+    const sets = await within(layers).findByRole('group', { name: 'Channel sets' })
+    const tissue = within(sets).getByRole('checkbox', { name: 'Tissue' })
+    expect(tissue).not.toBeChecked()
+    expect((tissue as HTMLInputElement).indeterminate).toBe(true)
+    expect(within(sets).getByRole('checkbox', { name: 'Immune' })).not.toBeChecked()
+
+    fireEvent.click(within(layers).getByRole('button', { name: 'Show beside' }))
+    const panel = await screen.findByRole('region', { name: /, beside$/ })
+    fireEvent.click(await within(panel).findByRole('button', { name: /^Channels of / }))
+    const popover = within(panel).getByRole('dialog', { name: /^Image of / })
+    fireEvent.click(within(popover).getByRole('button', { name: 'Show only Immune' }))
+
+    expect(within(popover).getByRole('checkbox', { name: 'DAPI' })).not.toBeChecked()
+    expect(within(popover).getByRole('checkbox', { name: 'CD3' })).toBeChecked()
+    expect(within(popover).getByRole('checkbox', { name: 'CD8' })).toBeChecked()
+    // The main view keeps its own.
+    expect(within(layers).getByRole('checkbox', { name: 'DAPI' })).toBeChecked()
+    expect(within(layers).getByRole('checkbox', { name: 'CD8' })).not.toBeChecked()
+    await waitFor(() => {
+      const hash = new URLSearchParams(window.location.hash.slice(1))
+      expect(hash.getAll('compareChannels')).toEqual(['Channel:1,Channel:2'])
+      expect(hash.get('channelSets')).toBe('Tissue|DAPI,CD3;Immune|CD3,CD8')
+    })
+  })
+
   it("shows or hides the main view's image from its pill, as the Layers drawer does", async () => {
     const dataset = renderImageApp()
 
@@ -2404,7 +2514,10 @@ describe('App with an image beside itself', () => {
   })
 })
 
-function imageLoaderFixture(url: string): ImagePyramidLoader {
+function imageLoaderFixture(
+  url: string,
+  channelNames: readonly string[] = ['DAPI'],
+): ImagePyramidLoader {
   return {
     url,
     imageWidth: imagePixels(160),
@@ -2426,14 +2539,12 @@ function imageLoaderFixture(url: string): ImagePyramidLoader {
       origin: 'top-left',
       imageYAxis: 'down',
     },
-    channels: [
-      {
-        id: 'Channel:0',
-        index: 0,
-        name: 'DAPI',
-        color: [88, 144, 255],
-        contrast: { min: 0, max: 255 },
-      },
-    ],
+    channels: channelNames.map((name, index) => ({
+      id: `Channel:${index.toString()}`,
+      index,
+      name,
+      color: [88, 144, 255],
+      contrast: { min: 0, max: 255 },
+    })),
   } as unknown as ImagePyramidLoader
 }

@@ -95,6 +95,7 @@ import { fitExtentViewState } from '../../rendering/overviewViewState'
 import { morphologyImagePlane } from '../morphology/morphologyFrame'
 import { formatGeneScaleValue } from '../genes/geneControlsModel'
 import { MorphologyChannelControls } from '../morphology/MorphologyChannelControls'
+import type { ChannelSetsModel } from '../morphology/useChannelSets'
 import { MorphologyPositionControl } from '../morphology/MorphologyPositionControl'
 import { MorphologyTimePointControl } from '../morphology/MorphologyTimePointControl'
 import { MorphologyZPlaneControl } from '../morphology/MorphologyZPlaneControl'
@@ -291,6 +292,9 @@ interface LinkedSectionsProps {
   // The AnnData matrix the genes are read from, by path, when the open
   // dataset's table offers a choice of them.
   readonly matrixLabel?: string | undefined
+  // The app's channel sets, which a panel's Channels popover lists to turn
+  // its own channels on and off (plan 44).
+  readonly channelSets?: ChannelSetsModel | null
 }
 
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
@@ -361,6 +365,7 @@ export function LinkedSections({
   lensRadius = DEFAULT_LENS_RADIUS_MICROMETERS,
   onShowGene,
   matrixLabel,
+  channelSets = null,
 }: LinkedSectionsProps) {
   useCollectionPreviewUpdates(store)
   // The sets panels colour their cells by, read with their previews.
@@ -428,6 +433,7 @@ export function LinkedSections({
             classColors={classColors}
             annotationSet={annotationSet}
             annotationSets={annotationSets}
+            channelSets={channelSets}
             ownClasses={
               ownSet === null ? null : (store?.panelClasses(entry.url, ownSet) ?? null)
             }
@@ -535,6 +541,7 @@ interface LinkedSectionPanelProps {
   // that set's classes, why they could not be read, and their colours.
   readonly annotationSet: string | null
   readonly annotationSets: readonly AnnotationGroupOption[]
+  readonly channelSets: ChannelSetsModel | null
   readonly ownClasses: PreviewClasses | null
   readonly ownClassesError: string | null
   readonly ownClassColors: Readonly<Record<string, string>>
@@ -587,6 +594,7 @@ function LinkedSectionPanel({
   classColors,
   annotationSet,
   annotationSets,
+  channelSets,
   ownClasses,
   ownClassesError,
   ownClassColors,
@@ -1592,6 +1600,7 @@ function LinkedSectionPanel({
                 settings={panelImage.settings}
                 onUpdate={panelImage.updateChannel}
                 onAutoContrast={panelImage.autoContrast}
+                channelSets={channelSets}
               />
             )}
           </Popover>

@@ -14,6 +14,7 @@ import type {
   CustomMorphologyLayerLoadState,
 } from '../morphology/customMorphologyLayers'
 import type { MorphologyChannelSetting } from '../morphology/morphologyChannels'
+import type { ChannelSetsModel } from '../morphology/useChannelSets'
 import type { ShownMorphologyFrame } from '../morphology/morphologyFrame'
 import type { TimePointPlaybackControls } from '../morphology/MorphologyTimePointControl'
 import type { TimePointPlayback } from '../morphology/useTimePointPlayback'
@@ -51,6 +52,8 @@ export interface ImageSectionModel {
     id: string,
     patch: Partial<Omit<MorphologyChannelSetting, 'id'>>,
   ) => void
+  // Named groups of the channels (plan 44); null where there are none.
+  readonly channelSets: ChannelSetsModel | null
   readonly customLayers: CustomImageLayersModel
   // Shows the image again in a panel beside the main view (plan 30-D8);
   // null without an image, or in the 3D view.
@@ -136,6 +139,7 @@ export interface ImageSectionModelInput {
   readonly volumeViewOpen: boolean
   readonly setVolumeViewOpen: (open: boolean) => void
   readonly beside?: ImageBesideModel | null
+  readonly channelSets?: ChannelSetsModel | null
 }
 
 // The Image section's View: one z plane at a time, or the 3D view.
@@ -182,6 +186,7 @@ export function useImageSectionModel({
   volumeViewOpen,
   setVolumeViewOpen,
   beside = null,
+  channelSets = null,
 }: ImageSectionModelInput): ImageSectionModel {
   return {
     beside: volumeViewOpen ? null : beside,
@@ -270,6 +275,7 @@ export function useImageSectionModel({
     autoContrastChannelIds,
     onAutoContrast: handleAutoContrast,
     onUpdateChannel: updateMorphologyChannel,
+    channelSets,
     customLayers: {
       loadEnabled,
       layers: customLayers,

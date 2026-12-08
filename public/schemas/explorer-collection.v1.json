@@ -196,7 +196,7 @@
     },
     "defaults": {
       "type": "object",
-      "description": "Display settings for the first dataset opened from the collection, except channelSettings, which every dataset's image takes. A shared link's own values take precedence; after that, switching datasets keeps the current genes and colouring.",
+      "description": "Display settings for the first dataset opened from the collection, except channelSettings and channelSets, which every dataset's image takes (a collection's channel set replaces the dataset manifest's of the same name). A shared link's own values take precedence; after that, switching datasets keeps the current genes and colouring.",
       "properties": {
         "genes": {
           "type": "array",
@@ -299,6 +299,16 @@
             "additionalProperties": false
           },
           "description": "Image channel colours and contrast windows, by channel name (case-insensitive) or ID. A channel given a contrast window is not auto-contrasted."
+        },
+        "channelSets": {
+          "type": "object",
+          "propertyNames": { "minLength": 1, "pattern": "\\S" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
+          },
+          "description": "Named groups of image channels, listed in the Image section to turn on and off together: each set's channels by name (case-insensitive) or ID, such as { \"Immune\": [\"CD3\", \"CD8\"] }. A channel can be in several sets."
         },
         "annotationSet": {
           "type": "string",

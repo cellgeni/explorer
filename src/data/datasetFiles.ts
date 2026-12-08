@@ -9,6 +9,7 @@ import {
   type DatasetImageAttachment,
   type DatasetManifestAbsentFile,
   type DatasetManifest,
+  type DatasetManifestChannelSet,
   type DatasetManifestChannelSetting,
   type DatasetManifestCustomImage,
   type DatasetManifestFile,
@@ -49,16 +50,18 @@ export function datasetManifestFor(baseUrl: string): DatasetManifest | undefined
 // their placement) after the collection closes; a later collection listing
 // the same dataset replaces them.
 const datasetImages = new Map<string, DatasetImageAttachment>()
-// The custom image layers they list, and the channel settings the collection
-// gives their images, kept the same way.
+// The custom image layers they list, and the channel settings and sets the
+// collection gives their images, kept the same way.
 const datasetCustomImages = new Map<string, readonly DatasetManifestCustomImage[]>()
 const datasetChannelSettings = new Map<
   string,
   Readonly<Record<string, DatasetManifestChannelSetting>>
 >()
+const datasetChannelSets = new Map<string, readonly DatasetManifestChannelSet[]>()
 
 export function registerCollectionDatasets(collection: DatasetCollection): void {
   const channelSettings = collection.defaults?.channelSettings
+  const channelSets = collection.defaults?.channelSets
 
   for (const entry of collection.datasets) {
     const key = datasetUrlKey(entry.url)
@@ -79,6 +82,12 @@ export function registerCollectionDatasets(collection: DatasetCollection): void 
       datasetChannelSettings.delete(key)
     } else {
       datasetChannelSettings.set(key, channelSettings)
+    }
+
+    if (channelSets === undefined) {
+      datasetChannelSets.delete(key)
+    } else {
+      datasetChannelSets.set(key, channelSets)
     }
   }
 }
@@ -112,11 +121,19 @@ export function collectionChannelSettingsFor(
   return datasetChannelSettings.get(datasetUrlKey(baseUrl))
 }
 
+// The channel sets a collection gives the dataset's image (plan 44).
+export function collectionChannelSetsFor(
+  baseUrl: string,
+): readonly DatasetManifestChannelSet[] | undefined {
+  return datasetChannelSets.get(datasetUrlKey(baseUrl))
+}
+
 // For tests.
 export function clearCollectionDatasets(): void {
   datasetImages.clear()
   datasetCustomImages.clear()
   datasetChannelSettings.clear()
+  datasetChannelSets.clear()
 }
 
 // URL of a file inside a dataset. Relative paths resolve against the

@@ -453,7 +453,7 @@ micrometres while the cells are in image pixels:
 
 The dataset manifest's cross-dataset display settings: `genes`,
 `colorCellsBy`, `geneColorScale`, `geneRange`, `geneScoreMode`,
-`cellPointScale`, `channelSettings`, and `annotationSet`, with the
+`cellPointScale`, `channelSettings`, `channelSets`, and `annotationSet`, with the
 [same values](./dataset-manifest.md#defaults). `geneRange` puts every
 section's colours and previews on one fixed scale. With a percentile top,
 such as `[null, "p95"]`, each section, open or previewed, tops out at that
@@ -484,6 +484,10 @@ manifest.
   the same colours and compare on one window. A link keeps them too, as it
   carries only the colours changed from them. For a channel both name, the
   collection's setting replaces the dataset manifest's.
+- `channelSets` applies to every dataset opened from the collection: each
+  section lists the same sets, and the panels beside it apply them to their
+  own channels. A set the dataset manifest also names (any case) is the
+  collection's; the manifest's others come first.
 - A link that names a dataset as well as the collection is a shared view, so
   the link's settings apply instead.
 - A value that is not one of the listed options is ignored, with a line in

@@ -73,6 +73,7 @@ export function testImageSectionModel(
     autoContrastChannelIds: [],
     onAutoContrast: vi.fn(),
     onUpdateChannel: vi.fn(),
+    channelSets: null,
     ...rest,
     customLayers: {
       loadEnabled: true,

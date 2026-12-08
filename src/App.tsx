@@ -372,6 +372,8 @@ import {
   ShownMorphologyFrame,
 } from './features/morphology/morphologyFrame'
 import { useTimePointPlayback } from './features/morphology/useTimePointPlayback'
+import { useChannelSets } from './features/morphology/useChannelSets'
+import { formatChannelSetsLink } from './features/morphology/channelSets'
 import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView'
 import { morphologyVolumeLevels } from './features/morphology/useMorphologyVolumeWorkflow'
 import type { VolumeOverlaySources } from './features/morphology/volumeOverlaySources'
@@ -904,6 +906,7 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyImage,
       nucleusBoundaryElements,
       provisionalContrast,
+      savedChannelSets,
       setAutoContrastChannelIds,
       setBoundaryElements,
       setCustomImageLayerOpacities,
@@ -914,6 +917,7 @@ export function App({ dependencies }: AppProps = {}) {
       setMorphologyImage,
       setNucleusBoundaryElements,
       setProvisionalContrast,
+      setSavedChannelSets,
       setShouldLoadMorphology,
       shouldLoadMorphology,
     },
@@ -1728,6 +1732,14 @@ export function App({ dependencies }: AppProps = {}) {
       }),
     [appendDebugEvent],
   )
+  // Named groups of image channels, for the Image section and the panels
+  // (plan 44).
+  const channelSets = useChannelSets({
+    sets: savedChannelSets,
+    setSets: setSavedChannelSets,
+    log: appendDebugEvent,
+    offerUndo,
+  })
   const morphologyChannels = useMemo(
     () => [
       ...(morphologyImage?.channelLoaders ?? []),
@@ -4967,6 +4979,7 @@ export function App({ dependencies }: AppProps = {}) {
       setSelectedGridCell,
       setSelectedEmbeddingKind,
       setSavedGeneSets,
+      setSavedChannelSets,
       setSelectedGenes,
       setShowCellBoundaries,
       setShowNucleusBoundaries,
@@ -5560,6 +5573,7 @@ export function App({ dependencies }: AppProps = {}) {
       measurementUnit,
       morphologyEnabledChannelIds: shareableMorphologyEnabledChannelIds,
       morphologyChannelColors: shareableMorphologyChannelColors,
+      channelSets: formatChannelSetsLink(savedChannelSets),
       morphologyZPlane: shareableMorphologyZPlane,
       morphologyTimePoint: shareableMorphologyTimePoint,
       morphologyPosition: shareableMorphologyPosition,
@@ -6295,6 +6309,7 @@ export function App({ dependencies }: AppProps = {}) {
               appendDebugEvent('Image shown beside the main view')
             },
           },
+    channelSets,
   })
   // Cell color offers Transcript count and Cell area only for cells that have
   // them; both until the overview is read (and for Visium HD bins).
@@ -7448,6 +7463,7 @@ export function App({ dependencies }: AppProps = {}) {
             lensRadius={magicLensRadiusMicrometers}
             onShowGene={showGene}
             matrixLabel={expressionMatrixPath}
+            channelSets={channelSets}
           />
         )}
       </div>

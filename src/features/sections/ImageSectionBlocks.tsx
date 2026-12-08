@@ -180,6 +180,7 @@ export function ImageChannelControls({ image }: { readonly image: ImageSectionMo
       autoContrastChannelIds={image.autoContrastChannelIds}
       onAutoContrast={image.onAutoContrast}
       onUpdate={image.onUpdateChannel}
+      channelSets={image.channelSets}
     />
   )
 }

@@ -207,6 +207,12 @@ anchor, reloads nothing: the address the page wrote is put back.
   entries by channel ID, comma-separated and written as `genes` is, such as
   `Channel:0:ff00ff`. A colour set back is left out. Contrast windows are not in
   the link
+- `channelSets`: The Image section's channel sets in their listed order,
+  `;`-separated: the name, `|`, and the channels by name or ID joined by `,`.
+  `%`, `;`, `|`, `,` in a name or channel are written `%25`, `%3B`, `%7C`,
+  `%2C`. Left out while the sets are those the [manifest or
+  collection](../dataset-manifest.md#defaults) names; empty (`channelSets=`)
+  when the user removed them all. Restored with the dataset the link names
 - `provisionalContrast`: `1` draws image channels in a window from their
   loaded tiles while they are auto-contrasted (see
   [Auto-Contrast](../modalities/image.md#auto-contrast)); `0` only to undo a
@@ -254,6 +260,7 @@ empty (`,0`, `,-3`), is ignored.
 
 A link with `dataset` skips the [start screen](start-screen.md).
 Dataset-specific values (genes, saved gene sets, ROI, GeoJSON shapes, channels,
+channel sets,
 z plane, boundaries, colour modes, lens, SpatialData view)
 are restored only when the loaded URL matches the shared `dataset`. A restored
 ROI is added to the selections as "Shared ROI" once ROI queries can run (after

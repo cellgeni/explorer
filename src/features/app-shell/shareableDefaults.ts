@@ -23,6 +23,7 @@ export const DEFAULT_SHAREABLE_STATE = {
   plot: 'dot',
   hiddenLayers: [],
   selectedGenes: [],
+  channelSets: '',
   geneExpressionColorScale: DEFAULT_GENE_EXPRESSION_COLOR_SCALE,
   geneExpressionScaleRange: formatGeneScaleRange(AUTO_GENE_SCALE_RANGE),
   geneExpressionScoreMode: DEFAULT_GENE_EXPRESSION_SCORE_MODE,
