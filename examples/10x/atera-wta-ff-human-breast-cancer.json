@@ -1,0 +1,18 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-manifest.v1.json",
+  "version": 1,
+  "platform": "atera",
+  "name": "Human breast cancer, whole transcriptome (Atera)",
+  "description": "Atera whole-transcriptome in situ run on a fresh-frozen section of human infiltrating ductal carcinoma: 485,985 cells over 18,049 genes with their outlines, transcripts, a UMAP, Azimuth cell-type annotations and four morphology stains, read directly from the run's 89 GB output zip, mirrored unchanged to a bucket that allows browser access; opens on ERBB2 (HER2), and Image › Morphology also offers the 13-plane DAPI stack.",
+  "source": {
+    "repository": "10x Genomics",
+    "accession": "atera-wta-ff-human-breast-cancer",
+    "url": "https://www.10xgenomics.com/datasets/atera-wta-ff-human-breast-cancer",
+    "license": "CC BY 4.0",
+    "citation": "Fresh Frozen Human Breast Cancer, Atera In Situ Gene Expression Dataset by Atera Onboard Analysis v1.1.1, 10x Genomics, (2026, November 5)."
+  },
+  "root": "https://mp33.cog.sanger.ac.uk/public/atera/Atera_v1_WTA_S4C_Breast_Cancer_FF_outs.zip",
+  "defaults": {
+    "genes": ["ERBB2"]
+  }
+}

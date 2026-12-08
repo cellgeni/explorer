@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { setDatasetManifest } from './datasetFiles'
 import { loadGenePanel, parseGenePanel } from './genePanel'
+import { parseDatasetManifest } from '../datasets/datasetManifest'
 
 describe('gene panel loader', () => {
   it('extracts sorted gene names from common Xenium panel shapes', () => {
@@ -85,5 +87,55 @@ describe('gene panel loader', () => {
     ).rejects.toThrow(
       'Unable to load gene panel from gene_panel.json (Unable to load gene_panel.json: HTTP 404.) or transcripts.zarr.zip (missing gene_names metadata).',
     )
+  })
+
+  it('reads the genes of cell_feature_matrix.h5 when the manifest declares both other sources absent', async () => {
+    const baseUrl = 'https://example.test/xenium-h5-only'
+    setDatasetManifest(
+      baseUrl,
+      parseDatasetManifest(
+        {
+          version: 1,
+          platform: 'xenium',
+          files: {
+            genePanel: null,
+            transcriptsZarr: null,
+            cellFeatureMatrix: null,
+            cellFeatureMatrixH5: 'run_cell_feature_matrix.h5',
+          },
+        },
+        `${baseUrl}/explorer.json`,
+      ),
+    )
+    const fetcher = vi.fn<typeof fetch>()
+    const loadTranscriptZarrGenePanel = vi.fn(async () => ['Unused'])
+    const loadCellFeatureMatrixH5GeneNames = vi.fn(async () => ['Actb', 'Gad1'])
+    const onFallback = vi.fn()
+
+    try {
+      await expect(
+        loadGenePanel(baseUrl, {
+          fetcher,
+          loadTranscriptZarrGenePanel,
+          loadCellFeatureMatrixH5GeneNames,
+          onFallback,
+        }),
+      ).resolves.toEqual(['Actb', 'Gad1'])
+      expect(loadCellFeatureMatrixH5GeneNames).toHaveBeenCalledWith(
+        `${baseUrl}/run_cell_feature_matrix.h5`,
+      )
+      expect(fetcher).not.toHaveBeenCalled()
+      expect(loadTranscriptZarrGenePanel).not.toHaveBeenCalled()
+      expect(onFallback).not.toHaveBeenCalled()
+
+      loadCellFeatureMatrixH5GeneNames.mockRejectedValueOnce(new Error('no /matrix'))
+      await expect(
+        loadGenePanel(baseUrl, { fetcher, loadCellFeatureMatrixH5GeneNames }),
+      ).rejects.toThrow(
+        'Unable to load gene panel from gene_panel.json (the dataset manifest declares it absent) or run_cell_feature_matrix.h5 (no /matrix).',
+      )
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
   })
 })

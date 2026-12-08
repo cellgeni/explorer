@@ -194,8 +194,8 @@ and what the file would hold is not offered:
 ```
 
 - `xenium`: `experiment`, `cellBoundaries`, `nucleusBoundaries`, `transcripts`,
-  `transcriptsZarr`, `cellFeatureMatrixH5`, `analysis`, `genePanel`,
-  `morphology`, `morphologyZchunkstore`, `umap`, `tsne`
+  `transcriptsZarr`, `cellFeatureMatrix`, `cellFeatureMatrixH5`, `analysis`,
+  `genePanel`, `morphology`, `morphologyZchunkstore`, `umap`, `tsne`
 - `atera`: `experiment`, `transcripts`, `binnedTranscripts`, `morphology`,
   `morphologyZchunkstore`, `morphology3d`
 - `visium`: `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`
@@ -204,15 +204,21 @@ and what the file would hold is not offered:
 - `cosmx`: `polygons`, `fovPositions`
 
 - The files a dataset cannot open without, such as Xenium's `cells`, cannot
-  be `null`, and neither can Xenium's `genePanel` and `transcriptsZarr`
-  together: the gene list is read from one of them. Either stops the load.
+  be `null`. Nor can both of Xenium's `cellFeatureMatrix` and
+  `cellFeatureMatrixH5`, which expression is read from, or all of
+  `genePanel`, `transcriptsZarr` and `cellFeatureMatrixH5`, which the gene
+  list is read from. Each stops the load.
 - A Xenium run without `experiment` uses XOA's pixel size, 0.2125 µm, and
   has no image unless the manifest names `morphology`. Without
   `nucleusBoundaries` the `Nucleus boundaries` control is hidden; without
   `cellBoundaries` no outlines are read or drawn; without `analysis` there
   are no annotation sets; without `genePanel` the gene names come from
-  `transcripts.zarr.zip`, with no notice. An Atera run without `experiment`
-  reads the standard names.
+  `transcripts.zarr.zip`, or from `cell_feature_matrix.h5` when that is
+  `null` too, with no notice. Without `cellFeatureMatrix` all expression
+  (gene colours, Plots, ROI genes) is read from `cell_feature_matrix.h5`,
+  whose first gene reads the whole matrix (see
+  [Runs without the Zarr matrix](./modalities/xenium.md#runs-without-the-zarr-matrix)).
+  An Atera run without `experiment` reads the standard names.
 - `morphologyZchunkstore: null` stops the lookups next to each TIFF and in
   its folders under the manifest's root.
 - Diagnose Dataset reports each one as passing, "Declared absent in the
@@ -241,6 +247,7 @@ All entries are optional. Leave one out to use the standard name.
   - Standard name: `cell_feature_matrix.zarr.zip`
 - `cellFeatureMatrixH5`
   - Standard name: `cell_feature_matrix.h5`
+  - Notes: Read for all expression where `cellFeatureMatrix` is `null`
 - `analysis`
   - Standard name: `analysis.zarr.zip`
 - `genePanel`

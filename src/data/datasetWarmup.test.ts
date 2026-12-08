@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { setDatasetManifest } from './datasetFiles'
 import { warmDatasetForRoi } from './datasetWarmup'
+import { parseDatasetManifest } from '../datasets/datasetManifest'
 import type { XeniumDataset } from '../datasets/xeniumDataset'
 
 describe('dataset ROI warmup', () => {
@@ -72,5 +74,38 @@ describe('dataset ROI warmup', () => {
         warmMatrix,
       }),
     ).resolves.toEqual({ cellFeatureMatrix: null })
+  })
+
+  it('neither probes nor warms a Zarr matrix the manifest declares absent', async () => {
+    const baseUrl = 'https://example.test/xenium-h5-only'
+    setDatasetManifest(
+      baseUrl,
+      parseDatasetManifest(
+        { version: 1, platform: 'xenium', files: { cellFeatureMatrix: null } },
+        `${baseUrl}/explorer.json`,
+      ),
+    )
+    const warm = vi.fn(async () => undefined)
+    const validateRangeSupport = vi.fn(async () => undefined)
+    const warmMatrix = vi.fn(async () => undefined)
+
+    try {
+      await expect(
+        warmDatasetForRoi(baseUrl, {
+          getDataset: async () => ({ warm }) as unknown as XeniumDataset,
+          prefetchParquetFooter: async () => undefined,
+          validateRangeSupport,
+          warmMatrix,
+        }),
+      ).resolves.toEqual({ cellFeatureMatrix: null })
+      expect(warmMatrix).not.toHaveBeenCalled()
+      expect(validateRangeSupport).not.toHaveBeenCalledWith(
+        `${baseUrl}/cell_feature_matrix.zarr.zip`,
+        expect.anything(),
+      )
+      expect(warm).toHaveBeenCalledOnce()
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
   })
 })

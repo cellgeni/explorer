@@ -506,8 +506,8 @@
           "description": "Default transcripts.zarr.zip. null: absent, so not looked for."
         },
         "cellFeatureMatrix": {
-          "$ref": "#/$defs/path",
-          "description": "Default cell_feature_matrix.zarr.zip."
+          "$ref": "#/$defs/absentablePath",
+          "description": "Default cell_feature_matrix.zarr.zip. null: absent, so not looked for; expression is then read from cell_feature_matrix.h5."
         },
         "cellFeatureMatrixH5": {
           "$ref": "#/$defs/absentablePath",
@@ -519,7 +519,7 @@
         },
         "genePanel": {
           "$ref": "#/$defs/absentablePath",
-          "description": "Default gene_panel.json. null: absent, so not looked for."
+          "description": "Default gene_panel.json. null: absent, so not looked for; the gene list then comes from transcripts.zarr.zip or, when that is null too, cell_feature_matrix.h5."
         },
         "morphology": {
           "$ref": "#/$defs/absentablePath",
@@ -539,14 +539,29 @@
         }
       },
       "additionalProperties": false,
-      "not": {
-        "$comment": "The gene list is read from one of them.",
-        "required": ["genePanel", "transcriptsZarr"],
-        "properties": {
-          "genePanel": { "type": "null" },
-          "transcriptsZarr": { "type": "null" }
+      "allOf": [
+        {
+          "not": {
+            "$comment": "Expression is read from one of them.",
+            "required": ["cellFeatureMatrix", "cellFeatureMatrixH5"],
+            "properties": {
+              "cellFeatureMatrix": { "type": "null" },
+              "cellFeatureMatrixH5": { "type": "null" }
+            }
+          }
+        },
+        {
+          "not": {
+            "$comment": "The gene list is read from one of them.",
+            "required": ["genePanel", "transcriptsZarr", "cellFeatureMatrixH5"],
+            "properties": {
+              "genePanel": { "type": "null" },
+              "transcriptsZarr": { "type": "null" },
+              "cellFeatureMatrixH5": { "type": "null" }
+            }
+          }
         }
-      }
+      ]
     },
     "ateraFiles": {
       "type": "object",

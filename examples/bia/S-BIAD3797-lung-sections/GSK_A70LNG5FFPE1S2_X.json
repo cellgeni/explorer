@@ -1,0 +1,28 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-manifest.v1.json",
+  "version": 1,
+  "platform": "xenium",
+  "name": "Human lung parenchyma, upper left lobe, donor 801C (GSK_A70LNG5FFPE1S2_X)",
+  "description": "FFPE section of healthy human lung parenchyma from the upper left lobe of organ donor 801C on the Xenium Prime 5K panel: 258,910 cells with their outlines and transcripts over the DAPI z-stack. The deposit has no Zarr matrix, so genes are read from cell_feature_matrix.h5, all of it for the first.",
+  "source": {
+    "repository": "BioImage Archive",
+    "accession": "S-BIAD3797",
+    "url": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD3797",
+    "license": "CC BY 4.0",
+    "citation": "Wilbrey-Clark A, Polanski K, Teichmann SA (2026) Xenium prime on healthy human lung samples. BioImage Archive. doi:10.6019/S-BIAD3797"
+  },
+  "root": "https://ftp.ebi.ac.uk/biostudies/fire/S-BIAD/797/S-BIAD3797/Files/gsk_xenium",
+  "files": {
+    "experiment": null,
+    "cells": "GSK_A70LNG5FFPE1S2_X_cells.parquet",
+    "cellBoundaries": "GSK_A70LNG5FFPE1S2_X_cell_boundaries.parquet",
+    "nucleusBoundaries": "GSK_A70LNG5FFPE1S2_X_nucleus_boundaries.parquet",
+    "transcripts": "GSK_A70LNG5FFPE1S2_X_transcripts.parquet",
+    "transcriptsZarr": null,
+    "cellFeatureMatrix": null,
+    "cellFeatureMatrixH5": "GSK_A70LNG5FFPE1S2_X_cell_feature_matrix.h5",
+    "analysis": null,
+    "genePanel": null,
+    "morphology": "GSK_A70LNG5FFPE1S2_X_morphology.ome.tif"
+  }
+}

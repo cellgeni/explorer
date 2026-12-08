@@ -321,6 +321,9 @@ For interactive ROI gene statistics, prefer `cell_feature_matrix.zarr.zip` files
 with `cell_features/csc/*` arrays. Older XOA output falls back to
 `cell_feature_matrix.h5`; see
 [`docs/cell-feature-matrix-compatibility.md`](./cell-feature-matrix-compatibility.md).
+A run with `cell_feature_matrix.h5` alone opens with a dataset manifest that
+declares the Zarr matrix absent; its first gene then reads the whole H5 (see
+[Runs without the Zarr matrix](./modalities/xenium.md#runs-without-the-zarr-matrix)).
 
 Optional but supported Xenium files include:
 

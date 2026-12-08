@@ -3,7 +3,7 @@ import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './dat
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { isGeneFeature } from './geneFeatures'
 import { loadTranscriptZarrGenePanel as loadTranscriptZarrGenePanelFromZip } from './transcriptZarr'
-import { isAbortError } from '../utils/abort'
+import { isAbortError, throwIfAborted } from '../utils/abort'
 
 export interface LoadGenePanelOptions {
   readonly fetcher?: typeof fetch
@@ -11,6 +11,8 @@ export interface LoadGenePanelOptions {
     url: string,
     options?: { readonly onFallback?: FallbackNotifier; readonly signal?: AbortSignal },
   ) => Promise<readonly string[]>
+  // The gene features of cell_feature_matrix.h5.
+  readonly loadCellFeatureMatrixH5GeneNames?: (url: string) => Promise<readonly string[]>
   readonly onFallback?: FallbackNotifier
   readonly signal?: AbortSignal
 }
@@ -188,6 +190,15 @@ async function loadGenePanelFromTranscriptZarr(
   genePanelError: unknown,
   options: LoadGenePanelOptions,
 ): Promise<readonly string[]> {
+  // Without transcripts.zarr.zip either, as the manifest declares, the names
+  // are the matrix's genes.
+  if (
+    datasetFileAbsent(baseUrl, 'transcriptsZarr') &&
+    !datasetFileAbsent(baseUrl, 'cellFeatureMatrixH5')
+  ) {
+    return loadGenePanelFromCellFeatureMatrixH5(baseUrl, genePanelError, options)
+  }
+
   const loader = options.loadTranscriptZarrGenePanel ?? loadTranscriptZarrGenePanelFromZip
   const url = datasetFileUrlFor(baseUrl, 'transcriptsZarr')
   const loaderOptions =
@@ -210,6 +221,33 @@ async function loadGenePanelFromTranscriptZarr(
         genePanelError,
       )}) or ${datasetFileLabelFor(baseUrl, 'transcriptsZarr')} (${errorMessage(transcriptZarrError)}).`,
       { cause: transcriptZarrError },
+    )
+  }
+}
+
+async function loadGenePanelFromCellFeatureMatrixH5(
+  baseUrl: string,
+  genePanelError: unknown,
+  options: LoadGenePanelOptions,
+): Promise<readonly string[]> {
+  const loader =
+    options.loadCellFeatureMatrixH5GeneNames ??
+    (async (url: string) => (await import('./gex')).cellFeatureMatrixH5GeneNames(url))
+
+  try {
+    const genes = await loader(datasetFileUrlFor(baseUrl, 'cellFeatureMatrixH5'))
+    throwIfAborted(options.signal)
+    return genes
+  } catch (h5Error) {
+    if (isAbortError(h5Error)) {
+      throw h5Error
+    }
+
+    throw new Error(
+      `Unable to load gene panel from ${datasetFileLabelFor(baseUrl, 'genePanel')} (${errorMessage(
+        genePanelError,
+      )}) or ${datasetFileLabelFor(baseUrl, 'cellFeatureMatrixH5')} (${errorMessage(h5Error)}).`,
+      { cause: h5Error },
     )
   }
 }

@@ -244,6 +244,60 @@ describe('ROI gene stats', () => {
     )
   })
 
+  it('reads the H5 matrix with no notice where the manifest declares the Zarr one absent', async () => {
+    const baseUrl = 'https://example.test/xenium-h5-only'
+    setDatasetManifest(
+      baseUrl,
+      parseDatasetManifest(
+        { version: 1, platform: 'xenium', files: { cellFeatureMatrix: null } },
+        `${baseUrl}/explorer.json`,
+      ),
+    )
+    const cellId = intToCellId(1, 1)
+    const dataset = {
+      matrix: vi.fn(async (): Promise<GexResult> => {
+        throw new Error('should not be read')
+      }),
+    }
+    const validateRangeSupport = vi.fn(async () => undefined)
+    const readH5Matrix = vi.fn(async (): Promise<GexResult> => ({
+      geneNames: ['Actb'],
+      cells: new Map([[cellId, { geneNames: ['Actb'], counts: [3] }]]),
+    }))
+    const onFallback = vi.fn()
+
+    try {
+      const stats = await loadDatasetRoiGeneStats(
+        baseUrl,
+        [{ id: cellId, position: { x: micrometers(1), y: micrometers(2) } }],
+        {
+          getDataset: () => dataset,
+          h5Fallback: 'range-read',
+          onFallback,
+          validateRangeSupport,
+          readH5Matrix,
+        },
+      )
+
+      expect(stats.genes).toMatchObject([{ gene: 'Actb', count: 3 }])
+      expect(dataset.matrix).not.toHaveBeenCalled()
+      expect(onFallback).not.toHaveBeenCalled()
+      expect(readH5Matrix).toHaveBeenCalledWith(
+        `${baseUrl}/cell_feature_matrix.h5`,
+        [cellId],
+        {},
+      )
+      // The range read is probed first; the Zarr matrix is not.
+      expect(validateRangeSupport).toHaveBeenCalledOnce()
+      expect(validateRangeSupport).toHaveBeenCalledWith(
+        `${baseUrl}/cell_feature_matrix.h5`,
+        expect.anything(),
+      )
+    } finally {
+      setDatasetManifest(baseUrl, undefined)
+    }
+  })
+
   it('neither reads nor announces an H5 matrix the manifest declares absent', async () => {
     const baseUrl = 'https://example.test/xenium-no-h5'
     setDatasetManifest(

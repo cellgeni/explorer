@@ -18,7 +18,11 @@ import type {
 import { platformAdapterForPlatform } from '../app-shell/platformAdapter'
 import { isAbortError, throwIfAborted } from '../../utils/abort'
 import type { Annotation } from '../../data/annotation'
-import { datasetFileUrl } from '../../data/datasetFiles'
+import {
+  datasetFileAbsent,
+  datasetFileUrl,
+  datasetFileUrlFor,
+} from '../../data/datasetFiles'
 import { assertHttpRangeSupport } from '../../data/rangeSupport'
 import { DEFAULT_EXPRESSION_MATRIX } from '../../data/expressionMatrix'
 import type { GeneValuesReadEstimate } from '../../data/geneValues'
@@ -40,7 +44,13 @@ export interface CollectionPreviewLoaders {
   // Keeps the datasets opened for a URL while a preview reads it.
   readonly retainDataset?: DatasetRetainer
   readonly fetchImpl?: typeof fetch
+  // What a gene read of a Xenium run's cell_feature_matrix.h5 takes, for a
+  // run without the Zarr matrix.
+  readonly estimateH5GeneRead?: (url: string) => Promise<GeneValuesReadEstimate>
 }
+
+const estimateH5GeneReadLazy = async (url: string): Promise<GeneValuesReadEstimate> =>
+  (await import('../../data/gex')).estimateCellFeatureMatrixH5GeneValues(url)
 
 export interface PreviewBounds {
   readonly minX: number
@@ -296,6 +306,25 @@ export async function openPreviewSource(
         // Xenium has one matrix, which is not an AnnData table's.
         if (matrix !== undefined && matrix !== DEFAULT_EXPRESSION_MATRIX) {
           throw new PreviewMatrixUnavailableError(`No ${matrix} in this dataset`)
+        }
+
+        // Without the Zarr matrix, a gene reads all of cell_feature_matrix.h5,
+        // so the preview keeps to the Plots budget, as a CSR /X's does.
+        if (
+          options.open !== true &&
+          datasetFileAbsent(detection.baseUrl, 'cellFeatureMatrix')
+        ) {
+          const estimate = await (loaders.estimateH5GeneRead ?? estimateH5GeneReadLazy)(
+            datasetFileUrlFor(detection.baseUrl, 'cellFeatureMatrixH5'),
+          )
+          throwIfAborted(scoreSignal)
+
+          if (
+            estimate.kind === 'read' &&
+            plotReadDecision(estimate.bytes, 0) !== 'read'
+          ) {
+            throw new PreviewScoresUnavailableError(estimate.bytes)
+          }
         }
 
         return previewScores(

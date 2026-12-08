@@ -1,0 +1,99 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-collection.v1.json",
+  "version": 1,
+  "name": "Healthy human lung, bronchi and parenchyma (Xenium Prime 5K)",
+  "description": "Sixteen FFPE sections of healthy human lung from nine organ donors on the Xenium Prime 5K panel, grouped by site: seven of bronchi and nine of parenchyma, 29,602 to 258,910 cells each with their outlines and transcripts over the DAPI z-stack; opens on MUC5B (airway mucous cells). The deposit has no Zarr matrix or gene panel, so each section's genes come from its cell_feature_matrix.h5, which the first gene reads whole (15 s to about a minute from EBI) and later genes in under 2 s; previews of the larger sections show that size instead of their genes.",
+  "source": {
+    "repository": "BioImage Archive",
+    "accession": "S-BIAD3797",
+    "url": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD3797",
+    "license": "CC BY 4.0",
+    "citation": "Wilbrey-Clark A, Polanski K, Teichmann SA (2026) Xenium prime on healthy human lung samples. BioImage Archive. doi:10.6019/S-BIAD3797"
+  },
+  "root": "S-BIAD3797-lung-sections/",
+  "datasets": [
+    {
+      "dataset": "GSK_A61LNG3FFPE1S14_X.json",
+      "name": "Donor 640C",
+      "group": "Bronchi"
+    },
+    {
+      "dataset": "GSK_A67LNG3FFPE1S3_X.json",
+      "name": "Donor 768B",
+      "group": "Bronchi"
+    },
+    {
+      "dataset": "GSK_A68LNG3FFPE1S7_X.json",
+      "name": "Donor 770C",
+      "group": "Bronchi"
+    },
+    {
+      "dataset": "GSK_A69LNG3FFPE1S8_X.json",
+      "name": "Donor 778C",
+      "group": "Bronchi"
+    },
+    {
+      "dataset": "GSK_A70LNG3FFPE1S3_X.json",
+      "name": "Donor 801C",
+      "group": "Bronchi"
+    },
+    {
+      "dataset": "GSK_A71LNG3FFPE1S3_X.json",
+      "name": "Donor 808B",
+      "group": "Bronchi"
+    },
+    {
+      "dataset": "GSK_A72LNG3FFPE1S3_X.json",
+      "name": "Donor 811C",
+      "group": "Bronchi"
+    },
+    {
+      "dataset": "GSK_A28LNG0FFPE1S62_X.json",
+      "name": "Donor 376C, lower lobe (FFPE1S62)",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A28LNG0FFPE2S25_X.json",
+      "name": "Donor 376C, lower right lobe (FFPE2S25)",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A63LNG1FFPE2S2_X.json",
+      "name": "Donor 689C, upper lobe",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A67LNG5FFPE1S2_X.json",
+      "name": "Donor 768B, upper left lobe",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A68LNG5FFPE1S2_X.json",
+      "name": "Donor 770C, upper left lobe",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A69LNG5FFPE1S2_X.json",
+      "name": "Donor 778C, upper left lobe",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A70LNG5FFPE1S2_X.json",
+      "name": "Donor 801C, upper left lobe",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A71LNG5FFPE1S2_X.json",
+      "name": "Donor 808B, upper left lobe",
+      "group": "Parenchyma"
+    },
+    {
+      "dataset": "GSK_A72LNG5FFPE1S2_X.json",
+      "name": "Donor 811C, upper left lobe",
+      "group": "Parenchyma"
+    }
+  ],
+  "defaults": {
+    "genes": ["MUC5B"]
+  }
+}

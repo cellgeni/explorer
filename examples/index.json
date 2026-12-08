@@ -2,6 +2,22 @@
   "version": 1,
   "examples": [
     {
+      "id": "10x/atera-wta-ff-human-breast-cancer",
+      "path": "10x/atera-wta-ff-human-breast-cancer.json",
+      "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/10x/atera-wta-ff-human-breast-cancer.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/10x/atera-wta-ff-human-breast-cancer.json",
+      "platform": "atera",
+      "name": "Human breast cancer, whole transcriptome (Atera)",
+      "description": "Atera whole-transcriptome in situ run on a fresh-frozen section of human infiltrating ductal carcinoma: 485,985 cells over 18,049 genes with their outlines, transcripts, a UMAP, Azimuth cell-type annotations and four morphology stains, read directly from the run's 89 GB output zip, mirrored unchanged to a bucket that allows browser access; opens on ERBB2 (HER2), and Image › Morphology also offers the 13-plane DAPI stack.",
+      "source": {
+        "repository": "10x Genomics",
+        "accession": "atera-wta-ff-human-breast-cancer",
+        "url": "https://www.10xgenomics.com/datasets/atera-wta-ff-human-breast-cancer",
+        "license": "CC BY 4.0",
+        "citation": "Fresh Frozen Human Breast Cancer, Atera In Situ Gene Expression Dataset by Atera Onboard Analysis v1.1.1, 10x Genomics, (2026, November 5)."
+      }
+    },
+    {
       "id": "allencell/20200323_05_large",
       "path": "allencell/20200323_05_large.json",
       "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/allencell/20200323_05_large.json",
@@ -15,22 +31,6 @@
         "url": "https://open.quiltdata.com/b/allencell/tree/aics/nuc-morph-dataset/hipsc_fov_nuclei_timelapse_dataset/hipsc_fov_nuclei_timelapse_data_used_for_analysis/baseline_colonies_fov_timelapse_dataset/20200323_05_large/",
         "license": "Allen Institute Terms of Use",
         "citation": "Dixon JC et al. (2025) Colony context and size-dependent compensation mechanisms give rise to variations in nuclear growth trajectories. Cell Systems 16(5):101265. doi:10.1016/j.cels.2025.101265. Data: Allen Institute for Cell Science, WTC-11 hiPSC FOV-nuclei timelapse dataset V1 (nuc-morph-dataset)."
-      }
-    },
-    {
-      "id": "bia/S-BIAD2214",
-      "path": "bia/S-BIAD2214.json",
-      "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD2214.json",
-      "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD2214.json",
-      "platform": "xenium",
-      "name": "Human skin, inflamed eczema (Xenium 5K)",
-      "description": "Fresh-frozen adult skin from an inflamed eczema lesion on the Xenium Human 5K panel: 22,242 cells with transcripts and cell boundaries, from an atlas of skin fibroblasts.",
-      "source": {
-        "repository": "BioImage Archive",
-        "accession": "S-BIAD2214",
-        "url": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD2214",
-        "license": "CC0 1.0",
-        "citation": "Steele L et al. (2025) A single-cell and spatial genomics atlas of human skin fibroblasts reveals shared disease-related fibroblast subtypes across tissues. Nature Immunology 26:1807-1820. doi:10.1038/s41590-025-02267-8"
       }
     },
     {
@@ -82,6 +82,23 @@
       }
     },
     {
+      "id": "bia/S-BIAD3797-lung-sections",
+      "path": "bia/S-BIAD3797-lung-sections.json",
+      "collectionUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD3797-lung-sections.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?collection=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD3797-lung-sections.json",
+      "platform": "collection",
+      "datasets": 16,
+      "name": "Healthy human lung, bronchi and parenchyma (Xenium Prime 5K)",
+      "description": "Sixteen FFPE sections of healthy human lung from nine organ donors on the Xenium Prime 5K panel, grouped by site: seven of bronchi and nine of parenchyma, 29,602 to 258,910 cells each with their outlines and transcripts over the DAPI z-stack; opens on MUC5B (airway mucous cells). The deposit has no Zarr matrix or gene panel, so each section's genes come from its cell_feature_matrix.h5, which the first gene reads whole (15 s to about a minute from EBI) and later genes in under 2 s; previews of the larger sections show that size instead of their genes.",
+      "source": {
+        "repository": "BioImage Archive",
+        "accession": "S-BIAD3797",
+        "url": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD3797",
+        "license": "CC BY 4.0",
+        "citation": "Wilbrey-Clark A, Polanski K, Teichmann SA (2026) Xenium prime on healthy human lung samples. BioImage Archive. doi:10.6019/S-BIAD3797"
+      }
+    },
+    {
       "id": "bia/S-BIAD4366",
       "path": "bia/S-BIAD4366.json",
       "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD4366.json",
@@ -95,6 +112,22 @@
         "url": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD4366",
         "license": "CC BY 4.0",
         "citation": "Bigge BM, MacQuarrie CD, Mets DG (2026) Peptone and yeast extract shift morphotype balance in Phaeodactylum tricornutum. BioImage Archive. doi:10.6019/S-BIAD4366"
+      }
+    },
+    {
+      "id": "bia/S-BIAD4382",
+      "path": "bia/S-BIAD4382.json",
+      "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD4382.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?dataset=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD4382.json",
+      "platform": "xenium",
+      "name": "Human skin, atopic dermatitis lesion (Xenium 5K)",
+      "description": "Fresh-frozen biopsy of a lesion of atopic dermatitis (eczema) from the lower back, taken before treatment with dupilumab, on the Xenium Human 5K panel: 21,952 cells with their outlines, transcripts and four morphology stains, from the MintFlow study of disease microenvironments; opens on SERPINB4 (lesional epidermis).",
+      "source": {
+        "repository": "BioImage Archive",
+        "accession": "S-BIAD4382",
+        "url": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD4382",
+        "license": "CC0 1.0",
+        "citation": "Akbarnejad A, Steele L et al. (2025) Mapping and reprogramming human tissue microenvironments with MintFlow. bioRxiv. doi:10.1101/2025.06.24.661094"
       }
     },
     {

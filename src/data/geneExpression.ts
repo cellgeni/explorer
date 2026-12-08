@@ -1,4 +1,4 @@
-import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
+import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
 import {
   formatGeneExpressionStageTiming,
   geneExpressionStageTiming,
@@ -44,9 +44,14 @@ export async function loadDatasetGeneExpression(
     options.onStageTiming?.(timing)
   }
 
+  // cell_feature_matrix.h5 is the matrix where the manifest declares the Zarr
+  // one absent.
+  const matrixRole = datasetFileAbsent(baseUrl, 'cellFeatureMatrix')
+    ? 'cellFeatureMatrixH5'
+    : 'cellFeatureMatrix'
   const rangeStartedAt = Date.now()
-  await validateRangeSupport(datasetFileUrlFor(baseUrl, 'cellFeatureMatrix'), {
-    label: datasetFileLabelFor(baseUrl, 'cellFeatureMatrix'),
+  await validateRangeSupport(datasetFileUrlFor(baseUrl, matrixRole), {
+    label: datasetFileLabelFor(baseUrl, matrixRole),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
   onStageTiming(
@@ -54,7 +59,7 @@ export async function loadDatasetGeneExpression(
       'range-check',
       'Feature matrix Range check',
       rangeStartedAt,
-      datasetFileLabelFor(baseUrl, 'cellFeatureMatrix'),
+      datasetFileLabelFor(baseUrl, matrixRole),
     ),
   )
   throwIfAborted(options.signal)

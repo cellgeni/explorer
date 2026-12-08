@@ -198,6 +198,40 @@ const geneValuesReaderLazy: XeniumGeneValuesReader = {
     ),
 }
 
+// Readers of cell_feature_matrix.h5, for a run whose manifest declares the
+// Zarr matrix absent.
+const gexFromCellFeatureMatrixH5Lazy: MatrixReader = async (url, ids) => {
+  const { gexFromCellFeatureMatrixH5 } = await import('../data/gex')
+  return gexFromCellFeatureMatrixH5(url, ids)
+}
+
+const gexFromCellFeatureMatrixH5SelectedGenesLazy: GeneExpressionMatrixReader = async (
+  url,
+  ids,
+  _genes,
+  options,
+) => {
+  const { gexFromCellFeatureMatrixH5 } = await import('../data/gex')
+  return gexFromCellFeatureMatrixH5(url, ids, options)
+}
+
+const selectedGeneRowsFromCellFeatureMatrixH5Lazy: XeniumSelectedGeneRowsReader = async (
+  url,
+  genes,
+  options,
+) => {
+  const { selectedGeneRowsFromCellFeatureMatrixH5 } = await import('../data/gex')
+  return selectedGeneRowsFromCellFeatureMatrixH5(url, genes, options)
+}
+
+const h5GeneValuesReaderLazy: XeniumGeneValuesReader = {
+  rowIds: async (url) => (await import('../data/gex')).cellFeatureMatrixH5RowIds(url),
+  estimate: async (url) =>
+    (await import('../data/gex')).estimateCellFeatureMatrixH5GeneValues(url),
+  values: async (url, genes, options) =>
+    (await import('../data/gex')).geneValuesFromCellFeatureMatrixH5(url, genes, options),
+}
+
 const gexFromTranscriptsParquetLazy: TranscriptReader = async (
   conn,
   url,
@@ -212,6 +246,9 @@ const gexFromTranscriptsParquetLazy: TranscriptReader = async (
 
 export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset {
   private readonly baseUrl: string
+  // cell_feature_matrix.h5 where the manifest declares the Zarr matrix
+  // absent.
+  private readonly matrixRole: 'cellFeatureMatrix' | 'cellFeatureMatrixH5'
   private readonly fetcher: typeof fetch
   private readonly duckFactory: () => Promise<DuckDbClientLike>
   private readonly tiffOpener: ImagePyramidOpener<TiffPyramidLoader>
@@ -239,14 +276,20 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
 
   constructor(options: XeniumDatasetOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl)
+    const h5Matrix = datasetFileAbsent(this.baseUrl, 'cellFeatureMatrix')
+    this.matrixRole = h5Matrix ? 'cellFeatureMatrixH5' : 'cellFeatureMatrix'
     this.fetcher = options.fetcher ?? datasetFetch
     this.tiffOpener = options.openTiff ?? openTiffLazy
-    this.matrixReader = options.matrixReader ?? gexFromCellFeatureMatrixZarrLazy
+    this.matrixReader =
+      options.matrixReader ??
+      (h5Matrix ? gexFromCellFeatureMatrixH5Lazy : gexFromCellFeatureMatrixZarrLazy)
     this.geneExpressionMatrixReader =
       options.geneExpressionMatrixReader ??
-      (options.matrixReader === undefined
-        ? gexFromCellFeatureMatrixZarrSelectedGenesLazy
-        : (url, ids) => this.matrixReader(url, ids))
+      (options.matrixReader !== undefined
+        ? (url, ids) => this.matrixReader(url, ids)
+        : h5Matrix
+          ? gexFromCellFeatureMatrixH5SelectedGenesLazy
+          : gexFromCellFeatureMatrixZarrSelectedGenesLazy)
     // Injected matrix readers stay in charge of expression unless a rows
     // reader is injected too.
     this.selectedGeneRowsReader =
@@ -254,10 +297,14 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
         ? options.selectedGeneRowsReader
         : options.matrixReader === undefined &&
             options.geneExpressionMatrixReader === undefined
-          ? selectedGeneRowsFromCellFeatureMatrixZarrLazy
+          ? h5Matrix
+            ? selectedGeneRowsFromCellFeatureMatrixH5Lazy
+            : selectedGeneRowsFromCellFeatureMatrixZarrLazy
           : null
     this.transcriptReader = options.transcriptReader ?? gexFromTranscriptsParquetLazy
-    this.geneValuesReader = options.geneValuesReader ?? geneValuesReaderLazy
+    this.geneValuesReader =
+      options.geneValuesReader ??
+      (h5Matrix ? h5GeneValuesReaderLazy : geneValuesReaderLazy)
     this.validateRangeSupport = options.validateRangeSupport ?? assertHttpRangeSupport
     this.overviewReader =
       options.overviewReader ??
@@ -274,7 +321,12 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
       (async (analysisUrl, matrixUrl, annotationOptions) => {
         const { readAnalysisZarrAnnotations } =
           await import('../data/analysisAnnotations')
-        return readAnalysisZarrAnnotations(analysisUrl, matrixUrl, annotationOptions)
+        return readAnalysisZarrAnnotations(
+          analysisUrl,
+          matrixUrl,
+          annotationOptions,
+          ...(h5Matrix ? [(await import('../data/gex')).cellFeatureMatrixH5RowIds] : []),
+        )
       })
     this.ownsDuckClient =
       options.createDuckDbClient !== undefined || options.duckDbClient === undefined
@@ -403,13 +455,13 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
   }
 
   matrix(ids: readonly CellId[]): Promise<GexResult> {
-    return this.matrixReader(this.urlFor('cellFeatureMatrix'), ids)
+    return this.matrixReader(this.urlFor(this.matrixRole), ids)
   }
 
   async matrixForCells(cells: readonly DatasetCell[]): Promise<GexResult> {
     return readXeniumMatrixForCells(
       cells,
-      this.urlFor('cellFeatureMatrix'),
+      this.urlFor(this.matrixRole),
       this.matrixReader,
     )
   }
@@ -563,7 +615,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
       connect: () => this.conn(),
       overview: overviewCells,
       cellsUrl: this.urlFor('cells'),
-      matrixUrl: this.urlFor('cellFeatureMatrix'),
+      matrixUrl: this.urlFor(this.matrixRole),
       bbox,
       genes,
       matrixReader: this.geneExpressionMatrixReader,
@@ -575,11 +627,12 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
   }
 
   // The Plots panel reads each gene's slice of the feature-major matrix in
-  // cell_feature_matrix.zarr.zip (plan 22-A). Without that file, the panel
-  // says why.
+  // cell_feature_matrix.zarr.zip (plan 22-A), or scans cell_feature_matrix.h5
+  // where the manifest declares the Zarr matrix absent. Without the file, the
+  // panel says why.
   async geneValuesRowIds(): Promise<GeneValuesRowIds> {
     return this.readGeneValues(() =>
-      this.geneValuesReader.rowIds(this.urlFor('cellFeatureMatrix')),
+      this.geneValuesReader.rowIds(this.urlFor(this.matrixRole)),
     )
   }
 
@@ -592,7 +645,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
     }
 
     return this.readGeneValues(() =>
-      this.geneValuesReader.estimate(this.urlFor('cellFeatureMatrix'), genes),
+      this.geneValuesReader.estimate(this.urlFor(this.matrixRole), genes),
     )
   }
 
@@ -611,7 +664,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
 
     return this.readGeneValues(() =>
       this.geneValuesReader.values(
-        this.urlFor('cellFeatureMatrix'),
+        this.urlFor(this.matrixRole),
         genes,
         signal === undefined ? {} : { signal },
       ),
@@ -623,7 +676,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
   ): Promise<readonly Annotation[]> {
     return this.analysisAnnotationReader(
       this.urlFor('analysis'),
-      this.urlFor('cellFeatureMatrix'),
+      this.urlFor(this.matrixRole),
       options,
     )
   }
@@ -783,7 +836,7 @@ export class XeniumDataset implements SpatialDataset<CellId>, CellOutlineDataset
 
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(
-        `${datasetFileLabelFor(this.baseUrl, 'cellFeatureMatrix')} could not be read: ${message}`,
+        `${datasetFileLabelFor(this.baseUrl, this.matrixRole)} could not be read: ${message}`,
         { cause: error },
       )
     }

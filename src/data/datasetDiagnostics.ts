@@ -149,13 +149,15 @@ const XENIUM_OPTIONAL_RANGE_FILES: readonly DatasetRoleFile[] = [
   { id: 'transcripts', label: 'Transcripts', role: 'transcripts' },
   { id: 'transcripts-zarr', label: 'Transcript native LOD', role: 'transcriptsZarr' },
   { id: 'feature-matrix', label: 'Feature matrix', role: 'cellFeatureMatrix' },
-  // ROI gene statistics fall back to it when the Zarr matrix cannot be read.
+  // ROI gene statistics fall back to it when the Zarr matrix cannot be read,
+  // and all expression is read from it when the manifest declares that absent.
   { id: 'feature-matrix-h5', label: 'Feature matrix H5', role: 'cellFeatureMatrixH5' },
   // Cluster groups for the Annotations section.
   { id: 'analysis', label: 'Analysis clusters', role: 'analysis' },
 ]
 
-// Read whole; without it the gene list comes from transcripts.zarr.zip.
+// Read whole; without it the gene list comes from transcripts.zarr.zip, or
+// from cell_feature_matrix.h5 when the manifest declares that absent too.
 const XENIUM_GENE_PANEL_FILE: DatasetRoleFile = {
   id: 'gene-panel',
   label: 'Gene panel',
