@@ -3,7 +3,7 @@
   "version": 1,
   "platform": "image",
   "name": "Human tonsil with a Mesmer label mask (OME-TIFF, label TIFF)",
-  "description": "A 7,000 × 5,500 pixel crop (field of view 1 of slide 10) of a PhenoCycler-Fusion scan of FFPE human tonsil, with 13 markers and DAPI, read directly from an 863 MB pyramidal OME-TIFF, with the study's Mesmer segmentation drawn as outlines: a 32-bit label TIFF of 171,787 cells (154 MB, uncompressed). It opens on two B-cell follicles and the T-cell zone between them, with DAPI, CD20 (B cells) and CD3 (T cells); the mask is traced for the view, so zoom in to see outlines when the whole crop is in view. The crop records no pixel size, so the viewer uses its OME-TIFF default of 0.2125 µm per pixel and distances read about 2.4 times shorter than they are (the scan it was cut from is 0.507 µm per pixel).",
+  "description": "A 7,000 × 5,500 pixel crop (field of view 1 of slide 10) of a PhenoCycler-Fusion scan of FFPE human tonsil, with 13 markers and DAPI, read directly from an 863 MB pyramidal OME-TIFF, with the study's Mesmer segmentation drawn as outlines: a 32-bit label TIFF of 171,787 cells (154 MB, uncompressed). It opens on two B-cell follicles and the T-cell zone between them, with DAPI, CD20 (B cells) and CD3 (T cells); the mask is traced for the view, so zoom in to see outlines when the whole crop is in view. Channel sets in the Image section group the markers by cell type. The crop records no pixel size, so the viewer uses its OME-TIFF default of 0.2125 µm per pixel and distances read about 2.4 times shorter than they are (the scan it was cut from is 0.507 µm per pixel).",
   "source": {
     "repository": "BioImage Archive",
     "accession": "S-BIAD2491",
@@ -32,6 +32,18 @@
     "view": {
       "center": [913.75, 403.75],
       "zoom": 1
+    },
+    "channelSets": {
+      "Tissue structure": ["DAPI", "Cytokeratin", "CD31"],
+      "T cells": ["DAPI", "CD3", "CD4", "CD8"],
+      "CD4+ T cells": ["DAPI", "CD3", "CD4"],
+      "CD8+ T cells": ["DAPI", "CD3", "CD8"],
+      "Regulatory T cells": ["DAPI", "CD4", "FoxP3"],
+      "B cells": ["DAPI", "CD20", "Pax5"],
+      "Plasma cells": ["DAPI", "CD138"],
+      "Macrophages": ["DAPI", "CD68", "CD11b"],
+      "Dendritic cells": ["DAPI", "CD11c"],
+      "Neutrophils": ["DAPI", "CD15", "CD11b"]
     }
   }
 }
