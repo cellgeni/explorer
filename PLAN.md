@@ -203,6 +203,10 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     colours, from 12, found in a worker
   - Status: Built 2026-12-07; checked against the Xenium demo's touching
     outlines
+- [Phase 44](docs/plan/phases/44-channel-sets.md)
+  - Scope: Image `Channel sets`: named groups of channels turned on and off
+    together, overlapping sets, `Only`, in panels, the link and manifests
+  - Status: Built 2026-12-08
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

@@ -108,6 +108,7 @@ import type {
   CustomMorphologyLayerLoadState,
 } from '../morphology/customMorphologyLayers'
 import { IDLE_CUSTOM_MORPHOLOGY_LAYER_LOAD_STATE } from '../morphology/customMorphologyLayers'
+import { parseChannelSetsLink, type ChannelSet } from '../morphology/channelSets'
 import type { MorphologyChannelSetting } from '../morphology/morphologyChannels'
 import {
   IDLE_MAGIC_LENS_STATE,
@@ -428,6 +429,11 @@ export function useAppDomainState({
   const [autoContrastChannelIds, setAutoContrastChannelIds] = useState<readonly string[]>(
     [],
   )
+  // Named groups of image channels (plan 44), kept in the link
+  // (channelSets=); a load sets them from its link or manifest.
+  const [savedChannelSets, setSavedChannelSets] = useState<readonly ChannelSet[]>(() =>
+    parseChannelSetsLink(initialShareableState.channelSets),
+  )
   // The open dataset's link or manifest sets provisionalContrast: channels
   // being auto-contrasted are drawn in their loaded tiles' window meanwhile.
   // Each dataset load sets it again.
@@ -735,6 +741,7 @@ export function useAppDomainState({
       morphologyImage,
       nucleusBoundaryElements,
       provisionalContrast,
+      savedChannelSets,
       setAutoContrastChannelIds,
       setBoundaryElements,
       setCustomImageLayerOpacities,
@@ -745,6 +752,7 @@ export function useAppDomainState({
       setMorphologyImage,
       setNucleusBoundaryElements,
       setProvisionalContrast,
+      setSavedChannelSets,
       setShouldLoadMorphology,
       shouldLoadMorphology,
     },

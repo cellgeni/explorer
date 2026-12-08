@@ -967,6 +967,19 @@ describe('shareableState', () => {
     expect(formatShareableState({ geneSets: '' })).toBe('#xv=2')
   })
 
+  it('writes and reads the channel sets, empty only to drop a manifest’s', () => {
+    const channelSets = 'Tissue structure|DAPI,PanCK;Immune|CD3,Channel:4'
+    const hash = formatShareableState({ channelSets })
+
+    expect(hash).toBe(
+      '#xv=2&channelSets=Tissue+structure%7CDAPI%2CPanCK%3BImmune%7CCD3%2CChannel%3A4',
+    )
+    expect(parseShareableState(hash).channelSets).toBe(channelSets)
+    expect(formatShareableState({ channelSets: '' })).toBe('#xv=2&channelSets=')
+    expect(parseShareableState('#xv=2&channelSets=').channelSets).toBe('')
+    expect(parseShareableState('#xv=2')).not.toHaveProperty('channelSets')
+  })
+
   it('writes and reads the expression matrix after the genes, leaving /X out', () => {
     const raw = formatShareableState({
       selectedGenes: ['Sst'],

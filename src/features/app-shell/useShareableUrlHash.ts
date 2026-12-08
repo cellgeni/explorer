@@ -134,6 +134,8 @@ interface ShareableLayerHashOptions {
   readonly cellBoundaryOpacity: number
   readonly morphologyEnabledChannelIds: readonly string[] | undefined
   readonly morphologyChannelColors: ShareableState['morphologyChannelColors']
+  // The channel sets (channelSets=), empty for none.
+  readonly channelSets?: string | undefined
   readonly morphologyZPlane: number | undefined
   readonly morphologyTimePoint: number | undefined
   readonly morphologyPosition: number | undefined
@@ -352,6 +354,7 @@ export function useShareableUrlHash({
     measurementUnit,
     morphologyEnabledChannelIds,
     morphologyChannelColors,
+    channelSets,
     morphologyZPlane,
     morphologyTimePoint,
     morphologyPosition,
@@ -572,6 +575,7 @@ export function useShareableUrlHash({
             ? {}
             : { morphologyEnabledChannelIds }),
           ...(morphologyChannelColors === undefined ? {} : { morphologyChannelColors }),
+          ...(channelSets === undefined ? {} : { channelSets }),
           ...(morphologyZPlane === undefined ? {} : { morphologyZPlane }),
           ...(morphologyTimePoint === undefined ? {} : { morphologyTimePoint }),
           ...(morphologyPosition === undefined ? {} : { morphologyPosition }),
@@ -697,6 +701,7 @@ export function useShareableUrlHash({
     cellBoundaryOpacity,
     morphologyEnabledChannelIds,
     morphologyChannelColors,
+    channelSets,
     morphologyZPlane,
     morphologyTimePoint,
     morphologyPosition,

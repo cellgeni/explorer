@@ -8,6 +8,7 @@ import {
 } from '../../data/shareableState'
 import { manifestDefaultsToShareableState } from '../dataset/datasetManifestModel'
 import { formatGeneScaleRange } from '../genes/geneScaleRange'
+import { formatChannelSetsLink } from '../morphology/channelSets'
 import { parsePlotKind } from '../plots/plotsPanelModel'
 import { parseCellView } from '../sections/cellsSectionModel'
 import { parseImageView } from '../sections/imageSectionModel'
@@ -36,6 +37,7 @@ function initialSettings(initialShareableState: ShareableState = {}) {
       (layer) => !layers.layerVisibility[layer],
     ),
     selectedGenes: genes.selectedGenes,
+    channelSets: formatChannelSetsLink(morphology.savedChannelSets),
     geneExpressionColorScale: genes.geneExpressionColorScale,
     geneExpressionScaleRange: formatGeneScaleRange(genes.geneExpressionScaleRange),
     geneExpressionScoreMode: genes.geneExpressionScoreMode,
@@ -190,6 +192,28 @@ describe('DEFAULT_SHAREABLE_STATE', () => {
     ).toEqual([])
     // Without a manifest list, no layers leave the link silent.
     expect(withoutShareableDefaults({ customImageUrls: [] })).toEqual({})
+  })
+
+  it('leaves out the manifest’s channel sets and writes none only to drop them', () => {
+    const manifest = manifestDefaultsToShareableState({
+      channelSets: [
+        { name: 'Tissue', channels: ['DAPI', 'PanCK'] },
+        { name: 'Immune', channels: ['CD3'] },
+      ],
+    }).state
+
+    expect(manifest.channelSets).toBe('Tissue|DAPI,PanCK;Immune|CD3')
+    expect(
+      withoutShareableDefaults({ channelSets: 'Tissue|DAPI,PanCK;Immune|CD3' }, manifest),
+    ).toEqual({})
+    expect(withoutShareableDefaults({ channelSets: 'Immune|CD3' }, manifest)).toEqual({
+      channelSets: 'Immune|CD3',
+    })
+    expect(
+      formatShareableState(withoutShareableDefaults({ channelSets: '' }, manifest)),
+    ).toBe('#xv=2&channelSets=')
+    // Without a manifest's sets, none leave the link silent.
+    expect(withoutShareableDefaults({ channelSets: '' })).toEqual({})
   })
 
   it('compares the colour mode with the one a manifest’s genes open in', () => {

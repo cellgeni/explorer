@@ -3,6 +3,7 @@ import { parseDatasetCollection } from '../datasets/datasetCollection'
 import { parseDatasetManifest } from '../datasets/datasetManifest'
 import {
   clearCollectionDatasets,
+  collectionChannelSetsFor,
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
   datasetFileUrl,
@@ -104,5 +105,19 @@ describe('collection channel settings', () => {
     expect(collectionChannelSettingsFor('https://example.test/study/a.zarr')).toBe(
       undefined,
     )
+  })
+
+  it('gives every dataset of the collection its channel sets', () => {
+    registerCollectionDatasets(collection({ channelSets: { Immune: ['CD3', 'CD8'] } }))
+
+    for (const dataset of ['a.zarr', 'b.zarr']) {
+      expect(collectionChannelSetsFor(`https://example.test/study/${dataset}`)).toEqual([
+        { name: 'Immune', channels: ['CD3', 'CD8'] },
+      ])
+    }
+
+    registerCollectionDatasets(collection())
+
+    expect(collectionChannelSetsFor('https://example.test/study/a.zarr')).toBe(undefined)
   })
 })

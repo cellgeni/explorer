@@ -1,14 +1,19 @@
 import { useState } from 'react'
 import { Checkbox } from '../../components/ui'
+import { ChannelSetControls } from './ChannelSetControls'
 import { needsAutoContrastOnEnable } from './morphologyChannels'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
 import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import type { MorphologyChannelSetting } from './morphologyChannels'
+import type { ChannelSetsModel } from './useChannelSets'
 
 const EMPTY_HISTOGRAM_BINS = Array.from({ length: 32 }, () => 0)
 
 // Lists this long get a name search and an active-only filter.
 export const CHANNEL_FILTER_MIN_COUNT = 8
+
+// Lists this long get the channel sets (plan 44).
+export const CHANNEL_SETS_MIN_COUNT = 2
 
 interface MorphologyChannelControlsProps {
   readonly autoContrastChannelIds: readonly string[]
@@ -19,6 +24,8 @@ interface MorphologyChannelControlsProps {
     id: string,
     patch: Partial<Omit<MorphologyChannelSetting, 'id'>>,
   ) => void
+  // The app's channel sets; without them, the list has none.
+  readonly channelSets?: ChannelSetsModel | null | undefined
 }
 
 export function MorphologyChannelControls({
@@ -27,6 +34,7 @@ export function MorphologyChannelControls({
   onAutoContrast,
   settings,
   onUpdate,
+  channelSets = null,
 }: MorphologyChannelControlsProps) {
   const [search, setSearch] = useState('')
   const [activeOnly, setActiveOnly] = useState(false)
@@ -51,6 +59,16 @@ export function MorphologyChannelControls({
 
   return (
     <div className="channel-controls" aria-label="Image channels">
+      {channelSets === null || channels.length < CHANNEL_SETS_MIN_COUNT ? null : (
+        <ChannelSetControls
+          model={channelSets}
+          channels={channels}
+          settings={settings}
+          autoContrastChannelIds={autoContrastChannelIds}
+          onAutoContrast={onAutoContrast}
+          onUpdate={onUpdate}
+        />
+      )}
       {isFilterable ? (
         <div className="channel-filter">
           <input

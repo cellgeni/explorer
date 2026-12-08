@@ -726,6 +726,10 @@ Display settings applied each time the dataset loads.
   - Control: Image channel colour and contrast
   - Value: Per channel name (case-insensitive) or ID: `color` and `contrast`.
     See below
+- `channelSets`
+  - Control: Image `Channel sets`
+  - Value: Per set name: a list of channel names (case-insensitive) or IDs.
+    See below
 - `imageOpacity`
   - Control: `Dataset image opacity`
   - Value: 0–1
@@ -787,6 +791,16 @@ How defaults combine with other settings:
   settings apply every time the image loads, from a link too: a link records
   only the colours changed from them (`channelColors`), and no windows. Names
   that match no channel are listed in the log.
+- `channelSets` names groups of channels that the Image section's
+  `Channel sets` turns on and off together, such as
+  `{ "Tissue structure": ["DAPI", "PanCK"], "Immune": ["CD3", "CD8", "CD45"] }`.
+  A channel can be in several sets. The sets are listed in the order written
+  (JSON puts a name that is a whole number, such as `"1"`, first). They are
+  what the dataset opens with; the user can add and remove sets, and a link
+  records the sets only when they differ from these (`channelSets=` empty when
+  all were removed). Channels the image lacks are listed in the log, and the
+  set's row counts only those it has. A set does not turn channels on when
+  the image opens; `channels` does.
 - Opacities, `transcripts` and `geneRange` are app-wide controls: they keep
   their value when another dataset without these defaults is loaded next, so
   sections compare on one scale. A link for a dataset whose manifest sets a

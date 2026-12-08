@@ -136,6 +136,41 @@ its image's own time point and position. The share link records the plane as
 `src/features/morphology/MorphologyChannelControls.tsx`, one row per channel
 (custom layer channels are named "Layer / Channel").
 
+With 2 or more channels (`CHANNEL_SETS_MIN_COUNT`), `Channel sets`
+(`src/features/morphology/ChannelSetControls.tsx`, plan 44) heads the list:
+named groups of channels turned on and off together, such as tissue
+structure, immune and macrophage markers. A channel can be in several sets.
+A panel's `Channels` popover lists the same sets and applies them to the
+panel's own channels.
+
+- Set row checkbox (set name)
+  - Notes: Ticked when every channel of the set that the image has is on, a
+    dash when some are. Ticking turns them on, auto-contrasting those that
+    still have their first window. Unticking turns them off, except channels
+    another ticked set holds (a set with a dash holds none). Disabled when the
+    image has none of them
+- Count
+  - Notes: "3 channels"; "2 of 3" when the image lacks some, which the row's
+    tooltip names; "None here"
+- `Only` (`Show only {set}`)
+  - Notes: Turns the set's channels on and every other channel off; disabled
+    when only they are on, or the image has none of them
+- `x` (`Remove {set}`)
+  - Notes: Removes the set and offers Undo, which puts it back in its place
+- `Channel set name` + `Save Set`
+  - Notes: Saves the channels that are on, under the typed name or, without
+    one, the first three channel names ("CD3, CD8, CD45 +2"), numbered where
+    a set of other channels has that name. A typed name replaces the set of
+    that name (any case). New sets go first. Disabled with no channel on
+
+A set lists its channels by name, or by ID where another channel of the image
+has the same name, and matches channels by ID or by name in any case, so a set
+saved on one section matches the same stains on another. A set holds no
+colours or windows. The sets come from the link (`channelSets`), else the
+[dataset manifest's](../dataset-manifest.md#defaults) and
+[collection's](../dataset-collections.md#defaults) `channelSets`, and are
+kept until another dataset opens.
+
 With 8 or more channels (`CHANNEL_FILTER_MIN_COUNT`), a filter sits above the
 rows and stays at the top of the panel while they scroll:
 

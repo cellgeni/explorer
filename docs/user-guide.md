@@ -999,6 +999,16 @@ windows, while the main view keeps its own. Up to three panels can show at
 once, and `Share` keeps them. This works for any dataset with an image, with
 or without a collection.
 
+To turn groups of channels on and off together, such as tissue structure,
+immune and macrophage markers, save them as channel sets: turn the group's
+channels on, type a name under `Channel sets` at the top of the channel list,
+and choose `Save Set`. A set's checkbox then turns its channels on or off; a
+channel that another ticked set holds stays on, so overlapping sets can be
+shown together and taken away one at a time. `Only` shows the set alone. A
+panel beside the main view lists the same sets in its channels button, so
+each panel can show one set to compare them. `Share` keeps the sets, and a
+dataset manifest or collection can name them for everyone who opens it.
+
 For image-only sources, use the Image section for image channels and custom
 image layers, the Box and Lasso selection tools (with the New shape card) for
 box or lasso shapes, and the Annotations section for GeoJSON shape

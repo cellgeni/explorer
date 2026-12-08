@@ -1091,6 +1091,41 @@ describe('parseDatasetManifest', () => {
     }
   })
 
+  it('reads channel sets in their order, by channel name or ID', () => {
+    expect(
+      parse({
+        version: 1,
+        platform: 'image',
+        files: { image: 'slide.ome.tif' },
+        defaults: {
+          channelSets: {
+            ' Tissue structure ': ['DAPI', ' PanCK '],
+            Immune: ['CD3', 'Channel:4'],
+          },
+        },
+      }).defaults,
+    ).toEqual({
+      channelSets: [
+        { name: 'Tissue structure', channels: ['DAPI', 'PanCK'] },
+        { name: 'Immune', channels: ['CD3', 'Channel:4'] },
+      ],
+    })
+
+    const sets = (value: unknown) =>
+      parseError({ version: 1, platform: 'xenium', defaults: { channelSets: value } })
+
+    expect(sets([['DAPI']])).toContain('"defaults.channelSets" must be an object')
+    expect(sets({ ' ': ['DAPI'] })).toContain('names a set with a blank name')
+    expect(sets({ Immune: ['CD3'], immune: ['CD8'] })).toContain(
+      'names the set "immune" more than once',
+    )
+    for (const channels of ['CD3', [], ['CD3', ''], ['CD3', 4], { CD3: true }]) {
+      expect(sets({ Immune: channels })).toContain(
+        '"defaults.channelSets.Immune" must be a list of channel names or IDs',
+      )
+    }
+  })
+
   it('reads where the data comes from and checks the source fields', () => {
     expect(
       parse({

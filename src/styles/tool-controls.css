@@ -184,6 +184,104 @@
   white-space: nowrap;
 }
 
+/* Channel sets (plan 44): a row per set over the channel list, and Save Set. */
+.channel-sets {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.channel-sets-title {
+  color: var(--text-2);
+  font-size: var(--font-control);
+  font-weight: 700;
+}
+
+.channel-set-list {
+  display: grid;
+  gap: 3px;
+}
+
+.channel-set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 24px;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+}
+
+.channel-set-toggle {
+  font-weight: 700;
+}
+
+.channel-set-toggle span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-set-count {
+  color: var(--text-3);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.channel-set-save {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+}
+
+.channel-set-save input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: var(--font-control);
+}
+
+.channel-set-only,
+.channel-set-remove,
+.channel-set-save button {
+  min-width: 0;
+  min-height: 24px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--text-1);
+  cursor: pointer;
+  font-size: var(--font-control);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.channel-set-remove {
+  padding: 0;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.channel-set-only:hover:not(:disabled),
+.channel-set-remove:hover,
+.channel-set-save button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.channel-set-only:disabled,
+.channel-set-save button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
 .custom-layer-form {
   display: grid;
   gap: 4px;

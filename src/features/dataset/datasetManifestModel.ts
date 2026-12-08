@@ -8,7 +8,11 @@ import {
   type MorphologyImageChannel,
 } from '../../data/morphologyImage'
 import { normalizeCellPointScale } from '../../rendering/cellPointStyle'
-import { defaultEnabledChannelIds } from '../morphology/morphologyChannels'
+import {
+  channelMatchesSelector,
+  defaultEnabledChannelIds,
+} from '../morphology/morphologyChannels'
+import { formatChannelSetsLink, manifestChannelSets } from '../morphology/channelSets'
 import {
   manifestObservationColorMode,
   parseObservationColorMode,
@@ -129,6 +133,10 @@ export function manifestDefaultsToShareableState(
     showCellBoundaries: defaults.cellBoundaries,
     showNucleusBoundaries: defaults.nucleusBoundaries,
     morphologyEnabledChannelIds: defaults.channels,
+    channelSets:
+      defaults.channelSets === undefined
+        ? undefined
+        : formatChannelSetsLink(manifestChannelSets(defaults.channelSets)),
     imageOpacity: defaults.imageOpacity,
     cellFillOpacity: defaults.cellFillOpacity,
     cellBoundaryOpacity: defaults.cellBoundaryOpacity,
@@ -268,11 +276,7 @@ export function resolveMorphologyChannelSelection(
 
   const ids = channels
     .filter((channel) =>
-      selection.some(
-        (selector) =>
-          selector === channel.info.id ||
-          selector.toLowerCase() === channel.info.name.toLowerCase(),
-      ),
+      selection.some((selector) => channelMatchesSelector(channel, selector)),
     )
     .map((channel) => channel.info.id)
 

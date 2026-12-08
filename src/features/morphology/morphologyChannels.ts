@@ -92,6 +92,18 @@ export function createMorphologyChannelSettingsFromChannels(
   })
 }
 
+// Whether a link's or manifest's channel, by ID or by name in any case, is
+// this channel.
+export function channelMatchesSelector(
+  channel: MorphologyImageChannel,
+  selector: string,
+): boolean {
+  return (
+    selector === channel.info.id ||
+    selector.toLowerCase() === channel.info.name.toLowerCase()
+  )
+}
+
 // A channel's entry by its ID, else by its name in any case.
 function channelDefaultsFor(
   channel: MorphologyImageChannel,

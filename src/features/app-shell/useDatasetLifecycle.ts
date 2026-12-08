@@ -22,6 +22,7 @@ import {
 import type { WarmDatasetForRoiResult } from '../../data/datasetWarmup'
 import type { LoadStepReporter } from '../../data/loadProgress'
 import {
+  collectionChannelSetsFor,
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
   collectionImageFor,
@@ -119,6 +120,12 @@ import {
   parseGeneSetsLink,
   type SavedGeneSet,
 } from '../genes/geneControlsModel'
+import {
+  mergeChannelSetDefaults,
+  parseChannelSetsLink,
+  unmatchedChannelSetChannels,
+  type ChannelSet,
+} from '../morphology/channelSets'
 import {
   channelsToAutoContrastOnLoad,
   createMorphologyChannelSettings,
@@ -601,6 +608,9 @@ interface UseDatasetLifecycleSetters {
   readonly setSelectedGridCell: Setter<GridCellDatum | null>
   readonly setSelectedEmbeddingKind: Setter<AnalysisEmbeddingKind>
   readonly setSavedGeneSets: Setter<readonly SavedGeneSet[]>
+  // The image's channel sets (plan 44), from the link or the manifest and
+  // collection.
+  readonly setSavedChannelSets?: Setter<readonly ChannelSet[]>
   readonly setSelectedGenes: Setter<readonly string[]>
   readonly setShowCellBoundaries: Setter<boolean>
   readonly setShowNucleusBoundaries: Setter<boolean>
@@ -811,6 +821,7 @@ export function useDatasetLifecycle({
     setSelectedGridCell,
     setSelectedEmbeddingKind,
     setSavedGeneSets,
+    setSavedChannelSets,
     setSelectedGenes,
     setShowCellBoundaries,
     setShowNucleusBoundaries,
@@ -1152,8 +1163,10 @@ export function useDatasetLifecycle({
           appendFallbackNotice(notice)
         })
       }
-      // Channel settings that name no channel of the image, such as a
-      // misspelt name, are listed in the log.
+      // The channel sets the dataset opens with, once its manifest is read.
+      let openingChannelSets: readonly ChannelSet[] = []
+      // Channel settings and set channels that name no channel of the image,
+      // such as a misspelt name, are listed in the log.
       const logUnmatchedChannelDefaults = (
         image: MorphologyImage,
         defaults: MorphologyChannelDefaults | undefined,
@@ -1166,6 +1179,17 @@ export function useDatasetLifecycle({
         if (unmatched.length > 0) {
           appendDebugEvent(
             `Channel settings that name no channel of the image: ${unmatched.join(', ')}`,
+          )
+        }
+
+        const unmatchedSetChannels = unmatchedChannelSetChannels(
+          image.channelLoaders,
+          openingChannelSets,
+        )
+
+        if (unmatchedSetChannels.length > 0) {
+          appendDebugEvent(
+            `Channel sets that name no channel of the image: ${unmatchedSetChannels.join('; ')}`,
           )
         }
       }
@@ -1460,6 +1484,8 @@ export function useDatasetLifecycle({
           setSavedGeneSets(
             shouldRestoreSharedState ? parseGeneSetsLink(sharedState?.geneSets) : [],
           )
+          // The load's own, from the link or the manifest, are queued.
+          setSavedChannelSets?.([])
           // A shared link's box, lasso or measure tool stays on (15.2-H).
           const sharedTool =
             shouldRestoreSharedState && sharedState !== null
@@ -1556,10 +1582,22 @@ export function useDatasetLifecycle({
         // manifest's.
         const manifest = detection.platform === 'unknown' ? undefined : detection.manifest
         const collectionCustomImages = collectionCustomImagesFor(detection.baseUrl)
+        // A collection's channel sets join the manifest's (plan 44).
+        const channelSets = mergeChannelSetDefaults(
+          manifest?.defaults?.channelSets,
+          collectionChannelSetsFor(detection.baseUrl),
+        )
         const manifestDefaults = manifestDefaultsToShareableState(
-          collectionCustomImages === undefined
+          collectionCustomImages === undefined &&
+            channelSets === manifest?.defaults?.channelSets
             ? manifest?.defaults
-            : { ...manifest?.defaults, customImages: collectionCustomImages },
+            : {
+                ...manifest?.defaults,
+                ...(collectionCustomImages === undefined
+                  ? {}
+                  : { customImages: collectionCustomImages }),
+                ...(channelSets === undefined ? {} : { channelSets }),
+              },
         )
         whenCommitted(() => {
           setDatasetAbout?.(datasetManifestAbout(manifest))
@@ -1569,6 +1607,11 @@ export function useDatasetLifecycle({
           ...manifestDefaults.state,
           ...(shouldRestoreSharedState ? sharedState : {}),
         }
+        openingChannelSets = parseChannelSetsLink(restoreState.channelSets)
+        const channelSetsToOpen = openingChannelSets
+        whenCommitted(() => {
+          setSavedChannelSets?.(channelSetsToOpen)
+        })
         const customImages = customImagesToOpen(
           manifestDefaults.state,
           shouldRestoreSharedState ? sharedState : null,

@@ -207,6 +207,9 @@ export interface DatasetManifestDefaults {
   // Image channels' colours and contrast windows, by channel name (any case)
   // or ID.
   readonly channelSettings?: Readonly<Record<string, DatasetManifestChannelSetting>>
+  // Named groups of image channels, by channel name (any case) or ID, in the
+  // order written (plan 44).
+  readonly channelSets?: readonly DatasetManifestChannelSet[]
 }
 
 export interface DatasetManifestView {
@@ -217,6 +220,11 @@ export interface DatasetManifestView {
 // A custom image layer the dataset opens with, and its opacity.
 export interface DatasetManifestCustomImage extends DatasetManifestFile {
   readonly opacity?: number
+}
+
+export interface DatasetManifestChannelSet {
+  readonly name: string
+  readonly channels: readonly string[]
 }
 
 export interface DatasetManifestChannelSetting {
@@ -1187,6 +1195,7 @@ export const DATASET_MANIFEST_DEFAULT_KEYS = [
   'geneRange',
   'customImages',
   'channelSettings',
+  'channelSets',
   'view',
 ] as const
 
@@ -1330,6 +1339,10 @@ export function parseDefaults(
 
   if (value.channelSettings !== undefined) {
     defaults.channelSettings = parseChannelSettings(value.channelSettings, fail)
+  }
+
+  if (value.channelSets !== undefined) {
+    defaults.channelSets = parseChannelSets(value.channelSets, fail)
   }
 
   if (value.view !== undefined) {
@@ -1491,6 +1504,51 @@ function parseChannelSettings(
   }
 
   return settings
+}
+
+// `{ "Immune": ["CD3", "CD8"] }`: each set's channels by name or ID, in the
+// order the object lists the sets.
+function parseChannelSets(
+  value: unknown,
+  fail: Fail,
+): readonly DatasetManifestChannelSet[] {
+  if (!isRecord(value)) {
+    return fail(
+      '"defaults.channelSets" must be an object of set names, each a list of channel names or IDs.',
+    )
+  }
+
+  const sets: DatasetManifestChannelSet[] = []
+  const names = new Set<string>()
+
+  for (const [rawName, entry] of Object.entries(value)) {
+    const name = rawName.trim()
+
+    if (name === '') {
+      fail('"defaults.channelSets" names a set with a blank name.')
+    }
+
+    if (names.has(name.toLowerCase())) {
+      fail(`"defaults.channelSets" names the set "${name}" more than once.`)
+    }
+
+    names.add(name.toLowerCase())
+
+    if (
+      !Array.isArray(entry) ||
+      entry.length === 0 ||
+      !entry.every((channel) => typeof channel === 'string' && channel.trim() !== '')
+    ) {
+      fail(`"defaults.channelSets.${rawName}" must be a list of channel names or IDs.`)
+    }
+
+    sets.push({
+      name,
+      channels: (entry as readonly string[]).map((channel) => channel.trim()),
+    })
+  }
+
+  return sets
 }
 
 // "p95": above 0, up to 100, as the viewer's links write it.
