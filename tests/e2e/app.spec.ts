@@ -648,6 +648,59 @@ test('loads a dataset under the Content Security Policy of the build @smoke @cro
   await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
+
+  // Gene against gene draws its bins from a blob: URL. As a data: URL, which
+  // img-src refuses, the plot showed its axes and no bins.
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  await genesPanel.getByRole('button', { name: 'Gad1', exact: true }).click()
+  const plots = await openControls(page, 'plots')
+  await plots
+    .getByRole('combobox', { name: 'Plot' })
+    .selectOption({ label: 'Gene vs gene' })
+  const bins = plots.locator('.plots-scatter svg image')
+  await expect(bins).toHaveAttribute('href', /^blob:/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  expect(
+    await bins.evaluate(async (node) => {
+      const image = new Image()
+      image.src = node.getAttribute('href') ?? ''
+      await image.decode()
+      return image.naturalWidth
+    }),
+  ).toBeGreaterThan(0)
+  // The PNG export draws the SVG with its bins as a data: URL inside it: an
+  // SVG drawn as an image loads no blob: URL. Count saturated pixels left of
+  // the legend, so the bins and not its swatches.
+  const pngDownload = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export PNG' }).click()
+  const png = (await readFile(await (await pngDownload).path())).toString('base64')
+  expect(
+    await page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+      const image = new Image()
+      image.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')
+      if (context === null) return 0
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(
+        0,
+        0,
+        Math.round(canvas.width * 0.7),
+        canvas.height,
+      )
+      let saturated = 0
+      for (let index = 0; index < data.length; index += 4) {
+        const channels = [data[index] ?? 0, data[index + 1] ?? 0, data[index + 2] ?? 0]
+        if (Math.max(...channels) - Math.min(...channels) > 80) saturated += 1
+      }
+      return saturated
+    }, png),
+  ).toBeGreaterThan(0)
+
   expect(
     await page.evaluate(
       () => (window as unknown as { __cspViolations: string[] }).__cspViolations,

@@ -71,9 +71,9 @@ import {
   gateSentence,
   isOpenGate,
   scatterCsv,
-  scatterImage,
   scatterPlotModel,
 } from './scatterPlot'
+import { useScatterPicture } from './useScatterPicture'
 import { useScatterPlot } from './useScatterPlot'
 import {
   useNeighbourhoodEnrichment,
@@ -575,10 +575,7 @@ export function usePlotsModel({
     appendDebugEvent,
   })
   const scatterResult = scatterState.result
-  const scatterPicture = useMemo(
-    () => (scatterResult === null ? null : scatterImage(scatterResult)),
-    [scatterResult],
-  )
+  const scatterPicture = useScatterPicture(scatterResult)
   const scatterPlot = useMemo((): PlotView | null => {
     if (!scatterMode || scatterResult === null) return null
     return {
@@ -590,7 +587,7 @@ export function usePlotsModel({
         setLabel: scatterClasses.length === 0 ? null : panel.setLabel,
         gate,
         gateCount: gate === null ? null : scatterState.gateCount,
-        image: scatterPicture,
+        picture: scatterPicture,
       }),
     }
   }, [

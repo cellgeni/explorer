@@ -75,8 +75,12 @@ export interface ScatterPlotModel {
   readonly groups: readonly ScatterPlotGroup[]
   readonly gate: PlotGate | null
   readonly gateCells: number | null
-  // The bins drawn, as a PNG data URL; null where no canvas can draw them.
+  // The bins drawn, as a PNG data URL for the exports, as an SVG file holds
+  // its image; null where no canvas can draw them.
   readonly image: string | null
+  // The same PNG as a blob: URL, for the panel. The build's Content Security
+  // Policy refuses data: images: its img-src has blob: but not data:.
+  readonly screenImage: string | null
   // Where the plot area sits in the SVG.
   readonly area: {
     readonly left: number
@@ -94,7 +98,7 @@ export function scatterPlotModel({
   setLabel,
   gate,
   gateCount,
-  image,
+  picture,
 }: {
   readonly result: PlotScatterResult
   readonly classes: readonly Pick<PlotGroup, 'label' | 'color'>[]
@@ -102,7 +106,7 @@ export function scatterPlotModel({
   readonly setLabel: string | null
   readonly gate: PlotGate | null
   readonly gateCount: PlotGateCount | null
-  readonly image: string | null
+  readonly picture: ScatterPicture | null
 }): ScatterPlotModel {
   const valueLabel = result.scale === 'log1p' ? `log1p(${storedLabel})` : storedLabel
   const groups = [
@@ -149,7 +153,8 @@ export function scatterPlotModel({
     groups,
     gate,
     gateCells: gateCount?.cells ?? null,
-    image,
+    image: picture?.image ?? null,
+    screenImage: picture?.screenImage ?? null,
     area: { left, top: PAD + 4, size: SCATTER_PLOT_SIZE },
     summary: `Scatter of ${result.y} against ${result.x}`,
     description: `${formatCellCount(result.cells)}, ${valueLabel}${classText}. Each square is a bin of cells in the mean colour of their classes, more opaque with more cells.${gateCount === null ? '' : ` ${gateSentence(gateCount.cells, result.cells)}`}`,
@@ -461,9 +466,17 @@ export function scatterSvg(
   )
 }
 
-// The bins as an image twice the plot's size, the bottom row last; null
+// The bins drawn once, in two forms (useScatterPicture).
+export interface ScatterPicture {
+  // A PNG data URL, for the exports.
+  readonly image: string
+  // The same PNG as a blob: URL, for the panel.
+  readonly screenImage: string
+}
+
+// The bins on a canvas twice the plot's size, the bottom row last; null
 // where no canvas can draw.
-export function scatterImage(result: PlotScatterResult): string | null {
+export function scatterCanvas(result: PlotScatterResult): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null
   const binPixels = SCATTER_BIN_PIXELS * IMAGE_SCALE
   const canvas = document.createElement('canvas')
@@ -507,11 +520,7 @@ export function scatterImage(result: PlotScatterResult): string | null {
       )
     }
   }
-  try {
-    return canvas.toDataURL('image/png')
-  } catch {
-    return null
-  }
+  return canvas
 }
 
 // A class colour, `#rrggbb`, as 0xRRGGBB; grey when it is not one.
