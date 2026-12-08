@@ -488,8 +488,10 @@ describe('openPreviewSource', () => {
       })
       const open = await openPreviewSource(URL_A, preview, undefined, { open: true })
       await open.scores(await open.cells(), ['EPCAM'], 'sum')
+      // A collection's source reads it once the main view opens it.
+      await source.scores(cells, ['EPCAM'], 'sum', undefined, undefined, true)
       expect(estimateH5GeneRead).toHaveBeenCalledTimes(2)
-      expect(loadGeneExpression).toHaveBeenCalledTimes(2)
+      expect(loadGeneExpression).toHaveBeenCalledTimes(3)
     } finally {
       setDatasetManifest(URL_A, undefined)
     }

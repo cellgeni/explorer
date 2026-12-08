@@ -310,6 +310,17 @@
   white-space: normal;
 }
 
+/* Below the Show beside toggle, 24px tall and 1px below the preview's top.
+   Text too long for the rest is cut at the bottom, not under the toggle; a
+   note is in the preview's title whole. */
+.collection-bar.has-previews
+  .collection-bar-item:has(> .collection-bar-beside)
+  .collection-bar-preview-status {
+  padding: 26px var(--space-1) 2px;
+  line-height: 1.15;
+  place-items: safe center;
+}
+
 .collection-bar-dataset-name {
   min-width: 0;
   overflow: hidden;

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../../data/coords'
+import { setDatasetManifest } from '../../data/datasetFiles'
+import { parseDatasetManifest } from '../../datasets/datasetManifest'
 import type { CollectionPreviewLoaders } from './collectionPreviewData'
 import { CollectionPreviewStore } from './collectionPreviewStore'
 
@@ -121,6 +123,8 @@ function fakeDatasets() {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+const MiB = 1024 * 1024
 
 let store: CollectionPreviewStore | null = null
 
@@ -961,5 +965,86 @@ describe('CollectionPreviewStore', () => {
     await flush()
     expect(store.entry(A)).toMatchObject({ note: null, error: null })
     expect(store.entry(A).classes).not.toBe(null)
+  })
+
+  it("reads the open dataset's genes whatever their size, in place of its note", async () => {
+    // Xenium runs read from cell_feature_matrix.h5, which the main view keeps.
+    for (const url of [A, B]) {
+      setDatasetManifest(
+        url,
+        parseDatasetManifest(
+          { version: 1, platform: 'xenium', files: { cellFeatureMatrix: null } },
+          `${url}/explorer.json`,
+        ),
+      )
+    }
+    const estimateOfB = deferred<{ kind: 'read'; bytes: number }>()
+    const estimateH5GeneRead = vi.fn(async (url: string) =>
+      url.startsWith(B)
+        ? estimateOfB.promise
+        : { kind: 'read' as const, bytes: 39 * MiB },
+    )
+    const loadGeneExpression = vi.fn(async () => ({
+      genes: ['MUC5B'],
+      maxCount: 3,
+      population: 'expressing' as const,
+      elements: [
+        { id: 'c0', position: { x: micrometers(0), y: micrometers(0) }, count: 3 },
+      ],
+    }))
+    const loaders: CollectionPreviewLoaders = {
+      detectSpatialDataset: vi.fn(async (baseUrl: string) => ({
+        platform: 'xenium' as const,
+        baseUrl,
+        checked: [],
+      })) as unknown as CollectionPreviewLoaders['detectSpatialDataset'],
+      getSpatialDataset: vi.fn(),
+      loadDatasetOverview: vi.fn(async () => [
+        { cellId: 'c0', position: { x: micrometers(0), y: micrometers(0) } },
+        { cellId: 'c1', position: { x: micrometers(4), y: micrometers(2) } },
+      ]) as unknown as CollectionPreviewLoaders['loadDatasetOverview'],
+      loadGeneExpression:
+        loadGeneExpression as unknown as CollectionPreviewLoaders['loadGeneExpression'],
+      loadAnnotations: vi.fn(),
+      estimateH5GeneRead,
+    }
+
+    try {
+      store = new CollectionPreviewStore([A, B], loaders)
+      store.start()
+      store.setVisible(A, true)
+      store.setRequest({ genes: ['MUC5B'], scoreMode: 'sum', annotationGroupId: null })
+      await vi.waitFor(() => {
+        expect(store?.entry(A).note).toBe('Genes: 39 MiB to read, read when opened')
+      })
+      expect(loadGeneExpression).not.toHaveBeenCalled()
+
+      // Opened in the main view, its genes are read without the estimate.
+      store.setOpenDataset(A)
+      expect(store.entry(A).note).toBe(null)
+      await vi.waitFor(() => {
+        expect(store?.entry(A).scores?.maxScore).toBe(3)
+      })
+      expect(estimateH5GeneRead).toHaveBeenCalledTimes(1)
+      expect(loadGeneExpression).toHaveBeenCalledTimes(1)
+
+      // A read still estimating when its dataset is opened is made again.
+      store.setVisible(B, true)
+      await vi.waitFor(() => {
+        expect(estimateH5GeneRead).toHaveBeenCalledTimes(2)
+      })
+      store.setOpenDataset(B)
+      estimateOfB.resolve({ kind: 'read', bytes: 79 * MiB })
+      await vi.waitFor(() => {
+        expect(store?.entry(B).scores?.maxScore).toBe(3)
+      })
+      expect(store.entry(B).note).toBe(null)
+      expect(estimateH5GeneRead).toHaveBeenCalledTimes(2)
+      // The dataset left keeps its scores.
+      expect(store.entry(A).scores?.maxScore).toBe(3)
+    } finally {
+      setDatasetManifest(A, undefined)
+      setDatasetManifest(B, undefined)
+    }
   })
 })
