@@ -10,6 +10,10 @@
 - [x] Per-channel histogram and auto-contrast.
 - [x] Channel search and an `Active only` filter for lists of 8 or more
       channels, such as the 61-channel QPTIFF (2026-11-13).
+- [x] An `All channels on` checkbox over the rows of lists of 2 or more
+      channels, acting on the channels a search matches (2026-12-08). Named
+      for the state it shows: "All channels" read as a filter beside
+      `Active only`, and the selection tools own "Select".
 
 Notes:
 

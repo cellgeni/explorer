@@ -180,7 +180,18 @@ rows and stays at the top of the panel while they scroll:
 | `Active only (N)` | Shows only the channels that are on; N counts them. Combines with the search |
 | Count             | "61 channels", or "3 of 61" while a filter hides some                        |
 
-The filter is not saved in the share link. Each row has:
+The filter is not saved in the share link.
+
+With 2 or more channels, an `All channels on` checkbox heads the rows, as the
+annotations' all-classes checkbox heads a set's classes: ticked when every
+listed channel is on, a dash when some are. Ticking turns on the ones that are
+off, auto-contrasting those that still have their default window; unticking
+turns them all off. While the filter hides some channels it reads
+`All matching channels on` and acts only on the channels listed, and with
+none listed it is disabled. Turning every `Active only` channel off empties
+the list, so focus moves to `Active only`.
+
+Each row has:
 
 - Visibility checkbox (channel name): First channel on for Xenium; first six on
   for Image and SpatialData. Turning on a channel that still has its default

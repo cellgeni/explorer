@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import type { MorphologyChannelSetting } from './morphologyChannels'
@@ -148,6 +149,90 @@ describe('MorphologyChannelControls', () => {
     expect(screen.getByLabelText('RGB histogram')).toBeInTheDocument()
   })
 
+  describe('All channels on', () => {
+    const cd3: MorphologyImageChannel = {
+      info: { ...channel.info, id: 'cd3', index: 1, name: 'CD3' },
+      loader: channel.loader,
+    }
+    const dapiOn: MorphologyChannelSetting = {
+      id: 'dapi',
+      enabled: true,
+      color: [80, 120, 255],
+      contrastMin: 10,
+      contrastMax: 200,
+    }
+    const cd3Off: MorphologyChannelSetting = { ...dapiOn, id: 'cd3', enabled: false }
+
+    it('turns the channels that are off on, auto-contrasting them', () => {
+      const onAutoContrast = vi.fn()
+      const onUpdate = vi.fn()
+
+      render(
+        <MorphologyChannelControls
+          channels={[channel, cd3]}
+          settings={[dapiOn, cd3Off]}
+          autoContrastChannelIds={[]}
+          onAutoContrast={onAutoContrast}
+          onUpdate={onUpdate}
+        />,
+      )
+
+      const all = screen.getByRole('checkbox', { name: 'All channels on' })
+
+      expect(all).not.toBeChecked()
+      expect(all).toHaveProperty('indeterminate', true)
+      expect(all).toHaveAttribute('title', 'Turn on all 2 channels (1 off)')
+
+      fireEvent.click(all)
+
+      expect(onUpdate.mock.calls).toEqual([['cd3', { enabled: true }]])
+      expect(onAutoContrast.mock.calls).toEqual([[cd3]])
+    })
+
+    it('turns every channel off when all are on', () => {
+      const onAutoContrast = vi.fn()
+      const onUpdate = vi.fn()
+
+      render(
+        <MorphologyChannelControls
+          channels={[channel, cd3]}
+          settings={[dapiOn, { ...cd3Off, enabled: true }]}
+          autoContrastChannelIds={[]}
+          onAutoContrast={onAutoContrast}
+          onUpdate={onUpdate}
+        />,
+      )
+
+      const all = screen.getByRole('checkbox', { name: 'All channels on' })
+
+      expect(all).toBeChecked()
+      expect(all).toHaveProperty('indeterminate', false)
+      expect(all).toHaveAttribute('title', 'Turn off all 2 channels')
+
+      fireEvent.click(all)
+
+      expect(onUpdate.mock.calls).toEqual([
+        ['dapi', { enabled: false }],
+        ['cd3', { enabled: false }],
+      ])
+      expect(onAutoContrast).not.toHaveBeenCalled()
+    })
+
+    it('is not shown for a single channel', () => {
+      render(
+        <MorphologyChannelControls
+          channels={[channel]}
+          settings={[dapiOn]}
+          autoContrastChannelIds={[]}
+          onAutoContrast={vi.fn()}
+          onUpdate={vi.fn()}
+        />,
+      )
+
+      expect(screen.queryByRole('checkbox', { name: /^All/ })).not.toBeInTheDocument()
+    })
+  })
+
   describe('with many channels', () => {
     const names = ['DAPI', 'CD3', 'CD4', 'CD8', 'CD20', 'Keratin 14', 'Ki67', 'PanCK']
     const manyChannels: MorphologyImageChannel[] = names.map((name, index) => ({
@@ -253,6 +338,85 @@ describe('MorphologyChannelControls', () => {
 
       expect(screen.getByLabelText('Active only (0)')).toBeChecked()
       expect(screen.getByText('No channels are on')).toBeInTheDocument()
+
+      // Disabled, as the annotations' box, while the filter lists nothing.
+      const all = screen.getByRole('checkbox', { name: 'All channels on' })
+
+      expect(all).toBeDisabled()
+      expect(all).not.toBeChecked()
+      expect(all).toHaveProperty('indeterminate', false)
+    })
+
+    it('hands focus to Active only when it turns the active channels off', () => {
+      function Harness() {
+        const [settings, setSettings] = useState(manySettings)
+
+        return (
+          <MorphologyChannelControls
+            channels={manyChannels}
+            settings={settings}
+            autoContrastChannelIds={[]}
+            onAutoContrast={vi.fn()}
+            onUpdate={(id, patch) => {
+              setSettings((current) =>
+                current.map((setting) =>
+                  setting.id === id ? { ...setting, ...patch } : setting,
+                ),
+              )
+            }}
+          />
+        )
+      }
+
+      render(<Harness />)
+      fireEvent.click(screen.getByLabelText('Active only (3)'))
+
+      const all = screen.getByRole('checkbox', { name: 'All matching channels on' })
+
+      expect(all).toBeChecked()
+
+      all.focus()
+      fireEvent.click(all)
+
+      expect(screen.getByText('No channels are on')).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'All channels on' })).toBeDisabled()
+      expect(screen.getByLabelText('Active only (0)')).toHaveFocus()
+    })
+
+    it('turns on only the channels a search matches', () => {
+      const onUpdate = vi.fn()
+
+      render(
+        <MorphologyChannelControls
+          channels={manyChannels}
+          settings={manySettings}
+          autoContrastChannelIds={[]}
+          onAutoContrast={vi.fn()}
+          onUpdate={onUpdate}
+        />,
+      )
+
+      expect(screen.getByRole('checkbox', { name: 'All channels on' })).toHaveAttribute(
+        'title',
+        'Turn on all 8 channels (5 off)',
+      )
+
+      fireEvent.change(screen.getByLabelText('Search channels'), {
+        target: { value: 'cd' },
+      })
+
+      const all = screen.getByRole('checkbox', { name: 'All matching channels on' })
+
+      expect(all).toHaveProperty('indeterminate', true)
+      expect(all).toHaveAttribute('title', 'Turn on the 4 matching channels (3 off)')
+
+      fireEvent.click(all)
+
+      expect(onUpdate.mock.calls).toEqual([
+        ['c1', { enabled: true }],
+        ['c2', { enabled: true }],
+        ['c4', { enabled: true }],
+      ])
     })
   })
 })
