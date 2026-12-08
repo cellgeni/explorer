@@ -40,7 +40,7 @@ Usability and visual consistency have not been reviewed since Phase 15's
     types and quantify them.
 - **Key journeys**
   - J1: open a dataset ([start screen](../../ui-reference/start-screen.md)).
-  - J2: recreate a paper figure.
+  - J2: recreate a published view, from the cited LYNX liver example (D6).
   - J3: search a gene and view its expression
     ([layer panel](../../ui-reference/layer-panel.md)).
   - J4: filter cells and quantify the selection
@@ -59,8 +59,8 @@ Usability and visual consistency have not been reviewed since Phase 15's
   - Settings › Single-key shortcuts for WCAG 2.1.4.
 - **Out of scope**
   - Code changes during the review itself. Fixes come after checkpoint 2.
-  - Sessions with external users or with users with disabilities. These are
-    planned as a later round.
+  - Sessions with real users: colleagues, external users, or users with
+    disabilities (D7). A later round is an open item below.
 
 ## Decisions
 
@@ -96,6 +96,20 @@ Usability and visual consistency have not been reviewed since Phase 15's
   - Learned: Claude Code reads `.claude/agents/` only when a session
     starts. A session that was running when the files were written cannot
     start them, so the coordinator runs in a new session.
+- **DECISION** D6 (2026-12-08, owner): no paper figures. J2, recreating a
+  published view, uses the cited LYNX liver example
+  (`examples/zenodo/21110855-liver-sections.json`). Its reference is the
+  example's description, the files' own metadata (cell type names, colours
+  and order; section order and spacing) and its zonation markers, CYP3A4
+  and HAMP.
+  - Why: the owner chose to go ahead without collecting figures.
+- **DECISION** D7 (2026-12-08, owner): no colleague sessions and no SUS
+  baseline. `ux-heuristic-reviewer` does the session tasks as task
+  walkthroughs instead. It records steps, time and dead ends, and gives no
+  ratings. The screen reader check stays with the owner.
+  - Why: no colleagues are available for interactive sessions.
+  - Limit: an agent that has read the plan is not a first-time user, so
+    usability evidence is weaker. A round with real users is an open item.
 
 ## Baseline
 
@@ -158,7 +172,7 @@ permanent tests.
   - get checkpoint 2 approved.
 - [ ] Week 3:
   - do the usability and visual reviews;
-  - run 3 to 5 colleague sessions with SUS;
+  - run the task walkthroughs (D7);
   - do a VoiceOver check of J1, J3, J4 and J6;
   - get checkpoint 3 approved.
 - [ ] Week 4:
@@ -167,7 +181,9 @@ permanent tests.
   - retest;
   - get checkpoint 4 approved.
 - [ ] Close-out:
-  - record the SUS baseline and the issues left open here;
+  - record the walkthrough results and the issues left open here;
   - point the code review table in
     [feature-fix-pass.md](feature-fix-pass.md) to this file;
   - move this record to [`archive/`](../archive/).
+- [ ] A usability round with real users: colleagues, external users and
+      users with disabilities, with SUS. None took part in this review (D7).
