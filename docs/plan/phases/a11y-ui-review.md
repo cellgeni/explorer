@@ -80,7 +80,7 @@ Usability and visual consistency have not been reviewed since Phase 15's
   - Every fix PR adds a regression test and updates the matching docs page.
   - Why: the repository is developed mostly in AI sessions. They need this
     record to resume the work and to avoid repeating errors.
-- **DECISION** D4 (2026-12-08, Claude, open to change at checkpoint 1):
+- **DECISION** D4 (2026-12-08, Claude; kept at checkpoint 1):
   - Issues are numbered `ISS-001` onwards.
   - Severity is critical, high, medium or low. For comparison with the code
     review, these are about P1, P2, P3 and P3.
@@ -145,13 +145,13 @@ Usability and visual consistency have not been reviewed since Phase 15's
 
 ## Checkpoints
 
-| Checkpoint | Approves                                     | Date       | Result |
-| ---------- | -------------------------------------------- | ---------- | ------ |
-| 0 Setup    | Models and tools checked                     | 2026-12-08 | Passed |
-| 1 Week 1   | Journeys, plot inventory, screen groups      |            |        |
-| 2 Week 2   | Issues from journeys and plots               |            |        |
-| 3 Week 3   | Usability, visual and session issues; scores |            |        |
-| 4 Week 4   | The issue list                               |            |        |
+| Checkpoint | Approves                                     | Date       | Result   |
+| ---------- | -------------------------------------------- | ---------- | -------- |
+| 0 Setup    | Models and tools checked                     | 2026-12-08 | Passed   |
+| 1 Week 1   | Journeys, plot inventory, screen groups      | 2026-12-08 | Approved |
+| 2 Week 2   | Issues from journeys and plots               |            |          |
+| 3 Week 3   | Usability, visual and session issues; scores |            |          |
+| 4 Week 4   | The issue list                               |            |          |
 
 Checkpoint 0 (2026-12-08, Claude Code 2.1.289 in the desktop app): in a new
 session, `a11y-design-system-auditor` reported the model
@@ -161,6 +161,26 @@ session, `a11y-design-system-auditor` reported the model
 - Learned: the subagent files also list Grep and Glob, but this Claude Code
   build has no separate Grep or Glob tool, for the coordinator or for
   subagents. They search with Bash.
+
+Checkpoint 1 (2026-12-08):
+
+- **DECISION** (2026-12-08, owner): checkpoint 1 approved. That covers the
+  key journeys J1 to J8, the test environment, the plot inventory and its
+  two plot groups, the screen groups SG1 to SG4 and the task walkthroughs.
+  D4 stays as it is.
+- Week 1 results:
+  - The design-system audit found no critical or high problems. The
+    controls group had 19 findings (3 medium), the overlays group 21 (4
+    medium). Medium examples: focus rings clipped by scrolling lists,
+    number fields that correct a value without saying so, InfoTips cut off
+    by drawers and popovers, and Escape on a tooltip closing its whole
+    popover. They become issues in week 2.
+  - The plot inventory lists 41 plots and drawn views. PL-gl (24) is
+    everything drawn over the map or in 3D. PL-svg (17) is the Plots
+    figures, the embedding, the legend and the small charts.
+  - Learned: the embedding, and the heatmap and neighbourhood figures on
+    screen, are 2D canvases, not WebGL or SVG; the legend is HTML; there is
+    no polygon selection tool. The working plan was corrected.
 
 ## Issues And Fix PRs
 
@@ -184,9 +204,8 @@ permanent tests.
 
 ## Known Gaps
 
-- [ ] Week 1:
-  - run the design-system audit and the plot inventory;
-  - get checkpoint 1 approved.
+- [x] Week 1: design-system audit and plot inventory; checkpoint 1
+      approved 2026-12-08.
 - [ ] Week 2:
   - test the key journeys in Chromium, Firefox and WebKit;
   - check the plots;
