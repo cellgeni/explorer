@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Checkbox } from '../../components/ui'
+import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { ChannelSetControls } from './ChannelSetControls'
 import { needsAutoContrastOnEnable } from './morphologyChannels'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
@@ -12,7 +13,7 @@ const EMPTY_HISTOGRAM_BINS = Array.from({ length: 32 }, () => 0)
 // Lists this long get a name search and an active-only filter.
 export const CHANNEL_FILTER_MIN_COUNT = 8
 
-// Lists this long get the channel sets (plan 44).
+// Lists this long get the channel sets (plan 44) and All channels on.
 export const CHANNEL_SETS_MIN_COUNT = 2
 
 interface MorphologyChannelControlsProps {
@@ -38,6 +39,10 @@ export function MorphologyChannelControls({
 }: MorphologyChannelControlsProps) {
   const [search, setSearch] = useState('')
   const [activeOnly, setActiveOnly] = useState(false)
+  const filterRowRef = useRef<HTMLDivElement>(null)
+  // All channels on turns itself off as it turns every active-only channel
+  // off; focus goes to Active only, which lists them again.
+  const keepFocus = useKeepFocus(() => filterRowRef.current?.querySelector('input'))
 
   if (channels.length === 0) {
     return null
@@ -56,6 +61,31 @@ export function MorphologyChannelControls({
   const activeCount = channels.filter(
     (channel) => settingsById.get(channel.info.id)?.enabled === true,
   ).length
+  const isFiltered = visibleChannels.length < channels.length
+  // All channels on, as the annotations' all-classes box: it acts on the
+  // channels listed, so with a search, on the matching ones. Named for the
+  // state it shows rather than "All channels", which beside Active only read
+  // as a filter, or "Select all", which the selection tools use.
+  const offChannels = visibleChannels.filter(
+    (channel) => settingsById.get(channel.info.id)?.enabled !== true,
+  )
+  const allOn = visibleChannels.length > 0 && offChannels.length === 0
+  const channelsNoun = isFiltered
+    ? `the ${visibleChannels.length.toLocaleString()} matching ${visibleChannels.length === 1 ? 'channel' : 'channels'}`
+    : `all ${channels.length.toLocaleString()} channels`
+
+  const setEnabled = (channel: MorphologyImageChannel, enabled: boolean) => {
+    const setting = settingsById.get(channel.info.id)
+    onUpdate(channel.info.id, { enabled })
+
+    if (
+      enabled &&
+      !autoContrastChannelIds.includes(channel.info.id) &&
+      needsAutoContrastOnEnable(channel, setting)
+    ) {
+      onAutoContrast(channel)
+    }
+  }
 
   return (
     <div className="channel-controls" aria-label="Image channels">
@@ -83,7 +113,7 @@ export function MorphologyChannelControls({
               setSearch(event.currentTarget.value)
             }}
           />
-          <div className="channel-filter-row">
+          <div className="channel-filter-row" ref={filterRowRef}>
             <Checkbox
               title="Show only the channels that are on"
               label={`Active only (${activeCount.toLocaleString()})`}
@@ -98,6 +128,36 @@ export function MorphologyChannelControls({
           </div>
         </div>
       ) : null}
+      {channels.length < CHANNEL_SETS_MIN_COUNT ? null : (
+        // Disabled, as the annotations' box, when the filter lists nothing.
+        <div className="channel-all">
+          <Checkbox
+            className="channel-all-toggle"
+            title={
+              visibleChannels.length === 0
+                ? 'No channels are listed'
+                : allOn
+                  ? `Turn off ${channelsNoun}`
+                  : `Turn on ${channelsNoun} (${offChannels.length.toLocaleString()} off)`
+            }
+            label={
+              isFiltered && visibleChannels.length > 0
+                ? 'All matching channels on'
+                : 'All channels on'
+            }
+            checked={allOn}
+            indeterminate={!allOn && offChannels.length < visibleChannels.length}
+            disabled={visibleChannels.length === 0}
+            onChange={(enabled) => {
+              keepFocus()
+
+              for (const channel of enabled ? offChannels : visibleChannels) {
+                setEnabled(channel, enabled)
+              }
+            }}
+          />
+        </div>
+      )}
       {visibleChannels.length === 0 ? (
         <span className="option-empty">
           {channelFilterEmptyMessage(search.trim(), activeOnly)}
@@ -120,16 +180,7 @@ export function MorphologyChannelControls({
                 checked={setting?.enabled ?? false}
                 title={`Toggle ${channel.info.name} channel`}
                 onChange={(event) => {
-                  const enabled = event.currentTarget.checked
-                  onUpdate(channel.info.id, { enabled })
-
-                  if (
-                    enabled &&
-                    !isAutoContrastLoading &&
-                    needsAutoContrastOnEnable(channel, setting)
-                  ) {
-                    onAutoContrast(channel)
-                  }
+                  setEnabled(channel, event.currentTarget.checked)
                 }}
               />
               <span>{channel.info.name}</span>
