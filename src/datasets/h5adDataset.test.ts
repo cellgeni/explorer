@@ -3282,6 +3282,62 @@ describe('AnnDataH5adDataset read by range', () => {
     },
   )
 
+  it('reads a sliced CSR /X once for every cell, and later reads of its genes from that', async () => {
+    const host = stubH5adRangeHost(await createTinyH5ad('csr'))
+    const posted: string[] = []
+    const dataset = new AnnDataH5adDataset({
+      url: 'https://example.test/tiny.h5ad',
+      rangeMatrixMaxBytes: 0,
+      h5WorkerFactory: () => {
+        const worker = host.h5WorkerFactory()
+        const postMessage = worker.postMessage.bind(worker)
+        worker.postMessage = (message, transfer) => {
+          if (message.op === 'read' && message.slice !== undefined) {
+            posted.push(message.path)
+          }
+          postMessage(message, transfer)
+        }
+        return worker
+      },
+    })
+    const counts = (batch: GeneExpressionBatch) =>
+      batch.elements.map((element) => [element.id, element.count])
+    const slices = () => posted.filter((path) => path === '/X/data')
+
+    const first = await dataset.geneExpression(wholeExtent, ['Gapdh', 'Gad1'])
+    expect(counts(first)).toEqual([
+      ['cell-a', 5],
+      ['cell-b', 3],
+      ['cell-c', 10],
+      ['cell-d', 8],
+    ])
+    const read = slices().length
+    expect(read).toBeGreaterThan(0)
+
+    // A collection preview's read of every cell, and the main view's of a
+    // part of them, read nothing more.
+    const again = await dataset.geneExpression(wholeExtent, ['Gapdh', 'Gad1'])
+    const part = await dataset.geneExpression({ ...wholeExtent, minX: micrometers(5) }, [
+      'Gapdh',
+      'Gad1',
+    ])
+    expect(counts(again)).toEqual(counts(first))
+    expect(counts(part)).toEqual([
+      ['cell-b', 3],
+      ['cell-d', 8],
+    ])
+    expect(slices()).toHaveLength(read)
+
+    // Other genes are read again.
+    expect(counts(await dataset.geneExpression(wholeExtent, ['Actb']))).toEqual([
+      ['cell-a', 1],
+      ['cell-b', 2],
+      ['cell-c', 0],
+      ['cell-d', 7],
+    ])
+    expect(slices().length).toBeGreaterThan(read)
+  })
+
   it('never sends a slice of /X still waiting when the request is aborted', async () => {
     const host = stubH5adRangeHost(await createTinyH5ad('csr'))
     const controller = new AbortController()

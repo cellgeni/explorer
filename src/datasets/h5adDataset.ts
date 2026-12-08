@@ -146,7 +146,7 @@ import {
   type VisiumUnits,
 } from './visiumFormat'
 import { fetcherWithSignal, throwIfAborted } from '../utils/abort'
-import { sharedLoadSlot } from '../utils/sharedLoad'
+import { sharedLoadSlot, waitForSharedLoad, type SharedLoad } from '../utils/sharedLoad'
 import {
   isIdLikeAnnotationGroup,
   type Annotation,
@@ -205,6 +205,10 @@ export interface AnnDataH5adDatasetOptions {
   // does not answer range requests fails the read with H5adRangeOnlyError.
   // For collection previews, which read whole only files they have sized.
   readonly rangeOnly?: boolean
+  // Opens the table without reading its obs columns, so it has no annotation
+  // sets or metadata tracks: for a collection preview, which draws its cells
+  // coloured by genes. A Visium table, placed by its obs columns, reads them.
+  readonly skipObsColumns?: boolean
   // Opens one section of a file holding several, rather than the whole file:
   // `url` is the file's.
   readonly section?: AnnDataSectionSource
@@ -853,6 +857,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   private readonly h5WorkerFactory: H5WorkerFactory | undefined
   private readonly rangeMatrixMaxBytes: number | undefined
   private readonly rangeOnly: boolean
+  private readonly skipObsColumns: boolean
   private readonly section: AnnDataSectionSource | undefined
   // While this section's base is read from, or held: ends its hold on the
   // file's dataset.
@@ -930,6 +935,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     this.h5WorkerFactory = options.h5WorkerFactory
     this.rangeMatrixMaxBytes = options.rangeMatrixMaxBytes
     this.rangeOnly = options.rangeOnly === true
+    this.skipObsColumns = options.skipObsColumns === true
     this.section = options.section
     this.attachedImage = options.image
     this.openImage = options.openImage
@@ -2225,9 +2231,21 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return this.memorySource !== undefined
       ? readAnnDataMemory(this.url, this.memorySource, this.onProgress, signal)
       : this.icechunk
-        ? readAnnDataIcechunk(this.url, this.storeFetcher, this.onProgress, signal)
+        ? readAnnDataIcechunk(
+            this.url,
+            this.storeFetcher,
+            this.onProgress,
+            signal,
+            this.skipObsColumns,
+          )
         : this.zarrStore
-          ? readAnnDataZarrStore(this.url, this.storeFetcher, this.onProgress, signal)
+          ? readAnnDataZarrStore(
+              this.url,
+              this.storeFetcher,
+              this.onProgress,
+              signal,
+              this.skipObsColumns,
+            )
           : this.zarrSource === undefined
             ? readH5ad(this.url, {
                 fetcher: this.fetcher,
@@ -2241,6 +2259,7 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
                   ? {}
                   : { rangeMatrixMaxBytes: this.rangeMatrixMaxBytes }),
                 ...(this.rangeOnly ? { rangeOnly: true } : {}),
+                ...(this.skipObsColumns ? { skipObsColumns: true } : {}),
                 ...(this.options.byteLength === undefined
                   ? {}
                   : { byteLength: this.options.byteLength }),
@@ -2926,6 +2945,8 @@ interface ReadH5adOptions {
   readonly rangeMatrixMaxBytes?: number
   // See H5adDatasetOptions.rangeOnly.
   readonly rangeOnly?: boolean
+  // See H5adDatasetOptions.skipObsColumns.
+  readonly skipObsColumns?: boolean
   // The file's size, already known: no HEAD is sent for it.
   readonly byteLength?: number
   readonly onProgress?: H5adLoadProgressReporter
@@ -3050,7 +3071,10 @@ async function readH5ad(url: string, options: ReadH5adOptions): Promise<H5adCach
         hydrateH5WorkerGroup(file),
         undefined,
         undefined,
-        { layerSource: { openPaths: h5WorkerPathOpener(file) } },
+        {
+          layerSource: { openPaths: h5WorkerPathOpener(file) },
+          ...(options.skipObsColumns === true ? { skipObsColumns: true } : {}),
+        },
       )),
       close: () => file.close(),
     }
@@ -3116,6 +3140,7 @@ async function readH5adByRange(
         // Read whole, a layer would be fetched before its estimate.
         lazyLayerAboveBytes: 0,
         layerSource: { openPaths: h5WorkerPathOpener(file) },
+        ...(options.skipObsColumns === true ? { skipObsColumns: true } : {}),
       },
     )
     reportH5adProgress(
@@ -3291,6 +3316,7 @@ async function readAnnDataIcechunk(
   fetcher: typeof fetch | undefined,
   onProgress: H5adLoadProgressReporter | undefined,
   signal: AbortSignal,
+  skipObsColumns: boolean,
 ): Promise<H5adCache> {
   reportH5adProgress(onProgress, `Opening Icechunk repository ${url}`)
   // The repository is shared with detection, which opened it with the same
@@ -3306,6 +3332,7 @@ async function readAnnDataIcechunk(
     'Icechunk AnnData',
     onProgress,
     signal,
+    skipObsColumns,
   )
 }
 
@@ -3314,6 +3341,7 @@ async function readAnnDataZarrStore(
   fetcher: typeof fetch | undefined,
   onProgress: H5adLoadProgressReporter | undefined,
   signal: AbortSignal,
+  skipObsColumns: boolean,
 ): Promise<H5adCache> {
   reportH5adProgress(onProgress, `Opening AnnData Zarr store ${url}`)
   const { openAnnDataZarrStore } = await import('./annDataZarrStore')
@@ -3361,6 +3389,7 @@ async function readAnnDataZarrStore(
     ...(opened.metadata === 'walked'
       ? { layerSource: walkedZarrLayerSource(opened, location) }
       : {}),
+    ...(skipObsColumns ? { skipObsColumns: true } : {}),
   })
   reportH5adProgress(
     onProgress,
@@ -3400,6 +3429,7 @@ async function readH5adCacheFromIcechunk(
   label: string,
   onProgress: H5adLoadProgressReporter | undefined,
   signal?: AbortSignal,
+  skipObsColumns = false,
 ): Promise<H5adCache> {
   reportH5adProgress(
     onProgress,
@@ -3407,7 +3437,12 @@ async function readH5adCacheFromIcechunk(
   )
   repository.prefetchManifests(
     repository.nodes
-      .filter((node) => node.kind === 'array' && isReadAtAnnDataLoad(node.path))
+      .filter(
+        (node) =>
+          node.kind === 'array' &&
+          isReadAtAnnDataLoad(node.path) &&
+          !(skipObsColumns && isObsColumnPath(node.path)),
+      )
       .map((node) => node.path),
   )
   const root = await hydrateZarrAnnDataGroup(
@@ -3422,7 +3457,13 @@ async function readH5adCacheFromIcechunk(
     annDataIndexFromNodes(repository.nodes, ''),
     '',
   )
-  const cache = await readH5adCacheFromGroup(url, root)
+  const cache = await readH5adCacheFromGroup(
+    url,
+    root,
+    undefined,
+    undefined,
+    skipObsColumns ? { skipObsColumns: true } : {},
+  )
   reportH5adProgress(
     onProgress,
     `${label} ready: ${cache.cellIds.length.toLocaleString()} cells, ${cache.geneNames.length.toLocaleString()} genes`,
@@ -3442,6 +3483,12 @@ function isReadAtAnnDataLoad(path: string): boolean {
     group === 'obsm' ||
     group === 'uns'
   )
+}
+
+// An obs column's array, which a table opened without its obs columns does
+// not read: any under obs/ but the index.
+function isObsColumnPath(path: string): boolean {
+  return path.startsWith('obs/') && !path.startsWith('obs/_index')
 }
 
 async function readAnnDataZarr(
@@ -3857,6 +3904,8 @@ async function readH5adCacheFromGroup(
     readonly layerSource?: H5adLayerSource
     // Passed to `resolveCoordinates`.
     readonly signal?: AbortSignal
+    // See H5adDatasetOptions.skipObsColumns.
+    readonly skipObsColumns?: boolean
   } = {},
 ): Promise<H5adCache> {
   const obs = expectGroup(file.get('/obs'), '/obs')
@@ -3878,13 +3927,19 @@ async function readH5adCacheFromGroup(
   const coordinateKey =
     resolveCoordinates === undefined ? coordinateKeys.get(url) : undefined
   const uns = file.get('/uns')
+  // A Visium table's spots are placed by its obs columns (readVisiumSource).
+  const skipObsColumns =
+    options.skipObsColumns === true &&
+    (options.visiumLayout === false || !isGroup(file.get('/uns/spatial')))
   const observationTracksRead = startedRead(
-    readObservationTracks(
-      obs,
-      isGroup(uns) ? uns : null,
-      cellIds.length,
-      onUnreadableColumn,
-    ),
+    skipObsColumns
+      ? Promise.resolve(NO_OBSERVATION_TRACKS)
+      : readObservationTracks(
+          obs,
+          isGroup(uns) ? uns : null,
+          cellIds.length,
+          onUnreadableColumn,
+        ),
   )
   const resolvedCoordinates =
     resolveCoordinates === undefined
@@ -5007,6 +5062,11 @@ function h5adEmbeddingDisplayRank(kind: string): number {
 // requests, and Chromium sends six at a time to an HTTP/1.1 host.
 const OBS_COLUMN_READ_CONCURRENCY = 4
 
+const NO_OBSERVATION_TRACKS = {
+  categoricalTracks: [],
+  continuousTracks: [],
+} as const
+
 async function readObservationTracks(
   obs: H5GroupLike,
   // For scanpy's category colours; null when the table has no uns.
@@ -6040,33 +6100,21 @@ async function h5adExpressionCounts(
     )
   }
 
-  const counts = new Float64Array(rows.length)
-
   if (sums !== null && matrix.kind === 'csr-lazy') {
-    for (const batch of csrLazyRowBatches(matrix.indptr, fileRows)) {
-      throwIfAborted(signal)
-      const [indices, data] =
-        batch.end > batch.start
-          ? await Promise.all([
-              matrix.indices.slice(batch.start, batch.end, signal),
-              matrix.data.slice(batch.start, batch.end, signal),
-            ])
-          : [[], []]
-      const batchIndices = plainNumbers(indices)
-      const batchData = plainNumbers(data)
+    const batches = csrLazyRowBatches(matrix.indptr, fileRows)
 
-      for (const span of batch.rows) {
-        counts[span.slot] = sums.row(
-          batchIndices,
-          batchData,
-          span.start - batch.start,
-          span.end - batch.start,
-        )
-      }
+    if (
+      hasKeptCsrLazyRowSums(matrix, requestedCols) ||
+      csrLazyBatchValues(batches) >= CSR_LAZY_WHOLE_READ_SHARE * csrLazyValues(matrix)
+    ) {
+      const all = await keptCsrLazyRowSums(matrix, requestedCols, signal)
+      return Float64Array.from(fileRows, (row) => all[row] ?? 0)
     }
 
-    return counts
+    return csrLazyRowSums(matrix, batches, rows.length, sums, signal)
   }
+
+  const counts = new Float64Array(rows.length)
 
   if (sums !== null && matrix.kind === 'dense') {
     const value = numericReader(matrix.values)
@@ -6226,6 +6274,137 @@ interface CsrLazyRowBatch {
     readonly start: number
     readonly end: number
   }[]
+}
+
+// Each batch's rows' sums, by their slot among `rowCount` rows asked for.
+async function csrLazyRowSums(
+  matrix: Extract<H5adMatrix, { readonly kind: 'csr-lazy' }>,
+  batches: readonly CsrLazyRowBatch[],
+  rowCount: number,
+  sums: CsrRowSums,
+  signal: AbortSignal | undefined,
+): Promise<Float64Array> {
+  const counts = new Float64Array(rowCount)
+
+  for (const batch of batches) {
+    throwIfAborted(signal)
+    const [indices, data] =
+      batch.end > batch.start
+        ? await Promise.all([
+            matrix.indices.slice(batch.start, batch.end, signal),
+            matrix.data.slice(batch.start, batch.end, signal),
+          ])
+        : [[], []]
+    const batchIndices = plainNumbers(indices)
+    const batchData = plainNumbers(data)
+
+    for (const span of batch.rows) {
+      counts[span.slot] = sums.row(
+        batchIndices,
+        batchData,
+        span.start - batch.start,
+        span.end - batch.start,
+      )
+    }
+  }
+
+  return counts
+}
+
+// A read of a CSR matrix sliced per request whose rows hold this share of
+// its values reads every row, and keeps each row's sums for the genes: a
+// collection preview of the open dataset, then the main view's next read
+// of every cell, use them rather than reading the matrix again. Its slices
+// skip the store's chunk cache and the HTTP cache, so each read of a
+// Burnside section downloaded its whole 12 MiB /X (2026-12-08).
+const CSR_LAZY_WHOLE_READ_SHARE = 0.9
+// The gene selections whose sums a matrix keeps, the latest last: a
+// million cells' take 8 MB each.
+const CSR_LAZY_KEPT_ROW_SUMS = 4
+
+const csrLazyKeptRowSums = new WeakMap<
+  Extract<H5adMatrix, { readonly kind: 'csr-lazy' }>,
+  Map<string, SharedLoad<Float64Array>>
+>()
+
+function hasKeptCsrLazyRowSums(
+  matrix: Extract<H5adMatrix, { readonly kind: 'csr-lazy' }>,
+  requestedCols: readonly number[],
+): boolean {
+  const kept = csrLazyKeptRowSums.get(matrix)?.get(requestedCols.join(','))
+  return kept !== undefined && !kept.aborted
+}
+
+// Every row's sums of the requested columns, read once per matrix and
+// selection however many callers ask.
+function keptCsrLazyRowSums(
+  matrix: Extract<H5adMatrix, { readonly kind: 'csr-lazy' }>,
+  requestedCols: readonly number[],
+  signal: AbortSignal | undefined,
+): Promise<Float64Array> {
+  let kept = csrLazyKeptRowSums.get(matrix)
+
+  if (kept === undefined) {
+    kept = new Map()
+    csrLazyKeptRowSums.set(matrix, kept)
+  }
+
+  const key = requestedCols.join(',')
+  const entry = kept.get(key)
+
+  // The latest selection goes last, and the oldest beyond the limit goes.
+  if (entry !== undefined) {
+    kept.delete(key)
+    kept.set(key, entry)
+  }
+
+  const result = waitForSharedLoad(
+    kept,
+    key,
+    async (loadSignal) => {
+      const sums = CsrRowSums.of(requestedCols, matrix.cols)
+
+      if (sums === null) {
+        throw new Error('Requested genes lie outside the matrix.')
+      }
+
+      const rows = Array.from({ length: matrix.rows }, (_, row) => row)
+      return csrLazyRowSums(
+        matrix,
+        csrLazyRowBatches(matrix.indptr, rows),
+        rows.length,
+        sums,
+        loadSignal,
+      )
+    },
+    signal,
+  )
+
+  for (const oldest of kept.keys()) {
+    if (kept.size <= CSR_LAZY_KEPT_ROW_SUMS) break
+    kept.delete(oldest)
+  }
+
+  return result
+}
+
+// The values the batches' reads take.
+function csrLazyBatchValues(batches: readonly CsrLazyRowBatch[]): number {
+  let values = 0
+
+  for (const batch of batches) values += batch.end - batch.start
+
+  return values
+}
+
+// The values a CSR matrix stores.
+function csrLazyValues(
+  matrix: Extract<H5adMatrix, { readonly kind: 'csr-lazy' }>,
+): number {
+  return matrix.rows === 0
+    ? 0
+    : Math.trunc(numericValue(matrix.indptr, matrix.rows)) -
+        Math.trunc(numericValue(matrix.indptr, 0))
 }
 
 // Groups CSR rows into contiguous value ranges so nearby rows share one read

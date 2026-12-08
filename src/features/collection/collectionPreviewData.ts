@@ -188,13 +188,20 @@ export function shownClassOf(
 }
 
 export interface PreviewSource {
-  readonly cells: (signal?: AbortSignal) => Promise<PreviewCells>
+  // `obsColumns` says the dataset's annotation sets or metadata tracks are
+  // read too, or the main view has it open: an AnnData table is then opened
+  // with its obs columns, and otherwise without them.
+  readonly cells: (
+    signal?: AbortSignal,
+    options?: { readonly obsColumns?: boolean },
+  ) => Promise<PreviewCells>
   // Scores for every cell. `matrix` is the AnnData expression matrix the genes
   // are read from, by path (/X by default): a dataset without it has no scores.
   // `open` says the main view has the dataset open, so a Xenium run's
   // cell_feature_matrix.h5, which the main view keeps, is read whatever its
-  // size. An .h5ad read by range is not: the preview opens it apart from the
-  // main view.
+  // size, and an AnnData table's genes are read from the table the main
+  // view reads. An .h5ad read by range is not: the preview opens it apart
+  // from the main view.
   readonly scores: (
     cells: PreviewCells,
     genes: readonly string[],
@@ -277,12 +284,15 @@ export class PreviewMatrixUnavailableError extends Error {
 // Opens a dataset for previews. Xenium reads through the loaders the main
 // view uses for it; the other platforms with cells through the dataset.
 // Images and Visium HD bins have no preview. A dataset the main view has
-// open is read whatever its size.
+// open is read whatever its size. An AnnData table's cells and genes are read
+// without its obs columns, in a table of their own, unless `obsColumns`
+// (PreviewSource.cells); its classes and values from the table the main view
+// opens.
 export async function openPreviewSource(
   url: string,
   loaders: CollectionPreviewLoaders,
   signal?: AbortSignal,
-  options: { readonly open?: boolean } = {},
+  options: { readonly open?: boolean; readonly obsColumns?: boolean } = {},
 ): Promise<PreviewSource> {
   const detection = await loaders.detectSpatialDataset(url, {
     ...(signal === undefined ? {} : { signal }),
@@ -359,7 +369,16 @@ export async function openPreviewSource(
     }
   }
 
-  const opened = await previewDataset(url, loaders, signal, plan)
+  // A section of a file is read with the file's obs columns, which split it.
+  const canSkipObsColumns =
+    options.open !== true &&
+    detection.platform === 'h5ad' &&
+    detection.section === undefined
+  // Each read asks for the dataset again rather than keeping it, so a dataset
+  // the cache has disposed is opened again (see datasetCache.ts).
+  const dataset = (datasetSignal: AbortSignal | undefined, obsColumns: boolean) =>
+    previewDataset(url, loaders, datasetSignal, plan, canSkipObsColumns && !obsColumns)
+  const opened = await dataset(signal, options.obsColumns === true)
   throwIfAborted(signal)
 
   if (!hasMethod(opened, 'overview') || !hasMethod(opened, 'geneExpression')) {
@@ -369,14 +388,10 @@ export async function openPreviewSource(
   const hasAnnotations = hasMethod(opened, 'annotations')
   const hasTracks =
     hasMethod(opened, 'metadataTracks') && hasMethod(opened, 'metadataTrackValues')
-  // Each read asks for the dataset again rather than keeping it, so a dataset
-  // the cache has disposed is opened again (see datasetCache.ts).
-  const dataset = (datasetSignal?: AbortSignal) =>
-    previewDataset(url, loaders, datasetSignal, plan)
 
   return {
-    cells: async (cellSignal) => {
-      const opened = await dataset(cellSignal)
+    cells: async (cellSignal, cellOptions) => {
+      const opened = await dataset(cellSignal, cellOptions?.obsColumns === true)
       const [overview, points] = await Promise.all([
         opened.overview(cellSignal === undefined ? {} : { signal: cellSignal }),
         pointStyleOf(opened),
@@ -390,8 +405,8 @@ export async function openPreviewSource(
       })
       return previewCells(overview, cellSignal, points)
     },
-    scores: async (cells, genes, scoreMode, scoreSignal, matrix) => {
-      const opened = await dataset(scoreSignal)
+    scores: async (cells, genes, scoreMode, scoreSignal, matrix, open) => {
+      const opened = await dataset(scoreSignal, open === true)
       const matrixOptions = await previewMatrixOptions(opened, matrix, scoreSignal)
       // A matrix sliced per request may take far more than a preview reads
       // for one gene (a CSR /X, every value), so that is checked first.
@@ -425,7 +440,7 @@ export async function openPreviewSource(
         cells,
         hasAnnotations
           ? await (
-              await dataset(classSignal)
+              await dataset(classSignal, true)
             ).annotations({
               groupId,
               ...(classSignal === undefined ? {} : { signal: classSignal }),
@@ -438,7 +453,7 @@ export async function openPreviewSource(
       previewValues(
         cells,
         hasTracks
-          ? await trackValues(await dataset(valueSignal), trackId, valueSignal)
+          ? await trackValues(await dataset(valueSignal, true), trackId, valueSignal)
           : [],
         valueSignal,
       ),
@@ -550,12 +565,15 @@ async function previewDataset(
   loaders: CollectionPreviewLoaders,
   signal: AbortSignal | undefined,
   plan: PreviewReadPlan,
+  skipObsColumns = false,
 ): Promise<PreviewDataset> {
   // A plain .h5ad over the whole-read size is opened as a preview needs it, in
-  // a cache entry of its own (see CachedSpatialDatasetOptions.boundedRead).
+  // a cache entry of its own (see CachedSpatialDatasetOptions.boundedRead), as
+  // is a table without its obs columns.
   return (await loaders.getSpatialDataset(url, {
     ...(signal === undefined ? {} : { signal }),
     ...(plan.boundedRead ? { boundedRead: true, detection: plan.detection } : {}),
+    ...(skipObsColumns ? { skipObsColumns: true } : {}),
   })) as unknown as PreviewDataset
 }
 

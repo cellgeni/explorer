@@ -86,6 +86,34 @@ describe('AnnData Zarr stores', () => {
     expect(counts.elements.map((element) => element.count)).toEqual([0, 30, 40, 0, 0, 10])
   })
 
+  it('opens a store for a preview without reading its obs columns', async () => {
+    const requests: string[] = []
+    const dataset = new AnnDataH5adDataset({
+      url: `${ANNDATA_ZARR_FIXTURE_ORIGIN}/tiny.zarr`,
+      zarr: true,
+      skipObsColumns: true,
+      fetcher: annDataZarrFixtureFetcher({ requests }),
+    })
+
+    const expression = await dataset.geneExpression(WHOLE_EXTENT, ['Gapdh'])
+    expect(expression.elements.map((element) => [element.id, element.count])).toEqual([
+      ['cell-a', 5],
+      ['cell-b', 0],
+      ['cell-c', 6],
+      ['cell-d', 8],
+      ['cell-e', 0],
+      ['cell-f', 0],
+    ])
+    await expect(dataset.overview()).resolves.toHaveLength(6)
+    // The cells' IDs are read, and no column: the table has no sets or tracks.
+    expect(requests.filter((path) => path.startsWith('/tiny.zarr/obs/'))).toEqual(
+      requests.filter((path) => path.startsWith('/tiny.zarr/obs/_index/')),
+    )
+    expect(requests.some((path) => path.startsWith('/tiny.zarr/obs/_index/'))).toBe(true)
+    await expect(dataset.annotationGroups()).resolves.toEqual([])
+    await expect(dataset.metadataTracks()).resolves.toEqual([])
+  })
+
   it('stops a profile read when its signal is aborted', async () => {
     const base = annDataZarrFixtureFetcher()
     const matrixSignals: AbortSignal[] = []

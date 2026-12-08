@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { DatasetCollection } from '../../datasets/datasetCollection'
 import type { GeneExpressionScoreMode } from '../../rendering/deckLayerTypes'
 import type { CollectionPreviewLoaders } from './collectionPreviewData'
@@ -150,6 +150,51 @@ function usePreviewStoreRequest(
       store.stop()
     }
   }, [store])
+}
+
+// The loading list's tasks of the open dataset's first view: the dataset,
+// its genes, image and boundaries.
+const OPEN_DATASET_LOAD_TASKS: ReadonlySet<string> = new Set([
+  'dataset',
+  'gene-panel',
+  'morphology',
+  'custom-morphology-layer',
+  'auto-contrast',
+  'annotation-sets',
+  'boundaries',
+  'nucleus-boundaries',
+  'gene-expression',
+])
+
+// How long the open dataset's first view must have loaded nothing before
+// previews read. Its loads start one after another, the genes and boundaries
+// once the dataset is ready, so a pause ends between them without it.
+export const PREVIEW_RESUME_DELAY_MS = 500
+
+// Whether previews wait for the main view: while it loads the open dataset's
+// first view (`tasks`, the loading list), and until it has loaded nothing
+// for PREVIEW_RESUME_DELAY_MS. Until then, previews start no reads, so they
+// do not queue ahead of the main view's on the host's six connections; on a
+// 3–5 MB/s link they held the open section back by 3 s (2026-12-08). Reads
+// already running go on.
+export function usePreviewHold(tasks: readonly { readonly id: string }[]): boolean {
+  const busy = tasks.some(({ id }) => OPEN_DATASET_LOAD_TASKS.has(id))
+  const [held, setHeld] = useState(true)
+
+  if (busy && !held) setHeld(true)
+
+  useEffect(() => {
+    if (busy || !held) return
+
+    const timer = window.setTimeout(() => {
+      setHeld(false)
+    }, PREVIEW_RESUME_DELAY_MS)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [busy, held])
+
+  return held
 }
 
 // Re-renders the caller whenever a preview changes.

@@ -1489,8 +1489,9 @@ describe('App with a dataset collection', () => {
       expect(within(popover).getByRole('checkbox', { name: 'DAPI' })).toBeChecked()
       expect(retainDataset).toHaveBeenCalledWith(SECTION_2)
 
-      // The image alone, and no channel shown: the link keeps both.
-      fireEvent.click(within(popover).getByRole('checkbox', { name: 'Cells' }))
+      // The image alone, and no channel shown: the link keeps both. The
+      // toggle shows once the panel's cells are read, after the main view's.
+      fireEvent.click(await within(popover).findByRole('checkbox', { name: 'Cells' }))
       fireEvent.click(within(popover).getByRole('checkbox', { name: 'DAPI' }))
       await waitFor(() => {
         const hash = new URLSearchParams(window.location.hash.slice(1))
@@ -1538,7 +1539,9 @@ describe('App with a dataset collection', () => {
       )
       const popover = within(panel).getByRole('dialog', { name: 'Image of Section 2' })
       expect(within(popover).getByRole('checkbox', { name: 'DAPI' })).not.toBeChecked()
-      expect(within(popover).getByRole('checkbox', { name: 'Cells' })).toBeChecked()
+      expect(
+        await within(popover).findByRole('checkbox', { name: 'Cells' }),
+      ).toBeChecked()
     })
 
     it('draws a panel’s cell boundaries for its view, in the link (plan 30-D9)', async () => {
