@@ -129,7 +129,8 @@ Usability and visual consistency have not been reviewed since Phase 15's
 ## Baseline
 
 - Commit `e36fdb88` (main after #604), built in the review worktree on
-  2026-12-08.
+  2026-12-08, for weeks 1 and 2. From week 3, `e378fd68` (main after #606,
+  which adds only that fix and docs).
 - macOS 27.2.1, Node 26.13.0, Playwright 1.65.1.
 - Claude Code 2.1.289 in the desktop app. The `claude` CLI was 2.1.236,
   older than the 2.1.257 the original plan needs; update it before running
@@ -192,6 +193,9 @@ Checkpoint 2 (2026-12-08):
   - ISS-055: a Firefox crash under axe in the test tool, not the app;
   - ISS-083: contrast windows are not in the share link, a documented limit;
   - ISS-111: the lasso outline's margin over H&E; its casing works.
+- **DECISION** (2026-12-08, owner): from week 3 the review tests main
+  after #606 (`e378fd68`), rebuilt, so that Gene vs gene draws its bins.
+  ISS-058 is retested on that build in week 4.
 - Week 2 results:
   - Key journeys J1 to J8 were tested in Chromium, Firefox and WebKit, and
     both plot groups were checked. The 139 findings were merged into 129
