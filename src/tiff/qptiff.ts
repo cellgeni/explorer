@@ -1,4 +1,4 @@
-import { defaultChannelColor, DEFAULT_MICROMETERS_PER_PIXEL } from './omeMetadata'
+import { defaultChannelColor } from './omeMetadata'
 import type { TiffChannelInfo } from './omeMetadata'
 
 // Akoya (PerkinElmer) QPTIFF, written by PhenoCycler, PhenoImager, and Vectra
@@ -147,19 +147,8 @@ export function qptiffChannelInfos(
 }
 
 // µm per pixel from the TIFF XResolution (pixels per ResolutionUnit), which
-// is where QPTIFF stores the pixel size.
-export function qptiffMicrometersPerPixel(
-  xResolution: number | undefined,
-  resolutionUnit: number | undefined,
-): number {
-  return (
-    resolutionMicrometersPerPixel(xResolution, resolutionUnit) ??
-    DEFAULT_MICROMETERS_PER_PIXEL
-  )
-}
-
-// The same, undefined when the file gives no resolution in inches or
-// centimetres, for images that must not be given another scale.
+// is where QPTIFF stores the pixel size; undefined when the file gives no
+// resolution in inches or centimetres.
 export function resolutionMicrometersPerPixel(
   xResolution: number | undefined,
   resolutionUnit: number | undefined,

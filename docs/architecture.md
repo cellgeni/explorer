@@ -698,7 +698,7 @@ origin:
 | Visium HD   | Full-res pixels × `microns_per_pixel`   | `scalefactors_json.json`                                                   |
 | H5AD        | `obsm` values used as µm                | 1 (Visium `.h5ad` files: as Visium)                                        |
 | SpatialData | Coordinate-system units used as µm      | Image affine × level-0 scale, else 1                                       |
-| Image       | Pixels × µm/px                          | OME-XML / OME-Zarr scale (default 0.2125 TIFF, 1 Zarr)                     |
+| Image       | Pixels × µm/px                          | OME-XML / OME-Zarr scale (default 1; 0.2125 for a Xenium or Atera TIFF)    |
 
 All screen↔data conversions go through `coords.ts`.
 

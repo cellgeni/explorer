@@ -21,6 +21,9 @@ import { buildTiff } from '../test/tiffFixtures'
 import { openNd2Image } from '../nd2/nd2Loader'
 import { buildNd2File, nd2RangeFetcher } from '../test/nd2Fixtures'
 
+// What a run's images open with: XOA's pixel size for one that records none.
+const RUN_IMAGE_OPTIONS = { fallbackMicrometersPerPixel: 0.2125 }
+
 describe('morphology image loader', () => {
   it('opens an image in an Icechunk repository as OME-Zarr', async () => {
     vi.stubGlobal('fetch', icechunkFixtureFetcher())
@@ -131,7 +134,7 @@ describe('morphology image loader', () => {
       'https://example.test/xenium/morphology_focus/morphology_focus_0000.ome.tif',
       undefined,
       undefined,
-      undefined,
+      RUN_IMAGE_OPTIONS,
     )
   })
 
@@ -340,7 +343,7 @@ describe('morphology image loader', () => {
       'https://example.test/xenium/morphology.ome.tif',
       undefined,
       undefined,
-      undefined,
+      RUN_IMAGE_OPTIONS,
     )
   })
 
@@ -364,7 +367,7 @@ describe('morphology image loader', () => {
       'https://example.test/xenium/morphology.ome.tif',
       undefined,
       onFallback,
-      undefined,
+      RUN_IMAGE_OPTIONS,
     )
   })
 
@@ -397,13 +400,13 @@ describe('morphology image loader', () => {
           'https://example.test/manifest-sidecar/morphology_focus/morphology_focus_0000.ome.tif',
           undefined,
           undefined,
-          { zchunkStoreUrl },
+          { zchunkStoreUrl, ...RUN_IMAGE_OPTIONS },
         ],
         [
           'https://example.test/manifest-sidecar/morphology_focus/morphology_focus_0001.ome.tif',
           undefined,
           undefined,
-          { zchunkStoreUrl },
+          { zchunkStoreUrl, ...RUN_IMAGE_OPTIONS },
         ],
       ])
     } finally {
@@ -433,7 +436,9 @@ describe('morphology image loader', () => {
         candidates: [stackUrl],
         zchunkStoreUrl: null,
       })
-      expect(openImage.mock.calls).toEqual([[stackUrl, undefined, undefined, undefined]])
+      expect(openImage.mock.calls).toEqual([
+        [stackUrl, undefined, undefined, RUN_IMAGE_OPTIONS],
+      ])
     } finally {
       setDatasetManifest(baseUrl, undefined)
     }
@@ -487,13 +492,13 @@ describe('morphology image loader', () => {
       'https://example.test/xenium/morphology_focus/morphology_focus_0000.ome.tif',
       undefined,
       undefined,
-      undefined,
+      RUN_IMAGE_OPTIONS,
     )
     expect(openImage).toHaveBeenCalledWith(
       'https://example.test/xenium/morphology_focus/morphology_focus_0001.ome.tif',
       undefined,
       undefined,
-      undefined,
+      RUN_IMAGE_OPTIONS,
     )
   })
 

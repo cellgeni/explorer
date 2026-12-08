@@ -30,7 +30,6 @@ import {
   parseQptiffDescription,
   qptiffChannelInfos,
   qptiffLayout,
-  qptiffMicrometersPerPixel,
   resolutionMicrometersPerPixel,
 } from './qptiff'
 import {
@@ -415,7 +414,7 @@ async function openTiffImage(
   const omeMetadata = parseOmeTiffMetadata(description)
   // An ImageJ stack's channels and slices are its images.
   const imagej = await readImageJStack(metadataDirectory, description)
-  const micrometersPerPixel =
+  const recordedMicrometersPerPixel =
     imagej?.micrometersPerPixel ?? omeMetadata.micrometersPerPixel
   const pixelSizeRecorded =
     recordedPhysicalSizeMicrometersPerPixel(description) !== undefined ||
@@ -467,6 +466,20 @@ async function openTiffImage(
   const firstDirectory = firstImage.getFileDirectory()
   const imageWidth = imagePixels(firstImage.getWidth())
   const imageHeight = imagePixels(firstImage.getHeight())
+  const units: UnitsDescriptor = {
+    dataUnit: 'micrometer',
+    imageUnit: 'pixel',
+    micrometersPerPixel: micrometers(
+      options.micrometersPerPixel ??
+        recordedMicrometersPerPixel ??
+        unrecordedMicrometersPerPixel(options, onFallback, {
+          source: 'TIFF image',
+          sourceUrl: selection.sourceUrl,
+        }),
+    ),
+    origin: 'top-left',
+    imageYAxis: 'down',
+  }
 
   if (
     zchunkStoreOptions !== null &&
@@ -480,12 +493,7 @@ async function openTiffImage(
       ...decodeMetadata,
       ...zchunkStoreOptions,
       ...loaderSourceOptions(options),
-      units: {
-        ...zchunkStoreOptions.units,
-        micrometersPerPixel: micrometers(
-          options.micrometersPerPixel ?? micrometersPerPixel,
-        ),
-      },
+      units,
       ...(pixelSizeRecorded ? { pixelSizeRecorded } : {}),
       channels,
       ...(zStack === undefined ? {} : { zStack }),
@@ -507,13 +515,6 @@ async function openTiffImage(
   const indexPlanarConfiguration = decodeMetadata.planarConfiguration
   const indexSamplesPerPixel =
     decodeMetadata.samplesPerPixel ?? decodeMetadata.bitsPerSample?.length
-  const units: UnitsDescriptor = {
-    dataUnit: 'micrometer',
-    imageUnit: 'pixel',
-    micrometersPerPixel: micrometers(options.micrometersPerPixel ?? micrometersPerPixel),
-    origin: 'top-left',
-    imageYAxis: 'down',
-  }
   const chunkIndex = new Map<string, TiffChunkIndexEntry>()
   const levelMeta = new Map<number, TiffLevelMeta>()
   const stripLevels = new Map<number, TiffStripLevel>()
@@ -838,7 +839,8 @@ interface TopLevelPyramidFile {
   readonly levels: readonly (readonly number[])[]
   readonly levelMeta: ReadonlyMap<number, TiffLevelMeta>
   readonly channels: readonly TiffChannelInfo[]
-  readonly micrometersPerPixel: number
+  // Undefined when the file records no pixel size.
+  readonly micrometersPerPixel: number | undefined
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
   readonly tileWidth: ImagePixels
@@ -859,6 +861,8 @@ interface TopLevelPyramidFormat {
   // Names the format in messages ("the QPTIFF", "a QPTIFF").
   readonly name: string
   readonly withArticle: string
+  // Names the image in notices.
+  readonly source: string
   // How the file is read over HTTP.
   readonly sourceOptions: BlockedRemoteSourceOptions
   readonly read: (
@@ -872,6 +876,7 @@ interface TopLevelPyramidFormat {
 const QPTIFF_FORMAT: TopLevelPyramidFormat = {
   name: 'QPTIFF',
   withArticle: 'a QPTIFF',
+  source: 'QPTIFF image',
   sourceOptions: { allowFullFile: false, blockSize: 1024 * 1024, cacheSize: 16 },
   read: (tiff, options) => readQptiffFile(tiff, options),
 }
@@ -882,6 +887,7 @@ const QPTIFF_FORMAT: TopLevelPyramidFormat = {
 const SVS_FORMAT: TopLevelPyramidFormat = {
   name: 'SVS',
   withArticle: 'an SVS',
+  source: 'SVS image',
   sourceOptions: { allowFullFile: false, blockSize: 64 * 1024, cacheSize: 64 },
   read: (tiff, options) => readSvsFile(tiff, options),
 }
@@ -891,6 +897,7 @@ const SVS_FORMAT: TopLevelPyramidFormat = {
 const PAGE_PYRAMID_FORMAT: TopLevelPyramidFormat = {
   name: 'TIFF page pyramid',
   withArticle: 'a TIFF page pyramid',
+  source: 'TIFF image',
   sourceOptions: { allowFullFile: false, blockSize: 64 * 1024, cacheSize: 64 },
   read: (tiff, options) => readPagePyramidFile(tiff, options),
 }
@@ -967,7 +974,12 @@ async function openTopLevelPyramid(
     dataUnit: 'micrometer',
     imageUnit: 'pixel',
     micrometersPerPixel: micrometers(
-      options.micrometersPerPixel ?? file.micrometersPerPixel,
+      options.micrometersPerPixel ??
+        file.micrometersPerPixel ??
+        unrecordedMicrometersPerPixel(options, onFallback, {
+          source: format.source,
+          sourceUrl: selection.sourceUrl,
+        }),
     ),
     origin: 'top-left',
     imageYAxis: 'down',
@@ -1248,6 +1260,27 @@ function notifyUnusedZchunkStore(
   }
 }
 
+// The pixel size of an image whose file records none: the opener's
+// fallback (a Xenium run's), else 1 µm per pixel with a notice, as the
+// other image readers draw such images.
+function unrecordedMicrometersPerPixel(
+  options: OpenImagePyramidOptions,
+  onFallback: FallbackNotifier | undefined,
+  image: { readonly source: string; readonly sourceUrl: string },
+): number {
+  if (options.fallbackMicrometersPerPixel !== undefined) {
+    return options.fallbackMicrometersPerPixel
+  }
+
+  notifyFallback(onFallback, {
+    source: image.source,
+    message:
+      'The file does not give a pixel size, so the scale bar assumes 1 µm per pixel.',
+    coalesceKey: `tiff-pixel-size:${image.sourceUrl}`,
+  })
+  return 1
+}
+
 function sharedPyramidFile<T>(
   files: Map<string, Promise<T>>,
   sourceUrl: string,
@@ -1306,7 +1339,8 @@ interface NdpiPlaneLevels {
   readonly ndpiLevels: ReadonlyMap<number, NdpiLevelRead>
   readonly stripLevels: ReadonlyMap<number, TiffStripLevel>
   readonly channel: Omit<TiffChannelInfo, 'zPlanes'>
-  readonly micrometersPerPixel: number
+  // Undefined when the file records no resolution.
+  readonly micrometersPerPixel: number | undefined
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
   readonly numLevels: number
@@ -1381,7 +1415,12 @@ async function openNdpi(
       dataUnit: 'micrometer',
       imageUnit: 'pixel',
       micrometersPerPixel: micrometers(
-        options.micrometersPerPixel ?? levels.micrometersPerPixel,
+        options.micrometersPerPixel ??
+          levels.micrometersPerPixel ??
+          unrecordedMicrometersPerPixel(options, onFallback, {
+            source: 'NDPI image',
+            sourceUrl: selection.sourceUrl,
+          }),
       ),
       origin: 'top-left',
       imageYAxis: 'down',
@@ -1659,7 +1698,7 @@ async function readNdpiPlaneLevels(
     ndpiLevels,
     stripLevels,
     channel: svsChannelInfo(first.samplesPerPixel, first.bitsPerSample),
-    micrometersPerPixel: qptiffMicrometersPerPixel(
+    micrometersPerPixel: resolutionMicrometersPerPixel(
       first.xResolution,
       first.resolutionUnit,
     ),
@@ -1865,7 +1904,7 @@ async function readQptiffFile(
       baseline.flatMap((index) => summaries[index] ?? []),
       bitsPerSample[0],
     ),
-    micrometersPerPixel: qptiffMicrometersPerPixel(
+    micrometersPerPixel: resolutionMicrometersPerPixel(
       await readOptionalRationalTag(firstDirectory, 'XResolution'),
       await readOptionalNumberTag(firstDirectory, 'ResolutionUnit'),
     ),
@@ -1933,7 +1972,7 @@ async function readSvsFile(
       // missing.
       micrometersPerPixel:
         svsDescription.micrometersPerPixel ??
-        qptiffMicrometersPerPixel(xResolution, resolutionUnit),
+        resolutionMicrometersPerPixel(xResolution, resolutionUnit),
     }),
     ...(thumbnailSummary === undefined || thumbnailDirectory === undefined
       ? {}
@@ -2034,7 +2073,7 @@ async function readPagePyramidFile(
     channels: [
       svsChannelInfo(first.samplesPerPixel, bitsPerSample[0], options.channelName),
     ],
-    micrometersPerPixel: qptiffMicrometersPerPixel(xResolution, resolutionUnit),
+    micrometersPerPixel: resolutionMicrometersPerPixel(xResolution, resolutionUnit),
   })
 }
 
@@ -2112,7 +2151,7 @@ function topLevelPyramid(options: {
   readonly summaries: readonly IfdShape[]
   readonly levels: readonly (readonly number[])[]
   readonly channels: readonly TiffChannelInfo[]
-  readonly micrometersPerPixel: number
+  readonly micrometersPerPixel: number | undefined
 }): TopLevelPyramidFile {
   const { directories, summaries, levels } = options
   const first = summaries[levels[0]?.[0] ?? -1]

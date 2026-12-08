@@ -34,40 +34,32 @@ export interface OmeTiffZStack {
 }
 
 export interface OmeTiffMetadata {
-  readonly micrometersPerPixel: number
+  // Undefined when the description records no pixel size.
+  readonly micrometersPerPixel?: number
   readonly channels: readonly TiffChannelInfo[]
   // Set when SizeZ > 1 and every channel's z planes are located.
   readonly zStack?: OmeTiffZStack
 }
 
-export const DEFAULT_MICROMETERS_PER_PIXEL = 0.2125
-
 export function parseOmeTiffMetadata(description: string | undefined): OmeTiffMetadata {
   const xml = description?.replace(/\0/g, '').trim()
 
   if (xml === undefined || xml.length === 0) {
-    return {
-      micrometersPerPixel: DEFAULT_MICROMETERS_PER_PIXEL,
-      channels: [],
-    }
+    return { channels: [] }
   }
 
+  const micrometersPerPixel = parsePhysicalSizeMicrometersPerPixel(description)
+  const pixelSize = micrometersPerPixel === undefined ? {} : { micrometersPerPixel }
   const document = parseXml(xml)
 
   if (document === null) {
-    return {
-      micrometersPerPixel: parsePhysicalSizeMicrometersPerPixel(description),
-      channels: [],
-    }
+    return { ...pixelSize, channels: [] }
   }
 
   const pixels = firstElement(document, 'Pixels')
 
   if (pixels === null) {
-    return {
-      micrometersPerPixel: parsePhysicalSizeMicrometersPerPixel(description),
-      channels: [],
-    }
+    return { ...pixelSize, channels: [] }
   }
 
   const contrast = contrastForPixelType(pixels.getAttribute('Type'))
@@ -118,7 +110,7 @@ export function parseOmeTiffMetadata(description: string | undefined): OmeTiffMe
     channels.every((channel) => channel.zPlanes !== undefined)
 
   return {
-    micrometersPerPixel: parsePhysicalSizeMicrometersPerPixel(description),
+    ...pixelSize,
     channels,
     ...(isZStack
       ? {
@@ -131,10 +123,12 @@ export function parseOmeTiffMetadata(description: string | undefined): OmeTiffMe
   }
 }
 
+// The pixel width an OME-XML description gives, in micrometres, or undefined
+// when it gives none; the image's opener decides what to draw it at then.
 export function parsePhysicalSizeMicrometersPerPixel(
   description: string | undefined,
-): number {
-  return physicalSizeMicrometers(description, 'X') ?? DEFAULT_MICROMETERS_PER_PIXEL
+): number | undefined {
+  return physicalSizeMicrometers(description, 'X')
 }
 
 // The pixel width an OME-XML description records, in micrometres, or undefined

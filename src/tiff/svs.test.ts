@@ -10,7 +10,7 @@ import {
   svsLayout,
 } from './svs'
 import type { SvsIfdSummary } from './svs'
-import { buildTiffFile, stubRangeFetch, u16 } from '../test/tiffFixtures'
+import { buildTiffFile, stubRangeFetch, TIFF_SHORT, u16 } from '../test/tiffFixtures'
 import type { TestTiffImage } from '../test/tiffFixtures'
 
 afterEach(() => {
@@ -209,6 +209,32 @@ describe('svsChannelInfo', () => {
 })
 
 describe('openTiff with an SVS', () => {
+  it('draws a slide with neither MPP nor a resolution at 1 µm per pixel, with a notice', async () => {
+    const url = 'https://example.test/slides/no-scale.svs'
+    // ResolutionUnit 1: no unit, so XResolution is not a length.
+    const images = svsImages().map((image, index) =>
+      index === 0
+        ? {
+            ...image,
+            description: APERIO_DESCRIPTION.replace('|MPP = 0.4990', ''),
+            extraTags: [[296, TIFF_SHORT, [1]] as const],
+          }
+        : image,
+    )
+    stubRangeFetch(url, svsFile(images))
+    const onFallback = vi.fn()
+
+    const loader = await openTiff(url, undefined, onFallback)
+
+    expect(loader.units.micrometersPerPixel).toBe(1)
+    expect(onFallback).toHaveBeenCalledWith({
+      source: 'SVS image',
+      message:
+        'The file does not give a pixel size, so the scale bar assumes 1 µm per pixel.',
+      coalesceKey: `tiff-pixel-size:${url}`,
+    })
+  })
+
   it('opens the tiled IFDs as pyramid levels, each with its own JPEG tables', async () => {
     const url = 'https://example.test/slides/slide.svs'
     const fetcher = stubRangeFetch(url, svsFile())
@@ -510,8 +536,8 @@ function svsImages(): readonly TestTiffImage[] {
 
 // The macro IFD claims 65,535 entries, past the end of the file, so the
 // open fails if the IFD walk goes past the label.
-function svsFile(): Uint8Array {
-  const { bytes, ifdOffsets } = buildTiffFile(svsImages())
+function svsFile(images: readonly TestTiffImage[] = svsImages()): Uint8Array {
+  const { bytes, ifdOffsets } = buildTiffFile(images)
   const macroIfd = ifdOffsets.at(-1) ?? 0
 
   bytes.set(u16(0xffff), macroIfd)

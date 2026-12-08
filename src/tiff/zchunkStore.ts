@@ -1,10 +1,10 @@
 import { datasetFetch } from '../data/datasetFetch'
-import { imagePixels, micrometers } from '../data/coords'
+import { imagePixels } from '../data/coords'
 import { zchunkStoreDeclaredAbsent } from '../data/datasetFiles'
 import { isListedAsMissing } from '../data/folderListing'
 import { abortable } from '../utils/abortable'
 import { tiffChunkKey } from './chunkKeys'
-import type { ImagePixels, UnitsDescriptor } from '../data/coords'
+import type { ImagePixels } from '../data/coords'
 import type {
   TiffChunk,
   TiffChunkIndex,
@@ -12,9 +12,10 @@ import type {
   TiffPyramidLoaderOptions,
 } from './loader'
 
+// The opener adds the units, from the TIFF's own pixel size.
 type ZchunkStorePyramidOptions = Omit<
   TiffPyramidLoaderOptions,
-  'url' | 'fetcher' | 'chunkIndex'
+  'url' | 'fetcher' | 'chunkIndex' | 'units'
 > & { readonly chunkIndex: TiffChunkIndex }
 
 interface ZchunkStoreEntry {
@@ -29,8 +30,6 @@ interface ZchunkArrayMeta {
   readonly separator: '/' | '.'
   readonly version: 2 | 3
 }
-
-const DEFAULT_MICROMETERS_PER_PIXEL = 0.2125
 
 // Sidecars fetched in the last minute, per fetch function and URL. Every
 // channel file of a multi-file OME-TIFF looks up the same folder, root, or
@@ -259,7 +258,6 @@ export function zchunkStoreToPyramidOptions(
   return {
     chunkIndex,
     levelMeta,
-    units: defaultXeniumImageUnits(),
     tileWidth,
     tileHeight,
     numLevels: arrays.length,
@@ -405,16 +403,6 @@ function readChunkEntry(value: unknown, key: string): ZchunkStoreEntry {
   return {
     offset: readPositiveInteger(record.offset, `${key} offset`),
     size: readPositiveInteger(record.size, `${key} size`),
-  }
-}
-
-function defaultXeniumImageUnits(): UnitsDescriptor {
-  return {
-    dataUnit: 'micrometer',
-    imageUnit: 'pixel',
-    micrometersPerPixel: micrometers(DEFAULT_MICROMETERS_PER_PIXEL),
-    origin: 'top-left',
-    imageYAxis: 'down',
   }
 }
 

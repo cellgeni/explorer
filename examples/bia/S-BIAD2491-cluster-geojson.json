@@ -3,7 +3,7 @@
   "version": 1,
   "platform": "image",
   "name": "Human tonsil with Mesmer cells coloured by cluster (OME-TIFF, GeoJSON)",
-  "description": "The same tonsil crop as the Mesmer label mask example (field of view 1 of slide 10, an 863 MB OME-TIFF), with the study's Mesmer cells read directly from a 233 MB GeoJSON of 171,592 polygons. Each cell is a QuPath annotation classed by its cluster from the study's clustering of slide 10, so outlines are drawn in the 19 clusters' colours and the Segmentation section lists the clusters with their cell counts. The classes are cluster numbers, which the study's cluster_annotations.json names: 0, 3, 5, 10, 11 and 13 are B cells, 7, 14 and 18 CD4+ T cells, 1 CD8+ T cells and 15 Tregs, and the rest mixed or other. The whole file is read before the outlines draw. Channel sets in the Image section group the markers by cell type. The crop records no pixel size, so the viewer uses its OME-TIFF default of 0.2125 µm per pixel and distances read about 2.4 times shorter than they are (the scan it was cut from is 0.507 µm per pixel).",
+  "description": "The same tonsil crop as the Mesmer label mask example (field of view 1 of slide 10, an 863 MB OME-TIFF), with the study's Mesmer cells read directly from a 233 MB GeoJSON of 171,592 polygons. Each cell is a QuPath annotation classed by its cluster from the study's clustering of slide 10, so outlines are drawn in the 19 clusters' colours and the Segmentation section lists the clusters with their cell counts. The classes are cluster numbers, which the study's cluster_annotations.json names: 0, 3, 5, 10, 11 and 13 are B cells, 7, 14 and 18 CD4+ T cells, 1 CD8+ T cells and 15 Tregs, and the rest mixed or other. The whole file is read before the outlines draw. Channel sets in the Image section group the markers by cell type. The crop records no pixel size, so the viewer draws it at 1 µm per pixel, with a notice, and distances read about twice what they are (the scan it was cut from is 0.507 µm per pixel).",
   "source": {
     "repository": "BioImage Archive",
     "accession": "S-BIAD2491",
@@ -19,8 +19,8 @@
     "channels": ["DAPI"],
     "provisionalContrast": true,
     "view": {
-      "center": [913.75, 403.75],
-      "zoom": 1
+      "center": [4300, 1900],
+      "zoom": -1.23
     },
     "channelSets": {
       "Tissue structure": ["DAPI", "Cytokeratin", "CD31"],

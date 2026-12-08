@@ -6,10 +6,10 @@ import {
   parseQptiffDescription,
   qptiffChannelInfos,
   qptiffLayout,
-  qptiffMicrometersPerPixel,
+  resolutionMicrometersPerPixel,
 } from './qptiff'
 import type { QptiffIfdSummary } from './qptiff'
-import { buildTiff, stubRangeFetch } from '../test/tiffFixtures'
+import { buildTiff, stubRangeFetch, TIFF_SHORT } from '../test/tiffFixtures'
 import type { TestTiffImage } from '../test/tiffFixtures'
 
 afterEach(() => {
@@ -153,16 +153,16 @@ describe('qptiffChannelInfos', () => {
   })
 })
 
-describe('qptiffMicrometersPerPixel', () => {
+describe('resolutionMicrometersPerPixel', () => {
   it('converts pixels per centimetre or inch', () => {
-    expect(qptiffMicrometersPerPixel(20_000, 3)).toBe(0.5)
-    expect(qptiffMicrometersPerPixel(50_800, 2)).toBe(0.5)
+    expect(resolutionMicrometersPerPixel(20_000, 3)).toBe(0.5)
+    expect(resolutionMicrometersPerPixel(50_800, 2)).toBe(0.5)
   })
 
-  it('falls back to the TIFF default without a usable resolution', () => {
-    expect(qptiffMicrometersPerPixel(20_000, 1)).toBe(0.2125)
-    expect(qptiffMicrometersPerPixel(undefined, 3)).toBe(0.2125)
-    expect(qptiffMicrometersPerPixel(0, 3)).toBe(0.2125)
+  it('gives none without a usable resolution', () => {
+    expect(resolutionMicrometersPerPixel(20_000, 1)).toBeUndefined()
+    expect(resolutionMicrometersPerPixel(undefined, 3)).toBeUndefined()
+    expect(resolutionMicrometersPerPixel(0, 3)).toBeUndefined()
   })
 })
 
@@ -197,6 +197,31 @@ describe('openTiff with a QPTIFF', () => {
     expect(fetcher.mock.calls.length).toBe(requestsBeforeChannel)
     expect(tileValue(await cd4.fetchTileBytes(0, 0, 0))).toBe(200)
     expect(tileValue(await cd4.fetchTileBytes(1, 0, 0))).toBe(210)
+  })
+
+  it('draws a QPTIFF without a resolution at 1 µm per pixel, with a notice', async () => {
+    const url = 'https://example.test/levels/no-resolution.qptiff'
+    // ResolutionUnit 1: no unit, so XResolution is not a length.
+    stubRangeFetch(
+      url,
+      buildTiff(
+        qptiffImages().map((image) => ({
+          ...image,
+          extraTags: [[296, TIFF_SHORT, [1]]],
+        })),
+      ),
+    )
+    const onFallback = vi.fn()
+
+    const loader = await openTiff(url, undefined, onFallback)
+
+    expect(loader.units.micrometersPerPixel).toBe(1)
+    expect(onFallback).toHaveBeenCalledWith({
+      source: 'QPTIFF image',
+      message:
+        'The file does not give a pixel size, so the scale bar assumes 1 µm per pixel.',
+      coalesceKey: `tiff-pixel-size:${url}`,
+    })
   })
 
   it('opens a QPTIFF saved under a .tif name', async () => {

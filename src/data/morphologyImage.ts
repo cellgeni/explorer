@@ -144,6 +144,10 @@ export interface LoadCustomMorphologyLayerOptions {
 // plane does not reopen its TIFF directories, and returns the same loaders.
 const CACHED_PLANES = 8
 
+// XOA's pixel size, for a Xenium or Atera run's image that records none, so
+// it stays over the run's cells. The runs' OME-TIFFs record their own.
+const RUN_IMAGE_FALLBACK_MICROMETERS_PER_PIXEL = 0.2125
+
 const MORPHOLOGY_IMAGE_PATH_KEY_GROUPS = [
   ['morphology_mip_filepath', 'morphology_mip_filepaths'],
   ['morphology_focus_filepath', 'morphology_focus_filepaths'],
@@ -155,7 +159,10 @@ export async function loadMorphologyImage(
   options: LoadMorphologyImageOptions = {},
 ): Promise<MorphologyImage> {
   const fetcher = options.fetcher ?? datasetFetch
-  const openImage = options.openImage ?? openImagePyramid
+  const openImage = withFallbackPixelSize(
+    options.openImage ?? openImagePyramid,
+    RUN_IMAGE_FALLBACK_MICROMETERS_PER_PIXEL,
+  )
   const manifestImage = xeniumManifestFileFor(baseUrl, 'morphology')
 
   if (options.candidates === undefined && xeniumMorphologyAbsent(baseUrl)) {
@@ -824,6 +831,16 @@ async function openMorphologyImageLoader(
 
 function imageFileLabel(url: string): string {
   return new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? url
+}
+
+// The opener with `fallbackMicrometersPerPixel` added to every image it
+// opens: the run's channel files and planes as well as its first image.
+function withFallbackPixelSize(
+  openImage: ImagePyramidOpener,
+  fallbackMicrometersPerPixel: number,
+): ImagePyramidOpener {
+  return (url, signal, onFallback, options) =>
+    openImage(url, signal, onFallback, { ...options, fallbackMicrometersPerPixel })
 }
 
 // Options carrying a manifest sidecar, or none when there is no sidecar.

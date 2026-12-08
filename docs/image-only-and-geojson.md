@@ -48,8 +48,8 @@ TIFF requirements:
   stores them. Other top-level IFDs are not taken as levels; without a
   pyramid, only full resolution is shown.
 - 8- or 16-bit samples with 1, 3, or 4 samples per pixel.
-- Pixel size from OME-XML `PhysicalSizeX`. Without OME-XML the viewer assumes
-  0.2125 µm per pixel.
+- Pixel size from OME-XML `PhysicalSizeX`. Without it the viewer assumes 1 µm
+  per pixel and shows a notice.
 - Z-stacks open at the middle z plane; `Z plane` in the Image section shows
   another.
   The OME-XML must locate each plane (`TiffData`, or none for planes stored in

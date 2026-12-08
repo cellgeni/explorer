@@ -451,6 +451,10 @@ export interface OpenImagePyramidOptions {
   readonly origin?: { readonly x: number; readonly y: number }
   // Replaces the pixel size the file states. TIFF images only.
   readonly micrometersPerPixel?: number
+  // The pixel size of an image whose file states none, such as a Xenium
+  // run's for its morphology image; without it such an image is drawn at
+  // 1 µm per pixel, with a notice. TIFF images only.
+  readonly fallbackMicrometersPerPixel?: number
   // The whole TIFF already in memory, such as an entry inflated from a zip;
   // it is read without requests, and the URL only names it.
   readonly bytes?: Uint8Array<ArrayBuffer>
