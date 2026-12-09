@@ -99,10 +99,12 @@
 }
 
 .shell-embedding-body .embedding-panel {
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: auto;
   min-height: 0;
 }
 
+.shell-embedding-body .embedding-plot-frame,
 .shell-embedding-body .embedding-plot-shell {
   min-height: 0;
 }

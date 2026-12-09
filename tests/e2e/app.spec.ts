@@ -766,6 +766,39 @@ test('selects a cell in the embedding with the keyboard @smoke @cross-browser', 
   await expect(page.getByRole('region', { name: 'Cell', exact: true })).toBeVisible()
 })
 
+// a11y-ui review ISS-120: the embedding names its axes and saves its
+// numbers as CSV and itself as a PNG.
+test('names the embedding axes and exports it as CSV and PNG @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  const embedding = await openControls(page, 'embedding')
+  await embedding.getByRole('button', { name: 'Load Embeddings' }).click()
+  await expect(
+    embedding.getByRole('img', { name: 'UMAP embedding, 4 cells' }),
+  ).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(embedding.getByText('UMAP 1', { exact: true })).toBeVisible()
+  await expect(embedding.getByText('UMAP 2', { exact: true })).toBeVisible()
+
+  const csvDownload = page.waitForEvent('download')
+  await embedding.getByRole('button', { name: 'Export CSV' }).click()
+  const csv = await readFile(await (await csvDownload).path(), 'utf8')
+  expect((await csvDownload).suggestedFilename()).toBe('h5ad-smoke-umap.csv')
+  const lines = csv.split('\n')
+  expect(lines[0]).toBe('cell,UMAP_1,UMAP_2')
+  expect(lines).toHaveLength(5)
+
+  const pngDownload = page.waitForEvent('download')
+  await embedding.getByRole('button', { name: 'Export PNG' }).click()
+  expect((await pngDownload).suggestedFilename()).toBe('h5ad-smoke-umap.png')
+  const png = await readFile(await (await pngDownload).path())
+  expect(png.subarray(1, 4).toString()).toBe('PNG')
+  await expect(page.locator('#app-announcer')).toHaveText('Saved h5ad-smoke-umap.png.')
+})
+
 test('docks the embedding beside the view, which narrows to make room @smoke', async ({
   page,
 }) => {

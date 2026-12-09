@@ -49,3 +49,13 @@ button).
   nearest it, within the ring's 16 px, and the page's status line says
   "Selected cell {id}." or "No cell at the crosshair. Move it with the arrow
   keys."
+- Axes, classes and exports (a11y-ui review ISS-120): the plot's axes are
+  named "{embedding} 1" under it and "{embedding} 2" up its left side (the
+  coordinates have no unit). While points are coloured by annotation, a key
+  under the counts lists the shown classes and "In no shown class" for the
+  grey points. `Export CSV` saves every point (not only those drawn) as
+  `cell` (or `bin`, `spot`), `{embedding}_1`, `{embedding}_2` and, while
+  coloured, `class` (the first shown class that holds it), and `Export PNG`
+  the plot at twice its size, at least 480 × 360 px, with a title, the axes'
+  names and the key; both are named as the Plots exports are
+  (`{dataset}-umap.csv`) and the page's status line says "Saved {file}."

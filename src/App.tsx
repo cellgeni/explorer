@@ -6707,6 +6707,7 @@ export function App({ dependencies }: AppProps = {}) {
     appendDebugEvent,
     copy: embeddingCopy,
     datasetReady: loadState.status === 'ready',
+    datasetUrl: loadedDatasetUrl,
     elementLabel: embeddingElementLabel,
     onLoad: handleLoadAnalysisEmbeddings,
     onSelectElement: handleEmbeddingElementSelect,

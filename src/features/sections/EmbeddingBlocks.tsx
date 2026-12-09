@@ -54,6 +54,7 @@ export function EmbeddingPlot({ embedding }: { readonly embedding: EmbeddingMode
       selectedElementId={embedding.selectedElementId}
       elementLabel={embedding.elementLabel}
       onSelectElement={embedding.onSelectElement}
+      datasetUrl={embedding.datasetUrl}
     />
   )
 }

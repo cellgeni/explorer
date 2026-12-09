@@ -79,6 +79,63 @@
   cursor: crosshair;
 }
 
+/* The plot with its axes' names: the second up its left side, the first
+   under it (a11y-ui review ISS-120). */
+.embedding-plot-frame {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 2px 4px;
+}
+
+.embedding-axis {
+  color: var(--text-2);
+  font-size: var(--font-caption);
+  text-align: center;
+}
+
+.embedding-axis-y {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.embedding-axis-x {
+  grid-column: 2;
+}
+
+/* The classes the points are coloured by. */
+.embedding-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  max-height: 64px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  color: var(--text-2);
+  font-size: var(--font-caption);
+  list-style: none;
+}
+
+.embedding-legend li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.embedding-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+}
+
+.embedding-exports {
+  display: flex;
+  gap: var(--space-1);
+  justify-content: flex-end;
+}
+
 .embedding-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

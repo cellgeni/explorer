@@ -185,6 +185,33 @@ describe('EmbeddingPanel', () => {
     })
   })
 
+  // a11y-ui review ISS-120: axis names, a key for the classes, and exports.
+  it('names its axes, keys its classes and offers CSV and PNG', () => {
+    render(
+      <EmbeddingPanel
+        embedding={embedding}
+        annotationStyles={[
+          {
+            id: 'tumour',
+            label: 'Tumour',
+            cellIds: [asCellId('aaaaaaaa-1')],
+            color: '#0072b2',
+          },
+        ]}
+        roiElementIds={[]}
+        selectedElementId={null}
+        onSelectElement={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('UMAP 1')).toBeInTheDocument()
+    expect(screen.getByText('UMAP 2')).toBeInTheDocument()
+    const classes = screen.getByRole('list', { name: 'Embedding classes' })
+    expect(classes).toHaveTextContent('Tumour')
+    expect(classes).toHaveTextContent('In no shown class')
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export PNG' })).toBeInTheDocument()
+  })
+
   it('draws sampled embedding points with loaded annotation colors', () => {
     const context = canvasContext()
     vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context)

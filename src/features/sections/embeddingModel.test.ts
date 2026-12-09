@@ -10,6 +10,7 @@ function input(overrides: Partial<EmbeddingModelInput> = {}): EmbeddingModelInpu
     appendDebugEvent: vi.fn(),
     copy: 'Idle',
     datasetReady: true,
+    datasetUrl: null,
     elementLabel: 'cells',
     onLoad: vi.fn(),
     onSelectElement: vi.fn(),

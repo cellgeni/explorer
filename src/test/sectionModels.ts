@@ -496,6 +496,7 @@ export function testEmbeddingModel(
     selectedElementId: null,
     elementLabel: 'cells',
     onSelectElement: vi.fn(),
+    datasetUrl: null,
     ...overrides,
   }
 }
