@@ -3650,7 +3650,11 @@ describe('ViewerCore', () => {
       />,
     )
 
-    expect(screen.getByText('50%')).toBeInTheDocument()
+    // The whole percent shows; its quarter, here the same, is for the live
+    // region (a11y-ui review ISS-084).
+    expect(
+      screen.getByText('50%', { selector: '[aria-hidden="true"]' }),
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel loading transcripts' }))
 
     expect(onCancelLoadingTask).toHaveBeenCalledWith('transcript-overlay')
