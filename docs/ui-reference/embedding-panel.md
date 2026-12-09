@@ -37,7 +37,8 @@ button).
 
 - `Embedding view`: Dataset options (H5AD/SpatialData `obsm` keys) or UMAP /
   t-SNE. A view picked but not loaded stays picked, and the plot keeps the
-  loaded one until Load
+  loaded one until Load. `About Embedding view`, beside the label, says what an
+  embedding is (a11y-ui review ISS-149)
 - `Load Embeddings`: Loads the projection. On Visium HD a bin-size switch drops
   it, since it names that bin size's bins
 - Scatter plot (`src/features/analysis/EmbeddingPanel.tsx`): Up to 120,000

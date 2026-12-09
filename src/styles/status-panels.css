@@ -13,7 +13,7 @@
   align-items: end;
 }
 
-.embedding-controls label {
+.embedding-controls .ui-label-row {
   grid-column: 1 / -1;
 }
 

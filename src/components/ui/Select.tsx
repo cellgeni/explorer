@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { classNames } from './classNames'
 import { ChevronDownIcon } from './icons'
+import { InfoTip } from './InfoTip'
 
 export interface SelectOption<T extends string> {
   readonly value: T
@@ -19,6 +20,8 @@ export interface SelectProps<T extends string> {
   readonly disabled?: boolean | undefined
   // Keeps the label for screen readers only.
   readonly hideLabel?: boolean | undefined
+  // A definition of the term, in an InfoTip beside the label.
+  readonly info?: string | undefined
   readonly className?: string | undefined
 }
 
@@ -31,15 +34,26 @@ export function Select<T extends string>({
   onChange,
   disabled = false,
   hideLabel = false,
+  info,
   className,
 }: SelectProps<T>) {
   const id = useId()
+  const labelElement = (
+    <label htmlFor={id} className={hideLabel ? 'visually-hidden' : 'ui-field-label'}>
+      {label}
+    </label>
+  )
 
   return (
     <div className={classNames('ui-field', className)}>
-      <label htmlFor={id} className={hideLabel ? 'visually-hidden' : 'ui-field-label'}>
-        {label}
-      </label>
+      {info === undefined ? (
+        labelElement
+      ) : (
+        <div className="ui-label-row">
+          {labelElement}
+          <InfoTip title={typeof label === 'string' ? label : title}>{info}</InfoTip>
+        </div>
+      )}
       <span className="ui-select">
         <select
           id={id}

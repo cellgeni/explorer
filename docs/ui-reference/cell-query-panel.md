@@ -40,7 +40,10 @@ or spots but Visium HD, whose bins are not listed one by one.
 - Distance classes: A distance condition's classes, ticked as above; the label
   names them ("Distance to Cluster 14 (graphclust)"). Ticking another class
   measures again. The condition starts at `At most` 20 µm, "within 20 µm of",
-  and is left out until a class is ticked
+  and is left out until a class is ticked. `About Distance to a class`, beside
+  the condition's name, says what is measured: from each cell's centre to the
+  centre of the nearest other cell in the ticked classes (a11y-ui review
+  ISS-149)
 - `Colour Cells`: A distance condition's: adds every cell's distance as a
   metadata track, "Distance to Cluster 14 (graphclust), µm", and colours the
   cells by it. Saving the same distance again replaces the track; Annotations ›

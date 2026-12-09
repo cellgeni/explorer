@@ -1201,6 +1201,80 @@ test('rings the cells Cell Query matches on the map @smoke @cross-browser', asyn
   await expect(note).toHaveCount(0)
 })
 
+// a11y-ui review ISS-149: the terms of Plots, Cell Query and the embedding
+// are defined in InfoTips beside their labels, and the neighbourhood scale
+// says what blue and red mean.
+test('defines the plot, distance and embedding terms beside their labels @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page, '/h5ad-spatial.h5ad', {
+    spatial: [
+      [0, 0],
+      [3, 0],
+      [0, 40],
+      [50, 50],
+    ],
+  })
+  await page.goto('/?dataset=%2Fh5ad-spatial.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+
+  const plots = await openControls(page, 'plots')
+  await expect(plots.getByRole('img', { name: /^Dot plot of / })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const aboutScale = plots.getByRole('button', { name: 'About Scale' })
+  await expect(aboutScale).toHaveAccessibleDescription(/^log1p shows log\(1 \+ value\)/)
+  await aboutScale.focus()
+  await expect(
+    page.getByRole('tooltip').filter({ hasText: /^log1p shows/ }),
+  ).toBeVisible()
+  await expect(
+    plots.getByRole('button', { name: 'About Colour' }),
+  ).toHaveAccessibleDescription(/^Shared across genes: /)
+  await expect(
+    plots.getByRole('button', { name: 'About Gene order' }),
+  ).toHaveAccessibleDescription(/^As listed: /)
+
+  await plots
+    .getByRole('combobox', { name: 'Plot' })
+    .selectOption({ label: 'Neighbourhoods' })
+  await expect(
+    plots.getByRole('img', { name: /^Neighbourhood enrichment of / }),
+  ).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(
+    plots.getByRole('button', { name: 'About Shuffles' }),
+  ).toHaveAccessibleDescription(/expected by chance/)
+  await expect(
+    plots.getByRole('button', { name: 'About Value' }),
+  ).toHaveAccessibleDescription(/^Z-score: /)
+  await expect(
+    plots.getByText('Blue: fewer pairs than by chance. Red: more.'),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Close plots' }).click()
+
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'Distance to a cluster class (2)' })
+  await expect(
+    query.getByRole('button', { name: 'About Distance to a class' }),
+  ).toHaveAccessibleDescription(
+    /^Each cell's distance from its centre to the centre of the nearest other cell/,
+  )
+  await page.getByRole('button', { name: 'Close cell query' }).click()
+
+  const embedding = await openControls(page, 'embedding')
+  await expect(
+    embedding.getByRole('button', { name: 'About Embedding view' }),
+  ).toHaveAccessibleDescription(/UMAP or t-SNE/)
+})
+
 test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   page,
 }) => {

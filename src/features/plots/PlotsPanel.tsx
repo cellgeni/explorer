@@ -142,6 +142,19 @@ const GENE_ORDER_OPTIONS: readonly {
   { value: 'diagonal', label: 'Diagonal' },
 ]
 
+// Definitions beside the controls' labels, from plots-panel.md (a11y-ui
+// review ISS-149).
+const SCALE_INFO =
+  'log1p shows log(1 + value), the usual scale for counts, so a few high values do not flatten the rest. As stored shows the values as the matrix holds them.'
+const COLOUR_INFO =
+  "Shared across genes: one colour range for every gene's means, so genes can be compared. Per gene: each gene from its lowest to its highest mean, so a gene with the same mean in every group takes the lowest colour."
+const GENE_ORDER_INFO =
+  "As listed: the gene chips' order. Diagonal: each gene moves to the group where its mean is highest, so marker genes read as a diagonal."
+const SHUFFLES_INFO =
+  'How often the classes are shuffled among the cells to count the neighbour pairs expected by chance. More shuffles give steadier values and take longer.'
+const VALUE_INFO =
+  "Z-score: the pairs seen less those expected by chance, over the shuffles' standard deviation. log2(observed / expected): 0 is as many pairs as by chance, 1 twice as many, −1 half. Blue is fewer pairs than by chance, red more."
+
 const PLOT_KIND_OPTIONS = PLOT_KINDS.map(({ value, label }) => ({ value, label }))
 
 // Group by's headings: sets Clusters has loaded, the dataset's others,
@@ -209,6 +222,7 @@ function ScaleSelect({ plots }: { readonly plots: PlotsModel }) {
           : 'The matrix holds negative values, so log1p is off'
       }
       label="Scale"
+      info={SCALE_INFO}
       value={plots.scale}
       options={[
         { value: 'log1p', label: SCALE_LABELS.log1p, disabled: !plots.log1pAvailable },
@@ -271,6 +285,7 @@ function GeneControls({ plots }: { readonly plots: PlotsModel }) {
         <Select<PlotColourMode>
           title="Colour means on one range for every gene, or from each gene's lowest to highest mean"
           label="Colour"
+          info={COLOUR_INFO}
           value={plots.colour}
           options={COLOUR_OPTIONS}
           onChange={plots.onColourChange}
@@ -279,6 +294,7 @@ function GeneControls({ plots }: { readonly plots: PlotsModel }) {
       <Select<PlotGeneOrder>
         title="The genes in the gene chips' order, or each under the group where its mean is highest, so markers read as a diagonal"
         label="Gene order"
+        info={GENE_ORDER_INFO}
         value={plots.geneOrder}
         options={GENE_ORDER_OPTIONS}
         onChange={plots.onGeneOrderChange}
@@ -312,6 +328,7 @@ function NeighbourhoodControls({
       <Select
         title="How often the classes are shuffled among the cells to find the pairs expected by chance: more is steadier and slower"
         label="Shuffles"
+        info={SHUFFLES_INFO}
         value={controls.permutations.toString()}
         options={controls.permutationOptions.map((count) => ({
           value: count.toString(),
@@ -324,6 +341,7 @@ function NeighbourhoodControls({
       <Select<NeighbourhoodValue>
         title="Colour each pair by its z-score against the shuffles, or by log2 of the pairs seen over those expected"
         label="Value"
+        info={VALUE_INFO}
         value={controls.value}
         options={VALUE_OPTIONS}
         onChange={controls.onValueChange}

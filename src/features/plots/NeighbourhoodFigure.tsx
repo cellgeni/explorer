@@ -154,6 +154,10 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
           <span>0</span>
           <span>{plot.range > 0 ? range : ''}</span>
         </span>
+        {/* What the ends mean, in view (a11y-ui review ISS-149). */}
+        <span className="plots-heatmap-meaning">
+          Blue: fewer pairs than by chance. Red: more.
+        </span>
       </div>
     </div>
   )

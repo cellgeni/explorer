@@ -447,6 +447,24 @@ describe('UI primitives', () => {
     expect(tooltip).toBeVisible()
   })
 
+  it('defines a select term in an InfoTip outside its label (ISS-149)', () => {
+    render(
+      <Select
+        title="How values are shown"
+        label="Scale"
+        info="log1p shows log(1 + value)."
+        value="log1p"
+        options={[{ value: 'log1p', label: 'log1p' }]}
+        onChange={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('combobox', { name: 'Scale' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'About Scale' }),
+    ).toHaveAccessibleDescription('log1p shows log(1 + value).')
+  })
+
   it('names a card by its title and closes it', () => {
     const onClose = vi.fn()
     render(

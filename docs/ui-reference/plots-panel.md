@@ -17,7 +17,9 @@ whole: two columns in the first window (ISS-154). Where the canvas has no room t
 full size as far left as it fits, over the Embedding panel and in front of
 it, rather than narrower. Its grip resizes it from 320 × 280 px up to the
 canvas, and its title bar and `Move the plots panel` move it, as the
-Embedding panel's do.
+Embedding panel's do. `Scale`, `Colour`, `Gene order`, `Shuffles` and
+`Value` each have an InfoTip beside the label ("About Scale") that defines the
+term in a sentence or two, from the lines below (a11y-ui review ISS-149).
 
 - `Plot`: `Dot plot`, `Violin`, `Heatmap`, `Neighbourhoods` (which classes sit
   next to which, below) or `Gene vs gene` (one gene against another, below),
@@ -132,7 +134,8 @@ across; each tile is the pair's z-score, or log2 of the neighbour pairs seen
 over those expected (one pair added to each), on a scale from blue (fewer
 than by chance) through grey (as by chance) to red (more), symmetric about 0
 at the largest value shown. The ends differ in lightness by 3:1 or more, blue
-the darker, so the sign reads in grey too (a11y-ui review ISS-126). Hovering a tile gives the pairs seen and
+the darker, so the sign reads in grey too (a11y-ui review ISS-126). A line
+under the scale says "Blue: fewer pairs than by chance. Red: more." (ISS-149). Hovering a tile gives the pairs seen and
 expected, the z-score and the log2 ratio. The status line says
 "Neighbourhoods of 24 classes of graphclust", or how far the shuffles are.
 

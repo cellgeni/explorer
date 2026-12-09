@@ -1,6 +1,11 @@
 import { useId } from 'react'
+import { InfoTip } from '../../components/ui'
 import { EmbeddingPanel } from '../analysis/EmbeddingPanel'
 import type { EmbeddingModel } from './embeddingModel'
+
+// What an embedding is, beside its label (a11y-ui review ISS-149).
+const EMBEDDING_INFO =
+  'The cells drawn in two dimensions: a UMAP or t-SNE, where cells with similar expression sit close together, or another view the dataset stores (its obsm). Its axes have no unit.'
 
 // The embedding to show, and Load Embeddings.
 export function EmbeddingControls({ embedding }: { readonly embedding: EmbeddingModel }) {
@@ -8,7 +13,10 @@ export function EmbeddingControls({ embedding }: { readonly embedding: Embedding
 
   return (
     <div className="embedding-controls">
-      <label htmlFor={selectId}>Embedding view</label>
+      <div className="ui-label-row">
+        <label htmlFor={selectId}>Embedding view</label>
+        <InfoTip title="Embedding view">{EMBEDDING_INFO}</InfoTip>
+      </div>
       <select
         id={selectId}
         value={embedding.selectedKind}

@@ -98,6 +98,12 @@ describe('PlotsPanel (plan 22-D to 22-G)', () => {
     expect(plots.onColourChange).toHaveBeenCalledWith('per-gene')
     expect(plots.onGeneOrderChange).toHaveBeenCalledWith('diagonal')
     expect(screen.getByRole('option', { name: 'log1p' })).toBeDisabled()
+    // Each term is defined beside its label (a11y-ui review ISS-149).
+    for (const term of ['Scale', 'Colour', 'Gene order']) {
+      expect(
+        screen.getByRole('button', { name: `About ${term}` }),
+      ).toHaveAccessibleDescription(/\S/)
+    }
   })
 
   it('offers Cancel while reading and Try again after', () => {
