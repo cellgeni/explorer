@@ -117,8 +117,9 @@
   left: 0;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  /* A 24 px target (WCAG 2.5.8, a11y-ui review ISS-045). */
+  width: 24px;
+  height: 24px;
   padding: 0;
   background: transparent;
   color: var(--text-3);

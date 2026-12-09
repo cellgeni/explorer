@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import {
@@ -1678,6 +1679,56 @@ test('says what to correct when a start-screen load fails, tied to the address @
     { timeout: 30_000 },
   )
   await expect(address).toHaveAttribute('aria-invalid', 'true')
+})
+
+test('keeps window grips, class checkboxes and the legend 24 px targets at 320 px @smoke @cross-browser', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  // axe's target-size rule stops the page in Firefox (a11y-ui review JT-019).
+  const targetSize = async () =>
+    browserName === 'firefox'
+      ? []
+      : (await new AxeBuilder({ page }).withRules(['target-size']).analyze()).violations
+          .flatMap((violation) => violation.nodes)
+          .map((node) => `${node.target.join(' ')}: ${node.failureSummary ?? ''}`)
+
+  // The Plots window and its grip, over the clusters' legend (ISS-045).
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  await expect(page.locator('.viewer-legend-categories input')).toHaveCount(2, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genes = await openControls(page, 'genes')
+  await genes.getByRole('button', { name: 'Actb', exact: true }).click()
+  const plots = await openControls(page, 'plots')
+  await expect(
+    plots.getByRole('button', { name: 'Resize the plots panel' }),
+  ).toBeVisible()
+  const grip = await plots
+    .getByRole('button', { name: 'Resize the plots panel' })
+    .boundingBox()
+  expect([grip?.width, grip?.height]).toEqual([24, 24])
+  expect(await targetSize()).toEqual([])
+
+  // The Cell Query window's class checkboxes (ISS-071).
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'cluster (2)' })
+  await expect(query.locator('.cell-query-class-list input').first()).toBeVisible()
+  for (const row of await query.locator('.cell-query-class-list .ui-checkbox').all()) {
+    expect((await row.boundingBox())?.height).toBeGreaterThanOrEqual(24)
+  }
+  expect(await targetSize()).toEqual([])
 })
 
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {

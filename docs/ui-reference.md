@@ -88,6 +88,11 @@ Cell Query table's column headers, the layer section headers, the gene
 options) or the box has room for it (the Cell Query class list, the
 collection bar) (a11y-ui review ISS-001).
 
+Small controls are at least 24 px targets (WCAG 2.5.8): a checkbox or switch's
+whole label is 24 px high, a slider's input is 24 px high around its track, a
+chip's label button and remove button are 24 px, and a window's resize grip is
+24 × 24 px (a11y-ui review ISS-008, ISS-045, ISS-071).
+
 `src/main.tsx` wraps `App` in `AppErrorBoundary`
 (`src/components/AppErrorBoundary.tsx`), which shows "Application error" with a
 `Retry` button if rendering throws.

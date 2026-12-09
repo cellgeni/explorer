@@ -143,4 +143,24 @@ describe('targets can be hit', () => {
       parseFloat(declaration('.loading-indicator .loading-task-cancel', 'min-height')),
     ).toBeGreaterThanOrEqual(24)
   })
+
+  // WCAG 2.5.8 for the primitives and the window grips (a11y-ui review
+  // ISS-008, ISS-045, ISS-071).
+  it('makes the primitives and window grips 24 px targets', () => {
+    for (const [selector, property] of [
+      ['.ui-checkbox', 'min-height'],
+      ['.ui-switch', 'min-height'],
+      [".ui-slider input[type='range']", 'min-height'],
+      ['button.ui-chip-label', 'min-height'],
+      ['.ui-chip-remove', 'width'],
+      ['.ui-chip-remove', 'height'],
+      ['.shell-floating-resize', 'width'],
+      ['.shell-floating-resize', 'height'],
+    ] as const) {
+      expect(
+        parseFloat(declaration(selector, property)),
+        `${selector} ${property}`,
+      ).toBeGreaterThanOrEqual(24)
+    }
+  })
 })
