@@ -7,7 +7,9 @@ import { heatmapModel } from './heatmap'
 import { svgNode } from './svgMarkup'
 import { SvgTree } from './SvgTree'
 import { PlotsPanel } from './PlotsPanel'
+import type { PlotScatterResult } from './plotScatter'
 import type { PlotView } from './plotViews'
+import { scatterPlotModel } from './scatterPlot'
 import { violinPlotModel } from './violinPlot'
 
 const input = { ...plotTestInput, scale: 'log1p' as const, valueLabel: 'log1p(counts)' }
@@ -257,5 +259,79 @@ describe('PlotsPanel (plan 22-D to 22-G)', () => {
     )
     expect(container.querySelector('svg > g')).toHaveAttribute('aria-hidden', 'true')
     expect(container.querySelector('svg > title')).not.toHaveAttribute('aria-hidden')
+  })
+})
+
+describe('Gene vs gene gate', () => {
+  const scatter: PlotScatterResult = {
+    x: 'CD3E',
+    y: 'CD8A',
+    scale: 'stored',
+    columns: 2,
+    rows: 2,
+    xRange: { low: 0, high: 10 },
+    yRange: { low: 0, high: 20 },
+    counts: new Uint32Array(4),
+    colours: new Uint8Array(12),
+    maxCount: 0,
+    cells: 6,
+    nonFinite: 0,
+    groups: [{ cells: 6, sumX: 8, sumY: 4 }],
+  }
+
+  it('says when a side is typed past the other, and marks both fields', () => {
+    const gate = { xMin: 8, xMax: 2, yMin: -Infinity, yMax: Infinity }
+    render(
+      <PlotsPanel
+        plots={testPlotsModel({
+          plotKind: 'scatter',
+          plot: {
+            kind: 'scatter',
+            model: scatterPlotModel({
+              result: scatter,
+              classes: [{ label: 'T cells', color: '#ff0000' }],
+              storedLabel: 'counts',
+              setLabel: 'leiden',
+              gate,
+              gateCount: { cells: 0, groups: [0] },
+              picture: null,
+            }),
+          },
+          scatter: {
+            noun: 'cells',
+            genes: ['CD3E', 'CD8A'],
+            xGene: 'CD3E',
+            yGene: 'CD8A',
+            onXGeneChange: () => undefined,
+            onYGeneChange: () => undefined,
+            storedLabel: 'counts',
+            axisLabel: 'counts',
+            gate,
+            onGateChange: () => undefined,
+            gateSummary: '0 of 6 cells in the gate (0%).',
+            gateName: '',
+            gatePlaceholder: 'Gate 1',
+            onGateNameChange: () => undefined,
+            canSaveGate: false,
+            savingGate: false,
+            onSaveGate: () => undefined,
+            onQueryGate: null,
+          },
+        })}
+      />,
+    )
+    const message = 'CD3E from is above CD3E to, so no cell can be in the gate.'
+
+    // Kept, so the sides can be set in either order, but the gate line says
+    // so and both fields point to it (a11y-ui review ISS-069).
+    expect(screen.getByText(message)).toHaveAttribute('role', 'status')
+    for (const name of ['CD3E from', 'CD3E to']) {
+      const field = screen.getByRole('spinbutton', { name })
+      expect(field).toHaveAttribute('aria-invalid', 'true')
+      expect(field).toHaveAccessibleDescription(message)
+    }
+    expect(screen.getByRole('spinbutton', { name: 'CD8A from' })).not.toHaveAttribute(
+      'aria-invalid',
+    )
   })
 })

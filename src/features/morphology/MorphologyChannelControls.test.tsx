@@ -78,6 +78,38 @@ describe('MorphologyChannelControls', () => {
     )
   })
 
+  it('says when a channel minimum is not below its maximum', () => {
+    const settings = (contrastMin: number): MorphologyChannelSetting[] => [
+      {
+        id: 'dapi',
+        enabled: true,
+        color: [80, 120, 255],
+        contrastMin,
+        contrastMax: 3000,
+      },
+    ]
+    const props = {
+      channels: [channel],
+      autoContrastChannelIds: [],
+      onAutoContrast: vi.fn(),
+      onUpdate: vi.fn(),
+    }
+    const { rerender } = render(
+      <MorphologyChannelControls {...props} settings={settings(10)} />,
+    )
+    const minimum = screen.getByLabelText('DAPI minimum')
+    expect(minimum).not.toHaveAttribute('aria-invalid')
+
+    // Kept while the other end is changed, but said and marked (a11y-ui
+    // review ISS-077).
+    rerender(<MorphologyChannelControls {...props} settings={settings(9000)} />)
+    expect(minimum).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('DAPI maximum')).toHaveAttribute('aria-invalid', 'true')
+    expect(minimum).toHaveAccessibleDescription(
+      'The minimum must be below the maximum, 3000',
+    )
+  })
+
   it('auto-contrasts a channel turned on for the first time', () => {
     const onAutoContrast = vi.fn()
     const onUpdate = vi.fn()

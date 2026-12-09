@@ -204,7 +204,9 @@ Each row has:
   six. A compact secondary button: warning yellow is kept for warnings, and the
   loading list's spinner and bullets take the accent (a11y-ui review ISS-162)
 - Min / Max: Contrast window. A Min or Max set while auto-contrast runs is kept;
-  the result then updates only the histogram
+  the result then updates only the histogram. A Min at or above the Max is
+  kept while the other is changed, but both are marked invalid with "The
+  minimum must be below the maximum, 3000" under them
 - Histogram: 32 bins from the last auto-contrast, an image named
   `{channel} histogram` with its range, samples and fullest bin ("DAPI
   histogram, from 0 to 4,095, 26,214 samples; most from 128 to 256"; a11y-ui
@@ -502,7 +504,8 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     [link](shareable-url.md) (`geneSets`) until another dataset opens. A typed
     name replaces a saved set of that name. Unnamed, it is named after its genes
     (the first three, then "+N"), numbered "(2)", "(3)" where a set of other
-    genes has that name; the field shows the name it will take
+    genes has that name; the field shows the name it will take. A hidden live
+    region tells screen readers "Saved set {name}: N genes"
 - Saved sets
   - Type: Apply / `Add` / `x` buttons
   - Notes: Apply restores genes and score mode; it shows the set's name and
@@ -538,7 +541,10 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     another percentile (`geneRange=,p95`); the top end is then marked set, and
     its title names the percentile. Each end, `Gene scale minimum` and
     `Gene scale maximum`, is a field that reads as a label, underlined dashed,
-    until pointed at: type a value and press Enter to fix one. Scores outside
+    until pointed at: type a value and press Enter to fix one. A bottom not
+    below the top, or a top not above the bottom, is refused: the typed value
+    stays, marked invalid, with "The minimum must be below the maximum, 20"
+    under the row until edited or Escape. Scores outside
     clamp to the end colours, so cells above the 99th percentile get the top
     colour. A set end is in the accent colour. `Reset` puts both ends back to
     Auto and hands focus to the `Gene scale` select as it goes. A set range applies to the view, the legend and the collection

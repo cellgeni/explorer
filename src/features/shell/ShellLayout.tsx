@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react'
 import { classNames } from '../../components/ui/classNames'
-import { isTextEntryTarget } from '../app-shell/activeToolModel'
+import { isTextEntryTarget } from '../../components/ui/textEntry'
 import { CardStack } from '../cards/CardStack'
 import type { CardStackModel } from '../cards/cardModels'
 import type { AnnotationsSectionModel } from '../sections/annotationsSectionModel'

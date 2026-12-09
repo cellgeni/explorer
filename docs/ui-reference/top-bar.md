@@ -45,13 +45,20 @@ Part of the [UI reference](../ui-reference.md).
 **Panels** (the `Panels` group, `PanelToggles` in `TopBar.tsx`): the
 windows' toggles sit at the right of the bar, above where the windows open.
 A dataset shows only the ones it has: none on images, no `Plots` or `Query`
-on Visium HD, whose bins are not cells the panels can read. From 1180 px
-wide each shows its icon and name; between 860 and 1180 px only the icon,
-with the name still read and in the tooltip. `Screenshot` shows its name
-from 1340 px, and its camera alone below that. Under 860 px they fold into a
-menu (see [Narrow Screens](narrow-screens.md)). Until 2026-11-19 they were
-Cells › Panels › `Show Embedding`, `Show Plots` and `Show Query`, below the
-genes and clusters. A window the open dataset lacks closes, so a dataset
+on Visium HD, whose bins are not cells the panels can read. Each shows its
+icon and name where the bar has room for them, judged by the bar's own width
+in rem so the text size counts: from 76rem of bar (about 1240 px of window
+at the default text size; none at 200 % text on a 1440 px screen). With
+less room only the icon shows, with the name still read and in the tooltip.
+`Screenshot` shows its name from 86rem (about 1400 px), and its camera alone
+below that. The right side of the bar is never narrower than its buttons, so
+in a wide font they push the tools left and the dataset name gives way
+rather than running under the tools (a11y-ui review ISS-064; until
+2026-12-09 window breakpoints at 1180 and 1340 px let them overlap up to
+1230 and 1380 px, and at any width at 200 % text). Under 860 px they fold
+into a menu (see [Narrow Screens](narrow-screens.md)). Until 2026-11-19 they
+were Cells › Panels › `Show Embedding`, `Show Plots` and `Show Query`, below
+the genes and clusters. A window the open dataset lacks closes, so a dataset
 opened later does not open it.
 
 A tool that cannot be used says why in its tooltip: "Open a dataset", "The
@@ -85,11 +92,18 @@ Help's guides are the [User guide](../user-guide.md), "What can I open?"
 new tab (`src/features/shell/docLinks.ts`).
 
 **Info tips** (`InfoTip`, `src/components/ui/InfoTip.tsx`, 15.3-B): a small ⓘ
-after some labels explains the term on hover, keyboard focus or a tap, and
+after some labels explains the term on hover or keyboard focus, and a click
+or tap shows it until a second one, Escape or a press elsewhere, also where a
+tap does not focus the button, as in Safari (a11y-ui review ISS-021). It
 describes its button (`About {term}`) for screen readers. Like every tooltip
-(`Tooltip`), it moves back inside the window where it would run past an edge,
-stays while the pointer moves onto it to read it, and Escape hides it
-wherever focus is (WCAG 1.4.13). The texts are in
+(`Tooltip`), it is drawn at the end of the page and placed against the window
+(`tooltipPlacement.ts`): above its anchor, or below it where there is no room
+above, and moved back inside the window where it would run past an edge. So a
+scrolling panel, such as the info drawer, a popover or the Layers sheet, does
+not cut it off, and the top bar does not cover it (a11y-ui review ISS-019,
+ISS-020). It stays while the pointer moves onto it to read it, a click on it
+does not close the popover it was shown in, and Escape hides it wherever
+focus is (WCAG 1.4.13). The texts are in
 `src/features/shell/helpText.ts`:
 
 | Beside                                   | Explains                                                                 |
@@ -111,6 +125,24 @@ half-drawn shape or measurement; finishing a box or lasso also returns to Pan.
 A tool draws with the primary button only, not a right or middle press. An
 Esc that closes a popover, the info drawer, the Embedding or Plots panel or a
 shown tooltip does only that, and the tool stays.
+
+Esc goes to the newest of what is showing (`src/components/ui/escapeStack.ts`,
+a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
+
+- A shown tooltip hides first, even one shown inside a popover such as
+  Settings; the next Esc closes the popover.
+- In a text field inside a popover, the info drawer or a window, the first
+  Esc is the field's: a number field puts back what was typed, and focus
+  leaves the field for the panel. The next Esc closes the panel. Esc in a text
+  field also leaves the active tool alone. A text field is a text, number or
+  search field or a text area (`fieldTakesEscape`,
+  `src/components/ui/textEntry.ts`), alike in every panel. A closed select has
+  no use for Esc, so there Esc closes the panel at once; single-key shortcuts
+  still skip selects, which pick an option by its letters
+  (`isTextEntryTarget`).
+- One popover is open at a time: opening one, by its button or as Help opens
+  with `?`, closes the others, except a popover opened from inside one. Of a
+  popover and one opened from inside it, Esc closes the newer first.
 
 - **Box selection** and **Lasso selection** draw a selection (see
   [ROI drawing](canvas.md#roi-drawing)); its results open in the Selection card. On an
@@ -188,7 +220,8 @@ shown tooltip does only that, and the tool stays.
     browser
 
 `Boundary limit` applies on Enter or when the field is left. Escape puts the
-limit back, and a field left empty keeps it.
+limit back and leaves the field, and a second Escape closes Settings; a field
+left empty keeps the limit.
 
 `Keep Python history` off deletes the saved inputs and keeps none; `Up` and
 `Down` in the console still walk the inputs of the current page. `Clear Saved

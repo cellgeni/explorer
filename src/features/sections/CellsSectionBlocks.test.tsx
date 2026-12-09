@@ -128,13 +128,29 @@ describe('Gene scale range', () => {
     expect(colour.onScaleRangeChange).toHaveBeenLastCalledWith({ min: null, max: 60 })
   })
 
-  it('ignores an end that crosses the other', () => {
+  it('refuses an end that crosses the other, and says why', () => {
     const colour = renderScale()
+    const minimum = screen.getByLabelText('Gene scale minimum')
 
     setField('Gene scale minimum', '92')
+    expect(colour.onScaleRangeChange).not.toHaveBeenCalled()
+    // The typed text stays, marked invalid, with the reason it points to
+    // (a11y-ui review ISS-076).
+    expect(minimum).toHaveValue(92)
+    expect(minimum).toHaveAttribute('aria-invalid', 'true')
+    expect(minimum).toHaveAccessibleDescription(
+      'The minimum must be below the maximum, 92',
+    )
+    // Escape puts the scale's bottom back and clears it.
+    fireEvent.keyDown(minimum, { key: 'Escape' })
+    expect(minimum).toHaveValue(0)
+    expect(minimum).not.toHaveAttribute('aria-invalid')
+
     setField('Gene scale maximum', '-1')
     expect(colour.onScaleRangeChange).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Gene scale minimum')).toHaveValue(0)
+    expect(screen.getByLabelText('Gene scale maximum')).toHaveAccessibleDescription(
+      'The maximum must be above the minimum, 0',
+    )
   })
 
   it('says when a kept bottom is not below this top', () => {
@@ -303,6 +319,26 @@ describe('Apply Symbols', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'No gene in this dataset matches NOTAGENE. The selection is unchanged.',
     )
+  })
+})
+
+describe('Save Set', () => {
+  it('says what it saved in a polite live region that is always there', () => {
+    const { container } = render(<StatefulPicker options={['CCNB1', 'CDK1', 'MKI67']} />)
+    // Present and empty before any save, so the first message is read
+    // (a11y-ui review ISS-057).
+    const live = container.querySelector('.visually-hidden[aria-live="polite"]')
+    expect(live).toBeInTheDocument()
+    expect(live).toHaveTextContent(/^$/)
+
+    fireEvent.change(screen.getByLabelText('Gene set symbols'), {
+      target: { value: 'CCNB1 CDK1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Symbols' }))
+    fireEvent.change(screen.getByLabelText('Set name'), { target: { value: 'G2M' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Set' }))
+
+    expect(live).toHaveTextContent('Saved set G2M: 2 genes')
   })
 })
 

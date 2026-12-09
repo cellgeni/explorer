@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button, Checkbox } from '../../components/ui'
 import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { ChannelSetControls } from './ChannelSetControls'
@@ -39,6 +39,7 @@ export function MorphologyChannelControls({
   channelSets = null,
 }: MorphologyChannelControlsProps) {
   const [search, setSearch] = useState('')
+  const crossedIdBase = useId()
   const [activeOnly, setActiveOnly] = useState(false)
   const filterRowRef = useRef<HTMLDivElement>(null)
   // All channels on turns itself off as it turns every active-only channel
@@ -172,6 +173,11 @@ export function MorphologyChannelControls({
         const isAutoContrastLoading = autoContrastChannelIds.includes(channel.info.id)
         const histogram = setting?.histogram
         const isTrueColor = (channel.info.samplesPerPixel ?? 1) > 1
+        // Applied as typed, so a minimum at or above the maximum is kept
+        // while the other end is changed, but said and marked invalid
+        // (a11y-ui review ISS-077).
+        const crossed = contrastMin >= contrastMax
+        const crossedId = `${crossedIdBase}-${channel.info.id}`
 
         return (
           <div className="channel-control" key={channel.info.id}>
@@ -218,6 +224,8 @@ export function MorphologyChannelControls({
                 type="number"
                 inputMode="numeric"
                 aria-label={`${channel.info.name} minimum`}
+                aria-invalid={crossed ? true : undefined}
+                aria-describedby={crossed ? crossedId : undefined}
                 value={contrastMin}
                 title={`${channel.info.name} minimum contrast`}
                 onChange={(event) => {
@@ -230,6 +238,8 @@ export function MorphologyChannelControls({
                 type="number"
                 inputMode="numeric"
                 aria-label={`${channel.info.name} maximum`}
+                aria-invalid={crossed ? true : undefined}
+                aria-describedby={crossed ? crossedId : undefined}
                 value={contrastMax}
                 title={`${channel.info.name} maximum contrast`}
                 onChange={(event) => {
@@ -238,6 +248,15 @@ export function MorphologyChannelControls({
                   })
                 }}
               />
+              <span
+                id={crossedId}
+                className="ui-field-message is-error"
+                aria-live="polite"
+              >
+                {crossed
+                  ? `The minimum must be below the maximum, ${String(contrastMax)}`
+                  : ''}
+              </span>
             </div>
             <ChannelHistogramView histogram={histogram} label={channel.info.name} />
           </div>

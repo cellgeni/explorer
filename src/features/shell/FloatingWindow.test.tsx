@@ -69,6 +69,39 @@ describe('FloatingWindow', () => {
     expect(screen.getByRole('button', { name: 'Close plots' })).toHaveFocus()
   })
 
+  it('reads its status line out as it changes, unless its body has its own log', () => {
+    stubResizeObserver()
+    const queryWindow = (status: string, liveStatus?: boolean) => (
+      <FloatingWindow
+        title="Cell Query"
+        status={status}
+        liveStatus={liveStatus}
+        closeTitle="Close cell query"
+        controlName="cell query window"
+        className="shell-query"
+        bodyClassName="shell-query-body"
+        defaultSize={QUERY_WINDOW_SIZE}
+        minSize={QUERY_WINDOW_MIN_SIZE}
+        open
+        onClose={vi.fn()}
+      >
+        <p>Conditions</p>
+      </FloatingWindow>
+    )
+    const { rerender } = render(queryWindow('600 cells, no conditions'))
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('600 cells, no conditions')
+
+    // The same element changes, so the count is read without a focus move
+    // (a11y-ui review ISS-056).
+    rerender(queryWindow('138 of 600 cells match'))
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('138 of 600 cells match')
+
+    rerender(queryWindow('Python 3.13', false))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('opens at full size over the others when its place has no room', () => {
     const { resize } = stubResizeObserver()
     const { container } = render(

@@ -13,7 +13,9 @@ the canvas, a `nav` named "Collection":
   share. With cells coloured by an annotation
   set, the set's name and "N hidden"; by a metadata track, the track's name
   and the range every preview shares (`7 – 1,964`). Under 860 px only
-  "Collection" and its buttons stay.
+  "Collection" and its buttons stay. Where "Collection" and its buttons are
+  wider than the heading's 220 px, as at 200 % text, the buttons wrap under
+  it, so the first group never starts under them (a11y-ui review ISS-089).
 - A button per dataset, in groups labelled with their `group`, in one row
   that scrolls sideways. A button reached by Tab is scrolled whole into the
   row, as one focused another way is (WCAG 2.4.7, a11y-ui review ISS-082). Each shows a 112 × 64 px preview, the dataset's
