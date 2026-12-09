@@ -1197,6 +1197,7 @@ test('rings the cells Cell Query matches on the map @smoke @cross-browser', asyn
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Actb' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await query.getByRole('spinbutton', { name: 'From' }).fill('2')
   await query.getByRole('spinbutton', { name: 'From' }).press('Enter')
   await expect(query.getByText('2 of 4 cells match')).toBeVisible({
@@ -1276,6 +1277,7 @@ test('defines the plot, distance and embedding terms beside their labels @smoke 
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Distance to a cluster class (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(
     query.getByRole('button', { name: 'About Distance to a class' }),
   ).toHaveAccessibleDescription(
@@ -2423,6 +2425,7 @@ test('names a gene set before saving it, and clears the query conditions with Un
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Actb' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.getByText(/of 4 cells match/)).toBeVisible({
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
