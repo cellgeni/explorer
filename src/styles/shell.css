@@ -312,8 +312,10 @@
   height: var(--heatmap-row);
 }
 
+/* The figure cuts a label to 24 characters in the middle (ISS-125); this is
+   room for wide letters, so the end is not cut too. */
 .plots-heatmap-label {
-  max-width: 24ch;
+  max-width: 32ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

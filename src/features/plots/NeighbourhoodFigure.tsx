@@ -6,7 +6,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from 'react'
-import { formatPlotNumber } from './plotModel'
+import { formatPlotNumber, SCREEN_LABEL_MAX_CHARS, truncateLabel } from './plotModel'
 import {
   divergingColour,
   isDarkColour,
@@ -83,14 +83,18 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
       <ol className="plots-heatmap-genes" aria-hidden="true">
         {plot.groups.map((group) => (
           <li key={group.id} title={group.label}>
-            {group.label}
+            {truncateLabel(group.label, SCREEN_LABEL_MAX_CHARS)}
           </li>
         ))}
       </ol>
       <ol className="plots-heatmap-groups" aria-hidden="true">
         {plot.groups.map((group) => (
           <li key={group.id} title={group.label}>
-            <span className="plots-heatmap-label">{group.label}</span>
+            {/* Cut in the middle, so "… T cell 1" and "… T cell 2" differ
+                (a11y-ui review ISS-125); the title has it whole. */}
+            <span className="plots-heatmap-label">
+              {truncateLabel(group.label, SCREEN_LABEL_MAX_CHARS)}
+            </span>
             <span className="plots-heatmap-swatch" style={{ background: group.color }} />
           </li>
         ))}

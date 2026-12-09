@@ -11,7 +11,9 @@ import {
   formatPlotNumber,
   intensityColour,
   meanCellTitle,
+  SCREEN_LABEL_MAX_CHARS,
   selectionGroupTitle,
+  truncateLabel,
   type PlotMeanCell,
 } from './plotModel'
 import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
@@ -85,7 +87,11 @@ export function HeatmapFigure({ plot }: { readonly plot: HeatmapModel }) {
               group.kind === 'selection' ? selectionGroupTitle(group.label) : group.label
             }
           >
-            <span className="plots-heatmap-label">{group.label}</span>
+            {/* Cut in the middle, so "… T cell 1" and "… T cell 2" differ
+                (a11y-ui review ISS-125); the title has it whole. */}
+            <span className="plots-heatmap-label">
+              {truncateLabel(group.label, SCREEN_LABEL_MAX_CHARS)}
+            </span>
             <span
               className={`plots-heatmap-swatch${group.kind === 'selection' ? ' plots-heatmap-swatch--selection' : ''}`}
               style={{ background: group.color }}
