@@ -108,6 +108,21 @@ describe('dark theme tokens', () => {
   })
 })
 
+// The Measure line against its casing, the casing laid over a white image,
+// the lightest it can be on (a11y-ui review ISS-002).
+describe('overlay casing', () => {
+  it('keeps --overlay-measure 3:1 against --overlay-casing over white', () => {
+    const casing = /^rgb\(0 0 0 \/ ([0-9.]+)\)$/.exec(
+      declarations.get('overlay-casing') ?? '',
+    )
+    if (casing === null) throw new Error('--overlay-casing is not a translucent black')
+    const grey = Math.round(255 * (1 - Number(casing[1])))
+    expect(contrast(color('overlay-measure'), [grey, grey, grey])).toBeGreaterThanOrEqual(
+      3,
+    )
+  })
+})
+
 // Nothing smaller than the type scale's smallest size, 11 px
 // (--font-caption): in the stylesheets, and in the plots, whose sizes are
 // written into exported figures (a11y-ui review ISS-167).

@@ -723,9 +723,11 @@
 }
 
 /* Under the Measure line, as .roi-path-casing is under a selection, so the
-   line keeps 3:1 over H&E and bright fluorescence (ISS-002). */
+   line keeps 3:1 against it over H&E, bright fluorescence and white
+   (ISS-002). --overlay-shade left 3.0:1 at most over white, and a light halo
+   on the line lightened the casing beside it, so the line has none. */
 .measurement-casing {
-  stroke: var(--overlay-shade);
+  stroke: var(--overlay-casing);
   stroke-width: 4;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
@@ -736,8 +738,6 @@
   stroke-width: 2;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 1px var(--overlay-halo))
-    drop-shadow(0 1px 2px var(--overlay-shade));
 }
 
 .measurement-line.is-draft {

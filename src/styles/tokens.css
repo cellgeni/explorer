@@ -59,6 +59,9 @@
   --overlay-measure: #25aca6;
   --overlay-halo: rgb(255 253 247 / 0.55);
   --overlay-shade: rgb(0 0 0 / 0.7);
+  /* Under the Measure line: dark enough that the line keeps 3:1 against it
+     over a white image (a11y-ui review ISS-002). */
+  --overlay-casing: rgb(0 0 0 / 0.85);
 
   /* Type scale. Sizes move to it in 15.1-K. */
   --font-caption: 0.6875rem; /* 11px */
