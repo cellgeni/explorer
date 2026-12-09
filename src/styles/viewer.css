@@ -1525,12 +1525,15 @@
   inset: 0;
 }
 
+/* It scrolls where the view is shorter than it (a11y-ui review ISS-100). */
 .volume-viewer-toolbar {
   position: absolute;
   top: 12px;
   left: 12px;
   display: grid;
   width: min(260px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   gap: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--border);
@@ -1705,6 +1708,10 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--font-control);
+}
+
+.section-stack-settings > .ui-disclosure-body {
+  padding-left: 0;
 }
 
 .section-stack-transcripts {

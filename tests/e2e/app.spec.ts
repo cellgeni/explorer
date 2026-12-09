@@ -2671,6 +2671,47 @@ test('gives back the WebGL context of each closed 3D view, side-by-side section 
   expect((await webglContexts()).lostOnPage).toBe(0)
 })
 
+// a11y-ui review ISS-100, ISS-173: on a phone the 3D stack's settings start
+// folded, so the stack shows, and in a short window the card scrolls.
+test('folds the 3D stack settings on a phone and scrolls them in a short window @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+  const stack = page.getByRole('region', { name: '3D section stack' })
+  const settings = stack.getByRole('group', { name: '3D stack settings' })
+  await expect(settings).toBeVisible()
+  await expect(settings.getByRole('slider', { name: 'Depth' })).toBeHidden()
+  const folded = await settings.boundingBox()
+  expect(folded?.height ?? 0).toBeLessThan(160)
+  await settings.getByText('Settings', { exact: true }).click()
+  await expect(settings.getByRole('slider', { name: 'Depth' })).toBeVisible()
+
+  // In a window 256 px high the open card stays inside the view and scrolls.
+  await page.setViewportSize({ width: 320, height: 256 })
+  const fits = await settings.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const view = (element.parentElement as HTMLElement).getBoundingClientRect()
+    return box.bottom <= view.bottom + 1 && element.scrollHeight > element.clientHeight
+  })
+  expect(fits).toBe(true)
+  await settings.getByRole('button', { name: '2D View' }).click()
+  await expect(stack).toHaveCount(0)
+})
+
 test('has no accessibility violations with a 3D view open @smoke', async ({
   baseURL,
   page,

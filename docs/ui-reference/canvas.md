@@ -106,6 +106,13 @@ one dataset. Only the sections that `First section` and `Last section` show
 read anything. Each layer has one budget, which those sections share, so the
 stack says what it could not draw, and for which sections.
 
+The toolbar's sliders and switches, in the stack and the 3D cell view, are
+under `Settings`, a fold that is closed at first in a window narrower than
+600 px, so the stack shows on a phone (a11y-ui review ISS-173); the summary
+line, the transcripts' genes, the scales, `Reset the 3D view` and `2D View`
+stay in view. The toolbar scrolls where the view is shorter than it
+(ISS-100).
+
 - `Images`
   - Type: Switch
   - Default: Off
