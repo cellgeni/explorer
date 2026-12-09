@@ -437,7 +437,8 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
 **Clusters** (Xenium, Atera, Visium, H5AD, SpatialData; D4)
 
 Under `Cell color`, before the genes, so both ways of colouring cells are on
-the first screen (a11y-ui review ISS-175).
+the first screen (a11y-ui review ISS-175); the metadata tracks list stays
+under the genes.
 
 - `Annotation set`
   - Type: Select
@@ -535,10 +536,6 @@ Loaded state:
   names turn grey and its swatches and size bars dim; with
   every class unchecked, all cells fade. Visium spots hidden off the tissue
   are not counted, here or in the legend.
-- **Metadata tracks**: every track, with its label, cell count, range, and
-  `x` (the panel scrolls, not the list). A range, here and in
-  `Metadata track`, has three significant digits below 1,000 and whole
-  numbers above ("503-12,346").
 
 **Genes**
 
@@ -671,6 +668,13 @@ scale runs from 0; the bottom end's title says so, and the bottom applies
 again where it fits. The ends and the labels under the gradient, in the
 legend and in the collection bar write two significant digits below 1
 (0.0042), two decimals below 10 and one above.
+
+**Metadata tracks**, under the genes: every track, with its label, cell
+count, range, and `x` (the panel scrolls, not the list). A range, here and
+in `Metadata track`, has three significant digits below 1,000 and whole
+numbers above ("503-12,346"). Its tracks load as a dataset opens, so it
+stays under the genes rather than moving them down as the page settles
+(a11y-ui review ISS-175).
 
 **Advanced**: `Expression detail`, a select of **Auto LOD**, Exact region and
 All cells.

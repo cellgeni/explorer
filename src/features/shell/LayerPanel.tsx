@@ -423,7 +423,6 @@ function CellsSection({
         <SubHeading anchor="clusters">Clusters</SubHeading>
         <AnnotationSetControls sets={annotations.sets} />
         <AnnotationLabelLists sets={annotations.sets} />
-        <MetadataTracksPanel metadataTracks={annotations.metadataTracks} />
 
         <SubHeading>Genes</SubHeading>
         <GenePicker genes={cells.genes} />
@@ -431,6 +430,10 @@ function CellsSection({
         <p className="analysis-status" aria-live="polite">
           {cells.colour.statusCopy}
         </p>
+
+        {/* Under the genes: its tracks load as a dataset opens, and above
+            them would move the gene list as the page settles. */}
+        <MetadataTracksPanel metadataTracks={annotations.metadataTracks} />
 
         <Disclosure title="Advanced cell options" summary="Advanced">
           <ExpressionDetailControl colour={cells.colour} />
