@@ -312,8 +312,10 @@
   height: var(--heatmap-row);
 }
 
+/* The figure cuts a label to 24 characters in the middle (ISS-125); this is
+   room for wide letters, so the end is not cut too. */
 .plots-heatmap-label {
-  max-width: 24ch;
+  max-width: 32ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -351,7 +353,6 @@
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   font-size: var(--font-caption);
-  pointer-events: none;
 }
 
 .plots-heatmap-legend {
@@ -838,8 +839,18 @@
   justify-self: start;
 }
 
+/* Add column: the column list, then Add Column (ISS-180). */
 .cell-query-add-column {
-  flex: 0 1 168px;
+  display: flex;
+  flex: 0 1 280px;
+  gap: var(--space-2);
+  align-items: end;
+  min-width: 0;
+}
+
+.cell-query-add-column > .cell-query-add-column-list {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* Add condition: the column list, then Add (ISS-068). */
@@ -1319,12 +1330,14 @@
   outline-offset: 2px;
 }
 
-/* Where the bar is tight, the name gives way first, down to a few letters,
-   then the summary, so its counts stay whole and neither runs under the
-   tools (a11y-ui review ISS-159). */
+/* The name takes the room the summary leaves, up to its own width and down
+   to a few letters, so the summary's counts stay whole until the name is
+   that short; only then is the summary cut. A shrink share would take a
+   little from the summary at once (a11y-ui review ISS-159). */
 .shell-top-bar-start > .ui-popover-anchor {
-  flex-shrink: 100;
+  flex: 1 0 0;
   min-width: 6em;
+  max-width: max-content;
 }
 
 .shell-top-bar .shell-dataset-name {
@@ -2255,6 +2268,12 @@
 
   .shell-top-bar .shell-dataset-name {
     max-width: 40vw;
+  }
+
+  /* With no summary here, the name gives way down to its chevron, so it
+     never pushes Dataset info under the tools (a11y-ui review ISS-176). */
+  .shell-top-bar-start > .ui-popover-anchor {
+    min-width: 0;
   }
 
   .shell-top-bar-start {

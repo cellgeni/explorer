@@ -11,6 +11,16 @@
   color: var(--text-1);
 }
 
+/* Its own skip link shows at the top of the start screen while focused. The
+   start screen is drawn under the top bar, so the window's corner, where
+   Skip To Spatial View shows, put it under the bar (a11y-ui review
+   ISS-177). */
+.start-screen > .skip-link {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+}
+
 .start-screen-content {
   display: grid;
   gap: var(--space-5);

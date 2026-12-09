@@ -6,7 +6,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from 'react'
-import { formatPlotNumber } from './plotModel'
+import { formatPlotNumber, SCREEN_LABEL_MAX_CHARS, truncateLabel } from './plotModel'
 import {
   divergingColour,
   isDarkColour,
@@ -24,6 +24,7 @@ import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
 // numbers is its text alternative.
 export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlotModel }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const tipRef = useRef<HTMLParagraphElement>(null)
   const [hovered, setHovered] = useState<NeighbourhoodCell | null>(null)
   // The tile whose tip Escape hid, until the pointer leaves it.
   const dismissedRef = useRef<NeighbourhoodCell | null>(null)
@@ -83,14 +84,18 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
       <ol className="plots-heatmap-genes" aria-hidden="true">
         {plot.groups.map((group) => (
           <li key={group.id} title={group.label}>
-            {group.label}
+            {truncateLabel(group.label, SCREEN_LABEL_MAX_CHARS)}
           </li>
         ))}
       </ol>
       <ol className="plots-heatmap-groups" aria-hidden="true">
         {plot.groups.map((group) => (
           <li key={group.id} title={group.label}>
-            <span className="plots-heatmap-label">{group.label}</span>
+            {/* Cut in the middle, so "… T cell 1" and "… T cell 2" differ
+                (a11y-ui review ISS-125); the title has it whole. */}
+            <span className="plots-heatmap-label">
+              {truncateLabel(group.label, SCREEN_LABEL_MAX_CHARS)}
+            </span>
             <span className="plots-heatmap-swatch" style={{ background: group.color }} />
           </li>
         ))}
@@ -110,24 +115,33 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
           aria-hidden="true"
           style={{ width: size, height: size }}
           onPointerMove={handlePointerMove}
-          onPointerLeave={() => {
+          onPointerLeave={(event) => {
+            // The tip stays while the pointer is on it (WCAG 1.4.13, a11y-ui
+            // review ISS-119).
+            if (event.relatedTarget === tipRef.current) return
             dismissedRef.current = null
             setHovered(null)
           }}
         />
         {hovered === null ? null : (
           <p
+            ref={tipRef}
             className="plots-heatmap-tip"
             aria-hidden="true"
+            onPointerLeave={(event) => {
+              if (event.relatedTarget === canvasRef.current) return
+              dismissedRef.current = null
+              setHovered(null)
+            }}
             style={
               hovered.columnIndex < count / 2
                 ? {
                     top: hovered.rowIndex * tile,
-                    left: (hovered.columnIndex + 1) * tile + 6,
+                    left: (hovered.columnIndex + 1) * tile,
                   }
                 : {
                     top: hovered.rowIndex * tile,
-                    right: (count - hovered.columnIndex) * tile + 6,
+                    right: (count - hovered.columnIndex) * tile,
                   }
             }
           >

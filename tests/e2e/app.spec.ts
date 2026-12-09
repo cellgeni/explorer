@@ -1342,6 +1342,18 @@ test('hides a heatmap tip on Escape and describes its colours @smoke @cross-brow
   await page.mouse.move(box.x + 4, box.y + 4)
   const tip = plots.locator('.plots-heatmap-tip')
   await expect(tip).toBeVisible()
+  // The pointer can rest on the tip, which touches its tile (WCAG 1.4.13,
+  // a11y-ui review ISS-119); leaving both hides it.
+  const text = await tip.textContent()
+  const tipBox = await tip.boundingBox()
+  if (tipBox === null) throw new Error('No heatmap tip')
+  await page.mouse.move(tipBox.x + tipBox.width / 2, tipBox.y + tipBox.height / 2, {
+    steps: 8,
+  })
+  await expect(tip).toBeVisible()
+  await expect(tip).toHaveText(text ?? '')
+  await page.mouse.move(box.x + 4, box.y + 4, { steps: 8 })
+  await expect(tip).toHaveText(text ?? '')
   await page.keyboard.press('Escape')
   await expect(tip).toHaveCount(0)
   await expect(plots).toBeVisible()
@@ -1926,6 +1938,17 @@ test('moves and resizes a selection with the arrow keys @smoke @cross-browser', 
     (linkValue(page, 'roi') ?? '').replace(/^box:/, '').split(',').map(Number)
   const drawn = bounds()
   const toast = page.locator('.undo-toast')
+
+  // Each handle button is a 24 px target (a11y-ui review ISS-179).
+  for (const name of [
+    'Move the selection',
+    'Resize the selection from its top left corner',
+    'Resize the selection from its bottom right corner',
+  ]) {
+    const box = await page.getByRole('button', { name, exact: true }).boundingBox()
+    expect(box?.width, name).toBeGreaterThanOrEqual(24)
+    expect(box?.height, name).toBeGreaterThanOrEqual(24)
+  }
 
   const grip = page.getByRole('button', { name: 'Move the selection', exact: true })
   await grip.focus()
@@ -2841,7 +2864,22 @@ test('keeps the start screen tab order short and Load Dataset in place @smoke @c
   await expect(page.locator('aside[aria-label="Layers"]')).toHaveAttribute('inert', '')
 
   const skip = start.getByRole('link', { name: 'Skip To Examples' })
-  await skip.focus()
+  // While focused the link shows whole, over the start screen and not under
+  // the top bar, on a wide screen and a phone (a11y-ui review ISS-177).
+  const seen = () =>
+    skip.evaluate((link) => {
+      const box = link.getBoundingClientRect()
+      return [
+        [box.left + box.width / 2, box.top + box.height / 2],
+        [box.left + 2, box.top + 2],
+        [box.right - 2, box.bottom - 2],
+      ].every(([x = 0, y = 0]) => link.contains(document.elementFromPoint(x, y)))
+    })
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await skip.focus()
+    await expect.poll(seen, { message: `at ${String(width)} px` }).toBe(true)
+  }
   await page.keyboard.press('Enter')
   await expect(start.getByRole('heading', { name: 'Examples' })).toBeFocused()
 
@@ -2937,6 +2975,22 @@ test('says what to correct when a start-screen load fails, tied to the address @
     { timeout: 30_000 },
   )
   await expect(address).toHaveAttribute('aria-invalid', 'true')
+
+  // A host that answers every address with its own page names the address
+  // typed, not a file looked for under it (ISS-136).
+  await page.route('**/typo-dataset.h5ab**', (route) =>
+    route.fulfill({
+      status: 200,
+      body: '<!doctype html><title>Home</title>',
+      headers: { 'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*' },
+    }),
+  )
+  const typo = new URL('/typo-dataset.h5ab', page.url()).toString()
+  await address.fill(typo)
+  await page.keyboard.press('Enter')
+  await expect(alert).toContainText('Web page, not a dataset file', { timeout: 30_000 })
+  await expect(alert).toContainText(`The host answered ${typo} with a web page`)
+  await expect(alert).not.toContainText('cells.parquet')
 })
 
 test('keeps window grips, class checkboxes and the legend 24 px targets at 320 px @smoke @cross-browser', async ({
@@ -3234,6 +3288,15 @@ test('closes the collection grid on Escape from the page and on Show beside @smo
   await page.keyboard.press('Escape')
   await expect(bar).not.toHaveClass(/\bis-expanded\b/)
 
+  // With the pointer left resting on the button, Safari's focus on the page,
+  // and its tooltip's delay passed, the first Escape still closes the grid
+  // (ISS-101).
+  await bar.getByRole('button', { name: 'Expand collection' }).click()
+  await expect(bar).toHaveClass(/\bis-expanded\b/)
+  await page.waitForTimeout(1_200)
+  await page.keyboard.press('Escape')
+  await expect(bar).not.toHaveClass(/\bis-expanded\b/)
+
   // A section shown beside, from the grid, is seen: the grid closes
   // (ISS-153).
   await bar.getByRole('button', { name: 'Expand collection' }).click()
@@ -3517,6 +3580,13 @@ test('keeps every top bar button clear at any width, font and text size @smoke @
 
   const widths = [1100, 1180, 1200, 1230, 1260, 1280, 1340, 1366, 1380, 1400, 1440]
   await checkWidths('default font', widths)
+  // Narrow screens, with Pan: the name gives way to its chevron, so Dataset
+  // info stays clear of the tools menu (a11y-ui review ISS-176).
+  await page.getByRole('button', { name: 'Pan', exact: true }).click()
+  await checkWidths('narrow', [320, 340, 360, 390, 600, 859])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('button', { name: 'Measure', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Measure options' })).toBeVisible()
   await page.addStyleTag({
     content:
       "body, body * { font-family: Verdana, 'DejaVu Sans', sans-serif !important }",
@@ -3533,6 +3603,47 @@ test('keeps every top bar button clear at any width, font and text size @smoke @
       .first()
       .evaluate((label) => label.getBoundingClientRect().width),
   ).toBeLessThanOrEqual(1)
+})
+
+// a11y-ui review ISS-159: where the bar is tight, a long dataset name is cut
+// first, down to a few letters, so the summary keeps its counts whole. A
+// shrink share took a pixel or two from the summary while the name still had
+// room.
+test('cuts a long dataset name before the summary counts @smoke @cross-browser', async ({
+  page,
+}) => {
+  const name = 'Human liver NIH_F5, section 01 (registered to section 04).h5ad'
+  await routeTinyH5adFixture(page, `/${encodeURIComponent(name)}`)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/?dataset=${encodeURIComponent(`/${encodeURIComponent(name)}`)}`)
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const widths = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => {
+        const element = document.querySelector(selector)
+        if (!(element instanceof HTMLElement)) throw new Error(`no ${selector}`)
+        return { shown: element.clientWidth, whole: element.scrollWidth }
+      }
+      return { name: box('.shell-dataset-name > span'), summary: box('.shell-summary') }
+    })
+  for (const width of [1000, 1100, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect
+      .poll(
+        async () => {
+          const { name: shownName, summary } = await widths()
+          return {
+            nameCut: shownName.shown < shownName.whole,
+            summaryWhole: summary.shown >= summary.whole,
+          }
+        },
+        { message: `at ${String(width)} px` },
+      )
+      .toEqual({ nameCut: true, summaryWhole: true })
+  }
 })
 
 // The top bar's popovers hang from their buttons, so on a phone those near
@@ -6226,6 +6337,83 @@ test('saves a screenshot of the image beside itself, each viewer in its own chan
   })
   // The line between them in the border colour, as on screen.
   expect(colours.line.slice(0, 3)).toEqual([0x3a, 0x39, 0x34])
+})
+
+// a11y-ui review ISS-102: a collection's dataset being opened is named by its
+// collection label, in the top bar and the loading list, and linking or
+// unlinking a panel beside is said in the page's status line.
+test('names an opening collection dataset by its label and says a panel unlinked @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  const bytes = await createTinyH5adFixture()
+  await routeH5adBytes(page, '/g102/c1.h5ad', bytes)
+  // The second dataset is held, so its opening stays on screen.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/g102/c2.h5ad', async (route) => {
+    await held
+    const headers = {
+      'Access-Control-Allow-Origin': '*',
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(bytes.byteLength),
+      'Content-Type': 'application/octet-stream',
+    }
+    await route.fulfill(
+      route.request().method() === 'HEAD'
+        ? { status: 200, headers }
+        : { status: 200, headers, body: Buffer.from(bytes) },
+    )
+  })
+  await page.route('**/g102/collection.json', (route) =>
+    route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Two controls',
+        datasets: [
+          { dataset: 'c1.h5ad', name: 'Control 1' },
+          { dataset: 'c2.h5ad', name: 'Control 2' },
+        ],
+      }),
+    }),
+  )
+  const folder = new URL('/g102/', baseURL).toString()
+  await page.goto(
+    `/#${new URLSearchParams({ collection: `${folder}collection.json`, dataset: `${folder}c1.h5ad` }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(
+    bar.getByRole('button', { name: 'Control 1', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  await bar.getByRole('button', { name: 'Control 2', exact: true }).click()
+  await expect(page.locator('.shell-summary')).toHaveText('Opening Control 2…')
+  await expect(page.getByRole('status', { name: 'Active loading tasks' })).toContainText(
+    'Control 2',
+  )
+  await expect(page.locator('.shell-summary')).not.toContainText('c2.h5ad')
+  release()
+  await expect(
+    bar.getByRole('button', { name: 'Control 2', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  await bar.getByRole('button', { name: 'Show Control 1 beside' }).click()
+  // This panel opens unlinked; linking and unlinking it are both said.
+  const link = page.getByRole('button', { name: 'Link Control 1 to the main view' })
+  await expect(link).toHaveAttribute('aria-pressed', 'false', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const announcer = page.locator('#app-announcer')
+  await link.click()
+  await expect(link).toHaveAttribute('aria-pressed', 'true')
+  await expect(announcer).toHaveText('Control 1 linked to the main view')
+  await link.click()
+  await expect(link).toHaveAttribute('aria-pressed', 'false')
+  await expect(announcer).toHaveText('Control 1 unlinked: it pans and zooms on its own')
 })
 
 // a11y-ui review ISS-074, ISS-082, ISS-171: the collection's description in

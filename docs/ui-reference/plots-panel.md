@@ -97,7 +97,9 @@ term in a sentence or two, from the lines below (a11y-ui review ISS-149).
   heatmap's file is drawn from its model too. A long group label (over 24
   characters, 28 in the Gene vs gene legend; a gene's over 16) is cut in the
   middle, so the end that tells names of one family apart stays, and the
-  figure's description gives it in full (a11y-ui review ISS-125). No text in
+  figure's description gives it in full (a11y-ui review ISS-125). The class
+  labels beside the heatmap and neighbourhood tiles in the panel are cut the
+  same way, with the whole name in their tooltip. No text in
   a figure, or in the heatmap and neighbourhood colour bars, is under 11 px,
   the type scale's smallest size (a11y-ui review ISS-167)
 - `Export PNG`: The same drawing as a PNG at `PNG size` times its size,
@@ -141,8 +143,9 @@ group's mean as the dot plot's dots are; groups with no cells are blank. It
 is drawn on a canvas so that hundreds of classes stay quick, with the labels
 as text beside it and the colour bar under it. Hovering a tile gives its
 numbers, in a tip that Escape hides, leaving the window open, until the
-pointer moves to another tile (a11y-ui review ISS-119); the neighbourhood
-matrix's tip does the same. The heatmap and neighbourhood images say what
+pointer moves to another tile (a11y-ui review ISS-119). The tip touches its
+tile, so the pointer can move onto it and rest there; it goes when the
+pointer leaves both. The neighbourhood matrix's tip does the same. The heatmap and neighbourhood images say what
 their colours mean in their descriptions ("Colour: mean log1p(counts), from 0
 (darkest) to 1.9 (lightest)."; ISS-128). On screen, the groups of marks in
 the dot plot, violin and Gene vs gene are hidden from the accessibility tree,

@@ -9,9 +9,9 @@ cannot be opened (`Browse Local File`, which browses an HDF5 file's
 structure, is hidden; a11y-ui review ISS-043). Meanwhile the
 [Layers panel](layer-panel.md) is inert, out of the tab order and dimmed,
 as its controls act on nothing (ISS-049). The start screen's first Tab
-stop, `Skip To Examples` (shown while focused, where `Skip To Spatial View`
-shows), moves focus to the Examples heading, past the form and the recent
-datasets (ISS-088).
+stop, after the top bar, is `Skip To Examples`. Shown at the top left of the
+start screen while focused (ISS-177), it moves focus to the Examples
+heading, past the form and the recent datasets (ISS-088).
 
 - The `Dataset or image URL` field, `Morphology image` and `Load Dataset`,
   with `Browse Store` beside it for a Zarr store or zip address (or a web

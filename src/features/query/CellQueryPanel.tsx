@@ -101,6 +101,53 @@ function columnSelectOptions(
   ]
 }
 
+// The column picked, shown only by Add Column: moving through the list with
+// the keyboard no longer adds a column at every step (WCAG 3.2.2, a11y-ui
+// review ISS-180), as for Add condition (ISS-068).
+function CellQueryAddColumn({ query }: { readonly query: CellQueryModel }) {
+  const [picked, setPicked] = useState('')
+  const pickedId = query.table.addColumnOptions.some(
+    (column) => column.id === picked && column.disabled === undefined,
+  )
+    ? picked
+    : ''
+  const rowRef = useRef<HTMLDivElement>(null)
+
+  return (
+    <div ref={rowRef} className="cell-query-add-column">
+      <Select
+        title="Pick another column to show in the table"
+        label="Add column"
+        hideLabel
+        className="cell-query-add-column-list"
+        value={pickedId}
+        options={columnSelectOptions(
+          query.table.addColumnOptions,
+          'Add column…',
+          query.imageNote,
+          query.geneNote,
+        )}
+        disabled={query.table.addColumnOptions.length === 0}
+        onChange={(columnId) => {
+          setPicked(NOTE_OPTIONS.has(columnId) ? '' : columnId)
+        }}
+      />
+      <Button
+        title="Show the column picked in the table"
+        disabled={pickedId === ''}
+        onClick={() => {
+          query.table.onAddColumn(pickedId)
+          setPicked('')
+          // Back to the list, ready for the next column.
+          rowRef.current?.querySelector('select')?.focus()
+        }}
+      >
+        Add Column
+      </Button>
+    </div>
+  )
+}
+
 function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
   // The column picked, added only by Add: moving through the list with the
   // keyboard, or typing a name into it, no longer adds a condition at every
@@ -776,23 +823,7 @@ function CellQueryActions({ query }: { readonly query: CellQueryModel }) {
         >
           {query.exporting ? 'Exporting…' : 'Export CSV'}
         </Button>
-        <Select
-          title="Show another column in the table"
-          label="Add column"
-          hideLabel
-          className="cell-query-add-column"
-          value=""
-          options={columnSelectOptions(
-            query.table.addColumnOptions,
-            'Add column…',
-            query.imageNote,
-            query.geneNote,
-          )}
-          disabled={query.table.addColumnOptions.length === 0}
-          onChange={(columnId) => {
-            if (!NOTE_OPTIONS.has(columnId)) query.table.onAddColumn(columnId)
-          }}
-        />
+        <CellQueryAddColumn query={query} />
         <Select
           title={`Start each row with a picture of the ${query.elementNoun.replace(/s$/, '')} from the image, this wide`}
           label="Picture"

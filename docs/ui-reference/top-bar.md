@@ -9,7 +9,9 @@ Part of the [UI reference](../ui-reference.md).
 - Dataset name ▾: The loaded dataset's name (manifest name or folder), or "Open
   a dataset". Where the bar is tight the name is cut short first, down to a
   few letters, and then the summary, so its counts stay whole; hovering the
-  name shows it whole (a11y-ui review ISS-159). Opens a menu with the
+  name shows it whole (a11y-ui review ISS-159). On narrow screens, with no
+  summary, the name gives way down to its chevron, so Dataset info stays
+  clear of the tools menu (ISS-176). Opens a menu with the
   [open-dataset form](info-drawer.md#open-another-dataset), Recent and
   Examples ([start screen](start-screen.md)). An example's name wraps to show
   it whole (a11y-ui review ISS-046); a recent dataset's name is drawn as an

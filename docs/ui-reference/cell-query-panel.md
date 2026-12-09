@@ -104,7 +104,10 @@ or spots but Visium HD, whose bins are not listed one by one.
 - `Export CSV`: Every matching cell with the table's columns, in the table's
   order: `cell_id`, then each column (units in the header, numbers as stored).
   The file is `{dataset}-cell-query.csv`
-- `Add column`: Shows another column in the table. Columns added this way have a
+- `Add column` and `Add Column`: pick a column in the list, then `Add Column`
+  shows it in the table. Moving through the list with the keyboard only picks
+  (WCAG 3.2.2, a11y-ui review ISS-180); after `Add Column` the list goes back
+  to `Add column…` and takes focus. Columns added this way have a
   `Remove the … column` button in their header; a condition's column stays while
   the condition does
 - `Picture`: `No pictures`, or a picture of each cell 20, 40 or 80 µm across. 40

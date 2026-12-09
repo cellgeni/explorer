@@ -10,7 +10,9 @@ stylesheet's narrow rules use too) the shell folds up:
   closes the menu and returns focus to its button. The brand is
   hidden, the summary chip is read out but not shown, and Screenshot and
   Share show only their icons. The Magic Lens options appear only while the lens is on. The dataset
-  name gives way to the buttons, ending in "…".
+  name gives way to the buttons, ending in "…", down to its chevron on the
+  narrowest screens, so Dataset info stays clear of the tools menu (a11y-ui
+  review ISS-176).
 - The window toggles fold into a `Panels` menu beside Share, listing
   `Embedding`, `Plots` and `Query` with the open one pressed. Picking one
   closes the menu.

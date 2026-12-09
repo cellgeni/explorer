@@ -557,7 +557,9 @@ next `Enter` places the other end. A finished line's length is said in the
 page's status line ("Measured 184 µm."). Lines shorter than 3 screen px are
 ignored; a second click or `Enter` that close to the first end leaves it
 placed. The line has a dark line under it, as a selection's outline does, so
-it reads over H&E and bright fluorescence (a11y-ui review ISS-002). The label shows µm or px; pixel values use the image µm/px. It sits
+it keeps 3:1 against it over H&E, bright fluorescence and white (a11y-ui
+review ISS-002): 85 % black (`--overlay-casing`), with no light halo on the
+line to lighten it. The label shows µm or px; pixel values use the image µm/px. It sits
 over the line's midpoint, moved along to stay inside the view near its left
 or right edge.
 
@@ -586,7 +588,8 @@ squares are buttons ("Move the selection", "Resize the selection from its
 top left corner", "… bottom right corner"), drawn over the view rather than
 inside its image: each arrow key moves one 8 screen px (40 with Shift) and
 hands on the new outline, as a release does, with [Undo](#undo); the other
-squares are for the pointer only.
+squares are for the pointer only. Each handle takes a 24 px press around
+its mark (ISS-179).
 
 ## Minimap
 
@@ -659,7 +662,8 @@ the coordinate readout says the same.
   right (a11y-ui review ISS-166).
 - Exact transcript points from `transcripts.zarr.zip` show a percentage: the
   share of the view's tiles read. Other tasks do not know how far they have
-  got and show none.
+  got and show none. Screen readers hear a task's percentage only at each
+  quarter (0%, 25%, 50%, 75%), not at every step (a11y-ui review ISS-084).
 - `Loading dataset` shows the load's step on a line under it: "Detecting the
   format" (with a reader chosen, "Checking the Xenium files"), then "Opening
   Xenium dataset" ("Opening the image" for an image), then the reader's

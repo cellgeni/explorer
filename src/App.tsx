@@ -1213,6 +1213,15 @@ export function App({ dependencies }: AppProps = {}) {
       : collectionEntryLabel(collectionEntry)
   const readyCollection =
     datasetCollection.state.status === 'ready' ? datasetCollection.state.collection : null
+  // A collection's dataset being opened is named by its collection label, as
+  // the bar and its panels name it, not by its file (a11y-ui review ISS-102).
+  const collectionLabelFor = (url: string | null): string | undefined => {
+    const entry =
+      readyCollection === null || url === null
+        ? undefined
+        : collectionEntryFor(readyCollection, url)
+    return entry === undefined ? undefined : collectionEntryLabel(entry)
+  }
   const readyCollectionAbout = useMemo(
     () => collectionAboutFor(readyCollection),
     [readyCollection],
@@ -3571,6 +3580,13 @@ export function App({ dependencies }: AppProps = {}) {
       setTranscriptLayerState,
     },
   })
+  const datasetLoadingName = collectionLabelFor(
+    pendingDatasetLoadState.status === 'loading'
+      ? pendingDatasetLoadState.url
+      : loadState.status === 'loading'
+        ? loadState.url
+        : null,
+  )
   // Built after the transcript workflow, which reports exact-read progress.
   const loadingTasks = useMemo(
     () =>
@@ -3600,6 +3616,7 @@ export function App({ dependencies }: AppProps = {}) {
             ? pendingDatasetLoadState
             : loadState,
         datasetLoadProgress,
+        datasetLoadingName,
         magicLensState,
         magicLensLoadingScopeLabel:
           magicLensState.status === 'loading'
@@ -3649,6 +3666,7 @@ export function App({ dependencies }: AppProps = {}) {
       cellTranscriptDistributionState,
       activeVisiumHdExpressionProfileState,
       datasetLoadProgress,
+      datasetLoadingName,
       datasetWarmupState,
       diagnosticsState,
       embeddingElementLabel,
@@ -6726,7 +6744,9 @@ export function App({ dependencies }: AppProps = {}) {
     loadingDatasetName:
       loadingDatasetUrl === null
         ? null
-        : (datasetDisplayName(loadingDatasetUrl, undefined) ?? loadingDatasetUrl),
+        : (collectionLabelFor(loadingDatasetUrl) ??
+          datasetDisplayName(loadingDatasetUrl, undefined) ??
+          loadingDatasetUrl),
     magicLensAvailable: platformAdapter.capabilities.magicLens,
     magicLensCanSummariseView:
       currentViewportDetail !== null && magicLensState.status !== 'loading',

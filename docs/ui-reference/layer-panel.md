@@ -434,6 +434,109 @@ image's 3D view take the colours; the legend shows none. The colours are found
 in a worker, once for each set of cells, and kept when another mode is
 chosen. `cellColor=distinct` in the [link](shareable-url.md).
 
+**Clusters** (Xenium, Atera, Visium, H5AD, SpatialData; D4)
+
+Under `Cell color`, before the genes, so both ways of colouring cells are on
+the first screen (a11y-ui review ISS-175); the metadata tracks list stays
+under the genes.
+
+- `Annotation set`
+  - Type: Select
+  - Values / default: None, All, dataset groups; **graphclust** or the first
+    group (Xenium, Atera, Visium HD), **None** (H5AD/SpatialData)
+  - Notes: Groups come from `analysis.zarr.zip`, categorical `obs` columns, or a
+    Visium HD bin size's `analysis/clustering/*/clusters.csv`. Columns that
+    identify cells (`*_ontology_term_id`, `observation_joinid`, or more than 500
+    categories) are listed under "More columns", and All leaves them out
+- `Open N Sections`
+  - Type: Link
+  - Notes: H5AD with an obs column named like a section column (`section`,
+    `sample`, `library_id`, …) of 2 to 500 labels or numbers, or a Visium H5AD
+    with several libraries and an obs column naming each spot's library, opened
+    whole outside a collection. A plain click opens the table split into one
+    dataset per section as a collection, in place; a middle or modified click
+    opens the link in a new tab. See [Sections Of One
+    Table](../dataset-collections.md#sections-of-one-table)
+- `Load Annotations`
+  - Type: Button
+  - Notes: Loads the selected set and switches `Cell color` to Annotations
+- `Clear Annotations`
+  - Type: Button
+- `Export Annotations`
+  - Type: Button
+  - Notes: Downloads `{dataset}-annotations.csv`, named after the dataset
+    as the other exports are (a11y-ui review ISS-096); a field a spreadsheet would run as a
+    formula starts with `'` (see [Selection](cards.md#selection))
+- `Import File`
+  - Type: File input (`.csv`, `.tsv`, `.txt`, `.json`)
+  - Notes: CSV, separated by commas, tabs or semicolons: a
+    `cell_id`/`cellid`/`cell` column and a
+    `label`/`annotation`/`group`/`cluster` column; the other columns are read as
+    in a file without one, as sets of classes or metadata tracks, leaving out an
+    export's `annotation_id`. Without a label column each column is a set of
+    classes, or a metadata track when at least 95% of its values are numbers and
+    some are fractional or there are more than 12; empty cells, `NA` and `NaN`
+    have no value, and so do `#N/A`, `-` and `inf` in a numeric column. A column
+    of more than 500 classes names cells rather than grouping them, so it is
+    left out and the notice under the import controls says so. JSON: rows (a
+    number reads as text) or `{label: [ids]}` (`src/data/customAnnotations.ts`).
+    A file it cannot read is named as such, with its columns. Cell IDs are any
+    non-empty text matching the dataset's own (Xenium IDs, obs names, barcodes,
+    SpatialData instance IDs). None on the map is an error; some missing gives a
+    notice under the import controls while that import's labels or tracks are
+    loaded, and only the cells on the map are kept, so classes, a track's range
+    and exports are the open dataset's. A failed import (a file it cannot read,
+    an address that fails) leaves the labels and tracks already loaded and says
+    why under the import controls and in Issues. A `'` that an export put before
+    a formula is dropped, so exported files import unchanged
+- `Annotation URL` + `Import URL`
+  - Type: URL form
+  - Notes: Same formats from a URL, up to 100 MiB: a larger file is refused,
+    before it is read when the host sends its size, and is shown under Issues;
+    saved in the share URL
+
+An imported file replaces the labels and tracks it imported before, found by
+its name. Names that differ but would make the same IDs (`My Labels.csv` and
+`my_labels.csv`, or names in another script, whose IDs keep only `a-z0-9`)
+are told apart: the later one's IDs are numbered (`custom:my-labels-csv-2:`),
+so it does not replace the other's labels.
+
+`Import File`, like `Import GeoJSON` and the segmentation's `Open File`, is the
+label of a hidden file input that sits on it: Tab focuses the input, and the
+label shows the focus ring.
+
+Loaded state:
+
+- **Loaded annotations**: one list per set, largest class first, listing
+  every class (the panel scrolls, not the list). The heading has the set's
+  eye (`{set} visible`), which turns its colours off and on and keeps the
+  classes' checkboxes; a checkbox for all its classes (`All {set} classes`),
+  checked when every class shows, a dash when some do, that checks or
+  unchecks them all; the set name and its cell total, each cell once where
+  classes overlap (Cell Query's Queries, `Save Selection` classes, imports), and
+  each class's share is of that total. A set of more than
+  8 classes has a search box under its heading (`Search {set} classes`) that
+  lists only the classes whose name contains the text, with "N of M" beside
+  it; the all-classes checkbox then checks or unchecks only those, so
+  unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
+  picker (the colour the dataset stores for the class, such as Atera's
+  Azimuth colours or an AnnData column's scanpy colours in
+  `uns/<column>_colors`, else the palette colour of the class's place in its set as the file lists the classes, so a class has one colour in every section, panel and entry point (a11y-ui review ISS-133; two sets shown at once can share colours); a class made in the viewer or imported takes the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10's brown, which keeps the first eight as far apart, then the rest of tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
+  its size, its cell count and share of the set (whose column grows with the
+  text, so the two never overlap; a11y-ui review ISS-065), and `×`. When `×`
+  removes the last class shown, `Cell color` goes back to the mode used
+  before Annotations (gene expression for genes still selected, the metadata
+  track shown), or to Metadata or Transcript count where that mode has
+  nothing left to show (a11y-ui review ISS-148). A colour picked is
+  kept in the link (`classColors`) until it is set back to the one the class
+  opens with. An unchecked
+  class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar
+  dims. With the eye shut,
+  cells, previews and the legend go back to the default colouring, the set's
+  names turn grey and its swatches and size bars dim; with
+  every class unchecked, all cells fade. Visium spots hidden off the tissue
+  are not counted, here or in the legend.
+
 **Genes**
 
 - `Matrix`
@@ -566,108 +669,12 @@ again where it fits. The ends and the labels under the gradient, in the
 legend and in the collection bar write two significant digits below 1
 (0.0042), two decimals below 10 and one above.
 
-**Clusters** (Xenium, Atera, Visium, H5AD, SpatialData; D4)
-
-- `Annotation set`
-  - Type: Select
-  - Values / default: None, All, dataset groups; **graphclust** or the first
-    group (Xenium, Atera, Visium HD), **None** (H5AD/SpatialData)
-  - Notes: Groups come from `analysis.zarr.zip`, categorical `obs` columns, or a
-    Visium HD bin size's `analysis/clustering/*/clusters.csv`. Columns that
-    identify cells (`*_ontology_term_id`, `observation_joinid`, or more than 500
-    categories) are listed under "More columns", and All leaves them out
-- `Open N Sections`
-  - Type: Link
-  - Notes: H5AD with an obs column named like a section column (`section`,
-    `sample`, `library_id`, …) of 2 to 500 labels or numbers, or a Visium H5AD
-    with several libraries and an obs column naming each spot's library, opened
-    whole outside a collection. A plain click opens the table split into one
-    dataset per section as a collection, in place; a middle or modified click
-    opens the link in a new tab. See [Sections Of One
-    Table](../dataset-collections.md#sections-of-one-table)
-- `Load Annotations`
-  - Type: Button
-  - Notes: Loads the selected set and switches `Cell color` to Annotations
-- `Clear Annotations`
-  - Type: Button
-- `Export Annotations`
-  - Type: Button
-  - Notes: Downloads `{dataset}-annotations.csv`, named after the dataset
-    as the other exports are (a11y-ui review ISS-096); a field a spreadsheet would run as a
-    formula starts with `'` (see [Selection](cards.md#selection))
-- `Import File`
-  - Type: File input (`.csv`, `.tsv`, `.txt`, `.json`)
-  - Notes: CSV, separated by commas, tabs or semicolons: a
-    `cell_id`/`cellid`/`cell` column and a
-    `label`/`annotation`/`group`/`cluster` column; the other columns are read as
-    in a file without one, as sets of classes or metadata tracks, leaving out an
-    export's `annotation_id`. Without a label column each column is a set of
-    classes, or a metadata track when at least 95% of its values are numbers and
-    some are fractional or there are more than 12; empty cells, `NA` and `NaN`
-    have no value, and so do `#N/A`, `-` and `inf` in a numeric column. A column
-    of more than 500 classes names cells rather than grouping them, so it is
-    left out and the notice under the import controls says so. JSON: rows (a
-    number reads as text) or `{label: [ids]}` (`src/data/customAnnotations.ts`).
-    A file it cannot read is named as such, with its columns. Cell IDs are any
-    non-empty text matching the dataset's own (Xenium IDs, obs names, barcodes,
-    SpatialData instance IDs). None on the map is an error; some missing gives a
-    notice under the import controls while that import's labels or tracks are
-    loaded, and only the cells on the map are kept, so classes, a track's range
-    and exports are the open dataset's. A failed import (a file it cannot read,
-    an address that fails) leaves the labels and tracks already loaded and says
-    why under the import controls and in Issues. A `'` that an export put before
-    a formula is dropped, so exported files import unchanged
-- `Annotation URL` + `Import URL`
-  - Type: URL form
-  - Notes: Same formats from a URL, up to 100 MiB: a larger file is refused,
-    before it is read when the host sends its size, and is shown under Issues;
-    saved in the share URL
-
-An imported file replaces the labels and tracks it imported before, found by
-its name. Names that differ but would make the same IDs (`My Labels.csv` and
-`my_labels.csv`, or names in another script, whose IDs keep only `a-z0-9`)
-are told apart: the later one's IDs are numbered (`custom:my-labels-csv-2:`),
-so it does not replace the other's labels.
-
-`Import File`, like `Import GeoJSON` and the segmentation's `Open File`, is the
-label of a hidden file input that sits on it: Tab focuses the input, and the
-label shows the focus ring.
-
-Loaded state:
-
-- **Loaded annotations**: one list per set, largest class first, listing
-  every class (the panel scrolls, not the list). The heading has the set's
-  eye (`{set} visible`), which turns its colours off and on and keeps the
-  classes' checkboxes; a checkbox for all its classes (`All {set} classes`),
-  checked when every class shows, a dash when some do, that checks or
-  unchecks them all; the set name and its cell total, each cell once where
-  classes overlap (Cell Query's Queries, `Save Selection` classes, imports), and
-  each class's share is of that total. A set of more than
-  8 classes has a search box under its heading (`Search {set} classes`) that
-  lists only the classes whose name contains the text, with "N of M" beside
-  it; the all-classes checkbox then checks or unchecks only those, so
-  unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
-  picker (the colour the dataset stores for the class, such as Atera's
-  Azimuth colours or an AnnData column's scanpy colours in
-  `uns/<column>_colors`, else the palette colour of the class's place in its set as the file lists the classes, so a class has one colour in every section, panel and entry point (a11y-ui review ISS-133; two sets shown at once can share colours); a class made in the viewer or imported takes the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
-  its size, its cell count and share of the set (whose column grows with the
-  text, so the two never overlap; a11y-ui review ISS-065), and `×`. When `×`
-  removes the last class shown, `Cell color` goes back to the mode used
-  before Annotations (gene expression for genes still selected, the metadata
-  track shown), or to Metadata or Transcript count where that mode has
-  nothing left to show (a11y-ui review ISS-148). A colour picked is
-  kept in the link (`classColors`) until it is set back to the one the class
-  opens with. An unchecked
-  class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar
-  dims. With the eye shut,
-  cells, previews and the legend go back to the default colouring, the set's
-  names turn grey and its swatches and size bars dim; with
-  every class unchecked, all cells fade. Visium spots hidden off the tissue
-  are not counted, here or in the legend.
-- **Metadata tracks**: every track, with its label, cell count, range, and
-  `x` (the panel scrolls, not the list). A range, here and in
-  `Metadata track`, has three significant digits below 1,000 and whole
-  numbers above ("503-12,346").
+**Metadata tracks**, under the genes: every track, with its label, cell
+count, range, and `x` (the panel scrolls, not the list). A range, here and
+in `Metadata track`, has three significant digits below 1,000 and whole
+numbers above ("503-12,346"). Its tracks load as a dataset opens, so it
+stays under the genes rather than moving them down as the page settles
+(a11y-ui review ISS-175).
 
 **Advanced**: `Expression detail`, a select of **Auto LOD**, Exact region and
 All cells.

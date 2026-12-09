@@ -11,7 +11,9 @@ import {
   formatPlotNumber,
   intensityColour,
   meanCellTitle,
+  SCREEN_LABEL_MAX_CHARS,
   selectionGroupTitle,
+  truncateLabel,
   type PlotMeanCell,
 } from './plotModel'
 import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
@@ -23,6 +25,7 @@ import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
 // else.
 export function HeatmapFigure({ plot }: { readonly plot: HeatmapModel }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const tipRef = useRef<HTMLParagraphElement>(null)
   const [hovered, setHovered] = useState<PlotMeanCell | null>(null)
   // The tile whose tip Escape hid, until the pointer leaves it.
   const dismissedRef = useRef<PlotMeanCell | null>(null)
@@ -85,7 +88,11 @@ export function HeatmapFigure({ plot }: { readonly plot: HeatmapModel }) {
               group.kind === 'selection' ? selectionGroupTitle(group.label) : group.label
             }
           >
-            <span className="plots-heatmap-label">{group.label}</span>
+            {/* Cut in the middle, so "… T cell 1" and "… T cell 2" differ
+                (a11y-ui review ISS-125); the title has it whole. */}
+            <span className="plots-heatmap-label">
+              {truncateLabel(group.label, SCREEN_LABEL_MAX_CHARS)}
+            </span>
             <span
               className={`plots-heatmap-swatch${group.kind === 'selection' ? ' plots-heatmap-swatch--selection' : ''}`}
               style={{ background: group.color }}
@@ -111,15 +118,24 @@ export function HeatmapFigure({ plot }: { readonly plot: HeatmapModel }) {
           aria-hidden="true"
           style={{ width, height }}
           onPointerMove={handlePointerMove}
-          onPointerLeave={() => {
+          onPointerLeave={(event) => {
+            // The tip stays while the pointer is on it (WCAG 1.4.13, a11y-ui
+            // review ISS-119).
+            if (event.relatedTarget === tipRef.current) return
             dismissedRef.current = null
             setHovered(null)
           }}
         />
         {hovered === null ? null : (
           <p
+            ref={tipRef}
             className="plots-heatmap-tip"
             aria-hidden="true"
+            onPointerLeave={(event) => {
+              if (event.relatedTarget === canvasRef.current) return
+              dismissedRef.current = null
+              setHovered(null)
+            }}
             style={tipPosition(hovered, plot.genes.length, rowHeight)}
           >
             {meanCellTitle(
@@ -160,10 +176,12 @@ function tipPosition(
   geneCount: number,
   rowHeight: number,
 ): CSSProperties {
+  // Against the tile, with no gap, so the pointer can move onto it
+  // without crossing another tile, which would move it (ISS-119).
   const top = cell.groupIndex * rowHeight
   return cell.geneIndex < geneCount / 2
-    ? { top, left: (cell.geneIndex + 1) * HEATMAP_COLUMN_WIDTH + 6 }
-    : { top, right: (geneCount - cell.geneIndex) * HEATMAP_COLUMN_WIDTH + 6 }
+    ? { top, left: (cell.geneIndex + 1) * HEATMAP_COLUMN_WIDTH }
+    : { top, right: (geneCount - cell.geneIndex) * HEATMAP_COLUMN_WIDTH }
 }
 
 function drawHeatmap(

@@ -319,9 +319,15 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
       expect(rowTexts()).toHaveLength(4)
     })
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Add column' }), {
-      target: { value: 'cell:area' },
-    })
+    const addColumn = screen.getByRole('combobox', { name: 'Add column' })
+    fireEvent.change(addColumn, { target: { value: 'cell:area' } })
+    // The pick alone adds nothing (a11y-ui review ISS-180); Add Column does,
+    // and focus goes back to the list.
+    expect(screen.queryByRole('columnheader', { name: /Cell area/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Column' }))
+    expect(addColumn).toHaveFocus()
+    expect(addColumn).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Add Column' })).toBeDisabled()
     fireEvent.click(await screen.findByRole('button', { name: /^Cell area/ }))
     await waitFor(() => {
       expect(rowTexts()).toEqual(['c4 | 8', 'c2 | 12', 'c1 | 30', 'c3 | 50'])
@@ -348,6 +354,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Add column' }), {
       target: { value: 'cell:transcripts' },
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Column' }))
     fireEvent.click(await screen.findByRole('button', { name: /^Transcript count/ }))
     await waitFor(() => {
       expect(rowTexts()).toEqual(['c4 | 5', 'c1 | 10', 'c2 | 25', 'c3 | 40'])

@@ -347,6 +347,9 @@ export function CollectionBar({
                 // ISS-103).
                 aria-label="Expand collection"
                 aria-expanded={expanded}
+                // Escape goes to the open grid, not the button's tooltip,
+                // with focus left on the page (a11y-ui review ISS-101).
+                tooltipSuppressed={expanded}
                 disabled={!previewsShown}
                 icon={expanded ? <CollapseIcon /> : <ExpandIcon />}
                 onClick={() => {

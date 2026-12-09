@@ -211,6 +211,18 @@ describe('LayerPanel', () => {
     expect(within(cells).getByLabelText('Cell fill opacity')).toBeInTheDocument()
     expect(within(cells).getByLabelText('Cell color')).toBeInTheDocument()
     expect(within(cells).getByLabelText('Annotation set')).toBeInTheDocument()
+    // Annotation set follows Cell color, before the genes (a11y-ui review
+    // ISS-175).
+    const order = [
+      within(cells).getByLabelText('Cell color'),
+      within(cells).getByLabelText('Annotation set'),
+      within(cells).getByRole('heading', { name: 'Genes' }),
+    ]
+    for (const [before, after] of order.slice(0, -1).map((el, i) => [el, order[i + 1]])) {
+      expect(before?.compareDocumentPosition(after as Node) ?? 0).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      )
+    }
     expect(within(transcripts).getByLabelText('Feature filter')).toBeInTheDocument()
     expect(
       within(shapes).getByRole('heading', { name: 'GeoJSON shapes' }),

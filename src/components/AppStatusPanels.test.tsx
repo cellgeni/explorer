@@ -64,7 +64,30 @@ describe('LoadingIndicator', () => {
     render(<LoadingIndicator tasks={TASKS} onCancel={vi.fn()} />)
 
     expect(screen.getByText('99%')).toBeInTheDocument()
-    expect(screen.queryAllByText(/%$/)).toHaveLength(1)
+    expect(screen.getByText('99%')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  // a11y-ui review ISS-084: the live region's text changes with each
+  // quarter, not at every percent, so it is not read out every few steps.
+  it('says the progress in quarters to the live region', () => {
+    const spoken = () => {
+      const copy = screen
+        .getByRole('status', { name: 'Active loading tasks' })
+        .cloneNode(true) as HTMLElement
+      for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove()
+      return copy.textContent
+    }
+    const task = (progress: number) => [{ id: 'shot', label: 'Screenshot', progress }]
+    const { rerender } = render(<LoadingIndicator tasks={task(0.02)} />)
+    const start = spoken()
+    expect(start).toContain('0%')
+    for (const progress of [0.05, 0.13, 0.24]) {
+      rerender(<LoadingIndicator tasks={task(progress)} />)
+      expect(spoken()).toBe(start)
+    }
+    rerender(<LoadingIndicator tasks={task(0.26)} />)
+    expect(spoken()).toContain('25%')
+    expect(screen.getByText('26%')).toBeInTheDocument()
   })
 
   it('has no Cancel buttons without a handler, and hides tasks as before', () => {

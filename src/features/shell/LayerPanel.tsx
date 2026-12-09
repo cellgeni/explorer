@@ -417,6 +417,13 @@ function CellsSection({
         <SubHeading>Colour by</SubHeading>
         <CellColorControls colour={cells.colour} />
 
+        {/* Under Cell color, so both ways of colouring cells are on the
+            first screen; the class list scrolls in 120 px (a11y-ui review
+            ISS-175). */}
+        <SubHeading anchor="clusters">Clusters</SubHeading>
+        <AnnotationSetControls sets={annotations.sets} />
+        <AnnotationLabelLists sets={annotations.sets} />
+
         <SubHeading>Genes</SubHeading>
         <GenePicker genes={cells.genes} />
         <GeneExpressionControls colour={cells.colour} />
@@ -424,9 +431,8 @@ function CellsSection({
           {cells.colour.statusCopy}
         </p>
 
-        <SubHeading anchor="clusters">Clusters</SubHeading>
-        <AnnotationSetControls sets={annotations.sets} />
-        <AnnotationLabelLists sets={annotations.sets} />
+        {/* Under the genes: its tracks load as a dataset opens, and above
+            them would move the gene list as the page settles. */}
         <MetadataTracksPanel metadataTracks={annotations.metadataTracks} />
 
         <Disclosure title="Advanced cell options" summary="Advanced">

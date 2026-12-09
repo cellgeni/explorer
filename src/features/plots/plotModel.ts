@@ -251,6 +251,10 @@ export function intensityColour(
   return `rgb(${red}, ${green}, ${blue})`
 }
 
+// Class labels beside the heatmap and neighbourhood tiles in the panel, cut
+// as in the figures (a11y-ui review ISS-125).
+export const SCREEN_LABEL_MAX_CHARS = 24
+
 // A label cut to `maxChars` in the middle, so that its end, where names of
 // one family differ ("… T cell 1", "… T cell 2"), stays (a11y-ui review
 // ISS-125). Each part ends at a space where one is near.
