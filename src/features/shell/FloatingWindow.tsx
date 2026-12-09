@@ -88,8 +88,11 @@ function clampWindowPosition(
 export interface FloatingWindowProps {
   // The heading, which also names the region.
   readonly title: string
-  // The line under the heading.
+  // The line under the heading, a polite live region so counts and results
+  // are read without moving focus (a11y-ui review ISS-056). A window whose
+  // body has its own live log turns it off.
   readonly status: string
+  readonly liveStatus?: boolean | undefined
   readonly loading?: boolean | undefined
   readonly closeTitle: string
   // Names the window in the move and resize controls' titles, such as
@@ -130,6 +133,7 @@ export interface FloatingWindowProps {
 export function FloatingWindow({
   title,
   status,
+  liveStatus = true,
   loading = false,
   closeTitle,
   controlName,
@@ -407,7 +411,12 @@ export function FloatingWindow({
       >
         <div className="ui-card-heading">
           <h2 id={headingId}>{title}</h2>
-          <p className={loading ? 'shell-card-status is-loading' : undefined}>{status}</p>
+          <p
+            className={loading ? 'shell-card-status is-loading' : undefined}
+            role={liveStatus ? 'status' : undefined}
+          >
+            {status}
+          </p>
         </div>
         {headerActions}
         {fullWidth || isDocked ? null : (

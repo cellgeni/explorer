@@ -11,7 +11,9 @@ when they are open, or as far left as it fits over them, as Plots does. Its
 grip resizes it from 360 × 300 px up to the canvas,
 and its title bar and `Move the cell query panel` move it, as the Embedding
 panel's do. Its status line says how many cells match
-("1,234 of 56,789 cells match"). It is offered on every platform with cells
+("1,234 of 56,789 cells match"). Like the Plots and Embedding windows' status
+lines, it is a polite live region, so screen readers read each count without
+a focus move (a11y-ui review ISS-056). It is offered on every platform with cells
 or spots but Visium HD, whose bins are not listed one by one.
 
 - `Add condition`: Adds a condition on a column. Under `Cell`, the overview's
@@ -75,7 +77,9 @@ or spots but Visium HD, whose bins are not listed one by one.
   ahead of the other classes, and colours cells by annotations, as `Save ROI`
   does. Cells in another shown class keep its colour; hide the other sets in
   Clusters to see the matches alone. Plots can group by the class, and
-  `Export Annotations` includes it
+  `Export Annotations` includes it. The status line then adds what it did,
+  such as "Saved Query 1: 194 cells; cells are coloured by annotations.",
+  until the conditions change
 - `Export CSV`: Every matching cell with the table's columns, in the table's
   order: `cell_id`, then each column (units in the header, numbers as stored).
   The file is `{dataset}-cell-query.csv`

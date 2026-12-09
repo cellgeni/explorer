@@ -358,6 +358,7 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
     geneSetName,
     geneSetSymbols,
     geneSetSymbolsMessage,
+    geneSetSaved,
     pickGene,
     removeSavedGeneSet,
     saveSelectedGeneSet,
@@ -505,6 +506,10 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
           {geneSetSymbolsMessage}
         </p>
       )}
+      {/* Always present, so a new message is read (a11y-ui review ISS-057). */}
+      <p className="visually-hidden" aria-live="polite" aria-atomic="true">
+        {geneSetSaved}
+      </p>
 
       <label htmlFor={setNameInputId}>Set name</label>
       <input

@@ -377,6 +377,42 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     expect(await blobs[0]?.text()).toBe('cell_id,leiden\nc3,B cells\nc4,B cells')
   })
 
+  it('says what Save As Class did in the status line until the conditions change', async () => {
+    render(
+      <Harness
+        initial={[
+          {
+            kind: 'number',
+            columnId: 'cell:transcripts',
+            operator: 'at-least',
+            min: 0,
+            max: Infinity,
+          },
+        ]}
+      />,
+    )
+    const save = screen.getByRole('button', { name: 'Save As Class' })
+    await waitFor(() => {
+      expect(save).toBeEnabled()
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Class name' }), {
+      target: { value: 'All cells' },
+    })
+    fireEvent.click(save)
+    // The window's status line is a live region, so this is read out, and a
+    // sighted user sees why Cell color changed (a11y-ui review ISS-057).
+    expect(screen.getByTestId('status')).toHaveTextContent(
+      '4 of 4 cells match. Saved All cells: 4 cells; cells are coloured by annotations.',
+    )
+
+    const from = screen.getByRole('spinbutton', { name: 'From' })
+    fireEvent.change(from, { target: { value: '20' } })
+    fireEvent.blur(from)
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent(/^2 of 4 cells match$/)
+    })
+  })
+
   it('exports the matches of the query as it stands, not those of the edit before', async () => {
     const blobs: Blob[] = []
     vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {

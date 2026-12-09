@@ -280,6 +280,26 @@ describe('Apply Symbols', () => {
   })
 })
 
+describe('Save Set', () => {
+  it('says what it saved in a polite live region that is always there', () => {
+    const { container } = render(<StatefulPicker options={['CCNB1', 'CDK1', 'MKI67']} />)
+    // Present and empty before any save, so the first message is read
+    // (a11y-ui review ISS-057).
+    const live = container.querySelector('.visually-hidden[aria-live="polite"]')
+    expect(live).toBeInTheDocument()
+    expect(live).toHaveTextContent(/^$/)
+
+    fireEvent.change(screen.getByLabelText('Gene set symbols'), {
+      target: { value: 'CCNB1 CDK1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Symbols' }))
+    fireEvent.change(screen.getByLabelText('Set name'), { target: { value: 'G2M' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Set' }))
+
+    expect(live).toHaveTextContent('Saved set G2M: 2 genes')
+  })
+})
+
 describe('Save Set without a name', () => {
   it('keeps a saved set of other genes that has the default name', () => {
     render(<StatefulPicker options={['CCNB1', 'CDK1', 'MKI67', 'PCNA', 'TOP2A']} />)

@@ -129,6 +129,13 @@ describe('gene against gene in Plots (plan 35)', () => {
     await waitFor(() => {
       expect(onSaveClass).toHaveBeenCalledWith('Gate 1', ['b', 'd'])
     })
+    // The gate line, a live region, says what the save did while the gate
+    // stays (a11y-ui review ISS-057).
+    await waitFor(() => {
+      expect(result.current.scatter?.gateSummary).toBe(
+        '2 of 5 cells in the gate (40%). Saved Gate 1: 2 cells; cells are coloured by annotations.',
+      )
+    })
 
     act(() => {
       result.current.scatter?.onQueryGate?.()
@@ -152,6 +159,21 @@ describe('gene against gene in Plots (plan 35)', () => {
       ],
       ['gene:CD3E', 'gene:CD8A'],
     )
+
+    // A new gate drops the message of the one saved.
+    act(() => {
+      result.current.scatter?.onGateChange({
+        xMin: 2,
+        xMax: Infinity,
+        yMin: 1,
+        yMax: Infinity,
+      })
+    })
+    await waitFor(() => {
+      expect(result.current.scatter?.gateSummary).toMatch(
+        /^\d+ of 5 cells in the gate \(\d+%\)\.$/,
+      )
+    })
   })
 
   it('reads a gene chosen for an axis, and drops the gate of the last genes', async () => {
