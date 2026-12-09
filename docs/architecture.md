@@ -821,9 +821,19 @@ All screen↔data conversions go through `coords.ts`.
 - **403 as missing.** Object stores that return `403` for missing keys are
   handled for Zarr metadata keys (`createZarrFetchStore`,
   `src/zarr/zarrStores.ts`), the Icechunk `repo` file, refs and transaction
-  logs (`src/zarr/icechunkStore.ts`), and `.zchunkstore` sidecars. Other `403`s
+  logs (`src/zarr/icechunkStore.ts`), and `.zchunkstore` sidecars. A Zarr
+  chunk `403` is read as missing (the fill value) only when the host also
+  refuses `explorer-absent-key-check/0` under the store root, which the store
+  asks once, at its first chunk `403`; otherwise it is an error. Other `403`s
   are errors, as is a `404` for an Icechunk snapshot, manifest or chunk, which
   icechunk-js would otherwise read as the fill value.
+- **Chunks read as missing.** `createZarrFetchStore` records every chunk it
+  answers as missing (a `404`, or a `403` read as missing) in
+  `src/zarr/zarrMissingChunks.ts`, a list for the page that the next dataset
+  load clears (`handleBeforeDatasetLoad`). Data access notes read it, and the
+  view shows a notice while refused chunks are in it. Listeners hear of new
+  chunks at most every 250 ms, and the notes subscribe themselves, so tiles
+  found missing while panning do not render the whole app.
 - **Plain-http data from an HTTPS page.** A read that gets no response
   (detection's "Request blocked", a network error, or a Range probe without a
   response) from an HTTPS page to an `http://` address gets advice for that

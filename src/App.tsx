@@ -505,6 +505,7 @@ import {
   type TelemetryEvent,
 } from './data/telemetry'
 import type { FallbackNotice } from './data/fallbackNotice'
+import { clearMissingZarrChunks } from './zarr/zarrMissingChunks'
 import { normalizeLayerOpacity } from './rendering/layerOpacity'
 import {
   createGeneExpressionElementStyleIndex,
@@ -3928,6 +3929,7 @@ export function App({ dependencies }: AppProps = {}) {
       setGeometricAnnotations([])
       setGeometricAnnotationImportMessage(null)
       setFallbackNotices([])
+      clearMissingZarrChunks()
     },
     [
       clearVisiumHdExpressionProfileState,

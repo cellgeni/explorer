@@ -716,14 +716,21 @@ Not yet shown: `points` (transcripts) and more than one image at a time.
 Large shapes elements are read whole through the browser Parquet reader, and
 Zarr chunks (matrix, obs, and image) are cached in memory (up to 256 MiB) so
 switching genes does not refetch them. Serve the store with the same CORS and
-byte-range rules listed above. Object stores that answer missing metadata keys
-with `403` are supported; `403` for data chunks is still an error.
+byte-range rules listed above. Object stores that answer missing keys with
+`403` are supported. At the first data chunk that answers `403`, the viewer
+asks the host for a key that cannot exist; when that answers `403` too, chunks
+that answer `403` are read as missing, like `404`s, and a notice over the view
+says so. When it answers `404`, a chunk's `403` means the object is not
+public, and the load fails.
 
-Incomplete uploads: Zarr reads a missing chunk as the array fill value, so a
-partly uploaded store can load with empty columns. The app logs table chunks
-read that way, fails with `Store objects missing or unreadable` when a string
-array or a required array cannot be read, and skips optional `obs` columns
-whose chunks return `403`. `Diagnose Dataset` checks up to 2,000 table chunks:
+Missing chunks: zarr-python 3 does not write chunks that hold only the fill
+value (`write_empty_chunks=False`), and Zarr reads a missing chunk as the
+array fill value. A partly uploaded store reads the same way, with fill
+values in place of the missing data, so `Data access notes` under ⓘ list
+every chunk read as missing. To write every chunk, wrap the write in
+`zarr.config.set({"array.write_empty_chunks": True})`. The app fails with
+`Store objects missing or unreadable` when a string array or a required array
+cannot be read, and skips optional `obs` columns whose chunks are refused. `Diagnose Dataset` checks up to 2,000 table chunks:
 all of them in a smaller table; in a larger one each array's first and last,
 then string arrays, then the rest spread evenly (200, read through the
 repository, for an Icechunk store), one chunk of the image and of each labels

@@ -6,6 +6,11 @@ import type { MemoryReport } from '../data/memoryTelemetry'
 import { focusAfterLoadControls } from '../features/app-shell/spatialViewFocus'
 import { ReloadAppButton } from '../features/errors/ReloadAppButton'
 import {
+  missingZarrChunks,
+  missingZarrChunksNotice,
+  subscribeMissingZarrChunks,
+} from '../zarr/zarrMissingChunks'
+import {
   summarizeDatasetDiagnostics,
   type DatasetDiagnosticsReport,
 } from '../data/datasetDiagnostics'
@@ -484,8 +489,24 @@ export function DataAccessNotes({
   readonly readMemory?: () => Promise<readonly MemoryReport[]>
 }) {
   const [open, setOpen] = useState(false)
+  // Read here rather than in the dataset info model, so a tile found missing
+  // while panning renders these notes, not the whole app.
+  const missingChunks = useSyncExternalStore(
+    subscribeMissingZarrChunks,
+    missingZarrChunks,
+  )
+  const missingChunksNotice = missingZarrChunksNotice(missingChunks)
+  const shownNotices =
+    missingChunksNotice === null
+      ? notices
+      : [
+          // Numbered below the dataset's notices (from 1) and the decode
+          // workers' (0).
+          { id: -1, timestamp: missingChunks.updatedAt, ...missingChunksNotice },
+          ...notices,
+        ]
   const hasMatrixWarning = matrixState.status === 'ready' && !matrixState.hasCellMajorCsc
-  const count = notices.length + (hasMatrixWarning ? 1 : 0)
+  const count = shownNotices.length + (hasMatrixWarning ? 1 : 0)
 
   return (
     <section className="data-access-notes" aria-label="Data access notes">
@@ -500,7 +521,7 @@ export function DataAccessNotes({
         onOpenChange={setOpen}
       >
         <CellFeatureMatrixCompatibilityNotice state={matrixState} />
-        <FallbackNoticeSummary notices={notices} />
+        <FallbackNoticeSummary notices={shownNotices} />
         <MemoryUsage
           active={open}
           {...(readMemory === undefined ? {} : { read: readMemory })}

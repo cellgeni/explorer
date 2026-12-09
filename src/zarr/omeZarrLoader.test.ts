@@ -13,6 +13,7 @@ import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechun
 import { shardedArrayFiles } from '../test/shardedZarrFixtures'
 import { byteRangeFetcher, type ByteRangeRequest, zipArchive } from '../test/zipFixtures'
 import { chunkWindowSamples, decodeChunk } from '../workers/zarrDecodeCore'
+import { clearMissingZarrChunks, missingZarrChunks } from './zarrMissingChunks'
 import type { ZarrDecodeRequest, ZarrDecodeResponse } from '../workers/zarrDecodeMessages'
 import { ZarrDecodePool, type ZarrDecodeWorkerLike } from '../workers/zarrDecodePool'
 import {
@@ -694,11 +695,34 @@ describe('OME-Zarr image loader', () => {
 
     const channelZero = await openOmeZarrImageWithOptions(
       `https://example.test${rootPath}#c=0`,
-      { fetcher },
+      { fetcher: fetcherForFiles(files, { missingStatus: 403, absentKeyStatus: 404 }) },
     )
 
-    // Chunk 403s are real access failures, not missing (fill-value) chunks.
+    // A host that answers 404 for a missing key refuses this chunk for real.
     await expect(channelZero.loadTilePixels(0, 0, 0)).rejects.toThrow('403')
+  })
+
+  it('reads chunks a host that refuses missing keys refuses as the fill value', async () => {
+    clearMissingZarrChunks()
+    const rootPath = '/images/sample.ome.zarr'
+    const files = legacyV2OmeZarrFiles(rootPath)
+    const loader = await openOmeZarrImageWithOptions(
+      `https://example.test${rootPath}#c=0`,
+      { fetcher: fetcherForFiles(files, { missingStatus: 403 }) },
+    )
+
+    const tile = await loader.loadTilePixels(0, 0, 0)
+
+    expect(Array.from(tile.pixels)).toEqual([0, 0, 0, 0])
+    await vi.waitFor(() => {
+      expect(missingZarrChunks().chunks).toEqual([
+        {
+          store: `https://example.test${rootPath}`,
+          key: '0/0.0.0',
+          status: 403,
+        },
+      ])
+    })
   })
 
   it('reads level metadata from consolidated metadata when the image root has it', async () => {
@@ -2073,16 +2097,21 @@ function jsonBytes(value: unknown): Uint8Array {
   return encoder.encode(JSON.stringify(value))
 }
 
+// `absentKeyStatus` answers the store's check of what a missing key returns
+// (createZarrFetchStore), `missingStatus` by default.
 function fetcherForFiles(
   files: ReadonlyMap<string, Uint8Array>,
-  options: { readonly missingStatus?: number } = {},
+  options: { readonly missingStatus?: number; readonly absentKeyStatus?: number } = {},
 ): typeof fetch {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = requestUrl(input)
     const bytes = files.get(url.pathname)
+    const missingStatus = url.pathname.includes('/explorer-absent-key-check/')
+      ? (options.absentKeyStatus ?? options.missingStatus ?? 404)
+      : (options.missingStatus ?? 404)
 
     return bytes === undefined
-      ? new Response(null, { status: options.missingStatus ?? 404 })
+      ? new Response(null, { status: missingStatus })
       : new Response(copyToArrayBuffer(bytes))
   }) as unknown as typeof fetch
 }

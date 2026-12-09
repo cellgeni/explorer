@@ -11,6 +11,13 @@ Shipped on 2026-07-10 (`f9560ee`) with later fixes. Not planned in advance.
       URLs that fail are retried over HTTPS.
 - [x] Treat `403` as "missing" for metadata keys only, for buckets that deny
       listing; use consolidated metadata when present (`9c0d221`, 2026-10-13).
+- [x] Chunk `403`s are read as missing (the fill value) when the host also
+      refuses a key that cannot exist, asked once per store at its first
+      chunk `403`; chunks read as missing are listed in Data access notes,
+      and refused ones get a notice over the view (2026-12-09, user; see
+      [4.10](../decisions.md#410-zarr-store-access-phases-910)). Found on
+      SE_ISS `mouse_pasta.sdata`, whose four fill-value table chunks
+      zarr-python 3 had not written.
 - [x] Render index-labelled 8-bit three-channel images as RGB; split chunks over
       512 px into virtual tiles backed by a shared decoded-chunk cache
       (`10e3470`, 2026-11-06).

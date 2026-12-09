@@ -381,9 +381,26 @@ Amendments made in later phases:
 ## 4.10 Zarr Store Access (Phases 9–10)
 
 - Object stores that deny listing answer `403` for missing keys. Treat `403` as
-  missing **only** for metadata keys (`.zarray`, `.zgroup`, `.zattrs`,
-  `.zmetadata`, `zmetadata`, `zarr.json`); chunk `403`s stay errors
-  (`9c0d221`).
+  missing for metadata keys (`.zarray`, `.zgroup`, `.zattrs`, `.zmetadata`,
+  `zmetadata`, `zarr.json`) (`9c0d221`). Chunk `403`s were errors until
+  2026-12-09.
+- **Chunk 403s on hosts that refuse missing keys (2026-12-09, user).** The
+  first chunk `403` of a store asks the host for a key that cannot exist
+  (`explorer-absent-key-check/0` under the store root). When that is refused
+  too, refused chunks are read as missing, the fill value, as `404`s are;
+  when it answers `404`, or gives no answer, a chunk `403` stays an error.
+  Every chunk read as missing is listed in Data access notes, and refused
+  ones also get a notice over the view (`src/zarr/zarrMissingChunks.ts`).
+  **Why:** zarr-python 3 does not write chunks that hold only the fill value
+  (`write_empty_chunks=False`), so stores on buckets that deny listing failed
+  to open over chunks that are legitimately absent: SE_ISS
+  `mouse_pasta.sdata` on `webatlasdata1` lacked four table chunks (a
+  nullable-string mask, single-category codes, `var` mask and `raw`) and
+  stopped with "Store objects missing or unreadable". A refused chunk could
+  still be a private object, and an interrupted upload reads as empty, so
+  the app says so instead of loading quietly. `404`s get no notice over the
+  view, since many sound stores lack fill-value chunks (304 of STHELAR's
+  460-plex image's 1,148).
 - SpatialData requires consolidated metadata (`zarr.json` v3,
   `zmetadata`/`.zmetadata` v2), because the browser cannot list prefixes. OME-Zarr
   images use it when present.
@@ -395,8 +412,8 @@ Amendments made in later phases:
   attributes. Node names are percent-encoded before zarrita resolves them.
 - Non-range chunk reads go through a 256 MiB LRU per SpatialData store. Decoded
   OME-Zarr chunks share a separate 256 MiB cache.
-- Absent chunks read as fill values, so an interrupted upload loads silently with
-  empty data. Diagnostics therefore send a `HEAD` for each table chunk (at
+- Absent chunks read as fill values, so an interrupted upload loads with
+  empty data; since 2026-12-09 Data access notes list them. Diagnostics send a `HEAD` for each table chunk (at
   most 2,000 over HTTP, spread over the arrays), and missing string chunks
   fail fast.
 - **Zipped SpatialData (2026-11-13).** A `.zip` URL is read through zarrita's
