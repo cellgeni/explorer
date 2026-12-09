@@ -542,6 +542,15 @@
   gap: 4px;
 }
 
+/* A minimum at or above the maximum, said under both ends (ISS-077). */
+.channel-contrast .ui-field-message:not(:empty) {
+  grid-column: 1 / -1;
+}
+
+.channel-contrast input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
 .channel-contrast input {
   width: 100%;
   min-width: 0;

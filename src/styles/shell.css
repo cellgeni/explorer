@@ -801,6 +801,18 @@
   flex: 0 1 168px;
 }
 
+/* Add condition: the column list, then Add (ISS-068). */
+.cell-query-add-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.cell-query-add-row > .cell-query-add {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .cell-query-picture-field {
   flex: none;
 }
@@ -1197,8 +1209,11 @@
 
 /* Top bar */
 
-/* Above the panel and drawer, so its popovers open over them. */
+/* Above the panel and drawer, so its popovers open over them. The size
+   container of its labels' rules below, which go by its width in rem, so a
+   larger text size shows icons sooner (a11y-ui review ISS-064). */
 .shell-top-bar {
+  container: shell-top-bar / inline-size;
   position: relative;
   z-index: var(--z-popover);
   display: flex;
@@ -1223,6 +1238,10 @@
 
 .shell-top-bar-end {
   justify-content: flex-end;
+  /* Never narrower than its buttons, so in a wide font or at a large text
+     size they cannot run under the tools; the dataset name gives way
+     instead (a11y-ui review ISS-064). */
+  min-width: max-content;
 }
 
 .shell-top-bar-tools {
@@ -1373,10 +1392,13 @@
 }
 
 /* The names take about 400 px with Screenshot's camera, Share, Help and
-   Settings, which the bar's right side has from 1180 px, with the Measure
-   options showing too and in a wide fallback font; below that only the
-   icons show, and the names are still read. */
-@media (max-width: 1179.98px) {
+   Settings. The bar has room for them beside the tools, with the Measure
+   options showing too, from 76rem (1216 px at the default text size; in a
+   wide font the end group's minimum width pushes the tools left instead);
+   below that only the icons show, and the names are still read. Window
+   breakpoints at 1180 px let them run under the tools up to 1230 px, and at
+   any width with 200 % text (ISS-064). */
+@container shell-top-bar (width < 76rem) {
   .shell-panel-toggle.ui-button {
     width: 28px;
     padding: 0;
@@ -1416,10 +1438,10 @@
   display: none;
 }
 
-/* Screenshot's name takes about 115 px more, which the bar has from 1340 px
-   beside the panel names; below that only the camera shows, and the name
-   is still read. */
-@media (max-width: 1339.98px) {
+/* Screenshot's name takes about 115 px more, which the bar has from 86rem
+   (1376 px at the default text size) beside the panel names; below that
+   only the camera shows, and the name is still read. */
+@container shell-top-bar (width < 86rem) {
   .shell-screenshot-trigger.ui-button {
     width: 28px;
     padding: 0;

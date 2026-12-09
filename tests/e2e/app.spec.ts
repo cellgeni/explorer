@@ -950,6 +950,7 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'cluster (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await query.getByRole('checkbox', { name: /^B/ }).check()
   await expect(query.getByText('2 of 4 cells match')).toBeVisible()
   await collectAxeFindings(page, 'H5AD fixture, cell query', findings)
@@ -978,9 +979,17 @@ test('finds cells by cluster, exports them and saves them as a class @smoke @cro
 
   const query = await openControls(page, 'query')
   await expect(query.getByText('4 cells, no conditions')).toBeVisible()
-  await query
-    .getByRole('combobox', { name: 'Add condition' })
-    .selectOption({ label: 'cluster (2)' })
+  // Typing a name into the closed list picks a column, and adds nothing
+  // until Add (WCAG 3.2.2, a11y-ui review ISS-068).
+  const addCondition = query.getByRole('combobox', { name: 'Add condition' })
+  await addCondition.focus()
+  await page.keyboard.type('clu')
+  await expect(query.getByRole('button', { name: /^Remove the condition/ })).toHaveCount(
+    0,
+  )
+  await addCondition.selectOption({ label: 'cluster (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(addCondition).toBeFocused()
   await query.getByRole('checkbox', { name: /^B/ }).check()
   await expect(query.getByText('2 of 4 cells match')).toBeVisible()
   await expect(page).toHaveURL(/panel=[^&]*query/)
@@ -1038,6 +1047,7 @@ test('finds cells near a class and plots neighbourhoods @smoke', async ({ page }
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Distance to a cluster class (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await query.getByRole('checkbox', { name: /^A/ }).check()
   await expect(query.getByText('1 of 4 cells match')).toBeVisible()
   await expect(page).toHaveURL(/[#&]query=near%3A/)
@@ -1300,6 +1310,7 @@ test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Actb' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.getByText('3 of 4 cells match')).toBeVisible({
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
@@ -2718,6 +2729,75 @@ test.describe('at 390 × 844 px', () => {
   })
 })
 
+// The top bar's right side shows the windows' and Screenshot's names only
+// where the bar has room, judged in rem so text size counts, and is never
+// narrower than its buttons, so none runs under the tools: at the default
+// font, in a wide font as on Linux, and at 200 % text. Window breakpoints at
+// 1180 and 1340 px let them overlap up to 1230 and 1380 px, and at any width
+// at 200 % text (a11y-ui review ISS-064).
+test('keeps every top bar button clear at any width, font and text size @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  // Measure adds its options button to the tools, the widest they get.
+  await page.getByRole('button', { name: 'Measure', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Measure options' })).toBeVisible()
+
+  const bar = page.locator('.shell-top-bar')
+  const covered = () =>
+    bar.evaluate((header) => {
+      const bounds = header.getBoundingClientRect()
+      return [...header.querySelectorAll('button')].flatMap((button) => {
+        const box = button.getBoundingClientRect()
+        if (box.width === 0 || box.height === 0) return []
+        const name = button.getAttribute('aria-label') ?? button.textContent ?? ''
+        if (box.left < bounds.left - 0.5 || box.right > bounds.right + 0.5) {
+          return [`${name} is outside the bar`]
+        }
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        )
+        return hit !== null && button.contains(hit)
+          ? []
+          : [`${name} is covered by ${hit?.getAttribute('class') ?? 'nothing'}`]
+      })
+    })
+  const checkWidths = async (state: string, widths: readonly number[]) => {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect
+        .poll(covered, { message: `${state} at ${String(width)} px` })
+        .toEqual([])
+    }
+  }
+
+  const widths = [1100, 1180, 1200, 1230, 1260, 1280, 1340, 1366, 1380, 1400, 1440]
+  await checkWidths('default font', widths)
+  await page.addStyleTag({
+    content:
+      "body, body * { font-family: Verdana, 'DejaVu Sans', sans-serif !important }",
+  })
+  await checkWidths('wide font', widths)
+  // 200 % text: every size is in rem, so the root size doubles them all.
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await checkWidths('wide font at 200 % text', [1440, 1920])
+  // There the panels show icons only; their names are still read.
+  await expect(page.getByRole('button', { name: 'Plots', exact: true })).toBeVisible()
+  expect(
+    await page
+      .locator('.shell-panel-toggle-label')
+      .first()
+      .evaluate((label) => label.getBoundingClientRect().width),
+  ).toBeLessThanOrEqual(1)
+})
+
 // The top bar's popovers hang from their buttons, so on a phone those near
 // the middle or the edge ran off the screen, and in a short window Help ran
 // off the bottom and scrolled the page (EXP-297, EXP-301).
@@ -2766,6 +2846,174 @@ test('keeps the top bar popovers on a phone screen and in a short window @smoke'
   expect(state.bottom).toBeLessThanOrEqual(390)
   await page.keyboard.press('Tab')
   await expect(help.getByRole('link', { name: 'User guide' })).toBeFocused()
+})
+
+// One Escape stack, newest first (a11y-ui review ISS-022, ISS-005, ISS-023,
+// ISS-025): a tooltip shown in Settings hides before Settings closes, a
+// field takes the next press and puts back what was typed, and ? over
+// Settings leaves only Help open.
+test('gives Escape to the newest of tooltip, field and popover @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const settingsButton = page.getByRole('button', { name: 'Settings' })
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settingsButton.click()
+  await settings.getByRole('button', { name: 'About Boundary limit' }).focus()
+  await expect(page.getByRole('tooltip')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(settings).toBeVisible()
+
+  const limit = settings.getByRole('spinbutton', { name: 'Boundary limit' })
+  const before = await limit.inputValue()
+  await limit.fill('5000')
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+  await expect(limit).toHaveValue(before)
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeHidden()
+  await expect(settingsButton).toBeFocused()
+  await settingsButton.click()
+  await expect(limit).toHaveValue(before)
+
+  await settings.getByRole('switch', { name: 'Show debug info' }).focus()
+  await page.keyboard.press('?')
+  const help = page.getByRole('dialog', { name: 'Help' })
+  await expect(help).toBeVisible()
+  await expect(settings).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(help).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Help', exact: true })).toBeFocused()
+})
+
+// Every point of a shown InfoTip's tooltip is the tooltip's own: no scrolling
+// panel cuts it off and the top bar does not cover it, in the info drawer,
+// Open dataset, Settings and the Layers panel, at desktop, laptop and phone
+// sizes (a11y-ui review ISS-019, ISS-020).
+test('shows each InfoTip whole, over the panel it is in @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+
+  const checkTips = async (where: Locator, label: string) => {
+    const tips = where.locator('.ui-info-tip')
+    let checked = 0
+    for (let index = 0; index < (await tips.count()); index += 1) {
+      const tip = tips.nth(index)
+      if (!(await tip.isVisible())) continue
+      await tip.scrollIntoViewIfNeeded()
+      await tip.focus()
+      const tooltip = page.getByRole('tooltip')
+      await expect(tooltip).toBeVisible()
+      const cover = await tooltip.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        let hits = 0
+        for (let ix = 0; ix < 8; ix += 1) {
+          for (let iy = 0; iy < 4; iy += 1) {
+            const at = document.elementFromPoint(
+              box.left + ((ix + 0.5) / 8) * box.width,
+              box.top + ((iy + 0.5) / 4) * box.height,
+            )
+            if (at !== null && element.contains(at)) hits += 1
+          }
+        }
+        const inWindow =
+          box.left >= 0 &&
+          box.top >= 0 &&
+          box.right <= document.documentElement.clientWidth &&
+          box.bottom <= document.documentElement.clientHeight
+        return { hits, inWindow }
+      })
+      expect(cover, `${label}: ${await tip.getAttribute('aria-label')}`).toEqual({
+        hits: 32,
+        inWindow: true,
+      })
+      await tip.blur()
+      checked += 1
+    }
+    expect(checked, `${label}: InfoTips checked`).toBeGreaterThan(0)
+  }
+  const openAdvanced = async (where: Locator) => {
+    const advanced = where.locator('summary', { hasText: 'Advanced' })
+    for (let index = 0; index < (await advanced.count()); index += 1) {
+      const summary = advanced.nth(index)
+      if (!(await summary.evaluate((element) => element.closest('details')?.open))) {
+        await summary.click()
+      }
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad#genes=Gad1,Actb')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const drawer = await openControls(page, 'diagnostics')
+  await openAdvanced(drawer)
+  await checkTips(drawer, 'info drawer, 1440 x 900')
+  await page.getByRole('button', { name: 'Close Dataset info' }).click()
+
+  // With no tooltip shown, Escape closes each popover.
+  const openDataset = await openControls(page, 'open-dataset')
+  await openAdvanced(openDataset)
+  await checkTips(openDataset, 'Open dataset, 1440 x 900')
+  await page.keyboard.press('Escape')
+
+  await checkTips(await openControls(page, 'settings'), 'Settings, 1440 x 900')
+  await page.keyboard.press('Escape')
+
+  for (const size of [
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size)
+    const cells = await openControls(page, 'genes')
+    await openAdvanced(cells)
+    await checkTips(cells, `Layers › Cells, ${size.width} x ${size.height}`)
+  }
+})
+
+// A tap shows an InfoTip's explanation until a second tap or a tap
+// elsewhere, also where a tap does not focus the button, as in Safari
+// (a11y-ui review ISS-021).
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('shows an InfoTip on a tap until a second tap or a tap elsewhere @smoke @cross-browser', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    await routeTinyH5adFixture(page)
+    await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+    await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+      timeout: H5AD_LOAD_TIMEOUT_MS,
+    })
+
+    const settings = await openControls(page, 'settings')
+    const tip = settings.getByRole('button', { name: 'About Boundary limit' })
+    const tooltip = page.getByRole('tooltip')
+    await tip.tap()
+    await expect(tooltip).toBeVisible()
+    await tooltip.tap()
+    await expect(tooltip).toBeVisible()
+    await tip.tap()
+    await expect(tooltip).toHaveCount(0)
+
+    await tip.tap()
+    await expect(tooltip).toBeVisible()
+    await settings.getByText('Boundary limit', { exact: true }).tap()
+    await expect(tooltip).toHaveCount(0)
+    await expect(settings).toBeVisible()
+  })
 })
 
 // Python needs WebAssembly JSPI (pythonSupported): where the browser has it,
@@ -3291,6 +3539,19 @@ test('keeps the collection bar buttons clear of its datasets @smoke', async ({
   })
   expect(room.map).toBeGreaterThan(30)
   expect(room).toMatchObject({ barUnderSheet: 0, previewShown: false })
+
+  // At 200 % text the kicker and its four buttons are wider than the
+  // heading's 220 px, so the first group started under Stack in 3D, which a
+  // pointer then could not press; the buttons wrap under the kicker instead
+  // (a11y-ui review ISS-089).
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expectButtonsClear(`200 % text, ${String(width)} px, previews`)
+  }
+  await previews.click()
+  await expect(previews).toHaveAttribute('aria-pressed', 'false')
+  await expectButtonsClear('200 % text, 1024 px, names only')
 
   expectAxeFindingsMatchBaseline(findings)
 })
@@ -4244,6 +4505,7 @@ test('finds MERSCOPE cells by a stain measured under each @smoke', async ({ page
     hasText: /^DAPI mean \(2 µm\/px, radius 5 µm\)$/,
   })
   await addCondition.selectOption((await mean.getAttribute('value')) ?? '')
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   const from = query.getByRole('spinbutton', { name: 'From' })
   await from.fill('1700')
   await from.press('Enter')
@@ -4303,6 +4565,7 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
   await addCondition.selectOption(
     (await option(/^DAPI mean \(2 µm\/px, radius 5 µm\)$/).getAttribute('value')) ?? '',
   )
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   const from = query.getByRole('spinbutton', { name: 'From' })
   await from.fill('3000')
   await from.press('Enter')
@@ -4325,6 +4588,7 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
       'value',
     )) ?? '',
   )
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.getByText('1 of 6 cells match')).toBeVisible({
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })

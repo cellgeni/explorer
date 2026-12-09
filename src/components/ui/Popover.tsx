@@ -23,7 +23,9 @@ export interface PopoverProps {
 // A panel that opens below its trigger button, moved back inside the window
 // where it would run off it, and scrolling where it is taller than the room
 // below. Focus moves into it; Escape, or closing from inside, returns focus
-// to the trigger. A click outside also closes it, without moving focus.
+// to the trigger. A click outside, or opening another popover, also closes
+// it, without moving focus. In a field inside it, the first Escape is the
+// field's and leaves it; the next closes the popover.
 export function Popover({
   title,
   trigger,
@@ -52,8 +54,10 @@ export function Popover({
 
   useKeepOnScreen(panelRef, isOpen)
 
-  useDismiss(isOpen, [triggerRef, panelRef], (reason) => {
-    dismissedOutsideRef.current = reason === 'outside'
+  // Another popover opening closes this one (a11y-ui review ISS-025), and
+  // leaves focus in the new one, as a click outside does.
+  useDismiss(isOpen, panelRef, [triggerRef], (reason) => {
+    dismissedOutsideRef.current = reason !== 'escape'
     setOpen(false)
     if (reason === 'escape') triggerRef.current?.focus()
   })

@@ -11,7 +11,7 @@ import {
 import { CloseIcon, GripIcon, IconButton } from '../../components/ui'
 import { classNames } from '../../components/ui/classNames'
 import { useFocusReturn } from '../../components/ui/useFocusReturn'
-import { isTextEntryTarget } from '../app-shell/activeToolModel'
+import { fieldTakesEscape } from '../../components/ui/textEntry'
 
 export interface FloatingWindowSize {
   readonly width: number
@@ -88,8 +88,11 @@ function clampWindowPosition(
 export interface FloatingWindowProps {
   // The heading, which also names the region.
   readonly title: string
-  // The line under the heading.
+  // The line under the heading, a polite live region so counts and results
+  // are read without moving focus (a11y-ui review ISS-056). A window whose
+  // body has its own live log turns it off.
   readonly status: string
+  readonly liveStatus?: boolean | undefined
   readonly loading?: boolean | undefined
   readonly closeTitle: string
   // Names the window in the move and resize controls' titles, such as
@@ -133,6 +136,7 @@ export interface FloatingWindowProps {
 export function FloatingWindow({
   title,
   status,
+  liveStatus = true,
   loading = false,
   closeTitle,
   controlName,
@@ -409,9 +413,10 @@ export function FloatingWindow({
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
         event.preventDefault()
-        // Esc in a field leaves the field, as in the Dataset info drawer; a
-        // second Esc closes the window.
-        if (isTextEntryTarget(event.target)) {
+        // Esc in a text field leaves the field, as in the Dataset info
+        // drawer and popovers (a11y-ui review ISS-031); a second Esc closes
+        // the window.
+        if (fieldTakesEscape(event.target)) {
           panelRef.current?.focus()
           return
         }
@@ -430,7 +435,12 @@ export function FloatingWindow({
       >
         <div className="ui-card-heading">
           <h2 id={headingId}>{title}</h2>
-          <p className={loading ? 'shell-card-status is-loading' : undefined}>{status}</p>
+          <p
+            className={loading ? 'shell-card-status is-loading' : undefined}
+            role={liveStatus ? 'status' : undefined}
+          >
+            {status}
+          </p>
         </div>
         {headerActions}
         {fullWidth || isDocked ? null : (

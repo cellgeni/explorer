@@ -251,7 +251,7 @@ import { isS3Address, type S3Settings } from './utils/s3Address'
 import { useRecentDatasets } from './features/start/recentDatasets'
 import { useExamplesIndex } from './features/start/useExamplesIndex'
 import { datasetDisplayName, documentTitle } from './features/app-shell/documentTitle'
-import { isTextEntryTarget } from './features/app-shell/activeToolModel'
+import { fieldTakesEscape } from './components/ui/textEntry'
 import { focusSpatialView } from './features/app-shell/spatialViewFocus'
 import {
   TRANSCRIPT_GENE_LEGEND_ID,
@@ -4465,7 +4465,7 @@ export function App({ dependencies }: AppProps = {}) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        isTextEntryTarget(event.target)
+        fieldTakesEscape(event.target)
       ) {
         return
       }

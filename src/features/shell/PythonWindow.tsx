@@ -40,6 +40,8 @@ export function PythonWindow({
     <FloatingWindow
       title="Python"
       status={pythonWindowStatus(snapshot)}
+      // The console's output is its own live log.
+      liveStatus={false}
       loading={snapshot.status === 'loading' || snapshot.status === 'running'}
       closeTitle="Close the Python console"
       controlName="python console"
