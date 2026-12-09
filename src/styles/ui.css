@@ -172,6 +172,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* What a field's last change did that its value does not say: a clamp to
+   min or max, why a value was refused, or a problem two fields share, such
+   as From above To (a11y-ui review ISS-004, ISS-069). Empty, it takes no
+   row, but stays in the page so a new message is read. */
+.ui-field-message {
+  color: var(--text-2);
+  font-size: var(--font-caption);
+  overflow-wrap: anywhere;
+}
+
+.ui-field-message:empty {
+  position: absolute;
+}
+
+.ui-field-message.is-error {
+  color: var(--danger);
+}
+
+.ui-number-field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
 .ui-slider input[type='range'] {
   width: 100%;
   margin: 0;

@@ -52,11 +52,15 @@ Embedding panel's do.
   matrix's stored values (counts), bounds included; an empty field leaves that
   side open. Dragging a box on the plot fills them; a box reaching the plot's
   edge leaves that side open; a click clears them. The line under them says how
-  many cells are inside
+  many cells are inside; with a side typed past the other it says "CD3E from
+  is above CD3E to, so no cell can be in the gate." instead, and both fields
+  are marked invalid
 - `Save As Class`: Gene vs gene, with a gate: adds the cells inside it as a
   class of the Queries set, named in the field beside it ("Gate 1" and so on
   when left empty), and colours cells by annotations, as Cell Query's
-  `Save As Class` does. The plot keeps its `Group by`
+  `Save As Class` does. The plot keeps its `Group by`. The line under the
+  bounds, a live region, then adds "Saved Gate 1: 174 cells; cells are
+  coloured by annotations." while that gate stays
 - `Add To Query`: Gene vs gene, with a gate: puts the gate in Cell Query as
   conditions on the two genes (`At least`, `At most` or `Between`; none on a
   gene whose sides are both open), in place of any there on those genes, and

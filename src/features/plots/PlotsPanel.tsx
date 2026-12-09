@@ -323,6 +323,7 @@ const PlotTableView = memo(function PlotTableView({ plot }: { readonly plot: Plo
 // as a class or as Cell Query conditions (plan 35-D8, D9).
 function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) {
   const nameId = useId()
+  const summaryId = useId()
   const { gate, xGene, yGene, storedLabel, noun } = controls
   if (xGene === null || yGene === null) return null
   const bounds = gate ?? {
@@ -331,6 +332,12 @@ function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) 
     yMin: -Infinity,
     yMax: Infinity,
   }
+  // A side typed past the other is kept, so the bounds can be set in either
+  // order, but the gate line says so and both fields point to it (a11y-ui
+  // review ISS-069).
+  const crossedX = bounds.xMin > bounds.xMax
+  const crossedY = bounds.yMin > bounds.yMax
+  const crossedGene = crossedX ? xGene : crossedY ? yGene : null
   const field = (
     key: keyof typeof bounds,
     gene: string,
@@ -344,6 +351,8 @@ function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) 
       value={bounds[key]}
       emptyValue={open}
       placeholder={open < 0 ? 'Lowest' : 'Highest'}
+      invalid={key.startsWith('x') ? crossedX : crossedY}
+      describedBy={(key.startsWith('x') ? crossedX : crossedY) ? summaryId : undefined}
       onChange={(value) => {
         controls.onGateChange({ ...bounds, [key]: value })
       }}
@@ -358,9 +367,11 @@ function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) 
         {field('yMin', yGene, `${yGene} from`, -Infinity, 'lowest')}
         {field('yMax', yGene, `${yGene} to`, Infinity, 'highest')}
       </div>
-      <p className="plots-gate-summary" role="status">
-        {controls.gateSummary ??
-          `Drag a box on the plot, or set bounds in ${storedLabel}, to gate the ${noun}.`}
+      <p id={summaryId} className="plots-gate-summary" role="status">
+        {crossedGene !== null
+          ? `${crossedGene} from is above ${crossedGene} to, so no ${noun.replace(/s$/, '')} can be in the gate.`
+          : (controls.gateSummary ??
+            `Drag a box on the plot, or set bounds in ${storedLabel}, to gate the ${noun}.`)}
       </p>
       {gate === null ? null : (
         <div className="plots-gate-actions">

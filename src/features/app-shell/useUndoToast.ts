@@ -65,6 +65,11 @@ export function useUndoToast(timeoutMs = UNDO_TIMEOUT_MS): UndoToastStore {
     if (typeof refusal === 'string') {
       nextOfferId += 1
       show({ offer: null, notice: refusal, id: nextOfferId })
+    } else if (current?.offer != null) {
+      // The toast stays to say what came back, so the status is read
+      // (a11y-ui review ISS-057).
+      nextOfferId += 1
+      show({ offer: null, notice: undoneCopy(current.offer.message), id: nextOfferId })
     }
   }, [show])
 
@@ -114,4 +119,11 @@ export function useUndoToast(timeoutMs = UNDO_TIMEOUT_MS): UndoToastStore {
     dismiss,
     hold: setHeld,
   }
+}
+
+// "Removed graphclust: Cluster 3" undone reads "Put back graphclust:
+// Cluster 3", as does "Deleted …"; other wording reads "Undone: …".
+export function undoneCopy(message: string): string {
+  const removal = /^(?:Removed|Deleted) (.+)$/.exec(message)
+  return removal === null ? `Undone: ${message}` : `Put back ${removal[1] ?? ''}`
 }
