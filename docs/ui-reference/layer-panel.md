@@ -477,7 +477,8 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     [link](shareable-url.md) (`geneSets`) until another dataset opens. A typed
     name replaces a saved set of that name. Unnamed, it is named after its genes
     (the first three, then "+N"), numbered "(2)", "(3)" where a set of other
-    genes has that name; the field shows the name it will take
+    genes has that name; the field shows the name it will take. A hidden live
+    region tells screen readers "Saved set {name}: N genes"
 - Saved sets
   - Type: Apply / `Add` / `x` buttons
   - Notes: Apply restores genes and score mode. Add (`Add {set}`) adds the set's
