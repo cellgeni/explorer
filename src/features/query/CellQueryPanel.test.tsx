@@ -158,6 +158,7 @@ function addCondition(columnId: string) {
   fireEvent.change(screen.getByRole('combobox', { name: 'Add condition' }), {
     target: { value: columnId },
   })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 }
 
 describe('Cell Query panel (plan 23-B to 23-E)', () => {
@@ -185,6 +186,31 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     await waitFor(() => {
       expect(rowTexts()).toEqual(['c3 | B cells', 'c4 | B cells'])
     })
+  })
+
+  // Moving through the list, or typing a name into it, changes the pick but
+  // adds nothing until Add (WCAG 3.2.2, a11y-ui review ISS-068).
+  it('adds a condition on Add, not at each change of the column list', async () => {
+    render(<Harness />)
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('4 cells, no conditions')
+    })
+    const list = screen.getByRole('combobox', { name: 'Add condition' })
+    const add = screen.getByRole('button', { name: 'Add' })
+    expect(add).toBeDisabled()
+
+    fireEvent.change(list, { target: { value: 'set:analysis:leiden' } })
+    fireEvent.change(list, { target: { value: 'track:h5ad:score' } })
+    expect(screen.queryByRole('button', { name: /^Remove the condition/ })).toBeNull()
+    expect(list).toHaveValue('track:h5ad:score')
+
+    fireEvent.click(add)
+    expect(screen.getAllByRole('button', { name: /^Remove the condition/ })).toHaveLength(
+      1,
+    )
+    expect(list).toHaveValue('')
+    expect(list).toHaveFocus()
+    expect(add).toBeDisabled()
   })
 
   it('reads a dataset set and a metadata track the first time a condition uses them', async () => {

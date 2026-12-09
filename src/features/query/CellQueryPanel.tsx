@@ -1,4 +1,4 @@
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Button,
   Checkbox,
@@ -98,6 +98,17 @@ function columnSelectOptions(
 }
 
 function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
+  // The column picked, added only by Add: moving through the list with the
+  // keyboard, or typing a name into it, no longer adds a condition at every
+  // step (WCAG 3.2.2, a11y-ui review ISS-068).
+  const [picked, setPicked] = useState('')
+  const pickedId = query.columnOptions.some(
+    (column) => column.id === picked && column.disabled === undefined,
+  )
+    ? picked
+    : ''
+  const addRef = useRef<HTMLDivElement>(null)
+
   return (
     <div className="cell-query-conditions" role="group" aria-label="Conditions">
       {query.conditions.length === 0 ? (
@@ -123,23 +134,38 @@ function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
           ))}
         </ol>
       )}
-      <Select
-        title="Filter on a column: the cells' own values, a class set, a gene, a metadata track, the distance to a class or an image channel"
-        label="Add condition"
-        hideLabel
-        className="cell-query-add"
-        value=""
-        options={columnSelectOptions(
-          query.columnOptions,
-          'Add condition…',
-          query.imageNote,
-          query.geneNote,
-        )}
-        disabled={query.columnOptions.length === 0}
-        onChange={(columnId) => {
-          if (!NOTE_OPTIONS.has(columnId)) query.onAddCondition(columnId)
-        }}
-      />
+      <div ref={addRef} className="cell-query-add-row">
+        <Select
+          title="Filter on a column: the cells' own values, a class set, a gene, a metadata track, the distance to a class or an image channel"
+          label="Add condition"
+          hideLabel
+          className="cell-query-add"
+          value={pickedId}
+          options={columnSelectOptions(
+            query.columnOptions,
+            'Add condition…',
+            query.imageNote,
+            query.geneNote,
+          )}
+          disabled={query.columnOptions.length === 0}
+          onChange={(columnId) => {
+            setPicked(NOTE_OPTIONS.has(columnId) ? '' : columnId)
+          }}
+        />
+        <Button
+          title="Add a condition on the column picked"
+          disabled={pickedId === ''}
+          onClick={() => {
+            query.onAddCondition(pickedId)
+            setPicked('')
+            // Add is off again; focus goes back to the list, ready for the
+            // next condition.
+            addRef.current?.querySelector('select')?.focus()
+          }}
+        >
+          Add
+        </Button>
+      </div>
     </div>
   )
 }
