@@ -162,6 +162,7 @@ import {
   collectionPreviewSizeFromLink,
   collectionSwitchOpening,
   collectionViewForLink,
+  collectionEntryLabel,
   collectionViewFromLink,
   DEFAULT_COLLECTION_PREVIEW_SIZE,
   DEFAULT_COLLECTION_VIEW,
@@ -1191,6 +1192,13 @@ export function App({ dependencies }: AppProps = {}) {
     loadedDatasetUrl,
     datasetAbout?.name ?? collectionEntry?.name,
   )
+  // Beside its collection's sections, the open dataset is named by its
+  // collection label, as they are, on screen and in a screenshot (a11y-ui
+  // review ISS-143).
+  const mainSectionName =
+    collectionEntry === undefined
+      ? loadedDatasetName
+      : collectionEntryLabel(collectionEntry)
   const readyCollection =
     datasetCollection.state.status === 'ready' ? datasetCollection.state.collection : null
   // The open dataset as its own panels name it without a collection.
@@ -6619,14 +6627,14 @@ export function App({ dependencies }: AppProps = {}) {
               morphologyImage?.zStack === undefined
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
-              loadedDatasetName,
+              mainSectionName,
             ),
           },
     [
       geneExpressionState,
-      loadedDatasetName,
       loadedDatasetUrl,
       loadingTasks,
+      mainSectionName,
       morphologyImage,
       screenshotRunner,
       showAxes,
@@ -7435,7 +7443,8 @@ export function App({ dependencies }: AppProps = {}) {
           ) : null}
           {linkedSections.length === 0 ? null : (
             <MainSectionHeader
-              name={loadedDatasetName}
+              name={mainSectionName}
+              fullName={loadedDatasetName}
               image={
                 morphologyImage === null && flatMorphologyImage === null
                   ? null

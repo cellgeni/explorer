@@ -1621,6 +1621,66 @@ test('starts the legend gene scale 3:1 against the legend @smoke @cross-browser'
   expect(ratio).toBeGreaterThanOrEqual(3)
 })
 
+// a11y-ui review ISS-099: at 1024 px a section shown beside keeps its whole
+// name in its header, which wraps where the name and buttons do not fit.
+test('keeps the whole name of a section beside the open one in its header @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await routeTinyH5adFixture(page, '/control-section.h5ad')
+  await routeTinyH5adFixture(page, '/treated-section.h5ad')
+  await page.route('**/long-names.json', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Long names',
+        datasets: [
+          {
+            dataset: new URL('/control-section.h5ad', baseURL).toString(),
+            name: 'Control section 1',
+          },
+          {
+            dataset: new URL('/treated-section.h5ad', baseURL).toString(),
+            name: 'Treated section 2, registered',
+          },
+        ],
+      }),
+    }),
+  )
+  const link = new URLSearchParams({
+    collection: new URL('/long-names.json', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(
+    bar.getByRole('button', { name: 'Control section 1', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await bar
+    .getByRole('button', { name: 'Show Treated section 2, registered beside' })
+    .click()
+
+  const panel = page.getByRole('region', { name: 'Treated section 2, registered' })
+  const name = panel.locator('.viewer-tile-name')
+  await expect(name).toHaveText('Treated section 2, registered')
+  await expect(panel.getByRole('button', { name: /^Close / })).toBeVisible()
+  const sizes = await name.evaluate((element) => ({
+    client: element.clientWidth,
+    scroll: element.scrollWidth,
+  }))
+  expect(sizes.scroll).toBeLessThanOrEqual(sizes.client)
+  // The main view's pill names it as the collection does.
+  await expect(page.locator('.viewer-main-tile > .viewer-tile-header')).toHaveText(
+    'Control section 1',
+  )
+})
+
 test('shows transcript overlay controls in the browser shell @smoke', async ({
   page,
 }) => {

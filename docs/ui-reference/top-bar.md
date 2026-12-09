@@ -225,7 +225,8 @@ dataset is open, and says so when the view has not drawn yet. Its popover:
   - Type: Checkbox, with panels beside
   - Default: On
   - Notes: Each viewer's name at its top centre, as its header shows it, without
-    the header's buttons
+    the header's buttons: the open dataset's too is its collection label
+    (a11y-ui review ISS-143)
 - `Background`
   - Type: Segmented Canvas / White / Transparent
   - Default: Canvas

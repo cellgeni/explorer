@@ -122,17 +122,48 @@
   color: var(--accent);
 }
 
-/* The card a panel's tools show (PanelToolCard.tsx): at its top left, under
-   its header, scrolling where the panel is short. */
-.linked-section-cards {
+/* A panel's header, centred at its top, and the card its tools show
+   (PanelToolCard.tsx) at the left under it, scrolling where the panel is
+   short. The header wraps onto more lines where its name and buttons do not
+   fit on one, so the name is never cut (a11y-ui review ISS-099), and the
+   card moves down with it. */
+.linked-section-top {
   position: absolute;
   z-index: var(--z-canvas-overlay);
-  top: 40px;
-  left: var(--space-2);
+  inset: var(--space-2) var(--space-2) 44px;
   display: flex;
   flex-direction: column;
-  width: min(320px, calc(100% - 2 * var(--space-2)));
-  max-height: calc(100% - 40px - 44px);
+  align-items: flex-start;
+  gap: var(--space-1);
+  pointer-events: none;
+}
+
+.linked-section-top > * {
+  pointer-events: auto;
+}
+
+.linked-section-top > .viewer-tile-header {
+  position: relative;
+  top: auto;
+  left: auto;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-self: center;
+  max-width: 100%;
+  transform: none;
+}
+
+.linked-section-top .viewer-tile-name {
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
+}
+
+.linked-section-cards {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 100%);
+  min-height: 0;
   overflow-y: auto;
 }
 
