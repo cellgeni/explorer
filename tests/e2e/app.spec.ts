@@ -2975,6 +2975,22 @@ test('says what to correct when a start-screen load fails, tied to the address @
     { timeout: 30_000 },
   )
   await expect(address).toHaveAttribute('aria-invalid', 'true')
+
+  // A host that answers every address with its own page names the address
+  // typed, not a file looked for under it (ISS-136).
+  await page.route('**/typo-dataset.h5ab**', (route) =>
+    route.fulfill({
+      status: 200,
+      body: '<!doctype html><title>Home</title>',
+      headers: { 'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*' },
+    }),
+  )
+  const typo = new URL('/typo-dataset.h5ab', page.url()).toString()
+  await address.fill(typo)
+  await page.keyboard.press('Enter')
+  await expect(alert).toContainText('Web page, not a dataset file', { timeout: 30_000 })
+  await expect(alert).toContainText(`The host answered ${typo} with a web page`)
+  await expect(alert).not.toContainText('cells.parquet')
 })
 
 test('keeps window grips, class checkboxes and the legend 24 px targets at 320 px @smoke @cross-browser', async ({

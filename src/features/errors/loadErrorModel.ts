@@ -880,12 +880,23 @@ export function createStructuredLoadError(
   // rangeSupport's error for a host that answered a file's address with a
   // web page, as a server that answers every address does (ISS-136).
   if (normalizedMessage.includes('with a web page, not the file')) {
+    // Names the address that was typed, not a file detection looked for
+    // under it, such as its cells.parquet, which the user never typed.
+    const typed =
+      context.url === undefined ? undefined : textWithoutCredentials(context.url)
+    const probed = firstUrlIn(message)
+    const underTyped =
+      typed !== undefined &&
+      probed !== undefined &&
+      probed.startsWith(`${typed.replace(/\/+$/, '')}/`)
     return withOptionalDetail(
       {
         source,
         code: 'not-found',
         title: 'Web page, not a dataset file',
-        message,
+        message: underTyped
+          ? `The host answered ${typed} with a web page, not a dataset, so the address is most likely wrong.`
+          : message,
         action:
           'Check the address and its file name: this host answers an address it has no file for with a web page.',
       },

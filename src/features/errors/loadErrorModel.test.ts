@@ -637,6 +637,19 @@ describe('loadErrorModel', () => {
         ),
       ),
     ).toMatchObject({ code: 'not-found', title: 'Web page, not a dataset file' })
+
+    // It names the address typed, not the file looked for under it.
+    const typed = createStructuredLoadError(
+      'Dataset overview',
+      new Error(
+        'The host answered https://example.test/j45.h5ab/cells.parquet with a web page, not the file, so the address is most likely wrong.',
+      ),
+      { url: 'https://example.test/j45.h5ab' },
+    )
+    expect(typed.message).toBe(
+      'The host answered https://example.test/j45.h5ab with a web page, not a dataset, so the address is most likely wrong.',
+    )
+    expect(typed.message).not.toContain('cells.parquet')
   })
 
   it('points an s3:// address read without credentials to the credentials form (ISS-041)', () => {

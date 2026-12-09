@@ -651,7 +651,9 @@ themselves. Then
   Credentials for a private bucket; a bucket that refuses the credentials given
   says so ("Private bucket needs credentials"). A file HDF5 cannot open is "Not
   an HDF5 file", and a file the host answers with a web page "Web page, not a
-  dataset file": both say to check the address. ⓘ counts them
+  dataset file": both say to check the address. The web page message names
+  the address typed, not a file looked for under it, such as its
+  `cells.parquet` (a11y-ui review ISS-136). ⓘ counts them
 - Log (n): Closed by default. Up to 32 timestamped activity entries, newest
   first; `Clear` empties it
 
