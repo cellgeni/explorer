@@ -40,7 +40,7 @@ describe('FloatingWindow', () => {
         title="Cell Query"
         status="No dataset"
         closeTitle="Close cell query"
-        controlName="cell query panel"
+        controlName="cell query window"
         className="shell-query"
         bodyClassName="shell-query-body"
         defaultSize={QUERY_WINDOW_SIZE}
@@ -58,7 +58,7 @@ describe('FloatingWindow', () => {
     Object.defineProperty(container, 'clientHeight', { value: 852, configurable: true })
     resize()
     const panel = screen.getByRole('region', { name: 'Cell Query' })
-    const grip = screen.getByRole('button', { name: 'Move the cell query panel' })
+    const grip = screen.getByRole('button', { name: 'Move the cell query window' })
 
     // Its place, which .shell-floating keeps inside the canvas, and where it
     // is drawn.
@@ -67,7 +67,9 @@ describe('FloatingWindow', () => {
     expect(grip).toHaveAccessibleDescription('12 px from the top, 548 px from the right')
 
     // Resizing pins it where it is drawn, so its right edge stays put.
-    const resizeGrip = screen.getByRole('button', { name: 'Resize the cell query panel' })
+    const resizeGrip = screen.getByRole('button', {
+      name: 'Resize the cell query window',
+    })
     fireEvent.keyDown(resizeGrip, { key: 'ArrowRight' })
     expect(panel.style.getPropertyValue('--floating-right')).toBe('548px')
     expect(panel.style.width).toBe('500px')
@@ -82,7 +84,7 @@ describe('FloatingWindow', () => {
       title: 'Plots',
       status: 'Ready',
       closeTitle: 'Close plots',
-      controlName: 'plots panel',
+      controlName: 'plots window',
       className: 'shell-plots',
       bodyClassName: 'shell-plots-body',
       defaultSize: QUERY_WINDOW_SIZE,
@@ -106,7 +108,7 @@ describe('FloatingWindow', () => {
 
     // Resized, it keeps the size chosen.
     rerender(<FloatingWindow {...props} fitHeight={600} />)
-    const resizeGrip = screen.getByRole('button', { name: 'Resize the plots panel' })
+    const resizeGrip = screen.getByRole('button', { name: 'Resize the plots window' })
     fireEvent.keyDown(resizeGrip, { key: 'ArrowDown' })
     expect(panel.style.height).toBe('620px')
     rerender(<FloatingWindow {...props} fitHeight={400} />)
@@ -121,7 +123,7 @@ describe('FloatingWindow', () => {
       title: 'Cell Query',
       status: 'No dataset',
       closeTitle: 'Close cell query',
-      controlName: 'cell query panel',
+      controlName: 'cell query window',
       className: 'shell-query',
       bodyClassName: 'shell-query-body',
       defaultSize: QUERY_WINDOW_SIZE,
@@ -131,7 +133,7 @@ describe('FloatingWindow', () => {
       children: <p>Conditions</p>,
     }
     const { rerender } = render(<FloatingWindow {...props} fullWidth />)
-    const grip = screen.getByRole('button', { name: 'Resize the cell query panel' })
+    const grip = screen.getByRole('button', { name: 'Resize the cell query window' })
     expect(grip).toHaveAccessibleDescription(`${QUERY_WINDOW_SIZE.height} px high`)
     expect(grip.title).toContain('up and down arrow keys')
 
@@ -154,7 +156,7 @@ describe('FloatingWindow', () => {
         title="Cell Query"
         status="Ready"
         closeTitle="Close cell query"
-        controlName="cell query panel"
+        controlName="cell query window"
         className="shell-query"
         bodyClassName="shell-query-body"
         defaultSize={QUERY_WINDOW_SIZE}

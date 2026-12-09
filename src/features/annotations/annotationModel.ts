@@ -88,7 +88,7 @@ export interface AnnotationSizePlot {
   readonly label: string
   readonly totalCellAssignments: number
   // Cells in any class of the set, each once: classes can overlap (Cell
-  // Query's Queries, Save ROI classes, JSON imports).
+  // Query's Queries, Save Selection classes, JSON imports).
   readonly cellCount: number
   readonly maxCellCount: number
   readonly rows: readonly AnnotationSizeRow[]
@@ -438,7 +438,7 @@ export function colorsForAnnotations(
   return nextColors
 }
 
-// Classes made in the viewer (Save ROI, Save As Class) or imported from a
+// Classes made in the viewer (Save Selection, Save As Class) or imported from a
 // file or URL are not the dataset's, so a link cannot bring them back.
 function isDatasetAnnotation(annotation: Pick<Annotation, 'id'>): boolean {
   return !/^(roi|query|custom):/.test(annotation.id)
@@ -490,7 +490,7 @@ export function colorsForLinkedAnnotations(
   return { ...colorsForAnnotations(annotations, ownColors), ...linkColors }
 }
 
-// One new class's colour (Save ROI, Save As Class).
+// One new class's colour (Save Selection, Save As Class).
 export function nextAnnotationColor(colors: Readonly<Record<string, string>>): string {
   return unusedAnnotationPaletteColors(
     Object.values(colors),

@@ -16,7 +16,7 @@ sit in columns at least 150 px wide, so `Colour` shows "Shared across genes"
 whole: two columns in the first window (ISS-154). Where the canvas has no room there, it opens at its
 full size as far left as it fits, over the Embedding panel and in front of
 it, rather than narrower. Its grip resizes it from 320 × 280 px up to the
-canvas, and its title bar and `Move the plots panel` move it, as the
+canvas, and its title bar and `Move the plots window` move it, as the
 Embedding panel's do. `Scale`, `Colour`, `Gene order`, `Shuffles` and
 `Value` each have an InfoTip beside the label ("About Scale") that defines the
 term in a sentence or two, from the lines below (a11y-ui review ISS-149).
@@ -26,7 +26,7 @@ term in a sentence or two, from the lines below (a11y-ui review ISS-149).
   kept in the link as `plot=`. Switching reads nothing again
 - `Group by`: Under `Loaded`, the sets loaded in Cells › Clusters, as the lists
   there group them: the dataset's set, each imported file's sets, and selections
-  kept with `Save ROI` ("Loaded annotations"). Under `In the dataset`, the
+  kept with `Save Selection` ("Loaded annotations"). Under `In the dataset`, the
   dataset's other sets, read for the plot alone. Then `Selections`, every saved
   selection as a group. Under `Collection`, `Datasets`: each dataset of the open
   collection, when it has two or more (below). The default is the loaded dataset

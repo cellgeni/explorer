@@ -169,7 +169,7 @@ interface UseAnnotationWorkflowResult {
   readonly handleRemoveAnnotation: (annotationId: string) => void
   readonly handleSaveRoiAnnotation: () => void
   // Cell Query's Save As Class (plan 23-D7): the cells as one class of the
-  // Queries set, first, coloured by annotations as Save ROI does.
+  // Queries set, first, coloured by annotations as Save Selection does.
   readonly handleSaveQueryAnnotation: (name: string, cellIds: readonly string[]) => void
   // A track worked out in the app, such as a distance (plan 33-D4): added,
   // or replacing one of its id, and shown.

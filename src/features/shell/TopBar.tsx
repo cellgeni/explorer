@@ -94,20 +94,20 @@ const PANEL_BUTTONS: Readonly<
   embedding: {
     label: 'Embedding',
     icon: <EmbeddingIcon />,
-    showTitle: 'Show the UMAP or t-SNE panel',
-    hideTitle: 'Hide the embedding panel',
+    showTitle: 'Show the UMAP or t-SNE window',
+    hideTitle: 'Hide the embedding window',
   },
   plots: {
     label: 'Plots',
     icon: <PlotsIcon />,
     showTitle: 'Show a dot plot of the selected genes by class',
-    hideTitle: 'Hide the plots panel',
+    hideTitle: 'Hide the plots window',
   },
   query: {
     label: 'Query',
     icon: <QueryIcon />,
     showTitle: 'Find cells by their classes and values, in a table',
-    hideTitle: 'Hide the cell query panel',
+    hideTitle: 'Hide the cell query window',
   },
   python: {
     label: 'Python',

@@ -2278,7 +2278,7 @@ test('draws the card buttons, the gene search and the share bars in the shared s
   })
   await page.mouse.up()
   const roiCard = page.getByRole('region', { name: 'ROI 1' })
-  const save = roiCard.getByRole('button', { name: 'Save ROI' })
+  const save = roiCard.getByRole('button', { name: 'Save Selection' })
   const exportGeoJson = roiCard.getByRole('button', { name: 'Export GeoJSON' })
   await expect(exportGeoJson).toBeVisible()
   const look = (button: Locator) =>
@@ -2291,6 +2291,40 @@ test('draws the card buttons, the gene search and the share bars in the shared s
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
   expect(await fill('.roi-gene-bar')).toEqual({ image: 'none', colour: accentRgb })
+})
+
+// a11y-ui review ISS-140, ISS-141: a drawn region is a selection, and the
+// floating views are windows.
+test('names a drawn region a selection and the floating views windows @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await openControls(page, 'plots')
+  await expect(
+    page.getByRole('group', { name: 'Panels' }).getByRole('button', { name: 'Plots' }),
+  ).toHaveAttribute('title', /Hide the plots window/)
+  await expect(page.getByRole('button', { name: 'Move the plots window' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close plots' }).click()
+
+  await page.getByRole('button', { name: 'Box selection' }).click()
+  const canvasBox = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvasBox === null) throw new Error('No canvas')
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.47, canvasBox.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.66, canvasBox.y + 320, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  const card = page.getByRole('region', { name: 'ROI 1' })
+  await expect(card.getByRole('button', { name: 'Save Selection' })).toBeVisible()
+  await expect(card.getByRole('textbox', { name: 'Selection name' })).toHaveValue('ROI 1')
+  await expect(card).toContainText('Top genes in selection')
 })
 
 // a11y-ui review ISS-072, ISS-161: a gene set's name comes before Save Set,
@@ -2693,10 +2727,10 @@ test('keeps window grips, class checkboxes and the legend 24 px targets at 320 p
   await genes.getByRole('button', { name: 'Actb', exact: true }).click()
   const plots = await openControls(page, 'plots')
   await expect(
-    plots.getByRole('button', { name: 'Resize the plots panel' }),
+    plots.getByRole('button', { name: 'Resize the plots window' }),
   ).toBeVisible()
   const grip = await plots
-    .getByRole('button', { name: 'Resize the plots panel' })
+    .getByRole('button', { name: 'Resize the plots window' })
     .boundingBox()
   expect([grip?.width, grip?.height]).toEqual([24, 24])
   expect(await targetSize()).toEqual([])

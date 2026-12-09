@@ -191,7 +191,7 @@ describe('useSelectionList', () => {
     expect(result.current.list.active).toBeNull()
   })
 
-  it('renames the active selection and the ROI name with it', () => {
+  it('renames the active selection and the Selection name with it', () => {
     const { result } = renderHook(() => useHarness())
 
     act(() => {

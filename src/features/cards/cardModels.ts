@@ -293,7 +293,7 @@ export function cellsSelectionCard({
       zoomToBbox(roiState.selection.bbox)
     },
     name,
-    nameLabel: 'ROI name',
+    nameLabel: 'Selection name',
     onNameChange,
     nameDisabled,
     status,
@@ -339,7 +339,7 @@ export function cellsSelectionCard({
           ],
     genes: {
       ...genes,
-      title: 'Top ROI genes',
+      title: 'Top genes in selection',
       elementSingular: elementNoun.singular,
       elementPlural: elementNoun.plural,
       emptyMessage: null,
@@ -434,7 +434,7 @@ export function binsSelectionCard({
       zoomToBbox(roiState.selection.bbox)
     },
     name,
-    nameLabel: 'ROI name',
+    nameLabel: 'Selection name',
     onNameChange,
     nameDisabled,
     status,

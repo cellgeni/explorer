@@ -243,7 +243,7 @@ describe('TopBar', () => {
       ['Query', 'false'],
     ])
     const embedding = within(toggles).getByRole('button', { name: 'Embedding' })
-    expect(embedding).toHaveAttribute('title', 'Hide the embedding panel')
+    expect(embedding).toHaveAttribute('title', 'Hide the embedding window')
 
     fireEvent.click(embedding)
     fireEvent.click(within(toggles).getByRole('button', { name: 'Plots' }))

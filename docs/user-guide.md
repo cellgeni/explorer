@@ -652,7 +652,7 @@ micrometres. See
 Use the Box selection (`R`) or Lasso selection (`L`) tool to draw box or lasso
 regions. Each drawing is kept as a selection, named "ROI 1", "ROI 2" and so on,
 and the Selection card shows the newest: Xenium ROIs can be saved as
-annotations (`Save ROI`) and export selected cells or transcripts. A Xenium
+annotations (`Save Selection`) and export selected cells or transcripts. A Xenium
 selection's cells come from the cells already loaded, so a box or lasso is
 ready at once. Exporting a Xenium lasso's transcripts downloads DuckDB's
 spatial extension from extensions.duckdb.org, which takes about a second;
@@ -781,7 +781,7 @@ classes and values and lists them in a table:
    starts with a picture of the cell and its outline, 40 µm across (80 µm for
    Visium spots); `Picture` changes the width or turns them off.
 5. `Save As Class` adds the matching cells as a class in the Queries set and
-   colours the cells by their classes, as `Save ROI` does; Plots can then group
+   colours the cells by their classes, as `Save Selection` does; Plots can then group
    by it. `Export CSV` saves the table's columns for every matching cell.
 
 To find cells by an image channel, such as the cells bright in DAPI or the

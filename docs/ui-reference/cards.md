@@ -44,13 +44,13 @@ its cell's card), a window or drawer that opens, the sheet expanded, or a
 press or Tab into any part of one. So keyboard focus never lands on a control another covers,
 and a press on what shows of a covered one brings it forward.
 
-| Card                     | Shown when                                                    | Close                                       |
-| ------------------------ | ------------------------------------------------------------- | ------------------------------------------- |
-| Selection (the ROI name) | A selection is drawn or chosen (cells, spots, Visium HD bins) | `Close selection` (the selection stays)     |
-| New shape                | Box or Lasso selection is on, on an image                     | `Stop drawing`                              |
-| Cell, Spot or Bin        | A cell, spot, bin or Visium HD cell is clicked                | `Clear selected cell` (or spot, bin)        |
-| Transcript               | A transcript or density bin is clicked (pinned)               | `Clear pinned transcript`                   |
-| Magic Lens               | The Magic Lens tool is on, or `Summarise View` ran            | `Turn off Magic Lens` or `Clear Magic Lens` |
+| Card                           | Shown when                                                    | Close                                       |
+| ------------------------------ | ------------------------------------------------------------- | ------------------------------------------- |
+| Selection (the Selection name) | A selection is drawn or chosen (cells, spots, Visium HD bins) | `Close selection` (the selection stays)     |
+| New shape                      | Box or Lasso selection is on, on an image                     | `Stop drawing`                              |
+| Cell, Spot or Bin              | A cell, spot, bin or Visium HD cell is clicked                | `Clear selected cell` (or spot, bin)        |
+| Transcript                     | A transcript or density bin is clicked (pinned)               | `Clear pinned transcript`                   |
+| Magic Lens                     | The Magic Lens tool is on, or `Summarise View` ran            | `Turn off Magic Lens` or `Clear Magic Lens` |
 
 ## Selection
 
@@ -58,8 +58,8 @@ The card shows one selection from Annotations › Selections: the one drawn last
 or the one chosen there. Under the name, "6,229 cells · 943,210 µm²" (count and
 area), or what is running ("Querying genes"). Xenium reads at most 50,000 cells
 of a selection and Visium HD 50,000 bins; one with more inside shows "50,000+".
-Other platforms read every cell inside. Then `ROI name`, which renames the
-selection, and, for cells, `Save ROI`, which adds the selection as an annotation
+Other platforms read every cell inside. Then `Selection name`, which renames the
+selection, and, for cells, `Save Selection`, which adds the selection as an annotation
 and colours by annotations; a selection cut at 50,000 cells is saved as "{name}
 (first 50,000 cells)". `Redraw` (after the exports) turns on Box or Lasso
 selection, as the selection was drawn, and the next shape replaces its outline,
@@ -113,7 +113,7 @@ Method:
   Visium and SpatialData, which may already be normalised, log-transformed or
   scaled. A scaled matrix's negative values count in sums and means. A table
   with several matrices reads the one chosen under `Gene selection`, and the
-  heading names it ("Top ROI genes in /raw/X"); choosing another reads a
+  heading names it ("Top genes in selection in /raw/X"); choosing another reads a
   selection again.
 - **Outside.** One reference sample per dataset: 8 runs of 64 consecutive
   cells (or loaded bins) spread evenly through the dataset's list, which is
@@ -161,7 +161,7 @@ Query's CSV has its class columns; a11y-ui review ISS-095),
 genes on Atera; drawing or choosing another selection stops it, as `Clear`
 does), or for Visium HD `Export Barcodes`
 (`{dataset}-{name}-barcodes.csv`, up to 50,000 bins). The exports, `View in 3D` and
-`Redraw` are secondary buttons, as `Save ROI` and the exports in Cell Query and
+`Redraw` are secondary buttons, as `Save Selection` and the exports in Cell Query and
 Plots are (a11y-ui review ISS-158).
 
 Every CSV the app writes ends each row, the last too, with a line break

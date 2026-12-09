@@ -53,7 +53,7 @@ export function EmbeddingWindow({
       status={embedding.copy}
       loading={embedding.loading}
       closeTitle="Close embedding"
-      controlName="embedding panel"
+      controlName="embedding window"
       className="shell-embedding"
       bodyClassName="shell-embedding-body"
       defaultSize={EMBEDDING_WINDOW_SIZE}

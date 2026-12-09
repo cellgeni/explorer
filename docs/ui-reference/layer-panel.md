@@ -627,7 +627,7 @@ Loaded state:
   classes' checkboxes; a checkbox for all its classes (`All {set} classes`),
   checked when every class shows, a dash when some do, that checks or
   unchecks them all; the set name and its cell total, each cell once where
-  classes overlap (Cell Query's Queries, `Save ROI` classes, imports), and
+  classes overlap (Cell Query's Queries, `Save Selection` classes, imports), and
   each class's share is of that total. A set of more than
   8 classes has a search box under its heading (`Search {set} classes`) that
   lists only the classes whose name contains the text, with "N of M" beside
@@ -923,7 +923,7 @@ the same view (a Visium off-tissue toggle) keeps them.
 - `Go to {name}`: Fits the view to it
 - `Rename {name}`: Swaps the name for a field: Enter or leaving it keeps the new
   name, Esc the old one; after Enter or Esc, focus is back on Rename. The card's
-  `ROI name` too
+  `Selection name` too
 - `Delete {name}` (x): Removes it, with [Undo](canvas.md#undo). Focus moves to
   the next row's Delete, or the last one's, or the heading
 

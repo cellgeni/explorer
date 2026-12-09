@@ -46,7 +46,7 @@ export function PlotsWindow({
       status={plots.status}
       loading={plots.loading}
       closeTitle="Close plots"
-      controlName="plots panel"
+      controlName="plots window"
       className="shell-plots"
       bodyClassName="shell-plots-body"
       defaultSize={PLOTS_WINDOW_SIZE}

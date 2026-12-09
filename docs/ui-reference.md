@@ -42,6 +42,25 @@ One page per part of the interface; the layout and where state lives are below.
 - [Shareable URL](./ui-reference/shareable-url.md): every link parameter and its
   default.
 
+## Terms
+
+The words the app and these pages use for one thing each (a11y-ui review
+ISS-140, ISS-141):
+
+- **Selection**: a region drawn with Box or Lasso selection, and its card.
+  New ones are named "ROI 1", "ROI 2"; ROI (region of interest) is only that
+  short name. `Save Selection` keeps its cells as a class.
+- **Class**: one label from a dataset's column or clustering, or one saved
+  from a selection, a query or a gate. Its **set** is the column it comes
+  from ("cluster", "Queries"); Cells › Clusters lists the sets and their
+  classes, and `Cell color` › Annotations colours cells by them.
+- **Window**: the floating Plots, Query and Embedding views over the canvas.
+- **Panel**: the Layers panel; and a section shown beside the main view,
+  whose controls are in its pill.
+- **Drawer**: Dataset info, and Browse Store.
+- **Gene panel**: the genes an assay measures, such as Xenium's 377-gene
+  panel.
+
 ## Layout
 
 The layout follows 10x Explorer

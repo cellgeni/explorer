@@ -39,7 +39,7 @@ export function QueryWindow({
       status={query.status}
       loading={query.loading}
       closeTitle="Close cell query"
-      controlName="cell query panel"
+      controlName="cell query window"
       className="shell-query"
       bodyClassName="shell-query-body"
       defaultSize={QUERY_WINDOW_SIZE}

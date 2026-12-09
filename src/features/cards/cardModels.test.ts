@@ -106,7 +106,7 @@ describe('selection card', () => {
 
     expect(card).toMatchObject({
       variant: 'cells',
-      nameLabel: 'ROI name',
+      nameLabel: 'Selection name',
       summary: '6,229+ cells · 5,000 µm²',
       elementsLabel: 'Cells',
       ready: true,

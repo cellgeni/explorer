@@ -93,7 +93,7 @@ export interface FloatingWindowProps {
   readonly loading?: boolean | undefined
   readonly closeTitle: string
   // Names the window in the move and resize controls' titles, such as
-  // "embedding panel".
+  // "embedding window".
   readonly controlName: string
   readonly className: string
   readonly bodyClassName: string

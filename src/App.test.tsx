@@ -579,7 +579,8 @@ describe('App', () => {
         },
       })
 
-      expect(await screen.findByText('Image region')).toBeInTheDocument()
+      // In the Annotations list and the legend (a11y-ui review ISS-112).
+      expect(await screen.findAllByText('Image region')).toHaveLength(2)
       expect(screen.queryByText(/line\.geojson has no/)).toBeNull()
       expect(screen.getByRole('button', { name: 'Export GeoJSON' })).toBeEnabled()
       expect(screen.getByTestId('deck-layer-geometric-annotations')).toHaveAttribute(
@@ -661,8 +662,9 @@ describe('App', () => {
         await openLinkWithShapes(value.value)
 
         // They come back with their name, colour and visibility.
-        expect(await screen.findByText('Tumour edge')).toBeInTheDocument()
-        expect(screen.getByText('Stroma')).toBeInTheDocument()
+        // In the Annotations list and the legend (a11y-ui review ISS-112).
+        expect(await screen.findAllByText('Tumour edge')).toHaveLength(2)
+        expect(screen.getAllByText('Stroma')).toHaveLength(2)
         expect(screen.getByLabelText('Tumour edge visible')).not.toBeChecked()
         expect(screen.getByLabelText('Stroma visible')).toBeChecked()
         expect(screen.getByLabelText('Stroma color')).toHaveValue('#abcdef')
@@ -687,7 +689,7 @@ describe('App', () => {
         fireEvent.pointerMove(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
         fireEvent.pointerUp(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
 
-        expect(await screen.findByText('ROI 1')).toBeInTheDocument()
+        expect(await screen.findAllByText('ROI 1')).toHaveLength(2)
         await waitFor(() => {
           expect(shapesInHash()).not.toBe(value.value)
         })
@@ -767,7 +769,7 @@ describe('App', () => {
         })
 
         // The shape stays in the list; the link says it is not in the link.
-        expect(await screen.findByText('Crowded')).toBeInTheDocument()
+        expect(await screen.findAllByText('Crowded')).toHaveLength(2)
         expect(
           await screen.findByText(
             'The shape is too large for the link; export it as GeoJSON.',
@@ -967,7 +969,7 @@ describe('App', () => {
       expect(roiGeneDistribution).toHaveTextContent('ROI genes')
       expect(roiGeneDistribution).toHaveTextContent('A2M')
       expect(roiGeneDistribution).toHaveTextContent('GAD1')
-      expect(screen.queryByText('Top ROI genes')).toBeNull()
+      expect(screen.queryByText('Top genes in selection')).toBeNull()
       fireEvent.click(within(selectionCard).getByRole('tab', { name: 'Bins' }))
       const summary = within(selectionCard).getByLabelText('ROI summary')
       expect(summary).toHaveTextContent('Bins')
@@ -8078,7 +8080,7 @@ ${cd16Negative},CD16- NK cells`,
 
       const geneDistribution = await screen.findByLabelText('ROI gene distribution')
 
-      expect(geneDistribution).toHaveTextContent('Top ROI genes')
+      expect(geneDistribution).toHaveTextContent('Top genes in selection')
       expect(geneDistribution).toHaveTextContent('32 sampled')
       expect(geneDistribution).toHaveTextContent('Actb')
       await waitFor(() => {
@@ -8549,7 +8551,7 @@ ${cd16Negative},CD16- NK cells`,
         )
       })
       const geneDistribution = await screen.findByLabelText('ROI gene distribution')
-      expect(geneDistribution).toHaveTextContent('Top ROI genes')
+      expect(geneDistribution).toHaveTextContent('Top genes in selection')
       expect(geneDistribution).toHaveTextContent('Actb')
       expect(geneDistribution).toHaveTextContent('42')
       expect(geneDistribution).toHaveTextContent('70% total')
@@ -8605,7 +8607,7 @@ ${cd16Negative},CD16- NK cells`,
         screen.queryByRole('region', { name: '3D view of the selection' }),
       ).toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Save ROI' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save Selection' }))
 
       openControls('clusters')
       expect(await screen.findByLabelText('Loaded annotations')).toHaveTextContent(
@@ -8724,7 +8726,9 @@ ${cd16Negative},CD16- NK cells`,
       expect(loadRoiCells.mock.calls[2]?.[1]).toEqual(firstBox)
 
       // Renaming in the card renames the listed selection.
-      fireEvent.change(screen.getByLabelText('ROI name'), { target: { value: 'Cortex' } })
+      fireEvent.change(screen.getByLabelText('Selection name'), {
+        target: { value: 'Cortex' },
+      })
       expect(within(list).getByRole('button', { name: 'Cortex' })).toBeInTheDocument()
 
       // Closing the card keeps the selection.

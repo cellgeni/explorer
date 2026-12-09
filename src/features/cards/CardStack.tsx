@@ -561,11 +561,11 @@ function RegionSelectionCard({
         <SelectionName card={card} />
         {card.onSave === null ? null : (
           <Button
-            title="Save ROI as annotation"
+            title="Save the selection as a class"
             disabled={!card.ready}
             onClick={card.onSave}
           >
-            Save ROI
+            Save Selection
           </Button>
         )}
       </div>
