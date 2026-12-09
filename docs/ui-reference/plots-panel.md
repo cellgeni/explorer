@@ -75,7 +75,10 @@ Embedding panel's do.
   the address, decoded and without its data extensions such as `.h5ad` or
   `.zarr.zip`; letters of any script are kept), drawn from the same model with
   its colours and font written out, so it looks the same outside the app. The
-  heatmap's file is drawn from its model too
+  heatmap's file is drawn from its model too. A long group label (over 24
+  characters, 28 in the Gene vs gene legend; a gene's over 16) is cut in the
+  middle, so the end that tells names of one family apart stays, and the
+  figure's description gives it in full (a11y-ui review ISS-125)
 - `Export PNG`: The same drawing as a PNG at twice its size,
   `{dataset}-{plot}-{set}.png`. If the browser cannot draw it, a note under the
   plot says so

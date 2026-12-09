@@ -134,7 +134,28 @@ describe('dot plot (plan 22-E)', () => {
   it('sizes dots by area and cuts long labels', () => {
     expect(dotRadius(100)).toBeCloseTo(4 * dotRadius(6.25))
     expect(dotRadius(0)).toBe(0)
-    expect(truncateLabel('Normal Epithelium', 8)).toBe('Normal …')
+    // Cut in the middle, at spaces where near, so the end that tells a
+    // family of names apart stays (ISS-125).
+    expect(truncateLabel('Normal Epithelium', 8)).toBe('Norm…ium')
+    expect(truncateLabel('CD4-positive, alpha-beta memory T cell 1', 24)).toBe(
+      'CD4-positive…T cell 1',
+    )
+    expect(truncateLabel('CD4-positive, alpha-beta memory T cell 2', 24)).not.toBe(
+      truncateLabel('CD4-positive, alpha-beta memory T cell 1', 24),
+    )
+    expect(truncateLabel('Short', 24)).toBe('Short')
+  })
+
+  it('names the labels it shortened in its description (ISS-125)', () => {
+    const long = 'CD4-positive, alpha-beta memory T cell 1'
+    const model = dotPlotModel({
+      ...input,
+      groups: input.groups.map((group, index) =>
+        index === 0 ? { ...group, label: long } : group,
+      ),
+    })
+    expect(model.description).toContain(`Labels shortened in the figure: ${long}.`)
+    expect(dotPlotModel(input).description).not.toContain('Labels shortened')
   })
 })
 

@@ -2,6 +2,7 @@ import { formatCsv } from '../../utils/csv'
 import type { EnrichmentResult } from '../neighbourhood/neighbourhoodEnrichment'
 import {
   formatPlotNumber,
+  shortenedLabelsSentence,
   truncateLabel,
   type PlotPaint,
   type PlotTable,
@@ -110,9 +111,13 @@ export function neighbourhoodPlotModel(
     range,
     summary: `Neighbourhood enrichment of ${count.toLocaleString()} ${count === 1 ? 'class' : 'classes'}${input.setLabel === null ? '' : ` of ${input.setLabel}`}: cells within ${within}, ${shuffles}`,
     description:
-      input.value === 'z-score'
+      (input.value === 'z-score'
         ? `Colour is each pair of classes' z-score: the neighbour pairs (centres within ${within}) seen, less their mean over ${shuffles} of the classes among the cells, over the shuffles' standard deviation. Red pairs are neighbours more often than by chance, blue less often.`
-        : `Colour is log2 of the neighbour pairs (centres within ${within}) seen over their mean in ${shuffles} of the classes among the cells, one pair added to each. Red pairs are neighbours more often than by chance, blue less often.`,
+        : `Colour is log2 of the neighbour pairs (centres within ${within}) seen over their mean in ${shuffles} of the classes among the cells, one pair added to each. Red pairs are neighbours more often than by chance, blue less often.`) +
+      shortenedLabelsSentence(
+        input.groups.map((group) => group.label),
+        LABEL_MAX_CHARS,
+      ),
   }
 }
 

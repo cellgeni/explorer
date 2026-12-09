@@ -7,6 +7,7 @@ import {
   plotSummary,
   plotTableGroupLabel,
   selectionGroupTitle,
+  shortenedLabelsSentence,
   truncateLabel,
   formatPercent,
   type PlotMeanCell,
@@ -41,7 +42,10 @@ export function dotPlotModel(input: DotPlotInput): DotPlotModel {
     ...input,
     ...plotMeans(input),
     summary: plotSummary('Dot plot', input),
-    description: `Dot size is the share of each group's cells with the gene above 0. Colour is the mean ${input.valueLabel} over all the group's cells${input.colour === 'per-gene' ? ', scaled from each gene’s lowest to highest mean' : ''}.${geneOrderSentence(input.geneOrder)}`,
+    description: `Dot size is the share of each group's cells with the gene above 0. Colour is the mean ${input.valueLabel} over all the group's cells${input.colour === 'per-gene' ? ', scaled from each gene’s lowest to highest mean' : ''}.${geneOrderSentence(input.geneOrder)}${shortenedLabelsSentence(
+      input.groups.map((group) => group.label),
+      GROUP_LABEL_MAX_CHARS,
+    )}`,
   }
 }
 
