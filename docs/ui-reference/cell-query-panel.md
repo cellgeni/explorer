@@ -49,6 +49,9 @@ or spots but Visium HD, whose bins are not listed one by one.
   cells by it. Saving the same distance again replaces the track; Annotations ›
   Metadata tracks removes it
 - `Remove the condition on …`: The × beside a condition
+- `Clear conditions`: Under `Add condition`, shown with a condition: removes
+  them all and the sort, and offers [Undo](canvas.md#undo) ("Cleared 2
+  conditions"), which puts them back (a11y-ui review ISS-161)
 - `Resolution`: An image condition's pyramid level, by its µm per pixel and the
   size of its tiles (`0.85 µm/px, 172 MiB (default)` for the Xenium demo's
   DAPI). For an OME-Zarr image the size is its chunks decoded, `up to` what is

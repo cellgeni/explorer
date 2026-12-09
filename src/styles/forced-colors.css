@@ -180,6 +180,14 @@
     stroke: Canvas;
   }
 
+  .plot-outline {
+    stroke: CanvasText;
+  }
+
+  .plot-outline-casing {
+    stroke: Canvas;
+  }
+
   /* The select arrow is a gradient, which forced colours drop. */
   .analysis-section select {
     appearance: auto;

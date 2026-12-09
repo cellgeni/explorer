@@ -698,6 +698,7 @@ where the removal was. A newer removal or another dataset replaces it.
   changed again since, and reruns it if it is in the card
 - A class (`Remove {set}: {label}`): Puts the class back with its colour,
   visibility and the colour mode
+- `Clear conditions` in Cell Query: Puts the conditions back
 - A metadata track: Puts the track back
 - `Clear Annotations`: Puts back every class and track, and the colour mode
 - A GeoJSON shape, or `Clear GeoJSON`: Puts the shapes back

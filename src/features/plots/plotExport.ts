@@ -45,6 +45,8 @@ export function exportPlotPaint(colours: {
     axis: { stroke: colours.muted },
     mark: { fill: colours.text, stroke: colours.text },
     surface: { fill: colours.background, stroke: colours.background },
+    outline: { fill: 'none', stroke: colours.text, 'stroke-dasharray': '4 3' },
+    outlineCasing: { fill: 'none', stroke: colours.background },
     background: colours.background,
   }
 }

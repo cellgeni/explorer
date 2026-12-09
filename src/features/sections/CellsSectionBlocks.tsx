@@ -497,7 +497,7 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
           setGeneSetSymbols(event.currentTarget.value)
         }}
       />
-      <div className="gene-set-actions">
+      <div className="gene-set-actions is-single">
         <button
           type="button"
           disabled={!isPanelReady || geneSetSymbols.trim() === ''}
@@ -506,6 +506,29 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
         >
           Apply Symbols
         </button>
+      </div>
+      {geneSetSymbolsMessage === null ? null : (
+        <p className="gene-set-symbols-notice" role="status">
+          {geneSetSymbolsMessage}
+        </p>
+      )}
+
+      {/* The name, then Save Set, in the order they are used, as Cell Query
+          puts Class name before Save As Class (a11y-ui review ISS-072). */}
+      <label htmlFor={setNameInputId}>Set name</label>
+      <div className="gene-set-actions gene-set-save">
+        <input
+          id={setNameInputId}
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          value={geneSetName}
+          placeholder={unnamedSetName}
+          title="Gene set name"
+          onChange={(event) => {
+            setGeneSetName(event.currentTarget.value)
+          }}
+        />
         <button
           type="button"
           disabled={selectedGenes.length === 0}
@@ -515,25 +538,6 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
           Save Set
         </button>
       </div>
-      {geneSetSymbolsMessage === null ? null : (
-        <p className="gene-set-symbols-notice" role="status">
-          {geneSetSymbolsMessage}
-        </p>
-      )}
-
-      <label htmlFor={setNameInputId}>Set name</label>
-      <input
-        id={setNameInputId}
-        type="text"
-        autoComplete="off"
-        spellCheck={false}
-        value={geneSetName}
-        placeholder={unnamedSetName}
-        title="Gene set name"
-        onChange={(event) => {
-          setGeneSetName(event.currentTarget.value)
-        }}
-      />
 
       {savedGeneSets.length === 0 ? null : (
         <div className="gene-set-list" role="group" aria-label="Saved gene sets">

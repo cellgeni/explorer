@@ -559,6 +559,7 @@ export function testCellQueryModel(
     onAddCondition: vi.fn(),
     onConditionChange: vi.fn(),
     onRemoveCondition: vi.fn(),
+    onClearConditions: null,
     matchCount: rowCount,
     totalCount: rowCount,
     matching: false,

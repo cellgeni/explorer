@@ -146,6 +146,17 @@ function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
           if (!NOTE_OPTIONS.has(columnId)) query.onAddCondition(columnId)
         }}
       />
+      {/* Every condition at once, with Undo (a11y-ui review ISS-161). */}
+      {query.onClearConditions === null ? null : (
+        <Button
+          title="Remove every condition; Undo in the toast brings them back"
+          variant="ghost"
+          className="cell-query-clear"
+          onClick={query.onClearConditions}
+        >
+          Clear conditions
+        </Button>
+      )}
     </div>
   )
 }

@@ -2160,6 +2160,44 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+// a11y-ui review ISS-072, ISS-161: a gene set's name comes before Save Set,
+// and Clear conditions removes every Cell Query condition, with Undo.
+test('names a gene set before saving it, and clears the query conditions with Undo @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const setName = genesPanel.getByRole('textbox', { name: 'Set name' })
+  const saveSet = genesPanel.getByRole('button', { name: 'Save Set' })
+  expect(
+    await setName.evaluate(
+      (field, button) =>
+        (field.compareDocumentPosition(button as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING) !==
+        0,
+      await saveSet.elementHandle(),
+    ),
+  ).toBe(true)
+
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'Actb' })
+  await expect(query.getByText(/of 4 cells match/)).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await query.getByRole('button', { name: 'Clear conditions' }).click()
+  await expect(query.getByText(/of 4 cells match/)).toHaveCount(0)
+  await expect(page.getByText('Cleared 1 condition')).toBeVisible()
+  await page.getByRole('button', { name: /^Undo/ }).click()
+  await expect(query.getByText(/of 4 cells match/)).toBeVisible()
+})
+
 // a11y-ui review ISS-160, ISS-170: the Embedding window loads the plot the
 // first time it opens, and draws its counts in the text colour, keeping the
 // accent for what acts.

@@ -235,6 +235,18 @@
   stroke: var(--surface-0);
 }
 
+/* The gate's box: a light dash over a dark casing (a11y-ui review ISS-124). */
+.plot-outline {
+  fill: none;
+  stroke: var(--text-1);
+  stroke-dasharray: 4 3;
+}
+
+.plot-outline-casing {
+  fill: none;
+  stroke: var(--surface-0);
+}
+
 /* The heatmap (22-G): gene labels over the canvas, group labels beside it,
    the colour bar under it. */
 .plots-heatmap {
@@ -252,7 +264,7 @@
 }
 
 .plots-heatmap--compact {
-  font-size: 10px;
+  font-size: var(--font-caption);
 }
 
 .plots-heatmap-genes,
@@ -341,7 +353,8 @@
   gap: 4px;
   justify-items: start;
   color: var(--text-3);
-  font-size: 10px;
+  /* The type scale's smallest, as in the figures (a11y-ui review ISS-167). */
+  font-size: var(--font-caption);
 }
 
 .plots-heatmap-bar,
@@ -712,6 +725,7 @@
 .cell-query-class-list small {
   margin-left: auto;
   color: var(--text-3);
+  font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -795,6 +809,11 @@
 .cell-query-name {
   flex: 1 1 120px;
   min-width: 0;
+}
+
+/* Clear conditions, under Add condition (a11y-ui review ISS-161). */
+.cell-query-clear {
+  justify-self: start;
 }
 
 .cell-query-add-column {

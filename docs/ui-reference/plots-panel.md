@@ -59,7 +59,10 @@ term in a sentence or two, from the lines below (a11y-ui review ISS-149).
   side open. Dragging a box on the plot fills them; a box reaching the plot's
   edge leaves that side open; a click clears them. A line under them says what
   the bounds are in, and the axes where they differ ("Bounds in counts; the
-  axes show log1p(counts)."), and the next how many cells are inside
+  axes show log1p(counts)."), and the next how many cells are inside. The
+  gate is a dashed line in the text colour over a wider line in the
+  background colour, in the panel and the exports, so it shows over bright
+  bins (WCAG 1.4.11, a11y-ui review ISS-124)
 - `Save As Class`: Gene vs gene, with a gate: adds the cells inside it as a
   class of the Queries set, named in the field beside it ("Gate 1" and so on
   when left empty), and colours cells by annotations, as Cell Query's
@@ -84,7 +87,9 @@ term in a sentence or two, from the lines below (a11y-ui review ISS-149).
   heatmap's file is drawn from its model too. A long group label (over 24
   characters, 28 in the Gene vs gene legend; a gene's over 16) is cut in the
   middle, so the end that tells names of one family apart stays, and the
-  figure's description gives it in full (a11y-ui review ISS-125)
+  figure's description gives it in full (a11y-ui review ISS-125). No text in
+  a figure, or in the heatmap and neighbourhood colour bars, is under 11 px,
+  the type scale's smallest size (a11y-ui review ISS-167)
 - `Export PNG`: The same drawing as a PNG at twice its size,
   `{dataset}-{plot}-{set}.png`. If the browser cannot draw it, a note under the
   plot says so

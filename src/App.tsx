@@ -1101,6 +1101,8 @@ export function App({ dependencies }: AppProps = {}) {
   const initialSharedRoiSelectionRef = useRef<RoiSelection | null>(
     initialShareableState.roiSelection ?? null,
   )
+  // The colour mode to go back to when the last class is removed.
+  const colorModeBeforeAnnotationsRef = useRef<ObservationColorMode>('transcript-count')
   // The colour mode to go back to when the last gene is removed.
   const colorModeBeforeGenesRef = useRef<ObservationColorMode>(
     nonGeneColorMode(
@@ -3220,7 +3222,17 @@ export function App({ dependencies }: AppProps = {}) {
     if (observationColorMode !== 'gene-expression') {
       colorModeBeforeGenesRef.current = observationColorMode
     }
+    if (observationColorMode !== 'annotations') {
+      colorModeBeforeAnnotationsRef.current = observationColorMode
+    }
   }, [observationColorMode])
+  // The mode to go back to when the last class goes, as removing the last
+  // gene goes back to the mode before the genes (a11y-ui review ISS-148);
+  // null where that mode has nothing left to show.
+  const colorModeBeforeAnnotations = useCallback((): ObservationColorMode | null => {
+    const before = colorModeBeforeAnnotationsRef.current
+    return before === 'gene-expression' && selectedGenes.length === 0 ? null : before
+  }, [selectedGenes.length])
   const toggleGene = useCallback(
     (gene: string) => {
       const isSelected = selectedGenes.includes(gene)
@@ -3925,6 +3937,7 @@ export function App({ dependencies }: AppProps = {}) {
   } = useAnnotationWorkflow({
     callbacks: { appendDebugEvent },
     data: {
+      colorModeBeforeAnnotations,
       annotationState,
       cellMetadataTracks,
       datasetCellIds: overviewCellById,
@@ -6906,6 +6919,7 @@ export function App({ dependencies }: AppProps = {}) {
     expressionMatrix,
     conditions: queryConditions,
     onConditionsChange: setQueryConditions,
+    offerUndo,
     selectedCellId: selectedCell?.id ?? null,
     onSelectCell: handleEmbeddingCellSelect,
     onSaveClass: handleSaveQueryAnnotation,

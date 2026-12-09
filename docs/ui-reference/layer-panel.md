@@ -490,9 +490,11 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
   - Notes: Replaces the selection with matching genes. Symbols that match no
     gene are named under the buttons (the first five, then "and N more"); with
     none matching, the selection stays. Editing the symbols clears the notice
-- `Save Set` / `Set name`
-  - Type: Button + text
-  - Notes: Saves the selection and score mode, kept in the
+- `Set name` / `Save Set`
+  - Type: Text + button
+  - Notes: The name field comes before its button, on a row of their own
+    under `Apply Symbols` (WCAG 2.4.3, a11y-ui review ISS-072). Saves the
+    selection and score mode, kept in the
     [link](shareable-url.md) (`geneSets`) until another dataset opens. A typed
     name replaces a saved set of that name. Unnamed, it is named after its genes
     (the first three, then "+N"), numbered "(2)", "(3)" where a set of other
@@ -633,7 +635,11 @@ Loaded state:
   Azimuth colours or an AnnData column's scanpy colours in
   `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
   its size, its cell count and share of the set (whose column grows with the
-  text, so the two never overlap; a11y-ui review ISS-065), and `×`. A colour picked is
+  text, so the two never overlap; a11y-ui review ISS-065), and `×`. When `×`
+  removes the last class shown, `Cell color` goes back to the mode used
+  before Annotations (gene expression for genes still selected, the metadata
+  track shown), or to Metadata or Transcript count where that mode has
+  nothing left to show (a11y-ui review ISS-148). A colour picked is
   kept in the link (`classColors`) until it is set back to the one the class
   opens with. An unchecked
   class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar
