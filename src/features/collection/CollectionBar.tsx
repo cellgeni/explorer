@@ -1,12 +1,15 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type RefObject,
 } from 'react'
+import { useKeepFocus } from '../../components/ui/useKeepFocus'
+import { focusAfterLoadControls } from '../app-shell/spatialViewFocus'
 import {
   CloseIcon,
   CollapseIcon,
@@ -174,6 +177,23 @@ export function CollectionBar({
   const showPreviews = view !== 'names'
   const previewsShown = previews !== undefined && showPreviews
   const expanded = view === 'grid' && previewsShown && collection !== null
+  const navRef = useRef<HTMLElement>(null)
+  // Escape closes the grid, and a control that goes with it (Size) hands
+  // focus to Expand (a11y-ui review ISS-090).
+  const keepFocus = useKeepFocus(() =>
+    navRef.current?.querySelector<HTMLElement>('.collection-bar-action'),
+  )
+  // Close Collection takes the bar away: focus held in it goes on to the
+  // Spatial View, or the start screen's address (ISS-090).
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    return () => {
+      if (nav === null || !nav.contains(document.activeElement)) return
+      window.setTimeout(() => {
+        focusAfterLoadControls(document)
+      }, 0)
+    }
+  }, [])
   const store = previewsShown && collection !== null ? (previews.store ?? null) : null
   useCollectionPreviewUpdates(store)
   const shownBeside = beside?.shown ?? NO_ENTRIES
@@ -262,6 +282,7 @@ export function CollectionBar({
 
   return (
     <nav
+      ref={navRef}
       className={[
         'collection-bar',
         previewsShown ? 'has-previews' : '',
@@ -280,6 +301,7 @@ export function CollectionBar({
       onKeyDown={(event) => {
         if (expanded && event.key === 'Escape') {
           event.stopPropagation()
+          keepFocus()
           onViewChange('row')
         }
       }}

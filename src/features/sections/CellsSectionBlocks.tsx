@@ -591,6 +591,10 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
 export function GeneExpressionControls({ colour }: { readonly colour: CellColourModel }) {
   const scoreInputId = useId()
   const scaleInputId = useId()
+  const scaleSelectRef = useRef<HTMLSelectElement>(null)
+  // Reset goes with the range it resets: focus goes to the scale's select
+  // (a11y-ui review ISS-078).
+  const keepFocus = useKeepFocus(() => scaleSelectRef.current)
 
   return (
     <>
@@ -629,6 +633,7 @@ export function GeneExpressionControls({ colour }: { readonly colour: CellColour
             variant="ghost"
             className="gene-scale-reset"
             onClick={() => {
+              keepFocus()
               colour.onScaleRangeChange(AUTO_GENE_SCALE_RANGE)
             }}
           >
@@ -638,6 +643,7 @@ export function GeneExpressionControls({ colour }: { readonly colour: CellColour
       </div>
       <div className="gene-scale-control">
         <select
+          ref={scaleSelectRef}
           id={scaleInputId}
           value={colour.colorScale}
           title="Gene scale"

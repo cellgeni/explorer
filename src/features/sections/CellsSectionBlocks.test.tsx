@@ -14,6 +14,7 @@ import {
 } from '../genes/geneControlsModel'
 import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { testCellsSectionModel } from '../../test/sectionModels'
+import { AUTO_GENE_SCALE_RANGE } from '../genes/geneScaleRange'
 import type { CellColourModel, GeneSelectionModel } from './cellsSectionModel'
 import type { LabelRasterControlModel } from './labelRasterModel'
 import {
@@ -73,6 +74,31 @@ describe('Gene scale range', () => {
     ).not.toHaveClass('is-set')
     expect(screen.getByLabelText('Gene scale range')).toHaveTextContent('10')
     expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument()
+  })
+
+  it('hands focus from Reset to the Gene scale select as Reset goes (ISS-078)', () => {
+    const { colour } = testCellsSectionModel({
+      colour: {
+        scaleMin: 0,
+        scaleMax: 40,
+        autoScaleMax: 92,
+        highestScore: 140,
+        scaleRange: { min: null, max: 40 },
+      },
+    })
+    const { rerender } = render(<GeneExpressionControls colour={colour} />)
+    const reset = screen.getByRole('button', { name: 'Reset' })
+    reset.focus()
+    fireEvent.click(reset)
+
+    rerender(
+      <GeneExpressionControls
+        colour={{ ...colour, scaleRange: AUTO_GENE_SCALE_RANGE }}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Gene scale')).toHaveFocus()
   })
 
   it('names a percentile top from a link or manifest', () => {

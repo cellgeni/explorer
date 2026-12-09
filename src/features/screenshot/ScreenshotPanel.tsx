@@ -1,5 +1,14 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
 import { Button, Checkbox, NumberField, Segmented } from '../../components/ui'
+import { focusFirst } from '../../components/ui/useDismiss'
+import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { formatBytes } from '../store-structure/storeStructureModel'
 import type { ScreenshotModel } from './screenshotModel'
 import type { ScreenshotBackground, ScreenshotInclude } from './screenshotOverlay'
@@ -77,6 +86,19 @@ export function ScreenshotPanel({
   const [background, setBackground] = useState<ScreenshotBackground>('canvas')
   const [askingToRead, setAskingToRead] = useState(false)
   const read = useImageReadEstimate(preview, scale)
+  const firstRowRef = useRef<HTMLDivElement>(null)
+  const saveRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  // Save PNG turns itself off while the screenshot runs: focus goes to its
+  // Cancel, and back to Save PNG when the run ends (a11y-ui review ISS-091).
+  const keepFocus = useKeepFocus(() => cancelRef.current)
+  // The first time the popover opens, this form arrives after the popover
+  // has focused itself, as it had nothing else to focus: focus moves on to
+  // the form's first control (a11y-ui review ISS-097).
+  useLayoutEffect(() => {
+    const popover = firstRowRef.current?.closest<HTMLElement>('.ui-popover')
+    if (popover != null && document.activeElement === popover) focusFirst(popover)
+  }, [])
 
   if (preview === null) {
     return (
@@ -127,12 +149,13 @@ export function ScreenshotPanel({
       return
     }
     setAskingToRead(false)
+    keepFocus()
     runner.start({ scale, dpi, include, background }, screenshot.file)
   }
 
   return (
     <>
-      <div className="shell-screenshot-row">
+      <div ref={firstRowRef} className="shell-screenshot-row">
         <span className="ui-field-label">Scale</span>
         <Segmented
           title="How many PNG pixels each pixel on screen becomes"
@@ -224,6 +247,8 @@ export function ScreenshotPanel({
       )}
       <ScreenshotStatus
         state={state}
+        cancelRef={cancelRef}
+        saveRef={saveRef}
         onCancel={() => {
           runner.cancel()
         }}
@@ -249,6 +274,7 @@ export function ScreenshotPanel({
           </Button>
         ) : null}
         <Button
+          ref={saveRef}
           title={`Save ${screenshot.file.fileName}`}
           variant="primary"
           disabled={running || screenshotSizeLimitReason(size) !== null}
@@ -265,27 +291,25 @@ export function ScreenshotPanel({
 
 function ScreenshotStatus({
   state,
+  cancelRef,
+  saveRef,
   onCancel,
   onRetry,
 }: {
   readonly state: ReturnType<ScreenshotModel['runner']['getState']>
+  readonly cancelRef: RefObject<HTMLButtonElement | null>
+  readonly saveRef: RefObject<HTMLButtonElement | null>
   readonly onCancel: () => void
   readonly onRetry: () => void
 }) {
   if (state.status === 'running') {
-    const progress = state.progress
     return (
-      <div className="shell-screenshot-progress">
-        <progress
-          max={1}
-          value={progress === null ? 0 : progress.done / Math.max(1, progress.total)}
-          aria-label="Screenshot progress"
-        />
-        <span role="status">{screenshotProgressText(progress)}</span>
-        <Button title="Stop the screenshot" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
+      <ScreenshotProgress
+        progress={state.progress}
+        cancelRef={cancelRef}
+        saveRef={saveRef}
+        onCancel={onCancel}
+      />
     )
   }
 
@@ -315,6 +339,56 @@ function ScreenshotStatus({
   }
 
   return null
+}
+
+// The run's progress and its Cancel, there while the screenshot runs. Cancel
+// goes as the run ends or is cancelled: focus on it moves back to Save PNG
+// (a11y-ui review ISS-091). A layout cleanup runs while it is still in the
+// page.
+function ScreenshotProgress({
+  progress,
+  cancelRef,
+  saveRef,
+  onCancel,
+}: {
+  readonly progress: Extract<
+    ReturnType<ScreenshotModel['runner']['getState']>,
+    { readonly status: 'running' }
+  >['progress']
+  readonly cancelRef: RefObject<HTMLButtonElement | null>
+  readonly saveRef: RefObject<HTMLButtonElement | null>
+  readonly onCancel: () => void
+}) {
+  useLayoutEffect(() => {
+    const cancel = cancelRef.current
+    const save = saveRef.current
+    return () => {
+      if (cancel === null || document.activeElement !== cancel) return
+      window.setTimeout(() => {
+        const active = document.activeElement
+        if (active === null || active === document.body) save?.focus()
+      }, 0)
+    }
+  }, [cancelRef, saveRef])
+
+  return (
+    <div className="shell-screenshot-progress">
+      <progress
+        max={1}
+        value={progress === null ? 0 : progress.done / Math.max(1, progress.total)}
+        aria-label="Screenshot progress"
+      />
+      <span role="status">{screenshotProgressText(progress)}</span>
+      <Button
+        ref={cancelRef}
+        title="Stop the screenshot"
+        variant="ghost"
+        onClick={onCancel}
+      >
+        Cancel
+      </Button>
+    </div>
+  )
 }
 
 // D3: 2× to start, or the largest scale under the size limit below it.

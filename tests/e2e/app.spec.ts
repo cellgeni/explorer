@@ -1812,6 +1812,76 @@ test('announces what a gene search found, and says why it found nothing @smoke @
   ).toBeAttached()
 })
 
+test('keeps focus as Save PNG, Preview size and Close Collection leave or turn off @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  const focusOnPage = () => page.evaluate(() => document.activeElement === document.body)
+
+  // The Screenshot form arrives focused on its first control, and Save PNG
+  // hands focus to Cancel and gets it back (ISS-097, ISS-091).
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const screenshotButton = page.getByRole('button', { name: 'Screenshot' })
+  await screenshotButton.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', {
+    name: 'Save the spatial view as a high-resolution PNG',
+  })
+  const save = dialog.getByRole('button', { name: 'Save PNG' })
+  await expect(save).toBeVisible()
+  await expect
+    .poll(() =>
+      dialog.evaluate(
+        (panel) =>
+          panel !== document.activeElement && panel.contains(document.activeElement),
+      ),
+    )
+    .toBe(true)
+  await save.focus()
+  const download = page.waitForEvent('download')
+  await page.keyboard.press('Enter')
+  await download
+  await expect(dialog.getByText(/^Saved /)).toBeVisible()
+  await expect(save).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  // Escape from Preview size, which goes with the grid, focuses Expand; Close
+  // Collection, which takes the bar away, leaves focus on the page's next
+  // control (ISS-090).
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  await page.goto(
+    `/#${new URLSearchParams({ collection: new URL('/sections-3d.h5ad', baseURL).toString() }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  if (
+    (await bar.getByRole('button', { name: 'Previews' }).getAttribute('aria-pressed')) !==
+    'true'
+  ) {
+    await bar.getByRole('button', { name: 'Previews' }).click()
+  }
+  await bar.getByRole('button', { name: 'Expand' }).click()
+  const size = bar.getByRole('slider', { name: 'Preview size' })
+  await size.focus()
+  await page.keyboard.press('Escape')
+  await expect(size).toHaveCount(0)
+  await expect(bar.getByRole('button', { name: 'Expand' })).toBeFocused()
+
+  await bar.getByRole('button', { name: 'Close Collection' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(bar).toHaveCount(0)
+  await expect.poll(focusOnPage).toBe(false)
+})
+
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   test.setTimeout(120_000)
   await routeTinyH5adFixture(page)

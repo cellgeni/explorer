@@ -520,7 +520,7 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     until pointed at: type a value and press Enter to fix one. Scores outside
     clamp to the end colours, so cells above the 99th percentile get the top
     colour. A set end is in the accent colour. `Reset` puts both ends back to
-    Auto. A set range applies to the view, the legend and the collection
+    Auto and hands focus to the `Gene scale` select as it goes. A set range applies to the view, the legend and the collection
     previews, and is kept across genes and datasets; `geneRange=`, or
     `defaults.geneRange` in a dataset manifest or collection
 - Status line

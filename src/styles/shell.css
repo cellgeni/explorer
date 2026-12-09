@@ -1426,6 +1426,11 @@
   }
 }
 
+/* Loads the form as the pointer or focus comes; adds no box. */
+.shell-screenshot-anchor {
+  display: contents;
+}
+
 /* Screenshot (plan 27-D1): its options, size and progress. */
 .shell-screenshot {
   width: 320px;

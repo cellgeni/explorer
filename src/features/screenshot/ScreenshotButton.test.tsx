@@ -327,6 +327,38 @@ describe('Screenshot (plan 27, task H)', () => {
     expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
+  it('moves focus from Save PNG to Cancel, and back as the run ends (ISS-091)', async () => {
+    let finish: (blob: Blob) => void = () => undefined
+    const draw = vi.fn(
+      () =>
+        new Promise<Blob>((resolve) => {
+          finish = resolve
+        }),
+    )
+    render(<ScreenshotButton screenshot={model(snapshot(), { draw })} iconOnly={false} />)
+    const dialog = await open()
+    // The form, arriving after the popover focused itself, takes focus
+    // (ISS-097).
+    expect(dialog).not.toHaveFocus()
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+
+    const save = within(dialog).getByRole('button', { name: 'Save PNG' })
+    save.focus()
+    fireEvent.click(save)
+    await vi.waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    })
+
+    await act(async () => {
+      finish(new Blob([]))
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => {
+      expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull()
+      expect(within(dialog).getByRole('button', { name: 'Save PNG' })).toHaveFocus()
+    })
+  })
+
   it('takes the panels beside the view too, with their names', async () => {
     const draw = vi.fn().mockResolvedValue(new Blob())
     const save = vi.fn()

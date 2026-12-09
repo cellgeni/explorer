@@ -5,9 +5,16 @@ import type { ScreenshotModel } from './screenshotModel'
 
 const TITLE = 'Save the spatial view as a high-resolution PNG'
 
-// The popover's form loads the first time it opens, not with the app (O21).
+// The popover's form loads the first time it opens, not with the app (O21),
+// or as the pointer or focus comes to the button, so that it is there when
+// the popover opens (a11y-ui review ISS-097).
+let panelModule: Promise<typeof import('./ScreenshotPanel')> | undefined
+function loadScreenshotPanel(): Promise<typeof import('./ScreenshotPanel')> {
+  panelModule ??= import('./ScreenshotPanel')
+  return panelModule
+}
 const ScreenshotPanel = lazy(async () => {
-  const module = await import('./ScreenshotPanel')
+  const module = await loadScreenshotPanel()
   return { default: module.ScreenshotPanel }
 })
 
@@ -22,23 +29,33 @@ export function ScreenshotButton({
   readonly iconOnly: boolean
 }) {
   return (
-    <Popover
-      title={TITLE}
-      triggerLabel="Screenshot"
-      align="end"
-      disabled={!screenshot.available}
-      trigger={
-        <>
-          <CameraIcon />
-          {iconOnly ? null : <span className="shell-screenshot-label">Screenshot</span>}
-        </>
-      }
-      triggerClassName={iconOnly ? 'ui-icon-button' : 'shell-screenshot-trigger'}
-      className="shell-screenshot"
+    <span
+      className="shell-screenshot-anchor"
+      onPointerEnter={() => {
+        void loadScreenshotPanel()
+      }}
+      onFocus={() => {
+        void loadScreenshotPanel()
+      }}
     >
-      <LazyPanel label="Screenshot">
-        <ScreenshotPanel screenshot={screenshot} />
-      </LazyPanel>
-    </Popover>
+      <Popover
+        title={TITLE}
+        triggerLabel="Screenshot"
+        align="end"
+        disabled={!screenshot.available}
+        trigger={
+          <>
+            <CameraIcon />
+            {iconOnly ? null : <span className="shell-screenshot-label">Screenshot</span>}
+          </>
+        }
+        triggerClassName={iconOnly ? 'ui-icon-button' : 'shell-screenshot-trigger'}
+        className="shell-screenshot"
+      >
+        <LazyPanel label="Screenshot">
+          <ScreenshotPanel screenshot={screenshot} />
+        </LazyPanel>
+      </Popover>
+    </span>
   )
 }

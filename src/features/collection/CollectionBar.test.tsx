@@ -600,6 +600,14 @@ describe('CollectionBar previews', () => {
     expect(within(bar).queryByRole('slider')).toBe(null)
     fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
     expect(within(bar).getByRole('slider', { name: 'Preview size' })).toHaveValue('400')
+
+    // Escape from the slider, which goes with the grid, focuses Expand
+    // (ISS-090).
+    const sizeSlider = within(bar).getByRole('slider', { name: 'Preview size' })
+    sizeSlider.focus()
+    fireEvent.keyDown(sizeSlider, { key: 'Escape' })
+    expect(within(bar).queryByRole('slider')).toBe(null)
+    expect(within(bar).getByRole('button', { name: 'Expand' })).toHaveFocus()
   })
 
   it("opens in the link's view", async () => {

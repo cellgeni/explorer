@@ -49,7 +49,8 @@ the canvas, a `nav` named "Collection":
   its name, boxes sit side by side where they fit, and the grid scrolls
   down. Previews there are 16:10 and 150 px wide, or as `Size` sets
   them, drawn at their size.
-  Choosing a dataset, `Collapse` (arrows in) or Escape returns to the bar.
+  Choosing a dataset, `Collapse` (arrows in) or Escape returns to the bar;
+  Escape from `Size`, which goes with the grid, focuses `Expand`.
   Disabled with previews off. Its tooltip says what it does. The link
   keeps it as `collectionView=grid`.
 - `Size` (a slider labelled "Preview size", before the ×), only in the
@@ -86,7 +87,8 @@ the canvas, a `nav` named "Collection":
   dataset's `coordinateSystem`) or with a view of its own. Disabled, with a
   tooltip saying so, while three are shown. A shown section's button has an
   accent border.
-- `Close Collection` (×) removes the bar, `collection=`,
+- `Close Collection` (×) removes the bar (focus goes on to the Spatial View,
+  or to the start screen's address), `collection=`,
   `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
   `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
   `compareBoundaries=`, `compareNuclei=`, `compareTranscripts=`,

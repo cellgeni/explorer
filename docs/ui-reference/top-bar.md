@@ -247,7 +247,10 @@ loading list, as `Screenshot`; closing the popover does not stop it. One runs
 at a time, and opening another dataset cancels it. A tile that cannot be read
 after the canvas's retries (1, 2 and 4 s) fails it with `Retry`, which reads
 again with new caches; a figure with a hole in it is worse than none. It ends
-with "Saved {file}".
+with "Saved {file}". Save PNG hands focus to `Cancel` as it starts, and
+`Cancel` back to Save PNG as the run ends. The form's code loads as the
+pointer or focus comes to `Screenshot`, or on the first open, when it takes
+focus as it arrives.
 
 The PNG is the canvas's frame, the part under the layer panel and the cards
 included, drawn again off screen rather than copied (the live view is never
