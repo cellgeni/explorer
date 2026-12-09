@@ -161,7 +161,7 @@ describe('CollectionBar', () => {
       'atlas.zarr',
     )
 
-    const open = within(sham).getByRole('button', { name: 'Sham A' })
+    const open = within(sham).getByRole('button', { name: /^Sham A\b/ })
     expect(open.getAttribute('aria-current')).toBe('true')
     expect(open.getAttribute('title')).toBe('Sham A is open')
     const loading = within(bar).getByRole('button', { name: '1 dpi A' })
@@ -171,7 +171,7 @@ describe('CollectionBar', () => {
     fireEvent.click(open)
     fireEvent.click(loading)
     expect(onSelect).not.toHaveBeenCalled()
-    fireEvent.click(within(sham).getByRole('button', { name: 'Sham B' }))
+    fireEvent.click(within(sham).getByRole('button', { name: /^Sham B\b/ }))
     expect(onSelect).toHaveBeenCalledWith(COLLECTION.datasets[1])
   })
 
@@ -411,11 +411,11 @@ describe('CollectionBar previews', () => {
       paused: false,
     })
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const shamA = within(bar).getByRole('button', { name: 'Sham A' })
+    const shamA = within(bar).getByRole('button', { name: /^Sham A\b/ })
 
     expect(await within(shamA).findByText('top 3')).toBeInTheDocument()
     expect(
-      await within(within(bar).getByRole('button', { name: 'Sham B' })).findByText(
+      await within(within(bar).getByRole('button', { name: /^Sham B\b/ })).findByText(
         'top 8',
       ),
     ).toBeInTheDocument()
@@ -446,7 +446,7 @@ describe('CollectionBar previews', () => {
       scaleRange: { min: null, max: 20 },
     })
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const shamA = within(bar).getByRole('button', { name: 'Sham A' })
+    const shamA = within(bar).getByRole('button', { name: /^Sham A\b/ })
 
     expect(await within(shamA).findByText('max 3')).toBeInTheDocument()
     expect(shamA).toHaveAttribute('title', 'Sham A is open; highest score 3')
@@ -484,7 +484,7 @@ describe('CollectionBar previews', () => {
 
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     expect(bar.querySelector('canvas')).toBe(null)
-    expect(within(bar).getByRole('button', { name: 'Sham B' })).toHaveTextContent(
+    expect(within(bar).getByRole('button', { name: /^Sham B\b/ })).toHaveTextContent(
       /^Sham B$/,
     )
   })
@@ -529,7 +529,7 @@ describe('CollectionBar previews', () => {
     expect(bar).not.toHaveClass('is-expanded')
 
     fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
-    fireEvent.click(within(bar).getByRole('button', { name: 'Sham B' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^Sham B\b/ }))
 
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ url: SHAM_B }))
     expect(bar).not.toHaveClass('is-expanded')
@@ -654,7 +654,7 @@ describe('CollectionBar previews', () => {
     expect(names.querySelector('canvas')).toBe(null)
 
     // Choosing a dataset keeps the names.
-    fireEvent.click(within(names).getByRole('button', { name: 'Sham B' }))
+    fireEvent.click(within(names).getByRole('button', { name: /^Sham B\b/ }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ url: SHAM_B }))
     expect(onViewChange).not.toHaveBeenCalled()
     expect(names.querySelector('canvas')).toBe(null)
@@ -676,12 +676,12 @@ describe('CollectionBar previews', () => {
       paused: false,
     })
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const shamB = within(bar).getByRole('button', { name: 'Sham B' })
+    const shamB = within(bar).getByRole('button', { name: /^Sham B\b/ })
 
     expect(await within(shamB).findByText('2 cells')).toBeInTheDocument()
     expect(shamB).toHaveAttribute('title', 'Open Sham B; 2 cells in the shown classes')
     expect(
-      await within(within(bar).getByRole('button', { name: 'Sham A' })).findByText(
+      await within(within(bar).getByRole('button', { name: /^Sham A\b/ })).findByText(
         '1 cell',
       ),
     ).toBeInTheDocument()
@@ -723,12 +723,12 @@ describe('CollectionBar previews', () => {
         { initialReadAll: false },
       )
       const bar = screen.getByRole('navigation', { name: 'Collection' })
-      const shamA = within(bar).getByRole('button', { name: 'Sham A' })
+      const shamA = within(bar).getByRole('button', { name: /^Sham A\b/ })
       const readAll = within(bar).getByRole('button', { name: 'Read every preview' })
       expect(readAll).toHaveAttribute('aria-pressed', 'false')
 
       expect(
-        await within(within(bar).getByRole('button', { name: 'Sham B' })).findByText(
+        await within(within(bar).getByRole('button', { name: /^Sham B\b/ })).findByText(
           'top 8',
         ),
       ).toBeInTheDocument()
@@ -891,7 +891,11 @@ describe('CollectionBar order by mean expression', () => {
   const listed = (container: HTMLElement, group: string) =>
     within(within(container).getByRole('group', { name: group }))
       .getAllByRole('button')
-      .map((button) => button.getAttribute('aria-label'))
+      .map(
+        (button) =>
+          button.querySelector('.collection-bar-dataset-name')?.textContent ??
+          button.textContent,
+      )
 
   it('orders each group by the mean over all its cells, and keeps the groups', async () => {
     const onOrderChange = vi.fn()
@@ -946,19 +950,19 @@ describe('CollectionBar order by mean expression', () => {
 
     // The mean a dataset is ordered by is in its tooltip, beside the highest
     // score its label shows, which is as before.
-    const c2 = within(nav).getByRole('button', { name: 'C2' })
+    const c2 = within(nav).getByRole('button', { name: /^C2\b/ })
     expect(c2).toHaveAttribute(
       'title',
       expect.stringMatching(/highest score 3; mean of Aqp4 per cell 2\.25$/),
     )
     expect(within(c2).getByText(/^(top|max) 3$/)).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: 'C5' })).toHaveAttribute(
+    expect(within(nav).getByRole('button', { name: /^C5\b/ })).toHaveAttribute(
       'title',
       expect.stringMatching(
         /; no mean of Aqp4 per cell: the read did not cover every cell of the section$/,
       ),
     )
-    expect(within(nav).getByRole('button', { name: 'C3' })).toHaveAttribute(
+    expect(within(nav).getByRole('button', { name: /^C3\b/ })).toHaveAttribute(
       'title',
       'Open C3',
     )

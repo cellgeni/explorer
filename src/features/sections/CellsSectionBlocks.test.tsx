@@ -300,10 +300,10 @@ describe('Save Set without a name', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Set' }))
 
     expect(
-      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1' }),
+      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1 sum' }),
     ).toBeVisible()
     expect(
-      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1 (2)' }),
+      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1 (2) sum' }),
     ).toBeVisible()
   })
 })

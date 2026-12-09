@@ -540,7 +540,10 @@ export function CollectionBar({
                       title={`${isLoaded ? `${label} is open` : `Open ${label}`}${
                         stat === null ? '' : `; ${stat.title}`
                       }${meanTitle}`}
-                      aria-label={label}
+                      // Named by what it shows once drawn, the score or count
+                      // under the preview included (WCAG 2.5.3, a11y-ui review
+                      // ISS-073), not the preview's own loading text.
+                      aria-label={stat === null ? label : `${label} ${stat.text}`}
                       aria-current={isLoaded ? 'true' : undefined}
                       aria-busy={isPending || undefined}
                       data-beside={isBeside || undefined}
@@ -568,9 +571,12 @@ export function CollectionBar({
                           />
                           <span className="collection-bar-dataset-name">{label}</span>
                           {stat === null ? null : (
-                            <span className="collection-bar-dataset-max">
-                              {stat.text}
-                            </span>
+                            <>
+                              {' '}
+                              <span className="collection-bar-dataset-max">
+                                {stat.text}
+                              </span>
+                            </>
                           )}
                         </>
                       )}

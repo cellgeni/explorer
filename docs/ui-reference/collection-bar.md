@@ -18,7 +18,9 @@ the canvas, a `nav` named "Collection":
   that scrolls sideways. Each shows a 112 × 64 px preview, the dataset's
   label and its own top (`top 32`, with the highest score in its title),
   or its highest score (`max 92`) on a shared scale, or with hidden classes the cells
-  of the shown ones (`1,204 cells`); the button's name is the label.
+  of the shown ones (`1,204 cells`); the button's name is the label and that
+  line ("Section 01 top 315"), as it shows them (WCAG 2.5.3, a11y-ui review
+  ISS-073).
   The open dataset is highlighted (`aria-current`) and the one loading has
   a dashed border (`aria-busy`). Choosing another opens it, keeping the
   selected genes, the `Cell color` mode, `Combine genes`, the loaded

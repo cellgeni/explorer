@@ -485,7 +485,9 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     genes has that name; the field shows the name it will take
 - Saved sets
   - Type: Apply / `Add` / `x` buttons
-  - Notes: Apply restores genes and score mode. Add (`Add {set}`) adds the set's
+  - Notes: Apply restores genes and score mode; it shows the set's name and
+    mode and is named "Apply {set} {mode}" (WCAG 2.5.3, a11y-ui review
+    ISS-062). Add (`Add {set}`) adds the set's
     genes to the selection, sorted, keeping the score mode; disabled when they
     are all selected, so several sets show at once for `Point color` Gene set
 - `Combine genes`

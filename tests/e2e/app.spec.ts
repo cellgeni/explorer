@@ -836,6 +836,12 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
   })
   await checkEachPlace('H5AD fixture with a gene selected')
 
+  // A saved gene set, whose Apply button is named by what it shows, mode
+  // tag included (WCAG 2.5.3, a11y-ui review ISS-062).
+  await genesPanel.getByRole('button', { name: 'Save Set' }).click()
+  await expect(genesPanel.getByRole('button', { name: /^Apply Actb / })).toBeVisible()
+  await collectAxeFindings(page, 'H5AD fixture, saved gene set', findings)
+
   // The Screenshot popover (plan 27).
   await page.getByRole('button', { name: 'Screenshot' }).click()
   await collectAxeFindings(page, 'H5AD fixture, screenshot', findings)
@@ -2154,6 +2160,17 @@ test('keeps the collection bar buttons clear of its datasets @smoke', async ({
   await expect(bar.getByRole('button', { name: 'Collapse' })).toBeVisible()
   await expectButtonsClear('expanded')
   await bar.getByRole('button', { name: 'Collapse' }).click()
+
+  // With a gene shown, each button also shows its top or highest score, and
+  // its name says it too (WCAG 2.5.3, a11y-ui review ISS-073).
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByLabel('Gene selection').fill('GeneB')
+  await genesPanel.getByRole('button', { name: 'GeneB', exact: true }).click()
+  await expect(bar.locator('.collection-bar-dataset-max').first()).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expectButtonsClear('a gene shown')
+  await genesPanel.getByRole('button', { name: 'Remove GeneB' }).click()
 
   // Narrow, the heading keeps only the kicker and its buttons.
   await page.setViewportSize({ width: 800, height: 720 })

@@ -524,16 +524,17 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
         <div className="gene-set-list" role="group" aria-label="Saved gene sets">
           {savedGeneSets.map((geneSet) => (
             <div key={geneSet.id} className="gene-set-row">
+              {/* Named by what it shows, mode tag included, after the verb
+                  (WCAG 2.5.3, a11y-ui review ISS-062). */}
               <button
                 type="button"
                 className="gene-set-apply"
-                aria-label={`Apply ${geneSet.name}`}
                 title={`Apply ${geneSet.name}`}
                 onClick={() => {
                   applySavedGeneSet(geneSet)
                 }}
               >
-                <span>{geneSet.name}</span>
+                <span className="visually-hidden">Apply</span> <span>{geneSet.name}</span>{' '}
                 <small>{geneSet.scoreMode}</small>
               </button>
               <button

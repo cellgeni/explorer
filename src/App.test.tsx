@@ -9001,7 +9001,7 @@ ${cd16Negative},CD16- NK cells`,
     fireEvent.click(screen.getByRole('button', { name: 'Remove Actb' }))
     expect(screen.getByLabelText('Selected genes')).not.toHaveTextContent('Actb')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply Interneuron set' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Apply Interneuron set / }))
 
     expect(screen.getByLabelText('Selected genes')).toHaveTextContent('Actb')
     expect(screen.getByRole('combobox', { name: 'Combine genes' })).toHaveValue('mean')
@@ -9046,9 +9046,9 @@ ${cd16Negative},CD16- NK cells`,
       within(savedSets)
         .getAllByRole('button', { name: /^Apply / })
         .map((button) => button.textContent),
-    ).toEqual(['Interneuron setmean', 'Excitatorysum'])
+    ).toEqual(['Apply Interneuron set mean', 'Apply Excitatory sum'])
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply Interneuron set' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Apply Interneuron set / }))
 
     const selectedGenes = screen.getByLabelText('Selected genes')
     expect(selectedGenes).toHaveTextContent('Actb')
