@@ -47,16 +47,18 @@ the canvas, a `nav` named "Collection":
   genes would take more than the Plots panel's 32 MiB budget (a CSR `X` reads
   all of it for any gene) the cells draw with "Genes: {size} MiB to read,
   read when opened" under them.
-- `Expand` (arrows out, `aria-expanded`), next to "Collection", lays the
+- `Expand collection` (arrows out, `aria-expanded`; the name stays while the
+  grid is open and the arrows point in, a11y-ui review ISS-103), next to
+  "Collection", lays the
   previews out as a grid over the canvas, with the heading and buttons
   along the top; the layer panel stays beside it. Each group is a box with
   its name, boxes sit side by side where they fit, and the grid scrolls
   down. Previews there are 16:10 and 150 px wide, or as `Size` sets
   them, drawn at their size.
-  Choosing a dataset, showing one beside, `Collapse` (arrows in) or Escape
+  Choosing a dataset, showing one beside, the same button or Escape
   returns to the bar. Escape works with focus in the bar or on the page (as
   Safari leaves it after a click), unless a popover is open; from `Size`,
-  which goes with the grid, it focuses `Expand`.
+  which goes with the grid, it focuses `Expand collection`.
   Disabled with previews off. Its tooltip says what it does. The link
   keeps it as `collectionView=grid`.
 - `Size` (a slider labelled "Preview size", before the ×), only in the

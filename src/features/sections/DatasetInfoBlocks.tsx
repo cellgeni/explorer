@@ -177,6 +177,9 @@ export function OpenDatasetForm({
         >
           {open.isLoading ? 'Loading…' : 'Load Dataset'}
         </button>
+        {/* Both Browse buttons stay, off where the address cannot be
+            browsed, so Load Dataset keeps its place while typing and the
+            form shows that browsing is there (a11y-ui review ISS-155). */}
         {isZarrStoreUrl(open.datasetUrl) || open.zarrStoreAtAddress ? (
           <button
             type="button"
@@ -188,41 +191,40 @@ export function OpenDatasetForm({
           >
             Browse Store
           </button>
-        ) : isParquetUrl(open.datasetUrl) ? (
+        ) : (
           <button
             type="button"
             className="dataset-browse"
-            title="Browse the columns, row groups and metadata of this Parquet file without loading it"
+            disabled={!isParquetUrl(open.datasetUrl) && !isH5Url(open.datasetUrl)}
+            title={
+              isParquetUrl(open.datasetUrl)
+                ? 'Browse the columns, row groups and metadata of this Parquet file without loading it'
+                : isH5Url(open.datasetUrl)
+                  ? 'Browse the groups, datasets and attributes of this HDF5 file without loading it'
+                  : 'Type the address of an HDF5 or Parquet file, or a Zarr store, to browse it without loading it'
+            }
             onClick={() => {
               open.onBrowseStructure(open.datasetUrl.trim())
             }}
           >
             Browse File
           </button>
-        ) : isH5Url(open.datasetUrl) ? (
-          <button
-            type="button"
-            className="dataset-browse"
-            title="Browse the groups, datasets and attributes of this HDF5 file without loading it"
-            onClick={() => {
-              open.onBrowseStructure(open.datasetUrl.trim())
-            }}
-          >
-            Browse File
-          </button>
-        ) : null}
-        {isFolderBrowsableAddress(open.datasetUrl) ? (
-          <button
-            type="button"
-            className="dataset-browse"
-            title="List the folder this address is in, with its other files and folders, where the host allows listing"
-            onClick={() => {
-              open.onBrowseFolder(open.datasetUrl.trim())
-            }}
-          >
-            Browse Folder
-          </button>
-        ) : null}
+        )}
+        <button
+          type="button"
+          className="dataset-browse"
+          disabled={!isFolderBrowsableAddress(open.datasetUrl)}
+          title={
+            isFolderBrowsableAddress(open.datasetUrl)
+              ? 'List the folder this address is in, with its other files and folders, where the host allows listing'
+              : 'Type the address of a file or folder to list the folder it is in'
+          }
+          onClick={() => {
+            open.onBrowseFolder(open.datasetUrl.trim())
+          }}
+        >
+          Browse Folder
+        </button>
         {browseLocalFile ? (
           <span className="file-action">
             <label

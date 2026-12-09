@@ -221,7 +221,7 @@ export function violinPlotSvg(
                 x: left - 6,
                 y: rowTop + (index === 0 ? ROW_INSET + 4 : row - ROW_INSET + 3),
                 'text-anchor': 'end',
-                'font-size': 10,
+                'font-size': 11,
               },
               [tick],
             ),
@@ -311,7 +311,7 @@ export function violinPlotSvg(
       svgNode('g', {}, rows),
       svgNode('g', {}, violins),
       svgNode('g', {}, selectionRule),
-      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 10 }, [
+      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 11 }, [
         caption,
       ]),
     ],

@@ -50,7 +50,7 @@ describe('Cell Query threshold histogram', () => {
   it('draws the threshold where it sits among the bars of a narrow float window', async () => {
     render(<Harness />)
     const histogram = await screen.findByRole('img', {
-      name: 'Signal histogram, threshold 0.25',
+      name: /^Signal histogram, from .+; threshold 0\.25$/,
     })
     await waitFor(() => {
       expect(histogram.querySelector('.cell-query-threshold-line')).not.toBeNull()

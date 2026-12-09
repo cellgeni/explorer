@@ -70,6 +70,9 @@ interface DatasetCellIds {
 
 interface AnnotationWorkflowData {
   readonly annotationState: AnnotationState<StructuredLoadError>
+  // The colour mode used before the classes, to go back to when the last
+  // goes; null where it has nothing left to show (a11y-ui review ISS-148).
+  readonly colorModeBeforeAnnotations: () => ObservationColorMode | null
   readonly cellMetadataTracks: readonly ContinuousCellMetadataTrack[]
   // Empty until the dataset's cells are read, when imports are not checked.
   readonly datasetCellIds: DatasetCellIds
@@ -188,6 +191,7 @@ export function useAnnotationWorkflow({
   const {
     annotationState,
     cellMetadataTracks,
+    colorModeBeforeAnnotations,
     datasetCellIds,
     datasetUrl,
     loadState,
@@ -651,14 +655,19 @@ export function useAnnotationWorkflow({
       )
       // Only a mode that showed the annotations changes; gene expression,
       // say, stays.
-      setObservationColorMode((current) =>
-        current !== 'annotations' ||
-        hasReadyAnnotationsAfterRemove(annotationState, annotationId)
-          ? current
-          : cellMetadataTracks.length > 0
-            ? 'metadata'
-            : 'transcript-count',
-      )
+      setObservationColorMode((current) => {
+        if (
+          current !== 'annotations' ||
+          hasReadyAnnotationsAfterRemove(annotationState, annotationId)
+        ) {
+          return current
+        }
+        const before = colorModeBeforeAnnotations()
+        if (before !== null && (before !== 'metadata' || cellMetadataTracks.length > 0)) {
+          return before
+        }
+        return cellMetadataTracks.length > 0 ? 'metadata' : 'transcript-count'
+      })
 
       appendDebugEvent(
         `Removed annotation ${removedAnnotation?.label ?? shortIdentifier(annotationId)}`,
@@ -668,6 +677,7 @@ export function useAnnotationWorkflow({
       annotationState,
       appendDebugEvent,
       cellMetadataTracks,
+      colorModeBeforeAnnotations,
       setAnnotationColors,
       setHiddenAnnotationIds,
       setAnnotationState,

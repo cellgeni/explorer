@@ -181,7 +181,7 @@ describe('ShellLayout', () => {
     expect(screen.getByRole('button', { name: 'Share' })).toHaveTextContent('')
 
     const sheet = screen.getByRole('complementary', { name: 'Layers' })
-    expect(within(sheet).queryByRole('button', { name: /^Hide layers/ })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Layers panel' })).toBeNull()
     const handle = within(sheet).getByRole('button', { name: /^Layers/ })
     expect(handle).toHaveTextContent('Cells: graphclust')
     expect(handle).toHaveAttribute('aria-expanded', 'false')

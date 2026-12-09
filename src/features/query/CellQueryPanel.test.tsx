@@ -275,6 +275,43 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     })
   })
 
+  it('clears every condition at once, and Undo brings them back (ISS-161)', async () => {
+    const offerUndo = vi.fn()
+    render(
+      <Harness
+        initial={[
+          {
+            kind: 'number',
+            columnId: 'cell:transcripts',
+            operator: 'at-least',
+            min: 20,
+            max: Infinity,
+          },
+        ]}
+        overrides={{ offerUndo }}
+      />,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear conditions' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('4 cells')
+    })
+    expect(screen.queryByRole('button', { name: 'Clear conditions' })).toBeNull()
+    expect(offerUndo).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Cleared 1 condition' }),
+    )
+
+    act(() => {
+      ;(offerUndo.mock.calls[0]?.[0] as { undo: () => void }).undo()
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
+    })
+  })
+
   it('sorts by a column, adds and removes columns, and selects a row', async () => {
     const onSelectCell = vi.fn()
     render(<Harness overrides={{ onSelectCell }} />)
@@ -738,7 +775,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
         expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
       })
       expect(
-        screen.getByRole('img', { name: 'DAPI histogram, threshold 50' }),
+        screen.getByRole('img', { name: /^DAPI histogram, from .+; threshold 50$/ }),
       ).toBeVisible()
 
       const threshold = screen.getByRole('spinbutton', { name: 'Threshold' })

@@ -218,6 +218,10 @@ export interface PlotPaint {
   readonly mark: Readonly<Record<string, string>>
   // Marks in the background colour, such as a violin's median.
   readonly surface: Readonly<Record<string, string>>
+  // An unfilled box, such as the gate: a light dash over a dark casing, so
+  // it reads over bright and dark marks alike (a11y-ui review ISS-124).
+  readonly outline: Readonly<Record<string, string>>
+  readonly outlineCasing: Readonly<Record<string, string>>
   readonly background: string | null
 }
 
@@ -229,6 +233,8 @@ export const PANEL_PLOT_PAINT: PlotPaint = {
   axis: { class: 'plot-axis' },
   mark: { class: 'plot-mark' },
   surface: { class: 'plot-surface' },
+  outline: { class: 'plot-outline' },
+  outlineCasing: { class: 'plot-outline-casing' },
   background: null,
 }
 

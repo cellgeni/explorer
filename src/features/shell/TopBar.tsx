@@ -267,6 +267,7 @@ function InfoButton({
       <IconButton
         title={label}
         icon={<InfoIcon />}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
           onOpenChange(!open)

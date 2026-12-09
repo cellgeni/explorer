@@ -87,4 +87,23 @@ describe('useEmbeddingModel', () => {
       }),
     ).toBe(false)
   })
+
+  it('loads on open only where the dataset lists embeddings and none is loaded (ISS-160)', () => {
+    const loadOnOpen = (overrides: Partial<EmbeddingModelInput>) =>
+      renderHook(() => useEmbeddingModel(input(overrides))).result.current.loadOnOpen
+    const available = {
+      status: 'available',
+      url: 'https://example.test',
+      options: [{ kind: 'umap', label: 'UMAP', sourcePath: 'obsm/X_umap' }],
+    } as const
+
+    expect(loadOnOpen({ analysisEmbeddingState: available })).toBe(true)
+    expect(loadOnOpen({ analysisEmbeddingState: { ...available, options: [] } })).toBe(
+      false,
+    )
+    expect(loadOnOpen({ analysisEmbeddingState: available, datasetReady: false })).toBe(
+      false,
+    )
+    expect(loadOnOpen({})).toBe(false)
+  })
 })

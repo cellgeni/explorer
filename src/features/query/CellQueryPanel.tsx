@@ -10,6 +10,7 @@ import {
   Switch,
   type SelectOption,
 } from '../../components/ui'
+import { channelHistogramSummary } from '../../data/channelHistogramSummary'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
 import type {
   CellQueryCategoryOperator,
@@ -169,6 +170,17 @@ function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
           Add
         </Button>
       </div>
+      {/* Every condition at once, with Undo (a11y-ui review ISS-161). */}
+      {query.onClearConditions === null ? null : (
+        <Button
+          title="Remove every condition; Undo in the toast brings them back"
+          variant="ghost"
+          className="cell-query-clear"
+          onClick={query.onClearConditions}
+        >
+          Clear conditions
+        </Button>
+      )}
     </div>
   )
 }
@@ -589,7 +601,7 @@ function ThresholdHistogram({
     <div
       className="channel-histogram cell-query-threshold-histogram"
       role="img"
-      aria-label={`${label} histogram${threshold === undefined ? '' : `, threshold ${formatCellQueryNumber(threshold)}`}`}
+      aria-label={`${label} histogram, ${channelHistogramSummary(histogram, formatCellQueryNumber)}${threshold === undefined ? '' : `; threshold ${formatCellQueryNumber(threshold)}`}`}
       title={`${label} histogram from ${formatCellQueryNumber(histogram.min)} to ${formatCellQueryNumber(histogram.max)}${threshold === undefined ? '' : `; the line is the threshold, ${formatCellQueryNumber(threshold)}`}`}
     >
       {histogram.bins.map((count, index) => (

@@ -18,6 +18,9 @@ const EMBEDDING_PLOT_FALLBACK_HEIGHT = 190
 const EMBEDDING_PLOT_PADDING = 12
 const EMPTY_ANNOTATION_STYLES: readonly AnnotationColorStyle[] = []
 const UNANNOTATED_EMBEDDING_COLOR = 'rgba(72, 68, 58, 0.34)'
+// Points with no class colouring: about 6:1 against the plot's background
+// (a11y-ui review ISS-121; it was 0.28 opacity, about 2:1).
+const BASE_POINT_COLOR = 'rgba(246, 242, 232, 0.6)'
 // The grey of points in no shown class, as it shows on the plot's background.
 const UNANNOTATED_LEGEND_COLOR = 'rgb(40, 37, 31)'
 // A click picks the point within 9 px; the keyboard's crosshair, which moves
@@ -618,6 +621,14 @@ function drawEmbeddingPlot(
   context.clearRect(0, 0, width, height)
   context.fillStyle = '#171511'
   context.fillRect(0, 0, width, height)
+  // Larger where there are fewer points, so a point stands out from the
+  // background (a11y-ui review ISS-121).
+  const size = embeddingPointSize(
+    layers.hasAnnotationStyles
+      ? layers.annotationPointGroups.reduce((sum, group) => sum + group.points.length, 0)
+      : layers.basePoints.length,
+  )
+  const offset = size / 2
 
   if (layers.hasAnnotationStyles) {
     for (const group of layers.annotationPointGroups) {
@@ -625,24 +636,27 @@ function drawEmbeddingPlot(
 
       for (const point of group.points) {
         const [x, y] = embeddingPointToScreen(point, bounds, width, height)
-        context.fillRect(x, y, 1.2, 1.2)
+        context.fillRect(x - offset, y - offset, size, size)
       }
     }
   } else {
-    context.fillStyle = 'rgba(246, 242, 232, 0.28)'
+    context.fillStyle = BASE_POINT_COLOR
 
     for (const point of layers.basePoints) {
       const [x, y] = embeddingPointToScreen(point, bounds, width, height)
-      context.fillRect(x, y, 1.2, 1.2)
+      context.fillRect(x - offset, y - offset, size, size)
     }
   }
 
-  context.fillStyle = 'rgba(240, 200, 75, 0.92)'
+  // ROI members are ringed, so their class colour stays and no class colour
+  // can be taken for the ROI's (ISS-121).
+  context.lineWidth = 1.2
+  context.strokeStyle = 'rgba(255, 253, 247, 0.95)'
   for (const point of layers.roiPoints) {
     const [x, y] = embeddingPointToScreen(point, bounds, width, height)
     context.beginPath()
-    context.arc(x, y, 2.4, 0, Math.PI * 2)
-    context.fill()
+    context.arc(x, y, size / 2 + 2, 0, Math.PI * 2)
+    context.stroke()
   }
 
   if (layers.selectedPoint !== undefined) {
@@ -655,6 +669,12 @@ function drawEmbeddingPlot(
     context.strokeStyle = 'rgba(255, 253, 247, 0.92)'
     context.stroke()
   }
+}
+
+// 2 px up to 20,000 points, 1.5 px up to 60,000, 1.2 px beyond, where
+// larger marks would merge into one blot.
+function embeddingPointSize(count: number): number {
+  return count <= 20_000 ? 2 : count <= 60_000 ? 1.5 : 1.2
 }
 
 function nearestEmbeddingPoint(

@@ -84,7 +84,9 @@ export const ViewerMinimap = memo(function ViewerMinimap({
       }`}
       style={{ width: layout.width, height: layout.height }}
       role="img"
-      aria-label="Minimap of the whole dataset; the box is the view"
+      // A picture, which says where its keys are: the view's arrow keys do
+      // what dragging the box does (a11y-ui review ISS-114).
+      aria-label="Overview of the whole dataset; the box is the view. The arrow keys on the view move it."
       title="Minimap: click or drag to move the view"
       onPointerDown={(event) => {
         if (event.button !== 0) return

@@ -254,7 +254,7 @@ export function meansGridSvg(
 
 function sizeLegend(x: number, y: number, paint: PlotPaint): SvgNode {
   return svgNode('g', {}, [
-    svgNode('text', { ...paint.muted, x, y: y + 8, 'font-size': 10 }, [
+    svgNode('text', { ...paint.muted, x, y: y + 8, 'font-size': 11 }, [
       '% of cells expressing',
     ]),
     ...LEGEND_PERCENTS.flatMap((percent, index) => {
@@ -269,7 +269,7 @@ function sizeLegend(x: number, y: number, paint: PlotPaint): SvgNode {
         }),
         svgNode(
           'text',
-          { ...paint.muted, x: cx, y: y + 50, 'text-anchor': 'middle', 'font-size': 10 },
+          { ...paint.muted, x: cx, y: y + 50, 'text-anchor': 'middle', 'font-size': 11 },
           [String(percent)],
         ),
       ]
@@ -305,7 +305,7 @@ function colourLegend(
         ),
       ),
     ]),
-    svgNode('text', { ...paint.muted, x, y: y + 8, 'font-size': 10 }, [
+    svgNode('text', { ...paint.muted, x, y: y + 8, 'font-size': 11 }, [
       model.colour === 'per-gene'
         ? `Mean ${model.valueLabel}, per gene`
         : `Mean ${model.valueLabel}`,
@@ -317,7 +317,7 @@ function colourLegend(
       height: 10,
       fill: `url(#${gradientId})`,
     }),
-    svgNode('text', { ...paint.muted, x, y: y + 50, 'font-size': 10 }, [lowLabel]),
+    svgNode('text', { ...paint.muted, x, y: y + 50, 'font-size': 11 }, [lowLabel]),
     svgNode(
       'text',
       {
@@ -325,7 +325,7 @@ function colourLegend(
         x: x + COLOUR_BAR_WIDTH,
         y: y + 50,
         'text-anchor': 'end',
-        'font-size': 10,
+        'font-size': 11,
       },
       [highLabel],
     ),

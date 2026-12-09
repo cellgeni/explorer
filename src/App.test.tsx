@@ -2274,15 +2274,16 @@ describe('App', () => {
     render(<TestApp />)
 
     const panel = screen.getByRole('complementary', { name: 'Layers' })
-    const hideButton = within(panel).getByRole('button', { name: 'Hide layers (\\)' })
+    const hideButton = within(panel).getByRole('button', { name: 'Layers panel' })
     expect(hideButton).toHaveAttribute('aria-expanded', 'true')
     expect(within(panel).getByRole('button', { name: /^Cells/ })).toBeVisible()
 
     fireEvent.click(hideButton)
 
-    expect(
-      within(panel).getByRole('button', { name: 'Show layers (\\)' }),
-    ).toHaveAttribute('aria-expanded', 'false')
+    expect(within(panel).getByRole('button', { name: 'Layers panel' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
     expect(within(panel).queryByRole('button', { name: /^Cells/ })).toBeNull()
 
     fireEvent.keyDown(document.body, { key: '\\' })
@@ -3760,9 +3761,10 @@ describe('App', () => {
     )
 
     fireEvent.keyDown(document.body, { key: '\\' })
-    expect(
-      within(panel).getByRole('button', { name: 'Show layers (\\)' }),
-    ).toHaveAttribute('aria-expanded', 'false')
+    expect(within(panel).getByRole('button', { name: 'Layers panel' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
   })
 
   it('shows a clicked cell in a card (15.2-D)', async () => {
@@ -4884,7 +4886,7 @@ describe('App', () => {
     }
   })
 
-  it('lists H5AD annotations and obsm embeddings without loading them by default', async () => {
+  it('lists H5AD annotations and obsm embeddings, loading one when its window first opens', async () => {
     const viewport = installAppViewportFixture(
       appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),
     )
@@ -5015,6 +5017,7 @@ describe('App', () => {
         expect.anything(),
       )
 
+      expect(h5adDataset.embeddings).not.toHaveBeenCalled()
       openControls('embedding')
       const embeddingView = screen.getByRole('combobox', { name: 'Embedding view' })
 
@@ -5024,11 +5027,11 @@ describe('App', () => {
       expect(within(embeddingView).getByRole('option', { name: 'PCA' })).toHaveValue(
         'X_pca',
       )
-      expect(h5adDataset.embeddings).not.toHaveBeenCalled()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Load Embeddings' }))
-
+      // The window's first open loads the first embedding (a11y-ui review
+      // ISS-160).
       expect(await screen.findByText('UMAP: 1 cells')).toBeInTheDocument()
+      expect(h5adDataset.embeddings).toHaveBeenCalledTimes(1)
       expect(screen.getByLabelText('UMAP embedding, 1 cells')).toBeInTheDocument()
       expect(h5adDataset.embeddings).toHaveBeenCalledWith(
         expect.objectContaining({ kind: 'X_umap' }),
@@ -7191,7 +7194,7 @@ describe('App', () => {
     )
     expect(screen.getByLabelText('DAPI minimum')).toHaveValue(12)
     expect(screen.getByLabelText('DAPI maximum')).toHaveValue(345)
-    expect(screen.getByLabelText('DAPI histogram')).toBeInTheDocument()
+    expect(screen.getByLabelText(/^DAPI histogram/)).toBeInTheDocument()
     expect(screen.getByLabelText('Boundary minimum')).toHaveValue(12)
     expect(screen.getByLabelText('Boundary maximum')).toHaveValue(345)
 

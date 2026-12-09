@@ -30,6 +30,7 @@ let snapshot: Snapshot
 const NO_DATASET_CELL_IDS: ReadonlySet<string> = new Set()
 
 function Probe({
+  colorModeBeforeAnnotations = null,
   datasetCellIds = NO_DATASET_CELL_IDS,
   initialAnnotationState = { status: 'idle' },
   initialColorMode = 'transcript-count',
@@ -39,6 +40,7 @@ function Probe({
   roiState = { status: 'idle' },
   selectedAnnotationGroupId = 'cluster-a',
 }: {
+  readonly colorModeBeforeAnnotations?: ObservationColorMode | null
   readonly datasetCellIds?: ReadonlySet<string>
   readonly initialAnnotationState?: AnnotationState<StructuredLoadError>
   readonly initialColorMode?: ObservationColorMode
@@ -91,6 +93,7 @@ function Probe({
     data: {
       annotationState,
       cellMetadataTracks,
+      colorModeBeforeAnnotations: () => colorModeBeforeAnnotations,
       datasetCellIds,
       datasetUrl: 'https://example.test/output',
       loadState,
@@ -273,6 +276,33 @@ describe('useAnnotationWorkflow', () => {
 
     act(() => {
       api.handleClearAnnotations()
+    })
+    expect(snapshot.observationColorMode).toBe('gene-expression')
+  })
+
+  it('goes back to the colour mode used before the classes when the last goes (ISS-148)', () => {
+    let api!: ReturnType<typeof useAnnotationWorkflow>
+    let snapshot!: Snapshot
+
+    render(
+      <Probe
+        initialAnnotationState={{
+          status: 'ready',
+          url: 'https://example.test/output',
+          annotations: [{ id: 'a', label: 'A', cellIds: [] }],
+        }}
+        initialColorMode="annotations"
+        colorModeBeforeAnnotations="gene-expression"
+        loadAnnotations={vi.fn(async () => [])}
+        onReady={(nextApi, nextSnapshot) => {
+          api = nextApi
+          snapshot = nextSnapshot
+        }}
+      />,
+    )
+
+    act(() => {
+      api.handleRemoveAnnotation('a')
     })
     expect(snapshot.observationColorMode).toBe('gene-expression')
   })

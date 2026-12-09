@@ -366,7 +366,7 @@ export function scatterSvg(
           x: xAt(tick),
           y: bottom + 15,
           'text-anchor': 'middle',
-          'font-size': 10,
+          'font-size': 11,
         },
         [formatPlotNumber(tick)],
       ),
@@ -379,7 +379,7 @@ export function scatterSvg(
           x: left - 6,
           y: yAt(tick) + 3,
           'text-anchor': 'end',
-          'font-size': 10,
+          'font-size': 11,
         },
         [formatPlotNumber(tick)],
       ),
@@ -455,17 +455,24 @@ export function scatterSvg(
         ? []
         : [
             svgNode('rect', {
-              ...paint.rule,
+              ...paint.outlineCasing,
               x: left + box.x,
               y: top + box.y,
               width: box.width,
               height: box.height,
-              fill: 'none',
+              'stroke-width': 3.5,
+            }),
+            svgNode('rect', {
+              ...paint.outline,
+              x: left + box.x,
+              y: top + box.y,
+              width: box.width,
+              height: box.height,
               'stroke-width': 1.5,
             }),
           ]),
       svgNode('g', {}, legend),
-      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 10 }, [
+      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 11 }, [
         SCATTER_CAPTION,
       ]),
     ],

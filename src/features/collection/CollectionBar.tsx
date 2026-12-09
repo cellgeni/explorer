@@ -343,7 +343,9 @@ export function CollectionBar({
                       ? 'Expand: show every dataset as a larger preview, in a grid over the view'
                       : 'Expand: turn Previews on to show the datasets as a grid'
                 }
-                aria-label={expanded ? 'Collapse' : 'Expand'}
+                // One name; aria-expanded says the state (a11y-ui review
+                // ISS-103).
+                aria-label="Expand collection"
                 aria-expanded={expanded}
                 disabled={!previewsShown}
                 icon={expanded ? <CollapseIcon /> : <ExpandIcon />}

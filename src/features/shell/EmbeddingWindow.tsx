@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { IconButton, SideBySideIcon } from '../../components/ui'
 import { EmbeddingControls, EmbeddingPlot } from '../sections/EmbeddingBlocks'
 import type { EmbeddingModel } from '../sections/embeddingModel'
@@ -34,6 +35,18 @@ export function EmbeddingWindow({
   readonly docked?: boolean | undefined
   readonly onDockedChange?: ((docked: boolean) => void) | undefined
 }) {
+  // The first time the window opens on a dataset that lists embeddings, the
+  // first is loaded, so the plot shows without Load Embeddings; later opens
+  // load nothing (a11y-ui review ISS-160, as the person chose).
+  const loadedOnOpenRef = useRef<string | null>(null)
+  const { loadOnOpen, datasetUrl, onLoad } = embedding
+  useEffect(() => {
+    if (!open || !loadOnOpen || datasetUrl === null) return
+    if (loadedOnOpenRef.current === datasetUrl) return
+    loadedOnOpenRef.current = datasetUrl
+    onLoad()
+  }, [datasetUrl, loadOnOpen, onLoad, open])
+
   return (
     <FloatingWindow
       title="Embedding"

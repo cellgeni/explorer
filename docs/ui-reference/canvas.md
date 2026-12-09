@@ -443,7 +443,11 @@ except for `F`). The skip link, the page's first Tab stop, focuses the view
 without changing the address (`src/features/app-shell/spatialViewFocus.ts`);
 with the start screen or a 3D view over it, it focuses the region's heading
 instead, so the next Tab enters what covers it. While focused it is drawn over
-the top bar and every other layer.
+the top bar and every other layer. The focused view's 3 px ring is drawn over
+its image and cells, as a panel's is (a11y-ui review ISS-113). The scale bar
+is an image named "Scale bar 50 µm" (ISS-054). The top bar is the page's
+banner landmark and everything under it (canvas, windows, Layers panel) its
+main landmark (ISS-048).
 
 | Key                | Action                                          |
 | ------------------ | ----------------------------------------------- |
@@ -580,7 +584,10 @@ whole dataset at the bottom right, above the zoom buttons: up to 168 px on its
 longer side, in the shape of the dataset's extent. The view is a box in the
 accent colour (at least 6 px, so it stays visible when zoomed in), with a
 dark line inside and a light one outside for bright and dark images. A click
-centres the view there, keeping the zoom, and dragging moves it along.
+centres the view there, keeping the zoom, and dragging moves it along. It
+is a picture to assistive technology, "Overview of the whole dataset; the box
+is the view. The arrow keys on the view move it.", as the view's keys do what
+the box does (a11y-ui review ISS-114).
 
 - With an image, it draws the image's enabled channels at the coarsest
   pyramid level with its own small tile cache (24 tiles, 2 requests at a
@@ -613,8 +620,9 @@ the coordinate readout says the same.
   is left moves down, so hiding one leaves no gap.
 - Bottom left: the legend, the loading indicator (current task plus up to 3
   more) and viewport messages ("Loading overview cells…", "Reading OME-TIFF
-  image…", errors). The indicator and messages lie over the legend's foot,
-  taking the clicks there, so the legend does not move as they come and go.
+  image…", errors). The indicator and messages sit above the legend, which
+  keeps its place at the foot as they come and go; neither covers the other
+  (a11y-ui review ISS-157).
 - Tasks that can be stopped have `Cancel` in the loading indicator (Phase
   15.3-D), named after the task ("Cancel querying ROI genes"), 24 px tall. They are never
   folded into "+n more". Cancelling stops the requests and returns that part
@@ -635,6 +643,9 @@ the coordinate readout says the same.
   A cancelled transcript read, Magic Lens scan or cell load does not start
   again for the same view, cursor position or cell.
 
+- The first task's row keeps its label whole, up to 70% of the row, and its
+  file name takes the room left, cut first; time and `Cancel` stay at the
+  right (a11y-ui review ISS-166).
 - Exact transcript points from `transcripts.zarr.zip` show a percentage: the
   share of the view's tiles read. Other tasks do not know how far they have
   got and show none.
@@ -665,7 +676,10 @@ the coordinate readout says the same.
 - Bottom, above the readout: toasts (`.viewer-toasts`): a failed load
   while another dataset stays open, and [Undo](#undo). Wider than 860 px they
   centre between the legend and loading list and the minimap, so they cover
-  neither (`ShellLayout` measures both).
+  neither (`ShellLayout` measures both). Under 860 px there is no room
+  beside them, so they rise above the legend and the zoom buttons over the
+  scale bar (a11y-ui review ISS-163). A failed load's toast stays until it is
+  dismissed, as an error should.
 - Before any dataset: the [start screen](start-screen.md).
 
 ## Undo
@@ -686,6 +700,7 @@ undo is read too. A newer removal or another dataset replaces it.
   changed again since, and reruns it if it is in the card
 - A class (`Remove {set}: {label}`): Puts the class back with its colour,
   visibility and the colour mode
+- `Clear conditions` in Cell Query: Puts the conditions back
 - A metadata track: Puts the track back
 - `Clear Annotations`: Puts back every class and track, and the colour mode
 - A GeoJSON shape, or `Clear GeoJSON`: Puts the shapes back

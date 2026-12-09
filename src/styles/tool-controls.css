@@ -5,9 +5,11 @@
   border-top: 1px solid var(--border);
 }
 
+/* Columns at least 8rem wide, so larger text makes one column rather than
+   cutting the labels, which wrap (a11y-ui review ISS-053). */
 .boundary-layer-toggles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: 6px;
   padding-top: 5px;
   border-top: 1px solid var(--border);
@@ -30,9 +32,7 @@
 
 .boundary-layer-toggles span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .layer-opacity-control {
@@ -509,21 +509,17 @@
   background: var(--surface-2);
 }
 
-.channel-auto-button {
+/* A secondary Button, as compact as the colour swatch beside it. */
+.channel-auto-button.ui-button {
   min-width: 0;
+  min-height: 22px;
   height: 22px;
-  padding: 0 5px;
-  border: 1px solid var(--warning);
-  border-radius: 4px;
-  background: var(--warning);
-  color: var(--warning-contrast);
-  cursor: pointer;
+  padding: 0 6px;
+  border-radius: var(--radius-1);
   font-size: var(--font-caption);
-  font-weight: 700;
-  letter-spacing: 0;
 }
 
-.channel-auto-button:disabled {
+.channel-auto-button.ui-button:disabled {
   cursor: progress;
   opacity: 0.62;
 }
@@ -581,6 +577,7 @@
   height: 100%;
   min-height: 1px;
   border-radius: 1px 1px 0 0;
-  background: linear-gradient(180deg, var(--highlight), var(--warning));
+  /* As every amount bar (a11y-ui review ISS-169). */
+  background: var(--accent);
   transform-origin: bottom;
 }

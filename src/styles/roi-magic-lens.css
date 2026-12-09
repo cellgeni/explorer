@@ -168,7 +168,9 @@
   inset: 0 auto 0 0;
   width: var(--roi-gene-width);
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--danger), var(--warning));
+  /* One solid accent fill for amounts: the length carries the value, and
+     danger and warning stay for alerts (a11y-ui review ISS-169). */
+  background: var(--accent);
   content: '';
 }
 
@@ -302,7 +304,7 @@
   inset: 0 auto 0 0;
   width: var(--magic-lens-gene-width);
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), var(--highlight));
+  background: var(--accent);
   content: '';
 }
 

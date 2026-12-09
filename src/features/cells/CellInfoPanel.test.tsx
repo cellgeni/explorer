@@ -188,6 +188,12 @@ describe('CellInfoPanel', () => {
     ).toBeInTheDocument()
     // The interface writes µm, never um (EXP-283).
     expect(screen.getByText('Z location (µm)')).toBeInTheDocument()
+    // The chart names its fullest bin, as its bars' titles do (ISS-127).
+    expect(
+      screen.getByRole('img', {
+        name: '4 transcript z locations across 1 bins from 0 to 3 µm. Most, 4 transcripts, at 0-3 µm.',
+      }),
+    ).toBeInTheDocument()
 
     rerender(
       <CellInfoPanel

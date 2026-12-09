@@ -54,6 +54,8 @@ interface ShellLayoutProps {
   readonly library: DatasetLibraryModel
   readonly settings: ViewSettingsModel
   readonly layerPanel: LayerPanelModel
+  // No dataset is open (the start screen): the layer panel is inert.
+  readonly layersInactive?: boolean
   readonly image: ImageSectionModel
   readonly cells: CellsSectionModel
   readonly transcripts: TranscriptsSectionModel
@@ -112,6 +114,7 @@ export function ShellLayout({
   library,
   settings,
   layerPanel,
+  layersInactive = false,
   image,
   cells,
   transcripts,
@@ -380,6 +383,7 @@ export function ShellLayout({
         onPanelsChange({ ...panels, expanded })
       }}
       reveal={layerReveal}
+      inactive={layersInactive}
       sheet={
         narrow
           ? {
@@ -404,7 +408,9 @@ export function ShellLayout({
         panels={panelToggles}
         narrow={narrow}
       />
-      <div
+      {/* The main landmark; the top bar's header above it is the banner
+          (a11y-ui review ISS-048). */}
+      <main
         className={
           narrow
             ? 'shell-body is-narrow'
@@ -515,7 +521,7 @@ export function ShellLayout({
           {collection}
         </div>
         {layerPanelContent}
-      </div>
+      </main>
     </>
   )
 }
@@ -571,18 +577,24 @@ function useCanvasCornerSizes(
 
       // A gap too narrow for a toast, as at 1024 px with the loading list
       // showing, sends toasts above both corners, though never off the top.
+      // Under 860 px there is never room beside them: toasts rise above the
+      // legend and the zoom buttons over the scale bar (a11y-ui review
+      // ISS-163).
       const raised =
-        !narrow &&
+        narrow ||
         bounds.width - leftWidth - rightWidth < TOAST_MIN_WIDTH + 2 * TOAST_MARGIN
       canvas.toggleAttribute('data-toast-raised', raised)
       // Where the raised toasts' top edge is above the canvas's bottom, when
       // there are toasts; the cards stop under it (below).
       let toastsTop: number | null = null
       if (raised) {
+        const rightTop = narrow
+          ? canvas.querySelector('.viewport-navigation')?.getBoundingClientRect().top
+          : right?.top
         const clear =
           Math.max(
             left === undefined ? 0 : bounds.bottom - left.top,
-            right === undefined ? 0 : bounds.bottom - right.top,
+            rightTop === undefined ? 0 : bounds.bottom - rightTop,
           ) + TOAST_MARGIN
         const toastHeight = toasts?.getBoundingClientRect().height ?? 0
         const highest = bounds.height - toastHeight - TOAST_MARGIN

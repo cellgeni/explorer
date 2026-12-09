@@ -22,6 +22,7 @@ import type {
   RoiCellsLoader,
 } from '../app-shell/appDependencies'
 import { downloadTextFile, type AppendDebugEvent } from '../app-shell/appRuntimeModel'
+import type { UndoOffer } from '../app-shell/useUndoToast'
 import { plotFileName } from '../plots/plotExport'
 import {
   datasetSetOptionId,
@@ -208,6 +209,9 @@ export interface CellQueryModel {
   readonly onAddCondition: (columnId: string) => void
   readonly onConditionChange: (index: number, condition: CellQueryCondition) => void
   readonly onRemoveCondition: (index: number) => void
+  // Removes every condition, with Undo; null with none (a11y-ui review
+  // ISS-161).
+  readonly onClearConditions: (() => void) | null
   // Null until the first match.
   readonly matchCount: number | null
   readonly totalCount: number
@@ -297,6 +301,8 @@ export interface CellQueryModelInput {
   // Adds a worked-out column as a metadata track and colours by it (33-D4).
   readonly onSaveTrack?: (track: ContinuousCellMetadataTrack) => void
   readonly appendDebugEvent: AppendDebugEvent
+  // Offers Undo after Clear conditions, as removals do.
+  readonly offerUndo?: (offer: UndoOffer) => void
   readonly createSession?: () => CellQuerySession
   readonly createImageMeasurements?: () => CellImageMeasurements
   // Shared with the Python console (plan 29), which reads the same columns;
@@ -364,6 +370,7 @@ export function useCellQueryModel({
   expressionMatrix,
   conditions,
   onConditionsChange,
+  offerUndo,
   selectedCellId,
   onSelectCell,
   onSaveClass,
@@ -1162,6 +1169,23 @@ export function useCellQueryModel({
     },
     [conditions, extraColumnIds, onConditionsChange],
   )
+  const clearConditions = useCallback(() => {
+    const cleared = conditions
+    setSort((current) =>
+      current !== null &&
+      cleared.some((condition) => condition.columnId === current.columnId) &&
+      !extraColumnIds.includes(current.columnId)
+        ? null
+        : current,
+    )
+    onConditionsChange([])
+    offerUndo?.({
+      message: `Cleared ${cleared.length.toLocaleString()} ${cleared.length === 1 ? 'condition' : 'conditions'}`,
+      undo: () => {
+        onConditionsChange(cleared)
+      },
+    })
+  }, [conditions, extraColumnIds, offerUndo, onConditionsChange])
 
   // Colour cells by a distance (33-D4): every cell's value, read from the
   // worker, as a metadata track.
@@ -1523,6 +1547,7 @@ export function useCellQueryModel({
     onAddCondition,
     onConditionChange,
     onRemoveCondition,
+    onClearConditions: conditions.length === 0 ? null : clearConditions,
     matchCount,
     totalCount,
     matching,

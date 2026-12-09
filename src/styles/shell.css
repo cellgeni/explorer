@@ -235,6 +235,18 @@
   stroke: var(--surface-0);
 }
 
+/* The gate's box: a light dash over a dark casing (a11y-ui review ISS-124). */
+.plot-outline {
+  fill: none;
+  stroke: var(--text-1);
+  stroke-dasharray: 4 3;
+}
+
+.plot-outline-casing {
+  fill: none;
+  stroke: var(--surface-0);
+}
+
 /* The heatmap (22-G): gene labels over the canvas, group labels beside it,
    the colour bar under it. */
 .plots-heatmap {
@@ -252,7 +264,7 @@
 }
 
 .plots-heatmap--compact {
-  font-size: 10px;
+  font-size: var(--font-caption);
 }
 
 .plots-heatmap-genes,
@@ -341,7 +353,8 @@
   gap: 4px;
   justify-items: start;
   color: var(--text-3);
-  font-size: 10px;
+  /* The type scale's smallest, as in the figures (a11y-ui review ISS-167). */
+  font-size: var(--font-caption);
 }
 
 .plots-heatmap-bar,
@@ -712,6 +725,7 @@
 .cell-query-class-list small {
   margin-left: auto;
   color: var(--text-3);
+  font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -795,6 +809,11 @@
 .cell-query-name {
   flex: 1 1 120px;
   min-width: 0;
+}
+
+/* Clear conditions, under Add condition (a11y-ui review ISS-161). */
+.cell-query-clear {
+  justify-self: start;
 }
 
 .cell-query-add-column {
@@ -1481,7 +1500,7 @@
 }
 
 .shell-screenshot-row.is-stacked .ui-segmented {
-  display: grid;
+  display: flex;
 }
 
 .shell-screenshot-size,
@@ -1851,6 +1870,12 @@
 
 /* Layer panel (15.2-C) */
 
+/* Before a dataset opens the panel is inert and its sections dimmed, as
+   they act on nothing (a11y-ui review ISS-049). */
+.is-inactive .shell-layer-sections {
+  opacity: 0.55;
+}
+
 .shell-layer-panel {
   position: relative;
   z-index: var(--z-panel);
@@ -1923,6 +1948,7 @@
 
 .shell-layer-section-header button {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   width: 100%;
@@ -1951,15 +1977,21 @@
   color: var(--text-3);
 }
 
+/* Two lines before it is cut, so larger text does not cut a short summary
+   ("No selections"; a11y-ui review ISS-053). Without 8em beside the name,
+   as at 200% in Linux's wider fonts, it goes under the name. */
 .shell-layer-section-summary {
-  flex: 1 1 auto;
+  display: -webkit-box;
+  flex: 1 1 8em;
   min-width: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-2);
   font-size: var(--font-control);
   text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .shell-layer-section-header button .ui-icon {
@@ -2050,10 +2082,12 @@
   bottom: calc(12px + var(--canvas-bottom-sheet-height, 0px));
 }
 
-/* Toasts, too, rise above a docked card. */
+/* Toasts, too, rise above a docked card, and above the legend and the zoom
+   buttons (ShellLayout's --toast-bottom; a11y-ui review ISS-163). */
 .shell-body.is-narrow .viewer-toasts {
-  bottom: calc(
-    max(16px, env(safe-area-inset-bottom)) + var(--canvas-bottom-sheet-height, 0px)
+  bottom: max(
+    calc(max(16px, env(safe-area-inset-bottom)) + var(--canvas-bottom-sheet-height, 0px)),
+    var(--toast-bottom, 0px)
   );
 }
 
@@ -2080,7 +2114,7 @@
 
 /* The legend's list scrolls where the view is short. */
 .shell-body.is-narrow .viewport-notification-stack {
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   width: min(420px, calc(100% - 8px - 110px));
   max-height: 100%;
 }

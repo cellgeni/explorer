@@ -2861,8 +2861,8 @@ function ViewerSurface({
             {loadingTasks.length === 0 &&
             viewportMessage === null &&
             deviceLoss.notice === null ? null : (
-              // Over the legend's foot rather than under it, so the legend
-              // stays put as loads come and go.
+              // Above the legend, which stays put as loads come and go
+              // (a11y-ui review ISS-157).
               <div className="viewport-notices">
                 <LoadingIndicator tasks={loadingTasks} onCancel={onCancelLoadingTask} />
                 {viewportMessage === null ? null : viewportMessage.kind === 'error' ? (
@@ -2945,7 +2945,13 @@ function formatViewportZoom(zoom: number): string {
 
 function ScaleBar({ model }: { readonly model: ScaleBarModel }) {
   return (
-    <div className="viewport-scale-bar" aria-label={`Scale bar ${model.label}`}>
+    // An image, so its name is read (a label on a plain div is not; a11y-ui
+    // review ISS-054).
+    <div
+      className="viewport-scale-bar"
+      role="img"
+      aria-label={`Scale bar ${model.label}`}
+    >
       <span className="viewport-scale-bar-label">{model.label}</span>
       <span
         className="viewport-scale-bar-track"

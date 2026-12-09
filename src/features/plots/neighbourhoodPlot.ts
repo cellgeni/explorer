@@ -357,7 +357,7 @@ export function neighbourhoodSvg(
         ),
       ),
     ]),
-    svgNode('text', { ...paint.muted, x: PAD, y: legendTop + 8, 'font-size': 10 }, [
+    svgNode('text', { ...paint.muted, x: PAD, y: legendTop + 8, 'font-size': 11 }, [
       NEIGHBOURHOOD_VALUE_LABELS[model.value],
     ]),
     svgNode('rect', {
@@ -381,7 +381,7 @@ export function neighbourhoodSvg(
           x: PAD + offset,
           y: legendTop + 50,
           'text-anchor': anchor,
-          'font-size': 10,
+          'font-size': 11,
         },
         [text],
       ),

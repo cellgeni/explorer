@@ -1,8 +1,9 @@
 import { useId, useRef, useState } from 'react'
-import { Checkbox } from '../../components/ui'
+import { Button, Checkbox } from '../../components/ui'
 import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { ChannelSetControls } from './ChannelSetControls'
 import { needsAutoContrastOnEnable } from './morphologyChannels'
+import { channelHistogramSummary } from '../../data/channelHistogramSummary'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
 import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import type { MorphologyChannelSetting } from './morphologyChannels'
@@ -205,9 +206,10 @@ export function MorphologyChannelControls({
                 }}
               />
             )}
-            <button
+            {/* The shared secondary look: warning yellow is for warnings
+                (a11y-ui review ISS-162). */}
+            <Button
               className="channel-auto-button"
-              type="button"
               aria-label={`${channel.info.name} auto contrast`}
               disabled={isAutoContrastLoading}
               title={`${channel.info.name} auto contrast`}
@@ -216,7 +218,7 @@ export function MorphologyChannelControls({
               }}
             >
               {isAutoContrastLoading ? '...' : 'Auto'}
-            </button>
+            </Button>
             <div className="channel-contrast">
               <input
                 type="number"
@@ -288,7 +290,11 @@ function ChannelHistogramView({
     <div
       className="channel-histogram"
       role="img"
-      aria-label={`${label} histogram`}
+      aria-label={
+        histogram === undefined
+          ? `${label} histogram`
+          : `${label} histogram, ${channelHistogramSummary(histogram)}`
+      }
       title={
         histogram === undefined
           ? `${label} histogram`

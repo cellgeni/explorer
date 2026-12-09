@@ -163,8 +163,10 @@
   font-weight: 700;
 }
 
+/* Counts, not actions: the accent is kept for what acts (a11y-ui review
+   ISS-170). */
 .embedding-summary dd {
-  color: var(--accent);
+  color: var(--text-1);
   font-size: var(--font-control);
   font-weight: 700;
   font-variant-numeric: tabular-nums;

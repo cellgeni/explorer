@@ -3,11 +3,13 @@
 Part of the [UI reference](../ui-reference.md).
 
 The layer panel is an accordion with a section per layer. Each header has a
-checkbox that hides the layer (`Show {layer}`), the name, a one-line state and
-a dot while the section's data loads; the header button opens and closes the
+checkbox that hides the layer (`Show {layer}`), the name, its state (two
+lines at most, so larger text does not cut a short one; a11y-ui review
+ISS-053) and a dot while the section's data loads; the header button opens and closes the
 section. Cells is open at first, or the first section on an image. Sections
-stay mounted while closed, so a gene search survives. `Hide layers (\)` (or
-`\`) collapses the panel to a 40 px strip and gives the canvas the space.
+stay mounted while closed, so a gene search survives. `Layers panel` (titled
+"Hide layers (\)", "Show layers" while collapsed; `aria-expanded` gives the
+state, a11y-ui review ISS-026), or `\`, collapses the panel to a 40 px strip and gives the canvas the space.
 
 A control that takes itself away or turns itself off hands keyboard focus on
 rather than dropping it to the page (`useKeepFocus`): a selected gene's,
@@ -199,13 +201,16 @@ Each row has:
 - Colour picker: Hidden for native RGB images
 - `Auto`: Recomputes the contrast window from the coarsest level. Runs on load
   for every channel, or only the channels that are on when there are more than
-  six
+  six. A compact secondary button: warning yellow is kept for warnings, and the
+  loading list's spinner and bullets take the accent (a11y-ui review ISS-162)
 - Min / Max: Contrast window. A Min or Max set while auto-contrast runs is kept;
   the result then updates only the histogram. A Min at or above the Max is
   kept while the other is changed, but both are marked invalid with "The
   minimum must be below the maximum, 3000" under them
 - Histogram: 32 bins from the last auto-contrast, an image named
-  `{channel} histogram` for screen readers
+  `{channel} histogram` with its range, samples and fullest bin ("DAPI
+  histogram, from 0 to 4,095, 26,214 samples; most from 128 to 256"; a11y-ui
+  review ISS-127)
 
 ## Segmentation
 
@@ -318,6 +323,10 @@ instead:
 Titled Spots on Visium and Bins on Visium HD. Its parts, top to bottom:
 
 **Appearance**
+
+The boundary checkboxes sit in columns at least 8rem wide, so larger text
+gives one column, and their labels wrap rather than being cut (a11y-ui
+review ISS-053).
 
 - `Cell boundaries`
   - Type: Checkbox
@@ -484,9 +493,11 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
   - Notes: Replaces the selection with matching genes. Symbols that match no
     gene are named under the buttons (the first five, then "and N more"); with
     none matching, the selection stays. Editing the symbols clears the notice
-- `Save Set` / `Set name`
-  - Type: Button + text
-  - Notes: Saves the selection and score mode, kept in the
+- `Set name` / `Save Set`
+  - Type: Text + button
+  - Notes: The name field comes before its button, on a row of their own
+    under `Apply Symbols` (WCAG 2.4.3, a11y-ui review ISS-072). Saves the
+    selection and score mode, kept in the
     [link](shareable-url.md) (`geneSets`) until another dataset opens. A typed
     name replaces a saved set of that name. Unnamed, it is named after its genes
     (the first three, then "+N"), numbered "(2)", "(3)" where a set of other
@@ -630,7 +641,12 @@ Loaded state:
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours or an AnnData column's scanpy colours in
   `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
-  its size, its cell count and share of the set, and `×`. A colour picked is
+  its size, its cell count and share of the set (whose column grows with the
+  text, so the two never overlap; a11y-ui review ISS-065), and `×`. When `×`
+  removes the last class shown, `Cell color` goes back to the mode used
+  before Annotations (gene expression for genes still selected, the metadata
+  track shown), or to Metadata or Transcript count where that mode has
+  nothing left to show (a11y-ui review ISS-148). A colour picked is
   kept in the link (`classColors`) until it is set back to the one the class
   opens with. An unchecked
   class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar

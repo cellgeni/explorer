@@ -171,7 +171,7 @@ describe('LayerPanel', () => {
     fireEvent.change(screen.getByLabelText('Gene selection'), {
       target: { value: 'gad' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Hide layers (\\)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Layers panel' }))
     expect(onCollapsedChange).toHaveBeenCalledWith(true)
 
     rerender(
@@ -193,7 +193,7 @@ describe('LayerPanel', () => {
     expect(screen.getByLabelText('Gene selection', { selector: 'input' })).toHaveValue(
       'gad',
     )
-    expect(screen.getByRole('button', { name: 'Show layers (\\)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Layers panel' })).toBeInTheDocument()
   })
 
   it('puts the image, appearance, colour, genes and clusters in their sections', () => {

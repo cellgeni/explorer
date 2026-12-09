@@ -298,9 +298,19 @@
   cursor: none;
 }
 
+/* The ring is drawn over the image and deck.gl canvases, which covered an
+   outline on the frame itself (a11y-ui review ISS-113). */
 .viewport-frame:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
+  outline: none;
+}
+
+.viewport-frame:focus-visible::after {
+  position: absolute;
+  z-index: var(--z-canvas-overlay);
+  inset: 0;
+  border: 3px solid var(--focus);
+  content: '';
+  pointer-events: none;
 }
 
 /* While the canvas has keyboard focus, a ring marks the centre: Enter opens
@@ -470,7 +480,8 @@
   inset: 0 auto 0 0;
   width: var(--viewer-magic-lens-gene-width);
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), var(--highlight));
+  /* As every share bar (a11y-ui review ISS-169). */
+  background: var(--accent);
   content: '';
 }
 
@@ -1096,29 +1107,25 @@
   pointer-events: none;
 }
 
-/* The legend and the notices (loading list, messages) share one cell, foot
-   to foot, the notices on top: a load lies over the legend's foot rather
-   than lift it, so the legend does not jump as loads come and go. */
+/* The notices (loading list, messages) sit above the legend, which keeps
+   its place at the foot of the view as loads come and go; neither covers
+   the other (a11y-ui review ISS-157). */
 .viewport-notification-stack {
   display: grid;
   align-items: end;
   width: min(420px, calc(100% - 24px));
 }
 
-.viewport-notification-stack > * {
-  grid-area: 1 / 1;
+.viewport-notification-stack > .viewer-legend {
+  grid-row: 2;
 }
 
 .viewport-notices {
   z-index: 1;
   display: grid;
+  grid-row: 1;
   gap: 6px;
-}
-
-/* Over the legend the notices take the clicks, which would otherwise reach
-   the legend rows hidden under them. */
-.viewport-notification-stack:has(> .viewer-legend:not(.is-moved)) .viewport-notices > * {
-  pointer-events: auto;
+  margin-bottom: 6px;
 }
 
 /* Canvas legend (ViewerLegend.tsx), in the bottom-left stack. */

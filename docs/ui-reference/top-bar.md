@@ -9,7 +9,9 @@ Part of the [UI reference](../ui-reference.md).
 - Dataset name ▾: The loaded dataset's name (manifest name or folder), or "Open
   a dataset". Opens a menu with the [open-dataset
   form](info-drawer.md#open-another-dataset), Recent and Examples ([start
-  screen](start-screen.md))
+  screen](start-screen.md)). An example's name wraps to show it whole (a11y-ui
+  review ISS-046); a recent dataset's name is drawn as an example's is
+  (ISS-165)
 - Summary: Platform and counts, e.g. "Xenium · 1.41 M cells · 5,001 genes";
   "Opening {name}…" while one loads; "Stopped opening {name}" when a load
   is cancelled or fails with nothing open (a11y-ui review ISS-051). A
@@ -269,7 +271,9 @@ dataset is open, and says so when the view has not drawn yet. Its popover:
 - `Background`
   - Type: Segmented Canvas / White / Transparent
   - Default: Canvas
-  - Notes: On White the scale bar's and legend's boxes turn white with dark text
+  - Notes: Each segment is as wide as its label, and the group wraps where
+    the popover is too narrow, as with larger text (a11y-ui review ISS-098;
+    every `Segmented` does). On White the scale bar's and legend's boxes turn white with dark text
 - Read line
   - Type: Text
   - Notes: "Reads 480 image tiles (96 MB)": the tiles at the PNG's scale, and

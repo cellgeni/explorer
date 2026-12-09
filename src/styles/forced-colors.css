@@ -64,7 +64,7 @@
   .store-structure-row.is-selected,
   .cell-query-row.is-selected,
   .collection-bar-dataset[aria-current='true'],
-  .ui-button--ghost[aria-expanded='true'] {
+  .ui-button--ghost[aria-haspopup][aria-expanded='true'] {
     forced-color-adjust: none;
     border-color: Highlight !important;
     background: Highlight !important;
@@ -95,7 +95,7 @@
     .region-viewer-cell[aria-pressed='true'],
     .store-structure-row.is-selected,
     .collection-bar-dataset[aria-current='true'],
-    .ui-button--ghost[aria-expanded='true']
+    .ui-button--ghost[aria-haspopup][aria-expanded='true']
   ):focus-visible {
     outline-color: CanvasText;
   }
@@ -177,6 +177,14 @@
 
   .plot-surface {
     fill: Canvas;
+    stroke: Canvas;
+  }
+
+  .plot-outline {
+    stroke: CanvasText;
+  }
+
+  .plot-outline-casing {
     stroke: Canvas;
   }
 
