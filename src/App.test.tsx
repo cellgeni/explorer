@@ -9104,11 +9104,21 @@ ${cd16Negative},CD16- NK cells`,
         hitPointLimit: false,
       })),
     }
+    // The swatches show once the viewer has reported its fitted view and the
+    // points in it have loaded. A label query walks the whole page for each
+    // labelled control, so one rerun on every change during that load slows
+    // the load past the wait. Wait for the points' read and the swatch's
+    // title first.
     const swatch = async () => {
       openControls('transcripts')
-      return screen.findByLabelText('Interneuron; L1 transcript color', undefined, {
-        timeout: 3_000,
-      })
+      await waitFor(
+        () => {
+          expect(loaders.loadTranscriptViewport).toHaveBeenCalled()
+        },
+        { timeout: 3_000 },
+      )
+      await screen.findByTitle('Interneuron; L1 transcript color')
+      return screen.getByLabelText('Interneuron; L1 transcript color')
     }
 
     try {
@@ -9133,6 +9143,8 @@ ${cd16Negative},CD16- NK cells`,
       const link = window.location.hash
       first.unmount()
       useViewerStore.setState(initialViewerState)
+      // So swatch() waits for this load's read of the points.
+      loaders.loadTranscriptViewport.mockClear()
       window.history.replaceState(null, '', `/${link}`)
       render(<TestApp {...loaders} />)
 
