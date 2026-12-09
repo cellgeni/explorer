@@ -20,7 +20,8 @@ datasets (ISS-088).
   or S3 address ([Folder listing](info-drawer.md#folder-listing-view)). Both
   Browse buttons are always there, off where the address cannot be browsed
   (their titles say what to type), so `Load Dataset` keeps its width while
-  typing (a11y-ui review ISS-155). The field starts
+  typing (a11y-ui review ISS-155). Where `Load Dataset` would be narrower
+  than 8rem (the info drawer, larger text), they wrap under it. The field starts
   empty. The boundary limit is in Settings.
 - For an [S3 address](../host-your-own-data.md#s3-addresses) in the field
   (`s3://bucket/key`), or once a setting is changed, `S3 endpoint`:

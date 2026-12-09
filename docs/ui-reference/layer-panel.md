@@ -3,8 +3,9 @@
 Part of the [UI reference](../ui-reference.md).
 
 The layer panel is an accordion with a section per layer. Each header has a
-checkbox that hides the layer (`Show {layer}`), the name, a one-line state and
-a dot while the section's data loads; the header button opens and closes the
+checkbox that hides the layer (`Show {layer}`), the name, its state (two
+lines at most, so larger text does not cut a short one; a11y-ui review
+ISS-053) and a dot while the section's data loads; the header button opens and closes the
 section. Cells is open at first, or the first section on an image. Sections
 stay mounted while closed, so a gene search survives. `Layers panel` (titled
 "Hide layers (\)", "Show layers" while collapsed; `aria-expanded` gives the
@@ -318,6 +319,10 @@ Titled Spots on Visium and Bins on Visium HD. Its parts, top to bottom:
 
 **Appearance**
 
+The boundary checkboxes sit in columns at least 8rem wide, so larger text
+gives one column, and their labels wrap rather than being cut (a11y-ui
+review ISS-053).
+
 - `Cell boundaries`
   - Type: Checkbox
   - Default: On for Xenium and SpatialData, and AnnData with attached labels;
@@ -625,7 +630,8 @@ Loaded state:
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours or an AnnData column's scanpy colours in
   `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
-  its size, its cell count and share of the set, and `×`. A colour picked is
+  its size, its cell count and share of the set (whose column grows with the
+  text, so the two never overlap; a11y-ui review ISS-065), and `×`. A colour picked is
   kept in the link (`classColors`) until it is set back to the one the class
   opens with. An unchecked
   class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar

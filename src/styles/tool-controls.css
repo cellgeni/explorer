@@ -5,9 +5,11 @@
   border-top: 1px solid var(--border);
 }
 
+/* Columns at least 8rem wide, so larger text makes one column rather than
+   cutting the labels, which wrap (a11y-ui review ISS-053). */
 .boundary-layer-toggles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: 6px;
   padding-top: 5px;
   border-top: 1px solid var(--border);
@@ -30,9 +32,7 @@
 
 .boundary-layer-toggles span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .layer-opacity-control {

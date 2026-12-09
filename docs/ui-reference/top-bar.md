@@ -238,7 +238,9 @@ dataset is open, and says so when the view has not drawn yet. Its popover:
 - `Background`
   - Type: Segmented Canvas / White / Transparent
   - Default: Canvas
-  - Notes: On White the scale bar's and legend's boxes turn white with dark text
+  - Notes: Each segment is as wide as its label, and the group wraps where
+    the popover is too narrow, as with larger text (a11y-ui review ISS-098;
+    every `Segmented` does). On White the scale bar's and legend's boxes turn white with dark text
 - Read line
   - Type: Text
   - Notes: "Reads 480 image tiles (96 MB)": the tiles at the PNG's scale, and

@@ -2158,6 +2158,66 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+// a11y-ui review ISS-053, ISS-065, ISS-098: with the text at 200 % the
+// Layers labels and summaries are not cut, a class's count and share do not
+// overlap, and the Screenshot Background segments hold their labels.
+test('lays the Layers panel and Screenshot out at 200 percent text @smoke @cross-browser', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  const rows = clusters.locator('.annotation-set-row')
+  await expect(rows.first()).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  // Text wider than its box is cut; a count over a share is unreadable.
+  const cut = (locator: Locator) =>
+    locator.evaluateAll((elements) =>
+      elements
+        .filter((element) => {
+          const range = document.createRange()
+          range.selectNodeContents(element)
+          return (
+            range.getBoundingClientRect().width >
+              element.getBoundingClientRect().width + 0.5 ||
+            element.scrollHeight > element.clientHeight + 1
+          )
+        })
+        .map((element) => element.textContent),
+    )
+  // Measured from here: Firefox's page crashed measuring these rows (which
+  // skip layout out of view) in the page.
+  for (const row of await rows.all()) {
+    const count = await row.locator('strong').boundingBox()
+    const share = await row.locator('small').boundingBox()
+    if (count === null || share === null) throw new Error('No count or share')
+    expect(count.x + count.width).toBeLessThanOrEqual(share.x)
+  }
+  const layers = page.getByRole('complementary', { name: 'Layers' })
+  expect(await cut(layers.locator('.boundary-layer-toggles span'))).toEqual([])
+  expect(await cut(layers.locator('.shell-layer-section-summary'))).toEqual([])
+
+  await page.getByRole('button', { name: 'Screenshot' }).click()
+  const background = page.getByRole('group', { name: 'Background' })
+  await expect(background).toBeVisible()
+  expect(
+    await background
+      .getByRole('button')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) => button.scrollWidth > button.clientWidth + 1)
+          .map((button) => button.textContent),
+      ),
+  ).toEqual([])
+})
+
 // a11y-ui review ISS-049, ISS-088, ISS-155: on the start screen the Layers
 // panel is inert, a skip link reaches the examples, and Load Dataset keeps
 // its place while an address is typed.

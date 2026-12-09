@@ -3,12 +3,21 @@
    store, a Parquet file's schema or an HDF5 file's groups above the selected
    node's details. */
 
+/* Load Dataset takes the room the Browse buttons leave, and they wrap
+   under it where it would be narrower than 8rem, as in the info drawer at
+   larger text sizes. */
 .dataset-form-actions {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-columns: auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 5px;
+}
+
+.dataset-form-actions > * {
+  flex: 0 0 auto;
+}
+
+.dataset-form-actions > [type='submit'] {
+  flex: 1 1 8rem;
 }
 
 .dataset-form .dataset-browse {
