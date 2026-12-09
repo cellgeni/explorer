@@ -513,7 +513,7 @@ describe('CollectionBar previews', () => {
     const bar = screen.getByRole('navigation', { name: 'Collection' })
     const expand = within(bar).getByRole('button', { name: 'Expand collection' })
     expect(expand).toHaveAttribute('aria-expanded', 'false')
-    expect(expand).toHaveAttribute('title', expect.stringContaining('in a grid'))
+    expect(expand).toHaveAccessibleDescription(/in a grid/)
     // Next to the kicker, as icons.
     expect(bar.querySelector('.collection-bar-title')).toContainElement(expand)
     expect(expand).toHaveTextContent('')
@@ -953,8 +953,7 @@ describe('CollectionBar order by mean expression', () => {
     expect(listed(nav, 'Spinal cord')).toEqual(['S1', 'S2'])
     const order = orderButton(nav)!
     expect(order).toHaveAttribute('aria-pressed', 'false')
-    expect(order).toHaveAttribute(
-      'title',
+    expect(order).toHaveAccessibleDescription(
       "Mean expression: click to order each group's datasets by mean of Aqp4 per cell, highest first",
     )
 
@@ -1109,8 +1108,7 @@ describe('CollectionBar order by mean expression', () => {
     render(bar(loaders({}), {}, { genes: ['Aqp4', 'Gfap'] }))
     const nav = screen.getByRole('navigation', { name: 'Collection' })
 
-    expect(orderButton(nav)).toHaveAttribute(
-      'title',
+    expect(orderButton(nav)).toHaveAccessibleDescription(
       "Mean expression: click to order each group's datasets by mean of the summed expression of 2 genes per cell, highest first",
     )
     await act(async () => {})

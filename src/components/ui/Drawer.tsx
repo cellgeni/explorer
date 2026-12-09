@@ -2,6 +2,7 @@ import { useId, useRef, type ReactNode } from 'react'
 import { IconButton } from './Button'
 import { classNames } from './classNames'
 import { CloseIcon } from './icons'
+import { focusFromKeyboard } from './focusFromKeyboard'
 import { fieldTakesEscape } from './textEntry'
 import { useFocusReturn } from './useFocusReturn'
 
@@ -50,7 +51,7 @@ export function Drawer({
         // browser's suggestions there; a second Esc closes the drawer. The
         // same test as the windows and popovers (a11y-ui review ISS-031).
         if (fieldTakesEscape(event.target)) {
-          panelRef.current?.focus()
+          if (panelRef.current !== null) focusFromKeyboard(panelRef.current)
           return
         }
         onClose()

@@ -11,6 +11,7 @@ import {
 import { CloseIcon, GripIcon, IconButton } from '../../components/ui'
 import { classNames } from '../../components/ui/classNames'
 import { useFocusReturn } from '../../components/ui/useFocusReturn'
+import { focusFromKeyboard } from '../../components/ui/focusFromKeyboard'
 import { fieldTakesEscape } from '../../components/ui/textEntry'
 
 export interface FloatingWindowSize {
@@ -421,7 +422,7 @@ export function FloatingWindow({
         // drawer and popovers (a11y-ui review ISS-031); a second Esc closes
         // the window.
         if (fieldTakesEscape(event.target)) {
-          panelRef.current?.focus()
+          if (panelRef.current !== null) focusFromKeyboard(panelRef.current)
           return
         }
         onClose()

@@ -102,8 +102,13 @@ export function useTooltipPlacement(
       const box = tooltip.getBoundingClientRect()
       // Not laid out (jsdom).
       if (box.width === 0 && box.height === 0) return
+      // An anchor drawn as its child alone has no box of its own.
+      const measured =
+        getComputedStyle(anchor).display === 'contents'
+          ? (anchor.firstElementChild ?? anchor)
+          : anchor
       const placement = tooltipPlacement(
-        anchor.getBoundingClientRect(),
+        measured.getBoundingClientRect(),
         box,
         {
           width: document.documentElement.clientWidth,

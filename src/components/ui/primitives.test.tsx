@@ -71,7 +71,7 @@ describe('UI primitives', () => {
     expect(elements).toHaveLength(16)
   })
 
-  it('renders buttons with a native title, a type and an icon label', () => {
+  it('renders buttons with a title, a type and an icon label', () => {
     const onClick = vi.fn()
     render(
       <>
@@ -88,10 +88,54 @@ describe('UI primitives', () => {
     expect(button).toHaveClass('ui-button--primary')
     fireEvent.click(button)
     expect(onClick).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: 'Close panel' })).toHaveAttribute(
-      'title',
-      'Close panel',
+    // An icon button's name shows as the styled Tooltip on keyboard focus,
+    // which a native title never does, and does not describe it again
+    // (a11y-ui review ISS-029, ISS-030). Focus after the click above is not
+    // :focus-visible, and shows nothing.
+    const close = screen.getByRole('button', { name: 'Close panel' })
+    expect(close).not.toHaveAttribute('title')
+    expect(close).not.toHaveAttribute('aria-describedby')
+    act(() => {
+      close.focus()
+    })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    act(() => {
+      close.blur()
+    })
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    act(() => {
+      close.focus()
+    })
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Close panel')
+    // Only a name: Escape hides it and goes on, as to close a window.
+    expect(fireEvent.keyDown(close, { key: 'Escape' })).toBe(true)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  // a11y-ui review ISS-029: a tooltip says only what the name does not, and
+  // the shortcut is aria-keyshortcuts.
+  it('describes a tooltip child only by what its name does not say', () => {
+    render(
+      <>
+        <Tooltip title="Pan" detail={<Kbd title="Pan shortcut">P</Kbd>}>
+          <button type="button" aria-label="Pan" aria-keyshortcuts="P">
+            P
+          </button>
+        </Tooltip>
+        <Tooltip title="Box selection: needs cells">
+          <button type="button" aria-label="Box selection">
+            B
+          </button>
+        </Tooltip>
+      </>,
     )
+
+    expect(screen.getByRole('button', { name: 'Pan' })).not.toHaveAttribute(
+      'aria-describedby',
+    )
+    expect(
+      screen.getByRole('button', { name: 'Box selection' }),
+    ).toHaveAccessibleDescription('needs cells')
   })
 
   it('presses one segment and reports only changes', () => {
@@ -292,13 +336,97 @@ describe('UI primitives', () => {
     )
     expect(input).not.toHaveAttribute('aria-invalid')
 
-    // Typing again clears it.
+    // Typing again replaces it with how to apply the text (ISS-145).
     fireEvent.change(input, { target: { value: '0' } })
-    expect(input).toHaveAccessibleDescription('Range 1 to 100 px')
+    expect(input).toHaveAccessibleDescription('Range 1 to 100 px Press Enter to apply')
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(input).toHaveAccessibleDescription(
       'Range 1 to 100 px Set to 1 px, the lowest allowed',
     )
+  })
+
+  // a11y-ui review ISS-003, ISS-145: a step applies at once; typed text waits
+  // for Enter or blur, and says so.
+  it('applies a number field step at once and asks for Enter after typing', () => {
+    const onChange = vi.fn()
+    function Harness() {
+      const [value, setValue] = useState(50)
+      return (
+        <NumberField
+          title="Point size"
+          label="Size"
+          value={value}
+          onChange={(next) => {
+            setValue(next)
+            onChange(next)
+          }}
+        />
+      )
+    }
+    render(<Harness />)
+    const input = screen.getByRole('spinbutton', { name: 'Size' })
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    fireEvent.change(input, { target: { value: '51' } })
+    expect(onChange).toHaveBeenLastCalledWith(51)
+    expect(input).toHaveValue(51)
+
+    // The stepper buttons: a press, then a change that is not typing.
+    fireEvent.pointerDown(input)
+    fireEvent.change(input, { target: { value: '52' } })
+    fireEvent.pointerUp(input)
+    expect(onChange).toHaveBeenLastCalledWith(52)
+
+    fireEvent.change(input, { target: { value: '7' } })
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Press Enter to apply')).toHaveAttribute(
+      'aria-live',
+      'polite',
+    )
+    // Enter applies it and is not also a form's submit.
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false)
+    expect(onChange).toHaveBeenLastCalledWith(7)
+    expect(screen.queryByText('Press Enter to apply')).toBeNull()
+  })
+
+  // a11y-ui review ISS-070: the browser counts steps from min, so a min of 0.1
+  // would make 20 a step mismatch; such a min is the field's clamp alone.
+  it('leaves a min that is not a whole number of steps off the input', () => {
+    render(
+      <>
+        <NumberField
+          title="Radius"
+          label="Radius"
+          value={20}
+          min={0.1}
+          onChange={vi.fn()}
+        />
+        <NumberField title="DPI" label="DPI" value={300} min={30} onChange={vi.fn()} />
+      </>,
+    )
+
+    expect(screen.getByRole('spinbutton', { name: 'Radius' })).not.toHaveAttribute('min')
+    expect(
+      screen.getByRole('spinbutton', { name: 'Radius' }),
+    ).toHaveAccessibleDescription('At least 0.1')
+    expect(screen.getByRole('spinbutton', { name: 'DPI' })).toHaveAttribute('min', '30')
+  })
+
+  it('defines a number field term in an InfoTip outside its label (ISS-024)', () => {
+    render(
+      <NumberField
+        title="Boundary cell limit"
+        label="Boundary limit"
+        info="Outlines drawn at most."
+        value={2500}
+        onChange={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('spinbutton', { name: 'Boundary limit' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'About Boundary limit' }),
+    ).toHaveAccessibleDescription('Outlines drawn at most.')
   })
 
   it('marks a number field invalid for a problem it shares, described by the parent', () => {
@@ -774,9 +902,65 @@ describe('UI primitives', () => {
     fireEvent.keyDown(field, { key: 'Escape' })
     expect(drawer).toBeVisible()
     expect(drawer).toHaveFocus()
+    // Marked for its ring, in every browser (a11y-ui review ISS-033).
+    expect(drawer).toHaveAttribute('data-key-focus')
 
     fireEvent.keyDown(drawer, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(opener).toHaveFocus()
+    expect(drawer).not.toHaveAttribute('data-key-focus')
+  })
+
+  // a11y-ui review ISS-036: a click that leaves focus on the page, as in
+  // Safari, opened the drawer from the button pressed.
+  it('returns focus to the button pressed when the click did not focus it', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" title="Dataset info" onClick={() => setOpen(!open)}>
+            Info
+          </button>
+          <Drawer title="Dataset" open={open} onClose={() => setOpen(false)}>
+            <p>Facts</p>
+          </Drawer>
+        </>
+      )
+    }
+    render(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Info' })
+
+    fireEvent.pointerDown(opener)
+    fireEvent.click(opener)
+    const drawer = screen.getByRole('dialog', { name: 'Dataset' })
+    act(() => {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+    })
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close Dataset' }))
+    expect(opener).toHaveFocus()
+  })
+
+  // a11y-ui review ISS-034: a popover is left open behind the focus no more,
+  // and an Escape from elsewhere does not pull focus back to its trigger.
+  it('closes a popover when focus moves to a control outside it', () => {
+    render(
+      <>
+        <Popover title="Help" trigger="Help">
+          <a href="#guide">Guide</a>
+        </Popover>
+        <button type="button" title="Settings">
+          Settings
+        </button>
+      </>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    expect(screen.getByRole('link', { name: 'Guide' })).toHaveFocus()
+    const settings = screen.getByRole('button', { name: 'Settings' })
+    act(() => {
+      settings.focus()
+    })
+    expect(screen.queryByRole('dialog', { name: 'Help' })).toBeNull()
+    expect(settings).toHaveFocus()
   })
 })

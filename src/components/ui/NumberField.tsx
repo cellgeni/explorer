@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { classNames } from './classNames'
+import { InfoTip } from './InfoTip'
 
 export interface NumberFieldProps {
   readonly title: string
@@ -7,7 +8,8 @@ export interface NumberFieldProps {
   readonly value: number
   readonly min?: number | undefined
   readonly max?: number | undefined
-  readonly step?: number | undefined
+  // 'any' takes any value; the arrow keys still step by 1.
+  readonly step?: number | 'any' | undefined
   // Shown after the field, such as "µm".
   readonly unit?: string | undefined
   // Called on Enter or blur with a finite number clamped to min and max.
@@ -26,6 +28,8 @@ export interface NumberFieldProps {
   // names (ISS-069).
   readonly invalid?: boolean | undefined
   readonly describedBy?: string | undefined
+  // A definition of the term, in an InfoTip beside the label, as Select has.
+  readonly info?: string | undefined
 }
 
 // What the last commit did that the field's value alone does not say.
@@ -37,11 +41,16 @@ interface FieldNotice {
   readonly value: number
 }
 
-// A number input that commits on Enter or blur, so typing "1" on the way to
-// "100" does not apply 1. Escape puts the last committed value back. A value
-// clamped to min or max, or refused by validate, is said under the field in
-// a polite live region, and the range is in its description, so the change
-// is not silent (a11y-ui review ISS-004).
+// The keys that step a number input, which apply at once.
+const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'])
+
+// A number input that commits typed text on Enter or blur, so typing "1" on
+// the way to "100" does not apply 1, and says "Press Enter to apply" while
+// typed text waits (a11y-ui review ISS-145). A step, by the arrow keys or the
+// stepper buttons, applies at once (ISS-003). Escape puts the last committed
+// value back. A value clamped to min or max, or refused by validate, is said
+// under the field in a polite live region, and the range is in its
+// description, so the change is not silent (ISS-004).
 export function NumberField({
   title,
   label,
@@ -58,6 +67,7 @@ export function NumberField({
   validate,
   invalid = false,
   describedBy,
+  info,
 }: NumberFieldProps) {
   const id = useId()
   const rangeId = useId()
@@ -67,16 +77,26 @@ export function NumberField({
   // a popover, the drawer or a window moves focus out of the field, must not
   // commit the draft the press put back (a11y-ui review ISS-005, ISS-023).
   const escapedRef = useRef(false)
+  // A step key or a press on the stepper buttons, whose change applies at once.
+  const steppingRef = useRef<'key' | 'pointer' | null>(null)
   const [notice, setNotice] = useState<FieldNotice | null>(null)
   const range = rangeCopy(min, max, unit)
+  // The browser counts steps from min: 0.1 would make 20 a step mismatch and
+  // ArrowUp give 20.1, 21.1 (ISS-070). A min that is not a whole number of
+  // steps is left to the clamp below, so steps count from 0.
+  const nativeMin = min !== undefined && isWholeSteps(min, step ?? 1) ? min : undefined
 
   function commit() {
     if (draft === null || escapedRef.current) {
       escapedRef.current = false
       return
     }
-    const parsed = Number(draft)
-    if (draft.trim() === '' && emptyValue !== undefined) {
+    commitText(draft)
+  }
+
+  function commitText(text: string) {
+    const parsed = Number(text)
+    if (text.trim() === '' && emptyValue !== undefined) {
       setDraft(null)
       setNotice(null)
       if (!Object.is(emptyValue, value)) onChange(emptyValue)
@@ -84,7 +104,7 @@ export function NumberField({
     }
     // An empty field, or text the browser cannot read as a number such as
     // "1e" (which it reports as empty), puts the value back and says so.
-    if (draft.trim() === '' || !Number.isFinite(parsed)) {
+    if (text.trim() === '' || !Number.isFinite(parsed)) {
       setDraft(null)
       setNotice(
         Number.isFinite(value)
@@ -113,8 +133,15 @@ export function NumberField({
   }
 
   const refused = notice?.refused === true && draft !== null
+  const committedText =
+    emptyValue !== undefined && !Number.isFinite(value) ? '' : String(value)
+  const pending = draft !== null && !refused && draft !== committedText
   const message =
-    notice !== null && (refused || notice.value === value) ? notice.text : null
+    notice !== null && (refused || notice.value === value)
+      ? notice.text
+      : pending
+        ? 'Press Enter to apply'
+        : null
   const description = [
     range === null ? null : rangeId,
     message === null ? null : messageId,
@@ -125,21 +152,27 @@ export function NumberField({
 
   return (
     <div className={classNames('ui-field', 'ui-number-field', className)}>
-      <label htmlFor={id} className="ui-field-label">
-        {label}
-      </label>
+      {info === undefined ? (
+        <label htmlFor={id} className="ui-field-label">
+          {label}
+        </label>
+      ) : (
+        <div className="ui-label-row">
+          <label htmlFor={id} className="ui-field-label">
+            {label}
+          </label>
+          <InfoTip title={typeof label === 'string' ? label : title}>{info}</InfoTip>
+        </div>
+      )}
       <span className="ui-number-field-input">
         <input
           id={id}
           type="number"
           inputMode="decimal"
           title={title}
-          value={
-            draft ??
-            (emptyValue !== undefined && !Number.isFinite(value) ? '' : String(value))
-          }
+          value={draft ?? committedText}
           placeholder={placeholder}
-          min={min}
+          min={nativeMin}
           max={max}
           step={step}
           disabled={disabled}
@@ -147,12 +180,47 @@ export function NumberField({
           aria-describedby={description === '' ? undefined : description}
           onChange={(event) => {
             escapedRef.current = false
-            setDraft(event.currentTarget.value)
+            const text = event.currentTarget.value
+            // Typing, pasting or deleting while the pointer is down is text,
+            // not the stepper.
+            const typed =
+              event.nativeEvent instanceof InputEvent &&
+              /^(insert(Text|FromPaste|FromDrop|CompositionText)|delete)/.test(
+                event.nativeEvent.inputType,
+              )
+            const stepped =
+              steppingRef.current === 'key' ||
+              (steppingRef.current === 'pointer' && !typed)
+            if (steppingRef.current === 'key') steppingRef.current = null
+            if (stepped && text.trim() !== '') {
+              setDraft(text)
+              commitText(text)
+              return
+            }
+            setDraft(text)
             setNotice(null)
           }}
-          onBlur={commit}
+          onBlur={() => {
+            steppingRef.current = null
+            commit()
+          }}
+          onPointerDown={() => {
+            steppingRef.current = 'pointer'
+          }}
+          onPointerUp={() => {
+            steppingRef.current = null
+          }}
+          onPointerCancel={() => {
+            steppingRef.current = null
+          }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') commit()
+            steppingRef.current = STEP_KEYS.has(event.key) ? 'key' : null
+            if (event.key === 'Enter') {
+              // Applies the field, and does not also submit a form it is in,
+              // such as the dataset form's Boundary limit (ISS-024).
+              event.preventDefault()
+              commit()
+            }
             if (event.key === 'Escape') {
               escapedRef.current = true
               setDraft(null)
@@ -193,6 +261,12 @@ function rangeCopy(
   if (low !== null) return `At least ${withUnit(low, unit)}`
   if (high !== null) return `At most ${withUnit(high, unit)}`
   return null
+}
+
+function isWholeSteps(value: number, step: number | 'any'): boolean {
+  if (step === 'any') return true
+  const steps = value / step
+  return Math.abs(steps - Math.round(steps)) < 1e-9
 }
 
 function withUnit(value: number, unit: string | undefined): string {

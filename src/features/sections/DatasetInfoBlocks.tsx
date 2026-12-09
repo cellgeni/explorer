@@ -10,6 +10,7 @@ import {
   CogIcon,
   Disclosure,
   InfoTip,
+  NumberField,
   Select,
   Switch,
   type SelectOption,
@@ -82,7 +83,6 @@ export function OpenDatasetForm({
 }) {
   const datasetInputId = useId()
   const morphologyInputId = useId()
-  const boundaryLimitInputId = useId()
   const simplifyOutlinesInputId = useId()
   const localFileInputId = useId()
   const datasetInputRef = useRef<HTMLInputElement>(null)
@@ -91,11 +91,7 @@ export function OpenDatasetForm({
   const keepFocus = useKeepFocus(() => datasetInputRef.current)
   const boundaryLimitField = (
     <>
-      <div className="ui-label-row">
-        <label htmlFor={boundaryLimitInputId}>Boundary limit</label>
-        <InfoTip title="Boundary limit">{BOUNDARY_LIMIT_HELP}</InfoTip>
-      </div>
-      <BoundaryLimitInput id={boundaryLimitInputId} open={open} />
+      <BoundaryLimitInput open={open} />
       <div className="ui-label-row">
         <label className="dataset-toggle" htmlFor={simplifyOutlinesInputId}>
           <input
@@ -633,57 +629,20 @@ function DatasetReaderMenu({ open }: { readonly open: OpenDatasetModel }) {
 // a box emptied to type a new number applied 50,000 at once, whatever the
 // device's limit, and Enter in the Open form loaded the dataset. Escape
 // puts the limit back.
-function BoundaryLimitInput({
-  id,
-  open,
-}: {
-  readonly id: string
-  readonly open: OpenDatasetModel
-}) {
-  const [draft, setDraft] = useState<string | null>(null)
-  const revertedRef = useRef(false)
-
-  const commit = () => {
-    const typed = draft
-    setDraft(null)
-    if (revertedRef.current) {
-      revertedRef.current = false
-      return
-    }
-    if (typed === null || typed.trim() === '') return
-    const value = Number(typed)
-    if (Number.isFinite(value) && value !== open.boundaryCellLimit) {
-      open.onBoundaryCellLimitChange(value)
-    }
-  }
-
+// The shared NumberField, so the limit commits, clamps and reverts as the
+// other number fields do (a11y-ui review ISS-024).
+function BoundaryLimitInput({ open }: { readonly open: OpenDatasetModel }) {
   return (
-    <input
-      id={id}
-      name="boundaryCellLimit"
-      type="number"
-      inputMode="numeric"
-      min="1"
-      max={open.maxBoundaryCellLimit}
-      step="1"
-      autoComplete="off"
-      value={draft ?? String(open.boundaryCellLimit)}
+    <NumberField
       title="Boundary cell limit"
+      label="Boundary limit"
+      info={BOUNDARY_LIMIT_HELP}
+      value={open.boundaryCellLimit}
+      min={1}
+      max={open.maxBoundaryCellLimit}
+      step={1}
       disabled={open.boundaryLimitDisabled}
-      onChange={(event) => {
-        revertedRef.current = false
-        setDraft(event.currentTarget.value)
-      }}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault()
-          commit()
-        } else if (event.key === 'Escape') {
-          revertedRef.current = draft !== null
-          setDraft(null)
-        }
-      }}
+      onChange={open.onBoundaryCellLimitChange}
     />
   )
 }
@@ -702,15 +661,9 @@ export function SimplifyOutlinesSwitch({ open }: { readonly open: OpenDatasetMod
 
 // The boundary limit alone, for Settings (15.2-B).
 export function BoundaryLimitField({ open }: { readonly open: OpenDatasetModel }) {
-  const inputId = useId()
-
   return (
     <div className="shell-setting-field">
-      <div className="ui-label-row">
-        <label htmlFor={inputId}>Boundary limit</label>
-        <InfoTip title="Boundary limit">{BOUNDARY_LIMIT_HELP}</InfoTip>
-      </div>
-      <BoundaryLimitInput id={inputId} open={open} />
+      <BoundaryLimitInput open={open} />
     </div>
   )
 }

@@ -217,11 +217,13 @@ describe('ShellLayout', () => {
     setSingleKeyShortcutsStorage(memoryStorage())
     renderShell()
 
-    expect(screen.getByTitle('Hide layers (\\)')).toBeInTheDocument()
+    // Its tooltip, which says more than its name, describes it (ISS-029).
+    const toggle = screen.getByRole('button', { name: 'Layers panel' })
+    expect(toggle).toHaveAccessibleDescription('Hide layers (\\)')
     act(() => {
       setSingleKeyShortcuts(false)
     })
-    expect(screen.getByTitle('Hide layers')).toBeInTheDocument()
+    expect(toggle).toHaveAccessibleDescription('Hide layers')
   })
 
   it('keeps a gene search when the window crosses 860 px (15.5-B)', () => {

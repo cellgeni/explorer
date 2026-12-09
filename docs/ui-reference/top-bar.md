@@ -133,7 +133,9 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
   Settings; the next Esc closes the popover.
 - In a text field inside a popover, the info drawer or a window, the first
   Esc is the field's: a number field puts back what was typed, and focus
-  leaves the field for the panel. The next Esc closes the panel. Esc in a text
+  leaves the field for the panel, which shows an inset focus ring
+  (`focusFromKeyboard`, a11y-ui review ISS-033). The next Esc closes the
+  panel. Esc in a text
   field also leaves the active tool alone. A text field is a text, number or
   search field or a text area (`fieldTakesEscape`,
   `src/components/ui/textEntry.ts`), alike in every panel. A closed select has
@@ -143,6 +145,9 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
 - One popover is open at a time: opening one, by its button or as Help opens
   with `?`, closes the others, except a popover opened from inside one. Of a
   popover and one opened from inside it, Esc closes the newer first.
+- Focus moving out of a popover, as Tab past its last control does, closes it
+  without moving focus, as a click outside does; Esc returns focus to the
+  trigger only from inside the popover (a11y-ui review ISS-034).
 
 - **Box selection** and **Lasso selection** draw a selection (see
   [ROI drawing](canvas.md#roi-drawing)); its results open in the Selection card. On an
@@ -219,9 +224,11 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
   - Notes: Asks `Clear` or `Cancel`; deletes what the viewer saved in this
     browser
 
-`Boundary limit` applies on Enter or when the field is left. Escape puts the
-limit back and leaves the field, and a second Escape closes Settings; a field
-left empty keeps the limit.
+`Boundary limit` is a number field like the others (a11y-ui review ISS-024):
+typed text applies on Enter or when the field is left, a step applies at once,
+and the range is 1 to the device's maximum, clamped with a note. Escape puts
+the limit back and leaves the field, and a second Escape closes Settings; a
+field left empty keeps the limit and says so.
 
 `Keep Python history` off deletes the saved inputs and keeps none; `Up` and
 `Down` in the console still walk the inputs of the current page. `Clear Saved
@@ -241,7 +248,9 @@ stays.
 the spatial view as a PNG for a figure: the main 2D view, with the panels
 beside it when there are any (sections side by side, or the image
 `Show beside` itself), or the 3D view shown over it. It is off until a
-dataset is open, and says so when the view has not drawn yet. Its popover:
+dataset is open, and says so when the view has not drawn yet. Its button's
+tooltip says what it does; its popover is named "Screenshot", as the button
+is (a11y-ui review ISS-035). Its popover:
 
 - `Scale`
   - Type: Segmented 1× / 2× / 4× / 8×

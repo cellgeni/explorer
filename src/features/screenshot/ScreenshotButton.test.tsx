@@ -126,7 +126,7 @@ function model(
 async function open() {
   fireEvent.click(screen.getByRole('button', { name: 'Screenshot' }))
   const dialog = screen.getByRole('dialog', {
-    name: 'Save the spatial view as a high-resolution PNG',
+    name: 'Screenshot',
   })
   await waitFor(() => {
     expect(within(dialog).queryByText('Loading Screenshot…')).toBeNull()

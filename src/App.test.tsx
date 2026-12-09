@@ -7948,7 +7948,9 @@ ${cd16Negative},CD16- NK cells`,
         'true',
       )
     })
-    fireEvent.focus(screen.getByRole('button', { name: 'Box selection' }))
+    const box = screen.getByRole('button', { name: 'Box selection' })
+    fireEvent.focus(box)
+    expect(box).toHaveAccessibleDescription('The dataset is still preparing')
     expect(screen.getByRole('tooltip')).toHaveTextContent(
       'Box selection: The dataset is still preparing',
     )

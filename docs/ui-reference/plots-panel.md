@@ -46,7 +46,8 @@ term in a sentence or two, from the lines below (a11y-ui review ISS-149).
   only the cells expressing the gene, which the axis caption says
 - `Radius`: Neighbourhoods: cells whose centres are this close or closer are
   neighbours, 20 µm at first ("units" where the dataset's scale is unknown).
-  Applies on Enter or when the field loses focus
+  Typed text applies on Enter or when the field loses focus; the arrow keys
+  step by 1 and apply at once
 - `Shuffles`: Neighbourhoods: how often the classes are shuffled among the cells
   to find the pairs expected by chance: 100 at first, then 200, 500 or 1,000 (up
   to 200 on a compact device)

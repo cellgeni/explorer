@@ -271,8 +271,9 @@ describe('AnnotationLabelLists', () => {
 
     // 30 + 29 + ... + 1 assignments.
     expect(within(set).getByText('465 spots')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'fine_celltype visible' })).toHaveAttribute(
-      'title',
+    expect(
+      screen.getByRole('button', { name: 'fine_celltype visible' }),
+    ).toHaveAccessibleDescription(
       'Hide fine_celltype: draw the spots without its colours, keeping the classes checked below',
     )
   })

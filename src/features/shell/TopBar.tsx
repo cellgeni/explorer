@@ -171,6 +171,7 @@ export function TopBar({
         {model.tools.active === 'measure' ? (
           <Popover
             title="Measure options"
+            iconTrigger
             align="start"
             trigger={<ChevronDownIcon />}
             triggerClassName="ui-icon-button"
@@ -182,6 +183,7 @@ export function TopBar({
         (narrow && model.tools.active !== 'magic-lens') ? null : (
           <Popover
             title="Magic Lens options"
+            iconTrigger
             align="start"
             trigger={<ChevronDownIcon />}
             triggerClassName="ui-icon-button"
@@ -204,6 +206,7 @@ export function TopBar({
         <HelpMenu />
         <Popover
           title="Settings"
+          iconTrigger
           align="end"
           trigger={<SettingsIcon />}
           triggerClassName="ui-icon-button"
@@ -692,6 +695,7 @@ function HelpMenu() {
   return (
     <Popover
       title="Help"
+      iconTrigger
       align="end"
       open={open}
       onOpenChange={setOpen}

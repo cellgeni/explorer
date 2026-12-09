@@ -867,8 +867,14 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
     await collectAxeFindings(page, `${state}, info drawer`, findings)
     await page.getByRole('button', { name: 'Close Dataset info' }).click()
 
-    for (const title of ['Open dataset', 'Help', 'Settings']) {
-      await page.getByTitle(title, { exact: true }).click()
+    // The dataset name opens its menu, which keeps its "Open dataset" tip;
+    // Help and Settings show only icons, named by their aria-label.
+    for (const [title, trigger] of [
+      ['Open dataset', page.getByTitle('Open dataset', { exact: true })],
+      ['Help', page.getByRole('button', { name: 'Help', exact: true })],
+      ['Settings', page.getByRole('button', { name: 'Settings', exact: true })],
+    ] as const) {
+      await trigger.click()
       await collectAxeFindings(page, `${state}, ${title}`, findings)
       await page.keyboard.press('Escape')
     }
@@ -1019,6 +1025,166 @@ test('finds cells by cluster, exports them and saves them as a class @smoke @cro
   await query.getByRole('button', { name: 'Save As Class' }).click()
   await expect(page).toHaveURL(/[#&]cellColor=annotations(&|$)/)
   await expect(page.getByText('Query 1').first()).toBeVisible()
+})
+
+// a11y-ui review ISS-003, ISS-024, ISS-070, ISS-145: a number field's step
+// applies at once, typed text says how to apply it, Radius steps in whole
+// micrometres, and Boundary limit is the same field. Actb is 1, 2, 0, 7.
+test('applies number field steps at once and asks for Enter after typing @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page, '/h5ad-spatial.h5ad', {
+    spatial: [
+      [0, 0],
+      [3, 0],
+      [0, 40],
+      [50, 50],
+    ],
+  })
+  await page.goto('/?dataset=%2Fh5ad-spatial.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'Actb' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
+  const from = query.getByRole('spinbutton', { name: 'From' })
+  await from.fill('1')
+  await from.press('Enter')
+  await expect(query.getByText('3 of 4 cells match')).toBeVisible()
+  await from.press('ArrowUp')
+  await expect(from).toHaveValue('2')
+  await expect(query.getByText('2 of 4 cells match')).toBeVisible()
+  await expect(query.getByText('Press Enter to apply')).toHaveCount(0)
+  await from.fill('5')
+  await expect(query.getByText('Press Enter to apply')).toBeVisible()
+  await expect(query.getByText('2 of 4 cells match')).toBeVisible()
+  await from.press('Enter')
+  await expect(query.getByText('1 of 4 cells match')).toBeVisible()
+  await expect(query.getByText('Press Enter to apply')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close cell query' }).click()
+
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  const plots = await openControls(page, 'plots')
+  await plots
+    .getByRole('combobox', { name: 'Plot' })
+    .selectOption({ label: 'Neighbourhoods' })
+  const radius = plots.getByRole('spinbutton', { name: 'Radius' })
+  await expect(radius).toHaveValue('20', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await radius.press('ArrowUp')
+  await expect(radius).toHaveValue('21')
+  await expect(
+    plots.getByRole('img', { name: /^Neighbourhood enrichment of .*cells within 21 µm/ }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await page.getByRole('button', { name: 'Close plots' }).click()
+
+  const settings = await openControls(page, 'settings')
+  const limit = settings.getByRole('spinbutton', { name: 'Boundary limit' })
+  await limit.fill('750')
+  await expect(settings.getByText('Press Enter to apply')).toBeVisible()
+  await limit.press('Enter')
+  await expect(settings.getByText('Press Enter to apply')).toHaveCount(0)
+  await expect(page).toHaveURL(/[#&]boundaryLimit=750(&|$)/)
+})
+
+// a11y-ui review ISS-033, ISS-034, ISS-036: Tab out of a popover closes it,
+// a drawer focused by Escape from a field shows a ring, and a window opened
+// and closed with the mouse returns focus to its toggle, in Safari too.
+test('closes a popover focus leaves, rings a drawer Escape focuses and returns focus to a window toggle @smoke @cross-browser', async ({
+  page,
+  browserName,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const helpButton = page.getByRole('button', { name: 'Help', exact: true })
+  await helpButton.click()
+  const help = page.getByRole('dialog', { name: 'Help' })
+  await expect(help).toBeVisible()
+  await help.evaluate((panel) => {
+    const controls = panel.querySelectorAll<HTMLElement>('a[href], button')
+    controls[controls.length - 1]?.focus()
+  })
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  await expect(help).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(helpButton).not.toBeFocused()
+
+  const drawer = await openControls(page, 'diagnostics')
+  const address = drawer.getByLabel('Dataset or image URL')
+  await address.click()
+  await address.pressSequentially('abc')
+  await address.press('Escape')
+  await expect(drawer).toBeFocused()
+  expect(await drawer.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe(
+    'solid',
+  )
+  await page.getByRole('button', { name: 'Close Dataset info' }).click()
+
+  const plotsToggle = page
+    .getByRole('group', { name: 'Panels' })
+    .getByRole('button', { name: 'Plots', exact: true })
+  await plotsToggle.click()
+  await page.getByRole('button', { name: 'Close plots' }).click()
+  await expect(plotsToggle).toBeFocused()
+})
+
+// a11y-ui review ISS-029, ISS-030, ISS-035: an icon button's name shows as the
+// styled tooltip on keyboard focus, which a native title never does, but not
+// as a window opened with the mouse focuses its Close button; a tool is not
+// described by its own name; the Screenshot popover is named as its button.
+test('shows icon button names as tooltips on keyboard focus and names the Screenshot popover @smoke @cross-browser', async ({
+  page,
+  browserName,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const tooltip = page.getByRole('tooltip')
+
+  const plotsToggle = page
+    .getByRole('group', { name: 'Panels' })
+    .getByRole('button', { name: 'Plots', exact: true })
+  await plotsToggle.click()
+  await expect(page.getByRole('button', { name: 'Close plots' })).toBeVisible()
+  await expect(tooltip).toHaveCount(0)
+  await plotsToggle.click()
+
+  // Focus that follows the keyboard's shows the name.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await expect(settings).not.toHaveAttribute('title')
+  await settings.focus()
+  await expect(tooltip).toHaveText('Settings')
+  await page.keyboard.press('Escape')
+  await expect(tooltip).toHaveCount(0)
+
+  const info = page.getByRole('button', { name: /^Dataset info/ })
+  await expect(info).not.toHaveAttribute('title')
+  await info.focus()
+  await expect(tooltip).toHaveText(/^Dataset info/)
+
+  const pan = page
+    .getByRole('toolbar', { name: 'Tools' })
+    .getByRole('button', { name: 'Pan', exact: true })
+  await expect(pan).not.toHaveAttribute('aria-describedby')
+
+  await page.getByRole('button', { name: 'Screenshot' }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'Screenshot', exact: true }),
+  ).toBeVisible()
 })
 
 // Plan 33: find cells within a distance of a class, colour the cells by the
@@ -2923,7 +3089,7 @@ test('keeps focus as Save PNG, Preview size and Close Collection leave or turn o
   await screenshotButton.focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', {
-    name: 'Save the spatial view as a high-resolution PNG',
+    name: 'Screenshot',
   })
   const save = dialog.getByRole('button', { name: 'Save PNG' })
   await expect(save).toBeVisible()
@@ -2997,7 +3163,7 @@ test('says each status change in one live line: examples, Screenshot and exports
   const screenshotButton = page.getByRole('button', { name: 'Screenshot' })
   await screenshotButton.click()
   const dialog = page.getByRole('dialog', {
-    name: 'Save the spatial view as a high-resolution PNG',
+    name: 'Screenshot',
   })
   const status = dialog.getByRole('status')
   await expect(status).toHaveText('')
@@ -4475,7 +4641,7 @@ test('saves a screenshot of the 3D view that matches the screen @smoke', async (
   const live = (await webglContexts()).live
 
   await page.getByRole('button', { name: 'Screenshot' }).click()
-  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  const dialog = page.getByRole('dialog', { name: 'Screenshot', exact: true })
   // A perspective has no one pixel size, scale bar or axes.
   await expect(dialog.getByText(/ px · \d+ × \d+ mm at 300 dpi$/)).toBeVisible()
   await expect(dialog.getByRole('checkbox')).toHaveCount(1)
@@ -4535,7 +4701,7 @@ test('saves a tiled screenshot of the 3D section stack that matches the screen @
   })
 
   await page.getByRole('button', { name: 'Screenshot' }).click()
-  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  const dialog = page.getByRole('dialog', { name: 'Screenshot', exact: true })
   await dialog.getByRole('button', { name: '8×' }).click()
   await dialog.getByRole('checkbox', { name: 'Legend' }).uncheck()
   const downloading = page.waitForEvent('download')
@@ -5616,7 +5782,9 @@ test("has no accessibility violations in an image's channel controls @smoke", as
     // Under 860 px the layers are a sheet, opened from its handle, whose
     // name also holds "Image".
     const layers = page.getByRole('complementary', { name: 'Layers' })
-    if (width < 860) await page.getByTitle('Expand Layers', { exact: true }).click()
+    if (width < 860) {
+      await layers.getByRole('button', { name: /^Layers(?! panel$)/ }).click()
+    }
     const section = layers.getByRole('heading', { level: 3 }).getByTitle(/ Image$/)
     if ((await section.getAttribute('aria-expanded')) !== 'true') await section.click()
     await expect(layers.getByRole('img', { name: 'rings histogram' })).toBeVisible()
@@ -5986,7 +6154,7 @@ test('saves a screenshot of the image beside itself, each viewer in its own chan
   if (main === null || beside === null) throw new Error('A viewer has no box.')
 
   await page.getByRole('button', { name: 'Screenshot' }).click()
-  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  const dialog = page.getByRole('dialog', { name: 'Screenshot', exact: true })
   await dialog.getByRole('button', { name: '1×' }).click()
   for (const mark of ['Scale bar', 'Legend', 'Axes', 'Selections', 'Names']) {
     await dialog.getByRole('checkbox', { name: mark }).uncheck()
@@ -6408,7 +6576,7 @@ test('saves a 2× screenshot of the view that matches the screen @smoke @cross-b
   const screen = await frame.screenshot()
 
   await page.getByRole('button', { name: 'Screenshot' }).click()
-  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  const dialog = page.getByRole('dialog', { name: 'Screenshot', exact: true })
   await expect(dialog.getByRole('button', { name: '2×' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -7056,7 +7224,7 @@ test('saves a 4× screenshot of the whole Xenium slide @live', async ({
     page.getByRole('status').filter({ hasText: /Xenium · 1\.41 M cells/ }),
   ).toBeVisible({ timeout: XENIUM_LOAD_TIMEOUT_MS })
   await page.getByRole('button', { name: 'Screenshot' }).click()
-  const dialog = page.getByRole('dialog', { name: /high-resolution PNG/ })
+  const dialog = page.getByRole('dialog', { name: 'Screenshot', exact: true })
   await dialog.getByRole('button', { name: '4×' }).click()
   await expect(dialog).toContainText(/Draws all 1,414,155 cells in view/)
 

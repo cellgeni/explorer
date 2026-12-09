@@ -1,11 +1,19 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { classNames } from './classNames'
+import { Tooltip } from './Tooltip'
 import { focusFirst, useDismiss } from './useDismiss'
 import { useKeepOnScreen } from './useKeepOnScreen'
 
 export interface PopoverProps {
-  // The trigger's tooltip and the popover's accessible name.
+  // The trigger's tooltip, and the popover's accessible name unless label
+  // gives one.
   readonly title: string
+  // The popover's accessible name, where the trigger's tooltip says more
+  // than a name, as Screenshot's does (a11y-ui review ISS-035).
+  readonly label?: string | undefined
+  // The trigger shows only an icon: it is named by triggerLabel or title,
+  // and title shows as the styled Tooltip on hover and focus (ISS-030).
+  readonly iconTrigger?: boolean | undefined
   readonly trigger: ReactNode
   readonly children: ReactNode
   // Controlled when set.
@@ -23,11 +31,14 @@ export interface PopoverProps {
 // A panel that opens below its trigger button, moved back inside the window
 // where it would run off it, and scrolling where it is taller than the room
 // below. Focus moves into it; Escape, or closing from inside, returns focus
-// to the trigger. A click outside, or opening another popover, also closes
-// it, without moving focus. In a field inside it, the first Escape is the
+// to the trigger. A click outside, focus moving out, as Tab past its last
+// control does, or opening another popover, also closes it, without moving
+// focus. In a field inside it, the first Escape is the
 // field's and leaves it; the next closes the popover.
 export function Popover({
   title,
+  label,
+  iconTrigger = false,
   trigger,
   children,
   open,
@@ -59,7 +70,15 @@ export function Popover({
   useDismiss(isOpen, panelRef, [triggerRef], (reason) => {
     dismissedOutsideRef.current = reason !== 'escape'
     setOpen(false)
-    if (reason === 'escape') triggerRef.current?.focus()
+    // Escape returns focus to the trigger from inside the popover only, not
+    // from wherever focus went (a11y-ui review ISS-034).
+    const active = document.activeElement
+    const inside =
+      active === null ||
+      active === document.body ||
+      active === triggerRef.current ||
+      panelRef.current?.contains(active) === true
+    if (reason === 'escape' && inside) triggerRef.current?.focus()
   })
 
   useEffect(() => {
@@ -90,30 +109,41 @@ export function Popover({
     if (wasOpen && lost && !dismissedOutsideRef.current) triggerRef.current?.focus()
   }, [isOpen])
 
+  const button = (
+    <button
+      ref={triggerRef}
+      type="button"
+      title={iconTrigger ? undefined : title}
+      aria-haspopup="dialog"
+      aria-expanded={isOpen}
+      aria-controls={isOpen ? id : undefined}
+      aria-label={iconTrigger ? (triggerLabel ?? title) : triggerLabel}
+      disabled={disabled}
+      className={classNames('ui-button', 'ui-button--ghost', triggerClassName)}
+      onClick={() => {
+        setOpen(!isOpen)
+      }}
+    >
+      {trigger}
+    </button>
+  )
+
   return (
     <span className="ui-popover-anchor">
-      <button
-        ref={triggerRef}
-        type="button"
-        title={title}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? id : undefined}
-        aria-label={triggerLabel}
-        disabled={disabled}
-        className={classNames('ui-button', 'ui-button--ghost', triggerClassName)}
-        onClick={() => {
-          setOpen(!isOpen)
-        }}
-      >
-        {trigger}
-      </button>
+      {iconTrigger ? (
+        // Below, as the top bar's tools are, and not over its own popover.
+        <Tooltip title={title} placement="bottom" contents suppressed={isOpen}>
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
       {isOpen ? (
         <div
           ref={panelRef}
           id={id}
           role="dialog"
-          aria-label={title}
+          aria-label={label ?? title}
           tabIndex={-1}
           className={classNames('ui-popover', `ui-popover--${align}`, className)}
         >
