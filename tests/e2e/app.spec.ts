@@ -1049,6 +1049,12 @@ test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   await query.getByRole('spinbutton', { name: 'From' }).press('Enter')
   await expect(query.getByText('2 of 4 cells match')).toBeVisible()
   await expect(page).toHaveURL(/[#&]query=gene%3AActb%7Cat-least%7C2(&|$)/)
+  // What the bounds are in (ISS-146).
+  await expect(
+    query.getByRole('group', { name: 'Actb bounds' }),
+  ).toHaveAccessibleDescription(
+    /Values as stored in the matrix X; the legend and Plots may show another scale\.$/,
+  )
   await collectAxeFindings(page, 'H5AD fixture, gene condition', findings)
   await page.getByRole('button', { name: 'Close cell query' }).click()
 
@@ -1066,6 +1072,11 @@ test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   await plots.getByRole('spinbutton', { name: 'Gad1 from' }).press('Enter')
   await expect(
     plots.getByText('1 of 4 cells in the gate (25%).', { exact: true }),
+  ).toBeVisible()
+  // The unit stays in view with a gate set, beside axes on another scale
+  // (ISS-122).
+  await expect(
+    plots.getByText(/^Bounds in (\S+); the axes show log1p\(\1\)\.$/),
   ).toBeVisible()
   await collectAxeFindings(page, 'H5AD fixture, gene against gene with a gate', findings)
 

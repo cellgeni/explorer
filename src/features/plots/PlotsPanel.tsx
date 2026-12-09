@@ -323,7 +323,7 @@ const PlotTableView = memo(function PlotTableView({ plot }: { readonly plot: Plo
 // as a class or as Cell Query conditions (plan 35-D8, D9).
 function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) {
   const nameId = useId()
-  const { gate, xGene, yGene, storedLabel, noun } = controls
+  const { gate, xGene, yGene, storedLabel, axisLabel, noun } = controls
   if (xGene === null || yGene === null) return null
   const bounds = gate ?? {
     xMin: -Infinity,
@@ -358,9 +358,16 @@ function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) 
         {field('yMin', yGene, `${yGene} from`, -Infinity, 'lowest')}
         {field('yMax', yGene, `${yGene} to`, Infinity, 'highest')}
       </div>
+      {/* Seen while a gate is set too, where the axes are on another scale
+          (a11y-ui review ISS-122). */}
+      <p className="plots-gate-unit">
+        {axisLabel === storedLabel
+          ? `Bounds in ${storedLabel}.`
+          : `Bounds in ${storedLabel}; the axes show ${axisLabel}.`}
+      </p>
       <p className="plots-gate-summary" role="status">
         {controls.gateSummary ??
-          `Drag a box on the plot, or set bounds in ${storedLabel}, to gate the ${noun}.`}
+          `Drag a box on the plot, or set bounds, to gate the ${noun}.`}
       </p>
       {gate === null ? null : (
         <div className="plots-gate-actions">

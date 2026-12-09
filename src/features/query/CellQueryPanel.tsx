@@ -399,15 +399,21 @@ function NumberBounds({
   readonly onChange: (condition: CellQueryCondition) => void
 }) {
   const rangeId = useId()
+  const noteId = useId()
   const range = column?.range
   const unit = column?.unit
+  const note = column?.note
+  const describedBy = [
+    ...(range === undefined ? [] : [rangeId]),
+    ...(note === undefined ? [] : [noteId]),
+  ].join(' ')
 
   return (
     <div
       className="cell-query-bounds"
       role="group"
       aria-label={`${label} bounds`}
-      aria-describedby={range === undefined ? undefined : rangeId}
+      aria-describedby={describedBy === '' ? undefined : describedBy}
     >
       {condition.operator === 'at-most' ? null : (
         <NumberField
@@ -434,6 +440,11 @@ function NumberBounds({
       {range === undefined ? null : (
         <small id={rangeId} className="cell-query-condition-note">
           {`Range ${formatCellQueryNumber(range.min)} to ${formatCellQueryNumber(range.max)}`}
+        </small>
+      )}
+      {note === undefined ? null : (
+        <small id={noteId} className="cell-query-condition-note">
+          {note}
         </small>
       )}
     </div>

@@ -65,6 +65,8 @@ export interface CellQueryColumn {
   readonly source: CellQueryColumnSource
   // Shown after numbers, such as "µm²".
   readonly unit?: string
+  // Said under a condition's bounds, such as what a gene's values are in.
+  readonly note?: string
   // The lowest and highest value, where known before reading.
   readonly range?: CellQueryRange
   // Classes in a set, where known before reading.
@@ -216,13 +218,21 @@ export function parseGeneColumnId(columnId: string): string | null {
   return gene === '' ? null : gene
 }
 
-export function geneColumn(gene: string, range?: CellQueryRange): CellQueryColumn {
+// A gene's values are the matrix's, as stored, where the legend and Plots
+// may show them on another scale (a11y-ui review ISS-146). `matrix` is the
+// matrix's path where the dataset gives one, such as an AnnData table's.
+export function geneColumn(
+  gene: string,
+  range?: CellQueryRange,
+  matrix?: string,
+): CellQueryColumn {
   return {
     id: geneColumnId(gene),
     label: gene,
     kind: 'number',
     group: 'Genes',
     source: { kind: 'gene', gene },
+    note: `Values as stored in ${matrix === undefined ? 'the matrix' : `the matrix ${matrix.replace(/^\/+/, '')}`}; the legend and Plots may show another scale.`,
     ...(range === undefined ? {} : { range }),
   }
 }

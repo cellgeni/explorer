@@ -51,8 +51,9 @@ Embedding panel's do.
 - Gate: Gene vs gene: `{gene} from` and `{gene} to` for each gene, in the
   matrix's stored values (counts), bounds included; an empty field leaves that
   side open. Dragging a box on the plot fills them; a box reaching the plot's
-  edge leaves that side open; a click clears them. The line under them says how
-  many cells are inside
+  edge leaves that side open; a click clears them. A line under them says what
+  the bounds are in, and the axes where they differ ("Bounds in counts; the
+  axes show log1p(counts)."), and the next how many cells are inside
 - `Save As Class`: Gene vs gene, with a gate: adds the cells inside it as a
   class of the Queries set, named in the field beside it ("Gate 1" and so on
   when left empty), and colours cells by annotations, as Cell Query's

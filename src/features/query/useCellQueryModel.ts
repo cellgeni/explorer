@@ -506,7 +506,7 @@ export function useCellQueryModel({
           (columnRanges.rowsKey === rowsKey
             ? columnRanges.ranges.get(columnId)
             : undefined) ?? undefined
-        return geneColumn(gene, range)
+        return geneColumn(gene, range, expressionMatrix)
       }
       const near = parseNeighbourhoodColumnId(columnId)
       if (near !== null) {
@@ -542,6 +542,7 @@ export function useCellQueryModel({
       annotationGroups,
       classLabels,
       columnRanges,
+      expressionMatrix,
       geneNameSet,
       neighbourhoodUnit,
       nonImageColumns,

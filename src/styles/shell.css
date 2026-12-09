@@ -2217,6 +2217,7 @@
   align-items: center;
 }
 
+.plots-gate-unit,
 .plots-gate-summary {
   margin: 0;
   color: var(--text-2);
