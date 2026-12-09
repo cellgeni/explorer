@@ -201,6 +201,11 @@ cells, z 0 to 780 µm").
   - Type: The track and a ramp
   - Notes: `Metadata` only: the track's lowest and highest value, as the legend
     gives them
+- Class key
+  - Type: List
+  - Notes: An annotation set only: the shown classes that the shown sections'
+    cells hold, each with its colour, name and count, as a screenshot prints
+    them; a tab stop that scrolls past 160 px (a11y-ui review ISS-172)
 - Reset (fit)
   - Type: Icon button
   - Notes: Back to the first view of all the cells
@@ -296,6 +301,13 @@ GB)` beside it reads every gene instead (see below).
   - Default: On
   - Notes: Off draws every depth at one scale (orthographic), so from above each
     outline's rings line up
+- `Cells`
+  - Type: List of buttons
+  - Notes: In `Cell` colours: each cell by its colour, ID and transcripts in
+    view, most transcripts first, up to 200 and then how many more, so a
+    colour reads as a cell. Pressing one focuses its cell as clicking it in
+    the view does (`aria-pressed`), and pressing it again shows every cell
+    (a11y-ui review ISS-109)
 - Focused cell
   - Type: Text and close button
   - Notes: "Cell aaaadhgj-1: 328 transcripts in view" while a cell is focused;

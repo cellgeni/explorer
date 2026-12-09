@@ -3049,6 +3049,53 @@ test('folds the 3D stack settings on a phone and scrolls them in a short window 
   await expect(stack).toHaveCount(0)
 })
 
+// a11y-ui review ISS-172: the 3D views list the classes the cells are
+// coloured by, each with its colour and count, as the 2D legend does.
+test('lists the classes in the 3D cell view and the 3D stack @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'section' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  await expect(clusters.getByRole('region', { name: 'section labels' })).toContainText(
+    's1',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  const cells = await openControls(page, 'cell-appearance')
+  const cellView = cells.getByRole('group', { name: 'Cell view' })
+  await cellView.getByRole('button', { name: '3D' }).click()
+  const cellKey = page
+    .getByRole('region', { name: '3D cells' })
+    .getByRole('list', { name: 'section classes' })
+  await expect(cellKey.getByRole('listitem')).toHaveText([/^section: s1\s*20$/])
+  await cellView.getByRole('button', { name: '2D' }).click()
+
+  await bar.getByRole('button', { name: 'Stack in 3D' }).click()
+  const stackKey = page
+    .getByRole('region', { name: '3D section stack' })
+    .getByRole('list', { name: 'section classes' })
+  await expect(stackKey.getByRole('listitem')).toHaveText(
+    [/^section: s1\s*20$/, /^section: s2\s*20$/],
+    {
+      timeout: H5AD_LOAD_TIMEOUT_MS,
+    },
+  )
+})
+
 test('has no accessibility violations with a 3D view open @smoke', async ({
   baseURL,
   page,

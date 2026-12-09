@@ -274,6 +274,37 @@ export function SectionStackViewer({
     () => (cellsMode ? null : sectionDepthRange(sections, firstShown, lastShown)),
     [cellsMode, firstShown, lastShown, sections],
   )
+  // The key to the classes the shown sections draw, as the screenshot
+  // prints it (a11y-ui review ISS-172).
+  const classKey = useMemo(() => {
+    if (annotations === null || pythonDrawn) return null
+    const [section] = stackLegendSections({
+      cellsMode,
+      genes,
+      colorScale,
+      scaleRange,
+      metadata,
+      annotations,
+      classColors,
+      previews: previews.slice(firstShown, lastShown + 1),
+      pythonDrawn,
+    })
+    if (section?.kind !== 'categories') return null
+    const items = section.items.filter(({ visible, count }) => visible && count > 0)
+    return items.length === 0 ? null : { title: section.title, items }
+  }, [
+    annotations,
+    cellsMode,
+    classColors,
+    colorScale,
+    firstShown,
+    genes,
+    lastShown,
+    metadata,
+    previews,
+    pythonDrawn,
+    scaleRange,
+  ])
   const frame = useMemo(
     () => stackFrame(stackDepths(sections, previews), stackBounds(sections, previews)),
     [previews, sections],
@@ -617,7 +648,7 @@ export function SectionStackViewer({
               metadata,
               annotations,
               classColors,
-              previews,
+              previews: previews.slice(firstShown, lastShown + 1),
               pythonDrawn,
             }),
           ],
@@ -896,6 +927,27 @@ export function SectionStackViewer({
               aria-hidden="true"
             />
             <span>{metadataValueText(metadata.max)}</span>
+          </div>
+        )}
+        {classKey === null ? null : (
+          <div className="section-stack-classes">
+            <span className="section-stack-scale-genes">{classKey.title}</span>
+            {/* A tab stop, so a long key scrolls by keyboard. */}
+            <ul aria-label={`${classKey.title} classes`} tabIndex={0}>
+              {classKey.items.map((item) => (
+                <li key={item.id}>
+                  <span
+                    className="section-stack-transcript-swatch"
+                    style={{ background: item.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="section-stack-class-label">{item.label}</span>
+                  <span className="section-stack-class-count">
+                    {item.count.toLocaleString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         <div className="volume-viewer-actions">

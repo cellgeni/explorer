@@ -52,6 +52,7 @@ import {
   packRegionTranscripts,
   REGION_CELL_PALETTE,
   regionCellBoxes,
+  regionCellKey,
   regionCellPaletteIndices,
   regionCells,
   regionExtent,
@@ -324,6 +325,7 @@ export function RegionTranscriptsViewer({
     () => regionCellPaletteIndices(cells, regionCellBoxes(cells, points, outlines)),
     [cells, outlines, points],
   )
+  const cellKey = useMemo(() => regionCellKey(cells, cellPalette), [cellPalette, cells])
   const focusCellId = focused?.key === read.key ? focused.cellId : null
   const focus = focusCellId === null ? null : (cells.slotById.get(focusCellId) ?? null)
   const style = useMemo(
@@ -640,6 +642,43 @@ export function RegionTranscriptsViewer({
               A cell each
             </span>
           </p>
+        ) : null}
+        {colorBy === 'cell' && cellKey.items.length > 0 ? (
+          <div className="section-stack-classes">
+            <span className="section-stack-scale-genes">Cells</span>
+            {/* Each cell's colour by its ID; pressing one shows it in front,
+                as clicking it in the view does (a11y-ui review ISS-109). */}
+            <ul aria-label="Cells by colour">
+              {cellKey.items.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className="region-viewer-cell"
+                    title={
+                      focusCellId === item.id
+                        ? 'Show every cell again'
+                        : `Show cell ${item.id} in front`
+                    }
+                    aria-pressed={focusCellId === item.id}
+                    onClick={() => {
+                      focusCell(item.id)
+                    }}
+                  >
+                    <Swatch color={item.color} />
+                    <span className="section-stack-class-label">{item.id}</span>
+                    <span className="section-stack-class-count">
+                      {item.transcripts.toLocaleString()}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {cellKey.more === 0 ? null : (
+              <span className="section-stack-class-count">
+                {`+${plural(cellKey.more, 'cell', 'cells')} with fewer transcripts`}
+              </span>
+            )}
+          </div>
         ) : null}
         {focusCellId === null ? null : (
           <div className="region-viewer-focus">
