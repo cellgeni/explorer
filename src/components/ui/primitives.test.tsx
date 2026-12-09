@@ -253,6 +253,70 @@ describe('UI primitives', () => {
     fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledTimes(2)
     expect(input).toHaveValue(1000)
+    // Putting the value back is said too (a11y-ui review ISS-004).
+    expect(input).toHaveAccessibleDescription('Range 1 to 1,000 Not a number; kept 1,000')
+  })
+
+  it('says when a number field clamps, with its range in the description', () => {
+    function Harness() {
+      const [value, setValue] = useState(10)
+      return (
+        <NumberField
+          title="Point size"
+          label="Size"
+          value={value}
+          min={1}
+          max={100}
+          unit="px"
+          onChange={setValue}
+        />
+      )
+    }
+    render(<Harness />)
+    const input = screen.getByRole('spinbutton', { name: 'Size' })
+    expect(input).toHaveAccessibleDescription('Range 1 to 100 px')
+
+    // A clamp is said, in a live region, not only seen (a11y-ui review
+    // ISS-004).
+    fireEvent.change(input, { target: { value: '150' } })
+    fireEvent.blur(input)
+    expect(input).toHaveValue(100)
+    expect(input).toHaveAccessibleDescription(
+      'Range 1 to 100 px Set to 100 px, the highest allowed',
+    )
+    expect(screen.getByText('Set to 100 px, the highest allowed')).toHaveAttribute(
+      'aria-live',
+      'polite',
+    )
+    expect(input).not.toHaveAttribute('aria-invalid')
+
+    // Typing again clears it.
+    fireEvent.change(input, { target: { value: '0' } })
+    expect(input).toHaveAccessibleDescription('Range 1 to 100 px')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input).toHaveAccessibleDescription(
+      'Range 1 to 100 px Set to 1 px, the lowest allowed',
+    )
+  })
+
+  it('marks a number field invalid for a problem it shares, described by the parent', () => {
+    render(
+      <>
+        <NumberField
+          title="From"
+          label="From"
+          value={5}
+          invalid
+          describedBy="crossed"
+          onChange={() => undefined}
+        />
+        <p id="crossed">From is above To, so nothing can match</p>
+      </>,
+    )
+    const input = screen.getByRole('spinbutton', { name: 'From' })
+
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription('From is above To, so nothing can match')
   })
 
   it('gives a chip a toggle and a named remove button', () => {

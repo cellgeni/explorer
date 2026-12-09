@@ -32,6 +32,9 @@ export function useGeneSetControls(genes: GeneSelectionModel) {
   // Which applied symbols matched no gene, until the symbols change.
   const [geneSetSymbolsMessage, setGeneSetSymbolsMessage] = useState<string | null>(null)
   const [geneSetName, setGeneSetName] = useState('')
+  // What the last Save Set did, for screen readers; the set itself shows in
+  // the list (a11y-ui review ISS-057).
+  const [geneSetSaved, setGeneSetSaved] = useState('')
   const lastGenePanelLoadingUrlRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -62,6 +65,7 @@ export function useGeneSetControls(genes: GeneSelectionModel) {
     geneSetName,
     geneSetSymbols,
     geneSetSymbolsMessage,
+    geneSetSaved,
     // Save Set's name for the selection when none is typed.
     unnamedSetName: unnamedGeneSetName(selected, savedGeneSets),
     savedGeneSets,
@@ -108,6 +112,9 @@ export function useGeneSetControls(genes: GeneSelectionModel) {
       }
 
       log(`Saved gene set ${name}`)
+      setGeneSetSaved(
+        `Saved set ${name}: ${selected.length.toLocaleString()} ${selected.length === 1 ? 'gene' : 'genes'}`,
+      )
       setSavedGeneSets((current) => [
         savedSet,
         ...current.filter((geneSet) => geneSet.id !== savedSet.id),

@@ -334,6 +334,41 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     })
   })
 
+  it('says once, under both bounds, when From is above To', async () => {
+    render(
+      <Harness
+        initial={[
+          {
+            kind: 'number',
+            columnId: 'cell:transcripts',
+            operator: 'between',
+            min: 30,
+            max: 10,
+          },
+        ]}
+      />,
+    )
+    const from = screen.getByRole('spinbutton', { name: 'From' })
+    const to = screen.getByRole('spinbutton', { name: 'To' })
+
+    // Kept, so the bounds can be set in either order, but said and marked
+    // (a11y-ui review ISS-069).
+    await waitFor(() => {
+      expect(from).toHaveAttribute('aria-invalid', 'true')
+    })
+    expect(to).toHaveAttribute('aria-invalid', 'true')
+    expect(from).toHaveAccessibleDescription(/From is above To, so nothing can match/)
+    expect(to).toHaveAccessibleDescription(/From is above To, so nothing can match/)
+    expect(screen.getAllByText('From is above To, so nothing can match')).toHaveLength(1)
+
+    fireEvent.change(to, { target: { value: '40' } })
+    fireEvent.blur(to)
+    await waitFor(() => {
+      expect(from).not.toHaveAttribute('aria-invalid')
+    })
+    expect(screen.queryByText('From is above To, so nothing can match')).toBeNull()
+  })
+
   it('saves the matches as a class and exports the table as CSV', async () => {
     const onSaveClass = vi.fn()
     const blobs: Blob[] = []
@@ -375,6 +410,42 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
       expect(blobs).toHaveLength(1)
     })
     expect(await blobs[0]?.text()).toBe('cell_id,leiden\nc3,B cells\nc4,B cells')
+  })
+
+  it('says what Save As Class did in the status line until the conditions change', async () => {
+    render(
+      <Harness
+        initial={[
+          {
+            kind: 'number',
+            columnId: 'cell:transcripts',
+            operator: 'at-least',
+            min: 0,
+            max: Infinity,
+          },
+        ]}
+      />,
+    )
+    const save = screen.getByRole('button', { name: 'Save As Class' })
+    await waitFor(() => {
+      expect(save).toBeEnabled()
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Class name' }), {
+      target: { value: 'All cells' },
+    })
+    fireEvent.click(save)
+    // The window's status line is a live region, so this is read out, and a
+    // sighted user sees why Cell color changed (a11y-ui review ISS-057).
+    expect(screen.getByTestId('status')).toHaveTextContent(
+      '4 of 4 cells match. Saved All cells: 4 cells; cells are coloured by annotations.',
+    )
+
+    const from = screen.getByRole('spinbutton', { name: 'From' })
+    fireEvent.change(from, { target: { value: '20' } })
+    fireEvent.blur(from)
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent(/^2 of 4 cells match$/)
+    })
   })
 
   it('exports the matches of the query as it stands, not those of the edit before', async () => {
