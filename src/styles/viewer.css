@@ -1028,6 +1028,16 @@
   padding-block: 4px;
 }
 
+/* A map control that takes keyboard focus under a window, card or drawer is
+   drawn over it, the one in front included, so the focus can be seen (WCAG
+   2.4.11, a11y-ui review ISS-067). Nothing between them and the shell makes
+   a stacking context. */
+.viewport-navigation:has(:focus-visible),
+.viewer-minimap:has(:focus-visible),
+.viewport-notification-layer:has(:focus-visible) {
+  z-index: calc(var(--z-front) + 1);
+}
+
 /* The bottom-left stack sits in a layer over the whole view, so a legend
    moved out of it is placed in the view rather than in the stack. */
 .viewport-notification-layer {

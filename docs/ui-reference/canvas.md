@@ -403,7 +403,9 @@ wider screen.
 Mouse: drag to pan, scroll or pinch to zoom, double-click to zoom in. Zoom is
 clamped to −10…10; the fitted view is clamped to −10…4. The bottom right of the
 canvas has `Zoom out (−)`, `Zoom in (+)` (a whole zoom level each) and `Fit to
-view (F)`, above the scale bar.
+view (F)`, above the scale bar. A map control (these, the minimap, the legend)
+that takes keyboard focus under a window, card or drawer is drawn over it
+until focus leaves (a11y-ui review ISS-067).
 
 The fitted view fills the canvas as measured, less 24 px on each side
 (`fitExtentViewState`, `src/rendering/overviewViewState.ts`); before the canvas

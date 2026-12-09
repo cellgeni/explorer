@@ -1731,6 +1731,65 @@ test('keeps window grips, class checkboxes and the legend 24 px targets at 320 p
   expect(await targetSize()).toEqual([])
 })
 
+test('draws a focused map control over the window that covers it @smoke @cross-browser', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  await expect(page.locator('.viewer-legend-categories input')).toHaveCount(2, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await openControls(page, 'plots')
+  const atCentre = (control: Locator) =>
+    control.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      const top = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      )
+      return top === null
+        ? 'nothing'
+        : top === element || element.contains(top)
+          ? 'control'
+          : top.closest('.shell-floating') === null
+            ? 'other'
+            : 'window'
+    })
+
+  // The window covers the map controls at this size.
+  const controls = [
+    page.getByRole('button', { name: 'Zoom out (−)' }),
+    page.getByRole('button', { name: 'Zoom in (+)' }),
+    page.getByRole('button', { name: /^Fit to view/ }),
+    page.locator('.viewer-legend-toggle'),
+    page.locator('.viewer-legend-categories input').first(),
+  ]
+  const before = await Promise.all(controls.map(atCentre))
+  expect(before.filter((where) => where === 'window').length).toBeGreaterThan(2)
+
+  // Reached by the keyboard, from the window (Safari moves to buttons with
+  // Option-Tab), each is drawn over it (ISS-067).
+  await page.getByRole('button', { name: /^Close plots/ }).focus()
+  const key = browserName === 'webkit' ? 'Alt+Tab' : 'Tab'
+  for (const control of controls) {
+    for (let presses = 0; presses < 80; presses += 1) {
+      if (await control.evaluate((element) => element === document.activeElement)) break
+      await page.keyboard.press(key)
+    }
+    await expect(control).toBeFocused()
+    expect(await atCentre(control), String(control)).toBe('control')
+  }
+})
+
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   test.setTimeout(120_000)
   await routeTinyH5adFixture(page)
