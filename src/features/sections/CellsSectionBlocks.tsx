@@ -343,6 +343,18 @@ function ExpressionMatrixSelect({
   )
 }
 
+// The Also search column by its label, null for None, or undefined where the
+// panel offers no column (geneSearchEmptyMessage).
+function geneSearchColumnName(
+  panelState: GeneSelectionModel['panelState'],
+): string | null | undefined {
+  if (panelState.status !== 'ready' || panelState.search === undefined) return undefined
+  const { columns, column } = panelState.search
+  if (columns.length === 0) return undefined
+  const chosen = columns.find((option) => option.key === column)
+  return chosen === undefined ? null : geneSearchColumnLabel(chosen)
+}
+
 // Gene search, the selected-gene chips, typed symbols and saved gene sets.
 export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
   const searchInputId = useId()
@@ -453,10 +465,13 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
         genes={filteredGenes}
         selectedGenes={selectedGenes}
         aliases={aliases}
+        search={geneSearch}
         scrollResetKey={geneSearch}
         emptyMessage={geneSearchEmptyMessage(geneSearch, selectedGenes, {
           noun: 'genes',
           aliases,
+          optionCount: isPanelReady ? genes.options.length : 0,
+          searchColumn: geneSearchColumnName(genes.panelState),
         })}
         onToggleGene={(gene, keyboard) => {
           const searched = geneSearch !== ''

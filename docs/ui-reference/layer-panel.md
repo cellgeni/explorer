@@ -446,8 +446,14 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     [alias](../modalities/h5ad.md#index-and-gene-names): exact matches first,
     then name prefixes, alias prefixes and substrings. Leaves out selected
     genes, and says "{gene} is already selected" when a search finds only those.
-    Picking a gene clears the search. The options grow with a larger font size
-    or text spacing, and the list's rows follow
+    An option found by its alias alone shows the alias after the name
+    (`MYH7 ENSG00000092054`). With nothing to list it says "All genes are
+    selected", or "No gene named {search}." and, with `Also search` at
+    `None`, that other names are found only through a column chosen there;
+    before a gene panel loads it says nothing. Half a second after typing
+    stops, a polite status says how many genes the search found, or the empty
+    text. Picking a gene clears the search. The options grow with a larger font
+    size or text spacing, and the list's rows follow
 - `Also search`
   - Type: Select
   - Values / default: `None`, `Index`, then var text columns

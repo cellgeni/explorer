@@ -1790,6 +1790,28 @@ test('draws a focused map control over the window that covers it @smoke @cross-b
   }
 })
 
+test('announces what a gene search found, and says why it found nothing @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genes = await openControls(page, 'genes')
+  const search = genes.getByLabel('Gene selection')
+
+  // A polite status says the result once typing pauses (ISS-075).
+  await search.fill('gad')
+  await expect(genes.getByRole('status').filter({ hasText: /^1 gene$/ })).toBeAttached()
+  await search.fill('zzz9')
+  await expect(genes.getByText('No gene named zzz9.', { exact: true })).toBeVisible()
+  await expect(
+    genes.getByRole('status').filter({ hasText: /^No gene named zzz9\.$/ }),
+  ).toBeAttached()
+})
+
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   test.setTimeout(120_000)
   await routeTinyH5adFixture(page)

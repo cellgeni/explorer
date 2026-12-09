@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   genePanelLoadReady,
   genePanelMatrixFailed,
@@ -354,6 +354,32 @@ describe('Gene picker focus', () => {
   })
 })
 
+describe('Gene search results', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('announces what a search found once typing pauses (ISS-075)', () => {
+    vi.useFakeTimers()
+    render(<StatefulPicker />)
+    const search = screen.getByLabelText('Gene selection')
+
+    fireEvent.change(search, { target: { value: 'snap' } })
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('')
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(status).toHaveTextContent(/^\d+ genes?$/)
+
+    fireEvent.change(search, { target: { value: 'zzz9' } })
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('No gene named zzz9.')
+  })
+})
+
 describe('Also search', () => {
   const url = 'https://example.test/cellxgene.h5ad'
   const options = ['MYH7', 'TTN']
@@ -390,8 +416,15 @@ describe('Also search', () => {
     fireEvent.change(screen.getByLabelText('Gene selection'), {
       target: { value: 'ENSG00000092054' },
     })
-    expect(screen.getByRole('button', { name: 'MYH7' })).toBeInTheDocument()
+    // Found by its id, which the option shows (ISS-087).
+    expect(
+      screen.getByRole('button', { name: 'MYH7 ENSG00000092054' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'TTN' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Gene selection'), {
+      target: { value: 'myh' },
+    })
+    expect(screen.getByRole('button', { name: 'MYH7' })).toBeInTheDocument()
 
     fireEvent.change(select, { target: { value: 'feature_biotype' } })
     expect(onSearchColumnChange).toHaveBeenLastCalledWith('feature_biotype')

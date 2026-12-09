@@ -770,15 +770,24 @@ export function filterGeneOptions(
 
 // What an empty search result says. The list leaves selected genes out, so a
 // search for one of them says it is already selected.
+// What the option list says when it lists nothing. With `optionCount`, the
+// panel's genes selected or not, it says which empty case this is
+// (a11y-ui review ISS-135): none to list, as before a panel loads (empty, so
+// the line is hidden); every gene selected; or nothing found, and where the
+// search looked. `searchColumn` is the Also search column, null for None, and
+// undefined where the panel offers none.
 export function geneSearchEmptyMessage(
   search: string,
   selectedGenes: readonly string[],
   options: {
     readonly noun: 'genes' | 'features'
     readonly aliases?: ReadonlyMap<string, string> | undefined
+    readonly optionCount?: number | undefined
+    readonly searchColumn?: string | null | undefined
   },
 ): string {
-  const normalizedSearch = search.trim().toLowerCase()
+  const term = search.trim()
+  const normalizedSearch = term.toLowerCase()
   const matches =
     normalizedSearch.length === 0
       ? []
@@ -787,7 +796,21 @@ export function geneSearchEmptyMessage(
             geneSearchRank(gene, normalizedSearch, options.aliases?.get(gene)) !== null,
         )
 
-  if (matches.length === 0) return `No matching ${options.noun}`
+  if (matches.length === 0) {
+    const { optionCount } = options
+    if (optionCount === undefined) return `No matching ${options.noun}`
+    if (normalizedSearch.length === 0) {
+      return optionCount > 0 && selectedGenes.length >= optionCount
+        ? `All ${options.noun} are selected`
+        : ''
+    }
+
+    const singular = options.noun === 'genes' ? 'gene' : 'feature'
+    if (options.searchColumn === undefined) return `No ${singular} named ${term}.`
+    return options.searchColumn === null
+      ? `No ${singular} named ${term}. Other names are found only in a column of the file: choose one under Also search.`
+      : `No ${singular} named ${term}, or with that ${options.searchColumn}.`
+  }
 
   const names =
     matches.length <= 3
@@ -795,6 +818,22 @@ export function geneSearchEmptyMessage(
       : `${matches.slice(0, 3).join(', ')} and ${(matches.length - 3).toLocaleString()} more`
 
   return `${names} ${matches.length === 1 ? 'is' : 'are'} already selected`
+}
+
+// Whether the search found the gene by its alias alone, which the option
+// then shows (a11y-ui review ISS-087).
+export function geneMatchedByAlias(
+  gene: string,
+  search: string,
+  alias: string | undefined,
+): boolean {
+  const normalizedSearch = search.trim().toLowerCase()
+  return (
+    alias !== undefined &&
+    normalizedSearch.length > 0 &&
+    !gene.toLowerCase().includes(normalizedSearch) &&
+    alias.toLowerCase().includes(normalizedSearch)
+  )
 }
 
 export function parseGeneSetSymbols(

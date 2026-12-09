@@ -8,6 +8,7 @@ import {
   IDLE_GENE_PANEL_STATE,
   defaultGeneSetName,
   filterGeneOptions,
+  geneMatchedByAlias,
   geneSearchEmptyMessage,
   geneExpressionLoadFailed,
   geneExpressionLoadReady,
@@ -676,6 +677,33 @@ describe('geneControlsModel', () => {
       'No matching features',
     )
     expect(geneSearchEmptyMessage('', [], { noun: 'genes' })).toBe('No matching genes')
+  })
+
+  it('says which empty case the list is in, given the panel (ISS-135)', () => {
+    const empty = (search: string, selected: readonly string[], extra = {}) =>
+      geneSearchEmptyMessage(search, selected, {
+        noun: 'genes',
+        optionCount: 2,
+        ...extra,
+      })
+
+    expect(empty('', ['HAMP', 'TTN'])).toBe('All genes are selected')
+    expect(empty('', [], { optionCount: 0 })).toBe('')
+    expect(empty(' LEAP1 ', [])).toBe('No gene named LEAP1.')
+    expect(empty('LEAP1', [], { searchColumn: null })).toBe(
+      'No gene named LEAP1. Other names are found only in a column of the file: choose one under Also search.',
+    )
+    expect(empty('LEAP1', [], { searchColumn: 'gene_ids' })).toBe(
+      'No gene named LEAP1, or with that gene_ids.',
+    )
+    expect(empty('hamp', ['HAMP'])).toBe('HAMP is already selected')
+  })
+
+  it('tells a match on the alias alone from one on the name (ISS-087)', () => {
+    expect(geneMatchedByAlias('CYP3A4', 'ENSG00000160868', 'ENSG00000160868')).toBe(true)
+    expect(geneMatchedByAlias('CYP3A4', 'cyp3', 'ENSG00000160868')).toBe(false)
+    expect(geneMatchedByAlias('CYP3A4', 'ensg', undefined)).toBe(false)
+    expect(geneMatchedByAlias('CYP3A4', ' ', 'ENSG00000160868')).toBe(false)
   })
 
   it('puts a removed gene set back at its place, unless it is back already', () => {
