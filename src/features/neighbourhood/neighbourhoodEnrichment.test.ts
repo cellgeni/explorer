@@ -96,7 +96,10 @@ describe('neighbourhood enrichment (plan 33-D5)', () => {
           }),
           { maxLength: 60 },
         ),
-        fc.integer({ min: 0, max: 4 }),
+        // From 1: the app takes no radius of 0, and a radius of 0 makes
+        // neighbourGraph build its finest grid, 16 million buckets, which
+        // took this test past 5 s on CI. The graph's own test covers 0.
+        fc.integer({ min: 1, max: 4 }),
         (cells, radius) => {
           const graph = graphOf(
             cells.map(({ x, y }) => [x, y] as const),
