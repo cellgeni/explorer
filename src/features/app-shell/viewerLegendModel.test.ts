@@ -31,6 +31,18 @@ describe('viewerLegendSections', () => {
     expect(viewerLegendSections(input())).toEqual([])
   })
 
+  it('ends the scale with + where higher scores get the top colour (ISS-138)', () => {
+    const genes = { ...input().genes, names: ['CYP3A4'], scaleMax: 181 }
+    const max = (overrides: Partial<ViewerLegendInput['genes']>) =>
+      viewerLegendSections(
+        input({ colorMode: 'gene-expression', genes: { ...genes, ...overrides } }),
+      )[0]
+    expect(max({ highest: 629 })).toMatchObject({ max: '181+' })
+    expect(max({ highest: 181 })).toMatchObject({ max: '181' })
+    expect(max({})).toMatchObject({ max: '181' })
+    expect(max({ highest: 629, status: 'loading' })).toMatchObject({ max: '181' })
+  })
+
   it('says what to choose when no cell has a transcript count (ISS-147)', () => {
     expect(viewerLegendSections(input({ hasTranscriptCounts: false }))).toEqual([
       {

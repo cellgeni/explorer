@@ -413,10 +413,10 @@ describe('CollectionBar previews', () => {
     const bar = screen.getByRole('navigation', { name: 'Collection' })
     const shamA = within(bar).getByRole('button', { name: /^Sham A\b/ })
 
-    expect(await within(shamA).findByText('top 3')).toBeInTheDocument()
+    expect(await within(shamA).findByText('preview p99 3')).toBeInTheDocument()
     expect(
       await within(within(bar).getByRole('button', { name: /^Sham B\b/ })).findByText(
-        'top 8',
+        'preview p99 8',
       ),
     ).toBeInTheDocument()
     expect(shamA).toHaveAttribute(
@@ -529,7 +529,7 @@ describe('CollectionBar previews', () => {
     })
     const collapse = within(bar).getByRole('button', { name: 'Collapse' })
     expect(collapse).toHaveAttribute('aria-expanded', 'true')
-    expect(await within(bar).findByText('top 8')).toBeInTheDocument()
+    expect(await within(bar).findByText('preview p99 8')).toBeInTheDocument()
 
     fireEvent.keyDown(collapse, { key: 'Escape' })
     expect(bar).not.toHaveClass('is-expanded')
@@ -603,7 +603,7 @@ describe('CollectionBar previews', () => {
     expect(slider).toHaveValue('240')
     expect(slider).toHaveAttribute('aria-valuetext', '240 px wide')
     expect(bar.style.getPropertyValue('--collection-preview-size')).toBe('240px')
-    expect(await within(bar).findByText('top 8')).toBeInTheDocument()
+    expect(await within(bar).findByText('preview p99 8')).toBeInTheDocument()
 
     fireEvent.change(slider, { target: { value: '400' } })
 
@@ -753,18 +753,18 @@ describe('CollectionBar previews', () => {
 
       expect(
         await within(within(bar).getByRole('button', { name: /^Sham B\b/ })).findByText(
-          'top 8',
+          'preview p99 8',
         ),
       ).toBeInTheDocument()
       await act(async () => {})
       expect(
         vi.mocked(loaders.detectSpatialDataset).mock.calls.map(([url]) => url),
       ).toEqual([SHAM_B])
-      expect(within(shamA).queryByText('top 3')).toBeNull()
+      expect(within(shamA).queryByText('preview p99 3')).toBeNull()
 
       fireEvent.click(readAll)
       expect(readAll).toHaveAttribute('aria-pressed', 'true')
-      expect(await within(shamA).findByText('top 3')).toBeInTheDocument()
+      expect(await within(shamA).findByText('preview p99 3')).toBeInTheDocument()
     } finally {
       vi.unstubAllGlobals()
     }
@@ -800,7 +800,7 @@ describe('CollectionBar previews', () => {
         }}
       />,
     )
-    expect(await screen.findByText('top 3')).toBeInTheDocument()
+    expect(await screen.findByText('preview p99 3')).toBeInTheDocument()
   })
 })
 
@@ -943,7 +943,7 @@ describe('CollectionBar order by mean expression', () => {
 
     // Five sections have their genes read; C3 is an image.
     await waitFor(() => {
-      expect(within(nav).getAllByText(/^(top|max) /)).toHaveLength(6)
+      expect(within(nav).getAllByText(/^(preview p99|max) /)).toHaveLength(6)
     })
     expect(within(nav).getByText('No cells to preview')).toBeInTheDocument()
 
@@ -979,7 +979,7 @@ describe('CollectionBar order by mean expression', () => {
       'title',
       expect.stringMatching(/highest score 3; mean of Aqp4 per cell 2\.25$/),
     )
-    expect(within(c2).getByText(/^(top|max) 3$/)).toBeInTheDocument()
+    expect(within(c2).getByText(/^(preview p99|max) 3$/)).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: /^C5\b/ })).toHaveAttribute(
       'title',
       expect.stringMatching(

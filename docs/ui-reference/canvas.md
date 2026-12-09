@@ -353,7 +353,9 @@ for each of these, scales first and category lists last:
 - `Cell color` Gene expression: the genes (up to three names, then "+n"),
   "Expression per cell" or "{Sum|Mean|Mean z-score} of n genes per cell"
   (with "from /raw/X", the chosen matrix, where the table has several), and
-  the gene scale from 0 to its maximum. Visium says spot, and Visium HD bin. A
+  the gene scale from 0 to its maximum, which ends with "+" ("181+") where
+  higher scores get the top colour, on screen and in a screenshot (a11y-ui
+  review ISS-138). Visium says spot, and Visium HD bin. A
   z-score adds the cells it compares with: ", relative to all cells" or ",
   relative to cells in view" (see `Expression detail`). Cells whose value is
   NaN or infinite add "; n non-finite values skipped".

@@ -16,10 +16,12 @@ the canvas, a `nav` named "Collection":
   "Collection" and its buttons stay.
 - A button per dataset, in groups labelled with their `group`, in one row
   that scrolls sideways. Each shows a 112 × 64 px preview, the dataset's
-  label and its own top (`top 32`, with the highest score in its title),
+  label and its own top, the score at the Gene scale's percentile of the
+  preview's pixels (`preview p99 32`, with the highest score in its title; it
+  changes with the preview's size, a11y-ui review ISS-151),
   or its highest score (`max 92`) on a shared scale, or with hidden classes the cells
   of the shown ones (`1,204 cells`); the button's name is the label and that
-  line ("Section 01 top 315"), as it shows them (WCAG 2.5.3, a11y-ui review
+  line ("Section 01 preview p95 315"), as it shows them (WCAG 2.5.3, a11y-ui review
   ISS-073).
   The open dataset is highlighted (`aria-current`) and the one loading has
   a dashed border (`aria-busy`). Choosing another opens it, keeping the
@@ -72,7 +74,7 @@ the canvas, a `nav` named "Collection":
   with no preview, or whose read gives no mean (no cell count, or fewer cells
   than the section lists) comes last in the collection's order, and each
   dataset moves into place as its read lands. A dataset's title adds its mean
-  (`mean of Aqp4 per cell 2.25`), or says it has none; the `top` or `max`
+  (`mean of Aqp4 per cell 2.25`), or says it has none; the top or `max`
   under its preview is unchanged. Several genes are summed per cell, whatever
   `Combine genes` says. Its tooltip says what it does. The link keeps it as
   `collectionOrder=expression`.
@@ -141,7 +143,8 @@ view` (picture, `aria-pressed`): the Layers drawer's Image eye, at hand
 beside the panels' own image toggles. Each panel (`LinkedSections`, a `region` named after the section; a panel of
 the open dataset itself, from the Image section's `Show beside`, is named
 "{label}, beside", then "{label}, beside 2", and has no `Open`)
-has a pill at its top centre with the name, its top or highest score (or
+has a pill at its top centre with the name, its top, the score at the
+percentile of its own cells (`p99 151`), or highest score (or
 the name of an annotation set of its own),
 `Show the image of {label}` (picture, `aria-pressed`; not on a section
 without cells, which shows its image at once), `Channels of {label}` (three

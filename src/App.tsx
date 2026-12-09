@@ -2474,6 +2474,7 @@ export function App({ dependencies }: AppProps = {}) {
           colorScale: geneExpressionColorScale,
           scaleMin: geneExpressionScaleMin,
           scaleMax: geneExpressionScaleMax,
+          highest: geneExpressionHighestScore,
           status:
             geneExpressionState.status === 'ready'
               ? 'ready'
@@ -2529,6 +2530,7 @@ export function App({ dependencies }: AppProps = {}) {
       expressionMatrixPath,
       layerVisibility.cells,
       geneExpressionColorScale,
+      geneExpressionHighestScore,
       geneExpressionScaleMax,
       geneExpressionScaleMin,
       geneExpressionScoreMode,

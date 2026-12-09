@@ -564,7 +564,10 @@ export function CollectionBar({
                           title: `highest score ${formatGeneScaleValue(maxScore)}`,
                         }
                       : {
-                          text: `top ${formatGeneScaleValue(drawnTop)}`,
+                          // What the number is: a percentile of the preview's
+                          // pixels, not the legend's per-cell top (a11y-ui
+                          // review ISS-151).
+                          text: `preview p${scalePercentile.toString()} ${formatGeneScaleValue(drawnTop)}`,
                           title: `top colour from ${formatGeneScaleValue(drawnTop)}, the ${formatPercentile(scalePercentile)} percentile of the preview's pixels; highest score ${formatGeneScaleValue(maxScore)}`,
                         }
                     : shownCells !== undefined

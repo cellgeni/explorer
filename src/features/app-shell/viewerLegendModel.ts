@@ -51,6 +51,9 @@ export interface ViewerLegendInput {
     // The scores at the ends of the scale; the bottom defaults to 0.
     readonly scaleMin?: number
     readonly scaleMax: number
+    // The highest score: above the top, the legend ends with "+", as those
+    // cells get the top colour (a11y-ui review ISS-138).
+    readonly highest?: number
     // Unavailable: the expression failed, or the platform is waiting.
     readonly status: 'loading' | 'ready' | 'unavailable'
     // The cells a z-score compares with (geneExpressionZScoreCells).
@@ -191,7 +194,12 @@ function cellColorLegendSection(input: ViewerLegendInput): ViewerLegendSection |
                 : `${SCORE_MODE_LABELS[scoreMode]} of ${names.length.toLocaleString()} genes per ${singular}${source}${comparedWith}${skipped}`,
         gradient: geneExpressionScaleGradient(colorScale),
         min: formatGeneScaleValue(scaleMin),
-        max: formatGeneScaleValue(scaleMax),
+        max:
+          status === 'ready' &&
+          input.genes.highest !== undefined &&
+          input.genes.highest > scaleMax
+            ? `${formatGeneScaleValue(scaleMax)}+`
+            : formatGeneScaleValue(scaleMax),
       }
     }
     case 'annotations': {

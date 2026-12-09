@@ -197,7 +197,7 @@ describe('App with a dataset collection', () => {
     // Each dataset is previewed with the selected gene.
     expect(
       await within(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).findByText(
-        'top 1',
+        'preview p99 1',
       ),
     ).toBeInTheDocument()
 
@@ -208,7 +208,7 @@ describe('App with a dataset collection', () => {
     // The previews follow: both genes count in the first cell.
     expect(
       await within(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).findByText(
-        'top 2',
+        'preview p99 2',
       ),
     ).toBeInTheDocument()
     fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
