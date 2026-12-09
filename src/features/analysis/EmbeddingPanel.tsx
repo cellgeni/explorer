@@ -1,5 +1,6 @@
-import type { PointerEvent } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, PointerEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { announce } from '../../components/ui/announce'
 import type {
   AnalysisEmbedding,
   AnalysisEmbeddingElementLabel,
@@ -13,6 +14,14 @@ const EMBEDDING_PLOT_FALLBACK_HEIGHT = 190
 const EMBEDDING_PLOT_PADDING = 12
 const EMPTY_ANNOTATION_STYLES: readonly AnnotationColorStyle[] = []
 const UNANNOTATED_EMBEDDING_COLOR = 'rgba(72, 68, 58, 0.34)'
+// A click picks the point within 9 px; the keyboard's crosshair, which moves
+// in steps of 2.5 % of the plot (10 % with Shift), within 16 px, so that
+// every point can be reached (a11y-ui review ISS-060).
+const POINTER_REACH_PIXELS = 9
+const KEYBOARD_REACH_PIXELS = 16
+const KEYBOARD_STEP = 0.025
+const KEYBOARD_SHIFT_STEP = 0.1
+const ELEMENT_SINGULAR = { cells: 'cell', bins: 'bin', spots: 'spot' } as const
 
 interface EmbeddingBounds {
   readonly minX: number
@@ -75,6 +84,9 @@ export function EmbeddingPanel({
   )
   const selectedPoint =
     selectedElementId === null ? undefined : pointByCellId.get(selectedElementId)
+  // The keyboard's crosshair, as a share of the plot's width and height.
+  const [crosshair, setCrosshair] = useState({ x: 0.5, y: 0.5 })
+  const keysId = useId()
   // The Embedding panel can be resized (15.2-G), so the plot
   // redraws at its new size.
   const [plotSize, setPlotSize] = useState<string | null>(null)
@@ -165,6 +177,7 @@ export function EmbeddingPanel({
         event.clientY - rect.top,
         width,
         height,
+        POINTER_REACH_PIXELS,
       )
 
       if (point !== null) {
@@ -172,6 +185,62 @@ export function EmbeddingPanel({
       }
     },
     [bounds, embedding, onSelectElement],
+  )
+
+  // The arrow keys move the crosshair; Enter or Space picks the point nearest
+  // it, as a click does (a11y-ui review ISS-060).
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLCanvasElement>) => {
+      const step = event.shiftKey ? KEYBOARD_SHIFT_STEP : KEYBOARD_STEP
+      const move = (
+        {
+          ArrowLeft: [-step, 0],
+          ArrowRight: [step, 0],
+          ArrowUp: [0, -step],
+          ArrowDown: [0, step],
+        } as const
+      )[event.key as 'ArrowLeft']
+      if (move !== undefined) {
+        event.preventDefault()
+        setCrosshair((current) => ({
+          x: Math.min(1, Math.max(0, current.x + move[0])),
+          y: Math.min(1, Math.max(0, current.y + move[1])),
+        }))
+        return
+      }
+
+      const canvas = canvasRef.current
+      if (
+        (event.key !== 'Enter' && event.key !== ' ') ||
+        embedding === null ||
+        bounds === null ||
+        canvas === null
+      ) {
+        return
+      }
+
+      event.preventDefault()
+      const width = canvas.clientWidth || EMBEDDING_PLOT_FALLBACK_WIDTH
+      const height = canvas.clientHeight || EMBEDDING_PLOT_FALLBACK_HEIGHT
+      const point = nearestEmbeddingPoint(
+        embedding.points,
+        bounds,
+        crosshair.x * width,
+        crosshair.y * height,
+        width,
+        height,
+        KEYBOARD_REACH_PIXELS,
+      )
+      const noun = ELEMENT_SINGULAR[elementLabel]
+      if (point === null) {
+        announce(`No ${noun} at the crosshair. Move it with the arrow keys.`)
+        return
+      }
+
+      onSelectElement(point.id)
+      announce(`Selected ${noun} ${point.id}.`)
+    },
+    [bounds, crosshair, elementLabel, embedding, onSelectElement],
   )
 
   if (embedding === null) {
@@ -187,8 +256,21 @@ export function EmbeddingPanel({
           role="img"
           aria-label={`${embedding.label} embedding, ${embedding.points.length.toLocaleString()} ${elementLabel}`}
           title={`${embedding.label} embedding, ${embedding.points.length.toLocaleString()} ${elementLabel}`}
+          aria-describedby={keysId}
+          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space"
+          tabIndex={0}
           onPointerDown={handlePointerDown}
+          onKeyDown={handleKeyDown}
         />
+        <span
+          className="embedding-crosshair"
+          style={{ left: `${crosshair.x * 100}%`, top: `${crosshair.y * 100}%` }}
+          aria-hidden="true"
+        />
+        <p id={keysId} className="visually-hidden">
+          Arrow keys move the crosshair, further with Shift; Enter selects the{' '}
+          {ELEMENT_SINGULAR[elementLabel]} nearest it and centres the spatial view on it.
+        </p>
       </div>
       <dl className="embedding-summary" aria-label="Embedding link summary">
         <div>
@@ -398,9 +480,10 @@ function nearestEmbeddingPoint(
   screenY: number,
   width: number,
   height: number,
+  reach: number,
 ): AnalysisEmbeddingPoint | null {
   let nearestPoint: AnalysisEmbeddingPoint | null = null
-  let nearestDistanceSquared = 9 * 9
+  let nearestDistanceSquared = reach * reach
 
   for (const point of points) {
     const [x, y] = embeddingPointToScreen(point, bounds, width, height)

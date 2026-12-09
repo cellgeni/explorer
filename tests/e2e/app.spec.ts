@@ -734,6 +734,38 @@ test('says why the cells are not drawn in a browser without WebGL 2 @smoke @cros
   ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
 })
 
+// a11y-ui review ISS-060: the embedding plot is a Tab stop; the arrow keys
+// move its crosshair and Enter selects the cell nearest it.
+test('selects a cell in the embedding with the keyboard @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  const embedding = await openControls(page, 'embedding')
+  await embedding.getByRole('button', { name: 'Load Embeddings' }).click()
+  const plot = embedding.getByRole('img', { name: 'UMAP embedding, 4 cells' })
+  await expect(plot).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await plot.focus()
+  await expect(plot).toBeFocused()
+
+  // To the left edge, one step in, then down it: the leftmost cell is there.
+  for (let step = 0; step < 5; step += 1) {
+    await page.keyboard.press('Shift+ArrowLeft')
+    await page.keyboard.press('Shift+ArrowUp')
+  }
+  await page.keyboard.press('ArrowRight')
+  const announcer = page.locator('#app-announcer')
+  const summary = embedding.getByLabel('Embedding link summary')
+  for (let step = 0; step <= 40; step += 1) {
+    await page.keyboard.press('Enter')
+    if ((await summary.getByText('Selected').locator('+ dd').textContent()) === '1') break
+    await page.keyboard.press('ArrowDown')
+  }
+  await expect(summary.getByText('Selected').locator('+ dd')).toHaveText('1')
+  await expect(announcer).toHaveText(/^Selected cell \S+\.$/)
+  await expect(page.getByRole('region', { name: 'Cell', exact: true })).toBeVisible()
+})
+
 test('docks the embedding beside the view, which narrows to make room @smoke', async ({
   page,
 }) => {

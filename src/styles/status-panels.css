@@ -23,10 +23,53 @@
 }
 
 .embedding-plot-shell {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--canvas);
+}
+
+/* The plot is a Tab stop (a11y-ui review ISS-060). Its ring is the shell's,
+   which does not clip it, with the keyboard's crosshair inside, styled as
+   the spatial view's. */
+.embedding-plot:focus-visible {
+  outline: none;
+}
+
+.embedding-plot-shell:has(> .embedding-plot:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.embedding-crosshair {
+  position: absolute;
+  display: none;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--focus);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px var(--canvas),
+    inset 0 0 0 1px var(--canvas);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.embedding-crosshair::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--focus);
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.embedding-plot:focus-visible ~ .embedding-crosshair {
+  display: block;
 }
 
 .embedding-plot {

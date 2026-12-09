@@ -42,4 +42,10 @@ button).
   it, since it names that bin size's bins
 - Scatter plot (`src/features/analysis/EmbeddingPanel.tsx`): Up to 120,000
   points; coloured by annotation when active; ROI members yellow; selection
-  pink. Click selects the nearest cell or bin and centres the spatial view
+  pink. Click selects the nearest cell or bin (within 9 px) and centres the
+  spatial view. The plot is a Tab stop (a11y-ui review ISS-060): while it has
+  keyboard focus a ring marks a crosshair, which the arrow keys move by 2.5 %
+  of the plot (10 % with Shift); `Enter` or `Space` selects the cell or bin
+  nearest it, within the ring's 16 px, and the page's status line says
+  "Selected cell {id}." or "No cell at the crosshair. Move it with the arrow
+  keys."
