@@ -2160,6 +2160,95 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+// a11y-ui review ISS-157: the loading list sits above the legend, which
+// keeps its place, rather than over its lower half.
+test('keeps the loading list above the legend @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  // A host that never answers, so the second load stays in the list.
+  await page.route('**/never-answers.h5ad', () => undefined)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const legend = page.getByRole('region', { name: 'Legend' })
+  await expect(legend.getByText('Actb')).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const before = await legend.boundingBox()
+  const form = await openControls(page, 'open-dataset')
+  await form
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/never-answers.h5ad', page.url()).toString())
+  await form.getByRole('button', { name: 'Load Dataset' }).click()
+  await page.keyboard.press('Escape')
+  const loading = page.getByRole('status', { name: 'Active loading tasks' })
+  await expect(loading).toBeVisible()
+
+  const list = await loading.boundingBox()
+  const after = await legend.boundingBox()
+  if (before === null || list === null || after === null) throw new Error('Not drawn')
+  expect(after).toEqual(before)
+  expect(list.y + list.height).toBeLessThanOrEqual(after.y)
+})
+
+// a11y-ui review ISS-163: on a phone a toast rises above the legend and the
+// zoom buttons over the scale bar rather than cover them.
+test('raises a toast above the legend and the zoom buttons on a phone @smoke @cross-browser', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await routeTinyH5adFixture(page)
+  await page.route('**/missing-dataset.h5ad', (route) =>
+    route.fulfill({
+      status: 404,
+      body: '',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }),
+  )
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const form = await openControls(page, 'open-dataset')
+  await form
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/missing-dataset.h5ad', page.url()).toString())
+  await form.getByRole('button', { name: 'Load Dataset' }).click()
+  const toast = page.locator('.dataset-load-toast')
+  await expect(toast).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await page.keyboard.press('Escape')
+
+  const box = async (locator: Locator) => {
+    const found = await locator.boundingBox()
+    if (found === null) throw new Error('Not drawn')
+    return found
+  }
+  await expect
+    .poll(async () => {
+      const toastBox = await box(toast)
+      const covered: string[] = []
+      for (const [name, locator] of [
+        ['legend', page.getByRole('region', { name: 'Legend' })],
+        ['zoom in', page.getByRole('button', { name: /^Zoom in/ })],
+        ['scale bar', page.getByRole('img', { name: /^Scale bar/ })],
+      ] as const) {
+        const other = await box(locator)
+        if (
+          toastBox.y < other.y + other.height &&
+          other.y < toastBox.y + toastBox.height &&
+          toastBox.x < other.x + other.width &&
+          other.x < toastBox.x + toastBox.width
+        ) {
+          covered.push(name)
+        }
+      }
+      return covered
+    })
+    .toEqual([])
+})
+
 // a11y-ui review ISS-048, ISS-054, ISS-113, ISS-114: the top bar is the
 // banner and the body the main landmark, the scale bar and minimap are
 // named pictures, and the focused view's ring is drawn over its canvases.

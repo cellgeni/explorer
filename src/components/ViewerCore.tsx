@@ -2861,8 +2861,8 @@ function ViewerSurface({
             {loadingTasks.length === 0 &&
             viewportMessage === null &&
             deviceLoss.notice === null ? null : (
-              // Over the legend's foot rather than under it, so the legend
-              // stays put as loads come and go.
+              // Above the legend, which stays put as loads come and go
+              // (a11y-ui review ISS-157).
               <div className="viewport-notices">
                 <LoadingIndicator tasks={loadingTasks} onCancel={onCancelLoadingTask} />
                 {viewportMessage === null ? null : viewportMessage.kind === 'error' ? (

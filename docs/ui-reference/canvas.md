@@ -620,8 +620,9 @@ the coordinate readout says the same.
   is left moves down, so hiding one leaves no gap.
 - Bottom left: the legend, the loading indicator (current task plus up to 3
   more) and viewport messages ("Loading overview cells…", "Reading OME-TIFF
-  image…", errors). The indicator and messages lie over the legend's foot,
-  taking the clicks there, so the legend does not move as they come and go.
+  image…", errors). The indicator and messages sit above the legend, which
+  keeps its place at the foot as they come and go; neither covers the other
+  (a11y-ui review ISS-157).
 - Tasks that can be stopped have `Cancel` in the loading indicator (Phase
   15.3-D), named after the task ("Cancel querying ROI genes"), 24 px tall. They are never
   folded into "+n more". Cancelling stops the requests and returns that part
@@ -675,7 +676,10 @@ the coordinate readout says the same.
 - Bottom, above the readout: toasts (`.viewer-toasts`): a failed load
   while another dataset stays open, and [Undo](#undo). Wider than 860 px they
   centre between the legend and loading list and the minimap, so they cover
-  neither (`ShellLayout` measures both).
+  neither (`ShellLayout` measures both). Under 860 px there is no room
+  beside them, so they rise above the legend and the zoom buttons over the
+  scale bar (a11y-ui review ISS-163). A failed load's toast stays until it is
+  dismissed, as an error should.
 - Before any dataset: the [start screen](start-screen.md).
 
 ## Undo

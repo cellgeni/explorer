@@ -2038,10 +2038,12 @@
   bottom: calc(12px + var(--canvas-bottom-sheet-height, 0px));
 }
 
-/* Toasts, too, rise above a docked card. */
+/* Toasts, too, rise above a docked card, and above the legend and the zoom
+   buttons (ShellLayout's --toast-bottom; a11y-ui review ISS-163). */
 .shell-body.is-narrow .viewer-toasts {
-  bottom: calc(
-    max(16px, env(safe-area-inset-bottom)) + var(--canvas-bottom-sheet-height, 0px)
+  bottom: max(
+    calc(max(16px, env(safe-area-inset-bottom)) + var(--canvas-bottom-sheet-height, 0px)),
+    var(--toast-bottom, 0px)
   );
 }
 
@@ -2068,7 +2070,7 @@
 
 /* The legend's list scrolls where the view is short. */
 .shell-body.is-narrow .viewport-notification-stack {
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   width: min(420px, calc(100% - 8px - 110px));
   max-height: 100%;
 }
