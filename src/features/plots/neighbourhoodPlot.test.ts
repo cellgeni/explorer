@@ -100,12 +100,31 @@ describe('neighbourhood matrix (plan 33-D5, D10)', () => {
   })
 
   it('runs blue to a grey midpoint to red, the midpoint suiting the background', () => {
-    expect(divergingColour(-1, false)).toBe('rgb(42, 120, 214)')
+    expect(divergingColour(-1, false)).toBe('rgb(20, 50, 120)')
     expect(divergingColour(0, false)).toBe('rgb(240, 239, 236)')
-    expect(divergingColour(1, true)).toBe('rgb(230, 103, 103)')
+    expect(divergingColour(1, true)).toBe('rgb(255, 195, 185)')
     expect(divergingColour(0, true)).toBe('rgb(56, 56, 53)')
+    // The ends differ in lightness by 3:1 or more on either background, so
+    // the sign reads in grey (ISS-126).
+    const ends = (dark: boolean) =>
+      [divergingColour(-1, dark), divergingColour(1, dark)].map(relativeLuminance)
+    for (const dark of [false, true]) {
+      const [low = 0, high = 0] = ends(dark)
+      expect(
+        (Math.max(low, high) + 0.05) / (Math.min(low, high) + 0.05),
+      ).toBeGreaterThanOrEqual(3)
+    }
     expect(isDarkColour('#161614')).toBe(true)
     expect(isDarkColour('#fcfcfb')).toBe(false)
     expect(isDarkColour('rgb(250, 250, 250)')).toBe(false)
   })
 })
+
+// WCAG relative luminance of an rgb() colour.
+function relativeLuminance(colour: string): number {
+  const [red = 0, green = 0, blue = 0] = (colour.match(/\d+/g) ?? []).map((value) => {
+    const channel = Number(value) / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+}

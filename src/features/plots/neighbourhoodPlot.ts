@@ -193,9 +193,11 @@ export function neighbourhoodCsv(model: NeighbourhoodPlotModel): string {
 // Blue for below 0, red above, through a grey that suits the background
 // (33-D10): the light and dark midpoints and poles of the plots' diverging
 // pair.
+// The two ends differ in lightness by 3:1 or more, blue the darker, so the
+// sign reads in grey and in print, not by hue alone (a11y-ui review ISS-126).
 const DIVERGING = {
-  light: { low: [42, 120, 214], middle: [240, 239, 236], high: [227, 73, 72] },
-  dark: { low: [57, 135, 229], middle: [56, 56, 53], high: [230, 103, 103] },
+  light: { low: [20, 50, 120], middle: [240, 239, 236], high: [227, 73, 72] },
+  dark: { low: [50, 115, 215], middle: [56, 56, 53], high: [255, 195, 185] },
 } as const
 
 export function divergingColour(position: number, dark: boolean): string {

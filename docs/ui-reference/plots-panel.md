@@ -115,7 +115,8 @@ numbers.
 across; each tile is the pair's z-score, or log2 of the neighbour pairs seen
 over those expected (one pair added to each), on a scale from blue (fewer
 than by chance) through grey (as by chance) to red (more), symmetric about 0
-at the largest value shown. Hovering a tile gives the pairs seen and
+at the largest value shown. The ends differ in lightness by 3:1 or more, blue
+the darker, so the sign reads in grey too (a11y-ui review ISS-126). Hovering a tile gives the pairs seen and
 expected, the z-score and the log2 ratio. The status line says
 "Neighbourhoods of 24 classes of graphclust", or how far the shuffles are.
 
