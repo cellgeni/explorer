@@ -71,7 +71,7 @@ describe('UI primitives', () => {
     expect(elements).toHaveLength(16)
   })
 
-  it('renders buttons with a native title, a type and an icon label', () => {
+  it('renders buttons with a title, a type and an icon label', () => {
     const onClick = vi.fn()
     render(
       <>
@@ -88,10 +88,54 @@ describe('UI primitives', () => {
     expect(button).toHaveClass('ui-button--primary')
     fireEvent.click(button)
     expect(onClick).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: 'Close panel' })).toHaveAttribute(
-      'title',
-      'Close panel',
+    // An icon button's name shows as the styled Tooltip on keyboard focus,
+    // which a native title never does, and does not describe it again
+    // (a11y-ui review ISS-029, ISS-030). Focus after the click above is not
+    // :focus-visible, and shows nothing.
+    const close = screen.getByRole('button', { name: 'Close panel' })
+    expect(close).not.toHaveAttribute('title')
+    expect(close).not.toHaveAttribute('aria-describedby')
+    act(() => {
+      close.focus()
+    })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    act(() => {
+      close.blur()
+    })
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    act(() => {
+      close.focus()
+    })
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Close panel')
+    // Only a name: Escape hides it and goes on, as to close a window.
+    expect(fireEvent.keyDown(close, { key: 'Escape' })).toBe(true)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  // a11y-ui review ISS-029: a tooltip says only what the name does not, and
+  // the shortcut is aria-keyshortcuts.
+  it('describes a tooltip child only by what its name does not say', () => {
+    render(
+      <>
+        <Tooltip title="Pan" detail={<Kbd title="Pan shortcut">P</Kbd>}>
+          <button type="button" aria-label="Pan" aria-keyshortcuts="P">
+            P
+          </button>
+        </Tooltip>
+        <Tooltip title="Box selection: needs cells">
+          <button type="button" aria-label="Box selection">
+            B
+          </button>
+        </Tooltip>
+      </>,
     )
+
+    expect(screen.getByRole('button', { name: 'Pan' })).not.toHaveAttribute(
+      'aria-describedby',
+    )
+    expect(
+      screen.getByRole('button', { name: 'Box selection' }),
+    ).toHaveAccessibleDescription('needs cells')
   })
 
   it('presses one segment and reports only changes', () => {

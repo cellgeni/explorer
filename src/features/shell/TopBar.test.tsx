@@ -122,6 +122,8 @@ describe('TopBar', () => {
     const box = screen.getByRole('button', { name: 'Box selection' })
     expect(box).toHaveAttribute('aria-disabled', 'true')
     fireEvent.focus(box)
+    // The reason is the description; the tooltip shows it with the name.
+    expect(box).toHaveAccessibleDescription('Open a dataset')
     expect(screen.getByRole('tooltip', { hidden: false })).toHaveTextContent(
       'Box selection: Open a dataset',
     )

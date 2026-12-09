@@ -112,6 +112,23 @@ whole label is 24 px high, a slider's input is 24 px high around its track, a
 chip's label button and remove button are 24 px, and a window's resize grip is
 24 × 24 px (a11y-ui review ISS-008, ISS-045, ISS-071).
 
+An icon button (`IconButton`) and a popover whose button shows only an icon
+(`Popover` with `iconTrigger`: Settings, Help, the Measure and Magic Lens
+options, the camera alone under 1400 px and the controls of a panel beside)
+show their title as the styled `Tooltip` on hover and on keyboard focus,
+which a native title never does on focus (a11y-ui review ISS-030). A tooltip
+that is only the button's name shows on keyboard focus alone, not after a
+click, or as a window opened by a click focuses its Close button; one that
+says more shows on any focus. A disabled icon button gets no pointer events,
+so it keeps a native title that says why it is off. A tooltip describes its
+button only by what the button's name does not already say: none for "Pan"
+or "Settings", "needs cells" for "Box selection: needs cells"; a shortcut is
+the button's `aria-keyshortcuts` (ISS-029). Escape hides a tooltip that is
+only the focused button's name and goes on, as to close the window; one
+shown by hovering, or that says more, takes the first Escape (ISS-022). The
+end-to-end axe check counts a tooltip as a region of its own, as axe counts
+a dialog, since it is drawn at the end of the page over its control.
+
 A number field (`NumberField`) applies typed text on Enter or when it loses
 focus, and says "Press Enter to apply" under it while typed text waits; a
 step, by the arrow keys, Page Up, Page Down or the stepper buttons, applies at

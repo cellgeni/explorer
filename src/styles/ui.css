@@ -439,6 +439,12 @@ button.ui-chip-label {
   display: inline-flex;
 }
 
+/* Around a control placed by its own class, such as a card's collapse
+   button: the control keeps its place. */
+.ui-tooltip-anchor--contents {
+  display: contents;
+}
+
 .ui-popover {
   position: absolute;
   z-index: var(--z-popover);

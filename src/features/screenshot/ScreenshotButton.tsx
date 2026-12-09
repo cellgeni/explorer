@@ -40,6 +40,8 @@ export function ScreenshotButton({
     >
       <Popover
         title={TITLE}
+        label="Screenshot"
+        iconTrigger={iconOnly}
         triggerLabel="Screenshot"
         align="end"
         disabled={!screenshot.available}

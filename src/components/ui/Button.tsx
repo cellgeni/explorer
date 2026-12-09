@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import { classNames } from './classNames'
+import { Tooltip } from './Tooltip'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
@@ -57,11 +58,11 @@ export function IconButton({
   'aria-label': ariaLabel,
   ...rest
 }: IconButtonProps) {
-  return (
+  const button = (
     <button
       {...rest}
       type="button"
-      title={title}
+      title={rest.disabled === true ? title : undefined}
       aria-label={ariaLabel ?? title}
       className={classNames(
         'ui-button',
@@ -72,5 +73,15 @@ export function IconButton({
     >
       {icon}
     </button>
+  )
+  // The styled Tooltip, shown on keyboard focus and hover, in place of a
+  // native title, which keyboard and touch never see (a11y-ui review
+  // ISS-030). A disabled button gets no pointer events, so it keeps the
+  // native title, which says why it is off; the tree stays the same either
+  // way, so turning it on or off keeps the button and its focus.
+  return (
+    <Tooltip title={title} contents suppressed={rest.disabled === true}>
+      {button}
+    </Tooltip>
   )
 }

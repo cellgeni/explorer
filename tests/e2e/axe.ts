@@ -30,6 +30,17 @@ function stableTarget(target: readonly unknown[]): string {
     .replace(/\\?«r[0-9a-z]+\\?»|_r_[0-9a-z]+_|\\?:r[0-9a-z]+\\?:/gi, 'react-id')
 }
 
+// axe counts a dialog as a region of its own, so its content need not be in
+// a landmark; a tooltip, drawn at the end of the page over the control it
+// names or describes, is counted the same way (a11y-ui review ISS-030).
+async function isInTooltip(page: Page, target: readonly unknown[]): Promise<boolean> {
+  if (target.length !== 1) return false
+  return page.evaluate(
+    (selector) => document.querySelector(selector)?.closest('[role="tooltip"]') != null,
+    String(target[0]),
+  )
+}
+
 export async function collectAxeFindings(
   page: Page,
   state: string,
@@ -39,6 +50,7 @@ export async function collectAxeFindings(
 
   for (const violation of results.violations) {
     for (const node of violation.nodes) {
+      if (violation.id === 'region' && (await isInTooltip(page, node.target))) continue
       const key = `${violation.id} ${stableTarget(node.target)}`
       const states = findings.get(key) ?? new Set<string>()
       states.add(state)

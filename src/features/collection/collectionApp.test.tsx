@@ -818,8 +818,7 @@ describe('App with a dataset collection', () => {
       // registered to it has a view of its own.
       expect(
         within(bar).getByRole('button', { name: 'Show Atlas beside' }),
-      ).toHaveAttribute(
-        'title',
+      ).toHaveAccessibleDescription(
         'Show Atlas beside the open dataset, with a view of its own',
       )
       const toggle = within(bar).getByRole('button', { name: 'Show Section 2 beside' })
@@ -1407,7 +1406,7 @@ describe('App with a dataset collection', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Screenshot' }))
         const dialog = screen.getByRole('dialog', {
-          name: 'Save the spatial view as a high-resolution PNG',
+          name: 'Screenshot',
         })
         // Both viewers and the line between them, at 2×.
         expect(

@@ -1555,6 +1555,7 @@ function LinkedSectionPanel({
           {panelImage.status !== 'ready' ? null : (
             <Popover
               title={`Image of ${label}`}
+              iconTrigger
               triggerLabel={`Channels of ${label}`}
               trigger={<ChannelsIcon />}
               triggerClassName="ui-icon-button viewer-tile-action"
@@ -1614,6 +1615,7 @@ function LinkedSectionPanel({
           {noCells || cells === null || annotationSets.length === 0 ? null : (
             <Popover
               title={`Cell colours of ${label}`}
+              iconTrigger
               triggerLabel={`Colour the cells of ${label}`}
               trigger={<ClassesIcon />}
               triggerClassName="ui-icon-button viewer-tile-action"
@@ -1666,6 +1668,7 @@ function LinkedSectionPanel({
           {noCells || (nucleusLoaders === null && transcriptLoaders === null) ? null : (
             <Popover
               title={`Layers of ${label}`}
+              iconTrigger
               triggerLabel={`More layers of ${label}`}
               trigger={<NucleiIcon />}
               triggerClassName="ui-icon-button viewer-tile-action"
@@ -1707,6 +1710,7 @@ function LinkedSectionPanel({
           {viewState === null ? null : (
             <Popover
               title={`Tools of ${label}: ${panelToolLabel(tool)}`}
+              iconTrigger
               triggerLabel={`Tools of ${label}`}
               trigger={PANEL_TOOL_ICONS[tool]}
               triggerClassName={`ui-icon-button viewer-tile-action${tool === 'pan' ? '' : ' is-active'}`}

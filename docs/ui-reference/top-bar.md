@@ -248,7 +248,9 @@ stays.
 the spatial view as a PNG for a figure: the main 2D view, with the panels
 beside it when there are any (sections side by side, or the image
 `Show beside` itself), or the 3D view shown over it. It is off until a
-dataset is open, and says so when the view has not drawn yet. Its popover:
+dataset is open, and says so when the view has not drawn yet. Its button's
+tooltip says what it does; its popover is named "Screenshot", as the button
+is (a11y-ui review ISS-035). Its popover:
 
 - `Scale`
   - Type: Segmented 1× / 2× / 4× / 8×
