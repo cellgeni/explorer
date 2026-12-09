@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  isTextEntryTarget,
   resolveStateAction,
   roiModeForTool,
   toolAfterMagicLens,
@@ -29,17 +28,5 @@ describe('activeToolModel', () => {
     expect(roiModeForTool('measure')).toBe('idle')
     expect(resolveStateAction((on: boolean) => !on, false)).toBe(true)
     expect(resolveStateAction(true, false)).toBe(true)
-  })
-
-  it('leaves Esc to text fields', () => {
-    const text = document.createElement('input')
-    const checkbox = document.createElement('input')
-    checkbox.type = 'checkbox'
-
-    expect(isTextEntryTarget(text)).toBe(true)
-    expect(isTextEntryTarget(document.createElement('textarea'))).toBe(true)
-    expect(isTextEntryTarget(checkbox)).toBe(false)
-    expect(isTextEntryTarget(document.createElement('button'))).toBe(false)
-    expect(isTextEntryTarget(null)).toBe(false)
   })
 })

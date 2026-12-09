@@ -52,6 +52,7 @@ import { placedImageExtent } from '../../data/imagePyramid'
 import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
 import { viewStateFromKeyboardEvent } from '../../components/viewerNavigation'
 import { PointerTooltip } from '../../components/PointerTooltip'
+import { fieldTakesEscape } from '../../components/ui/textEntry'
 import {
   ViewerLegend,
   type LegendCategoryVisibilityChange,
@@ -1424,9 +1425,10 @@ function LinkedSectionPanel({
       }}
       onKeyDown={(event) => {
         // Escape leaves the panel's tool for Pan, else clears its cell, as
-        // in the main view; not in a text field, or once a popover took it.
+        // in the main view; not in a field (the shared test, ISS-031), or
+        // once a popover took it.
         if (event.key !== 'Escape' || event.defaultPrevented) return
-        if (isTextField(event.target)) return
+        if (fieldTakesEscape(event.target)) return
         if (tool !== 'pan') {
           event.preventDefault()
           chooseTool('pan')
@@ -1858,13 +1860,6 @@ const PANEL_TOOL_ICONS: Readonly<Record<PanelTool, ReactNode>> = {
 
 function panelToolLabel(tool: PanelTool): string {
   return PANEL_TOOLS.find((option) => option.value === tool)?.label ?? 'Pan'
-}
-
-function isTextField(target: EventTarget): boolean {
-  return (
-    target instanceof HTMLElement &&
-    target.closest('input, textarea, select, [contenteditable="true"]') !== null
-  )
 }
 
 // The cell under a click: on its point, its score's point or its outline.

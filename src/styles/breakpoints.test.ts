@@ -28,6 +28,22 @@ describe('stylesheet breakpoints', () => {
     expect(found.filter((query) => !query.endsWith(NARROW_SCREEN_QUERY))).toEqual([])
   })
 
+  // The top bar's names showed from 1180 and 1340 px windows, so they ran
+  // under the tools up to 1230 and 1380 px, in a wide font, and at any width
+  // at 200 % text (a11y-ui review ISS-064). They go by the bar's own width in
+  // rem, and its right side is never narrower than its buttons.
+  it('show the top bar names by the bar’s width in rem, never under the tools', () => {
+    const css = sheets.find(({ name }) => name === 'shell.css')?.css ?? ''
+
+    expect(ruleBody(css, '.shell-top-bar')).toContain(
+      'container: shell-top-bar / inline-size;',
+    )
+    expect(css).toMatch(/\.shell-top-bar-end \{[^}]*min-width: max-content;/)
+    expect(css).toContain('@container shell-top-bar (width < 76rem) {')
+    expect(css).toContain('@container shell-top-bar (width < 86rem) {')
+    expect(css).not.toMatch(/@media \(max-width: 1[13][37]9\.98px\)/)
+  })
+
   // AppErrorBoundary's <main class="app-shell app-error-shell"> took the
   // shell's 48 px top bar row, which cut off the top of the box (EXP-303).
   it('give the application error box a row of its own, which scrolls', () => {

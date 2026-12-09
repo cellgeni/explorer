@@ -400,6 +400,7 @@ function NumberBounds({
 }) {
   const rangeId = useId()
   const noteId = useId()
+  const crossedId = useId()
   const range = column?.range
   const unit = column?.unit
   const note = column?.note
@@ -407,6 +408,9 @@ function NumberBounds({
     ...(range === undefined ? [] : [rangeId]),
     ...(note === undefined ? [] : [noteId]),
   ].join(' ')
+  // Accepted, so the bounds can be set in either order, but said once under
+  // both fields, which it marks invalid (a11y-ui review ISS-069).
+  const crossed = condition.operator === 'between' && condition.min > condition.max
 
   return (
     <div
@@ -421,6 +425,8 @@ function NumberBounds({
           label="From"
           value={condition.min}
           unit={unit}
+          invalid={crossed}
+          describedBy={crossed ? crossedId : undefined}
           onChange={(min) => {
             onChange({ ...condition, min })
           }}
@@ -432,6 +438,8 @@ function NumberBounds({
           label="To"
           value={condition.max}
           unit={unit}
+          invalid={crossed}
+          describedBy={crossed ? crossedId : undefined}
           onChange={(max) => {
             onChange({ ...condition, max })
           }}
@@ -447,6 +455,9 @@ function NumberBounds({
           {note}
         </small>
       )}
+      <small id={crossedId} className="ui-field-message is-error" aria-live="polite">
+        {crossed ? 'From is above To, so nothing can match' : ''}
+      </small>
     </div>
   )
 }

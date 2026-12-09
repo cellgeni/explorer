@@ -1,37 +1,50 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
+import { useEscapeLayer } from './escapeStack'
+import { tooltipAnchorOf } from './tooltipPlacement'
 
-export type DismissReason = 'escape' | 'outside'
+// 'replaced': another popover opened, outside this one.
+export type DismissReason = 'escape' | 'outside' | 'replaced'
 
-// While active, calls onDismiss when Escape is pressed or the pointer goes
-// down outside every element in refs. Escape is taken in the capture phase
-// and marked handled (defaultPrevented), so the same press does not also
-// leave the active tool.
+// While active, calls onDismiss when Escape is pressed, the pointer goes
+// down outside the panel and every element in refs, or another popover
+// opens. Escape goes through the Escape stack (escapeStack.ts): a tooltip
+// shown inside the panel, or a field focused in it, takes it first, and the
+// press is marked handled (defaultPrevented), so it does not also leave the
+// active tool.
 export function useDismiss(
   active: boolean,
+  panelRef: RefObject<HTMLElement | null>,
   refs: readonly RefObject<HTMLElement | null>[],
   onDismiss: (reason: DismissReason) => void,
 ): void {
   const dismiss = useEffectEvent(onDismiss)
-  const isInside = useEffectEvent((target: EventTarget | null) =>
-    refs.some((ref) => target instanceof Node && ref.current?.contains(target)),
-  )
+  // A tooltip counts as its anchor: it is drawn at the end of the page.
+  const isInside = useEffectEvent((target: EventTarget | null) => {
+    if (!(target instanceof Node)) return false
+    const node = tooltipAnchorOf(target)
+    return [panelRef, ...refs].some((ref) => ref.current?.contains(node))
+  })
+
+  useEscapeLayer(active, {
+    kind: 'popover',
+    ref: panelRef,
+    onEscape: () => {
+      onDismiss('escape')
+    },
+    onReplaced: () => {
+      onDismiss('replaced')
+    },
+  })
 
   useEffect(() => {
     if (!active) return
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      event.preventDefault()
-      dismiss('escape')
-    }
     function handlePointerDown(event: PointerEvent) {
       if (!isInside(event.target)) dismiss('outside')
     }
 
-    document.addEventListener('keydown', handleKeyDown, true)
     document.addEventListener('pointerdown', handlePointerDown)
     return () => {
-      document.removeEventListener('keydown', handleKeyDown, true)
       document.removeEventListener('pointerdown', handlePointerDown)
     }
   }, [active])
