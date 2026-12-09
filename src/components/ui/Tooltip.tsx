@@ -7,9 +7,10 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { classNames } from './classNames'
 import { useEscapeLayer } from './escapeStack'
-import { useKeepOnScreen } from './useKeepOnScreen'
+import { useTooltipPlacement } from './tooltipPlacement'
 
 const SHOW_DELAY_MS = 400
 
@@ -20,9 +21,10 @@ export interface TooltipProps {
   // in nativeTitleAudit.test.ts counts this tooltip instead, and a native
   // title would show a second tooltip.
   readonly children: ReactElement<{ 'aria-describedby'?: string | undefined }>
+  // The side it goes to, unless only the other has room.
   readonly placement?: 'top' | 'bottom' | undefined
-  // Centred on the child, or starting at its left edge, which keeps a wide
-  // tooltip inside a side panel.
+  // Centred on the child, or starting at its left edge, as an InfoTip's does
+  // beside its label.
   readonly align?: 'center' | 'start' | undefined
   // Wraps a sentence or two instead of one line (InfoTip).
   readonly wide?: boolean | undefined
@@ -31,9 +33,12 @@ export interface TooltipProps {
 }
 
 // A styled tooltip, shown after a short hover or at once on keyboard focus,
-// and hidden by Escape wherever focus is. It stays inside the window, and the
-// pointer can move onto it to read it, as WCAG 1.4.13 asks (EXP-306): it is
-// part of the anchor, and a bridge in the stylesheet spans the gap to it.
+// and hidden by Escape wherever focus is. It is drawn at the end of the page
+// and placed against the window, flipping below the anchor where there is no
+// room above, so a scrolling panel cannot cut it off and the top bar cannot
+// cover it (a11y-ui review ISS-019, ISS-020). The pointer can move onto it to
+// read it, as WCAG 1.4.13 asks (EXP-306): in React's tree it is still part of
+// the anchor, and a bridge in the stylesheet spans the gap to it.
 export function Tooltip({
   title,
   children,
@@ -43,11 +48,12 @@ export function Tooltip({
   detail,
 }: TooltipProps) {
   const id = useId()
+  const anchorRef = useRef<HTMLSpanElement>(null)
   const tooltipRef = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(false)
   const [hovering, setHovering] = useState(false)
 
-  useKeepOnScreen(tooltipRef, visible)
+  useTooltipPlacement(anchorRef, tooltipRef, visible, placement, align)
 
   // Escape hides a shown tooltip, however it was shown: a hover leaves focus
   // elsewhere. It goes through the Escape stack, so a tooltip shown in a
@@ -80,6 +86,7 @@ export function Tooltip({
 
   return (
     <span
+      ref={anchorRef}
       className="ui-tooltip-anchor"
       onPointerEnter={() => {
         setHovering(true)
@@ -91,21 +98,20 @@ export function Tooltip({
       onBlur={hide}
     >
       {cloneElement(children, { 'aria-describedby': id })}
-      <span
-        ref={tooltipRef}
-        role="tooltip"
-        id={id}
-        className={classNames(
-          'ui-tooltip',
-          `ui-tooltip--${placement}`,
-          align === 'start' && 'ui-tooltip--start',
-          wide && 'ui-tooltip--wide',
-        )}
-        hidden={!visible}
-      >
-        {title}
-        {detail}
-      </span>
+      {createPortal(
+        <span
+          ref={tooltipRef}
+          role="tooltip"
+          id={id}
+          className={classNames('ui-tooltip', wide && 'ui-tooltip--wide')}
+          data-side={placement}
+          hidden={!visible}
+        >
+          {title}
+          {detail}
+        </span>,
+        document.body,
+      )}
     </span>
   )
 }

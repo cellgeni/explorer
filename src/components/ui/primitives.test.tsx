@@ -504,11 +504,32 @@ describe('UI primitives', () => {
     const button = screen.getByRole('button', { name: 'About Min QV' })
     expect(button).toHaveAccessibleDescription('Quality value, on the Phred scale.')
     const tooltip = screen.getByRole('tooltip', { hidden: true })
-    expect(tooltip).toHaveClass('ui-tooltip--wide', 'ui-tooltip--start')
+    expect(tooltip).toHaveClass('ui-tooltip--wide')
+    // Drawn at the end of the page, so no scrolling panel cuts it off
+    // (a11y-ui review ISS-019, ISS-020).
+    expect(tooltip.parentElement).toBe(document.body)
     expect(tooltip).not.toBeVisible()
 
     fireEvent.focus(button)
     expect(tooltip).toBeVisible()
+  })
+
+  // A click on a tooltip drawn at the end of the page is not a click outside
+  // the popover its anchor is in.
+  it('keeps a popover open for a click on a tooltip shown inside it', () => {
+    render(
+      <Popover title="Settings" trigger="Settings">
+        <InfoTip title="Boundary limit">Outlines drawn at most.</InfoTip>
+      </Popover>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByRole('tooltip')).toBeVisible()
+    fireEvent.pointerDown(screen.getByRole('tooltip'))
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   // One Escape stack, newest first (a11y-ui review ISS-022).

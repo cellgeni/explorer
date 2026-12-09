@@ -1819,6 +1819,95 @@ test('gives Escape to the newest of tooltip, field and popover @smoke @cross-bro
   await expect(page.getByRole('button', { name: 'Help', exact: true })).toBeFocused()
 })
 
+// Every point of a shown InfoTip's tooltip is the tooltip's own: no scrolling
+// panel cuts it off and the top bar does not cover it, in the info drawer,
+// Open dataset, Settings and the Layers panel, at desktop, laptop and phone
+// sizes (a11y-ui review ISS-019, ISS-020).
+test('shows each InfoTip whole, over the panel it is in @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+
+  const checkTips = async (where: Locator, label: string) => {
+    const tips = where.locator('.ui-info-tip')
+    let checked = 0
+    for (let index = 0; index < (await tips.count()); index += 1) {
+      const tip = tips.nth(index)
+      if (!(await tip.isVisible())) continue
+      await tip.scrollIntoViewIfNeeded()
+      await tip.focus()
+      const tooltip = page.getByRole('tooltip')
+      await expect(tooltip).toBeVisible()
+      const cover = await tooltip.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        let hits = 0
+        for (let ix = 0; ix < 8; ix += 1) {
+          for (let iy = 0; iy < 4; iy += 1) {
+            const at = document.elementFromPoint(
+              box.left + ((ix + 0.5) / 8) * box.width,
+              box.top + ((iy + 0.5) / 4) * box.height,
+            )
+            if (at !== null && element.contains(at)) hits += 1
+          }
+        }
+        const inWindow =
+          box.left >= 0 &&
+          box.top >= 0 &&
+          box.right <= document.documentElement.clientWidth &&
+          box.bottom <= document.documentElement.clientHeight
+        return { hits, inWindow }
+      })
+      expect(cover, `${label}: ${await tip.getAttribute('aria-label')}`).toEqual({
+        hits: 32,
+        inWindow: true,
+      })
+      await tip.blur()
+      checked += 1
+    }
+    expect(checked, `${label}: InfoTips checked`).toBeGreaterThan(0)
+  }
+  const openAdvanced = async (where: Locator) => {
+    const advanced = where.locator('summary', { hasText: 'Advanced' })
+    for (let index = 0; index < (await advanced.count()); index += 1) {
+      const summary = advanced.nth(index)
+      if (!(await summary.evaluate((element) => element.closest('details')?.open))) {
+        await summary.click()
+      }
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad#genes=Gad1,Actb')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const drawer = await openControls(page, 'diagnostics')
+  await openAdvanced(drawer)
+  await checkTips(drawer, 'info drawer, 1440 x 900')
+  await page.getByRole('button', { name: 'Close Dataset info' }).click()
+
+  // With no tooltip shown, Escape closes each popover.
+  const openDataset = await openControls(page, 'open-dataset')
+  await openAdvanced(openDataset)
+  await checkTips(openDataset, 'Open dataset, 1440 x 900')
+  await page.keyboard.press('Escape')
+
+  await checkTips(await openControls(page, 'settings'), 'Settings, 1440 x 900')
+  await page.keyboard.press('Escape')
+
+  for (const size of [
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size)
+    const cells = await openControls(page, 'genes')
+    await openAdvanced(cells)
+    await checkTips(cells, `Layers › Cells, ${size.width} x ${size.height}`)
+  }
+})
+
 // Python needs WebAssembly JSPI (pythonSupported): where the browser has it,
 // the console runs code on the open dataset; elsewhere it says why, rather
 // than failing (review 2026-11-28).
