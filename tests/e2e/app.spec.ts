@@ -1644,6 +1644,75 @@ test.describe('at 390 × 844 px', () => {
   })
 })
 
+// The top bar's right side shows the windows' and Screenshot's names only
+// where the bar has room, judged in rem so text size counts, and is never
+// narrower than its buttons, so none runs under the tools: at the default
+// font, in a wide font as on Linux, and at 200 % text. Window breakpoints at
+// 1180 and 1340 px let them overlap up to 1230 and 1380 px, and at any width
+// at 200 % text (a11y-ui review ISS-064).
+test('keeps every top bar button clear at any width, font and text size @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  // Measure adds its options button to the tools, the widest they get.
+  await page.getByRole('button', { name: 'Measure', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Measure options' })).toBeVisible()
+
+  const bar = page.locator('.shell-top-bar')
+  const covered = () =>
+    bar.evaluate((header) => {
+      const bounds = header.getBoundingClientRect()
+      return [...header.querySelectorAll('button')].flatMap((button) => {
+        const box = button.getBoundingClientRect()
+        if (box.width === 0 || box.height === 0) return []
+        const name = button.getAttribute('aria-label') ?? button.textContent ?? ''
+        if (box.left < bounds.left - 0.5 || box.right > bounds.right + 0.5) {
+          return [`${name} is outside the bar`]
+        }
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        )
+        return hit !== null && button.contains(hit)
+          ? []
+          : [`${name} is covered by ${hit?.getAttribute('class') ?? 'nothing'}`]
+      })
+    })
+  const checkWidths = async (state: string, widths: readonly number[]) => {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect
+        .poll(covered, { message: `${state} at ${String(width)} px` })
+        .toEqual([])
+    }
+  }
+
+  const widths = [1100, 1180, 1200, 1230, 1260, 1280, 1340, 1366, 1380, 1400, 1440]
+  await checkWidths('default font', widths)
+  await page.addStyleTag({
+    content:
+      "body, body * { font-family: Verdana, 'DejaVu Sans', sans-serif !important }",
+  })
+  await checkWidths('wide font', widths)
+  // 200 % text: every size is in rem, so the root size doubles them all.
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await checkWidths('wide font at 200 % text', [1440, 1920])
+  // There the panels show icons only; their names are still read.
+  await expect(page.getByRole('button', { name: 'Plots', exact: true })).toBeVisible()
+  expect(
+    await page
+      .locator('.shell-panel-toggle-label')
+      .first()
+      .evaluate((label) => label.getBoundingClientRect().width),
+  ).toBeLessThanOrEqual(1)
+})
+
 // The top bar's popovers hang from their buttons, so on a phone those near
 // the middle or the edge ran off the screen, and in a short window Help ran
 // off the bottom and scrolled the page (EXP-297, EXP-301).
