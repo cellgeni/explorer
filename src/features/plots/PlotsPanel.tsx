@@ -1,4 +1,4 @@
-import { memo, useId, useMemo } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { Button, NumberField, Select, Switch } from '../../components/ui'
 import { HeatmapFigure } from './HeatmapFigure'
 import { NeighbourhoodFigure } from './NeighbourhoodFigure'
@@ -23,13 +23,30 @@ import type {
 // The Plots panel's body (plan 22-D, 22-E to 22-G): Plot, Group by, Scale
 // and the plot's own controls, the plot or a table of its numbers, notes,
 // and the exports.
-export function PlotsPanel({ plots }: { readonly plots: PlotsModel }) {
+export function PlotsPanel({
+  plots,
+  onFitHeight,
+}: {
+  readonly plots: PlotsModel
+  // Asked for the window height that shows the whole plot or table.
+  readonly onFitHeight?: ((height: number) => void) | undefined
+}) {
+  const viewRef = useRef<HTMLDivElement>(null)
+  const shown = plots.message === null && plots.plot !== null
+  useFitHeight(
+    viewRef,
+    shown ? (onFitHeight ?? null) : null,
+    plots.plot,
+    plots.showNumbers,
+  )
+
   return (
     <>
       <PlotsControls plots={plots} />
       {/* The plot scrolls when larger than the window, so the keyboard can
           reach it to scroll. */}
       <div
+        ref={viewRef}
         className="plots-view"
         {...(plots.message === null && plots.plot !== null
           ? { tabIndex: 0, role: 'group', 'aria-label': 'Plot' }
@@ -53,6 +70,42 @@ export function PlotsPanel({ plots }: { readonly plots: PlotsModel }) {
       <PlotsFooter plots={plots} />
     </>
   )
+}
+
+// The window height at which the plot box holds its plot or table: the
+// window's own, plus what the box lacks (a11y-ui review ISS-059). Measured
+// again as the box or what it shows changes size.
+function useFitHeight(
+  viewRef: RefObject<HTMLDivElement | null>,
+  onFitHeight: ((height: number) => void) | null,
+  plot: unknown,
+  showNumbers: boolean,
+) {
+  useLayoutEffect(() => {
+    const view = viewRef.current
+    const content = view?.firstElementChild
+    const frame = view?.closest('.shell-floating')
+    if (
+      onFitHeight === null ||
+      view === null ||
+      !(content instanceof HTMLElement) ||
+      !(frame instanceof HTMLElement)
+    ) {
+      return
+    }
+
+    const measure = () => {
+      onFitHeight(frame.offsetHeight + content.offsetHeight - view.clientHeight)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(view)
+    observer.observe(content)
+    return () => {
+      observer.disconnect()
+    }
+  }, [viewRef, onFitHeight, plot, showNumbers])
 }
 
 const SCALE_LABELS: Readonly<Record<PlotScale, string>> = {

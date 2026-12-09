@@ -164,9 +164,12 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
+/* At least 150 px, so a select holds "Shared across genes" (113 px; three
+   columns of the first window left it 108; a11y-ui review ISS-154): two
+   columns in the first window, three from a body 466 px wide. */
 .plots-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: var(--space-2);
   align-items: end;
 }

@@ -1017,6 +1017,62 @@ test('finds cells near a class and plots neighbourhoods @smoke', async ({ page }
 // Plan 35: a gene condition in Cell Query, then gene against gene in Plots
 // with a gate saved as a class and added to Cell Query. Actb is 1, 2, 0, 7
 // and Gad1 0, 3, 4, 0 in cells a to d.
+// a11y-ui review ISS-059, ISS-154: the Plots window opens as tall as its
+// plot needs, until it is resized, and the Colour select shows its label.
+test('opens the Plots window to fit its plot and its Colour label @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-smoke.h5ad', page.url()).href)
+  await start.getByLabel('Dataset or image URL').press('Enter')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  await genesPanel.getByRole('button', { name: 'Gad1', exact: true }).click()
+
+  const plots = await openControls(page, 'plots')
+  const colour = plots.getByRole('combobox', { name: 'Colour' })
+  await expect(colour).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const room = await colour.evaluate((element) => {
+    const select = element as HTMLSelectElement
+    const style = getComputedStyle(select)
+    const context = document.createElement('canvas').getContext('2d')
+    if (context === null) return null
+    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+    const text = select.selectedOptions[0]?.textContent ?? ''
+    return {
+      text,
+      needed: context.measureText(text).width,
+      // Its right padding holds the arrow.
+      room:
+        select.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight),
+    }
+  })
+  expect(room?.text).toBe('Shared across genes')
+  expect(room?.needed ?? Infinity).toBeLessThanOrEqual(room?.room ?? 0)
+
+  await plots
+    .getByRole('combobox', { name: 'Plot' })
+    .selectOption({ label: 'Gene vs gene' })
+  await expect(
+    plots.getByRole('img', { name: /^Scatter of Gad1 against Actb/ }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const view = plots.getByRole('group', { name: 'Plot' })
+  await expect
+    .poll(() => view.evaluate((element) => element.scrollHeight - element.clientHeight))
+    .toBeLessThanOrEqual(1)
+})
+
 test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   page,
 }) => {

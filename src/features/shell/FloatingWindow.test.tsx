@@ -74,6 +74,45 @@ describe('FloatingWindow', () => {
     expect(grip).toHaveAccessibleDescription('12 px from the top, 548 px from the right')
   })
 
+  // a11y-ui review ISS-059: it takes the height its content asks for, within
+  // the canvas, until it is resized.
+  it('follows the height its content asks for until it is resized', () => {
+    const { resize } = stubResizeObserver()
+    const props = {
+      title: 'Plots',
+      status: 'Ready',
+      closeTitle: 'Close plots',
+      controlName: 'plots panel',
+      className: 'shell-plots',
+      bodyClassName: 'shell-plots-body',
+      defaultSize: QUERY_WINDOW_SIZE,
+      minSize: QUERY_WINDOW_MIN_SIZE,
+      open: true,
+      onClose: vi.fn(),
+      children: <p>Plot</p>,
+    }
+    const { container, rerender } = render(<FloatingWindow {...props} fitHeight={600} />)
+    Object.defineProperty(container, 'clientWidth', { value: 1080, configurable: true })
+    Object.defineProperty(container, 'clientHeight', { value: 700, configurable: true })
+    resize()
+    const panel = screen.getByRole('region', { name: 'Plots' })
+    expect(panel.style.height).toBe('600px')
+
+    // Within the canvas, less its insets; and no smaller than its minimum.
+    rerender(<FloatingWindow {...props} fitHeight={900} />)
+    expect(panel.style.height).toBe('676px')
+    rerender(<FloatingWindow {...props} fitHeight={100} />)
+    expect(panel.style.height).toBe(`${QUERY_WINDOW_MIN_SIZE.height}px`)
+
+    // Resized, it keeps the size chosen.
+    rerender(<FloatingWindow {...props} fitHeight={600} />)
+    const resizeGrip = screen.getByRole('button', { name: 'Resize the plots panel' })
+    fireEvent.keyDown(resizeGrip, { key: 'ArrowDown' })
+    expect(panel.style.height).toBe('620px')
+    rerender(<FloatingWindow {...props} fitHeight={400} />)
+    expect(panel.style.height).toBe('620px')
+  })
+
   // Under 860 px a window is full width: its grip changes only the height,
   // so the width it has on wide screens stays (EXP-302).
   it('changes only the height of a full-width window', () => {

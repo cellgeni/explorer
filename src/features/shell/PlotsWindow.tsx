@@ -1,4 +1,4 @@
-import { lazy } from 'react'
+import { lazy, useState } from 'react'
 import { LazyPanel } from '../../components/LazyPanel'
 import { useOpenedOnce } from '../../components/useOpenedOnce'
 import type { PlotsModel } from '../plots/usePlotsModel'
@@ -36,6 +36,9 @@ export function PlotsWindow({
 }) {
   // Mounted from the first open on, so a closed window keeps its figures.
   const opened = useOpenedOnce(open)
+  // The height that shows the whole plot, which the window takes until it is
+  // resized (a11y-ui review ISS-059).
+  const [fitHeight, setFitHeight] = useState<number | null>(null)
 
   return (
     <FloatingWindow
@@ -55,10 +58,11 @@ export function PlotsWindow({
       onSizeChange={onSizeChange}
       front={front}
       onActivate={onActivate}
+      fitHeight={fitHeight}
     >
       {opened ? (
         <LazyPanel label="Plots">
-          <PlotsPanel plots={plots} />
+          <PlotsPanel plots={plots} onFitHeight={setFitHeight} />
         </LazyPanel>
       ) : null}
     </FloatingWindow>

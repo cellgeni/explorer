@@ -8,8 +8,12 @@ selections, or, with a collection open, by its datasets: a dot plot, a
 violin plot or a group-mean heatmap ([plan 22](../plan/phases/22-plots-panel.md);
 `src/features/plots/`, `src/features/shell/PlotsWindow.tsx`). It opens from
 `Plots` in the top bar and closes with `Close plots` or Esc. It sits at the top
-right of the canvas, 480 × 420 px at first, or to the left of the Embedding
-panel when that is open. Where the canvas has no room there, it opens at its
+right of the canvas, 480 px wide at first, or to the left of the Embedding
+panel when that is open. Until its grip resizes it, it is as tall as the plot
+or table it shows needs, down to its 280 px minimum and up to the canvas less
+its insets (a11y-ui review ISS-059; 420 px before a plot shows). Its controls
+sit in columns at least 150 px wide, so `Colour` shows "Shared across genes"
+whole: two columns in the first window (ISS-154). Where the canvas has no room there, it opens at its
 full size as far left as it fits, over the Embedding panel and in front of
 it, rather than narrower. Its grip resizes it from 320 × 280 px up to the
 canvas, and its title bar and `Move the plots panel` move it, as the
