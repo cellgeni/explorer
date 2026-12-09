@@ -2841,7 +2841,22 @@ test('keeps the start screen tab order short and Load Dataset in place @smoke @c
   await expect(page.locator('aside[aria-label="Layers"]')).toHaveAttribute('inert', '')
 
   const skip = start.getByRole('link', { name: 'Skip To Examples' })
-  await skip.focus()
+  // While focused the link shows whole, over the start screen and not under
+  // the top bar, on a wide screen and a phone (a11y-ui review ISS-177).
+  const seen = () =>
+    skip.evaluate((link) => {
+      const box = link.getBoundingClientRect()
+      return [
+        [box.left + box.width / 2, box.top + box.height / 2],
+        [box.left + 2, box.top + 2],
+        [box.right - 2, box.bottom - 2],
+      ].every(([x = 0, y = 0]) => link.contains(document.elementFromPoint(x, y)))
+    })
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await skip.focus()
+    await expect.poll(seen, { message: `at ${String(width)} px` }).toBe(true)
+  }
   await page.keyboard.press('Enter')
   await expect(start.getByRole('heading', { name: 'Examples' })).toBeFocused()
 
