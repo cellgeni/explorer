@@ -603,7 +603,16 @@ describe('SectionStackViewer screenshots (plan 27)', () => {
         description: expect.stringMatching(/^3D cells, 2 cells, z 0 to 10 µm, depth ×/),
       })
       expect(view?.orbit.view.id).toBe('section-stack')
+      // What the view shows, printed first (a11y-ui review ISS-137).
       expect(view?.overlays.legend).toEqual([
+        {
+          kind: 'note',
+          id: 'stack:facts',
+          text: expect.stringMatching(
+            /^2 cells, z 0 to 10 µm; depth ×\S+ \(×1 is their true depth\)$/,
+          ),
+          printed: true,
+        },
         expect.objectContaining({ kind: 'continuous', title: 'Age', min: '2', max: '9' }),
       ])
       expect(view?.layers().length).toBeGreaterThan(0)

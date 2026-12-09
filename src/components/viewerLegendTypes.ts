@@ -72,11 +72,14 @@ export interface PythonLegendSection {
 }
 
 // A line in place of a scale, such as what to do when the colour mode has
-// nothing to show (a11y-ui review ISS-147). Not printed in a screenshot.
+// nothing to show (a11y-ui review ISS-147). Not printed in a screenshot,
+// unless `printed`: a fact the figure needs, such as a 3D stack's depth
+// stretch (ISS-137).
 export interface NoteLegendSection {
   readonly kind: 'note'
   readonly id: string
   readonly text: string
+  readonly printed?: boolean | undefined
 }
 
 export type ViewerLegendSection =

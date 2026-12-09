@@ -587,6 +587,13 @@ export function SectionStackViewer({
       const placed = element.getBoundingClientRect()
       if (placed.width <= 0 || placed.height <= 0) return null
       const depth = `depth ${formatDepthScale(depthScale)}`
+      // What the figure shows, printed above its scale (a11y-ui review
+      // ISS-137): the sections or cells and their z range, and the stretch.
+      const facts = cellsMode
+        ? cells?.depths === undefined
+          ? `Depth ${formatDepthScale(depthScale)} (×1 is the cells' true depth)`
+          : `${cells.cellIds.length.toLocaleString('en')} cells, z ${formatDepth(cells.depths.min)} to ${formatDepth(cells.depths.max)} µm; depth ${formatDepthScale(depthScale)} (×1 is their true depth)`
+        : `${sectionsText}, z ${formatDepth(first)} to ${formatDepth(last)} µm; depth ${formatDepthScale(depthScale)} (×1 is their true spacing)`
 
       return {
         orbit: { view: SECTION_STACK_VIEW, viewState: shownViewState },
@@ -600,17 +607,20 @@ export function SectionStackViewer({
           scaleBar: null,
           axes: null,
           selections: [],
-          legend: stackLegendSections({
-            cellsMode,
-            genes,
-            colorScale,
-            scaleRange,
-            metadata,
-            annotations,
-            classColors,
-            previews,
-            pythonDrawn,
-          }),
+          legend: [
+            { kind: 'note', id: 'stack:facts', text: facts, printed: true },
+            ...stackLegendSections({
+              cellsMode,
+              genes,
+              colorScale,
+              scaleRange,
+              metadata,
+              annotations,
+              classColors,
+              previews,
+              pythonDrawn,
+            }),
+          ],
         },
         label: cellsMode ? '3D cells' : '3D section stack',
         description: cellsMode

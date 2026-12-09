@@ -220,7 +220,13 @@ dataset is open, and says so when the view has not drawn yet. Its popover:
   - Type: Checkboxes
   - Default: `Scale bar`, `Legend`, `Axes` from Settings; `Selections` on
   - Notes: The scale bar bottom right, the legend bottom left, the rulers, and
-    the saved and active selections
+    the saved and active selections. The PNG's legend names every class shown
+    on the map, not the first 12 as the screen does: a list too long for the
+    frame's height runs on in more columns, and only what the frame's width
+    cannot hold either is "+n more" (a11y-ui review ISS-131). A caption that
+    is too long wraps. A 3D stack's or 3D cells' legend starts with what the
+    view shows: "7 sections, z 0 to 35 µm; depth ×32 (×1 is their true
+    spacing)" (ISS-137)
 - `Names`
   - Type: Checkbox, with panels beside
   - Default: On
