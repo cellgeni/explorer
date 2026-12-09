@@ -1,3 +1,5 @@
+import { screen } from '@testing-library/react'
+import { ANNOUNCE_DELAY_MS } from '../../components/ui/announce'
 import { describe, expect, it, vi } from 'vitest'
 import {
   abortActiveRequest,
@@ -301,11 +303,19 @@ describe('appRuntimeModel', () => {
       .spyOn(URL, 'revokeObjectURL')
       .mockImplementation(() => undefined)
 
-    downloadTextFile('roi.csv', 'cell_id\n')
+    vi.useFakeTimers()
+    try {
+      downloadTextFile('roi.csv', 'cell_id\n')
 
-    expect(createObjectUrl).toHaveBeenCalledWith(expect.any(Blob))
-    expect(click).toHaveBeenCalledTimes(1)
-    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:test')
+      expect(createObjectUrl).toHaveBeenCalledWith(expect.any(Blob))
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(revokeObjectUrl).toHaveBeenCalledWith('blob:test')
+      // And says so (ISS-093).
+      vi.advanceTimersByTime(ANNOUNCE_DELAY_MS)
+      expect(screen.getByRole('status')).toHaveTextContent('Saved roi.csv.')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('creates and detects abort errors', () => {

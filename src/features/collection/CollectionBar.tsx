@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react'
+import { announce } from '../../components/ui/announce'
 import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { focusAfterLoadControls } from '../app-shell/spatialViewFocus'
 import {
@@ -326,6 +327,14 @@ export function CollectionBar({
                 icon={expanded ? <CollapseIcon /> : <ExpandIcon />}
                 onClick={() => {
                   onViewChange(expanded ? 'row' : 'grid')
+                  // What replaced the view, which the button's state does
+                  // not say (a11y-ui review ISS-102).
+                  if (!expanded) {
+                    const count = collection.datasets.length
+                    announce(
+                      `Showing ${count.toLocaleString()} ${count === 1 ? 'dataset' : 'datasets'} as a grid`,
+                    )
+                  }
                 }}
               />
               <IconButton
@@ -355,6 +364,11 @@ export function CollectionBar({
                   icon={<SortIcon />}
                   onClick={() => {
                     order.onChange(orderedByExpression ? 'collection' : 'expression')
+                    announce(
+                      orderedByExpression
+                        ? 'Datasets in the collection’s order'
+                        : `Datasets ordered by ${meanPhrase}, highest first`,
+                    )
                   }}
                 />
               ) : null}
@@ -621,6 +635,11 @@ export function CollectionBar({
                         icon={<SideBySideIcon />}
                         onClick={() => {
                           beside.onToggle(entry)
+                          announce(
+                            isBeside
+                              ? `${label} closed beside the open dataset`
+                              : `${label} shown beside the open dataset`,
+                          )
                         }}
                       />
                     ) : null}

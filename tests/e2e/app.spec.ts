@@ -1882,6 +1882,68 @@ test('keeps focus as Save PNG, Preview size and Close Collection leave or turn o
   await expect.poll(focusOnPage).toBe(false)
 })
 
+test('says each status change in one live line: examples, Screenshot and exports @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  // Examples that cannot be loaded are said by a status line that was there
+  // first, its text changed (ISS-050).
+  await failExamplesIndex(page)
+  await routeTinyH5adFixture(page)
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await expect(start.getByRole('status')).toContainText("Examples couldn't be loaded")
+
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  // Screenshot: one status line from the start, saying the save; reopened,
+  // the popover forgets it (ISS-092, ISS-139).
+  const screenshotButton = page.getByRole('button', { name: 'Screenshot' })
+  await screenshotButton.click()
+  const dialog = page.getByRole('dialog', {
+    name: 'Save the spatial view as a high-resolution PNG',
+  })
+  const status = dialog.getByRole('status')
+  await expect(status).toHaveText('')
+  await status.evaluate((element) => {
+    ;(window as unknown as { screenshotStatus?: Element }).screenshotStatus = element
+  })
+  const shot = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Save PNG' }).click()
+  await shot
+  await expect(status).toHaveText(/^Saved .+\.png\.$/)
+  expect(
+    await status.evaluate(
+      (element) =>
+        element ===
+        (window as unknown as { screenshotStatus?: Element }).screenshotStatus,
+    ),
+  ).toBe(true)
+  await page.keyboard.press('Escape')
+  await screenshotButton.click()
+  await expect(dialog.getByRole('status')).toHaveText('')
+  await expect(dialog.getByText(/^Saved /)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // An export is said in the page's status line (ISS-093).
+  const genes = await openControls(page, 'genes')
+  await genes.getByRole('button', { name: 'Actb', exact: true }).click()
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  const plots = await openControls(page, 'plots')
+  await expect(plots.getByRole('img', { name: /^Dot plot of Actb/ })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const csv = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export CSV' }).click()
+  const name = (await csv).suggestedFilename()
+  await expect(page.locator('#app-announcer')).toHaveText(`Saved ${name}.`)
+})
+
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   test.setTimeout(120_000)
   await routeTinyH5adFixture(page)

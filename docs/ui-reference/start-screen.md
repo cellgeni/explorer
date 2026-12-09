@@ -62,7 +62,9 @@ from recent datasets`), which moves focus to the next entry's ×, or to the
 - If the index cannot be read: "Examples couldn't be loaded from GitHub."
   with `Retry`, and the Xenium demo dataset as a card. `Retry` moves focus to
   "Loading examples…", and then to the first example, or to `Retry` if the
-  index still cannot be read. An empty index also shows the demo.
+  index still cannot be read. An empty index also shows the demo. One status
+  line, there from the start, says "Loading examples…" and then the error, so
+  the change is announced.
 
 Each example and recent dataset is a link to `?dataset=<url>` on this
 deployment, never the index's `viewerUrl`; a recent dataset opened with a

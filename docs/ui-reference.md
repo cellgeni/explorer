@@ -115,6 +115,15 @@ the layer panel's selects keep the system arrow. `Load Dataset`, drawn by its
 fill elsewhere, gets a ButtonText border. Plots figures draw their labels, axes
 and marks in CanvasText on Canvas; their series keep their colours.
 
+A message no control shows is said in one polite status line of the page
+(`src/components/ui/announce.ts`), whose text changes rather than a status
+being added with its text: "Saved {file}." after an export (Plots, the
+Selection card, Cell Query, Clusters), and the collection bar's grid, order
+and side-by-side changes. Screenshot says its progress, in quarters, and its
+"Saved {file}." in a status line of its own popover, which forgets the save
+when it closes (a11y-ui review ISS-050, ISS-084, ISS-092, ISS-093, ISS-102,
+ISS-139).
+
 ## State
 
 - `src/store/viewerStore.ts` (Zustand) holds the address box, which starts

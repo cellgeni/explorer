@@ -232,18 +232,35 @@ export function ExampleGallery({
     target?.focus()
   }, [examples.status])
 
+  // One status line in every state, whose text changes, so "couldn't be
+  // loaded" is announced rather than put in the page with its text
+  // (a11y-ui review ISS-050).
+  const status = (
+    <p className="visually-hidden" role="status">
+      {examples.status === 'idle' || examples.status === 'loading'
+        ? 'Loading examples…'
+        : examples.status === 'error'
+          ? examplesUnavailableMessage(library.examplesIndexUrl)
+          : ''}
+    </p>
+  )
+
   if (examples.status === 'idle' || examples.status === 'loading') {
     return (
-      <p ref={loadingRef} className="start-screen-note" role="status" tabIndex={-1}>
-        Loading examples…
-      </p>
+      <>
+        {status}
+        <p ref={loadingRef} className="start-screen-note" tabIndex={-1}>
+          Loading examples…
+        </p>
+      </>
     )
   }
 
   if (examples.status === 'error') {
     return (
       <>
-        <div ref={unavailableRef} className="start-examples-unavailable" role="status">
+        {status}
+        <div ref={unavailableRef} className="start-examples-unavailable">
           <p>{examplesUnavailableMessage(library.examplesIndexUrl)}</p>
           <Button
             title="Load the examples again"
@@ -270,17 +287,20 @@ export function ExampleGallery({
   const shown = examples.examples.length === 0 ? [DEMO_EXAMPLE] : examples.examples
 
   return (
-    <ul ref={listRef} className={listClassName} aria-label="Examples">
-      {shown.map((example) => (
-        <ExampleItem
-          key={example.id}
-          example={example}
-          variant={variant}
-          onOpen={library.onOpen}
-          onOpenCollection={library.onOpenCollection}
-        />
-      ))}
-    </ul>
+    <>
+      {status}
+      <ul ref={listRef} className={listClassName} aria-label="Examples">
+        {shown.map((example) => (
+          <ExampleItem
+            key={example.id}
+            example={example}
+            variant={variant}
+            onOpen={library.onOpen}
+            onOpenCollection={library.onOpenCollection}
+          />
+        ))}
+      </ul>
+    </>
   )
 }
 

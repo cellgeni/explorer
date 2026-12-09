@@ -27,7 +27,7 @@ import {
   screenshotUnitsPerPixel,
   type ScreenshotScale,
 } from './screenshotPlan'
-import { screenshotProgressText } from './screenshotRunner'
+import { screenshotAnnouncement, screenshotProgressText } from './screenshotRunner'
 import { isOrbitSnapshot, sceneMainView, type ScreenshotScene } from './screenshotScene'
 
 const BACKGROUNDS: readonly {
@@ -99,6 +99,15 @@ export function ScreenshotPanel({
     const popover = firstRowRef.current?.closest<HTMLElement>('.ui-popover')
     if (popover != null && document.activeElement === popover) focusFirst(popover)
   }, [])
+  // "Saved {file}" is of the save that just ended: closed, the popover
+  // forgets it, so it does not stand for the next view (a11y-ui review
+  // ISS-139).
+  useEffect(
+    () => () => {
+      if (runner.getState().status === 'saved') runner.dismiss()
+    },
+    [runner],
+  )
 
   if (preview === null) {
     return (
@@ -245,6 +254,11 @@ export function ScreenshotPanel({
           ))}
         </ul>
       )}
+      {/* One status line from the start, whose text changes, so each change
+          is announced (a11y-ui review ISS-092). */}
+      <p className="visually-hidden" role="status">
+        {screenshotAnnouncement(state)}
+      </p>
       <ScreenshotStatus
         state={state}
         cancelRef={cancelRef}
@@ -332,9 +346,7 @@ function ScreenshotStatus({
 
   if (state.status === 'saved') {
     return (
-      <p className="shell-screenshot-note" role="status">
-        {`Saved ${state.fileName}.`}
-      </p>
+      <p className="shell-screenshot-note shell-screenshot-saved">{`Saved ${state.fileName}.`}</p>
     )
   }
 
@@ -378,7 +390,7 @@ function ScreenshotProgress({
         value={progress === null ? 0 : progress.done / Math.max(1, progress.total)}
         aria-label="Screenshot progress"
       />
-      <span role="status">{screenshotProgressText(progress)}</span>
+      <span>{screenshotProgressText(progress)}</span>
       <Button
         ref={cancelRef}
         title="Stop the screenshot"

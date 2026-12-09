@@ -462,6 +462,9 @@ describe('StartScreen focus', () => {
       <StartScreen open={open} library={library} error={null} />,
     )
     const retry = screen.getByRole('button', { name: 'Retry' })
+    // One status line, whose text changes (ISS-050).
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent("Examples couldn't be loaded")
 
     retry.focus()
     fireEvent.click(retry)
@@ -474,7 +477,11 @@ describe('StartScreen focus', () => {
         error={null}
       />,
     )
-    expect(screen.getByText('Loading examples…')).toHaveFocus()
+    expect(
+      screen.getByText('Loading examples…', { selector: '.start-screen-note' }),
+    ).toHaveFocus()
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Loading examples…')
 
     // A second failure offers Retry again.
     rerender(<StartScreen open={open} library={library} error={null} />)

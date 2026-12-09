@@ -521,6 +521,12 @@ describe('CollectionBar previews', () => {
     fireEvent.click(expand)
 
     expect(bar).toHaveClass('is-expanded')
+    // What replaced the view is said (ISS-102).
+    await waitFor(() => {
+      expect(document.getElementById('app-announcer')).toHaveTextContent(
+        /^Showing \d+ datasets as a grid$/,
+      )
+    })
     const collapse = within(bar).getByRole('button', { name: 'Collapse' })
     expect(collapse).toHaveAttribute('aria-expanded', 'true')
     expect(await within(bar).findByText('top 8')).toBeInTheDocument()
