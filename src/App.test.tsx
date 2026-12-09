@@ -57,6 +57,7 @@ import {
   type AppTestDependencyProps,
 } from './test/appTestHarness'
 import type { Annotation } from './data/annotation'
+import { TRANSCRIPT_GENE_PALETTE } from './features/transcripts/transcriptGeneLegendModel'
 
 vi.mock('@deck.gl/react', () => ({
   DeckGL: ({
@@ -9064,6 +9065,83 @@ ${cd16Negative},CD16- NK cells`,
       'geneSets=Interneuron+set%7Cmean%7CActb%2CGad1%3BExcitatory%7Csum%7CSlc17a7',
     )
   })
+
+  // Plan 5.1, D1–D3: a picked set colour survives the link and a reload.
+  it('keeps a gene set colour picked under Transcripts through the link', async () => {
+    const viewport = installAppViewportFixture(
+      appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),
+    )
+    const loaders = {
+      loadDatasetOverview: vi.fn(async () => [
+        {
+          cellId: intToCellId(1, 1),
+          position: { x: micrometers(10), y: micrometers(20) },
+          transcriptCount: 8,
+        },
+      ]),
+      loadGenePanel: vi.fn(async () => ['Actb', 'Gad1']),
+      loadTranscriptCapabilities: vi.fn<TranscriptCapabilitiesLoader>(async () => ({
+        rawParquet: true,
+        nativeZarr: false,
+      })),
+      loadTranscriptViewport: vi.fn<TranscriptViewportLoader>(async () => ({
+        points: [
+          {
+            id: 'F1:101',
+            transcriptId: '101',
+            cellId: null,
+            cellAssignment: 'unavailable',
+            featureName: 'Actb',
+            fovName: 'F1',
+            position: { x: micrometers(10), y: micrometers(20) },
+            qv: 37,
+            isGene: true,
+          },
+        ],
+        groups: [],
+        hitPointLimit: false,
+      })),
+    }
+    const swatch = async () => {
+      openControls('transcripts')
+      return screen.findByLabelText('Interneuron; L1 transcript color', undefined, {
+        timeout: 3_000,
+      })
+    }
+
+    try {
+      window.history.replaceState(
+        null,
+        '',
+        '/#xv=2&dataset=https%3A%2F%2Fexample.test%2Fxenium' +
+          '&geneSets=Interneuron%253B+L1%7Csum%7CActb%3BOther+set%7Csum%7CGad1' +
+          '&tx=1&txDetail=exact&txFilter=all&txColor=gene-set',
+      )
+      const first = render(<TestApp {...loaders} />)
+
+      expect(await swatch()).toHaveValue(TRANSCRIPT_GENE_PALETTE[0])
+      fireEvent.change(await swatch(), { target: { value: '#123456' } })
+      await waitFor(() => {
+        expect(window.location.hash).toContain(
+          'geneSetColors=Interneuron%253B+L1%3A123456',
+        )
+      })
+
+      // Open the link again, as a reload does.
+      const link = window.location.hash
+      first.unmount()
+      useViewerStore.setState(initialViewerState)
+      window.history.replaceState(null, '', `/${link}`)
+      render(<TestApp {...loaders} />)
+
+      expect(await swatch()).toHaveValue('#123456')
+      expect(screen.getByLabelText('Other set transcript color')).toHaveValue(
+        TRANSCRIPT_GENE_PALETTE[1],
+      )
+    } finally {
+      viewport.restore()
+    }
+  }, 15_000)
 })
 
 // Gene expression loads start from the viewer's report of its fitted view,

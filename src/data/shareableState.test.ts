@@ -967,6 +967,22 @@ describe('shareableState', () => {
     expect(formatShareableState({ geneSets: '' })).toBe('#xv=2')
   })
 
+  it('writes and reads the gene set colours after the sets', () => {
+    const geneSets = 'T cells%3B CD4|sum|CD3E;B|sum|CD19'
+    const geneSetColors = 'T cells%3B CD4:ff0000,:000000'
+    const hash = formatShareableState({ geneSets, geneSetColors })
+
+    expect(hash).toBe(
+      '#xv=2&geneSets=T+cells%253B+CD4%7Csum%7CCD3E%3BB%7Csum%7CCD19' +
+        '&geneSetColors=T+cells%253B+CD4%3Aff0000%2C%3A000000',
+    )
+    expect(parseShareableState(hash)).toMatchObject({ geneSets, geneSetColors })
+    expect(formatShareableState({ geneSetColors: '' })).toBe('#xv=2')
+    expect(parseShareableState('#xv=2&geneSetColors=')).not.toHaveProperty(
+      'geneSetColors',
+    )
+  })
+
   it('writes and reads the channel sets, empty only to drop a manifest’s', () => {
     const channelSets = 'Tissue structure|DAPI,PanCK;Immune|CD3,Channel:4'
     const hash = formatShareableState({ channelSets })

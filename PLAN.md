@@ -66,7 +66,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     (priorities, fixes, retest) next
 - [Phase 5.1](docs/plan/phases/05.1-transcripts.md)
   - Scope: Transcript visualization with LOD
-  - Status: Done
+  - Status: Done; gene set colours in links 2026-12-09
 - [Phase 6](docs/plan/phases/06-visium-hd.md)
   - Scope: Visium HD
   - Status: MVP done; open items and 2 µm memory closed 2026-11-17

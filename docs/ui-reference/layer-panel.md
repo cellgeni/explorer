@@ -829,7 +829,8 @@ in view with All features ("+n more genes in view"). Each row has:
   or removed; other genes keep the colour from their name. The colours are in
   an order that keeps the first seven genes apart under colour-vision
   deficiency (a11y-ui review ISS-108). A colour chosen
-  here is kept for that gene, also in other datasets, for the session.
+  here is kept for that gene, also in other datasets, for the session; the
+  link does not keep it.
 - an eye (`{gene} transcripts visible`), which hides that gene's points or
   markers. `Show All` shows them again; it is there while a gene that can
   still show is hidden. A gene taken out of the selected genes is no longer
@@ -851,14 +852,20 @@ legend, titled "Transcripts by gene set") has a row per saved set, in their
 order, with its gene count and its points in view (or transcripts in the
 squares), then `Other genes` (grey) when genes in no set have any. A set
 takes the next of the 12 colours by its place in the list; its swatch
-changes it for the session, and its eye (`{set} transcripts visible`) hides
-its genes; `Show All` shows every set again, a deleted set is no longer
-hidden, and hidden sets reset when another dataset opens. Gene markers merge each set's genes in a square into
-one circle at their count-weighted centre, whose hover card lists the genes'
-counts (top 4). With no saved sets the section says so and every gene is in
-`Other genes`. Only loaded genes are coloured: on Atera, or with Selected
-genes, a set's genes show only when they are selected, so `Add` the sets to
-show under Cells › Genes.
+changes it, and the [link](shareable-url.md) keeps the colours changed
+(`geneSetColors`) by set name. A changed colour belongs to the set's name
+(any case): it stays when a new set is saved before it, when the set is
+saved again, and through `x` and `Undo`, though a removed set's colour
+leaves the link. Saving the genes under another name makes a new set, with
+the colour of its place. Set colours reset with the sets when another
+dataset opens. Its eye (`{set} transcripts visible`) hides its genes;
+`Show All` shows every set again, a deleted set is no longer hidden, and
+hidden sets reset when another dataset opens. Gene markers merge each set's
+genes in a square into one circle at their count-weighted centre, whose hover
+card lists the genes' counts (top 4). With no saved sets the section says so
+and every gene is in `Other genes`. Only loaded genes are coloured: on Atera,
+or with Selected genes, a set's genes show only when they are selected, so
+`Add` the sets to show under Cells › Genes.
 
 **Gene markers** (`Density color`, `txDensity=gene`) group nearby
 transcripts of one gene (or, with `Point color` Gene set, one gene set) into
