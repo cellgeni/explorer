@@ -47,6 +47,10 @@ export interface IconButtonProps extends NativeButtonProps {
   readonly variant?: ButtonVariant | undefined
   readonly className?: string | undefined
   readonly ref?: Ref<HTMLButtonElement> | undefined
+  // No tooltip shown, as while the grid or window the button opens is open:
+  // a hover tooltip would take the first Escape from it (a11y-ui review
+  // ISS-101), as a popover's trigger's does not.
+  readonly tooltipSuppressed?: boolean | undefined
 }
 
 // A square button that shows only an icon.
@@ -56,6 +60,7 @@ export function IconButton({
   variant = 'ghost',
   className,
   'aria-label': ariaLabel,
+  tooltipSuppressed = false,
   ...rest
 }: IconButtonProps) {
   const button = (
@@ -80,7 +85,11 @@ export function IconButton({
   // native title, which says why it is off; the tree stays the same either
   // way, so turning it on or off keeps the button and its focus.
   return (
-    <Tooltip title={title} contents suppressed={rest.disabled === true}>
+    <Tooltip
+      title={title}
+      contents
+      suppressed={rest.disabled === true || tooltipSuppressed}
+    >
       {button}
     </Tooltip>
   )

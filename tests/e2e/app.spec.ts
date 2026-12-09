@@ -3288,6 +3288,15 @@ test('closes the collection grid on Escape from the page and on Show beside @smo
   await page.keyboard.press('Escape')
   await expect(bar).not.toHaveClass(/\bis-expanded\b/)
 
+  // With the pointer left resting on the button, Safari's focus on the page,
+  // and its tooltip's delay passed, the first Escape still closes the grid
+  // (ISS-101).
+  await bar.getByRole('button', { name: 'Expand collection' }).click()
+  await expect(bar).toHaveClass(/\bis-expanded\b/)
+  await page.waitForTimeout(1_200)
+  await page.keyboard.press('Escape')
+  await expect(bar).not.toHaveClass(/\bis-expanded\b/)
+
   // A section shown beside, from the grid, is seen: the grid closes
   // (ISS-153).
   await bar.getByRole('button', { name: 'Expand collection' }).click()

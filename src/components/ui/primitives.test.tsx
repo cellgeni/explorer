@@ -607,6 +607,29 @@ describe('UI primitives', () => {
     expect(fireEvent.keyDown(elsewhere, { key: 'Escape' })).toBe(true)
   })
 
+  // a11y-ui review ISS-101: an icon button whose grid or window is open
+  // shows no tooltip, so a hover does not take Escape from it.
+  it('shows no tooltip on an icon button whose tooltip is suppressed', () => {
+    vi.useFakeTimers()
+    render(
+      <IconButton
+        title="Collapse: back to the view (Escape)"
+        aria-label="Expand collection"
+        icon={<svg />}
+        tooltipSuppressed
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'Expand collection' })
+    fireEvent.pointerEnter(button)
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+    // Still described, as its tooltip says more than its name.
+    expect(button).toHaveAccessibleDescription('Collapse: back to the view (Escape)')
+  })
+
   it('marks the Escape that closes a popover or a shown tooltip as handled', () => {
     render(
       <>

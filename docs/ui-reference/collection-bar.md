@@ -62,7 +62,10 @@ the canvas, a `nav` named "Collection":
   returns to the bar. Escape works with focus in the bar or on the page (as
   Safari leaves it after a click), unless a popover is open; from `Size`,
   which goes with the grid, it focuses `Expand collection`.
-  Disabled with previews off. Its tooltip says what it does. The link
+  Disabled with previews off. Its tooltip says what it does, and does not
+  show while the grid is open, so with the pointer resting on the button the
+  first Escape still closes the grid rather than the tooltip (a11y-ui review
+  ISS-101). The link
   keeps it as `collectionView=grid`.
 - `Size` (a slider labelled "Preview size", before the ×), only in the
   grid, sets the previews' width from 100 to 600 px in 10 px steps; none

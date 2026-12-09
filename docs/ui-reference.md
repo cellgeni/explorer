@@ -125,7 +125,10 @@ button only by what the button's name does not already say: none for "Pan"
 or "Settings", "needs cells" for "Box selection: needs cells"; a shortcut is
 the button's `aria-keyshortcuts` (ISS-029). Escape hides a tooltip that is
 only the focused button's name and goes on, as to close the window; one
-shown by hovering, or that says more, takes the first Escape (ISS-022). The
+shown by hovering, or that says more, takes the first Escape (ISS-022). A
+popover's button shows no tooltip while its popover is open, and an icon
+button that opens a grid or window can do the same (`tooltipSuppressed`),
+so the first Escape goes to what it opened (ISS-101). The
 end-to-end axe check counts a tooltip as a region of its own, as axe counts
 a dialog, since it is drawn at the end of the page over its control.
 
