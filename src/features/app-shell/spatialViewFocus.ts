@@ -14,3 +14,19 @@ export function focusSpatialView(root: ParentNode): void {
 
   ;(frame ?? region.querySelector<HTMLElement>('#viewer-heading'))?.focus()
 }
+
+// When a load's controls go while they hold focus (the start screen as a
+// load starts, or a loading row's Cancel), focus lands on what comes next,
+// not on the page (a11y-ui review ISS-037): another Cancel in the loading
+// list, the start screen's address field once it is back, or the Spatial
+// View.
+export function focusAfterLoadControls(root: ParentNode): void {
+  const active = document.activeElement
+  if (active !== null && active !== document.body) return
+
+  const next =
+    root.querySelector<HTMLElement>('.loading-task-cancel') ??
+    root.querySelector<HTMLElement>('.start-screen input[name="datasetUrl"]')
+  if (next === null) focusSpatialView(root)
+  else next.focus()
+}

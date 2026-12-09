@@ -1355,7 +1355,7 @@ function LinkedSectionPanel({
       : showsGenes && scores !== null
         ? typeof scaleRange.max === 'number'
           ? `max ${formatGeneScaleValue(scores.maxScore)}`
-          : `top ${formatGeneScaleValue(ownTop)}`
+          : `p${percentile.toString()} ${formatGeneScaleValue(ownTop)}`
         : null
   const loading =
     preview?.loading === true ||

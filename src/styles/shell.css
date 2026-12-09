@@ -117,8 +117,9 @@
   left: 0;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  /* A 24 px target (WCAG 2.5.8, a11y-ui review ISS-045). */
+  width: 24px;
+  height: 24px;
   padding: 0;
   background: transparent;
   color: var(--text-3);
@@ -674,8 +675,10 @@
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: 2px var(--space-2);
   max-height: 132px;
-  margin: 0;
-  padding: 0;
+  /* Room for a checkbox's ring (3 px at 3 px) inside the scroll box, which
+     clipped it, taken back by the margin (a11y-ui review ISS-001). */
+  margin: -6px;
+  padding: 6px;
   overflow: auto;
   list-style: none;
 }
@@ -864,6 +867,12 @@
 .cell-query-sort:hover,
 .cell-query-sort:focus-visible {
   color: var(--text-1);
+}
+
+/* Inside the header, as the table's scroll box clipped all but its bottom
+   edge (ISS-001). */
+.cell-query-sort:focus-visible {
+  outline-offset: -3px;
 }
 
 .cell-query-header-label {
@@ -1439,6 +1448,11 @@
   }
 }
 
+/* Loads the form as the pointer or focus comes; adds no box. */
+.shell-screenshot-anchor {
+  display: contents;
+}
+
 /* Screenshot (plan 27-D1): its options, size and progress. */
 .shell-screenshot {
   width: 320px;
@@ -1915,7 +1929,8 @@
 
 .shell-layer-section-header button:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  /* Inside, as the sections' scroll box clipped the first and last (ISS-001). */
+  outline-offset: -2px;
 }
 
 .shell-layer-section-name {
@@ -2224,6 +2239,7 @@
   align-items: center;
 }
 
+.plots-gate-unit,
 .plots-gate-summary {
   margin: 0;
   color: var(--text-2);

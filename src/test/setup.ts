@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
+import { clearAnnouncer } from '../components/ui/announce'
 import { clearFetchActivity, configureFetchRetry } from '../data/fetchRetry'
 import { configureHostWarming } from '../data/hostConnections'
 import { clearHostResponses } from '../data/hostResponses'
@@ -18,6 +19,8 @@ configureHostWarming(false)
 afterEach(() => {
   clearHostResponses()
   clearFetchActivity()
+  // The page's status line (announce.ts) outlives a test's render.
+  if (typeof document !== 'undefined') clearAnnouncer()
 })
 
 // Longer waitFor/findBy timeouts for coverage runs (vitest.config.ts).

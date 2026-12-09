@@ -82,6 +82,17 @@ A pressed control (a tool, a Segmented option, a toggle) keeps its pressed
 look under the pointer. A disabled field, button or Import File is dimmed and
 does not change under the pointer.
 
+A focused control has a 3 px ring 3 px outside it (`base.css`). Inside a box
+that scrolls and would cut that ring off, it is drawn inside the control (the
+Cell Query table's column headers, the layer section headers, the gene
+options) or the box has room for it (the Cell Query class list, the
+collection bar) (a11y-ui review ISS-001).
+
+Small controls are at least 24 px targets (WCAG 2.5.8): a checkbox or switch's
+whole label is 24 px high, a slider's input is 24 px high around its track, a
+chip's label button and remove button are 24 px, and a window's resize grip is
+24 × 24 px (a11y-ui review ISS-008, ISS-045, ISS-071).
+
 A number field (`NumberField`) applies on Enter or when it loses focus, and
 Escape puts the last value back. Its range is in its description for screen
 readers ("Range 1 to 100 px"). A value past the range is clamped, and the
@@ -110,10 +121,21 @@ the user's system colours replace the theme. Class swatches, size bars and
 colour scales keep their own colours, as the canvas still draws them. Pressed,
 on, selected and current controls (tools, panel toggles, Segmented options,
 switches, the Tools menu, the collection bar's open dataset and toggles, the
-selected structure tree and Cell Query rows) are drawn in Highlight and
-HighlightText, and the selected card tab is underlined in Highlight. Bars that
-show an amount are drawn in CanvasText, and the layer panel's selects keep the
-system arrow.
+selected structure tree and Cell Query rows, and a popover's trigger while it
+is open) are drawn in Highlight and HighlightText, and the selected card tab is
+underlined in Highlight. Bars that show an amount are drawn in CanvasText, and
+the layer panel's selects keep the system arrow. `Load Dataset`, drawn by its
+fill elsewhere, gets a ButtonText border. Plots figures draw their labels, axes
+and marks in CanvasText on Canvas; their series keep their colours.
+
+A message no control shows is said in one polite status line of the page
+(`src/components/ui/announce.ts`), whose text changes rather than a status
+being added with its text: "Saved {file}." after an export (Plots, the
+Selection card, Cell Query, Clusters), and the collection bar's grid, order
+and side-by-side changes. Screenshot says its progress, in quarters, and its
+"Saved {file}." in a status line of its own popover, which forgets the save
+when it closes (a11y-ui review ISS-050, ISS-084, ISS-092, ISS-093, ISS-102,
+ISS-139).
 
 ## State
 

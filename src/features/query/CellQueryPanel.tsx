@@ -425,9 +425,15 @@ function NumberBounds({
   readonly onChange: (condition: CellQueryCondition) => void
 }) {
   const rangeId = useId()
+  const noteId = useId()
   const crossedId = useId()
   const range = column?.range
   const unit = column?.unit
+  const note = column?.note
+  const describedBy = [
+    ...(range === undefined ? [] : [rangeId]),
+    ...(note === undefined ? [] : [noteId]),
+  ].join(' ')
   // Accepted, so the bounds can be set in either order, but said once under
   // both fields, which it marks invalid (a11y-ui review ISS-069).
   const crossed = condition.operator === 'between' && condition.min > condition.max
@@ -437,7 +443,7 @@ function NumberBounds({
       className="cell-query-bounds"
       role="group"
       aria-label={`${label} bounds`}
-      aria-describedby={range === undefined ? undefined : rangeId}
+      aria-describedby={describedBy === '' ? undefined : describedBy}
     >
       {condition.operator === 'at-most' ? null : (
         <NumberField
@@ -468,6 +474,11 @@ function NumberBounds({
       {range === undefined ? null : (
         <small id={rangeId} className="cell-query-condition-note">
           {`Range ${formatCellQueryNumber(range.min)} to ${formatCellQueryNumber(range.max)}`}
+        </small>
+      )}
+      {note === undefined ? null : (
+        <small id={noteId} className="cell-query-condition-note">
+          {note}
         </small>
       )}
       <small id={crossedId} className="ui-field-message is-error" aria-live="polite">

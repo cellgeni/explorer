@@ -55,7 +55,9 @@ export function CellGeneExpressionList({
       ) : filteredGenes.length === 0 ? (
         <p className="cell-expression-status">No matching genes</p>
       ) : (
-        <ol className="cell-expression-list" aria-label={ariaLabel}>
+        // A tab stop, so the keys scroll it, as the scrolling log lists are
+        // (WCAG 2.1.1, a11y-ui review ISS-063).
+        <ol className="cell-expression-list" aria-label={ariaLabel} tabIndex={0}>
           {filteredGenes.map((gene) => (
             <li
               key={gene.gene}

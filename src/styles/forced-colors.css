@@ -62,7 +62,8 @@
   .collection-bar-beside[aria-pressed='true'],
   .store-structure-row.is-selected,
   .cell-query-row.is-selected,
-  .collection-bar-dataset[aria-current='true'] {
+  .collection-bar-dataset[aria-current='true'],
+  .ui-button--ghost[aria-expanded='true'] {
     forced-color-adjust: none;
     border-color: Highlight !important;
     background: Highlight !important;
@@ -90,7 +91,8 @@
     .collection-bar-action[aria-pressed='true'],
     .collection-bar-beside[aria-pressed='true'],
     .store-structure-row.is-selected,
-    .collection-bar-dataset[aria-current='true']
+    .collection-bar-dataset[aria-current='true'],
+    .ui-button--ghost[aria-expanded='true']
   ):focus-visible {
     outline-color: CanvasText;
   }
@@ -140,6 +142,39 @@
   .viewer-magic-lens-hud li.is-selected span,
   .viewer-magic-lens-hud li.is-selected strong {
     color: Highlight;
+  }
+
+  /* A button drawn by its fill alone, which forced colours turn to Canvas:
+     it keeps its shape with a border, as the outlined buttons do
+     (a11y-ui review ISS-044). */
+  .dataset-form button[type='submit'] {
+    border: 1px solid ButtonText;
+  }
+
+  /* Plots figures: their text and lines were written for the dark panel,
+     which forced colours turn to Canvas. Series colours stay
+     (a11y-ui review ISS-066). */
+  .plot-text,
+  .plot-muted {
+    fill: CanvasText;
+  }
+
+  .plot-axis {
+    stroke: CanvasText;
+  }
+
+  .plot-rule {
+    stroke: GrayText;
+  }
+
+  .plot-mark {
+    fill: CanvasText;
+    stroke: CanvasText;
+  }
+
+  .plot-surface {
+    fill: Canvas;
+    stroke: Canvas;
   }
 
   /* The select arrow is a gradient, which forced colours drop. */

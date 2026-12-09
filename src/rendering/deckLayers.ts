@@ -243,6 +243,7 @@ export function createOverviewLayers(
         cellBoundaryOpacity,
         pickable: options.cellBoundaryPickable === true,
         drawn: options.cellBoundaryOutlinesDrawn !== false,
+        casing: true,
       }),
     )
     layers.push(

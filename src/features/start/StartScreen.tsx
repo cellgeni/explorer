@@ -4,10 +4,12 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
   type MouseEvent,
   type ReactNode,
 } from 'react'
 import { Button, CloseIcon, IconButton } from '../../components/ui'
+import { focusAfterLoadControls } from '../app-shell/spatialViewFocus'
 import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { OpenDatasetForm } from '../sections/DatasetInfoBlocks'
 import type { OpenDatasetModel } from '../sections/datasetInfoModel'
@@ -44,6 +46,14 @@ interface StartScreenProps {
 // names a dataset skips it.
 export function StartScreen({ open, library, error }: StartScreenProps) {
   const headingId = useId()
+  const errorId = useId()
+  // The address that failed: the field is tied to the error until it is
+  // changed (ISS-042).
+  const [failed, setFailed] = useState({ error, address: open.datasetUrl })
+  if (failed.error !== error) {
+    setFailed({ error, address: open.datasetUrl })
+  }
+  const addressFailed = error !== null && failed.address === open.datasetUrl
   const { onLoadExamples } = library
   const sectionRef = useRef<HTMLElement>(null)
 
@@ -63,6 +73,18 @@ export function StartScreen({ open, library, error }: StartScreenProps) {
     focusAddressAfterError()
   }, [])
 
+  // The screen leaves as a load starts; focus held in it moves to the load's
+  // Cancel, or the Spatial View, not to the page (a11y-ui review ISS-037).
+  useLayoutEffect(() => {
+    const section = sectionRef.current
+    return () => {
+      if (section === null || !section.contains(document.activeElement)) return
+      window.setTimeout(() => {
+        focusAfterLoadControls(document)
+      }, 0)
+    }
+  }, [])
+
   return (
     <section ref={sectionRef} className="start-screen" aria-labelledby={headingId}>
       <div className="start-screen-content">
@@ -73,8 +95,12 @@ export function StartScreen({ open, library, error }: StartScreenProps) {
             manifest. <a href={USER_GUIDE_LOADING_DATA_URL}>What can I open?</a>
           </p>
         </header>
-        {error === null ? null : <StartScreenError error={error} />}
-        <OpenDatasetForm open={open} boundaryLimit="none" />
+        {error === null ? null : <StartScreenError id={errorId} error={error} />}
+        <OpenDatasetForm
+          open={open}
+          boundaryLimit="none"
+          addressErrorId={addressFailed ? errorId : undefined}
+        />
         {library.recent.length === 0 ? null : (
           <StartScreenSection title="Recent">
             <RecentDatasetList
@@ -109,9 +135,15 @@ function StartScreenSection({
   )
 }
 
-function StartScreenError({ error }: { readonly error: StructuredLoadError }) {
+function StartScreenError({
+  id,
+  error,
+}: {
+  readonly id: string
+  readonly error: StructuredLoadError
+}) {
   return (
-    <div className="start-screen-error" role="alert">
+    <div id={id} className="start-screen-error" role="alert">
       <strong>{error.title}</strong>
       <p>{error.message}</p>
       <p>{error.action}</p>
@@ -200,18 +232,35 @@ export function ExampleGallery({
     target?.focus()
   }, [examples.status])
 
+  // One status line in every state, whose text changes, so "couldn't be
+  // loaded" is announced rather than put in the page with its text
+  // (a11y-ui review ISS-050).
+  const status = (
+    <p className="visually-hidden" role="status">
+      {examples.status === 'idle' || examples.status === 'loading'
+        ? 'Loading examples…'
+        : examples.status === 'error'
+          ? examplesUnavailableMessage(library.examplesIndexUrl)
+          : ''}
+    </p>
+  )
+
   if (examples.status === 'idle' || examples.status === 'loading') {
     return (
-      <p ref={loadingRef} className="start-screen-note" role="status" tabIndex={-1}>
-        Loading examples…
-      </p>
+      <>
+        {status}
+        <p ref={loadingRef} className="start-screen-note" tabIndex={-1}>
+          Loading examples…
+        </p>
+      </>
     )
   }
 
   if (examples.status === 'error') {
     return (
       <>
-        <div ref={unavailableRef} className="start-examples-unavailable" role="status">
+        {status}
+        <div ref={unavailableRef} className="start-examples-unavailable">
           <p>{examplesUnavailableMessage(library.examplesIndexUrl)}</p>
           <Button
             title="Load the examples again"
@@ -238,17 +287,20 @@ export function ExampleGallery({
   const shown = examples.examples.length === 0 ? [DEMO_EXAMPLE] : examples.examples
 
   return (
-    <ul ref={listRef} className={listClassName} aria-label="Examples">
-      {shown.map((example) => (
-        <ExampleItem
-          key={example.id}
-          example={example}
-          variant={variant}
-          onOpen={library.onOpen}
-          onOpenCollection={library.onOpenCollection}
-        />
-      ))}
-    </ul>
+    <>
+      {status}
+      <ul ref={listRef} className={listClassName} aria-label="Examples">
+        {shown.map((example) => (
+          <ExampleItem
+            key={example.id}
+            example={example}
+            variant={variant}
+            onOpen={library.onOpen}
+            onOpenCollection={library.onOpenCollection}
+          />
+        ))}
+      </ul>
+    </>
   )
 }
 

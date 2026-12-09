@@ -2827,7 +2827,7 @@ export function useDatasetLifecycle({
         }
 
         if (detection.platform === 'unknown') {
-          throw datasetDetectionError(detection.checked)
+          throw datasetDetectionError(detection.checked, detection.baseUrl)
         }
 
         whenCommitted(() => {

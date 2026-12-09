@@ -183,7 +183,9 @@ ring around the point. Esc on the canvas, or closing the card, clears it.
   one decimal from 10 up. Then a "Gene expression" list for the cell with a
   search filter (`CellGeneExpressionList.tsx`): each gene's count and share of
   the cell's total (`<0.1%` for a share that rounds to 0); a stored NaN or
-  infinite value is left out of the list, the total and the shares. Where the
+  infinite value is left out of the list, the total and the shares. The list
+  scrolls past 230 px and is a tab stop, so the arrow keys scroll it (a11y-ui
+  review ISS-063). Where the
   table has several matrices, the list is of the one chosen under
   `Gene selection`, and its total reads "{n} in /raw/X", its path, not
   "counts".

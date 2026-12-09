@@ -29,7 +29,6 @@ export const GENE_EXPRESSION_COLOR_SCALE_OPTIONS: readonly GeneExpressionColorSc
     { id: 'cividis', label: 'Cividis' },
     { id: 'teal', label: 'Teal' },
     { id: 'rose', label: 'Rose' },
-    { id: 'glasbey', label: 'Glasbey' },
   ]
 
 export const GENE_EXPRESSION_SCORE_MODE_OPTIONS: readonly GeneExpressionScoreModeOption[] =
@@ -65,6 +64,11 @@ export const GENE_EXPRESSION_OVERLAY_MIN_FILL_OPACITY = 0.5
 export const DEFAULT_CELL_BOUNDARY_FILL_COLOR: Color = [96, 96, 96, 34]
 export const DEFAULT_CELL_BOUNDARY_LINE_COLOR: Color = [176, 176, 176, 200]
 export const CELL_BOUNDARY_LINE_WIDTH_PIXELS = 1.35
+// A dark line under each outline in the main view, so the light outline
+// still reads over a bright image channel, as the selection outlines do
+// (a11y-ui review ISS-110): --overlay-shade, 70 % black.
+export const CELL_BOUNDARY_CASING_COLOR: Color = [0, 0, 0, 179]
+export const CELL_BOUNDARY_CASING_WIDTH_PIXELS = 3
 export const CELL_BOUNDARY_HIT_AREA_OPACITY = 0.01
 
 const GENE_EXPRESSION_COLOR_STOPS: Record<
@@ -105,11 +109,6 @@ const GENE_EXPRESSION_COLOR_STOPS: Record<
     [64, 18, 77, 130],
     [211, 69, 114, 205],
     [255, 188, 121, 245],
-  ],
-  glasbey: [
-    [214, 0, 0, 130],
-    [140, 59, 255, 205],
-    [1, 135, 0, 245],
   ],
 }
 

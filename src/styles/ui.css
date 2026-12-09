@@ -194,19 +194,23 @@
   border-color: var(--danger);
 }
 
+/* The track stays thin; the input around it is a 24 px target. */
 .ui-slider input[type='range'] {
   width: 100%;
+  min-height: 24px;
   margin: 0;
   accent-color: var(--accent);
 }
 
-/* Checkbox and switch */
+/* Checkbox and switch: the label is the target, at least 24 px high (WCAG
+   2.5.8, a11y-ui review ISS-008). */
 
 .ui-checkbox {
   display: inline-flex;
   gap: 6px;
   align-items: center;
   min-width: 0;
+  min-height: 24px;
   color: var(--text-1);
   cursor: pointer;
   font-size: var(--font-control);
@@ -228,6 +232,7 @@
   display: inline-flex;
   gap: var(--space-2);
   align-items: center;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -347,7 +352,10 @@
   white-space: nowrap;
 }
 
+/* 24 px, over the chip's border, so the chip stays 24 px. */
 button.ui-chip-label {
+  min-height: 24px;
+  margin-block: -1px;
   cursor: pointer;
 }
 
@@ -358,9 +366,9 @@ button.ui-chip-label {
 .ui-chip-remove {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-right: 2px;
+  width: 24px;
+  height: 24px;
+  margin-block: -1px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);

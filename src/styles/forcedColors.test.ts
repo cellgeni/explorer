@@ -16,7 +16,7 @@ function css(file: string): string {
 
 const forced = css('forced-colors.css')
 const STATE =
-  /\[aria-(?:pressed|selected|current|checked)='true'\]|\.is-(?:selected|active)\b|\[data-beside='true'\]/
+  /\[aria-(?:pressed|selected|current|checked|expanded)='true'\]|\.is-(?:selected|active)\b|\[data-beside='true'\]/
 
 // Selectors elsewhere whose rule colours a state, cut after the state, such
 // as `.ui-segmented button[aria-pressed='true']`.
@@ -97,6 +97,26 @@ describe('forced colours', () => {
     ]) {
       expect(forced, bar).toMatch(
         new RegExp(`${bar.replace(/[.[\]()]/g, '\\$&')}[^{]*\\{ background: CanvasText;`),
+      )
+    }
+  })
+
+  it('outlines a button drawn by its fill alone (ISS-044)', () => {
+    expect(forced).toContain(
+      ".dataset-form button[type='submit'] { border: 1px solid ButtonText; }",
+    )
+  })
+
+  it('draws the Plots figures in system colours (ISS-066)', () => {
+    for (const [paint, colour] of [
+      ['.plot-text', 'fill: CanvasText'],
+      ['.plot-muted', 'fill: CanvasText'],
+      ['.plot-axis', 'stroke: CanvasText'],
+      ['.plot-mark', 'fill: CanvasText'],
+      ['.plot-surface', 'fill: Canvas'],
+    ] as const) {
+      expect(forced, paint).toMatch(
+        new RegExp(`${paint.replace('.', '\\.')}[^{]*\\{ ${colour};`),
       )
     }
   })

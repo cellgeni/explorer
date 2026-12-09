@@ -2109,6 +2109,16 @@ export function App({ dependencies }: AppProps = {}) {
     }
     return max
   }, [observationColorMode, overviewCells])
+  // No cell with a transcript count above 0, as in an AnnData table, whose
+  // cells hold 0 in its place: the legend says what to choose instead
+  // (a11y-ui review ISS-147).
+  const legendHasTranscriptCounts = useMemo(
+    () =>
+      observationColorMode !== 'transcript-count' ||
+      overviewCells.length === 0 ||
+      overviewCells.some((cell) => (cell.transcriptCount ?? 0) > 0),
+    [observationColorMode, overviewCells],
+  )
   const scoredSelectedGridCell = useMemo(() => {
     if (selectedGridCell === null) {
       return null
@@ -2464,6 +2474,7 @@ export function App({ dependencies }: AppProps = {}) {
           colorScale: geneExpressionColorScale,
           scaleMin: geneExpressionScaleMin,
           scaleMax: geneExpressionScaleMax,
+          highest: geneExpressionHighestScore,
           status:
             geneExpressionState.status === 'ready'
               ? 'ready'
@@ -2488,6 +2499,7 @@ export function App({ dependencies }: AppProps = {}) {
                 nonFiniteCount: cellMetadataNonFiniteCount,
               },
         cellAreaMax: legendCellAreaMax,
+        hasTranscriptCounts: legendHasTranscriptCounts,
         transcripts: {
           density:
             effectiveShowTranscriptOverlay &&
@@ -2518,6 +2530,7 @@ export function App({ dependencies }: AppProps = {}) {
       expressionMatrixPath,
       layerVisibility.cells,
       geneExpressionColorScale,
+      geneExpressionHighestScore,
       geneExpressionScaleMax,
       geneExpressionScaleMin,
       geneExpressionScoreMode,
@@ -2526,6 +2539,7 @@ export function App({ dependencies }: AppProps = {}) {
       geneExpressionNonFiniteCount,
       legendAnnotations,
       legendCellAreaMax,
+      legendHasTranscriptCounts,
       observationColorMode,
       platformAdapter.labels.embeddingElementPlural,
       readGenes,
@@ -5871,9 +5885,12 @@ export function App({ dependencies }: AppProps = {}) {
   useLayoutEffect(() => {
     closeDatasetRef.current = closeDataset
   })
+  // A load that failed left no dataset open: its address is only the last
+  // attempt, which nothing closes (a11y-ui review ISS-052).
   const datasetUrlsOnScreenRef = useRef<readonly string[]>([])
+  const openDatasetUrl = loadState.status === 'error' ? null : shownDatasetUrl
   useLayoutEffect(() => {
-    datasetUrlsOnScreenRef.current = [shownDatasetUrl, openingDatasetUrl].filter(
+    datasetUrlsOnScreenRef.current = [openDatasetUrl, openingDatasetUrl].filter(
       (url): url is string => url !== null,
     )
   })
@@ -7505,6 +7522,9 @@ export function App({ dependencies }: AppProps = {}) {
             openDatasetName={loadedDatasetName}
             onDismiss={() => {
               setPendingDatasetLoadState(IDLE_DATASET_LOAD_STATE)
+              // Focus goes back to the dataset name, where the load started,
+              // not to the page as the toast goes (a11y-ui review ISS-038).
+              document.querySelector<HTMLElement>('.shell-dataset-name')?.focus()
             }}
           />
         ) : null}

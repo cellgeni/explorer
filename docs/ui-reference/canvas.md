@@ -353,7 +353,9 @@ for each of these, scales first and category lists last:
 - `Cell color` Gene expression: the genes (up to three names, then "+n"),
   "Expression per cell" or "{Sum|Mean|Mean z-score} of n genes per cell"
   (with "from /raw/X", the chosen matrix, where the table has several), and
-  the gene scale from 0 to its maximum. Visium says spot, and Visium HD bin. A
+  the gene scale from 0 to its maximum, which ends with "+" ("181+") where
+  higher scores get the top colour, on screen and in a screenshot (a11y-ui
+  review ISS-138). Visium says spot, and Visium HD bin. A
   z-score adds the cells it compares with: ", relative to all cells" or ",
   relative to cells in view" (see `Expression detail`). Cells whose value is
   NaN or infinite add "; n non-finite values skipped".
@@ -382,7 +384,11 @@ for each of these, scales first and category lists last:
   in view (15.4-C), as in the Transcripts section's gene list; coloured by
   Gene set, "Transcripts by gene set", a row per saved set.
 
-Transcript count, the default, has no legend. Hidden cells drop their legend.
+Transcript count, the default, has no legend, unless no cell has a count
+above 0, as in an AnnData table: then the legend says "This file has no
+transcript counts. Choose a gene or an annotation set in Cells." and picks
+nothing itself; a screenshot leaves the line out (a11y-ui review ISS-147).
+Hidden cells drop their legend.
 
 Dragging the header moves the legend anywhere in the view
 (`useLegendMove.ts`, `viewerLegendPlacement.ts`); a click without a drag still
@@ -403,7 +409,9 @@ wider screen.
 Mouse: drag to pan, scroll or pinch to zoom, double-click to zoom in. Zoom is
 clamped to −10…10; the fitted view is clamped to −10…4. The bottom right of the
 canvas has `Zoom out (−)`, `Zoom in (+)` (a whole zoom level each) and `Fit to
-view (F)`, above the scale bar.
+view (F)`, above the scale bar. A map control (these, the minimap, the legend)
+that takes keyboard focus under a window, card or drawer is drawn over it
+until focus leaves (a11y-ui review ISS-067).
 
 The fitted view fills the canvas as measured, less 24 px on each side
 (`fitExtentViewState`, `src/rendering/overviewViewState.ts`); before the canvas
@@ -501,7 +509,8 @@ for an H5AD table drawn by a UMAP, t-SNE or PCA (`useCoordinateEmbedding`).
 ## Distance Measurement
 
 With the Measure tool on, drag in the view. Lines shorter than 3 screen px are
-ignored. The label shows µm or px; pixel values use the image µm/px. It sits
+ignored. The line has a dark line under it, as a selection's outline does, so
+it reads over H&E and bright fluorescence (a11y-ui review ISS-002). The label shows µm or px; pixel values use the image µm/px. It sits
 over the line's midpoint, moved along to stay inside the view near its left
 or right edge.
 

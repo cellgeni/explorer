@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { geneMatchedByAlias } from './geneControlsModel'
 
 // The row pitch at the default font size: 24 px buttons 4 px apart. The
 // buttons grow with the font size and text spacing, and the pitch follows
@@ -7,13 +8,19 @@ const GENE_OPTION_ROW_HEIGHT = 28
 const GENE_OPTION_ROW_GAP = 4
 const GENE_OPTION_VISIBLE_ROWS = 7
 const GENE_OPTION_OVERSCAN_ROWS = 4
+// How long typing pauses before the result is announced.
+const GENE_OPTION_ANNOUNCE_DELAY_MS = 500
 
 interface GeneOptionListProps {
   readonly genes: readonly string[]
   readonly selectedGenes: readonly string[]
   readonly aliases?: ReadonlyMap<string, string> | undefined
   readonly ariaLabel?: string
+  // Empty hides the line.
   readonly emptyMessage?: string
+  // The search the list answers: announced as it settles, and an option it
+  // found by its alias shows the alias.
+  readonly search?: string
   // A change, such as a new search, scrolls the list back to the top.
   readonly scrollResetKey?: string
   // `keyboard` when the pick came from Enter or Space.
@@ -26,9 +33,34 @@ export function GeneOptionList({
   aliases,
   ariaLabel = 'Gene options',
   emptyMessage = 'No matching genes',
+  search = '',
   scrollResetKey = '',
   onToggleGene,
 }: GeneOptionListProps) {
+  // A search's result, said once typing pauses: the empty text, or how many
+  // genes it found (a11y-ui review ISS-075).
+  const result =
+    search.trim() === ''
+      ? ''
+      : genes.length === 0
+        ? emptyMessage
+        : `${genes.length.toLocaleString()} ${genes.length === 1 ? 'gene' : 'genes'}`
+  const [announced, setAnnounced] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setAnnounced(result)
+    }, GENE_OPTION_ANNOUNCE_DELAY_MS)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [result])
+  // There from the first key, so the text it gets is announced.
+  const status =
+    result === '' && announced === '' ? null : (
+      <p className="visually-hidden" role="status">
+        {announced}
+      </p>
+    )
   const listRef = useRef<HTMLDivElement>(null)
   const scrollResetKeyRef = useRef(scrollResetKey)
   const [scrollTop, setScrollTop] = useState(0)
@@ -82,9 +114,14 @@ export function GeneOptionList({
 
   if (genes.length === 0) {
     return (
-      <div className="gene-option-list">
-        <span className="option-empty">{emptyMessage}</span>
-      </div>
+      <>
+        {status}
+        {emptyMessage === '' ? null : (
+          <div className="gene-option-list">
+            <span className="option-empty">{emptyMessage}</span>
+          </div>
+        )}
+      </>
     )
   }
 
@@ -106,49 +143,59 @@ export function GeneOptionList({
   const visibleGenes = genes.slice(startIndex, endIndex)
 
   return (
-    // A list, so each option says where it is among all the genes, as
-    // only some rows are rendered (15.5-D: a button cannot carry that).
-    <div
-      ref={listRef}
-      className="gene-option-list is-virtualized"
-      role="list"
-      aria-label={ariaLabel}
-      onScroll={(event) => {
-        setScrollTop(event.currentTarget.scrollTop)
-      }}
-      style={{ height: `${viewportHeight}px` }}
-    >
-      <div className="gene-option-list-spacer" style={{ height: `${totalHeight}px` }}>
-        {visibleGenes.map((gene, visibleIndex) => {
-          const geneIndex = startIndex + visibleIndex
-          const alias = aliases?.get(gene)
+    <>
+      {status}
+      {/* A list, so each option says where it is among all the genes, as
+        only some rows are rendered (15.5-D: a button cannot carry that). */}
+      <div
+        ref={listRef}
+        className="gene-option-list is-virtualized"
+        role="list"
+        aria-label={ariaLabel}
+        onScroll={(event) => {
+          setScrollTop(event.currentTarget.scrollTop)
+        }}
+        style={{ height: `${viewportHeight}px` }}
+      >
+        <div className="gene-option-list-spacer" style={{ height: `${totalHeight}px` }}>
+          {visibleGenes.map((gene, visibleIndex) => {
+            const geneIndex = startIndex + visibleIndex
+            const alias = aliases?.get(gene)
+            const byAlias = geneMatchedByAlias(gene, search, alias)
 
-          return (
-            <div
-              key={gene}
-              role="listitem"
-              className="gene-option-item"
-              aria-setsize={genes.length}
-              aria-posinset={geneIndex + 1}
-              style={{ top: `${geneIndex * rowHeight}px` }}
-            >
-              <button
-                ref={visibleIndex === 0 ? measureRow : undefined}
-                type="button"
-                className={selectedGeneSet.has(gene) ? 'selected' : undefined}
-                title={alias === undefined ? gene : `${gene} (${alias})`}
-                onClick={(event) => {
-                  pickedIndexRef.current = geneIndex
-                  // A click from Enter or Space has no click count.
-                  onToggleGene(gene, event.detail === 0)
-                }}
+            return (
+              <div
+                key={gene}
+                role="listitem"
+                className="gene-option-item"
+                aria-setsize={genes.length}
+                aria-posinset={geneIndex + 1}
+                style={{ top: `${geneIndex * rowHeight}px` }}
               >
-                {gene}
-              </button>
-            </div>
-          )
-        })}
+                <button
+                  ref={visibleIndex === 0 ? measureRow : undefined}
+                  type="button"
+                  className={selectedGeneSet.has(gene) ? 'selected' : undefined}
+                  title={alias === undefined ? gene : `${gene} (${alias})`}
+                  onClick={(event) => {
+                    pickedIndexRef.current = geneIndex
+                    // A click from Enter or Space has no click count.
+                    onToggleGene(gene, event.detail === 0)
+                  }}
+                >
+                  {gene}
+                  {byAlias ? (
+                    <>
+                      {' '}
+                      <small className="gene-option-alias">{alias}</small>
+                    </>
+                  ) : null}
+                </button>
+              </div>
+            )
+          })}
+        </div>
       </div>
-    </div>
+    </>
   )
 }

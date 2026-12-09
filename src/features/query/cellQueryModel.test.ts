@@ -547,6 +547,15 @@ describe('gene columns (plan 35-D1, D4)', () => {
     expect(parseGeneColumnId('track:CD3E')).toBeNull()
   })
 
+  it('says what the values of a gene condition are in, naming a chosen matrix (ISS-146)', () => {
+    expect(geneColumn('Actb').note).toBe(
+      'Values as stored in the matrix; the legend and Plots may show another scale.',
+    )
+    expect(geneColumn('Actb', undefined, '/layers/counts').note).toBe(
+      'Values as stored in the matrix layers/counts; the legend and Plots may show another scale.',
+    )
+  })
+
   it('starts at least one count, and keeps the condition in the link', () => {
     const condition = defaultCellQueryCondition(geneColumn('a|b;c,d%'))
 

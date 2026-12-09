@@ -315,7 +315,7 @@ describe('geometricAnnotationModel', () => {
     expect(exported?.properties).toEqual({
       objectType: 'annotation',
       name: 'Shape A',
-      color: [31, 119, 180],
+      color: [0, 114, 178],
       visible: true,
       coordinate_unit: 'micrometer',
     })
@@ -618,7 +618,7 @@ describe('geometricAnnotationModel', () => {
     const shape = geometricAnnotationFromRoiSelection({
       id: 'geometry:1:roi-1',
       label: 'ROI 1',
-      color: '#1f77b4',
+      color: '#0072b2',
       selection: {
         kind: 'box',
         bbox: {

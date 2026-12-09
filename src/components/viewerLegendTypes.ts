@@ -71,7 +71,18 @@ export interface PythonLegendSection {
   readonly noun: { readonly singular: string; readonly plural: string }
 }
 
+// A line in place of a scale, such as what to do when the colour mode has
+// nothing to show (a11y-ui review ISS-147). Not printed in a screenshot.
+export interface NoteLegendSection {
+  readonly kind: 'note'
+  readonly id: string
+  readonly text: string
+}
+
 export type ViewerLegendSection =
-  ContinuousLegendSection | CategoryLegendSection | PythonLegendSection
+  | ContinuousLegendSection
+  | CategoryLegendSection
+  | PythonLegendSection
+  | NoteLegendSection
 
 export const LEGEND_CATEGORY_LIMIT = 12

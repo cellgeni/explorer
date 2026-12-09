@@ -1,3 +1,4 @@
+import { S3AccessError } from '../data/s3Access'
 import { displayAddress, forgetS3Sources, resolveS3Address } from '../utils/s3Address'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -2913,6 +2914,41 @@ describe('folder index pages', () => {
       clearFolderListings()
       clearHostResponses()
     }
+  })
+
+  it('names a missing H5AD by its file, and records a failed fetch as no response (ISS-039, ISS-136)', async () => {
+    const missing = vi.fn(
+      async () => new Response(null, { status: 404 }),
+    ) as unknown as typeof fetch
+    const { checked } = await detectSpatialDataset(
+      'https://example.test/data/missing-dataset.h5ad',
+      { fetcher: missing },
+    )
+
+    expect(checked).toMatchObject([{ path: 'missing-dataset.h5ad', status: 404 }])
+
+    const unreachable = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    }) as unknown as typeof fetch
+    const failed = await detectSpatialDataset('https://unreachable.test/run.h5ad', {
+      fetcher: unreachable,
+    })
+
+    expect(failed.checked).toMatchObject([{ path: 'run.h5ad', error: 'no response' }])
+  })
+
+  it('stops at a private bucket that refused its credentials (ISS-041)', async () => {
+    const refused = new S3AccessError(
+      's3://lab refused these credentials (HTTP 403): check the access key, secret, session token and region.',
+      { bucketLabel: 's3://lab', status: 403, needsCredentials: true },
+    )
+    const fetcher = vi.fn(async () => {
+      throw refused
+    }) as unknown as typeof fetch
+
+    await expect(
+      detectSpatialDataset('https://refusing.test/lab/run.h5ad', { fetcher }),
+    ).rejects.toBe(refused)
   })
 
   it('still probes dotfiles, which index pages usually hide', async () => {

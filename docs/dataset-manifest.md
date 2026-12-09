@@ -705,8 +705,8 @@ Display settings applied each time the dataset loads.
     `metadata`, `distinct`
 - `geneColorScale`
   - Control: `Gene scale`
-  - Value: `gold`, `magma`, `viridis`, `plasma`, `cividis`, `teal`, `rose`,
-    `glasbey`
+  - Value: `gold`, `magma`, `viridis`, `plasma`, `cividis`, `teal`, `rose`
+    (`glasbey`, offered before, is now ignored with a notice)
 - `geneRange`
   - Control: `Gene scale` range
   - Value: `[min, max]`, such as `[0, 40]`; `null` is Auto; max may be `"p95"`

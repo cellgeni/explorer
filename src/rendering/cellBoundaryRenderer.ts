@@ -12,6 +12,8 @@ import { annotationPaletteColor, normalizeAnnotationColor } from './annotationPa
 import {
   boundaryFillColor,
   boundaryLineColor,
+  CELL_BOUNDARY_CASING_COLOR,
+  CELL_BOUNDARY_CASING_WIDTH_PIXELS,
   CELL_BOUNDARY_HIT_AREA_OPACITY,
   CELL_BOUNDARY_LINE_WIDTH_PIXELS,
   colorWithFillOpacity,
@@ -85,10 +87,13 @@ interface CellBoundaryLayerOptions {
   readonly pickable: boolean
   // False draws neither lines nor fills, leaving the outlines to be picked.
   readonly drawn?: boolean
+  // A dark line under the outlines (CELL_BOUNDARY_CASING_COLOR).
+  readonly casing?: boolean
 }
 
 // The layer a hovered or picked outline is found on.
 export const CELL_BOUNDARY_HIT_AREA_LAYER_ID = 'cell-boundary-hit-areas'
+export const CELL_BOUNDARY_CASING_LAYER_ID = 'cell-boundary-casing'
 
 const cellBoundaryLayerDataCache = new WeakMap<
   CellBoundaryLayerGeometry,
@@ -140,6 +145,33 @@ export function createCellBoundaryLayers(options: CellBoundaryLayerOptions): Lay
         options.cellBoundaryOpacity,
       )
     : EMPTY_CELL_BOUNDARY_PATH_GEOMETRY
+
+  if (boundaryPathData.length > 0 && options.casing === true) {
+    layers.push(
+      new PathLayer<unknown>({
+        id: CELL_BOUNDARY_CASING_LAYER_ID,
+        // The outlines' own geometry, uploaded once with them; one colour.
+        data: options.geometry.pathLayerData,
+        dataComparator: hasSameCellBoundaryLayerGeometry,
+        pickable: false,
+        _pathType: 'open',
+        opacity: 1,
+        widthUnits: 'pixels',
+        widthMinPixels: CELL_BOUNDARY_CASING_WIDTH_PIXELS,
+        getPath: () => [],
+        getColor: colorWithOpacity(
+          CELL_BOUNDARY_CASING_COLOR,
+          options.cellBoundaryOpacity,
+        ),
+        getWidth: CELL_BOUNDARY_CASING_WIDTH_PIXELS,
+        // Under the outlines, never in front of them.
+        parameters: { depthWriteEnabled: false },
+        updateTriggers: {
+          getColor: [options.cellBoundaryOpacity],
+        },
+      }),
+    )
+  }
 
   if (boundaryPathData.length > 0) {
     layers.push(

@@ -5,6 +5,7 @@ import {
   formatCellCount,
   formatPercent,
   formatPlotNumber,
+  shortenedLabelsSentence,
   truncateLabel,
   type PlotPaint,
   type PlotTable,
@@ -157,7 +158,10 @@ export function scatterPlotModel({
     screenImage: picture?.screenImage ?? null,
     area: { left, top: PAD + 4, size: SCATTER_PLOT_SIZE },
     summary: `Scatter of ${result.y} against ${result.x}`,
-    description: `${formatCellCount(result.cells)}, ${valueLabel}${classText}. Each square is a bin of cells in the mean colour of their classes, more opaque with more cells.${gateCount === null ? '' : ` ${gateSentence(gateCount.cells, result.cells)}`}`,
+    description: `${formatCellCount(result.cells)}, ${valueLabel}${classText}. Each square is a bin of cells in the mean colour of their classes, more opaque with more cells.${gateCount === null ? '' : ` ${gateSentence(gateCount.cells, result.cells)}`}${shortenedLabelsSentence(
+      groups.map((group) => group.label),
+      LEGEND_LABEL_MAX_CHARS,
+    )}`,
   }
 }
 

@@ -1,12 +1,17 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type RefObject,
 } from 'react'
+import { announce } from '../../components/ui/announce'
+import { useKeepFocus } from '../../components/ui/useKeepFocus'
+import { focusAfterLoadControls } from '../app-shell/spatialViewFocus'
 import {
   CloseIcon,
   CollapseIcon,
@@ -174,6 +179,44 @@ export function CollectionBar({
   const showPreviews = view !== 'names'
   const previewsShown = previews !== undefined && showPreviews
   const expanded = view === 'grid' && previewsShown && collection !== null
+  const navRef = useRef<HTMLElement>(null)
+  // Escape closes the grid, and a control that goes with it (Size) hands
+  // focus to Expand (a11y-ui review ISS-090).
+  const keepFocus = useKeepFocus(() =>
+    navRef.current?.querySelector<HTMLElement>('.collection-bar-action'),
+  )
+  // Escape closes the grid wherever focus is not taken: Safari leaves it on
+  // the page after a click on Expand, so the bar's own key handler never
+  // hears it. A popover that is open takes Escape itself (a11y-ui review
+  // ISS-101).
+  const closeGrid = useEffectEvent(() => {
+    onViewChange('row')
+  })
+  useEffect(() => {
+    if (!expanded) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const active = document.activeElement
+      if (active !== null && active !== document.body) return
+      if (document.querySelector('.ui-popover') !== null) return
+      closeGrid()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [expanded])
+  // Close Collection takes the bar away: focus held in it goes on to the
+  // Spatial View, or the start screen's address (ISS-090).
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    return () => {
+      if (nav === null || !nav.contains(document.activeElement)) return
+      window.setTimeout(() => {
+        focusAfterLoadControls(document)
+      }, 0)
+    }
+  }, [])
   const store = previewsShown && collection !== null ? (previews.store ?? null) : null
   useCollectionPreviewUpdates(store)
   const shownBeside = beside?.shown ?? NO_ENTRIES
@@ -262,6 +305,7 @@ export function CollectionBar({
 
   return (
     <nav
+      ref={navRef}
       className={[
         'collection-bar',
         previewsShown ? 'has-previews' : '',
@@ -280,6 +324,7 @@ export function CollectionBar({
       onKeyDown={(event) => {
         if (expanded && event.key === 'Escape') {
           event.stopPropagation()
+          keepFocus()
           onViewChange('row')
         }
       }}
@@ -304,6 +349,14 @@ export function CollectionBar({
                 icon={expanded ? <CollapseIcon /> : <ExpandIcon />}
                 onClick={() => {
                   onViewChange(expanded ? 'row' : 'grid')
+                  // What replaced the view, which the button's state does
+                  // not say (a11y-ui review ISS-102).
+                  if (!expanded) {
+                    const count = collection.datasets.length
+                    announce(
+                      `Showing ${count.toLocaleString()} ${count === 1 ? 'dataset' : 'datasets'} as a grid`,
+                    )
+                  }
                 }}
               />
               <IconButton
@@ -333,6 +386,11 @@ export function CollectionBar({
                   icon={<SortIcon />}
                   onClick={() => {
                     order.onChange(orderedByExpression ? 'collection' : 'expression')
+                    announce(
+                      orderedByExpression
+                        ? 'Datasets in the collection’s order'
+                        : `Datasets ordered by ${meanPhrase}, highest first`,
+                    )
                   }}
                 />
               ) : null}
@@ -506,7 +564,10 @@ export function CollectionBar({
                           title: `highest score ${formatGeneScaleValue(maxScore)}`,
                         }
                       : {
-                          text: `top ${formatGeneScaleValue(drawnTop)}`,
+                          // What the number is: a percentile of the preview's
+                          // pixels, not the legend's per-cell top (a11y-ui
+                          // review ISS-151).
+                          text: `preview p${scalePercentile.toString()} ${formatGeneScaleValue(drawnTop)}`,
                           title: `top colour from ${formatGeneScaleValue(drawnTop)}, the ${formatPercentile(scalePercentile)} percentile of the preview's pixels; highest score ${formatGeneScaleValue(maxScore)}`,
                         }
                     : shownCells !== undefined
@@ -540,7 +601,10 @@ export function CollectionBar({
                       title={`${isLoaded ? `${label} is open` : `Open ${label}`}${
                         stat === null ? '' : `; ${stat.title}`
                       }${meanTitle}`}
-                      aria-label={label}
+                      // Named by what it shows once drawn, the score or count
+                      // under the preview included (WCAG 2.5.3, a11y-ui review
+                      // ISS-073), not the preview's own loading text.
+                      aria-label={stat === null ? label : `${label} ${stat.text}`}
                       aria-current={isLoaded ? 'true' : undefined}
                       aria-busy={isPending || undefined}
                       data-beside={isBeside || undefined}
@@ -568,9 +632,12 @@ export function CollectionBar({
                           />
                           <span className="collection-bar-dataset-name">{label}</span>
                           {stat === null ? null : (
-                            <span className="collection-bar-dataset-max">
-                              {stat.text}
-                            </span>
+                            <>
+                              {' '}
+                              <span className="collection-bar-dataset-max">
+                                {stat.text}
+                              </span>
+                            </>
                           )}
                         </>
                       )}
@@ -593,6 +660,15 @@ export function CollectionBar({
                         icon={<SideBySideIcon />}
                         onClick={() => {
                           beside.onToggle(entry)
+                          // Shown beside the view, which the grid covers:
+                          // back to the bar, as choosing a dataset does
+                          // (a11y-ui review ISS-153).
+                          if (!isBeside && view === 'grid') onViewChange('row')
+                          announce(
+                            isBeside
+                              ? `${label} closed beside the open dataset`
+                              : `${label} shown beside the open dataset`,
+                          )
                         }}
                       />
                     ) : null}

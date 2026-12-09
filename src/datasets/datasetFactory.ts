@@ -1,4 +1,5 @@
 import { datasetFetch } from '../data/datasetFetch'
+import { S3AccessError } from '../data/s3Access'
 import {
   collectionImageFor,
   datasetFileUrl,
@@ -29,6 +30,7 @@ import {
   DatasetDetectionError,
   DatasetReaderError,
   PROBE_HIDDEN_ERROR,
+  PROBE_NO_RESPONSE,
   PROBE_NOT_LISTED,
   datasetDetectionError,
   isTimedOutProbe,
@@ -599,9 +601,11 @@ async function detectSpatialDatasetLayout(
   }
 
   if (isH5adUrl(normalizedBaseUrl)) {
+    // Labelled with the file the address names, which detection errors
+    // repeat (ISS-039).
     const h5adProbe = await probeDirectDatasetUrl(
       normalizedBaseUrl,
-      'dataset.h5ad',
+      urlFileName(normalizedBaseUrl),
       options,
       { byteLength: true, named: true },
     )
@@ -1480,7 +1484,7 @@ async function readDatasetManifest(
   } catch (cause) {
     const error = probeError(url, cause)
 
-    if (options.signal?.aborted === true) {
+    if (options.signal?.aborted === true || isCredentialRefusal(cause)) {
       throw cause
     }
 
@@ -2854,7 +2858,7 @@ export async function createSpatialDataset(
     })
   }
 
-  throw datasetDetectionError(detection.checked)
+  throw datasetDetectionError(detection.checked, detection.baseUrl)
 }
 
 // A section reads its file through the file's cached dataset, so the file's
@@ -2994,7 +2998,7 @@ async function probeDirectDatasetUrl(
         : {}),
     }
   } catch (cause) {
-    if (options.signal?.aborted === true) {
+    if (options.signal?.aborted === true || isCredentialRefusal(cause)) {
       throw cause
     }
 
@@ -3002,15 +3006,27 @@ async function probeDirectDatasetUrl(
   }
 }
 
+// A private bucket refused the credentials it was read with, or they have
+// ended: every other read would be refused too, so detection stops and says
+// so, rather than counting the file as missing (ISS-041).
+function isCredentialRefusal(cause: unknown): boolean {
+  return cause instanceof S3AccessError && cause.needsCredentials
+}
+
 // A failed fetch on a host that hides its error responses is a likely missing
 // file, which detection counts as not found.
 function probeError(url: string, cause: unknown): string {
-  return likelyMissingFileError(url, url, cause) === undefined
-    ? cause instanceof Error
-      ? cause.message
-      : String(cause)
-    : PROBE_HIDDEN_ERROR
+  if (likelyMissingFileError(url, url, cause) !== undefined) return PROBE_HIDDEN_ERROR
+
+  const message = cause instanceof Error ? cause.message : String(cause)
+  // The browser's own words for a fetch with no response say nothing more
+  // (ISS-136).
+  return BROWSER_FETCH_FAILURE.test(message) ? PROBE_NO_RESPONSE : message
 }
+
+// A fetch that got no response, as Chromium, Firefox, WebKit and Node word it.
+const BROWSER_FETCH_FAILURE =
+  /^(?:failed to fetch|networkerror when attempting to fetch resource\.?|load failed|fetch failed)$/i
 
 // A Zarr group is a SpatialData store when its root attributes carry
 // `spatialdata_attrs`; plain OME-Zarr images do not.

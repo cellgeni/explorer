@@ -135,7 +135,9 @@ How gene columns work ([plan 35](../plan/phases/35-expression-gating.md)):
 - A gene's value is what the matrix Cells › Genes reads stores for the cell
   (counts on Xenium and Atera), not log1p. A cell the matrix lists with
   nothing stored is 0; a cell the matrix does not list has no value and
-  never matches. The range under the bounds is the gene's lowest to highest.
+  never matches. The range under the bounds is the gene's lowest to highest,
+  and a note says the values are as stored in the matrix (named, such as `X`,
+  for an AnnData table), as the legend and Plots may show another scale.
 - Genes are read with Plots' reader and budget, once per gene for the
   dataset; genes needed together are read together, so a CSR table is
   scanned once for them. Their values are placed on the cells in the

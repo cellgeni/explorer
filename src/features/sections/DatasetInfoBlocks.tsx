@@ -69,12 +69,16 @@ export function OpenDatasetForm({
   open,
   boundaryLimit = 'inline',
   browseLocalFile = false,
+  addressErrorId,
 }: {
   readonly open: OpenDatasetModel
   // The start screen leaves it to Settings.
   readonly boundaryLimit?: 'inline' | 'advanced' | 'none' | undefined
   // Browse Local File is hidden for now; the picker still works when shown.
   readonly browseLocalFile?: boolean | undefined
+  // The element that says why this address failed to load: the address is
+  // marked invalid and described by it (ISS-042).
+  readonly addressErrorId?: string | undefined
 }) {
   const datasetInputId = useId()
   const morphologyInputId = useId()
@@ -129,6 +133,8 @@ export function OpenDatasetForm({
           value={open.datasetUrl}
           placeholder="https://bucket.example/output-or-image.ome.tif"
           title="Dataset or image URL, or an S3 address (s3://bucket/key)"
+          aria-invalid={addressErrorId === undefined ? undefined : true}
+          aria-describedby={addressErrorId}
           onChange={(event) => {
             open.onDatasetUrlChange(event.currentTarget.value)
           }}

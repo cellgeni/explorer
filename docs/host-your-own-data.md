@@ -144,7 +144,9 @@ How they are used:
 - **Replace and Disconnect.** Each bucket with credentials is listed with
   `Replace` and `Disconnect`. Either closes the dataset, and any panel beside
   it, read with the old credentials, and the bucket's reads are refused,
-  without being sent, until credentials are given for it again. `Clear Saved
+  without being sent, until credentials are given for it again. A load that
+  failed left nothing open, so replacing credentials after it closes nothing
+  and says nothing; load the dataset again. `Clear Saved
 Data` in Settings disconnects every bucket.
 
 What the bucket and the credentials need:

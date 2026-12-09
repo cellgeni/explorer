@@ -51,6 +51,9 @@ export interface ViewerLegendInput {
     // The scores at the ends of the scale; the bottom defaults to 0.
     readonly scaleMin?: number
     readonly scaleMax: number
+    // The highest score: above the top, the legend ends with "+", as those
+    // cells get the top colour (a11y-ui review ISS-138).
+    readonly highest?: number
     // Unavailable: the expression failed, or the platform is waiting.
     readonly status: 'loading' | 'ready' | 'unavailable'
     // The cells a z-score compares with (geneExpressionZScoreCells).
@@ -77,6 +80,9 @@ export interface ViewerLegendInput {
   } | null
   // The largest cell area, in µm², or null without areas.
   readonly cellAreaMax: number | null
+  // Whether any cell has a transcript count above 0; false says the default
+  // colour mode has nothing to show. Defaults to true.
+  readonly hasTranscriptCounts?: boolean
   readonly transcripts: {
     readonly density: {
       readonly colorScale: TranscriptDensityColorScale
@@ -145,6 +151,7 @@ export function viewerLegendSections(input: ViewerLegendInput): ViewerLegendSect
   }
 
   return [
+    ...sections.filter((section) => section.kind === 'note'),
     ...sections.filter((section) => section.kind === 'continuous'),
     ...sections.filter((section) => section.kind === 'categories'),
   ]
@@ -187,7 +194,12 @@ function cellColorLegendSection(input: ViewerLegendInput): ViewerLegendSection |
                 : `${SCORE_MODE_LABELS[scoreMode]} of ${names.length.toLocaleString()} genes per ${singular}${source}${comparedWith}${skipped}`,
         gradient: geneExpressionScaleGradient(colorScale),
         min: formatGeneScaleValue(scaleMin),
-        max: formatGeneScaleValue(scaleMax),
+        max:
+          status === 'ready' &&
+          input.genes.highest !== undefined &&
+          input.genes.highest > scaleMax
+            ? `${formatGeneScaleValue(scaleMax)}+`
+            : formatGeneScaleValue(scaleMax),
       }
     }
     case 'annotations': {
@@ -239,8 +251,17 @@ function cellColorLegendSection(input: ViewerLegendInput): ViewerLegendSection |
         max: formatLegendNumber(input.cellAreaMax),
       }
     }
+    // The plain default needs no legend, unless no cell has a count, as in
+    // an AnnData table without one: then the legend says what to choose
+    // instead, and picks nothing itself (a11y-ui review ISS-147).
     case 'transcript-count':
-      return null
+      return input.hasTranscriptCounts === false
+        ? {
+            kind: 'note',
+            id: 'cells-no-transcript-counts',
+            text: 'This file has no transcript counts. Choose a gene or an annotation set in Cells.',
+          }
+        : null
     // The colours only tell neighbours apart: there is no scale to read.
     case 'distinct':
       return null

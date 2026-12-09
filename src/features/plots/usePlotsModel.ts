@@ -147,6 +147,8 @@ export interface PlotsScatterControls {
   readonly onYGeneChange: (gene: string) => void
   // What the gate's bounds are in: the stored values ("counts").
   readonly storedLabel: string
+  // What the axes are in: the plot's scale ("log1p(counts)").
+  readonly axisLabel: string
   readonly gate: PlotGate | null
   readonly onGateChange: (gate: PlotGate | null) => void
   // "1,234 of 56,789 cells in the gate (2.2%).", or null without a gate.
@@ -932,6 +934,7 @@ export function usePlotsModel({
           onXGeneChange: setChosenX,
           onYGeneChange: setChosenY,
           storedLabel,
+          axisLabel: valueLabel,
           gate,
           onGateChange,
           gateSummary:

@@ -241,8 +241,31 @@ export function intensityColour(
   return `rgb(${red}, ${green}, ${blue})`
 }
 
+// A label cut to `maxChars` in the middle, so that its end, where names of
+// one family differ ("… T cell 1", "… T cell 2"), stays (a11y-ui review
+// ISS-125). Each part ends at a space where one is near.
 export function truncateLabel(label: string, maxChars: number): string {
-  return label.length <= maxChars ? label : `${label.slice(0, maxChars - 1)}…`
+  if (label.length <= maxChars) return label
+  const room = maxChars - 1
+  const headLength = Math.ceil(room / 2)
+  const tailLength = room - headLength
+  let head = label.slice(0, headLength)
+  let tail = label.slice(label.length - tailLength)
+  const headSpace = head.lastIndexOf(' ')
+  if (headSpace >= headLength * 0.6) head = head.slice(0, headSpace)
+  const tailSpace = tail.indexOf(' ')
+  if (tailSpace >= 0 && tailSpace <= tailLength * 0.4) tail = tail.slice(tailSpace + 1)
+  return `${head.trimEnd()}…${tail.trimStart()}`
+}
+
+// The labels a figure shortened, in full, for its description, which an
+// exported SVG keeps (a11y-ui review ISS-125); empty when none is cut.
+export function shortenedLabelsSentence(
+  labels: readonly string[],
+  maxChars: number,
+): string {
+  const cut = [...new Set(labels.filter((label) => label.length > maxChars))]
+  return cut.length === 0 ? '' : ` Labels shortened in the figure: ${cut.join('; ')}.`
 }
 
 const PLOT_NUMBER = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 })

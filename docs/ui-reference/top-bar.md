@@ -11,7 +11,9 @@ Part of the [UI reference](../ui-reference.md).
   form](info-drawer.md#open-another-dataset), Recent and Examples ([start
   screen](start-screen.md))
 - Summary: Platform and counts, e.g. "Xenium · 1.41 M cells · 5,001 genes";
-  "Opening {name}…" while one loads. A `status` region
+  "Opening {name}…" while one loads; "Stopped opening {name}" when a load
+  is cancelled or fails with nothing open (a11y-ui review ISS-051). A
+  `status` region
 - `Dataset info`: ⓘ: opens the [info drawer](info-drawer.md). A badge counts
   load issues, and the name says so: "Dataset info (2 issues)"
 - Tools: Pan `P`, Box selection `R`, Lasso selection `L`, Measure `M`, Magic
@@ -278,7 +280,10 @@ loading list, as `Screenshot`; closing the popover does not stop it. One runs
 at a time, and opening another dataset cancels it. A tile that cannot be read
 after the canvas's retries (1, 2 and 4 s) fails it with `Retry`, which reads
 again with new caches; a figure with a hole in it is worse than none. It ends
-with "Saved {file}".
+with "Saved {file}". Save PNG hands focus to `Cancel` as it starts, and
+`Cancel` back to Save PNG as the run ends. The form's code loads as the
+pointer or focus comes to `Screenshot`, or on the first open, when it takes
+focus as it arrives.
 
 The PNG is the canvas's frame, the part under the layer panel and the cards
 included, drawn again off screen rather than copied (the live view is never

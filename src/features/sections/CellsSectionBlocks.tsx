@@ -343,6 +343,18 @@ function ExpressionMatrixSelect({
   )
 }
 
+// The Also search column by its label, null for None, or undefined where the
+// panel offers no column (geneSearchEmptyMessage).
+function geneSearchColumnName(
+  panelState: GeneSelectionModel['panelState'],
+): string | null | undefined {
+  if (panelState.status !== 'ready' || panelState.search === undefined) return undefined
+  const { columns, column } = panelState.search
+  if (columns.length === 0) return undefined
+  const chosen = columns.find((option) => option.key === column)
+  return chosen === undefined ? null : geneSearchColumnLabel(chosen)
+}
+
 // Gene search, the selected-gene chips, typed symbols and saved gene sets.
 export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
   const searchInputId = useId()
@@ -454,10 +466,13 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
         genes={filteredGenes}
         selectedGenes={selectedGenes}
         aliases={aliases}
+        search={geneSearch}
         scrollResetKey={geneSearch}
         emptyMessage={geneSearchEmptyMessage(geneSearch, selectedGenes, {
           noun: 'genes',
           aliases,
+          optionCount: isPanelReady ? genes.options.length : 0,
+          searchColumn: geneSearchColumnName(genes.panelState),
         })}
         onToggleGene={(gene, keyboard) => {
           const searched = geneSearch !== ''
@@ -529,16 +544,17 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
         <div className="gene-set-list" role="group" aria-label="Saved gene sets">
           {savedGeneSets.map((geneSet) => (
             <div key={geneSet.id} className="gene-set-row">
+              {/* Named by what it shows, mode tag included, after the verb
+                  (WCAG 2.5.3, a11y-ui review ISS-062). */}
               <button
                 type="button"
                 className="gene-set-apply"
-                aria-label={`Apply ${geneSet.name}`}
                 title={`Apply ${geneSet.name}`}
                 onClick={() => {
                   applySavedGeneSet(geneSet)
                 }}
               >
-                <span>{geneSet.name}</span>
+                <span className="visually-hidden">Apply</span> <span>{geneSet.name}</span>{' '}
                 <small>{geneSet.scoreMode}</small>
               </button>
               <button
@@ -580,6 +596,10 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
 export function GeneExpressionControls({ colour }: { readonly colour: CellColourModel }) {
   const scoreInputId = useId()
   const scaleInputId = useId()
+  const scaleSelectRef = useRef<HTMLSelectElement>(null)
+  // Reset goes with the range it resets: focus goes to the scale's select
+  // (a11y-ui review ISS-078).
+  const keepFocus = useKeepFocus(() => scaleSelectRef.current)
 
   return (
     <>
@@ -618,6 +638,7 @@ export function GeneExpressionControls({ colour }: { readonly colour: CellColour
             variant="ghost"
             className="gene-scale-reset"
             onClick={() => {
+              keepFocus()
               colour.onScaleRangeChange(AUTO_GENE_SCALE_RANGE)
             }}
           >
@@ -627,6 +648,7 @@ export function GeneExpressionControls({ colour }: { readonly colour: CellColour
       </div>
       <div className="gene-scale-control">
         <select
+          ref={scaleSelectRef}
           id={scaleInputId}
           value={colour.colorScale}
           title="Gene scale"

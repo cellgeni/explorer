@@ -1,4 +1,4 @@
-import { downloadBlob } from '../app-shell/appRuntimeModel'
+import { saveBlob } from '../app-shell/appRuntimeModel'
 import { isAbortError } from '../../utils/abort'
 import { ScreenshotImageError } from './screenshotImage'
 import {
@@ -163,7 +163,7 @@ export class ScreenshotRunner {
         },
       )
       if (!current()) return
-      ;(this.runnerOptions.save ?? downloadBlob)(request.file.fileName, blob)
+      ;(this.runnerOptions.save ?? saveBlob)(request.file.fileName, blob)
       this.controller = null
       this.setState({ status: 'saved', fileName: request.file.fileName })
     } catch (error) {
@@ -243,8 +243,24 @@ export function screenshotStageText(progress: ScreenshotProgress | null): string
       : 'Writing the PNG'
 }
 
-// The stage and how far it has got, for the popover.
-export function screenshotProgressText(progress: ScreenshotProgress | null): string {
+// The stage and how far it has got, for the popover, in steps of `step`
+// percent: 25 for what is announced, so a reader is not told every percent
+// (a11y-ui review ISS-084).
+export function screenshotProgressText(
+  progress: ScreenshotProgress | null,
+  step = 1,
+): string {
   if (progress === null) return 'Starting'
-  return `${screenshotStageText(progress)} · ${Math.floor((progress.done / Math.max(1, progress.total)) * 100).toString()}%`
+  const percent = (progress.done / Math.max(1, progress.total)) * 100
+  return `${screenshotStageText(progress)} · ${(Math.floor(percent / step) * step).toString()}%`
+}
+
+// What the popover's one status line says of the run: its progress in
+// quarters, or the file it saved. A failure is an alert of its own
+// (a11y-ui review ISS-092).
+export function screenshotAnnouncement(state: ScreenshotRunState): string {
+  if (state.status === 'running') {
+    return `Screenshot: ${screenshotProgressText(state.progress, 25)}`
+  }
+  return state.status === 'saved' ? `Saved ${state.fileName}.` : ''
 }

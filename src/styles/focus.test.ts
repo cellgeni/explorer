@@ -116,6 +116,16 @@ describe('focus can be seen', () => {
     )
   })
 
+  // a11y-ui review ISS-001.
+  it('keeps rings whole in the Cell Query window and the layer sections', () => {
+    expect(declaration('.cell-query-sort:focus-visible', 'outline-offset')).toBe('-3px')
+    expect(
+      declaration('.shell-layer-section-header button:focus-visible', 'outline-offset'),
+    ).toBe('-2px')
+    expect(declaration('.cell-query-class-list', 'padding')).toBe('6px')
+    expect(declaration('.cell-query-class-list', 'margin')).toBe('-6px')
+  })
+
   it('pads the collection bar scroller by a dataset ring', () => {
     const ring =
       parseFloat(declaration('.collection-bar-dataset:focus-visible', 'outline')) +
@@ -132,5 +142,25 @@ describe('targets can be hit', () => {
     expect(
       parseFloat(declaration('.loading-indicator .loading-task-cancel', 'min-height')),
     ).toBeGreaterThanOrEqual(24)
+  })
+
+  // WCAG 2.5.8 for the primitives and the window grips (a11y-ui review
+  // ISS-008, ISS-045, ISS-071).
+  it('makes the primitives and window grips 24 px targets', () => {
+    for (const [selector, property] of [
+      ['.ui-checkbox', 'min-height'],
+      ['.ui-switch', 'min-height'],
+      [".ui-slider input[type='range']", 'min-height'],
+      ['button.ui-chip-label', 'min-height'],
+      ['.ui-chip-remove', 'width'],
+      ['.ui-chip-remove', 'height'],
+      ['.shell-floating-resize', 'width'],
+      ['.shell-floating-resize', 'height'],
+    ] as const) {
+      expect(
+        parseFloat(declaration(selector, property)),
+        `${selector} ${property}`,
+      ).toBeGreaterThanOrEqual(24)
+    }
   })
 })

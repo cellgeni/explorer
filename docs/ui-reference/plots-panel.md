@@ -51,10 +51,11 @@ Embedding panel's do.
 - Gate: Gene vs gene: `{gene} from` and `{gene} to` for each gene, in the
   matrix's stored values (counts), bounds included; an empty field leaves that
   side open. Dragging a box on the plot fills them; a box reaching the plot's
-  edge leaves that side open; a click clears them. The line under them says how
-  many cells are inside; with a side typed past the other it says "CD3E from
-  is above CD3E to, so no cell can be in the gate." instead, and both fields
-  are marked invalid
+  edge leaves that side open; a click clears them. A line under them says what
+  the bounds are in, and the axes where they differ ("Bounds in counts; the
+  axes show log1p(counts)."), and the next how many cells are inside; with a
+  side typed past the other it says "CD3E from is above CD3E to, so no cell
+  can be in the gate." instead, and both fields are marked invalid
 - `Save As Class`: Gene vs gene, with a gate: adds the cells inside it as a
   class of the Queries set, named in the field beside it ("Gate 1" and so on
   when left empty), and colours cells by annotations, as Cell Query's
@@ -78,7 +79,10 @@ Embedding panel's do.
   the address, decoded and without its data extensions such as `.h5ad` or
   `.zarr.zip`; letters of any script are kept), drawn from the same model with
   its colours and font written out, so it looks the same outside the app. The
-  heatmap's file is drawn from its model too
+  heatmap's file is drawn from its model too. A long group label (over 24
+  characters, 28 in the Gene vs gene legend; a gene's over 16) is cut in the
+  middle, so the end that tells names of one family apart stays, and the
+  figure's description gives it in full (a11y-ui review ISS-125)
 - `Export PNG`: The same drawing as a PNG at twice its size,
   `{dataset}-{plot}-{set}.png`. If the browser cannot draw it, a note under the
   plot says so
@@ -119,7 +123,8 @@ numbers.
 across; each tile is the pair's z-score, or log2 of the neighbour pairs seen
 over those expected (one pair added to each), on a scale from blue (fewer
 than by chance) through grey (as by chance) to red (more), symmetric about 0
-at the largest value shown. Hovering a tile gives the pairs seen and
+at the largest value shown. The ends differ in lightness by 3:1 or more, blue
+the darker, so the sign reads in grey too (a11y-ui review ISS-126). Hovering a tile gives the pairs seen and
 expected, the z-score and the log2 ratio. The status line says
 "Neighbourhoods of 24 classes of graphclust", or how far the shuffles are.
 

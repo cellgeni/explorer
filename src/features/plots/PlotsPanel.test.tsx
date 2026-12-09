@@ -244,6 +244,7 @@ describe('Gene vs gene gate', () => {
             onXGeneChange: () => undefined,
             onYGeneChange: () => undefined,
             storedLabel: 'counts',
+            axisLabel: 'counts',
             gate,
             onGateChange: () => undefined,
             gateSummary: '0 of 6 cells in the gate (0%).',

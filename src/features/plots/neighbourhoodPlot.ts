@@ -2,6 +2,7 @@ import { formatCsv } from '../../utils/csv'
 import type { EnrichmentResult } from '../neighbourhood/neighbourhoodEnrichment'
 import {
   formatPlotNumber,
+  shortenedLabelsSentence,
   truncateLabel,
   type PlotPaint,
   type PlotTable,
@@ -110,9 +111,13 @@ export function neighbourhoodPlotModel(
     range,
     summary: `Neighbourhood enrichment of ${count.toLocaleString()} ${count === 1 ? 'class' : 'classes'}${input.setLabel === null ? '' : ` of ${input.setLabel}`}: cells within ${within}, ${shuffles}`,
     description:
-      input.value === 'z-score'
+      (input.value === 'z-score'
         ? `Colour is each pair of classes' z-score: the neighbour pairs (centres within ${within}) seen, less their mean over ${shuffles} of the classes among the cells, over the shuffles' standard deviation. Red pairs are neighbours more often than by chance, blue less often.`
-        : `Colour is log2 of the neighbour pairs (centres within ${within}) seen over their mean in ${shuffles} of the classes among the cells, one pair added to each. Red pairs are neighbours more often than by chance, blue less often.`,
+        : `Colour is log2 of the neighbour pairs (centres within ${within}) seen over their mean in ${shuffles} of the classes among the cells, one pair added to each. Red pairs are neighbours more often than by chance, blue less often.`) +
+      shortenedLabelsSentence(
+        input.groups.map((group) => group.label),
+        LABEL_MAX_CHARS,
+      ),
   }
 }
 
@@ -193,9 +198,11 @@ export function neighbourhoodCsv(model: NeighbourhoodPlotModel): string {
 // Blue for below 0, red above, through a grey that suits the background
 // (33-D10): the light and dark midpoints and poles of the plots' diverging
 // pair.
+// The two ends differ in lightness by 3:1 or more, blue the darker, so the
+// sign reads in grey and in print, not by hue alone (a11y-ui review ISS-126).
 const DIVERGING = {
-  light: { low: [42, 120, 214], middle: [240, 239, 236], high: [227, 73, 72] },
-  dark: { low: [57, 135, 229], middle: [56, 56, 53], high: [230, 103, 103] },
+  light: { low: [20, 50, 120], middle: [240, 239, 236], high: [227, 73, 72] },
+  dark: { low: [50, 115, 215], middle: [56, 56, 53], high: [255, 195, 185] },
 } as const
 
 export function divergingColour(position: number, dark: boolean): string {

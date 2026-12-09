@@ -196,8 +196,8 @@ describe('App with a dataset collection', () => {
 
     // Each dataset is previewed with the selected gene.
     expect(
-      await within(within(bar).getByRole('button', { name: '1 dpi A' })).findByText(
-        'top 1',
+      await within(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).findByText(
+        'preview p99 1',
       ),
     ).toBeInTheDocument()
 
@@ -207,16 +207,15 @@ describe('App with a dataset collection', () => {
     expect(await screen.findByRole('button', { name: 'Remove Gfap' })).toBeInTheDocument()
     // The previews follow: both genes count in the first cell.
     expect(
-      await within(within(bar).getByRole('button', { name: '1 dpi A' })).findByText(
-        'top 2',
+      await within(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).findByText(
+        'preview p99 2',
       ),
     ).toBeInTheDocument()
-    fireEvent.click(within(bar).getByRole('button', { name: '1 dpi A' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
 
-    expect(await within(bar).findByRole('button', { name: '1 dpi A' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
+    expect(
+      await within(bar).findByRole('button', { name: /^1 dpi A\b/ }),
+    ).toHaveAttribute('aria-current', 'true')
     expect(useViewerStore.getState().datasetUrl).toBe(DPI_A)
     expect(screen.getByRole('button', { name: 'Remove Aqp4' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Remove Gfap' })).toBeInTheDocument()
@@ -267,12 +266,11 @@ describe('App with a dataset collection', () => {
     )
     await waitFor(() => expect(retained.get(SHAM_A)).toBe(1))
 
-    fireEvent.click(within(bar).getByRole('button', { name: '1 dpi A' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
 
-    expect(await within(bar).findByRole('button', { name: '1 dpi A' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
+    expect(
+      await within(bar).findByRole('button', { name: /^1 dpi A\b/ }),
+    ).toHaveAttribute('aria-current', 'true')
     // Previews retain only while they read, so only the shown one stays.
     await waitFor(() => {
       expect(retained.get(DPI_A)).toBe(1)
@@ -309,9 +307,9 @@ describe('App with a dataset collection', () => {
     // The link's view is for the dataset it names.
     expect(deckView.current?.target?.slice(0, 2)).toEqual([900, 900])
 
-    fireEvent.click(within(bar).getByRole('button', { name: '1 dpi A' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
     await waitFor(() => {
-      expect(within(bar).getByRole('button', { name: '1 dpi A' })).toHaveAttribute(
+      expect(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).toHaveAttribute(
         'aria-current',
         'true',
       )
@@ -380,9 +378,9 @@ describe('App with a dataset collection', () => {
       )
     })
     hold = true
-    fireEvent.click(within(bar).getByRole('button', { name: '1 dpi A' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
     await waitFor(() => {
-      expect(within(bar).getByRole('button', { name: '1 dpi A' })).toHaveAttribute(
+      expect(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).toHaveAttribute(
         'aria-busy',
         'true',
       )
@@ -396,7 +394,7 @@ describe('App with a dataset collection', () => {
     expect(within(bar).getByRole('button', { name: 'Sham A' })).not.toHaveAttribute(
       'aria-busy',
     )
-    expect(within(bar).getByRole('button', { name: '1 dpi A' })).toHaveAttribute(
+    expect(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).toHaveAttribute(
       'aria-busy',
       'true',
     )
@@ -623,14 +621,14 @@ describe('App with a dataset collection', () => {
       .value
     // The previews colour by the set, counting the cells of the shown class.
     expect(
-      await within(within(bar).getByRole('button', { name: '1 dpi A' })).findByText(
+      await within(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).findByText(
         '1 cell',
       ),
     ).toBeInTheDocument()
 
-    fireEvent.click(within(bar).getByRole('button', { name: '1 dpi A' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
     await waitFor(() => {
-      expect(within(bar).getByRole('button', { name: '1 dpi A' })).toHaveAttribute(
+      expect(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).toHaveAttribute(
         'aria-current',
         'true',
       )
@@ -1835,9 +1833,9 @@ describe('App with a dataset collection', () => {
 
     // The next section has no image.
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    fireEvent.click(within(bar).getByRole('button', { name: '1 dpi A' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
     await waitFor(() => {
-      expect(within(bar).getByRole('button', { name: '1 dpi A' })).toHaveAttribute(
+      expect(within(bar).getByRole('button', { name: /^1 dpi A\b/ })).toHaveAttribute(
         'aria-current',
         'true',
       )

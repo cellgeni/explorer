@@ -220,7 +220,8 @@ the category colours (`uns/<column>_colors`).
 - **Gene aliases** (`geneAliases`): when a column replaces the index, each
   gene's index name (often its Ensembl ID) is kept as an alias. The
   `Gene selection` search and `Gene set symbols` match aliases too, and the
-  gene list tooltip shows it (`MYH7 (ENSG00000092054)`). Selected genes,
+  gene list tooltip shows it (`MYH7 (ENSG00000092054)`), as does the option
+  itself when the search found it by its alias alone. Selected genes,
   shared links, and manifest `defaults.genes` use the listed names only.
 - **Gene search columns** (`geneSearchColumns`, `geneSearchAliases`): the
   `Also search` picker under `Gene selection` swaps the alias for another

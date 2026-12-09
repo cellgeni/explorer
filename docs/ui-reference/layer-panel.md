@@ -326,7 +326,10 @@ Titled Spots on Visium and Bins on Visium HD. Its parts, top to bottom:
   - Notes: For AnnData other than Visium, outlines come from a label mask or
     polygons attached by a
     [manifest](../dataset-manifest.md#anndata-with-an-image) or
-    [collection](../dataset-collections.md#labels); without them there are none
+    [collection](../dataset-collections.md#labels); without them there are none.
+    In the main view each light outline has a dark 3 px line under it, so it
+    reads over a bright image channel (a11y-ui review ISS-110); `Cell boundary
+opacity` fades both
 - `Nucleus boundaries`
   - Type: Checkbox
   - Default: Off
@@ -409,7 +412,9 @@ screenshots draw the outlines, and compare panels draw no raster. See
     tried again when the track, or Metadata, is chosen again
 
 Distinct (`src/features/neighbourhood/distinctColors.ts`, plan 43) colours
-each cell in one of 12 colours that no cell within the reach has. The reach is
+each cell in one of 12 colours that no cell within the reach has
+(Trubetskoy's, with olive and beige for magenta and lime, which looked like
+teal and yellow under colour-vision deficiency; a11y-ui review ISS-107). The reach is
 1.25 times the median distance from a cell to its sixth nearest (over 4,096
 cells spread through the table; with fewer than seven cells, the farthest
 other cell), so it takes in a cell's touching neighbours. Each cell prefers a
@@ -443,8 +448,14 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     [alias](../modalities/h5ad.md#index-and-gene-names): exact matches first,
     then name prefixes, alias prefixes and substrings. Leaves out selected
     genes, and says "{gene} is already selected" when a search finds only those.
-    Picking a gene clears the search. The options grow with a larger font size
-    or text spacing, and the list's rows follow
+    An option found by its alias alone shows the alias after the name
+    (`MYH7 ENSG00000092054`). With nothing to list it says "All genes are
+    selected", or "No gene named {search}." and, with `Also search` at
+    `None`, that other names are found only through a column chosen there;
+    before a gene panel loads it says nothing. Half a second after typing
+    stops, a polite status says how many genes the search found, or the empty
+    text. Picking a gene clears the search. The options grow with a larger font
+    size or text spacing, and the list's rows follow
 - `Also search`
   - Type: Select
   - Values / default: `None`, `Index`, then var text columns
@@ -483,7 +494,9 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     region tells screen readers "Saved set {name}: N genes"
 - Saved sets
   - Type: Apply / `Add` / `x` buttons
-  - Notes: Apply restores genes and score mode. Add (`Add {set}`) adds the set's
+  - Notes: Apply restores genes and score mode; it shows the set's name and
+    mode and is named "Apply {set} {mode}" (WCAG 2.5.3, a11y-ui review
+    ISS-062). Add (`Add {set}`) adds the set's
     genes to the selection, sorted, keeping the score mode; disabled when they
     are all selected, so several sets show at once for `Point color` Gene set
 - `Combine genes`
@@ -493,8 +506,10 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
 - `Gene scale`
   - Type: Select + gradient preview; the ends under it as fields; `Reset` after
     the label while a range is set
-  - Values / default: Gold, Magma, Viridis, **Plasma**, Cividis, Teal, Rose,
-    Glasbey
+  - Values / default: Gold, Magma, Viridis, **Plasma**, Cividis, Teal, Rose.
+    Each grows lighter from end to end; Glasbey, a class palette with no
+    order of lightness, was dropped (a11y-ui review ISS-106), and a link or
+    manifest that names it gets the default
   - Notes: The gene colour bar. Under the gradient, its ends and the score at
     its middle, a quarter of the way up the range, as colours follow the square
     root of each score's share. On Auto, the ends are 0 and the 99th percentile
@@ -513,7 +528,7 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     under the row until edited or Escape. Scores outside
     clamp to the end colours, so cells above the 99th percentile get the top
     colour. A set end is in the accent colour. `Reset` puts both ends back to
-    Auto. A set range applies to the view, the legend and the collection
+    Auto and hands focus to the `Gene scale` select as it goes. A set range applies to the view, the legend and the collection
     previews, and is kept across genes and datasets; `geneRange=`, or
     `defaults.geneRange` in a dataset manifest or collection
 - Status line
@@ -609,7 +624,7 @@ Loaded state:
   unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours or an AnnData column's scanpy colours in
-  `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again), a visibility checkbox, the label without the set prefix, a bar of
+  `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
   its size, its cell count and share of the set, and `×`. A colour picked is
   kept in the link (`classColors`) until it is set back to the one the class
   opens with. An unchecked
@@ -781,7 +796,9 @@ in view with All features ("+n more genes in view"). Each row has:
 
 - a swatch (`{gene} transcript color`). A selected gene gets the first of
   12 colours no other selected gene has, and keeps it while others are added
-  or removed; other genes keep the colour from their name. A colour chosen
+  or removed; other genes keep the colour from their name. The colours are in
+  an order that keeps the first seven genes apart under colour-vision
+  deficiency (a11y-ui review ISS-108). A colour chosen
   here is kept for that gene, also in other datasets, for the session.
 - an eye (`{gene} transcripts visible`), which hides that gene's points or
   markers. `Show All` shows them again; it is there while a gene that can
