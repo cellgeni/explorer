@@ -2106,10 +2106,15 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
   const cellPanel = await openControls(page, 'embedding')
   await cellPanel.getByRole('button', { name: 'Load Embeddings' }).click()
-  await expect(cellPanel.getByLabel('Embedding view')).toContainText('UMAP', {
-    timeout: H5AD_LOAD_TIMEOUT_MS,
-  })
-  await expect(cellPanel.getByLabel('Embedding view')).toContainText('PCA')
+  await expect(cellPanel.getByRole('combobox', { name: 'Embedding view' })).toContainText(
+    'UMAP',
+    {
+      timeout: H5AD_LOAD_TIMEOUT_MS,
+    },
+  )
+  await expect(cellPanel.getByRole('combobox', { name: 'Embedding view' })).toContainText(
+    'PCA',
+  )
   await expect(
     cellPanel.getByRole('img', { name: 'UMAP embedding, 4 cells' }),
   ).toBeVisible()
