@@ -55,7 +55,7 @@ anchor, reloads nothing: the address the page wrote is put back.
   written as the HTTPS address it is read at. An S3 address the settings
   cannot read is kept, and the load says why
 - `collection`: The open [dataset collection](../dataset-collections.md)'s URL
-- `collectionView`: How the collection bar shows its datasets: `grid` (`Expand`)
+- `collectionView`: How the collection bar shows its datasets: `grid` (`Expand collection`)
   or `names` (`Previews` off). Left out for the previews in a row. Written only
   with `collection`
 - `collectionOrder`: How the collection bar orders each group's datasets:

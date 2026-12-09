@@ -6,8 +6,9 @@ The layer panel is an accordion with a section per layer. Each header has a
 checkbox that hides the layer (`Show {layer}`), the name, a one-line state and
 a dot while the section's data loads; the header button opens and closes the
 section. Cells is open at first, or the first section on an image. Sections
-stay mounted while closed, so a gene search survives. `Hide layers (\)` (or
-`\`) collapses the panel to a 40 px strip and gives the canvas the space.
+stay mounted while closed, so a gene search survives. `Layers panel` (titled
+"Hide layers (\)", "Show layers" while collapsed; `aria-expanded` gives the
+state, a11y-ui review ISS-026), or `\`, collapses the panel to a 40 px strip and gives the canvas the space.
 
 A control that takes itself away or turns itself off hands keyboard focus on
 rather than dropping it to the page (`useKeepFocus`): a selected gene's,

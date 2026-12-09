@@ -2274,15 +2274,16 @@ describe('App', () => {
     render(<TestApp />)
 
     const panel = screen.getByRole('complementary', { name: 'Layers' })
-    const hideButton = within(panel).getByRole('button', { name: 'Hide layers (\\)' })
+    const hideButton = within(panel).getByRole('button', { name: 'Layers panel' })
     expect(hideButton).toHaveAttribute('aria-expanded', 'true')
     expect(within(panel).getByRole('button', { name: /^Cells/ })).toBeVisible()
 
     fireEvent.click(hideButton)
 
-    expect(
-      within(panel).getByRole('button', { name: 'Show layers (\\)' }),
-    ).toHaveAttribute('aria-expanded', 'false')
+    expect(within(panel).getByRole('button', { name: 'Layers panel' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
     expect(within(panel).queryByRole('button', { name: /^Cells/ })).toBeNull()
 
     fireEvent.keyDown(document.body, { key: '\\' })
@@ -3760,9 +3761,10 @@ describe('App', () => {
     )
 
     fireEvent.keyDown(document.body, { key: '\\' })
-    expect(
-      within(panel).getByRole('button', { name: 'Show layers (\\)' }),
-    ).toHaveAttribute('aria-expanded', 'false')
+    expect(within(panel).getByRole('button', { name: 'Layers panel' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
   })
 
   it('shows a clicked cell in a card (15.2-D)', async () => {

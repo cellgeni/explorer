@@ -441,7 +441,7 @@ describe('App with a dataset collection', () => {
     expect((await hashAfterWrite()).has('collectionPreviewSize')).toBe(false)
 
     // The row is the default, so the link leaves it out.
-    fireEvent.click(within(bar).getByRole('button', { name: 'Collapse' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     expect(bar).not.toHaveClass('is-expanded')
     expect((await hashAfterWrite()).has('collectionView')).toBe(false)
 

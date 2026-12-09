@@ -57,8 +57,11 @@
   color: var(--text-2);
 }
 
+/* Filled while its popup is open; a disclosure (a card's or the Layers
+   panel's collapse button) is not filled when expanded, its normal state
+   (a11y-ui review ISS-027). */
 .ui-button--ghost:hover:not(:disabled),
-.ui-button--ghost[aria-expanded='true'] {
+.ui-button--ghost[aria-haspopup][aria-expanded='true'] {
   border-color: transparent;
   background: var(--surface-3);
   color: var(--text-1);

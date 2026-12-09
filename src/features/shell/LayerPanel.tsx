@@ -222,6 +222,9 @@ export function LayerPanel({
           {collapsed ? null : <h2>Layers</h2>}
           <IconButton
             title={collapsed ? `Show layers${panelKey}` : `Hide layers${panelKey}`}
+            // One name; aria-expanded says the state (a11y-ui review ISS-026).
+            aria-label="Layers panel"
+            aria-keyshortcuts={panelKey === '' ? undefined : '\\'}
             icon={<ChevronRightIcon />}
             aria-expanded={!collapsed}
             aria-controls={bodyId}

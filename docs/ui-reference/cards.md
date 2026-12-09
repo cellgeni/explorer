@@ -15,8 +15,10 @@ Selection card's tabs, the arrow keys, `Home` and `End` move between tabs.
 
 **Moving and folding.** Every card folds and moves like a window
 (`CardStack`, `src/features/cards/cardPlaceModel.ts`). The chevron before the
-grip, `Collapse {title}` (`Expand {title}` while folded), folds the card to
-its header; the body stays mounted, so the tab and scroll are kept. Dragging
+grip, `{title} details` (titled "Collapse {title}", "Expand {title}" while
+folded; the name stays and `aria-expanded` gives the state, a11y-ui review
+ISS-026), folds the card to its header. Expanded, it is not filled, as an
+open popover's button is (ISS-027); the body stays mounted, so the tab and scroll are kept. Dragging
 the title bar (not its buttons) more than 3 px takes the card out of the stack
 to where it is dropped, drawn fixed over the canvas so the stack's scrolling
 box does not clip it; the grip, `Move the selection card` (`cell card`,

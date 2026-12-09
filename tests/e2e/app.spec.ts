@@ -1744,9 +1744,17 @@ test('moves, folds and docks the Cell card @cross-browser', async ({ page }) => 
   // Dragging the card did not pan the view.
   expect(view()).toBe(fitted)
 
-  await cellCard.getByRole('button', { name: 'Collapse Cell' }).click()
+  // One name whether the card is folded or not; aria-expanded gives the
+  // state, and the expanded button is not filled as an open popover's is
+  // (a11y-ui review ISS-026, ISS-027).
+  const fold = cellCard.getByRole('button', { name: 'Cell details' })
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await page.mouse.move(0, 0)
+  await expect(fold).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await fold.click()
   await expect(cellCard.getByText('n_genes')).toBeHidden()
-  await cellCard.getByRole('button', { name: 'Expand Cell' }).click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await fold.click()
   await expect(cellCard.getByText('n_genes')).toBeVisible()
 
   await title.dblclick()
@@ -2381,12 +2389,12 @@ test('keeps focus as Save PNG, Preview size and Close Collection leave or turn o
   ) {
     await bar.getByRole('button', { name: 'Previews' }).click()
   }
-  await bar.getByRole('button', { name: 'Expand' }).click()
+  await bar.getByRole('button', { name: 'Expand collection' }).click()
   const size = bar.getByRole('slider', { name: 'Preview size' })
   await size.focus()
   await page.keyboard.press('Escape')
   await expect(size).toHaveCount(0)
-  await expect(bar.getByRole('button', { name: 'Expand' })).toBeFocused()
+  await expect(bar.getByRole('button', { name: 'Expand collection' })).toBeFocused()
 
   await bar.getByRole('button', { name: 'Close Collection' }).focus()
   await page.keyboard.press('Enter')
@@ -2479,7 +2487,7 @@ test('closes the collection grid on Escape from the page and on Show beside @smo
   }
 
   // Focus on the page, as Safari leaves it after a click (ISS-101).
-  await bar.getByRole('button', { name: 'Expand' }).click()
+  await bar.getByRole('button', { name: 'Expand collection' }).click()
   await expect(bar).toHaveClass(/\bis-expanded\b/)
   await page.evaluate(() => {
     ;(document.activeElement as HTMLElement | null)?.blur()
@@ -2489,7 +2497,7 @@ test('closes the collection grid on Escape from the page and on Show beside @smo
 
   // A section shown beside, from the grid, is seen: the grid closes
   // (ISS-153).
-  await bar.getByRole('button', { name: 'Expand' }).click()
+  await bar.getByRole('button', { name: 'Expand collection' }).click()
   await bar.getByRole('button', { name: 'Show s2 beside' }).click()
   await expect(bar).not.toHaveClass(/\bis-expanded\b/)
   await expect(page.getByRole('region', { name: 's2' })).toBeVisible()
@@ -3244,10 +3252,14 @@ test('keeps the collection bar buttons clear of its datasets @smoke', async ({
   await expect(previews).toHaveAttribute('aria-pressed', 'false')
   await expectButtonsClear('names only')
   await previews.click()
-  await bar.getByRole('button', { name: 'Expand' }).click()
-  await expect(bar.getByRole('button', { name: 'Collapse' })).toBeVisible()
+  await bar.getByRole('button', { name: 'Expand collection' }).click()
+  // The grid open, the button keeps its name (a11y-ui review ISS-103).
+  await expect(bar.getByRole('button', { name: 'Expand collection' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
   await expectButtonsClear('expanded')
-  await bar.getByRole('button', { name: 'Collapse' }).click()
+  await bar.getByRole('button', { name: 'Expand collection' }).click()
 
   // With a gene shown, each button also shows its top or highest score, and
   // its name says it too (WCAG 2.5.3, a11y-ui review ISS-073).

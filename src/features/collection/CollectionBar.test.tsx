@@ -511,7 +511,7 @@ describe('CollectionBar previews', () => {
       />,
     )
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const expand = within(bar).getByRole('button', { name: 'Expand' })
+    const expand = within(bar).getByRole('button', { name: 'Expand collection' })
     expect(expand).toHaveAttribute('aria-expanded', 'false')
     expect(expand).toHaveAttribute('title', expect.stringContaining('in a grid'))
     // Next to the kicker, as icons.
@@ -527,7 +527,7 @@ describe('CollectionBar previews', () => {
         /^Showing \d+ datasets as a grid$/,
       )
     })
-    const collapse = within(bar).getByRole('button', { name: 'Collapse' })
+    const collapse = within(bar).getByRole('button', { name: 'Expand collection' })
     expect(collapse).toHaveAttribute('aria-expanded', 'true')
     expect(await within(bar).findByText('preview p99 8')).toBeInTheDocument()
 
@@ -536,23 +536,23 @@ describe('CollectionBar previews', () => {
 
     // Escape with focus on the page, as Safari leaves it after a click on
     // Expand, closes the grid too (ISS-101).
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     expect(bar).toHaveClass('is-expanded')
     ;(document.activeElement as HTMLElement | null)?.blur()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(bar).not.toHaveClass('is-expanded')
 
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     fireEvent.click(within(bar).getByRole('button', { name: /^Sham B\b/ }))
 
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ url: SHAM_B }))
     expect(bar).not.toHaveClass('is-expanded')
 
     // Without previews there is no grid.
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     fireEvent.click(within(bar).getByRole('button', { name: 'Previews' }))
     expect(bar).not.toHaveClass('is-expanded')
-    expect(within(bar).getByRole('button', { name: 'Expand' })).toBeDisabled()
+    expect(within(bar).getByRole('button', { name: 'Expand collection' })).toBeDisabled()
 
     // Each change is reported, for the link.
     expect(onViewChange.mock.calls.map(([view]) => view)).toEqual([
@@ -597,7 +597,7 @@ describe('CollectionBar previews', () => {
     // In a row the previews keep their size.
     expect(within(bar).queryByRole('slider')).toBe(null)
 
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
 
     const slider = within(bar).getByRole('slider', { name: 'Preview size' })
     expect(slider).toHaveValue('240')
@@ -612,9 +612,9 @@ describe('CollectionBar previews', () => {
     expect(bar.style.getPropertyValue('--collection-preview-size')).toBe('400px')
 
     // Collapsed, the slider goes; expanded again, the size is kept.
-    fireEvent.click(within(bar).getByRole('button', { name: 'Collapse' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     expect(within(bar).queryByRole('slider')).toBe(null)
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     expect(within(bar).getByRole('slider', { name: 'Preview size' })).toHaveValue('400')
 
     // Escape from the slider, which goes with the grid, focuses Expand
@@ -623,7 +623,7 @@ describe('CollectionBar previews', () => {
     sizeSlider.focus()
     fireEvent.keyDown(sizeSlider, { key: 'Escape' })
     expect(within(bar).queryByRole('slider')).toBe(null)
-    expect(within(bar).getByRole('button', { name: 'Expand' })).toHaveFocus()
+    expect(within(bar).getByRole('button', { name: 'Expand collection' })).toHaveFocus()
   })
 
   it("opens in the link's view", async () => {
@@ -650,10 +650,9 @@ describe('CollectionBar previews', () => {
     )
     const grid = screen.getByRole('navigation', { name: 'Collection' })
     expect(grid).toHaveClass('is-expanded')
-    expect(within(grid).getByRole('button', { name: 'Collapse' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
+    expect(
+      within(grid).getByRole('button', { name: 'Expand collection' }),
+    ).toHaveAttribute('aria-expanded', 'true')
     expect(await within(grid).findByText('max 8')).toBeInTheDocument()
     unmount()
 
@@ -674,7 +673,9 @@ describe('CollectionBar previews', () => {
       'aria-pressed',
       'false',
     )
-    expect(within(names).getByRole('button', { name: 'Expand' })).toBeDisabled()
+    expect(
+      within(names).getByRole('button', { name: 'Expand collection' }),
+    ).toBeDisabled()
     expect(names.querySelector('canvas')).toBe(null)
 
     // Choosing a dataset keeps the names.
