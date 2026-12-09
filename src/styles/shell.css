@@ -353,7 +353,6 @@
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   font-size: var(--font-caption);
-  pointer-events: none;
 }
 
 .plots-heatmap-legend {

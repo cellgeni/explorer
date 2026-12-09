@@ -24,6 +24,7 @@ import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
 // numbers is its text alternative.
 export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlotModel }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const tipRef = useRef<HTMLParagraphElement>(null)
   const [hovered, setHovered] = useState<NeighbourhoodCell | null>(null)
   // The tile whose tip Escape hid, until the pointer leaves it.
   const dismissedRef = useRef<NeighbourhoodCell | null>(null)
@@ -114,24 +115,33 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
           aria-hidden="true"
           style={{ width: size, height: size }}
           onPointerMove={handlePointerMove}
-          onPointerLeave={() => {
+          onPointerLeave={(event) => {
+            // The tip stays while the pointer is on it (WCAG 1.4.13, a11y-ui
+            // review ISS-119).
+            if (event.relatedTarget === tipRef.current) return
             dismissedRef.current = null
             setHovered(null)
           }}
         />
         {hovered === null ? null : (
           <p
+            ref={tipRef}
             className="plots-heatmap-tip"
             aria-hidden="true"
+            onPointerLeave={(event) => {
+              if (event.relatedTarget === canvasRef.current) return
+              dismissedRef.current = null
+              setHovered(null)
+            }}
             style={
               hovered.columnIndex < count / 2
                 ? {
                     top: hovered.rowIndex * tile,
-                    left: (hovered.columnIndex + 1) * tile + 6,
+                    left: (hovered.columnIndex + 1) * tile,
                   }
                 : {
                     top: hovered.rowIndex * tile,
-                    right: (count - hovered.columnIndex) * tile + 6,
+                    right: (count - hovered.columnIndex) * tile,
                   }
             }
           >

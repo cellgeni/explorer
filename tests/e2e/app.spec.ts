@@ -1342,6 +1342,18 @@ test('hides a heatmap tip on Escape and describes its colours @smoke @cross-brow
   await page.mouse.move(box.x + 4, box.y + 4)
   const tip = plots.locator('.plots-heatmap-tip')
   await expect(tip).toBeVisible()
+  // The pointer can rest on the tip, which touches its tile (WCAG 1.4.13,
+  // a11y-ui review ISS-119); leaving both hides it.
+  const text = await tip.textContent()
+  const tipBox = await tip.boundingBox()
+  if (tipBox === null) throw new Error('No heatmap tip')
+  await page.mouse.move(tipBox.x + tipBox.width / 2, tipBox.y + tipBox.height / 2, {
+    steps: 8,
+  })
+  await expect(tip).toBeVisible()
+  await expect(tip).toHaveText(text ?? '')
+  await page.mouse.move(box.x + 4, box.y + 4, { steps: 8 })
+  await expect(tip).toHaveText(text ?? '')
   await page.keyboard.press('Escape')
   await expect(tip).toHaveCount(0)
   await expect(plots).toBeVisible()
