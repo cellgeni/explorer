@@ -205,7 +205,9 @@ Each row has:
 - Min / Max: Contrast window. A Min or Max set while auto-contrast runs is kept;
   the result then updates only the histogram
 - Histogram: 32 bins from the last auto-contrast, an image named
-  `{channel} histogram` for screen readers
+  `{channel} histogram` with its range, samples and fullest bin ("DAPI
+  histogram, from 0 to 4,095, 26,214 samples; most from 128 to 256"; a11y-ui
+  review ISS-127)
 
 ## Segmentation
 

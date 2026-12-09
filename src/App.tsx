@@ -7590,8 +7590,10 @@ export function App({ dependencies }: AppProps = {}) {
     </a>
   )
 
+  // The top bar is the page's banner and the body its main landmark
+  // (ShellLayout; a11y-ui review ISS-048).
   return (
-    <main className="app-shell">
+    <div className="app-shell">
       {skipLink}
       <ShellLayout
         topBar={topBar}
@@ -7688,7 +7690,7 @@ export function App({ dependencies }: AppProps = {}) {
       >
         {viewerRegion}
       </ShellLayout>
-    </main>
+    </div>
   )
 }
 

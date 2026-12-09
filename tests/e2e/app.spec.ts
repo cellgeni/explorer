@@ -853,7 +853,9 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
     const layers = page.getByRole('complementary', { name: 'Layers' })
     const sections = layers.getByRole('heading', { level: 3 }).getByRole('button')
 
-    for (let index = 0; index < (await sections.count()); index += 1) {
+    // Before a dataset opens the panel is inert (a11y-ui review ISS-049).
+    const inert = (await layers.getAttribute('inert')) !== null
+    for (let index = 0; !inert && index < (await sections.count()); index += 1) {
       const section = sections.nth(index)
       if ((await section.getAttribute('aria-expanded')) !== 'true') await section.click()
     }
@@ -2158,6 +2160,47 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+// a11y-ui review ISS-048, ISS-054, ISS-113, ISS-114: the top bar is the
+// banner and the body the main landmark, the scale bar and minimap are
+// named pictures, and the focused view's ring is drawn over its canvases.
+test('names the landmarks, the scale bar and the minimap, and rings the focused view @smoke @cross-browser', async ({
+  browserName,
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(page.getByRole('banner')).toHaveCount(1)
+  await expect(
+    page.getByRole('banner').getByRole('button', { name: /^Dataset info/ }),
+  ).toBeVisible()
+  await expect(page.getByRole('main')).toHaveCount(1)
+  await expect(
+    page.getByRole('main').getByRole('complementary', { name: 'Layers' }),
+  ).toBeVisible()
+  await expect(page.getByRole('img', { name: /^Scale bar \d/ })).toBeVisible()
+  await expect(
+    page.getByRole('img', {
+      name: 'Overview of the whole dataset; the box is the view. The arrow keys on the view move it.',
+    }),
+  ).toBeVisible()
+
+  // Programmatic focus shows the ring in Chromium only (Firefox and WebKit
+  // keep :focus-visible for keyboard focus).
+  if (browserName === 'chromium') {
+    const frame = page.getByRole('img', { name: 'Spatial viewer canvas area' })
+    await frame.focus()
+    await page.keyboard.press('ArrowLeft')
+    const ring = await frame.evaluate((element) => {
+      const style = getComputedStyle(element, '::after')
+      return { width: style.borderTopWidth, zIndex: style.zIndex }
+    })
+    expect(ring).toEqual({ width: '3px', zIndex: '6' })
+  }
+})
+
 // a11y-ui review ISS-053, ISS-065, ISS-098: with the text at 200 % the
 // Layers labels and summaries are not cut, a class's count and share do not
 // overlap, and the Screenshot Background segments hold their labels.

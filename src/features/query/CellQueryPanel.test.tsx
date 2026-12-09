@@ -641,7 +641,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
         expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
       })
       expect(
-        screen.getByRole('img', { name: 'DAPI histogram, threshold 50' }),
+        screen.getByRole('img', { name: /^DAPI histogram, from .+; threshold 50$/ }),
       ).toBeVisible()
 
       const threshold = screen.getByRole('spinbutton', { name: 'Threshold' })

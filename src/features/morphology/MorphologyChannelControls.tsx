@@ -3,7 +3,10 @@ import { Checkbox } from '../../components/ui'
 import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { ChannelSetControls } from './ChannelSetControls'
 import { needsAutoContrastOnEnable } from './morphologyChannels'
-import type { ChannelHistogram } from '../../data/morphologyContrast'
+import {
+  channelHistogramSummary,
+  type ChannelHistogram,
+} from '../../data/morphologyContrast'
 import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import type { MorphologyChannelSetting } from './morphologyChannels'
 import type { ChannelSetsModel } from './useChannelSets'
@@ -269,7 +272,11 @@ function ChannelHistogramView({
     <div
       className="channel-histogram"
       role="img"
-      aria-label={`${label} histogram`}
+      aria-label={
+        histogram === undefined
+          ? `${label} histogram`
+          : `${label} histogram, ${channelHistogramSummary(histogram)}`
+      }
       title={
         histogram === undefined
           ? `${label} histogram`

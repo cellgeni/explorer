@@ -173,7 +173,8 @@ ring around the point. Esc on the canvas, or closing the card, clears it.
 - Cell (`src/features/cells/CellInfoPanel.tsx`). Xenium: ID, position,
   transcripts, nuclei, segmentation, annotations, shape metrics (area,
   diameter, eccentricity, axes, perimeter, circularity), and a "Z-axis
-  transcripts" histogram. Visium, H5AD, SpatialData: ID, annotations (when it
+  transcripts" histogram, named with its range and fullest bin ("Most, 15
+  transcripts, at 13.3-14.1 µm"; a11y-ui review ISS-127). Visium, H5AD, SpatialData: ID, annotations (when it
   has any) and `obs` values ("Observations"); a Visium spot's barcode is its
   ID. Areas there are in "units²" where a SpatialData dataset's units are
   unknown. Each annotation is a chip that wraps a long class name rather

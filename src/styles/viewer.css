@@ -298,9 +298,19 @@
   cursor: none;
 }
 
+/* The ring is drawn over the image and deck.gl canvases, which covered an
+   outline on the frame itself (a11y-ui review ISS-113). */
 .viewport-frame:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
+  outline: none;
+}
+
+.viewport-frame:focus-visible::after {
+  position: absolute;
+  z-index: var(--z-canvas-overlay);
+  inset: 0;
+  border: 3px solid var(--focus);
+  content: '';
+  pointer-events: none;
 }
 
 /* While the canvas has keyboard focus, a ring marks the centre: Enter opens

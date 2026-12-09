@@ -10,7 +10,10 @@ import {
   Switch,
   type SelectOption,
 } from '../../components/ui'
-import type { ChannelHistogram } from '../../data/morphologyContrast'
+import {
+  channelHistogramSummary,
+  type ChannelHistogram,
+} from '../../data/morphologyContrast'
 import type {
   CellQueryCategoryOperator,
   CellQueryCondition,
@@ -552,7 +555,7 @@ function ThresholdHistogram({
     <div
       className="channel-histogram cell-query-threshold-histogram"
       role="img"
-      aria-label={`${label} histogram${threshold === undefined ? '' : `, threshold ${formatCellQueryNumber(threshold)}`}`}
+      aria-label={`${label} histogram, ${channelHistogramSummary(histogram, formatCellQueryNumber)}${threshold === undefined ? '' : `; threshold ${formatCellQueryNumber(threshold)}`}`}
       title={`${label} histogram from ${formatCellQueryNumber(histogram.min)} to ${formatCellQueryNumber(histogram.max)}${threshold === undefined ? '' : `; the line is the threshold, ${formatCellQueryNumber(threshold)}`}`}
     >
       {histogram.bins.map((count, index) => (

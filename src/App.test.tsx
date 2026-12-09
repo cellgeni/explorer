@@ -7192,7 +7192,7 @@ describe('App', () => {
     )
     expect(screen.getByLabelText('DAPI minimum')).toHaveValue(12)
     expect(screen.getByLabelText('DAPI maximum')).toHaveValue(345)
-    expect(screen.getByLabelText('DAPI histogram')).toBeInTheDocument()
+    expect(screen.getByLabelText(/^DAPI histogram/)).toBeInTheDocument()
     expect(screen.getByLabelText('Boundary minimum')).toHaveValue(12)
     expect(screen.getByLabelText('Boundary maximum')).toHaveValue(345)
 

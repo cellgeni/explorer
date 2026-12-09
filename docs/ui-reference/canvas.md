@@ -443,7 +443,11 @@ except for `F`). The skip link, the page's first Tab stop, focuses the view
 without changing the address (`src/features/app-shell/spatialViewFocus.ts`);
 with the start screen or a 3D view over it, it focuses the region's heading
 instead, so the next Tab enters what covers it. While focused it is drawn over
-the top bar and every other layer.
+the top bar and every other layer. The focused view's 3 px ring is drawn over
+its image and cells, as a panel's is (a11y-ui review ISS-113). The scale bar
+is an image named "Scale bar 50 µm" (ISS-054). The top bar is the page's
+banner landmark and everything under it (canvas, windows, Layers panel) its
+main landmark (ISS-048).
 
 | Key                | Action                                          |
 | ------------------ | ----------------------------------------------- |
@@ -580,7 +584,10 @@ whole dataset at the bottom right, above the zoom buttons: up to 168 px on its
 longer side, in the shape of the dataset's extent. The view is a box in the
 accent colour (at least 6 px, so it stays visible when zoomed in), with a
 dark line inside and a light one outside for bright and dark images. A click
-centres the view there, keeping the zoom, and dragging moves it along.
+centres the view there, keeping the zoom, and dragging moves it along. It
+is a picture to assistive technology, "Overview of the whole dataset; the box
+is the view. The arrow keys on the view move it.", as the view's keys do what
+the box does (a11y-ui review ISS-114).
 
 - With an image, it draws the image's enabled channels at the coarsest
   pyramid level with its own small tile cache (24 tiles, 2 requests at a

@@ -408,7 +408,9 @@ export function ShellLayout({
         panels={panelToggles}
         narrow={narrow}
       />
-      <div
+      {/* The main landmark; the top bar's header above it is the banner
+          (a11y-ui review ISS-048). */}
+      <main
         className={
           narrow
             ? 'shell-body is-narrow'
@@ -519,7 +521,7 @@ export function ShellLayout({
           {collection}
         </div>
         {layerPanelContent}
-      </div>
+      </main>
     </>
   )
 }

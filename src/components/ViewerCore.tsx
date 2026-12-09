@@ -2945,7 +2945,13 @@ function formatViewportZoom(zoom: number): string {
 
 function ScaleBar({ model }: { readonly model: ScaleBarModel }) {
   return (
-    <div className="viewport-scale-bar" aria-label={`Scale bar ${model.label}`}>
+    // An image, so its name is read (a label on a plain div is not; a11y-ui
+    // review ISS-054).
+    <div
+      className="viewport-scale-bar"
+      role="img"
+      aria-label={`Scale bar ${model.label}`}
+    >
       <span className="viewport-scale-bar-label">{model.label}</span>
       <span
         className="viewport-scale-bar-track"

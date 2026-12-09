@@ -56,7 +56,9 @@ or spots but Visium HD, whose bins are not listed one by one.
   with fewer levels, is the default. A finer level reads more and takes longer.
   Changing it measures again
 - `Threshold`: `% above` only: the pixel value that counts as above, in the
-  image's units, drawn as a line on the channel's histogram. It starts at Otsu's
+  image's units, drawn as a line on the channel's histogram (named with its
+  range, samples, fullest bin and the threshold, as the channel's histogram is;
+  a11y-ui review ISS-127). It starts at Otsu's
   threshold on the pixels auto-contrast samples, leaving out zeros (2,188 for
   the Xenium demo's DAPI). Applies on Enter or when the field loses focus, and
   measures again

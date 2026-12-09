@@ -3448,7 +3448,7 @@ describe('ViewerCore', () => {
     rerender(<ViewerCore cells={cells} onViewportChange={onViewportChange} minimap />)
 
     const minimap = screen.getByRole('img', {
-      name: 'Minimap of the whole dataset; the box is the view',
+      name: 'Overview of the whole dataset; the box is the view. The arrow keys on the view move it.',
     })
     // No image: the cells are dots.
     expect(minimap.querySelector('.viewer-minimap-dots')).not.toBeNull()
