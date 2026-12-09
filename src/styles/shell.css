@@ -674,8 +674,10 @@
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: 2px var(--space-2);
   max-height: 132px;
-  margin: 0;
-  padding: 0;
+  /* Room for a checkbox's ring (3 px at 3 px) inside the scroll box, which
+     clipped it, taken back by the margin (a11y-ui review ISS-001). */
+  margin: -6px;
+  padding: 6px;
   overflow: auto;
   list-style: none;
 }
@@ -852,6 +854,12 @@
 .cell-query-sort:hover,
 .cell-query-sort:focus-visible {
   color: var(--text-1);
+}
+
+/* Inside the header, as the table's scroll box clipped all but its bottom
+   edge (ISS-001). */
+.cell-query-sort:focus-visible {
+  outline-offset: -3px;
 }
 
 .cell-query-header-label {
@@ -1893,7 +1901,8 @@
 
 .shell-layer-section-header button:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  /* Inside, as the sections' scroll box clipped the first and last (ISS-001). */
+  outline-offset: -2px;
 }
 
 .shell-layer-section-name {

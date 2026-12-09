@@ -1571,6 +1571,62 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
   await expect(info).toContainText('h5ad-smoke.h5ad')
 })
 
+// No focus ring in the layer sections or the Cell Query window is cut off by
+// the box that scrolls it (a11y-ui review ISS-001).
+test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'cluster (2)' })
+  await expect(query.locator('.cell-query-class-list input').first()).toBeVisible()
+
+  const targets = [
+    ...(await page.locator('.shell-layer-section-header button').all()),
+    ...(await query.locator('.cell-query-class-list input').all()),
+    ...(await query.locator('.cell-query-sort').all()),
+  ]
+  expect(targets.length).toBeGreaterThan(4)
+  for (const target of targets) {
+    // A key press first, so focus from script shows the keyboard's ring.
+    await page.keyboard.press('Shift')
+    await target.focus()
+    const ring = await target.evaluate((element) => {
+      const style = getComputedStyle(element)
+      const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+      const box = element.getBoundingClientRect()
+      let cut = 0
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        const parentStyle = getComputedStyle(parent)
+        if (parentStyle.overflowX === 'visible' && parentStyle.overflowY === 'visible') {
+          continue
+        }
+        const clip = parent.getBoundingClientRect()
+        const clipsX = parentStyle.overflowX !== 'visible'
+        const clipsY = parentStyle.overflowY !== 'visible'
+        cut = Math.max(
+          cut,
+          clipsX ? clip.left - (box.left - reach) : 0,
+          clipsX ? box.right + reach - clip.right : 0,
+          clipsY ? clip.top - (box.top - reach) : 0,
+          clipsY ? box.bottom + reach - clip.bottom : 0,
+        )
+      }
+      return {
+        name: element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '',
+        style: style.outlineStyle,
+        cut: Math.max(0, Math.round(cut)),
+      }
+    })
+    expect(ring, ring.name).toMatchObject({ style: 'solid', cut: 0 })
+  }
+})
+
 // Focus does not fall to the page as a load's controls come and go: the
 // start screen as a load starts, Cancel, and a failed load's toast (a11y-ui
 // review ISS-037, ISS-038, ISS-051).

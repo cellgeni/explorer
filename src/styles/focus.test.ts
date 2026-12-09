@@ -116,6 +116,16 @@ describe('focus can be seen', () => {
     )
   })
 
+  // a11y-ui review ISS-001.
+  it('keeps rings whole in the Cell Query window and the layer sections', () => {
+    expect(declaration('.cell-query-sort:focus-visible', 'outline-offset')).toBe('-3px')
+    expect(
+      declaration('.shell-layer-section-header button:focus-visible', 'outline-offset'),
+    ).toBe('-2px')
+    expect(declaration('.cell-query-class-list', 'padding')).toBe('6px')
+    expect(declaration('.cell-query-class-list', 'margin')).toBe('-6px')
+  })
+
   it('pads the collection bar scroller by a dataset ring', () => {
     const ring =
       parseFloat(declaration('.collection-bar-dataset:focus-visible', 'outline')) +

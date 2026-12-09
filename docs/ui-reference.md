@@ -82,6 +82,12 @@ A pressed control (a tool, a Segmented option, a toggle) keeps its pressed
 look under the pointer. A disabled field, button or Import File is dimmed and
 does not change under the pointer.
 
+A focused control has a 3 px ring 3 px outside it (`base.css`). Inside a box
+that scrolls and would cut that ring off, it is drawn inside the control (the
+Cell Query table's column headers, the layer section headers, the gene
+options) or the box has room for it (the Cell Query class list, the
+collection bar) (a11y-ui review ISS-001).
+
 `src/main.tsx` wraps `App` in `AppErrorBoundary`
 (`src/components/AppErrorBoundary.tsx`), which shows "Application error" with a
 `Retry` button if rendering throws.
