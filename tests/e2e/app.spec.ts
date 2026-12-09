@@ -787,7 +787,9 @@ test('names the embedding axes and exports it as CSV and PNG @smoke @cross-brows
   await embedding.getByRole('button', { name: 'Export CSV' }).click()
   const csv = await readFile(await (await csvDownload).path(), 'utf8')
   expect((await csvDownload).suggestedFilename()).toBe('h5ad-smoke-umap.csv')
-  const lines = csv.split('\n')
+  // Every row ends with a newline (a11y-ui review ISS-096).
+  expect(csv.endsWith('\n')).toBe(true)
+  const lines = csv.trimEnd().split('\n')
   expect(lines[0]).toBe('cell,UMAP_1,UMAP_2')
   expect(lines).toHaveLength(5)
 
@@ -899,7 +901,7 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
   })
   const genesPanel = await openControls(page, 'genes')
   await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
-  await expect(genesPanel.locator('.analysis-status')).toContainText('Expression', {
+  await expect(genesPanel.locator('.analysis-status')).toContainText('cells have Actb', {
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
   await checkEachPlace('H5AD fixture with a gene selected')
@@ -1002,7 +1004,7 @@ test('finds cells by cluster, exports them and saves them as a class @smoke @cro
   await query.getByRole('button', { name: 'Export CSV' }).click()
   const csv = await readFile(await (await download).path(), 'utf8')
   expect((await download).suggestedFilename()).toBe('h5ad-smoke-cell-query.csv')
-  expect(csv.split('\n')).toHaveLength(3)
+  expect(csv.trimEnd().split('\n')).toHaveLength(3)
   expect(csv.split('\n')[0]).toBe('cell_id,cluster')
 
   await query.getByRole('button', { name: 'Save As Class' }).click()
@@ -4605,7 +4607,7 @@ test('switches Visium libraries and off-tissue spots and keeps them in the link 
   await genesPanel.getByLabel('Gene selection').fill('GeneB')
   await genesPanel.getByRole('button', { name: 'GeneB', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: 0 positive spots across 70 slide spots/,
+    /0 of 70 spots have GeneB/,
   )
 
   // The library switch reloads from the link, which follows within 160 ms.
@@ -4617,7 +4619,7 @@ test('switches Visium libraries and off-tissue spots and keeps them in the link 
   // The gene selection survives the reload.
   await openControls(page, 'genes')
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: 70 positive spots across 70 slide spots/,
+    /70 of 70 spots have GeneB/,
   )
 
   const spots = await openControls(page, 'spot-options')
@@ -4674,7 +4676,7 @@ test('loads a Space Ranger Visium folder as 55 um spots with its tissue image @s
   await genesPanel.getByLabel('Gene selection').fill('Gad1')
   await genesPanel.getByRole('button', { name: 'Gad1', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: 18 positive spots across 36 slide spots/,
+    /18 of 36 spots have Gad1/,
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
 })
@@ -6263,7 +6265,7 @@ test('loads a CELLxGENE Visium H5AD with uns/spatial as spots over its H&E @live
   await genesPanel.getByLabel('Gene selection').fill('MALAT1')
   await genesPanel.getByRole('button', { name: 'MALAT1', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: [1-9][0-9,]* positive spots across 370 slide spots/,
+    /[1-9][0-9,]* of 370 spots have MALAT1/,
     { timeout: H5AD_HOSTED_LOAD_TIMEOUT_MS },
   )
 })
@@ -6889,7 +6891,7 @@ test('exercises Visium HD tiers, Feature Slice genes, ROI export, and advanced c
   await genesPanel.getByRole('button', { name: 'A2M', exact: true }).click()
   await expect(genesPanel.getByTitle('Remove A2M')).toBeVisible()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all bins: [1-9][0-9,]* positive bins across 54,504 slide bins/,
+    /[1-9][0-9,]* of 54,504 bins have A2M/,
     { timeout: 60_000 },
   )
 
@@ -7176,7 +7178,7 @@ test('opens a Visium HD dataset with only a 2 um tier and colours a gene zoomed 
   const genesPanel = await openControls(page, 'genes')
   await genesPanel.getByRole('button', { name: 'A2M', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all bins: [1-9][0-9,]* positive bins across 3,443,936 slide bins/,
+    /[1-9][0-9,]* of 3,443,936 bins have A2M/,
     { timeout: VISIUM_HD_TWO_MICROMETER_TIMEOUT_MS },
   )
 })
