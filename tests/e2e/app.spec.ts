@@ -2267,6 +2267,7 @@ test('names a gene set before saving it, and clears the query conditions with Un
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Actb' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.getByText(/of 4 cells match/)).toBeVisible({
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
