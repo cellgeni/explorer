@@ -2,6 +2,7 @@ import { useId, useRef, type ReactNode } from 'react'
 import { IconButton } from './Button'
 import { classNames } from './classNames'
 import { CloseIcon } from './icons'
+import { fieldTakesEscape } from './textEntry'
 import { useFocusReturn } from './useFocusReturn'
 
 export interface DrawerProps {
@@ -46,8 +47,9 @@ export function Drawer({
         // Handled, so the press does not also leave the active tool.
         event.preventDefault()
         // Esc in a text field leaves the field, as it would dismiss the
-        // browser's suggestions there; a second Esc closes the drawer.
-        if (isTypingTarget(event.target)) {
+        // browser's suggestions there; a second Esc closes the drawer. The
+        // same test as the windows and popovers (a11y-ui review ISS-031).
+        if (fieldTakesEscape(event.target)) {
           panelRef.current?.focus()
           return
         }
@@ -60,16 +62,5 @@ export function Drawer({
       </header>
       <div className="ui-drawer-body">{children}</div>
     </div>
-  )
-}
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (target instanceof HTMLTextAreaElement) return true
-  if (target instanceof HTMLElement && target.isContentEditable) return true
-  return (
-    target instanceof HTMLInputElement &&
-    !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color'].includes(
-      target.type,
-    )
   )
 }

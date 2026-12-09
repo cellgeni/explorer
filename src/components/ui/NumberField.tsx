@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { classNames } from './classNames'
 
 export interface NumberFieldProps {
@@ -63,11 +63,18 @@ export function NumberField({
   const rangeId = useId()
   const messageId = useId()
   const [draft, setDraft] = useState<string | null>(null)
+  // Set by Escape until the next edit: a blur in the same key press, as when
+  // a popover, the drawer or a window moves focus out of the field, must not
+  // commit the draft the press put back (a11y-ui review ISS-005, ISS-023).
+  const escapedRef = useRef(false)
   const [notice, setNotice] = useState<FieldNotice | null>(null)
   const range = rangeCopy(min, max, unit)
 
   function commit() {
-    if (draft === null) return
+    if (draft === null || escapedRef.current) {
+      escapedRef.current = false
+      return
+    }
     const parsed = Number(draft)
     if (draft.trim() === '' && emptyValue !== undefined) {
       setDraft(null)
@@ -139,6 +146,7 @@ export function NumberField({
           aria-invalid={refused || invalid ? true : undefined}
           aria-describedby={description === '' ? undefined : description}
           onChange={(event) => {
+            escapedRef.current = false
             setDraft(event.currentTarget.value)
             setNotice(null)
           }}
@@ -146,6 +154,7 @@ export function NumberField({
           onKeyDown={(event) => {
             if (event.key === 'Enter') commit()
             if (event.key === 'Escape') {
+              escapedRef.current = true
               setDraft(null)
               setNotice(null)
             }

@@ -11,7 +11,7 @@ import {
 import { CloseIcon, GripIcon, IconButton } from '../../components/ui'
 import { classNames } from '../../components/ui/classNames'
 import { useFocusReturn } from '../../components/ui/useFocusReturn'
-import { isTextEntryTarget } from '../app-shell/activeToolModel'
+import { fieldTakesEscape } from '../../components/ui/textEntry'
 
 export interface FloatingWindowSize {
   readonly width: number
@@ -390,9 +390,10 @@ export function FloatingWindow({
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
         event.preventDefault()
-        // Esc in a field leaves the field, as in the Dataset info drawer; a
-        // second Esc closes the window.
-        if (isTextEntryTarget(event.target)) {
+        // Esc in a text field leaves the field, as in the Dataset info
+        // drawer and popovers (a11y-ui review ISS-031); a second Esc closes
+        // the window.
+        if (fieldTakesEscape(event.target)) {
           panelRef.current?.focus()
           return
         }
