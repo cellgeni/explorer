@@ -838,8 +838,18 @@
   justify-self: start;
 }
 
+/* Add column: the column list, then Add Column (ISS-180). */
 .cell-query-add-column {
-  flex: 0 1 168px;
+  display: flex;
+  flex: 0 1 280px;
+  gap: var(--space-2);
+  align-items: end;
+  min-width: 0;
+}
+
+.cell-query-add-column > .cell-query-add-column-list {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* Add condition: the column list, then Add (ISS-068). */
