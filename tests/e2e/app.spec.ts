@@ -1088,6 +1088,51 @@ test('applies number field steps at once and asks for Enter after typing @smoke 
   await expect(page).toHaveURL(/[#&]boundaryLimit=750(&|$)/)
 })
 
+// a11y-ui review ISS-033, ISS-034, ISS-036: Tab out of a popover closes it,
+// a drawer focused by Escape from a field shows a ring, and a window opened
+// and closed with the mouse returns focus to its toggle, in Safari too.
+test('closes a popover focus leaves, rings a drawer Escape focuses and returns focus to a window toggle @smoke @cross-browser', async ({
+  page,
+  browserName,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const helpButton = page.getByRole('button', { name: 'Help', exact: true })
+  await helpButton.click()
+  const help = page.getByRole('dialog', { name: 'Help' })
+  await expect(help).toBeVisible()
+  await help.evaluate((panel) => {
+    const controls = panel.querySelectorAll<HTMLElement>('a[href], button')
+    controls[controls.length - 1]?.focus()
+  })
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  await expect(help).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(helpButton).not.toBeFocused()
+
+  const drawer = await openControls(page, 'diagnostics')
+  const address = drawer.getByLabel('Dataset or image URL')
+  await address.click()
+  await address.pressSequentially('abc')
+  await address.press('Escape')
+  await expect(drawer).toBeFocused()
+  expect(await drawer.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe(
+    'solid',
+  )
+  await page.getByRole('button', { name: 'Close Dataset info' }).click()
+
+  const plotsToggle = page
+    .getByRole('group', { name: 'Panels' })
+    .getByRole('button', { name: 'Plots', exact: true })
+  await plotsToggle.click()
+  await page.getByRole('button', { name: 'Close plots' }).click()
+  await expect(plotsToggle).toBeFocused()
+})
+
 // Plan 33: find cells within a distance of a class, colour the cells by the
 // distance, and plot which classes sit next to which. Cluster A is cell-a
 // and cell-c, B is cell-b and cell-d.

@@ -66,9 +66,16 @@
   color: var(--text-1);
 }
 
-/* Focused by Esc from a field, as the Dataset info drawer is. */
+/* Focused by Esc from a field, as the Dataset info drawer is: an inset ring
+   after keyboard use, none after a click in the window (ISS-033). */
 .shell-floating:focus {
   outline: none;
+}
+
+.shell-floating:focus-visible,
+.shell-floating[data-key-focus]:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
 }
 
 .shell-floating[hidden] {

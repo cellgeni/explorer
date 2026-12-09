@@ -465,8 +465,16 @@ button.ui-chip-label {
   right: 0;
 }
 
+/* Focused by Escape from a field: an inset ring after keyboard use, none
+   after a click (a11y-ui review ISS-033). */
 .ui-popover:focus {
   outline: none;
+}
+
+.ui-popover:focus-visible,
+.ui-popover[data-key-focus]:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
 }
 
 .ui-tooltip {
@@ -679,6 +687,12 @@ button.ui-chip-label {
 
 .ui-drawer:focus {
   outline: none;
+}
+
+.ui-drawer:focus-visible,
+.ui-drawer[data-key-focus]:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
 }
 
 .ui-sheet {

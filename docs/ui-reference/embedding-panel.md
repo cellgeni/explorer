@@ -33,7 +33,9 @@ panels' widths, and keeps its place while closed. The panel last clicked or
 focused is drawn over the others. Under 860 px it spans the canvas and does
 not move. Opening the panel moves focus to `Close embedding`, and closing it
 returns focus to `Embedding` (or, under 860 px, the `Panels` menu's
-button). A panel, Plots or Cell Query window that a link opens with the page
+button), also after a click that did not focus the button, as in Safari: the
+button pressed is where focus returns (`recentlyPressedControl`, a11y-ui
+review ISS-036). The drawer does the same. A panel, Plots or Cell Query window that a link opens with the page
 leaves focus at the top of the page the first time (a11y-ui review ISS-047).
 
 - `Embedding view`: Dataset options (H5AD/SpatialData `obsm` keys) or UMAP /

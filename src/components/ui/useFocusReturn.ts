@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { recentlyPressedControl } from './lastPressedControl'
 import { focusFirst } from './useDismiss'
 
 // For a panel that opens over the page without being modal, such as the info
@@ -21,8 +22,13 @@ export function useFocusReturn(
     if (container === null) return
 
     if (open) {
+      // A click that left focus on the page, as Safari's does, opened it
+      // from the control pressed (a11y-ui review ISS-036).
+      const active = document.activeElement
       returnFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null
+        active instanceof HTMLElement && active !== document.body
+          ? active
+          : recentlyPressedControl()
       if (skipFocusRef.current) {
         skipFocusRef.current = false
         return

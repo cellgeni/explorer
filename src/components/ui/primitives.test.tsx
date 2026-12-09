@@ -858,9 +858,65 @@ describe('UI primitives', () => {
     fireEvent.keyDown(field, { key: 'Escape' })
     expect(drawer).toBeVisible()
     expect(drawer).toHaveFocus()
+    // Marked for its ring, in every browser (a11y-ui review ISS-033).
+    expect(drawer).toHaveAttribute('data-key-focus')
 
     fireEvent.keyDown(drawer, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(opener).toHaveFocus()
+    expect(drawer).not.toHaveAttribute('data-key-focus')
+  })
+
+  // a11y-ui review ISS-036: a click that leaves focus on the page, as in
+  // Safari, opened the drawer from the button pressed.
+  it('returns focus to the button pressed when the click did not focus it', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" title="Dataset info" onClick={() => setOpen(!open)}>
+            Info
+          </button>
+          <Drawer title="Dataset" open={open} onClose={() => setOpen(false)}>
+            <p>Facts</p>
+          </Drawer>
+        </>
+      )
+    }
+    render(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Info' })
+
+    fireEvent.pointerDown(opener)
+    fireEvent.click(opener)
+    const drawer = screen.getByRole('dialog', { name: 'Dataset' })
+    act(() => {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+    })
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close Dataset' }))
+    expect(opener).toHaveFocus()
+  })
+
+  // a11y-ui review ISS-034: a popover is left open behind the focus no more,
+  // and an Escape from elsewhere does not pull focus back to its trigger.
+  it('closes a popover when focus moves to a control outside it', () => {
+    render(
+      <>
+        <Popover title="Help" trigger="Help">
+          <a href="#guide">Guide</a>
+        </Popover>
+        <button type="button" title="Settings">
+          Settings
+        </button>
+      </>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    expect(screen.getByRole('link', { name: 'Guide' })).toHaveFocus()
+    const settings = screen.getByRole('button', { name: 'Settings' })
+    act(() => {
+      settings.focus()
+    })
+    expect(screen.queryByRole('dialog', { name: 'Help' })).toBeNull()
+    expect(settings).toHaveFocus()
   })
 })

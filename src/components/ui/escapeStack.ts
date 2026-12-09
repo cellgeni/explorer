@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
+import { focusFromKeyboard } from './focusFromKeyboard'
 import { fieldTakesEscape } from './textEntry'
 
 // Shown tooltips and open popovers, oldest first. One capture-phase listener
@@ -38,7 +39,9 @@ function handleKeyDown(event: KeyboardEvent) {
     document.addEventListener(
       'keydown',
       (next) => {
-        if (next === event && document.activeElement === field) element.focus()
+        if (next === event && document.activeElement === field) {
+          focusFromKeyboard(element)
+        }
       },
       { once: true },
     )
