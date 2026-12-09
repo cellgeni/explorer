@@ -130,21 +130,46 @@ describe('nearest target distances (plan 33-D2)', () => {
 })
 
 describe('neighbour graph (plan 33-D1)', () => {
+  function expectEveryPair(positions: CellPositions, radius: number) {
+    const graph = neighbourGraph(positions, radius)
+    if ('over' in graph) throw new Error('No limit was set')
+    expect(graphPairs(graph)).toEqual(brutePairs(positions, radius))
+    expect(graph.pairs).toBe(graph.neighbours.length)
+  }
+
   it('lists every pair within the radius once, the edge included', () => {
     fc.assert(
       fc.property(
         fc.array(pointArbitrary, { maxLength: 90 }),
-        fc.integer({ min: 0, max: 12 }),
+        // From 0.5: a radius of 0 has a test of its own, below.
+        fc.integer({ min: 1, max: 12 }),
         (points, radiusSteps) => {
-          const positions = positionsOf(points)
-          const radius = radiusSteps / 2
-          const graph = neighbourGraph(positions, radius)
-          if ('over' in graph) throw new Error('No limit was set')
-          expect(graphPairs(graph)).toEqual(brutePairs(positions, radius))
-          expect(graph.pairs).toBe(graph.neighbours.length)
+          expectEveryPair(positionsOf(points), radiusSteps / 2)
         },
       ),
       { numRuns: 200 },
+    )
+  })
+
+  it('pairs only the cells at one point at a radius of 0', () => {
+    // A radius of 0 builds the finest grid: 16 million buckets, about 20 ms
+    // a graph here and over 100 ms on CI. Twenty of them in the test above
+    // took it to 3.5 s of CI's 5 s, so this takes a few. Each has some
+    // cells again, so there are cells at one point to pair.
+    fc.assert(
+      fc.property(
+        fc
+          .array(pointArbitrary, { minLength: 1, maxLength: 90 })
+          .chain((points) =>
+            fc
+              .shuffledSubarray(points, { minLength: 1 })
+              .map((again) => [...points, ...again]),
+          ),
+        (points) => {
+          expectEveryPair(positionsOf(points), 0)
+        },
+      ),
+      { numRuns: 5 },
     )
   })
 
