@@ -382,7 +382,11 @@ for each of these, scales first and category lists last:
   in view (15.4-C), as in the Transcripts section's gene list; coloured by
   Gene set, "Transcripts by gene set", a row per saved set.
 
-Transcript count, the default, has no legend. Hidden cells drop their legend.
+Transcript count, the default, has no legend, unless no cell has a count
+above 0, as in an AnnData table: then the legend says "This file has no
+transcript counts. Choose a gene or an annotation set in Cells." and picks
+nothing itself; a screenshot leaves the line out (a11y-ui review ISS-147).
+Hidden cells drop their legend.
 
 Dragging the header moves the legend anywhere in the view
 (`useLegendMove.ts`, `viewerLegendPlacement.ts`); a click without a drag still

@@ -484,6 +484,8 @@ function legendMarks(
 function printedLegendSections(
   section: ViewerLegendSection,
 ): (ContinuousLegendSection | CategoryLegendSection)[] {
+  // A note says what to do in the app, which a figure has no use for.
+  if (section.kind === 'note') return []
   if (section.kind !== 'python') return [section]
   return pythonPrintedSections(section)
 }

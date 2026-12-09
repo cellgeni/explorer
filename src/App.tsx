@@ -2109,6 +2109,16 @@ export function App({ dependencies }: AppProps = {}) {
     }
     return max
   }, [observationColorMode, overviewCells])
+  // No cell with a transcript count above 0, as in an AnnData table, whose
+  // cells hold 0 in its place: the legend says what to choose instead
+  // (a11y-ui review ISS-147).
+  const legendHasTranscriptCounts = useMemo(
+    () =>
+      observationColorMode !== 'transcript-count' ||
+      overviewCells.length === 0 ||
+      overviewCells.some((cell) => (cell.transcriptCount ?? 0) > 0),
+    [observationColorMode, overviewCells],
+  )
   const scoredSelectedGridCell = useMemo(() => {
     if (selectedGridCell === null) {
       return null
@@ -2488,6 +2498,7 @@ export function App({ dependencies }: AppProps = {}) {
                 nonFiniteCount: cellMetadataNonFiniteCount,
               },
         cellAreaMax: legendCellAreaMax,
+        hasTranscriptCounts: legendHasTranscriptCounts,
         transcripts: {
           density:
             effectiveShowTranscriptOverlay &&
@@ -2526,6 +2537,7 @@ export function App({ dependencies }: AppProps = {}) {
       geneExpressionNonFiniteCount,
       legendAnnotations,
       legendCellAreaMax,
+      legendHasTranscriptCounts,
       observationColorMode,
       platformAdapter.labels.embeddingElementPlural,
       readGenes,

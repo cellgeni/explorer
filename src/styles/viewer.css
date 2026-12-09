@@ -1195,6 +1195,13 @@
   font-size: var(--font-caption);
 }
 
+/* What to choose when the colour mode has nothing to show (ISS-147). */
+.viewer-legend-note {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-caption);
+}
+
 /* "+N more in Cells › Clusters" as a link to that list. */
 .viewer-legend-more {
   padding: 0;

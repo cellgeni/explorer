@@ -77,6 +77,9 @@ export interface ViewerLegendInput {
   } | null
   // The largest cell area, in µm², or null without areas.
   readonly cellAreaMax: number | null
+  // Whether any cell has a transcript count above 0; false says the default
+  // colour mode has nothing to show. Defaults to true.
+  readonly hasTranscriptCounts?: boolean
   readonly transcripts: {
     readonly density: {
       readonly colorScale: TranscriptDensityColorScale
@@ -145,6 +148,7 @@ export function viewerLegendSections(input: ViewerLegendInput): ViewerLegendSect
   }
 
   return [
+    ...sections.filter((section) => section.kind === 'note'),
     ...sections.filter((section) => section.kind === 'continuous'),
     ...sections.filter((section) => section.kind === 'categories'),
   ]
@@ -239,8 +243,17 @@ function cellColorLegendSection(input: ViewerLegendInput): ViewerLegendSection |
         max: formatLegendNumber(input.cellAreaMax),
       }
     }
+    // The plain default needs no legend, unless no cell has a count, as in
+    // an AnnData table without one: then the legend says what to choose
+    // instead, and picks nothing itself (a11y-ui review ISS-147).
     case 'transcript-count':
-      return null
+      return input.hasTranscriptCounts === false
+        ? {
+            kind: 'note',
+            id: 'cells-no-transcript-counts',
+            text: 'This file has no transcript counts. Choose a gene or an annotation set in Cells.',
+          }
+        : null
     // The colours only tell neighbours apart: there is no scale to read.
     case 'distinct':
       return null

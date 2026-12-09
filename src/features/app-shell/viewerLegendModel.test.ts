@@ -1,3 +1,4 @@
+import type { ViewerLegendSection } from '../../components/viewerLegendTypes'
 import { describe, expect, it } from 'vitest'
 import {
   TRANSCRIPT_GENE_LEGEND_ID,
@@ -28,6 +29,19 @@ function input(overrides: Partial<ViewerLegendInput> = {}): ViewerLegendInput {
 describe('viewerLegendSections', () => {
   it('shows nothing for the plain transcript count view', () => {
     expect(viewerLegendSections(input())).toEqual([])
+  })
+
+  it('says what to choose when no cell has a transcript count (ISS-147)', () => {
+    expect(viewerLegendSections(input({ hasTranscriptCounts: false }))).toEqual([
+      {
+        kind: 'note',
+        id: 'cells-no-transcript-counts',
+        text: 'This file has no transcript counts. Choose a gene or an annotation set in Cells.',
+      },
+    ])
+    expect(
+      viewerLegendSections(input({ hasTranscriptCounts: false, cellsVisible: false })),
+    ).toEqual([])
   })
 
   it('names the genes and how they combine', () => {
@@ -219,10 +233,7 @@ describe('viewerLegendSections', () => {
       }),
     )
 
-    expect(sections.map((section) => section.title)).toEqual([
-      'pseudotime',
-      'Transcript density',
-    ])
+    expect(sections.map(sectionTitle)).toEqual(['pseudotime', 'Transcript density'])
     expect(sections[0]).toMatchObject({ min: '0.1', max: '0.9' })
     expect(sections[1]).toMatchObject({
       min: '0',
@@ -369,9 +380,10 @@ describe('viewerLegendSections', () => {
       }),
     )
 
-    expect(sections.map((section) => section.title)).toEqual([
-      'Transcript density',
-      'Annotations',
-    ])
+    expect(sections.map(sectionTitle)).toEqual(['Transcript density', 'Annotations'])
   })
 })
+
+function sectionTitle(section: ViewerLegendSection): string {
+  return section.kind === 'note' ? section.text : section.title
+}

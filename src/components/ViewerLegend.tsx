@@ -112,6 +112,10 @@ export const ViewerLegend = memo(function ViewerLegend({
           {sections.map((section) =>
             section.kind === 'continuous' ? (
               <ContinuousLegend key={section.id} section={section} />
+            ) : section.kind === 'note' ? (
+              <p key={section.id} className="viewer-legend-section viewer-legend-note">
+                {section.text}
+              </p>
             ) : section.kind === 'python' ? (
               <PythonLegend key={section.id} section={section} onClear={onPythonClear} />
             ) : (

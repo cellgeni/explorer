@@ -1994,6 +1994,28 @@ test('closes the collection grid on Escape from the page and on Show beside @smo
   await expect(page.getByRole('region', { name: 's2' })).toBeVisible()
 })
 
+test('says what to choose when an H5AD has no transcript counts to colour by @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  // The default colour mode has nothing to show: the legend says what to
+  // choose, and chooses nothing itself (ISS-147).
+  const note = page
+    .getByRole('region', { name: 'Legend' })
+    .getByText(
+      'This file has no transcript counts. Choose a gene or an annotation set in Cells.',
+    )
+  await expect(note).toBeVisible()
+  const genes = await openControls(page, 'genes')
+  await genes.getByRole('button', { name: 'Actb', exact: true }).click()
+  await expect(note).toHaveCount(0)
+})
+
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   test.setTimeout(120_000)
   await routeTinyH5adFixture(page)
