@@ -47,6 +47,25 @@ describe('HTTP Range support diagnostics', () => {
     )
   })
 
+  it('says a web page answered for the file, not that Range is unsupported (ISS-136)', async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response('<!doctype html><title>App</title>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    )
+
+    await expect(
+      assertHttpRangeSupport('https://example.test/j45.h5ab/cells.parquet', {
+        fetcher,
+        label: 'cells.parquet',
+      }),
+    ).rejects.toThrow(
+      'The host answered https://example.test/j45.h5ab/cells.parquet with a web page, not the file, so the address is most likely wrong.',
+    )
+  })
+
   it('cancels the body of a response that ignored the Range request', async () => {
     const cancel = vi.fn()
     const body = new ReadableStream<Uint8Array>({ cancel })

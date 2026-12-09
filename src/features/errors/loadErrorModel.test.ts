@@ -1,4 +1,4 @@
-import { S3AddressError } from '../../utils/s3Address'
+import { S3AddressError, forgetS3Sources, resolveS3Address } from '../../utils/s3Address'
 import { S3AccessError } from '../../data/s3Access'
 import { asyncBufferFromUrl } from 'hyparquet'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -597,6 +597,82 @@ describe('loadErrorModel', () => {
     expect(many.detail).toMatch(/f5: HTTP 404; and 2 more$/)
   })
 
+  it('says what to correct for a typo in the address, a file that is not HDF5 or a web page (ISS-040, ISS-136)', () => {
+    const address = 'https://example.test/lynx/section-01.jsn'
+    const typo = createStructuredLoadError(
+      'Dataset overview',
+      datasetDetectionError(
+        [
+          { path: 'experiment.xenium', url: 'u1', ok: false, status: 404 },
+          { path: 'cells.zarr.zip', url: 'u2', ok: false, status: 404 },
+          { path: 'transcripts.zarr.zip', url: 'u3', ok: false, status: 403 },
+        ],
+        address,
+      ),
+    )
+    expect(typo).toMatchObject({
+      code: 'not-found',
+      title: 'Dataset not found',
+      message: `Nothing was found at ${address}.`,
+      detail:
+        'Checked experiment.xenium: HTTP 404; cells.zarr.zip: HTTP 404; transcripts.zarr.zip: HTTP 403',
+    })
+    expect(typo.action).toBe(
+      'Check the address for a typo, including its ending: datasets are folders, or files such as .json, .h5ad, .zarr, .zip or .tif.',
+    )
+
+    const notHdf5 = createStructuredLoadError(
+      'Dataset overview',
+      new Error('The file is not a readable HDF5 file.'),
+    )
+    expect(notHdf5).toMatchObject({ code: 'unsupported', title: 'Not an HDF5 file' })
+    expect(notHdf5.action).toContain('.h5ad or .h5 file itself, not to a web page')
+    expect(notHdf5.action).not.toMatch(/retry/i)
+
+    expect(
+      createStructuredLoadError(
+        'Dataset overview',
+        new Error(
+          'The host answered https://example.test/j45.h5ab/cells.parquet with a web page, not the file, so the address is most likely wrong.',
+        ),
+      ),
+    ).toMatchObject({ code: 'not-found', title: 'Web page, not a dataset file' })
+  })
+
+  it('points an s3:// address read without credentials to the credentials form (ISS-041)', () => {
+    try {
+      const { url } = resolveS3Address('s3://lab/study/xenium', {
+        endpoint: 'https://s3.example.test',
+      })
+      const checked = [
+        {
+          path: 'experiment.xenium',
+          url: `${url}/experiment.xenium`,
+          ok: false,
+          status: 403,
+        },
+        { path: 'cells.zarr.zip', url: `${url}/cells.zarr.zip`, ok: false, status: 403 },
+      ]
+      const error = createStructuredLoadError(
+        'Dataset overview',
+        datasetDetectionError(checked, url),
+      )
+
+      expect(error.title).toBe('Dataset not found')
+      expect(error.action).toMatch(
+        /If the bucket is private, give its credentials under Credentials for a private bucket, below the address, then load again\.$/,
+      )
+      expect(
+        createStructuredLoadError(
+          'Dataset overview',
+          datasetDetectionError(checked, 'https://example.test/study/xenium'),
+        ).action,
+      ).not.toContain('Credentials for a private bucket')
+    } finally {
+      forgetS3Sources()
+    }
+  })
+
   it('says an address without https:// is not a web address (EXP-209)', () => {
     const error = createStructuredLoadError(
       'Dataset overview',
@@ -635,7 +711,7 @@ describe('loadErrorModel', () => {
       code: 'access-denied',
       title: 'Private bucket needs credentials',
     })
-    expect(needed.action).toContain('Private bucket')
+    expect(needed.action).toContain('under Credentials for a private bucket')
 
     // As a worker reports it: the name, not the class.
     const reported = new Error(

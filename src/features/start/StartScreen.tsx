@@ -4,6 +4,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
   type MouseEvent,
   type ReactNode,
 } from 'react'
@@ -45,6 +46,14 @@ interface StartScreenProps {
 // names a dataset skips it.
 export function StartScreen({ open, library, error }: StartScreenProps) {
   const headingId = useId()
+  const errorId = useId()
+  // The address that failed: the field is tied to the error until it is
+  // changed (ISS-042).
+  const [failed, setFailed] = useState({ error, address: open.datasetUrl })
+  if (failed.error !== error) {
+    setFailed({ error, address: open.datasetUrl })
+  }
+  const addressFailed = error !== null && failed.address === open.datasetUrl
   const { onLoadExamples } = library
   const sectionRef = useRef<HTMLElement>(null)
 
@@ -86,8 +95,12 @@ export function StartScreen({ open, library, error }: StartScreenProps) {
             manifest. <a href={USER_GUIDE_LOADING_DATA_URL}>What can I open?</a>
           </p>
         </header>
-        {error === null ? null : <StartScreenError error={error} />}
-        <OpenDatasetForm open={open} boundaryLimit="none" />
+        {error === null ? null : <StartScreenError id={errorId} error={error} />}
+        <OpenDatasetForm
+          open={open}
+          boundaryLimit="none"
+          addressErrorId={addressFailed ? errorId : undefined}
+        />
         {library.recent.length === 0 ? null : (
           <StartScreenSection title="Recent">
             <RecentDatasetList
@@ -122,9 +135,15 @@ function StartScreenSection({
   )
 }
 
-function StartScreenError({ error }: { readonly error: StructuredLoadError }) {
+function StartScreenError({
+  id,
+  error,
+}: {
+  readonly id: string
+  readonly error: StructuredLoadError
+}) {
   return (
-    <div className="start-screen-error" role="alert">
+    <div id={id} className="start-screen-error" role="alert">
       <strong>{error.title}</strong>
       <p>{error.message}</p>
       <p>{error.action}</p>

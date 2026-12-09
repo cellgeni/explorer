@@ -72,4 +72,5 @@ again, and one opened by an S3 address adds its `s3Endpoint=`, `s3Region=` and
 as `Load Dataset` would; a middle or modified click opens a new tab. A link
 that names a dataset skips the start screen. If a load fails with no other
 dataset open, the start screen comes back with the error above the form
-(`role="alert"`).
+(`role="alert"`). Until the address is changed, the address field is marked
+invalid (`aria-invalid`) and described by the error (`aria-describedby`).

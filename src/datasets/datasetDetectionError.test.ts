@@ -136,6 +136,55 @@ describe('dataset detection errors', () => {
     ).toBe('blocked')
   })
 
+  it('names the file a single address names, and says refused for its 403 (ISS-039)', () => {
+    const url = 'https://example.test/data/missing-dataset.h5ad'
+    expect(
+      datasetDetectionError(
+        [{ path: 'missing-dataset.h5ad', url, ok: false, status: 404 }],
+        url,
+      ).message,
+    ).toBe('missing-dataset.h5ad was not found at this address.')
+    expect(
+      datasetDetectionError(
+        [{ path: 'missing-dataset.h5ad', url, ok: false, status: 403 }],
+        url,
+      ).message,
+    ).toBe(
+      'The host refused missing-dataset.h5ad (HTTP 403): it is not there, or it is not public.',
+    )
+  })
+
+  it('says nothing was found at an address with a file ending looked at as a folder (ISS-136)', () => {
+    const address = 'https://example.test/lynx/section-01.jsn'
+    const checked = [
+      probe('section-01.jsn/experiment.xenium', { status: 404 }),
+      probe('section-01.jsn/cells.zarr.zip', { status: 404 }),
+    ]
+    const typo = datasetDetectionError(checked, address)
+
+    expect(typo.kind).toBe('not-found')
+    expect(typo.typedEnding).toBe(true)
+    expect(typo.message).toBe(`Nothing was found at ${address}.`)
+
+    const folder = datasetDetectionError(checked, 'https://example.test/lynx/section-01')
+    expect(folder.typedEnding).toBe(false)
+    expect(folder.message).toBe(
+      'None of the 2 expected files were found at this address.',
+    )
+    expect(datasetDetectionError(checked).typedEnding).toBe(false)
+  })
+
+  it('says an unreachable host may be the cause when nothing answered (ISS-136)', () => {
+    expect(
+      datasetDetectionError([
+        probe('experiment.xenium', { error: 'no response' }),
+        probe('cells.zarr.zip', { error: 'no response' }),
+      ]).message,
+    ).toBe(
+      'The browser got no response. The host name may be wrong or the host unreachable, or the host may not allow cross-origin requests (CORS).',
+    )
+  })
+
   it('lists what was found when the layout is unknown', () => {
     const error = datasetDetectionError([
       probe('a.csv', { ok: true, status: 200 }),

@@ -1,4 +1,6 @@
 import type { DatasetProbeResult } from './datasetFactory'
+import { isPrivateS3Address } from '../data/s3Access'
+import { displayAddress, s3SourceOf } from '../utils/s3Address'
 import { urlWithoutCredentials } from '../utils/urlCredentials'
 
 // Why detection found no dataset it can read (plan 15.1-E). Probes that show
@@ -29,6 +31,9 @@ export const PROBE_NOT_LISTED = 'not in the folder listing'
 // requests readably, never with an error status: the host hides its error
 // responses (src/data/hostResponses.ts), so the file is most likely missing.
 export const PROBE_HIDDEN_ERROR = 'no readable response, most likely missing'
+// A fetch that failed without a response, in place of the browser's "Failed to
+// fetch".
+export const PROBE_NO_RESPONSE = 'no response'
 
 const TIMED_OUT = /^Request timed out\b/
 
@@ -41,16 +46,28 @@ export const DATASET_DETECTION_ERROR_NAME = 'DatasetDetectionError'
 export class DatasetDetectionError extends Error {
   readonly kind: DatasetDetectionErrorKind
   readonly checked: readonly DatasetProbeResult[]
+  // The address ends in a file ending but was looked at as a folder, where
+  // nothing was found: most likely a typo in the address (ISS-136).
+  readonly typedEnding: boolean
+  // An s3:// address read without credentials, which a private bucket
+  // refuses as if its files were missing (ISS-041).
+  readonly s3WithoutCredentials: boolean
 
   constructor(
     kind: DatasetDetectionErrorKind,
     message: string,
     checked: readonly DatasetProbeResult[],
+    {
+      typedEnding = false,
+      s3WithoutCredentials = false,
+    }: { readonly typedEnding?: boolean; readonly s3WithoutCredentials?: boolean } = {},
   ) {
     super(message)
     this.name = DATASET_DETECTION_ERROR_NAME
     this.kind = kind
     this.checked = checked
+    this.typedEnding = typedEnding
+    this.s3WithoutCredentials = s3WithoutCredentials
   }
 }
 
@@ -158,12 +175,47 @@ function openProbes(checked: readonly DatasetProbeResult[]): DatasetProbeResult[
   )
 }
 
-// The error thrown when detection returns no platform.
+// The error thrown when detection returns no platform for `address`, the
+// dataset address it looked at.
 export function datasetDetectionError(
   checked: readonly DatasetProbeResult[],
+  address?: string,
 ): DatasetDetectionError {
   const kind = classifyDatasetDetection(checked)
-  return new DatasetDetectionError(kind, detectionMessage(kind, checked), checked)
+  const typedEnding =
+    kind === 'not-found' &&
+    address !== undefined &&
+    checked.length > 1 &&
+    FILE_ENDING.test(lastSegment(address))
+  const s3WithoutCredentials =
+    address !== undefined &&
+    s3SourceOf(address) !== undefined &&
+    !isPrivateS3Address(checked[0]?.url ?? address)
+
+  return new DatasetDetectionError(
+    kind,
+    typedEnding && address !== undefined
+      ? `Nothing was found at ${urlWithoutCredentials(displayAddress(address)).url}.`
+      : detectionMessage(kind, checked),
+    checked,
+    { typedEnding, s3WithoutCredentials },
+  )
+}
+
+// A file ending such as ".jsn" or ".h5ab": a dot, then a letter and up to
+// five letters or digits.
+const FILE_ENDING = /\.[a-z][a-z0-9]{0,5}$/i
+
+function lastSegment(address: string): string {
+  let path = address
+
+  try {
+    path = new URL(address).pathname
+  } catch {
+    // A path on this site: use it as given.
+  }
+
+  return path.replace(/\/+$/, '').split('/').at(-1) ?? ''
 }
 
 function detectionMessage(
@@ -178,16 +230,24 @@ function detectionMessage(
       : 'the expected files'
 
   switch (kind) {
-    case 'not-found':
-      return checked.length === 1
-        ? `${checked[0]?.path ?? 'The expected file'} was not found at this address.`
-        : `None of the ${checked.length.toLocaleString()} expected files were found at this address.`
+    case 'not-found': {
+      if (checked.length > 1) {
+        return `None of the ${checked.length.toLocaleString()} expected files were found at this address.`
+      }
+
+      const name = checked[0]?.path ?? 'The expected file'
+      // Buckets that deny listing answer 403 for a missing file, and for one
+      // that is not public (ISS-039).
+      return checked[0]?.status === 403
+        ? `The host refused ${name} (HTTP 403): it is not there, or it is not public.`
+        : `${name} was not found at this address.`
+    }
     case 'access-denied':
       return 'The host asked for credentials, which the browser cannot send here.'
     case 'blocked':
       return open.length < checked.length
         ? `The browser got no response for ${share}, so they may be there. The host may not allow cross-origin requests (CORS) for them, or the network dropped them.`
-        : 'The browser got no response. The host may not allow cross-origin requests (CORS), or the network is down.'
+        : 'The browser got no response. The host name may be wrong or the host unreachable, or the host may not allow cross-origin requests (CORS).'
     case 'timeout': {
       const timeoutMs = /after ([\d,]+) ms/.exec(open[0]?.error ?? '')?.[1]
       const seconds =

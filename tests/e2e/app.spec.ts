@@ -1573,6 +1573,49 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+test('says what to correct when a start-screen load fails, tied to the address @smoke @cross-browser', async ({
+  page,
+}) => {
+  await page.route('**/not-a-dataset.h5ad', (route) =>
+    route.fulfill({
+      status: 200,
+      body: 'This is a text file, not an H5AD.',
+      headers: { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' },
+    }),
+  )
+  await page.route('**/missing-dataset.h5ad', (route) =>
+    route.fulfill({
+      status: 404,
+      body: '',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }),
+  )
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  const address = start.getByLabel('Dataset or image URL')
+
+  // A file that is not HDF5: no "Retry", and the field is tied to the error
+  // (ISS-040, ISS-042).
+  await address.fill(new URL('/not-a-dataset.h5ad', page.url()).toString())
+  await page.keyboard.press('Enter')
+  const alert = start.getByRole('alert')
+  await expect(alert).toContainText('Not an HDF5 file', { timeout: 30_000 })
+  await expect(alert).toContainText('.h5ad or .h5 file itself')
+  await expect(alert).not.toContainText(/retry/i)
+  await expect(address).toHaveAttribute('aria-invalid', 'true')
+  await expect(address).toHaveAccessibleDescription(/^Not an HDF5 file/)
+
+  // A missing file is named as typed (ISS-039).
+  await address.fill(new URL('/missing-dataset.h5ad', page.url()).toString())
+  await expect(address).not.toHaveAttribute('aria-invalid')
+  await page.keyboard.press('Enter')
+  await expect(alert).toContainText(
+    'missing-dataset.h5ad was not found at this address.',
+    { timeout: 30_000 },
+  )
+  await expect(address).toHaveAttribute('aria-invalid', 'true')
+})
+
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   test.setTimeout(120_000)
   await routeTinyH5adFixture(page)

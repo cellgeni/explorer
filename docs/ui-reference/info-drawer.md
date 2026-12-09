@@ -624,14 +624,22 @@ themselves. Then
 - Load issues: Structured errors from any workflow (`role="alert"`). A dataset
   that does not load says why: "Dataset not found" (every file checked is
   absent: HTTP 404, 403 from buckets that deny listing, or left out of the
-  folder listing), "Access denied" (401), "Request blocked" (no response: CORS
-  or network; for `http://` data opened from an HTTPS site it says how to allow
-  the read or avoid it), "Host not responding" (no answer within the 15 s
-  timeout), "Host server error", "Request refused" (another 4xx, such as 400,
-  405 or 429), "Unsupported dataset layout" with the files it did find, or "Not
-  a web address" (no `https://`, `http://` or leading `/`; nothing is
-  requested). It lists the first six files checked and offers `Run Diagnostics`.
-  ⓘ counts them
+  folder listing), "Access denied" (401), "Request blocked" (no response: a
+  wrong host name, CORS or the network; for `http://` data opened from an HTTPS
+  site it says how to allow the read or avoid it), "Host not responding" (no
+  answer within the 15 s timeout), "Host server error", "Request refused"
+  (another 4xx, such as 400, 405 or 429), "Unsupported dataset layout" with the
+  files it did find, or "Not a web address" (no `https://`, `http://` or
+  leading `/`; nothing is requested). It lists the first six files checked,
+  with "no response" for a fetch that got none, and offers `Run Diagnostics`.
+  A single file is named as typed, and its 403 is "refused" rather than "not
+  found". An address with a file ending where nothing was found says "Nothing
+  was found at {address}" and to check it for a typo. An `s3://` address read
+  without credentials adds that a private bucket's credentials go under
+  Credentials for a private bucket; a bucket that refuses the credentials given
+  says so ("Private bucket needs credentials"). A file HDF5 cannot open is "Not
+  an HDF5 file", and a file the host answers with a web page "Web page, not a
+  dataset file": both say to check the address. ⓘ counts them
 - Log (n): Closed by default. Up to 32 timestamped activity entries, newest
   first; `Clear` empties it
 
