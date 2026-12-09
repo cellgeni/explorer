@@ -534,6 +534,14 @@ describe('CollectionBar previews', () => {
     fireEvent.keyDown(collapse, { key: 'Escape' })
     expect(bar).not.toHaveClass('is-expanded')
 
+    // Escape with focus on the page, as Safari leaves it after a click on
+    // Expand, closes the grid too (ISS-101).
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    expect(bar).toHaveClass('is-expanded')
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(bar).not.toHaveClass('is-expanded')
+
     fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
     fireEvent.click(within(bar).getByRole('button', { name: /^Sham B\b/ }))
 
@@ -548,6 +556,8 @@ describe('CollectionBar previews', () => {
 
     // Each change is reported, for the link.
     expect(onViewChange.mock.calls.map(([view]) => view)).toEqual([
+      'grid',
+      'row',
       'grid',
       'row',
       'grid',

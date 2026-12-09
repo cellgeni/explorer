@@ -49,8 +49,10 @@ the canvas, a `nav` named "Collection":
   its name, boxes sit side by side where they fit, and the grid scrolls
   down. Previews there are 16:10 and 150 px wide, or as `Size` sets
   them, drawn at their size.
-  Choosing a dataset, `Collapse` (arrows in) or Escape returns to the bar;
-  Escape from `Size`, which goes with the grid, focuses `Expand`.
+  Choosing a dataset, showing one beside, `Collapse` (arrows in) or Escape
+  returns to the bar. Escape works with focus in the bar or on the page (as
+  Safari leaves it after a click), unless a popover is open; from `Size`,
+  which goes with the grid, it focuses `Expand`.
   Disabled with previews off. Its tooltip says what it does. The link
   keeps it as `collectionView=grid`.
 - `Size` (a slider labelled "Preview size", before the ×), only in the

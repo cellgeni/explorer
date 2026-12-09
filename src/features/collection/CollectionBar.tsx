@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -184,6 +185,27 @@ export function CollectionBar({
   const keepFocus = useKeepFocus(() =>
     navRef.current?.querySelector<HTMLElement>('.collection-bar-action'),
   )
+  // Escape closes the grid wherever focus is not taken: Safari leaves it on
+  // the page after a click on Expand, so the bar's own key handler never
+  // hears it. A popover that is open takes Escape itself (a11y-ui review
+  // ISS-101).
+  const closeGrid = useEffectEvent(() => {
+    onViewChange('row')
+  })
+  useEffect(() => {
+    if (!expanded) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const active = document.activeElement
+      if (active !== null && active !== document.body) return
+      if (document.querySelector('.ui-popover') !== null) return
+      closeGrid()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [expanded])
   // Close Collection takes the bar away: focus held in it goes on to the
   // Spatial View, or the start screen's address (ISS-090).
   useLayoutEffect(() => {
@@ -635,6 +657,10 @@ export function CollectionBar({
                         icon={<SideBySideIcon />}
                         onClick={() => {
                           beside.onToggle(entry)
+                          // Shown beside the view, which the grid covers:
+                          // back to the bar, as choosing a dataset does
+                          // (a11y-ui review ISS-153).
+                          if (!isBeside && view === 'grid') onViewChange('row')
                           announce(
                             isBeside
                               ? `${label} closed beside the open dataset`

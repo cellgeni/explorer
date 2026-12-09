@@ -1944,6 +1944,45 @@ test('says each status change in one live line: examples, Screenshot and exports
   await expect(page.locator('#app-announcer')).toHaveText(`Saved ${name}.`)
 })
 
+test('closes the collection grid on Escape from the page and on Show beside @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  await page.goto(
+    `/#${new URLSearchParams({ collection: new URL('/sections-3d.h5ad', baseURL).toString() }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  if (
+    (await bar.getByRole('button', { name: 'Previews' }).getAttribute('aria-pressed')) !==
+    'true'
+  ) {
+    await bar.getByRole('button', { name: 'Previews' }).click()
+  }
+
+  // Focus on the page, as Safari leaves it after a click (ISS-101).
+  await bar.getByRole('button', { name: 'Expand' }).click()
+  await expect(bar).toHaveClass(/\bis-expanded\b/)
+  await page.evaluate(() => {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+  })
+  await page.keyboard.press('Escape')
+  await expect(bar).not.toHaveClass(/\bis-expanded\b/)
+
+  // A section shown beside, from the grid, is seen: the grid closes
+  // (ISS-153).
+  await bar.getByRole('button', { name: 'Expand' }).click()
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+  await expect(bar).not.toHaveClass(/\bis-expanded\b/)
+  await expect(page.getByRole('region', { name: 's2' })).toBeVisible()
+})
+
 test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   test.setTimeout(120_000)
   await routeTinyH5adFixture(page)
