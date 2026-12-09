@@ -79,9 +79,14 @@ new tab (`src/features/shell/docLinks.ts`).
 **Info tips** (`InfoTip`, `src/components/ui/InfoTip.tsx`, 15.3-B): a small ⓘ
 after some labels explains the term on hover, keyboard focus or a tap, and
 describes its button (`About {term}`) for screen readers. Like every tooltip
-(`Tooltip`), it moves back inside the window where it would run past an edge,
-stays while the pointer moves onto it to read it, and Escape hides it
-wherever focus is (WCAG 1.4.13). The texts are in
+(`Tooltip`), it is drawn at the end of the page and placed against the window
+(`tooltipPlacement.ts`): above its anchor, or below it where there is no room
+above, and moved back inside the window where it would run past an edge. So a
+scrolling panel, such as the info drawer, a popover or the Layers sheet, does
+not cut it off, and the top bar does not cover it (a11y-ui review ISS-019,
+ISS-020). It stays while the pointer moves onto it to read it, a click on it
+does not close the popover it was shown in, and Escape hides it wherever
+focus is (WCAG 1.4.13). The texts are in
 `src/features/shell/helpText.ts`:
 
 | Beside                                   | Explains                                                                 |

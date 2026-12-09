@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
 import { useEscapeLayer } from './escapeStack'
+import { tooltipAnchorOf } from './tooltipPlacement'
 
 // 'replaced': another popover opened, outside this one.
 export type DismissReason = 'escape' | 'outside' | 'replaced'
@@ -17,11 +18,12 @@ export function useDismiss(
   onDismiss: (reason: DismissReason) => void,
 ): void {
   const dismiss = useEffectEvent(onDismiss)
-  const isInside = useEffectEvent((target: EventTarget | null) =>
-    [panelRef, ...refs].some(
-      (ref) => target instanceof Node && ref.current?.contains(target),
-    ),
-  )
+  // A tooltip counts as its anchor: it is drawn at the end of the page.
+  const isInside = useEffectEvent((target: EventTarget | null) => {
+    if (!(target instanceof Node)) return false
+    const node = tooltipAnchorOf(target)
+    return [panelRef, ...refs].some((ref) => ref.current?.contains(node))
+  })
 
   useEscapeLayer(active, {
     kind: 'popover',

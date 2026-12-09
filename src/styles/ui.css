@@ -428,9 +428,13 @@ button.ui-chip-label {
 }
 
 .ui-tooltip {
-  position: absolute;
-  z-index: var(--z-popover);
-  left: 50%;
+  /* Drawn at the end of the page and placed against the window from its
+     anchor (tooltipPlacement.ts), so a scrolling panel cannot cut it off
+     and the top bar cannot cover it (ISS-019, ISS-020). */
+  position: fixed;
+  z-index: var(--z-tooltip);
+  top: 0;
+  left: 0;
   display: inline-flex;
   gap: 6px;
   align-items: center;
@@ -441,7 +445,6 @@ button.ui-chip-label {
   box-shadow: var(--shadow-1);
   color: var(--text-1);
   font-size: var(--font-caption);
-  transform: translateX(-50%);
   white-space: nowrap;
 }
 
@@ -457,11 +460,6 @@ button.ui-chip-label {
 
 .ui-tooltip[hidden] {
   display: none;
-}
-
-.ui-tooltip--start {
-  left: 0;
-  transform: none;
 }
 
 .ui-tooltip--wide {
@@ -504,19 +502,11 @@ button.ui-chip-label {
   min-width: 0;
 }
 
-.ui-tooltip--top {
-  bottom: calc(100% + 6px);
-}
-
-.ui-tooltip--top::before {
+.ui-tooltip[data-side='top']::before {
   top: 100%;
 }
 
-.ui-tooltip--bottom {
-  top: calc(100% + 6px);
-}
-
-.ui-tooltip--bottom::before {
+.ui-tooltip[data-side='bottom']::before {
   bottom: 100%;
 }
 
