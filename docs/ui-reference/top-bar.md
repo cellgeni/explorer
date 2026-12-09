@@ -77,7 +77,9 @@ Help's guides are the [User guide](../user-guide.md), "What can I open?"
 new tab (`src/features/shell/docLinks.ts`).
 
 **Info tips** (`InfoTip`, `src/components/ui/InfoTip.tsx`, 15.3-B): a small ⓘ
-after some labels explains the term on hover, keyboard focus or a tap, and
+after some labels explains the term on hover or keyboard focus, and a click
+or tap shows it until a second one, Escape or a press elsewhere, also where a
+tap does not focus the button, as in Safari (a11y-ui review ISS-021). It
 describes its button (`About {term}`) for screen readers. Like every tooltip
 (`Tooltip`), it is drawn at the end of the page and placed against the window
 (`tooltipPlacement.ts`): above its anchor, or below it where there is no room

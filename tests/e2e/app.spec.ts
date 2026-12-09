@@ -1828,6 +1828,40 @@ test('shows each InfoTip whole, over the panel it is in @smoke @cross-browser', 
   }
 })
 
+// A tap shows an InfoTip's explanation until a second tap or a tap
+// elsewhere, also where a tap does not focus the button, as in Safari
+// (a11y-ui review ISS-021).
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('shows an InfoTip on a tap until a second tap or a tap elsewhere @smoke @cross-browser', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    await routeTinyH5adFixture(page)
+    await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+    await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+      timeout: H5AD_LOAD_TIMEOUT_MS,
+    })
+
+    const settings = await openControls(page, 'settings')
+    const tip = settings.getByRole('button', { name: 'About Boundary limit' })
+    const tooltip = page.getByRole('tooltip')
+    await tip.tap()
+    await expect(tooltip).toBeVisible()
+    await tooltip.tap()
+    await expect(tooltip).toBeVisible()
+    await tip.tap()
+    await expect(tooltip).toHaveCount(0)
+
+    await tip.tap()
+    await expect(tooltip).toBeVisible()
+    await settings.getByText('Boundary limit', { exact: true }).tap()
+    await expect(tooltip).toHaveCount(0)
+    await expect(settings).toBeVisible()
+  })
+})
+
 // Python needs WebAssembly JSPI (pythonSupported): where the browser has it,
 // the console runs code on the open dataset; elsewhere it says why, rather
 // than failing (review 2026-11-28).
