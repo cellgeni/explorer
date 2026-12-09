@@ -156,10 +156,23 @@ describe('PlotsPanel (plan 22-D to 22-G)', () => {
       target: { value: 'heatmap' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }))
+    // a11y-ui review ISS-094, ISS-129: the files' background and PNG size.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Background' }), {
+      target: { value: 'white' },
+    })
+    fireEvent.change(screen.getByRole('combobox', { name: 'PNG size' }), {
+      target: { value: '8' },
+    })
 
     expect(plots.onIncludeZerosChange).toHaveBeenCalledWith(false)
     expect(plots.onPlotKindChange).toHaveBeenCalledWith('heatmap')
     expect(plots.onExportPng).toHaveBeenCalledTimes(1)
+    expect(plots.onExportBackgroundChange).toHaveBeenCalledWith('white')
+    expect(plots.onPngScaleChange).toHaveBeenCalledWith(8)
+    expect(screen.getByRole('button', { name: 'Export PNG' })).toHaveAttribute(
+      'title',
+      'Download the plot as a PNG image, at 2× its size and 300 dpi',
+    )
   })
 
   it('draws the heatmap on a canvas with text labels, and says what a tile holds', () => {

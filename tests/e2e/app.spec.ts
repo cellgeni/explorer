@@ -1365,6 +1365,73 @@ test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   expectAxeFindingsMatchBaseline(findings)
 })
 
+// a11y-ui review ISS-094, ISS-095, ISS-096, ISS-129: a white plot at 4x and
+// 300 dpi; the class and selection files named after the dataset, with the
+// cells' classes, no empty columns, and a line break at the end.
+test('exports a white plot at 4x and names the class and selection files after the dataset @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  const annotationsDownload = page.waitForEvent('download')
+  await clusters.getByRole('button', { name: 'Export Annotations' }).click()
+  const annotations = await annotationsDownload
+  expect(annotations.suggestedFilename()).toBe('h5ad-smoke-annotations.csv')
+  expect(await readFile(await annotations.path(), 'utf8')).toMatch(/\n$/)
+
+  const plots = await openControls(page, 'plots')
+  await expect(plots.getByRole('img', { name: /^Dot plot of Actb/ })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await plots.getByRole('combobox', { name: 'Background' }).selectOption('white')
+  await plots.getByRole('combobox', { name: 'PNG size' }).selectOption('4')
+  const svgDownload = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export SVG' }).click()
+  const svg = await readFile(await (await svgDownload).path(), 'utf8')
+  expect(svg).toMatch(/<rect x="0" y="0" width="\d+" height="\d+" fill="#ffffff"\/>/)
+  const svgWidth = Number(/<svg [^>]*width="(\d+)"/.exec(svg)?.[1])
+  const pngDownload = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export PNG' }).click()
+  const png = await readFile(await (await pngDownload).path())
+  // IHDR's width, then pHYs: 300 dpi is 11,811 pixels per metre.
+  expect(png.readUInt32BE(16)).toBe(svgWidth * 4)
+  const phys = png.indexOf('pHYs')
+  expect(phys).toBeGreaterThan(0)
+  expect(png.readUInt32BE(phys + 4)).toBe(11_811)
+  await page.getByRole('button', { name: 'Close plots' }).click()
+
+  await page.getByRole('button', { name: 'Box selection' }).click()
+  const canvasBox = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvasBox === null) throw new Error('No canvas')
+  // Round the top right cell, clear of the Dataset info drawer the log opened.
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.47, canvasBox.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.66, canvasBox.y + 320, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  const roiCard = page.getByRole('region', { name: 'ROI 1' })
+  const cellsDownload = page.waitForEvent('download')
+  await roiCard.getByRole('button', { name: 'Export Cells' }).click()
+  const cells = await cellsDownload
+  expect(cells.suggestedFilename()).toBe('h5ad-smoke-roi-1-cells.csv')
+  const csv = await readFile(await cells.path(), 'utf8')
+  expect(csv).toMatch(/\n$/)
+  expect(csv.split('\n')[0]).toMatch(/,cluster$/)
+  expect(csv).not.toMatch(/,,|,$/m)
+})
+
 // Plan 22: select genes, load a set, open Plots, read the numbers and
 // export them, then switch to the violin and the heatmap and export a PNG.
 test('plots the selected genes by cluster and exports the numbers @smoke @cross-browser', async ({

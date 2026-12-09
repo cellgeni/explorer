@@ -53,6 +53,7 @@ import {
 } from './annotationModel'
 import { AnnotationUrlTooLargeError, readAnnotationUrlText } from './annotationUrlText'
 import type { Annotation } from '../../data/annotation'
+import { plotFileName } from '../plots/plotExport'
 
 interface MutableRef<T> {
   current: T
@@ -755,7 +756,12 @@ export function useAnnotationWorkflow({
       return
     }
 
-    downloadTextFile('annotations.csv', annotationsToCsv(annotationState.annotations))
+    // Named after the dataset, as the other exports are (a11y-ui review
+    // ISS-096).
+    downloadTextFile(
+      plotFileName(annotationState.url, 'annotations', null, 'csv'),
+      annotationsToCsv(annotationState.annotations),
+    )
     appendDebugEvent(
       `Exported annotations: ${annotationState.annotations.length.toLocaleString()} labels`,
     )

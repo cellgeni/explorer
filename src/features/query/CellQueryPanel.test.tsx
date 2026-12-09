@@ -411,7 +411,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     await waitFor(() => {
       expect(blobs).toHaveLength(1)
     })
-    expect(await blobs[0]?.text()).toBe('cell_id,leiden\nc3,B cells\nc4,B cells')
+    expect(await blobs[0]?.text()).toBe('cell_id,leiden\nc3,B cells\nc4,B cells\n')
   })
 
   it('exports the matches of the query as it stands, not those of the edit before', async () => {
@@ -478,7 +478,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     await waitFor(() => {
       expect(blobs).toHaveLength(1)
     })
-    expect(await blobs[0]?.text()).toBe('cell_id,Transcript count\nc2,25\nc3,40')
+    expect(await blobs[0]?.text()).toBe('cell_id,Transcript count\nc2,25\nc3,40\n')
   })
 
   it('says when a condition names a column the dataset does not list', async () => {

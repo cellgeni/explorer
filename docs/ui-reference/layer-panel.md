@@ -578,7 +578,8 @@ legend and in the collection bar write two significant digits below 1
   - Type: Button
 - `Export Annotations`
   - Type: Button
-  - Notes: Downloads `annotations.csv`; a field a spreadsheet would run as a
+  - Notes: Downloads `{dataset}-annotations.csv`, named after the dataset
+    as the other exports are (a11y-ui review ISS-096); a field a spreadsheet would run as a
     formula starts with `'` (see [Selection](cards.md#selection))
 - `Import File`
   - Type: File input (`.csv`, `.tsv`, `.txt`, `.json`)

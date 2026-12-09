@@ -21,10 +21,31 @@ export function svgNode(
 // The file: an XML declaration, then the tree with the SVG namespace.
 export function svgDocument(root: SvgNode): string {
   const withNamespace: SvgNode = {
-    ...root,
-    attrs: { xmlns: 'http://www.w3.org/2000/svg', ...root.attrs },
+    ...withXlinkHref(root),
+    attrs: {
+      xmlns: 'http://www.w3.org/2000/svg',
+      'xmlns:xlink': 'http://www.w3.org/1999/xlink',
+      ...root.attrs,
+    },
   }
   return `<?xml version="1.0" encoding="UTF-8"?>\n${svgMarkup(withNamespace)}\n`
+}
+
+// An image's href again as xlink:href, which editors that predate SVG 2
+// read instead (a11y-ui review ISS-129).
+function withXlinkHref(node: SvgNode): SvgNode {
+  const href = node.tag === 'image' ? node.attrs?.href : undefined
+  return {
+    ...node,
+    ...(href === undefined ? {} : { attrs: { ...node.attrs, 'xlink:href': href } }),
+    ...(node.children === undefined
+      ? {}
+      : {
+          children: node.children.map((child) =>
+            typeof child === 'string' ? child : withXlinkHref(child),
+          ),
+        }),
+  }
 }
 
 export function svgMarkup(node: SvgChild): string {

@@ -139,24 +139,33 @@ Method:
   not independent. Use exported cells for a proper differential expression
   analysis.
 
-Exports: `{name}` in a file name is the selection's name with its letters and
+Exports: each file starts with the dataset's name, as Plots' exports do
+(`{dataset}`: the file name in the address, decoded, without its data
+extensions; a11y-ui review ISS-096). `{name}` in a file name is the
+selection's name with its letters and
 digits in any script, accents on Latin, Greek and Cyrillic letters dropped;
-other scripts keep the marks that are part of their letters (`がん`, `हिन्दी`). `Export GeoJSON` (`{name}-roi.geojson`:
+other scripts keep the marks that are part of their letters (`がん`, `हिन्दी`). `Export GeoJSON` (`{dataset}-{name}-roi.geojson`:
 the selection's polygon with its name in `name`, as QuPath and Import GeoJSON
 read it, and `objectType` `annotation`; the dataset URL, without a presigned
 URL's signature; the cell or barcode count and the time of export,
 `exported_at`, in UTC; `hit_cell_limit` is true when Xenium stopped at 50,000
-cells), `Export Cells` (`{name}-cells.csv`:
-the cells read, so up to 50,000 on Xenium and every cell elsewhere),
+cells), `Export Cells` (`{dataset}-{name}-cells.csv`:
+the cells read, so up to 50,000 on Xenium and every cell elsewhere: `cell_id`,
+`x_centroid` and `y_centroid` (`x_centroid_um` and `y_centroid_um` where the
+dataset's lengths are micrometres; unknown units are not named),
+`transcript_counts` and `cell_area` where any cell has them, then a column per
+loaded set with each cell's class there, several joined by `; `, as Cell
+Query's CSV has its class columns; a11y-ui review ISS-095),
 `Export Transcripts`
-(`{name}-transcripts.csv`, up to 100,000 transcripts; Xenium, and the selected
+(`{dataset}-{name}-transcripts.csv`, up to 100,000 transcripts; Xenium, and the selected
 genes on Atera; drawing or choosing another selection stops it, as `Clear`
 does), or for Visium HD `Export Barcodes`
-(`{name}-barcodes.csv`, up to 50,000 bins). The exports, `View in 3D` and
+(`{dataset}-{name}-barcodes.csv`, up to 50,000 bins). The exports, `View in 3D` and
 `Redraw` are secondary buttons, as `Save ROI` and the exports in Cell Query and
 Plots are (a11y-ui review ISS-158).
 
-In these CSVs and `annotations.csv`, a field that starts with `=`, `+`, `-`,
+Every CSV the app writes ends each row, the last too, with a line break
+(a11y-ui review ISS-096). In these CSVs and `{dataset}-annotations.csv`, a field that starts with `=`, `+`, `-`,
 `@`, a tab or a line break and is not a number gets a leading `'`, so a
 spreadsheet shows it as text rather than running it as a formula. Cell IDs,
 labels and gene names come from the dataset or an imported file, so any of them

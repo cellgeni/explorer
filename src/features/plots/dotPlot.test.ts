@@ -6,14 +6,14 @@ import {
 } from '../../test/plotFixtures'
 import { dotPlotModel, dotPlotSvg, dotRadius, meansPlotTable } from './dotPlot'
 import { heatmapModel, heatmapRowHeight, heatmapSvg } from './heatmap'
-import { plotFileName, plotStatsCsv } from './plotExport'
+import { documentPlotPaint, plotFileName, plotStatsCsv } from './plotExport'
 import {
   formatCellCount,
   formatPercent,
   PANEL_PLOT_PAINT,
   truncateLabel,
 } from './plotModel'
-import { svgDocument, svgMarkup } from './svgMarkup'
+import { svgDocument, svgMarkup, svgNode } from './svgMarkup'
 
 function parse(markup: string): Document {
   return new DOMParser().parseFromString(markup, 'image/svg+xml')
@@ -277,5 +277,39 @@ describe('plot exports (plan 22-H)', () => {
 
     expect(document.querySelector('parsererror')).toBeNull()
     expect(document.documentElement.textContent).toContain('A\uFFFD\uFFFD\uFFFD')
+  })
+
+  // a11y-ui review ISS-094: the exports' background.
+  it('writes a white or a transparent file with dark text', () => {
+    const svg = (background: 'dark' | 'white' | 'transparent') =>
+      parse(
+        svgDocument(
+          dotPlotSvg(dotPlotModel(input), documentPlotPaint(background), 'dot-plot'),
+        ),
+      )
+    const firstRect = (document: Document) =>
+      document.documentElement.querySelector(':scope > rect')?.getAttribute('fill')
+    const textFill = (document: Document) =>
+      document.querySelector('text')?.getAttribute('fill')
+
+    expect(firstRect(svg('white'))).toBe('#ffffff')
+    expect(textFill(svg('white'))).toBe('#1b1a17')
+    expect(firstRect(svg('transparent'))).toBeUndefined()
+    expect(textFill(svg('transparent'))).toBe('#1b1a17')
+    expect(documentPlotPaint('transparent')).toMatchObject({
+      background: null,
+      dark: false,
+    })
+    expect(documentPlotPaint('dark').dark).toBe(true)
+  })
+
+  // a11y-ui review ISS-129: editors that predate SVG 2 read xlink:href.
+  it('writes an image link as href and xlink:href', () => {
+    const markup = svgDocument(
+      svgNode('svg', {}, [svgNode('g', {}, [svgNode('image', { href: 'data:x' })])]),
+    )
+    expect(markup).toContain('xmlns:xlink="http://www.w3.org/1999/xlink"')
+    expect(markup).toContain('<image href="data:x" xlink:href="data:x"')
+    expect(parse(markup).querySelector('parsererror')).toBeNull()
   })
 })

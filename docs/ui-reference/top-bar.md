@@ -316,7 +316,10 @@ the metadata track's range, or the annotation set's classes across the
 sections. Under a 3D view the size line has no µm per pixel and the 2D
 view's notes are left out. The z-stack's cells and transcripts are drawn in it.
 
-The file is `{dataset}-screenshot.png`, named as plot exports are. It records
+The file is `{dataset}-screenshot.png`, named as plot exports are; a
+screenshot of the 3D section stack, which shows the whole collection, is
+`{collection}-screenshot.png`, as Plots names its plots across the datasets
+(a11y-ui review ISS-096). It records
 its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release and
 commit), `Source` (the dataset address without a presigned URL's
 signature), `Description` (the view's x and y ranges, µm per pixel, the

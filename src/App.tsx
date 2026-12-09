@@ -1711,6 +1711,11 @@ export function App({ dependencies }: AppProps = {}) {
       ).length > 0,
     [annotationState, hiddenAnnotationSetIdSet],
   )
+  // Every loaded class, for the exports that list each cell's classes.
+  const readyAnnotations = useMemo(
+    () => (annotationState.status === 'ready' ? annotationState.annotations : []),
+    [annotationState],
+  )
   const visibleAnnotationState = useMemo<AnnotationState<StructuredLoadError>>(
     () =>
       annotationState.status === 'ready'
@@ -3732,7 +3737,9 @@ export function App({ dependencies }: AppProps = {}) {
       referenceCells: roiReferenceCells,
     },
     data: {
+      annotations: readyAnnotations,
       loadState,
+      micrometres: dataUnitLabel === MICROMETERS,
       roiState,
     },
     loaders: {
@@ -6645,6 +6652,9 @@ export function App({ dependencies }: AppProps = {}) {
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
               mainSectionName,
+              sectionStackShown && readyCollection !== null
+                ? collectionFileStem(readyCollection.url, readyCollection.name)
+                : null,
             ),
           },
     [
@@ -6653,6 +6663,8 @@ export function App({ dependencies }: AppProps = {}) {
       loadingTasks,
       mainSectionName,
       morphologyImage,
+      readyCollection,
+      sectionStackShown,
       screenshotRunner,
       showAxes,
       showLegend,

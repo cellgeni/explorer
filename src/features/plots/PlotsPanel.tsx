@@ -4,6 +4,7 @@ import { HeatmapFigure } from './HeatmapFigure'
 import { NeighbourhoodFigure } from './NeighbourhoodFigure'
 import { ScatterFigure } from './ScatterFigure'
 import { NEIGHBOURHOOD_VALUE_LABELS, type NeighbourhoodValue } from './neighbourhoodPlot'
+import { PLOT_EXPORT_BACKGROUNDS, PLOT_PNG_SCALES, type PlotPngScale } from './plotExport'
 import {
   PANEL_PLOT_PAINT,
   type PlotColourMode,
@@ -550,6 +551,29 @@ function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
             Try again
           </Button>
         ) : null}
+        {/* The files' background and the PNG's size, as Screenshot offers
+            (a11y-ui review ISS-094, ISS-129). */}
+        <div className="plots-export-options">
+          <Select
+            title="The background of the exported SVG and PNG"
+            label="Background"
+            value={plots.exportBackground}
+            options={PLOT_EXPORT_BACKGROUNDS}
+            onChange={plots.onExportBackgroundChange}
+          />
+          <Select<`${PlotPngScale}`>
+            title="The exported PNG's size, in times the plot's, at 300 dpi"
+            label="PNG size"
+            value={`${plots.pngScale}`}
+            options={PLOT_PNG_SCALES.map((scale) => ({
+              value: `${scale}`,
+              label: `${scale}×`,
+            }))}
+            onChange={(value) => {
+              plots.onPngScaleChange(Number(value) as PlotPngScale)
+            }}
+          />
+        </div>
         <Button
           title="Download the plot as an SVG file"
           disabled={plots.plot === null}
@@ -558,7 +582,7 @@ function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
           Export SVG
         </Button>
         <Button
-          title="Download the plot as a PNG image, at twice its size"
+          title={`Download the plot as a PNG image, at ${plots.pngScale}× its size and 300 dpi`}
           disabled={plots.plot === null}
           onClick={plots.onExportPng}
         >

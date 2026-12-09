@@ -8,7 +8,6 @@ import { roiCellsStoppedAtLimit } from '../../data/roiCells'
 import { RoiGeneStatsH5FallbackSkippedError } from '../../data/roiGeneStats'
 import type { FallbackNotifier } from '../../data/fallbackNotice'
 import type { RoiSelection } from '../../data/roiSelection'
-import { fileNamePart } from '../../utils/fileName'
 import { urlWithoutCredentials } from '../../utils/urlCredentials'
 import type {
   RoiCellsLoader,
@@ -47,6 +46,7 @@ import {
   deferRoiGeneRefinement,
   emptyRoiGeneStats,
   roiCellsToCsv,
+  roiExportFileName,
   roiFailed,
   roiGeneDatasetWarmupKey,
   roiGeneStatsFailed,
@@ -78,6 +78,7 @@ import {
   type RoiReferenceState,
 } from './roiEnrichmentModel'
 import type { DatasetCell } from '../../datasets/spatialDataset'
+import type { Annotation } from '../../data/annotation'
 
 interface MutableRef<T> {
   current: T
@@ -105,6 +106,10 @@ interface UseRoiWorkflowControls {
 interface UseRoiWorkflowData {
   readonly loadState: DatasetLoadState<StructuredLoadError>
   readonly roiState: RoiState<StructuredLoadError>
+  // For Export Cells: the loaded classes, and whether lengths are
+  // micrometres (a11y-ui review ISS-095).
+  readonly annotations: readonly Annotation[]
+  readonly micrometres: boolean
 }
 
 interface UseRoiWorkflowLoaders {
@@ -180,7 +185,7 @@ export function useRoiWorkflow({
     roiName,
     referenceCells = NO_REFERENCE_CELLS,
   },
-  data: { loadState, roiState },
+  data: { annotations, loadState, micrometres, roiState },
   loaders: { loadRoiCells, loadRoiGeneStats, loadRoiTranscripts },
   refs: {
     magicLensAbortRef,
@@ -781,11 +786,11 @@ export function useRoiWorkflow({
 
     const name = roiName.trim() || defaultRoiName(roiIdRef.current + 1)
     downloadTextFile(
-      `${fileNamePart(name, 'selection')}-cells.csv`,
-      roiCellsToCsv(roiState.cells),
+      roiExportFileName(roiState.url, name, 'cells', 'csv'),
+      roiCellsToCsv(roiState.cells, { annotations, micrometres }),
     )
     appendDebugEvent(`Exported ROI cells ${name}`)
-  }, [appendDebugEvent, roiIdRef, roiName, roiState])
+  }, [annotations, appendDebugEvent, micrometres, roiIdRef, roiName, roiState])
 
   const handleExportRoiGeoJson = useCallback(() => {
     if (roiState.status !== 'ready') {
@@ -795,7 +800,7 @@ export function useRoiWorkflow({
     const name = roiName.trim() || defaultRoiName(roiIdRef.current + 1)
 
     downloadTextFile(
-      `${fileNamePart(name, 'selection')}-roi.geojson`,
+      roiExportFileName(roiState.url, name, 'roi', 'geojson'),
       roiSelectionToGeoJson(roiState.selection, {
         roi_name: name,
         exported_at: new Date().toISOString(),
@@ -831,7 +836,7 @@ export function useRoiWorkflow({
         }
 
         downloadTextFile(
-          `${fileNamePart(name, 'selection')}-transcripts.csv`,
+          roiExportFileName(roiState.url, name, 'transcripts', 'csv'),
           roiTranscriptsToCsv(transcripts),
         )
         setRoiTranscriptExportState(IDLE_ROI_TRANSCRIPT_EXPORT_STATE)

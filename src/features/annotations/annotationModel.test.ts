@@ -169,6 +169,7 @@ describe('annotationModel', () => {
         'roi:1:marker-roi,Marker ROI,aaaaaaaa-1',
         'roi:1:marker-roi,Marker ROI,bbbbbbbb-2',
         'custom:labels:quoted,"Layer ""A"", region",cccccccc-3',
+        '',
       ].join('\n'),
     )
   })
@@ -192,6 +193,7 @@ describe('annotationModel', () => {
         `custom:labels:formula,"'=HYPERLINK(""https://example.org"",""x"")",-12`,
         `custom:labels:dash,'-,'@cell`,
         `custom:labels:quote,''=quoted,cell-4`,
+        '',
       ].join('\n'),
     )
     expect(
