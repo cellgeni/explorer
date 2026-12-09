@@ -32,6 +32,7 @@ export function PlotsPanel({
   readonly onFitHeight?: ((height: number) => void) | undefined
 }) {
   const viewRef = useRef<HTMLDivElement>(null)
+  const numbersNoteId = useId()
   const shown = plots.message === null && plots.plot !== null
   useFitHeight(
     viewRef,
@@ -49,7 +50,12 @@ export function PlotsPanel({
         ref={viewRef}
         className="plots-view"
         {...(plots.message === null && plots.plot !== null
-          ? { tabIndex: 0, role: 'group', 'aria-label': 'Plot' }
+          ? {
+              tabIndex: 0,
+              role: 'group',
+              'aria-label': 'Plot',
+              ...(plots.showNumbers ? {} : { 'aria-describedby': numbersNoteId }),
+            }
           : {})}
       >
         {plots.message !== null || plots.plot === null ? (
@@ -66,6 +72,13 @@ export function PlotsPanel({
         ) : (
           <PlotFigure plot={plots.plot} />
         )}
+        {/* A mark's numbers show as the pointer rests on it; the keyboard
+            and touch have them all in the table (a11y-ui review ISS-118). */}
+        {shown && !plots.showNumbers ? (
+          <p id={numbersNoteId} className="visually-hidden">
+            Show numbers lists the numbers behind every mark as a table.
+          </p>
+        ) : null}
       </div>
       <PlotsFooter plots={plots} />
     </>

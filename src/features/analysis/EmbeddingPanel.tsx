@@ -317,7 +317,6 @@ export function EmbeddingPanel({
             className="embedding-plot"
             role="img"
             aria-label={`${embedding.label} embedding, ${embedding.points.length.toLocaleString()} ${elementLabel}`}
-            title={`${embedding.label} embedding, ${embedding.points.length.toLocaleString()} ${elementLabel}`}
             aria-describedby={keysId}
             aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space"
             tabIndex={0}

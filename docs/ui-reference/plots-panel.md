@@ -115,7 +115,15 @@ The heatmap has groups down and genes across, each tile coloured by the
 group's mean as the dot plot's dots are; groups with no cells are blank. It
 is drawn on a canvas so that hundreds of classes stay quick, with the labels
 as text beside it and the colour bar under it. Hovering a tile gives its
-numbers.
+numbers, in a tip that Escape hides, leaving the window open, until the
+pointer moves to another tile (a11y-ui review ISS-119); the neighbourhood
+matrix's tip does the same. The heatmap and neighbourhood images say what
+their colours mean in their descriptions ("Colour: mean log1p(counts), from 0
+(darkest) to 1.9 (lightest)."; ISS-128). On screen, the groups of marks in
+the dot plot, violin and Gene vs gene are hidden from the accessibility tree,
+which keeps each figure's title and description; their numbers are under
+`Show numbers`, which the plot box's description names (ISS-118). Exports
+keep the marks' titles.
 
 `Neighbourhoods` shows which classes of the `Group by` set sit next to which
 ([plan 33](../plan/phases/33-neighbourhood-analysis.md);

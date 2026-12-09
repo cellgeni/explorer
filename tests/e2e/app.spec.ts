@@ -1138,6 +1138,35 @@ test('opens the Plots window to fit its plot and its Colour label @smoke @cross-
     .toBeLessThanOrEqual(1)
 })
 
+// a11y-ui review ISS-119, ISS-128: Escape hides a heatmap tile's tip and
+// leaves the window open; the heatmap says what its colours mean.
+test('hides a heatmap tip on Escape and describes its colours @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  await genesPanel.getByRole('button', { name: 'Gad1', exact: true }).click()
+  const plots = await openControls(page, 'plots')
+  await plots.getByRole('combobox', { name: 'Plot' }).selectOption({ label: 'Heatmap' })
+  const image = plots.getByRole('img', { name: /^Heatmap of / })
+  await expect(image).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(image).toHaveAccessibleDescription(/^Colour: mean /)
+
+  const box = await image.locator('canvas').boundingBox()
+  if (box === null) throw new Error('No heatmap canvas')
+  await page.mouse.move(box.x + 4, box.y + 4)
+  const tip = plots.locator('.plots-heatmap-tip')
+  await expect(tip).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(tip).toHaveCount(0)
+  await expect(plots).toBeVisible()
+})
+
 test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   page,
 }) => {
