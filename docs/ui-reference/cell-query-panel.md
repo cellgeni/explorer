@@ -11,7 +11,9 @@ when they are open, or as far left as it fits over them, as Plots does. Its
 grip resizes it from 360 × 300 px up to the canvas,
 and its title bar and `Move the cell query panel` move it, as the Embedding
 panel's do. Its status line says how many cells match
-("1,234 of 56,789 cells match"). It is offered on every platform with cells
+("1,234 of 56,789 cells match"). Like the Plots and Embedding windows' status
+lines, it is a polite live region, so screen readers read each count without
+a focus move (a11y-ui review ISS-056). It is offered on every platform with cells
 or spots but Visium HD, whose bins are not listed one by one.
 
 - `Add condition`: Adds a condition on a column. Under `Cell`, the overview's
@@ -31,7 +33,9 @@ or spots but Visium HD, whose bins are not listed one by one.
 - Comparison: Classes: `Is one of` or `Is not one of` the classes ticked below.
   Numbers: `Between`, `At least` or `At most`, with `From` and `To` fields that
   apply on Enter or when they lose focus. A number condition starts at the
-  column's whole range; a gene's at `At least` 1
+  column's whole range; a gene's at `At least` 1. `From` above `To` is kept,
+  so either can be set first, but both are marked invalid and "From is above
+  To, so nothing can match" shows under them
 - Classes: A tick per class with its count of cells on the map (as Clusters
   counts them, so Visium spots off the tissue are left out), under its current
   name; a search field over 12 classes. Up to 200 are listed at once; search for
@@ -75,7 +79,9 @@ or spots but Visium HD, whose bins are not listed one by one.
   ahead of the other classes, and colours cells by annotations, as `Save ROI`
   does. Cells in another shown class keep its colour; hide the other sets in
   Clusters to see the matches alone. Plots can group by the class, and
-  `Export Annotations` includes it
+  `Export Annotations` includes it. The status line then adds what it did,
+  such as "Saved Query 1: 194 cells; cells are coloured by annotations.",
+  until the conditions change
 - `Export CSV`: Every matching cell with the table's columns, in the table's
   order: `cell_id`, then each column (units in the header, numbers as stored).
   The file is `{dataset}-cell-query.csv`

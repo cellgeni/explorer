@@ -37,13 +37,20 @@ Part of the [UI reference](../ui-reference.md).
 **Panels** (the `Panels` group, `PanelToggles` in `TopBar.tsx`): the
 windows' toggles sit at the right of the bar, above where the windows open.
 A dataset shows only the ones it has: none on images, no `Plots` or `Query`
-on Visium HD, whose bins are not cells the panels can read. From 1180 px
-wide each shows its icon and name; between 860 and 1180 px only the icon,
-with the name still read and in the tooltip. `Screenshot` shows its name
-from 1340 px, and its camera alone below that. Under 860 px they fold into a
-menu (see [Narrow Screens](narrow-screens.md)). Until 2026-11-19 they were
-Cells › Panels › `Show Embedding`, `Show Plots` and `Show Query`, below the
-genes and clusters. A window the open dataset lacks closes, so a dataset
+on Visium HD, whose bins are not cells the panels can read. Each shows its
+icon and name where the bar has room for them, judged by the bar's own width
+in rem so the text size counts: from 76rem of bar (about 1240 px of window
+at the default text size; none at 200 % text on a 1440 px screen). With
+less room only the icon shows, with the name still read and in the tooltip.
+`Screenshot` shows its name from 86rem (about 1400 px), and its camera alone
+below that. The right side of the bar is never narrower than its buttons, so
+in a wide font they push the tools left and the dataset name gives way
+rather than running under the tools (a11y-ui review ISS-064; until
+2026-12-09 window breakpoints at 1180 and 1340 px let them overlap up to
+1230 and 1380 px, and at any width at 200 % text). Under 860 px they fold
+into a menu (see [Narrow Screens](narrow-screens.md)). Until 2026-11-19 they
+were Cells › Panels › `Show Embedding`, `Show Plots` and `Show Query`, below
+the genes and clusters. A window the open dataset lacks closes, so a dataset
 opened later does not open it.
 
 A tool that cannot be used says why in its tooltip: "Open a dataset", "The

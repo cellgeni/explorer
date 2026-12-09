@@ -63,6 +63,7 @@ import {
   DEFAULT_NEIGHBOURHOOD_DISTANCE,
   geneColumnId,
   queryClassId,
+  savedClassCopy,
 } from '../query/cellQueryModel'
 import type { CellQueryCondition } from '../query/cellQuery'
 import type { PlotGate } from './plotScatter'
@@ -316,6 +317,12 @@ export function usePlotsModel({
   } | null>(null)
   const [gateName, setGateName] = useState('')
   const [savingGate, setSavingGate] = useState(false)
+  // The last gate saved as a class, said in the gate line while that gate
+  // stays (a11y-ui review ISS-057).
+  const [savedGate, setSavedGate] = useState<{
+    readonly gate: PlotGate
+    readonly text: string
+  } | null>(null)
   const permutations = Math.min(chosenPermutations, neighbourhoodLimits.maxPermutations)
   // The set Group by shows before a dataset set's classes are known; a set
   // Plots reads alone is the one chosen, or the default.
@@ -932,11 +939,11 @@ export function usePlotsModel({
               ? null
               : scatterState.gateCount === null || scatterResult === null
                 ? `Counting the ${elementNoun} in the gate…`
-                : gateSentence(
+                : `${gateSentence(
                     scatterState.gateCount.cells,
                     scatterResult.cells,
                     elementNoun,
-                  ),
+                  )}${savedGate !== null && savedGate.gate === gate ? ` ${savedGate.text}` : ''}`,
           gateName,
           gatePlaceholder,
           onGateNameChange: setGateName,
@@ -964,6 +971,10 @@ export function usePlotsModel({
                 }
                 onSaveClass(name, outcome.cellIds)
                 setGateName('')
+                setSavedGate({
+                  gate,
+                  text: savedClassCopy(name, outcome.cellIds.length, elementNoun),
+                })
                 appendDebugEvent(
                   `Plots: saved ${outcome.cellIds.length.toLocaleString()} ${elementNoun} in the gate as ${name}`,
                 )
