@@ -1,9 +1,19 @@
-// Categorical colours: tab10 and tab20, then Set1, Dark2, Set3, Paired and
-// others. No two are within CIE76 ΔE 5 of each other (the test checks): the
-// Set1, Paired and later entries that repeated an earlier colour were swapped
-// for Kelly, Tableau and Okabe-Ito colours (EXP-049).
+// Categorical colours for sets whose file gives none: Okabe-Ito's seven
+// (black left out), which stay apart under protanopia and deuteranopia (the
+// first three at least CIEDE2000 17, all seven 11; a11y-ui review ISS-105),
+// then tab10 and tab20, Set1, Dark2, Set3, Paired and others. No two are
+// within CIE76 ΔE 5 of each other (the test checks): tab10's blue and the
+// Dark2 green and orange that Okabe-Ito's own come within that of were left
+// out, and the Set1, Paired and later entries that repeated an earlier colour
+// were swapped for Kelly and Tableau colours (EXP-049).
 export const ANNOTATION_DEFAULT_PALETTE = [
-  '#1f77b4',
+  '#0072b2',
+  '#e69f00',
+  '#009e73',
+  '#cc79a7',
+  '#56b4e9',
+  '#d55e00',
+  '#f0e442',
   '#ff7f0e',
   '#2ca02c',
   '#d62728',
@@ -32,8 +42,6 @@ export const ANNOTATION_DEFAULT_PALETTE = [
   '#f781bf',
   '#999999',
   '#e41a1c',
-  '#1b9e77',
-  '#d95f02',
   '#7570b3',
   '#e7298a',
   '#66a61e',
@@ -77,7 +85,6 @@ export const ANNOTATION_DEFAULT_PALETTE = [
   '#1982c4',
   '#8ac926',
   '#ffca3a',
-  '#56b4e9',
   '#3d348b',
   '#7678ed',
   '#f7b801',
@@ -102,9 +109,6 @@ export const ANNOTATION_DEFAULT_PALETTE = [
   '#d90429',
   '#118ab2',
   '#06d6a0',
-  '#ffd166',
-  '#073b4c',
-  '#c1121f',
 ] as const
 const FALLBACK_ANNOTATION_COLOR = '#1f77b4'
 

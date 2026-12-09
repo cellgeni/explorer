@@ -9,21 +9,25 @@ import type {
 // by gene, each gene shown gets a swatch, an eye and its count, in the
 // Transcripts section and the canvas legend. Colours can be edited.
 
-// Selected genes take these, so each has its own colour. The first eight
-// are the old feature palette.
+// Selected genes take these in order, so each has its own colour. The order
+// keeps the first seven picks at least CIEDE2000 9 apart under protanopia
+// and deuteranopia (it was 1.2 for the 6th and 7th, lime and orange; a11y-ui
+// review ISS-108). The first eight are the feature palette of
+// transcriptColors.ts, in the same order, so a gene's colour from its name
+// is the same in 2D and 3D.
 export const TRANSCRIPT_GENE_PALETTE = [
   '#4cd3c2',
-  '#f8c550',
+  '#facc15',
   '#e7617e',
-  '#93c5fd',
   '#a78bfa',
-  '#84cc16',
+  '#93c5fd',
+  '#4ade80',
   '#fb923c',
   '#f472b6',
+  '#f8c550',
   '#38bdf8',
-  '#facc15',
+  '#84cc16',
   '#c084fc',
-  '#4ade80',
 ] as const
 
 // Points are drawn a little see-through, as before.

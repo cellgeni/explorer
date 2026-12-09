@@ -94,7 +94,7 @@ describe('useTranscriptGeneLegend', () => {
       { gene: 'GFAP', color: TRANSCRIPT_GENE_PALETTE[1], visible: true, count: 2 },
     ])
     expect(result.current.legend?.items).toHaveLength(2)
-    expect(result.current.featureColor('GFAP')).toEqual([248, 197, 80, 235])
+    expect(result.current.featureColor('GFAP')).toEqual([250, 204, 21, 235])
   })
 
   it('hides a gene, recolours it and shows them all again', () => {

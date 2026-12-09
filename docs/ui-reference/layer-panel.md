@@ -410,7 +410,9 @@ screenshots draw the outlines, and compare panels draw no raster. See
     tried again when the track, or Metadata, is chosen again
 
 Distinct (`src/features/neighbourhood/distinctColors.ts`, plan 43) colours
-each cell in one of 12 colours that no cell within the reach has. The reach is
+each cell in one of 12 colours that no cell within the reach has
+(Trubetskoy's, with olive and beige for magenta and lime, which looked like
+teal and yellow under colour-vision deficiency; a11y-ui review ISS-107). The reach is
 1.25 times the median distance from a cell to its sixth nearest (over 4,096
 cells spread through the table; with fewer than seven cells, the farthest
 other cell), so it takes in a cell's touching neighbours. Each cell prefers a
@@ -606,7 +608,7 @@ Loaded state:
   unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours or an AnnData column's scanpy colours in
-  `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again), a visibility checkbox, the label without the set prefix, a bar of
+  `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
   its size, its cell count and share of the set, and `×`. A colour picked is
   kept in the link (`classColors`) until it is set back to the one the class
   opens with. An unchecked
@@ -778,7 +780,9 @@ in view with All features ("+n more genes in view"). Each row has:
 
 - a swatch (`{gene} transcript color`). A selected gene gets the first of
   12 colours no other selected gene has, and keeps it while others are added
-  or removed; other genes keep the colour from their name. A colour chosen
+  or removed; other genes keep the colour from their name. The colours are in
+  an order that keeps the first seven genes apart under colour-vision
+  deficiency (a11y-ui review ISS-108). A colour chosen
   here is kept for that gene, also in other datasets, for the session.
 - an eye (`{gene} transcripts visible`), which hides that gene's points or
   markers. `Show All` shows them again; it is there while a gene that can

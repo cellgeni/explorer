@@ -177,7 +177,7 @@ describe('useAnnotationWorkflow', () => {
       groupId: 'cluster-a',
     })
     expect(snapshot.observationColorMode).toBe('annotations')
-    expect(snapshot.annotationColors.a).toBe('#1f77b4')
+    expect(snapshot.annotationColors.a).toBe('#0072b2')
     expect(snapshot.hiddenAnnotationIds).toEqual([])
     expect(snapshot.debugMessages).toContain('Annotations loaded: 1 labels')
   })
@@ -571,7 +571,7 @@ describe('useAnnotationWorkflow', () => {
         },
       ],
     })
-    expect(snapshot.annotationColors['custom:manual-csv:remote-roi']).toBe('#1f77b4')
+    expect(snapshot.annotationColors['custom:manual-csv:remote-roi']).toBe('#0072b2')
     expect(snapshot.observationColorMode).toBe('annotations')
     expect(snapshot.debugMessages).toContain('Imported URL annotations: 1 labels')
   })

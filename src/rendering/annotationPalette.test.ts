@@ -9,9 +9,9 @@ import {
 describe('annotation palette', () => {
   it('cycles through a deterministic categorical palette', () => {
     expect(ANNOTATION_DEFAULT_PALETTE).toHaveLength(102)
-    expect(annotationPaletteColor(0)).toBe('#1f77b4')
-    expect(annotationPaletteColor(102)).toBe('#1f77b4')
-    expect(annotationPaletteColor(-1)).toBe('#c1121f')
+    expect(annotationPaletteColor(0)).toBe('#0072b2')
+    expect(annotationPaletteColor(102)).toBe('#0072b2')
+    expect(annotationPaletteColor(-1)).toBe('#06d6a0')
   })
 
   // Classes 1 and 23 were #ff7f0e and #ff7f00, ΔE 2 (EXP-049).

@@ -2537,7 +2537,7 @@ describe('App', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('kmeans 3: Cluster 1 color')).toHaveValue('#ff7f0e')
     })
-    expect(screen.getByLabelText('kmeans 3: Cluster 2 color')).toHaveValue('#ff7f0e')
+    expect(screen.getByLabelText('kmeans 3: Cluster 2 color')).toHaveValue('#e69f00')
     await waitFor(() => {
       expect(classColors()).toBe('analysis:1:0:ff7f0e')
     })
@@ -2551,13 +2551,13 @@ describe('App', () => {
       expect(classColors()).toBe('analysis:1:0:ff7f0e,analysis:1:1:abcdef')
     })
     fireEvent.change(screen.getByLabelText('kmeans 3: Cluster 1 color'), {
-      target: { value: '#1f77b4' },
+      target: { value: '#0072b2' },
     })
     await waitFor(() => {
       expect(classColors()).toBe('analysis:1:1:abcdef')
     })
     fireEvent.change(screen.getByLabelText('kmeans 3: Cluster 2 color'), {
-      target: { value: '#ff7f0e' },
+      target: { value: '#e69f00' },
     })
     await waitFor(() => {
       expect(classColors()).toBeNull()
@@ -7684,8 +7684,8 @@ describe('App', () => {
       throw new Error('Expected annotation color picker wrapper.')
     }
 
-    expect(colorInput).toHaveValue('#1f77b4')
-    expect(colorPicker).toHaveStyle('--annotation-color: #1f77b4')
+    expect(colorInput).toHaveValue('#0072b2')
+    expect(colorPicker).toHaveStyle('--annotation-color: #0072b2')
 
     const visibilityInput = screen.getByLabelText('kmeans 3: Cluster 1 visible')
     expect(visibilityInput).toBeChecked()
