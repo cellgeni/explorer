@@ -151,7 +151,7 @@ Usability and visual consistency have not been reviewed since Phase 15's
 | 0 Setup    | Models and tools checked                     | 2026-12-08 | Passed   |
 | 1 Week 1   | Journeys, plot inventory, screen groups      | 2026-12-08 | Approved |
 | 2 Week 2   | Issues from journeys and plots               | 2026-12-08 | Approved |
-| 3 Week 3   | Usability, visual and session issues; scores |            |          |
+| 3 Week 3   | Usability, visual and session issues; scores | 2026-12-09 | Approved |
 | 4 Week 4   | The issue list                               |            |          |
 
 Checkpoint 0 (2026-12-08, Claude Code 2.1.289 in the desktop app): in a new
@@ -216,11 +216,64 @@ Checkpoint 2 (2026-12-08):
   - Firefox 1572 (Playwright 1.65.1) crashes under axe when a form control
     has focus, so Firefox axe coverage is partial in every journey.
 
+Checkpoint 3 (2026-12-09):
+
+- **DECISION** (2026-12-08, owner): the 8x Screenshot failure (UX-101, now
+  ISS-130) goes through checkpoint 3 with the rest, not fixed early.
+- **DECISION** (2026-12-09, owner): checkpoint 3 approved. All 46 new
+  issues (ISS-130 to ISS-175) are confirmed. The rubric scores stay as the
+  reviewers gave them.
+  - ISS-160 (the Embedding window needs Load Embeddings on every open):
+    the embedding should load by itself only the first time the window
+    opens, not on every open.
+- Week 3 results:
+  - Usability reviews for both user types, with 8 task walkthroughs, and
+    visual reviews of the four screen groups. Tested on main after #606
+    (`e378fd68`).
+  - 51 findings and 2 walkthrough problems became 46 issues: 10 medium, 36
+    low, none critical or high. Medium examples: the 8x Screenshot fails;
+    the screenshot legend leaves out classes after 12; Cell Query matches
+    are not shown on the map; no definitions in Plots, Query and Embedding;
+    no class key in the 3D views; the 3D stack card covers a third of the
+    view on a phone.
+  - Walkthroughs: 7 of 8 tasks were completed without the docs. R1, a
+    zonation figure with CYP3A4, HAMP and the cell types, worked only as
+    separate images, because two genes can be shown only as a sum
+    (ISS-132). An agent did the walkthroughs, not a person, and it had read
+    the docs first (D7).
+  - Rubric averages, 1 to 5 (472 scores, no 1s, eight 2s):
+
+    | Group                  | Hierarchy | Alignment | Spacing | Typography | Colour | Icons | Density | States |
+    | ---------------------- | --------- | --------- | ------- | ---------- | ------ | ----- | ------- | ------ |
+    | SG1 Start screen       | 3.60      | 4.20      | 4.00    | 3.80       | 3.40   | 4.40  | 3.70    | 3.60   |
+    | SG2 Viewer shell       | 3.47      | 3.71      | 3.59    | 3.65       | 3.76   | 4.06  | 3.41    | 3.76   |
+    | SG3 Windows and cards  | 3.45      | 3.59      | 3.91    | 3.45       | 3.55   | 4.00  | 3.68    | 3.50   |
+    | SG4 Collections and 3D | 3.40      | 3.80      | 3.80    | 3.80       | 3.60   | 3.40  | 3.50    | 3.20   |
+
 ## Issues And Fix PRs
 
-After checkpoint 2 (2026-12-08): 129 issues, 126 confirmed (4 high, 44
-medium, 78 low) and 3 rejected. Each issue's evidence and suggested fix are
+After checkpoint 3 (2026-12-09): 175 issues, 172 confirmed (4 high, 54
+medium, 114 low) and 3 rejected. Each issue's evidence and suggested fix are
 in the untracked `issues.csv` (D2).
+
+- **DECISION** (2026-12-09, owner): fix waves approved, with waves 3 and 4
+  combined into two PRs each, split by effort. The scope is waves 1 to 4;
+  wave 5 and the two deferred features are open items under Known Gaps.
+  Claude opens each fix PR once its local checks pass, and the owner
+  reviews and merges.
+  - Wave 1, high: F01 window status lines as live regions (ISS-056,
+    ISS-057); F02 top bar end group keeps its content width (ISS-064); F03
+    collection bar heading sized to its buttons (ISS-089).
+  - Wave 2, medium in design system components: F04 NumberField says when
+    it clamps or refuses (ISS-004, ISS-069, ISS-076, ISS-077); F05 one
+    Escape stack (ISS-022, ISS-005, ISS-023, ISS-025, ISS-031); F06 InfoTip
+    placed against its scroll parent (ISS-019, ISS-020); F07 InfoTip opens
+    on tap (ISS-021); F08 Cell Query "Add condition" (ISS-068).
+  - Wave 3, medium in local code: F09 small-effort fixes (48 issues in 21
+    groups) and F10 medium-effort fixes (27 issues in 15 groups).
+  - Wave 4, low: F11 small-effort fixes (39 issues in 10 groups) and F12
+    medium-effort fixes (28 issues in 7 groups).
+  - Inside F09 to F12 each fix group is its own commit, with its own test.
 
 Fix PRs:
 
@@ -230,7 +283,8 @@ Fix PRs:
 ## Fix PR Rules
 
 - Each PR covers one issue, or several issues with one cause. It is branched
-  from `origin/main`.
+  from `origin/main`. The exception is F09 to F12 (owner, 2026-12-09), which
+  combine many causes, one commit per cause.
 - Each PR adds a regression test. It can be a unit test, a stylesheet check
   in `src/styles/*.test.ts`, or an e2e or axe state in the smoke tests where
   they do not reach the state. If no test is possible, the PR says why.
@@ -247,15 +301,20 @@ Fix PRs:
       approved 2026-12-08.
 - [x] Week 2: key journeys and plots; findings merged into issues;
       checkpoint 2 approved 2026-12-08.
-- [ ] Week 3:
-  - do the usability and visual reviews;
-  - run the task walkthroughs (D7);
-  - get checkpoint 3 approved.
-- [ ] Week 4:
-  - agree priorities and fix waves;
-  - make the fix PRs;
+- [x] Week 3: usability and visual reviews and task walkthroughs;
+      checkpoint 3 approved 2026-12-09.
+- [ ] Week 4 (priorities and fix waves agreed 2026-12-09):
+  - make the fix PRs F01 to F12;
   - retest;
   - get checkpoint 4 approved.
+- [ ] Wave 5, design system consolidation (outside this review's fix
+      stage, owner 2026-12-09):
+  - controls onto the primitives (ISS-009 to ISS-013, ISS-018);
+  - tokens for spacing, radius, type and weights, with contrast tests for
+    every surface (ISS-014, ISS-017, ISS-164);
+  - shared chrome for windows, the legend and the sheet (ISS-032).
+- [ ] Deferred features (owner, 2026-12-09): two genes shown apart
+      (ISS-132) and a marker-gene ranking for a class (ISS-150).
 - [ ] Close-out:
   - record the walkthrough results and the issues left open here;
   - point the code review table in
