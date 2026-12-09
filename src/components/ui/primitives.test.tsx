@@ -514,6 +514,54 @@ describe('UI primitives', () => {
     expect(tooltip).toBeVisible()
   })
 
+  // A tap shows it where the browser does not focus the button, as Safari
+  // does not (a11y-ui review ISS-021).
+  it('shows an InfoTip on a click or tap until a second one or a press elsewhere', () => {
+    render(
+      <>
+        <InfoTip title="Min QV">Quality value, on the Phred scale.</InfoTip>
+        <p>Elsewhere</p>
+      </>,
+    )
+    const button = screen.getByRole('button', { name: 'About Min QV' })
+    const tooltip = screen.getByRole('tooltip', { hidden: true })
+
+    // A tap: the pointer enters, leaves as the finger lifts, then clicks,
+    // and the button never takes focus.
+    fireEvent.pointerEnter(button)
+    fireEvent.pointerLeave(button)
+    fireEvent.click(button)
+    expect(button).not.toHaveFocus()
+    expect(tooltip).toBeVisible()
+    // A click on the tooltip itself keeps it; a second tap hides it.
+    fireEvent.click(tooltip)
+    expect(tooltip).toBeVisible()
+    fireEvent.click(button)
+    expect(tooltip).not.toBeVisible()
+
+    // A press on the tooltip that takes focus from the button, as in
+    // Chromium and Firefox, keeps it too.
+    fireEvent.click(button)
+    fireEvent.pointerDown(tooltip)
+    fireEvent.blur(button)
+    fireEvent.click(tooltip)
+    expect(tooltip).toBeVisible()
+    fireEvent.pointerDown(screen.getByText('Elsewhere'))
+    expect(tooltip).not.toBeVisible()
+
+    // A plain tooltip, such as a tool's, does not stay after a click.
+    render(
+      <Tooltip title="Lasso selection">
+        <button type="button">Lasso</button>
+      </Tooltip>,
+    )
+    const lasso = screen.getByRole('button', { name: 'Lasso' })
+    fireEvent.pointerEnter(lasso)
+    fireEvent.pointerLeave(lasso)
+    fireEvent.click(lasso)
+    expect(screen.getByText('Lasso selection')).not.toBeVisible()
+  })
+
   // A click on a tooltip drawn at the end of the page is not a click outside
   // the popover its anchor is in.
   it('keeps a popover open for a click on a tooltip shown inside it', () => {
