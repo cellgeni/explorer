@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef } from 'react'
 import { centredLabelShift } from './overlayPlacement'
-import type { MeasurementLine, MeasurementOverlayModel } from './viewerMeasurements'
-
-export interface MeasurementDraft {
-  readonly start: MeasurementLine['start']
-  readonly current: MeasurementLine['end']
-}
+import type {
+  MeasurementDraft,
+  MeasurementLine,
+  MeasurementOverlayModel,
+} from './viewerMeasurements'
 
 export interface MeasurementState {
   readonly resetKey: number

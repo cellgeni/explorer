@@ -114,6 +114,7 @@ import {
 import type { RoiEdit } from './viewerRoiEditing'
 import { useRoiEditing } from './useRoiEditing'
 import { MeasurementOverlay, type MeasurementState } from './viewerMeasurementOverlay'
+import { announce } from './ui/announce'
 import { readViewportMessage, viewportErrorTexts } from './viewerStatus'
 import {
   createCellBoundaryLayerGeometry,
@@ -194,15 +195,22 @@ import type {
 } from '../rendering/cellStyling'
 import {
   DEFAULT_MICROMETERS_PER_PIXEL,
-  hasMinimumMeasurementDistance,
+  formatMeasurementDistance,
+  measurementDistanceMicrometers,
   measurementOverlayModel,
+  placeMeasurementEnd,
+  releaseMeasurement,
   scaleBarModel,
+  viewCentreDataPoint,
+  type MeasurementPlacement,
   type ScaleBarModel,
   type ScreenPoint,
 } from './viewerMeasurements'
 import {
   gridCellAtPoint,
   KEYBOARD_PICK_RADIUS_PIXELS,
+  KEYBOARD_TRANSCRIPT_RADIUS_PIXELS,
+  transcriptAtPoint,
   nearestOverviewCell,
 } from './viewerKeyboardPick'
 import type {
@@ -1508,7 +1516,11 @@ function ViewerSurface({
             }
         : {
             start: activeMeasurementDraft.start,
-            end: activeMeasurementDraft.current,
+            // An end placed by Enter draws to the view's centre (ISS-104).
+            end:
+              activeMeasurementDraft.placedBy === 'key'
+                ? viewCentreDataPoint(viewState)
+                : activeMeasurementDraft.current,
             isDraft: true,
           }
 
@@ -1758,6 +1770,23 @@ function ViewerSurface({
     },
     [],
   )
+  // A finished line's length is said, as its label is drawn over the canvas
+  // only (a11y-ui review ISS-104).
+  const applyMeasurementPlacement = useCallback(
+    (placement: MeasurementPlacement) => {
+      setMeasurementState({ resetKey: measurementResetKey, ...placement })
+      if (placement.line === null) return
+
+      const distance = formatMeasurementDistance(
+        measurementDistanceMicrometers(placement.line),
+        measurementUnit,
+        micrometersPerPixel,
+        physicalUnitLabel,
+      )
+      announce(`Measured ${distance}.`)
+    },
+    [measurementResetKey, measurementUnit, micrometersPerPixel, physicalUnitLabel],
+  )
   const handleKeyboardNavigation = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (
@@ -1776,9 +1805,28 @@ function ViewerSurface({
       }
 
       // Enter does what a click at the crosshair would (15.5-D): with Box
-      // selection it selects the view, otherwise it opens the bin or cell
-      // nearest the centre.
+      // selection it selects the view, with Measure it places an end of the
+      // line (ISS-104), otherwise it opens the bin or cell nearest the centre.
       if (event.key === 'Enter') {
+        if (measurementEnabled) {
+          event.preventDefault()
+          const placement = placeMeasurementEnd(
+            activeMeasurementDraft,
+            viewCentreDataPoint(viewState),
+            viewState,
+            'key',
+          )
+          applyMeasurementPlacement(placement)
+          if (placement.line === null) {
+            announce(
+              activeMeasurementDraft === null
+                ? 'First end placed. Move the view to the other end and press Enter.'
+                : 'Move the view to the other end, then press Enter.',
+            )
+          }
+          return
+        }
+
         if (roiMode === 'box') {
           if (viewportBbox !== null && onRoiComplete !== undefined) {
             event.preventDefault()
@@ -1787,11 +1835,34 @@ function ViewerSurface({
           return
         }
 
-        // Hidden cells and bins cannot be picked (15.2-C).
-        if (activeToolHint !== null || !cellLayersVisible) return
+        if (activeToolHint !== null) return
 
         const [x = 0, deckY = 0] = viewState.target
-        const reach = KEYBOARD_PICK_RADIUS_PIXELS / scaleFromZoom(viewState.zoom)
+        const scale = scaleFromZoom(viewState.zoom)
+        if (event.shiftKey) {
+          event.preventDefault()
+          const picked = transcriptAtPoint(
+            transcriptPoints,
+            transcriptAggregateBins,
+            x,
+            deckY,
+            KEYBOARD_TRANSCRIPT_RADIUS_PIXELS / scale,
+          )
+          if (picked === null) {
+            announce('No transcript at the centre of the view.')
+          } else {
+            onTranscriptClick?.({
+              ...picked,
+              screen: { x: viewport.width / 2, y: viewport.height / 2 },
+            })
+          }
+          return
+        }
+
+        // Hidden cells and bins cannot be picked (15.2-C).
+        if (!cellLayersVisible) return
+
+        const reach = KEYBOARD_PICK_RADIUS_PIXELS / scale
         const bin = gridCellAtPoint(renderLodGridCells, x, -deckY)
 
         if (bin !== null && onGridCellClick !== undefined) {
@@ -1814,6 +1885,13 @@ function ViewerSurface({
         if (cell !== null && onCellClick !== undefined) {
           event.preventDefault()
           onCellClick(cell)
+          return
+        }
+        // Said, as the miss is not seen (a11y-ui review ISS-080).
+        if (onCellClick !== undefined || onGridCellClick !== undefined) {
+          announce(
+            'Nothing at the centre of the view. Pan with the arrow keys, or zoom out with minus.',
+          )
         }
         return
       }
@@ -1832,21 +1910,28 @@ function ViewerSurface({
       )
     },
     [
+      activeMeasurementDraft,
+      applyMeasurementPlacement,
       canTrackMouseCoordinates,
       cellLayersVisible,
       cells,
       initialViewState,
       activeToolHint,
+      measurementEnabled,
       onCellClick,
       onClearSelection,
       onGridCellClick,
       onRoiComplete,
+      onTranscriptClick,
       overviewCellIndex,
       pythonLayers,
       renderLodGridCells,
       roiMode,
       selectionHighlight,
+      transcriptAggregateBins,
+      transcriptPoints,
       viewState,
+      viewport,
       viewportBbox,
     ],
   )
@@ -2341,16 +2426,15 @@ function ViewerSurface({
       event.preventDefault()
       event.currentTarget.setPointerCapture?.(event.pointerId)
       const point = pointerEventToDataPoint(event, viewState, viewport)
-      setMeasurementState({
-        resetKey: measurementResetKey,
-        draft: { start: point, current: point },
-        line: null,
-      })
+      applyMeasurementPlacement(
+        placeMeasurementEnd(activeMeasurementDraft, point, viewState),
+      )
     },
     [
+      activeMeasurementDraft,
+      applyMeasurementPlacement,
       canTrackMouseCoordinates,
       measurementEnabled,
-      measurementResetKey,
       viewState,
       viewport,
     ],
@@ -2359,6 +2443,7 @@ function ViewerSurface({
     (event: PointerEvent<HTMLDivElement>) => {
       if (
         activeMeasurementDraft === null ||
+        activeMeasurementDraft.placedBy === 'key' ||
         viewport.width <= 0 ||
         viewport.height <= 0
       ) {
@@ -2380,26 +2465,16 @@ function ViewerSurface({
   )
   const handleMeasurementPointerUp = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
-      if (
-        activeMeasurementDraft === null ||
-        viewport.width <= 0 ||
-        viewport.height <= 0
-      ) {
-        return
-      }
+      if (viewport.width <= 0 || viewport.height <= 0) return
+
+      const point = pointerEventToDataPoint(event, viewState, viewport)
+      const placement = releaseMeasurement(activeMeasurementDraft, point, viewState)
+      if (placement === null) return
 
       event.preventDefault()
-      const point = pointerEventToDataPoint(event, viewState, viewport)
-      const nextMeasurement = { start: activeMeasurementDraft.start, end: point }
-      setMeasurementState({
-        resetKey: measurementResetKey,
-        draft: null,
-        line: hasMinimumMeasurementDistance(nextMeasurement, viewState)
-          ? nextMeasurement
-          : null,
-      })
+      applyMeasurementPlacement(placement)
     },
-    [activeMeasurementDraft, measurementResetKey, viewState, viewport],
+    [activeMeasurementDraft, applyMeasurementPlacement, viewState, viewport],
   )
   const handleMeasurementPointerCancel = useCallback(() => {
     setMeasurementState((currentState) =>
@@ -2490,7 +2565,7 @@ function ViewerSurface({
         role="img"
         aria-label="Spatial viewer canvas area"
         aria-describedby={keyboardHelpId}
-        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - Home Enter"
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - Home Enter Shift+Enter"
         tabIndex={keyboardFocusable ? 0 : -1}
         onKeyDown={handleKeyboardNavigation}
         onPointerMove={handleMouseCoordinatePointerMove}
@@ -2499,8 +2574,9 @@ function ViewerSurface({
         <p id={keyboardHelpId} className="visually-hidden">
           Use arrow keys to pan, plus or minus to zoom, and Home to reset the spatial
           view. Enter opens the cell at the centre of the view, or with Box selection
-          selects the whole view. When measuring is enabled, drag across the spatial view
-          to measure a distance.
+          selects the whole view; Shift+Enter opens the transcript there. With Measure on,
+          Enter places each end of a line at the centre of the view; a click places each
+          end, or drag across the view.
         </p>
         {!hasImage ? <div className="viewport-grid" aria-hidden="true" /> : null}
         <span className="viewer-keyboard-crosshair" aria-hidden="true" />
@@ -2608,26 +2684,6 @@ function ViewerSurface({
               }}
             />
           )}
-          {roiEditing.handles.length === 0 ? null : (
-            <div
-              className={`roi-edit-layer${roiEditing.dragging ? ' is-dragging' : ''}`}
-              style={activeSelectionStyle}
-              onPointerDown={roiEditing.onPointerDown}
-              onPointerMove={roiEditing.onPointerMove}
-              onPointerUp={roiEditing.onPointerUp}
-              onPointerCancel={roiEditing.onPointerCancel}
-            >
-              {roiEditing.handles.map((handle) => (
-                <span
-                  key={handle.id}
-                  className={`roi-handle roi-handle-${handle.handle.kind}`}
-                  data-roi-handle={handle.id}
-                  title={handle.title}
-                  style={{ left: handle.x, top: handle.y, cursor: handle.cursor }}
-                />
-              ))}
-            </div>
-          )}
         </div>
         <div
           className={`measurement-draw-layer${measurementEnabled ? ' active' : ''}`}
@@ -2702,6 +2758,43 @@ function ViewerSurface({
         {axesModel === null ? null : <ViewerAxes model={axesModel} />}
         {scaleBarView === null ? null : <ScaleBar model={scaleBarView} />}
       </div>
+      {/* Outside the frame, whose role is img: the move grip and two corners
+          are buttons (a11y-ui review ISS-061). */}
+      {roiEditing.handles.length === 0 ? null : (
+        <div
+          className={`roi-edit-layer${roiEditing.dragging ? ' is-dragging' : ''}`}
+          style={activeSelectionStyle}
+          onPointerDown={roiEditing.onPointerDown}
+          onPointerMove={roiEditing.onPointerMove}
+          onPointerUp={roiEditing.onPointerUp}
+          onPointerCancel={roiEditing.onPointerCancel}
+        >
+          {roiEditing.handles.map((handle) =>
+            handle.label === null ? (
+              <span
+                key={handle.id}
+                className={`roi-handle roi-handle-${handle.handle.kind}`}
+                data-roi-handle={handle.id}
+                title={handle.title}
+                style={{ left: handle.x, top: handle.y, cursor: handle.cursor }}
+                aria-hidden="true"
+              />
+            ) : (
+              <button
+                key={handle.id}
+                type="button"
+                className={`roi-handle roi-handle-${handle.handle.kind}`}
+                data-roi-handle={handle.id}
+                title={handle.title}
+                aria-label={handle.label}
+                aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+                style={{ left: handle.x, top: handle.y, cursor: handle.cursor }}
+                onKeyDown={roiEditing.onHandleKeyDown}
+              />
+            ),
+          )}
+        </div>
+      )}
       {/* Outside the frame, whose role is img: these have controls. */}
       {minimapView !== null && canTrackMouseCoordinates ? (
         <ViewerMinimap
@@ -2839,7 +2932,9 @@ function toolHintText({
   }
   if (roiMode === 'box') return 'Drag to draw a box. Esc cancels.'
   if (roiMode === 'lasso') return 'Drag to draw a lasso. Esc cancels.'
-  if (measurementEnabled) return 'Drag to measure a distance. Esc stops measuring.'
+  if (measurementEnabled) {
+    return 'Click each end or drag to measure; Enter places an end at the centre. Esc stops measuring.'
+  }
   if (magicLensActive) return 'Move over the map to read the lens. Esc turns it off.'
   return null
 }

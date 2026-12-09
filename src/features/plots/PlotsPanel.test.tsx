@@ -4,6 +4,8 @@ import { plotTestInput } from '../../test/plotFixtures'
 import { testPlotsModel } from '../../test/sectionModels'
 import { dotPlotModel } from './dotPlot'
 import { heatmapModel } from './heatmap'
+import { svgNode } from './svgMarkup'
+import { SvgTree } from './SvgTree'
 import { PlotsPanel } from './PlotsPanel'
 import type { PlotScatterResult } from './plotScatter'
 import type { PlotView } from './plotViews'
@@ -98,6 +100,12 @@ describe('PlotsPanel (plan 22-D to 22-G)', () => {
     expect(plots.onColourChange).toHaveBeenCalledWith('per-gene')
     expect(plots.onGeneOrderChange).toHaveBeenCalledWith('diagonal')
     expect(screen.getByRole('option', { name: 'log1p' })).toBeDisabled()
+    // Each term is defined beside its label (a11y-ui review ISS-149).
+    for (const term of ['Scale', 'Colour', 'Gene order']) {
+      expect(
+        screen.getByRole('button', { name: `About ${term}` }),
+      ).toHaveAccessibleDescription(/\S/)
+    }
   })
 
   it('offers Cancel while reading and Try again after', () => {
@@ -198,6 +206,46 @@ describe('PlotsPanel (plan 22-D to 22-G)', () => {
     ).toBeInTheDocument()
     fireEvent.pointerLeave(canvas)
     expect(screen.queryByText(/^ROI 1, Gad1:/)).toBeNull()
+
+    // a11y-ui review ISS-119: Escape hides the tip, and only the tip; it stays
+    // hidden on that tile and comes back on another.
+    const outside = vi.fn()
+    document.body.addEventListener('keydown', outside)
+    fireEvent.pointerMove(canvas, { clientX: 30, clientY: 5 })
+    fireEvent.keyDown(canvas, { key: 'Escape' })
+    expect(screen.queryByText(/^ROI 1, Gad1:/)).toBeNull()
+    expect(outside).toHaveBeenCalledWith(
+      expect.objectContaining({ defaultPrevented: true }),
+    )
+    fireEvent.pointerMove(canvas, { clientX: 31, clientY: 6 })
+    expect(screen.queryByText(/^ROI 1, Gad1:/)).toBeNull()
+    fireEvent.pointerMove(canvas, { clientX: 5, clientY: 5 })
+    expect(screen.getByText(/^ROI 1, Actb:/)).toBeInTheDocument()
+    document.body.removeEventListener('keydown', outside)
+
+    // a11y-ui review ISS-128: the image says what its colours mean, and the
+    // plot box where the table is.
+    expect(image).toHaveAccessibleDescription(/^Colour: mean log1p\(counts\), from /)
+    expect(screen.getByRole('group', { name: 'Plot' })).toHaveAccessibleDescription(
+      'Show numbers lists the numbers behind every mark as a table.',
+    )
+  })
+
+  // a11y-ui review ISS-128: the marks of an SVG figure are not in the
+  // accessibility tree, only its title and description.
+  it('hides the marks of an SVG figure from the accessibility tree', () => {
+    const { container } = render(
+      <SvgTree
+        node={svgNode('svg', { role: 'img', 'aria-labelledby': 't' }, [
+          svgNode('title', { id: 't' }, ['A plot']),
+          svgNode('g', {}, [
+            svgNode('circle', { r: 2 }, [svgNode('title', {}, ['A mark'])]),
+          ]),
+        ])}
+      />,
+    )
+    expect(container.querySelector('svg > g')).toHaveAttribute('aria-hidden', 'true')
+    expect(container.querySelector('svg > title')).not.toHaveAttribute('aria-hidden')
   })
 })
 

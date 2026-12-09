@@ -106,6 +106,13 @@ one dataset. Only the sections that `First section` and `Last section` show
 read anything. Each layer has one budget, which those sections share, so the
 stack says what it could not draw, and for which sections.
 
+The toolbar's sliders and switches, in the stack and the 3D cell view, are
+under `Settings`, a fold that is closed at first in a window narrower than
+600 px, so the stack shows on a phone (a11y-ui review ISS-173); the summary
+line, the transcripts' genes, the scales, `Reset the 3D view` and `2D View`
+stay in view. The toolbar scrolls where the view is shorter than it
+(ISS-100).
+
 - `Images`
   - Type: Switch
   - Default: Off
@@ -194,6 +201,11 @@ cells, z 0 to 780 µm").
   - Type: The track and a ramp
   - Notes: `Metadata` only: the track's lowest and highest value, as the legend
     gives them
+- Class key
+  - Type: List
+  - Notes: An annotation set only: the shown classes that the shown sections'
+    cells hold, each with its colour, name and count, as a screenshot prints
+    them; a tab stop that scrolls past 160 px (a11y-ui review ISS-172)
 - Reset (fit)
   - Type: Icon button
   - Notes: Back to the first view of all the cells
@@ -289,6 +301,13 @@ GB)` beside it reads every gene instead (see below).
   - Default: On
   - Notes: Off draws every depth at one scale (orthographic), so from above each
     outline's rings line up
+- `Cells`
+  - Type: List of buttons
+  - Notes: In `Cell` colours: each cell by its colour, ID and transcripts in
+    view, most transcripts first, up to 200 and then how many more, so a
+    colour reads as a cell. Pressing one focuses its cell as clicking it in
+    the view does (`aria-pressed`), and pressing it again shows every cell
+    (a11y-ui review ISS-109)
 - Focused cell
   - Type: Text and close button
   - Notes: "Cell aaaadhgj-1: 328 transcripts in view" while a cell is focused;
@@ -435,6 +454,7 @@ the top bar and every other layer.
 | `F`                | Fit the data to the view, from anywhere         |
 | `Home`             | Return to the first view (the link's, or a fit) |
 | `Enter`            | Open what is at the centre; see below           |
+| `Shift`+`Enter`    | Open the transcript at the centre               |
 | `Esc`              | Clear the selected cell                         |
 
 The pan is the same 64 px at every zoom. With Ctrl, Cmd or Alt held, these
@@ -446,6 +466,12 @@ nearest it within 24 screen px (or inside its drawn size), as a click would
 (`src/components/viewerKeyboardPick.ts`, 15.5-D). With Box selection on,
 `Enter` selects the whole view instead, so a selection can be framed with the
 arrow keys and `+`/`-` and made without a pointer. Lasso stays pointer-only.
+With nothing at the centre, the page's status line says "Nothing at the
+centre of the view. Pan with the arrow keys, or zoom out with minus."
+(a11y-ui review ISS-080). `Shift`+`Enter` pins the transcript point nearest
+the centre within 6 screen px, or else the density square or gene marker
+drawn over it, in the Transcript card, as a click on it does (ISS-085); with
+none, the status line says "No transcript at the centre of the view."
 
 ## Lost Graphics
 
@@ -466,8 +492,8 @@ Click (`ViewerCore.tsx`, `src/components/viewerPicking.ts`):
 - Visium HD bin: selects the bin (zoomed-out aggregate bins are not pickable).
 - Cell point or boundary: selects the cell.
 - Embedding point: selects the cell or bin and recentres the view.
-- `Enter` on the focused view: the bin or cell at its centre (see
-  [Navigation](#navigation)).
+- `Enter` on the focused view: the bin or cell at its centre, and
+  `Shift`+`Enter` the transcript there (see [Navigation](#navigation)).
 
 A press counts as a click however long it is held, as long as the pointer
 stays within 9 px. deck.gl's 250 ms click limit is lifted, because it
@@ -508,8 +534,14 @@ for an H5AD table drawn by a UMAP, t-SNE or PCA (`useCoordinateEmbedding`).
 
 ## Distance Measurement
 
-With the Measure tool on, drag in the view. Lines shorter than 3 screen px are
-ignored. The line has a dark line under it, as a selection's outline does, so
+With the Measure tool on, drag in the view, or click at each end: after the
+first click the line follows the pointer until the second (a11y-ui review
+ISS-104). With the keyboard, `Enter` on the focused view places an end at the
+crosshair; pan with the arrow keys, and the line follows the centre until the
+next `Enter` places the other end. A finished line's length is said in the
+page's status line ("Measured 184 µm."). Lines shorter than 3 screen px are
+ignored; a second click or `Enter` that close to the first end leaves it
+placed. The line has a dark line under it, as a selection's outline does, so
 it reads over H&E and bright fluorescence (a11y-ui review ISS-002). The label shows µm or px; pixel values use the image µm/px. It sits
 over the line's midpoint, moved along to stay inside the view near its left
 or right edge.
@@ -533,7 +565,13 @@ edges. A lasso moves whole. The outline follows the pointer, and on release
 the selection keeps its name and colour and its queries run again, with
 [Undo](#undo); Esc during the drag puts it back. A box edge dragged past the
 opposite one turns the box over. Elsewhere the map pans and picks as before.
-The handles are not shown while another tool is on.
+The handles are not shown while another tool is on. With the keyboard
+(a11y-ui review ISS-061), the grip and the box's top left and bottom right
+squares are buttons ("Move the selection", "Resize the selection from its
+top left corner", "… bottom right corner"), drawn over the view rather than
+inside its image: each arrow key moves one 8 screen px (40 with Shift) and
+hands on the new outline, as a release does, with [Undo](#undo); the other
+squares are for the pointer only.
 
 ## Minimap
 

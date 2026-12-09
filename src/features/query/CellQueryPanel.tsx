@@ -4,8 +4,10 @@ import {
   Checkbox,
   CloseIcon,
   IconButton,
+  InfoTip,
   NumberField,
   Select,
+  Switch,
   type SelectOption,
 } from '../../components/ui'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
@@ -24,6 +26,7 @@ import {
   CATEGORY_OPERATOR_LABELS,
   formatCellQueryNumber,
   imageColumnId,
+  isNeighbourhoodColumnId,
   NUMBER_OPERATOR_LABELS,
   withNumberOperator,
   type CellQueryColumn,
@@ -189,9 +192,18 @@ function ConditionEditor({
   return (
     <div className="cell-query-condition">
       <div className="cell-query-condition-head">
-        <span className="cell-query-condition-column" title={label}>
-          {label}
-        </span>
+        {isNeighbourhoodColumnId(condition.columnId) ? (
+          <div className="ui-label-row">
+            <span className="cell-query-condition-column" title={label}>
+              {label}
+            </span>
+            <InfoTip title="Distance to a class">{distanceInfo(noun)}</InfoTip>
+          </div>
+        ) : (
+          <span className="cell-query-condition-column" title={label}>
+            {label}
+          </span>
+        )}
         {condition.kind === 'category' ? (
           <Select<CellQueryCategoryOperator>
             title={`Keep ${noun} in a chosen class, or in none of them`}
@@ -282,6 +294,13 @@ function ConditionEditor({
       ) : null}
     </div>
   )
+}
+
+// What a distance condition measures, from cell-query-panel.md (a11y-ui
+// review ISS-149).
+function distanceInfo(noun: string): string {
+  const one = noun.replace(/s$/, '')
+  return `Each ${one}'s distance from its centre to the centre of the nearest other ${one} in the ticked classes. A ${one} in those classes measures to the next one, never to itself.`
 }
 
 // A distance condition's classes, and colouring the cells by the distance
@@ -708,6 +727,12 @@ function CellQueryActions({ query }: { readonly query: CellQueryModel }) {
         </div>
       )}
       <div className="cell-query-actions">
+        <Switch
+          title={`Ring the matching ${query.elementNoun} on the map while this window is open`}
+          label="Show on map"
+          checked={query.showOnMap}
+          onChange={query.onShowOnMapChange}
+        />
         <div className="cell-query-name">
           <label htmlFor={nameId} className="visually-hidden">
             Class name

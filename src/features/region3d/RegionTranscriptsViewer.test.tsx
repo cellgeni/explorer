@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Layer } from '@deck.gl/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CellId } from '../../data/cellid'
@@ -354,6 +354,21 @@ describe('RegionTranscriptsViewer', () => {
 
     expect(screen.queryByText('Cell cell-b')).toBeNull()
     expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 4 })
+  })
+
+  it('names each cell by its colour, and shows one in front from the list (ISS-109)', async () => {
+    await renderViewer()
+
+    const list = screen.getByRole('list', { name: 'Cells by colour' })
+    const cellB = within(list).getByRole('button', { name: /cell-b/ })
+    expect(cellB).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(cellB)
+
+    expect(screen.getByText('Cell cell-b')).toBeTruthy()
+    expect(cellB).toHaveAttribute('aria-pressed', 'true')
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 1 })
+    fireEvent.click(cellB)
+    expect(screen.queryByText('Cell cell-b')).toBeNull()
   })
 
   it('focuses a cell by its outline, and clicking empty space clears it', async () => {

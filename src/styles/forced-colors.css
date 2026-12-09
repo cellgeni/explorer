@@ -60,6 +60,7 @@
   .visium-bin-segmented button[aria-pressed='true'],
   .collection-bar-action[aria-pressed='true'],
   .collection-bar-beside[aria-pressed='true'],
+  .region-viewer-cell[aria-pressed='true'],
   .store-structure-row.is-selected,
   .cell-query-row.is-selected,
   .collection-bar-dataset[aria-current='true'],
@@ -73,6 +74,7 @@
   :is(
       .shell-panel-toggle[aria-pressed='true'],
       .shell-tool-menu-item[aria-pressed='true'],
+      .region-viewer-cell[aria-pressed='true'],
       .store-structure-row.is-selected,
       .cell-query-row.is-selected,
       .collection-bar-dataset[aria-current='true']
@@ -90,6 +92,7 @@
     .visium-bin-segmented button[aria-pressed='true'],
     .collection-bar-action[aria-pressed='true'],
     .collection-bar-beside[aria-pressed='true'],
+    .region-viewer-cell[aria-pressed='true'],
     .store-structure-row.is-selected,
     .collection-bar-dataset[aria-current='true'],
     .ui-button--ghost[aria-expanded='true']

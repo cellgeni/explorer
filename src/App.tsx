@@ -120,7 +120,8 @@ import { useCellQueryModel } from './features/query/useCellQueryModel'
 import { CellColumnReader } from './features/query/cellColumnReader'
 import { pythonLegendSection } from './features/python/pythonLegend'
 import type { StackPythonSource } from './features/collection/stackPythonLayers'
-import { composePythonOverlay } from './rendering/pythonOverlay'
+import { composePythonOverlay, withHighlightLayer } from './rendering/pythonOverlay'
+import type { ViewerLegendSection } from './components/viewerLegendTypes'
 import { usePythonConsole } from './features/python/usePythonConsole'
 import { openPlotsSource } from './features/plots/usePlotsWorkflow'
 import {
@@ -162,6 +163,7 @@ import {
   collectionPreviewSizeFromLink,
   collectionSwitchOpening,
   collectionViewForLink,
+  collectionEntryLabel,
   collectionViewFromLink,
   DEFAULT_COLLECTION_PREVIEW_SIZE,
   DEFAULT_COLLECTION_VIEW,
@@ -589,6 +591,9 @@ export type {
 
 // Shapes passed while the Annotations section hides them (15.2-C).
 const NO_GEOMETRY_LAYERS: readonly GeometricAnnotationDatum[] = []
+// The rings of Cell Query's matches: the selections' amber (a11y-ui review
+// ISS-144).
+const CELL_QUERY_RING_COLOR = [240, 200, 75] as const
 // Previews show the tissue only unless cells are coloured by genes.
 const NO_PREVIEW_GENES: readonly string[] = []
 // Genes for per-gene transcript reads on platforms that do not have them.
@@ -1191,6 +1196,13 @@ export function App({ dependencies }: AppProps = {}) {
     loadedDatasetUrl,
     datasetAbout?.name ?? collectionEntry?.name,
   )
+  // Beside its collection's sections, the open dataset is named by its
+  // collection label, as they are, on screen and in a screenshot (a11y-ui
+  // review ISS-143).
+  const mainSectionName =
+    collectionEntry === undefined
+      ? loadedDatasetName
+      : collectionEntryLabel(collectionEntry)
   const readyCollection =
     datasetCollection.state.status === 'ready' ? datasetCollection.state.collection : null
   // The open dataset as its own panels name it without a collection.
@@ -6619,14 +6631,14 @@ export function App({ dependencies }: AppProps = {}) {
               morphologyImage?.zStack === undefined
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
-              loadedDatasetName,
+              mainSectionName,
             ),
           },
     [
       geneExpressionState,
-      loadedDatasetName,
       loadedDatasetUrl,
       loadingTasks,
+      mainSectionName,
       morphologyImage,
       screenshotRunner,
       showAxes,
@@ -6699,6 +6711,7 @@ export function App({ dependencies }: AppProps = {}) {
     appendDebugEvent,
     copy: embeddingCopy,
     datasetReady: loadState.status === 'ready',
+    datasetUrl: loadedDatasetUrl,
     elementLabel: embeddingElementLabel,
     onLoad: handleLoadAnalysisEmbeddings,
     onSelectElement: handleEmbeddingElementSelect,
@@ -6974,14 +6987,45 @@ export function App({ dependencies }: AppProps = {}) {
           plural,
         })
       : null
-    return section === null ? legendSections : [section, ...legendSections]
+    // What the rings are, while Cell Query rings its matches (a11y-ui review
+    // ISS-144).
+    const matches: ViewerLegendSection[] =
+      cellQuery.mapRows === null || !layerVisibility.cells
+        ? []
+        : [
+            {
+              kind: 'note',
+              id: 'cell-query-matches',
+              text: `Ringed: the ${cellQuery.mapRows.length.toLocaleString()} ${plural} Cell Query matches.`,
+              printed: true,
+            },
+          ]
+    return [...matches, ...(section === null ? [] : [section]), ...legendSections]
   }, [
+    cellQuery.mapRows,
     layerVisibility.cells,
     legendSections,
     overviewCells.length,
     platformAdapter.labels.embeddingElementPlural,
     pythonConsole.overlay,
   ])
+  // The map's Python layers, with Cell Query's matches ringed over them.
+  const mapPythonOverlay = useMemo(
+    () =>
+      cellQuery.mapRows === null
+        ? pythonConsole.overlay
+        : withHighlightLayer(
+            pythonConsole.overlay,
+            {
+              kind: 'highlight',
+              name: 'Cell Query matches',
+              rows: cellQuery.mapRows,
+              color: CELL_QUERY_RING_COLOR,
+            },
+            overviewCells.length,
+          ),
+    [cellQuery.mapRows, overviewCells.length, pythonConsole.overlay],
+  )
 
   // The cards (plan 15.2-D): Selection, Cell, Transcript and
   // Magic Lens.
@@ -7308,7 +7352,7 @@ export function App({ dependencies }: AppProps = {}) {
               onClearSelection={handleClearSelection}
               onLegendCategoryVisibilityChange={handleLegendCategoryVisibilityChange}
               onLegendShowMore={handleLegendShowMore}
-              pythonOverlay={pythonConsole.overlay}
+              pythonOverlay={mapPythonOverlay}
               onLegendPythonClear={pythonConsole.clearLegendItem}
               coordinateUnit={coordinateUnit}
               measurementEnabled={measurementEnabled}
@@ -7435,7 +7479,8 @@ export function App({ dependencies }: AppProps = {}) {
           ) : null}
           {linkedSections.length === 0 ? null : (
             <MainSectionHeader
-              name={loadedDatasetName}
+              name={mainSectionName}
+              fullName={loadedDatasetName}
               image={
                 morphologyImage === null && flatMorphologyImage === null
                   ? null

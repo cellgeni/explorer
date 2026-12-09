@@ -265,3 +265,51 @@ describe('Cell Query distances (plan 33-D3, D4)', () => {
     ).toBe(false)
   })
 })
+
+// a11y-ui review ISS-144: the matches ring on the map while the window is
+// open, unless Show on map is off or every cell matches.
+describe('Cell Query matches on the map', () => {
+  const classA = [
+    {
+      kind: 'category',
+      columnId: 'set:analysis:cluster',
+      operator: 'in',
+      classIds: ['analysis:cluster:a'],
+    },
+  ] as const
+  const annotations: readonly Annotation<string>[] = [
+    { id: 'analysis:cluster:a', label: 'cluster: A', cellIds: ids('c1', 'c2') },
+    { id: 'analysis:cluster:b', label: 'cluster: B', cellIds: ids('c3', 'c4') },
+  ]
+
+  it('gives the rows of the matching cells to ring, while open and on', async () => {
+    const { result, rerender } = renderHook(
+      (props: CellQueryHarnessProps) => useCellQueryHarness(props),
+      {
+        initialProps: {
+          initial: classA,
+          overrides: { annotations },
+        } as CellQueryHarnessProps,
+      },
+    )
+    await waitFor(() => {
+      expect(result.current.status).toBe('2 of 4 cells match')
+    })
+    expect(Array.from(result.current.mapRows ?? [])).toEqual([0, 1])
+
+    act(() => {
+      result.current.onShowOnMapChange(false)
+    })
+    expect(result.current.mapRows).toBeNull()
+    act(() => {
+      result.current.onShowOnMapChange(true)
+    })
+    expect(result.current.mapRows).not.toBeNull()
+
+    rerender({
+      initial: classA,
+      overrides: { annotations, open: false },
+    } as CellQueryHarnessProps)
+    expect(result.current.mapRows).toBeNull()
+  })
+})

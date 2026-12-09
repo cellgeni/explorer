@@ -30,6 +30,8 @@ export interface EmbeddingModel {
   readonly selectedElementId: string | null
   readonly elementLabel: AnalysisEmbeddingElementLabel
   readonly onSelectElement: (elementId: string) => void
+  // Names the plot's exports.
+  readonly datasetUrl: string | null
 }
 
 export interface EmbeddingModelInput {
@@ -39,6 +41,7 @@ export interface EmbeddingModelInput {
   readonly appendDebugEvent: AppendDebugEvent
   readonly copy: string
   readonly datasetReady: boolean
+  readonly datasetUrl: string | null
   readonly elementLabel: AnalysisEmbeddingElementLabel
   readonly onLoad: () => void
   readonly onSelectElement: (elementId: string) => void
@@ -55,6 +58,7 @@ export function useEmbeddingModel({
   appendDebugEvent,
   copy,
   datasetReady,
+  datasetUrl,
   elementLabel,
   onLoad,
   onSelectElement,
@@ -88,5 +92,6 @@ export function useEmbeddingModel({
     selectedElementId,
     elementLabel,
     onSelectElement,
+    datasetUrl,
   }
 }

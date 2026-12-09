@@ -139,8 +139,10 @@ colours by them or the main view has it open, and `rasterizePreview`
 With sections shown beside the open dataset, `.viewer-tiles` splits the canvas
 into one tile per viewer: two in a row, three in a row, or 2 by 2, stacked
 under 860 px. The main view keeps its overlays (legend, minimap, zoom
-buttons, scale bar) in its own tile, with its dataset's name in a pill at the
-top centre and, when it has an image, `Show the image of {name} in the main
+buttons, scale bar) in its own tile, with its name in a pill at the
+top centre (the collection's label for it, as the bar and the panels name
+the sections, with the dataset's own name as its tooltip; a11y-ui review
+ISS-143) and, when it has an image, `Show the image of {name} in the main
 view` (picture, `aria-pressed`): the Layers drawer's Image eye, at hand
 beside the panels' own image toggles. Each panel (`LinkedSections`, a `region` named after the section; a panel of
 the open dataset itself, from the Image section's `Show beside`, is named
@@ -171,7 +173,9 @@ cannot be used disabled with its reason: "Not offered here", "Show the
 cells of {label} to select them", or the main view's Magic Lens reason, as
 "Unavailable for H5AD"), `Link {label} to the main view` (a chain,
 `aria-pressed`; a broken chain unlinked), `Reset the offset of {label}` (target; disabled with no offset)
-while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×). Instead of cells: "Loading…", the reason it has no
+while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×).
+Where the name and buttons do not fit on one line, the pill wraps onto
+more, so the name is never cut (a11y-ui review ISS-099). Instead of cells: "Loading…", the reason it has no
 preview, or "Could not be read"; over its cells, "Genes: {size} MiB to read,
 read when opened" for a large `.h5ad`, and "Some of the image could not be
 read" (the error as its tooltip) when a tile of its image failed. With its boundaries on, a box at the
@@ -200,7 +204,7 @@ pointer over the panel, in place of its tooltips, at the main view's
 `Radius`. With Pan, a click on a cell marks it with the main view's ring
 and shows its card; a click beside the cells clears it. The card
 (`PanelToolCard.tsx`, `.linked-section-cards`, at the panel's top left
-under its header, at most 320 px wide and scrolling where the panel is
+under its header, however many lines that takes, at most 320 px wide and scrolling where the panel is
 short) is the selection's or the cell's, whichever was picked last:
 `Selection in {label}`, with "{n} cells · {area} µm²" and the Selection
 card's Genes tab (`Clear the selection in {label}`), or `Cell in {label}`,

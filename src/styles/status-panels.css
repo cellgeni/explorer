@@ -13,7 +13,7 @@
   align-items: end;
 }
 
-.embedding-controls label {
+.embedding-controls .ui-label-row {
   grid-column: 1 / -1;
 }
 
@@ -23,10 +23,53 @@
 }
 
 .embedding-plot-shell {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--canvas);
+}
+
+/* The plot is a Tab stop (a11y-ui review ISS-060). Its ring is the shell's,
+   which does not clip it, with the keyboard's crosshair inside, styled as
+   the spatial view's. */
+.embedding-plot:focus-visible {
+  outline: none;
+}
+
+.embedding-plot-shell:has(> .embedding-plot:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.embedding-crosshair {
+  position: absolute;
+  display: none;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--focus);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px var(--canvas),
+    inset 0 0 0 1px var(--canvas);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.embedding-crosshair::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--focus);
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.embedding-plot:focus-visible ~ .embedding-crosshair {
+  display: block;
 }
 
 .embedding-plot {
@@ -34,6 +77,63 @@
   width: 100%;
   height: 168px;
   cursor: crosshair;
+}
+
+/* The plot with its axes' names: the second up its left side, the first
+   under it (a11y-ui review ISS-120). */
+.embedding-plot-frame {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 2px 4px;
+}
+
+.embedding-axis {
+  color: var(--text-2);
+  font-size: var(--font-caption);
+  text-align: center;
+}
+
+.embedding-axis-y {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.embedding-axis-x {
+  grid-column: 2;
+}
+
+/* The classes the points are coloured by. */
+.embedding-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  max-height: 64px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  color: var(--text-2);
+  font-size: var(--font-caption);
+  list-style: none;
+}
+
+.embedding-legend li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.embedding-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+}
+
+.embedding-exports {
+  display: flex;
+  gap: var(--space-1);
+  justify-content: flex-end;
 }
 
 .embedding-summary {

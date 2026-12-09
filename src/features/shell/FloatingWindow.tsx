@@ -121,6 +121,9 @@ export interface FloatingWindowProps {
   readonly docked?: boolean | undefined
   // Buttons before the Move and Close buttons in its title bar.
   readonly headerActions?: ReactNode
+  // The height its content asks for, which it takes, within the canvas,
+  // until it is resized (a11y-ui review ISS-059).
+  readonly fitHeight?: number | null | undefined
   readonly children: ReactNode
 }
 
@@ -150,6 +153,7 @@ export function FloatingWindow({
   onActivate,
   docked = false,
   headerActions = null,
+  fitHeight = null,
   children,
 }: FloatingWindowProps) {
   const headingId = useId()
@@ -165,7 +169,9 @@ export function FloatingWindow({
     position: FloatingWindowPosition
     moving: boolean
   } | null>(null)
-  const [size, setSize] = useState<FloatingWindowSize>(defaultSize)
+  const [chosenSize, setSize] = useState<FloatingWindowSize>(defaultSize)
+  // Resized by its grip, it keeps the size chosen, not the content's.
+  const [resized, setResized] = useState(false)
   // Null until moved: until then it keeps the place the shell gives it.
   const [position, setPosition] = useState<FloatingWindowPosition | null>(null)
   useFocusReturn(open, panelRef, returnFocusRef, closeRef)
@@ -180,11 +186,25 @@ export function FloatingWindow({
   // The canvas's size while open, so the move grip can say where the window
   // is drawn. The handlers read it afresh.
   const [canvasBox, setCanvasBox] = useState<FloatingWindowSize | null>(null)
+  const size =
+    fitHeight === null || resized || isDocked
+      ? chosenSize
+      : {
+          width: chosenSize.width,
+          height: Math.max(
+            minSize.height,
+            Math.min(
+              fitHeight,
+              canvasBox === null ? fitHeight : canvasBox.height - placed.top - TOP_INSET,
+            ),
+          ),
+        }
   const drawn = clampWindowPosition(placed, size, canvasBox)
 
+  const { width, height } = size
   useEffect(() => {
-    onSizeChange?.(size)
-  }, [onSizeChange, size])
+    onSizeChange?.({ width, height })
+  }, [onSizeChange, width, height])
 
   useEffect(() => {
     const canvas = panelRef.current?.parentElement
@@ -247,7 +267,10 @@ export function FloatingWindow({
 
   function resize(next: (current: FloatingWindowSize) => FloatingWindowSize) {
     const max = maxSize()
-    setSize((current) => clampWindowSize(next(current), minSize, max))
+    // From the size it is drawn at, which may be its content's.
+    const from = size
+    setResized(true)
+    setSize(clampWindowSize(next(from), minSize, max))
   }
 
   function move(next: FloatingWindowPosition) {

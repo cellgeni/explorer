@@ -122,17 +122,48 @@
   color: var(--accent);
 }
 
-/* The card a panel's tools show (PanelToolCard.tsx): at its top left, under
-   its header, scrolling where the panel is short. */
-.linked-section-cards {
+/* A panel's header, centred at its top, and the card its tools show
+   (PanelToolCard.tsx) at the left under it, scrolling where the panel is
+   short. The header wraps onto more lines where its name and buttons do not
+   fit on one, so the name is never cut (a11y-ui review ISS-099), and the
+   card moves down with it. */
+.linked-section-top {
   position: absolute;
   z-index: var(--z-canvas-overlay);
-  top: 40px;
-  left: var(--space-2);
+  inset: var(--space-2) var(--space-2) 44px;
   display: flex;
   flex-direction: column;
-  width: min(320px, calc(100% - 2 * var(--space-2)));
-  max-height: calc(100% - 40px - 44px);
+  align-items: flex-start;
+  gap: var(--space-1);
+  pointer-events: none;
+}
+
+.linked-section-top > * {
+  pointer-events: auto;
+}
+
+.linked-section-top > .viewer-tile-header {
+  position: relative;
+  top: auto;
+  left: auto;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-self: center;
+  max-width: 100%;
+  transform: none;
+}
+
+.linked-section-top .viewer-tile-name {
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
+}
+
+.linked-section-cards {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 100%);
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -589,9 +620,13 @@
 /* Handles on the card's selection while Pan is on: the layer passes the
    pointer through to the map except on a handle. Each takes a 16 px press
    around a smaller mark, edged dark and light as the outline is. */
+/* Over the frame, as its sibling, so the handles that are buttons are not
+   inside its img (a11y-ui review ISS-061). */
 .roi-edit-layer {
   position: absolute;
+  z-index: 3;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
 }
 
@@ -599,9 +634,18 @@
   position: absolute;
   width: 16px;
   height: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
   transform: translate(-50%, -50%);
   pointer-events: auto;
   touch-action: none;
+}
+
+.roi-handle:focus-visible {
+  border-radius: 2px;
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .roi-handle::after {
@@ -1494,12 +1538,15 @@
   inset: 0;
 }
 
+/* It scrolls where the view is shorter than it (a11y-ui review ISS-100). */
 .volume-viewer-toolbar {
   position: absolute;
   top: 12px;
   left: 12px;
   display: grid;
   width: min(260px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   gap: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--border);
@@ -1650,6 +1697,37 @@
   justify-content: space-between;
 }
 
+.region-viewer-cell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-1);
+  align-items: center;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.region-viewer-cell:hover {
+  background: var(--surface-3);
+}
+
+.region-viewer-cell[aria-pressed='true'],
+.region-viewer-cell[aria-pressed='true']:hover {
+  background: var(--surface-3);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.region-viewer-cell:focus-visible {
+  outline-offset: -2px;
+}
+
 .region-viewer-focus-cell {
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
@@ -1674,6 +1752,10 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--font-control);
+}
+
+.section-stack-settings > .ui-disclosure-body {
+  padding-left: 0;
 }
 
 .section-stack-transcripts {
@@ -1716,6 +1798,45 @@
   min-width: 24px;
   height: 6px;
   border-radius: var(--radius-pill);
+}
+
+/* The classes' key (a11y-ui review ISS-172). */
+.section-stack-classes {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-control);
+}
+
+.section-stack-classes ul {
+  display: grid;
+  max-height: 160px;
+  margin: 0;
+  padding: 0 2px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.section-stack-classes ul:focus-visible {
+  outline-offset: -2px;
+}
+
+.section-stack-classes li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--text-1);
+}
+
+.section-stack-class-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section-stack-class-count {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 859.98px) {

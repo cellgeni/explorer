@@ -43,6 +43,8 @@ const SCATTER_CAPTION =
 // Fewer cells than this, and each bin is drawn half a pixel wider all round,
 // so sparse points are easier to see.
 const SMALL_SCATTER_CELLS = 100_000
+// The opacity of a square of one cell; the fullest square is opaque.
+export const BIN_MIN_OPACITY = 0.6
 // Counts sit on a lattice of whole numbers, a few bins far apart: with
 // fewer bins filled than these, each is drawn 6 or 4 px across.
 const LATTICE_BINS = 400
@@ -511,7 +513,10 @@ export function scatterCanvas(result: PlotScatterResult): HTMLCanvasElement | nu
       const bin = binRow * result.columns + column
       const count = result.counts[bin] ?? 0
       if (count === 0) continue
-      const alpha = 0.3 + (0.7 * Math.log1p(count)) / maxLog
+      // A square of one cell at 60 % opacity, so that faint squares still
+      // read on the panel (a11y-ui review ISS-123: 2.0 to 5.8:1 for the
+      // default classes on the dark panel, where 30 % gave 1.3 to 2.3).
+      const alpha = BIN_MIN_OPACITY + ((1 - BIN_MIN_OPACITY) * Math.log1p(count)) / maxLog
       const red = result.colours[bin * 3] ?? 0
       const green = result.colours[bin * 3 + 1] ?? 0
       const blue = result.colours[bin * 3 + 2] ?? 0

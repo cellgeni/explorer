@@ -82,8 +82,22 @@ describe('roiEditHandles', () => {
         x: 110,
         y: 55,
         cursor: 'move',
-        title: 'Drag to move the selection',
+        title: 'Drag to move the selection, or press the arrow keys',
+        label: 'Move the selection',
       },
+    ])
+  })
+
+  // a11y-ui review ISS-061: the grip and the top left and bottom right
+  // corners are Tab stops; the other handles are for the pointer.
+  it('names the handles the keyboard reaches', () => {
+    const labelled = roiEditHandles(box(0, 0, 20, 10), VIEW_STATE, VIEWPORT)
+      .filter((handle) => handle.label !== null)
+      .map((handle) => [handle.id, handle.label])
+    expect(labelled).toEqual([
+      ['move', 'Move the selection'],
+      ['min-min', 'Resize the selection from its top left corner'],
+      ['max-max', 'Resize the selection from its bottom right corner'],
     ])
   })
 })

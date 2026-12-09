@@ -359,6 +359,35 @@ describe('screenshot image (plan 27, task C)', () => {
     }
   })
 
+  // a11y-ui review ISS-130: one slow tile, while the other reads fill the
+  // screenshot's cache many times over, is drawn, not evicted mid-read.
+  it('draws a slow tile that many others finish around', async () => {
+    const dapi = fakeLoader()
+    const loader = dapi.loader as unknown as {
+      loadTile: (level: number, col: number, row: number) => Promise<unknown>
+    }
+    const quick = loader.loadTile
+    loader.loadTile = (level, col, row) =>
+      level === 0 && col === 0 && row === 0
+        ? new Promise((resolve) => {
+            setTimeout(() => {
+              resolve(quick(level, col, row))
+            }, 0)
+          })
+        : quick(level, col, row)
+    const { context, draws } = recordingContext()
+
+    // 400 × 400 µm: the 16 tiles of level 0, through a cache of 12.
+    await composer([channel(dapi.loader)], {
+      scale: 1,
+      viewState: { ...viewState, target: [200, -200, 0] },
+      frame: { width: 400, height: 400 },
+    }).drawTile(context, { x: 0, y: 0, width: 400, height: 400 })
+
+    expect(draws.map((draw) => draw.key)).toContain('0:0:0')
+    expect(new Set(draws.map((draw) => draw.key)).size).toBe(16)
+  })
+
   it('reads a spent tile again on Retry, with new caches', async () => {
     let failing = true
     const dapi = fakeLoader({ failing: (_level, col) => failing && col === 1 })

@@ -1,4 +1,9 @@
-import type { GridCellDatum, OverviewCellDatum } from '../rendering/deckLayerTypes'
+import type {
+  GridCellDatum,
+  OverviewCellDatum,
+  TranscriptAggregateDatum,
+  TranscriptPointDatum,
+} from '../rendering/deckLayerTypes'
 import {
   gridCellAt,
   gridCellIndexAtPoint,
@@ -17,6 +22,8 @@ import {
 
 // How far from the centre a cell may be, in screen pixels.
 export const KEYBOARD_PICK_RADIUS_PIXELS = 24
+// And a transcript point: a fifth of the crosshair, as points are dense.
+export const KEYBOARD_TRANSCRIPT_RADIUS_PIXELS = 6
 
 // The cell whose centre is nearest the point (data µm, y down), within
 // reach (µm) or inside its own drawn radius.
@@ -66,4 +73,49 @@ export function gridCellAtPoint(
   const index = gridCellIndexAtPoint(gridCellTileIndex(gridCells), x, y)
 
   return index < 0 ? null : gridCellAt(gridCells, index)
+}
+
+// Shift+Enter opens the transcript at the centre of the view, as a click on
+// it does (a11y-ui review ISS-085): the nearest point within `reach` (deck
+// µm), else the density square or gene marker drawn over the centre.
+export function transcriptAtPoint(
+  points: readonly TranscriptPointDatum[],
+  bins: readonly TranscriptAggregateDatum[],
+  x: number,
+  deckY: number,
+  reach: number,
+):
+  | { readonly transcript: TranscriptPointDatum }
+  | { readonly aggregate: TranscriptAggregateDatum }
+  | null {
+  let nearest: TranscriptPointDatum | null = null
+  let nearestDistance = reach
+
+  for (const point of points) {
+    const distance = Math.hypot(
+      (point.position[0] ?? 0) - x,
+      (point.position[1] ?? 0) - deckY,
+    )
+    if (distance <= nearestDistance) {
+      nearest = point
+      nearestDistance = distance
+    }
+  }
+  if (nearest !== null) return { transcript: nearest }
+
+  // The last drawn is on top.
+  for (let index = bins.length - 1; index >= 0; index -= 1) {
+    const bin = bins[index]
+    if (bin === undefined) continue
+    const dx = Math.abs((bin.position[0] ?? 0) - x)
+    const dy = Math.abs((bin.position[1] ?? 0) - deckY)
+    const inside =
+      bin.glyphType === 'gene'
+        ? Math.hypot(dx, dy) <= bin.radiusMicrometers
+        : Math.max(dx, dy) <=
+          Math.max(1, (bin.binSizeMicrometers ?? bin.radiusMicrometers * 2) / 2)
+    if (inside) return { aggregate: bin }
+  }
+
+  return null
 }

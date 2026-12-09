@@ -509,7 +509,12 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
   - Values / default: Gold, Magma, Viridis, **Plasma**, Cividis, Teal, Rose.
     Each grows lighter from end to end; Glasbey, a class palette with no
     order of lightness, was dropped (a11y-ui review ISS-106), and a link or
-    manifest that names it gets the default
+    manifest that names it gets the default. Each map starts where it reaches
+    3:1 against the legend, the Plots panel and the canvas (its darker part is
+    left out; a11y-ui review ISS-079, ISS-115, ISS-116); the `Density color`
+    maps and the metadata, `Cell area` and QV colours do too. The preview, the
+    legend and the Plots figures draw the map opaque, so all show the same
+    colours (ISS-117); the canvas draws them at the fill opacity
   - Notes: The gene colour bar. Under the gradient, its ends and the score at
     its middle, a quarter of the way up the range, as colours follow the square
     root of each score's share. On Auto, the ends are 0 and the 99th percentile

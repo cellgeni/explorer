@@ -6,6 +6,7 @@ import {
   cssGradientStops,
   estimateTextWidth,
   fitText,
+  wrapText,
   screenshotOverlayPaint,
   screenshotOverlaySvg,
   screenshotSceneOverlaySvg,
@@ -226,6 +227,71 @@ describe('screenshot overlays (plan 27, task E)', () => {
       { offset: 0.5, color: 'green' },
       { offset: 1, color: 'blue' },
     ])
+  })
+
+  // a11y-ui review ISS-131: a figure names every colour it uses, in more
+  // columns where the frame is short.
+  it('lists every shown class, in columns where the frame is short', () => {
+    const many: ViewerLegendSection = {
+      kind: 'categories',
+      id: 'cell_type',
+      title: 'cell_type',
+      items: Array.from({ length: 15 }, (_, index) => ({
+        id: `c${index.toString()}`,
+        label: `Class ${index.toString()}`,
+        color: '#336699',
+        count: 100 + index,
+        visible: true,
+      })),
+    }
+    const tall =
+      screenshotOverlaySvg(frame, { ...models, legend: [many] }, ALL, paint, measure) ??
+      ''
+    for (let index = 0; index < 15; index += 1) {
+      expect(tall).toContain(`>Class ${index.toString()}</text>`)
+    }
+    expect(tall).not.toContain(' more</text>')
+
+    // 200 px high: 12 rows do not fit, so the list runs on to the right.
+    const short = { width: 800, height: 200 }
+    const svg =
+      screenshotOverlaySvg(short, { ...models, legend: [many] }, ALL, paint, measure) ??
+      ''
+    expect(svg).toContain('>Class 14</text>')
+    expect(svg).not.toContain(' more</text>')
+    const xs = [...svg.matchAll(/<text x="([\d.]+)"[^>]*>Class \d+<\/text>/g)].map(
+      (match) => Number(match[1]),
+    )
+    expect(new Set(xs).size).toBeGreaterThan(1)
+  })
+
+  // a11y-ui review ISS-137: a long caption wraps rather than being cut, and
+  // a printed note is drawn while a plain note is not.
+  it('wraps a long caption and prints a note marked to print', () => {
+    const font = '400 11px sans-serif'
+    expect(
+      wrapText('Each section up to its own 95th percentile', 120, font, measure),
+    ).toEqual(expect.arrayContaining([expect.stringMatching(/^Each section/)]))
+    expect(
+      wrapText('Each section up to its own 95th percentile', 120, font, measure).length,
+    ).toBeGreaterThan(1)
+
+    const svg =
+      screenshotOverlaySvg(
+        frame,
+        {
+          ...models,
+          legend: [
+            { kind: 'note', id: 'tip', text: 'Choose a gene in Cells.' },
+            { kind: 'note', id: 'facts', text: '7 sections; depth ×32', printed: true },
+          ],
+        },
+        ALL,
+        paint,
+        measure,
+      ) ?? ''
+    expect(svg).toContain('7 sections; depth ×32')
+    expect(svg).not.toContain('Choose a gene')
   })
 
   it('cuts text to fit with an ellipsis', () => {

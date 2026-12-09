@@ -2412,7 +2412,7 @@ describe('deck layer factory', () => {
     )
 
     expect(datum?.expressionCount).toBe(4)
-    expect(datum?.fillColor).toEqual([221, 127, 75, 196])
+    expect(datum?.fillColor).toEqual([227, 143, 79, 196])
     expect(
       geneExpressionScoreSpread(
         [

@@ -479,6 +479,8 @@ export function LinkedSections({
 
 interface MainSectionHeaderProps {
   readonly name: string | null
+  // The dataset's own name, as its title where it differs from `name`.
+  readonly fullName?: string | null
   // The Layers drawer's Image eye, as the panels' own image toggles show
   // theirs; null without an image.
   readonly image: {
@@ -489,12 +491,12 @@ interface MainSectionHeaderProps {
 
 // The main view's pill while panels are beside it: its dataset's name, and
 // its image shown or hidden, the Layers drawer's Image eye.
-export function MainSectionHeader({ name, image }: MainSectionHeaderProps) {
+export function MainSectionHeader({ name, fullName, image }: MainSectionHeaderProps) {
   const label = name ?? 'the main view'
 
   return (
     <div className="viewer-tile-header">
-      <span className="viewer-tile-name" title={name ?? undefined}>
+      <span className="viewer-tile-name" title={fullName ?? name ?? undefined}>
         {name}
       </span>
       {image === null ? null : (
@@ -1519,7 +1521,6 @@ function LinkedSectionPanel({
           )}
         </div>
       )}
-      {card === null ? null : <div className="linked-section-cards">{card}</div>}
       {legend.length === 0 || !showsCells ? null : (
         <div className="linked-section-legend">
           <ViewerLegend
@@ -1528,285 +1529,290 @@ function LinkedSectionPanel({
           />
         </div>
       )}
-      <div className="viewer-tile-header">
-        <span className="viewer-tile-name" title={label}>
-          {label}
-        </span>
-        {stat === null || !showsCells ? null : (
-          <span className="viewer-tile-stat">{stat}</span>
-        )}
-        {noCells || imageLoaders === null ? null : (
-          <IconButton
-            className="viewer-tile-action"
-            title={imageTitle}
-            aria-label={`Show the image of ${label}`}
-            aria-pressed={imageMode !== null}
-            disabled={moved}
-            icon={<ImageIcon />}
-            onClick={() => {
-              onPanelChange(panel, { image: imageMode === null ? 'cells' : null })
-            }}
-          />
-        )}
-        {panelImage.status !== 'ready' ? null : (
-          <Popover
-            title={`Image of ${label}`}
-            triggerLabel={`Channels of ${label}`}
-            trigger={<ChannelsIcon />}
-            triggerClassName="ui-icon-button viewer-tile-action"
-            align="end"
-            className="linked-section-channels"
-          >
-            {noCells || cells === null ? null : (
-              <Checkbox
-                title={`Show the cells of ${label} over its image`}
-                label="Cells"
-                checked={showsCells}
-                onChange={(checked) => {
-                  onPanelChange(panel, { image: checked ? 'cells' : 'only' })
-                }}
-              />
-            )}
-            {shownImage?.zStack === undefined ? null : (
-              <MorphologyZPlaneControl
-                zStack={shownImage.zStack}
-                requestedZPlane={planeState.requested?.z ?? null}
-                layerLabel={label}
-                onZPlaneChange={(z) => {
-                  changePlane({ z })
-                }}
-              />
-            )}
-            {shownImage?.timeSeries === undefined ? null : (
-              <MorphologyTimePointControl
-                timeSeries={shownImage.timeSeries}
-                requestedTimePoint={planeState.requested?.t ?? null}
-                onTimePointChange={(t) => {
-                  changePlane({ t })
-                }}
-              />
-            )}
-            {shownImage?.positions === undefined ? null : (
-              <MorphologyPositionControl
-                positions={shownImage.positions}
-                requestedPosition={planeState.requested?.p ?? null}
-                onPositionChange={(p) => {
-                  changePlane({ p })
-                }}
-              />
-            )}
-            {shownImage === null ? null : (
-              <MorphologyChannelControls
-                autoContrastChannelIds={panelImage.autoContrastChannelIds}
-                channels={shownImage.channelLoaders}
-                settings={panelImage.settings}
-                onUpdate={panelImage.updateChannel}
-                onAutoContrast={panelImage.autoContrast}
-                channelSets={channelSets}
-              />
-            )}
-          </Popover>
-        )}
-        {noCells || cells === null || annotationSets.length === 0 ? null : (
-          <Popover
-            title={`Cell colours of ${label}`}
-            triggerLabel={`Colour the cells of ${label}`}
-            trigger={<ClassesIcon />}
-            triggerClassName="ui-icon-button viewer-tile-action"
-            align="end"
-            className="linked-section-colors"
-          >
-            <Select
-              title={`Colour the cells of ${label} as the main view does, or by an annotation set of their own`}
-              label="Colour cells by"
-              value={annotationSet ?? MAIN_COLORING}
-              options={[
-                { value: MAIN_COLORING, label: 'As the main view' },
-                // Columns naming cells apart, as the main view's set picker
-                // lists them.
-                ...annotationSets
-                  .filter((set) => !isIdLikeAnnotationGroup(set))
-                  .map((set) => ({ value: set.id, label: set.label })),
-                ...annotationSets.filter(isIdLikeAnnotationGroup).map((set) => ({
-                  value: set.id,
-                  label: set.label,
-                  group: 'More columns',
-                })),
-                // A link's set the open dataset does not list.
-                ...(annotationSet === null ||
-                annotationSets.some((set) => set.id === annotationSet)
-                  ? []
-                  : [{ value: annotationSet, label: annotationSet }]),
-              ]}
-              onChange={(value) => {
-                onPanelChange(panel, {
-                  annotationSet: value === MAIN_COLORING ? null : value,
-                })
+      {/* The header, and its card under it however many lines the header
+          takes (a11y-ui review ISS-099). */}
+      <div className="linked-section-top">
+        <div className="viewer-tile-header">
+          <span className="viewer-tile-name" title={label}>
+            {label}
+          </span>
+          {stat === null || !showsCells ? null : (
+            <span className="viewer-tile-stat">{stat}</span>
+          )}
+          {noCells || imageLoaders === null ? null : (
+            <IconButton
+              className="viewer-tile-action"
+              title={imageTitle}
+              aria-label={`Show the image of ${label}`}
+              aria-pressed={imageMode !== null}
+              disabled={moved}
+              icon={<ImageIcon />}
+              onClick={() => {
+                onPanelChange(panel, { image: imageMode === null ? 'cells' : null })
               }}
             />
-          </Popover>
-        )}
-        {noCells || boundaryLoaders === null ? null : (
-          <IconButton
-            className="viewer-tile-action"
-            title={boundaryTitle}
-            aria-label={`Show the cell boundaries of ${label}`}
-            aria-pressed={boundaries}
-            disabled={moved}
-            icon={<BoundariesIcon />}
-            onClick={() => {
-              onPanelChange(panel, { boundaries: !boundaries })
-            }}
-          />
-        )}
-        {noCells || (nucleusLoaders === null && transcriptLoaders === null) ? null : (
-          <Popover
-            title={`Layers of ${label}`}
-            triggerLabel={`More layers of ${label}`}
-            trigger={<NucleiIcon />}
-            triggerClassName="ui-icon-button viewer-tile-action"
-            align="end"
-            className="linked-section-layers"
-          >
-            {nucleusLoaders === null ? null : (
-              <Checkbox
-                title={
-                  moved
-                    ? movedTitle
-                    : `Draw the nucleus boundaries of ${label}, once fewer than ${boundaryCellLimit.toLocaleString()} cells are in view`
-                }
-                label="Nucleus boundaries"
-                checked={nuclei}
-                disabled={moved}
-                onChange={(checked) => {
-                  onPanelChange(panel, { nuclei: checked })
-                }}
-              />
-            )}
-            {transcriptLoaders === null ? null : (
-              <Checkbox
-                title={
-                  moved
-                    ? movedTitle
-                    : `Draw the selected genes' transcripts in view in ${label}, for Xenium and Atera sections`
-                }
-                label="Transcripts"
-                checked={transcripts}
-                disabled={moved}
-                onChange={(checked) => {
-                  onPanelChange(panel, { transcripts: checked })
-                }}
-              />
-            )}
-          </Popover>
-        )}
-        {viewState === null ? null : (
-          <Popover
-            title={`Tools of ${label}: ${panelToolLabel(tool)}`}
-            triggerLabel={`Tools of ${label}`}
-            trigger={PANEL_TOOL_ICONS[tool]}
-            triggerClassName={`ui-icon-button viewer-tile-action${tool === 'pan' ? '' : ' is-active'}`}
-            align="end"
-            className="shell-tool-menu linked-section-tools"
-            open={toolsOpen}
-            onOpenChange={setToolsOpen}
-          >
-            <div
-              role="group"
-              aria-label={`Tool in ${label}`}
-              className="shell-tool-menu-list"
+          )}
+          {panelImage.status !== 'ready' ? null : (
+            <Popover
+              title={`Image of ${label}`}
+              triggerLabel={`Channels of ${label}`}
+              trigger={<ChannelsIcon />}
+              triggerClassName="ui-icon-button viewer-tile-action"
+              align="end"
+              className="linked-section-channels"
             >
-              {PANEL_TOOLS.map((option) => {
-                const reason = toolUnavailable(option.value)
+              {noCells || cells === null ? null : (
+                <Checkbox
+                  title={`Show the cells of ${label} over its image`}
+                  label="Cells"
+                  checked={showsCells}
+                  onChange={(checked) => {
+                    onPanelChange(panel, { image: checked ? 'cells' : 'only' })
+                  }}
+                />
+              )}
+              {shownImage?.zStack === undefined ? null : (
+                <MorphologyZPlaneControl
+                  zStack={shownImage.zStack}
+                  requestedZPlane={planeState.requested?.z ?? null}
+                  layerLabel={label}
+                  onZPlaneChange={(z) => {
+                    changePlane({ z })
+                  }}
+                />
+              )}
+              {shownImage?.timeSeries === undefined ? null : (
+                <MorphologyTimePointControl
+                  timeSeries={shownImage.timeSeries}
+                  requestedTimePoint={planeState.requested?.t ?? null}
+                  onTimePointChange={(t) => {
+                    changePlane({ t })
+                  }}
+                />
+              )}
+              {shownImage?.positions === undefined ? null : (
+                <MorphologyPositionControl
+                  positions={shownImage.positions}
+                  requestedPosition={planeState.requested?.p ?? null}
+                  onPositionChange={(p) => {
+                    changePlane({ p })
+                  }}
+                />
+              )}
+              {shownImage === null ? null : (
+                <MorphologyChannelControls
+                  autoContrastChannelIds={panelImage.autoContrastChannelIds}
+                  channels={shownImage.channelLoaders}
+                  settings={panelImage.settings}
+                  onUpdate={panelImage.updateChannel}
+                  onAutoContrast={panelImage.autoContrast}
+                  channelSets={channelSets}
+                />
+              )}
+            </Popover>
+          )}
+          {noCells || cells === null || annotationSets.length === 0 ? null : (
+            <Popover
+              title={`Cell colours of ${label}`}
+              triggerLabel={`Colour the cells of ${label}`}
+              trigger={<ClassesIcon />}
+              triggerClassName="ui-icon-button viewer-tile-action"
+              align="end"
+              className="linked-section-colors"
+            >
+              <Select
+                title={`Colour the cells of ${label} as the main view does, or by an annotation set of their own`}
+                label="Colour cells by"
+                value={annotationSet ?? MAIN_COLORING}
+                options={[
+                  { value: MAIN_COLORING, label: 'As the main view' },
+                  // Columns naming cells apart, as the main view's set picker
+                  // lists them.
+                  ...annotationSets
+                    .filter((set) => !isIdLikeAnnotationGroup(set))
+                    .map((set) => ({ value: set.id, label: set.label })),
+                  ...annotationSets.filter(isIdLikeAnnotationGroup).map((set) => ({
+                    value: set.id,
+                    label: set.label,
+                    group: 'More columns',
+                  })),
+                  // A link's set the open dataset does not list.
+                  ...(annotationSet === null ||
+                  annotationSets.some((set) => set.id === annotationSet)
+                    ? []
+                    : [{ value: annotationSet, label: annotationSet }]),
+                ]}
+                onChange={(value) => {
+                  onPanelChange(panel, {
+                    annotationSet: value === MAIN_COLORING ? null : value,
+                  })
+                }}
+              />
+            </Popover>
+          )}
+          {noCells || boundaryLoaders === null ? null : (
+            <IconButton
+              className="viewer-tile-action"
+              title={boundaryTitle}
+              aria-label={`Show the cell boundaries of ${label}`}
+              aria-pressed={boundaries}
+              disabled={moved}
+              icon={<BoundariesIcon />}
+              onClick={() => {
+                onPanelChange(panel, { boundaries: !boundaries })
+              }}
+            />
+          )}
+          {noCells || (nucleusLoaders === null && transcriptLoaders === null) ? null : (
+            <Popover
+              title={`Layers of ${label}`}
+              triggerLabel={`More layers of ${label}`}
+              trigger={<NucleiIcon />}
+              triggerClassName="ui-icon-button viewer-tile-action"
+              align="end"
+              className="linked-section-layers"
+            >
+              {nucleusLoaders === null ? null : (
+                <Checkbox
+                  title={
+                    moved
+                      ? movedTitle
+                      : `Draw the nucleus boundaries of ${label}, once fewer than ${boundaryCellLimit.toLocaleString()} cells are in view`
+                  }
+                  label="Nucleus boundaries"
+                  checked={nuclei}
+                  disabled={moved}
+                  onChange={(checked) => {
+                    onPanelChange(panel, { nuclei: checked })
+                  }}
+                />
+              )}
+              {transcriptLoaders === null ? null : (
+                <Checkbox
+                  title={
+                    moved
+                      ? movedTitle
+                      : `Draw the selected genes' transcripts in view in ${label}, for Xenium and Atera sections`
+                  }
+                  label="Transcripts"
+                  checked={transcripts}
+                  disabled={moved}
+                  onChange={(checked) => {
+                    onPanelChange(panel, { transcripts: checked })
+                  }}
+                />
+              )}
+            </Popover>
+          )}
+          {viewState === null ? null : (
+            <Popover
+              title={`Tools of ${label}: ${panelToolLabel(tool)}`}
+              triggerLabel={`Tools of ${label}`}
+              trigger={PANEL_TOOL_ICONS[tool]}
+              triggerClassName={`ui-icon-button viewer-tile-action${tool === 'pan' ? '' : ' is-active'}`}
+              align="end"
+              className="shell-tool-menu linked-section-tools"
+              open={toolsOpen}
+              onOpenChange={setToolsOpen}
+            >
+              <div
+                role="group"
+                aria-label={`Tool in ${label}`}
+                className="shell-tool-menu-list"
+              >
+                {PANEL_TOOLS.map((option) => {
+                  const reason = toolUnavailable(option.value)
 
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className="shell-tool-menu-item"
-                    title={
-                      reason === null
-                        ? `${option.label}: ${option.title}`
-                        : `${option.label}: ${reason}`
-                    }
-                    aria-pressed={tool === option.value}
-                    aria-disabled={reason !== null}
-                    onClick={() => {
-                      if (reason !== null) return
-                      chooseTool(option.value)
-                      setToolsOpen(false)
-                    }}
-                  >
-                    {PANEL_TOOL_ICONS[option.value]}
-                    <span>{option.label}</span>
-                    {reason === null ? null : (
-                      <small className="shell-tool-menu-reason">{reason}</small>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </Popover>
-        )}
-        <IconButton
-          className="viewer-tile-action"
-          title={
-            link.linked
-              ? `Linked: ${label} pans and zooms with the main view. Click to unlink it`
-              : `Unlinked: ${label} pans and zooms on its own. Click to link it to the main view where it is now`
-          }
-          aria-label={`Link ${label} to the main view`}
-          aria-pressed={link.linked}
-          icon={link.linked ? <LinkIcon /> : <UnlinkIcon />}
-          onClick={toggleLink}
-        />
-        {link.linked ? (
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className="shell-tool-menu-item"
+                      title={
+                        reason === null
+                          ? `${option.label}: ${option.title}`
+                          : `${option.label}: ${reason}`
+                      }
+                      aria-pressed={tool === option.value}
+                      aria-disabled={reason !== null}
+                      onClick={() => {
+                        if (reason !== null) return
+                        chooseTool(option.value)
+                        setToolsOpen(false)
+                      }}
+                    >
+                      {PANEL_TOOL_ICONS[option.value]}
+                      <span>{option.label}</span>
+                      {reason === null ? null : (
+                        <small className="shell-tool-menu-reason">{reason}</small>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </Popover>
+          )}
           <IconButton
             className="viewer-tile-action"
             title={
-              hasOffset(link.offset)
-                ? `Reset the offset: show ${label} at the main view's centre and zoom`
-                : `${label} is at the main view's centre and zoom`
+              link.linked
+                ? `Linked: ${label} pans and zooms with the main view. Click to unlink it`
+                : `Unlinked: ${label} pans and zooms on its own. Click to link it to the main view where it is now`
             }
-            aria-label={`Reset the offset of ${label}`}
-            disabled={!hasOffset(link.offset)}
-            icon={<TargetIcon />}
-            onClick={() => {
-              onLinkChange(panel, LINKED)
-            }}
+            aria-label={`Link ${label} to the main view`}
+            aria-pressed={link.linked}
+            icon={link.linked ? <LinkIcon /> : <UnlinkIcon />}
+            onClick={toggleLink}
           />
-        ) : (
+          {link.linked ? (
+            <IconButton
+              className="viewer-tile-action"
+              title={
+                hasOffset(link.offset)
+                  ? `Reset the offset: show ${label} at the main view's centre and zoom`
+                  : `${label} is at the main view's centre and zoom`
+              }
+              aria-label={`Reset the offset of ${label}`}
+              disabled={!hasOffset(link.offset)}
+              icon={<TargetIcon />}
+              onClick={() => {
+                onLinkChange(panel, LINKED)
+              }}
+            />
+          ) : (
+            <IconButton
+              className="viewer-tile-action"
+              title={`Fit ${label} to the panel`}
+              aria-label={`Fit ${label}`}
+              disabled={own.view === null}
+              icon={<FitIcon />}
+              onClick={() => {
+                setOwn({ link, view: null })
+              }}
+            />
+          )}
+          {isOwn ? null : (
+            <Button
+              className="viewer-tile-action"
+              variant="ghost"
+              title={`Open ${label} in the main view, with every tool; the open dataset takes its place here`}
+              onClick={() => {
+                onOpen(entry)
+              }}
+            >
+              Open
+            </Button>
+          )}
           <IconButton
             className="viewer-tile-action"
-            title={`Fit ${label} to the panel`}
-            aria-label={`Fit ${label}`}
-            disabled={own.view === null}
-            icon={<FitIcon />}
+            title={`Close ${label}`}
+            icon={<CloseIcon />}
             onClick={() => {
-              setOwn({ link, view: null })
+              onClose(panel)
             }}
           />
-        )}
-        {isOwn ? null : (
-          <Button
-            className="viewer-tile-action"
-            variant="ghost"
-            title={`Open ${label} in the main view, with every tool; the open dataset takes its place here`}
-            onClick={() => {
-              onOpen(entry)
-            }}
-          >
-            Open
-          </Button>
-        )}
-        <IconButton
-          className="viewer-tile-action"
-          title={`Close ${label}`}
-          icon={<CloseIcon />}
-          onClick={() => {
-            onClose(panel)
-          }}
-        />
+        </div>
+        {card === null ? null : <div className="linked-section-cards">{card}</div>}
       </div>
       {status === null ? null : (
         <p

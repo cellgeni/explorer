@@ -496,6 +496,7 @@ export function testEmbeddingModel(
     selectedElementId: null,
     elementLabel: 'cells',
     onSelectElement: vi.fn(),
+    datasetUrl: null,
     ...overrides,
   }
 }
@@ -549,6 +550,9 @@ export function testCellQueryModel(
     status: `${rowCount.toLocaleString()} cells, no conditions`,
     loading: false,
     elementNoun: 'cells',
+    mapRows: null,
+    showOnMap: true,
+    onShowOnMapChange: vi.fn(),
     columnOptions: [],
     conditions: [],
     onAddCondition: vi.fn(),

@@ -141,7 +141,8 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
 - **Box selection** and **Lasso selection** draw a selection (see
   [ROI drawing](canvas.md#roi-drawing)); its results open in the Selection card. On an
   image they draw a GeoJSON shape instead.
-- **Measure**: drag in the view to measure; see
+- **Measure**: drag in the view, click at each end, or press `Enter` at each
+  end on the focused view to measure; see
   [Distance measurement](canvas.md#distance-measurement).
 - **Magic Lens** is the cursor lens (D14): a circle follows the mouse (a
   light rim with a dark line inside it, for bright and dark images) and the
@@ -252,12 +253,19 @@ dataset is open, and says so when the view has not drawn yet. Its popover:
   - Type: Checkboxes
   - Default: `Scale bar`, `Legend`, `Axes` from Settings; `Selections` on
   - Notes: The scale bar bottom right, the legend bottom left, the rulers, and
-    the saved and active selections
+    the saved and active selections. The PNG's legend names every class shown
+    on the map, not the first 12 as the screen does: a list too long for the
+    frame's height runs on in more columns, and only what the frame's width
+    cannot hold either is "+n more" (a11y-ui review ISS-131). A caption that
+    is too long wraps. A 3D stack's or 3D cells' legend starts with what the
+    view shows: "7 sections, z 0 to 35 µm; depth ×32 (×1 is their true
+    spacing)" (ISS-137)
 - `Names`
   - Type: Checkbox, with panels beside
   - Default: On
   - Notes: Each viewer's name at its top centre, as its header shows it, without
-    the header's buttons
+    the header's buttons: the open dataset's too is its collection label
+    (a11y-ui review ISS-143)
 - `Background`
   - Type: Segmented Canvas / White / Transparent
   - Default: Canvas
@@ -279,7 +287,10 @@ While it runs the popover shows its progress with `Cancel`, and so does the
 loading list, as `Screenshot`; closing the popover does not stop it. One runs
 at a time, and opening another dataset cancels it. A tile that cannot be read
 after the canvas's retries (1, 2 and 4 s) fails it with `Retry`, which reads
-again with new caches; a figure with a hole in it is worse than none. It ends
+again with new caches; a figure with a hole in it is worse than none. A slow
+tile is waited for: the tiles read around it do not push it out of the
+screenshot's cache (a11y-ui review ISS-130; 8x of the LYNX example failed so
+with "Tile 2:9:0 was evicted before decode completed"). It ends
 with "Saved {file}". Save PNG hands focus to `Cancel` as it starts, and
 `Cancel` back to Save PNG as the run ends. The form's code loads as the
 pointer or focus comes to `Screenshot`, or on the first open, when it takes

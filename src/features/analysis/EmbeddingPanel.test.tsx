@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { asCellId } from '../../data/cellid'
 import type { AnalysisEmbedding } from '../../data/analysisEmbeddings'
@@ -142,6 +142,74 @@ describe('EmbeddingPanel', () => {
     fireEvent.pointerDown(screen.getByRole('img'), { clientX: 308, clientY: 12 })
 
     expect(onSelectCell).toHaveBeenCalledWith('bbbbbbbb-2')
+  })
+
+  // a11y-ui review ISS-060: the arrow keys move a crosshair and Enter picks
+  // the point nearest it, within 16 px.
+  it('selects the point nearest its crosshair on Enter', async () => {
+    const onSelectCell = vi.fn()
+    render(
+      <EmbeddingPanel
+        embedding={embedding}
+        annotationStyles={[]}
+        roiElementIds={[]}
+        selectedElementId={null}
+        onSelectElement={onSelectCell}
+      />,
+    )
+    const plot = screen.getByRole('img', { name: 'UMAP embedding, 2 cells' })
+    expect(plot).toHaveAttribute('tabindex', '0')
+    expect(plot).toHaveAccessibleDescription(/^Arrow keys move the crosshair/)
+    const announcer = () => document.getElementById('app-announcer')
+
+    // At the centre, nothing is within reach.
+    fireEvent.keyDown(plot, { key: 'Enter' })
+    expect(onSelectCell).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(announcer()).toHaveTextContent(
+        'No cell at the crosshair. Move it with the arrow keys.',
+      )
+    })
+
+    // To 92.5 % across and 7.5 % down: 12 px from the point at the top right.
+    for (let step = 0; step < 4; step += 1) {
+      fireEvent.keyDown(plot, { key: 'ArrowRight', shiftKey: true })
+      fireEvent.keyDown(plot, { key: 'ArrowUp', shiftKey: true })
+    }
+    fireEvent.keyDown(plot, { key: 'ArrowRight' })
+    fireEvent.keyDown(plot, { key: 'ArrowUp' })
+    fireEvent.keyDown(plot, { key: 'Enter' })
+    expect(onSelectCell).toHaveBeenCalledWith('bbbbbbbb-2')
+    await waitFor(() => {
+      expect(announcer()).toHaveTextContent('Selected cell bbbbbbbb-2.')
+    })
+  })
+
+  // a11y-ui review ISS-120: axis names, a key for the classes, and exports.
+  it('names its axes, keys its classes and offers CSV and PNG', () => {
+    render(
+      <EmbeddingPanel
+        embedding={embedding}
+        annotationStyles={[
+          {
+            id: 'tumour',
+            label: 'Tumour',
+            cellIds: [asCellId('aaaaaaaa-1')],
+            color: '#0072b2',
+          },
+        ]}
+        roiElementIds={[]}
+        selectedElementId={null}
+        onSelectElement={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('UMAP 1')).toBeInTheDocument()
+    expect(screen.getByText('UMAP 2')).toBeInTheDocument()
+    const classes = screen.getByRole('list', { name: 'Embedding classes' })
+    expect(classes).toHaveTextContent('Tumour')
+    expect(classes).toHaveTextContent('In no shown class')
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export PNG' })).toBeInTheDocument()
   })
 
   it('draws sampled embedding points with loaded annotation colors', () => {

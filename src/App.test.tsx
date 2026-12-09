@@ -7583,7 +7583,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
     expect(screen.queryByText('Drag to draw a box. Esc cancels.')).toBeNull()
     expect(
-      screen.getByText('Drag to measure a distance. Esc stops measuring.'),
+      screen.getByText(
+        'Click each end or drag to measure; Enter places an end at the centre. Esc stops measuring.',
+      ),
     ).toBeInTheDocument()
     openControls('measure')
     expect(screen.getByRole('group', { name: 'Measure unit' })).toBeInTheDocument()

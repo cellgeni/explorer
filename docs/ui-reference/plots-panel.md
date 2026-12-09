@@ -8,12 +8,18 @@ selections, or, with a collection open, by its datasets: a dot plot, a
 violin plot or a group-mean heatmap ([plan 22](../plan/phases/22-plots-panel.md);
 `src/features/plots/`, `src/features/shell/PlotsWindow.tsx`). It opens from
 `Plots` in the top bar and closes with `Close plots` or Esc. It sits at the top
-right of the canvas, 480 × 420 px at first, or to the left of the Embedding
-panel when that is open. Where the canvas has no room there, it opens at its
+right of the canvas, 480 px wide at first, or to the left of the Embedding
+panel when that is open. Until its grip resizes it, it is as tall as the plot
+or table it shows needs, down to its 280 px minimum and up to the canvas less
+its insets (a11y-ui review ISS-059; 420 px before a plot shows). Its controls
+sit in columns at least 150 px wide, so `Colour` shows "Shared across genes"
+whole: two columns in the first window (ISS-154). Where the canvas has no room there, it opens at its
 full size as far left as it fits, over the Embedding panel and in front of
 it, rather than narrower. Its grip resizes it from 320 × 280 px up to the
 canvas, and its title bar and `Move the plots panel` move it, as the
-Embedding panel's do.
+Embedding panel's do. `Scale`, `Colour`, `Gene order`, `Shuffles` and
+`Value` each have an InfoTip beside the label ("About Scale") that defines the
+term in a sentence or two, from the lines below (a11y-ui review ISS-149).
 
 - `Plot`: `Dot plot`, `Violin`, `Heatmap`, `Neighbourhoods` (which classes sit
   next to which, below) or `Gene vs gene` (one gene against another, below),
@@ -115,7 +121,15 @@ The heatmap has groups down and genes across, each tile coloured by the
 group's mean as the dot plot's dots are; groups with no cells are blank. It
 is drawn on a canvas so that hundreds of classes stay quick, with the labels
 as text beside it and the colour bar under it. Hovering a tile gives its
-numbers.
+numbers, in a tip that Escape hides, leaving the window open, until the
+pointer moves to another tile (a11y-ui review ISS-119); the neighbourhood
+matrix's tip does the same. The heatmap and neighbourhood images say what
+their colours mean in their descriptions ("Colour: mean log1p(counts), from 0
+(darkest) to 1.9 (lightest)."; ISS-128). On screen, the groups of marks in
+the dot plot, violin and Gene vs gene are hidden from the accessibility tree,
+which keeps each figure's title and description; their numbers are under
+`Show numbers`, which the plot box's description names (ISS-118). Exports
+keep the marks' titles.
 
 `Neighbourhoods` shows which classes of the `Group by` set sit next to which
 ([plan 33](../plan/phases/33-neighbourhood-analysis.md);
@@ -124,7 +138,8 @@ across; each tile is the pair's z-score, or log2 of the neighbour pairs seen
 over those expected (one pair added to each), on a scale from blue (fewer
 than by chance) through grey (as by chance) to red (more), symmetric about 0
 at the largest value shown. The ends differ in lightness by 3:1 or more, blue
-the darker, so the sign reads in grey too (a11y-ui review ISS-126). Hovering a tile gives the pairs seen and
+the darker, so the sign reads in grey too (a11y-ui review ISS-126). A line
+under the scale says "Blue: fewer pairs than by chance. Red: more." (ISS-149). Hovering a tile gives the pairs seen and
 expected, the z-score and the log2 ratio. The status line says
 "Neighbourhoods of 24 classes of graphclust", or how far the shuffles are.
 
@@ -165,7 +180,8 @@ conditions. The status line says "CD8A against CD3E by leiden".
 - Every cell of the matrix is a point; a cell with nothing stored for a
   gene is at 0. The points are counted into a grid of 2 px squares, each in
   the mean colour of its cells' first classes and more opaque with more
-  cells, so a million cells draw at once and no class hides another by
+  cells (60 % for one cell, opaque for the fullest square, on a log scale;
+  a11y-ui review ISS-123), so a million cells draw at once and no class hides another by
   being drawn last. Cells in no shown class are grey (`No class` in the
   legend). Counts fall on a lattice of whole numbers; with few squares
   filled they are drawn 4 or 6 px across.

@@ -37,9 +37,26 @@ button).
 
 - `Embedding view`: Dataset options (H5AD/SpatialData `obsm` keys) or UMAP /
   t-SNE. A view picked but not loaded stays picked, and the plot keeps the
-  loaded one until Load
+  loaded one until Load. `About Embedding view`, beside the label, says what an
+  embedding is (a11y-ui review ISS-149)
 - `Load Embeddings`: Loads the projection. On Visium HD a bin-size switch drops
   it, since it names that bin size's bins
 - Scatter plot (`src/features/analysis/EmbeddingPanel.tsx`): Up to 120,000
   points; coloured by annotation when active; ROI members yellow; selection
-  pink. Click selects the nearest cell or bin and centres the spatial view
+  pink. Click selects the nearest cell or bin (within 9 px) and centres the
+  spatial view. The plot is a Tab stop (a11y-ui review ISS-060): while it has
+  keyboard focus a ring marks a crosshair, which the arrow keys move by 2.5 %
+  of the plot (10 % with Shift); `Enter` or `Space` selects the cell or bin
+  nearest it, within the ring's 16 px, and the page's status line says
+  "Selected cell {id}." or "No cell at the crosshair. Move it with the arrow
+  keys."
+- Axes, classes and exports (a11y-ui review ISS-120): the plot's axes are
+  named "{embedding} 1" under it and "{embedding} 2" up its left side (the
+  coordinates have no unit). While points are coloured by annotation, a key
+  under the counts lists the shown classes and "In no shown class" for the
+  grey points. `Export CSV` saves every point (not only those drawn) as
+  `cell` (or `bin`, `spot`), `{embedding}_1`, `{embedding}_2` and, while
+  coloured, `class` (the first shown class that holds it), and `Export PNG`
+  the plot at twice its size, at least 480 × 360 px, with a title, the axes'
+  names and the key; both are named as the Plots exports are
+  (`{dataset}-umap.csv`) and the page's status line says "Saved {file}."
