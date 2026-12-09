@@ -109,6 +109,16 @@ describe('appRuntimeModel', () => {
 
     expect(otherLoad).not.toHaveProperty('note')
     expect(otherLoad).not.toHaveProperty('startedAt')
+
+    // A collection's dataset is named by its label (a11y-ui review ISS-102).
+    expect(
+      createLoadingTasks(
+        loadingInputs({
+          loadState: { status: 'loading', url },
+          datasetLoadingName: 'Control 2',
+        }),
+      )[0],
+    ).toMatchObject({ id: 'dataset', detail: 'Control 2' })
   })
 
   it('lists cell and nucleus outline loads as separate tasks', () => {

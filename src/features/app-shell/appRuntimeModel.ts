@@ -117,6 +117,9 @@ interface LoadingTaskStateInputs {
   readonly loadState: LoadingUrlState
   // The step of the load of loadState's URL.
   readonly datasetLoadProgress?: DatasetLoadProgress | null | undefined
+  // The dataset's name where its file does not name it, as a collection's
+  // label does (a11y-ui review ISS-102).
+  readonly datasetLoadingName?: string | undefined
   readonly datasetWarmupState: LoadingUrlState
   readonly diagnosticsState: LoadingUrlState
   readonly genePanelState: LoadingStatusState
@@ -188,6 +191,7 @@ interface LoadingRoiGeneStatsState extends LoadingStatusState {
 export function createLoadingTasks({
   loadState,
   datasetLoadProgress,
+  datasetLoadingName,
   datasetWarmupState,
   diagnosticsState,
   genePanelState,
@@ -229,7 +233,7 @@ export function createLoadingTasks({
       id: 'dataset',
       area: 'dataset',
       label: 'Loading dataset',
-      detail: shortDatasetLabel(loadState.url),
+      detail: datasetLoadingName ?? shortDatasetLabel(loadState.url),
       ...(progress === undefined
         ? {}
         : { note: progress.step, startedAt: progress.startedAt }),

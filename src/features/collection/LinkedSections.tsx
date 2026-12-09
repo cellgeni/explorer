@@ -52,6 +52,7 @@ import { placedImageExtent } from '../../data/imagePyramid'
 import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
 import { viewStateFromKeyboardEvent } from '../../components/viewerNavigation'
 import { PointerTooltip } from '../../components/PointerTooltip'
+import { announce } from '../../components/ui/announce'
 import { fieldTakesEscape } from '../../components/ui/textEntry'
 import {
   ViewerLegend,
@@ -1089,17 +1090,21 @@ function LinkedSectionPanel({
     (fittedView === null
       ? null
       : { target: [fittedView.target[0], fittedView.target[1]], zoom: fittedView.zoom })
+  // Said in the page's status line, as the collection bar's changes are
+  // (a11y-ui review ISS-102).
   const toggleLink = () => {
     const view = currentView()
 
     if (link.linked) {
       onLinkChange(panel, { linked: false, view })
+      announce(`${label} unlinked: it pans and zooms on its own`)
     } else {
       onLinkChange(panel, {
         linked: true,
         offset:
           view === null || mainView === null ? NO_OFFSET : offsetBetween(view, mainView),
       })
+      announce(`${label} linked to the main view`)
     }
   }
   // The panel's tools (panelTools.ts). Selecting reads the section's cells,

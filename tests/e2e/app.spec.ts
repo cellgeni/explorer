@@ -6330,6 +6330,83 @@ test('saves a screenshot of the image beside itself, each viewer in its own chan
   expect(colours.line.slice(0, 3)).toEqual([0x3a, 0x39, 0x34])
 })
 
+// a11y-ui review ISS-102: a collection's dataset being opened is named by its
+// collection label, in the top bar and the loading list, and linking or
+// unlinking a panel beside is said in the page's status line.
+test('names an opening collection dataset by its label and says a panel unlinked @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  const bytes = await createTinyH5adFixture()
+  await routeH5adBytes(page, '/g102/c1.h5ad', bytes)
+  // The second dataset is held, so its opening stays on screen.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/g102/c2.h5ad', async (route) => {
+    await held
+    const headers = {
+      'Access-Control-Allow-Origin': '*',
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(bytes.byteLength),
+      'Content-Type': 'application/octet-stream',
+    }
+    await route.fulfill(
+      route.request().method() === 'HEAD'
+        ? { status: 200, headers }
+        : { status: 200, headers, body: Buffer.from(bytes) },
+    )
+  })
+  await page.route('**/g102/collection.json', (route) =>
+    route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Two controls',
+        datasets: [
+          { dataset: 'c1.h5ad', name: 'Control 1' },
+          { dataset: 'c2.h5ad', name: 'Control 2' },
+        ],
+      }),
+    }),
+  )
+  const folder = new URL('/g102/', baseURL).toString()
+  await page.goto(
+    `/#${new URLSearchParams({ collection: `${folder}collection.json`, dataset: `${folder}c1.h5ad` }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(
+    bar.getByRole('button', { name: 'Control 1', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  await bar.getByRole('button', { name: 'Control 2', exact: true }).click()
+  await expect(page.locator('.shell-summary')).toHaveText('Opening Control 2…')
+  await expect(page.getByRole('status', { name: 'Active loading tasks' })).toContainText(
+    'Control 2',
+  )
+  await expect(page.locator('.shell-summary')).not.toContainText('c2.h5ad')
+  release()
+  await expect(
+    bar.getByRole('button', { name: 'Control 2', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  await bar.getByRole('button', { name: 'Show Control 1 beside' }).click()
+  // This panel opens unlinked; linking and unlinking it are both said.
+  const link = page.getByRole('button', { name: 'Link Control 1 to the main view' })
+  await expect(link).toHaveAttribute('aria-pressed', 'false', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const announcer = page.locator('#app-announcer')
+  await link.click()
+  await expect(link).toHaveAttribute('aria-pressed', 'true')
+  await expect(announcer).toHaveText('Control 1 linked to the main view')
+  await link.click()
+  await expect(link).toHaveAttribute('aria-pressed', 'false')
+  await expect(announcer).toHaveText('Control 1 unlinked: it pans and zooms on its own')
+})
+
 // a11y-ui review ISS-074, ISS-082, ISS-171: the collection's description in
 // Dataset info, a section button reached by Tab scrolled into the bar, and
 // Previews drawn with its own icon.

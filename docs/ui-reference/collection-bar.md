@@ -27,7 +27,9 @@ the canvas, a `nav` named "Collection":
   line ("Section 01 preview p95 315"), as it shows them (WCAG 2.5.3, a11y-ui review
   ISS-073).
   The open dataset is highlighted (`aria-current`) and the one loading has
-  a dashed border (`aria-busy`). Choosing another opens it, keeping the
+  a dashed border (`aria-busy`); the top bar's summary and the loading list
+  name it by its label while it opens ("Opening Control 2…"), not by its
+  file (a11y-ui review ISS-102). Choosing another opens it, keeping the
   selected genes, the `Cell color` mode, `Combine genes`, the loaded
   annotation set with its hidden classes, class colours and whether it is
   hidden, and the metadata column.
@@ -180,7 +182,8 @@ selection`, `Measure` and `Magic Lens`, the active one pressed and one that
 cannot be used disabled with its reason: "Not offered here", "Show the
 cells of {label} to select them", or the main view's Magic Lens reason, as
 "Unavailable for H5AD"), `Link {label} to the main view` (a chain,
-`aria-pressed`; a broken chain unlinked), `Reset the offset of {label}` (target; disabled with no offset)
+`aria-pressed`; a broken chain unlinked; the page's status line says
+"{label} linked to the main view" or "… unlinked", a11y-ui review ISS-102), `Reset the offset of {label}` (target; disabled with no offset)
 while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×).
 Where the name and buttons do not fit on one line, the pill wraps onto
 more, so the name is never cut (a11y-ui review ISS-099). Instead of cells: "Loading…", the reason it has no
