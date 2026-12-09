@@ -5871,9 +5871,12 @@ export function App({ dependencies }: AppProps = {}) {
   useLayoutEffect(() => {
     closeDatasetRef.current = closeDataset
   })
+  // A load that failed left no dataset open: its address is only the last
+  // attempt, which nothing closes (a11y-ui review ISS-052).
   const datasetUrlsOnScreenRef = useRef<readonly string[]>([])
+  const openDatasetUrl = loadState.status === 'error' ? null : shownDatasetUrl
   useLayoutEffect(() => {
-    datasetUrlsOnScreenRef.current = [shownDatasetUrl, openingDatasetUrl].filter(
+    datasetUrlsOnScreenRef.current = [openDatasetUrl, openingDatasetUrl].filter(
       (url): url is string => url !== null,
     )
   })
