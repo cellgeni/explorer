@@ -286,4 +286,52 @@ describe('LayerPanel', () => {
     )
     expect(screen.getByRole('heading', { name: 'Clusters' })).toHaveFocus()
   })
+
+  // a11y-ui review ISS-016: a reveal jumps where motion is reduced.
+  it('scrolls a revealed section smoothly, or at once where motion is reduced', () => {
+    const scrolls: (ScrollIntoViewOptions | boolean | undefined)[] = []
+    const scrollIntoView = vi.fn((options?: ScrollIntoViewOptions | boolean) => {
+      scrolls.push(options)
+    })
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    const matchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('reduce'),
+    })) as unknown as typeof window.matchMedia
+    try {
+      const props = {
+        collapsed: false,
+        onCollapsedChange: vi.fn(),
+        expanded: ['cells'] as const,
+        onExpandedChange: vi.fn(),
+      }
+      const { rerender } = renderPanel(props)
+      rerender(
+        <StatefulLayerPanel
+          {...panelProps()}
+          {...props}
+          reveal={{ section: 'cells', anchor: 'clusters', key: 1 }}
+        />,
+      )
+      expect(scrolls.at(-1)).toEqual({ block: 'start', behavior: 'auto' })
+
+      window.matchMedia = (() => ({
+        matches: false,
+      })) as unknown as typeof window.matchMedia
+      rerender(
+        <StatefulLayerPanel
+          {...panelProps()}
+          {...props}
+          reveal={{ section: 'cells', anchor: 'clusters', key: 2 }}
+        />,
+      )
+      expect(scrolls.at(-1)).toEqual({ block: 'start', behavior: 'smooth' })
+    } finally {
+      window.matchMedia = matchMedia
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+  })
 })

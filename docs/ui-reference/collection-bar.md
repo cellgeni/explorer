@@ -17,7 +17,8 @@ the canvas, a `nav` named "Collection":
   wider than the heading's 220 px, as at 200 % text, the buttons wrap under
   it, so the first group never starts under them (a11y-ui review ISS-089).
 - A button per dataset, in groups labelled with their `group`, in one row
-  that scrolls sideways. Each shows a 112 × 64 px preview, the dataset's
+  that scrolls sideways. A button reached by Tab is scrolled whole into the
+  row, as one focused another way is (WCAG 2.4.7, a11y-ui review ISS-082). Each shows a 112 × 64 px preview, the dataset's
   label and its own top, the score at the Gene scale's percentile of the
   preview's pixels (`preview p99 32`, with the highest score in its title; it
   changes with the preview's size, a11y-ui review ISS-151),
@@ -67,7 +68,8 @@ the canvas, a `nav` named "Collection":
   each is drawn again at its new size once it stops for 150 ms. The size
   is kept when the grid closes and opens again, and the link keeps it as
   `collectionPreviewSize=` when it is not 150.
-- `Previews` (picture icon, `aria-pressed`, pressed by default) turns the
+- `Previews` (a grid of four thumbnails, `aria-pressed`, pressed by default;
+  the picture icon is kept for image layers, a11y-ui review ISS-171) turns the
   previews off, leaving the labels, and back on in the row. Its tooltip
   says what it does. The link keeps it as `collectionView=names`.
 - `Order by mean expression` (bars of falling length, `aria-pressed`,
@@ -151,7 +153,11 @@ the open dataset itself, from the Image section's `Show beside`, is named
 "{label}, beside", then "{label}, beside 2", and has no `Open`)
 has a pill at its top centre with the name, its top, the score at the
 percentile of its own cells (`p99 151`), or highest score (or
-the name of an annotation set of its own),
+the name of an annotation set of its own). A panel opens drawing what the
+main view does: its image under the cells while the main view shows its
+image, and its cell and nucleus boundaries while the main view draws them,
+so two sections compare like with like (a11y-ui review ISS-152); its own
+buttons change it after:
 `Show the image of {label}` (picture, `aria-pressed`; not on a section
 without cells, which shows its image at once), `Channels of {label}` (three
 sliders, once the image is read: a popover named `Image of {label}`, centred

@@ -222,7 +222,10 @@ export interface PlotPaint {
   // it reads over bright and dark marks alike (a11y-ui review ISS-124).
   readonly outline: Readonly<Record<string, string>>
   readonly outlineCasing: Readonly<Record<string, string>>
+  // Drawn behind the plot; null leaves it transparent.
   readonly background: string | null
+  // Whether the text sits on a dark ground, for colours that change with it.
+  readonly dark: boolean
 }
 
 export const PANEL_PLOT_PAINT: PlotPaint = {
@@ -236,6 +239,7 @@ export const PANEL_PLOT_PAINT: PlotPaint = {
   outline: { class: 'plot-outline' },
   outlineCasing: { class: 'plot-outline-casing' },
   background: null,
+  dark: true,
 }
 
 // The colour scale's colour at an intensity, opaque.

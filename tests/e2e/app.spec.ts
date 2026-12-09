@@ -787,7 +787,9 @@ test('names the embedding axes and exports it as CSV and PNG @smoke @cross-brows
   await embedding.getByRole('button', { name: 'Export CSV' }).click()
   const csv = await readFile(await (await csvDownload).path(), 'utf8')
   expect((await csvDownload).suggestedFilename()).toBe('h5ad-smoke-umap.csv')
-  const lines = csv.split('\n')
+  // Every row ends with a newline (a11y-ui review ISS-096).
+  expect(csv.endsWith('\n')).toBe(true)
+  const lines = csv.trimEnd().split('\n')
   expect(lines[0]).toBe('cell,UMAP_1,UMAP_2')
   expect(lines).toHaveLength(5)
 
@@ -899,7 +901,7 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
   })
   const genesPanel = await openControls(page, 'genes')
   await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
-  await expect(genesPanel.locator('.analysis-status')).toContainText('Expression', {
+  await expect(genesPanel.locator('.analysis-status')).toContainText('cells have Actb', {
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
   await checkEachPlace('H5AD fixture with a gene selected')
@@ -1011,7 +1013,7 @@ test('finds cells by cluster, exports them and saves them as a class @smoke @cro
   await query.getByRole('button', { name: 'Export CSV' }).click()
   const csv = await readFile(await (await download).path(), 'utf8')
   expect((await download).suggestedFilename()).toBe('h5ad-smoke-cell-query.csv')
-  expect(csv.split('\n')).toHaveLength(3)
+  expect(csv.trimEnd().split('\n')).toHaveLength(3)
   expect(csv.split('\n')[0]).toBe('cell_id,cluster')
 
   await query.getByRole('button', { name: 'Save As Class' }).click()
@@ -1376,6 +1378,73 @@ test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   await expect(rows.nth(1).getByRole('button')).toHaveText('cell-b')
 
   expectAxeFindingsMatchBaseline(findings)
+})
+
+// a11y-ui review ISS-094, ISS-095, ISS-096, ISS-129: a white plot at 4x and
+// 300 dpi; the class and selection files named after the dataset, with the
+// cells' classes, no empty columns, and a line break at the end.
+test('exports a white plot at 4x and names the class and selection files after the dataset @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  const annotationsDownload = page.waitForEvent('download')
+  await clusters.getByRole('button', { name: 'Export Annotations' }).click()
+  const annotations = await annotationsDownload
+  expect(annotations.suggestedFilename()).toBe('h5ad-smoke-annotations.csv')
+  expect(await readFile(await annotations.path(), 'utf8')).toMatch(/\n$/)
+
+  const plots = await openControls(page, 'plots')
+  await expect(plots.getByRole('img', { name: /^Dot plot of Actb/ })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await plots.getByRole('combobox', { name: 'Background' }).selectOption('white')
+  await plots.getByRole('combobox', { name: 'PNG size' }).selectOption('4')
+  const svgDownload = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export SVG' }).click()
+  const svg = await readFile(await (await svgDownload).path(), 'utf8')
+  expect(svg).toMatch(/<rect x="0" y="0" width="\d+" height="\d+" fill="#ffffff"\/>/)
+  const svgWidth = Number(/<svg [^>]*width="(\d+)"/.exec(svg)?.[1])
+  const pngDownload = page.waitForEvent('download')
+  await plots.getByRole('button', { name: 'Export PNG' }).click()
+  const png = await readFile(await (await pngDownload).path())
+  // IHDR's width, then pHYs: 300 dpi is 11,811 pixels per metre.
+  expect(png.readUInt32BE(16)).toBe(svgWidth * 4)
+  const phys = png.indexOf('pHYs')
+  expect(phys).toBeGreaterThan(0)
+  expect(png.readUInt32BE(phys + 4)).toBe(11_811)
+  await page.getByRole('button', { name: 'Close plots' }).click()
+
+  await page.getByRole('button', { name: 'Box selection' }).click()
+  const canvasBox = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvasBox === null) throw new Error('No canvas')
+  // Round the top right cell, clear of the Dataset info drawer the log opened.
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.47, canvasBox.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.66, canvasBox.y + 320, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  const roiCard = page.getByRole('region', { name: 'ROI 1' })
+  const cellsDownload = page.waitForEvent('download')
+  await roiCard.getByRole('button', { name: 'Export Cells' }).click()
+  const cells = await cellsDownload
+  expect(cells.suggestedFilename()).toBe('h5ad-smoke-roi-1-cells.csv')
+  const csv = await readFile(await cells.path(), 'utf8')
+  expect(csv).toMatch(/\n$/)
+  expect(csv.split('\n')[0]).toMatch(/,cluster$/)
+  expect(csv).not.toMatch(/,,|,$/m)
 })
 
 // Plan 22: select genes, load a set, open Plots, read the numbers and
@@ -2090,7 +2159,7 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
   await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    'Expression all cells: 3 positive cells across 4 slide cells',
+    '3 of 4 cells have Actb',
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
 
@@ -2224,7 +2293,7 @@ test('draws the card buttons, the gene search and the share bars in the shared s
   })
   await page.mouse.up()
   const roiCard = page.getByRole('region', { name: 'ROI 1' })
-  const save = roiCard.getByRole('button', { name: 'Save ROI' })
+  const save = roiCard.getByRole('button', { name: 'Save Selection' })
   const exportGeoJson = roiCard.getByRole('button', { name: 'Export GeoJSON' })
   await expect(exportGeoJson).toBeVisible()
   const look = (button: Locator) =>
@@ -2237,6 +2306,95 @@ test('draws the card buttons, the gene search and the share bars in the shared s
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
   expect(await fill('.roi-gene-bar')).toEqual({ image: 'none', colour: accentRgb })
+})
+
+// a11y-ui review ISS-140, ISS-141: a drawn region is a selection, and the
+// floating views are windows.
+// a11y-ui review ISS-047, ISS-086, ISS-156, ISS-159, ISS-174: a window a link
+// opens leaves focus at the top, the gene list is one Tab stop moved through
+// by key, the gene line says how many cells have the gene, the name's tip is
+// the whole name, and Share says what the link holds until the next key.
+test('leaves a linked window unfocused, moves through genes by key and says what a shared link holds @smoke @cross-browser', async ({
+  page,
+  browserName,
+}) => {
+  // Chromium's clipboard takes a copy only with the permission.
+  if (browserName === 'chromium') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  }
+  await routeTinyH5adFixture(page)
+  await page.goto('/#xv=2&dataset=%2Fh5ad-smoke.h5ad&panel=cells,plots')
+  // Before the Log opens, which takes focus.
+  const closePlots = page.getByRole('button', { name: 'Close plots' })
+  await expect(closePlots).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(closePlots).not.toBeFocused()
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(page.locator('.shell-dataset-name > span')).toHaveAttribute(
+    'title',
+    /h5ad-smoke/,
+  )
+  await closePlots.click()
+
+  const genesPanel = await openControls(page, 'genes')
+  const options = genesPanel.getByRole('list', { name: 'Gene options' })
+  const buttons = options.getByRole('button')
+  await expect(buttons).toHaveCount(3)
+  await expect(options.locator('button[tabindex="0"]')).toHaveCount(1)
+  await buttons.first().focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(buttons.nth(1)).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(buttons.nth(2)).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(buttons.nth(0)).toBeFocused()
+
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  await expect(genesPanel.locator('.analysis-status')).toContainText(
+    '3 of 4 cells have Actb',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  await page.getByRole('button', { name: 'Share' }).click()
+  const status = page.locator('.shell-share-status')
+  await expect(status).toContainText(/Link copied: .*genes/)
+  await page.waitForTimeout(3_000)
+  await expect(status).toContainText(/Link copied: .*genes/)
+  await page.keyboard.press('Shift')
+  await expect(status).toBeEmpty()
+})
+
+test('names a drawn region a selection and the floating views windows @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await openControls(page, 'plots')
+  await expect(
+    page.getByRole('group', { name: 'Panels' }).getByRole('button', { name: 'Plots' }),
+  ).toHaveAttribute('title', /Hide the plots window/)
+  await expect(page.getByRole('button', { name: 'Move the plots window' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close plots' }).click()
+
+  await page.getByRole('button', { name: 'Box selection' }).click()
+  const canvasBox = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvasBox === null) throw new Error('No canvas')
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.47, canvasBox.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.66, canvasBox.y + 320, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  const card = page.getByRole('region', { name: 'ROI 1' })
+  await expect(card.getByRole('button', { name: 'Save Selection' })).toBeVisible()
+  await expect(card.getByRole('textbox', { name: 'Selection name' })).toHaveValue('ROI 1')
+  await expect(card).toContainText('Top genes in selection')
 })
 
 // a11y-ui review ISS-072, ISS-161: a gene set's name comes before Save Set,
@@ -2645,10 +2803,10 @@ test('keeps window grips, class checkboxes and the legend 24 px targets at 320 p
   await genes.getByRole('button', { name: 'Actb', exact: true }).click()
   const plots = await openControls(page, 'plots')
   await expect(
-    plots.getByRole('button', { name: 'Resize the plots panel' }),
+    plots.getByRole('button', { name: 'Resize the plots window' }),
   ).toBeVisible()
   const grip = await plots
-    .getByRole('button', { name: 'Resize the plots panel' })
+    .getByRole('button', { name: 'Resize the plots window' })
     .boundingBox()
   expect([grip?.width, grip?.height]).toEqual([24, 24])
   expect(await targetSize()).toEqual([])
@@ -3120,7 +3278,7 @@ test.describe('at 390 × 844 px', () => {
     const genesPanel = await openControls(page, 'genes')
     await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
     await expect(genesPanel.locator('.analysis-status')).toContainText(
-      'Expression all cells: 3 positive cells across 4 slide cells',
+      '3 of 4 cells have Actb',
       { timeout: H5AD_LOAD_TIMEOUT_MS },
     )
 
@@ -4601,7 +4759,7 @@ test('loads AnnData from an Icechunk repository with gene expression @smoke @cro
   const genesPanel = await openControls(page, 'genes')
   await genesPanel.getByRole('button', { name: 'Gapdh', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    'Expression all cells: 3 positive cells across 6 slide cells',
+    '3 of 6 cells have Gapdh',
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
 })
@@ -4720,7 +4878,7 @@ test('switches Visium libraries and off-tissue spots and keeps them in the link 
   await genesPanel.getByLabel('Gene selection').fill('GeneB')
   await genesPanel.getByRole('button', { name: 'GeneB', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: 0 positive spots across 70 slide spots/,
+    /0 of 70 spots have GeneB/,
   )
 
   // The library switch reloads from the link, which follows within 160 ms.
@@ -4732,7 +4890,7 @@ test('switches Visium libraries and off-tissue spots and keeps them in the link 
   // The gene selection survives the reload.
   await openControls(page, 'genes')
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: 70 positive spots across 70 slide spots/,
+    /70 of 70 spots have GeneB/,
   )
 
   const spots = await openControls(page, 'spot-options')
@@ -4789,7 +4947,7 @@ test('loads a Space Ranger Visium folder as 55 um spots with its tissue image @s
   await genesPanel.getByLabel('Gene selection').fill('Gad1')
   await genesPanel.getByRole('button', { name: 'Gad1', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: 18 positive spots across 36 slide spots/,
+    /18 of 36 spots have Gad1/,
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
 })
@@ -5067,6 +5225,48 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
   await expectLogEntry(page, /Cell query: measured DAPI at level 0 in /)
 })
 
+// a11y-ui review ISS-152: a panel beside opens with the main view's image and
+// cell boundaries, so two sections compare like with like.
+test('opens a panel beside with the main view’s image and boundaries @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await routeMerscopeFixture(page, '/beside-layers/a', { vzg: true })
+  await routeMerscopeFixture(page, '/beside-layers/b', { vzg: true })
+  await page.route('**/beside-layers/collection.json', (route) =>
+    route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Two regions',
+        datasets: [
+          { dataset: 'a/', name: 'A' },
+          { dataset: 'b/', name: 'B' },
+        ],
+      }),
+    }),
+  )
+  const folder = new URL('/beside-layers/', baseURL).toString()
+  await page.goto(
+    `/#${new URLSearchParams({ collection: `${folder}collection.json`, dataset: `${folder}a/` }).toString()}`,
+  )
+  await expectLogEntry(page, /Morphology image ready/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  const cells = await openControls(page, 'cell-appearance')
+  await expect(cells.getByLabel('Cell boundaries', { exact: true })).toBeChecked()
+
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await bar.getByRole('button', { name: 'Show B beside' }).click()
+  const panel = page.getByRole('region', { name: 'B', exact: true })
+  await expect(
+    panel.getByRole('button', { name: 'Show the image of B' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    panel.getByRole('button', { name: 'Show the cell boundaries of B' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('loads a MERSCOPE region folder with its cell outlines and genes @smoke @cross-browser', async ({
   page,
 }) => {
@@ -5102,7 +5302,7 @@ test('loads a MERSCOPE region folder with its cell outlines and genes @smoke @cr
   await genesPanel.getByLabel('Gene selection').fill('GENE_B')
   await genesPanel.getByRole('button', { name: 'GENE_B', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: 1 positive cell across 3 slide cells/,
+    /1 of 3 cells has GENE_B/,
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
   await expect(genesPanel.getByRole('button', { name: 'Blank-0' })).toHaveCount(0)
@@ -5165,7 +5365,7 @@ test('loads a CosMx run from its count matrix with outlines and genes @smoke', a
   await genesPanel.getByLabel('Gene selection').fill('GENE_B')
   await genesPanel.getByRole('button', { name: 'GENE_B', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: 2 positive cells across 3 slide cells/,
+    /2 of 3 cells have GENE_B/,
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
   await expect(genesPanel.getByRole('button', { name: 'NegPrb3' })).toHaveCount(0)
@@ -5860,6 +6060,83 @@ test('saves a screenshot of the image beside itself, each viewer in its own chan
   expect(colours.line.slice(0, 3)).toEqual([0x3a, 0x39, 0x34])
 })
 
+// a11y-ui review ISS-074, ISS-082, ISS-171: the collection's description in
+// Dataset info, a section button reached by Tab scrolled into the bar, and
+// Previews drawn with its own icon.
+test('describes the collection, scrolls a tabbed section into the bar and draws Previews apart @smoke @cross-browser', async ({
+  baseURL,
+  browserName,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const bytes = await createTinyH5adFixture()
+  const names = Array.from({ length: 10 }, (_, index) => `Section ${index + 1}`)
+  for (let index = 1; index <= names.length; index += 1) {
+    await routeH5adBytes(page, `/g53/s${index}.h5ad`, bytes)
+  }
+  await page.route('**/g53/collection.json', (route) =>
+    route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Ten sections',
+        description: 'Ten serial sections of one sample, 5 µm apart.',
+        datasets: names.map((name, index) => ({
+          dataset: `s${index + 1}.h5ad`,
+          name,
+        })),
+      }),
+    }),
+  )
+  const folder = new URL('/g53/', baseURL).toString()
+  await page.goto(
+    `/#${new URLSearchParams({ collection: `${folder}collection.json`, dataset: `${folder}s1.h5ad` }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(
+    bar.getByRole('button', { name: 'Section 1', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  // Previews is a grid of thumbnails, not the image layers' picture.
+  await expect(
+    bar.getByRole('button', { name: 'Previews' }).locator('svg circle'),
+  ).toHaveCount(0)
+
+  // The first section button the strip cuts, reached by Tab from the one
+  // before it, is scrolled whole into the strip.
+  const strip = bar.locator('.collection-bar-groups')
+  const cut = await strip.evaluate((groups) => {
+    const right = groups.getBoundingClientRect().right
+    const buttons = [...groups.querySelectorAll<HTMLElement>('.collection-bar-dataset')]
+    return buttons.findIndex((button) => button.getBoundingClientRect().right > right + 1)
+  })
+  expect(cut).toBeGreaterThan(0)
+  await bar.getByRole('button', { name: `Show ${names[cut - 1] ?? ''} beside` }).focus()
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  const tabbed = bar.getByRole('button', { name: names[cut] ?? '', exact: true })
+  await expect(tabbed).toBeFocused()
+  await expect
+    .poll(() =>
+      strip.evaluate((groups) => {
+        const button = document.activeElement?.getBoundingClientRect()
+        const box = groups.getBoundingClientRect()
+        return (
+          button !== undefined &&
+          button.left >= box.left - 1 &&
+          button.right <= box.right + 1
+        )
+      }),
+    )
+    .toBe(true)
+
+  // Dataset info names the collection and what it holds.
+  await page.getByRole('button', { name: 'Dataset info' }).click()
+  const about = page.getByRole('region', { name: 'About this collection' })
+  await expect(about).toContainText('Ten sections')
+  await expect(about).toContainText('Ten serial sections of one sample, 5 µm apart.')
+})
+
 test('shows a collection section’s image beside the open one without opening it @smoke', async ({
   baseURL,
   page,
@@ -5979,6 +6256,66 @@ test('draws an imported label mask and WKT outlines over an image @smoke @cross-
 
 // Plan 34: a segmentation's outlines or a mask's labels as the image's cells,
 // each channel measured under them.
+// a11y-ui review ISS-112: imported GeoJSON shapes are listed in the legend
+// by name and colour, and their checkboxes show or hide them.
+test('lists imported GeoJSON shapes in the legend by name and colour @smoke @cross-browser', async ({
+  page,
+  baseURL,
+}) => {
+  await routeRangeFiles(page, '/legend-shapes', {
+    ...omeZarr2dFiles('slide.ome.zarr', [{ label: 'DAPI', color: '0000FF' }]),
+  })
+  const slide = new URL('/legend-shapes/slide.ome.zarr', baseURL).toString()
+  await page.goto(`/#dataset=${encodeURIComponent(slide)}`)
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Image · 1 channel' }),
+  ).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const polygon = (x: number, name: string, color: number[]) => ({
+    type: 'Feature',
+    properties: { name, classification: { name, color } },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, 4],
+          [x + 20, 4],
+          [x + 20, 24],
+          [x, 24],
+          [x, 4],
+        ],
+      ],
+    },
+  })
+  const shapes = await openControls(page, 'shapes')
+  await shapes.getByLabel('Import GeoJSON').setInputFiles({
+    name: 'regions.geojson',
+    mimeType: 'application/geo+json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: [
+          polygon(2, 'Tumour region', [200, 30, 30]),
+          polygon(30, 'Tumour region', [200, 30, 30]),
+          polygon(2, 'Stroma region', [30, 30, 200]),
+        ],
+      }),
+    ),
+  })
+  await expect(shapes).toContainText('3 loaded')
+
+  const legend = page.getByRole('region', { name: 'Legend' })
+  await expect(legend).toContainText('GeoJSON shapes')
+  // One row per name and colour, with its shapes.
+  await expect(legend).toContainText(/Tumour region\s*2/)
+  await expect(legend).toContainText(/Stroma region\s*1/)
+  const stroma = legend.getByRole('checkbox', { name: /Stroma region/ })
+  await expect(stroma).toBeChecked()
+  await stroma.uncheck()
+  await expect(stroma).not.toBeChecked()
+})
+
 test('turns a label mask and polygons into the image’s cells @smoke', async ({
   page,
   baseURL,
@@ -6202,7 +6539,7 @@ test('loads a CELLxGENE Visium H5AD with uns/spatial as spots over its H&E @live
   await genesPanel.getByLabel('Gene selection').fill('MALAT1')
   await genesPanel.getByRole('button', { name: 'MALAT1', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all spots: [1-9][0-9,]* positive spots across 370 slide spots/,
+    /[1-9][0-9,]* of 370 spots have MALAT1/,
     { timeout: H5AD_HOSTED_LOAD_TIMEOUT_MS },
   )
 })
@@ -6240,7 +6577,7 @@ test('loads the hosted PBMC3K H5AD fixture @live', async ({ page }) => {
   await genesPanel.getByLabel('Gene selection').fill('CD79A')
   await genesPanel.getByRole('button', { name: 'CD79A', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: [1-9][0-9,]* positive cells across 2,638 slide cells/,
+    /[1-9][0-9,]* of 2,638 cells have CD79A/,
     { timeout: H5AD_HOSTED_LOAD_TIMEOUT_MS },
   )
 
@@ -6303,7 +6640,7 @@ test('loads the hosted Atera kidney run with boundaries, genes, transcripts, and
   await genesPanel.getByLabel('Gene selection').fill('UMOD')
   await genesPanel.getByRole('button', { name: 'UMOD', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: [1-9][0-9,]* positive cells across 93,864 slide cells/,
+    /[1-9][0-9,]* of 93,864 cells have UMOD/,
     { timeout: ATERA_LOAD_TIMEOUT_MS },
   )
 
@@ -6828,7 +7165,7 @@ test('exercises Visium HD tiers, Feature Slice genes, ROI export, and advanced c
   await genesPanel.getByRole('button', { name: 'A2M', exact: true }).click()
   await expect(genesPanel.getByTitle('Remove A2M')).toBeVisible()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all bins: [1-9][0-9,]* positive bins across 54,504 slide bins/,
+    /[1-9][0-9,]* of 54,504 bins have A2M/,
     { timeout: 60_000 },
   )
 
@@ -7115,7 +7452,7 @@ test('opens a Visium HD dataset with only a 2 um tier and colours a gene zoomed 
   const genesPanel = await openControls(page, 'genes')
   await genesPanel.getByRole('button', { name: 'A2M', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all bins: [1-9][0-9,]* positive bins across 3,443,936 slide bins/,
+    /[1-9][0-9,]* of 3,443,936 bins have A2M/,
     { timeout: VISIUM_HD_TWO_MICROMETER_TIMEOUT_MS },
   )
 })

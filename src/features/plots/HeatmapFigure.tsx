@@ -14,7 +14,7 @@ import {
   selectionGroupTitle,
   type PlotMeanCell,
 } from './plotModel'
-import { useEscapeHidesTip } from './useEscapeHidesTip'
+import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
 
 // The heatmap in the panel (plan 22-G, 22-D9): tiles on a canvas scaled for
 // the device pixel ratio, with the group and gene labels as text around it.

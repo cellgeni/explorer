@@ -624,5 +624,5 @@ export function scatterCsv(model: ScatterPlotModel): string {
       ...(gated ? [String(group.gated ?? 0), ...gateBounds] : []),
     ])
   }
-  return `${formatCsv(rows)}\n`
+  return formatCsv(rows)
 }

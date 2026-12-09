@@ -439,6 +439,66 @@ export function updateGeometricAnnotationVisibility(
   )
 }
 
+// The shapes by name and colour, as the legend lists them (a11y-ui review
+// ISS-112): one class per name and colour, in the order they first come, with
+// its shapes and whether any is shown.
+export interface GeometricAnnotationClassSummary {
+  readonly id: string
+  readonly label: string
+  readonly color: string
+  readonly count: number
+  readonly visible: boolean
+  readonly featureIds: readonly string[]
+}
+
+export function geometricAnnotationClasses(
+  features: readonly GeometricAnnotationFeature[],
+): readonly GeometricAnnotationClassSummary[] {
+  const classes = new Map<
+    string,
+    { label: string; color: string; ids: string[]; visible: boolean }
+  >()
+
+  for (const feature of features) {
+    const key = `${feature.label}\u0000${feature.color.toLowerCase()}`
+    const current = classes.get(key)
+    if (current === undefined) {
+      classes.set(key, {
+        label: feature.label,
+        color: feature.color,
+        ids: [feature.id],
+        visible: feature.visible,
+      })
+    } else {
+      current.ids.push(feature.id)
+      current.visible ||= feature.visible
+    }
+  }
+
+  return [...classes.values()].map((item) => ({
+    id: `shapes:${item.ids[0] ?? ''}`,
+    label: item.label,
+    color: item.color,
+    count: item.ids.length,
+    visible: item.visible,
+    featureIds: item.ids,
+  }))
+}
+
+// Shows or hides every shape of a class.
+export function updateGeometricAnnotationsVisibility(
+  features: readonly GeometricAnnotationFeature[],
+  featureIds: readonly string[],
+  visible: boolean,
+): readonly GeometricAnnotationFeature[] {
+  const ids = new Set(featureIds)
+  return features.map((feature) =>
+    ids.has(feature.id) && feature.visible !== visible
+      ? { ...feature, visible }
+      : feature,
+  )
+}
+
 // A FeatureCollection, a Feature, a bare array of features (QuPath without
 // FEATURE_COLLECTION), or a bare geometry.
 function geoJsonFeatures(value: unknown): readonly GeoJsonFeatureRecord[] {

@@ -426,7 +426,22 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  align-items: flex-end;
   justify-content: flex-end;
+}
+
+/* Background and PNG size, side by side before the export buttons; they
+   take a row of their own when the buttons need it. */
+.plots-export-options {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.plots-export-options > * {
+  flex: 1 1 7rem;
 }
 
 /* Cell Query (23-D9): the conditions, which scroll past a third of the
@@ -1297,10 +1312,12 @@
   outline-offset: 2px;
 }
 
-/* Where the bar is tight, the summary gives way first, then the name, so
-   neither runs under the tools. */
+/* Where the bar is tight, the name gives way first, down to a few letters,
+   then the summary, so its counts stay whole and neither runs under the
+   tools (a11y-ui review ISS-159). */
 .shell-top-bar-start > .ui-popover-anchor {
-  min-width: 0;
+  flex-shrink: 100;
+  min-width: 6em;
 }
 
 .shell-top-bar .shell-dataset-name {
@@ -1318,7 +1335,6 @@
 }
 
 .shell-summary {
-  flex-shrink: 100;
   min-width: 0;
   overflow: hidden;
   color: var(--text-2);
@@ -1450,7 +1466,8 @@
   border-radius: var(--radius-1);
   background: var(--surface-3);
   color: var(--text-1);
-  white-space: nowrap;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 2 * var(--space-2)));
 }
 
 .shell-share-status:empty {

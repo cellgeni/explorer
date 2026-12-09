@@ -23,6 +23,7 @@ export function PlotsWindow({
   onSizeChange,
   front = false,
   onActivate,
+  skipFirstFocus,
 }: {
   readonly plots: PlotsModel
   readonly open: boolean
@@ -33,6 +34,7 @@ export function PlotsWindow({
   // Drawn over the other windows; pressed or focused, it asks to be.
   readonly front?: boolean | undefined
   readonly onActivate?: (() => void) | undefined
+  readonly skipFirstFocus?: boolean | undefined
 }) {
   // Mounted from the first open on, so a closed window keeps its figures.
   const opened = useOpenedOnce(open)
@@ -46,7 +48,7 @@ export function PlotsWindow({
       status={plots.status}
       loading={plots.loading}
       closeTitle="Close plots"
-      controlName="plots panel"
+      controlName="plots window"
       className="shell-plots"
       bodyClassName="shell-plots-body"
       defaultSize={PLOTS_WINDOW_SIZE}
@@ -58,6 +60,7 @@ export function PlotsWindow({
       onSizeChange={onSizeChange}
       front={front}
       onActivate={onActivate}
+      skipFirstFocus={skipFirstFocus}
       fitHeight={fitHeight}
     >
       {opened ? (

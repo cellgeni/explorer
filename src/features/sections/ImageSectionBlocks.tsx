@@ -161,7 +161,7 @@ export function ImageBesideControl({ image }: { readonly image: ImageSectionMode
       disabled={beside.full}
       title={
         beside.full
-          ? 'Up to three panels can be shown beside the main view; close one first'
+          ? 'Up to three sections can be shown beside the main view; close one first'
           : 'Show this image again in a panel beside the main view, linked to it, to show other channels there'
       }
       onClick={beside.onShow}

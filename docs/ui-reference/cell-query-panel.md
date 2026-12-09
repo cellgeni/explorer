@@ -9,7 +9,7 @@ and closes with `Close cell query` or Esc. It sits at the top right of the
 canvas, 520 × 460 px at first, to the left of the Embedding and Plots panels
 when they are open, or as far left as it fits over them, as Plots does. Its
 grip resizes it from 360 × 300 px up to the canvas,
-and its title bar and `Move the cell query panel` move it, as the Embedding
+and its title bar and `Move the cell query window` move it, as the Embedding
 panel's do. Its status line says how many cells match
 ("1,234 of 56,789 cells match"). Like the Plots and Embedding windows' status
 lines, it is a polite live region, so screen readers read each count without
@@ -93,7 +93,7 @@ or spots but Visium HD, whose bins are not listed one by one.
 - Class name: The name `Save As Class` gives; "Query 1", "Query 2" and so on
   when left empty
 - `Save As Class`: Adds the matching cells as one class of a set named Queries,
-  ahead of the other classes, and colours cells by annotations, as `Save ROI`
+  ahead of the other classes, and colours cells by annotations, as `Save Selection`
   does. Cells in another shown class keep its colour; hide the other sets in
   Clusters to see the matches alone. Plots can group by the class, and
   `Export Annotations` includes it. The status line then adds what it did,

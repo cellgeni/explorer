@@ -39,6 +39,13 @@ export function Chip({
           aria-pressed={selected}
           onClick={onClick}
         >
+          {/* A check mark, so the pressed state is not told by colour alone
+              (WCAG 1.4.1, a11y-ui review ISS-007). */}
+          {selected ? (
+            <span className="ui-chip-check" aria-hidden="true">
+              ✓
+            </span>
+          ) : null}
           {children}
         </button>
       ) : (

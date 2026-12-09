@@ -89,3 +89,14 @@ export type ViewerLegendSection =
   | NoteLegendSection
 
 export const LEGEND_CATEGORY_LIMIT = 12
+
+// Classes largest first, then by name, as Cells › Clusters lists them, so the
+// legend and the panel agree and the legend's first 12 are the largest
+// (a11y-ui review ISS-142).
+export function largestFirst<Item extends Pick<CategoryLegendItem, 'label' | 'count'>>(
+  items: readonly Item[],
+): Item[] {
+  return [...items].sort(
+    (left, right) => right.count - left.count || left.label.localeCompare(right.label),
+  )
+}

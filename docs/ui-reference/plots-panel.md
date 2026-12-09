@@ -16,7 +16,7 @@ sit in columns at least 150 px wide, so `Colour` shows "Shared across genes"
 whole: two columns in the first window (ISS-154). Where the canvas has no room there, it opens at its
 full size as far left as it fits, over the Embedding panel and in front of
 it, rather than narrower. Its grip resizes it from 320 × 280 px up to the
-canvas, and its title bar and `Move the plots panel` move it, as the
+canvas, and its title bar and `Move the plots window` move it, as the
 Embedding panel's do. `Scale`, `Colour`, `Gene order`, `Shuffles` and
 `Value` each have an InfoTip beside the label ("About Scale") that defines the
 term in a sentence or two, from the lines below (a11y-ui review ISS-149).
@@ -26,7 +26,7 @@ term in a sentence or two, from the lines below (a11y-ui review ISS-149).
   kept in the link as `plot=`. Switching reads nothing again
 - `Group by`: Under `Loaded`, the sets loaded in Cells › Clusters, as the lists
   there group them: the dataset's set, each imported file's sets, and selections
-  kept with `Save ROI` ("Loaded annotations"). Under `In the dataset`, the
+  kept with `Save Selection` ("Loaded annotations"). Under `In the dataset`, the
   dataset's other sets, read for the plot alone. Then `Selections`, every saved
   selection as a group. Under `Collection`, `Datasets`: each dataset of the open
   collection, when it has two or more (below). The default is the loaded dataset
@@ -88,15 +88,28 @@ term in a sentence or two, from the lines below (a11y-ui review ISS-149).
   the address, decoded and without its data extensions such as `.h5ad` or
   `.zarr.zip`; letters of any script are kept), drawn from the same model with
   its colours and font written out, so it looks the same outside the app. The
+  font is named, not embedded: the app's stack of Avenir Next, DIN Alternate,
+  Segoe UI, then the system's sans-serif, so another computer may draw the
+  text in its own sans-serif. Gene
+  vs gene's bins are one PNG image in the file, linked by `href` and again by
+  `xlink:href` for editors that predate SVG 2 (a11y-ui review ISS-129). The
   heatmap's file is drawn from its model too. A long group label (over 24
   characters, 28 in the Gene vs gene legend; a gene's over 16) is cut in the
   middle, so the end that tells names of one family apart stays, and the
   figure's description gives it in full (a11y-ui review ISS-125). No text in
   a figure, or in the heatmap and neighbourhood colour bars, is under 11 px,
   the type scale's smallest size (a11y-ui review ISS-167)
-- `Export PNG`: The same drawing as a PNG at twice its size,
+- `Export PNG`: The same drawing as a PNG at `PNG size` times its size,
+  marked 300 dpi (`pHYs`), as Screenshot's files are,
   `{dataset}-{plot}-{set}.png`. If the browser cannot draw it, a note under the
   plot says so
+- `Background`: The exported SVG and PNG's background: `Dark` (the panel's,
+  the default), `White`, or `Transparent, dark text`, which leaves the
+  background out. White and Transparent take Screenshot's colours on White:
+  text #1b1a17, secondary text #4c4943 and rules #8a867c (a11y-ui review
+  ISS-094)
+- `PNG size`: 1×, 2× (the default), 4× or 8× the plot's size (a11y-ui review
+  ISS-129)
 - `Export CSV`: One row per group and gene, on the plot's scale (`values` says
   which): cells, cells expressing, % expressing, mean, median, quartiles,
   minimum and maximum over every cell, and the median and quartiles of the

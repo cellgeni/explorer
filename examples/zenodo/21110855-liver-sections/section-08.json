@@ -19,6 +19,7 @@
     "micrometersPerUnit": 0.2125
   },
   "defaults": {
-    "genes": ["CYP3A4"]
+    "genes": ["CYP3A4"],
+    "channels": ["DAPI", "ATP1A1/CD45/E-Cadherin", "18S", "AlphaSMA/Vimentin"]
   }
 }

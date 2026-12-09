@@ -103,10 +103,10 @@ describe('RoiPanels', () => {
     const state = { status: 'ready', url: URL, stats: INSIDE } as const
     const { rerender } = render(<RoiGeneStatsPanel copy="" state={state} />)
 
-    expect(screen.getByText('Top ROI genes')).toBeInTheDocument()
+    expect(screen.getByText('Top genes in selection')).toBeInTheDocument()
 
     rerender(<RoiGeneStatsPanel copy="" state={state} matrixLabel="/raw/X" />)
-    expect(screen.getByText('Top ROI genes in /raw/X')).toBeInTheDocument()
+    expect(screen.getByText('Top genes in selection in /raw/X')).toBeInTheDocument()
   })
 
   it('ranks enriched genes over the cells outside, and switches to most abundant', () => {

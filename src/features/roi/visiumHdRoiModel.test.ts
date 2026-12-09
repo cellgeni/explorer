@@ -287,6 +287,7 @@ describe('visiumHdRoiModel', () => {
       [
         'barcode,bin_size_um,array_row,array_col,fullres_row,fullres_col,in_tissue,x_centroid,y_centroid,expression_count,expression_genes',
         '"BC,""1""",16,4,7,128,256,true,10,20,12,Actb;Gapdh',
+        '',
       ].join('\n'),
     )
   })

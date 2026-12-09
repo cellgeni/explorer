@@ -133,3 +133,17 @@ describe('text sizes', () => {
     expect(small).toEqual([])
   })
 })
+
+// Plan 15's visual system writes no text in CSS capitals (D5; a11y-ui review
+// ISS-015).
+describe('letter case', () => {
+  it('turns no text to capitals in the stylesheets', () => {
+    const styles = join(process.cwd(), 'src', 'styles')
+    const upper = readdirSync(styles)
+      .filter((file) => file.endsWith('.css'))
+      .filter((name) =>
+        /text-transform:\s*uppercase/.test(readFileSync(join(styles, name), 'utf8')),
+      )
+    expect(upper).toEqual([])
+  })
+})

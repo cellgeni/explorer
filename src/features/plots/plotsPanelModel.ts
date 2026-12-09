@@ -79,7 +79,7 @@ export function plotKindInfo(kind: PlotKind): PlotKindInfo {
 }
 
 // Where a Group by set comes from: loaded in Cells › Clusters (or imported,
-// or kept with Save ROI), listed by the dataset and read by Plots alone, the
+// or kept with Save Selection), listed by the dataset and read by Plots alone, the
 // saved selections, or the datasets of the open collection.
 export type PlotSetKind = 'loaded' | 'dataset' | 'selections' | 'collection'
 
@@ -483,7 +483,7 @@ function defaultDatasetSet(sets: readonly PlotDatasetSet[]): PlotDatasetSet | un
 }
 
 // The sets as the Clusters lists group them: the dataset's set, each
-// imported file's sets, and selections kept with Save ROI together; then
+// imported file's sets, and selections kept with Save Selection together; then
 // the dataset's other sets; then the saved selections, when there are any;
 // then the collection's datasets, when it has two or more.
 export function plotSetOptions(sources: PlotSetSources): readonly PlotSetOption[] {
@@ -528,7 +528,7 @@ export function plotSetOptions(sources: PlotSetSources): readonly PlotSetOption[
 }
 
 // The dataset's own set: the first with a class that is not a saved
-// selection or query, since Save ROI and Save As Class put theirs first.
+// selection or query, since Save Selection and Save As Class put theirs first.
 export function defaultPlotSetId(
   annotations: readonly Annotation<string>[],
 ): string | null {

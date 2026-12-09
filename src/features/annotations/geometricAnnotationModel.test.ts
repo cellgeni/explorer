@@ -5,6 +5,9 @@ import {
   type ImagePixelFrame,
 } from '../../data/coords'
 import {
+  geometricAnnotationClasses,
+  updateGeometricAnnotationsVisibility,
+  type GeometricAnnotationFeature,
   geometricAnnotationFromRoiSelection,
   geometricAnnotationsEmptyMessage,
   geometricAnnotationsImportFailedMessage,
@@ -631,5 +634,56 @@ describe('geometricAnnotationModel', () => {
     })
 
     expect(shape.objectId).toMatch(UUID)
+  })
+
+  // a11y-ui review ISS-112: the legend's classes of shapes.
+  it('groups shapes by name and colour, and shows or hides a class', () => {
+    const shape = (id: string, label: string, color: string, visible = true) =>
+      ({
+        id,
+        objectId: id,
+        label,
+        color,
+        visible,
+        geometry: { type: 'Polygon', coordinates: [] },
+      }) as unknown as GeometricAnnotationFeature
+    const shapes = [
+      shape('1', 'Tumour', '#C81E1E'),
+      shape('2', 'Stroma', '#1e1ec8', false),
+      shape('3', 'Tumour', '#c81e1e', false),
+      shape('4', 'Tumour', '#00ff00'),
+    ]
+
+    expect(geometricAnnotationClasses(shapes)).toEqual([
+      {
+        id: 'shapes:1',
+        label: 'Tumour',
+        color: '#C81E1E',
+        count: 2,
+        visible: true,
+        featureIds: ['1', '3'],
+      },
+      {
+        id: 'shapes:2',
+        label: 'Stroma',
+        color: '#1e1ec8',
+        count: 1,
+        visible: false,
+        featureIds: ['2'],
+      },
+      {
+        id: 'shapes:4',
+        label: 'Tumour',
+        color: '#00ff00',
+        count: 1,
+        visible: true,
+        featureIds: ['4'],
+      },
+    ])
+    expect(
+      updateGeometricAnnotationsVisibility(shapes, ['1', '3'], false).map(
+        (item) => item.visible,
+      ),
+    ).toEqual([false, false, false, true])
   })
 })

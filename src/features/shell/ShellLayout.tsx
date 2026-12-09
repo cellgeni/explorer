@@ -188,6 +188,13 @@ export function ShellLayout({
       )
     : null
   const embeddingVisible = narrow ? narrowWindow === 'embedding' : embeddingOpen
+  // The windows a shared link opens with the page: their first opening leaves
+  // focus at the top of the page (a11y-ui review ISS-047).
+  const [openWithPage] = useState(() => ({
+    embedding: embeddingOpen,
+    plots: plotsOpen,
+    query: queryOpen,
+  }))
   const plotsVisible = narrow ? narrowWindow === 'plots' : plotsOpen
   const queryVisible = narrow ? narrowWindow === 'query' : queryOpen
   const pythonVisible = narrow ? narrowWindow === 'python' : pythonOpen
@@ -463,6 +470,7 @@ export function ShellLayout({
                   setFrontWindow('embedding')
                 }}
                 onSizeChange={handleEmbeddingSizeChange}
+                skipFirstFocus={openWithPage.embedding}
                 docked={embeddingDocked}
                 onDockedChange={(docked) => {
                   onPanelsChange({ ...panels, embeddingDocked: docked })
@@ -483,6 +491,7 @@ export function ShellLayout({
                   setFrontWindow('plots')
                 }}
                 onSizeChange={handlePlotsSizeChange}
+                skipFirstFocus={openWithPage.plots}
               />
             )}
             {query === null || !queryMounted ? null : (
@@ -499,6 +508,7 @@ export function ShellLayout({
                   setFrontWindow('query')
                 }}
                 onSizeChange={handleQuerySizeChange}
+                skipFirstFocus={openWithPage.query}
               />
             )}
             {python === null || !pythonMounted ? null : (

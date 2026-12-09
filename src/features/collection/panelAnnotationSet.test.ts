@@ -51,6 +51,25 @@ describe('a panel’s own annotation set', () => {
     expect(panelClassesLegend(null, CLASSES)).toEqual([])
   })
 
+  // a11y-ui review ISS-142: largest first, then by name, as Cells › Clusters
+  // and the main legend list them.
+  it('lists its classes largest first', () => {
+    const [section] = panelClassesLegend(
+      { groupId: 'state', label: 'Cell state', colors: {}, hiddenIds: new Set() },
+      {
+        ...CLASSES,
+        classes: [
+          { id: 'state:A', label: 'A', cellCount: 1 },
+          { id: 'state:C', label: 'C', cellCount: 5 },
+          { id: 'state:B', label: 'B', cellCount: 5 },
+        ],
+      },
+    )
+    expect(
+      section?.kind === 'categories' ? section.items.map((item) => item.label) : [],
+    ).toEqual(['B', 'C', 'A'])
+  })
+
   it('hides a class, or shows one alone and then all again', () => {
     const none = new Set<string>()
     const hidden = panelHiddenClasses(none, CLASSES, 'state:B', false)

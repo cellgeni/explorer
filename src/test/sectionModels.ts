@@ -198,6 +198,7 @@ export function testDatasetInfoModel(
     readonly open?: Partial<OpenDatasetModel>
     readonly share?: Partial<ShareLinkModel>
     readonly about?: DatasetInfoModel['about']
+    readonly collectionAbout?: DatasetInfoModel['collectionAbout']
     readonly viewOptions?: {
       readonly [Key in keyof DatasetViewOptionsModel]?: Partial<
         DatasetViewOptionsModel[Key]
@@ -244,9 +245,12 @@ export function testDatasetInfoModel(
       canCopyLink: false,
       onCopyLink: vi.fn(async () => 'copied' as const),
       shapesNotice: null,
+      contents: () => [],
+      leavesOutContrast: false,
       ...overrides.share,
     },
     about: overrides.about ?? null,
+    collectionAbout: overrides.collectionAbout ?? null,
     viewOptions: {
       visiumHd: {
         state: { status: 'idle' },
@@ -535,6 +539,10 @@ export function testPlotsModel(overrides: Partial<PlotsModel> = {}): PlotsModel 
     onExportSvg: vi.fn(),
     onExportPng: vi.fn(),
     onExportCsv: vi.fn(),
+    exportBackground: 'dark',
+    onExportBackgroundChange: vi.fn(),
+    pngScale: 2,
+    onPngScaleChange: vi.fn(),
     neighbourhood: null,
     scatter: null,
     ...overrides,

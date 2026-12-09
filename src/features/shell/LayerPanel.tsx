@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react'
 import { ChevronRightIcon, Disclosure, IconButton } from '../../components/ui'
 import { classNames } from '../../components/ui/classNames'
+import { prefersReducedMotion } from '../../utils/reducedMotion'
 import {
   AnnotationLabelLists,
   AnnotationSetControls,
@@ -184,7 +185,12 @@ export function LayerPanel({
     if (target === null || target.closest('[hidden]') !== null) return
 
     pendingRevealRef.current = null
-    target.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    // A jump where motion is reduced: an explicit smooth behaviour overrides
+    // the stylesheet's (a11y-ui review ISS-016).
+    target.scrollIntoView?.({
+      block: 'start',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    })
     ;(request.anchor === null
       ? target.querySelector<HTMLElement>('h3 button')
       : target

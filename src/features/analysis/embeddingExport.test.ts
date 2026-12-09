@@ -17,7 +17,7 @@ const embedding = {
 describe('embeddingCsv', () => {
   it('writes each point with its coordinates', () => {
     expect(embeddingCsv(embedding, [], 'cell')).toBe(
-      'cell,UMAP_1,UMAP_2\naaaaaaaa-1,1.5,-2\nbbbbbbbb-1,3,4\ncccccccc-1,0,0',
+      'cell,UMAP_1,UMAP_2\naaaaaaaa-1,1.5,-2\nbbbbbbbb-1,3,4\ncccccccc-1,0,0\n',
     )
   })
 
@@ -41,7 +41,7 @@ describe('embeddingCsv', () => {
         'cell',
       ),
     ).toBe(
-      'cell,UMAP_1,UMAP_2,class\naaaaaaaa-1,1.5,-2,Tumour\nbbbbbbbb-1,3,4,immune\ncccccccc-1,0,0,',
+      'cell,UMAP_1,UMAP_2,class\naaaaaaaa-1,1.5,-2,Tumour\nbbbbbbbb-1,3,4,immune\ncccccccc-1,0,0,\n',
     )
   })
 })

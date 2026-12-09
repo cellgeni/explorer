@@ -1782,7 +1782,7 @@ function LinkedSectionPanel({
           ) : (
             <IconButton
               className="viewer-tile-action"
-              title={`Fit ${label} to the panel`}
+              title={`Fit ${label} to its view`}
               aria-label={`Fit ${label}`}
               disabled={own.view === null}
               icon={<FitIcon />}

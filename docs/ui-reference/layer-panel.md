@@ -479,7 +479,10 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
   - Notes: Click toggles a gene. Adding a gene switches `Cell color` to Gene
     expression. A gene picked with Enter or Space leaves the list, and focus
     goes to the gene now in its place, or back to the search box, cleared, when
-    the gene was found by searching
+    the gene was found by searching. The list is one Tab stop, the gene last
+    focused (a11y-ui review ISS-086): the arrow keys, Home, End, Page Up and
+    Page Down move between genes, rows not drawn included, and typing a
+    gene's first letters moves to the next gene starting with them
 - Selected-gene chips
   - Type: Chips with ×
   - Notes: × (`Remove {gene}`) removes. Removing the last gene puts `Cell color`
@@ -549,7 +552,12 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     `defaults.geneRange` in a dataset manifest or collection
 - Status line
   - Type: Text
-  - Values / default: e.g. "Expression exact region: N cells"
+  - Values / default: e.g. "600 of 600 cells have Actb", "25 of 1,000 cells
+    in view have Actb or Cd3e (sample)", "3 cells in view have one of 4 genes"
+  - Notes: How many cells (spots or bins) have the genes, of all of them, or
+    of those in view; the read is named only when it is not every cell:
+    `(overview)` or `(sample)` (a11y-ui review ISS-156). An exact read, which
+    takes a margin around the view, gives no total
 
 `Gene scale` ends: a bottom kept from another gene or dataset that is not
 below this gene's top, on Auto or a percentile, is left out here and the
@@ -584,7 +592,8 @@ legend and in the collection bar write two significant digits below 1
   - Type: Button
 - `Export Annotations`
   - Type: Button
-  - Notes: Downloads `annotations.csv`; a field a spreadsheet would run as a
+  - Notes: Downloads `{dataset}-annotations.csv`, named after the dataset
+    as the other exports are (a11y-ui review ISS-096); a field a spreadsheet would run as a
     formula starts with `'` (see [Selection](cards.md#selection))
 - `Import File`
   - Type: File input (`.csv`, `.tsv`, `.txt`, `.json`)
@@ -632,7 +641,7 @@ Loaded state:
   classes' checkboxes; a checkbox for all its classes (`All {set} classes`),
   checked when every class shows, a dash when some do, that checks or
   unchecks them all; the set name and its cell total, each cell once where
-  classes overlap (Cell Query's Queries, `Save ROI` classes, imports), and
+  classes overlap (Cell Query's Queries, `Save Selection` classes, imports), and
   each class's share is of that total. A set of more than
   8 classes has a search box under its heading (`Search {set} classes`) that
   lists only the classes whose name contains the text, with "N of M" beside
@@ -640,7 +649,7 @@ Loaded state:
   unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours or an AnnData column's scanpy colours in
-  `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
+  `uns/<column>_colors`, else the palette colour of the class's place in its set as the file lists the classes, so a class has one colour in every section, panel and entry point (a11y-ui review ISS-133; two sets shown at once can share colours); a class made in the viewer or imported takes the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
   its size, its cell count and share of the set (whose column grows with the
   text, so the two never overlap; a11y-ui review ISS-065), and `×`. When `×`
   removes the last class shown, `Cell color` goes back to the mode used
@@ -928,7 +937,7 @@ the same view (a Visium off-tissue toggle) keeps them.
 - `Go to {name}`: Fits the view to it
 - `Rename {name}`: Swaps the name for a field: Enter or leaving it keeps the new
   name, Esc the old one; after Enter or Esc, focus is back on Rename. The card's
-  `ROI name` too
+  `Selection name` too
 - `Delete {name}` (x): Removes it, with [Undo](canvas.md#undo). Focus moves to
   the next row's Delete, or the last one's, or the heading
 
@@ -951,7 +960,8 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
   features without `coordinate_unit`. Shown with an image; Image pixels on
   Image, Micrometres otherwise
 - Shape rows: Colour, visible, label, class (QuPath's classification) and
-  polygon count, `x`
+  polygon count, `x`. The [legend](canvas.md#legend) lists the shapes by name
+  and colour (a11y-ui review ISS-112)
 - Import message: When an import adds no shapes, the file name and the reason
   (not JSON, no polygons); when it skips features, how many of each (points,
   lines, QuPath detections)

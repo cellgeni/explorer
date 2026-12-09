@@ -411,7 +411,7 @@ describe('geneControlsModel', () => {
         cellCount: 25,
         visibleCellCount: 1000,
       }),
-    ).toBe('Expression overview: 25 positive cells across 1,000 slide cells')
+    ).toBe('25 of 1,000 cells have Actb (overview)')
     expect(
       geneExpressionStatusCopy({
         status: 'ready',
@@ -421,7 +421,7 @@ describe('geneControlsModel', () => {
         cellCount: 25,
         visibleCellCount: 1000,
       }),
-    ).toBe('Expression sample: 25 positive cells across 1,000 visible cells')
+    ).toBe('25 of 1,000 cells in view have Actb (sample)')
     expect(
       geneExpressionStatusCopy({
         status: 'ready',
@@ -431,7 +431,27 @@ describe('geneControlsModel', () => {
         cellCount: 25,
         visibleCellCount: 1000,
       }),
-    ).toBe('Expression all cells: 25 positive cells across 1,000 slide cells')
+    ).toBe('25 of 1,000 cells have Actb')
+    expect(
+      geneExpressionStatusCopy({
+        status: 'ready',
+        url: 'https://example.test/output',
+        genes: ['Actb', 'Cd3e'],
+        mode: 'exact',
+        cellCount: 25,
+        visibleCellCount: 1000,
+      }),
+    ).toBe('25 cells in view have Actb or Cd3e')
+    expect(
+      geneExpressionStatusCopy({
+        status: 'ready',
+        url: 'https://example.test/output',
+        genes: ['Actb', 'Cd3e', 'Cd8a'],
+        mode: 'exact-region',
+        cellCount: 1,
+        visibleCellCount: 1000,
+      }),
+    ).toBe('1 cell in view has one of 3 genes')
     expect(
       geneExpressionStatusCopy(
         {
@@ -444,7 +464,7 @@ describe('geneControlsModel', () => {
         },
         'spots',
       ),
-    ).toBe('Expression all spots: 1 positive spot across 370 slide spots')
+    ).toBe('1 of 370 spots has Actb')
     expect(geneExpressionStatusCopy({ status: 'waiting', message: 'Zoom in' })).toBe(
       'Zoom in',
     )

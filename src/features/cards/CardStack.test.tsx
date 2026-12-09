@@ -24,7 +24,7 @@ function selection(
     variant: 'cells',
     onGoTo: vi.fn(),
     name: 'ROI 1',
-    nameLabel: 'ROI name',
+    nameLabel: 'Selection name',
     onNameChange: vi.fn(),
     nameDisabled: false,
     status: '2 cells',
@@ -58,7 +58,7 @@ function selection(
       reference: { status: 'idle' },
       selectedGenes: [],
       onShowGene: vi.fn(),
-      title: 'Top ROI genes',
+      title: 'Top genes in selection',
       elementSingular: 'cell',
       elementPlural: 'cells',
       emptyMessage: null,
@@ -235,8 +235,10 @@ describe('CardStack', () => {
     const card = selection()
     render(<CardStack cards={{ ...NO_CARDS, selection: card }} />)
 
-    fireEvent.change(screen.getByLabelText('ROI name'), { target: { value: 'Cortex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save ROI' }))
+    fireEvent.change(screen.getByLabelText('Selection name'), {
+      target: { value: 'Cortex' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Selection' }))
     fireEvent.click(screen.getByRole('button', { name: 'Export GeoJSON' }))
     fireEvent.click(screen.getByRole('button', { name: 'Go To' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))

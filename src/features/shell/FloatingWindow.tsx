@@ -96,7 +96,7 @@ export interface FloatingWindowProps {
   readonly loading?: boolean | undefined
   readonly closeTitle: string
   // Names the window in the move and resize controls' titles, such as
-  // "embedding panel".
+  // "embedding window".
   readonly controlName: string
   readonly className: string
   readonly bodyClassName: string
@@ -115,6 +115,9 @@ export interface FloatingWindowProps {
   readonly front?: boolean | undefined
   // Pressed or focused, so it can come to the front.
   readonly onActivate?: (() => void) | undefined
+  // Open with the page, from a shared link: the first opening leaves focus
+  // at the top of the page (a11y-ui review ISS-047).
+  readonly skipFirstFocus?: boolean | undefined
   // A column at the canvas's right edge, the view narrowed beside it, rather
   // than floating over the view: it does not move, and only its width
   // changes.
@@ -151,6 +154,7 @@ export function FloatingWindow({
   onSizeChange,
   front = false,
   onActivate,
+  skipFirstFocus = false,
   docked = false,
   headerActions = null,
   fitHeight = null,
@@ -174,7 +178,7 @@ export function FloatingWindow({
   const [resized, setResized] = useState(false)
   // Null until moved: until then it keeps the place the shell gives it.
   const [position, setPosition] = useState<FloatingWindowPosition | null>(null)
-  useFocusReturn(open, panelRef, returnFocusRef, closeRef)
+  useFocusReturn(open, panelRef, returnFocusRef, closeRef, skipFirstFocus)
   const offset = fullWidth ? undefined : rightOffset
   // Docked, it is a column at the canvas's right edge, as wide as it is set;
   // full width ignores docking.

@@ -127,7 +127,7 @@ export function RoiGeneStatsPanel({
   elementPlural = 'cells',
   elementSingular = 'cell',
   state,
-  title = 'Top ROI genes',
+  title = 'Top genes in selection',
   reference = IDLE_ROI_REFERENCE_STATE,
   selectedGenes = NO_GENES,
   onShowGene,

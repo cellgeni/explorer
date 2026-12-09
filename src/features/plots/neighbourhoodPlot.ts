@@ -192,7 +192,7 @@ export function neighbourhoodCsv(model: NeighbourhoodPlotModel): string {
       number(cell.log2Ratio),
     ])
   }
-  return `${formatCsv(rows)}\n`
+  return formatCsv(rows)
 }
 
 // Blue for below 0, red above, through a grey that suits the background
@@ -274,7 +274,7 @@ export function neighbourhoodSvg(
   const titleId = `${idPrefix}-title`
   const descId = `${idPrefix}-desc`
   const gradientId = `${idPrefix}-gradient`
-  const dark = paint.background === null ? true : isDarkColour(paint.background)
+  const { dark } = paint
 
   const rows: SvgChild[] = model.groups.map((group, index) => {
     const y = top + index * tile + tile / 2

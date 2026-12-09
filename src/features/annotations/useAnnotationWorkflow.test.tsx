@@ -465,9 +465,12 @@ describe('useAnnotationWorkflow', () => {
   })
 
   it('exports ready annotations as CSV', async () => {
+    const downloads: string[] = []
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => undefined)
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download)
+      })
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
     const revokeObjectUrl = vi
       .spyOn(URL, 'revokeObjectURL')
@@ -507,9 +510,11 @@ describe('useAnnotationWorkflow', () => {
 
     if (blob instanceof Blob) {
       await expect(blob.text()).resolves.toBe(
-        'annotation_id,label,cell_id\nroi:1:marker-roi,Marker ROI,aaaaaaaa-1',
+        'annotation_id,label,cell_id\nroi:1:marker-roi,Marker ROI,aaaaaaaa-1\n',
       )
     }
+    // Named after the dataset (a11y-ui review ISS-096).
+    expect(downloads).toEqual(['output-annotations.csv'])
   })
 
   it('fetches a GitHub file whose path has a space or accent at its raw address', async () => {

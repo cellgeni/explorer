@@ -212,6 +212,8 @@ describe('UI primitives', () => {
       'aria-valuetext',
       '×0.25',
     )
+    // The visible value is not a second live region (a11y-ui review ISS-006).
+    expect(screen.getByText('×0.25')).toHaveAttribute('aria-live', 'off')
   })
 
   it('commits a number field on Enter or blur, clamped, and reverts on Escape', () => {
@@ -338,6 +340,8 @@ describe('UI primitives', () => {
       'aria-pressed',
       'true',
     )
+    // Pressed shows a check mark, not colour alone (a11y-ui review ISS-007).
+    expect(screen.getByRole('button', { name: 'SNAP25' })).toHaveTextContent('✓')
     fireEvent.click(screen.getByRole('button', { name: 'Remove SNAP25' }))
     expect(onRemove).toHaveBeenCalledTimes(1)
     expect(onClick).not.toHaveBeenCalled()

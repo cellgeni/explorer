@@ -53,6 +53,7 @@ import { projectedBoundaryCellCount } from './features/genes/visiumHdExpressionP
 import { useAnnotationsSectionModel } from './features/sections/annotationsSectionModel'
 import { useCellsSectionModel } from './features/sections/cellsSectionModel'
 import {
+  collectionAboutFor,
   datasetImageSize,
   useDatasetInfoModel,
 } from './features/sections/datasetInfoModel'
@@ -121,7 +122,7 @@ import { CellColumnReader } from './features/query/cellColumnReader'
 import { pythonLegendSection } from './features/python/pythonLegend'
 import type { StackPythonSource } from './features/collection/stackPythonLayers'
 import { composePythonOverlay, withHighlightLayer } from './rendering/pythonOverlay'
-import type { ViewerLegendSection } from './components/viewerLegendTypes'
+import { largestFirst, type ViewerLegendSection } from './components/viewerLegendTypes'
 import { usePythonConsole } from './features/python/usePythonConsole'
 import { openPlotsSource } from './features/plots/usePlotsWorkflow'
 import {
@@ -254,6 +255,7 @@ import { datasetDisplayName, documentTitle } from './features/app-shell/document
 import { fieldTakesEscape } from './components/ui/textEntry'
 import { focusSpatialView } from './features/app-shell/spatialViewFocus'
 import {
+  GEOJSON_SHAPES_LEGEND_ID,
   TRANSCRIPT_GENE_LEGEND_ID,
   viewerLegendSections,
 } from './features/app-shell/viewerLegendModel'
@@ -445,6 +447,7 @@ import {
   geometricAnnotationFromRoiSelection,
   geometricAnnotationsEmptyMessage,
   geometricAnnotationsImportFailedMessage,
+  geometricAnnotationClasses,
   geometricAnnotationsSkippedMessage,
   geometricAnnotationsToGeoJson,
   parseGeometricAnnotationsGeoJson,
@@ -452,6 +455,7 @@ import {
   removeGeometricAnnotation,
   updateGeometricAnnotationColor,
   updateGeometricAnnotationVisibility,
+  updateGeometricAnnotationsVisibility,
 } from './features/annotations/geometricAnnotationModel'
 import { useAnnotationWorkflow } from './features/annotations/useAnnotationWorkflow'
 import { useShapesLink } from './features/annotations/useShapesLink'
@@ -1207,6 +1211,10 @@ export function App({ dependencies }: AppProps = {}) {
       : collectionEntryLabel(collectionEntry)
   const readyCollection =
     datasetCollection.state.status === 'ready' ? datasetCollection.state.collection : null
+  const readyCollectionAbout = useMemo(
+    () => collectionAboutFor(readyCollection),
+    [readyCollection],
+  )
   // The open dataset as its own panels name it without a collection.
   const ownPanelEntry = useMemo(
     (): DatasetCollectionEntry | null =>
@@ -1711,6 +1719,11 @@ export function App({ dependencies }: AppProps = {}) {
       ).length > 0,
     [annotationState, hiddenAnnotationSetIdSet],
   )
+  // Every loaded class, for the exports that list each cell's classes.
+  const readyAnnotations = useMemo(
+    () => (annotationState.status === 'ready' ? annotationState.annotations : []),
+    [annotationState],
+  )
   const visibleAnnotationState = useMemo<AnnotationState<StructuredLoadError>>(
     () =>
       annotationState.status === 'ready'
@@ -2013,6 +2026,11 @@ export function App({ dependencies }: AppProps = {}) {
     () => geometricAnnotationsToLayerData(geometricAnnotations),
     [geometricAnnotations],
   )
+  // The shapes by name and colour, for the legend (a11y-ui review ISS-112).
+  const geometricShapeClasses = useMemo(
+    () => geometricAnnotationClasses(geometricAnnotations),
+    [geometricAnnotations],
+  )
   // An image shown before a load's cells (a SpatialData image opens
   // alongside the table) is fitted until the cells arrive and are fitted.
   const fitsLoadingImage =
@@ -2095,12 +2113,14 @@ export function App({ dependencies }: AppProps = {}) {
 
     return {
       setLabel,
-      items: annotations.map((annotation, index) => ({
-        id: annotation.id,
-        label: annotation.label,
-        color: annotationColors[annotation.id] ?? annotationPaletteColor(index),
-        count: placedAnnotationCellCount(annotation, annotationPlacedCellIds),
-      })),
+      items: largestFirst(
+        annotations.map((annotation, index) => ({
+          id: annotation.id,
+          label: annotation.label,
+          color: annotationColors[annotation.id] ?? annotationPaletteColor(index),
+          count: placedAnnotationCellCount(annotation, annotationPlacedCellIds),
+        })),
+      ),
       hiddenIds: hiddenAnnotationIdSet,
     }
   }, [
@@ -2349,9 +2369,25 @@ export function App({ dependencies }: AppProps = {}) {
     useCallback<LegendCategoryVisibilityChange>(
       (id, visible, sectionId, only) => {
         if (sectionId === TRANSCRIPT_GENE_LEGEND_ID) setTranscriptGeneVisible(id, visible)
-        else handleAnnotationVisibilityChange(id, visible, only)
+        else if (sectionId === GEOJSON_SHAPES_LEGEND_ID) {
+          const shapeClass = geometricShapeClasses.find((item) => item.id === id)
+          if (shapeClass !== undefined) {
+            setGeometricAnnotations((current) =>
+              updateGeometricAnnotationsVisibility(
+                current,
+                shapeClass.featureIds,
+                visible,
+              ),
+            )
+          }
+        } else handleAnnotationVisibilityChange(id, visible, only)
       },
-      [handleAnnotationVisibilityChange, setTranscriptGeneVisible],
+      [
+        geometricShapeClasses,
+        handleAnnotationVisibilityChange,
+        setGeometricAnnotations,
+        setTranscriptGeneVisible,
+      ],
     )
   // The legend's "+N more in …" opens that list in the layer panel.
   const [layerReveal, setLayerReveal] = useState<LayerReveal | null>(null)
@@ -2503,6 +2539,7 @@ export function App({ dependencies }: AppProps = {}) {
           ...(expressionMatrixPath === undefined ? {} : { matrix: expressionMatrixPath }),
         },
         annotations: legendAnnotations,
+        shapes: geometricShapeClasses,
         metadataTrack:
           activeCellMetadataTrack === null || selectedCellMetadataTrack === null
             ? null
@@ -2551,6 +2588,7 @@ export function App({ dependencies }: AppProps = {}) {
       geneExpressionState.status,
       geneExpressionZScoreCellsShown,
       geneExpressionNonFiniteCount,
+      geometricShapeClasses,
       legendAnnotations,
       legendCellAreaMax,
       legendHasTranscriptCounts,
@@ -3732,7 +3770,9 @@ export function App({ dependencies }: AppProps = {}) {
       referenceCells: roiReferenceCells,
     },
     data: {
+      annotations: readyAnnotations,
       loadState,
+      micrometres: dataUnitLabel === MICROMETERS,
       roiState,
     },
     loaders: {
@@ -5830,6 +5870,7 @@ export function App({ dependencies }: AppProps = {}) {
     boundaryCellLimit,
     cellFeatureMatrixCapabilityState,
     datasetAbout,
+    collectionAbout: readyCollectionAbout,
     datasetImageLoader: morphologyImage?.loader ?? null,
     datasetFactsInput:
       loadState.status === 'ready'
@@ -5886,6 +5927,7 @@ export function App({ dependencies }: AppProps = {}) {
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
     shapesLinkNotice: shapesLink.notice,
+    imageOpen: morphologyImage !== null,
     shouldLoadMorphology,
     simplifyOutlines,
     spatialDataControlState,
@@ -6645,6 +6687,9 @@ export function App({ dependencies }: AppProps = {}) {
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
               mainSectionName,
+              sectionStackShown && readyCollection !== null
+                ? collectionFileStem(readyCollection.url, readyCollection.name)
+                : null,
             ),
           },
     [
@@ -6653,6 +6698,8 @@ export function App({ dependencies }: AppProps = {}) {
       loadingTasks,
       mainSectionName,
       morphologyImage,
+      readyCollection,
+      sectionStackShown,
       screenshotRunner,
       showAxes,
       showLegend,
@@ -7677,6 +7724,13 @@ export function App({ dependencies }: AppProps = {}) {
                       loadedDatasetUrl,
                       linkedSections,
                       entry,
+                      {
+                        image: layerVisibility.image && morphologyImage !== null,
+                        boundaries: showCellBoundaries,
+                        nuclei:
+                          platformAdapter.capabilities.nucleusBoundaries &&
+                          showNucleusBoundaries,
+                      },
                     ),
                   )
                 },

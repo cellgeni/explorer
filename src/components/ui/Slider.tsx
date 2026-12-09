@@ -35,7 +35,10 @@ export function Slider({
         <label htmlFor={id} className="ui-field-label">
           {label}
         </label>
-        <output htmlFor={id} className="ui-field-value">
+        {/* Not a live region: the slider announces its aria-valuetext, and
+            an output's implicit status role would read each step twice
+            (a11y-ui review ISS-006). */}
+        <output htmlFor={id} className="ui-field-value" aria-live="off">
           {formatValue(value)}
         </output>
       </div>
