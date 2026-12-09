@@ -7505,6 +7505,9 @@ export function App({ dependencies }: AppProps = {}) {
             openDatasetName={loadedDatasetName}
             onDismiss={() => {
               setPendingDatasetLoadState(IDLE_DATASET_LOAD_STATE)
+              // Focus goes back to the dataset name, where the load started,
+              // not to the page as the toast goes (a11y-ui review ISS-038).
+              document.querySelector<HTMLElement>('.shell-dataset-name')?.focus()
             }}
           />
         ) : null}

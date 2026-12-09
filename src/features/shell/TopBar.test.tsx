@@ -83,6 +83,30 @@ describe('TopBar', () => {
     expect(screen.getByText('Opening next-run…')).toBeInTheDocument()
   })
 
+  // A load that ends with nothing open is said where its "Opening" was
+  // (a11y-ui review ISS-051).
+  it('says when a load stops with no dataset open', () => {
+    const props = (summary: Parameters<typeof testTopBarModel>[0]) => ({
+      model: testTopBarModel({ datasetName: null, ...summary }),
+      info: testDatasetInfoModel(),
+      library: testDatasetLibraryModel(),
+      settings: testViewSettingsModel(),
+      infoOpen: false,
+      onInfoOpenChange: vi.fn(),
+    })
+    const { rerender } = renderTopBar(
+      props({ summary: { status: 'loading', name: 'next-run' } }),
+    )
+    const status = screen.getByText('Opening next-run…')
+
+    rerender(<TopBar {...props({ summary: { status: 'empty' } })} />)
+    expect(status).toHaveTextContent('Stopped opening next-run')
+    expect(status).toHaveAttribute('role', 'status')
+
+    rerender(<TopBar {...props({ summary: { status: 'loading', name: 'other' } })} />)
+    expect(status).toHaveTextContent('Opening other…')
+  })
+
   it('picks tools and explains disabled ones', () => {
     const model = testTopBarModel({
       tools: {

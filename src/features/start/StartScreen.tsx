@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Button, CloseIcon, IconButton } from '../../components/ui'
+import { focusAfterLoadControls } from '../app-shell/spatialViewFocus'
 import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { OpenDatasetForm } from '../sections/DatasetInfoBlocks'
 import type { OpenDatasetModel } from '../sections/datasetInfoModel'
@@ -61,6 +62,18 @@ export function StartScreen({ open, library, error }: StartScreenProps) {
   })
   useEffect(() => {
     focusAddressAfterError()
+  }, [])
+
+  // The screen leaves as a load starts; focus held in it moves to the load's
+  // Cancel, or the Spatial View, not to the page (a11y-ui review ISS-037).
+  useLayoutEffect(() => {
+    const section = sectionRef.current
+    return () => {
+      if (section === null || !section.contains(document.activeElement)) return
+      window.setTimeout(() => {
+        focusAfterLoadControls(document)
+      }, 0)
+    }
   }, [])
 
   return (

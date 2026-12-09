@@ -1,8 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Disclosure } from './ui'
 import { MemoryUsage } from './MemoryUsage'
 import { fetchNotice, subscribeFetchNotice } from '../data/fetchNotice'
 import type { MemoryReport } from '../data/memoryTelemetry'
+import { focusAfterLoadControls } from '../features/app-shell/spatialViewFocus'
 import { ReloadAppButton } from '../features/errors/ReloadAppButton'
 import {
   summarizeDatasetDiagnostics,
@@ -323,6 +324,22 @@ function LoadingTaskRow({
   readonly onCancel: ((id: string) => void) | undefined
 }) {
   const cancelName = `Cancel ${sentenceTail(task.label)}`
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const cancellable = task.cancellable === true && onCancel !== undefined
+
+  // Cancel goes when its load ends or is cancelled, and the start screen may
+  // come back: focus on it moves on once the page has changed, not to the
+  // page (a11y-ui review ISS-037). A layout cleanup runs while it is still
+  // in the page.
+  useLayoutEffect(() => {
+    const button = cancelRef.current
+    return () => {
+      if (button === null || document.activeElement !== button) return
+      window.setTimeout(() => {
+        focusAfterLoadControls(document)
+      }, 0)
+    }
+  }, [cancellable])
 
   return (
     <>
@@ -336,14 +353,15 @@ function LoadingTaskRow({
           {formatLoadingProgress(task.progress)}
         </span>
       )}
-      {task.cancellable === true && onCancel !== undefined ? (
+      {cancellable ? (
         <Button
+          ref={cancelRef}
           variant="ghost"
           className="loading-task-cancel"
           title={cancelName}
           aria-label={cancelName}
           onClick={() => {
-            onCancel(task.id)
+            onCancel?.(task.id)
           }}
         >
           Cancel

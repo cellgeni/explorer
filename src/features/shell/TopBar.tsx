@@ -368,13 +368,30 @@ function DatasetMenu({
 }
 
 function SummaryChip({ summary }: { readonly summary: DatasetSummary }) {
+  // A load that ends with nothing open, cancelled or failed, is said here,
+  // where its "Opening" was, rather than going quiet (a11y-ui review
+  // ISS-051); a failure's reason is in its own alert.
+  const loadingName = summary.status === 'loading' ? summary.name : null
+  const [loads, setLoads] = useState<{
+    readonly loading: string | null
+    readonly stopped: string | null
+  }>({ loading: loadingName, stopped: null })
+  if (loads.loading !== loadingName) {
+    setLoads({
+      loading: loadingName,
+      stopped: loadingName === null && summary.status === 'empty' ? loads.loading : null,
+    })
+  }
+
   return (
     <span className="shell-summary" role="status">
       {summary.status === 'ready'
         ? summary.text
         : summary.status === 'loading'
           ? `Opening ${summary.name}…`
-          : ''}
+          : loads.stopped === null
+            ? ''
+            : `Stopped opening ${loads.stopped}`}
     </span>
   )
 }

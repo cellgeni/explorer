@@ -15,6 +15,7 @@ export interface ButtonProps extends NativeButtonProps {
   readonly variant?: ButtonVariant | undefined
   readonly type?: 'button' | 'submit' | 'reset' | undefined
   readonly className?: string | undefined
+  readonly ref?: Ref<HTMLButtonElement> | undefined
 }
 
 // A text button. Names stay in Title Case (plan 15, D5).

@@ -129,7 +129,12 @@ step and the time it has taken ([canvas](canvas.md)), and `Cancel`,
 which drops the new load and keeps the open one (15.3-D). If the new one
 fails, the open one stays and a toast at the bottom of the view says so
 ("Dataset not found: missing could not be opened; {open dataset} is still
-open.", with the error's next step and `Dismiss`). Diagnostics lists the full
+open.", with the error's next step and `Dismiss`, which hands focus to the
+dataset name). Focus does not fall to the page as a load's controls go
+(a11y-ui review ISS-037, ISS-038): when the start screen leaves as a load
+starts, focus goes to the load's `Cancel`; when `Cancel` goes, as the load
+ends or is cancelled, to another `Cancel`, the start screen's address field
+if it is back, or the Spatial View. Diagnostics lists the full
 error until it is dismissed or another load starts. A Visium library or
 off-tissue change also reloads this way: the controls show the new choice at
 once, and the spots change when the reload is ready.

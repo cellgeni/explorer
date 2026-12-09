@@ -1565,6 +1565,74 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
   await expect(info).toContainText('h5ad-smoke.h5ad')
 })
 
+// Focus does not fall to the page as a load's controls come and go: the
+// start screen as a load starts, Cancel, and a failed load's toast (a11y-ui
+// review ISS-037, ISS-038, ISS-051).
+test('keeps focus on a control as loads start, stop and fail @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  let releasePending = () => {}
+  const pendingReleased = new Promise<void>((resolve) => {
+    releasePending = resolve
+  })
+  await page.route('**/h5ad-pending.h5ad', async (route) => {
+    await pendingReleased
+    await route.abort().catch(() => {})
+  })
+  await page.route('**/h5ad-missing.h5ad', (route) =>
+    route.fulfill({
+      status: 404,
+      body: '',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }),
+  )
+  const focusOnPage = () => page.evaluate(() => document.activeElement === document.body)
+  await page.goto('/')
+
+  // A held load, started from the start screen: focus goes to its Cancel;
+  // Cancel brings the address field back, focused, and says so.
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-pending.h5ad', page.url()).toString())
+  await page.keyboard.press('Enter')
+  const cancel = page.getByRole('button', { name: 'Cancel loading dataset' })
+  await expect(cancel).toBeFocused()
+  await page.keyboard.press('Enter')
+  releasePending()
+  await expect(start.getByLabel('Dataset or image URL')).toBeFocused()
+  await expect(page.locator('.shell-summary')).toHaveText(
+    'Stopped opening h5ad-pending.h5ad',
+  )
+
+  // A load that opens: focus is on a control, not the page.
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-smoke.h5ad', page.url()).toString())
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  expect(await focusOnPage()).toBe(false)
+
+  // A failed load's toast: Dismiss hands focus to the dataset name.
+  const openForm = await openControls(page, 'open-dataset')
+  await openForm
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-missing.h5ad', page.url()).toString())
+  await openForm.getByRole('button', { name: 'Load Dataset' }).click()
+  const toast = page.locator('.dataset-load-toast')
+  await expect(toast).toContainText('could not be opened', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await toast.getByRole('button', { name: 'Dismiss' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(toast).toHaveCount(0)
+  await expect(page.getByTitle('Open dataset', { exact: true })).toBeFocused()
+})
+
 test('colours neighbouring cells apart with Cell color › Distinct (plan 43)', async ({
   page,
 }) => {
