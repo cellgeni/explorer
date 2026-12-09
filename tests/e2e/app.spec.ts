@@ -1694,6 +1694,51 @@ test('keeps the top bar popovers on a phone screen and in a short window @smoke'
   await expect(help.getByRole('link', { name: 'User guide' })).toBeFocused()
 })
 
+// One Escape stack, newest first (a11y-ui review ISS-022, ISS-005, ISS-023,
+// ISS-025): a tooltip shown in Settings hides before Settings closes, a
+// field takes the next press and puts back what was typed, and ? over
+// Settings leaves only Help open.
+test('gives Escape to the newest of tooltip, field and popover @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const settingsButton = page.getByRole('button', { name: 'Settings' })
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settingsButton.click()
+  await settings.getByRole('button', { name: 'About Boundary limit' }).focus()
+  await expect(page.getByRole('tooltip')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(settings).toBeVisible()
+
+  const limit = settings.getByRole('spinbutton', { name: 'Boundary limit' })
+  const before = await limit.inputValue()
+  await limit.fill('5000')
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+  await expect(limit).toHaveValue(before)
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeHidden()
+  await expect(settingsButton).toBeFocused()
+  await settingsButton.click()
+  await expect(limit).toHaveValue(before)
+
+  await settings.getByRole('switch', { name: 'Show debug info' }).focus()
+  await page.keyboard.press('?')
+  const help = page.getByRole('dialog', { name: 'Help' })
+  await expect(help).toBeVisible()
+  await expect(settings).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(help).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Help', exact: true })).toBeFocused()
+})
+
 // Python needs WebAssembly JSPI (pythonSupported): where the browser has it,
 // the console runs code on the open dataset; elsewhere it says why, rather
 // than failing (review 2026-11-28).

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { classNames } from './classNames'
 
 export interface NumberFieldProps {
@@ -38,9 +38,16 @@ export function NumberField({
 }: NumberFieldProps) {
   const id = useId()
   const [draft, setDraft] = useState<string | null>(null)
+  // Set by Escape until the next edit: a blur in the same key press, as when
+  // a popover, the drawer or a window moves focus out of the field, must not
+  // commit the draft the press put back (a11y-ui review ISS-005, ISS-023).
+  const escapedRef = useRef(false)
 
   function commit() {
-    if (draft === null) return
+    if (draft === null || escapedRef.current) {
+      escapedRef.current = false
+      return
+    }
     const parsed = Number(draft)
     setDraft(null)
     if (draft.trim() === '' && emptyValue !== undefined) {
@@ -73,12 +80,16 @@ export function NumberField({
           step={step}
           disabled={disabled}
           onChange={(event) => {
+            escapedRef.current = false
             setDraft(event.currentTarget.value)
           }}
           onBlur={commit}
           onKeyDown={(event) => {
             if (event.key === 'Enter') commit()
-            if (event.key === 'Escape') setDraft(null)
+            if (event.key === 'Escape') {
+              escapedRef.current = true
+              setDraft(null)
+            }
           }}
         />
         {unit !== undefined ? <span className="ui-field-unit">{unit}</span> : null}

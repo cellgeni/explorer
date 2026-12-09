@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { isTextEntryTarget } from './activeToolModel'
+import { isTextEntryTarget } from '../../components/ui/textEntry'
 
 // Undo for actions that remove something (plan 15.3-C): a toast
 // offers Undo for 8 s, while the pointer or focus is not on it.

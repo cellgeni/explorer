@@ -16,13 +16,15 @@ describe('EmbeddingWindow', () => {
     expect(screen.getByText('No embedding loaded')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Load Embeddings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Close embedding' }))
+    // A closed select has no use for Escape, so it closes the window at once,
+    // as in the drawer and popovers (a11y-ui review ISS-031).
     fireEvent.keyDown(screen.getByLabelText('Embedding view'), { key: 'Escape' })
     fireEvent.keyDown(screen.getByRole('button', { name: 'Load Embeddings' }), {
       key: 'Escape',
     })
 
     expect(embedding.onLoad).toHaveBeenCalledTimes(1)
-    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(onClose).toHaveBeenCalledTimes(3)
   })
 
   it('takes focus when it opens and gives it back when it closes (15.5-D)', () => {

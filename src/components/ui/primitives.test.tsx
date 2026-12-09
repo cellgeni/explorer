@@ -447,6 +447,132 @@ describe('UI primitives', () => {
     expect(tooltip).toBeVisible()
   })
 
+  // One Escape stack, newest first (a11y-ui review ISS-022).
+  it('hides a tooltip shown in a popover before the popover closes', () => {
+    render(
+      <Popover title="Settings" trigger="Settings">
+        <InfoTip title="Boundary limit">Outlines drawn at most.</InfoTip>
+      </Popover>,
+    )
+
+    const trigger = screen.getByRole('button', { name: 'Settings' })
+    fireEvent.click(trigger)
+    const tip = screen.getByRole('button', { name: 'About Boundary limit' })
+    expect(tip).toHaveFocus()
+    expect(screen.getByRole('tooltip')).toBeVisible()
+
+    expect(fireEvent.keyDown(tip, { key: 'Escape' })).toBe(false)
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('tooltip', { hidden: true })).not.toBeVisible()
+    expect(tip).toHaveFocus()
+
+    fireEvent.keyDown(tip, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  // In a popover, a text field takes the first Escape and leaves it, putting
+  // back what was typed (ISS-005, ISS-023, ISS-031).
+  it('gives a field in a popover the first Escape, without committing it', () => {
+    function Harness({ onChange }: { readonly onChange: (value: number) => void }) {
+      const [value, setValue] = useState(300)
+      return (
+        <Popover title="Screenshot" trigger="Screenshot">
+          <NumberField
+            title="Resolution"
+            label="DPI"
+            value={value}
+            onChange={(next) => {
+              setValue(next)
+              onChange(next)
+            }}
+          />
+          <select title="Format" aria-label="Format">
+            <option>PNG</option>
+          </select>
+        </Popover>
+      )
+    }
+    const onChange = vi.fn()
+    render(<Harness onChange={onChange} />)
+
+    const trigger = screen.getByRole('button', { name: 'Screenshot' })
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Screenshot' })
+    const field = screen.getByRole('spinbutton', { name: 'DPI' })
+    expect(field).toHaveFocus()
+    fireEvent.change(field, { target: { value: '777' } })
+
+    expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(false)
+    expect(dialog).toBeInTheDocument()
+    expect(dialog).toHaveFocus()
+    expect(field).toHaveValue(300)
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+
+    // A closed select has no use for Escape, so it closes the popover at
+    // once, as in the drawer and the windows.
+    fireEvent.click(trigger)
+    screen.getByRole('combobox', { name: 'Format' }).focus()
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Format' }), {
+      key: 'Escape',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  // One popover at a time, so ? over Settings shows only Help (ISS-025).
+  it('closes an open popover when another opens, except one it holds', () => {
+    function Harness() {
+      const [help, setHelp] = useState(false)
+      return (
+        <>
+          <Popover title="Settings" trigger="Settings">
+            <button type="button" title="Show Help" onClick={() => setHelp(true)}>
+              Open Help
+            </button>
+            <Popover title="Units" trigger="Units">
+              <button type="button" title="Micrometres">
+                µm
+              </button>
+            </Popover>
+          </Popover>
+          <Popover title="Help" trigger="?" open={help} onOpenChange={setHelp}>
+            <button type="button" title="Shortcuts">
+              Shortcuts
+            </button>
+          </Popover>
+        </>
+      )
+    }
+    render(<Harness />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    // A popover opened from inside Settings keeps Settings open; Escape
+    // closes the newer one first.
+    fireEvent.click(screen.getByRole('button', { name: 'Units' }))
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'µm' })).toHaveFocus()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'µm' }), { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Units' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+
+    // Help opening, as from its ? key, closes Settings and keeps focus.
+    fireEvent.click(screen.getByRole('button', { name: 'Open Help' }))
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Help' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Shortcuts' })).toHaveFocus()
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Shortcuts' }), {
+      key: 'Escape',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: '?' })).toHaveFocus()
+  })
+
   it('names a card by its title and closes it', () => {
     const onClose = vi.fn()
     render(

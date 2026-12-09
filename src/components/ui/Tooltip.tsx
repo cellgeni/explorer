@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { classNames } from './classNames'
+import { useEscapeLayer } from './escapeStack'
 import { useKeepOnScreen } from './useKeepOnScreen'
 
 const SHOW_DELAY_MS = 400
@@ -49,21 +50,18 @@ export function Tooltip({
   useKeepOnScreen(tooltipRef, visible)
 
   // Escape hides a shown tooltip, however it was shown: a hover leaves focus
-  // elsewhere. Taken in the capture phase and marked handled, so the press
-  // does nothing else, such as leaving the active tool.
-  useEffect(() => {
-    if (!visible) return
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      event.preventDefault()
+  // elsewhere. It goes through the Escape stack, so a tooltip shown in a
+  // popover hides before the popover closes (a11y-ui review ISS-022), and
+  // the press is marked handled, so it does nothing else, such as leaving
+  // the active tool.
+  useEscapeLayer(visible, {
+    kind: 'tooltip',
+    ref: tooltipRef,
+    onEscape: () => {
       setHovering(false)
       setVisible(false)
-    }
-    document.addEventListener('keydown', handleKeyDown, true)
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true)
-    }
-  }, [visible])
+    },
+  })
 
   useEffect(() => {
     if (!hovering) return

@@ -104,6 +104,24 @@ A tool draws with the primary button only, not a right or middle press. An
 Esc that closes a popover, the info drawer, the Embedding or Plots panel or a
 shown tooltip does only that, and the tool stays.
 
+Esc goes to the newest of what is showing (`src/components/ui/escapeStack.ts`,
+a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
+
+- A shown tooltip hides first, even one shown inside a popover such as
+  Settings; the next Esc closes the popover.
+- In a text field inside a popover, the info drawer or a window, the first
+  Esc is the field's: a number field puts back what was typed, and focus
+  leaves the field for the panel. The next Esc closes the panel. Esc in a text
+  field also leaves the active tool alone. A text field is a text, number or
+  search field or a text area (`fieldTakesEscape`,
+  `src/components/ui/textEntry.ts`), alike in every panel. A closed select has
+  no use for Esc, so there Esc closes the panel at once; single-key shortcuts
+  still skip selects, which pick an option by its letters
+  (`isTextEntryTarget`).
+- One popover is open at a time: opening one, by its button or as Help opens
+  with `?`, closes the others, except a popover opened from inside one. Of a
+  popover and one opened from inside it, Esc closes the newer first.
+
 - **Box selection** and **Lasso selection** draw a selection (see
   [ROI drawing](canvas.md#roi-drawing)); its results open in the Selection card. On an
   image they draw a GeoJSON shape instead.
@@ -179,7 +197,8 @@ shown tooltip does only that, and the tool stays.
     browser
 
 `Boundary limit` applies on Enter or when the field is left. Escape puts the
-limit back, and a field left empty keeps it.
+limit back and leaves the field, and a second Escape closes Settings; a field
+left empty keeps the limit.
 
 `Keep Python history` off deletes the saved inputs and keeps none; `Up` and
 `Down` in the console still walk the inputs of the current page. `Clear Saved
