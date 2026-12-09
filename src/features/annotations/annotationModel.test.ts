@@ -340,12 +340,13 @@ describe('annotationModel', () => {
       { id: 'custom:file:new', label: 'New', cellIds: [] },
     ])
 
-    // The first palette colour no class has: a user's own colour leaves it free.
+    // a11y-ui review ISS-133: a dataset's class takes the palette colour of
+    // its place in its set, whatever colours the other classes have.
     expect(colorsForAnnotations(annotations, { a: '#abcdef' })).toEqual({
       a: '#abcdef',
-      b: '#0072b2',
+      b: '#e69f00',
     })
-    expect(colorsForAnnotations(annotations, { a: '#0072b2' })).toEqual({
+    expect(colorsForAnnotations(annotations, {})).toEqual({
       a: '#0072b2',
       b: '#e69f00',
     })
@@ -354,21 +355,37 @@ describe('annotationModel', () => {
     expect(
       colorsForAnnotations(
         [
-          { id: 'a', color: '#008456' },
-          { id: 'b', color: '#8E00F8' },
-          { id: 'c', color: 'red' },
+          { id: 'a', label: 'A', color: '#008456' },
+          { id: 'b', label: 'B', color: '#8E00F8' },
+          { id: 'c', label: 'C', color: 'red' },
         ],
         { a: '#abcdef' },
       ),
-    ).toEqual({ a: '#abcdef', b: '#8e00f8', c: '#0072b2' })
-    // A colour freed by a removal is used again before a later one.
+    ).toEqual({ a: '#abcdef', b: '#8e00f8', c: '#009e73' })
+    // A class made in the viewer takes the first palette colour no class
+    // has, so a colour freed by a removal is used again before a later one.
     expect(
-      colorsForAnnotations([{ id: 'd' }], {
+      colorsForAnnotations([{ id: 'query:d', label: 'D' }], {
         a: '#0072b2',
         c: '#009e73',
       }),
-    ).toEqual({ a: '#0072b2', c: '#009e73', d: '#e69f00' })
+    ).toEqual({ a: '#0072b2', c: '#009e73', 'query:d': '#e69f00' })
     expect(nextAnnotationColor({ a: '#0072b2', c: '#009e73' })).toBe('#e69f00')
+    // Each set counts its own classes.
+    expect(
+      colorsForAnnotations(
+        [
+          { id: 'analysis:leiden:0', label: 'leiden: 0' },
+          { id: 'analysis:leiden:1', label: 'leiden: 1' },
+          { id: 'analysis:type:0', label: 'type: T' },
+        ],
+        {},
+      ),
+    ).toEqual({
+      'analysis:leiden:0': '#0072b2',
+      'analysis:leiden:1': '#e69f00',
+      'analysis:type:0': '#0072b2',
+    })
   })
 
   it('carries the class colours changed from those the classes open with', () => {
@@ -438,11 +455,11 @@ describe('annotationModel', () => {
     expect(
       colorsForLinkedAnnotations(classes, { a: '#e69f00' }, { a: '#e69f00' }),
     ).toEqual({ a: '#e69f00', b: '#e69f00', c: '#009e73' })
-    // Without the link's colours the same state moves them, as colours
-    // already set always have.
+    // Without the link's colours too: a colour already set does not move
+    // the others off their places' colours (a11y-ui review ISS-133).
     expect(colorsForAnnotations(classes, { a: '#e69f00' })).toEqual({
       a: '#e69f00',
-      b: '#0072b2',
+      b: '#e69f00',
       c: '#009e73',
     })
     expect(colorsForLinkedAnnotations(classes, { a: '#e69f00' }, undefined)).toEqual(

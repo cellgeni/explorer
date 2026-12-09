@@ -18,7 +18,7 @@ import {
   DownloadIcon,
   ExpandIcon,
   IconButton,
-  ImageIcon,
+  PreviewsIcon,
   SideBySideIcon,
   SortIcon,
   StackIcon,
@@ -370,7 +370,7 @@ export function CollectionBar({
                 }
                 aria-label="Previews"
                 aria-pressed={showPreviews}
-                icon={<ImageIcon />}
+                icon={<PreviewsIcon />}
                 onClick={() => {
                   onViewChange(showPreviews ? 'names' : 'row')
                 }}
@@ -528,7 +528,15 @@ export function CollectionBar({
         </label>
       ) : null}
       {collection === null ? null : (
-        <div className="collection-bar-groups" ref={groupsRef}>
+        <div
+          className="collection-bar-groups"
+          ref={groupsRef}
+          // A button reached by Tab scrolls into the strip, as one focused
+          // from script does (WCAG 2.4.7, a11y-ui review ISS-082).
+          onFocus={(event) => {
+            event.target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+          }}
+        >
           {collectionGroups(collection).map((group, index) => (
             <div
               key={group.name ?? `ungrouped-${index}`}

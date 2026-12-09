@@ -122,7 +122,9 @@ after `Stack in 3D` (34 MB more).
   - Value: Display name, shown in the collection bar
 - `description`
   - Required: No
-  - Value: What the collection holds
+  - Value: What the collection holds, shown with the name and `source` in
+    Dataset info's Collection section while the collection is open (a11y-ui
+    review ISS-074)
 - `source`
   - Required: No
   - Value: Where the data comes from, with the same keys as a

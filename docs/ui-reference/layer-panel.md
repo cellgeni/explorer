@@ -635,7 +635,7 @@ Loaded state:
   unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
   picker (the colour the dataset stores for the class, such as Atera's
   Azimuth colours or an AnnData column's scanpy colours in
-  `uns/<column>_colors`, else the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
+  `uns/<column>_colors`, else the palette colour of the class's place in its set as the file lists the classes, so a class has one colour in every section, panel and entry point (a11y-ui review ISS-133; two sets shown at once can share colours); a class made in the viewer or imported takes the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
   its size, its cell count and share of the set (whose column grows with the
   text, so the two never overlap; a11y-ui review ISS-065), and `×`. When `×`
   removes the last class shown, `Cell color` goes back to the mode used

@@ -35,6 +35,7 @@ export {
   GripIcon,
   HelpIcon,
   ImageIcon,
+  PreviewsIcon,
   InfoIcon,
   LassoIcon,
   LensIcon,

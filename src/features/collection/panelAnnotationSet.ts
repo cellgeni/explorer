@@ -1,6 +1,7 @@
-import type {
-  CategoryLegendSection,
-  ViewerLegendSection,
+import {
+  largestFirst,
+  type CategoryLegendSection,
+  type ViewerLegendSection,
 } from '../../components/viewerLegendTypes'
 import type { AnnotationGroupOption } from '../../data/annotation'
 import type { CollectionBarAnnotations } from './CollectionBar'
@@ -51,13 +52,15 @@ export function panelClassesLegend(
     kind: 'categories',
     id: 'cells',
     title: annotations.label,
-    items: classes.classes.map(({ id, label, color, cellCount }) => ({
-      id,
-      label: label.startsWith(prefix) ? label.slice(prefix.length) : label,
-      color: annotations.colors[id] ?? color ?? NO_CLASS_COLOR,
-      count: cellCount,
-      visible: !annotations.hiddenIds.has(id),
-    })),
+    items: largestFirst(
+      classes.classes.map(({ id, label, color, cellCount }) => ({
+        id,
+        label: label.startsWith(prefix) ? label.slice(prefix.length) : label,
+        color: annotations.colors[id] ?? color ?? NO_CLASS_COLOR,
+        count: cellCount,
+        visible: !annotations.hiddenIds.has(id),
+      })),
+    ),
     // Every class: the panel lists them nowhere else. Its legend scrolls.
     limit: classes.classes.length,
     showOnly: true,

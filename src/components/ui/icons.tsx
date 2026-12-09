@@ -245,6 +245,16 @@ export function ImageIcon() {
   )
 }
 
+// A grid of thumbnails, for the collection's Previews; the picture glyph
+// stays for image layers (a11y-ui review ISS-171).
+export function PreviewsIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5H9z" />
+    </svg>
+  )
+}
+
 // A camera, for Screenshot (plan 27).
 export function CameraIcon() {
   return (

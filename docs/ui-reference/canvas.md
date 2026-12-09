@@ -378,7 +378,9 @@ for each of these, scales first and category lists last:
   z-score adds the cells it compares with: ", relative to all cells" or ",
   relative to cells in view" (see `Expression detail`). Cells whose value is
   NaN or infinite add "; n non-finite values skipped".
-- `Cell color` Annotations: the set name and the first 12 labels, each with a
+- `Cell color` Annotations: the set name and the first 12 labels, largest
+  first and then by name, as Cells › Clusters lists them (a panel's legend
+  too; a11y-ui review ISS-142), each with a
   visibility checkbox, swatch and cell count (a name cut at the legend's
   260 px shows in full on hover, as its row's title, and while its row has
   focus), then "+n more in Cells ›

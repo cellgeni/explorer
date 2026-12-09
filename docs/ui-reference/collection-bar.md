@@ -15,7 +15,8 @@ the canvas, a `nav` named "Collection":
   and the range every preview shares (`7 – 1,964`). Under 860 px only
   "Collection" and its buttons stay.
 - A button per dataset, in groups labelled with their `group`, in one row
-  that scrolls sideways. Each shows a 112 × 64 px preview, the dataset's
+  that scrolls sideways. A button reached by Tab is scrolled whole into the
+  row, as one focused another way is (WCAG 2.4.7, a11y-ui review ISS-082). Each shows a 112 × 64 px preview, the dataset's
   label and its own top, the score at the Gene scale's percentile of the
   preview's pixels (`preview p99 32`, with the highest score in its title; it
   changes with the preview's size, a11y-ui review ISS-151),
@@ -65,7 +66,8 @@ the canvas, a `nav` named "Collection":
   each is drawn again at its new size once it stops for 150 ms. The size
   is kept when the grid closes and opens again, and the link keeps it as
   `collectionPreviewSize=` when it is not 150.
-- `Previews` (picture icon, `aria-pressed`, pressed by default) turns the
+- `Previews` (a grid of four thumbnails, `aria-pressed`, pressed by default;
+  the picture icon is kept for image layers, a11y-ui review ISS-171) turns the
   previews off, leaving the labels, and back on in the row. Its tooltip
   says what it does. The link keeps it as `collectionView=names`.
 - `Order by mean expression` (bars of falling length, `aria-pressed`,

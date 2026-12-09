@@ -16,6 +16,9 @@ resized to. Windows already open, moved or not, stay where they are.
   "Loading…", "None"), image size, pixel size in µm/px, address
 - Slide images: For an SVS image: the label, the macro (the whole glass slide),
   and the thumbnail; see [Slide Images](#slide-images)
+- Collection: While a collection is open, its name, description, source,
+  licence and citation, when its file has them (a11y-ui review ISS-074); see
+  [About](#about)
 - About: The manifest's name, description, source, licence and citation, when it
   has them
 - Run metrics: For a Xenium run, a Visium HD run, or Visium opened from Space
@@ -597,7 +600,11 @@ sources.
 A dataset loaded through a [dataset manifest](../dataset-manifest.md) with a
 `name`, `description`, or [`source`](../dataset-manifest.md#source) shows them
 here (`DatasetAbout`): the source repository and accession link to the
-deposit, followed by the licence and citation.
+deposit, followed by the licence and citation. An open
+[collection](../dataset-collections.md) shows its own `name`, `description`
+and `source` the same way in a Collection section above it (`About this
+collection`), so what the collection says of its sections, such as their
+spacing, is in the app.
 
 ## Diagnostics
 

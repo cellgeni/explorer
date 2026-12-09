@@ -53,6 +53,7 @@ import { projectedBoundaryCellCount } from './features/genes/visiumHdExpressionP
 import { useAnnotationsSectionModel } from './features/sections/annotationsSectionModel'
 import { useCellsSectionModel } from './features/sections/cellsSectionModel'
 import {
+  collectionAboutFor,
   datasetImageSize,
   useDatasetInfoModel,
 } from './features/sections/datasetInfoModel'
@@ -121,7 +122,7 @@ import { CellColumnReader } from './features/query/cellColumnReader'
 import { pythonLegendSection } from './features/python/pythonLegend'
 import type { StackPythonSource } from './features/collection/stackPythonLayers'
 import { composePythonOverlay, withHighlightLayer } from './rendering/pythonOverlay'
-import type { ViewerLegendSection } from './components/viewerLegendTypes'
+import { largestFirst, type ViewerLegendSection } from './components/viewerLegendTypes'
 import { usePythonConsole } from './features/python/usePythonConsole'
 import { openPlotsSource } from './features/plots/usePlotsWorkflow'
 import {
@@ -1207,6 +1208,10 @@ export function App({ dependencies }: AppProps = {}) {
       : collectionEntryLabel(collectionEntry)
   const readyCollection =
     datasetCollection.state.status === 'ready' ? datasetCollection.state.collection : null
+  const readyCollectionAbout = useMemo(
+    () => collectionAboutFor(readyCollection),
+    [readyCollection],
+  )
   // The open dataset as its own panels name it without a collection.
   const ownPanelEntry = useMemo(
     (): DatasetCollectionEntry | null =>
@@ -2100,12 +2105,14 @@ export function App({ dependencies }: AppProps = {}) {
 
     return {
       setLabel,
-      items: annotations.map((annotation, index) => ({
-        id: annotation.id,
-        label: annotation.label,
-        color: annotationColors[annotation.id] ?? annotationPaletteColor(index),
-        count: placedAnnotationCellCount(annotation, annotationPlacedCellIds),
-      })),
+      items: largestFirst(
+        annotations.map((annotation, index) => ({
+          id: annotation.id,
+          label: annotation.label,
+          color: annotationColors[annotation.id] ?? annotationPaletteColor(index),
+          count: placedAnnotationCellCount(annotation, annotationPlacedCellIds),
+        })),
+      ),
       hiddenIds: hiddenAnnotationIdSet,
     }
   }, [
@@ -5837,6 +5844,7 @@ export function App({ dependencies }: AppProps = {}) {
     boundaryCellLimit,
     cellFeatureMatrixCapabilityState,
     datasetAbout,
+    collectionAbout: readyCollectionAbout,
     datasetImageLoader: morphologyImage?.loader ?? null,
     datasetFactsInput:
       loadState.status === 'ready'

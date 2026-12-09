@@ -15,6 +15,7 @@ import {
   type S3Credentials,
 } from '../../data/s3Access'
 import type { SpatialDataSelection } from '../../datasets/spatialDataDataset'
+import type { DatasetCollection } from '../../datasets/datasetCollection'
 import type { VisiumImageKind } from '../../datasets/visiumFormat'
 import type { VisiumHdBinSizeMicrometers } from '../../datasets/visiumHdDataset'
 import {
@@ -66,10 +67,28 @@ export interface DatasetInfoModel {
   readonly open: OpenDatasetModel
   readonly share: ShareLinkModel
   readonly about: DatasetManifestAbout | null
+  // The open collection's name, description and source, shown beside the
+  // open section's (a11y-ui review ISS-074).
+  readonly collectionAbout: DatasetManifestAbout | null
   // The run's QC metrics file, for a run folder that writes one.
   readonly runMetrics: RunMetricsSource | null
   readonly viewOptions: DatasetViewOptionsModel
   readonly diagnostics: DatasetDiagnosticsModel
+}
+
+// A collection's name, description and source, as a dataset's About shows
+// them; null when it has none.
+export function collectionAboutFor(
+  collection: Pick<DatasetCollection, 'name' | 'description' | 'source'> | null,
+): DatasetManifestAbout | null {
+  if (collection === null) return null
+  const { name, description, source } = collection
+  if (name === undefined && description === undefined && source === undefined) return null
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(description === undefined ? {} : { description }),
+    ...(source === undefined ? {} : { source }),
+  }
 }
 
 export interface DatasetFact {
@@ -368,6 +387,7 @@ export interface DatasetInfoModelInput {
   readonly boundaryCellLimit: number
   readonly cellFeatureMatrixCapabilityState: CellFeatureMatrixCapabilityState
   readonly datasetAbout: DatasetManifestAbout | null
+  readonly collectionAbout?: DatasetManifestAbout | null
   // The loaded dataset, once it is ready.
   readonly datasetFactsInput: DatasetFactsInput | null
   // The dataset's image, once it is open.
@@ -424,6 +444,7 @@ export function useDatasetInfoModel({
   boundaryCellLimit,
   cellFeatureMatrixCapabilityState,
   datasetAbout,
+  collectionAbout = null,
   datasetFactsInput,
   datasetImageLoader,
   datasetUrl,
@@ -559,6 +580,7 @@ export function useDatasetInfoModel({
       shapesNotice: shapesLinkNotice,
     },
     about: datasetAbout,
+    collectionAbout,
     runMetrics: runMetricsSource(datasetFactsInput, visiumControlState),
     viewOptions: {
       visiumHd: {

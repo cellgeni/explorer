@@ -198,6 +198,7 @@ export function testDatasetInfoModel(
     readonly open?: Partial<OpenDatasetModel>
     readonly share?: Partial<ShareLinkModel>
     readonly about?: DatasetInfoModel['about']
+    readonly collectionAbout?: DatasetInfoModel['collectionAbout']
     readonly viewOptions?: {
       readonly [Key in keyof DatasetViewOptionsModel]?: Partial<
         DatasetViewOptionsModel[Key]
@@ -247,6 +248,7 @@ export function testDatasetInfoModel(
       ...overrides.share,
     },
     about: overrides.about ?? null,
+    collectionAbout: overrides.collectionAbout ?? null,
     viewOptions: {
       visiumHd: {
         state: { status: 'idle' },

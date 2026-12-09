@@ -5653,6 +5653,83 @@ test('saves a screenshot of the image beside itself, each viewer in its own chan
   expect(colours.line.slice(0, 3)).toEqual([0x3a, 0x39, 0x34])
 })
 
+// a11y-ui review ISS-074, ISS-082, ISS-171: the collection's description in
+// Dataset info, a section button reached by Tab scrolled into the bar, and
+// Previews drawn with its own icon.
+test('describes the collection, scrolls a tabbed section into the bar and draws Previews apart @smoke @cross-browser', async ({
+  baseURL,
+  browserName,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const bytes = await createTinyH5adFixture()
+  const names = Array.from({ length: 10 }, (_, index) => `Section ${index + 1}`)
+  for (let index = 1; index <= names.length; index += 1) {
+    await routeH5adBytes(page, `/g53/s${index}.h5ad`, bytes)
+  }
+  await page.route('**/g53/collection.json', (route) =>
+    route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Ten sections',
+        description: 'Ten serial sections of one sample, 5 µm apart.',
+        datasets: names.map((name, index) => ({
+          dataset: `s${index + 1}.h5ad`,
+          name,
+        })),
+      }),
+    }),
+  )
+  const folder = new URL('/g53/', baseURL).toString()
+  await page.goto(
+    `/#${new URLSearchParams({ collection: `${folder}collection.json`, dataset: `${folder}s1.h5ad` }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(
+    bar.getByRole('button', { name: 'Section 1', exact: true }),
+  ).toHaveAttribute('aria-current', 'true', { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  // Previews is a grid of thumbnails, not the image layers' picture.
+  await expect(
+    bar.getByRole('button', { name: 'Previews' }).locator('svg circle'),
+  ).toHaveCount(0)
+
+  // The first section button the strip cuts, reached by Tab from the one
+  // before it, is scrolled whole into the strip.
+  const strip = bar.locator('.collection-bar-groups')
+  const cut = await strip.evaluate((groups) => {
+    const right = groups.getBoundingClientRect().right
+    const buttons = [...groups.querySelectorAll<HTMLElement>('.collection-bar-dataset')]
+    return buttons.findIndex((button) => button.getBoundingClientRect().right > right + 1)
+  })
+  expect(cut).toBeGreaterThan(0)
+  await bar.getByRole('button', { name: `Show ${names[cut - 1] ?? ''} beside` }).focus()
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  const tabbed = bar.getByRole('button', { name: names[cut] ?? '', exact: true })
+  await expect(tabbed).toBeFocused()
+  await expect
+    .poll(() =>
+      strip.evaluate((groups) => {
+        const button = document.activeElement?.getBoundingClientRect()
+        const box = groups.getBoundingClientRect()
+        return (
+          button !== undefined &&
+          button.left >= box.left - 1 &&
+          button.right <= box.right + 1
+        )
+      }),
+    )
+    .toBe(true)
+
+  // Dataset info names the collection and what it holds.
+  await page.getByRole('button', { name: 'Dataset info' }).click()
+  const about = page.getByRole('region', { name: 'About this collection' })
+  await expect(about).toContainText('Ten sections')
+  await expect(about).toContainText('Ten serial sections of one sample, 5 µm apart.')
+})
+
 test('shows a collection section’s image beside the open one without opening it @smoke', async ({
   baseURL,
   page,

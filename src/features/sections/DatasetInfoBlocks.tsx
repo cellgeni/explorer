@@ -809,16 +809,22 @@ export function LayerStackLines({
   )
 }
 
-// Name, description, and source from the dataset manifest, so viewers know
-// where the data comes from and how to cite it.
-export function DatasetAbout({ about }: { readonly about: DatasetManifestAbout }) {
+// Name, description, and source from the dataset manifest, or a collection's,
+// so viewers know where the data comes from and how to cite it.
+export function DatasetAbout({
+  about,
+  label = 'About this dataset',
+}: {
+  readonly about: DatasetManifestAbout
+  readonly label?: string
+}) {
   const { name, description, source } = about
   const sourceLabel = [source?.repository, source?.accession]
     .filter((part) => part !== undefined)
     .join(' ')
 
   return (
-    <section className="dataset-about" aria-label="About this dataset">
+    <section className="dataset-about" aria-label={label}>
       {name === undefined ? null : <strong className="dataset-about-name">{name}</strong>}
       {description === undefined ? null : <p>{description}</p>}
       {source === undefined ? null : (

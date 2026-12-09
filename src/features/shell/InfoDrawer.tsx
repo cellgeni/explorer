@@ -56,6 +56,11 @@ export function InfoDrawer({ info, open, onClose }: InfoDrawerProps) {
               <SlideImages source={info.slideImages} />
             </DrawerSection>
           )}
+          {info.collectionAbout === null ? null : (
+            <DrawerSection title="Collection">
+              <DatasetAbout about={info.collectionAbout} label="About this collection" />
+            </DrawerSection>
+          )}
           {info.about === null ? null : (
             <DrawerSection title="About">
               <DatasetAbout about={info.about} />
