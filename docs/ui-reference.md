@@ -82,6 +82,19 @@ A pressed control (a tool, a Segmented option, a toggle) keeps its pressed
 look under the pointer. A disabled field, button or Import File is dimmed and
 does not change under the pointer.
 
+A number field (`NumberField`) applies on Enter or when it loses focus, and
+Escape puts the last value back. Its range is in its description for screen
+readers ("Range 1 to 100 px"). A value past the range is clamped, and the
+field says so under it ("Set to 100 px, the highest allowed"). An empty field,
+or text that is not a number, puts the last value back and says so ("Not a
+number; kept 10"). A value the
+field refuses, such as a Gene scale bottom not below its top, stays typed,
+marked invalid with a red border, with the reason under it. Two fields that
+cross, such as Cell Query's `From` above `To`, are kept, so either can be set
+first, but both are marked and one line says so. These lines are polite live
+regions, so screen readers read them (a11y-ui review ISS-004, ISS-069,
+ISS-076, ISS-077).
+
 `src/main.tsx` wraps `App` in `AppErrorBoundary`
 (`src/components/AppErrorBoundary.tsx`), which shows "Application error" with a
 `Retry` button if rendering throws.

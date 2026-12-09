@@ -31,7 +31,9 @@ or spots but Visium HD, whose bins are not listed one by one.
 - Comparison: Classes: `Is one of` or `Is not one of` the classes ticked below.
   Numbers: `Between`, `At least` or `At most`, with `From` and `To` fields that
   apply on Enter or when they lose focus. A number condition starts at the
-  column's whole range; a gene's at `At least` 1
+  column's whole range; a gene's at `At least` 1. `From` above `To` is kept,
+  so either can be set first, but both are marked invalid and "From is above
+  To, so nothing can match" shows under them
 - Classes: A tick per class with its count of cells on the map (as Clusters
   counts them, so Visium spots off the tissue are left out), under its current
   name; a search field over 12 classes. Up to 200 are listed at once; search for

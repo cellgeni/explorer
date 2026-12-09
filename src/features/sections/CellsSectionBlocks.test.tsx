@@ -102,13 +102,29 @@ describe('Gene scale range', () => {
     expect(colour.onScaleRangeChange).toHaveBeenLastCalledWith({ min: null, max: 60 })
   })
 
-  it('ignores an end that crosses the other', () => {
+  it('refuses an end that crosses the other, and says why', () => {
     const colour = renderScale()
+    const minimum = screen.getByLabelText('Gene scale minimum')
 
     setField('Gene scale minimum', '92')
+    expect(colour.onScaleRangeChange).not.toHaveBeenCalled()
+    // The typed text stays, marked invalid, with the reason it points to
+    // (a11y-ui review ISS-076).
+    expect(minimum).toHaveValue(92)
+    expect(minimum).toHaveAttribute('aria-invalid', 'true')
+    expect(minimum).toHaveAccessibleDescription(
+      'The minimum must be below the maximum, 92',
+    )
+    // Escape puts the scale's bottom back and clears it.
+    fireEvent.keyDown(minimum, { key: 'Escape' })
+    expect(minimum).toHaveValue(0)
+    expect(minimum).not.toHaveAttribute('aria-invalid')
+
     setField('Gene scale maximum', '-1')
     expect(colour.onScaleRangeChange).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Gene scale minimum')).toHaveValue(0)
+    expect(screen.getByLabelText('Gene scale maximum')).toHaveAccessibleDescription(
+      'The maximum must be above the minimum, 0',
+    )
   })
 
   it('says when a kept bottom is not below this top', () => {

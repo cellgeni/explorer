@@ -334,6 +334,41 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     })
   })
 
+  it('says once, under both bounds, when From is above To', async () => {
+    render(
+      <Harness
+        initial={[
+          {
+            kind: 'number',
+            columnId: 'cell:transcripts',
+            operator: 'between',
+            min: 30,
+            max: 10,
+          },
+        ]}
+      />,
+    )
+    const from = screen.getByRole('spinbutton', { name: 'From' })
+    const to = screen.getByRole('spinbutton', { name: 'To' })
+
+    // Kept, so the bounds can be set in either order, but said and marked
+    // (a11y-ui review ISS-069).
+    await waitFor(() => {
+      expect(from).toHaveAttribute('aria-invalid', 'true')
+    })
+    expect(to).toHaveAttribute('aria-invalid', 'true')
+    expect(from).toHaveAccessibleDescription(/From is above To, so nothing can match/)
+    expect(to).toHaveAccessibleDescription(/From is above To, so nothing can match/)
+    expect(screen.getAllByText('From is above To, so nothing can match')).toHaveLength(1)
+
+    fireEvent.change(to, { target: { value: '40' } })
+    fireEvent.blur(to)
+    await waitFor(() => {
+      expect(from).not.toHaveAttribute('aria-invalid')
+    })
+    expect(screen.queryByText('From is above To, so nothing can match')).toBeNull()
+  })
+
   it('saves the matches as a class and exports the table as CSV', async () => {
     const onSaveClass = vi.fn()
     const blobs: Blob[] = []
