@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type PointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react'
+import { micrometers, scaleFromZoom } from '../data/coords'
 import type { DataPoint } from '../data/coords'
 import type { RoiSelection } from '../data/roiSelection'
 import type { OverviewViewState } from '../rendering/deckLayers'
@@ -6,6 +14,8 @@ import type { CssViewportSize } from '../rendering/morphologyCanvas'
 import { pointerEventToDataPoint } from './viewerNavigation'
 import {
   editRoiSelection,
+  ROI_HANDLE_KEY_STEP_PX,
+  ROI_HANDLE_SHIFT_KEY_STEP_PX,
   roiEditHandles,
   type RoiEdit,
   type RoiHandle,
@@ -31,6 +41,8 @@ export interface RoiEditing {
   readonly onPointerMove: (event: PointerEvent<HTMLDivElement>) => void
   readonly onPointerUp: (event: PointerEvent<HTMLDivElement>) => void
   readonly onPointerCancel: () => void
+  // The arrow keys on a handle that is a Tab stop.
+  readonly onHandleKeyDown: (event: KeyboardEvent<HTMLElement>) => void
 }
 
 // Handles on the card's selection: drag one and the outline follows, and on
@@ -154,6 +166,44 @@ export function useRoiEditing({
     setDrag(null)
   }, [])
 
+  // Each press moves the handle a step and hands on the new outline, as a
+  // drag's release does (a11y-ui review ISS-061).
+  const onHandleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLElement>) => {
+      const id = event.currentTarget.getAttribute('data-roi-handle')
+      const model = handles.find((candidate) => candidate.id === id)
+      const direction = (
+        {
+          ArrowLeft: [-1, 0],
+          ArrowRight: [1, 0],
+          ArrowUp: [0, -1],
+          ArrowDown: [0, 1],
+        } as const
+      )[event.key as 'ArrowLeft']
+      if (
+        !enabled ||
+        selection === null ||
+        model === undefined ||
+        direction === undefined
+      ) {
+        return
+      }
+
+      event.preventDefault()
+      event.stopPropagation()
+      const step =
+        (event.shiftKey ? ROI_HANDLE_SHIFT_KEY_STEP_PX : ROI_HANDLE_KEY_STEP_PX) /
+        scaleFromZoom(viewState.zoom)
+      const origin = { x: micrometers(0), y: micrometers(0) }
+      const next = editRoiSelection(selection, model.handle, origin, {
+        x: micrometers(direction[0] * step),
+        y: micrometers(direction[1] * step),
+      })
+      if (next !== null) onEdit?.(next, model.handle.kind)
+    },
+    [enabled, handles, onEdit, selection, viewState.zoom],
+  )
+
   return {
     selection: shown,
     handles,
@@ -162,6 +212,7 @@ export function useRoiEditing({
     onPointerMove,
     onPointerUp,
     onPointerCancel,
+    onHandleKeyDown,
   }
 }
 

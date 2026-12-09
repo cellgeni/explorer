@@ -1325,6 +1325,39 @@ describe('ViewerCore', () => {
     )
   })
 
+  it('hides the hover card on Escape until the pointer reaches another cell (ISS-081)', () => {
+    const first: OverviewCellDatum = { ...overviewCellDatum(), id: 'aaaaaaaa-1' }
+    const second: OverviewCellDatum = { ...overviewCellDatum(), id: 'aaaaaaaa-2' }
+    const { container } = render(<ViewerCore cells={[first, second]} />)
+    const card = () => container.querySelector('.overview-cell-hover-tooltip')
+
+    act(() => {
+      deckGlMock.onHover?.({ object: first, x: 18, y: 24 })
+    })
+    expect(card()).toHaveTextContent('aaaaaaaa-1')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(card()).toBeNull()
+    act(() => {
+      deckGlMock.onHover?.({ object: first, x: 20, y: 26 })
+    })
+    expect(card()).toBeNull()
+
+    act(() => {
+      deckGlMock.onHover?.({ object: second, x: 40, y: 24 })
+    })
+    expect(card()).toHaveTextContent('aaaaaaaa-2')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    act(() => {
+      deckGlMock.onHover?.({ object: null, x: 60, y: 24 })
+    })
+    act(() => {
+      deckGlMock.onHover?.({ object: second, x: 40, y: 24 })
+    })
+    expect(card()).toHaveTextContent('aaaaaaaa-2')
+  })
+
   it('walks each class once for the cell and bin colours and the hover (EXP-326)', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     const first = countedIds(['aaaaaaaa-1', 'aaaaaaaa-2'])
@@ -2214,10 +2247,16 @@ describe('ViewerCore', () => {
     fireEvent.keyDown(canvas, { key: 'Enter' })
     expect(onCellClick).toHaveBeenCalledWith(cells[1])
 
-    // Away from every cell, Enter opens nothing.
+    // Away from every cell, Enter opens nothing, and says so (a11y-ui review
+    // ISS-080).
     fireEvent.keyDown(canvas, { key: 'ArrowRight', shiftKey: true })
     fireEvent.keyDown(canvas, { key: 'Enter' })
     expect(onCellClick).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(document.getElementById('app-announcer')).toHaveTextContent(
+        'Nothing at the centre of the view. Pan with the arrow keys, or zoom out with minus.',
+      )
+    })
 
     rerender(
       <ViewerCore
@@ -2236,6 +2275,53 @@ describe('ViewerCore', () => {
       }),
     })
     expect(onCellClick).toHaveBeenCalledTimes(1)
+  })
+
+  // a11y-ui review ISS-085: Shift+Enter opens the transcript at the centre.
+  it('opens the transcript at the centre on Shift+Enter', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    const transcript = {
+      id: 't1',
+      position: [0, 0, 0],
+      featureName: 'SNAP25',
+      fovName: null,
+      cellId: null,
+      qv: 30,
+      fillColor: [1, 2, 3, 255],
+    } as TranscriptPointDatum
+    const onTranscriptClick = vi.fn()
+    const viewer = (points: readonly TranscriptPointDatum[]) => (
+      <ViewerCore
+        cells={[
+          {
+            id: 'far',
+            position: [500, -500, 0],
+            radiusPixels: 4,
+            fillColor: [1, 2, 3, 255],
+          },
+        ]}
+        transcriptPoints={points}
+        onTranscriptClick={onTranscriptClick}
+        initialViewStateOverride={{ target: [0, 0, 0], zoom: 4 }}
+      />
+    )
+    const { rerender } = render(viewer([transcript]))
+    const canvas = screen.getByRole('img', { name: 'Spatial viewer canvas area' })
+
+    fireEvent.keyDown(canvas, { key: 'Enter', shiftKey: true })
+    expect(onTranscriptClick).toHaveBeenCalledWith(
+      expect.objectContaining({ transcript }),
+    )
+
+    rerender(viewer([]))
+    fireEvent.keyDown(canvas, { key: 'Enter', shiftKey: true })
+    expect(onTranscriptClick).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(document.getElementById('app-announcer')).toHaveTextContent(
+        'No transcript at the centre of the view.',
+      )
+    })
   })
 
   it('does not open hidden cells by Enter or by a click on their place', () => {
@@ -3280,7 +3366,10 @@ describe('ViewerCore', () => {
       expect(renderCountBefore).toBeGreaterThan(0)
       const grip = handle('move')
 
-      expect(grip).toHaveAttribute('title', 'Drag to move the selection')
+      expect(grip).toHaveAttribute(
+        'title',
+        'Drag to move the selection, or press the arrow keys',
+      )
       fireEvent.pointerDown(grip, { clientX: 108, clientY: 58, pointerId: 1, button: 0 })
       fireEvent.pointerMove(grip, { clientX: 110, clientY: 62, pointerId: 1 })
 
@@ -3436,7 +3525,7 @@ describe('ViewerCore', () => {
     rerender(<ViewerCore cells={cells} onViewportChange={onViewportChange} minimap />)
 
     const minimap = screen.getByRole('img', {
-      name: 'Minimap of the whole dataset; the box is the view',
+      name: 'Overview of the whole dataset; the box is the view. The arrow keys on the view move it.',
     })
     // No image: the cells are dots.
     expect(minimap.querySelector('.viewer-minimap-dots')).not.toBeNull()

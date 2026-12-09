@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { DataPoint } from '../data/coords'
-import { scaleFromZoom } from '../data/coords'
+import { micrometers, scaleFromZoom } from '../data/coords'
 import type { CssViewportSize } from '../rendering/morphologyCanvas'
 import { boundaryRings } from '../rendering/boundaryRings'
 import type { CellBoundaryDatum, OverviewViewState } from '../rendering/deckLayers'
@@ -81,6 +81,72 @@ export function measurementOverlayModel(
       top: Math.max(24, Math.min(viewport.height - 8, midpoint.y - 8)),
     },
   }
+}
+
+// A measurement being placed. A drag draws it from press to release. A click
+// places its first end and the line follows the pointer until a second click
+// places the other; Enter places an end at the view's centre, and the line
+// follows the centre as the view moves (a11y-ui review ISS-104).
+export interface MeasurementDraft {
+  readonly start: DataPoint
+  readonly current: DataPoint
+  // How the first end was placed; unset while dragging.
+  readonly placedBy?: 'click' | 'key'
+}
+
+export interface MeasurementPlacement {
+  readonly draft: MeasurementDraft | null
+  readonly line: MeasurementLine | null
+}
+
+// The point under the keyboard crosshair (data µm, y down).
+export function viewCentreDataPoint(viewState: OverviewViewState): DataPoint {
+  return {
+    x: micrometers(viewState.target[0] ?? 0),
+    y: micrometers(-(viewState.target[1] ?? 0)),
+  }
+}
+
+// A press, or Enter, at `point`: it finishes a line whose first end is
+// placed, if the line is long enough, or else starts one (a drag for a
+// press, a placed end for Enter).
+export function placeMeasurementEnd(
+  draft: MeasurementDraft | null,
+  point: DataPoint,
+  viewState: OverviewViewState,
+  placedBy?: 'key',
+): MeasurementPlacement {
+  if (draft?.placedBy !== undefined) {
+    const line = { start: draft.start, end: point }
+
+    return hasMinimumMeasurementDistance(line, viewState)
+      ? { draft: null, line }
+      : { draft, line: null }
+  }
+
+  return {
+    draft:
+      placedBy === undefined
+        ? { start: point, current: point }
+        : { start: point, current: point, placedBy },
+    line: null,
+  }
+}
+
+// A release ends a drag. One too short to measure is a click: its first end
+// stays placed. Returns null when there is no drag to end.
+export function releaseMeasurement(
+  draft: MeasurementDraft | null,
+  point: DataPoint,
+  viewState: OverviewViewState,
+): MeasurementPlacement | null {
+  if (draft === null || draft.placedBy !== undefined) return null
+
+  const line = { start: draft.start, end: point }
+
+  return hasMinimumMeasurementDistance(line, viewState)
+    ? { draft: null, line }
+    : { draft: { start: draft.start, current: point, placedBy: 'click' }, line: null }
 }
 
 export function hasMinimumMeasurementDistance(

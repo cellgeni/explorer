@@ -579,7 +579,8 @@ describe('App', () => {
         },
       })
 
-      expect(await screen.findByText('Image region')).toBeInTheDocument()
+      // In the Annotations list and the legend (a11y-ui review ISS-112).
+      expect(await screen.findAllByText('Image region')).toHaveLength(2)
       expect(screen.queryByText(/line\.geojson has no/)).toBeNull()
       expect(screen.getByRole('button', { name: 'Export GeoJSON' })).toBeEnabled()
       expect(screen.getByTestId('deck-layer-geometric-annotations')).toHaveAttribute(
@@ -661,8 +662,9 @@ describe('App', () => {
         await openLinkWithShapes(value.value)
 
         // They come back with their name, colour and visibility.
-        expect(await screen.findByText('Tumour edge')).toBeInTheDocument()
-        expect(screen.getByText('Stroma')).toBeInTheDocument()
+        // In the Annotations list and the legend (a11y-ui review ISS-112).
+        expect(await screen.findAllByText('Tumour edge')).toHaveLength(2)
+        expect(screen.getAllByText('Stroma')).toHaveLength(2)
         expect(screen.getByLabelText('Tumour edge visible')).not.toBeChecked()
         expect(screen.getByLabelText('Stroma visible')).toBeChecked()
         expect(screen.getByLabelText('Stroma color')).toHaveValue('#abcdef')
@@ -687,7 +689,7 @@ describe('App', () => {
         fireEvent.pointerMove(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
         fireEvent.pointerUp(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
 
-        expect(await screen.findByText('ROI 1')).toBeInTheDocument()
+        expect(await screen.findAllByText('ROI 1')).toHaveLength(2)
         await waitFor(() => {
           expect(shapesInHash()).not.toBe(value.value)
         })
@@ -767,7 +769,7 @@ describe('App', () => {
         })
 
         // The shape stays in the list; the link says it is not in the link.
-        expect(await screen.findByText('Crowded')).toBeInTheDocument()
+        expect(await screen.findAllByText('Crowded')).toHaveLength(2)
         expect(
           await screen.findByText(
             'The shape is too large for the link; export it as GeoJSON.',
@@ -967,7 +969,7 @@ describe('App', () => {
       expect(roiGeneDistribution).toHaveTextContent('ROI genes')
       expect(roiGeneDistribution).toHaveTextContent('A2M')
       expect(roiGeneDistribution).toHaveTextContent('GAD1')
-      expect(screen.queryByText('Top ROI genes')).toBeNull()
+      expect(screen.queryByText('Top genes in selection')).toBeNull()
       fireEvent.click(within(selectionCard).getByRole('tab', { name: 'Bins' }))
       const summary = within(selectionCard).getByLabelText('ROI summary')
       expect(summary).toHaveTextContent('Bins')
@@ -2274,15 +2276,16 @@ describe('App', () => {
     render(<TestApp />)
 
     const panel = screen.getByRole('complementary', { name: 'Layers' })
-    const hideButton = within(panel).getByRole('button', { name: 'Hide layers (\\)' })
+    const hideButton = within(panel).getByRole('button', { name: 'Layers panel' })
     expect(hideButton).toHaveAttribute('aria-expanded', 'true')
     expect(within(panel).getByRole('button', { name: /^Cells/ })).toBeVisible()
 
     fireEvent.click(hideButton)
 
-    expect(
-      within(panel).getByRole('button', { name: 'Show layers (\\)' }),
-    ).toHaveAttribute('aria-expanded', 'false')
+    expect(within(panel).getByRole('button', { name: 'Layers panel' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
     expect(within(panel).queryByRole('button', { name: /^Cells/ })).toBeNull()
 
     fireEvent.keyDown(document.body, { key: '\\' })
@@ -2537,7 +2540,7 @@ describe('App', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('kmeans 3: Cluster 1 color')).toHaveValue('#ff7f0e')
     })
-    expect(screen.getByLabelText('kmeans 3: Cluster 2 color')).toHaveValue('#ff7f0e')
+    expect(screen.getByLabelText('kmeans 3: Cluster 2 color')).toHaveValue('#e69f00')
     await waitFor(() => {
       expect(classColors()).toBe('analysis:1:0:ff7f0e')
     })
@@ -2551,13 +2554,13 @@ describe('App', () => {
       expect(classColors()).toBe('analysis:1:0:ff7f0e,analysis:1:1:abcdef')
     })
     fireEvent.change(screen.getByLabelText('kmeans 3: Cluster 1 color'), {
-      target: { value: '#1f77b4' },
+      target: { value: '#0072b2' },
     })
     await waitFor(() => {
       expect(classColors()).toBe('analysis:1:1:abcdef')
     })
     fireEvent.change(screen.getByLabelText('kmeans 3: Cluster 2 color'), {
-      target: { value: '#ff7f0e' },
+      target: { value: '#e69f00' },
     })
     await waitFor(() => {
       expect(classColors()).toBeNull()
@@ -3760,9 +3763,10 @@ describe('App', () => {
     )
 
     fireEvent.keyDown(document.body, { key: '\\' })
-    expect(
-      within(panel).getByRole('button', { name: 'Show layers (\\)' }),
-    ).toHaveAttribute('aria-expanded', 'false')
+    expect(within(panel).getByRole('button', { name: 'Layers panel' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
   })
 
   it('shows a clicked cell in a card (15.2-D)', async () => {
@@ -4781,13 +4785,15 @@ describe('App', () => {
     expect(
       within(geneScaleInput).getByRole('option', { name: 'Rose' }),
     ).toBeInTheDocument()
+    // Glasbey, a palette for classes with no order of lightness, is not a
+    // gene scale (a11y-ui review ISS-106).
     expect(
-      within(geneScaleInput).getByRole('option', { name: 'Glasbey' }),
-    ).toBeInTheDocument()
+      within(geneScaleInput).queryByRole('option', { name: 'Glasbey' }),
+    ).not.toBeInTheDocument()
 
-    fireEvent.change(geneScaleInput, { target: { value: 'glasbey' } })
+    fireEvent.change(geneScaleInput, { target: { value: 'rose' } })
 
-    expect(geneScaleInput).toHaveValue('glasbey')
+    expect(geneScaleInput).toHaveValue('rose')
   })
 
   it('loads an embedding panel linked to ROI cells', async () => {
@@ -4882,7 +4888,7 @@ describe('App', () => {
     }
   })
 
-  it('lists H5AD annotations and obsm embeddings without loading them by default', async () => {
+  it('lists H5AD annotations and obsm embeddings, loading one when its window first opens', async () => {
     const viewport = installAppViewportFixture(
       appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),
     )
@@ -5013,6 +5019,7 @@ describe('App', () => {
         expect.anything(),
       )
 
+      expect(h5adDataset.embeddings).not.toHaveBeenCalled()
       openControls('embedding')
       const embeddingView = screen.getByRole('combobox', { name: 'Embedding view' })
 
@@ -5022,11 +5029,11 @@ describe('App', () => {
       expect(within(embeddingView).getByRole('option', { name: 'PCA' })).toHaveValue(
         'X_pca',
       )
-      expect(h5adDataset.embeddings).not.toHaveBeenCalled()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Load Embeddings' }))
-
+      // The window's first open loads the first embedding (a11y-ui review
+      // ISS-160).
       expect(await screen.findByText('UMAP: 1 cells')).toBeInTheDocument()
+      expect(h5adDataset.embeddings).toHaveBeenCalledTimes(1)
       expect(screen.getByLabelText('UMAP embedding, 1 cells')).toBeInTheDocument()
       expect(h5adDataset.embeddings).toHaveBeenCalledWith(
         expect.objectContaining({ kind: 'X_umap' }),
@@ -5469,6 +5476,7 @@ describe('App', () => {
       fireEvent.change(within(panel).getByRole('combobox', { name: 'Add condition' }), {
         target: { value: 'track:h5ad:score' },
       })
+      fireEvent.click(within(panel).getByRole('button', { name: 'Add' }))
       fireEvent.change(
         await within(panel).findByRole('combobox', { name: 'score: comparison' }),
         { target: { value: 'at-least' } },
@@ -6030,9 +6038,7 @@ describe('App', () => {
           signal: expect.any(AbortSignal) as AbortSignal,
         }),
       )
-      expect(
-        await screen.findByText('Expression exact region: 1 cell'),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('1 cell in view has Actb')).toBeInTheDocument()
       // The gradient's middle is a quarter of the range: colours follow the
       // square root of each score's share.
       expect(screen.getByTitle('Score at the middle of the gradient')).toHaveTextContent(
@@ -6105,11 +6111,7 @@ describe('App', () => {
           signal: expect.any(AbortSignal) as AbortSignal,
         }),
       )
-      expect(
-        await screen.findByText(
-          'Expression all cells: 0 positive cells across 50,001 slide cells',
-        ),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('0 of 50,001 cells have Actb')).toBeInTheDocument()
     } finally {
       viewport.restore()
     }
@@ -6178,11 +6180,7 @@ describe('App', () => {
           signal: expect.any(AbortSignal) as AbortSignal,
         }),
       )
-      expect(
-        await screen.findByText(
-          'Expression all cells: 0 positive cells across 50,001 slide cells',
-        ),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('0 of 50,001 cells have Actb')).toBeInTheDocument()
     } finally {
       viewport.restore()
     }
@@ -7188,7 +7186,7 @@ describe('App', () => {
     )
     expect(screen.getByLabelText('DAPI minimum')).toHaveValue(12)
     expect(screen.getByLabelText('DAPI maximum')).toHaveValue(345)
-    expect(screen.getByLabelText('DAPI histogram')).toBeInTheDocument()
+    expect(screen.getByLabelText(/^DAPI histogram/)).toBeInTheDocument()
     expect(screen.getByLabelText('Boundary minimum')).toHaveValue(12)
     expect(screen.getByLabelText('Boundary maximum')).toHaveValue(345)
 
@@ -7580,7 +7578,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
     expect(screen.queryByText('Drag to draw a box. Esc cancels.')).toBeNull()
     expect(
-      screen.getByText('Drag to measure a distance. Esc stops measuring.'),
+      screen.getByText(
+        'Click each end or drag to measure; Enter places an end at the centre. Esc stops measuring.',
+      ),
     ).toBeInTheDocument()
     openControls('measure')
     expect(screen.getByRole('group', { name: 'Measure unit' })).toBeInTheDocument()
@@ -7684,8 +7684,8 @@ describe('App', () => {
       throw new Error('Expected annotation color picker wrapper.')
     }
 
-    expect(colorInput).toHaveValue('#1f77b4')
-    expect(colorPicker).toHaveStyle('--annotation-color: #1f77b4')
+    expect(colorInput).toHaveValue('#0072b2')
+    expect(colorPicker).toHaveStyle('--annotation-color: #0072b2')
 
     const visibilityInput = screen.getByLabelText('kmeans 3: Cluster 1 visible')
     expect(visibilityInput).toBeChecked()
@@ -8071,7 +8071,7 @@ ${cd16Negative},CD16- NK cells`,
 
       const geneDistribution = await screen.findByLabelText('ROI gene distribution')
 
-      expect(geneDistribution).toHaveTextContent('Top ROI genes')
+      expect(geneDistribution).toHaveTextContent('Top genes in selection')
       expect(geneDistribution).toHaveTextContent('32 sampled')
       expect(geneDistribution).toHaveTextContent('Actb')
       await waitFor(() => {
@@ -8542,7 +8542,7 @@ ${cd16Negative},CD16- NK cells`,
         )
       })
       const geneDistribution = await screen.findByLabelText('ROI gene distribution')
-      expect(geneDistribution).toHaveTextContent('Top ROI genes')
+      expect(geneDistribution).toHaveTextContent('Top genes in selection')
       expect(geneDistribution).toHaveTextContent('Actb')
       expect(geneDistribution).toHaveTextContent('42')
       expect(geneDistribution).toHaveTextContent('70% total')
@@ -8598,7 +8598,7 @@ ${cd16Negative},CD16- NK cells`,
         screen.queryByRole('region', { name: '3D view of the selection' }),
       ).toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Save ROI' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save Selection' }))
 
       openControls('clusters')
       expect(await screen.findByLabelText('Loaded annotations')).toHaveTextContent(
@@ -8717,7 +8717,9 @@ ${cd16Negative},CD16- NK cells`,
       expect(loadRoiCells.mock.calls[2]?.[1]).toEqual(firstBox)
 
       // Renaming in the card renames the listed selection.
-      fireEvent.change(screen.getByLabelText('ROI name'), { target: { value: 'Cortex' } })
+      fireEvent.change(screen.getByLabelText('Selection name'), {
+        target: { value: 'Cortex' },
+      })
       expect(within(list).getByRole('button', { name: 'Cortex' })).toBeInTheDocument()
 
       // Closing the card keeps the selection.
@@ -9001,7 +9003,7 @@ ${cd16Negative},CD16- NK cells`,
     fireEvent.click(screen.getByRole('button', { name: 'Remove Actb' }))
     expect(screen.getByLabelText('Selected genes')).not.toHaveTextContent('Actb')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply Interneuron set' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Apply Interneuron set / }))
 
     expect(screen.getByLabelText('Selected genes')).toHaveTextContent('Actb')
     expect(screen.getByRole('combobox', { name: 'Combine genes' })).toHaveValue('mean')
@@ -9046,9 +9048,9 @@ ${cd16Negative},CD16- NK cells`,
       within(savedSets)
         .getAllByRole('button', { name: /^Apply / })
         .map((button) => button.textContent),
-    ).toEqual(['Interneuron setmean', 'Excitatorysum'])
+    ).toEqual(['Apply Interneuron set mean', 'Apply Excitatory sum'])
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply Interneuron set' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Apply Interneuron set / }))
 
     const selectedGenes = screen.getByLabelText('Selected genes')
     expect(selectedGenes).toHaveTextContent('Actb')

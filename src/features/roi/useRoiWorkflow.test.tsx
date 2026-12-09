@@ -138,7 +138,9 @@ function Probe({
       ...(referenceCells === undefined ? {} : { referenceCells }),
     },
     data: {
+      annotations: [],
       loadState,
+      micrometres: true,
       roiState,
     },
     loaders: {
@@ -311,7 +313,9 @@ function WarmupProbe({
       ...(referenceCells === undefined ? {} : { referenceCells }),
     },
     data: {
+      annotations: [],
       loadState,
+      micrometres: true,
       roiState,
     },
     loaders: {

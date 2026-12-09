@@ -379,7 +379,17 @@ function cellTranscriptZDistributionAriaLabel(
           `${formatZValue(distribution.minZ)} to ${formatZValue(distribution.maxZ)}`,
         )
 
-  return `${distribution.zCount.toLocaleString()} transcript z locations across ${distribution.bins.length.toLocaleString()} bins from ${zRange}.`
+  // The fullest bin, as the bars' titles give each (a11y-ui review ISS-127).
+  const peak = distribution.bins.reduce<CellTranscriptZBin | undefined>(
+    (best, bin) => (best === undefined || bin.count > best.count ? bin : best),
+    undefined,
+  )
+  const most =
+    peak === undefined
+      ? ''
+      : ` Most, ${peak.count.toLocaleString()} transcripts, at ${formatZRange(peak)}.`
+
+  return `${distribution.zCount.toLocaleString()} transcript z locations across ${distribution.bins.length.toLocaleString()} bins from ${zRange}.${most}`
 }
 
 function formatZRange(bin: CellTranscriptZBin): string {

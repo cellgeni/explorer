@@ -161,7 +161,7 @@ describe('CollectionBar', () => {
       'atlas.zarr',
     )
 
-    const open = within(sham).getByRole('button', { name: 'Sham A' })
+    const open = within(sham).getByRole('button', { name: /^Sham A\b/ })
     expect(open.getAttribute('aria-current')).toBe('true')
     expect(open.getAttribute('title')).toBe('Sham A is open')
     const loading = within(bar).getByRole('button', { name: '1 dpi A' })
@@ -171,7 +171,7 @@ describe('CollectionBar', () => {
     fireEvent.click(open)
     fireEvent.click(loading)
     expect(onSelect).not.toHaveBeenCalled()
-    fireEvent.click(within(sham).getByRole('button', { name: 'Sham B' }))
+    fireEvent.click(within(sham).getByRole('button', { name: /^Sham B\b/ }))
     expect(onSelect).toHaveBeenCalledWith(COLLECTION.datasets[1])
   })
 
@@ -411,12 +411,12 @@ describe('CollectionBar previews', () => {
       paused: false,
     })
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const shamA = within(bar).getByRole('button', { name: 'Sham A' })
+    const shamA = within(bar).getByRole('button', { name: /^Sham A\b/ })
 
-    expect(await within(shamA).findByText('top 3')).toBeInTheDocument()
+    expect(await within(shamA).findByText('preview p99 3')).toBeInTheDocument()
     expect(
-      await within(within(bar).getByRole('button', { name: 'Sham B' })).findByText(
-        'top 8',
+      await within(within(bar).getByRole('button', { name: /^Sham B\b/ })).findByText(
+        'preview p99 8',
       ),
     ).toBeInTheDocument()
     expect(shamA).toHaveAttribute(
@@ -446,7 +446,7 @@ describe('CollectionBar previews', () => {
       scaleRange: { min: null, max: 20 },
     })
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const shamA = within(bar).getByRole('button', { name: 'Sham A' })
+    const shamA = within(bar).getByRole('button', { name: /^Sham A\b/ })
 
     expect(await within(shamA).findByText('max 3')).toBeInTheDocument()
     expect(shamA).toHaveAttribute('title', 'Sham A is open; highest score 3')
@@ -484,7 +484,7 @@ describe('CollectionBar previews', () => {
 
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     expect(bar.querySelector('canvas')).toBe(null)
-    expect(within(bar).getByRole('button', { name: 'Sham B' })).toHaveTextContent(
+    expect(within(bar).getByRole('button', { name: /^Sham B\b/ })).toHaveTextContent(
       /^Sham B$/,
     )
   })
@@ -511,7 +511,7 @@ describe('CollectionBar previews', () => {
       />,
     )
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const expand = within(bar).getByRole('button', { name: 'Expand' })
+    const expand = within(bar).getByRole('button', { name: 'Expand collection' })
     expect(expand).toHaveAttribute('aria-expanded', 'false')
     expect(expand).toHaveAttribute('title', expect.stringContaining('in a grid'))
     // Next to the kicker, as icons.
@@ -521,27 +521,43 @@ describe('CollectionBar previews', () => {
     fireEvent.click(expand)
 
     expect(bar).toHaveClass('is-expanded')
-    const collapse = within(bar).getByRole('button', { name: 'Collapse' })
+    // What replaced the view is said (ISS-102).
+    await waitFor(() => {
+      expect(document.getElementById('app-announcer')).toHaveTextContent(
+        /^Showing \d+ datasets as a grid$/,
+      )
+    })
+    const collapse = within(bar).getByRole('button', { name: 'Expand collection' })
     expect(collapse).toHaveAttribute('aria-expanded', 'true')
-    expect(await within(bar).findByText('top 8')).toBeInTheDocument()
+    expect(await within(bar).findByText('preview p99 8')).toBeInTheDocument()
 
     fireEvent.keyDown(collapse, { key: 'Escape' })
     expect(bar).not.toHaveClass('is-expanded')
 
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
-    fireEvent.click(within(bar).getByRole('button', { name: 'Sham B' }))
+    // Escape with focus on the page, as Safari leaves it after a click on
+    // Expand, closes the grid too (ISS-101).
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
+    expect(bar).toHaveClass('is-expanded')
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(bar).not.toHaveClass('is-expanded')
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^Sham B\b/ }))
 
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ url: SHAM_B }))
     expect(bar).not.toHaveClass('is-expanded')
 
     // Without previews there is no grid.
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     fireEvent.click(within(bar).getByRole('button', { name: 'Previews' }))
     expect(bar).not.toHaveClass('is-expanded')
-    expect(within(bar).getByRole('button', { name: 'Expand' })).toBeDisabled()
+    expect(within(bar).getByRole('button', { name: 'Expand collection' })).toBeDisabled()
 
     // Each change is reported, for the link.
     expect(onViewChange.mock.calls.map(([view]) => view)).toEqual([
+      'grid',
+      'row',
       'grid',
       'row',
       'grid',
@@ -581,13 +597,13 @@ describe('CollectionBar previews', () => {
     // In a row the previews keep their size.
     expect(within(bar).queryByRole('slider')).toBe(null)
 
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
 
     const slider = within(bar).getByRole('slider', { name: 'Preview size' })
     expect(slider).toHaveValue('240')
     expect(slider).toHaveAttribute('aria-valuetext', '240 px wide')
     expect(bar.style.getPropertyValue('--collection-preview-size')).toBe('240px')
-    expect(await within(bar).findByText('top 8')).toBeInTheDocument()
+    expect(await within(bar).findByText('preview p99 8')).toBeInTheDocument()
 
     fireEvent.change(slider, { target: { value: '400' } })
 
@@ -596,10 +612,18 @@ describe('CollectionBar previews', () => {
     expect(bar.style.getPropertyValue('--collection-preview-size')).toBe('400px')
 
     // Collapsed, the slider goes; expanded again, the size is kept.
-    fireEvent.click(within(bar).getByRole('button', { name: 'Collapse' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     expect(within(bar).queryByRole('slider')).toBe(null)
-    fireEvent.click(within(bar).getByRole('button', { name: 'Expand' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Expand collection' }))
     expect(within(bar).getByRole('slider', { name: 'Preview size' })).toHaveValue('400')
+
+    // Escape from the slider, which goes with the grid, focuses Expand
+    // (ISS-090).
+    const sizeSlider = within(bar).getByRole('slider', { name: 'Preview size' })
+    sizeSlider.focus()
+    fireEvent.keyDown(sizeSlider, { key: 'Escape' })
+    expect(within(bar).queryByRole('slider')).toBe(null)
+    expect(within(bar).getByRole('button', { name: 'Expand collection' })).toHaveFocus()
   })
 
   it("opens in the link's view", async () => {
@@ -626,10 +650,9 @@ describe('CollectionBar previews', () => {
     )
     const grid = screen.getByRole('navigation', { name: 'Collection' })
     expect(grid).toHaveClass('is-expanded')
-    expect(within(grid).getByRole('button', { name: 'Collapse' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
+    expect(
+      within(grid).getByRole('button', { name: 'Expand collection' }),
+    ).toHaveAttribute('aria-expanded', 'true')
     expect(await within(grid).findByText('max 8')).toBeInTheDocument()
     unmount()
 
@@ -650,11 +673,13 @@ describe('CollectionBar previews', () => {
       'aria-pressed',
       'false',
     )
-    expect(within(names).getByRole('button', { name: 'Expand' })).toBeDisabled()
+    expect(
+      within(names).getByRole('button', { name: 'Expand collection' }),
+    ).toBeDisabled()
     expect(names.querySelector('canvas')).toBe(null)
 
     // Choosing a dataset keeps the names.
-    fireEvent.click(within(names).getByRole('button', { name: 'Sham B' }))
+    fireEvent.click(within(names).getByRole('button', { name: /^Sham B\b/ }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ url: SHAM_B }))
     expect(onViewChange).not.toHaveBeenCalled()
     expect(names.querySelector('canvas')).toBe(null)
@@ -676,12 +701,12 @@ describe('CollectionBar previews', () => {
       paused: false,
     })
     const bar = screen.getByRole('navigation', { name: 'Collection' })
-    const shamB = within(bar).getByRole('button', { name: 'Sham B' })
+    const shamB = within(bar).getByRole('button', { name: /^Sham B\b/ })
 
     expect(await within(shamB).findByText('2 cells')).toBeInTheDocument()
     expect(shamB).toHaveAttribute('title', 'Open Sham B; 2 cells in the shown classes')
     expect(
-      await within(within(bar).getByRole('button', { name: 'Sham A' })).findByText(
+      await within(within(bar).getByRole('button', { name: /^Sham A\b/ })).findByText(
         '1 cell',
       ),
     ).toBeInTheDocument()
@@ -723,24 +748,24 @@ describe('CollectionBar previews', () => {
         { initialReadAll: false },
       )
       const bar = screen.getByRole('navigation', { name: 'Collection' })
-      const shamA = within(bar).getByRole('button', { name: 'Sham A' })
+      const shamA = within(bar).getByRole('button', { name: /^Sham A\b/ })
       const readAll = within(bar).getByRole('button', { name: 'Read every preview' })
       expect(readAll).toHaveAttribute('aria-pressed', 'false')
 
       expect(
-        await within(within(bar).getByRole('button', { name: 'Sham B' })).findByText(
-          'top 8',
+        await within(within(bar).getByRole('button', { name: /^Sham B\b/ })).findByText(
+          'preview p99 8',
         ),
       ).toBeInTheDocument()
       await act(async () => {})
       expect(
         vi.mocked(loaders.detectSpatialDataset).mock.calls.map(([url]) => url),
       ).toEqual([SHAM_B])
-      expect(within(shamA).queryByText('top 3')).toBeNull()
+      expect(within(shamA).queryByText('preview p99 3')).toBeNull()
 
       fireEvent.click(readAll)
       expect(readAll).toHaveAttribute('aria-pressed', 'true')
-      expect(await within(shamA).findByText('top 3')).toBeInTheDocument()
+      expect(await within(shamA).findByText('preview p99 3')).toBeInTheDocument()
     } finally {
       vi.unstubAllGlobals()
     }
@@ -776,7 +801,7 @@ describe('CollectionBar previews', () => {
         }}
       />,
     )
-    expect(await screen.findByText('top 3')).toBeInTheDocument()
+    expect(await screen.findByText('preview p99 3')).toBeInTheDocument()
   })
 })
 
@@ -891,7 +916,11 @@ describe('CollectionBar order by mean expression', () => {
   const listed = (container: HTMLElement, group: string) =>
     within(within(container).getByRole('group', { name: group }))
       .getAllByRole('button')
-      .map((button) => button.getAttribute('aria-label'))
+      .map(
+        (button) =>
+          button.querySelector('.collection-bar-dataset-name')?.textContent ??
+          button.textContent,
+      )
 
   it('orders each group by the mean over all its cells, and keeps the groups', async () => {
     const onOrderChange = vi.fn()
@@ -915,7 +944,7 @@ describe('CollectionBar order by mean expression', () => {
 
     // Five sections have their genes read; C3 is an image.
     await waitFor(() => {
-      expect(within(nav).getAllByText(/^(top|max) /)).toHaveLength(6)
+      expect(within(nav).getAllByText(/^(preview p99|max) /)).toHaveLength(6)
     })
     expect(within(nav).getByText('No cells to preview')).toBeInTheDocument()
 
@@ -946,19 +975,19 @@ describe('CollectionBar order by mean expression', () => {
 
     // The mean a dataset is ordered by is in its tooltip, beside the highest
     // score its label shows, which is as before.
-    const c2 = within(nav).getByRole('button', { name: 'C2' })
+    const c2 = within(nav).getByRole('button', { name: /^C2\b/ })
     expect(c2).toHaveAttribute(
       'title',
       expect.stringMatching(/highest score 3; mean of Aqp4 per cell 2\.25$/),
     )
-    expect(within(c2).getByText(/^(top|max) 3$/)).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: 'C5' })).toHaveAttribute(
+    expect(within(c2).getByText(/^(preview p99|max) 3$/)).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: /^C5\b/ })).toHaveAttribute(
       'title',
       expect.stringMatching(
         /; no mean of Aqp4 per cell: the read did not cover every cell of the section$/,
       ),
     )
-    expect(within(nav).getByRole('button', { name: 'C3' })).toHaveAttribute(
+    expect(within(nav).getByRole('button', { name: /^C3\b/ })).toHaveAttribute(
       'title',
       'Open C3',
     )

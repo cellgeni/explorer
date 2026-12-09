@@ -15,9 +15,12 @@ written, because a load picks their default by platform when a link is silent,
 and `boundaryLimit` only when it differs from the device's own limit, so each
 reader keeps theirs. Version 1 links, which wrote every value, still open as
 before. `Share` in the top bar copies the link for the current state, which
-the address shows up to 160 ms later, and says "Link copied" for 2.5 s after
-the latest copy. When the link leaves out GeoJSON shapes that are too large
-for it, the message goes on to say so and stays for 6 s.
+the address shows up to 160 ms later, and says "Link copied" with the parts
+of the view the link holds (`shareLinkContents`: view, genes, colouring,
+channels, image plane, selection, shapes, Cell Query conditions, open panels
+and panels beside), that contrast windows are not in links when an image is
+open, and, when the link leaves out GeoJSON shapes that are too large for it,
+that too. The message stays until the next click or key press.
 Until the dataset a link names has opened, failed or been cancelled, or
 another dataset is opening, the address and the copied link stay the link it
 was opened with: the load applies its `card`, `roi`, `channels`,
@@ -55,7 +58,7 @@ anchor, reloads nothing: the address the page wrote is put back.
   written as the HTTPS address it is read at. An S3 address the settings
   cannot read is kept, and the load says why
 - `collection`: The open [dataset collection](../dataset-collections.md)'s URL
-- `collectionView`: How the collection bar shows its datasets: `grid` (`Expand`)
+- `collectionView`: How the collection bar shows its datasets: `grid` (`Expand collection`)
   or `names` (`Previews` off). Left out for the previews in a row. Written only
   with `collection`
 - `collectionOrder`: How the collection bar orders each group's datasets:

@@ -92,5 +92,7 @@
      focused (ShellLayout's data-front). */
   --z-front: 15;
   --z-popover: 16;
+  /* Above popovers, so an InfoTip in Settings shows over it. */
+  --z-tooltip: 17;
   --z-toast: 18;
 }

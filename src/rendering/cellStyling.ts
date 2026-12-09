@@ -42,8 +42,12 @@ export interface ObservationStyleOptions {
 }
 
 // Distinct colours: the first twelve of Trubetskoy's simple distinct colours,
-// with brown for lavender, which is near pink. No two are within CIE76 ΔE 29
-// of each other (the test checks).
+// with brown for lavender, which is near pink, and olive and beige for
+// magenta and lime, which were CIEDE2000 0.3 and 1.3 from teal and yellow
+// under colour-vision deficiency (a11y-ui review ISS-107). Of the family's
+// colours with 3:1 against black, no twelve stay further apart under
+// protanopia and deuteranopia (closest now 4.7). No two are within CIE76
+// ΔE 29 of each other (the test checks).
 export const DISTINCT_CELL_COLORS: readonly string[] = [
   '#e6194b',
   '#3cb44b',
@@ -52,8 +56,8 @@ export const DISTINCT_CELL_COLORS: readonly string[] = [
   '#f58231',
   '#911eb4',
   '#42d4f4',
-  '#f032e6',
-  '#bfef45',
+  '#808000',
+  '#fffac8',
   '#fabed4',
   '#469990',
   '#9a6324',
@@ -292,11 +296,12 @@ function observationColor(
 ): Color {
   const intensity = Math.sqrt(Math.max(value, 0) / maxValue)
 
+  // The low end reaches 3:1 against the legend (a11y-ui review ISS-116).
   if (mode === 'cell-area') {
     return [
-      Math.round(32 + intensity * 72),
-      Math.round(102 + intensity * 90),
-      Math.round(83 + intensity * 34),
+      Math.round(41 + intensity * 63),
+      Math.round(114 + intensity * 78),
+      Math.round(88 + intensity * 29),
       145 + Math.round(intensity * 95),
     ]
   }
@@ -314,8 +319,10 @@ function observationColor(
 export function metadataColor(value: number, min: number, max: number): Color {
   const intensity =
     max <= min ? 0.5 : Math.min(1, Math.max(0, (value - min) / (max - min)))
-  const low: Color = [68, 1, 84, 160]
-  const mid: Color = [33, 145, 140, 220]
+  // The Viridis gene map's colours: from where it reaches 3:1 against the
+  // legend (a11y-ui review ISS-116).
+  const low: Color = [42, 110, 126, 160]
+  const mid: Color = [116, 177, 101, 220]
   const high: Color = [253, 231, 37, 245]
 
   return intensity <= 0.5

@@ -148,7 +148,11 @@
 }
 
 .start-example .start-example-platform {
-  color: var(--accent);
+  justify-self: start;
+  padding: 1px 6px;
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  color: var(--text-2);
   font-size: var(--font-caption);
   font-weight: 700;
 }
@@ -183,16 +187,34 @@
   background: var(--surface-2);
 }
 
-/* 24 px tall, the WCAG 2.2 minimum target. */
+/* 24 px tall, the WCAG 2.2 minimum target. A recent dataset's name looks
+   as an example's does: accent green marks only what acts on hover (a11y-ui
+   review ISS-165). */
 .start-recent-list a,
 .start-example-menu a {
   min-height: 24px;
   overflow: hidden;
   padding: 4px 0;
+  color: var(--text-1);
+  font-size: var(--font-body);
   font-weight: 700;
   line-height: 16px;
+  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.start-recent-list a:hover,
+.start-example-menu a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* An example's whole name, on two lines or more, as the cards give it
+   (ISS-046). */
+.start-example-menu a {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .start-recent-list small {

@@ -1,5 +1,6 @@
 import { ALL_ANNOTATION_GROUP_ID } from '../../data/datasetAnnotations'
 import {
+  annotationPaletteColor,
   normalizeAnnotationColor,
   unusedAnnotationPaletteColors,
 } from '../../rendering/annotationPalette'
@@ -87,7 +88,7 @@ export interface AnnotationSizePlot {
   readonly label: string
   readonly totalCellAssignments: number
   // Cells in any class of the set, each once: classes can overlap (Cell
-  // Query's Queries, Save ROI classes, JSON imports).
+  // Query's Queries, Save Selection classes, JSON imports).
   readonly cellCount: number
   readonly maxCellCount: number
   readonly rows: readonly AnnotationSizeRow[]
@@ -393,8 +394,15 @@ export function mergeImportedAnnotations(
 // New annotations take the colour their dataset stores, else the first
 // palette colour no other class has; colours already set, including the
 // user's, are kept.
+// A class keeps a colour it has (picked, or from a link), else takes the
+// one its dataset stores. Else a dataset's class takes the palette colour of
+// its place in its set, as the file lists the classes, so a class has one
+// colour in every section, panel and entry point that lists its set alike
+// (a11y-ui review ISS-133); two sets shown at once can then share colours.
+// A class made in the viewer or imported takes the first colour no other
+// class has.
 export function colorsForAnnotations(
-  annotations: readonly Pick<Annotation, 'id' | 'color'>[],
+  annotations: readonly Pick<Annotation, 'id' | 'label' | 'color'>[],
   currentColors: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {
   const nextColors: Record<string, string> = { ...currentColors }
@@ -407,19 +415,30 @@ export function colorsForAnnotations(
     ],
     Object.keys(currentColors).length,
   )
+  // Each dataset set's classes counted in order, coloured or not.
+  const positions = new Map<string, number>()
 
   for (const annotation of annotations) {
+    const dataset = isDatasetAnnotation(annotation)
+    let position = 0
+    if (dataset) {
+      const setId = annotationSizeGrouping(annotation).id
+      position = positions.get(setId) ?? 0
+      positions.set(setId, position + 1)
+    }
     if (nextColors[annotation.id] !== undefined) {
       continue
     }
 
-    nextColors[annotation.id] = storedColor(annotation) ?? nextPaletteColor()
+    nextColors[annotation.id] =
+      storedColor(annotation) ??
+      (dataset ? annotationPaletteColor(position) : nextPaletteColor())
   }
 
   return nextColors
 }
 
-// Classes made in the viewer (Save ROI, Save As Class) or imported from a
+// Classes made in the viewer (Save Selection, Save As Class) or imported from a
 // file or URL are not the dataset's, so a link cannot bring them back.
 function isDatasetAnnotation(annotation: Pick<Annotation, 'id'>): boolean {
   return !/^(roi|query|custom):/.test(annotation.id)
@@ -471,7 +490,7 @@ export function colorsForLinkedAnnotations(
   return { ...colorsForAnnotations(annotations, ownColors), ...linkColors }
 }
 
-// One new class's colour (Save ROI, Save As Class).
+// One new class's colour (Save Selection, Save As Class).
 export function nextAnnotationColor(colors: Readonly<Record<string, string>>): string {
   return unusedAnnotationPaletteColors(
     Object.values(colors),

@@ -30,6 +30,7 @@ let snapshot: Snapshot
 const NO_DATASET_CELL_IDS: ReadonlySet<string> = new Set()
 
 function Probe({
+  colorModeBeforeAnnotations = null,
   datasetCellIds = NO_DATASET_CELL_IDS,
   initialAnnotationState = { status: 'idle' },
   initialColorMode = 'transcript-count',
@@ -39,6 +40,7 @@ function Probe({
   roiState = { status: 'idle' },
   selectedAnnotationGroupId = 'cluster-a',
 }: {
+  readonly colorModeBeforeAnnotations?: ObservationColorMode | null
   readonly datasetCellIds?: ReadonlySet<string>
   readonly initialAnnotationState?: AnnotationState<StructuredLoadError>
   readonly initialColorMode?: ObservationColorMode
@@ -91,6 +93,7 @@ function Probe({
     data: {
       annotationState,
       cellMetadataTracks,
+      colorModeBeforeAnnotations: () => colorModeBeforeAnnotations,
       datasetCellIds,
       datasetUrl: 'https://example.test/output',
       loadState,
@@ -177,7 +180,7 @@ describe('useAnnotationWorkflow', () => {
       groupId: 'cluster-a',
     })
     expect(snapshot.observationColorMode).toBe('annotations')
-    expect(snapshot.annotationColors.a).toBe('#1f77b4')
+    expect(snapshot.annotationColors.a).toBe('#0072b2')
     expect(snapshot.hiddenAnnotationIds).toEqual([])
     expect(snapshot.debugMessages).toContain('Annotations loaded: 1 labels')
   })
@@ -273,6 +276,33 @@ describe('useAnnotationWorkflow', () => {
 
     act(() => {
       api.handleClearAnnotations()
+    })
+    expect(snapshot.observationColorMode).toBe('gene-expression')
+  })
+
+  it('goes back to the colour mode used before the classes when the last goes (ISS-148)', () => {
+    let api!: ReturnType<typeof useAnnotationWorkflow>
+    let snapshot!: Snapshot
+
+    render(
+      <Probe
+        initialAnnotationState={{
+          status: 'ready',
+          url: 'https://example.test/output',
+          annotations: [{ id: 'a', label: 'A', cellIds: [] }],
+        }}
+        initialColorMode="annotations"
+        colorModeBeforeAnnotations="gene-expression"
+        loadAnnotations={vi.fn(async () => [])}
+        onReady={(nextApi, nextSnapshot) => {
+          api = nextApi
+          snapshot = nextSnapshot
+        }}
+      />,
+    )
+
+    act(() => {
+      api.handleRemoveAnnotation('a')
     })
     expect(snapshot.observationColorMode).toBe('gene-expression')
   })
@@ -435,9 +465,12 @@ describe('useAnnotationWorkflow', () => {
   })
 
   it('exports ready annotations as CSV', async () => {
+    const downloads: string[] = []
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => undefined)
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download)
+      })
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
     const revokeObjectUrl = vi
       .spyOn(URL, 'revokeObjectURL')
@@ -477,9 +510,11 @@ describe('useAnnotationWorkflow', () => {
 
     if (blob instanceof Blob) {
       await expect(blob.text()).resolves.toBe(
-        'annotation_id,label,cell_id\nroi:1:marker-roi,Marker ROI,aaaaaaaa-1',
+        'annotation_id,label,cell_id\nroi:1:marker-roi,Marker ROI,aaaaaaaa-1\n',
       )
     }
+    // Named after the dataset (a11y-ui review ISS-096).
+    expect(downloads).toEqual(['output-annotations.csv'])
   })
 
   it('fetches a GitHub file whose path has a space or accent at its raw address', async () => {
@@ -571,7 +606,7 @@ describe('useAnnotationWorkflow', () => {
         },
       ],
     })
-    expect(snapshot.annotationColors['custom:manual-csv:remote-roi']).toBe('#1f77b4')
+    expect(snapshot.annotationColors['custom:manual-csv:remote-roi']).toBe('#0072b2')
     expect(snapshot.observationColorMode).toBe('annotations')
     expect(snapshot.debugMessages).toContain('Imported URL annotations: 1 labels')
   })

@@ -331,7 +331,7 @@ only that class and see where that cell type
 is in each section. To show a group of classes, such as every
 astrocyte cluster, uncheck all with the checkbox by the set's name in Cells,
 type part of their name in the set's search box, and check the box again:
-it then applies to the matching classes only. `Expand` (the arrows next to "Collection") shows every preview larger, as a grid over
+it then applies to the matching classes only. `Expand collection` (the arrows next to "Collection") shows every preview larger, as a grid over
 the view, to compare more sections at once; its `Size` slider makes the
 previews larger, to see more of each section, or smaller, to fit more on
 screen. Previews out of view are read too, after those in view; on a slow
@@ -652,7 +652,7 @@ micrometres. See
 Use the Box selection (`R`) or Lasso selection (`L`) tool to draw box or lasso
 regions. Each drawing is kept as a selection, named "ROI 1", "ROI 2" and so on,
 and the Selection card shows the newest: Xenium ROIs can be saved as
-annotations (`Save ROI`) and export selected cells or transcripts. A Xenium
+annotations (`Save Selection`) and export selected cells or transcripts. A Xenium
 selection's cells come from the cells already loaded, so a box or lasso is
 ready at once. Exporting a Xenium lasso's transcripts downloads DuckDB's
 spatial extension from extensions.duckdb.org, which takes about a second;
@@ -767,10 +767,10 @@ The Cell Query panel, opened from `Query` in the top bar, finds cells by their
 classes and values and lists them in a table:
 
 1. Choose `Query`. With no conditions, the table lists every cell.
-2. Under `Add condition`, choose a column: a cell's own value, such as
-   `Transcript count` or `Cell area`; a set of classes, loaded in Clusters or
-   read from the dataset for the query alone; your saved selections; or a
-   metadata track.
+2. Under `Add condition`, choose a column and click `Add`: a cell's own
+   value, such as `Transcript count` or `Cell area`; a set of classes, loaded
+   in Clusters or read from the dataset for the query alone; your saved
+   selections; or a metadata track.
 3. For a set, tick the classes to keep, or choose `Is not one of` to leave
    them out. For a number, choose `Between`, `At least` or `At most` and type
    the bounds; Enter applies them. Each new condition narrows the cells
@@ -781,18 +781,18 @@ classes and values and lists them in a table:
    starts with a picture of the cell and its outline, 40 µm across (80 µm for
    Visium spots); `Picture` changes the width or turns them off.
 5. `Save As Class` adds the matching cells as a class in the Queries set and
-   colours the cells by their classes, as `Save ROI` does; Plots can then group
+   colours the cells by their classes, as `Save Selection` does; Plots can then group
    by it. `Export CSV` saves the table's columns for every matching cell.
 
 To find cells by an image channel, such as the cells bright in DAPI or the
 cells where a marker covers most of the cell:
 
-1. Under `Add condition` › `Image`, choose a channel's `mean` or `% above`.
-   The panel measures the channel under every cell, each cell a disc of its
-   area (or of the `Radius` you set where cells have no area), and shows
-   `Measuring DAPI… 42%` with `Cancel`. On the Xenium demo that takes about
-   20 s per channel. TIFF and OME-Zarr images work, SpatialData's included
-   (the one chosen under `Image`); RGB images such as H&E do not.
+1. Under `Add condition` › `Image`, choose a channel's `mean` or `% above`,
+   then `Add`. The panel measures the channel under every cell, each cell a
+   disc of its area (or of the `Radius` you set where cells have no area), and
+   shows `Measuring DAPI… 42%` with `Cancel`. On the Xenium demo that takes
+   about 20 s per channel. TIFF and OME-Zarr images work, SpatialData's
+   included (the one chosen under `Image`); RGB images such as H&E do not.
 2. `% above` counts the pixels at or above `Threshold`, which starts at a
    value that splits the channel's pixels into dim and bright (Otsu's
    method); its line on the histogram shows where. Change it, or
@@ -805,7 +805,8 @@ To find cells near a class, such as immune cells within 20 µm of tumour
 cells:
 
 1. Under `Add condition` › `Neighbourhood`, choose `Distance to a {set}
-class` for the set the class is in, and tick the class (or several).
+class` for the set the class is in, click `Add`, and tick the class (or
+   several).
    Each cell's distance to the nearest other cell of them is worked out from
    the cells' centres.
 2. The condition starts at `At most` 20 µm; change the bound, or choose
@@ -820,10 +821,10 @@ of CD3E and at least 1 of CD8A:
 
 1. Select the genes in Cells › Genes. They are listed under
    `Add condition` › `Genes`.
-2. Choose a gene: the condition starts at `At least` 1, the cells expressing
-   it. Set `From` to 2, then add CD8A the same way. Values are the matrix's
-   own, counts on Xenium and Atera; a cell the matrix does not list never
-   matches.
+2. Choose a gene and click `Add`: the condition starts at `At least` 1, the
+   cells expressing it. Set `From` to 2, then add CD8A the same way. Values
+   are the matrix's own, counts on Xenium and Atera; a cell the matrix does
+   not list never matches.
 3. A gene costs a read of the matrix, as in Plots. A large read waits for
    `Read` under the conditions; after that, genes of the same size read
    without asking.

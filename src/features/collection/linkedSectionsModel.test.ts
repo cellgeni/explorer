@@ -134,6 +134,22 @@ describe('sections side by side', () => {
     ).toEqual([S2, S3, S4])
   })
 
+  // a11y-ui review ISS-152: a new panel draws what the main view does.
+  it('opens a panel with the main view’s image and boundaries', () => {
+    const shown = shownPanels(COLLECTION, S1, [panel(S2, LINKED)])
+
+    expect(
+      toggledPanels(COLLECTION, S1, shown, entry(S3), {
+        image: true,
+        boundaries: true,
+        nuclei: false,
+      }),
+    ).toEqual([
+      { url: S2, link: LINKED },
+      { url: S3, link: LINKED, image: 'cells', boundaries: true },
+    ])
+  })
+
   it('sets one panel’s link, or closes it, by the panel', () => {
     const shown = shownPanels(COLLECTION, S1, [panel(S2, LINKED), panel(S3, LINKED)])
     const unlinked: PanelLink = { linked: false, view: null }

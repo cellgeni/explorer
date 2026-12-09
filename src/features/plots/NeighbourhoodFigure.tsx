@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react'
 import { formatPlotNumber } from './plotModel'
 import {
   divergingColour,
@@ -9,6 +16,7 @@ import {
   type NeighbourhoodCell,
   type NeighbourhoodPlotModel,
 } from './neighbourhoodPlot'
+import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
 
 // The neighbourhood matrix in the panel (plan 33-D5, D10), drawn as the
 // heatmap is: tiles on a canvas, class labels as text down the side and
@@ -17,6 +25,13 @@ import {
 export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlotModel }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [hovered, setHovered] = useState<NeighbourhoodCell | null>(null)
+  // The tile whose tip Escape hid, until the pointer leaves it.
+  const dismissedRef = useRef<NeighbourhoodCell | null>(null)
+  const descriptionId = useId()
+  useEscapeHidesTip(hovered !== null, () => {
+    dismissedRef.current = hovered
+    setHovered(null)
+  })
   const count = plot.groups.length
   const tile = neighbourhoodTileSize(count)
   const size = count * tile
@@ -48,6 +63,8 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
       rowIndex >= 0 && rowIndex < count && columnIndex >= 0 && columnIndex < count
         ? (plot.cells[rowIndex * count + columnIndex] ?? null)
         : null
+    if (cell !== null && cell === dismissedRef.current) return
+    dismissedRef.current = null
     if (cell !== hovered) setHovered(cell)
   }
 
@@ -78,13 +95,23 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
           </li>
         ))}
       </ol>
-      <div className="plots-heatmap-grid" role="img" aria-label={plot.summary}>
+      <div
+        className="plots-heatmap-grid"
+        role="img"
+        aria-label={plot.summary}
+        aria-describedby={descriptionId}
+      >
+        {/* What the colours mean (a11y-ui review ISS-128). */}
+        <p id={descriptionId} className="visually-hidden">
+          {`Colour: ${NEIGHBOURHOOD_VALUE_LABELS[plot.value]}; blue below 0, fewer pairs than expected by chance, and red above 0, more${plot.range > 0 ? `, from −${range} to ${range}` : ''}.`}
+        </p>
         <canvas
           ref={canvasRef}
           aria-hidden="true"
           style={{ width: size, height: size }}
           onPointerMove={handlePointerMove}
           onPointerLeave={() => {
+            dismissedRef.current = null
             setHovered(null)
           }}
         />
@@ -126,6 +153,10 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
           <span>{plot.range > 0 ? `−${range}` : ''}</span>
           <span>0</span>
           <span>{plot.range > 0 ? range : ''}</span>
+        </span>
+        {/* What the ends mean, in view (a11y-ui review ISS-149). */}
+        <span className="plots-heatmap-meaning">
+          Blue: fewer pairs than by chance. Red: more.
         </span>
       </div>
     </div>

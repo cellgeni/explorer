@@ -29,6 +29,19 @@ describe('transcriptGeneLegendModel', () => {
     expect(transcriptGeneColor('GFAP', assigned, { GFAP: '#123456' })).toBe('#123456')
   })
 
+  // Both palettes were reordered for colour-vision deficiency (a11y-ui
+  // review ISS-108); every slot still matches.
+  it('gives a gene the same colour from its name in 2D and 3D', () => {
+    const genes = Array.from({ length: 64 }, (_, index) => `GENE${index}`)
+
+    expect(new Set(genes.map(hashedTranscriptGeneColor)).size).toBe(8)
+    for (const gene of genes) {
+      expect(hexToTranscriptColor(hashedTranscriptGeneColor(gene))).toEqual(
+        transcriptFeatureColor(gene),
+      )
+    }
+  })
+
   it('keeps a selected gene’s colour as genes are added and removed', () => {
     const first = assignTranscriptGeneColors({}, ['GFAP', 'SNAP25'])
     // AQP4 sorts first but takes the next free colour.

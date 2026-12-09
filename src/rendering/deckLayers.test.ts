@@ -14,7 +14,7 @@ import {
   createCellBoundaryLayerGeometry,
   createCellBoundaryLayerStyle,
   createGeneExpressionElementStyleIndex,
-  createOverviewLayers,
+  createOverviewLayers as createOverviewLayersWithCasing,
   expressingElementsByScore,
   geneExpressionElementsToLayerData,
   geneExpressionScoreSpread,
@@ -34,6 +34,7 @@ import {
   overviewCellRadiusMaxPixels,
 } from './cellPointRenderer'
 import {
+  CELL_BOUNDARY_CASING_LAYER_ID,
   cellBoundaryLayerGeometryWithRings,
   simplifyCellBoundaryLayerGeometry,
 } from './cellBoundaryRenderer'
@@ -108,6 +109,16 @@ function getBoundaryFillData(layer: SolidPolygonLayer): BoundaryFillLayerData {
   return layer.props.data as unknown as BoundaryFillLayerData
 }
 
+// The main view's layers without the dark line under the outlines, which
+// its own test covers, so the others can address layers by position.
+function createOverviewLayers(
+  ...args: Parameters<typeof createOverviewLayersWithCasing>
+): ReturnType<typeof createOverviewLayersWithCasing> {
+  return createOverviewLayersWithCasing(...args).filter(
+    (layer) =>
+      !(layer instanceof PathLayer && layer.id === CELL_BOUNDARY_CASING_LAYER_ID),
+  )
+}
 describe('deck layer factory', () => {
   it('creates the scaffolded cell overview layer', () => {
     const layers = createOverviewLayers(fixtureCells, [], { cellBoundaryOpacity: 1 })
@@ -430,6 +441,43 @@ describe('deck layer factory', () => {
     expect(Array.from(boundaryData.attributes.getPath.value)).toEqual([
       0, 0, 0, 10, 0, 0, 10, -10, 0, 0, 0, 0,
     ])
+  })
+
+  // Under each outline a dark line, so the light outline reads over a bright
+  // image channel (a11y-ui review ISS-110); it fades with the outlines.
+  it('draws a dark line under the outlines, from their own geometry', () => {
+    const boundaries: readonly CellBoundaryDatum[] = [
+      {
+        id: 'cell-1',
+        polygon: [
+          [0, 0, 0],
+          [10, 0, 0],
+          [10, -10, 0],
+        ],
+        fillColor: [32, 102, 83, 34],
+        lineColor: [246, 242, 232, 210],
+      },
+    ]
+    const layers = createOverviewLayersWithCasing(fixtureCells, boundaries, {
+      cellBoundaryOpacity: 0.5,
+    })
+    const ids = layers.map((layer) => (layer instanceof PathLayer ? layer.id : null))
+    const casing = layers[ids.indexOf(CELL_BOUNDARY_CASING_LAYER_ID)]
+    const outline = layers[ids.indexOf('cell-boundary-paths')]
+
+    expect(ids.indexOf(CELL_BOUNDARY_CASING_LAYER_ID)).toBeLessThan(
+      ids.indexOf('cell-boundary-paths'),
+    )
+    if (!(casing instanceof PathLayer) || !(outline instanceof PathLayer)) {
+      throw new Error('Expected the casing and the outlines as PathLayers.')
+    }
+    expect(casing.props.getColor).toEqual([0, 0, 0, 90])
+    expect(casing.props.widthMinPixels).toBeGreaterThan(
+      Number(outline.props.widthMinPixels) + 1,
+    )
+    expect(getBoundaryPathData(casing).attributes.getPath).toBe(
+      getBoundaryPathData(outline).attributes.getPath,
+    )
   })
 
   it('adds pickable boundary hit polygons when boundary picking is enabled', () => {
@@ -2364,7 +2412,7 @@ describe('deck layer factory', () => {
     )
 
     expect(datum?.expressionCount).toBe(4)
-    expect(datum?.fillColor).toEqual([221, 127, 75, 196])
+    expect(datum?.fillColor).toEqual([227, 143, 79, 196])
     expect(
       geneExpressionScoreSpread(
         [

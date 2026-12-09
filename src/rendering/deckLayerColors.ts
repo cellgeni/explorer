@@ -29,7 +29,6 @@ export const GENE_EXPRESSION_COLOR_SCALE_OPTIONS: readonly GeneExpressionColorSc
     { id: 'cividis', label: 'Cividis' },
     { id: 'teal', label: 'Teal' },
     { id: 'rose', label: 'Rose' },
-    { id: 'glasbey', label: 'Glasbey' },
   ]
 
 export const GENE_EXPRESSION_SCORE_MODE_OPTIONS: readonly GeneExpressionScoreModeOption[] =
@@ -65,81 +64,88 @@ export const GENE_EXPRESSION_OVERLAY_MIN_FILL_OPACITY = 0.5
 export const DEFAULT_CELL_BOUNDARY_FILL_COLOR: Color = [96, 96, 96, 34]
 export const DEFAULT_CELL_BOUNDARY_LINE_COLOR: Color = [176, 176, 176, 200]
 export const CELL_BOUNDARY_LINE_WIDTH_PIXELS = 1.35
+// A dark line under each outline in the main view, so the light outline
+// still reads over a bright image channel, as the selection outlines do
+// (a11y-ui review ISS-110): --overlay-shade, 70 % black.
+export const CELL_BOUNDARY_CASING_COLOR: Color = [0, 0, 0, 179]
+export const CELL_BOUNDARY_CASING_WIDTH_PIXELS = 3
 export const CELL_BOUNDARY_HIT_AREA_OPACITY = 0.01
 
+// Each map starts where it reaches 3:1 against the dark surfaces it is drawn
+// on (3.1:1 on the legend's #161614, 3.4:1 on the Plots panel, 3.6:1 on the
+// canvas's black) and runs on to the map's top colour (a11y-ui review
+// ISS-079, ISS-115, ISS-116): the part of the map darker than that is left
+// out, and the rest spread over the scale. Lightness still rises from low to
+// high in every map.
 const GENE_EXPRESSION_COLOR_STOPS: Record<
   GeneExpressionColorScale,
   readonly [ColorStop, ColorStop, ColorStop]
 > = {
   gold: [
-    [111, 63, 53, 130],
-    [221, 127, 75, 196],
+    [148, 85, 60, 130],
+    [227, 143, 79, 196],
     [255, 221, 99, 245],
   ],
   magma: [
-    [45, 15, 71, 130],
-    [195, 60, 105, 205],
+    [177, 55, 101, 130],
+    [220, 132, 110, 205],
     [252, 223, 116, 245],
   ],
   viridis: [
-    [68, 1, 84, 130],
-    [33, 145, 140, 205],
+    [42, 110, 126, 130],
+    [116, 177, 101, 205],
     [253, 231, 37, 245],
   ],
   plasma: [
-    [13, 8, 135, 130],
-    [203, 71, 119, 205],
+    [169, 60, 122, 130],
+    [218, 144, 84, 205],
     [240, 249, 33, 245],
   ],
   cividis: [
-    [0, 32, 76, 130],
-    [127, 124, 88, 205],
+    [99, 104, 85, 130],
+    [177, 167, 81, 205],
     [255, 233, 69, 245],
   ],
   teal: [
-    [13, 59, 74, 130],
-    [31, 151, 139, 205],
+    [24, 113, 112, 130],
+    [78, 174, 140, 205],
     [193, 230, 143, 245],
   ],
   rose: [
-    [64, 18, 77, 130],
-    [211, 69, 114, 205],
+    [175, 57, 105, 130],
+    [228, 114, 117, 205],
     [255, 188, 121, 245],
-  ],
-  glasbey: [
-    [214, 0, 0, 130],
-    [140, 59, 255, 205],
-    [1, 135, 0, 245],
   ],
 }
 
+// As the gene maps: each starts where it reaches 3:1 against the legend.
 const TRANSCRIPT_DENSITY_COLOR_STOPS: Record<
   TranscriptDensityRampScale,
   readonly [ColorStop, ColorStop, ColorStop]
 > = {
   thermal: [
-    [29, 78, 86, 96],
-    [239, 137, 80, 180],
+    [109, 100, 84, 96],
+    [242, 153, 82, 180],
     [255, 223, 91, 246],
   ],
   magma: [
-    [0, 0, 4, 96],
-    [183, 55, 121, 180],
+    [176, 53, 116, 96],
+    [216, 150, 155, 180],
     [252, 253, 191, 246],
   ],
   viridis: [
-    [68, 1, 84, 96],
-    [32, 144, 140, 180],
+    [41, 110, 127, 96],
+    [116, 177, 101, 180],
     [253, 231, 37, 246],
   ],
   cividis: [
-    [0, 34, 78, 96],
-    [125, 124, 82, 180],
+    [97, 104, 81, 96],
+    [175, 166, 77, 180],
     [255, 233, 69, 246],
   ],
   teal: [
-    [13, 59, 74, 96],
-    [37, 172, 166, 180],
+    [24, 112, 117, 96],
+    [74, 191, 179, 180],
     [198, 255, 221, 246],
   ],
 }
@@ -214,8 +220,8 @@ export function transcriptDensityRamp(
   return colorScale === 'gene' ? TRANSCRIPT_GENE_MARKER_FALLBACK_RAMP : colorScale
 }
 
-// CSS gradients for the scale previews and legends, low on the left. They use
-// the same stops as the map, including their opacity.
+// CSS gradients for the scale previews and legends, low on the left, in the
+// map's colours drawn opaque, as the Plots figures draw them.
 export function geneExpressionScaleGradient(
   colorScale: GeneExpressionColorScale,
 ): string {
@@ -234,18 +240,20 @@ function colorStopsGradient(stops: readonly [ColorStop, ColorStop, ColorStop]): 
   return colorsGradient(stops)
 }
 
-// A left-to-right CSS gradient through evenly spaced colours.
+// A left-to-right CSS gradient through evenly spaced colours, drawn opaque:
+// a key shows a map's colours, not its opacity on the canvas (a11y-ui review
+// ISS-117).
 export function colorsGradient(colors: readonly Color[]): string {
   const last = Math.max(1, colors.length - 1)
   const stops = colors.map(
-    (color, index) => `${cssRgba(color)} ${Math.round((index / last) * 100)}%`,
+    (color, index) => `${cssRgb(color)} ${Math.round((index / last) * 100)}%`,
   )
   return `linear-gradient(90deg, ${stops.join(', ')})`
 }
 
-function cssRgba(color: Color): string {
-  const [red = 0, green = 0, blue = 0, alpha = 255] = color
-  return `rgba(${red}, ${green}, ${blue}, ${Math.round((alpha / 255) * 100) / 100})`
+function cssRgb(color: Color): string {
+  const [red = 0, green = 0, blue = 0] = color
+  return `rgb(${red}, ${green}, ${blue})`
 }
 
 // Cells faded back, such as those of hidden classes while cells are coloured

@@ -4,6 +4,7 @@ import {
   LEGEND_CATEGORY_LIMIT,
   type CategoryLegendSection,
   type ContinuousLegendSection,
+  type NoteLegendSection,
   type PythonLegendSection,
   type ViewerLegendSection,
 } from '../../components/viewerLegendTypes'
@@ -433,9 +434,12 @@ const LEGEND_TITLE_HEIGHT = 16
 const LEGEND_CAPTION_HEIGHT = 14
 const LEGEND_CATEGORY_HEIGHT = 20
 const LEGEND_GRADIENT_HEIGHT = 10
+const LEGEND_COLUMN_GAP = 16
 
 // The legend in the bottom-left corner, as the screen's stack places it. It
-// leaves out its controls, and the classes hidden on the map.
+// leaves out its controls, and the classes hidden on the map. A figure names
+// every colour it uses (a11y-ui review ISS-131): a list of classes too long
+// for the frame's height runs on in more columns, up to the frame's width.
 function legendMarks(
   frame: ScreenshotSize,
   sections: readonly ViewerLegendSection[],
@@ -445,19 +449,56 @@ function legendMarks(
 ): string[] {
   const width = Math.max(120, Math.min(260, frame.width - 36))
   const inner = width - LEGEND_PADDING * 2
-  const blocks = sections
-    .flatMap(printedLegendSections)
-    .map((section, index) =>
-      section.kind === 'continuous'
-        ? continuousLegend(
-            section,
-            `${idPrefix}legend-gradient-${index.toString()}`,
-            inner,
-            paint,
-            measure,
-          )
-        : categoryLegend(section, inner, paint, measure),
-    )
+  const printed = sections.flatMap(printedLegendSections)
+  const others = printed.map((section, index) =>
+    section.kind === 'continuous'
+      ? continuousLegend(
+          section,
+          `${idPrefix}legend-gradient-${index.toString()}`,
+          inner,
+          paint,
+          measure,
+        )
+      : section.kind === 'note'
+        ? captionLegend(section.text, inner, paint, measure)
+        : null,
+  )
+  const lists = printed.filter((section) => section.kind === 'categories')
+  // The height left for the lists' rows, shared among them.
+  const fixed =
+    LEGEND_PADDING * 2 +
+    others.reduce((total, block) => total + (block?.height ?? 0), 0) +
+    LEGEND_SECTION_GAP * Math.max(0, printed.length - 1) +
+    lists.length * (LEGEND_TITLE_HEIGHT + LEGEND_ROW_GAP + LEGEND_CAPTION_HEIGHT + 2)
+  const rows = Math.max(
+    LEGEND_CATEGORY_LIMIT,
+    Math.floor(
+      (frame.height - 24 - fixed) / Math.max(1, lists.length) / LEGEND_CATEGORY_HEIGHT,
+    ),
+  )
+  const maxColumns = Math.max(
+    1,
+    Math.floor(
+      (frame.width - 24 - LEGEND_PADDING * 2 + LEGEND_COLUMN_GAP) /
+        (inner + LEGEND_COLUMN_GAP),
+    ),
+  )
+  const blocks = printed.map(
+    (section, index) =>
+      others[index] ??
+      categoryLegend(
+        section as CategoryLegendSection,
+        inner,
+        rows,
+        maxColumns,
+        paint,
+        measure,
+      ),
+  )
+  const boxWidth = Math.max(
+    width,
+    ...blocks.map((block) => block.width + LEGEND_PADDING * 2),
+  )
   const height =
     LEGEND_PADDING * 2 +
     blocks.reduce((total, block) => total + block.height, 0) +
@@ -465,7 +506,7 @@ function legendMarks(
   const left = 12
   const top = frame.height - 12 - height
   const marks = [
-    `<rect x="${left + 0.5}" y="${round(top + 0.5)}" width="${width - 1}" height="${height - 1}" rx="6" fill="${paint.box}" stroke="${paint.border}" stroke-width="1"/>`,
+    `<rect x="${left + 0.5}" y="${round(top + 0.5)}" width="${boxWidth - 1}" height="${height - 1}" rx="6" fill="${paint.box}" stroke="${paint.border}" stroke-width="1"/>`,
   ]
   let y = top + LEGEND_PADDING
 
@@ -483,7 +524,10 @@ function legendMarks(
 // as a list, each ramp as a scale.
 function printedLegendSections(
   section: ViewerLegendSection,
-): (ContinuousLegendSection | CategoryLegendSection)[] {
+): (ContinuousLegendSection | CategoryLegendSection | NoteLegendSection)[] {
+  // A note says what to do in the app, which a figure has no use for, unless
+  // it is one to print.
+  if (section.kind === 'note') return section.printed === true ? [section] : []
   if (section.kind !== 'python') return [section]
   return pythonPrintedSections(section)
 }
@@ -535,6 +579,49 @@ function pythonPrintedSections(
 interface LegendBlock {
   readonly svg: string
   readonly height: number
+  readonly width: number
+}
+
+// Lines of muted text, wrapped to the width (a11y-ui review ISS-137).
+function captionLegend(
+  caption: string,
+  width: number,
+  paint: ScreenshotOverlayPaint,
+  measure: MeasureText,
+): LegendBlock {
+  const lines = wrapText(caption, width, font(paint, CAPTION_FONT_SIZE, 400), measure)
+  return {
+    svg: lines
+      .map((line, index) =>
+        legendCaption(line, 0, index * LEGEND_CAPTION_HEIGHT, width, paint, measure),
+      )
+      .join(''),
+    height: lines.length * LEGEND_CAPTION_HEIGHT,
+    width,
+  }
+}
+
+// The words in lines no wider than `maxWidth`; a word wider than that is cut
+// with an ellipsis on a line of its own.
+export function wrapText(
+  value: string,
+  maxWidth: number,
+  textFont: string,
+  measure: MeasureText,
+): readonly string[] {
+  const lines: string[] = []
+  let line = ''
+  for (const word of value.split(/\s+/).filter((part) => part !== '')) {
+    const candidate = line === '' ? word : `${line} ${word}`
+    if (line !== '' && measure(candidate, textFont) > maxWidth) {
+      lines.push(line)
+      line = word
+    } else {
+      line = candidate
+    }
+  }
+  if (line !== '') lines.push(line)
+  return lines.map((part) => fitText(part, maxWidth, textFont, measure))
 }
 
 function continuousLegend(
@@ -551,8 +638,9 @@ function continuousLegend(
   y += LEGEND_TITLE_HEIGHT + LEGEND_ROW_GAP
 
   if (section.detail !== undefined) {
-    parts.push(legendCaption(section.detail, 0, y, width, paint, measure))
-    y += LEGEND_CAPTION_HEIGHT + LEGEND_ROW_GAP
+    const detail = captionLegend(section.detail, width, paint, measure)
+    parts.push(`<g transform="translate(0 ${y.toString()})">${detail.svg}</g>`)
+    y += detail.height + LEGEND_ROW_GAP
   }
 
   const stops = cssGradientStops(section.gradient)
@@ -579,30 +667,39 @@ function continuousLegend(
   )
   y += LEGEND_CAPTION_HEIGHT
 
-  return { svg: parts.join(''), height: y }
+  return { svg: parts.join(''), height: y, width }
 }
 
+// Every shown class, down `maxRows` rows and then on in more columns, as many
+// as `maxColumns`; only what does not fit even then is "+n more".
 function categoryLegend(
   section: CategoryLegendSection,
   width: number,
+  maxRows: number,
+  maxColumns: number,
   paint: ScreenshotOverlayPaint,
   measure: MeasureText,
 ): LegendBlock {
   const visible = section.items.filter((item) => item.visible)
-  const shown = visible.slice(0, LEGEND_CATEGORY_LIMIT)
+  const columns = Math.min(maxColumns, Math.max(1, Math.ceil(visible.length / maxRows)))
+  const rows = Math.max(1, Math.min(maxRows, Math.ceil(visible.length / columns)))
+  const shown = visible.slice(0, rows * columns)
   const moreCount = visible.length - shown.length + (section.moreCount ?? 0)
   const captionFont = font(paint, CAPTION_FONT_SIZE, 400)
-  const parts: string[] = [legendTitle(section.title, width, 0, paint, measure)]
-  let y = LEGEND_TITLE_HEIGHT + LEGEND_ROW_GAP
+  const blockWidth = columns * width + (columns - 1) * LEGEND_COLUMN_GAP
+  const parts: string[] = [legendTitle(section.title, blockWidth, 0, paint, measure)]
+  const top = LEGEND_TITLE_HEIGHT + LEGEND_ROW_GAP
 
-  for (const item of shown) {
+  shown.forEach((item, index) => {
+    const x = Math.floor(index / rows) * (width + LEGEND_COLUMN_GAP)
     const count = item.count.toLocaleString()
     const countWidth = measure(count, captionFont)
-    const middle = y + LEGEND_CATEGORY_HEIGHT / 2
+    const middle =
+      top + (index % rows) * LEGEND_CATEGORY_HEIGHT + LEGEND_CATEGORY_HEIGHT / 2
     parts.push(
-      `<rect x="0.5" y="${round(middle - 5.5)}" width="11" height="11" rx="3" fill="${escapeXml(item.color)}" stroke="${paint.swatchBorder}" stroke-width="1"/>`,
+      `<rect x="${x + 0.5}" y="${round(middle - 5.5)}" width="11" height="11" rx="3" fill="${escapeXml(item.color)}" stroke="${paint.swatchBorder}" stroke-width="1"/>`,
       text(
-        18,
+        x + 18,
         middle,
         fitText(item.label, width - 18 - countWidth - 6, captionFont, measure),
         {
@@ -610,14 +707,14 @@ function categoryLegend(
           size: CAPTION_FONT_SIZE,
         },
       ),
-      text(width, middle, count, {
+      text(x + width, middle, count, {
         fill: paint.muted,
         size: CAPTION_FONT_SIZE,
         anchor: 'end',
       }),
     )
-    y += LEGEND_CATEGORY_HEIGHT
-  }
+  })
+  let y = top + Math.min(rows, shown.length) * LEGEND_CATEGORY_HEIGHT
 
   if (moreCount > 0) {
     parts.push(
@@ -633,7 +730,7 @@ function categoryLegend(
     y += 2 + LEGEND_CAPTION_HEIGHT
   }
 
-  return { svg: parts.join(''), height: y }
+  return { svg: parts.join(''), height: y, width: blockWidth }
 }
 
 function legendTitle(

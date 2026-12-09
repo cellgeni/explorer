@@ -238,7 +238,7 @@ export interface CellPointPacking {
 }
 
 export type GeneExpressionColorScale =
-  'gold' | 'magma' | 'viridis' | 'plasma' | 'cividis' | 'teal' | 'rose' | 'glasbey'
+  'gold' | 'magma' | 'viridis' | 'plasma' | 'cividis' | 'teal' | 'rose'
 export type GeneExpressionScoreMode = 'sum' | 'mean' | 'z-score'
 export type TranscriptDensityRampScale =
   'thermal' | 'magma' | 'viridis' | 'cividis' | 'teal'

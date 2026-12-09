@@ -9,14 +9,18 @@ and closes with `Close cell query` or Esc. It sits at the top right of the
 canvas, 520 × 460 px at first, to the left of the Embedding and Plots panels
 when they are open, or as far left as it fits over them, as Plots does. Its
 grip resizes it from 360 × 300 px up to the canvas,
-and its title bar and `Move the cell query panel` move it, as the Embedding
+and its title bar and `Move the cell query window` move it, as the Embedding
 panel's do. Its status line says how many cells match
 ("1,234 of 56,789 cells match"). Like the Plots and Embedding windows' status
 lines, it is a polite live region, so screen readers read each count without
 a focus move (a11y-ui review ISS-056). It is offered on every platform with cells
 or spots but Visium HD, whose bins are not listed one by one.
 
-- `Add condition`: Adds a condition on a column. Under `Cell`, the overview's
+- `Add condition` and `Add`: pick a column in the list, then `Add` adds a
+  condition on it. Moving through the list with the keyboard, or typing a name
+  into it, only picks (WCAG 3.2.2, a11y-ui review ISS-068). After `Add` the
+  list goes back to `Add condition…` and takes focus, and `Add` is off until
+  another column is picked. Under `Cell`, the overview's
   own values where the platform has them (`Transcript count`, `Cell area` in
   µm², `Nucleus count`, `Segmentation`). Under `Classes`, the sets Plots'
   `Group by` lists: the loaded sets, the dataset's other sets (read for the
@@ -44,12 +48,18 @@ or spots but Visium HD, whose bins are not listed one by one.
 - Distance classes: A distance condition's classes, ticked as above; the label
   names them ("Distance to Cluster 14 (graphclust)"). Ticking another class
   measures again. The condition starts at `At most` 20 µm, "within 20 µm of",
-  and is left out until a class is ticked
+  and is left out until a class is ticked. `About Distance to a class`, beside
+  the condition's name, says what is measured: from each cell's centre to the
+  centre of the nearest other cell in the ticked classes (a11y-ui review
+  ISS-149)
 - `Colour Cells`: A distance condition's: adds every cell's distance as a
   metadata track, "Distance to Cluster 14 (graphclust), µm", and colours the
   cells by it. Saving the same distance again replaces the track; Annotations ›
   Metadata tracks removes it
 - `Remove the condition on …`: The × beside a condition
+- `Clear conditions`: Under `Add condition`, shown with a condition: removes
+  them all and the sort, and offers [Undo](canvas.md#undo) ("Cleared 2
+  conditions"), which puts them back (a11y-ui review ISS-161)
 - `Resolution`: An image condition's pyramid level, by its µm per pixel and the
   size of its tiles (`0.85 µm/px, 172 MiB (default)` for the Xenium demo's
   DAPI). For an OME-Zarr image the size is its chunks decoded, `up to` what is
@@ -57,7 +67,9 @@ or spots but Visium HD, whose bins are not listed one by one.
   with fewer levels, is the default. A finer level reads more and takes longer.
   Changing it measures again
 - `Threshold`: `% above` only: the pixel value that counts as above, in the
-  image's units, drawn as a line on the channel's histogram. It starts at Otsu's
+  image's units, drawn as a line on the channel's histogram (named with its
+  range, samples, fullest bin and the threshold, as the channel's histogram is;
+  a11y-ui review ISS-127). It starts at Otsu's
   threshold on the pixels auto-contrast samples, leaving out zeros (2,188 for
   the Xenium demo's DAPI). Applies on Enter or when the field loses focus, and
   measures again
@@ -73,10 +85,15 @@ or spots but Visium HD, whose bins are not listed one by one.
   640 MiB of the matrix, uncompressed."): reads them, and later genes of up to
   that size for the dataset without asking. A read over 256 MiB is refused, as
   in Plots
+- `Show on map` (Switch, on): While the window is open and a condition leaves
+  some cells out, the matching cells are ringed on the map in the selections'
+  amber, over Python's layers, and the legend starts with "Ringed: the 194
+  cells Cell Query matches." (printed in a screenshot too). Off, or with the
+  window closed, the rings go (a11y-ui review ISS-144)
 - Class name: The name `Save As Class` gives; "Query 1", "Query 2" and so on
   when left empty
 - `Save As Class`: Adds the matching cells as one class of a set named Queries,
-  ahead of the other classes, and colours cells by annotations, as `Save ROI`
+  ahead of the other classes, and colours cells by annotations, as `Save Selection`
   does. Cells in another shown class keep its colour; hide the other sets in
   Clusters to see the matches alone. Plots can group by the class, and
   `Export Annotations` includes it. The status line then adds what it did,
@@ -131,7 +148,9 @@ How gene columns work ([plan 35](../plan/phases/35-expression-gating.md)):
 - A gene's value is what the matrix Cells › Genes reads stores for the cell
   (counts on Xenium and Atera), not log1p. A cell the matrix lists with
   nothing stored is 0; a cell the matrix does not list has no value and
-  never matches. The range under the bounds is the gene's lowest to highest.
+  never matches. The range under the bounds is the gene's lowest to highest,
+  and a note says the values are as stored in the matrix (named, such as `X`,
+  for an AnnData table), as the legend and Plots may show another scale.
 - Genes are read with Plots' reader and budget, once per gene for the
   dataset; genes needed together are read together, so a CSR table is
   scanned once for them. Their values are placed on the cells in the

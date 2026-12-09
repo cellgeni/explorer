@@ -96,7 +96,8 @@ export function useRegionScan(
 
     const controller = new AbortController()
     controllerRef.current = controller
-    let lastUpdate = 0
+    // The first update is drawn at once, however soon after the page opened.
+    let lastUpdate = Number.NEGATIVE_INFINITY
     // A scan cancelled by a change of selection says so last, after the next
     // selection's scan may have opened.
     const publish = () => {

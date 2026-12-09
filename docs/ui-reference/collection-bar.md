@@ -17,10 +17,15 @@ the canvas, a `nav` named "Collection":
   wider than the heading's 220 px, as at 200 % text, the buttons wrap under
   it, so the first group never starts under them (a11y-ui review ISS-089).
 - A button per dataset, in groups labelled with their `group`, in one row
-  that scrolls sideways. Each shows a 112 × 64 px preview, the dataset's
-  label and its own top (`top 32`, with the highest score in its title),
+  that scrolls sideways. A button reached by Tab is scrolled whole into the
+  row, as one focused another way is (WCAG 2.4.7, a11y-ui review ISS-082). Each shows a 112 × 64 px preview, the dataset's
+  label and its own top, the score at the Gene scale's percentile of the
+  preview's pixels (`preview p99 32`, with the highest score in its title; it
+  changes with the preview's size, a11y-ui review ISS-151),
   or its highest score (`max 92`) on a shared scale, or with hidden classes the cells
-  of the shown ones (`1,204 cells`); the button's name is the label.
+  of the shown ones (`1,204 cells`); the button's name is the label and that
+  line ("Section 01 preview p95 315"), as it shows them (WCAG 2.5.3, a11y-ui review
+  ISS-073).
   The open dataset is highlighted (`aria-current`) and the one loading has
   a dashed border (`aria-busy`). Choosing another opens it, keeping the
   selected genes, the `Cell color` mode, `Combine genes`, the loaded
@@ -43,13 +48,18 @@ the canvas, a `nav` named "Collection":
   genes would take more than the Plots panel's 32 MiB budget (a CSR `X` reads
   all of it for any gene) the cells draw with "Genes: {size} MiB to read,
   read when opened" under them.
-- `Expand` (arrows out, `aria-expanded`), next to "Collection", lays the
+- `Expand collection` (arrows out, `aria-expanded`; the name stays while the
+  grid is open and the arrows point in, a11y-ui review ISS-103), next to
+  "Collection", lays the
   previews out as a grid over the canvas, with the heading and buttons
   along the top; the layer panel stays beside it. Each group is a box with
   its name, boxes sit side by side where they fit, and the grid scrolls
   down. Previews there are 16:10 and 150 px wide, or as `Size` sets
   them, drawn at their size.
-  Choosing a dataset, `Collapse` (arrows in) or Escape returns to the bar.
+  Choosing a dataset, showing one beside, the same button or Escape
+  returns to the bar. Escape works with focus in the bar or on the page (as
+  Safari leaves it after a click), unless a popover is open; from `Size`,
+  which goes with the grid, it focuses `Expand collection`.
   Disabled with previews off. Its tooltip says what it does. The link
   keeps it as `collectionView=grid`.
 - `Size` (a slider labelled "Preview size", before the ×), only in the
@@ -58,7 +68,8 @@ the canvas, a `nav` named "Collection":
   each is drawn again at its new size once it stops for 150 ms. The size
   is kept when the grid closes and opens again, and the link keeps it as
   `collectionPreviewSize=` when it is not 150.
-- `Previews` (picture icon, `aria-pressed`, pressed by default) turns the
+- `Previews` (a grid of four thumbnails, `aria-pressed`, pressed by default;
+  the picture icon is kept for image layers, a11y-ui review ISS-171) turns the
   previews off, leaving the labels, and back on in the row. Its tooltip
   says what it does. The link keeps it as `collectionView=names`.
 - `Order by mean expression` (bars of falling length, `aria-pressed`,
@@ -69,7 +80,7 @@ the canvas, a `nav` named "Collection":
   with no preview, or whose read gives no mean (no cell count, or fewer cells
   than the section lists) comes last in the collection's order, and each
   dataset moves into place as its read lands. A dataset's title adds its mean
-  (`mean of Aqp4 per cell 2.25`), or says it has none; the `top` or `max`
+  (`mean of Aqp4 per cell 2.25`), or says it has none; the top or `max`
   under its preview is unchanged. Several genes are summed per cell, whatever
   `Combine genes` says. Its tooltip says what it does. The link keeps it as
   `collectionOrder=expression`.
@@ -86,7 +97,8 @@ the canvas, a `nav` named "Collection":
   dataset's `coordinateSystem`) or with a view of its own. Disabled, with a
   tooltip saying so, while three are shown. A shown section's button has an
   accent border.
-- `Close Collection` (×) removes the bar, `collection=`,
+- `Close Collection` (×) removes the bar (focus goes on to the Spatial View,
+  or to the start screen's address), `collection=`,
   `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
   `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
   `compareBoundaries=`, `compareNuclei=`, `compareTranscripts=`,
@@ -131,14 +143,21 @@ colours by them or the main view has it open, and `rasterizePreview`
 With sections shown beside the open dataset, `.viewer-tiles` splits the canvas
 into one tile per viewer: two in a row, three in a row, or 2 by 2, stacked
 under 860 px. The main view keeps its overlays (legend, minimap, zoom
-buttons, scale bar) in its own tile, with its dataset's name in a pill at the
-top centre and, when it has an image, `Show the image of {name} in the main
+buttons, scale bar) in its own tile, with its name in a pill at the
+top centre (the collection's label for it, as the bar and the panels name
+the sections, with the dataset's own name as its tooltip; a11y-ui review
+ISS-143) and, when it has an image, `Show the image of {name} in the main
 view` (picture, `aria-pressed`): the Layers drawer's Image eye, at hand
 beside the panels' own image toggles. Each panel (`LinkedSections`, a `region` named after the section; a panel of
 the open dataset itself, from the Image section's `Show beside`, is named
 "{label}, beside", then "{label}, beside 2", and has no `Open`)
-has a pill at its top centre with the name, its top or highest score (or
-the name of an annotation set of its own),
+has a pill at its top centre with the name, its top, the score at the
+percentile of its own cells (`p99 151`), or highest score (or
+the name of an annotation set of its own). A panel opens drawing what the
+main view does: its image under the cells while the main view shows its
+image, and its cell and nucleus boundaries while the main view draws them,
+so two sections compare like with like (a11y-ui review ISS-152); its own
+buttons change it after:
 `Show the image of {label}` (picture, `aria-pressed`; not on a section
 without cells, which shows its image at once), `Channels of {label}` (three
 sliders, once the image is read: a popover named `Image of {label}`, centred
@@ -162,7 +181,9 @@ cannot be used disabled with its reason: "Not offered here", "Show the
 cells of {label} to select them", or the main view's Magic Lens reason, as
 "Unavailable for H5AD"), `Link {label} to the main view` (a chain,
 `aria-pressed`; a broken chain unlinked), `Reset the offset of {label}` (target; disabled with no offset)
-while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×). Instead of cells: "Loading…", the reason it has no
+while linked or `Fit {label}` while unlinked, `Open` and `Close {label}` (×).
+Where the name and buttons do not fit on one line, the pill wraps onto
+more, so the name is never cut (a11y-ui review ISS-099). Instead of cells: "Loading…", the reason it has no
 preview, or "Could not be read"; over its cells, "Genes: {size} MiB to read,
 read when opened" for a large `.h5ad`, and "Some of the image could not be
 read" (the error as its tooltip) when a tile of its image failed. With its boundaries on, a box at the
@@ -191,7 +212,7 @@ pointer over the panel, in place of its tooltips, at the main view's
 `Radius`. With Pan, a click on a cell marks it with the main view's ring
 and shows its card; a click beside the cells clears it. The card
 (`PanelToolCard.tsx`, `.linked-section-cards`, at the panel's top left
-under its header, at most 320 px wide and scrolling where the panel is
+under its header, however many lines that takes, at most 320 px wide and scrolling where the panel is
 short) is the selection's or the cell's, whichever was picked last:
 `Selection in {label}`, with "{n} cells · {area} µm²" and the Selection
 card's Genes tab (`Clear the selection in {label}`), or `Cell in {label}`,

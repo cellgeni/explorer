@@ -214,7 +214,7 @@ test('reads a private bucket with credentials kept in the tab @private-s3', asyn
   const genes = await openControls(page, 'genes')
   await genes.getByRole('button', { name: 'ALPHA', exact: true }).click()
   await expect(genes.locator('.analysis-status')).toContainText(
-    'Expression all cells: 9 positive cells across 12 slide cells',
+    '9 of 12 cells have ALPHA',
     { timeout: LOAD_TIMEOUT_MS },
   )
   expect(
@@ -321,3 +321,45 @@ for (const { access, ready } of accessCases) {
     expectNoCredentials(await tabState(page), credentials)
   })
 }
+
+test('says a wrong secret was refused, and closes nothing when the credentials are replaced after a failed load @private-s3', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  const credentials = await temporaryCredentials(store, 'read-and-list')
+
+  await page.goto('/')
+  await openControls(page, 'open-dataset')
+  await page.getByLabel('Dataset or image URL').fill(XENIUM)
+  await page
+    .getByRole('group', { name: 'S3 endpoint' })
+    .getByLabel('Endpoint')
+    .fill(store.endpoint)
+
+  // Without credentials, the error points to the credentials form (ISS-041).
+  await loadFromForm(page, XENIUM)
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await expect(start.getByRole('alert')).toContainText(
+    'If the bucket is private, give its credentials under Credentials for a private bucket',
+    { timeout: LOAD_TIMEOUT_MS },
+  )
+
+  // A wrong secret: the bucket refused these credentials, not a CORS block.
+  await giveCredentials(page, {
+    ...credentials,
+    secretAccessKey: `${credentials.secretAccessKey}-wrong`,
+  })
+  await loadFromForm(page, XENIUM)
+  await expect(start.getByRole('alert')).toContainText('refused these credentials', {
+    timeout: LOAD_TIMEOUT_MS,
+  })
+  await expect(start.getByRole('alert')).not.toContainText('CORS')
+
+  // The right ones replace them: no dataset was open, so nothing says one
+  // was closed (ISS-052), and the load then opens it.
+  await giveCredentials(page, credentials)
+  await expect(page.getByText('so its dataset was closed')).toHaveCount(0)
+  await loadFromForm(page, XENIUM)
+  await expectLogEntry(page, /Dataset ready: 12 cells/, { timeout: LOAD_TIMEOUT_MS })
+  await expect(page.getByText('so its dataset was closed')).toHaveCount(0)
+})

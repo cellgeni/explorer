@@ -102,14 +102,13 @@ describe('OpenDatasetForm', () => {
 
     for (const datasetUrl of ['s3://bucket/run/', 'http://127.0.0.1:9200/bucket/']) {
       rerender(<OpenDatasetForm open={{ ...open, datasetUrl }} />)
-      expect(screen.getByRole('button', { name: 'Browse Folder' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Browse Folder' })).toBeEnabled()
     }
 
+    // Off rather than gone, so Load Dataset keeps its place (ISS-155).
     for (const datasetUrl of ['', 'not an address', 's3://', 'ftp://host.test/run/']) {
       rerender(<OpenDatasetForm open={{ ...open, datasetUrl }} />)
-      expect(
-        screen.queryByRole('button', { name: 'Browse Folder' }),
-      ).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Browse Folder' })).toBeDisabled()
     }
   })
 
@@ -157,7 +156,7 @@ describe('OpenDatasetForm', () => {
     expect(picker).toHaveAttribute('type', 'file')
     expect(picker).toHaveAttribute('accept', '.h5,.h5ad,.hdf5,.loom,.he5')
     expect(picker).not.toHaveAttribute('multiple')
-    expect(screen.queryByRole('button', { name: 'Browse File' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Browse File' })).toBeDisabled()
 
     const file = new File(['HDF'], 'cell_feature_matrix.h5')
     fireEvent.change(picker, { target: { files: [file] } })
@@ -180,7 +179,7 @@ describe('OpenDatasetForm', () => {
     expect(open.onBrowseLocalFile).not.toHaveBeenCalled()
   })
 
-  it('leaves the browse buttons out for other addresses', () => {
+  it('turns the browse buttons off for other addresses, keeping their place', () => {
     render(
       <OpenDatasetForm
         open={
@@ -191,7 +190,11 @@ describe('OpenDatasetForm', () => {
 
     expect(screen.getByRole('button', { name: 'Load Dataset' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Browse Store' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Browse File' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Browse File' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Browse File' })).toHaveAttribute(
+      'title',
+      'Type the address of an HDF5 or Parquet file, or a Zarr store, to browse it without loading it',
+    )
   })
 })
 

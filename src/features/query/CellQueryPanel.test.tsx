@@ -158,6 +158,7 @@ function addCondition(columnId: string) {
   fireEvent.change(screen.getByRole('combobox', { name: 'Add condition' }), {
     target: { value: columnId },
   })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 }
 
 describe('Cell Query panel (plan 23-B to 23-E)', () => {
@@ -185,6 +186,31 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     await waitFor(() => {
       expect(rowTexts()).toEqual(['c3 | B cells', 'c4 | B cells'])
     })
+  })
+
+  // Moving through the list, or typing a name into it, changes the pick but
+  // adds nothing until Add (WCAG 3.2.2, a11y-ui review ISS-068).
+  it('adds a condition on Add, not at each change of the column list', async () => {
+    render(<Harness />)
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('4 cells, no conditions')
+    })
+    const list = screen.getByRole('combobox', { name: 'Add condition' })
+    const add = screen.getByRole('button', { name: 'Add' })
+    expect(add).toBeDisabled()
+
+    fireEvent.change(list, { target: { value: 'set:analysis:leiden' } })
+    fireEvent.change(list, { target: { value: 'track:h5ad:score' } })
+    expect(screen.queryByRole('button', { name: /^Remove the condition/ })).toBeNull()
+    expect(list).toHaveValue('track:h5ad:score')
+
+    fireEvent.click(add)
+    expect(screen.getAllByRole('button', { name: /^Remove the condition/ })).toHaveLength(
+      1,
+    )
+    expect(list).toHaveValue('')
+    expect(list).toHaveFocus()
+    expect(add).toBeDisabled()
   })
 
   it('reads a dataset set and a metadata track the first time a condition uses them', async () => {
@@ -246,6 +272,43 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     })
     await waitFor(() => {
       expect(rowTexts()).toEqual(['c2 | 25'])
+    })
+  })
+
+  it('clears every condition at once, and Undo brings them back (ISS-161)', async () => {
+    const offerUndo = vi.fn()
+    render(
+      <Harness
+        initial={[
+          {
+            kind: 'number',
+            columnId: 'cell:transcripts',
+            operator: 'at-least',
+            min: 20,
+            max: Infinity,
+          },
+        ]}
+        overrides={{ offerUndo }}
+      />,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear conditions' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('4 cells')
+    })
+    expect(screen.queryByRole('button', { name: 'Clear conditions' })).toBeNull()
+    expect(offerUndo).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Cleared 1 condition' }),
+    )
+
+    act(() => {
+      ;(offerUndo.mock.calls[0]?.[0] as { undo: () => void }).undo()
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
     })
   })
 
@@ -409,7 +472,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     await waitFor(() => {
       expect(blobs).toHaveLength(1)
     })
-    expect(await blobs[0]?.text()).toBe('cell_id,leiden\nc3,B cells\nc4,B cells')
+    expect(await blobs[0]?.text()).toBe('cell_id,leiden\nc3,B cells\nc4,B cells\n')
   })
 
   it('says what Save As Class did in the status line until the conditions change', async () => {
@@ -512,7 +575,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     await waitFor(() => {
       expect(blobs).toHaveLength(1)
     })
-    expect(await blobs[0]?.text()).toBe('cell_id,Transcript count\nc2,25\nc3,40')
+    expect(await blobs[0]?.text()).toBe('cell_id,Transcript count\nc2,25\nc3,40\n')
   })
 
   it('says when a condition names a column the dataset does not list', async () => {
@@ -712,7 +775,7 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
         expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
       })
       expect(
-        screen.getByRole('img', { name: 'DAPI histogram, threshold 50' }),
+        screen.getByRole('img', { name: /^DAPI histogram, from .+; threshold 50$/ }),
       ).toBeVisible()
 
       const threshold = screen.getByRole('spinbutton', { name: 'Threshold' })

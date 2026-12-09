@@ -54,6 +54,8 @@ export function Card({
           <IconButton
             className="ui-card-collapse"
             title={isCollapsed ? `Expand ${title}` : `Collapse ${title}`}
+            // One name; aria-expanded says the state (a11y-ui review ISS-026).
+            aria-label={`${title} details`}
             aria-expanded={!isCollapsed}
             aria-controls={bodyId}
             icon={<ChevronDownIcon />}

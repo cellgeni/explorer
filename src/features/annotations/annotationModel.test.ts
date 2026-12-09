@@ -169,6 +169,7 @@ describe('annotationModel', () => {
         'roi:1:marker-roi,Marker ROI,aaaaaaaa-1',
         'roi:1:marker-roi,Marker ROI,bbbbbbbb-2',
         'custom:labels:quoted,"Layer ""A"", region",cccccccc-3',
+        '',
       ].join('\n'),
     )
   })
@@ -192,6 +193,7 @@ describe('annotationModel', () => {
         `custom:labels:formula,"'=HYPERLINK(""https://example.org"",""x"")",-12`,
         `custom:labels:dash,'-,'@cell`,
         `custom:labels:quote,''=quoted,cell-4`,
+        '',
       ].join('\n'),
     )
     expect(
@@ -338,35 +340,52 @@ describe('annotationModel', () => {
       { id: 'custom:file:new', label: 'New', cellIds: [] },
     ])
 
-    // The first palette colour no class has: a user's own colour leaves it free.
+    // a11y-ui review ISS-133: a dataset's class takes the palette colour of
+    // its place in its set, whatever colours the other classes have.
     expect(colorsForAnnotations(annotations, { a: '#abcdef' })).toEqual({
       a: '#abcdef',
-      b: '#1f77b4',
+      b: '#e69f00',
     })
-    expect(colorsForAnnotations(annotations, { a: '#1f77b4' })).toEqual({
-      a: '#1f77b4',
-      b: '#ff7f0e',
+    expect(colorsForAnnotations(annotations, {})).toEqual({
+      a: '#0072b2',
+      b: '#e69f00',
     })
     // Stored colours seed new classes; colours already set, and malformed
     // stored ones, do not.
     expect(
       colorsForAnnotations(
         [
-          { id: 'a', color: '#008456' },
-          { id: 'b', color: '#8E00F8' },
-          { id: 'c', color: 'red' },
+          { id: 'a', label: 'A', color: '#008456' },
+          { id: 'b', label: 'B', color: '#8E00F8' },
+          { id: 'c', label: 'C', color: 'red' },
         ],
         { a: '#abcdef' },
       ),
-    ).toEqual({ a: '#abcdef', b: '#8e00f8', c: '#1f77b4' })
-    // A colour freed by a removal is used again before a later one.
+    ).toEqual({ a: '#abcdef', b: '#8e00f8', c: '#009e73' })
+    // A class made in the viewer takes the first palette colour no class
+    // has, so a colour freed by a removal is used again before a later one.
     expect(
-      colorsForAnnotations([{ id: 'd' }], {
-        a: '#1f77b4',
-        c: '#2ca02c',
+      colorsForAnnotations([{ id: 'query:d', label: 'D' }], {
+        a: '#0072b2',
+        c: '#009e73',
       }),
-    ).toEqual({ a: '#1f77b4', c: '#2ca02c', d: '#ff7f0e' })
-    expect(nextAnnotationColor({ a: '#1f77b4', c: '#2ca02c' })).toBe('#ff7f0e')
+    ).toEqual({ a: '#0072b2', c: '#009e73', 'query:d': '#e69f00' })
+    expect(nextAnnotationColor({ a: '#0072b2', c: '#009e73' })).toBe('#e69f00')
+    // Each set counts its own classes.
+    expect(
+      colorsForAnnotations(
+        [
+          { id: 'analysis:leiden:0', label: 'leiden: 0' },
+          { id: 'analysis:leiden:1', label: 'leiden: 1' },
+          { id: 'analysis:type:0', label: 'type: T' },
+        ],
+        {},
+      ),
+    ).toEqual({
+      'analysis:leiden:0': '#0072b2',
+      'analysis:leiden:1': '#e69f00',
+      'analysis:type:0': '#0072b2',
+    })
   })
 
   it('carries the class colours changed from those the classes open with', () => {
@@ -414,7 +433,7 @@ describe('annotationModel', () => {
         'roi:1:tumour': '#abcdef',
         'query:1:t-cells': '#abcdef',
         'custom:labels-csv:b': '#abcdef',
-        'analysis:leiden:0': '#1f77b4',
+        'analysis:leiden:0': '#0072b2',
       }),
     ).toBeUndefined()
     expect(
@@ -434,22 +453,22 @@ describe('annotationModel', () => {
 
     // Class a takes class b's palette colour; b and c still open with theirs.
     expect(
-      colorsForLinkedAnnotations(classes, { a: '#ff7f0e' }, { a: '#ff7f0e' }),
-    ).toEqual({ a: '#ff7f0e', b: '#ff7f0e', c: '#2ca02c' })
-    // Without the link's colours the same state moves them, as colours
-    // already set always have.
-    expect(colorsForAnnotations(classes, { a: '#ff7f0e' })).toEqual({
-      a: '#ff7f0e',
-      b: '#1f77b4',
-      c: '#2ca02c',
+      colorsForLinkedAnnotations(classes, { a: '#e69f00' }, { a: '#e69f00' }),
+    ).toEqual({ a: '#e69f00', b: '#e69f00', c: '#009e73' })
+    // Without the link's colours too: a colour already set does not move
+    // the others off their places' colours (a11y-ui review ISS-133).
+    expect(colorsForAnnotations(classes, { a: '#e69f00' })).toEqual({
+      a: '#e69f00',
+      b: '#e69f00',
+      c: '#009e73',
     })
-    expect(colorsForLinkedAnnotations(classes, { a: '#ff7f0e' }, undefined)).toEqual(
-      colorsForAnnotations(classes, { a: '#ff7f0e' }),
+    expect(colorsForLinkedAnnotations(classes, { a: '#e69f00' }, undefined)).toEqual(
+      colorsForAnnotations(classes, { a: '#e69f00' }),
     )
     // Colours already kept for classes the link does not name stay.
     expect(
       colorsForLinkedAnnotations(classes, { z: '#123456' }, { a: '#abcdef' }),
-    ).toEqual({ a: '#abcdef', b: '#ff7f0e', c: '#2ca02c', z: '#123456' })
+    ).toEqual({ a: '#abcdef', b: '#e69f00', c: '#009e73', z: '#123456' })
   })
 
   it('writes a mostly hidden set by its shown classes, and reads it back', () => {

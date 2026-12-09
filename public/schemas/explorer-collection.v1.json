@@ -229,20 +229,11 @@
         "geneColorScale": {
           "anyOf": [
             {
-              "enum": [
-                "gold",
-                "magma",
-                "viridis",
-                "plasma",
-                "cividis",
-                "teal",
-                "rose",
-                "glasbey"
-              ]
+              "enum": ["gold", "magma", "viridis", "plasma", "cividis", "teal", "rose"]
             },
             {
               "type": "string",
-              "pattern": "^\\s*(?:gold|magma|viridis|plasma|cividis|teal|rose|glasbey)\\s*$"
+              "pattern": "^\\s*(?:gold|magma|viridis|plasma|cividis|teal|rose)\\s*$"
             }
           ],
           "description": "The Gene scale control."

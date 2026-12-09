@@ -3,7 +3,11 @@ import type { BBox } from '../../data/coords'
 import type { RoiGeneStats } from '../../data/roiGeneStats'
 import type { RoiSelection } from '../../data/roiSelection'
 import { formatCsv } from '../../utils/csv'
+import { fileNamePart } from '../../utils/fileName'
+import type { Annotation } from '../../data/annotation'
 import type { DatasetCell, DatasetTranscript } from '../../datasets/spatialDataset'
+import { annotationSetGrouping } from '../annotations/annotationModel'
+import { datasetStem } from '../plots/plotExport'
 
 export const ROI_GENE_STATS_PREVIEW_CELL_LIMIT = 32
 export const ROI_GENE_VIEWPORT_PREWARM_CELL_LIMIT = 5_000
@@ -272,19 +276,96 @@ export function deferRoiGeneRefinement(): Promise<void> {
   })
 }
 
-export function roiCellsToCsv(cells: readonly DatasetCell[]): string {
-  const rows = [
-    ['cell_id', 'x_centroid', 'y_centroid', 'transcript_counts', 'cell_area'],
-    ...cells.map((cell) => [
-      cell.id,
-      String(cell.position.x),
-      String(cell.position.y),
-      String(cell.transcriptCount ?? ''),
-      String(cell.cellArea ?? ''),
-    ]),
-  ]
+// `{dataset}-{selection}-{part}.{extension}`, named after the dataset as the
+// other exports are (a11y-ui review ISS-096).
+export function roiExportFileName(
+  datasetUrl: string,
+  selectionName: string,
+  part: string,
+  extension: string,
+): string {
+  return `${fileNamePart(datasetStem(datasetUrl), 'dataset')}-${fileNamePart(selectionName, 'selection')}-${part}.${extension}`
+}
 
-  return formatCsv(rows)
+export interface RoiCellsCsvOptions {
+  // Whether the dataset's lengths are micrometres; the coordinate columns
+  // then say so. Unknown units are not named.
+  readonly micrometres?: boolean
+  // The loaded classes: a column per set, holding each cell's class there
+  // (`; ` between several), as Cell Query's CSV has its class columns.
+  readonly annotations?: readonly Annotation[]
+}
+
+// The selection's cells (a11y-ui review ISS-095): the coordinate columns name
+// their unit, a column no cell has a value in is left out, and each loaded
+// set adds a column of the cells' classes.
+export function roiCellsToCsv(
+  cells: readonly DatasetCell[],
+  { micrometres = false, annotations = [] }: RoiCellsCsvOptions = {},
+): string {
+  const unit = micrometres ? '_um' : ''
+  const columns: {
+    readonly name: string
+    readonly value: (cell: DatasetCell) => string
+  }[] = [
+    { name: 'cell_id', value: (cell) => cell.id },
+    { name: `x_centroid${unit}`, value: (cell) => String(cell.position.x) },
+    { name: `y_centroid${unit}`, value: (cell) => String(cell.position.y) },
+  ]
+  if (cells.some((cell) => cell.transcriptCount !== undefined)) {
+    columns.push({
+      name: 'transcript_counts',
+      value: (cell) => String(cell.transcriptCount ?? ''),
+    })
+  }
+  if (cells.some((cell) => cell.cellArea !== undefined)) {
+    columns.push({ name: 'cell_area', value: (cell) => String(cell.cellArea ?? '') })
+  }
+
+  const names = new Set(columns.map((column) => column.name))
+  for (const set of roiClassColumns(cells, annotations)) {
+    let name = set.label
+    for (let number = 2; names.has(name); number += 1) {
+      name = `${set.label} ${number.toString()}`
+    }
+    names.add(name)
+    columns.push({ name, value: (cell) => set.classes.get(cell.id)?.join('; ') ?? '' })
+  }
+
+  return formatCsv([
+    columns.map((column) => column.name),
+    ...cells.map((cell) => columns.map((column) => column.value(cell))),
+  ])
+}
+
+// The sets that hold any of the cells, in the order they were loaded, each
+// with the classes of those cells.
+function roiClassColumns(
+  cells: readonly DatasetCell[],
+  annotations: readonly Annotation[],
+): readonly {
+  readonly label: string
+  readonly classes: ReadonlyMap<string, readonly string[]>
+}[] {
+  const ids = new Set<string>(cells.map((cell) => cell.id))
+  const sets = new Map<string, { label: string; classes: Map<string, string[]> }>()
+
+  for (const annotation of annotations) {
+    const grouping = annotationSetGrouping(annotation)
+    for (const cellId of annotation.cellIds) {
+      if (!ids.has(cellId)) continue
+      let set = sets.get(grouping.id)
+      if (set === undefined) {
+        set = { label: grouping.label, classes: new Map() }
+        sets.set(grouping.id, set)
+      }
+      const classes = set.classes.get(cellId)
+      if (classes === undefined) set.classes.set(cellId, [grouping.rowLabel])
+      else if (!classes.includes(grouping.rowLabel)) classes.push(grouping.rowLabel)
+    }
+  }
+
+  return [...sets.values()]
 }
 
 export function roiTranscriptsToCsv(transcripts: readonly DatasetTranscript[]): string {

@@ -16,13 +16,37 @@ describe('EmbeddingWindow', () => {
     expect(screen.getByText('No embedding loaded')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Load Embeddings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Close embedding' }))
+    // A closed select has no use for Escape, so it closes the window at once,
+    // as in the drawer and popovers (a11y-ui review ISS-031).
     fireEvent.keyDown(screen.getByLabelText('Embedding view'), { key: 'Escape' })
     fireEvent.keyDown(screen.getByRole('button', { name: 'Load Embeddings' }), {
       key: 'Escape',
     })
 
     expect(embedding.onLoad).toHaveBeenCalledTimes(1)
-    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(onClose).toHaveBeenCalledTimes(3)
+  })
+
+  it('loads the embedding the first time it opens on a dataset, not after (ISS-160)', () => {
+    const embedding = testEmbeddingModel({
+      loadOnOpen: true,
+      datasetUrl: 'https://example.test/a.h5ad',
+    })
+    const { rerender } = render(
+      <EmbeddingWindow embedding={embedding} open={false} onClose={vi.fn()} />,
+    )
+    expect(embedding.onLoad).not.toHaveBeenCalled()
+
+    rerender(<EmbeddingWindow embedding={embedding} open onClose={vi.fn()} />)
+    expect(embedding.onLoad).toHaveBeenCalledTimes(1)
+    rerender(<EmbeddingWindow embedding={embedding} open={false} onClose={vi.fn()} />)
+    rerender(<EmbeddingWindow embedding={embedding} open onClose={vi.fn()} />)
+    expect(embedding.onLoad).toHaveBeenCalledTimes(1)
+
+    // Another dataset's first open loads its embedding too.
+    const next = { ...embedding, datasetUrl: 'https://example.test/b.h5ad' }
+    rerender(<EmbeddingWindow embedding={next} open onClose={vi.fn()} />)
+    expect(embedding.onLoad).toHaveBeenCalledTimes(2)
   })
 
   it('takes focus when it opens and gives it back when it closes (15.5-D)', () => {
@@ -30,7 +54,7 @@ describe('EmbeddingWindow', () => {
     function Harness({ open }: { readonly open: boolean }) {
       return (
         <>
-          <button type="button" title="Show the UMAP or t-SNE panel">
+          <button type="button" title="Show the UMAP or t-SNE window">
             Embedding
           </button>
           <EmbeddingWindow embedding={embedding} open={open} onClose={vi.fn()} />
@@ -59,7 +83,7 @@ describe('EmbeddingWindow', () => {
 
   it('resizes from its grip by keyboard and pointer, within limits', () => {
     render(<EmbeddingWindow embedding={testEmbeddingModel()} open onClose={vi.fn()} />)
-    const grip = screen.getByRole('button', { name: 'Resize the embedding panel' })
+    const grip = screen.getByRole('button', { name: 'Resize the embedding window' })
 
     expect(panelStyle().width).toBe('360px')
     fireEvent.keyDown(grip, { key: 'ArrowLeft' })
@@ -80,7 +104,7 @@ describe('EmbeddingWindow', () => {
     const { container } = render(
       <EmbeddingWindow embedding={testEmbeddingModel()} open onClose={vi.fn()} />,
     )
-    const grip = screen.getByRole('button', { name: 'Move the embedding panel' })
+    const grip = screen.getByRole('button', { name: 'Move the embedding window' })
     const title = screen.getByRole('heading', { name: 'Embedding' })
 
     // The grip says where the window is (15.5-D).
@@ -116,7 +140,7 @@ describe('EmbeddingWindow', () => {
     fireEvent.pointerUp(title, { pointerId: 3 })
     expect(panelStyle().getPropertyValue('--floating-right')).toBe('428px')
     expect(panelStyle().getPropertyValue('--floating-top')).toBe('188px')
-    const resize = screen.getByRole('button', { name: 'Resize the embedding panel' })
+    const resize = screen.getByRole('button', { name: 'Resize the embedding window' })
     fireEvent.keyDown(resize, { key: 'ArrowLeft' })
     fireEvent.keyDown(resize, { key: 'ArrowDown' })
     expect(panelStyle().width).toBe('360px')
@@ -137,7 +161,7 @@ describe('EmbeddingWindow', () => {
     const title = screen.getByRole('heading', { name: 'Embedding' })
 
     expect(
-      screen.queryByRole('button', { name: 'Move the embedding panel' }),
+      screen.queryByRole('button', { name: 'Move the embedding window' }),
     ).not.toBeInTheDocument()
     fireEvent.pointerDown(title, { clientX: 100, clientY: 100, pointerId: 1 })
     fireEvent.pointerMove(title, { clientX: 0, clientY: 150, pointerId: 1 })

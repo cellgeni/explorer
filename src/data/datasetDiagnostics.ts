@@ -2808,7 +2808,7 @@ function detectionDiagnosticCheck(
       url: detection.baseUrl,
       required: true,
       status: 'fail',
-      message: datasetDetectionError(detection.checked).message,
+      message: datasetDetectionError(detection.checked, detection.baseUrl).message,
       startedAt,
     })
   }

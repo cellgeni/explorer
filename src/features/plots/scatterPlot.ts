@@ -5,6 +5,7 @@ import {
   formatCellCount,
   formatPercent,
   formatPlotNumber,
+  shortenedLabelsSentence,
   truncateLabel,
   type PlotPaint,
   type PlotTable,
@@ -42,6 +43,8 @@ const SCATTER_CAPTION =
 // Fewer cells than this, and each bin is drawn half a pixel wider all round,
 // so sparse points are easier to see.
 const SMALL_SCATTER_CELLS = 100_000
+// The opacity of a square of one cell; the fullest square is opaque.
+export const BIN_MIN_OPACITY = 0.6
 // Counts sit on a lattice of whole numbers, a few bins far apart: with
 // fewer bins filled than these, each is drawn 6 or 4 px across.
 const LATTICE_BINS = 400
@@ -157,7 +160,10 @@ export function scatterPlotModel({
     screenImage: picture?.screenImage ?? null,
     area: { left, top: PAD + 4, size: SCATTER_PLOT_SIZE },
     summary: `Scatter of ${result.y} against ${result.x}`,
-    description: `${formatCellCount(result.cells)}, ${valueLabel}${classText}. Each square is a bin of cells in the mean colour of their classes, more opaque with more cells.${gateCount === null ? '' : ` ${gateSentence(gateCount.cells, result.cells)}`}`,
+    description: `${formatCellCount(result.cells)}, ${valueLabel}${classText}. Each square is a bin of cells in the mean colour of their classes, more opaque with more cells.${gateCount === null ? '' : ` ${gateSentence(gateCount.cells, result.cells)}`}${shortenedLabelsSentence(
+      groups.map((group) => group.label),
+      LEGEND_LABEL_MAX_CHARS,
+    )}`,
   }
 }
 
@@ -360,7 +366,7 @@ export function scatterSvg(
           x: xAt(tick),
           y: bottom + 15,
           'text-anchor': 'middle',
-          'font-size': 10,
+          'font-size': 11,
         },
         [formatPlotNumber(tick)],
       ),
@@ -373,7 +379,7 @@ export function scatterSvg(
           x: left - 6,
           y: yAt(tick) + 3,
           'text-anchor': 'end',
-          'font-size': 10,
+          'font-size': 11,
         },
         [formatPlotNumber(tick)],
       ),
@@ -449,17 +455,24 @@ export function scatterSvg(
         ? []
         : [
             svgNode('rect', {
-              ...paint.rule,
+              ...paint.outlineCasing,
               x: left + box.x,
               y: top + box.y,
               width: box.width,
               height: box.height,
-              fill: 'none',
+              'stroke-width': 3.5,
+            }),
+            svgNode('rect', {
+              ...paint.outline,
+              x: left + box.x,
+              y: top + box.y,
+              width: box.width,
+              height: box.height,
               'stroke-width': 1.5,
             }),
           ]),
       svgNode('g', {}, legend),
-      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 10 }, [
+      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 11 }, [
         SCATTER_CAPTION,
       ]),
     ],
@@ -507,7 +520,10 @@ export function scatterCanvas(result: PlotScatterResult): HTMLCanvasElement | nu
       const bin = binRow * result.columns + column
       const count = result.counts[bin] ?? 0
       if (count === 0) continue
-      const alpha = 0.3 + (0.7 * Math.log1p(count)) / maxLog
+      // A square of one cell at 60 % opacity, so that faint squares still
+      // read on the panel (a11y-ui review ISS-123: 2.0 to 5.8:1 for the
+      // default classes on the dark panel, where 30 % gave 1.3 to 2.3).
+      const alpha = BIN_MIN_OPACITY + ((1 - BIN_MIN_OPACITY) * Math.log1p(count)) / maxLog
       const red = result.colours[bin * 3] ?? 0
       const green = result.colours[bin * 3 + 1] ?? 0
       const blue = result.colours[bin * 3 + 2] ?? 0
@@ -608,5 +624,5 @@ export function scatterCsv(model: ScatterPlotModel): string {
       ...(gated ? [String(group.gated ?? 0), ...gateBounds] : []),
     ])
   }
-  return `${formatCsv(rows)}\n`
+  return formatCsv(rows)
 }

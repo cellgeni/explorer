@@ -8,6 +8,7 @@ import {
   IDLE_GENE_PANEL_STATE,
   defaultGeneSetName,
   filterGeneOptions,
+  geneMatchedByAlias,
   geneSearchEmptyMessage,
   geneExpressionLoadFailed,
   geneExpressionLoadReady,
@@ -410,7 +411,7 @@ describe('geneControlsModel', () => {
         cellCount: 25,
         visibleCellCount: 1000,
       }),
-    ).toBe('Expression overview: 25 positive cells across 1,000 slide cells')
+    ).toBe('25 of 1,000 cells have Actb (overview)')
     expect(
       geneExpressionStatusCopy({
         status: 'ready',
@@ -420,7 +421,7 @@ describe('geneControlsModel', () => {
         cellCount: 25,
         visibleCellCount: 1000,
       }),
-    ).toBe('Expression sample: 25 positive cells across 1,000 visible cells')
+    ).toBe('25 of 1,000 cells in view have Actb (sample)')
     expect(
       geneExpressionStatusCopy({
         status: 'ready',
@@ -430,7 +431,27 @@ describe('geneControlsModel', () => {
         cellCount: 25,
         visibleCellCount: 1000,
       }),
-    ).toBe('Expression all cells: 25 positive cells across 1,000 slide cells')
+    ).toBe('25 of 1,000 cells have Actb')
+    expect(
+      geneExpressionStatusCopy({
+        status: 'ready',
+        url: 'https://example.test/output',
+        genes: ['Actb', 'Cd3e'],
+        mode: 'exact',
+        cellCount: 25,
+        visibleCellCount: 1000,
+      }),
+    ).toBe('25 cells in view have Actb or Cd3e')
+    expect(
+      geneExpressionStatusCopy({
+        status: 'ready',
+        url: 'https://example.test/output',
+        genes: ['Actb', 'Cd3e', 'Cd8a'],
+        mode: 'exact-region',
+        cellCount: 1,
+        visibleCellCount: 1000,
+      }),
+    ).toBe('1 cell in view has one of 3 genes')
     expect(
       geneExpressionStatusCopy(
         {
@@ -443,7 +464,7 @@ describe('geneControlsModel', () => {
         },
         'spots',
       ),
-    ).toBe('Expression all spots: 1 positive spot across 370 slide spots')
+    ).toBe('1 of 370 spots has Actb')
     expect(geneExpressionStatusCopy({ status: 'waiting', message: 'Zoom in' })).toBe(
       'Zoom in',
     )
@@ -676,6 +697,33 @@ describe('geneControlsModel', () => {
       'No matching features',
     )
     expect(geneSearchEmptyMessage('', [], { noun: 'genes' })).toBe('No matching genes')
+  })
+
+  it('says which empty case the list is in, given the panel (ISS-135)', () => {
+    const empty = (search: string, selected: readonly string[], extra = {}) =>
+      geneSearchEmptyMessage(search, selected, {
+        noun: 'genes',
+        optionCount: 2,
+        ...extra,
+      })
+
+    expect(empty('', ['HAMP', 'TTN'])).toBe('All genes are selected')
+    expect(empty('', [], { optionCount: 0 })).toBe('')
+    expect(empty(' LEAP1 ', [])).toBe('No gene named LEAP1.')
+    expect(empty('LEAP1', [], { searchColumn: null })).toBe(
+      'No gene named LEAP1. Other names are found only in a column of the file: choose one under Also search.',
+    )
+    expect(empty('LEAP1', [], { searchColumn: 'gene_ids' })).toBe(
+      'No gene named LEAP1, or with that gene_ids.',
+    )
+    expect(empty('hamp', ['HAMP'])).toBe('HAMP is already selected')
+  })
+
+  it('tells a match on the alias alone from one on the name (ISS-087)', () => {
+    expect(geneMatchedByAlias('CYP3A4', 'ENSG00000160868', 'ENSG00000160868')).toBe(true)
+    expect(geneMatchedByAlias('CYP3A4', 'cyp3', 'ENSG00000160868')).toBe(false)
+    expect(geneMatchedByAlias('CYP3A4', 'ensg', undefined)).toBe(false)
+    expect(geneMatchedByAlias('CYP3A4', ' ', 'ENSG00000160868')).toBe(false)
   })
 
   it('puts a removed gene set back at its place, unless it is back already', () => {

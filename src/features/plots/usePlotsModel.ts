@@ -27,8 +27,10 @@ import {
   documentPlotPaint,
   plotFileName,
   plotFileNameForName,
+  plotPngBlob,
   plotStatsCsv,
-  svgPngBlob,
+  type PlotExportBackground,
+  type PlotPngScale,
 } from './plotExport'
 import { orderPlotGenes } from './plotGeneOrder'
 import type { PlotColourMode, PlotGene, PlotGeneOrder, PlotKind } from './plotModel'
@@ -129,6 +131,12 @@ export interface PlotsModel {
   readonly onExportSvg: () => void
   readonly onExportPng: () => void
   readonly onExportCsv: () => void
+  // The SVG and PNG's background, and the PNG's scale (a11y-ui review
+  // ISS-094, ISS-129).
+  readonly exportBackground: PlotExportBackground
+  readonly onExportBackgroundChange: (background: PlotExportBackground) => void
+  readonly pngScale: PlotPngScale
+  readonly onPngScaleChange: (scale: PlotPngScale) => void
   // The neighbourhood matrix's controls (plan 33-D6, D7); null for the
   // other plots.
   readonly neighbourhood: PlotsNeighbourhoodControls | null
@@ -147,6 +155,8 @@ export interface PlotsScatterControls {
   readonly onYGeneChange: (gene: string) => void
   // What the gate's bounds are in: the stored values ("counts").
   readonly storedLabel: string
+  // What the axes are in: the plot's scale ("log1p(counts)").
+  readonly axisLabel: string
   readonly gate: PlotGate | null
   readonly onGateChange: (gate: PlotGate | null) => void
   // "1,234 of 56,789 cells in the gate (2.2%).", or null without a gate.
@@ -665,6 +675,8 @@ export function usePlotsModel({
 
   // A PNG that could not be drawn, until the next export.
   const [exportError, setExportError] = useState<string | null>(null)
+  const [exportBackground, setExportBackground] = useState<PlotExportBackground>('dark')
+  const [pngScale, setPngScale] = useState<PlotPngScale>(2)
   const largeRead = collectionMode || neighbourhoodMode ? null : largeReadNotice(data)
   const message = scatterMode
     ? scatterMessage({
@@ -857,7 +869,7 @@ export function usePlotsModel({
       setExportError(null)
       downloadTextFile(
         name,
-        svgDocument(plotViewSvg(plot, documentPlotPaint(), plot.kind)),
+        svgDocument(plotViewSvg(plot, documentPlotPaint(exportBackground), plot.kind)),
         'image/svg+xml;charset=utf-8',
       )
       appendDebugEvent(`Plots: exported the ${plotName} as SVG`)
@@ -865,10 +877,10 @@ export function usePlotsModel({
     onExportPng: () => {
       const name = fileName('png')
       if (plot === null || name === null) return
-      const svg = plotViewSvg(plot, documentPlotPaint(), plot.kind)
+      const svg = plotViewSvg(plot, documentPlotPaint(exportBackground), plot.kind)
       const { width, height } = svgSize(svg)
       setExportError(null)
-      svgPngBlob(svgDocument(svg), width, height).then(
+      plotPngBlob(svgDocument(svg), width, height, pngScale).then(
         (blob) => {
           downloadBlob(name, blob)
           appendDebugEvent(`Plots: exported the ${plotName} as PNG`)
@@ -906,6 +918,10 @@ export function usePlotsModel({
       )
       appendDebugEvent(`Plots: exported the ${plotName} numbers as CSV`)
     },
+    exportBackground,
+    onExportBackgroundChange: setExportBackground,
+    pngScale,
+    onPngScaleChange: setPngScale,
     neighbourhood:
       neighbourhoodMode && neighbourhoodUnit !== null
         ? {
@@ -932,6 +948,7 @@ export function usePlotsModel({
           onXGeneChange: setChosenX,
           onYGeneChange: setChosenY,
           storedLabel,
+          axisLabel: valueLabel,
           gate,
           onGateChange,
           gateSummary:

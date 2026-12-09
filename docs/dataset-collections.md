@@ -122,7 +122,9 @@ after `Stack in 3D` (34 MB more).
   - Value: Display name, shown in the collection bar
 - `description`
   - Required: No
-  - Value: What the collection holds
+  - Value: What the collection holds, shown with the name and `source` in
+    Dataset info's Collection section while the collection is open (a11y-ui
+    review ISS-074)
 - `source`
   - Required: No
   - Value: Where the data comes from, with the same keys as a
@@ -633,12 +635,12 @@ read or imported.
   would be numbers of another kind. Xenium and the other sources with one
   matrix have no layers or raw, so they show the note too. Another matrix is
   another read: the scores of the last are not reused.
-- **Grid.** `Expand` (the arrows next to "Collection" in the bar) lays the previews out as a grid over the
+- **Grid.** `Expand collection` (the arrows next to "Collection" in the bar) lays the previews out as a grid over the
   view, larger, with groups side by side where they fit, so a collection
   of about twenty sections fits on one screen. The layer panel stays open
   beside it, so changing the genes or the annotation set redraws the grid.
-  Choosing a dataset opens it and returns to the bar, as do `Collapse` and
-  Escape.
+  Choosing a dataset opens it and returns to the bar, as do the same
+  button (arrows in) and Escape.
 - **When.** Previews in view, and those just beyond the bar's ends or the
   grid's edges, are read first, four datasets at a time; the rest follow,
   two at a time, leaving room for those scrolled into view. None start
@@ -1226,7 +1228,7 @@ view is), and `sectionView=3d` while the sections are stacked
 in 3D, with the stack's camera as `sectionCamera=` once it is moved, its
 `Depth` as `sectionDepth=` once it is changed, and the depths of the first
 and last section shown as `sectionRange=` while not all are. It keeps the
-bar's `Expand` grid as `collectionView=grid`, with its `Size` as
+bar's `Expand collection` grid as `collectionView=grid`, with its `Size` as
 `collectionPreviewSize=`, and `Previews` off as `collectionView=names`, so
 the bar opens the same way. `collectionOrder=expression` keeps the order by
 mean expression, and is left out for the collection's order. Opening a

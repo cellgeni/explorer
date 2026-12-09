@@ -337,6 +337,37 @@ describe('StartScreen', () => {
       'Dataset not foundNothing answered at https://example.test/missing.Check the address.',
     )
   })
+
+  it('ties the address to its error until the address changes (ISS-042)', () => {
+    const error: StructuredLoadError = {
+      source: 'Dataset overview',
+      code: 'not-found',
+      title: 'Dataset not found',
+      message: 'missing.h5ad was not found at this address.',
+      action: 'Check the address.',
+    }
+    function Harness() {
+      const [datasetUrl, setDatasetUrl] = useState('https://example.test/missing.h5ad')
+      const open = {
+        ...testDatasetInfoModel().open,
+        datasetUrl,
+        onDatasetUrlChange: setDatasetUrl,
+      }
+      return <StartScreen open={open} library={testDatasetLibraryModel()} error={error} />
+    }
+    render(<Harness />)
+    const address = screen.getByLabelText('Dataset or image URL')
+
+    expect(address).toHaveAttribute('aria-invalid', 'true')
+    expect(address).toHaveAccessibleDescription(
+      'Dataset not found missing.h5ad was not found at this address. Check the address.',
+    )
+
+    fireEvent.change(address, { target: { value: 'https://example.test/found.h5ad' } })
+
+    expect(address).not.toHaveAttribute('aria-invalid')
+    expect(address).not.toHaveAttribute('aria-describedby')
+  })
 })
 
 // Controls that take themselves away would otherwise leave focus on the page.
@@ -431,6 +462,9 @@ describe('StartScreen focus', () => {
       <StartScreen open={open} library={library} error={null} />,
     )
     const retry = screen.getByRole('button', { name: 'Retry' })
+    // One status line, whose text changes (ISS-050).
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent("Examples couldn't be loaded")
 
     retry.focus()
     fireEvent.click(retry)
@@ -443,7 +477,11 @@ describe('StartScreen focus', () => {
         error={null}
       />,
     )
-    expect(screen.getByText('Loading examples…')).toHaveFocus()
+    expect(
+      screen.getByText('Loading examples…', { selector: '.start-screen-note' }),
+    ).toHaveFocus()
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Loading examples…')
 
     // A second failure offers Retry again.
     rerender(<StartScreen open={open} library={library} error={null} />)

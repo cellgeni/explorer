@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -105,5 +105,45 @@ describe('dark theme tokens', () => {
     ),
   )('--%s against --%s passes 3:1 for controls', (part, surface) => {
     expect(contrast(color(part), color(surface))).toBeGreaterThanOrEqual(3)
+  })
+})
+
+// Nothing smaller than the type scale's smallest size, 11 px
+// (--font-caption): in the stylesheets, and in the plots, whose sizes are
+// written into exported figures (a11y-ui review ISS-167).
+describe('text sizes', () => {
+  it('writes no text under 11 px in the stylesheets or the plots', () => {
+    const small: string[] = []
+    const styles = join(process.cwd(), 'src', 'styles')
+    for (const name of readdirSync(styles).filter((file) => file.endsWith('.css'))) {
+      const text = readFileSync(join(styles, name), 'utf8')
+      for (const match of text.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) {
+        if (Number(match[1]) < 11) small.push(`${name}: ${match[0]}`)
+      }
+    }
+    const plots = join(process.cwd(), 'src', 'features', 'plots')
+    for (const name of readdirSync(plots).filter(
+      (file) => file.endsWith('.ts') && !file.endsWith('.test.ts'),
+    )) {
+      const text = readFileSync(join(plots, name), 'utf8')
+      for (const match of text.matchAll(/'font-size': (\d+(?:\.\d+)?)/g)) {
+        if (Number(match[1]) < 11) small.push(`${name}: ${match[0]}`)
+      }
+    }
+    expect(small).toEqual([])
+  })
+})
+
+// Plan 15's visual system writes no text in CSS capitals (D5; a11y-ui review
+// ISS-015).
+describe('letter case', () => {
+  it('turns no text to capitals in the stylesheets', () => {
+    const styles = join(process.cwd(), 'src', 'styles')
+    const upper = readdirSync(styles)
+      .filter((file) => file.endsWith('.css'))
+      .filter((name) =>
+        /text-transform:\s*uppercase/.test(readFileSync(join(styles, name), 'utf8')),
+      )
+    expect(upper).toEqual([])
   })
 })

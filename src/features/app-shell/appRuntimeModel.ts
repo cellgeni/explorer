@@ -1,3 +1,4 @@
+import { announce } from '../../components/ui/announce'
 import { textWithoutCredentials } from '../../utils/urlCredentials'
 import type { FallbackNotice } from '../../data/fallbackNotice'
 
@@ -560,7 +561,15 @@ export function downloadTextFile(
   downloadBlob(fileName, new Blob([text], { type: mimeType }))
 }
 
+// Saves a file the app made, and says so in the page's status line, as
+// Screenshot does in its popover (a11y-ui review ISS-093).
 export function downloadBlob(fileName: string, blob: Blob): void {
+  saveBlob(fileName, blob)
+  announce(`Saved ${fileName}.`)
+}
+
+// Saves without a word, for a caller that says so itself (Screenshot).
+export function saveBlob(fileName: string, blob: Blob): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
 

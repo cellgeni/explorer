@@ -71,7 +71,32 @@ export interface PythonLegendSection {
   readonly noun: { readonly singular: string; readonly plural: string }
 }
 
+// A line in place of a scale, such as what to do when the colour mode has
+// nothing to show (a11y-ui review ISS-147). Not printed in a screenshot,
+// unless `printed`: a fact the figure needs, such as a 3D stack's depth
+// stretch (ISS-137).
+export interface NoteLegendSection {
+  readonly kind: 'note'
+  readonly id: string
+  readonly text: string
+  readonly printed?: boolean | undefined
+}
+
 export type ViewerLegendSection =
-  ContinuousLegendSection | CategoryLegendSection | PythonLegendSection
+  | ContinuousLegendSection
+  | CategoryLegendSection
+  | PythonLegendSection
+  | NoteLegendSection
 
 export const LEGEND_CATEGORY_LIMIT = 12
+
+// Classes largest first, then by name, as Cells › Clusters lists them, so the
+// legend and the panel agree and the legend's first 12 are the largest
+// (a11y-ui review ISS-142).
+export function largestFirst<Item extends Pick<CategoryLegendItem, 'label' | 'count'>>(
+  items: readonly Item[],
+): Item[] {
+  return [...items].sort(
+    (left, right) => right.count - left.count || left.label.localeCompare(right.label),
+  )
+}

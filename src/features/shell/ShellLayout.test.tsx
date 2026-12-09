@@ -181,7 +181,7 @@ describe('ShellLayout', () => {
     expect(screen.getByRole('button', { name: 'Share' })).toHaveTextContent('')
 
     const sheet = screen.getByRole('complementary', { name: 'Layers' })
-    expect(within(sheet).queryByRole('button', { name: /^Hide layers/ })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Layers panel' })).toBeNull()
     const handle = within(sheet).getByRole('button', { name: /^Layers/ })
     expect(handle).toHaveTextContent('Cells: graphclust')
     expect(handle).toHaveAttribute('aria-expanded', 'false')
@@ -595,7 +595,7 @@ describe('ShellLayout', () => {
       )
       const embeddingWindow = screen.getByRole('region', { name: 'Embedding' })
 
-      const moveGrip = screen.getByRole('button', { name: 'Move the plots panel' })
+      const moveGrip = screen.getByRole('button', { name: 'Move the plots window' })
       moveGrip.focus()
       fireEvent.keyDown(moveGrip, { key: 'ArrowDown' })
       expect(plotsWindow()).toHaveClass('is-front')
@@ -604,7 +604,7 @@ describe('ShellLayout', () => {
 
       // Moved, it no longer follows the Embedding window's width.
       const resizeGrip = screen.getByRole('button', {
-        name: 'Resize the embedding panel',
+        name: 'Resize the embedding window',
       })
       resizeGrip.focus()
       fireEvent.keyDown(resizeGrip, { key: 'ArrowLeft' })
@@ -893,9 +893,9 @@ describe('ShellLayout', () => {
       expect(canvas.style.getPropertyValue('--docked-embedding-width')).toBe('360px')
       // It does not move, and its grip sets only its width.
       expect(
-        screen.queryByRole('button', { name: 'Move the embedding panel' }),
+        screen.queryByRole('button', { name: 'Move the embedding window' }),
       ).not.toBeInTheDocument()
-      const grip = screen.getByRole('button', { name: 'Resize the embedding panel' })
+      const grip = screen.getByRole('button', { name: 'Resize the embedding window' })
       fireEvent.keyDown(grip, { key: 'ArrowDown' })
       fireEvent.keyDown(grip, { key: 'ArrowLeft' })
       expect(embeddingWindow.style.width).toBe('380px')
@@ -1125,7 +1125,7 @@ describe('ShellLayout', () => {
           initial={{ ...DEFAULT_SHELL_PANELS, expanded: ['cells'], queryOpen: true }}
         />,
       )
-      const grip = screen.getByRole('button', { name: 'Resize the cell query panel' })
+      const grip = screen.getByRole('button', { name: 'Resize the cell query window' })
       for (let step = 0; step < 10; step += 1)
         fireEvent.keyDown(grip, { key: 'ArrowLeft' })
       expect(queryWindow().style.width).toBe('720px')

@@ -177,6 +177,41 @@ function hexColor(hex: string): Color {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
 }
 
+// The key to the cells' colours, most transcripts first, up to `limit`
+// cells, so a colour can be read as a cell ID (a11y-ui review ISS-109).
+export const REGION_CELL_KEY_LIMIT = 200
+
+export interface RegionCellKey {
+  readonly items: readonly {
+    readonly id: string
+    readonly color: Color
+    readonly transcripts: number
+  }[]
+  // The cells left out past the limit.
+  readonly more: number
+}
+
+export function regionCellKey(
+  cells: RegionCells,
+  cellPalette: Uint8Array,
+  limit = REGION_CELL_KEY_LIMIT,
+): RegionCellKey {
+  const slots = cells.ids.map((_, slot) => slot)
+  slots.sort(
+    (a, b) =>
+      (cells.transcriptCounts[b] ?? 0) - (cells.transcriptCounts[a] ?? 0) || a - b,
+  )
+
+  return {
+    items: slots.slice(0, limit).map((slot) => ({
+      id: cells.ids[slot] ?? '',
+      color: REGION_CELL_PALETTE[cellPalette[slot] ?? 0] ?? UNASSIGNED_COLOR,
+      transcripts: cells.transcriptCounts[slot] ?? 0,
+    })),
+    more: Math.max(0, slots.length - limit),
+  }
+}
+
 // Each cell's colour, as palette indices: one that none of its neighbours
 // has where the palette allows, starting from a place given by the cell's ID
 // so that colours do not run in order across the region. Neighbours are

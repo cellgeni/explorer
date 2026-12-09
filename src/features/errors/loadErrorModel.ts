@@ -91,6 +91,9 @@ const RATE_LIMITED_ACTION =
 const HOST_NOT_RESPONDING_ACTION =
   'Check the address and the network connection, then load again. Run Diagnostics shows each request.'
 const NETWORK_FAILED_ACTION = 'Check dataset URL, CORS, and network access.'
+// The start screen's and Open Another Dataset's credentials form, by the
+// name it shows (DatasetInfoBlocks.tsx).
+const PRIVATE_BUCKET_FORM = 'Credentials for a private bucket'
 
 const CHOSEN_READER_TITLE = 'Not readable with the chosen reader'
 const CHOSEN_READER_ACTION =
@@ -186,7 +189,7 @@ export function createStructuredLoadError(
         message,
         action:
           needsCredentials === true
-            ? 'Give credentials for the bucket under Private bucket, beside the address, and load it again.'
+            ? `Give credentials for the bucket under ${PRIVATE_BUCKET_FORM}, below the address, then load again.`
             : 'Check the S3 endpoint, region and addressing beside the address, and the computer’s clock.',
       },
       detail,
@@ -874,6 +877,38 @@ export function createStructuredLoadError(
     )
   }
 
+  // rangeSupport's error for a host that answered a file's address with a
+  // web page, as a server that answers every address does (ISS-136).
+  if (normalizedMessage.includes('with a web page, not the file')) {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'not-found',
+        title: 'Web page, not a dataset file',
+        message,
+        action:
+          'Check the address and its file name: this host answers an address it has no file for with a web page.',
+      },
+      detail,
+    )
+  }
+
+  // h5FileCore's error for bytes HDF5 cannot open: the address names another
+  // kind of file, so a retry cannot help (ISS-040).
+  if (normalizedMessage.includes('not a readable hdf5 file')) {
+    return withOptionalDetail(
+      {
+        source,
+        code: 'unsupported',
+        title: 'Not an HDF5 file',
+        message,
+        action:
+          'Check that the address links to the .h5ad or .h5 file itself, not to a web page or another kind of file.',
+      },
+      detail,
+    )
+  }
+
   if (normalizedMessage.includes('decode') || normalizedMessage.includes('tile')) {
     return withOptionalDetail(
       {
@@ -1241,6 +1276,8 @@ function withOptionalDetail(
 
 interface DatasetDetectionErrorSummary {
   readonly kind: string
+  readonly typedEnding?: boolean
+  readonly s3WithoutCredentials?: boolean
   readonly checked: readonly {
     readonly path: string
     readonly url?: string
@@ -1257,12 +1294,24 @@ function readDatasetDetectionError(error: unknown): DatasetDetectionErrorSummary
     return null
   }
 
-  const { kind, checked } = error as Error & Partial<DatasetDetectionErrorSummary>
-  return typeof kind === 'string' && Array.isArray(checked) ? { kind, checked } : null
+  const { kind, checked, typedEnding, s3WithoutCredentials } = error as Error &
+    Partial<DatasetDetectionErrorSummary>
+  return typeof kind === 'string' && Array.isArray(checked)
+    ? {
+        kind,
+        checked,
+        typedEnding: typedEnding === true,
+        s3WithoutCredentials: s3WithoutCredentials === true,
+      }
+    : null
 }
 
 // The detail names the first few files checked; Run Diagnostics shows all.
 const CHECKED_FILES_LISTED = 6
+
+// Nothing at an address with a file ending, looked at as a folder (ISS-136).
+const TYPED_ENDING_ACTION =
+  'Check the address for a typo, including its ending: datasets are folders, or files such as .json, .h5ad, .zarr, .zip or .tif.'
 
 const DATASET_DETECTION_ERRORS: Record<
   string,
@@ -1283,7 +1332,7 @@ const DATASET_DETECTION_ERRORS: Record<
     code: 'blocked',
     title: 'Request blocked',
     action:
-      "Check the network connection, then the host's CORS rules: they must allow GET and HEAD with Range from this site. Run Diagnostics shows each request.",
+      "Check the host name in the address and the network connection, then the host's CORS rules: they must allow GET and HEAD with Range from this site. Run Diagnostics shows each request.",
   },
   timeout: {
     code: 'network',
@@ -1320,10 +1369,20 @@ function datasetDetectionLoadError(
     title,
     action: defaultAction,
   } = DATASET_DETECTION_ERRORS[detection.kind] ?? DATASET_DETECTION_ERRORS.unsupported!
-  const action =
+  const addressAction =
     detection.kind === 'blocked' && insecureAction !== undefined
       ? insecureAction
-      : defaultAction
+      : detection.typedEnding === true
+        ? TYPED_ENDING_ACTION
+        : defaultAction
+  // A private bucket answers 403 for every file read without credentials.
+  const action =
+    detection.s3WithoutCredentials === true &&
+    (detection.kind === 'not-found' ||
+      detection.kind === 'access-denied' ||
+      detection.kind === 'refused')
+      ? `${addressAction} If the bucket is private, give its credentials under ${PRIVATE_BUCKET_FORM}, below the address, then load again.`
+      : addressAction
   const listed = detection.checked.slice(0, CHECKED_FILES_LISTED)
   const unlisted = detection.checked.length - listed.length
   const detail = listed

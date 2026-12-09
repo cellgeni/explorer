@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   genePanelLoadReady,
   genePanelMatrixFailed,
@@ -14,6 +14,7 @@ import {
 } from '../genes/geneControlsModel'
 import type { StructuredLoadError } from '../errors/loadErrorModel'
 import { testCellsSectionModel } from '../../test/sectionModels'
+import { AUTO_GENE_SCALE_RANGE } from '../genes/geneScaleRange'
 import type { CellColourModel, GeneSelectionModel } from './cellsSectionModel'
 import type { LabelRasterControlModel } from './labelRasterModel'
 import {
@@ -73,6 +74,31 @@ describe('Gene scale range', () => {
     ).not.toHaveClass('is-set')
     expect(screen.getByLabelText('Gene scale range')).toHaveTextContent('10')
     expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument()
+  })
+
+  it('hands focus from Reset to the Gene scale select as Reset goes (ISS-078)', () => {
+    const { colour } = testCellsSectionModel({
+      colour: {
+        scaleMin: 0,
+        scaleMax: 40,
+        autoScaleMax: 92,
+        highestScore: 140,
+        scaleRange: { min: null, max: 40 },
+      },
+    })
+    const { rerender } = render(<GeneExpressionControls colour={colour} />)
+    const reset = screen.getByRole('button', { name: 'Reset' })
+    reset.focus()
+    fireEvent.click(reset)
+
+    rerender(
+      <GeneExpressionControls
+        colour={{ ...colour, scaleRange: AUTO_GENE_SCALE_RANGE }}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Gene scale')).toHaveFocus()
   })
 
   it('names a percentile top from a link or manifest', () => {
@@ -336,10 +362,10 @@ describe('Save Set without a name', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Set' }))
 
     expect(
-      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1' }),
+      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1 sum' }),
     ).toBeVisible()
     expect(
-      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1 (2)' }),
+      screen.getByRole('button', { name: 'Apply CCNB1, CDK1, MKI67 +1 (2) sum' }),
     ).toBeVisible()
   })
 })
@@ -390,6 +416,32 @@ describe('Gene picker focus', () => {
   })
 })
 
+describe('Gene search results', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('announces what a search found once typing pauses (ISS-075)', () => {
+    vi.useFakeTimers()
+    render(<StatefulPicker />)
+    const search = screen.getByLabelText('Gene selection')
+
+    fireEvent.change(search, { target: { value: 'snap' } })
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('')
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(status).toHaveTextContent(/^\d+ genes?$/)
+
+    fireEvent.change(search, { target: { value: 'zzz9' } })
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('No gene named zzz9.')
+  })
+})
+
 describe('Also search', () => {
   const url = 'https://example.test/cellxgene.h5ad'
   const options = ['MYH7', 'TTN']
@@ -426,8 +478,15 @@ describe('Also search', () => {
     fireEvent.change(screen.getByLabelText('Gene selection'), {
       target: { value: 'ENSG00000092054' },
     })
-    expect(screen.getByRole('button', { name: 'MYH7' })).toBeInTheDocument()
+    // Found by its id, which the option shows (ISS-087).
+    expect(
+      screen.getByRole('button', { name: 'MYH7 ENSG00000092054' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'TTN' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Gene selection'), {
+      target: { value: 'myh' },
+    })
+    expect(screen.getByRole('button', { name: 'MYH7' })).toBeInTheDocument()
 
     fireEvent.change(select, { target: { value: 'feature_biotype' } })
     expect(onSearchColumnChange).toHaveBeenLastCalledWith('feature_biotype')

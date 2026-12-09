@@ -1,13 +1,16 @@
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Button,
   Checkbox,
   CloseIcon,
   IconButton,
+  InfoTip,
   NumberField,
   Select,
+  Switch,
   type SelectOption,
 } from '../../components/ui'
+import { channelHistogramSummary } from '../../data/channelHistogramSummary'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
 import type {
   CellQueryCategoryOperator,
@@ -24,6 +27,7 @@ import {
   CATEGORY_OPERATOR_LABELS,
   formatCellQueryNumber,
   imageColumnId,
+  isNeighbourhoodColumnId,
   NUMBER_OPERATOR_LABELS,
   withNumberOperator,
   type CellQueryColumn,
@@ -98,6 +102,17 @@ function columnSelectOptions(
 }
 
 function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
+  // The column picked, added only by Add: moving through the list with the
+  // keyboard, or typing a name into it, no longer adds a condition at every
+  // step (WCAG 3.2.2, a11y-ui review ISS-068).
+  const [picked, setPicked] = useState('')
+  const pickedId = query.columnOptions.some(
+    (column) => column.id === picked && column.disabled === undefined,
+  )
+    ? picked
+    : ''
+  const addRef = useRef<HTMLDivElement>(null)
+
   return (
     <div className="cell-query-conditions" role="group" aria-label="Conditions">
       {query.conditions.length === 0 ? (
@@ -123,23 +138,49 @@ function CellQueryConditions({ query }: { readonly query: CellQueryModel }) {
           ))}
         </ol>
       )}
-      <Select
-        title="Filter on a column: the cells' own values, a class set, a gene, a metadata track, the distance to a class or an image channel"
-        label="Add condition"
-        hideLabel
-        className="cell-query-add"
-        value=""
-        options={columnSelectOptions(
-          query.columnOptions,
-          'Add condition…',
-          query.imageNote,
-          query.geneNote,
-        )}
-        disabled={query.columnOptions.length === 0}
-        onChange={(columnId) => {
-          if (!NOTE_OPTIONS.has(columnId)) query.onAddCondition(columnId)
-        }}
-      />
+      <div ref={addRef} className="cell-query-add-row">
+        <Select
+          title="Filter on a column: the cells' own values, a class set, a gene, a metadata track, the distance to a class or an image channel"
+          label="Add condition"
+          hideLabel
+          className="cell-query-add"
+          value={pickedId}
+          options={columnSelectOptions(
+            query.columnOptions,
+            'Add condition…',
+            query.imageNote,
+            query.geneNote,
+          )}
+          disabled={query.columnOptions.length === 0}
+          onChange={(columnId) => {
+            setPicked(NOTE_OPTIONS.has(columnId) ? '' : columnId)
+          }}
+        />
+        <Button
+          title="Add a condition on the column picked"
+          disabled={pickedId === ''}
+          onClick={() => {
+            query.onAddCondition(pickedId)
+            setPicked('')
+            // Add is off again; focus goes back to the list, ready for the
+            // next condition.
+            addRef.current?.querySelector('select')?.focus()
+          }}
+        >
+          Add
+        </Button>
+      </div>
+      {/* Every condition at once, with Undo (a11y-ui review ISS-161). */}
+      {query.onClearConditions === null ? null : (
+        <Button
+          title="Remove every condition; Undo in the toast brings them back"
+          variant="ghost"
+          className="cell-query-clear"
+          onClick={query.onClearConditions}
+        >
+          Clear conditions
+        </Button>
+      )}
     </div>
   )
 }
@@ -163,9 +204,18 @@ function ConditionEditor({
   return (
     <div className="cell-query-condition">
       <div className="cell-query-condition-head">
-        <span className="cell-query-condition-column" title={label}>
-          {label}
-        </span>
+        {isNeighbourhoodColumnId(condition.columnId) ? (
+          <div className="ui-label-row">
+            <span className="cell-query-condition-column" title={label}>
+              {label}
+            </span>
+            <InfoTip title="Distance to a class">{distanceInfo(noun)}</InfoTip>
+          </div>
+        ) : (
+          <span className="cell-query-condition-column" title={label}>
+            {label}
+          </span>
+        )}
         {condition.kind === 'category' ? (
           <Select<CellQueryCategoryOperator>
             title={`Keep ${noun} in a chosen class, or in none of them`}
@@ -256,6 +306,13 @@ function ConditionEditor({
       ) : null}
     </div>
   )
+}
+
+// What a distance condition measures, from cell-query-panel.md (a11y-ui
+// review ISS-149).
+function distanceInfo(noun: string): string {
+  const one = noun.replace(/s$/, '')
+  return `Each ${one}'s distance from its centre to the centre of the nearest other ${one} in the ticked classes. A ${one} in those classes measures to the next one, never to itself.`
 }
 
 // A distance condition's classes, and colouring the cells by the distance
@@ -399,9 +456,15 @@ function NumberBounds({
   readonly onChange: (condition: CellQueryCondition) => void
 }) {
   const rangeId = useId()
+  const noteId = useId()
   const crossedId = useId()
   const range = column?.range
   const unit = column?.unit
+  const note = column?.note
+  const describedBy = [
+    ...(range === undefined ? [] : [rangeId]),
+    ...(note === undefined ? [] : [noteId]),
+  ].join(' ')
   // Accepted, so the bounds can be set in either order, but said once under
   // both fields, which it marks invalid (a11y-ui review ISS-069).
   const crossed = condition.operator === 'between' && condition.min > condition.max
@@ -411,7 +474,7 @@ function NumberBounds({
       className="cell-query-bounds"
       role="group"
       aria-label={`${label} bounds`}
-      aria-describedby={range === undefined ? undefined : rangeId}
+      aria-describedby={describedBy === '' ? undefined : describedBy}
     >
       {condition.operator === 'at-most' ? null : (
         <NumberField
@@ -442,6 +505,11 @@ function NumberBounds({
       {range === undefined ? null : (
         <small id={rangeId} className="cell-query-condition-note">
           {`Range ${formatCellQueryNumber(range.min)} to ${formatCellQueryNumber(range.max)}`}
+        </small>
+      )}
+      {note === undefined ? null : (
+        <small id={noteId} className="cell-query-condition-note">
+          {note}
         </small>
       )}
       <small id={crossedId} className="ui-field-message is-error" aria-live="polite">
@@ -533,7 +601,7 @@ function ThresholdHistogram({
     <div
       className="channel-histogram cell-query-threshold-histogram"
       role="img"
-      aria-label={`${label} histogram${threshold === undefined ? '' : `, threshold ${formatCellQueryNumber(threshold)}`}`}
+      aria-label={`${label} histogram, ${channelHistogramSummary(histogram, formatCellQueryNumber)}${threshold === undefined ? '' : `; threshold ${formatCellQueryNumber(threshold)}`}`}
       title={`${label} histogram from ${formatCellQueryNumber(histogram.min)} to ${formatCellQueryNumber(histogram.max)}${threshold === undefined ? '' : `; the line is the threshold, ${formatCellQueryNumber(threshold)}`}`}
     >
       {histogram.bins.map((count, index) => (
@@ -671,6 +739,12 @@ function CellQueryActions({ query }: { readonly query: CellQueryModel }) {
         </div>
       )}
       <div className="cell-query-actions">
+        <Switch
+          title={`Ring the matching ${query.elementNoun} on the map while this window is open`}
+          label="Show on map"
+          checked={query.showOnMap}
+          onChange={query.onShowOnMapChange}
+        />
         <div className="cell-query-name">
           <label htmlFor={nameId} className="visually-hidden">
             Class name

@@ -5,7 +5,6 @@ import type { RoiSelection } from '../../data/roiSelection'
 import type { VisiumHdBinSizeMicrometers } from '../../datasets/visiumHdDataset'
 import type { GridCellDatum } from '../../rendering/deckLayers'
 import type { GridCellColumns } from '../../rendering/gridCellColumns'
-import { fileNamePart } from '../../utils/fileName'
 import { urlWithoutCredentials } from '../../utils/urlCredentials'
 import {
   downloadTextFile,
@@ -30,6 +29,7 @@ import {
   IDLE_ROI_GENE_STATS_STATE,
   roiGeneStatsFailed,
   roiGeneStatsLoading,
+  roiExportFileName,
   roiGeneStatsReady,
   roiSelectionLabel,
   roiSelectionToGeoJson,
@@ -351,7 +351,7 @@ export function useVisiumHdRoiWorkflow({
     const name = roiName.trim() || defaultRoiName(roiIdRef.current + 1)
 
     downloadTextFile(
-      `${fileNamePart(name, 'selection')}-barcodes.csv`,
+      roiExportFileName(activeRoiState.url, name, 'barcodes', 'csv'),
       visiumHdRoiBinsToCsv(activeRoiState.bins),
     )
     appendDebugEvent(`Exported ROI barcodes ${name}`)
@@ -365,7 +365,7 @@ export function useVisiumHdRoiWorkflow({
     const name = roiName.trim() || defaultRoiName(roiIdRef.current + 1)
 
     downloadTextFile(
-      `${fileNamePart(name, 'selection')}-roi.geojson`,
+      roiExportFileName(activeRoiState.url, name, 'roi', 'geojson'),
       roiSelectionToGeoJson(activeRoiState.selection, {
         roi_name: name,
         exported_at: new Date().toISOString(),

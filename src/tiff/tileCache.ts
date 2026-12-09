@@ -381,23 +381,29 @@ export class TileCache {
     }
   }
 
+  // The least recently used tiles go first, but not one still being read:
+  // its read would be thrown away when it came, and a screenshot that waits
+  // for it would fail (a11y-ui review ISS-130). While reads fill the cache it
+  // holds more than its limit, as many more as are being read; the tile just
+  // touched always stays.
   private evict(): void {
     let evictedTileCount = 0
+    let index = 0
 
-    while (this.order.length > this.maxTiles) {
-      const oldest = this.order.shift()
+    while (this.order.length > this.maxTiles && index < this.order.length - 1) {
+      const key = this.order[index]
+      const entry = key === undefined ? undefined : this.cache.get(key)
 
-      if (oldest === undefined) {
-        return
+      if (entry?.state === 'loading') {
+        index += 1
+        continue
       }
 
-      const entry = this.cache.get(oldest)
-
+      this.order.splice(index, 1)
       if (entry?.state === 'ready') {
         releaseTileRaster(entry.raster)
       }
-
-      this.cache.delete(oldest)
+      if (key !== undefined) this.cache.delete(key)
       evictedTileCount += 1
     }
 

@@ -22,6 +22,7 @@ import type {
   RoiCellsLoader,
 } from '../app-shell/appDependencies'
 import { downloadTextFile, type AppendDebugEvent } from '../app-shell/appRuntimeModel'
+import type { UndoOffer } from '../app-shell/useUndoToast'
 import { plotFileName } from '../plots/plotExport'
 import {
   datasetSetOptionId,
@@ -208,6 +209,9 @@ export interface CellQueryModel {
   readonly onAddCondition: (columnId: string) => void
   readonly onConditionChange: (index: number, condition: CellQueryCondition) => void
   readonly onRemoveCondition: (index: number) => void
+  // Removes every condition, with Undo; null with none (a11y-ui review
+  // ISS-161).
+  readonly onClearConditions: (() => void) | null
   // Null until the first match.
   readonly matchCount: number | null
   readonly totalCount: number
@@ -233,6 +237,11 @@ export interface CellQueryModel {
   readonly imageProgress: CellQueryImageProgress
   // Genes whose read waits for Read (plan 35-D3), or null.
   readonly geneRead: CellQueryGeneRead | null
+  // The matching rows the map rings while the window is open, or null
+  // (a11y-ui review ISS-144).
+  readonly mapRows: Uint32Array | null
+  readonly showOnMap: boolean
+  readonly onShowOnMapChange: (show: boolean) => void
 }
 
 export interface CellQueryGeneRead {
@@ -292,6 +301,8 @@ export interface CellQueryModelInput {
   // Adds a worked-out column as a metadata track and colours by it (33-D4).
   readonly onSaveTrack?: (track: ContinuousCellMetadataTrack) => void
   readonly appendDebugEvent: AppendDebugEvent
+  // Offers Undo after Clear conditions, as removals do.
+  readonly offerUndo?: (offer: UndoOffer) => void
   readonly createSession?: () => CellQuerySession
   readonly createImageMeasurements?: () => CellImageMeasurements
   // Shared with the Python console (plan 29), which reads the same columns;
@@ -359,6 +370,7 @@ export function useCellQueryModel({
   expressionMatrix,
   conditions,
   onConditionsChange,
+  offerUndo,
   selectedCellId,
   onSelectCell,
   onSaveClass,
@@ -513,7 +525,7 @@ export function useCellQueryModel({
           (columnRanges.rowsKey === rowsKey
             ? columnRanges.ranges.get(columnId)
             : undefined) ?? undefined
-        return geneColumn(gene, range)
+        return geneColumn(gene, range, expressionMatrix)
       }
       const near = parseNeighbourhoodColumnId(columnId)
       if (near !== null) {
@@ -549,6 +561,7 @@ export function useCellQueryModel({
       annotationGroups,
       classLabels,
       columnRanges,
+      expressionMatrix,
       geneNameSet,
       neighbourhoodUnit,
       nonImageColumns,
@@ -1156,6 +1169,23 @@ export function useCellQueryModel({
     },
     [conditions, extraColumnIds, onConditionsChange],
   )
+  const clearConditions = useCallback(() => {
+    const cleared = conditions
+    setSort((current) =>
+      current !== null &&
+      cleared.some((condition) => condition.columnId === current.columnId) &&
+      !extraColumnIds.includes(current.columnId)
+        ? null
+        : current,
+    )
+    onConditionsChange([])
+    offerUndo?.({
+      message: `Cleared ${cleared.length.toLocaleString()} ${cleared.length === 1 ? 'condition' : 'conditions'}`,
+      undo: () => {
+        onConditionsChange(cleared)
+      },
+    })
+  }, [conditions, extraColumnIds, offerUndo, onConditionsChange])
 
   // Colour cells by a distance (33-D4): every cell's value, read from the
   // worker, as a metadata track.
@@ -1323,6 +1353,18 @@ export function useCellQueryModel({
   // Save as class and export (23-D7, 23-D8), for the query as it stands: an
   // edit's rows stay listed until its own result arrives.
   const resultIsCurrent = currentResult !== null && currentResult.key === runKey
+  // The matches ring on the map while the window is open, with a condition
+  // that leaves some cells out (a11y-ui review ISS-144).
+  const [showOnMap, setShowOnMap] = useState(true)
+  const mapRows =
+    open &&
+    showOnMap &&
+    resultIsCurrent &&
+    currentResult.error === null &&
+    activeConditions.length > 0 &&
+    currentResult.rows.length < cells.length
+      ? currentResult.rows
+      : null
   const saveNamePlaceholder = defaultQueryClassName(annotations)
   const handleSaveClass = useCallback(() => {
     if (rows === null || rows.length === 0) return
@@ -1497,11 +1539,15 @@ export function useCellQueryModel({
                     : cellQueryCountCopy(matchCount, totalCount, elementNoun),
     loading: matching || loadingColumns || exporting,
     elementNoun,
+    mapRows,
+    showOnMap,
+    onShowOnMapChange: setShowOnMap,
     columnOptions,
     conditions: conditionViews,
     onAddCondition,
     onConditionChange,
     onRemoveCondition,
+    onClearConditions: conditions.length === 0 ? null : clearConditions,
     matchCount,
     totalCount,
     matching,

@@ -185,8 +185,18 @@
   font-weight: 700;
 }
 
+/* The look of the other fields in the cards and windows (a11y-ui review
+   ISS-168). */
 .cell-expression-search {
   width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: var(--font-control);
 }
 
 .cell-expression-list {
@@ -197,6 +207,12 @@
   padding: 0;
   overflow: auto;
   list-style: none;
+}
+
+/* Inside the list, as the card body around it scrolls and would clip a ring
+   outside it (ISS-063). */
+.cell-expression-list:focus-visible {
+  outline-offset: -3px;
 }
 
 .cell-expression-list li {
@@ -236,7 +252,8 @@
   inset: 0 auto 0 0;
   width: var(--cell-gene-width);
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), var(--highlight));
+  /* As every share bar (a11y-ui review ISS-169). */
+  background: var(--accent);
   content: '';
 }
 

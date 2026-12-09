@@ -231,7 +231,7 @@ describe('linkedSectionLayers', () => {
     const colors = [...props(layers[0]).data.attributes.getFillColor!.value]
     expect(colors.slice(0, 4)).toEqual([253, 231, 37, 235])
     expect(colors.slice(4, 8)).toEqual([72, 68, 58, 48])
-    expect(colors.slice(8, 12)).toEqual([33, 145, 140, 235])
+    expect(colors.slice(8, 12)).toEqual([116, 177, 101, 235])
     expect(valueLabel(overlay, 2)).toBe('qv 5')
     expect(valueLabel(overlay, 1)).toBeUndefined()
   })

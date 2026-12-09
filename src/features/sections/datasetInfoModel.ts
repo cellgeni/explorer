@@ -15,6 +15,7 @@ import {
   type S3Credentials,
 } from '../../data/s3Access'
 import type { SpatialDataSelection } from '../../datasets/spatialDataDataset'
+import type { DatasetCollection } from '../../datasets/datasetCollection'
 import type { VisiumImageKind } from '../../datasets/visiumFormat'
 import type { VisiumHdBinSizeMicrometers } from '../../datasets/visiumHdDataset'
 import {
@@ -53,6 +54,7 @@ import type { SlideImagesSource } from './slideImagesModel'
 import { useZarrStoreAtAddress } from '../store-structure/useZarrStoreAtAddress'
 import { datasetFileUrl } from '../../data/datasetFiles'
 import { RUN_METRICS_FILE, loadRunMetrics, type RunMetrics } from '../../data/runMetrics'
+import { shareLinkContents } from './shareLinkContents'
 
 // The dataset itself: opening one, sharing it, what it is, its view options
 // and diagnostics (plan 15.2-A): the info drawer, the dataset
@@ -66,10 +68,28 @@ export interface DatasetInfoModel {
   readonly open: OpenDatasetModel
   readonly share: ShareLinkModel
   readonly about: DatasetManifestAbout | null
+  // The open collection's name, description and source, shown beside the
+  // open section's (a11y-ui review ISS-074).
+  readonly collectionAbout: DatasetManifestAbout | null
   // The run's QC metrics file, for a run folder that writes one.
   readonly runMetrics: RunMetricsSource | null
   readonly viewOptions: DatasetViewOptionsModel
   readonly diagnostics: DatasetDiagnosticsModel
+}
+
+// A collection's name, description and source, as a dataset's About shows
+// them; null when it has none.
+export function collectionAboutFor(
+  collection: Pick<DatasetCollection, 'name' | 'description' | 'source'> | null,
+): DatasetManifestAbout | null {
+  if (collection === null) return null
+  const { name, description, source } = collection
+  if (name === undefined && description === undefined && source === undefined) return null
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(description === undefined ? {} : { description }),
+    ...(source === undefined ? {} : { source }),
+  }
 }
 
 export interface DatasetFact {
@@ -308,6 +328,11 @@ export interface ShareLinkModel {
   // What the link leaves out of the GeoJSON shapes, such as that they are too
   // large for it; null when it keeps them all.
   readonly shapesNotice: string | null
+  // The parts of the view the link for the current state holds, such as
+  // "view" and "genes" (shareLinkContents).
+  readonly contents: () => readonly string[]
+  // An image is open, whose contrast windows no link holds.
+  readonly leavesOutContrast: boolean
 }
 
 // Platform view choices. Visium HD bin size is in the Bins
@@ -368,6 +393,7 @@ export interface DatasetInfoModelInput {
   readonly boundaryCellLimit: number
   readonly cellFeatureMatrixCapabilityState: CellFeatureMatrixCapabilityState
   readonly datasetAbout: DatasetManifestAbout | null
+  readonly collectionAbout?: DatasetManifestAbout | null
   // The loaded dataset, once it is ready.
   readonly datasetFactsInput: DatasetFactsInput | null
   // The dataset's image, once it is open.
@@ -407,6 +433,8 @@ export interface DatasetInfoModelInput {
   readonly shareUrl: () => string
   // What that link leaves out of the GeoJSON shapes (ShareLinkModel).
   readonly shapesLinkNotice: string | null
+  // An image is open (ShareLinkModel.leavesOutContrast).
+  readonly imageOpen: boolean
   readonly shouldLoadMorphology: boolean
   readonly simplifyOutlines: boolean
   readonly spatialDataControlState: SpatialDataControlState
@@ -424,6 +452,7 @@ export function useDatasetInfoModel({
   boundaryCellLimit,
   cellFeatureMatrixCapabilityState,
   datasetAbout,
+  collectionAbout = null,
   datasetFactsInput,
   datasetImageLoader,
   datasetUrl,
@@ -456,6 +485,7 @@ export function useDatasetInfoModel({
   setShouldLoadMorphology,
   shareUrl,
   shapesLinkNotice,
+  imageOpen,
   shouldLoadMorphology,
   simplifyOutlines,
   spatialDataControlState,
@@ -557,8 +587,11 @@ export function useDatasetInfoModel({
         }
       },
       shapesNotice: shapesLinkNotice,
+      contents: () => shareLinkContents(shareUrl()),
+      leavesOutContrast: imageOpen,
     },
     about: datasetAbout,
+    collectionAbout,
     runMetrics: runMetricsSource(datasetFactsInput, visiumControlState),
     viewOptions: {
       visiumHd: {

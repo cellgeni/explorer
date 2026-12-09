@@ -24,7 +24,7 @@ function selection(
     variant: 'cells',
     onGoTo: vi.fn(),
     name: 'ROI 1',
-    nameLabel: 'ROI name',
+    nameLabel: 'Selection name',
     onNameChange: vi.fn(),
     nameDisabled: false,
     status: '2 cells',
@@ -58,7 +58,7 @@ function selection(
       reference: { status: 'idle' },
       selectedGenes: [],
       onShowGene: vi.fn(),
-      title: 'Top ROI genes',
+      title: 'Top genes in selection',
       elementSingular: 'cell',
       elementPlural: 'cells',
       emptyMessage: null,
@@ -235,8 +235,10 @@ describe('CardStack', () => {
     const card = selection()
     render(<CardStack cards={{ ...NO_CARDS, selection: card }} />)
 
-    fireEvent.change(screen.getByLabelText('ROI name'), { target: { value: 'Cortex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save ROI' }))
+    fireEvent.change(screen.getByLabelText('Selection name'), {
+      target: { value: 'Cortex' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Selection' }))
     fireEvent.click(screen.getByRole('button', { name: 'Export GeoJSON' }))
     fireEvent.click(screen.getByRole('button', { name: 'Go To' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -461,10 +463,10 @@ describe('CardStack', () => {
     const region = screen.getByRole('region', { name: 'ROI 1' })
     fireEvent.click(within(region).getByRole('tab', { name: 'Cells' }))
 
-    const collapse = within(region).getByRole('button', { name: 'Collapse ROI 1' })
+    const collapse = within(region).getByRole('button', { name: 'ROI 1 details' })
     expect(collapse).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(collapse)
-    expect(within(region).getByRole('button', { name: 'Expand ROI 1' })).toHaveAttribute(
+    expect(within(region).getByRole('button', { name: 'ROI 1 details' })).toHaveAttribute(
       'aria-expanded',
       'false',
     )
@@ -472,12 +474,12 @@ describe('CardStack', () => {
     expect(within(region).getByText('2 cells · 5,000 µm²')).toBeVisible()
 
     // Another cell keeps the Cell card's fold.
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse Cell' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cell details' }))
     rerender(<CardStack cards={{ ...cards, cell: cellCard('cell-2') }} />)
-    expect(screen.getByRole('button', { name: 'Expand Cell' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cell details' })).toBeInTheDocument()
     expect(screen.queryByText('cell-2')).not.toBeVisible()
 
-    fireEvent.click(within(region).getByRole('button', { name: 'Expand ROI 1' }))
+    fireEvent.click(within(region).getByRole('button', { name: 'ROI 1 details' }))
     expect(within(region).getByRole('tab', { name: 'Cells' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -514,9 +516,9 @@ describe('CardStack', () => {
     )
     stubCanvas(container)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse Magic Lens' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Magic Lens details' }))
     expect(screen.getByText(/^Move the cursor over the tissue/)).not.toBeVisible()
-    expect(screen.getByRole('button', { name: 'Expand Magic Lens' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Magic Lens details' })).toHaveAttribute(
       'aria-expanded',
       'false',
     )
@@ -680,6 +682,6 @@ describe('CardStack', () => {
     })
     expect(container.querySelector('.shell-card-slot')).not.toHaveClass('is-floating')
     // It still folds.
-    expect(screen.getByRole('button', { name: 'Collapse Cell' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cell details' })).toBeInTheDocument()
   })
 })

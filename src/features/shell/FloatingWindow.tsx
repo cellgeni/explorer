@@ -11,7 +11,7 @@ import {
 import { CloseIcon, GripIcon, IconButton } from '../../components/ui'
 import { classNames } from '../../components/ui/classNames'
 import { useFocusReturn } from '../../components/ui/useFocusReturn'
-import { isTextEntryTarget } from '../app-shell/activeToolModel'
+import { fieldTakesEscape } from '../../components/ui/textEntry'
 
 export interface FloatingWindowSize {
   readonly width: number
@@ -96,7 +96,7 @@ export interface FloatingWindowProps {
   readonly loading?: boolean | undefined
   readonly closeTitle: string
   // Names the window in the move and resize controls' titles, such as
-  // "embedding panel".
+  // "embedding window".
   readonly controlName: string
   readonly className: string
   readonly bodyClassName: string
@@ -115,12 +115,18 @@ export interface FloatingWindowProps {
   readonly front?: boolean | undefined
   // Pressed or focused, so it can come to the front.
   readonly onActivate?: (() => void) | undefined
+  // Open with the page, from a shared link: the first opening leaves focus
+  // at the top of the page (a11y-ui review ISS-047).
+  readonly skipFirstFocus?: boolean | undefined
   // A column at the canvas's right edge, the view narrowed beside it, rather
   // than floating over the view: it does not move, and only its width
   // changes.
   readonly docked?: boolean | undefined
   // Buttons before the Move and Close buttons in its title bar.
   readonly headerActions?: ReactNode
+  // The height its content asks for, which it takes, within the canvas,
+  // until it is resized (a11y-ui review ISS-059).
+  readonly fitHeight?: number | null | undefined
   readonly children: ReactNode
 }
 
@@ -148,8 +154,10 @@ export function FloatingWindow({
   onSizeChange,
   front = false,
   onActivate,
+  skipFirstFocus = false,
   docked = false,
   headerActions = null,
+  fitHeight = null,
   children,
 }: FloatingWindowProps) {
   const headingId = useId()
@@ -165,10 +173,12 @@ export function FloatingWindow({
     position: FloatingWindowPosition
     moving: boolean
   } | null>(null)
-  const [size, setSize] = useState<FloatingWindowSize>(defaultSize)
+  const [chosenSize, setSize] = useState<FloatingWindowSize>(defaultSize)
+  // Resized by its grip, it keeps the size chosen, not the content's.
+  const [resized, setResized] = useState(false)
   // Null until moved: until then it keeps the place the shell gives it.
   const [position, setPosition] = useState<FloatingWindowPosition | null>(null)
-  useFocusReturn(open, panelRef, returnFocusRef, closeRef)
+  useFocusReturn(open, panelRef, returnFocusRef, closeRef, skipFirstFocus)
   const offset = fullWidth ? undefined : rightOffset
   // Docked, it is a column at the canvas's right edge, as wide as it is set;
   // full width ignores docking.
@@ -180,11 +190,25 @@ export function FloatingWindow({
   // The canvas's size while open, so the move grip can say where the window
   // is drawn. The handlers read it afresh.
   const [canvasBox, setCanvasBox] = useState<FloatingWindowSize | null>(null)
+  const size =
+    fitHeight === null || resized || isDocked
+      ? chosenSize
+      : {
+          width: chosenSize.width,
+          height: Math.max(
+            minSize.height,
+            Math.min(
+              fitHeight,
+              canvasBox === null ? fitHeight : canvasBox.height - placed.top - TOP_INSET,
+            ),
+          ),
+        }
   const drawn = clampWindowPosition(placed, size, canvasBox)
 
+  const { width, height } = size
   useEffect(() => {
-    onSizeChange?.(size)
-  }, [onSizeChange, size])
+    onSizeChange?.({ width, height })
+  }, [onSizeChange, width, height])
 
   useEffect(() => {
     const canvas = panelRef.current?.parentElement
@@ -247,7 +271,10 @@ export function FloatingWindow({
 
   function resize(next: (current: FloatingWindowSize) => FloatingWindowSize) {
     const max = maxSize()
-    setSize((current) => clampWindowSize(next(current), minSize, max))
+    // From the size it is drawn at, which may be its content's.
+    const from = size
+    setResized(true)
+    setSize(clampWindowSize(next(from), minSize, max))
   }
 
   function move(next: FloatingWindowPosition) {
@@ -390,9 +417,10 @@ export function FloatingWindow({
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
         event.preventDefault()
-        // Esc in a field leaves the field, as in the Dataset info drawer; a
-        // second Esc closes the window.
-        if (isTextEntryTarget(event.target)) {
+        // Esc in a text field leaves the field, as in the Dataset info
+        // drawer and popovers (a11y-ui review ISS-031); a second Esc closes
+        // the window.
+        if (fieldTakesEscape(event.target)) {
           panelRef.current?.focus()
           return
         }

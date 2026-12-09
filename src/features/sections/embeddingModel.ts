@@ -22,6 +22,10 @@ export interface EmbeddingModel {
   readonly onKindChange: (kind: AnalysisEmbeddingKind) => void
   readonly canLoad: boolean
   readonly onLoad: () => void
+  // The dataset lists embeddings and none is loaded or loading: the window
+  // loads the first the first time it opens on the dataset (a11y-ui review
+  // ISS-160).
+  readonly loadOnOpen: boolean
   readonly embedding: AnalysisEmbedding | null
   readonly annotationStyles: readonly AnnotationColorStyle[]
   // Selection sync both ways: the ROI's and the selected cell's points light
@@ -30,6 +34,8 @@ export interface EmbeddingModel {
   readonly selectedElementId: string | null
   readonly elementLabel: AnalysisEmbeddingElementLabel
   readonly onSelectElement: (elementId: string) => void
+  // Names the plot's exports.
+  readonly datasetUrl: string | null
 }
 
 export interface EmbeddingModelInput {
@@ -39,6 +45,7 @@ export interface EmbeddingModelInput {
   readonly appendDebugEvent: AppendDebugEvent
   readonly copy: string
   readonly datasetReady: boolean
+  readonly datasetUrl: string | null
   readonly elementLabel: AnalysisEmbeddingElementLabel
   readonly onLoad: () => void
   readonly onSelectElement: (elementId: string) => void
@@ -55,6 +62,7 @@ export function useEmbeddingModel({
   appendDebugEvent,
   copy,
   datasetReady,
+  datasetUrl,
   elementLabel,
   onLoad,
   onSelectElement,
@@ -82,11 +90,14 @@ export function useEmbeddingModel({
     },
     canLoad: datasetReady && !loading,
     onLoad,
+    loadOnOpen:
+      datasetReady && analysisEmbeddingState.status === 'available' && options.length > 0,
     embedding: activeEmbedding,
     annotationStyles,
     roiElementIds,
     selectedElementId,
     elementLabel,
     onSelectElement,
+    datasetUrl,
   }
 }

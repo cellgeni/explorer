@@ -268,7 +268,9 @@ a failed fetch on a host that hides its error responses all rule a file out.
 "Dataset not found" needs every probe to; otherwise a 401 is "Access denied",
 5xx answers "Host server error", other answers such as 405 or 429 "Request
 refused", timeouts "Host not responding", and failures without a response
-"Request blocked".
+"Request blocked". A probe that a private bucket answers by refusing its
+credentials (`S3AccessError` with `needsCredentials`) stops detection, which
+then fails with that error rather than counting the file as missing.
 
 Before step 4, detection reads the folder's index page (`GET <url>/`, 5 s
 timeout); for a dataset manifest it also reads the index page of the manifest's
@@ -900,7 +902,9 @@ See [S3/CORS hosting playbook](./s3-cors-playbook.md) for server setup.
   - File: `src/zarr/zarrStores.ts`
 - Decoded tile samples
   - Scope: Per image channel
-  - Limits: Performance budget
+  - Limits: Performance budget, least recently used first; a tile still being
+    read is not evicted, so the cache holds as many more as are in flight
+    (a11y-ui review ISS-130)
   - File: `src/tiff/tileCache.ts`
 - Image tile textures
   - Scope: One shared WebGL2 context

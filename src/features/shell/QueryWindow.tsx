@@ -22,6 +22,7 @@ export function QueryWindow({
   onSizeChange,
   front = false,
   onActivate,
+  skipFirstFocus,
 }: {
   readonly query: CellQueryModel
   readonly open: boolean
@@ -32,6 +33,7 @@ export function QueryWindow({
   // Drawn over the other windows; pressed or focused, it asks to be.
   readonly front?: boolean | undefined
   readonly onActivate?: (() => void) | undefined
+  readonly skipFirstFocus?: boolean | undefined
 }) {
   return (
     <FloatingWindow
@@ -39,7 +41,7 @@ export function QueryWindow({
       status={query.status}
       loading={query.loading}
       closeTitle="Close cell query"
-      controlName="cell query panel"
+      controlName="cell query window"
       className="shell-query"
       bodyClassName="shell-query-body"
       defaultSize={QUERY_WINDOW_SIZE}
@@ -51,6 +53,7 @@ export function QueryWindow({
       onSizeChange={onSizeChange}
       front={front}
       onActivate={onActivate}
+      skipFirstFocus={skipFirstFocus}
     >
       {/* Drawn only while open: App renders often while a dataset loads,
           and the conditions and table are not needed until then. The window

@@ -10,8 +10,10 @@ const FORMULA_START = /^'*[=+\-@\t\r\n]/
 const GUARDED_FORMULA_START = /^'+[=+\-@\t\r\n]/
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
 
+// Each row ends with a line break, the last one too, as RFC 4180 allows and
+// tools that read line by line expect (a11y-ui review ISS-096).
 export function formatCsv(rows: readonly (readonly string[])[]): string {
-  return rows.map((row) => row.map(csvField).join(',')).join('\n')
+  return rows.map((row) => `${row.map(csvField).join(',')}\n`).join('')
 }
 
 export function withCsvFormulaGuard(value: string): string {

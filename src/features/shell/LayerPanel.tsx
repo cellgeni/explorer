@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react'
 import { ChevronRightIcon, Disclosure, IconButton } from '../../components/ui'
 import { classNames } from '../../components/ui/classNames'
+import { prefersReducedMotion } from '../../utils/reducedMotion'
 import {
   AnnotationLabelLists,
   AnnotationSetControls,
@@ -88,6 +89,9 @@ interface LayerPanelProps {
   readonly sheet?: LayerSheetProps | undefined
   // Brings a section, or a part of one, into view.
   readonly reveal?: LayerReveal | null | undefined
+  // No dataset is open, so the controls act on nothing: the panel is inert
+  // and out of the tab order (a11y-ui review ISS-049).
+  readonly inactive?: boolean | undefined
 }
 
 export interface LayerSheetProps {
@@ -113,6 +117,7 @@ export function LayerPanel({
   onExpandedChange,
   sheet,
   reveal = null,
+  inactive = false,
 }: LayerPanelProps) {
   const bodyId = useId()
   // The tooltip names \ only while single-key shortcuts are on (Settings).
@@ -180,7 +185,12 @@ export function LayerPanel({
     if (target === null || target.closest('[hidden]') !== null) return
 
     pendingRevealRef.current = null
-    target.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    // A jump where motion is reduced: an explicit smooth behaviour overrides
+    // the stylesheet's (a11y-ui review ISS-016).
+    target.scrollIntoView?.({
+      block: 'start',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    })
     ;(request.anchor === null
       ? target.querySelector<HTMLElement>('h3 button')
       : target
@@ -209,7 +219,9 @@ export function LayerPanel({
   return (
     <aside
       ref={panelRef}
+      inert={inactive}
       className={classNames(
+        inactive && 'is-inactive',
         sheet === undefined ? 'shell-layer-panel' : 'ui-sheet shell-layer-sheet',
         sheet === undefined
           ? collapsed && 'is-collapsed'
@@ -222,6 +234,9 @@ export function LayerPanel({
           {collapsed ? null : <h2>Layers</h2>}
           <IconButton
             title={collapsed ? `Show layers${panelKey}` : `Hide layers${panelKey}`}
+            // One name; aria-expanded says the state (a11y-ui review ISS-026).
+            aria-label="Layers panel"
+            aria-keyshortcuts={panelKey === '' ? undefined : '\\'}
             icon={<ChevronRightIcon />}
             aria-expanded={!collapsed}
             aria-controls={bodyId}

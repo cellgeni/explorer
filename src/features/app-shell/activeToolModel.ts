@@ -30,14 +30,3 @@ export function toolAfterMagicLens(tool: ActiveTool, active: boolean): ActiveToo
 export function resolveStateAction<T>(action: SetStateAction<T>, current: T): T {
   return typeof action === 'function' ? (action as (value: T) => T)(current) : action
 }
-
-// Esc returns to Pan unless the user is typing, where Esc belongs to the field.
-export function isTextEntryTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable || target instanceof HTMLTextAreaElement) return true
-  if (target instanceof HTMLSelectElement) return true
-  return (
-    target instanceof HTMLInputElement &&
-    !['checkbox', 'radio', 'range', 'button', 'submit', 'reset'].includes(target.type)
-  )
-}

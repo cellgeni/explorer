@@ -106,6 +106,13 @@ one dataset. Only the sections that `First section` and `Last section` show
 read anything. Each layer has one budget, which those sections share, so the
 stack says what it could not draw, and for which sections.
 
+The toolbar's sliders and switches, in the stack and the 3D cell view, are
+under `Settings`, a fold that is closed at first in a window narrower than
+600 px, so the stack shows on a phone (a11y-ui review ISS-173); the summary
+line, the transcripts' genes, the scales, `Reset the 3D view` and `2D View`
+stay in view. The toolbar scrolls where the view is shorter than it
+(ISS-100).
+
 - `Images`
   - Type: Switch
   - Default: Off
@@ -194,6 +201,11 @@ cells, z 0 to 780 µm").
   - Type: The track and a ramp
   - Notes: `Metadata` only: the track's lowest and highest value, as the legend
     gives them
+- Class key
+  - Type: List
+  - Notes: An annotation set only: the shown classes that the shown sections'
+    cells hold, each with its colour, name and count, as a screenshot prints
+    them; a tab stop that scrolls past 160 px (a11y-ui review ISS-172)
 - Reset (fit)
   - Type: Icon button
   - Notes: Back to the first view of all the cells
@@ -289,6 +301,13 @@ GB)` beside it reads every gene instead (see below).
   - Default: On
   - Notes: Off draws every depth at one scale (orthographic), so from above each
     outline's rings line up
+- `Cells`
+  - Type: List of buttons
+  - Notes: In `Cell` colours: each cell by its colour, ID and transcripts in
+    view, most transcripts first, up to 200 and then how many more, so a
+    colour reads as a cell. Pressing one focuses its cell as clicking it in
+    the view does (`aria-pressed`), and pressing it again shows every cell
+    (a11y-ui review ISS-109)
 - Focused cell
   - Type: Text and close button
   - Notes: "Cell aaaadhgj-1: 328 transcripts in view" while a cell is focused;
@@ -353,11 +372,15 @@ for each of these, scales first and category lists last:
 - `Cell color` Gene expression: the genes (up to three names, then "+n"),
   "Expression per cell" or "{Sum|Mean|Mean z-score} of n genes per cell"
   (with "from /raw/X", the chosen matrix, where the table has several), and
-  the gene scale from 0 to its maximum. Visium says spot, and Visium HD bin. A
+  the gene scale from 0 to its maximum, which ends with "+" ("181+") where
+  higher scores get the top colour, on screen and in a screenshot (a11y-ui
+  review ISS-138). Visium says spot, and Visium HD bin. A
   z-score adds the cells it compares with: ", relative to all cells" or ",
   relative to cells in view" (see `Expression detail`). Cells whose value is
   NaN or infinite add "; n non-finite values skipped".
-- `Cell color` Annotations: the set name and the first 12 labels, each with a
+- `Cell color` Annotations: the set name and the first 12 labels, largest
+  first and then by name, as Cells › Clusters lists them (a panel's legend
+  too; a11y-ui review ISS-142), each with a
   visibility checkbox, swatch and cell count (a name cut at the legend's
   260 px shows in full on hover, as its row's title, and while its row has
   focus), then "+n more in Cells ›
@@ -381,8 +404,17 @@ for each of these, scales first and category lists last:
   gene with an eye, its swatch and its points (or transcripts in the squares)
   in view (15.4-C), as in the Transcripts section's gene list; coloured by
   Gene set, "Transcripts by gene set", a row per saved set.
+- Imported GeoJSON shapes: "GeoJSON shapes", a row per name and colour with
+  its swatch and number of shapes; its checkbox shows or hides those shapes,
+  as their eyes in the Annotations section do (a11y-ui review ISS-112). The
+  shapes themselves are not picked on the canvas: they would lie over the
+  cells under them.
 
-Transcript count, the default, has no legend. Hidden cells drop their legend.
+Transcript count, the default, has no legend, unless no cell has a count
+above 0, as in an AnnData table: then the legend says "This file has no
+transcript counts. Choose a gene or an annotation set in Cells." and picks
+nothing itself; a screenshot leaves the line out (a11y-ui review ISS-147).
+Hidden cells drop their legend.
 
 Dragging the header moves the legend anywhere in the view
 (`useLegendMove.ts`, `viewerLegendPlacement.ts`); a click without a drag still
@@ -403,7 +435,9 @@ wider screen.
 Mouse: drag to pan, scroll or pinch to zoom, double-click to zoom in. Zoom is
 clamped to −10…10; the fitted view is clamped to −10…4. The bottom right of the
 canvas has `Zoom out (−)`, `Zoom in (+)` (a whole zoom level each) and `Fit to
-view (F)`, above the scale bar.
+view (F)`, above the scale bar. A map control (these, the minimap, the legend)
+that takes keyboard focus under a window, card or drawer is drawn over it
+until focus leaves (a11y-ui review ISS-067).
 
 The fitted view fills the canvas as measured, less 24 px on each side
 (`fitExtentViewState`, `src/rendering/overviewViewState.ts`); before the canvas
@@ -416,7 +450,11 @@ except for `F`). The skip link, the page's first Tab stop, focuses the view
 without changing the address (`src/features/app-shell/spatialViewFocus.ts`);
 with the start screen or a 3D view over it, it focuses the region's heading
 instead, so the next Tab enters what covers it. While focused it is drawn over
-the top bar and every other layer.
+the top bar and every other layer. The focused view's 3 px ring is drawn over
+its image and cells, as a panel's is (a11y-ui review ISS-113). The scale bar
+is an image named "Scale bar 50 µm" (ISS-054). The top bar is the page's
+banner landmark and everything under it (canvas, windows, Layers panel) its
+main landmark (ISS-048).
 
 | Key                | Action                                          |
 | ------------------ | ----------------------------------------------- |
@@ -427,6 +465,7 @@ the top bar and every other layer.
 | `F`                | Fit the data to the view, from anywhere         |
 | `Home`             | Return to the first view (the link's, or a fit) |
 | `Enter`            | Open what is at the centre; see below           |
+| `Shift`+`Enter`    | Open the transcript at the centre               |
 | `Esc`              | Clear the selected cell                         |
 
 The pan is the same 64 px at every zoom. With Ctrl, Cmd or Alt held, these
@@ -438,6 +477,12 @@ nearest it within 24 screen px (or inside its drawn size), as a click would
 (`src/components/viewerKeyboardPick.ts`, 15.5-D). With Box selection on,
 `Enter` selects the whole view instead, so a selection can be framed with the
 arrow keys and `+`/`-` and made without a pointer. Lasso stays pointer-only.
+With nothing at the centre, the page's status line says "Nothing at the
+centre of the view. Pan with the arrow keys, or zoom out with minus."
+(a11y-ui review ISS-080). `Shift`+`Enter` pins the transcript point nearest
+the centre within 6 screen px, or else the density square or gene marker
+drawn over it, in the Transcript card, as a click on it does (ISS-085); with
+none, the status line says "No transcript at the centre of the view."
 
 ## Lost Graphics
 
@@ -458,8 +503,8 @@ Click (`ViewerCore.tsx`, `src/components/viewerPicking.ts`):
 - Visium HD bin: selects the bin (zoomed-out aggregate bins are not pickable).
 - Cell point or boundary: selects the cell.
 - Embedding point: selects the cell or bin and recentres the view.
-- `Enter` on the focused view: the bin or cell at its centre (see
-  [Navigation](#navigation)).
+- `Enter` on the focused view: the bin or cell at its centre, and
+  `Shift`+`Enter` the transcript there (see [Navigation](#navigation)).
 
 A press counts as a click however long it is held, as long as the pointer
 stays within 9 px. deck.gl's 250 ms click limit is lifted, because it
@@ -476,7 +521,11 @@ views.
 A tooltip sits 10 px below and right of the pointer, and flips to its left or
 above it where the view's right or bottom edge would cut it off
 (`PointerTooltip`, `src/components/overlayPlacement.ts`); in a panel too
-small for it either way, it keeps as far inside as it goes.
+small for it either way, it keeps as far inside as it goes. Escape hides it
+until the pointer reaches another cell, bin, outline or transcript, or leaves
+and comes back (WCAG 1.4.13, a11y-ui review ISS-081; `hoverCardsKey` in
+`src/components/viewerHoverModel.ts`). That Escape does nothing else, such as
+leaving the active tool.
 
 With the setting off and no transcripts drawn, ViewerCore gives deck.gl
 `onHover={null}` rather than leaving the prop out: deck.gl merges props, so a
@@ -500,8 +549,15 @@ for an H5AD table drawn by a UMAP, t-SNE or PCA (`useCoordinateEmbedding`).
 
 ## Distance Measurement
 
-With the Measure tool on, drag in the view. Lines shorter than 3 screen px are
-ignored. The label shows µm or px; pixel values use the image µm/px. It sits
+With the Measure tool on, drag in the view, or click at each end: after the
+first click the line follows the pointer until the second (a11y-ui review
+ISS-104). With the keyboard, `Enter` on the focused view places an end at the
+crosshair; pan with the arrow keys, and the line follows the centre until the
+next `Enter` places the other end. A finished line's length is said in the
+page's status line ("Measured 184 µm."). Lines shorter than 3 screen px are
+ignored; a second click or `Enter` that close to the first end leaves it
+placed. The line has a dark line under it, as a selection's outline does, so
+it reads over H&E and bright fluorescence (a11y-ui review ISS-002). The label shows µm or px; pixel values use the image µm/px. It sits
 over the line's midpoint, moved along to stay inside the view near its left
 or right edge.
 
@@ -524,7 +580,13 @@ edges. A lasso moves whole. The outline follows the pointer, and on release
 the selection keeps its name and colour and its queries run again, with
 [Undo](#undo); Esc during the drag puts it back. A box edge dragged past the
 opposite one turns the box over. Elsewhere the map pans and picks as before.
-The handles are not shown while another tool is on.
+The handles are not shown while another tool is on. With the keyboard
+(a11y-ui review ISS-061), the grip and the box's top left and bottom right
+squares are buttons ("Move the selection", "Resize the selection from its
+top left corner", "… bottom right corner"), drawn over the view rather than
+inside its image: each arrow key moves one 8 screen px (40 with Shift) and
+hands on the new outline, as a release does, with [Undo](#undo); the other
+squares are for the pointer only.
 
 ## Minimap
 
@@ -533,7 +595,10 @@ whole dataset at the bottom right, above the zoom buttons: up to 168 px on its
 longer side, in the shape of the dataset's extent. The view is a box in the
 accent colour (at least 6 px, so it stays visible when zoomed in), with a
 dark line inside and a light one outside for bright and dark images. A click
-centres the view there, keeping the zoom, and dragging moves it along.
+centres the view there, keeping the zoom, and dragging moves it along. It
+is a picture to assistive technology, "Overview of the whole dataset; the box
+is the view. The arrow keys on the view move it.", as the view's keys do what
+the box does (a11y-ui review ISS-114).
 
 - With an image, it draws the image's enabled channels at the coarsest
   pyramid level with its own small tile cache (24 tiles, 2 requests at a
@@ -566,8 +631,9 @@ the coordinate readout says the same.
   is left moves down, so hiding one leaves no gap.
 - Bottom left: the legend, the loading indicator (current task plus up to 3
   more) and viewport messages ("Loading overview cells…", "Reading OME-TIFF
-  image…", errors). The indicator and messages lie over the legend's foot,
-  taking the clicks there, so the legend does not move as they come and go.
+  image…", errors). The indicator and messages sit above the legend, which
+  keeps its place at the foot as they come and go; neither covers the other
+  (a11y-ui review ISS-157).
 - Tasks that can be stopped have `Cancel` in the loading indicator (Phase
   15.3-D), named after the task ("Cancel querying ROI genes"), 24 px tall. They are never
   folded into "+n more". Cancelling stops the requests and returns that part
@@ -588,6 +654,9 @@ the coordinate readout says the same.
   A cancelled transcript read, Magic Lens scan or cell load does not start
   again for the same view, cursor position or cell.
 
+- The first task's row keeps its label whole, up to 70% of the row, and its
+  file name takes the room left, cut first; time and `Cancel` stay at the
+  right (a11y-ui review ISS-166).
 - Exact transcript points from `transcripts.zarr.zip` show a percentage: the
   share of the view's tiles read. Other tasks do not know how far they have
   got and show none.
@@ -626,7 +695,10 @@ the coordinate readout says the same.
 - Bottom, above the readout: toasts (`.viewer-toasts`): a failed load
   while another dataset stays open, and [Undo](#undo). Wider than 860 px they
   centre between the legend and loading list and the minimap, so they cover
-  neither (`ShellLayout` measures both).
+  neither (`ShellLayout` measures both). Under 860 px there is no room
+  beside them, so they rise above the legend and the zoom buttons over the
+  scale bar (a11y-ui review ISS-163). A failed load's toast stays until it is
+  dismissed, as an error should.
 - Before any dataset: the [start screen](start-screen.md).
 
 ## Undo
@@ -647,6 +719,7 @@ undo is read too. A newer removal or another dataset replaces it.
   changed again since, and reruns it if it is in the card
 - A class (`Remove {set}: {label}`): Puts the class back with its colour,
   visibility and the colour mode
+- `Clear conditions` in Cell Query: Puts the conditions back
 - A metadata track: Puts the track back
 - `Clear Annotations`: Puts back every class and track, and the colour mode
 - A GeoJSON shape, or `Clear GeoJSON`: Puts the shapes back

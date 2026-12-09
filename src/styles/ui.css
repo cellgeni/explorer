@@ -57,8 +57,11 @@
   color: var(--text-2);
 }
 
+/* Filled while its popup is open; a disclosure (a card's or the Layers
+   panel's collapse button) is not filled when expanded, its normal state
+   (a11y-ui review ISS-027). */
 .ui-button--ghost:hover:not(:disabled),
-.ui-button--ghost[aria-expanded='true'] {
+.ui-button--ghost[aria-haspopup][aria-expanded='true'] {
   border-color: transparent;
   background: var(--surface-3);
   color: var(--text-1);
@@ -194,19 +197,23 @@
   border-color: var(--danger);
 }
 
+/* The track stays thin; the input around it is a 24 px target. */
 .ui-slider input[type='range'] {
   width: 100%;
+  min-height: 24px;
   margin: 0;
   accent-color: var(--accent);
 }
 
-/* Checkbox and switch */
+/* Checkbox and switch: the label is the target, at least 24 px high (WCAG
+   2.5.8, a11y-ui review ISS-008). */
 
 .ui-checkbox {
   display: inline-flex;
   gap: 6px;
   align-items: center;
   min-width: 0;
+  min-height: 24px;
   color: var(--text-1);
   cursor: pointer;
   font-size: var(--font-control);
@@ -228,6 +235,7 @@
   display: inline-flex;
   gap: var(--space-2);
   align-items: center;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -274,10 +282,13 @@
 
 /* Segmented */
 
+/* Each segment as wide as its label, and the group wraps where it does not
+   fit, so a label never runs out of its segment with larger text (a11y-ui
+   review ISS-098). */
 .ui-segmented {
-  display: inline-grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--border);
@@ -286,7 +297,8 @@
 }
 
 .ui-segmented button {
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: max-content;
   min-height: 24px;
   padding: 0 var(--space-2);
   border: 0;
@@ -335,6 +347,11 @@
   color: var(--highlight);
 }
 
+.ui-chip-check {
+  margin-right: 3px;
+  font-weight: 700;
+}
+
 .ui-chip-label {
   min-width: 0;
   overflow: hidden;
@@ -347,7 +364,10 @@
   white-space: nowrap;
 }
 
+/* 24 px, over the chip's border, so the chip stays 24 px. */
 button.ui-chip-label {
+  min-height: 24px;
+  margin-block: -1px;
   cursor: pointer;
 }
 
@@ -358,9 +378,9 @@ button.ui-chip-label {
 .ui-chip-remove {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-right: 2px;
+  width: 24px;
+  height: 24px;
+  margin-block: -1px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
@@ -450,9 +470,13 @@ button.ui-chip-label {
 }
 
 .ui-tooltip {
-  position: absolute;
-  z-index: var(--z-popover);
-  left: 50%;
+  /* Drawn at the end of the page and placed against the window from its
+     anchor (tooltipPlacement.ts), so a scrolling panel cannot cut it off
+     and the top bar cannot cover it (ISS-019, ISS-020). */
+  position: fixed;
+  z-index: var(--z-tooltip);
+  top: 0;
+  left: 0;
   display: inline-flex;
   gap: 6px;
   align-items: center;
@@ -463,7 +487,6 @@ button.ui-chip-label {
   box-shadow: var(--shadow-1);
   color: var(--text-1);
   font-size: var(--font-caption);
-  transform: translateX(-50%);
   white-space: nowrap;
 }
 
@@ -479,11 +502,6 @@ button.ui-chip-label {
 
 .ui-tooltip[hidden] {
   display: none;
-}
-
-.ui-tooltip--start {
-  left: 0;
-  transform: none;
 }
 
 .ui-tooltip--wide {
@@ -526,19 +544,11 @@ button.ui-chip-label {
   min-width: 0;
 }
 
-.ui-tooltip--top {
-  bottom: calc(100% + 6px);
-}
-
-.ui-tooltip--top::before {
+.ui-tooltip[data-side='top']::before {
   top: 100%;
 }
 
-.ui-tooltip--bottom {
-  top: calc(100% + 6px);
-}
-
-.ui-tooltip--bottom::before {
+.ui-tooltip[data-side='bottom']::before {
   bottom: 100%;
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { exportPlotPaint } from './plotExport'
 import type { PlotScatterResult } from './plotScatter'
+import { svgMarkup } from './svgMarkup'
 import {
   gateBox,
   gateConditions,
@@ -8,6 +10,7 @@ import {
   isOpenGate,
   scatterCsv,
   scatterPlotModel,
+  scatterSvg,
   scatterTable,
   scatterTicks,
 } from './scatterPlot'
@@ -88,6 +91,25 @@ describe('gene against gene model (plan 35-D6, D11)', () => {
       ['No class', '2', '1', '1', '1'],
       ['All cells', '6', '', '', '3'],
     ])
+    // The gate's box is a light dash over a dark casing, in an export too
+    // (a11y-ui review ISS-124).
+    const svg = svgMarkup(
+      scatterSvg(
+        withOthers,
+        exportPlotPaint({
+          text: '#f0ede5',
+          muted: '#a39e91',
+          rule: '#6e6b62',
+          background: '#161614',
+          font: 'sans-serif',
+        }),
+        'test',
+      ),
+    )
+    expect(svg).toMatch(/<rect fill="none" stroke="#161614"[^>]*stroke-width="3.5"/)
+    expect(svg).toMatch(
+      /<rect fill="none" stroke="#f0ede5" stroke-dasharray="4 3"[^>]*stroke-width="1.5"/,
+    )
     expect(scatterCsv(withOthers).split('\n').slice(0, 2)).toEqual([
       'set,group,values,cells,mean_CD3E,mean_CD8A,cells_in_gate,gate_CD3E_min,gate_CD3E_max,gate_CD8A_min,gate_CD8A_max',
       'leiden,T cells,log1p(counts),4,2,1,2,2,,,',

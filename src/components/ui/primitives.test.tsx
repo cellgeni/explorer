@@ -212,6 +212,8 @@ describe('UI primitives', () => {
       'aria-valuetext',
       '×0.25',
     )
+    // The visible value is not a second live region (a11y-ui review ISS-006).
+    expect(screen.getByText('×0.25')).toHaveAttribute('aria-live', 'off')
   })
 
   it('commits a number field on Enter or blur, clamped, and reverts on Escape', () => {
@@ -338,6 +340,8 @@ describe('UI primitives', () => {
       'aria-pressed',
       'true',
     )
+    // Pressed shows a check mark, not colour alone (a11y-ui review ISS-007).
+    expect(screen.getByRole('button', { name: 'SNAP25' })).toHaveTextContent('✓')
     fireEvent.click(screen.getByRole('button', { name: 'Remove SNAP25' }))
     expect(onRemove).toHaveBeenCalledTimes(1)
     expect(onClick).not.toHaveBeenCalled()
@@ -504,11 +508,224 @@ describe('UI primitives', () => {
     const button = screen.getByRole('button', { name: 'About Min QV' })
     expect(button).toHaveAccessibleDescription('Quality value, on the Phred scale.')
     const tooltip = screen.getByRole('tooltip', { hidden: true })
-    expect(tooltip).toHaveClass('ui-tooltip--wide', 'ui-tooltip--start')
+    expect(tooltip).toHaveClass('ui-tooltip--wide')
+    // Drawn at the end of the page, so no scrolling panel cuts it off
+    // (a11y-ui review ISS-019, ISS-020).
+    expect(tooltip.parentElement).toBe(document.body)
     expect(tooltip).not.toBeVisible()
 
     fireEvent.focus(button)
     expect(tooltip).toBeVisible()
+  })
+
+  it('defines a select term in an InfoTip outside its label (ISS-149)', () => {
+    render(
+      <Select
+        title="How values are shown"
+        label="Scale"
+        info="log1p shows log(1 + value)."
+        value="log1p"
+        options={[{ value: 'log1p', label: 'log1p' }]}
+        onChange={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('combobox', { name: 'Scale' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'About Scale' }),
+    ).toHaveAccessibleDescription('log1p shows log(1 + value).')
+  })
+
+  // A tap shows it where the browser does not focus the button, as Safari
+  // does not (a11y-ui review ISS-021).
+  it('shows an InfoTip on a click or tap until a second one or a press elsewhere', () => {
+    render(
+      <>
+        <InfoTip title="Min QV">Quality value, on the Phred scale.</InfoTip>
+        <p>Elsewhere</p>
+      </>,
+    )
+    const button = screen.getByRole('button', { name: 'About Min QV' })
+    const tooltip = screen.getByRole('tooltip', { hidden: true })
+
+    // A tap: the pointer enters, leaves as the finger lifts, then clicks,
+    // and the button never takes focus.
+    fireEvent.pointerEnter(button)
+    fireEvent.pointerLeave(button)
+    fireEvent.click(button)
+    expect(button).not.toHaveFocus()
+    expect(tooltip).toBeVisible()
+    // A click on the tooltip itself keeps it; a second tap hides it.
+    fireEvent.click(tooltip)
+    expect(tooltip).toBeVisible()
+    fireEvent.click(button)
+    expect(tooltip).not.toBeVisible()
+
+    // A press on the tooltip that takes focus from the button, as in
+    // Chromium and Firefox, keeps it too.
+    fireEvent.click(button)
+    fireEvent.pointerDown(tooltip)
+    fireEvent.blur(button)
+    fireEvent.click(tooltip)
+    expect(tooltip).toBeVisible()
+    fireEvent.pointerDown(screen.getByText('Elsewhere'))
+    expect(tooltip).not.toBeVisible()
+
+    // A plain tooltip, such as a tool's, does not stay after a click.
+    render(
+      <Tooltip title="Lasso selection">
+        <button type="button">Lasso</button>
+      </Tooltip>,
+    )
+    const lasso = screen.getByRole('button', { name: 'Lasso' })
+    fireEvent.pointerEnter(lasso)
+    fireEvent.pointerLeave(lasso)
+    fireEvent.click(lasso)
+    expect(screen.getByText('Lasso selection')).not.toBeVisible()
+  })
+
+  // A click on a tooltip drawn at the end of the page is not a click outside
+  // the popover its anchor is in.
+  it('keeps a popover open for a click on a tooltip shown inside it', () => {
+    render(
+      <Popover title="Settings" trigger="Settings">
+        <InfoTip title="Boundary limit">Outlines drawn at most.</InfoTip>
+      </Popover>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByRole('tooltip')).toBeVisible()
+    fireEvent.pointerDown(screen.getByRole('tooltip'))
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  // One Escape stack, newest first (a11y-ui review ISS-022).
+  it('hides a tooltip shown in a popover before the popover closes', () => {
+    render(
+      <Popover title="Settings" trigger="Settings">
+        <InfoTip title="Boundary limit">Outlines drawn at most.</InfoTip>
+      </Popover>,
+    )
+
+    const trigger = screen.getByRole('button', { name: 'Settings' })
+    fireEvent.click(trigger)
+    const tip = screen.getByRole('button', { name: 'About Boundary limit' })
+    expect(tip).toHaveFocus()
+    expect(screen.getByRole('tooltip')).toBeVisible()
+
+    expect(fireEvent.keyDown(tip, { key: 'Escape' })).toBe(false)
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('tooltip', { hidden: true })).not.toBeVisible()
+    expect(tip).toHaveFocus()
+
+    fireEvent.keyDown(tip, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  // In a popover, a text field takes the first Escape and leaves it, putting
+  // back what was typed (ISS-005, ISS-023, ISS-031).
+  it('gives a field in a popover the first Escape, without committing it', () => {
+    function Harness({ onChange }: { readonly onChange: (value: number) => void }) {
+      const [value, setValue] = useState(300)
+      return (
+        <Popover title="Screenshot" trigger="Screenshot">
+          <NumberField
+            title="Resolution"
+            label="DPI"
+            value={value}
+            onChange={(next) => {
+              setValue(next)
+              onChange(next)
+            }}
+          />
+          <select title="Format" aria-label="Format">
+            <option>PNG</option>
+          </select>
+        </Popover>
+      )
+    }
+    const onChange = vi.fn()
+    render(<Harness onChange={onChange} />)
+
+    const trigger = screen.getByRole('button', { name: 'Screenshot' })
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Screenshot' })
+    const field = screen.getByRole('spinbutton', { name: 'DPI' })
+    expect(field).toHaveFocus()
+    fireEvent.change(field, { target: { value: '777' } })
+
+    expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(false)
+    expect(dialog).toBeInTheDocument()
+    expect(dialog).toHaveFocus()
+    expect(field).toHaveValue(300)
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+
+    // A closed select has no use for Escape, so it closes the popover at
+    // once, as in the drawer and the windows.
+    fireEvent.click(trigger)
+    screen.getByRole('combobox', { name: 'Format' }).focus()
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Format' }), {
+      key: 'Escape',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  // One popover at a time, so ? over Settings shows only Help (ISS-025).
+  it('closes an open popover when another opens, except one it holds', () => {
+    function Harness() {
+      const [help, setHelp] = useState(false)
+      return (
+        <>
+          <Popover title="Settings" trigger="Settings">
+            <button type="button" title="Show Help" onClick={() => setHelp(true)}>
+              Open Help
+            </button>
+            <Popover title="Units" trigger="Units">
+              <button type="button" title="Micrometres">
+                µm
+              </button>
+            </Popover>
+          </Popover>
+          <Popover title="Help" trigger="?" open={help} onOpenChange={setHelp}>
+            <button type="button" title="Shortcuts">
+              Shortcuts
+            </button>
+          </Popover>
+        </>
+      )
+    }
+    render(<Harness />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    // A popover opened from inside Settings keeps Settings open; Escape
+    // closes the newer one first.
+    fireEvent.click(screen.getByRole('button', { name: 'Units' }))
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'µm' })).toHaveFocus()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'µm' }), { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Units' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+
+    // Help opening, as from its ? key, closes Settings and keeps focus.
+    fireEvent.click(screen.getByRole('button', { name: 'Open Help' }))
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Help' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Shortcuts' })).toHaveFocus()
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Shortcuts' }), {
+      key: 'Escape',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: '?' })).toHaveFocus()
   })
 
   it('names a card by its title and closes it', () => {

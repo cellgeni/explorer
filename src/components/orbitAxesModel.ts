@@ -1,4 +1,5 @@
 import type { OrbitViewState } from '@deck.gl/core'
+import { prefersReducedMotion } from '../utils/reducedMotion'
 
 // Where the data's x, y and z point on screen in the 3D views, for their axes
 // indicator (OrbitAxes.tsx), and turning the camera to look along one. Both
@@ -109,14 +110,6 @@ export function viewAlongAxis(
     transitionDuration: prefersReducedMotion() ? 0 : TURN_DURATION_MS,
     transitionEasing: easeInOutCubic,
   }
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
 }
 
 function easeInOutCubic(t: number): number {

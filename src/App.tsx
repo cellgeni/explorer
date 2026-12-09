@@ -53,6 +53,7 @@ import { projectedBoundaryCellCount } from './features/genes/visiumHdExpressionP
 import { useAnnotationsSectionModel } from './features/sections/annotationsSectionModel'
 import { useCellsSectionModel } from './features/sections/cellsSectionModel'
 import {
+  collectionAboutFor,
   datasetImageSize,
   useDatasetInfoModel,
 } from './features/sections/datasetInfoModel'
@@ -120,7 +121,8 @@ import { useCellQueryModel } from './features/query/useCellQueryModel'
 import { CellColumnReader } from './features/query/cellColumnReader'
 import { pythonLegendSection } from './features/python/pythonLegend'
 import type { StackPythonSource } from './features/collection/stackPythonLayers'
-import { composePythonOverlay } from './rendering/pythonOverlay'
+import { composePythonOverlay, withHighlightLayer } from './rendering/pythonOverlay'
+import { largestFirst, type ViewerLegendSection } from './components/viewerLegendTypes'
 import { usePythonConsole } from './features/python/usePythonConsole'
 import { openPlotsSource } from './features/plots/usePlotsWorkflow'
 import {
@@ -162,6 +164,7 @@ import {
   collectionPreviewSizeFromLink,
   collectionSwitchOpening,
   collectionViewForLink,
+  collectionEntryLabel,
   collectionViewFromLink,
   DEFAULT_COLLECTION_PREVIEW_SIZE,
   DEFAULT_COLLECTION_VIEW,
@@ -249,9 +252,10 @@ import { isS3Address, type S3Settings } from './utils/s3Address'
 import { useRecentDatasets } from './features/start/recentDatasets'
 import { useExamplesIndex } from './features/start/useExamplesIndex'
 import { datasetDisplayName, documentTitle } from './features/app-shell/documentTitle'
-import { isTextEntryTarget } from './features/app-shell/activeToolModel'
+import { fieldTakesEscape } from './components/ui/textEntry'
 import { focusSpatialView } from './features/app-shell/spatialViewFocus'
 import {
+  GEOJSON_SHAPES_LEGEND_ID,
   TRANSCRIPT_GENE_LEGEND_ID,
   viewerLegendSections,
 } from './features/app-shell/viewerLegendModel'
@@ -443,6 +447,7 @@ import {
   geometricAnnotationFromRoiSelection,
   geometricAnnotationsEmptyMessage,
   geometricAnnotationsImportFailedMessage,
+  geometricAnnotationClasses,
   geometricAnnotationsSkippedMessage,
   geometricAnnotationsToGeoJson,
   parseGeometricAnnotationsGeoJson,
@@ -450,6 +455,7 @@ import {
   removeGeometricAnnotation,
   updateGeometricAnnotationColor,
   updateGeometricAnnotationVisibility,
+  updateGeometricAnnotationsVisibility,
 } from './features/annotations/geometricAnnotationModel'
 import { useAnnotationWorkflow } from './features/annotations/useAnnotationWorkflow'
 import { useShapesLink } from './features/annotations/useShapesLink'
@@ -590,6 +596,9 @@ export type {
 
 // Shapes passed while the Annotations section hides them (15.2-C).
 const NO_GEOMETRY_LAYERS: readonly GeometricAnnotationDatum[] = []
+// The rings of Cell Query's matches: the selections' amber (a11y-ui review
+// ISS-144).
+const CELL_QUERY_RING_COLOR = [240, 200, 75] as const
 // Previews show the tissue only unless cells are coloured by genes.
 const NO_PREVIEW_GENES: readonly string[] = []
 // Genes for per-gene transcript reads on platforms that do not have them.
@@ -1097,6 +1106,8 @@ export function App({ dependencies }: AppProps = {}) {
   const initialSharedRoiSelectionRef = useRef<RoiSelection | null>(
     initialShareableState.roiSelection ?? null,
   )
+  // The colour mode to go back to when the last class is removed.
+  const colorModeBeforeAnnotationsRef = useRef<ObservationColorMode>('transcript-count')
   // The colour mode to go back to when the last gene is removed.
   const colorModeBeforeGenesRef = useRef<ObservationColorMode>(
     nonGeneColorMode(
@@ -1192,8 +1203,19 @@ export function App({ dependencies }: AppProps = {}) {
     loadedDatasetUrl,
     datasetAbout?.name ?? collectionEntry?.name,
   )
+  // Beside its collection's sections, the open dataset is named by its
+  // collection label, as they are, on screen and in a screenshot (a11y-ui
+  // review ISS-143).
+  const mainSectionName =
+    collectionEntry === undefined
+      ? loadedDatasetName
+      : collectionEntryLabel(collectionEntry)
   const readyCollection =
     datasetCollection.state.status === 'ready' ? datasetCollection.state.collection : null
+  const readyCollectionAbout = useMemo(
+    () => collectionAboutFor(readyCollection),
+    [readyCollection],
+  )
   // The open dataset as its own panels name it without a collection.
   const ownPanelEntry = useMemo(
     (): DatasetCollectionEntry | null =>
@@ -1698,6 +1720,11 @@ export function App({ dependencies }: AppProps = {}) {
       ).length > 0,
     [annotationState, hiddenAnnotationSetIdSet],
   )
+  // Every loaded class, for the exports that list each cell's classes.
+  const readyAnnotations = useMemo(
+    () => (annotationState.status === 'ready' ? annotationState.annotations : []),
+    [annotationState],
+  )
   const visibleAnnotationState = useMemo<AnnotationState<StructuredLoadError>>(
     () =>
       annotationState.status === 'ready'
@@ -2000,6 +2027,11 @@ export function App({ dependencies }: AppProps = {}) {
     () => geometricAnnotationsToLayerData(geometricAnnotations),
     [geometricAnnotations],
   )
+  // The shapes by name and colour, for the legend (a11y-ui review ISS-112).
+  const geometricShapeClasses = useMemo(
+    () => geometricAnnotationClasses(geometricAnnotations),
+    [geometricAnnotations],
+  )
   // An image shown before a load's cells (a SpatialData image opens
   // alongside the table) is fitted until the cells arrive and are fitted.
   const fitsLoadingImage =
@@ -2082,12 +2114,14 @@ export function App({ dependencies }: AppProps = {}) {
 
     return {
       setLabel,
-      items: annotations.map((annotation, index) => ({
-        id: annotation.id,
-        label: annotation.label,
-        color: annotationColors[annotation.id] ?? annotationPaletteColor(index),
-        count: placedAnnotationCellCount(annotation, annotationPlacedCellIds),
-      })),
+      items: largestFirst(
+        annotations.map((annotation, index) => ({
+          id: annotation.id,
+          label: annotation.label,
+          color: annotationColors[annotation.id] ?? annotationPaletteColor(index),
+          count: placedAnnotationCellCount(annotation, annotationPlacedCellIds),
+        })),
+      ),
       hiddenIds: hiddenAnnotationIdSet,
     }
   }, [
@@ -2110,6 +2144,16 @@ export function App({ dependencies }: AppProps = {}) {
     }
     return max
   }, [observationColorMode, overviewCells])
+  // No cell with a transcript count above 0, as in an AnnData table, whose
+  // cells hold 0 in its place: the legend says what to choose instead
+  // (a11y-ui review ISS-147).
+  const legendHasTranscriptCounts = useMemo(
+    () =>
+      observationColorMode !== 'transcript-count' ||
+      overviewCells.length === 0 ||
+      overviewCells.some((cell) => (cell.transcriptCount ?? 0) > 0),
+    [observationColorMode, overviewCells],
+  )
   const scoredSelectedGridCell = useMemo(() => {
     if (selectedGridCell === null) {
       return null
@@ -2326,9 +2370,25 @@ export function App({ dependencies }: AppProps = {}) {
     useCallback<LegendCategoryVisibilityChange>(
       (id, visible, sectionId, only) => {
         if (sectionId === TRANSCRIPT_GENE_LEGEND_ID) setTranscriptGeneVisible(id, visible)
-        else handleAnnotationVisibilityChange(id, visible, only)
+        else if (sectionId === GEOJSON_SHAPES_LEGEND_ID) {
+          const shapeClass = geometricShapeClasses.find((item) => item.id === id)
+          if (shapeClass !== undefined) {
+            setGeometricAnnotations((current) =>
+              updateGeometricAnnotationsVisibility(
+                current,
+                shapeClass.featureIds,
+                visible,
+              ),
+            )
+          }
+        } else handleAnnotationVisibilityChange(id, visible, only)
       },
-      [handleAnnotationVisibilityChange, setTranscriptGeneVisible],
+      [
+        geometricShapeClasses,
+        handleAnnotationVisibilityChange,
+        setGeometricAnnotations,
+        setTranscriptGeneVisible,
+      ],
     )
   // The legend's "+N more in …" opens that list in the layer panel.
   const [layerReveal, setLayerReveal] = useState<LayerReveal | null>(null)
@@ -2465,6 +2525,7 @@ export function App({ dependencies }: AppProps = {}) {
           colorScale: geneExpressionColorScale,
           scaleMin: geneExpressionScaleMin,
           scaleMax: geneExpressionScaleMax,
+          highest: geneExpressionHighestScore,
           status:
             geneExpressionState.status === 'ready'
               ? 'ready'
@@ -2479,6 +2540,7 @@ export function App({ dependencies }: AppProps = {}) {
           ...(expressionMatrixPath === undefined ? {} : { matrix: expressionMatrixPath }),
         },
         annotations: legendAnnotations,
+        shapes: geometricShapeClasses,
         metadataTrack:
           activeCellMetadataTrack === null || selectedCellMetadataTrack === null
             ? null
@@ -2489,6 +2551,7 @@ export function App({ dependencies }: AppProps = {}) {
                 nonFiniteCount: cellMetadataNonFiniteCount,
               },
         cellAreaMax: legendCellAreaMax,
+        hasTranscriptCounts: legendHasTranscriptCounts,
         transcripts: {
           density:
             effectiveShowTranscriptOverlay &&
@@ -2519,14 +2582,17 @@ export function App({ dependencies }: AppProps = {}) {
       expressionMatrixPath,
       layerVisibility.cells,
       geneExpressionColorScale,
+      geneExpressionHighestScore,
       geneExpressionScaleMax,
       geneExpressionScaleMin,
       geneExpressionScoreMode,
       geneExpressionState.status,
       geneExpressionZScoreCellsShown,
       geneExpressionNonFiniteCount,
+      geometricShapeClasses,
       legendAnnotations,
       legendCellAreaMax,
+      legendHasTranscriptCounts,
       observationColorMode,
       platformAdapter.labels.embeddingElementPlural,
       readGenes,
@@ -3195,7 +3261,17 @@ export function App({ dependencies }: AppProps = {}) {
     if (observationColorMode !== 'gene-expression') {
       colorModeBeforeGenesRef.current = observationColorMode
     }
+    if (observationColorMode !== 'annotations') {
+      colorModeBeforeAnnotationsRef.current = observationColorMode
+    }
   }, [observationColorMode])
+  // The mode to go back to when the last class goes, as removing the last
+  // gene goes back to the mode before the genes (a11y-ui review ISS-148);
+  // null where that mode has nothing left to show.
+  const colorModeBeforeAnnotations = useCallback((): ObservationColorMode | null => {
+    const before = colorModeBeforeAnnotationsRef.current
+    return before === 'gene-expression' && selectedGenes.length === 0 ? null : before
+  }, [selectedGenes.length])
   const toggleGene = useCallback(
     (gene: string) => {
       const isSelected = selectedGenes.includes(gene)
@@ -3695,7 +3771,9 @@ export function App({ dependencies }: AppProps = {}) {
       referenceCells: roiReferenceCells,
     },
     data: {
+      annotations: readyAnnotations,
       loadState,
+      micrometres: dataUnitLabel === MICROMETERS,
       roiState,
     },
     loaders: {
@@ -3901,6 +3979,7 @@ export function App({ dependencies }: AppProps = {}) {
   } = useAnnotationWorkflow({
     callbacks: { appendDebugEvent },
     data: {
+      colorModeBeforeAnnotations,
       annotationState,
       cellMetadataTracks,
       datasetCellIds: overviewCellById,
@@ -4441,7 +4520,7 @@ export function App({ dependencies }: AppProps = {}) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        isTextEntryTarget(event.target)
+        fieldTakesEscape(event.target)
       ) {
         return
       }
@@ -5793,6 +5872,7 @@ export function App({ dependencies }: AppProps = {}) {
     boundaryCellLimit,
     cellFeatureMatrixCapabilityState,
     datasetAbout,
+    collectionAbout: readyCollectionAbout,
     datasetImageLoader: morphologyImage?.loader ?? null,
     datasetFactsInput:
       loadState.status === 'ready'
@@ -5849,6 +5929,7 @@ export function App({ dependencies }: AppProps = {}) {
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
     shapesLinkNotice: shapesLink.notice,
+    imageOpen: morphologyImage !== null,
     shouldLoadMorphology,
     simplifyOutlines,
     spatialDataControlState,
@@ -5873,9 +5954,12 @@ export function App({ dependencies }: AppProps = {}) {
   useLayoutEffect(() => {
     closeDatasetRef.current = closeDataset
   })
+  // A load that failed left no dataset open: its address is only the last
+  // attempt, which nothing closes (a11y-ui review ISS-052).
   const datasetUrlsOnScreenRef = useRef<readonly string[]>([])
+  const openDatasetUrl = loadState.status === 'error' ? null : shownDatasetUrl
   useLayoutEffect(() => {
-    datasetUrlsOnScreenRef.current = [shownDatasetUrl, openingDatasetUrl].filter(
+    datasetUrlsOnScreenRef.current = [openDatasetUrl, openingDatasetUrl].filter(
       (url): url is string => url !== null,
     )
   })
@@ -6604,15 +6688,20 @@ export function App({ dependencies }: AppProps = {}) {
               morphologyImage?.zStack === undefined
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
-              loadedDatasetName,
+              mainSectionName,
+              sectionStackShown && readyCollection !== null
+                ? collectionFileStem(readyCollection.url, readyCollection.name)
+                : null,
             ),
           },
     [
       geneExpressionState,
-      loadedDatasetName,
       loadedDatasetUrl,
       loadingTasks,
+      mainSectionName,
       morphologyImage,
+      readyCollection,
+      sectionStackShown,
       screenshotRunner,
       showAxes,
       showLegend,
@@ -6684,6 +6773,7 @@ export function App({ dependencies }: AppProps = {}) {
     appendDebugEvent,
     copy: embeddingCopy,
     datasetReady: loadState.status === 'ready',
+    datasetUrl: loadedDatasetUrl,
     elementLabel: embeddingElementLabel,
     onLoad: handleLoadAnalysisEmbeddings,
     onSelectElement: handleEmbeddingElementSelect,
@@ -6878,6 +6968,7 @@ export function App({ dependencies }: AppProps = {}) {
     expressionMatrix,
     conditions: queryConditions,
     onConditionsChange: setQueryConditions,
+    offerUndo,
     selectedCellId: selectedCell?.id ?? null,
     onSelectCell: handleEmbeddingCellSelect,
     onSaveClass: handleSaveQueryAnnotation,
@@ -6959,14 +7050,45 @@ export function App({ dependencies }: AppProps = {}) {
           plural,
         })
       : null
-    return section === null ? legendSections : [section, ...legendSections]
+    // What the rings are, while Cell Query rings its matches (a11y-ui review
+    // ISS-144).
+    const matches: ViewerLegendSection[] =
+      cellQuery.mapRows === null || !layerVisibility.cells
+        ? []
+        : [
+            {
+              kind: 'note',
+              id: 'cell-query-matches',
+              text: `Ringed: the ${cellQuery.mapRows.length.toLocaleString()} ${plural} Cell Query matches.`,
+              printed: true,
+            },
+          ]
+    return [...matches, ...(section === null ? [] : [section]), ...legendSections]
   }, [
+    cellQuery.mapRows,
     layerVisibility.cells,
     legendSections,
     overviewCells.length,
     platformAdapter.labels.embeddingElementPlural,
     pythonConsole.overlay,
   ])
+  // The map's Python layers, with Cell Query's matches ringed over them.
+  const mapPythonOverlay = useMemo(
+    () =>
+      cellQuery.mapRows === null
+        ? pythonConsole.overlay
+        : withHighlightLayer(
+            pythonConsole.overlay,
+            {
+              kind: 'highlight',
+              name: 'Cell Query matches',
+              rows: cellQuery.mapRows,
+              color: CELL_QUERY_RING_COLOR,
+            },
+            overviewCells.length,
+          ),
+    [cellQuery.mapRows, overviewCells.length, pythonConsole.overlay],
+  )
 
   // The cards (plan 15.2-D): Selection, Cell, Transcript and
   // Magic Lens.
@@ -7293,7 +7415,7 @@ export function App({ dependencies }: AppProps = {}) {
               onClearSelection={handleClearSelection}
               onLegendCategoryVisibilityChange={handleLegendCategoryVisibilityChange}
               onLegendShowMore={handleLegendShowMore}
-              pythonOverlay={pythonConsole.overlay}
+              pythonOverlay={mapPythonOverlay}
               onLegendPythonClear={pythonConsole.clearLegendItem}
               coordinateUnit={coordinateUnit}
               measurementEnabled={measurementEnabled}
@@ -7420,7 +7542,8 @@ export function App({ dependencies }: AppProps = {}) {
           ) : null}
           {linkedSections.length === 0 ? null : (
             <MainSectionHeader
-              name={loadedDatasetName}
+              name={mainSectionName}
+              fullName={loadedDatasetName}
               image={
                 morphologyImage === null && flatMorphologyImage === null
                   ? null
@@ -7507,6 +7630,9 @@ export function App({ dependencies }: AppProps = {}) {
             openDatasetName={loadedDatasetName}
             onDismiss={() => {
               setPendingDatasetLoadState(IDLE_DATASET_LOAD_STATE)
+              // Focus goes back to the dataset name, where the load started,
+              // not to the page as the toast goes (a11y-ui review ISS-038).
+              document.querySelector<HTMLElement>('.shell-dataset-name')?.focus()
             }}
           />
         ) : null}
@@ -7527,8 +7653,10 @@ export function App({ dependencies }: AppProps = {}) {
     </a>
   )
 
+  // The top bar is the page's banner and the body its main landmark
+  // (ShellLayout; a11y-ui review ISS-048).
   return (
-    <main className="app-shell">
+    <div className="app-shell">
       {skipLink}
       <ShellLayout
         topBar={topBar}
@@ -7536,6 +7664,7 @@ export function App({ dependencies }: AppProps = {}) {
         library={datasetLibrary}
         settings={viewSettings}
         layerPanel={layerPanel}
+        layersInactive={showStartScreen}
         image={imageSection}
         cells={cellsSection}
         transcripts={transcriptsSection}
@@ -7597,6 +7726,13 @@ export function App({ dependencies }: AppProps = {}) {
                       loadedDatasetUrl,
                       linkedSections,
                       entry,
+                      {
+                        image: layerVisibility.image && morphologyImage !== null,
+                        boundaries: showCellBoundaries,
+                        nuclei:
+                          platformAdapter.capabilities.nucleusBoundaries &&
+                          showNucleusBoundaries,
+                      },
                     ),
                   )
                 },
@@ -7624,7 +7760,7 @@ export function App({ dependencies }: AppProps = {}) {
       >
         {viewerRegion}
       </ShellLayout>
-    </main>
+    </div>
   )
 }
 

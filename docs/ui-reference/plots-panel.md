@@ -8,19 +8,25 @@ selections, or, with a collection open, by its datasets: a dot plot, a
 violin plot or a group-mean heatmap ([plan 22](../plan/phases/22-plots-panel.md);
 `src/features/plots/`, `src/features/shell/PlotsWindow.tsx`). It opens from
 `Plots` in the top bar and closes with `Close plots` or Esc. It sits at the top
-right of the canvas, 480 × 420 px at first, or to the left of the Embedding
-panel when that is open. Where the canvas has no room there, it opens at its
+right of the canvas, 480 px wide at first, or to the left of the Embedding
+panel when that is open. Until its grip resizes it, it is as tall as the plot
+or table it shows needs, down to its 280 px minimum and up to the canvas less
+its insets (a11y-ui review ISS-059; 420 px before a plot shows). Its controls
+sit in columns at least 150 px wide, so `Colour` shows "Shared across genes"
+whole: two columns in the first window (ISS-154). Where the canvas has no room there, it opens at its
 full size as far left as it fits, over the Embedding panel and in front of
 it, rather than narrower. Its grip resizes it from 320 × 280 px up to the
-canvas, and its title bar and `Move the plots panel` move it, as the
-Embedding panel's do.
+canvas, and its title bar and `Move the plots window` move it, as the
+Embedding panel's do. `Scale`, `Colour`, `Gene order`, `Shuffles` and
+`Value` each have an InfoTip beside the label ("About Scale") that defines the
+term in a sentence or two, from the lines below (a11y-ui review ISS-149).
 
 - `Plot`: `Dot plot`, `Violin`, `Heatmap`, `Neighbourhoods` (which classes sit
   next to which, below) or `Gene vs gene` (one gene against another, below),
   kept in the link as `plot=`. Switching reads nothing again
 - `Group by`: Under `Loaded`, the sets loaded in Cells › Clusters, as the lists
   there group them: the dataset's set, each imported file's sets, and selections
-  kept with `Save ROI` ("Loaded annotations"). Under `In the dataset`, the
+  kept with `Save Selection` ("Loaded annotations"). Under `In the dataset`, the
   dataset's other sets, read for the plot alone. Then `Selections`, every saved
   selection as a group. Under `Collection`, `Datasets`: each dataset of the open
   collection, when it has two or more (below). The default is the loaded dataset
@@ -51,10 +57,14 @@ Embedding panel's do.
 - Gate: Gene vs gene: `{gene} from` and `{gene} to` for each gene, in the
   matrix's stored values (counts), bounds included; an empty field leaves that
   side open. Dragging a box on the plot fills them; a box reaching the plot's
-  edge leaves that side open; a click clears them. The line under them says how
-  many cells are inside; with a side typed past the other it says "CD3E from
-  is above CD3E to, so no cell can be in the gate." instead, and both fields
-  are marked invalid
+  edge leaves that side open; a click clears them. A line under them says what
+  the bounds are in, and the axes where they differ ("Bounds in counts; the
+  axes show log1p(counts)."), and the next how many cells are inside; with a
+  side typed past the other it says "CD3E from is above CD3E to, so no cell
+  can be in the gate." instead, and both fields are marked invalid. The gate
+  is a dashed line in the text colour over a wider line in the background
+  colour, in the panel and the exports, so it shows over bright bins (WCAG
+  1.4.11, a11y-ui review ISS-124)
 - `Save As Class`: Gene vs gene, with a gate: adds the cells inside it as a
   class of the Queries set, named in the field beside it ("Gate 1" and so on
   when left empty), and colours cells by annotations, as Cell Query's
@@ -78,10 +88,28 @@ Embedding panel's do.
   the address, decoded and without its data extensions such as `.h5ad` or
   `.zarr.zip`; letters of any script are kept), drawn from the same model with
   its colours and font written out, so it looks the same outside the app. The
-  heatmap's file is drawn from its model too
-- `Export PNG`: The same drawing as a PNG at twice its size,
+  font is named, not embedded: the app's stack of Avenir Next, DIN Alternate,
+  Segoe UI, then the system's sans-serif, so another computer may draw the
+  text in its own sans-serif. Gene
+  vs gene's bins are one PNG image in the file, linked by `href` and again by
+  `xlink:href` for editors that predate SVG 2 (a11y-ui review ISS-129). The
+  heatmap's file is drawn from its model too. A long group label (over 24
+  characters, 28 in the Gene vs gene legend; a gene's over 16) is cut in the
+  middle, so the end that tells names of one family apart stays, and the
+  figure's description gives it in full (a11y-ui review ISS-125). No text in
+  a figure, or in the heatmap and neighbourhood colour bars, is under 11 px,
+  the type scale's smallest size (a11y-ui review ISS-167)
+- `Export PNG`: The same drawing as a PNG at `PNG size` times its size,
+  marked 300 dpi (`pHYs`), as Screenshot's files are,
   `{dataset}-{plot}-{set}.png`. If the browser cannot draw it, a note under the
   plot says so
+- `Background`: The exported SVG and PNG's background: `Dark` (the panel's,
+  the default), `White`, or `Transparent, dark text`, which leaves the
+  background out. White and Transparent take Screenshot's colours on White:
+  text #1b1a17, secondary text #4c4943 and rules #8a867c (a11y-ui review
+  ISS-094)
+- `PNG size`: 1×, 2× (the default), 4× or 8× the plot's size (a11y-ui review
+  ISS-129)
 - `Export CSV`: One row per group and gene, on the plot's scale (`values` says
   which): cells, cells expressing, % expressing, mean, median, quartiles,
   minimum and maximum over every cell, and the median and quartiles of the
@@ -111,7 +139,15 @@ The heatmap has groups down and genes across, each tile coloured by the
 group's mean as the dot plot's dots are; groups with no cells are blank. It
 is drawn on a canvas so that hundreds of classes stay quick, with the labels
 as text beside it and the colour bar under it. Hovering a tile gives its
-numbers.
+numbers, in a tip that Escape hides, leaving the window open, until the
+pointer moves to another tile (a11y-ui review ISS-119); the neighbourhood
+matrix's tip does the same. The heatmap and neighbourhood images say what
+their colours mean in their descriptions ("Colour: mean log1p(counts), from 0
+(darkest) to 1.9 (lightest)."; ISS-128). On screen, the groups of marks in
+the dot plot, violin and Gene vs gene are hidden from the accessibility tree,
+which keeps each figure's title and description; their numbers are under
+`Show numbers`, which the plot box's description names (ISS-118). Exports
+keep the marks' titles.
 
 `Neighbourhoods` shows which classes of the `Group by` set sit next to which
 ([plan 33](../plan/phases/33-neighbourhood-analysis.md);
@@ -119,7 +155,9 @@ numbers.
 across; each tile is the pair's z-score, or log2 of the neighbour pairs seen
 over those expected (one pair added to each), on a scale from blue (fewer
 than by chance) through grey (as by chance) to red (more), symmetric about 0
-at the largest value shown. Hovering a tile gives the pairs seen and
+at the largest value shown. The ends differ in lightness by 3:1 or more, blue
+the darker, so the sign reads in grey too (a11y-ui review ISS-126). A line
+under the scale says "Blue: fewer pairs than by chance. Red: more." (ISS-149). Hovering a tile gives the pairs seen and
 expected, the z-score and the log2 ratio. The status line says
 "Neighbourhoods of 24 classes of graphclust", or how far the shuffles are.
 
@@ -160,7 +198,8 @@ conditions. The status line says "CD8A against CD3E by leiden".
 - Every cell of the matrix is a point; a cell with nothing stored for a
   gene is at 0. The points are counted into a grid of 2 px squares, each in
   the mean colour of its cells' first classes and more opaque with more
-  cells, so a million cells draw at once and no class hides another by
+  cells (60 % for one cell, opaque for the fullest square, on a log scale;
+  a11y-ui review ISS-123), so a million cells draw at once and no class hides another by
   being drawn last. Cells in no shown class are grey (`No class` in the
   legend). Counts fall on a lattice of whole numbers; with few squares
   filled they are drawn 4 or 6 px across.

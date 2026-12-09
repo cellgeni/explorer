@@ -53,6 +53,7 @@ import {
 } from './annotationModel'
 import { AnnotationUrlTooLargeError, readAnnotationUrlText } from './annotationUrlText'
 import type { Annotation } from '../../data/annotation'
+import { plotFileName } from '../plots/plotExport'
 
 interface MutableRef<T> {
   current: T
@@ -70,6 +71,9 @@ interface DatasetCellIds {
 
 interface AnnotationWorkflowData {
   readonly annotationState: AnnotationState<StructuredLoadError>
+  // The colour mode used before the classes, to go back to when the last
+  // goes; null where it has nothing left to show (a11y-ui review ISS-148).
+  readonly colorModeBeforeAnnotations: () => ObservationColorMode | null
   readonly cellMetadataTracks: readonly ContinuousCellMetadataTrack[]
   // Empty until the dataset's cells are read, when imports are not checked.
   readonly datasetCellIds: DatasetCellIds
@@ -165,7 +169,7 @@ interface UseAnnotationWorkflowResult {
   readonly handleRemoveAnnotation: (annotationId: string) => void
   readonly handleSaveRoiAnnotation: () => void
   // Cell Query's Save As Class (plan 23-D7): the cells as one class of the
-  // Queries set, first, coloured by annotations as Save ROI does.
+  // Queries set, first, coloured by annotations as Save Selection does.
   readonly handleSaveQueryAnnotation: (name: string, cellIds: readonly string[]) => void
   // A track worked out in the app, such as a distance (plan 33-D4): added,
   // or replacing one of its id, and shown.
@@ -188,6 +192,7 @@ export function useAnnotationWorkflow({
   const {
     annotationState,
     cellMetadataTracks,
+    colorModeBeforeAnnotations,
     datasetCellIds,
     datasetUrl,
     loadState,
@@ -651,14 +656,19 @@ export function useAnnotationWorkflow({
       )
       // Only a mode that showed the annotations changes; gene expression,
       // say, stays.
-      setObservationColorMode((current) =>
-        current !== 'annotations' ||
-        hasReadyAnnotationsAfterRemove(annotationState, annotationId)
-          ? current
-          : cellMetadataTracks.length > 0
-            ? 'metadata'
-            : 'transcript-count',
-      )
+      setObservationColorMode((current) => {
+        if (
+          current !== 'annotations' ||
+          hasReadyAnnotationsAfterRemove(annotationState, annotationId)
+        ) {
+          return current
+        }
+        const before = colorModeBeforeAnnotations()
+        if (before !== null && (before !== 'metadata' || cellMetadataTracks.length > 0)) {
+          return before
+        }
+        return cellMetadataTracks.length > 0 ? 'metadata' : 'transcript-count'
+      })
 
       appendDebugEvent(
         `Removed annotation ${removedAnnotation?.label ?? shortIdentifier(annotationId)}`,
@@ -668,6 +678,7 @@ export function useAnnotationWorkflow({
       annotationState,
       appendDebugEvent,
       cellMetadataTracks,
+      colorModeBeforeAnnotations,
       setAnnotationColors,
       setHiddenAnnotationIds,
       setAnnotationState,
@@ -745,7 +756,12 @@ export function useAnnotationWorkflow({
       return
     }
 
-    downloadTextFile('annotations.csv', annotationsToCsv(annotationState.annotations))
+    // Named after the dataset, as the other exports are (a11y-ui review
+    // ISS-096).
+    downloadTextFile(
+      plotFileName(annotationState.url, 'annotations', null, 'csv'),
+      annotationsToCsv(annotationState.annotations),
+    )
     appendDebugEvent(
       `Exported annotations: ${annotationState.annotations.length.toLocaleString()} labels`,
     )

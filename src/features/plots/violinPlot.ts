@@ -6,6 +6,7 @@ import {
   plotSummary,
   plotTableGroupLabel,
   selectionGroupTitle,
+  shortenedLabelsSentence,
   truncateLabel,
   type PlotInput,
   type PlotPaint,
@@ -77,7 +78,10 @@ export function violinPlotModel(input: ViolinPlotInput): ViolinPlotModel {
     ranges,
     distributionLabel,
     summary: plotSummary('Violin plot', input),
-    description: `Each violin is the spread of ${distributionLabel} in a group, as wide as the others at its widest. The box spans the quartiles and the line is the median.${input.includeZeros ? ' Cells that store no value count as 0.' : ' Cells at 0 are left out.'}${geneOrderSentence(input.geneOrder)}`,
+    description: `Each violin is the spread of ${distributionLabel} in a group, as wide as the others at its widest. The box spans the quartiles and the line is the median.${input.includeZeros ? ' Cells that store no value count as 0.' : ' Cells at 0 are left out.'}${geneOrderSentence(input.geneOrder)}${shortenedLabelsSentence(
+      input.groups.map((group) => group.label),
+      GROUP_LABEL_MAX_CHARS,
+    )}`,
   }
 }
 
@@ -217,7 +221,7 @@ export function violinPlotSvg(
                 x: left - 6,
                 y: rowTop + (index === 0 ? ROW_INSET + 4 : row - ROW_INSET + 3),
                 'text-anchor': 'end',
-                'font-size': 10,
+                'font-size': 11,
               },
               [tick],
             ),
@@ -307,7 +311,7 @@ export function violinPlotSvg(
       svgNode('g', {}, rows),
       svgNode('g', {}, violins),
       svgNode('g', {}, selectionRule),
-      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 10 }, [
+      svgNode('text', { ...paint.muted, x: PAD, y: captionTop, 'font-size': 11 }, [
         caption,
       ]),
     ],

@@ -14,7 +14,14 @@ import {
 import { removeDeckFromTabOrder } from '../../components/deckTabOrder'
 import { PointerTooltip } from '../../components/PointerTooltip'
 import { ReleasingDeck } from '../../components/releasingDeck'
-import { Button, FitIcon, IconButton, Slider, Switch } from '../../components/ui'
+import {
+  Button,
+  Disclosure,
+  FitIcon,
+  IconButton,
+  Slider,
+  Switch,
+} from '../../components/ui'
 import { fittedVolumeViewState } from '../../components/volumeViewerModel'
 import { OrbitAxes } from '../../components/OrbitAxes'
 import { viewAlongAxis, type OrbitAxisName } from '../../components/orbitAxesModel'
@@ -201,6 +208,7 @@ export function SectionStackViewer({
     initialView.depthScaleLog2,
   )
   const [showContext, setShowContext] = useState(true)
+  const [settingsOpen, setSettingsOpen] = useState(() => !narrowScreen())
   // Whether the camera is moving, for a stack heavy enough to draw less then.
   const [moving, setMoving] = useState(false)
   const handleInteractionState = useCallback((state: InteractionState) => {
@@ -266,6 +274,37 @@ export function SectionStackViewer({
     () => (cellsMode ? null : sectionDepthRange(sections, firstShown, lastShown)),
     [cellsMode, firstShown, lastShown, sections],
   )
+  // The key to the classes the shown sections draw, as the screenshot
+  // prints it (a11y-ui review ISS-172).
+  const classKey = useMemo(() => {
+    if (annotations === null || pythonDrawn) return null
+    const [section] = stackLegendSections({
+      cellsMode,
+      genes,
+      colorScale,
+      scaleRange,
+      metadata,
+      annotations,
+      classColors,
+      previews: previews.slice(firstShown, lastShown + 1),
+      pythonDrawn,
+    })
+    if (section?.kind !== 'categories') return null
+    const items = section.items.filter(({ visible, count }) => visible && count > 0)
+    return items.length === 0 ? null : { title: section.title, items }
+  }, [
+    annotations,
+    cellsMode,
+    classColors,
+    colorScale,
+    firstShown,
+    genes,
+    lastShown,
+    metadata,
+    previews,
+    pythonDrawn,
+    scaleRange,
+  ])
   const frame = useMemo(
     () => stackFrame(stackDepths(sections, previews), stackBounds(sections, previews)),
     [previews, sections],
@@ -579,6 +618,13 @@ export function SectionStackViewer({
       const placed = element.getBoundingClientRect()
       if (placed.width <= 0 || placed.height <= 0) return null
       const depth = `depth ${formatDepthScale(depthScale)}`
+      // What the figure shows, printed above its scale (a11y-ui review
+      // ISS-137): the sections or cells and their z range, and the stretch.
+      const facts = cellsMode
+        ? cells?.depths === undefined
+          ? `Depth ${formatDepthScale(depthScale)} (×1 is the cells' true depth)`
+          : `${cells.cellIds.length.toLocaleString('en')} cells, z ${formatDepth(cells.depths.min)} to ${formatDepth(cells.depths.max)} µm; depth ${formatDepthScale(depthScale)} (×1 is their true depth)`
+        : `${sectionsText}, z ${formatDepth(first)} to ${formatDepth(last)} µm; depth ${formatDepthScale(depthScale)} (×1 is their true spacing)`
 
       return {
         orbit: { view: SECTION_STACK_VIEW, viewState: shownViewState },
@@ -592,17 +638,20 @@ export function SectionStackViewer({
           scaleBar: null,
           axes: null,
           selections: [],
-          legend: stackLegendSections({
-            cellsMode,
-            genes,
-            colorScale,
-            scaleRange,
-            metadata,
-            annotations,
-            classColors,
-            previews,
-            pythonDrawn,
-          }),
+          legend: [
+            { kind: 'note', id: 'stack:facts', text: facts, printed: true },
+            ...stackLegendSections({
+              cellsMode,
+              genes,
+              colorScale,
+              scaleRange,
+              metadata,
+              annotations,
+              classColors,
+              previews: previews.slice(firstShown, lastShown + 1),
+              pythonDrawn,
+            }),
+          ],
         },
         label: cellsMode ? '3D cells' : '3D section stack',
         description: cellsMode
@@ -685,88 +734,123 @@ export function SectionStackViewer({
             {sectionsText}, z {formatDepth(first)} to {formatDepth(last)} µm
           </p>
         )}
-        {cellsMode ? null : (
-          <>
-            <Slider
-              title="The shallowest section shown; hide those above it to see inside the stack"
-              label="First section"
-              min={1}
-              max={sections.length}
-              value={firstShown + 1}
-              formatValue={(value) => sectionSliderText(sections, value - 1)}
-              onChange={(value) => {
-                setRange(
-                  sectionDepthRange(sections, value - 1, Math.max(value - 1, lastShown)),
-                )
-              }}
-            />
-            <Slider
-              title="The deepest section shown; hide those below it to see inside the stack"
-              label="Last section"
-              min={1}
-              max={sections.length}
-              value={lastShown + 1}
-              formatValue={(value) => sectionSliderText(sections, value - 1)}
-              onChange={(value) => {
-                setRange(
-                  sectionDepthRange(sections, Math.min(value - 1, firstShown), value - 1),
-                )
-              }}
-            />
-          </>
-        )}
-        <Slider
-          title={
-            cellsMode
-              ? 'Stretch or flatten the cells along z; ×1 is their true depth'
-              : "Stretch or flatten the stack along z; ×1 is the sections' true spacing"
-          }
-          label="Depth"
-          min={MIN_STACK_DEPTH_SCALE_LOG2}
-          max={MAX_STACK_DEPTH_SCALE_LOG2}
-          step={STACK_DEPTH_SCALE_STEP_LOG2}
-          value={shownDepthScaleLog2}
-          formatValue={(value) => formatDepthScale(2 ** value)}
-          onChange={setDepthScaleLog2}
-        />
-        {cellsMode || imageLoaders === null ? null : (
-          <>
-            <Switch
-              title="Draw each section's image as a translucent plane at its depth, behind its cells, from a coarse level that fits a texture budget shared by the sections"
-              label="Images"
-              checked={showImages}
-              onChange={setShowImages}
-            />
-            {showImages ? (
+        {/* The controls fold away, so the stack shows on a small screen;
+            closed at first on one narrower than 600 px (a11y-ui review
+            ISS-173). */}
+        <Disclosure
+          className="section-stack-settings"
+          title={settingsOpen ? 'Hide the 3D settings' : 'Show the 3D settings'}
+          summary="Settings"
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+        >
+          {cellsMode ? null : (
+            <>
               <Slider
-                title="How opaque the section images are"
-                label="Image opacity"
-                min={0.05}
-                max={1}
-                step={0.05}
-                value={imageOpacity}
-                formatValue={(value) => `${Math.round(value * 100).toString()}%`}
-                onChange={setImageOpacity}
+                title="The shallowest section shown; hide those above it to see inside the stack"
+                label="First section"
+                min={1}
+                max={sections.length}
+                value={firstShown + 1}
+                formatValue={(value) => sectionSliderText(sections, value - 1)}
+                onChange={(value) => {
+                  setRange(
+                    sectionDepthRange(
+                      sections,
+                      value - 1,
+                      Math.max(value - 1, lastShown),
+                    ),
+                  )
+                }}
               />
-            ) : null}
-          </>
-        )}
-        {cellsMode || boundaryLoaders === null ? null : (
-          <Switch
-            title="Draw the outlines of the cells in view over each section, within the Boundary limit shared by the sections shown"
-            label="Boundaries"
-            checked={showBoundaries}
-            onChange={setShowBoundaries}
+              <Slider
+                title="The deepest section shown; hide those below it to see inside the stack"
+                label="Last section"
+                min={1}
+                max={sections.length}
+                value={lastShown + 1}
+                formatValue={(value) => sectionSliderText(sections, value - 1)}
+                onChange={(value) => {
+                  setRange(
+                    sectionDepthRange(
+                      sections,
+                      Math.min(value - 1, firstShown),
+                      value - 1,
+                    ),
+                  )
+                }}
+              />
+            </>
+          )}
+          <Slider
+            title={
+              cellsMode
+                ? 'Stretch or flatten the cells along z; ×1 is their true depth'
+                : "Stretch or flatten the stack along z; ×1 is the sections' true spacing"
+            }
+            label="Depth"
+            min={MIN_STACK_DEPTH_SCALE_LOG2}
+            max={MAX_STACK_DEPTH_SCALE_LOG2}
+            step={STACK_DEPTH_SCALE_STEP_LOG2}
+            value={shownDepthScaleLog2}
+            formatValue={(value) => formatDepthScale(2 ** value)}
+            onChange={setDepthScaleLog2}
           />
-        )}
-        {cellsMode || transcriptLoaders === null ? null : (
-          <Switch
-            title="Draw the selected genes' transcripts in view over each section that has them, within a budget shared by the sections shown"
-            label="Transcripts"
-            checked={showTranscripts}
-            onChange={setShowTranscripts}
-          />
-        )}
+          {cellsMode || imageLoaders === null ? null : (
+            <>
+              <Switch
+                title="Draw each section's image as a translucent plane at its depth, behind its cells, from a coarse level that fits a texture budget shared by the sections"
+                label="Images"
+                checked={showImages}
+                onChange={setShowImages}
+              />
+              {showImages ? (
+                <Slider
+                  title="How opaque the section images are"
+                  label="Image opacity"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={imageOpacity}
+                  formatValue={(value) => `${Math.round(value * 100).toString()}%`}
+                  onChange={setImageOpacity}
+                />
+              ) : null}
+            </>
+          )}
+          {cellsMode || boundaryLoaders === null ? null : (
+            <Switch
+              title="Draw the outlines of the cells in view over each section, within the Boundary limit shared by the sections shown"
+              label="Boundaries"
+              checked={showBoundaries}
+              onChange={setShowBoundaries}
+            />
+          )}
+          {cellsMode || transcriptLoaders === null ? null : (
+            <Switch
+              title="Draw the selected genes' transcripts in view over each section that has them, within a budget shared by the sections shown"
+              label="Transcripts"
+              checked={showTranscripts}
+              onChange={setShowTranscripts}
+            />
+          )}
+          {colored ? (
+            <Switch
+              title={
+                pythonColors
+                  ? "Show the cells in none of Python's colour layers faintly, as an outline of the tissue"
+                  : annotations !== null
+                    ? 'Show the cells outside the shown classes faintly, as an outline of the tissue'
+                    : metadata !== null
+                      ? `Show the cells without a value of ${metadata.label} faintly, as an outline of the tissue`
+                      : 'Show the cells that do not score for the genes faintly, as an outline of the tissue'
+              }
+              label="Other cells"
+              checked={showContext}
+              onChange={setShowContext}
+            />
+          ) : null}
+        </Disclosure>
         {transcriptLegend.length === 0 ? null : (
           <p
             className="section-stack-summary section-stack-transcripts"
@@ -787,22 +871,6 @@ export function SectionStackViewer({
               : null}
           </p>
         )}
-        {colored ? (
-          <Switch
-            title={
-              pythonColors
-                ? "Show the cells in none of Python's colour layers faintly, as an outline of the tissue"
-                : annotations !== null
-                  ? 'Show the cells outside the shown classes faintly, as an outline of the tissue'
-                  : metadata !== null
-                    ? `Show the cells without a value of ${metadata.label} faintly, as an outline of the tissue`
-                    : 'Show the cells that do not score for the genes faintly, as an outline of the tissue'
-            }
-            label="Other cells"
-            checked={showContext}
-            onChange={setShowContext}
-          />
-        ) : null}
         {python === null || python.names.length === 0 ? null : (
           <p
             className="section-stack-summary"
@@ -859,6 +927,27 @@ export function SectionStackViewer({
               aria-hidden="true"
             />
             <span>{metadataValueText(metadata.max)}</span>
+          </div>
+        )}
+        {classKey === null ? null : (
+          <div className="section-stack-classes">
+            <span className="section-stack-scale-genes">{classKey.title}</span>
+            {/* A tab stop, so a long key scrolls by keyboard. */}
+            <ul aria-label={`${classKey.title} classes`} tabIndex={0}>
+              {classKey.items.map((item) => (
+                <li key={item.id}>
+                  <span
+                    className="section-stack-transcript-swatch"
+                    style={{ background: item.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="section-stack-class-label">{item.label}</span>
+                  <span className="section-stack-class-count">
+                    {item.count.toLocaleString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         <div className="volume-viewer-actions">
@@ -1025,4 +1114,12 @@ function formatDepthScale(scale: number): string {
 
 function noSubscription(): () => void {
   return () => {}
+}
+
+// A phone-sized window, where the open settings card would hide most of the
+// stack (a11y-ui review ISS-173).
+function narrowScreen(): boolean {
+  return typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 599px)').matches
+    : false
 }

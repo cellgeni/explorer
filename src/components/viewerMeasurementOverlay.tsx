@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef } from 'react'
 import { centredLabelShift } from './overlayPlacement'
-import type { MeasurementLine, MeasurementOverlayModel } from './viewerMeasurements'
-
-export interface MeasurementDraft {
-  readonly start: MeasurementLine['start']
-  readonly current: MeasurementLine['end']
-}
+import type {
+  MeasurementDraft,
+  MeasurementLine,
+  MeasurementOverlayModel,
+} from './viewerMeasurements'
 
 export interface MeasurementState {
   readonly resetKey: number
@@ -40,6 +39,15 @@ export function MeasurementOverlay({
   return (
     <div className="measurement-overlay">
       <svg className="measurement-svg" focusable="false" aria-hidden="true">
+        {/* A dark line under it, so it reads over a bright image (a11y-ui
+            review ISS-002). */}
+        <line
+          className="measurement-casing"
+          x1={model.start.x}
+          y1={model.start.y}
+          x2={model.end.x}
+          y2={model.end.y}
+        />
         <line
           className={`measurement-line${model.isDraft ? ' is-draft' : ''}`}
           x1={model.start.x}

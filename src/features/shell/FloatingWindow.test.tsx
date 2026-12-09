@@ -33,6 +33,42 @@ function stubResizeObserver() {
 }
 
 describe('FloatingWindow', () => {
+  // a11y-ui review ISS-047: a window a shared link opens with the page leaves
+  // focus at the top of the page; opened again, it takes focus.
+  it('leaves focus alone on its first opening when told to', () => {
+    stubResizeObserver()
+    const props = {
+      title: 'Plots',
+      status: '',
+      closeTitle: 'Close plots',
+      controlName: 'plots window',
+      className: 'shell-plots',
+      bodyClassName: 'shell-plots-body',
+      defaultSize: QUERY_WINDOW_SIZE,
+      minSize: QUERY_WINDOW_MIN_SIZE,
+      onClose: vi.fn(),
+      skipFirstFocus: true,
+    }
+    const { rerender } = render(
+      <FloatingWindow {...props} open>
+        <p>Plot</p>
+      </FloatingWindow>,
+    )
+    expect(document.body).toHaveFocus()
+
+    rerender(
+      <FloatingWindow {...props} open={false}>
+        <p>Plot</p>
+      </FloatingWindow>,
+    )
+    rerender(
+      <FloatingWindow {...props} open>
+        <p>Plot</p>
+      </FloatingWindow>,
+    )
+    expect(screen.getByRole('button', { name: 'Close plots' })).toHaveFocus()
+  })
+
   it('reads its status line out as it changes, unless its body has its own log', () => {
     stubResizeObserver()
     const queryWindow = (status: string, liveStatus?: boolean) => (
@@ -41,7 +77,7 @@ describe('FloatingWindow', () => {
         status={status}
         liveStatus={liveStatus}
         closeTitle="Close cell query"
-        controlName="cell query panel"
+        controlName="cell query window"
         className="shell-query"
         bodyClassName="shell-query-body"
         defaultSize={QUERY_WINDOW_SIZE}
@@ -73,7 +109,7 @@ describe('FloatingWindow', () => {
         title="Cell Query"
         status="No dataset"
         closeTitle="Close cell query"
-        controlName="cell query panel"
+        controlName="cell query window"
         className="shell-query"
         bodyClassName="shell-query-body"
         defaultSize={QUERY_WINDOW_SIZE}
@@ -91,7 +127,7 @@ describe('FloatingWindow', () => {
     Object.defineProperty(container, 'clientHeight', { value: 852, configurable: true })
     resize()
     const panel = screen.getByRole('region', { name: 'Cell Query' })
-    const grip = screen.getByRole('button', { name: 'Move the cell query panel' })
+    const grip = screen.getByRole('button', { name: 'Move the cell query window' })
 
     // Its place, which .shell-floating keeps inside the canvas, and where it
     // is drawn.
@@ -100,11 +136,52 @@ describe('FloatingWindow', () => {
     expect(grip).toHaveAccessibleDescription('12 px from the top, 548 px from the right')
 
     // Resizing pins it where it is drawn, so its right edge stays put.
-    const resizeGrip = screen.getByRole('button', { name: 'Resize the cell query panel' })
+    const resizeGrip = screen.getByRole('button', {
+      name: 'Resize the cell query window',
+    })
     fireEvent.keyDown(resizeGrip, { key: 'ArrowRight' })
     expect(panel.style.getPropertyValue('--floating-right')).toBe('548px')
     expect(panel.style.width).toBe('500px')
     expect(grip).toHaveAccessibleDescription('12 px from the top, 548 px from the right')
+  })
+
+  // a11y-ui review ISS-059: it takes the height its content asks for, within
+  // the canvas, until it is resized.
+  it('follows the height its content asks for until it is resized', () => {
+    const { resize } = stubResizeObserver()
+    const props = {
+      title: 'Plots',
+      status: 'Ready',
+      closeTitle: 'Close plots',
+      controlName: 'plots window',
+      className: 'shell-plots',
+      bodyClassName: 'shell-plots-body',
+      defaultSize: QUERY_WINDOW_SIZE,
+      minSize: QUERY_WINDOW_MIN_SIZE,
+      open: true,
+      onClose: vi.fn(),
+      children: <p>Plot</p>,
+    }
+    const { container, rerender } = render(<FloatingWindow {...props} fitHeight={600} />)
+    Object.defineProperty(container, 'clientWidth', { value: 1080, configurable: true })
+    Object.defineProperty(container, 'clientHeight', { value: 700, configurable: true })
+    resize()
+    const panel = screen.getByRole('region', { name: 'Plots' })
+    expect(panel.style.height).toBe('600px')
+
+    // Within the canvas, less its insets; and no smaller than its minimum.
+    rerender(<FloatingWindow {...props} fitHeight={900} />)
+    expect(panel.style.height).toBe('676px')
+    rerender(<FloatingWindow {...props} fitHeight={100} />)
+    expect(panel.style.height).toBe(`${QUERY_WINDOW_MIN_SIZE.height}px`)
+
+    // Resized, it keeps the size chosen.
+    rerender(<FloatingWindow {...props} fitHeight={600} />)
+    const resizeGrip = screen.getByRole('button', { name: 'Resize the plots window' })
+    fireEvent.keyDown(resizeGrip, { key: 'ArrowDown' })
+    expect(panel.style.height).toBe('620px')
+    rerender(<FloatingWindow {...props} fitHeight={400} />)
+    expect(panel.style.height).toBe('620px')
   })
 
   // Under 860 px a window is full width: its grip changes only the height,
@@ -115,7 +192,7 @@ describe('FloatingWindow', () => {
       title: 'Cell Query',
       status: 'No dataset',
       closeTitle: 'Close cell query',
-      controlName: 'cell query panel',
+      controlName: 'cell query window',
       className: 'shell-query',
       bodyClassName: 'shell-query-body',
       defaultSize: QUERY_WINDOW_SIZE,
@@ -125,7 +202,7 @@ describe('FloatingWindow', () => {
       children: <p>Conditions</p>,
     }
     const { rerender } = render(<FloatingWindow {...props} fullWidth />)
-    const grip = screen.getByRole('button', { name: 'Resize the cell query panel' })
+    const grip = screen.getByRole('button', { name: 'Resize the cell query window' })
     expect(grip).toHaveAccessibleDescription(`${QUERY_WINDOW_SIZE.height} px high`)
     expect(grip.title).toContain('up and down arrow keys')
 
@@ -148,7 +225,7 @@ describe('FloatingWindow', () => {
         title="Cell Query"
         status="Ready"
         closeTitle="Close cell query"
-        controlName="cell query panel"
+        controlName="cell query window"
         className="shell-query"
         bodyClassName="shell-query-body"
         defaultSize={QUERY_WINDOW_SIZE}

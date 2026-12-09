@@ -224,12 +224,23 @@ function resolvedPanel(
   return resolved
 }
 
+// What the main view draws, which a new panel starts with.
+export interface MainViewLayers {
+  readonly image: boolean
+  readonly boundaries: boolean
+  readonly nuclei: boolean
+}
+
 // Shows a section beside the open one, after the others, or stops showing it.
+// A new panel draws what the main view does, its image under the cells and
+// its cell and nucleus boundaries, so two sections compare like with like
+// (a11y-ui review ISS-152); its own buttons change it after.
 export function toggledPanels(
   collection: DatasetCollection | null,
   openUrl: string | null,
   shown: readonly ShownPanel[],
   entry: DatasetCollectionEntry,
+  layers: MainViewLayers = { image: false, boundaries: false, nuclei: false },
 ): readonly ComparePanel[] {
   const panels = shown.map((item) => item.panel)
 
@@ -239,11 +250,15 @@ export function toggledPanels(
 
   const openEntry =
     collection === null ? undefined : collectionEntryFor(collection, openUrl)
+  const panel: ComparePanel = {
+    url: entry.url,
+    link: defaultPanelLink(openEntry, entry),
+    ...(layers.image ? { image: 'cells' as const } : {}),
+    ...(layers.boundaries ? { boundaries: true } : {}),
+    ...(layers.nuclei ? { nuclei: true } : {}),
+  }
 
-  return [...panels, { url: entry.url, link: defaultPanelLink(openEntry, entry) }].slice(
-    0,
-    MAX_LINKED_SECTIONS,
-  )
+  return [...panels, panel].slice(0, MAX_LINKED_SECTIONS)
 }
 
 // The open dataset's image beside the main view, once more: linked, at the

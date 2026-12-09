@@ -69,12 +69,16 @@ export function OpenDatasetForm({
   open,
   boundaryLimit = 'inline',
   browseLocalFile = false,
+  addressErrorId,
 }: {
   readonly open: OpenDatasetModel
   // The start screen leaves it to Settings.
   readonly boundaryLimit?: 'inline' | 'advanced' | 'none' | undefined
   // Browse Local File is hidden for now; the picker still works when shown.
   readonly browseLocalFile?: boolean | undefined
+  // The element that says why this address failed to load: the address is
+  // marked invalid and described by it (ISS-042).
+  readonly addressErrorId?: string | undefined
 }) {
   const datasetInputId = useId()
   const morphologyInputId = useId()
@@ -129,6 +133,8 @@ export function OpenDatasetForm({
           value={open.datasetUrl}
           placeholder="https://bucket.example/output-or-image.ome.tif"
           title="Dataset or image URL, or an S3 address (s3://bucket/key)"
+          aria-invalid={addressErrorId === undefined ? undefined : true}
+          aria-describedby={addressErrorId}
           onChange={(event) => {
             open.onDatasetUrlChange(event.currentTarget.value)
           }}
@@ -171,6 +177,9 @@ export function OpenDatasetForm({
         >
           {open.isLoading ? 'Loading…' : 'Load Dataset'}
         </button>
+        {/* Both Browse buttons stay, off where the address cannot be
+            browsed, so Load Dataset keeps its place while typing and the
+            form shows that browsing is there (a11y-ui review ISS-155). */}
         {isZarrStoreUrl(open.datasetUrl) || open.zarrStoreAtAddress ? (
           <button
             type="button"
@@ -182,41 +191,40 @@ export function OpenDatasetForm({
           >
             Browse Store
           </button>
-        ) : isParquetUrl(open.datasetUrl) ? (
+        ) : (
           <button
             type="button"
             className="dataset-browse"
-            title="Browse the columns, row groups and metadata of this Parquet file without loading it"
+            disabled={!isParquetUrl(open.datasetUrl) && !isH5Url(open.datasetUrl)}
+            title={
+              isParquetUrl(open.datasetUrl)
+                ? 'Browse the columns, row groups and metadata of this Parquet file without loading it'
+                : isH5Url(open.datasetUrl)
+                  ? 'Browse the groups, datasets and attributes of this HDF5 file without loading it'
+                  : 'Type the address of an HDF5 or Parquet file, or a Zarr store, to browse it without loading it'
+            }
             onClick={() => {
               open.onBrowseStructure(open.datasetUrl.trim())
             }}
           >
             Browse File
           </button>
-        ) : isH5Url(open.datasetUrl) ? (
-          <button
-            type="button"
-            className="dataset-browse"
-            title="Browse the groups, datasets and attributes of this HDF5 file without loading it"
-            onClick={() => {
-              open.onBrowseStructure(open.datasetUrl.trim())
-            }}
-          >
-            Browse File
-          </button>
-        ) : null}
-        {isFolderBrowsableAddress(open.datasetUrl) ? (
-          <button
-            type="button"
-            className="dataset-browse"
-            title="List the folder this address is in, with its other files and folders, where the host allows listing"
-            onClick={() => {
-              open.onBrowseFolder(open.datasetUrl.trim())
-            }}
-          >
-            Browse Folder
-          </button>
-        ) : null}
+        )}
+        <button
+          type="button"
+          className="dataset-browse"
+          disabled={!isFolderBrowsableAddress(open.datasetUrl)}
+          title={
+            isFolderBrowsableAddress(open.datasetUrl)
+              ? 'List the folder this address is in, with its other files and folders, where the host allows listing'
+              : 'Type the address of a file or folder to list the folder it is in'
+          }
+          onClick={() => {
+            open.onBrowseFolder(open.datasetUrl.trim())
+          }}
+        >
+          Browse Folder
+        </button>
         {browseLocalFile ? (
           <span className="file-action">
             <label
@@ -801,16 +809,22 @@ export function LayerStackLines({
   )
 }
 
-// Name, description, and source from the dataset manifest, so viewers know
-// where the data comes from and how to cite it.
-export function DatasetAbout({ about }: { readonly about: DatasetManifestAbout }) {
+// Name, description, and source from the dataset manifest, or a collection's,
+// so viewers know where the data comes from and how to cite it.
+export function DatasetAbout({
+  about,
+  label = 'About this dataset',
+}: {
+  readonly about: DatasetManifestAbout
+  readonly label?: string
+}) {
   const { name, description, source } = about
   const sourceLabel = [source?.repository, source?.accession]
     .filter((part) => part !== undefined)
     .join(' ')
 
   return (
-    <section className="dataset-about" aria-label="About this dataset">
+    <section className="dataset-about" aria-label={label}>
       {name === undefined ? null : <strong className="dataset-about-name">{name}</strong>}
       {description === undefined ? null : <p>{description}</p>}
       {source === undefined ? null : (

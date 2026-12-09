@@ -6,6 +6,7 @@ import {
   EMPTY_PYTHON_OVERLAY,
   hidePythonCells,
   overlayCellPointColors,
+  withHighlightLayer,
   type PythonLayer,
   type PythonOverlay,
 } from './pythonOverlay'
@@ -179,5 +180,23 @@ describe('hidePythonCells', () => {
     expect(hidePythonCells(values, composePythonOverlay(EMPTY_PYTHON_OVERLAY, 2))).toBe(
       values,
     )
+  })
+})
+
+// a11y-ui review ISS-144: Cell Query's matches ring over the Python layers.
+describe('withHighlightLayer', () => {
+  it('adds a ring layer for the cells drawn, after the Python layers', () => {
+    const ring = {
+      kind: 'highlight',
+      name: 'Cell Query matches',
+      rows: Uint32Array.from([1, 3]),
+      color: [240, 200, 75],
+    } as const
+    const overlay = withHighlightLayer(EMPTY_PYTHON_OVERLAY, ring, 4)
+    expect(overlay.cellCount).toBe(4)
+    expect(overlay.layers).toEqual([ring])
+    expect(composePythonOverlay(overlay, 4).highlights).toEqual([
+      { name: 'Cell Query matches', color: [240, 200, 75], rows: ring.rows },
+    ])
   })
 })

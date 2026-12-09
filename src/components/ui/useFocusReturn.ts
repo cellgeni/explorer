@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { focusFirst } from './useDismiss'
 
 // For a panel that opens over the page without being modal, such as the info
@@ -6,12 +6,16 @@ import { focusFirst } from './useDismiss'
 // initialFocusRef when given, else its first control), and closing returns
 // focus to where it was, when focus was inside or went with it (plan 15.5-D).
 // Focus that moved elsewhere stays there.
+// `skipFirstFocus` leaves focus where it is the first time it opens, for a
+// window a shared link opens with the page (a11y-ui review ISS-047).
 export function useFocusReturn(
   open: boolean,
   containerRef: RefObject<HTMLElement | null>,
   returnFocusRef: RefObject<HTMLElement | null>,
   initialFocusRef?: RefObject<HTMLElement | null>,
+  skipFirstFocus = false,
 ): void {
+  const skipFocusRef = useRef(skipFirstFocus)
   useEffect(() => {
     const container = containerRef.current
     if (container === null) return
@@ -19,6 +23,10 @@ export function useFocusReturn(
     if (open) {
       returnFocusRef.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null
+      if (skipFocusRef.current) {
+        skipFocusRef.current = false
+        return
+      }
       const initial = initialFocusRef?.current ?? null
       if (initial === null) focusFirst(container)
       else initial.focus()

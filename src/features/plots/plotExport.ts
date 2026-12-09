@@ -1,6 +1,9 @@
 import { formatCsv } from '../../utils/csv'
 import { fileNamePart } from '../../utils/fileName'
+import { insertPngChunks, pngPhysChunk } from '../screenshot/pngChunks'
+import { DEFAULT_SCREENSHOT_DPI } from '../screenshot/screenshotPlan'
 import type { PlotGene, PlotPaint } from './plotModel'
+import { isDarkColour } from './neighbourhoodPlot'
 import {
   plotGroupMean,
   plotGroupPercentExpressing,
@@ -11,32 +14,73 @@ import type { PlotGroup } from './plotsPanelModel'
 
 // Export SVG, PNG and CSV (plan 22-D10, 22-H). The SVG is written from the
 // plot's model with its colours and font written out, so the file looks the
-// same outside the app, and the PNG is that SVG drawn at twice its size. The
-// CSV holds the numbers behind every plot.
+// same outside the app, and the PNG is that SVG drawn at 1, 2, 4 or 8 times
+// its size. The CSV holds the numbers behind every plot.
 
-// The panel's theme, read from the CSS tokens once per export.
-export function documentPlotPaint(root: Element = document.documentElement): PlotPaint {
+// The exports' background, as Screenshot offers (a11y-ui review ISS-094):
+// the panel's dark one, white, or none. White and none take dark text, for a
+// light page.
+export type PlotExportBackground = 'dark' | 'white' | 'transparent'
+
+export const PLOT_EXPORT_BACKGROUNDS: readonly {
+  readonly value: PlotExportBackground
+  readonly label: string
+}[] = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'white', label: 'White' },
+  { value: 'transparent', label: 'Transparent, dark text' },
+]
+
+export const PLOT_PNG_SCALES = [1, 2, 4, 8] as const
+export type PlotPngScale = (typeof PLOT_PNG_SCALES)[number]
+
+// Screenshot's colours on White (its D8).
+const LIGHT_PLOT_COLOURS = {
+  text: '#1b1a17',
+  muted: '#4c4943',
+  rule: '#8a867c',
+  background: '#ffffff',
+}
+
+// The panel's theme, read from the CSS tokens once per export, or the light
+// colours for White and Transparent.
+export function documentPlotPaint(
+  background: PlotExportBackground = 'dark',
+  root: Element = document.documentElement,
+): PlotPaint {
   const styles = getComputedStyle(root)
   const token = (name: string, fallback: string) =>
     styles.getPropertyValue(name).trim() || fallback
-  const font = getComputedStyle(document.body).fontFamily.trim()
+  const bodyFont = getComputedStyle(document.body).fontFamily.trim()
+  const font = bodyFont === '' ? 'system-ui, sans-serif' : bodyFont
 
+  if (background !== 'dark') {
+    return exportPlotPaint(
+      { ...LIGHT_PLOT_COLOURS, font },
+      { transparent: background === 'transparent' },
+    )
+  }
   return exportPlotPaint({
     text: token('--text-1', '#f0ede5'),
     muted: token('--text-3', '#a39e91'),
     rule: token('--border-strong', '#6e6b62'),
     background: token('--surface-1', '#161614'),
-    font: font === '' ? 'system-ui, sans-serif' : font,
+    font,
   })
 }
 
-export function exportPlotPaint(colours: {
-  readonly text: string
-  readonly muted: string
-  readonly rule: string
-  readonly background: string
-  readonly font: string
-}): PlotPaint {
+// `background` is the colour under the text: drawn behind the plot unless
+// `transparent`, and the colour of marks drawn in it either way.
+export function exportPlotPaint(
+  colours: {
+    readonly text: string
+    readonly muted: string
+    readonly rule: string
+    readonly background: string
+    readonly font: string
+  },
+  { transparent = false }: { readonly transparent?: boolean } = {},
+): PlotPaint {
   return {
     root: { 'font-family': colours.font },
     text: { fill: colours.text },
@@ -45,7 +89,10 @@ export function exportPlotPaint(colours: {
     axis: { stroke: colours.muted },
     mark: { fill: colours.text, stroke: colours.text },
     surface: { fill: colours.background, stroke: colours.background },
-    background: colours.background,
+    outline: { fill: 'none', stroke: colours.text, 'stroke-dasharray': '4 3' },
+    outlineCasing: { fill: 'none', stroke: colours.background },
+    background: transparent ? null : colours.background,
+    dark: isDarkColour(colours.background),
   }
 }
 
@@ -121,7 +168,7 @@ export function plotStatsCsv({
     })
   }
 
-  return `${formatCsv(rows)}\n`
+  return formatCsv(rows)
 }
 
 function csvNumber(value: number): string {
@@ -161,7 +208,7 @@ const DATA_EXTENSIONS =
   /(\.(?:h5ad|h5|hdf5|zarr|sdata|icechunk|zip|gz|tar|tgz|json|csv|tsv|parquet|ome|tiff?|qptiff|svs|ndpi|nd2|czi|lif|png|jpe?g|vzg))+$/i
 
 // The URL's last path segment, decoded, without its data extensions.
-function datasetStem(url: string): string {
+export function datasetStem(url: string): string {
   return urlLastSegment(url).replace(DATA_EXTENSIONS, '')
 }
 
@@ -178,6 +225,27 @@ function urlLastSegment(url: string): string {
   } catch {
     return segment
   }
+}
+
+// The PNG at `scale` times the SVG's size, marked 300 dpi as Screenshot's
+// files are (a11y-ui review ISS-129).
+export async function plotPngBlob(
+  svg: string,
+  width: number,
+  height: number,
+  scale: PlotPngScale,
+): Promise<Blob> {
+  const png = new Uint8Array(
+    await (await svgPngBlob(svg, width, height, scale)).arrayBuffer(),
+  )
+  return new Blob(
+    [
+      insertPngChunks(png, [
+        pngPhysChunk(DEFAULT_SCREENSHOT_DPI),
+      ]) as Uint8Array<ArrayBuffer>,
+    ],
+    { type: 'image/png' },
+  )
 }
 
 // The SVG drawn on a canvas at `scale` times its size, as a PNG. The SVG

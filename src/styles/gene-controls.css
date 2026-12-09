@@ -64,6 +64,13 @@
   white-space: nowrap;
 }
 
+/* The alias a search found the gene by (a11y-ui review ISS-087). */
+.gene-option-alias {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+}
+
 /* The list clips what lies outside it, so the focus ring is drawn inside
    the button (EXP-315). */
 .gene-option-list button:focus-visible {
@@ -80,6 +87,15 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 5px;
+}
+
+.gene-set-actions.is-single {
+  grid-template-columns: 1fr;
+}
+
+/* The set's name, then Save Set (a11y-ui review ISS-072). */
+.gene-set-actions.gene-set-save {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .gene-set-actions button,

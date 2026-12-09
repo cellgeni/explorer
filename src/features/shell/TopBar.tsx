@@ -31,7 +31,8 @@ import {
 } from '../../components/ui'
 import { withMicrometers } from '../../data/units'
 import { ScreenshotButton } from '../screenshot/ScreenshotButton'
-import { isTextEntryTarget, type ActiveTool } from '../app-shell/activeToolModel'
+import { isTextEntryTarget } from '../../components/ui/textEntry'
+import type { ActiveTool } from '../app-shell/activeToolModel'
 import {
   BoundaryLimitField,
   OpenDatasetForm,
@@ -94,20 +95,20 @@ const PANEL_BUTTONS: Readonly<
   embedding: {
     label: 'Embedding',
     icon: <EmbeddingIcon />,
-    showTitle: 'Show the UMAP or t-SNE panel',
-    hideTitle: 'Hide the embedding panel',
+    showTitle: 'Show the UMAP or t-SNE window',
+    hideTitle: 'Hide the embedding window',
   },
   plots: {
     label: 'Plots',
     icon: <PlotsIcon />,
     showTitle: 'Show a dot plot of the selected genes by class',
-    hideTitle: 'Hide the plots panel',
+    hideTitle: 'Hide the plots window',
   },
   query: {
     label: 'Query',
     icon: <QueryIcon />,
     showTitle: 'Find cells by their classes and values, in a table',
-    hideTitle: 'Hide the cell query panel',
+    hideTitle: 'Hide the cell query window',
   },
   python: {
     label: 'Python',
@@ -266,6 +267,7 @@ function InfoButton({
       <IconButton
         title={label}
         icon={<InfoIcon />}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
           onOpenChange(!open)
@@ -313,7 +315,9 @@ function DatasetMenu({
       className="shell-dataset-menu"
       trigger={
         <>
-          <span>{name ?? 'Open a dataset'}</span>
+          {/* The whole name on hover, where the bar cuts it short (a11y-ui
+              review ISS-159); the button keeps its "Open dataset" tip. */}
+          <span title={name ?? undefined}>{name ?? 'Open a dataset'}</span>
           <ChevronDownIcon />
         </>
       }
@@ -368,13 +372,30 @@ function DatasetMenu({
 }
 
 function SummaryChip({ summary }: { readonly summary: DatasetSummary }) {
+  // A load that ends with nothing open, cancelled or failed, is said here,
+  // where its "Opening" was, rather than going quiet (a11y-ui review
+  // ISS-051); a failure's reason is in its own alert.
+  const loadingName = summary.status === 'loading' ? summary.name : null
+  const [loads, setLoads] = useState<{
+    readonly loading: string | null
+    readonly stopped: string | null
+  }>({ loading: loadingName, stopped: null })
+  if (loads.loading !== loadingName) {
+    setLoads({
+      loading: loadingName,
+      stopped: loadingName === null && summary.status === 'empty' ? loads.loading : null,
+    })
+  }
+
   return (
     <span className="shell-summary" role="status">
       {summary.status === 'ready'
         ? summary.text
         : summary.status === 'loading'
           ? `Opening ${summary.name}…`
-          : ''}
+          : loads.stopped === null
+            ? ''
+            : `Stopped opening ${loads.stopped}`}
     </span>
   )
 }

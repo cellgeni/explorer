@@ -70,9 +70,11 @@ describe('MorphologyChannelControls', () => {
     expect(onUpdate).toHaveBeenCalledWith('dapi', { contrastMin: 20 })
     expect(onUpdate).toHaveBeenCalledWith('dapi', { contrastMax: 220 })
     expect(onAutoContrast).toHaveBeenCalledWith(channel)
-    expect(screen.getByLabelText('DAPI histogram')).toHaveAttribute(
-      'title',
-      'DAPI histogram, 6 samples',
+    const histogram = screen.getByRole('img', { name: /^DAPI histogram/ })
+    expect(histogram).toHaveAttribute('title', 'DAPI histogram, 6 samples')
+    // Its range, samples and fullest bin are in its name (ISS-127).
+    expect(histogram).toHaveAccessibleName(
+      /^DAPI histogram, from [\d,.]+ to [\d,.]+, 6 samples; most from [\d,.]+ to [\d,.]+$/,
     )
   })
 

@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { OverviewCellDatum } from '../rendering/deckLayerTypes'
+import type {
+  OverviewCellDatum,
+  TranscriptAggregateDatum,
+  TranscriptPointDatum,
+} from '../rendering/deckLayerTypes'
 import { gridCellColumnsFixture } from '../test/gridCellColumnsFixture'
 import { createOverviewCellIndex } from '../rendering/overviewCellIndex'
-import { gridCellAtPoint, nearestOverviewCell } from './viewerKeyboardPick'
+import {
+  gridCellAtPoint,
+  nearestOverviewCell,
+  transcriptAtPoint,
+} from './viewerKeyboardPick'
 
 function cell(id: string, x: number, y: number, radius = 2): OverviewCellDatum {
   // Deck y is the data y negated.
@@ -45,5 +53,31 @@ describe('keyboard picking (15.5-D)', () => {
         4,
       ),
     ).toBeNull()
+  })
+})
+
+// a11y-ui review ISS-085: Shift+Enter opens the transcript at the centre.
+describe('transcriptAtPoint', () => {
+  const point = (id: string, x: number, deckY: number) =>
+    ({ id, position: [x, deckY, 0] }) as unknown as TranscriptPointDatum
+  const square = (id: string, x: number, deckY: number, size: number) =>
+    ({
+      id,
+      position: [x, deckY, 0],
+      binSizeMicrometers: size,
+      radiusMicrometers: size / 2,
+    }) as unknown as TranscriptAggregateDatum
+
+  it('takes the nearest point within reach', () => {
+    const points = [point('far', 5, 0), point('near', 1, 1)]
+    expect(transcriptAtPoint(points, [], 0, 0, 3)).toEqual({ transcript: points[1] })
+    expect(transcriptAtPoint(points, [], 20, 20, 3)).toBeNull()
+  })
+
+  it('takes the density square over the centre, the last drawn first', () => {
+    const squares = [square('under', 0, 0, 20), square('over', 4, 0, 10)]
+    expect(transcriptAtPoint([], squares, 2, 2, 1)).toEqual({ aggregate: squares[1] })
+    expect(transcriptAtPoint([], squares, -8, 0, 1)).toEqual({ aggregate: squares[0] })
+    expect(transcriptAtPoint([], squares, 30, 0, 1)).toBeNull()
   })
 })

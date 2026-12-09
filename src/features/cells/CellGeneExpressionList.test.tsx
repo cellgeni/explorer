@@ -48,6 +48,8 @@ describe('CellGeneExpressionList', () => {
     // 1200 of 2103 counts, to one decimal place.
     expect(within(items[0]!).getByText('57.1% total')).toBeInTheDocument()
     expect(within(items[3]!).getByText('0.1% total')).toBeInTheDocument()
+    // The list scrolls, so it is a tab stop (a11y-ui review ISS-063).
+    expect(items[0]?.closest('ol')).toHaveAttribute('tabindex', '0')
   })
 
   // 1 count of 20,000 read "0% total" for a gene the cell has (EXP-283).

@@ -99,11 +99,25 @@ export async function assertHttpRangeSupportUncached(
   // required: hosts that do not list it in Access-Control-Expose-Headers
   // (such as ftp.ebi.ac.uk) hide it from the browser, and the app's readers
   // take file sizes from Content-Length, which CORS always exposes.
+  // A host that answers any address with its own page (a single-page app's
+  // server, for one) sends that page for a file it does not have: the address
+  // is most likely mistyped, and the host's Range support is not in question
+  // (ISS-136).
+  if (response.status === 200 && isWebPage(response)) {
+    throw new Error(
+      `The host answered ${url} with a web page, not the file, so the address is most likely wrong.`,
+    )
+  }
+
   if (response.status !== 206) {
     throw new Error(
       `${readTargetLabel(options.label)} cannot be range-read. Expected HTTP 206 for Range: ${RANGE_PROBE_HEADER}, received HTTP ${response.status}. Configure the host to honor byte-range GET requests for ${url}.`,
     )
   }
+}
+
+function isWebPage(response: Response): boolean {
+  return /^text\/html\b/i.test(response.headers.get('Content-Type') ?? '')
 }
 
 // Any error status means the file could not be fetched at all, so the host's

@@ -9,6 +9,7 @@ import {
   defaultRoiName,
   emptyRoiGeneStats,
   roiCellsToCsv,
+  roiExportFileName,
   roiFailed,
   roiGeneDatasetWarmupKey,
   roiGeneStatsFailed,
@@ -228,6 +229,7 @@ describe('roiModel', () => {
         'cell_id,x_centroid,y_centroid,transcript_counts,cell_area',
         'aaaaaaaa-1,1,2,10,20',
         'bbbbbbbb-2,3,4,14,40',
+        '',
       ].join('\n'),
     )
 
@@ -247,6 +249,7 @@ describe('roiModel', () => {
       [
         'cell_id,feature_name,x_location,y_location,z_location,qv,overlaps_nucleus,is_gene',
         'aaaaaaaa-1,"Gene, ""A""",1,2,3,40,true,false',
+        '',
       ].join('\n'),
     )
   })
@@ -261,10 +264,50 @@ describe('roiModel', () => {
       ]),
     ).toBe(
       [
-        'cell_id,x_centroid,y_centroid,transcript_counts,cell_area',
-        `"'=HYPERLINK(""https://example.org"")",-12.5,4,,`,
+        'cell_id,x_centroid,y_centroid',
+        `"'=HYPERLINK(""https://example.org"")",-12.5,4`,
+        '',
       ].join('\n'),
     )
+  })
+
+  // a11y-ui review ISS-095, ISS-096: units in the header, the cells'
+  // classes, no empty columns, and the dataset in the file name.
+  it('names the unit, adds a column per set and leaves out empty columns', () => {
+    expect(
+      roiCellsToCsv(
+        cells.map(({ id, position }) => ({ id, position })),
+        {
+          micrometres: true,
+          annotations: [
+            { id: 'analysis:cluster:a', label: 'cluster: A', cellIds: [cells[0]!.id] },
+            { id: 'analysis:cluster:b', label: 'cluster: B', cellIds: [cells[1]!.id] },
+            { id: 'query:1', label: 'Query 1', cellIds: [cells[0]!.id] },
+            { id: 'query:2', label: 'Query 2', cellIds: [cells[0]!.id] },
+            {
+              id: 'analysis:other:x',
+              label: 'other: X',
+              cellIds: [asCellId('cccccccc-3')],
+            },
+          ],
+        },
+      ),
+    ).toBe(
+      [
+        'cell_id,x_centroid_um,y_centroid_um,cluster,Queries',
+        'aaaaaaaa-1,1,2,A,Query 1; Query 2',
+        'bbbbbbbb-2,3,4,B,',
+        '',
+      ].join('\n'),
+    )
+    expect(
+      roiExportFileName(
+        'https://example.test/data/lung%20v2.h5ad',
+        'ROI 1',
+        'cells',
+        'csv',
+      ),
+    ).toBe('lung-v2-roi-1-cells.csv')
   })
 
   it('serializes ROI selections as GeoJSON polygons', () => {

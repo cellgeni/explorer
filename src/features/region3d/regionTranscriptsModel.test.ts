@@ -12,6 +12,7 @@ import {
   packRegionTranscripts,
   REGION_CELL_PALETTE,
   regionCellBoxes,
+  regionCellKey,
   regionCellPaletteIndices,
   regionCells,
   regionExtent,
@@ -172,6 +173,32 @@ describe('regionCells', () => {
     expect([...cells.transcriptCell]).toEqual([1, -1, 0, 1])
     expect([...cells.transcriptCounts]).toEqual([1, 2, 0])
     expect(cells.unassignedCount).toBe(1)
+  })
+})
+
+describe('regionCellKey', () => {
+  it('lists each cell by its colour, most transcripts first, up to the limit', () => {
+    const points = [
+      point(110, 205, 12, 'b'),
+      point(111, 205, 12, null),
+      point(112, 205, 12, 'a'),
+      point(113, 205, 12, 'b'),
+    ]
+    const cells = regionCells(points, ['c'])
+    const palette = Uint8Array.of(2, 0, 1)
+
+    expect(regionCellKey(cells, palette)).toEqual({
+      items: [
+        { id: 'b', color: REGION_CELL_PALETTE[0], transcripts: 2 },
+        { id: 'a', color: REGION_CELL_PALETTE[2], transcripts: 1 },
+        { id: 'c', color: REGION_CELL_PALETTE[1], transcripts: 0 },
+      ],
+      more: 0,
+    })
+    expect(regionCellKey(cells, palette, 2)).toMatchObject({
+      items: [{ id: 'b' }, { id: 'a' }],
+      more: 1,
+    })
   })
 })
 

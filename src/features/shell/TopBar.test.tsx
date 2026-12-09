@@ -83,6 +83,30 @@ describe('TopBar', () => {
     expect(screen.getByText('Opening next-run…')).toBeInTheDocument()
   })
 
+  // A load that ends with nothing open is said where its "Opening" was
+  // (a11y-ui review ISS-051).
+  it('says when a load stops with no dataset open', () => {
+    const props = (summary: Parameters<typeof testTopBarModel>[0]) => ({
+      model: testTopBarModel({ datasetName: null, ...summary }),
+      info: testDatasetInfoModel(),
+      library: testDatasetLibraryModel(),
+      settings: testViewSettingsModel(),
+      infoOpen: false,
+      onInfoOpenChange: vi.fn(),
+    })
+    const { rerender } = renderTopBar(
+      props({ summary: { status: 'loading', name: 'next-run' } }),
+    )
+    const status = screen.getByText('Opening next-run…')
+
+    rerender(<TopBar {...props({ summary: { status: 'empty' } })} />)
+    expect(status).toHaveTextContent('Stopped opening next-run')
+    expect(status).toHaveAttribute('role', 'status')
+
+    rerender(<TopBar {...props({ summary: { status: 'loading', name: 'other' } })} />)
+    expect(status).toHaveTextContent('Opening other…')
+  })
+
   it('picks tools and explains disabled ones', () => {
     const model = testTopBarModel({
       tools: {
@@ -219,7 +243,7 @@ describe('TopBar', () => {
       ['Query', 'false'],
     ])
     const embedding = within(toggles).getByRole('button', { name: 'Embedding' })
-    expect(embedding).toHaveAttribute('title', 'Hide the embedding panel')
+    expect(embedding).toHaveAttribute('title', 'Hide the embedding window')
 
     fireEvent.click(embedding)
     fireEvent.click(within(toggles).getByRole('button', { name: 'Plots' }))
@@ -477,6 +501,28 @@ describe('TopBar', () => {
     expect(screen.getByText('Link copied')).toBeInTheDocument()
   })
 
+  it('says what the link holds and that contrast is left out (ISS-174)', async () => {
+    const info = testDatasetInfoModel({
+      share: {
+        canCopyLink: true,
+        contents: () => ['view', 'genes', '1 panel beside'],
+        leavesOutContrast: true,
+      },
+    })
+    renderTopBar({ info })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+      await Promise.resolve()
+    })
+
+    expect(
+      screen.getByText(
+        'Link copied: view, genes and 1 panel beside. Contrast windows are not in links',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('says when the link leaves out access credentials (S1)', async () => {
     const info = testDatasetInfoModel({
       share: {
@@ -501,7 +547,7 @@ describe('TopBar', () => {
       vi.useRealTimers()
     })
 
-    it('says so after the copy message, for longer, unless the copy failed', async () => {
+    it('says so after the copy message, unless the copy failed', async () => {
       vi.useFakeTimers()
       const notice = '3 shapes are too large for the link; export them as GeoJSON.'
       const info = testDatasetInfoModel({
@@ -517,14 +563,6 @@ describe('TopBar', () => {
 
       await share()
       expect(screen.getByText(`Link copied. ${notice}`)).toBeInTheDocument()
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000)
-      })
-      expect(screen.getByText(`Link copied. ${notice}`)).toBeInTheDocument()
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_100)
-      })
-      expect(document.querySelector('.shell-share-status')).toBeEmptyDOMElement()
 
       vi.mocked(info.share.onCopyLink).mockResolvedValueOnce('copied-without-access')
       await share()
@@ -548,7 +586,7 @@ describe('TopBar', () => {
       vi.useRealTimers()
     })
 
-    it('keeps "Link copied" for 2.5 s after it and says it again', async () => {
+    it('keeps "Link copied" until the next action and says it again (ISS-174)', async () => {
       vi.useFakeTimers()
       const info = testDatasetInfoModel({ share: { canCopyLink: true } })
       renderTopBar({ info })
@@ -558,25 +596,26 @@ describe('TopBar', () => {
           await vi.advanceTimersByTimeAsync(0)
         })
       }
-      const wait = async (ms: number) => {
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(ms)
-        })
-      }
 
       await share()
       const first = screen.getByText('Link copied')
-      await wait(2_000)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+      })
+      expect(first).toBeInTheDocument()
       await share()
 
       // A new node, so the status region announces the second copy.
       const second = screen.getByText('Link copied')
       expect(second).not.toBe(first)
-      await wait(2_000)
-      expect(second).toBeInTheDocument()
-      await wait(600)
+      fireEvent.keyDown(document.body, { key: 'Tab' })
       expect(screen.queryByText('Link copied')).toBeNull()
       expect(document.querySelector('.shell-share-status')).toBeEmptyDOMElement()
+
+      await share()
+      expect(screen.getByText('Link copied')).toBeInTheDocument()
+      fireEvent.pointerDown(document.body)
+      expect(screen.queryByText('Link copied')).toBeNull()
     })
   })
 

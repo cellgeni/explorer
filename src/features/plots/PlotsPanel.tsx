@@ -1,9 +1,10 @@
-import { memo, useId, useMemo } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { Button, NumberField, Select, Switch } from '../../components/ui'
 import { HeatmapFigure } from './HeatmapFigure'
 import { NeighbourhoodFigure } from './NeighbourhoodFigure'
 import { ScatterFigure } from './ScatterFigure'
 import { NEIGHBOURHOOD_VALUE_LABELS, type NeighbourhoodValue } from './neighbourhoodPlot'
+import { PLOT_EXPORT_BACKGROUNDS, PLOT_PNG_SCALES, type PlotPngScale } from './plotExport'
 import {
   PANEL_PLOT_PAINT,
   type PlotColourMode,
@@ -23,16 +24,39 @@ import type {
 // The Plots panel's body (plan 22-D, 22-E to 22-G): Plot, Group by, Scale
 // and the plot's own controls, the plot or a table of its numbers, notes,
 // and the exports.
-export function PlotsPanel({ plots }: { readonly plots: PlotsModel }) {
+export function PlotsPanel({
+  plots,
+  onFitHeight,
+}: {
+  readonly plots: PlotsModel
+  // Asked for the window height that shows the whole plot or table.
+  readonly onFitHeight?: ((height: number) => void) | undefined
+}) {
+  const viewRef = useRef<HTMLDivElement>(null)
+  const numbersNoteId = useId()
+  const shown = plots.message === null && plots.plot !== null
+  useFitHeight(
+    viewRef,
+    shown ? (onFitHeight ?? null) : null,
+    plots.plot,
+    plots.showNumbers,
+  )
+
   return (
     <>
       <PlotsControls plots={plots} />
       {/* The plot scrolls when larger than the window, so the keyboard can
           reach it to scroll. */}
       <div
+        ref={viewRef}
         className="plots-view"
         {...(plots.message === null && plots.plot !== null
-          ? { tabIndex: 0, role: 'group', 'aria-label': 'Plot' }
+          ? {
+              tabIndex: 0,
+              role: 'group',
+              'aria-label': 'Plot',
+              ...(plots.showNumbers ? {} : { 'aria-describedby': numbersNoteId }),
+            }
           : {})}
       >
         {plots.message !== null || plots.plot === null ? (
@@ -49,10 +73,53 @@ export function PlotsPanel({ plots }: { readonly plots: PlotsModel }) {
         ) : (
           <PlotFigure plot={plots.plot} />
         )}
+        {/* A mark's numbers show as the pointer rests on it; the keyboard
+            and touch have them all in the table (a11y-ui review ISS-118). */}
+        {shown && !plots.showNumbers ? (
+          <p id={numbersNoteId} className="visually-hidden">
+            Show numbers lists the numbers behind every mark as a table.
+          </p>
+        ) : null}
       </div>
       <PlotsFooter plots={plots} />
     </>
   )
+}
+
+// The window height at which the plot box holds its plot or table: the
+// window's own, plus what the box lacks (a11y-ui review ISS-059). Measured
+// again as the box or what it shows changes size.
+function useFitHeight(
+  viewRef: RefObject<HTMLDivElement | null>,
+  onFitHeight: ((height: number) => void) | null,
+  plot: unknown,
+  showNumbers: boolean,
+) {
+  useLayoutEffect(() => {
+    const view = viewRef.current
+    const content = view?.firstElementChild
+    const frame = view?.closest('.shell-floating')
+    if (
+      onFitHeight === null ||
+      view === null ||
+      !(content instanceof HTMLElement) ||
+      !(frame instanceof HTMLElement)
+    ) {
+      return
+    }
+
+    const measure = () => {
+      onFitHeight(frame.offsetHeight + content.offsetHeight - view.clientHeight)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(view)
+    observer.observe(content)
+    return () => {
+      observer.disconnect()
+    }
+  }, [viewRef, onFitHeight, plot, showNumbers])
 }
 
 const SCALE_LABELS: Readonly<Record<PlotScale, string>> = {
@@ -75,6 +142,19 @@ const GENE_ORDER_OPTIONS: readonly {
   { value: 'listed', label: 'As listed' },
   { value: 'diagonal', label: 'Diagonal' },
 ]
+
+// Definitions beside the controls' labels, from plots-panel.md (a11y-ui
+// review ISS-149).
+const SCALE_INFO =
+  'log1p shows log(1 + value), the usual scale for counts, so a few high values do not flatten the rest. As stored shows the values as the matrix holds them.'
+const COLOUR_INFO =
+  "Shared across genes: one colour range for every gene's means, so genes can be compared. Per gene: each gene from its lowest to its highest mean, so a gene with the same mean in every group takes the lowest colour."
+const GENE_ORDER_INFO =
+  "As listed: the gene chips' order. Diagonal: each gene moves to the group where its mean is highest, so marker genes read as a diagonal."
+const SHUFFLES_INFO =
+  'How often the classes are shuffled among the cells to count the neighbour pairs expected by chance. More shuffles give steadier values and take longer.'
+const VALUE_INFO =
+  "Z-score: the pairs seen less those expected by chance, over the shuffles' standard deviation. log2(observed / expected): 0 is as many pairs as by chance, 1 twice as many, −1 half. Blue is fewer pairs than by chance, red more."
 
 const PLOT_KIND_OPTIONS = PLOT_KINDS.map(({ value, label }) => ({ value, label }))
 
@@ -143,6 +223,7 @@ function ScaleSelect({ plots }: { readonly plots: PlotsModel }) {
           : 'The matrix holds negative values, so log1p is off'
       }
       label="Scale"
+      info={SCALE_INFO}
       value={plots.scale}
       options={[
         { value: 'log1p', label: SCALE_LABELS.log1p, disabled: !plots.log1pAvailable },
@@ -205,6 +286,7 @@ function GeneControls({ plots }: { readonly plots: PlotsModel }) {
         <Select<PlotColourMode>
           title="Colour means on one range for every gene, or from each gene's lowest to highest mean"
           label="Colour"
+          info={COLOUR_INFO}
           value={plots.colour}
           options={COLOUR_OPTIONS}
           onChange={plots.onColourChange}
@@ -213,6 +295,7 @@ function GeneControls({ plots }: { readonly plots: PlotsModel }) {
       <Select<PlotGeneOrder>
         title="The genes in the gene chips' order, or each under the group where its mean is highest, so markers read as a diagonal"
         label="Gene order"
+        info={GENE_ORDER_INFO}
         value={plots.geneOrder}
         options={GENE_ORDER_OPTIONS}
         onChange={plots.onGeneOrderChange}
@@ -246,6 +329,7 @@ function NeighbourhoodControls({
       <Select
         title="How often the classes are shuffled among the cells to find the pairs expected by chance: more is steadier and slower"
         label="Shuffles"
+        info={SHUFFLES_INFO}
         value={controls.permutations.toString()}
         options={controls.permutationOptions.map((count) => ({
           value: count.toString(),
@@ -258,6 +342,7 @@ function NeighbourhoodControls({
       <Select<NeighbourhoodValue>
         title="Colour each pair by its z-score against the shuffles, or by log2 of the pairs seen over those expected"
         label="Value"
+        info={VALUE_INFO}
         value={controls.value}
         options={VALUE_OPTIONS}
         onChange={controls.onValueChange}
@@ -324,7 +409,7 @@ const PlotTableView = memo(function PlotTableView({ plot }: { readonly plot: Plo
 function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) {
   const nameId = useId()
   const summaryId = useId()
-  const { gate, xGene, yGene, storedLabel, noun } = controls
+  const { gate, xGene, yGene, storedLabel, axisLabel, noun } = controls
   if (xGene === null || yGene === null) return null
   const bounds = gate ?? {
     xMin: -Infinity,
@@ -367,11 +452,18 @@ function ScatterGate({ controls }: { readonly controls: PlotsScatterControls }) 
         {field('yMin', yGene, `${yGene} from`, -Infinity, 'lowest')}
         {field('yMax', yGene, `${yGene} to`, Infinity, 'highest')}
       </div>
+      {/* Seen while a gate is set too, where the axes are on another scale
+          (a11y-ui review ISS-122). */}
+      <p className="plots-gate-unit">
+        {axisLabel === storedLabel
+          ? `Bounds in ${storedLabel}.`
+          : `Bounds in ${storedLabel}; the axes show ${axisLabel}.`}
+      </p>
       <p id={summaryId} className="plots-gate-summary" role="status">
         {crossedGene !== null
           ? `${crossedGene} from is above ${crossedGene} to, so no ${noun.replace(/s$/, '')} can be in the gate.`
           : (controls.gateSummary ??
-            `Drag a box on the plot, or set bounds in ${storedLabel}, to gate the ${noun}.`)}
+            `Drag a box on the plot, or set bounds, to gate the ${noun}.`)}
       </p>
       {gate === null ? null : (
         <div className="plots-gate-actions">
@@ -470,6 +562,29 @@ function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
             Try again
           </Button>
         ) : null}
+        {/* The files' background and the PNG's size, as Screenshot offers
+            (a11y-ui review ISS-094, ISS-129). */}
+        <div className="plots-export-options">
+          <Select
+            title="The background of the exported SVG and PNG"
+            label="Background"
+            value={plots.exportBackground}
+            options={PLOT_EXPORT_BACKGROUNDS}
+            onChange={plots.onExportBackgroundChange}
+          />
+          <Select<`${PlotPngScale}`>
+            title="The exported PNG's size, in times the plot's, at 300 dpi"
+            label="PNG size"
+            value={`${plots.pngScale}`}
+            options={PLOT_PNG_SCALES.map((scale) => ({
+              value: `${scale}`,
+              label: `${scale}×`,
+            }))}
+            onChange={(value) => {
+              plots.onPngScaleChange(Number(value) as PlotPngScale)
+            }}
+          />
+        </div>
         <Button
           title="Download the plot as an SVG file"
           disabled={plots.plot === null}
@@ -478,7 +593,7 @@ function PlotsFooter({ plots }: { readonly plots: PlotsModel }) {
           Export SVG
         </Button>
         <Button
-          title="Download the plot as a PNG image, at twice its size"
+          title={`Download the plot as a PNG image, at ${plots.pngScale}× its size and 300 dpi`}
           disabled={plots.plot === null}
           onClick={plots.onExportPng}
         >

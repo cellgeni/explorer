@@ -10,8 +10,14 @@ import {
 describe('formatCsv', () => {
   it('quotes fields with commas, quotes and line breaks', () => {
     expect(formatCsv([['a,b', 'say "hi"', 'one\ntwo', 'plain']])).toBe(
-      '"a,b","say ""hi""","one\ntwo",plain',
+      '"a,b","say ""hi""","one\ntwo",plain\n',
     )
+  })
+
+  // a11y-ui review ISS-096: every row, the last too, ends with a line break.
+  it('ends every row with a line break', () => {
+    expect(formatCsv([['a'], ['b']])).toBe('a\nb\n')
+    expect(formatCsv([])).toBe('')
   })
 
   it('makes fields that a spreadsheet would run as formulas text', () => {
@@ -19,18 +25,18 @@ describe('formatCsv', () => {
       formatCsv([
         ['=HYPERLINK("https://example.org","x")', '+1+1', '-2+3', '@SUM(A1)', '\tx'],
       ]),
-    ).toBe(`"'=HYPERLINK(""https://example.org"",""x"")",'+1+1,'-2+3,'@SUM(A1),'\tx`)
-    expect(formatCsv([['\r=1', '\n=1']])).toBe(`"'\r=1","'\n=1"`)
+    ).toBe(`"'=HYPERLINK(""https://example.org"",""x"")",'+1+1,'-2+3,'@SUM(A1),'\tx\n`)
+    expect(formatCsv([['\r=1', '\n=1']])).toBe(`"'\r=1","'\n=1"\n`)
   })
 
   it('leaves numbers, including negative ones, as numbers', () => {
     expect(formatCsv([['-12.5', '+3', '-1e-7', '-.5', '4.', '0']])).toBe(
-      '-12.5,+3,-1e-7,-.5,4.,0',
+      '-12.5,+3,-1e-7,-.5,4.,0\n',
     )
   })
 
   it('marks a lone sign or a value already starting with a quote', () => {
-    expect(formatCsv([['-', "'=1", "'x", 'a=b']])).toBe(`'-,''=1,'x,a=b`)
+    expect(formatCsv([['-', "'=1", "'x", 'a=b']])).toBe(`'-,''=1,'x,a=b\n`)
   })
 })
 

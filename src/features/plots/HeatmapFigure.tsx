@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react'
 import { HEATMAP_COLUMN_WIDTH, heatmapRowHeight, type HeatmapModel } from './heatmap'
 import {
   formatPlotNumber,
@@ -7,6 +14,7 @@ import {
   selectionGroupTitle,
   type PlotMeanCell,
 } from './plotModel'
+import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
 
 // The heatmap in the panel (plan 22-G, 22-D9): tiles on a canvas scaled for
 // the device pixel ratio, with the group and gene labels as text around it.
@@ -16,6 +24,13 @@ import {
 export function HeatmapFigure({ plot }: { readonly plot: HeatmapModel }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [hovered, setHovered] = useState<PlotMeanCell | null>(null)
+  // The tile whose tip Escape hid, until the pointer leaves it.
+  const dismissedRef = useRef<PlotMeanCell | null>(null)
+  const descriptionId = useId()
+  useEscapeHidesTip(hovered !== null, () => {
+    dismissedRef.current = hovered
+    setHovered(null)
+  })
   const rowHeight = heatmapRowHeight(plot.groups.length)
   const width = plot.genes.length * HEATMAP_COLUMN_WIDTH
   const height = plot.groups.length * rowHeight
@@ -37,6 +52,8 @@ export function HeatmapFigure({ plot }: { readonly plot: HeatmapModel }) {
         (candidate) =>
           candidate.geneIndex === geneIndex && candidate.groupIndex === groupIndex,
       ) ?? null
+    if (cell !== null && cell === dismissedRef.current) return
+    dismissedRef.current = null
     if (cell !== hovered) setHovered(cell)
   }
 
@@ -76,13 +93,26 @@ export function HeatmapFigure({ plot }: { readonly plot: HeatmapModel }) {
           </li>
         ))}
       </ol>
-      <div className="plots-heatmap-grid" role="img" aria-label={plot.summary}>
+      <div
+        className="plots-heatmap-grid"
+        role="img"
+        aria-label={plot.summary}
+        aria-describedby={descriptionId}
+      >
+        {/* What the colours mean, as the SVG figures' descriptions say
+            (a11y-ui review ISS-128). */}
+        <p id={descriptionId} className="visually-hidden">
+          {plot.colour === 'per-gene'
+            ? `Colour: mean ${plot.valueLabel}, from each gene's lowest mean (darkest) to its highest (lightest).`
+            : `Colour: mean ${plot.valueLabel}, from ${lowLabel} (darkest) to ${highLabel} (lightest).`}
+        </p>
         <canvas
           ref={canvasRef}
           aria-hidden="true"
           style={{ width, height }}
           onPointerMove={handlePointerMove}
           onPointerLeave={() => {
+            dismissedRef.current = null
             setHovered(null)
           }}
         />

@@ -62,7 +62,7 @@ describe('Plots panel groups (plan 22-D1 to 22-D3)', () => {
       { id: 'analysis:cluster', label: 'cluster', classCount: 3, kind: 'loaded' },
       { id: 'custom:labels-csv:type', label: 'type', classCount: 1, kind: 'loaded' },
     ])
-    // Save ROI puts its class first; the dataset's set is still the default.
+    // Save Selection puts its class first; the dataset's set is still the default.
     expect(defaultPlotSetId(annotations)).toBe('analysis:cluster')
     expect(defaultPlotSetId([])).toBeNull()
   })
