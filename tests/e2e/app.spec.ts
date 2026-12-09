@@ -1927,6 +1927,17 @@ test('moves and resizes a selection with the arrow keys @smoke @cross-browser', 
   const drawn = bounds()
   const toast = page.locator('.undo-toast')
 
+  // Each handle button is a 24 px target (a11y-ui review ISS-179).
+  for (const name of [
+    'Move the selection',
+    'Resize the selection from its top left corner',
+    'Resize the selection from its bottom right corner',
+  ]) {
+    const box = await page.getByRole('button', { name, exact: true }).boundingBox()
+    expect(box?.width, name).toBeGreaterThanOrEqual(24)
+    expect(box?.height, name).toBeGreaterThanOrEqual(24)
+  }
+
   const grip = page.getByRole('button', { name: 'Move the selection', exact: true })
   await grip.focus()
   await page.keyboard.press('ArrowRight')

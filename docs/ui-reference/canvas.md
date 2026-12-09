@@ -586,7 +586,8 @@ squares are buttons ("Move the selection", "Resize the selection from its
 top left corner", "… bottom right corner"), drawn over the view rather than
 inside its image: each arrow key moves one 8 screen px (40 with Shift) and
 hands on the new outline, as a release does, with [Undo](#undo); the other
-squares are for the pointer only.
+squares are for the pointer only. Each handle takes a 24 px press around
+its mark (ISS-179).
 
 ## Minimap
 
