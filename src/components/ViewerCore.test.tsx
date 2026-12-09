@@ -24,6 +24,7 @@ import { asCellId, type CellId } from '../data/cellid'
 import { micrometers } from '../data/coords'
 import type { RoiSelection } from '../data/roiSelection'
 import type { TiffPyramidLoader } from '../tiff/loader'
+import { clearMissingZarrChunks, recordMissingZarrChunk } from '../zarr/zarrMissingChunks'
 import {
   EMPTY_GRID_CELL_COLUMNS,
   gridCellAt,
@@ -750,6 +751,49 @@ describe('ViewerCore', () => {
       expect(screen.queryByText(/Drawing was interrupted/)).toBeNull()
     } finally {
       canvas.remove()
+    }
+  })
+
+  it('says when refused Zarr chunks are read as fill values, until dismissed', async () => {
+    render(<ViewerCore cells={[overviewCellDatum()]} />)
+
+    try {
+      act(() => {
+        // A 404 is only listed in the notes.
+        recordMissingZarrChunk({
+          store: 'https://example.test/a',
+          key: 'X/0',
+          status: 404,
+        })
+        recordMissingZarrChunk({
+          store: 'https://example.test/a',
+          key: 'X/1',
+          status: 403,
+        })
+      })
+
+      expect(
+        await screen.findByText(
+          "Some Zarr chunks were refused (HTTP 403) and were read as their arrays' fill value, since this host also refuses files it does not have. Data access notes under ⓘ list them.",
+        ),
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      expect(screen.queryByText(/Zarr chunks were refused/)).toBeNull()
+
+      // More refused chunks of the same dataset leave it dismissed.
+      act(() => {
+        recordMissingZarrChunk({
+          store: 'https://example.test/a',
+          key: 'X/2',
+          status: 403,
+        })
+      })
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)))
+      expect(screen.queryByText(/Zarr chunks were refused/)).toBeNull()
+    } finally {
+      act(() => {
+        clearMissingZarrChunks()
+      })
     }
   })
 

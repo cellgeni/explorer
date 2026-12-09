@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DataAccessNotes,
   DatasetDiagnosticsPanel,
@@ -10,6 +10,7 @@ import {
 import type { DatasetDiagnosticCheck } from '../data/datasetDiagnostics'
 import { fetchWithRetry, noteFetchRetry } from '../data/fetchRetry'
 import type { MemoryReport } from '../data/memoryTelemetry'
+import { clearMissingZarrChunks, recordMissingZarrChunk } from '../zarr/zarrMissingChunks'
 
 const TASKS: readonly LoadingTaskSummary[] = [
   { id: 'dataset', label: 'Loading dataset', detail: 'output', cancellable: true },
@@ -284,6 +285,40 @@ describe('DataAccessNotes memory (O20)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('DataAccessNotes missing Zarr chunks', () => {
+  afterEach(() => {
+    clearMissingZarrChunks()
+  })
+
+  it('lists chunks read as fill values with the notes', async () => {
+    const memory = () => Promise.resolve([])
+    render(
+      <DataAccessNotes
+        matrixState={{ status: 'idle' }}
+        notices={[]}
+        readMemory={memory}
+      />,
+    )
+    expect(screen.getByText('Data access notes')).toBeInTheDocument()
+
+    recordMissingZarrChunk({
+      store: 'https://example.test/sample.sdata',
+      key: 'tables/table/obs/_index/mask/c/0',
+      status: 403,
+    })
+
+    // Counted on the closed notes once the list is announced.
+    expect(await screen.findByText('Data access notes (1)')).toBeInTheDocument()
+    const notices = screen.getByRole('status', { name: 'Fallback notices', hidden: true })
+    expect(within(notices).getByText('Zarr chunks')).toBeInTheDocument()
+    expect(
+      within(notices).getByText(
+        'https://example.test/sample.sdata: tables/table/obs/_index/mask/c/0',
+      ),
+    ).toBeInTheDocument()
   })
 })
 

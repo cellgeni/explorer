@@ -12,6 +12,7 @@ import {
   zarrChunkKeys,
   zarrChunkKeysAt,
 } from './zarrStores'
+import { clearMissingZarrChunks, missingZarrChunks } from './zarrMissingChunks'
 
 describe('Zarr stores', () => {
   it('records absent numeric chunks and reads them as fill values', async () => {
@@ -69,10 +70,8 @@ describe('Zarr stores', () => {
   })
 
   it('reports forbidden chunks with their store key', async () => {
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      const url = input instanceof Request ? input.url : String(input)
-      return new Response(url.endsWith('.zarray') ? null : 'denied', { status: 403 })
-    }) as unknown as typeof fetch
+    // The host answers 404 for a key it does not have, so its 403 is a refusal.
+    const fetcher = hostFetcher({ absentKeyStatus: 404 })
     const store = createZarrFetchStore('https://example.test/data/store.zarr/', {
       fetcher,
     })
@@ -83,7 +82,86 @@ describe('Zarr stores', () => {
     expect(error).toBeInstanceOf(ZarrChunkUnavailableError)
     expect(error).toMatchObject({ key: '/images/he/0/0.0', status: 403 })
     expect((error as Error).message).toBe(
-      'Zarr chunk images/he/0/0.0 could not be read (HTTP 403). The object is missing or not publicly readable.',
+      'Zarr chunk images/he/0/0.0 could not be read (HTTP 403). The host answers 404 for files it does not have, so the object is there but not publicly readable.',
+    )
+    expect(requestedUrls(fetcher)).toContain(
+      'https://example.test/data/store.zarr/explorer-absent-key-check/0',
+    )
+  })
+
+  it('reads refused chunks as missing when the host refuses missing keys too', async () => {
+    clearMissingZarrChunks()
+    const fetcher = hostFetcher({ absentKeyStatus: 403 })
+    const store = createZarrFetchStore('https://example.test/data/store.zarr/', {
+      fetcher,
+    })
+
+    await expect(
+      Promise.all([store.get('/X/0.0'), store.get('/X/0.1'), store.get('/X/1.0')]),
+    ).resolves.toEqual([undefined, undefined, undefined])
+    // A shard read asks for the shard's size first.
+    await expect(
+      store.getRange('/obs/mask/c/0', { suffixLength: 16 }),
+    ).resolves.toBeUndefined()
+
+    // The host is asked once what it answers for a missing key.
+    expect(
+      requestedUrls(fetcher).filter((url) => url.includes('explorer-absent-key-check')),
+    ).toHaveLength(1)
+    await vi.waitFor(() => {
+      expect(missingZarrChunks().chunks).toEqual([
+        { store: 'https://example.test/data/store.zarr', key: 'X/0.0', status: 403 },
+        { store: 'https://example.test/data/store.zarr', key: 'X/0.1', status: 403 },
+        { store: 'https://example.test/data/store.zarr', key: 'X/1.0', status: 403 },
+        {
+          store: 'https://example.test/data/store.zarr',
+          key: 'obs/mask/c/0',
+          status: 403,
+        },
+      ])
+    })
+  })
+
+  it('keeps refused chunks as errors when the host gives no answer for a missing key', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = (input as Request).url
+
+      // An error response without CORS headers reaches the page as a network
+      // failure.
+      if (url.includes('explorer-absent-key-check')) {
+        throw new TypeError('Failed to fetch')
+      }
+
+      return new Response('denied', { status: 403 })
+    }) as unknown as typeof fetch
+    const store = createZarrFetchStore('https://example.test/data/store.zarr/', {
+      fetcher,
+    })
+
+    await expect(store.get('/X/0.0')).rejects.toThrow(
+      'Zarr chunk X/0.0 could not be read (HTTP 403). The object is missing or not publicly readable.',
+    )
+  })
+
+  it('records chunks the host does not have, but not metadata', async () => {
+    clearMissingZarrChunks()
+    const fetcher = hostFetcher({ missingStatus: 404 })
+    const store = createZarrFetchStore('https://example.test/data/store.zarr?v=2', {
+      fetcher,
+    })
+
+    await expect(store.get('/X/.zattrs')).resolves.toBeUndefined()
+    await expect(store.get('/X/c/0/0')).resolves.toBeUndefined()
+
+    await vi.waitFor(() => {
+      expect(missingZarrChunks().chunks).toEqual([
+        // The store's address without its query.
+        { store: 'https://example.test/data/store.zarr', key: 'X/c/0/0', status: 404 },
+      ])
+    })
+    // A 404 needs no check of what the host answers.
+    expect(requestedUrls(fetcher).some((url) => url.includes('absent-key-check'))).toBe(
+      false,
     )
   })
 
@@ -572,3 +650,23 @@ describe('storeWithSignal', () => {
     expect(storeWithSignal(store, new AbortController().signal).getRange).toBeUndefined()
   })
 })
+
+// A host with no files: metadata keys answer 403 or `missingStatus`, chunk keys
+// `missingStatus` (403 by default), and the store's check of a missing key
+// `absentKeyStatus`.
+function hostFetcher(
+  options: { readonly missingStatus?: number; readonly absentKeyStatus?: number } = {},
+): typeof fetch {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = (input as Request).url
+    const status = url.includes('/explorer-absent-key-check/')
+      ? (options.absentKeyStatus ?? options.missingStatus ?? 403)
+      : (options.missingStatus ?? 403)
+
+    return new Response(status === 404 ? null : 'denied', { status })
+  }) as unknown as typeof fetch
+}
+
+function requestedUrls(fetcher: typeof fetch): string[] {
+  return vi.mocked(fetcher).mock.calls.map(([input]) => (input as Request).url)
+}

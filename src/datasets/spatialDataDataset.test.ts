@@ -21,6 +21,7 @@ import {
   spatialDataPointsFixtureBytes,
 } from '../test/spatialDataPointsFixtures'
 import { asyncBufferFromBytes } from '../test/xeniumCellsFixtures'
+import { clearMissingZarrChunks, missingZarrChunks } from '../zarr/zarrMissingChunks'
 
 const STORE_URL = 'https://example.test/sample.sdata.zarr'
 const XY = { name: 'xy', axes: [{ name: 'x' }, { name: 'y' }] }
@@ -1597,8 +1598,10 @@ describe('SpatialDataDataset incomplete stores', () => {
     const progress: string[] = []
     const dataset = new SpatialDataDataset({
       url: STORE_URL,
+      // A host that answers 404 for a missing key refuses the chunk for real.
       fetcher: inMemoryZarrFetcher(
         withoutFiles(storeFixture(), '/tables/table/obs/region/codes/0'),
+        { absentKeyStatus: 404 },
       ),
       readShapes: shapesReaderFixture({ cells: polygonRows() }),
       openImage: imageOpenerFixture(),
@@ -1652,6 +1655,7 @@ describe('SpatialDataDataset incomplete stores', () => {
       url: STORE_URL,
       fetcher: inMemoryZarrFetcher(
         withoutFiles(storeFixture(), '/tables/table/var/_index/0'),
+        { absentKeyStatus: 404 },
       ),
       readShapes: shapesReaderFixture({ cells: polygonRows() }),
       openImage: imageOpenerFixture(),
@@ -1660,6 +1664,32 @@ describe('SpatialDataDataset incomplete stores', () => {
     await expect(dataset.overview()).rejects.toMatchObject({
       name: 'ZarrChunkUnavailableError',
       status: 403,
+      message:
+        'Zarr chunk tables/table/var/_index/0 could not be read (HTTP 403). The host answers 404 for files it does not have, so the object is there but not publicly readable.',
+    })
+  })
+
+  it('reads chunks a host that refuses missing keys refuses as fill values', async () => {
+    clearMissingZarrChunks()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      // As zarr-python 3 writes a single-region table: no codes chunk, which
+      // holds only the fill value 0.
+      fetcher: inMemoryZarrFetcher(
+        withoutFiles(storeFixture(), '/tables/table/obs/region/codes/0'),
+      ),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage: imageOpenerFixture(),
+    })
+
+    const overview = await dataset.overview()
+
+    expect(overview).toHaveLength(2)
+    expect(withCellMetadata(overview)[0]?.metadata).toMatchObject({ region: 'cells' })
+    await vi.waitFor(() => {
+      expect(missingZarrChunks().chunks).toEqual([
+        { store: STORE_URL, key: 'tables/table/obs/region/codes/0', status: 403 },
+      ])
     })
   })
 })
@@ -2667,18 +2697,23 @@ function imageOpenerFixture() {
   })
 }
 
+// `absentKeyStatus` answers the store's check of what a missing key returns
+// (createZarrFetchStore), `missingStatus` by default.
 function inMemoryZarrFetcher(
   files: ReadonlyMap<string, Uint8Array>,
-  options: { readonly missingStatus?: number } = {},
+  options: { readonly missingStatus?: number; readonly absentKeyStatus?: number } = {},
 ): typeof fetch {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const path = url.pathname.replace(/^\/sample\.sdata\.zarr/, '')
     const body = files.get(path)
-
     // Object stores that deny listing answer missing keys with 403.
+    const missingStatus = path.startsWith('/explorer-absent-key-check/')
+      ? (options.absentKeyStatus ?? options.missingStatus ?? 403)
+      : (options.missingStatus ?? 403)
+
     return body === undefined
-      ? new Response(null, { status: options.missingStatus ?? 403 })
+      ? new Response(null, { status: missingStatus })
       : new Response(Uint8Array.from(body), { status: 200 })
   }) as unknown as typeof fetch
 }

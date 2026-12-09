@@ -615,7 +615,12 @@ themselves. Then
   `cell_feature_matrix.zarr.zip` has no CSC arrays, so ROI gene stats use the
   slower H5 path) and Fallbacks (up to 16 notices when a slower or partial path
   was used, plus "Zarr decoding" while Zarr chunks are decoded on the main
-  thread because the decode workers failed, until reload)
+  thread because the decode workers failed, until reload, and "Zarr chunks"
+  once any chunk the host did not return was read as its array's fill
+  value: the count, how many were refused with HTTP 403 on a host that
+  refuses files it does not have, and the first eight by store, such as
+  `https://host/store.zarr: tables/table/obs/_index/mask/c/0`. It counts up
+  to 1,000 chunks ("1,000+") and is cleared when another dataset opens)
 - Load issues: Structured errors from any workflow (`role="alert"`). A dataset
   that does not load says why: "Dataset not found" (every file checked is
   absent: HTTP 404, 403 from buckets that deny listing, or left out of the

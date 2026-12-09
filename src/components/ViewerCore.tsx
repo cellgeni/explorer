@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { removeDeckFromTabOrder } from './deckTabOrder'
 import { ReleasingDeck } from './releasingDeck'
@@ -170,6 +171,13 @@ import type { BBox } from '../data/coords'
 import type { RoiSelection } from '../data/roiSelection'
 import type { CssViewportSize } from '../rendering/morphologyCanvas'
 import type { ImagePyramidLoader } from '../data/imagePyramid'
+import {
+  dismissRefusedZarrChunksNotice,
+  missingZarrChunks,
+  REFUSED_ZARR_CHUNKS_NOTICE,
+  showsRefusedZarrChunksNotice,
+  subscribeMissingZarrChunks,
+} from '../zarr/zarrMissingChunks'
 import type {
   FlatMorphologyCanvasImage,
   MorphologyCanvasChannel,
@@ -1568,6 +1576,11 @@ function ViewerSurface({
     readMessage?.kind === 'error' && readMessage.text === dismissedViewportError
       ? null
       : readMessage
+  // Chunks of a host that refuses missing files were read as empty (403 as
+  // missing, src/zarr/zarrStores.ts); dismissed until another dataset opens.
+  const refusedChunksShown = useSyncExternalStore(subscribeMissingZarrChunks, () =>
+    showsRefusedZarrChunksNotice(missingZarrChunks()),
+  )
   const mouseCoordinateText =
     !canTrackMouseCoordinates || mouseCoordinate === null
       ? null
@@ -2752,7 +2765,8 @@ function ViewerSurface({
       {legendSections.length === 0 &&
       loadingTasks.length === 0 &&
       viewportMessage === null &&
-      deviceLoss.notice === null ? null : (
+      deviceLoss.notice === null &&
+      !refusedChunksShown ? null : (
         // Over the whole view, so a legend moved out of the stack is placed
         // in the view.
         <div className="viewport-notification-layer">
@@ -2767,7 +2781,8 @@ function ViewerSurface({
             />
             {loadingTasks.length === 0 &&
             viewportMessage === null &&
-            deviceLoss.notice === null ? null : (
+            deviceLoss.notice === null &&
+            !refusedChunksShown ? null : (
               // Over the legend's foot rather than under it, so the legend
               // stays put as loads come and go.
               <div className="viewport-notices">
@@ -2801,6 +2816,19 @@ function ViewerSurface({
                     />
                   </div>
                 )}
+                {refusedChunksShown ? (
+                  <div className="viewport-message viewport-message-notice">
+                    <p role="status">{REFUSED_ZARR_CHUNKS_NOTICE}</p>
+                    <IconButton
+                      title="Dismiss"
+                      icon={<CloseIcon />}
+                      onClick={() => {
+                        keepFocusOnDismiss()
+                        dismissRefusedZarrChunksNotice()
+                      }}
+                    />
+                  </div>
+                ) : null}
               </div>
             )}
           </div>

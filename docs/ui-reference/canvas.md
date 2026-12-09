@@ -615,6 +615,14 @@ the coordinate readout says the same.
   seconds are not read out), or else, for 10 s, the last retry, "Trying
   {host} again (attempt 2 of 3): HTTP 503". Only hosts this tab has asked
   are named.
+- With the viewport messages, once a Zarr chunk was refused (HTTP 403) on a
+  host that refuses files it does not have and so was read as its array's
+  fill value: "Some Zarr chunks were refused (HTTP 403) and were read as
+  their arrays' fill value, since this host also refuses files it does not
+  have. Data access notes under ⓘ list them.", with `Dismiss`. It stays dismissed until
+  another dataset opens. Chunks the host answers 404 for are only listed in
+  [Data access notes](info-drawer.md#diagnostics), since Zarr writers leave
+  out chunks that hold only the fill value (`src/zarr/zarrMissingChunks.ts`).
 - Bottom, above the readout: toasts (`.viewer-toasts`): a failed load
   while another dataset stays open, and [Undo](#undo). Wider than 860 px they
   centre between the legend and loading list and the minimap, so they cover

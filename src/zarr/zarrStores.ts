@@ -2,7 +2,8 @@ import * as zarr from 'zarrita'
 import { fetchWithRetry } from '../data/fetchRetry'
 import { LiveInstances, registerMemoryReporter } from '../data/memoryTelemetry'
 import type { PersistentByteRangeCache } from '../data/persistentByteRangeCache'
-import { sharedLoad, type SharedLoad } from '../utils/sharedLoad'
+import { sharedLoad, sharedLoadSlot, type SharedLoad } from '../utils/sharedLoad'
+import { recordMissingZarrChunk } from './zarrMissingChunks'
 import { ZarrRangeCache } from './zarrRangeCache'
 
 export type ConsolidatedZarrStore = Required<zarr.AsyncReadable> & {
@@ -12,8 +13,9 @@ export type ConsolidatedZarrStore = Required<zarr.AsyncReadable> & {
   missingChunkKeys(): readonly string[]
 }
 
-// A chunk the host refused (403) or, for arrays that cannot be represented by
-// a fill value such as variable-length strings, did not return (404).
+// A chunk the host refused (403), on a host that does not refuse missing keys
+// too, or, for arrays that cannot be represented by a fill value such as
+// variable-length strings, did not return.
 export class ZarrChunkUnavailableError extends Error {
   readonly key: string
   readonly status: number
@@ -74,11 +76,19 @@ const CONSOLIDATED_METADATA_KEYS = [
   { key: '/.zmetadata', zarrFormat: 2 },
 ] as const
 
+// A key under the store root that no store has, to ask the host what it
+// answers for a missing key. It is shaped like a chunk key rather than a
+// dotfile, which some servers refuse whether or not it exists.
+const ABSENT_KEY = '/explorer-absent-key-check/0'
+
 // Object stores that deny listing (for example S3 buckets without public
 // ListBucket) return 403 instead of 404 for missing keys. zarrita probes
 // optional metadata such as `zarr.json` and per-array `.zattrs`, and FetchStore
-// only treats 404 as missing, so metadata 403s are remapped to 404. Chunk 403s
-// surface as ZarrChunkUnavailableError.
+// only treats 404 as missing, so metadata 403s are remapped to 404. The first
+// chunk 403 asks the host for a key that cannot exist: when that is refused
+// too, refused chunks are read as missing (the fill value), like 404s;
+// otherwise they surface as ZarrChunkUnavailableError. Chunks read as missing
+// are recorded for the Data access notes (zarrMissingChunks.ts).
 export function createZarrFetchStore(
   url: string,
   options: {
@@ -89,10 +99,22 @@ export function createZarrFetchStore(
 ): zarr.FetchStore {
   const fetcher = options.fetcher
   const rootPath = new URL(url).pathname.replace(/\/+$/, '')
+  const storeAddress = `${new URL(url).origin}${rootPath}`
   const rangeCache =
     options.rangeCache === undefined || options.rangeCache === null
       ? null
       : new ZarrRangeCache(options.rangeCache)
+  // What the host answers for a missing key, asked once (null: no answer).
+  const absentKeyStatus = sharedLoadSlot((signal) =>
+    readAbsentKeyStatus(url, fetcher, signal),
+  )
+  const recordMissing = (request: Request, status: 403 | 404) => {
+    recordMissingZarrChunk({
+      store: storeAddress,
+      key: storeKey(request.url, rootPath).replace(/^\/+/, ''),
+      status,
+    })
+  }
 
   const send = async (request: Request): Promise<Response> => {
     // Range reads (sharded chunks and shard indexes) skip Chromium's HTTP
@@ -117,18 +139,38 @@ export function createZarrFetchStore(
       )
     }
 
+    const isMetadata = isZarrMetadataKey(new URL(request.url).pathname)
+
+    if (response.status === 404) {
+      if (!isMetadata) {
+        recordMissing(request, 404)
+      }
+
+      return response
+    }
+
     if (response.status !== 403) {
       return response
     }
 
-    if (isZarrMetadataKey(new URL(request.url).pathname)) {
+    if (isMetadata) {
+      return new Response(null, { status: 404, statusText: 'Not Found' })
+    }
+
+    await response.body?.cancel().catch(() => undefined)
+    const absentStatus = await absentKeyStatus.wait(request.signal)
+
+    if (absentStatus === 403) {
+      recordMissing(request, 403)
       return new Response(null, { status: 404, statusText: 'Not Found' })
     }
 
     throw new ZarrChunkUnavailableError(
       storeKey(request.url, rootPath),
       403,
-      'The object is missing or not publicly readable.',
+      absentStatus === 404
+        ? 'The host answers 404 for files it does not have, so the object is there but not publicly readable.'
+        : 'The object is missing or not publicly readable.',
     )
   }
 
@@ -156,6 +198,36 @@ export function createZarrFetchStore(
       return rangeCache.fetchRange(request, send)
     },
   })
+}
+
+// The status the host answers for a key under the store root that does not
+// exist, or null when it gives none (a network failure, such as an error
+// response without CORS headers). The key is resolved as zarrita resolves
+// chunk keys, with the store address's query.
+async function readAbsentKeyStatus(
+  url: string,
+  fetcher: typeof fetch | undefined,
+  signal: AbortSignal,
+): Promise<number | null> {
+  const address = new URL(url)
+  address.pathname = `${address.pathname.replace(/\/+$/, '')}${ABSENT_KEY}`
+
+  try {
+    const response = await fetchWithRetry(
+      new Request(address, { signal }),
+      undefined,
+      fetcher === undefined ? {} : { fetcher },
+    )
+
+    await response.body?.cancel().catch(() => undefined)
+    return response.status
+  } catch (error) {
+    if (signal.aborted) {
+      throw error
+    }
+
+    return null
+  }
 }
 
 // What a range read answered, to hand to each reader that asked for it.
