@@ -112,8 +112,15 @@ whole label is 24 px high, a slider's input is 24 px high around its track, a
 chip's label button and remove button are 24 px, and a window's resize grip is
 24 × 24 px (a11y-ui review ISS-008, ISS-045, ISS-071).
 
-A number field (`NumberField`) applies on Enter or when it loses focus, and
-Escape puts the last value back. Its range is in its description for screen
+A number field (`NumberField`) applies typed text on Enter or when it loses
+focus, and says "Press Enter to apply" under it while typed text waits; a
+step, by the arrow keys, Page Up, Page Down or the stepper buttons, applies at
+once (a11y-ui review ISS-003, ISS-145). Enter does not also submit a form the
+field is in. Escape puts the last value back. A `min` that is not a whole
+number of steps, such as a radius's 0.1, is the field's clamp only, not the
+input's, since the browser counts steps from it: 20 then steps to 21, not
+20.1 (ISS-070). An `info` text is an InfoTip beside the label, as for a
+select. Its range is in its description for screen
 readers ("Range 1 to 100 px"). A value past the range is clamped, and the
 field says so under it ("Set to 100 px, the highest allowed"). An empty field,
 or text that is not a number, puts the last value back and says so ("Not a

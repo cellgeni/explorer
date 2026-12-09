@@ -1021,6 +1021,73 @@ test('finds cells by cluster, exports them and saves them as a class @smoke @cro
   await expect(page.getByText('Query 1').first()).toBeVisible()
 })
 
+// a11y-ui review ISS-003, ISS-024, ISS-070, ISS-145: a number field's step
+// applies at once, typed text says how to apply it, Radius steps in whole
+// micrometres, and Boundary limit is the same field. Actb is 1, 2, 0, 7.
+test('applies number field steps at once and asks for Enter after typing @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page, '/h5ad-spatial.h5ad', {
+    spatial: [
+      [0, 0],
+      [3, 0],
+      [0, 40],
+      [50, 50],
+    ],
+  })
+  await page.goto('/?dataset=%2Fh5ad-spatial.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'Actb' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
+  const from = query.getByRole('spinbutton', { name: 'From' })
+  await from.fill('1')
+  await from.press('Enter')
+  await expect(query.getByText('3 of 4 cells match')).toBeVisible()
+  await from.press('ArrowUp')
+  await expect(from).toHaveValue('2')
+  await expect(query.getByText('2 of 4 cells match')).toBeVisible()
+  await expect(query.getByText('Press Enter to apply')).toHaveCount(0)
+  await from.fill('5')
+  await expect(query.getByText('Press Enter to apply')).toBeVisible()
+  await expect(query.getByText('2 of 4 cells match')).toBeVisible()
+  await from.press('Enter')
+  await expect(query.getByText('1 of 4 cells match')).toBeVisible()
+  await expect(query.getByText('Press Enter to apply')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close cell query' }).click()
+
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  const plots = await openControls(page, 'plots')
+  await plots
+    .getByRole('combobox', { name: 'Plot' })
+    .selectOption({ label: 'Neighbourhoods' })
+  const radius = plots.getByRole('spinbutton', { name: 'Radius' })
+  await expect(radius).toHaveValue('20', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await radius.press('ArrowUp')
+  await expect(radius).toHaveValue('21')
+  await expect(
+    plots.getByRole('img', { name: /^Neighbourhood enrichment of .*cells within 21 µm/ }),
+  ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await page.getByRole('button', { name: 'Close plots' }).click()
+
+  const settings = await openControls(page, 'settings')
+  const limit = settings.getByRole('spinbutton', { name: 'Boundary limit' })
+  await limit.fill('750')
+  await expect(settings.getByText('Press Enter to apply')).toBeVisible()
+  await limit.press('Enter')
+  await expect(settings.getByText('Press Enter to apply')).toHaveCount(0)
+  await expect(page).toHaveURL(/[#&]boundaryLimit=750(&|$)/)
+})
+
 // Plan 33: find cells within a distance of a class, colour the cells by the
 // distance, and plot which classes sit next to which. Cluster A is cell-a
 // and cell-c, B is cell-b and cell-d.

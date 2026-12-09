@@ -292,13 +292,97 @@ describe('UI primitives', () => {
     )
     expect(input).not.toHaveAttribute('aria-invalid')
 
-    // Typing again clears it.
+    // Typing again replaces it with how to apply the text (ISS-145).
     fireEvent.change(input, { target: { value: '0' } })
-    expect(input).toHaveAccessibleDescription('Range 1 to 100 px')
+    expect(input).toHaveAccessibleDescription('Range 1 to 100 px Press Enter to apply')
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(input).toHaveAccessibleDescription(
       'Range 1 to 100 px Set to 1 px, the lowest allowed',
     )
+  })
+
+  // a11y-ui review ISS-003, ISS-145: a step applies at once; typed text waits
+  // for Enter or blur, and says so.
+  it('applies a number field step at once and asks for Enter after typing', () => {
+    const onChange = vi.fn()
+    function Harness() {
+      const [value, setValue] = useState(50)
+      return (
+        <NumberField
+          title="Point size"
+          label="Size"
+          value={value}
+          onChange={(next) => {
+            setValue(next)
+            onChange(next)
+          }}
+        />
+      )
+    }
+    render(<Harness />)
+    const input = screen.getByRole('spinbutton', { name: 'Size' })
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    fireEvent.change(input, { target: { value: '51' } })
+    expect(onChange).toHaveBeenLastCalledWith(51)
+    expect(input).toHaveValue(51)
+
+    // The stepper buttons: a press, then a change that is not typing.
+    fireEvent.pointerDown(input)
+    fireEvent.change(input, { target: { value: '52' } })
+    fireEvent.pointerUp(input)
+    expect(onChange).toHaveBeenLastCalledWith(52)
+
+    fireEvent.change(input, { target: { value: '7' } })
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Press Enter to apply')).toHaveAttribute(
+      'aria-live',
+      'polite',
+    )
+    // Enter applies it and is not also a form's submit.
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false)
+    expect(onChange).toHaveBeenLastCalledWith(7)
+    expect(screen.queryByText('Press Enter to apply')).toBeNull()
+  })
+
+  // a11y-ui review ISS-070: the browser counts steps from min, so a min of 0.1
+  // would make 20 a step mismatch; such a min is the field's clamp alone.
+  it('leaves a min that is not a whole number of steps off the input', () => {
+    render(
+      <>
+        <NumberField
+          title="Radius"
+          label="Radius"
+          value={20}
+          min={0.1}
+          onChange={vi.fn()}
+        />
+        <NumberField title="DPI" label="DPI" value={300} min={30} onChange={vi.fn()} />
+      </>,
+    )
+
+    expect(screen.getByRole('spinbutton', { name: 'Radius' })).not.toHaveAttribute('min')
+    expect(
+      screen.getByRole('spinbutton', { name: 'Radius' }),
+    ).toHaveAccessibleDescription('At least 0.1')
+    expect(screen.getByRole('spinbutton', { name: 'DPI' })).toHaveAttribute('min', '30')
+  })
+
+  it('defines a number field term in an InfoTip outside its label (ISS-024)', () => {
+    render(
+      <NumberField
+        title="Boundary cell limit"
+        label="Boundary limit"
+        info="Outlines drawn at most."
+        value={2500}
+        onChange={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('spinbutton', { name: 'Boundary limit' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'About Boundary limit' }),
+    ).toHaveAccessibleDescription('Outlines drawn at most.')
   })
 
   it('marks a number field invalid for a problem it shares, described by the parent', () => {

@@ -219,9 +219,11 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
   - Notes: Asks `Clear` or `Cancel`; deletes what the viewer saved in this
     browser
 
-`Boundary limit` applies on Enter or when the field is left. Escape puts the
-limit back and leaves the field, and a second Escape closes Settings; a field
-left empty keeps the limit.
+`Boundary limit` is a number field like the others (a11y-ui review ISS-024):
+typed text applies on Enter or when the field is left, a step applies at once,
+and the range is 1 to the device's maximum, clamped with a note. Escape puts
+the limit back and leaves the field, and a second Escape closes Settings; a
+field left empty keeps the limit and says so.
 
 `Keep Python history` off deletes the saved inputs and keeps none; `Up` and
 `Down` in the console still walk the inputs of the current page. `Clear Saved

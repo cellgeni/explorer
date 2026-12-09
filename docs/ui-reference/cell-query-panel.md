@@ -35,8 +35,10 @@ or spots but Visium HD, whose bins are not listed one by one.
   every cell (below); an RGB image, or one that cannot be measured yet, lists a
   note instead
 - Comparison: Classes: `Is one of` or `Is not one of` the classes ticked below.
-  Numbers: `Between`, `At least` or `At most`, with `From` and `To` fields that
-  apply on Enter or when they lose focus. A number condition starts at the
+  Numbers: `Between`, `At least` or `At most`, with `From` and `To` fields
+  whose typed text applies on Enter or when they lose focus, with "Press
+  Enter to apply" under a field until then; the arrow keys apply a step at
+  once (a11y-ui review ISS-003, ISS-145). A number condition starts at the
   column's whole range; a gene's at `At least` 1. `From` above `To` is kept,
   so either can be set first, but both are marked invalid and "From is above
   To, so nothing can match" shows under them
