@@ -2247,6 +2247,7 @@ test('keeps window grips, class checkboxes and the legend 24 px targets at 320 p
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'cluster (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.locator('.cell-query-class-list input').first()).toBeVisible()
   for (const row of await query.locator('.cell-query-class-list .ui-checkbox').all()) {
     expect((await row.boundingBox())?.height).toBeGreaterThanOrEqual(24)
@@ -2539,6 +2540,7 @@ test('keeps focus rings whole inside scroll boxes @smoke', async ({ page }) => {
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'cluster (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.locator('.cell-query-class-list input').first()).toBeVisible()
 
   const targets = [
