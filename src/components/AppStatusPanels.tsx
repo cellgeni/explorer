@@ -355,7 +355,11 @@ function LoadingTaskRow({
       )}
       {task.progress === undefined ? null : (
         <span className="loading-task-progress">
-          {formatLoadingProgress(task.progress)}
+          {/* The whole percent shows; the live region hears it in quarters,
+              as the top bar's status says it, not at every step (a11y-ui
+              review ISS-084). */}
+          <span aria-hidden="true">{formatLoadingProgress(task.progress)}</span>
+          <span className="visually-hidden">{formatLoadingQuarter(task.progress)}</span>
         </span>
       )}
       {cancellable ? (
@@ -419,6 +423,13 @@ function formatLoadingProgress(progress: number): string {
   const clamped = Math.min(1, Math.max(0, progress))
 
   return `${Math.floor(clamped * 100)}%`
+}
+
+// The quarter reached: 0%, 25%, 50%, 75% or 100%.
+function formatLoadingQuarter(progress: number): string {
+  const clamped = Math.min(1, Math.max(0, progress))
+
+  return `${Math.floor(clamped * 4) * 25}%`
 }
 
 // "Loading dataset" becomes "loading dataset" inside "Cancel …"; a leading

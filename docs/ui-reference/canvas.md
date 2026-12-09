@@ -662,7 +662,8 @@ the coordinate readout says the same.
   right (a11y-ui review ISS-166).
 - Exact transcript points from `transcripts.zarr.zip` show a percentage: the
   share of the view's tiles read. Other tasks do not know how far they have
-  got and show none.
+  got and show none. Screen readers hear a task's percentage only at each
+  quarter (0%, 25%, 50%, 75%), not at every step (a11y-ui review ISS-084).
 - `Loading dataset` shows the load's step on a line under it: "Detecting the
   format" (with a reader chosen, "Checking the Xenium files"), then "Opening
   Xenium dataset" ("Opening the image" for an image), then the reader's
