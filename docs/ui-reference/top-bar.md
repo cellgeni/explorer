@@ -109,7 +109,8 @@ shown tooltip does only that, and the tool stays.
 - **Box selection** and **Lasso selection** draw a selection (see
   [ROI drawing](canvas.md#roi-drawing)); its results open in the Selection card. On an
   image they draw a GeoJSON shape instead.
-- **Measure**: drag in the view to measure; see
+- **Measure**: drag in the view, click at each end, or press `Enter` at each
+  end on the focused view to measure; see
   [Distance measurement](canvas.md#distance-measurement).
 - **Magic Lens** is the cursor lens (D14): a circle follows the mouse (a
   light rim with a dark line inside it, for bright and dark images) and the

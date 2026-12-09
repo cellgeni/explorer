@@ -508,8 +508,14 @@ for an H5AD table drawn by a UMAP, t-SNE or PCA (`useCoordinateEmbedding`).
 
 ## Distance Measurement
 
-With the Measure tool on, drag in the view. Lines shorter than 3 screen px are
-ignored. The line has a dark line under it, as a selection's outline does, so
+With the Measure tool on, drag in the view, or click at each end: after the
+first click the line follows the pointer until the second (a11y-ui review
+ISS-104). With the keyboard, `Enter` on the focused view places an end at the
+crosshair; pan with the arrow keys, and the line follows the centre until the
+next `Enter` places the other end. A finished line's length is said in the
+page's status line ("Measured 184 µm."). Lines shorter than 3 screen px are
+ignored; a second click or `Enter` that close to the first end leaves it
+placed. The line has a dark line under it, as a selection's outline does, so
 it reads over H&E and bright fluorescence (a11y-ui review ISS-002). The label shows µm or px; pixel values use the image µm/px. It sits
 over the line's midpoint, moved along to stay inside the view near its left
 or right edge.

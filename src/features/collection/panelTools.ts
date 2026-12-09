@@ -59,7 +59,11 @@ export const PANEL_TOOLS: readonly PanelToolOption[] = [
     label: 'Lasso selection',
     title: 'Drag around the cells to select',
   },
-  { value: 'measure', label: 'Measure', title: 'Drag to measure a distance' },
+  {
+    value: 'measure',
+    label: 'Measure',
+    title: 'Click each end, or drag, to measure a distance',
+  },
   {
     value: 'magic-lens',
     label: 'Magic Lens',

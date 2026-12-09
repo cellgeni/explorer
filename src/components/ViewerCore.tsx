@@ -114,6 +114,7 @@ import {
 import type { RoiEdit } from './viewerRoiEditing'
 import { useRoiEditing } from './useRoiEditing'
 import { MeasurementOverlay, type MeasurementState } from './viewerMeasurementOverlay'
+import { announce } from './ui/announce'
 import { readViewportMessage, viewportErrorTexts } from './viewerStatus'
 import {
   createCellBoundaryLayerGeometry,
@@ -194,9 +195,14 @@ import type {
 } from '../rendering/cellStyling'
 import {
   DEFAULT_MICROMETERS_PER_PIXEL,
-  hasMinimumMeasurementDistance,
+  formatMeasurementDistance,
+  measurementDistanceMicrometers,
   measurementOverlayModel,
+  placeMeasurementEnd,
+  releaseMeasurement,
   scaleBarModel,
+  viewCentreDataPoint,
+  type MeasurementPlacement,
   type ScaleBarModel,
   type ScreenPoint,
 } from './viewerMeasurements'
@@ -1508,7 +1514,11 @@ function ViewerSurface({
             }
         : {
             start: activeMeasurementDraft.start,
-            end: activeMeasurementDraft.current,
+            // An end placed by Enter draws to the view's centre (ISS-104).
+            end:
+              activeMeasurementDraft.placedBy === 'key'
+                ? viewCentreDataPoint(viewState)
+                : activeMeasurementDraft.current,
             isDraft: true,
           }
 
@@ -1758,6 +1768,23 @@ function ViewerSurface({
     },
     [],
   )
+  // A finished line's length is said, as its label is drawn over the canvas
+  // only (a11y-ui review ISS-104).
+  const applyMeasurementPlacement = useCallback(
+    (placement: MeasurementPlacement) => {
+      setMeasurementState({ resetKey: measurementResetKey, ...placement })
+      if (placement.line === null) return
+
+      const distance = formatMeasurementDistance(
+        measurementDistanceMicrometers(placement.line),
+        measurementUnit,
+        micrometersPerPixel,
+        physicalUnitLabel,
+      )
+      announce(`Measured ${distance}.`)
+    },
+    [measurementResetKey, measurementUnit, micrometersPerPixel, physicalUnitLabel],
+  )
   const handleKeyboardNavigation = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (
@@ -1776,9 +1803,28 @@ function ViewerSurface({
       }
 
       // Enter does what a click at the crosshair would (15.5-D): with Box
-      // selection it selects the view, otherwise it opens the bin or cell
-      // nearest the centre.
+      // selection it selects the view, with Measure it places an end of the
+      // line (ISS-104), otherwise it opens the bin or cell nearest the centre.
       if (event.key === 'Enter') {
+        if (measurementEnabled) {
+          event.preventDefault()
+          const placement = placeMeasurementEnd(
+            activeMeasurementDraft,
+            viewCentreDataPoint(viewState),
+            viewState,
+            'key',
+          )
+          applyMeasurementPlacement(placement)
+          if (placement.line === null) {
+            announce(
+              activeMeasurementDraft === null
+                ? 'First end placed. Move the view to the other end and press Enter.'
+                : 'Move the view to the other end, then press Enter.',
+            )
+          }
+          return
+        }
+
         if (roiMode === 'box') {
           if (viewportBbox !== null && onRoiComplete !== undefined) {
             event.preventDefault()
@@ -1832,11 +1878,14 @@ function ViewerSurface({
       )
     },
     [
+      activeMeasurementDraft,
+      applyMeasurementPlacement,
       canTrackMouseCoordinates,
       cellLayersVisible,
       cells,
       initialViewState,
       activeToolHint,
+      measurementEnabled,
       onCellClick,
       onClearSelection,
       onGridCellClick,
@@ -2341,16 +2390,15 @@ function ViewerSurface({
       event.preventDefault()
       event.currentTarget.setPointerCapture?.(event.pointerId)
       const point = pointerEventToDataPoint(event, viewState, viewport)
-      setMeasurementState({
-        resetKey: measurementResetKey,
-        draft: { start: point, current: point },
-        line: null,
-      })
+      applyMeasurementPlacement(
+        placeMeasurementEnd(activeMeasurementDraft, point, viewState),
+      )
     },
     [
+      activeMeasurementDraft,
+      applyMeasurementPlacement,
       canTrackMouseCoordinates,
       measurementEnabled,
-      measurementResetKey,
       viewState,
       viewport,
     ],
@@ -2359,6 +2407,7 @@ function ViewerSurface({
     (event: PointerEvent<HTMLDivElement>) => {
       if (
         activeMeasurementDraft === null ||
+        activeMeasurementDraft.placedBy === 'key' ||
         viewport.width <= 0 ||
         viewport.height <= 0
       ) {
@@ -2380,26 +2429,16 @@ function ViewerSurface({
   )
   const handleMeasurementPointerUp = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
-      if (
-        activeMeasurementDraft === null ||
-        viewport.width <= 0 ||
-        viewport.height <= 0
-      ) {
-        return
-      }
+      if (viewport.width <= 0 || viewport.height <= 0) return
+
+      const point = pointerEventToDataPoint(event, viewState, viewport)
+      const placement = releaseMeasurement(activeMeasurementDraft, point, viewState)
+      if (placement === null) return
 
       event.preventDefault()
-      const point = pointerEventToDataPoint(event, viewState, viewport)
-      const nextMeasurement = { start: activeMeasurementDraft.start, end: point }
-      setMeasurementState({
-        resetKey: measurementResetKey,
-        draft: null,
-        line: hasMinimumMeasurementDistance(nextMeasurement, viewState)
-          ? nextMeasurement
-          : null,
-      })
+      applyMeasurementPlacement(placement)
     },
-    [activeMeasurementDraft, measurementResetKey, viewState, viewport],
+    [activeMeasurementDraft, applyMeasurementPlacement, viewState, viewport],
   )
   const handleMeasurementPointerCancel = useCallback(() => {
     setMeasurementState((currentState) =>
@@ -2499,8 +2538,8 @@ function ViewerSurface({
         <p id={keyboardHelpId} className="visually-hidden">
           Use arrow keys to pan, plus or minus to zoom, and Home to reset the spatial
           view. Enter opens the cell at the centre of the view, or with Box selection
-          selects the whole view. When measuring is enabled, drag across the spatial view
-          to measure a distance.
+          selects the whole view. With Measure on, Enter places each end of a line at the
+          centre of the view; a click places each end, or drag across the view.
         </p>
         {!hasImage ? <div className="viewport-grid" aria-hidden="true" /> : null}
         <span className="viewer-keyboard-crosshair" aria-hidden="true" />
@@ -2839,7 +2878,9 @@ function toolHintText({
   }
   if (roiMode === 'box') return 'Drag to draw a box. Esc cancels.'
   if (roiMode === 'lasso') return 'Drag to draw a lasso. Esc cancels.'
-  if (measurementEnabled) return 'Drag to measure a distance. Esc stops measuring.'
+  if (measurementEnabled) {
+    return 'Click each end or drag to measure; Enter places an end at the centre. Esc stops measuring.'
+  }
   if (magicLensActive) return 'Move over the map to read the lens. Esc turns it off.'
   return null
 }

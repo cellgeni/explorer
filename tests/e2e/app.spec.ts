@@ -1522,6 +1522,56 @@ test('runs the first five review tasks with the keyboard alone @smoke', async ({
   expect([...findings.keys()]).toEqual([])
 })
 
+// a11y-ui review ISS-104: Measure takes a click at each end, and Enter at
+// each end on the focused view, as well as a drag; the length is said.
+test('measures a distance by two clicks and by Enter at each end @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-smoke.h5ad', page.url()).href)
+  await start.getByLabel('Dataset or image URL').press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  await page.getByRole('button', { name: 'Measure' }).click()
+  const canvas = page.getByRole('img', { name: 'Spatial viewer canvas area' })
+  const box = await canvas.boundingBox()
+  if (box === null) throw new Error('The view has no box')
+  const centreX = box.x + box.width / 2
+  const centreY = box.y + box.height / 2
+  const label = page.locator('.measurement-label')
+  const announcer = page.locator('#app-announcer')
+
+  // The first click places one end, and the line follows the pointer.
+  await page.mouse.click(centreX - 80, centreY)
+  await page.mouse.move(centreX, centreY + 20)
+  await expect(label).toHaveClass(/is-draft/)
+  await page.mouse.click(centreX + 80, centreY)
+  await expect(label).not.toHaveClass(/is-draft/)
+  await expect(label).toHaveText(/^\d/)
+  await expect(announcer).toHaveText(`Measured ${await label.textContent()}.`)
+
+  // Enter at the crosshair places each end; the arrow keys move the view.
+  await page.getByRole('link', { name: 'Skip To Spatial View' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(canvas).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(announcer).toHaveText(
+    'First end placed. Move the view to the other end and press Enter.',
+  )
+  await expect(label).toHaveClass(/is-draft/)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(label).not.toHaveClass(/is-draft/)
+  await expect(announcer).toHaveText(`Measured ${await label.textContent()}.`)
+})
+
 test('shows transcript overlay controls in the browser shell @smoke', async ({
   page,
 }) => {
