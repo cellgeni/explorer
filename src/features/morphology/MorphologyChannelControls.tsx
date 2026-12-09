@@ -3,10 +3,8 @@ import { Button, Checkbox } from '../../components/ui'
 import { useKeepFocus } from '../../components/ui/useKeepFocus'
 import { ChannelSetControls } from './ChannelSetControls'
 import { needsAutoContrastOnEnable } from './morphologyChannels'
-import {
-  channelHistogramSummary,
-  type ChannelHistogram,
-} from '../../data/morphologyContrast'
+import { channelHistogramSummary } from '../../data/channelHistogramSummary'
+import type { ChannelHistogram } from '../../data/morphologyContrast'
 import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import type { MorphologyChannelSetting } from './morphologyChannels'
 import type { ChannelSetsModel } from './useChannelSets'

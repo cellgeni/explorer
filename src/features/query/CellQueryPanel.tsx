@@ -10,10 +10,8 @@ import {
   Switch,
   type SelectOption,
 } from '../../components/ui'
-import {
-  channelHistogramSummary,
-  type ChannelHistogram,
-} from '../../data/morphologyContrast'
+import { channelHistogramSummary } from '../../data/channelHistogramSummary'
+import type { ChannelHistogram } from '../../data/morphologyContrast'
 import type {
   CellQueryCategoryOperator,
   CellQueryCondition,
