@@ -72,6 +72,7 @@ import {
 import {
   cellQueryColumns,
   cellQueryCountCopy,
+  savedClassCopy,
   cellQueryImageColumns,
   defaultCellQueryCondition,
   defaultQueryClassName,
@@ -392,6 +393,12 @@ export function useCellQueryModel({
   const [pictureChoice, setPictureChoice] = useState<number | null | 'default'>('default')
   const [sort, setSort] = useState<CellQuerySort | null>(null)
   const [saveName, setSaveName] = useState('')
+  // The last Save As Class, said in the status line until the conditions
+  // change (a11y-ui review ISS-057).
+  const [saved, setSaved] = useState<{
+    readonly conditions: readonly CellQueryCondition[]
+    readonly text: string
+  } | null>(null)
   const [exporting, setExporting] = useState(false)
   // A failed export, for the dataset it was of.
   const [exportError, setExportError] = useState<{
@@ -1365,8 +1372,18 @@ export function useCellQueryModel({
     const name = saveName.trim() === '' ? saveNamePlaceholder : saveName.trim()
     onSaveClass(name, ids)
     setSaveName('')
+    setSaved({ conditions, text: savedClassCopy(name, ids.length, elementNoun) })
     appendDebugEvent(`Cell query: saved ${ids.length.toLocaleString()} cells as ${name}`)
-  }, [appendDebugEvent, cells, onSaveClass, rows, saveName, saveNamePlaceholder])
+  }, [
+    appendDebugEvent,
+    cells,
+    conditions,
+    elementNoun,
+    onSaveClass,
+    rows,
+    saveName,
+    saveNamePlaceholder,
+  ])
 
   const exportColumns = tableColumns.filter(
     (column) => column.kind === 'id' || readyTableColumnIds.includes(column.id),
@@ -1517,7 +1534,9 @@ export function useCellQueryModel({
                   'Matching'
                 : activeConditions.length === 0
                   ? `${totalCount.toLocaleString()} ${elementNoun}, no conditions`
-                  : cellQueryCountCopy(matchCount, totalCount, elementNoun),
+                  : saved !== null && saved.conditions === conditions
+                    ? `${cellQueryCountCopy(matchCount, totalCount, elementNoun)}. ${saved.text}`
+                    : cellQueryCountCopy(matchCount, totalCount, elementNoun),
     loading: matching || loadingColumns || exporting,
     elementNoun,
     mapRows,

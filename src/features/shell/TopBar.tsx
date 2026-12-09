@@ -31,7 +31,8 @@ import {
 } from '../../components/ui'
 import { withMicrometers } from '../../data/units'
 import { ScreenshotButton } from '../screenshot/ScreenshotButton'
-import { isTextEntryTarget, type ActiveTool } from '../app-shell/activeToolModel'
+import { isTextEntryTarget } from '../../components/ui/textEntry'
+import type { ActiveTool } from '../app-shell/activeToolModel'
 import {
   BoundaryLimitField,
   OpenDatasetForm,

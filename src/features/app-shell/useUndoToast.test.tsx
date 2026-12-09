@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UndoToast } from './UndoToast'
-import { UNDO_TIMEOUT_MS, useUndoToast } from './useUndoToast'
+import { UNDO_TIMEOUT_MS, undoneCopy, useUndoToast } from './useUndoToast'
 
 function Probe() {
   const store = useUndoToast()
@@ -77,15 +77,32 @@ describe('useUndoToast', () => {
     }
   })
 
-  it('undoes once, then goes', () => {
+  it('undoes once, says what came back in the same status, then goes', () => {
     render(<Probe />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    const toast = screen.getByRole('status')
     const undo = screen.getByRole('button', { name: 'Undo' })
 
     fireEvent.click(undo)
     fireEvent.click(undo)
     expect(undoSpy).toHaveBeenCalledTimes(1)
+    // The same live region changes its text, so screen readers read it
+    // (a11y-ui review ISS-057).
+    expect(screen.getByRole('status')).toBe(toast)
+    expect(toast).toHaveTextContent('Put back Cluster 3')
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(UNDO_TIMEOUT_MS)
+    })
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('words what an Undo brought back', () => {
+    expect(undoneCopy('Removed graphclust: Cluster 3')).toBe(
+      'Put back graphclust: Cluster 3',
+    )
+    expect(undoneCopy('Deleted ROI 1')).toBe('Put back ROI 1')
+    expect(undoneCopy('Moved ROI 1')).toBe('Undone: Moved ROI 1')
   })
 
   it('says why an Undo did nothing, with no Undo of its own', () => {

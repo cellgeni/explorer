@@ -690,7 +690,9 @@ such as "Removed kmeans 3: Cluster 1", with `Undo` and `Dismiss`
 8 s, but not while the pointer or focus is on it; Ctrl+Z or Cmd+Z also undoes,
 from anywhere but a text field. The toast shows the shortcut (Cmd+Z on Apple
 devices), so a screen reader announces it with the removal, as focus stays
-where the removal was. A newer removal or another dataset replaces it.
+where the removal was. After `Undo` the same toast says what came back ("Put
+back kmeans 3: Cluster 1"; "Undone: …" for a move or resize) for 8 s, so the
+undo is read too. A newer removal or another dataset replaces it.
 
 - A selection (`Delete`): Puts it back in its place; if it was in the card and
   no other selection is, shows it there again, rerunning its queries

@@ -9,11 +9,13 @@ export interface InfoTipProps {
 }
 
 // A small ⓘ beside a control's label that explains a term (plan 15.3-B). The
-// explanation shows on hover, on keyboard focus and on a tap, and describes
-// the button for screen readers.
+// explanation shows on hover and on keyboard focus, and a click or tap shows
+// it until a second one, Escape or a press elsewhere, also where a tap does
+// not focus the button (a11y-ui review ISS-021). It describes the button for
+// screen readers.
 export function InfoTip({ title, children }: InfoTipProps) {
   return (
-    <Tooltip title={children} align="start" wide>
+    <Tooltip title={children} align="start" wide toggle>
       <button type="button" className="ui-info-tip" aria-label={`About ${title}`}>
         <InfoIcon />
       </button>

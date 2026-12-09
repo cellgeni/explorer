@@ -766,6 +766,14 @@ export function cellQueryCountCopy(matches: number, total: number, noun: string)
   return `${matches.toLocaleString()} of ${total.toLocaleString()} ${noun} match`
 }
 
+// What Save As Class did, said in a status line (a11y-ui review ISS-057):
+// "Saved Query 1: 194 cells; cells are coloured by annotations.", as saving
+// a class also switches Cell color to annotations.
+export function savedClassCopy(name: string, count: number, noun: string): string {
+  const counted = count === 1 ? noun.replace(/s$/, '') : noun
+  return `Saved ${name}: ${count.toLocaleString()} ${counted}; ${noun} are coloured by annotations.`
+}
+
 const QUERY_CLASS_PREFIX = 'query:'
 
 // Save as class (23-D7): `query:<n>:<name>`, numbered after the highest kept.

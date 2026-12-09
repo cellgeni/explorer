@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
-import { isTextEntryTarget, type ActiveTool } from '../app-shell/activeToolModel'
+import { isTextEntryTarget } from '../../components/ui/textEntry'
+import type { ActiveTool } from '../app-shell/activeToolModel'
 import { isFitKey, toolForShortcutKey } from './shortcuts'
 
 // Picks a tool from its letter anywhere on the page except while typing

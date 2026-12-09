@@ -370,6 +370,7 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
     geneSetName,
     geneSetSymbols,
     geneSetSymbolsMessage,
+    geneSetSaved,
     pickGene,
     removeSavedGeneSet,
     saveSelectedGeneSet,
@@ -512,6 +513,10 @@ export function GenePicker({ genes }: { readonly genes: GeneSelectionModel }) {
           {geneSetSymbolsMessage}
         </p>
       )}
+      {/* Always present, so a new message is read (a11y-ui review ISS-057). */}
+      <p className="visually-hidden" aria-live="polite" aria-atomic="true">
+        {geneSetSaved}
+      </p>
 
       {/* The name, then Save Set, in the order they are used, as Cell Query
           puts Class name before Save As Class (a11y-ui review ISS-072). */}
@@ -727,8 +732,15 @@ function GeneScaleRangeFields({ colour }: { readonly colour: CellColourModel }) 
             ? 'gene-scale-end'
             : 'gene-scale-end is-set'
         }
+        // A bottom not below the top is refused, and says why (a11y-ui
+        // review ISS-076).
+        validate={(value) =>
+          value < scaleMax
+            ? null
+            : `The minimum must be below the maximum, ${formatGeneScaleValue(scaleMax)}`
+        }
         onChange={(value) => {
-          if (value < scaleMax) onScaleRangeChange({ ...scaleRange, min: value })
+          onScaleRangeChange({ ...scaleRange, min: value })
         }}
       />
       <span title="Score at the middle of the gradient">
@@ -739,8 +751,13 @@ function GeneScaleRangeFields({ colour }: { readonly colour: CellColourModel }) 
         label={<span className="visually-hidden">Gene scale maximum</span>}
         value={roundGeneScaleValue(scaleMax)}
         className={scaleRange.max === null ? 'gene-scale-end' : 'gene-scale-end is-set'}
+        validate={(value) =>
+          value > scaleMin
+            ? null
+            : `The maximum must be above the minimum, ${formatGeneScaleValue(scaleMin)}`
+        }
         onChange={(value) => {
-          if (value > scaleMin) onScaleRangeChange({ ...scaleRange, max: value })
+          onScaleRangeChange({ ...scaleRange, max: value })
         }}
       />
     </div>
