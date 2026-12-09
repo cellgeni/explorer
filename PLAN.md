@@ -62,8 +62,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done 2026-11-28; open items under its Remaining
 - [Accessibility and UI review](docs/plan/phases/a11y-ui-review.md)
   - Scope: WCAG 2.2 AA, usability for two user types, visual consistency
-  - Status: Checkpoint 2 approved 2026-12-08 (126 issues); week 3
-    (usability, visual) next
+  - Status: Checkpoint 3 approved 2026-12-09 (172 issues); week 4
+    (priorities, fixes, retest) next
 - [Phase 5.1](docs/plan/phases/05.1-transcripts.md)
   - Scope: Transcript visualization with LOD
   - Status: Done

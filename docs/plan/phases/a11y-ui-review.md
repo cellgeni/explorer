@@ -151,7 +151,7 @@ Usability and visual consistency have not been reviewed since Phase 15's
 | 0 Setup    | Models and tools checked                     | 2026-12-08 | Passed   |
 | 1 Week 1   | Journeys, plot inventory, screen groups      | 2026-12-08 | Approved |
 | 2 Week 2   | Issues from journeys and plots               | 2026-12-08 | Approved |
-| 3 Week 3   | Usability, visual and session issues; scores |            |          |
+| 3 Week 3   | Usability, visual and session issues; scores | 2026-12-09 | Approved |
 | 4 Week 4   | The issue list                               |            |          |
 
 Checkpoint 0 (2026-12-08, Claude Code 2.1.289 in the desktop app): in a new
@@ -216,10 +216,44 @@ Checkpoint 2 (2026-12-08):
   - Firefox 1572 (Playwright 1.65.1) crashes under axe when a form control
     has focus, so Firefox axe coverage is partial in every journey.
 
+Checkpoint 3 (2026-12-09):
+
+- **DECISION** (2026-12-08, owner): the 8x Screenshot failure (UX-101, now
+  ISS-130) goes through checkpoint 3 with the rest, not fixed early.
+- **DECISION** (2026-12-09, owner): checkpoint 3 approved. All 46 new
+  issues (ISS-130 to ISS-175) are confirmed. The rubric scores stay as the
+  reviewers gave them.
+  - ISS-160 (the Embedding window needs Load Embeddings on every open):
+    the embedding should load by itself only the first time the window
+    opens, not on every open.
+- Week 3 results:
+  - Usability reviews for both user types, with 8 task walkthroughs, and
+    visual reviews of the four screen groups. Tested on main after #606
+    (`e378fd68`).
+  - 51 findings and 2 walkthrough problems became 46 issues: 10 medium, 36
+    low, none critical or high. Medium examples: the 8x Screenshot fails;
+    the screenshot legend leaves out classes after 12; Cell Query matches
+    are not shown on the map; no definitions in Plots, Query and Embedding;
+    no class key in the 3D views; the 3D stack card covers a third of the
+    view on a phone.
+  - Walkthroughs: 7 of 8 tasks were completed without the docs. R1, a
+    zonation figure with CYP3A4, HAMP and the cell types, worked only as
+    separate images, because two genes can be shown only as a sum
+    (ISS-132). An agent did the walkthroughs, not a person, and it had read
+    the docs first (D7).
+  - Rubric averages, 1 to 5 (472 scores, no 1s, eight 2s):
+
+    | Group                  | Hierarchy | Alignment | Spacing | Typography | Colour | Icons | Density | States |
+    | ---------------------- | --------- | --------- | ------- | ---------- | ------ | ----- | ------- | ------ |
+    | SG1 Start screen       | 3.60      | 4.20      | 4.00    | 3.80       | 3.40   | 4.40  | 3.70    | 3.60   |
+    | SG2 Viewer shell       | 3.47      | 3.71      | 3.59    | 3.65       | 3.76   | 4.06  | 3.41    | 3.76   |
+    | SG3 Windows and cards  | 3.45      | 3.59      | 3.91    | 3.45       | 3.55   | 4.00  | 3.68    | 3.50   |
+    | SG4 Collections and 3D | 3.40      | 3.80      | 3.80    | 3.80       | 3.60   | 3.40  | 3.50    | 3.20   |
+
 ## Issues And Fix PRs
 
-After checkpoint 2 (2026-12-08): 129 issues, 126 confirmed (4 high, 44
-medium, 78 low) and 3 rejected. Each issue's evidence and suggested fix are
+After checkpoint 3 (2026-12-09): 175 issues, 172 confirmed (4 high, 54
+medium, 114 low) and 3 rejected. Each issue's evidence and suggested fix are
 in the untracked `issues.csv` (D2).
 
 Fix PRs:
@@ -247,10 +281,8 @@ Fix PRs:
       approved 2026-12-08.
 - [x] Week 2: key journeys and plots; findings merged into issues;
       checkpoint 2 approved 2026-12-08.
-- [ ] Week 3:
-  - do the usability and visual reviews;
-  - run the task walkthroughs (D7);
-  - get checkpoint 3 approved.
+- [x] Week 3: usability and visual reviews and task walkthroughs;
+      checkpoint 3 approved 2026-12-09.
 - [ ] Week 4:
   - agree priorities and fix waves;
   - make the fix PRs;
