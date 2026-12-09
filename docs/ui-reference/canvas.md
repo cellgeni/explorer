@@ -546,7 +546,13 @@ edges. A lasso moves whole. The outline follows the pointer, and on release
 the selection keeps its name and colour and its queries run again, with
 [Undo](#undo); Esc during the drag puts it back. A box edge dragged past the
 opposite one turns the box over. Elsewhere the map pans and picks as before.
-The handles are not shown while another tool is on.
+The handles are not shown while another tool is on. With the keyboard
+(a11y-ui review ISS-061), the grip and the box's top left and bottom right
+squares are buttons ("Move the selection", "Resize the selection from its
+top left corner", "… bottom right corner"), drawn over the view rather than
+inside its image: each arrow key moves one 8 screen px (40 with Shift) and
+hands on the new outline, as a release does, with [Undo](#undo); the other
+squares are for the pointer only.
 
 ## Minimap
 

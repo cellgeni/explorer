@@ -620,9 +620,13 @@
 /* Handles on the card's selection while Pan is on: the layer passes the
    pointer through to the map except on a handle. Each takes a 16 px press
    around a smaller mark, edged dark and light as the outline is. */
+/* Over the frame, as its sibling, so the handles that are buttons are not
+   inside its img (a11y-ui review ISS-061). */
 .roi-edit-layer {
   position: absolute;
+  z-index: 3;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
 }
 
@@ -630,9 +634,18 @@
   position: absolute;
   width: 16px;
   height: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
   transform: translate(-50%, -50%);
   pointer-events: auto;
   touch-action: none;
+}
+
+.roi-handle:focus-visible {
+  border-radius: 2px;
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .roi-handle::after {

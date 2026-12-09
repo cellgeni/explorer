@@ -3236,7 +3236,10 @@ describe('ViewerCore', () => {
       expect(renderCountBefore).toBeGreaterThan(0)
       const grip = handle('move')
 
-      expect(grip).toHaveAttribute('title', 'Drag to move the selection')
+      expect(grip).toHaveAttribute(
+        'title',
+        'Drag to move the selection, or press the arrow keys',
+      )
       fireEvent.pointerDown(grip, { clientX: 108, clientY: 58, pointerId: 1, button: 0 })
       fireEvent.pointerMove(grip, { clientX: 110, clientY: 62, pointerId: 1 })
 

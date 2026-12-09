@@ -2647,26 +2647,6 @@ function ViewerSurface({
               }}
             />
           )}
-          {roiEditing.handles.length === 0 ? null : (
-            <div
-              className={`roi-edit-layer${roiEditing.dragging ? ' is-dragging' : ''}`}
-              style={activeSelectionStyle}
-              onPointerDown={roiEditing.onPointerDown}
-              onPointerMove={roiEditing.onPointerMove}
-              onPointerUp={roiEditing.onPointerUp}
-              onPointerCancel={roiEditing.onPointerCancel}
-            >
-              {roiEditing.handles.map((handle) => (
-                <span
-                  key={handle.id}
-                  className={`roi-handle roi-handle-${handle.handle.kind}`}
-                  data-roi-handle={handle.id}
-                  title={handle.title}
-                  style={{ left: handle.x, top: handle.y, cursor: handle.cursor }}
-                />
-              ))}
-            </div>
-          )}
         </div>
         <div
           className={`measurement-draw-layer${measurementEnabled ? ' active' : ''}`}
@@ -2741,6 +2721,43 @@ function ViewerSurface({
         {axesModel === null ? null : <ViewerAxes model={axesModel} />}
         {scaleBarView === null ? null : <ScaleBar model={scaleBarView} />}
       </div>
+      {/* Outside the frame, whose role is img: the move grip and two corners
+          are buttons (a11y-ui review ISS-061). */}
+      {roiEditing.handles.length === 0 ? null : (
+        <div
+          className={`roi-edit-layer${roiEditing.dragging ? ' is-dragging' : ''}`}
+          style={activeSelectionStyle}
+          onPointerDown={roiEditing.onPointerDown}
+          onPointerMove={roiEditing.onPointerMove}
+          onPointerUp={roiEditing.onPointerUp}
+          onPointerCancel={roiEditing.onPointerCancel}
+        >
+          {roiEditing.handles.map((handle) =>
+            handle.label === null ? (
+              <span
+                key={handle.id}
+                className={`roi-handle roi-handle-${handle.handle.kind}`}
+                data-roi-handle={handle.id}
+                title={handle.title}
+                style={{ left: handle.x, top: handle.y, cursor: handle.cursor }}
+                aria-hidden="true"
+              />
+            ) : (
+              <button
+                key={handle.id}
+                type="button"
+                className={`roi-handle roi-handle-${handle.handle.kind}`}
+                data-roi-handle={handle.id}
+                title={handle.title}
+                aria-label={handle.label}
+                aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+                style={{ left: handle.x, top: handle.y, cursor: handle.cursor }}
+                onKeyDown={roiEditing.onHandleKeyDown}
+              />
+            ),
+          )}
+        </div>
+      )}
       {/* Outside the frame, whose role is img: these have controls. */}
       {minimapView !== null && canTrackMouseCoordinates ? (
         <ViewerMinimap

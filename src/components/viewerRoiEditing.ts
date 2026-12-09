@@ -25,7 +25,15 @@ export interface RoiHandleModel {
   readonly y: number
   readonly cursor: string
   readonly title: string
+  // The move grip and a box's top left and bottom right corners are Tab
+  // stops whose arrow keys move them (a11y-ui review ISS-061); the other
+  // handles, which do nothing those cannot, are for the pointer only.
+  readonly label: string | null
 }
+
+// How far an arrow key moves a handle, in screen px; with Shift, further.
+export const ROI_HANDLE_KEY_STEP_PX = 8
+export const ROI_HANDLE_SHIFT_KEY_STEP_PX = 40
 
 // A box side shorter than this on screen has no handle at its middle, so its
 // corners stay easy to take.
@@ -64,7 +72,8 @@ export function roiEditHandles(
     x: rect.left + rect.width / 2,
     y: rect.top + rect.height / 2,
     cursor: 'move',
-    title: 'Drag to move the selection',
+    title: 'Drag to move the selection, or press the arrow keys',
+    label: 'Move the selection',
   }
 
   if (selection.kind === 'lasso') return [move]
@@ -82,7 +91,17 @@ export function roiEditHandles(
           : x === y
             ? 'nwse-resize'
             : 'nesw-resize',
-    title: 'Drag to resize the selection',
+    ...(x === 'min' && y === 'min'
+      ? {
+          title: 'Drag to resize the selection, or press the arrow keys',
+          label: 'Resize the selection from its top left corner',
+        }
+      : x === 'max' && y === 'max'
+        ? {
+            title: 'Drag to resize the selection, or press the arrow keys',
+            label: 'Resize the selection from its bottom right corner',
+          }
+        : { title: 'Drag to resize the selection', label: null }),
   })
 
   return [

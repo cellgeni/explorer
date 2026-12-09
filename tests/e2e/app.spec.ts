@@ -1509,6 +1509,58 @@ test('moves, resizes and redraws a selection in place @cross-browser', async ({
   ).toHaveCount(1)
 })
 
+// a11y-ui review ISS-061: the move grip and two corners are buttons whose
+// arrow keys move and resize the selection.
+test('moves and resizes a selection with the arrow keys @smoke @cross-browser', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  const boxTool = page.getByRole('button', { name: 'Box selection' })
+  await expect(boxTool).toHaveAttribute('aria-disabled', 'false', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const canvas = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvas === null) throw new Error('No canvas')
+  await boxTool.click()
+  await page.mouse.move(canvas.x + canvas.width * 0.4, canvas.y + canvas.height * 0.3)
+  await page.mouse.down()
+  await page.mouse.move(canvas.x + canvas.width * 0.6, canvas.y + canvas.height * 0.6, {
+    steps: 8,
+  })
+  await page.mouse.up()
+  await expect(page.getByRole('region', { name: 'ROI 1' })).toBeVisible()
+  await expect.poll(() => linkValue(page, 'roi')).toMatch(/^box:/)
+  const bounds = () =>
+    (linkValue(page, 'roi') ?? '').replace(/^box:/, '').split(',').map(Number)
+  const drawn = bounds()
+  const toast = page.locator('.undo-toast')
+
+  const grip = page.getByRole('button', { name: 'Move the selection', exact: true })
+  await grip.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(toast).toContainText('Moved ROI 1')
+  await expect.poll(() => bounds()[0]).toBeGreaterThan(drawn[0] ?? 0)
+  await expect(grip).toBeFocused()
+  const moved = bounds()
+  expect((moved[2] ?? 0) - (moved[0] ?? 0)).toBeCloseTo((drawn[2] ?? 0) - (drawn[0] ?? 0))
+
+  const corner = page.getByRole('button', {
+    name: 'Resize the selection from its bottom right corner',
+  })
+  await corner.focus()
+  await page.keyboard.press('Shift+ArrowDown')
+  await expect(toast).toContainText('Resized ROI 1')
+  await expect.poll(() => bounds()[3]).toBeGreaterThan(moved[3] ?? 0)
+  expect(bounds().slice(0, 3)).toEqual(moved.slice(0, 3))
+  await expect(corner).toBeFocused()
+})
+
 // The Cell card moves like a window: dragged by its title bar it leaves the
 // stack for where it is dropped and stays inside the canvas; it folds to its
 // header, and a double-click on the title bar puts it back.
