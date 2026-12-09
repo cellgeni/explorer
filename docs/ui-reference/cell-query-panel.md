@@ -16,7 +16,11 @@ lines, it is a polite live region, so screen readers read each count without
 a focus move (a11y-ui review ISS-056). It is offered on every platform with cells
 or spots but Visium HD, whose bins are not listed one by one.
 
-- `Add condition`: Adds a condition on a column. Under `Cell`, the overview's
+- `Add condition` and `Add`: pick a column in the list, then `Add` adds a
+  condition on it. Moving through the list with the keyboard, or typing a name
+  into it, only picks (WCAG 3.2.2, a11y-ui review ISS-068). After `Add` the
+  list goes back to `Add condition…` and takes focus, and `Add` is off until
+  another column is picked. Under `Cell`, the overview's
   own values where the platform has them (`Transcript count`, `Cell area` in
   µm², `Nucleus count`, `Segmentation`). Under `Classes`, the sets Plots'
   `Group by` lists: the loaded sets, the dataset's other sets (read for the

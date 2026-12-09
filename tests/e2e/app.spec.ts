@@ -878,6 +878,7 @@ test('has no accessibility violations beyond the axe baseline @smoke', async ({
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'cluster (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await query.getByRole('checkbox', { name: /^B/ }).check()
   await expect(query.getByText('2 of 4 cells match')).toBeVisible()
   await collectAxeFindings(page, 'H5AD fixture, cell query', findings)
@@ -906,9 +907,17 @@ test('finds cells by cluster, exports them and saves them as a class @smoke @cro
 
   const query = await openControls(page, 'query')
   await expect(query.getByText('4 cells, no conditions')).toBeVisible()
-  await query
-    .getByRole('combobox', { name: 'Add condition' })
-    .selectOption({ label: 'cluster (2)' })
+  // Typing a name into the closed list picks a column, and adds nothing
+  // until Add (WCAG 3.2.2, a11y-ui review ISS-068).
+  const addCondition = query.getByRole('combobox', { name: 'Add condition' })
+  await addCondition.focus()
+  await page.keyboard.type('clu')
+  await expect(query.getByRole('button', { name: /^Remove the condition/ })).toHaveCount(
+    0,
+  )
+  await addCondition.selectOption({ label: 'cluster (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(addCondition).toBeFocused()
   await query.getByRole('checkbox', { name: /^B/ }).check()
   await expect(query.getByText('2 of 4 cells match')).toBeVisible()
   await expect(page).toHaveURL(/panel=[^&]*query/)
@@ -966,6 +975,7 @@ test('finds cells near a class and plots neighbourhoods @smoke', async ({ page }
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Distance to a cluster class (2)' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await query.getByRole('checkbox', { name: /^A/ }).check()
   await expect(query.getByText('1 of 4 cells match')).toBeVisible()
   await expect(page).toHaveURL(/[#&]query=near%3A/)
@@ -1035,6 +1045,7 @@ test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   await query
     .getByRole('combobox', { name: 'Add condition' })
     .selectOption({ label: 'Actb' })
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.getByText('3 of 4 cells match')).toBeVisible({
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
@@ -3198,6 +3209,7 @@ test('finds MERSCOPE cells by a stain measured under each @smoke', async ({ page
     hasText: /^DAPI mean \(2 µm\/px, radius 5 µm\)$/,
   })
   await addCondition.selectOption((await mean.getAttribute('value')) ?? '')
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   const from = query.getByRole('spinbutton', { name: 'From' })
   await from.fill('1700')
   await from.press('Enter')
@@ -3257,6 +3269,7 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
   await addCondition.selectOption(
     (await option(/^DAPI mean \(2 µm\/px, radius 5 µm\)$/).getAttribute('value')) ?? '',
   )
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   const from = query.getByRole('spinbutton', { name: 'From' })
   await from.fill('3000')
   await from.press('Enter')
@@ -3279,6 +3292,7 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
       'value',
     )) ?? '',
   )
+  await query.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(query.getByText('1 of 6 cells match')).toBeVisible({
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
