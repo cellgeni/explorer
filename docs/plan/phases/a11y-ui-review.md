@@ -152,7 +152,7 @@ Usability and visual consistency have not been reviewed since Phase 15's
 | 1 Week 1   | Journeys, plot inventory, screen groups      | 2026-12-08 | Approved |
 | 2 Week 2   | Issues from journeys and plots               | 2026-12-08 | Approved |
 | 3 Week 3   | Usability, visual and session issues; scores | 2026-12-09 | Approved |
-| 4 Week 4   | The issue list                               |            |          |
+| 4 Week 4   | The issue list                               | 2026-12-09 | Approved |
 
 Checkpoint 0 (2026-12-08, Claude Code 2.1.289 in the desktop app): in a new
 session, `a11y-design-system-auditor` reported the model
@@ -250,11 +250,62 @@ Checkpoint 3 (2026-12-09):
     | SG3 Windows and cards  | 3.45      | 3.59      | 3.91    | 3.45       | 3.55   | 4.00  | 3.68    | 3.50   |
     | SG4 Collections and 3D | 3.40      | 3.80      | 3.80    | 3.80       | 3.60   | 3.40  | 3.50    | 3.20   |
 
+Checkpoint 4 (2026-12-09):
+
+- **DECISION** (2026-12-09, owner): checkpoint 4 approved, and the issue
+  list accepted.
+  - Of the 4 issues the retest found, ISS-176, ISS-177 and ISS-179 are
+    confirmed. ISS-178 is rejected: `tests/e2e/axe.ts` skips axe's
+    `region` rule inside a tooltip on purpose, as axe does for dialogs.
+  - One more fix PR, F16, from `main`, holds:
+    - the three confirmed new issues;
+    - the small parts left of ten issues: ISS-002, ISS-071, ISS-084,
+      ISS-101, ISS-102, ISS-105 (its 8th colour), ISS-119, ISS-125, ISS-136
+      and ISS-159;
+    - ISS-180, Cell Query's "Add column" select, which adds a column at
+      each change (found while fixing ISS-068);
+    - ISS-175: Annotation set moves to just under Cell color.
+  - The other 14 partly fixed issues are open items under Known Gaps.
+  - The default cell fill, boundary opacity and Gene vs gene bin opacity
+    stay as they are, although their faint ends are under 3:1 (ISS-079,
+    ISS-110, ISS-123). The opacity sliders give more contrast. Raising the
+    defaults would change how every map looks and lose the faint end that
+    shows density.
+  - Imported GeoJSON shapes stay unpickable (ISS-112): a filled layer on
+    top would take hovers and clicks from the cells under it. The legend
+    lists them by name and colour.
+  - Approved as the fix PRs made them:
+    - a closed select does not take the first Escape, so Escape closes the
+      panel at once (F05);
+    - a tooltip that only repeats its button's name shows on keyboard focus
+      and hover, not after a click (F11b);
+    - transcripts are picked with Shift+Enter, so Enter still opens cells
+      (F10).
+- Week 4 results:
+  - The retest ran on main at `63c4d8a8`, which has every wave 1-4 fix: two
+    journey-tester runs, then the merger. Of the 159 fixed issues, 135 are
+    verified and 24 partly fixed. All 4 high issues are verified.
+  - The 8x Screenshot of the live LYNX example saved 3 times out of 3; it
+    failed 3 times out of 3 before F10. Gene vs gene draws its bins under
+    the build's Content Security Policy in Chromium, Firefox and WebKit.
+  - The retest found 2 medium regressions:
+    - at 320 to 359 px the Tools button covers Dataset info, because #620
+      (the ISS-159 fix) gave the dataset name a minimum width (ISS-176);
+    - the Skip To Examples link from #619 is under the top bar when it has
+      focus (ISS-177).
+- Learned: each fix's own e2e test passed, but the retest of the whole app
+  found these two regressions. The width fix was checked at 1440 px and
+  broke 320 px. The skip link's test checked that focus moved, not that the
+  link could be seen.
+
 ## Issues And Fix PRs
 
-After checkpoint 3 (2026-12-09): 175 issues, 172 confirmed (4 high, 54
-medium, 114 low) and 3 rejected. Each issue's evidence and suggested fix are
-in the untracked `issues.csv` (D2).
+After checkpoint 4 (2026-12-09): 180 issues. 135 are verified by the
+retest; 41 are confirmed (24 partly fixed, 4 found in the retest or at the
+checkpoint, 13 never in a fix wave); 4 are rejected. Each issue's evidence,
+suggested fix, PR and retest result are in the untracked `issues.csv` (D2).
+At checkpoint 3 there were 175 issues: 172 confirmed (4 high, 54 medium,
+114 low) and 3 rejected.
 
 - **DECISION** (2026-12-09, owner): fix waves approved, with waves 3 and 4
   combined into two PRs each, split by effort. The scope is waves 1 to 4;
@@ -275,10 +326,42 @@ in the untracked `issues.csv` (D2).
     medium-effort fixes (28 issues in 7 groups).
   - Inside F09 to F12 each fix group is its own commit, with its own test.
 
-Fix PRs:
+Fix PRs, all merged 2026-12-09 except #606:
 
-- ISS-058: #606, before checkpoint 2 (owner). Test: the policy smoke test
-  opens Gene vs gene and checks its image and PNG export. Retest in week 4.
+- ISS-058: #606, merged 2026-12-08, before checkpoint 2 (owner).
+- Wave 1: F01 #609 (ISS-056, ISS-057); F02 #610 (ISS-064); F03 #611
+  (ISS-089).
+- Wave 2: F04 #612 (ISS-004, ISS-069, ISS-076, ISS-077); F05 #613 (ISS-022,
+  ISS-005, ISS-023, ISS-025, ISS-031); F06 #615 (ISS-019, ISS-020); F07 #616
+  (ISS-021); F08 #614 (ISS-068).
+- Wave 3: F09 #617 (48 issues in 21 groups); F10 #618 (27 issues in 15
+  groups).
+- Wave 4: F11 #619 (32 issues in 8 groups); F12 #620 (24 issues in 6
+  groups); F11b #624 (ISS-003, ISS-024, ISS-070, ISS-145, ISS-033, ISS-034,
+  ISS-036, ISS-029, ISS-030, ISS-035). F11b came from main after wave 2,
+  because it rewrites the NumberField, Popover and Tooltip that F04 to F07
+  changed. ISS-175 was left out of F12.
+- F16: planned at checkpoint 4.
+
+Checks that became tests:
+
+- Each fix group has a regression test that fails on `main` before the fix
+  and passes after it, in all three browsers for `@cross-browser` e2e
+  tests. Each PR's Tests table names them. F01 and F04 have unit tests
+  only, as their PRs say.
+- e2e states the smoke tests did not reach before:
+  - Gene vs gene under the policy (ISS-058);
+  - a top bar width sweep at 200 % text and in a wide font (ISS-064), and
+    the collection bar at 200 % text (ISS-089);
+  - every InfoTip whole over its panel, at 32 sampled points (ISS-019,
+    ISS-020), and an InfoTip on a tap (ISS-021);
+  - the Escape stack across tooltip, field and popover (F05);
+  - forced colours, 24 px targets at 320 px, and focus rings inside scroll
+    boxes (F09);
+  - live status lines and focus through loads (F09);
+  - landmarks, the scale bar and the minimap named (F11);
+  - icon button tooltips on keyboard focus (F11b).
+- `tests/e2e/axe.ts` skips a `region` finding inside a tooltip (#624).
 
 ## Fix PR Rules
 
@@ -303,10 +386,47 @@ Fix PRs:
       checkpoint 2 approved 2026-12-08.
 - [x] Week 3: usability and visual reviews and task walkthroughs;
       checkpoint 3 approved 2026-12-09.
-- [ ] Week 4 (priorities and fix waves agreed 2026-12-09):
-  - make the fix PRs F01 to F12;
-  - retest;
-  - get checkpoint 4 approved.
+- [x] Week 4: fix PRs F01 to F12 and F11b merged 2026-12-09; retest
+      2026-12-09 (135 of 159 verified); checkpoint 4 approved 2026-12-09.
+- [ ] F16 (checkpoint 4):
+  - fix ISS-176, ISS-177, ISS-179, ISS-180 and ISS-175, and the parts left
+    of ISS-002, ISS-071, ISS-084, ISS-101, ISS-102, ISS-105 (8th colour),
+    ISS-119, ISS-125, ISS-136 and ISS-159;
+  - retest them.
+- [ ] Partly fixed, left open at checkpoint 4 (owner, 2026-12-09):
+  - contrast at the default opacities: ramp low ends and density squares
+    (ISS-079), outlines (ISS-110), one-cell Gene vs gene bins (ISS-123),
+    embedding points (ISS-121), and one Distinct pair at 4.7 (ISS-107);
+  - ISS-105: a legend row does not highlight its class on the canvas;
+  - plot marks take no keyboard focus; Show numbers is the route (ISS-118);
+  - imported shapes cannot be hovered or picked (ISS-112), and the
+    embedding names no class under the pointer (ISS-121);
+  - the 3D stack is not centred beside the open settings card (ISS-173);
+  - a tap shows no button name, and text triggers, disabled icon buttons
+    and the narrow Tools and Panels menus keep native titles (ISS-030);
+  - Enter on Screenshot and then Tab while its form loads leaves the
+    popover (ISS-097);
+  - Also search offers columns that cannot hold names; leaving them out
+    needs a rule from the file (ISS-135);
+  - "ROI 1" default names and the "Clusters" heading (ISS-140); panels
+    beside are still "panels" in their own controls (ISS-141);
+  - no field shows or selects the shared link, and its length is not said
+    (ISS-174).
+- [ ] Left in fix PRs whose issues passed the retest:
+  - the embedding has a CSV but no on-screen table (F10, ISS-120);
+  - each key press that moves a selection is its own undo step (F10,
+    ISS-061);
+  - Cell Query matches have no rings in the 3D views (F10, ISS-144);
+  - no glossary in the Help popover (F10, ISS-149);
+  - the 2D Legend stays behind a 3D view (F10, ISS-172);
+  - Redraw has no visible pressed style (F11);
+  - the Selection GeoJSON writes `coordinate_unit: micrometer` when the
+    units are unknown, `cell_area` names no unit, and the export
+    Background and PNG size are not remembered (F12);
+  - the collection description is in Dataset info only; no manifest field
+    for class colours; position colours can repeat across two sets (F12);
+  - `geometric-annotations.geojson` has no dataset prefix (F12);
+  - the 3D views' hover tooltips have no Escape (F12).
 - [ ] Wave 5, design system consolidation (outside this review's fix
       stage, owner 2026-12-09):
   - controls onto the primitives (ISS-009 to ISS-013, ISS-018);
