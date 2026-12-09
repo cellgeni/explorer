@@ -317,6 +317,7 @@ export function EmbeddingPanel({
             className="embedding-plot"
             role="img"
             aria-label={`${embedding.label} embedding, ${embedding.points.length.toLocaleString()} ${elementLabel}`}
+            title={`Click a ${ELEMENT_SINGULAR[elementLabel]} to select it; with focus, the arrow keys move a crosshair and Enter selects`}
             aria-describedby={keysId}
             aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space"
             tabIndex={0}
