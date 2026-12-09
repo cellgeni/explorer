@@ -635,6 +635,9 @@ the coordinate readout says the same.
   A cancelled transcript read, Magic Lens scan or cell load does not start
   again for the same view, cursor position or cell.
 
+- The first task's row keeps its label whole, up to 70% of the row, and its
+  file name takes the room left, cut first; time and `Cancel` stay at the
+  right (a11y-ui review ISS-166).
 - Exact transcript points from `transcripts.zarr.zip` show a percentage: the
   share of the view's tiles read. Other tasks do not know how far they have
   got and show none.

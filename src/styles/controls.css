@@ -34,6 +34,33 @@
   white-space: nowrap;
 }
 
+/* The first task's row: the task's label keeps its words (up to 70% of
+   the row), and the file name takes the room left, cut first (a11y-ui
+   review ISS-166). The free space stays before the file name, so the name,
+   time and Cancel sit at the right as before. */
+.loading-indicator-primary {
+  display: flex;
+}
+
+.loading-indicator-primary > * {
+  flex: none;
+}
+
+.loading-indicator-primary > .loading-task-label {
+  max-width: 70%;
+}
+
+.loading-indicator-primary > small {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  margin-left: auto;
+}
+
+.loading-indicator-primary > .loading-task-label + :not(small) {
+  margin-left: auto;
+}
+
 .loading-task-bullet {
   justify-self: center;
   width: 5px;

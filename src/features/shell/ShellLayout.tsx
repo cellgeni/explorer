@@ -54,6 +54,8 @@ interface ShellLayoutProps {
   readonly library: DatasetLibraryModel
   readonly settings: ViewSettingsModel
   readonly layerPanel: LayerPanelModel
+  // No dataset is open (the start screen): the layer panel is inert.
+  readonly layersInactive?: boolean
   readonly image: ImageSectionModel
   readonly cells: CellsSectionModel
   readonly transcripts: TranscriptsSectionModel
@@ -112,6 +114,7 @@ export function ShellLayout({
   library,
   settings,
   layerPanel,
+  layersInactive = false,
   image,
   cells,
   transcripts,
@@ -380,6 +383,7 @@ export function ShellLayout({
         onPanelsChange({ ...panels, expanded })
       }}
       reveal={layerReveal}
+      inactive={layersInactive}
       sheet={
         narrow
           ? {

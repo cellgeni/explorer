@@ -1829,6 +1829,12 @@
 
 /* Layer panel (15.2-C) */
 
+/* Before a dataset opens the panel is inert and its sections dimmed, as
+   they act on nothing (a11y-ui review ISS-049). */
+.is-inactive .shell-layer-sections {
+  opacity: 0.55;
+}
+
 .shell-layer-panel {
   position: relative;
   z-index: var(--z-panel);

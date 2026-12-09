@@ -2158,6 +2158,73 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+// a11y-ui review ISS-049, ISS-088, ISS-155: on the start screen the Layers
+// panel is inert, a skip link reaches the examples, and Load Dataset keeps
+// its place while an address is typed.
+test('keeps the start screen tab order short and Load Dataset in place @smoke @cross-browser', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await expect(start.getByLabel('Dataset or image URL')).toBeVisible()
+  await expect(page.locator('aside[aria-label="Layers"]')).toHaveAttribute('inert', '')
+
+  const skip = start.getByRole('link', { name: 'Skip To Examples' })
+  await skip.focus()
+  await page.keyboard.press('Enter')
+  await expect(start.getByRole('heading', { name: 'Examples' })).toBeFocused()
+
+  const load = start.getByRole('button', { name: 'Load Dataset' })
+  const browseFile = start.getByRole('button', { name: 'Browse File' })
+  await expect(browseFile).toBeDisabled()
+  const before = await load.boundingBox()
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill('https://example.org/run/cells.h5ad')
+  await expect(browseFile).toBeEnabled()
+  expect((await load.boundingBox())?.width).toBe(before?.width)
+})
+
+// a11y-ui review ISS-166: on a phone the loading card keeps its task's
+// label whole, and the file name gives way first.
+test('keeps the loading task label whole on a phone @smoke @cross-browser', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  // A host that never answers, so the load stays in the list.
+  await page.route(
+    '**/a-dataset-with-a-long-file-name-for-the-card.h5ad',
+    () => undefined,
+  )
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(
+      new URL(
+        '/a-dataset-with-a-long-file-name-for-the-card.h5ad',
+        page.url(),
+      ).toString(),
+    )
+  await start.getByRole('button', { name: 'Load Dataset' }).click()
+  const card = page.getByRole('status', { name: 'Active loading tasks' })
+  const label = card.locator('.loading-indicator-primary .loading-task-label')
+  await expect(card.locator('.loading-indicator-primary small')).toBeVisible({
+    timeout: 20_000,
+  })
+  // The text's own width, as scrollWidth rounds away a cut of a fraction
+  // of a pixel, which still draws an ellipsis.
+  await expect
+    .poll(() =>
+      label.evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        return range.getBoundingClientRect().width - element.getBoundingClientRect().width
+      }),
+    )
+    .toBeLessThanOrEqual(0)
+})
+
 test('says what to correct when a start-screen load fails, tied to the address @smoke @cross-browser', async ({
   page,
 }) => {

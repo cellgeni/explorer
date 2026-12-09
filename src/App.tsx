@@ -7599,6 +7599,7 @@ export function App({ dependencies }: AppProps = {}) {
         library={datasetLibrary}
         settings={viewSettings}
         layerPanel={layerPanel}
+        layersInactive={showStartScreen}
         image={imageSection}
         cells={cellsSection}
         transcripts={transcriptsSection}

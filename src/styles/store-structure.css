@@ -18,9 +18,18 @@
   color: var(--accent);
 }
 
-.dataset-form .dataset-browse:hover {
+.dataset-form .dataset-browse:hover:not(:disabled) {
   background: var(--accent);
   color: var(--accent-contrast);
+}
+
+/* Off until the address can be browsed (a11y-ui review ISS-155). */
+.dataset-form .dataset-browse:disabled {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-3);
+  cursor: not-allowed;
+  opacity: 1;
 }
 
 /* Browse Local File is a label for a file input, so it centres its text as a

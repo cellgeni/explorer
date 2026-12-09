@@ -88,6 +88,9 @@ interface LayerPanelProps {
   readonly sheet?: LayerSheetProps | undefined
   // Brings a section, or a part of one, into view.
   readonly reveal?: LayerReveal | null | undefined
+  // No dataset is open, so the controls act on nothing: the panel is inert
+  // and out of the tab order (a11y-ui review ISS-049).
+  readonly inactive?: boolean | undefined
 }
 
 export interface LayerSheetProps {
@@ -113,6 +116,7 @@ export function LayerPanel({
   onExpandedChange,
   sheet,
   reveal = null,
+  inactive = false,
 }: LayerPanelProps) {
   const bodyId = useId()
   // The tooltip names \ only while single-key shortcuts are on (Settings).
@@ -209,7 +213,9 @@ export function LayerPanel({
   return (
     <aside
       ref={panelRef}
+      inert={inactive}
       className={classNames(
+        inactive && 'is-inactive',
         sheet === undefined ? 'shell-layer-panel' : 'ui-sheet shell-layer-sheet',
         sheet === undefined
           ? collapsed && 'is-collapsed'

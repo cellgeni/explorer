@@ -47,6 +47,7 @@ interface StartScreenProps {
 export function StartScreen({ open, library, error }: StartScreenProps) {
   const headingId = useId()
   const errorId = useId()
+  const examplesHeadingId = useId()
   // The address that failed: the field is tied to the error until it is
   // changed (ISS-042).
   const [failed, setFailed] = useState({ error, address: open.datasetUrl })
@@ -87,6 +88,18 @@ export function StartScreen({ open, library, error }: StartScreenProps) {
 
   return (
     <section ref={sectionRef} className="start-screen" aria-labelledby={headingId}>
+      {/* Past the form and the recent datasets to the examples, which are
+          many Tab stops down (a11y-ui review ISS-088). */}
+      <a
+        className="skip-link"
+        href={`#${examplesHeadingId}`}
+        onClick={(event) => {
+          event.preventDefault()
+          document.getElementById(examplesHeadingId)?.focus()
+        }}
+      >
+        Skip To Examples
+      </a>
       <div className="start-screen-content">
         <header className="start-screen-header">
           <h2 id={headingId}>Open a dataset</h2>
@@ -110,7 +123,7 @@ export function StartScreen({ open, library, error }: StartScreenProps) {
             />
           </StartScreenSection>
         )}
-        <StartScreenSection title="Examples">
+        <StartScreenSection title="Examples" headingId={examplesHeadingId}>
           <ExampleGallery library={library} variant="gallery" />
         </StartScreenSection>
       </div>
@@ -120,16 +133,22 @@ export function StartScreen({ open, library, error }: StartScreenProps) {
 
 function StartScreenSection({
   title,
+  headingId: givenHeadingId,
   children,
 }: {
   readonly title: string
+  // A heading a skip link moves focus to.
+  readonly headingId?: string
   readonly children: ReactNode
 }) {
-  const headingId = useId()
+  const ownHeadingId = useId()
+  const headingId = givenHeadingId ?? ownHeadingId
 
   return (
     <section className="start-screen-section" aria-labelledby={headingId}>
-      <h3 id={headingId}>{title}</h3>
+      <h3 id={headingId} tabIndex={givenHeadingId === undefined ? undefined : -1}>
+        {title}
+      </h3>
       {children}
     </section>
   )

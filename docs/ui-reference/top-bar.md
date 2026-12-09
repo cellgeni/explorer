@@ -9,7 +9,9 @@ Part of the [UI reference](../ui-reference.md).
 - Dataset name ▾: The loaded dataset's name (manifest name or folder), or "Open
   a dataset". Opens a menu with the [open-dataset
   form](info-drawer.md#open-another-dataset), Recent and Examples ([start
-  screen](start-screen.md))
+  screen](start-screen.md)). An example's name wraps to show it whole (a11y-ui
+  review ISS-046); a recent dataset's name is drawn as an example's is
+  (ISS-165)
 - Summary: Platform and counts, e.g. "Xenium · 1.41 M cells · 5,001 genes";
   "Opening {name}…" while one loads; "Stopped opening {name}" when a load
   is cancelled or fails with nothing open (a11y-ui review ISS-051). A
