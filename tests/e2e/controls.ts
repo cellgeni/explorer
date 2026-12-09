@@ -30,9 +30,10 @@ export async function openControls(page: Page, area: ControlArea): Promise<Locat
       return page.getByRole('dialog', { name: 'Dataset info' })
     case 'section': {
       const layers = page.getByRole('complementary', { name: 'Layers' })
-      // The sheet's handle is named "Layers" and what the sheet shows.
+      // The sheet's handle is named "Layers" and what the sheet shows; not
+      // the wide layout's "Layers panel", which a resize leaves for a moment.
       if (isNarrow(page)) {
-        await openButton(layers.getByRole('button', { name: /^Layers/ }))
+        await openButton(layers.getByRole('button', { name: /^Layers(?! panel$)/ }))
       }
       await openButton(layers.getByRole('button', { name: place.section }))
       return layers.getByRole('region', { name: place.section })
