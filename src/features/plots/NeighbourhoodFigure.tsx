@@ -16,7 +16,7 @@ import {
   type NeighbourhoodCell,
   type NeighbourhoodPlotModel,
 } from './neighbourhoodPlot'
-import { useEscapeHidesTip } from './useEscapeHidesTip'
+import { useEscapeHidesTip } from '../../components/ui/useEscapeHidesTip'
 
 // The neighbourhood matrix in the panel (plan 33-D5, D10), drawn as the
 // heatmap is: tiles on a canvas, class labels as text down the side and

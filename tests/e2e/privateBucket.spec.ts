@@ -214,7 +214,7 @@ test('reads a private bucket with credentials kept in the tab @private-s3', asyn
   const genes = await openControls(page, 'genes')
   await genes.getByRole('button', { name: 'ALPHA', exact: true }).click()
   await expect(genes.locator('.analysis-status')).toContainText(
-    'Expression all cells: 9 positive cells across 12 slide cells',
+    '9 of 12 cells have ALPHA',
     { timeout: LOAD_TIMEOUT_MS },
   )
   expect(

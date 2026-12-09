@@ -17,6 +17,7 @@ export function EmbeddingWindow({
   onSizeChange,
   front = false,
   onActivate,
+  skipFirstFocus,
   docked = false,
   onDockedChange,
 }: {
@@ -30,6 +31,7 @@ export function EmbeddingWindow({
   // Drawn over the other windows; pressed or focused, it asks to be.
   readonly front?: boolean | undefined
   readonly onActivate?: (() => void) | undefined
+  readonly skipFirstFocus?: boolean | undefined
   // Docked beside the view rather than over it; without onDockedChange (and
   // full width) it cannot be docked.
   readonly docked?: boolean | undefined
@@ -64,6 +66,7 @@ export function EmbeddingWindow({
       onSizeChange={onSizeChange}
       front={front}
       onActivate={onActivate}
+      skipFirstFocus={skipFirstFocus}
       docked={docked}
       headerActions={
         onDockedChange === undefined || fullWidth ? null : (

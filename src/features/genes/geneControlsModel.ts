@@ -500,29 +500,24 @@ export function geneExpressionStatusCopy<
     return `${geneExpressionModeLabel(geneExpressionState.mode, elementNoun)}: ${geneExpressionState.genes.join(', ')}`
   }
 
+  // "25 of 1,000 cells have Actb": the read is named only when it is not
+  // every cell, and no slide is named, since an AnnData has none (a11y-ui
+  // review ISS-156).
   if (geneExpressionState.status === 'ready') {
-    const noun =
-      geneExpressionState.cellCount === 1 ? elementNoun.replace(/s$/, '') : elementNoun
-    const positive = `${geneExpressionState.cellCount.toLocaleString()} positive ${noun}`
-    const across = geneExpressionState.visibleCellCount.toLocaleString()
+    const { cellCount, visibleCellCount, mode } = geneExpressionState
+    const count = cellCount.toLocaleString()
+    const have = `${cellCount === 1 ? 'has' : 'have'} ${geneListPhrase(geneExpressionState.genes)}`
+    const ofAll = `${count} of ${visibleCellCount.toLocaleString()} ${
+      visibleCellCount === 1 ? singularNoun(elementNoun) : elementNoun
+    }`
 
-    if (geneExpressionState.mode === 'exact-region') {
-      return `Expression exact region: ${geneExpressionState.cellCount.toLocaleString()} ${noun}`
-    }
+    if (mode === 'all-cells') return `${ofAll} ${have}`
+    if (mode === 'overview-sampled') return `${ofAll} ${have} (overview)`
+    if (mode === 'sampled') return `${ofAll} in view ${have} (sample)`
 
-    if (geneExpressionState.mode === 'overview-sampled') {
-      return `Expression overview: ${positive} across ${across} slide ${elementNoun}`
-    }
-
-    if (geneExpressionState.mode === 'all-cells') {
-      return `Expression all ${elementNoun}: ${positive} across ${across} slide ${elementNoun}`
-    }
-
-    if (geneExpressionState.mode === 'sampled') {
-      return `Expression sample: ${positive} across ${across} visible ${elementNoun}`
-    }
-
-    return `Expression: ${geneExpressionState.cellCount.toLocaleString()} ${noun}`
+    // An exact read takes a margin around the view, so it has no total.
+    const noun = cellCount === 1 ? singularNoun(elementNoun) : elementNoun
+    return `${count} ${noun} in view ${have}`
   }
 
   if (geneExpressionState.status === 'waiting') {
@@ -534,6 +529,16 @@ export function geneExpressionStatusCopy<
   }
 
   return 'Expression: none'
+}
+
+function singularNoun(elementNoun: string): string {
+  return elementNoun.replace(/s$/, '')
+}
+
+// "Actb", "Actb or Cd3e", "one of 3 genes".
+function geneListPhrase(genes: readonly string[]): string {
+  if (genes.length <= 2) return genes.join(' or ')
+  return `one of ${genes.length.toLocaleString()} genes`
 }
 
 export function geneExpressionModeLabel(

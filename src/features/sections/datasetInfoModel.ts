@@ -54,6 +54,7 @@ import type { SlideImagesSource } from './slideImagesModel'
 import { useZarrStoreAtAddress } from '../store-structure/useZarrStoreAtAddress'
 import { datasetFileUrl } from '../../data/datasetFiles'
 import { RUN_METRICS_FILE, loadRunMetrics, type RunMetrics } from '../../data/runMetrics'
+import { shareLinkContents } from './shareLinkContents'
 
 // The dataset itself: opening one, sharing it, what it is, its view options
 // and diagnostics (plan 15.2-A): the info drawer, the dataset
@@ -327,6 +328,11 @@ export interface ShareLinkModel {
   // What the link leaves out of the GeoJSON shapes, such as that they are too
   // large for it; null when it keeps them all.
   readonly shapesNotice: string | null
+  // The parts of the view the link for the current state holds, such as
+  // "view" and "genes" (shareLinkContents).
+  readonly contents: () => readonly string[]
+  // An image is open, whose contrast windows no link holds.
+  readonly leavesOutContrast: boolean
 }
 
 // Platform view choices. Visium HD bin size is in the Bins
@@ -427,6 +433,8 @@ export interface DatasetInfoModelInput {
   readonly shareUrl: () => string
   // What that link leaves out of the GeoJSON shapes (ShareLinkModel).
   readonly shapesLinkNotice: string | null
+  // An image is open (ShareLinkModel.leavesOutContrast).
+  readonly imageOpen: boolean
   readonly shouldLoadMorphology: boolean
   readonly simplifyOutlines: boolean
   readonly spatialDataControlState: SpatialDataControlState
@@ -477,6 +485,7 @@ export function useDatasetInfoModel({
   setShouldLoadMorphology,
   shareUrl,
   shapesLinkNotice,
+  imageOpen,
   shouldLoadMorphology,
   simplifyOutlines,
   spatialDataControlState,
@@ -578,6 +587,8 @@ export function useDatasetInfoModel({
         }
       },
       shapesNotice: shapesLinkNotice,
+      contents: () => shareLinkContents(shareUrl()),
+      leavesOutContrast: imageOpen,
     },
     about: datasetAbout,
     collectionAbout,

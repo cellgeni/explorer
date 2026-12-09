@@ -7,11 +7,13 @@ Part of the [UI reference](../ui-reference.md).
   ([Deploy to S3](../deploy-to-s3.md#build-locally)). Not a link on narrow
   screens, where it is hidden
 - Dataset name ▾: The loaded dataset's name (manifest name or folder), or "Open
-  a dataset". Opens a menu with the [open-dataset
-  form](info-drawer.md#open-another-dataset), Recent and Examples ([start
-  screen](start-screen.md)). An example's name wraps to show it whole (a11y-ui
-  review ISS-046); a recent dataset's name is drawn as an example's is
-  (ISS-165)
+  a dataset". Where the bar is tight the name is cut short first, down to a
+  few letters, and then the summary, so its counts stay whole; hovering the
+  name shows it whole (a11y-ui review ISS-159). Opens a menu with the
+  [open-dataset form](info-drawer.md#open-another-dataset), Recent and
+  Examples ([start screen](start-screen.md)). An example's name wraps to show
+  it whole (a11y-ui review ISS-046); a recent dataset's name is drawn as an
+  example's is (ISS-165)
 - Summary: Platform and counts, e.g. "Xenium · 1.41 M cells · 5,001 genes";
   "Opening {name}…" while one loads; "Stopped opening {name}" when a load
   is cancelled or fails with nothing open (a11y-ui review ISS-051). A
@@ -31,8 +33,10 @@ Part of the [UI reference](../ui-reference.md).
   is pressed
 - `Screenshot`: A camera: saves the spatial view as a PNG at 1×, 2×, 4× or 8×
   its size; see [Screenshot](#screenshot)
-- `Share`: Copies the link (the address, which holds the view) and says "Link
-  copied"
+- `Share`: Copies the link (the address, which holds the view) and says what
+  it holds, until the next click or key press (a11y-ui review ISS-174): "Link
+  copied: view, genes, colouring and 1 panel beside. Contrast windows are not
+  in links". See [Shareable URL](shareable-url.md)
 - `Help`: `?` opens and closes it. Lists the keyboard shortcuts, from
   `SHORTCUTS` (`src/features/shell/shortcuts.ts`), the table the key handlers
   read, and links to the guides on GitHub (`HELP_LINKS`)

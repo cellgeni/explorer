@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent } from 'react'
 
-// Escape hides a tile's tip, as it does the app's tooltips, and the window
-// stays open; the tip comes back on another tile (a11y-ui review ISS-119).
+// Escape hides a hover tip, as it does the app's tooltips, and the window or
+// view under it stays as it is; the tip comes back on another item (a11y-ui
+// review ISS-119 for plot tiles, ISS-081 for the canvas's hover cards).
 export function useEscapeHidesTip(shown: boolean, hide: () => void): void {
   const onHide = useEffectEvent(hide)
 

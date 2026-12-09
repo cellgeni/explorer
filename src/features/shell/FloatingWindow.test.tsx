@@ -33,6 +33,42 @@ function stubResizeObserver() {
 }
 
 describe('FloatingWindow', () => {
+  // a11y-ui review ISS-047: a window a shared link opens with the page leaves
+  // focus at the top of the page; opened again, it takes focus.
+  it('leaves focus alone on its first opening when told to', () => {
+    stubResizeObserver()
+    const props = {
+      title: 'Plots',
+      status: '',
+      closeTitle: 'Close plots',
+      controlName: 'plots window',
+      className: 'shell-plots',
+      bodyClassName: 'shell-plots-body',
+      defaultSize: QUERY_WINDOW_SIZE,
+      minSize: QUERY_WINDOW_MIN_SIZE,
+      onClose: vi.fn(),
+      skipFirstFocus: true,
+    }
+    const { rerender } = render(
+      <FloatingWindow {...props} open>
+        <p>Plot</p>
+      </FloatingWindow>,
+    )
+    expect(document.body).toHaveFocus()
+
+    rerender(
+      <FloatingWindow {...props} open={false}>
+        <p>Plot</p>
+      </FloatingWindow>,
+    )
+    rerender(
+      <FloatingWindow {...props} open>
+        <p>Plot</p>
+      </FloatingWindow>,
+    )
+    expect(screen.getByRole('button', { name: 'Close plots' })).toHaveFocus()
+  })
+
   it('opens at full size over the others when its place has no room', () => {
     const { resize } = stubResizeObserver()
     const { container } = render(

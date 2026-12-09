@@ -1281,6 +1281,39 @@ describe('ViewerCore', () => {
     )
   })
 
+  it('hides the hover card on Escape until the pointer reaches another cell (ISS-081)', () => {
+    const first: OverviewCellDatum = { ...overviewCellDatum(), id: 'aaaaaaaa-1' }
+    const second: OverviewCellDatum = { ...overviewCellDatum(), id: 'aaaaaaaa-2' }
+    const { container } = render(<ViewerCore cells={[first, second]} />)
+    const card = () => container.querySelector('.overview-cell-hover-tooltip')
+
+    act(() => {
+      deckGlMock.onHover?.({ object: first, x: 18, y: 24 })
+    })
+    expect(card()).toHaveTextContent('aaaaaaaa-1')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(card()).toBeNull()
+    act(() => {
+      deckGlMock.onHover?.({ object: first, x: 20, y: 26 })
+    })
+    expect(card()).toBeNull()
+
+    act(() => {
+      deckGlMock.onHover?.({ object: second, x: 40, y: 24 })
+    })
+    expect(card()).toHaveTextContent('aaaaaaaa-2')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    act(() => {
+      deckGlMock.onHover?.({ object: null, x: 60, y: 24 })
+    })
+    act(() => {
+      deckGlMock.onHover?.({ object: second, x: 40, y: 24 })
+    })
+    expect(card()).toHaveTextContent('aaaaaaaa-2')
+  })
+
   it('walks each class once for the cell and bin colours and the hover (EXP-326)', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     const first = countedIds(['aaaaaaaa-1', 'aaaaaaaa-2'])

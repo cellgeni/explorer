@@ -2144,7 +2144,7 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
   await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    'Expression all cells: 3 positive cells across 4 slide cells',
+    '3 of 4 cells have Actb',
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
 
@@ -2295,6 +2295,61 @@ test('draws the card buttons, the gene search and the share bars in the shared s
 
 // a11y-ui review ISS-140, ISS-141: a drawn region is a selection, and the
 // floating views are windows.
+// a11y-ui review ISS-047, ISS-086, ISS-156, ISS-159, ISS-174: a window a link
+// opens leaves focus at the top, the gene list is one Tab stop moved through
+// by key, the gene line says how many cells have the gene, the name's tip is
+// the whole name, and Share says what the link holds until the next key.
+test('leaves a linked window unfocused, moves through genes by key and says what a shared link holds @smoke @cross-browser', async ({
+  page,
+  browserName,
+}) => {
+  // Chromium's clipboard takes a copy only with the permission.
+  if (browserName === 'chromium') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  }
+  await routeTinyH5adFixture(page)
+  await page.goto('/#xv=2&dataset=%2Fh5ad-smoke.h5ad&panel=cells,plots')
+  // Before the Log opens, which takes focus.
+  const closePlots = page.getByRole('button', { name: 'Close plots' })
+  await expect(closePlots).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(closePlots).not.toBeFocused()
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(page.locator('.shell-dataset-name > span')).toHaveAttribute(
+    'title',
+    /h5ad-smoke/,
+  )
+  await closePlots.click()
+
+  const genesPanel = await openControls(page, 'genes')
+  const options = genesPanel.getByRole('list', { name: 'Gene options' })
+  const buttons = options.getByRole('button')
+  await expect(buttons).toHaveCount(3)
+  await expect(options.locator('button[tabindex="0"]')).toHaveCount(1)
+  await buttons.first().focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(buttons.nth(1)).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(buttons.nth(2)).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(buttons.nth(0)).toBeFocused()
+
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  await expect(genesPanel.locator('.analysis-status')).toContainText(
+    '3 of 4 cells have Actb',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  await page.getByRole('button', { name: 'Share' }).click()
+  const status = page.locator('.shell-share-status')
+  await expect(status).toContainText(/Link copied: .*genes/)
+  await page.waitForTimeout(3_000)
+  await expect(status).toContainText(/Link copied: .*genes/)
+  await page.keyboard.press('Shift')
+  await expect(status).toBeEmpty()
+})
+
 test('names a drawn region a selection and the floating views windows @smoke @cross-browser', async ({
   page,
 }) => {
@@ -3200,7 +3255,7 @@ test.describe('at 390 × 844 px', () => {
     const genesPanel = await openControls(page, 'genes')
     await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
     await expect(genesPanel.locator('.analysis-status')).toContainText(
-      'Expression all cells: 3 positive cells across 4 slide cells',
+      '3 of 4 cells have Actb',
       { timeout: H5AD_LOAD_TIMEOUT_MS },
     )
 
@@ -4431,7 +4486,7 @@ test('loads AnnData from an Icechunk repository with gene expression @smoke @cro
   const genesPanel = await openControls(page, 'genes')
   await genesPanel.getByRole('button', { name: 'Gapdh', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    'Expression all cells: 3 positive cells across 6 slide cells',
+    '3 of 6 cells have Gapdh',
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
 })
@@ -4971,7 +5026,7 @@ test('loads a MERSCOPE region folder with its cell outlines and genes @smoke @cr
   await genesPanel.getByLabel('Gene selection').fill('GENE_B')
   await genesPanel.getByRole('button', { name: 'GENE_B', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: 1 positive cell across 3 slide cells/,
+    /1 of 3 cells has GENE_B/,
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
   await expect(genesPanel.getByRole('button', { name: 'Blank-0' })).toHaveCount(0)
@@ -5034,7 +5089,7 @@ test('loads a CosMx run from its count matrix with outlines and genes @smoke', a
   await genesPanel.getByLabel('Gene selection').fill('GENE_B')
   await genesPanel.getByRole('button', { name: 'GENE_B', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: 2 positive cells across 3 slide cells/,
+    /2 of 3 cells have GENE_B/,
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
   await expect(genesPanel.getByRole('button', { name: 'NegPrb3' })).toHaveCount(0)
@@ -6246,7 +6301,7 @@ test('loads the hosted PBMC3K H5AD fixture @live', async ({ page }) => {
   await genesPanel.getByLabel('Gene selection').fill('CD79A')
   await genesPanel.getByRole('button', { name: 'CD79A', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: [1-9][0-9,]* positive cells across 2,638 slide cells/,
+    /[1-9][0-9,]* of 2,638 cells have CD79A/,
     { timeout: H5AD_HOSTED_LOAD_TIMEOUT_MS },
   )
 
@@ -6309,7 +6364,7 @@ test('loads the hosted Atera kidney run with boundaries, genes, transcripts, and
   await genesPanel.getByLabel('Gene selection').fill('UMOD')
   await genesPanel.getByRole('button', { name: 'UMOD', exact: true }).click()
   await expect(genesPanel.locator('.analysis-status')).toContainText(
-    /Expression all cells: [1-9][0-9,]* positive cells across 93,864 slide cells/,
+    /[1-9][0-9,]* of 93,864 cells have UMOD/,
     { timeout: ATERA_LOAD_TIMEOUT_MS },
   )
 

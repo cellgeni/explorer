@@ -33,7 +33,8 @@ panels' widths, and keeps its place while closed. The panel last clicked or
 focused is drawn over the others. Under 860 px it spans the canvas and does
 not move. Opening the panel moves focus to `Close embedding`, and closing it
 returns focus to `Embedding` (or, under 860 px, the `Panels` menu's
-button).
+button). A panel, Plots or Cell Query window that a link opens with the page
+leaves focus at the top of the page the first time (a11y-ui review ISS-047).
 
 - `Embedding view`: Dataset options (H5AD/SpatialData `obsm` keys) or UMAP /
   t-SNE. A view picked but not loaded stays picked, and the plot keeps the

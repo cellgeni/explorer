@@ -28,6 +28,8 @@ import type { ScreenshotSnapshot } from '../features/screenshot/screenshotRun'
 import { LoadingIndicator, type LoadingTaskSummary } from './AppStatusPanels'
 import { CloseIcon, FitIcon, IconButton, MinusIcon, PlusIcon } from './ui'
 import { useKeepFocus } from './ui/useKeepFocus'
+import { useEscapeHidesTip } from './ui/useEscapeHidesTip'
+import { hoverCardsKey } from './viewerHoverModel'
 import { ViewerLegend } from './ViewerLegend'
 import { ViewerSelectionOverlay } from './ViewerSelectionOverlay'
 import { ViewerMinimap } from './ViewerMinimap'
@@ -797,6 +799,23 @@ function ViewerSurface({
   const [cellBoundaryHover, setCellBoundaryHover] =
     useState<ViewerCellBoundaryHoverDetail | null>(null)
   const [cellHover, setCellHover] = useState<ViewerOverviewCellHoverDetail | null>(null)
+  // Escape hides the hover cards until the pointer reaches another item
+  // (WCAG 1.4.13, a11y-ui review ISS-081).
+  const cardsShown = !magicLensActive && hoverTooltipsEnabled
+  const hoverKey = hoverCardsKey({
+    transcript: transcriptHover,
+    cell: cardsShown ? cellHover : null,
+    gridCell: cardsShown ? gridCellHover : null,
+    boundary: cardsShown ? cellBoundaryHover : null,
+  })
+  const [dismissedHoverKey, setDismissedHoverKey] = useState<string | null>(null)
+  if (dismissedHoverKey !== null && dismissedHoverKey !== hoverKey) {
+    setDismissedHoverKey(null)
+  }
+  const hoverCardsHidden = hoverKey !== null && hoverKey === dismissedHoverKey
+  useEscapeHidesTip(hoverKey !== null && !hoverCardsHidden, () => {
+    setDismissedHoverKey(hoverKey)
+  })
   const pendingMouseCoordinateRef = useRef<MouseCoordinate | null>(null)
   const mouseCoordinateFrameRef = useRef<number | null>(null)
   // The first measurement of the canvas fits again, so a view set up before
@@ -2707,23 +2726,23 @@ function ViewerSurface({
             summary={magicLensSummary}
           />
         )}
-        {transcriptHover === null ? null : (
+        {transcriptHover === null || hoverCardsHidden ? null : (
           <TranscriptHoverTooltip
             detail={transcriptHover}
             unitLabel={physicalUnitLabel}
           />
         )}
-        {cellHover === null || magicLensActive || !hoverTooltipsEnabled ? null : (
+        {cellHover === null || !cardsShown || hoverCardsHidden ? null : (
           <OverviewCellHoverTooltip
             detail={cellHover}
             sourceLabel={overviewCellSourceLabel}
             unitLabel={physicalUnitLabel}
           />
         )}
-        {gridCellHover === null || magicLensActive || !hoverTooltipsEnabled ? null : (
+        {gridCellHover === null || !cardsShown || hoverCardsHidden ? null : (
           <GridCellHoverTooltip detail={gridCellHover} unitLabel={physicalUnitLabel} />
         )}
-        {cellBoundaryHover === null || magicLensActive || !hoverTooltipsEnabled ? null : (
+        {cellBoundaryHover === null || !cardsShown || hoverCardsHidden ? null : (
           <CellBoundaryHoverTooltip
             detail={cellBoundaryHover}
             sourceLabel={overviewCellSourceLabel}

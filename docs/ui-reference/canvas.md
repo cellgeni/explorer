@@ -521,7 +521,11 @@ views.
 A tooltip sits 10 px below and right of the pointer, and flips to its left or
 above it where the view's right or bottom edge would cut it off
 (`PointerTooltip`, `src/components/overlayPlacement.ts`); in a panel too
-small for it either way, it keeps as far inside as it goes.
+small for it either way, it keeps as far inside as it goes. Escape hides it
+until the pointer reaches another cell, bin, outline or transcript, or leaves
+and comes back (WCAG 1.4.13, a11y-ui review ISS-081; `hoverCardsKey` in
+`src/components/viewerHoverModel.ts`). That Escape does nothing else, such as
+leaving the active tool.
 
 With the setting off and no transcripts drawn, ViewerCore gives deck.gl
 `onHover={null}` rather than leaving the prop out: deck.gl merges props, so a

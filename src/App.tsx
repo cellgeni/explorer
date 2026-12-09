@@ -5927,6 +5927,7 @@ export function App({ dependencies }: AppProps = {}) {
     setShouldLoadMorphology,
     shareUrl: currentShareUrl,
     shapesLinkNotice: shapesLink.notice,
+    imageOpen: morphologyImage !== null,
     shouldLoadMorphology,
     simplifyOutlines,
     spatialDataControlState,

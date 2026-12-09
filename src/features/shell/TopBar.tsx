@@ -314,7 +314,9 @@ function DatasetMenu({
       className="shell-dataset-menu"
       trigger={
         <>
-          <span>{name ?? 'Open a dataset'}</span>
+          {/* The whole name on hover, where the bar cuts it short (a11y-ui
+              review ISS-159); the button keeps its "Open dataset" tip. */}
+          <span title={name ?? undefined}>{name ?? 'Open a dataset'}</span>
           <ChevronDownIcon />
         </>
       }

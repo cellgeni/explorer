@@ -74,8 +74,6 @@
   color: var(--text-3);
   font-size: var(--font-caption);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .collection-bar-name {
@@ -455,8 +453,6 @@
   color: var(--text-3);
   font-size: var(--font-caption);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .collection-bar-size input[type='range'] {

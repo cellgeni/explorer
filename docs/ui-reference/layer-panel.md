@@ -477,7 +477,10 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
   - Notes: Click toggles a gene. Adding a gene switches `Cell color` to Gene
     expression. A gene picked with Enter or Space leaves the list, and focus
     goes to the gene now in its place, or back to the search box, cleared, when
-    the gene was found by searching
+    the gene was found by searching. The list is one Tab stop, the gene last
+    focused (a11y-ui review ISS-086): the arrow keys, Home, End, Page Up and
+    Page Down move between genes, rows not drawn included, and typing a
+    gene's first letters moves to the next gene starting with them
 - Selected-gene chips
   - Type: Chips with ×
   - Notes: × (`Remove {gene}`) removes. Removing the last gene puts `Cell color`
@@ -543,7 +546,12 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
     `defaults.geneRange` in a dataset manifest or collection
 - Status line
   - Type: Text
-  - Values / default: e.g. "Expression exact region: N cells"
+  - Values / default: e.g. "600 of 600 cells have Actb", "25 of 1,000 cells
+    in view have Actb or Cd3e (sample)", "3 cells in view have one of 4 genes"
+  - Notes: How many cells (spots or bins) have the genes, of all of them, or
+    of those in view; the read is named only when it is not every cell:
+    `(overview)` or `(sample)` (a11y-ui review ISS-156). An exact read, which
+    takes a margin around the view, gives no total
 
 `Gene scale` ends: a bottom kept from another gene or dataset that is not
 below this gene's top, on Auto or a percentile, is left out here and the

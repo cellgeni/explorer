@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import { geneMatchedByAlias } from './geneControlsModel'
 
 // The row pitch at the default font size: 24 px buttons 4 px apart. The
@@ -10,6 +18,8 @@ const GENE_OPTION_VISIBLE_ROWS = 7
 const GENE_OPTION_OVERSCAN_ROWS = 4
 // How long typing pauses before the result is announced.
 const GENE_OPTION_ANNOUNCE_DELAY_MS = 500
+// How long a pause ends a type-ahead run of letters.
+const GENE_OPTION_TYPE_AHEAD_MS = 500
 
 interface GeneOptionListProps {
   readonly genes: readonly string[]
@@ -83,6 +93,12 @@ export function GeneOptionList({
   // Where a gene was picked, so focus can stay in the list when the gene
   // leaves it with its button (EXP-294).
   const pickedIndexRef = useRef<number | null>(null)
+  // The list is one Tab stop: the option last focused takes it, and arrows,
+  // Home, End, Page Up, Page Down and typed letters move between options,
+  // rows not drawn included (a11y-ui review ISS-086).
+  const [activeIndex, setActiveIndex] = useState(0)
+  const focusIndexRef = useRef<number | null>(null)
+  const typeAheadRef = useRef({ text: '', at: 0 })
 
   // The rows drawn follow the list's own scroll position whenever the genes
   // change. Picking a gene takes it out of the list but leaves the list
@@ -96,6 +112,7 @@ export function GeneOptionList({
     if (scrollResetKeyRef.current !== scrollResetKey) {
       scrollResetKeyRef.current = scrollResetKey
       if (list !== null) list.scrollTop = 0
+      setActiveIndex(0)
     } else if (
       pickedIndex !== null &&
       genes.length > 0 &&
@@ -111,6 +128,16 @@ export function GeneOptionList({
 
     setScrollTop(list?.scrollTop ?? 0)
   }, [genes, scrollResetKey])
+
+  // An option moved to by key is drawn once the list has scrolled to it.
+  useLayoutEffect(() => {
+    const index = focusIndexRef.current
+    if (index === null) return
+    focusIndexRef.current = null
+    listRef.current
+      ?.querySelector<HTMLButtonElement>(`[aria-posinset="${index + 1}"] button`)
+      ?.focus()
+  })
 
   if (genes.length === 0) {
     return (
@@ -141,6 +168,77 @@ export function GeneOptionList({
       GENE_OPTION_OVERSCAN_ROWS,
   )
   const visibleGenes = genes.slice(startIndex, endIndex)
+  // The Tab stop: the active option where it is drawn, else the first row in
+  // view, so Tab never skips the list after a scroll.
+  const active = Math.min(activeIndex, genes.length - 1)
+  const firstInView = Math.min(genes.length - 1, Math.floor(currentScrollTop / rowHeight))
+  const tabIndexAt = active >= startIndex && active < endIndex ? active : firstInView
+
+  const moveTo = (index: number) => {
+    const next = Math.max(0, Math.min(genes.length - 1, index))
+    const list = listRef.current
+    if (list !== null) {
+      const top = next * rowHeight
+      if (top < list.scrollTop) list.scrollTop = top
+      else if (top + rowHeight > list.scrollTop + viewportHeight) {
+        list.scrollTop = top + rowHeight - viewportHeight
+      }
+      setScrollTop(list.scrollTop)
+    }
+    focusIndexRef.current = next
+    setActiveIndex(next)
+  }
+
+  // The next gene starting with the letters typed in a run, after the
+  // focused one for a first letter.
+  const typeAhead = (key: string, from: number) => {
+    const now = Date.now()
+    const run = typeAheadRef.current
+    const text = now - run.at > GENE_OPTION_TYPE_AHEAD_MS ? key : `${run.text}${key}`
+    typeAheadRef.current = { text, at: now }
+    const prefix = text.toLocaleLowerCase()
+    const start = text.length === 1 ? from + 1 : from
+    for (let step = 0; step < genes.length; step += 1) {
+      const index = (start + step) % genes.length
+      if (genes[index]?.toLocaleLowerCase().startsWith(prefix)) return index
+    }
+    return null
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const from = Number(
+      event.target instanceof HTMLElement
+        ? event.target.closest('[aria-posinset]')?.getAttribute('aria-posinset')
+        : undefined,
+    )
+    if (!Number.isFinite(from) || from < 1) return
+    const index = from - 1
+    const page = GENE_OPTION_VISIBLE_ROWS - 1
+    const next =
+      event.key === 'ArrowDown'
+        ? index + 1
+        : event.key === 'ArrowUp'
+          ? index - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? genes.length - 1
+              : event.key === 'PageDown'
+                ? index + page
+                : event.key === 'PageUp'
+                  ? index - page
+                  : event.key.length === 1 &&
+                      event.key !== ' ' &&
+                      !event.ctrlKey &&
+                      !event.metaKey &&
+                      !event.altKey
+                    ? typeAhead(event.key, index)
+                    : undefined
+    if (next === undefined) return
+    // Taken from the app's single-key shortcuts, which skip a handled key.
+    event.preventDefault()
+    if (next !== null) moveTo(next)
+  }
 
   return (
     <>
@@ -152,6 +250,7 @@ export function GeneOptionList({
         className="gene-option-list is-virtualized"
         role="list"
         aria-label={ariaLabel}
+        onKeyDown={handleKeyDown}
         onScroll={(event) => {
           setScrollTop(event.currentTarget.scrollTop)
         }}
@@ -177,6 +276,10 @@ export function GeneOptionList({
                   type="button"
                   className={selectedGeneSet.has(gene) ? 'selected' : undefined}
                   title={alias === undefined ? gene : `${gene} (${alias})`}
+                  tabIndex={geneIndex === tabIndexAt ? 0 : -1}
+                  onFocus={() => {
+                    setActiveIndex(geneIndex)
+                  }}
                   onClick={(event) => {
                     pickedIndexRef.current = geneIndex
                     // A click from Enter or Space has no click count.

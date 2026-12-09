@@ -6037,9 +6037,7 @@ describe('App', () => {
           signal: expect.any(AbortSignal) as AbortSignal,
         }),
       )
-      expect(
-        await screen.findByText('Expression exact region: 1 cell'),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('1 cell in view has Actb')).toBeInTheDocument()
       // The gradient's middle is a quarter of the range: colours follow the
       // square root of each score's share.
       expect(screen.getByTitle('Score at the middle of the gradient')).toHaveTextContent(
@@ -6112,11 +6110,7 @@ describe('App', () => {
           signal: expect.any(AbortSignal) as AbortSignal,
         }),
       )
-      expect(
-        await screen.findByText(
-          'Expression all cells: 0 positive cells across 50,001 slide cells',
-        ),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('0 of 50,001 cells have Actb')).toBeInTheDocument()
     } finally {
       viewport.restore()
     }
@@ -6185,11 +6179,7 @@ describe('App', () => {
           signal: expect.any(AbortSignal) as AbortSignal,
         }),
       )
-      expect(
-        await screen.findByText(
-          'Expression all cells: 0 positive cells across 50,001 slide cells',
-        ),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('0 of 50,001 cells have Actb')).toBeInTheDocument()
     } finally {
       viewport.restore()
     }

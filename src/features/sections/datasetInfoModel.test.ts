@@ -59,6 +59,7 @@ function input(overrides: Partial<DatasetInfoModelInput> = {}): DatasetInfoModel
     setShouldLoadMorphology: vi.fn(),
     shareUrl: () => 'https://example.test/#dataset=a',
     shapesLinkNotice: null,
+    imageOpen: false,
     shouldLoadMorphology: true,
     simplifyOutlines: true,
     spatialDataControlState: { status: 'idle' },
@@ -169,6 +170,20 @@ describe('useDatasetInfoModel', () => {
     )
 
     expect(result.current.share.shapesNotice).toBe(notice)
+  })
+
+  it('says what the link for the current state holds (ISS-174)', () => {
+    const { result } = renderHook(() =>
+      useDatasetInfoModel(
+        input({
+          imageOpen: true,
+          shareUrl: () => 'https://example.test/#xv=2&dataset=a&view=1,2,0,3&genes=Actb',
+        }),
+      ),
+    )
+
+    expect(result.current.share.contents()).toEqual(['view', 'genes'])
+    expect(result.current.share.leavesOutContrast).toBe(true)
   })
 
   // Last here, since the failure lasts for the rest of the test file.

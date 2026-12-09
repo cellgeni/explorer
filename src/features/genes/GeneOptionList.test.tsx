@@ -33,6 +33,45 @@ describe('GeneOptionList', () => {
     expect(onToggleGene).toHaveBeenCalledWith('Gene199', false)
   })
 
+  // One Tab stop, and keys move between options, rows not drawn included
+  // (a11y-ui review ISS-086).
+  it('is one Tab stop with arrow, Home, End and type-ahead movement', () => {
+    const genes = [
+      ...Array.from(
+        { length: 50 },
+        (_value, index) => `Gene${String(index).padStart(2, '0')}`,
+      ),
+      'Pecam1',
+      'Ptprc',
+    ]
+    render(<GeneOptionList genes={genes} selectedGenes={[]} onToggleGene={vi.fn()} />)
+    const list = screen.getByRole('list', { name: 'Gene options' })
+    const tabStops = () =>
+      within(list)
+        .getAllByRole('button')
+        .filter((button) => button.tabIndex === 0)
+        .map((button) => button.textContent)
+
+    expect(tabStops()).toEqual(['Gene00'])
+    const first = within(list).getByRole('button', { name: 'Gene00' })
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    expect(within(list).getByRole('button', { name: 'Gene01' })).toHaveFocus()
+    expect(tabStops()).toEqual(['Gene01'])
+
+    fireEvent.keyDown(document.activeElement ?? list, { key: 'End' })
+    expect(within(list).getByRole('button', { name: 'Ptprc' })).toHaveFocus()
+    fireEvent.keyDown(document.activeElement ?? list, { key: 'Home' })
+    expect(within(list).getByRole('button', { name: 'Gene00' })).toHaveFocus()
+
+    fireEvent.keyDown(document.activeElement ?? list, { key: 'p' })
+    expect(within(list).getByRole('button', { name: 'Pecam1' })).toHaveFocus()
+    // A second letter in the same run narrows the match.
+    fireEvent.keyDown(document.activeElement ?? list, { key: 't' })
+    expect(within(list).getByRole('button', { name: 'Ptprc' })).toHaveFocus()
+    expect(tabStops()).toEqual(['Ptprc'])
+  })
+
   // The buttons grow with the font size and text spacing; the rows follow
   // the one measured rather than overlap (EXP-308).
   it('spaces the rows by the height of their buttons', () => {
