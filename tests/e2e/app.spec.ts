@@ -5891,6 +5891,66 @@ test('draws an imported label mask and WKT outlines over an image @smoke @cross-
 
 // Plan 34: a segmentation's outlines or a mask's labels as the image's cells,
 // each channel measured under them.
+// a11y-ui review ISS-112: imported GeoJSON shapes are listed in the legend
+// by name and colour, and their checkboxes show or hide them.
+test('lists imported GeoJSON shapes in the legend by name and colour @smoke @cross-browser', async ({
+  page,
+  baseURL,
+}) => {
+  await routeRangeFiles(page, '/legend-shapes', {
+    ...omeZarr2dFiles('slide.ome.zarr', [{ label: 'DAPI', color: '0000FF' }]),
+  })
+  const slide = new URL('/legend-shapes/slide.ome.zarr', baseURL).toString()
+  await page.goto(`/#dataset=${encodeURIComponent(slide)}`)
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Image · 1 channel' }),
+  ).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const polygon = (x: number, name: string, color: number[]) => ({
+    type: 'Feature',
+    properties: { name, classification: { name, color } },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, 4],
+          [x + 20, 4],
+          [x + 20, 24],
+          [x, 24],
+          [x, 4],
+        ],
+      ],
+    },
+  })
+  const shapes = await openControls(page, 'shapes')
+  await shapes.getByLabel('Import GeoJSON').setInputFiles({
+    name: 'regions.geojson',
+    mimeType: 'application/geo+json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: [
+          polygon(2, 'Tumour region', [200, 30, 30]),
+          polygon(30, 'Tumour region', [200, 30, 30]),
+          polygon(2, 'Stroma region', [30, 30, 200]),
+        ],
+      }),
+    ),
+  })
+  await expect(shapes).toContainText('3 loaded')
+
+  const legend = page.getByRole('region', { name: 'Legend' })
+  await expect(legend).toContainText('GeoJSON shapes')
+  // One row per name and colour, with its shapes.
+  await expect(legend).toContainText(/Tumour region\s*2/)
+  await expect(legend).toContainText(/Stroma region\s*1/)
+  const stroma = legend.getByRole('checkbox', { name: /Stroma region/ })
+  await expect(stroma).toBeChecked()
+  await stroma.uncheck()
+  await expect(stroma).not.toBeChecked()
+})
+
 test('turns a label mask and polygons into the image’s cells @smoke', async ({
   page,
   baseURL,

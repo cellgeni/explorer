@@ -404,6 +404,11 @@ for each of these, scales first and category lists last:
   gene with an eye, its swatch and its points (or transcripts in the squares)
   in view (15.4-C), as in the Transcripts section's gene list; coloured by
   Gene set, "Transcripts by gene set", a row per saved set.
+- Imported GeoJSON shapes: "GeoJSON shapes", a row per name and colour with
+  its swatch and number of shapes; its checkbox shows or hides those shapes,
+  as their eyes in the Annotations section do (a11y-ui review ISS-112). The
+  shapes themselves are not picked on the canvas: they would lie over the
+  cells under them.
 
 Transcript count, the default, has no legend, unless no cell has a count
 above 0, as in an AnnData table: then the legend says "This file has no

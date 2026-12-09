@@ -83,6 +83,14 @@ export interface ViewerLegendInput {
   // Whether any cell has a transcript count above 0; false says the default
   // colour mode has nothing to show. Defaults to true.
   readonly hasTranscriptCounts?: boolean
+  // Imported GeoJSON shapes by class (a11y-ui review ISS-112).
+  readonly shapes?: readonly {
+    readonly id: string
+    readonly label: string
+    readonly color: string
+    readonly count: number
+    readonly visible: boolean
+  }[]
   readonly transcripts: {
     readonly density: {
       readonly colorScale: TranscriptDensityColorScale
@@ -150,12 +158,31 @@ export function viewerLegendSections(input: ViewerLegendInput): ViewerLegendSect
     })
   }
 
+  if (input.shapes !== undefined && input.shapes.length > 0) {
+    sections.push({
+      kind: 'categories',
+      id: GEOJSON_SHAPES_LEGEND_ID,
+      title: 'GeoJSON shapes',
+      items: input.shapes.map(({ id, label, color, count, visible }) => ({
+        id,
+        label,
+        color,
+        count,
+        visible,
+      })),
+      // The rest are listed with the clusters, under Loaded GeoJSON shapes.
+      noun: { singular: 'shape', plural: 'shapes' },
+    })
+  }
+
   return [
     ...sections.filter((section) => section.kind === 'note'),
     ...sections.filter((section) => section.kind === 'continuous'),
     ...sections.filter((section) => section.kind === 'categories'),
   ]
 }
+
+export const GEOJSON_SHAPES_LEGEND_ID = 'geojson-shapes'
 
 function cellNoun(input: ViewerLegendInput): {
   readonly singular: string

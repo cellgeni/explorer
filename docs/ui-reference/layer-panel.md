@@ -946,7 +946,8 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
   features without `coordinate_unit`. Shown with an image; Image pixels on
   Image, Micrometres otherwise
 - Shape rows: Colour, visible, label, class (QuPath's classification) and
-  polygon count, `x`
+  polygon count, `x`. The [legend](canvas.md#legend) lists the shapes by name
+  and colour (a11y-ui review ISS-112)
 - Import message: When an import adds no shapes, the file name and the reason
   (not JSON, no polygons); when it skips features, how many of each (points,
   lines, QuPath detections)

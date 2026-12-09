@@ -1,6 +1,7 @@
 import type { ViewerLegendSection } from '../../components/viewerLegendTypes'
 import { describe, expect, it } from 'vitest'
 import {
+  GEOJSON_SHAPES_LEGEND_ID,
   TRANSCRIPT_GENE_LEGEND_ID,
   geneListLabel,
   transcriptDensityDetail,
@@ -27,6 +28,29 @@ function input(overrides: Partial<ViewerLegendInput> = {}): ViewerLegendInput {
 }
 
 describe('viewerLegendSections', () => {
+  // a11y-ui review ISS-112: imported shapes by name and colour.
+  it('lists the GeoJSON shapes by class, with their counts and visibility', () => {
+    const [section] = viewerLegendSections(
+      input({
+        shapes: [
+          { id: 'shapes:a', label: 'Tumour', color: '#c81e1e', count: 2, visible: true },
+          { id: 'shapes:b', label: 'Stroma', color: '#1e1ec8', count: 1, visible: false },
+        ],
+      }),
+    )
+    expect(section).toMatchObject({
+      kind: 'categories',
+      id: GEOJSON_SHAPES_LEGEND_ID,
+      title: 'GeoJSON shapes',
+      noun: { singular: 'shape', plural: 'shapes' },
+      items: [
+        { id: 'shapes:a', label: 'Tumour', color: '#c81e1e', count: 2, visible: true },
+        { id: 'shapes:b', label: 'Stroma', color: '#1e1ec8', count: 1, visible: false },
+      ],
+    })
+    expect(viewerLegendSections(input({ shapes: [] }))).toEqual([])
+  })
+
   it('shows nothing for the plain transcript count view', () => {
     expect(viewerLegendSections(input())).toEqual([])
   })

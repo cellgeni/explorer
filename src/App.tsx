@@ -255,6 +255,7 @@ import { datasetDisplayName, documentTitle } from './features/app-shell/document
 import { isTextEntryTarget } from './features/app-shell/activeToolModel'
 import { focusSpatialView } from './features/app-shell/spatialViewFocus'
 import {
+  GEOJSON_SHAPES_LEGEND_ID,
   TRANSCRIPT_GENE_LEGEND_ID,
   viewerLegendSections,
 } from './features/app-shell/viewerLegendModel'
@@ -446,6 +447,7 @@ import {
   geometricAnnotationFromRoiSelection,
   geometricAnnotationsEmptyMessage,
   geometricAnnotationsImportFailedMessage,
+  geometricAnnotationClasses,
   geometricAnnotationsSkippedMessage,
   geometricAnnotationsToGeoJson,
   parseGeometricAnnotationsGeoJson,
@@ -453,6 +455,7 @@ import {
   removeGeometricAnnotation,
   updateGeometricAnnotationColor,
   updateGeometricAnnotationVisibility,
+  updateGeometricAnnotationsVisibility,
 } from './features/annotations/geometricAnnotationModel'
 import { useAnnotationWorkflow } from './features/annotations/useAnnotationWorkflow'
 import { useShapesLink } from './features/annotations/useShapesLink'
@@ -2023,6 +2026,11 @@ export function App({ dependencies }: AppProps = {}) {
     () => geometricAnnotationsToLayerData(geometricAnnotations),
     [geometricAnnotations],
   )
+  // The shapes by name and colour, for the legend (a11y-ui review ISS-112).
+  const geometricShapeClasses = useMemo(
+    () => geometricAnnotationClasses(geometricAnnotations),
+    [geometricAnnotations],
+  )
   // An image shown before a load's cells (a SpatialData image opens
   // alongside the table) is fitted until the cells arrive and are fitted.
   const fitsLoadingImage =
@@ -2361,9 +2369,25 @@ export function App({ dependencies }: AppProps = {}) {
     useCallback<LegendCategoryVisibilityChange>(
       (id, visible, sectionId, only) => {
         if (sectionId === TRANSCRIPT_GENE_LEGEND_ID) setTranscriptGeneVisible(id, visible)
-        else handleAnnotationVisibilityChange(id, visible, only)
+        else if (sectionId === GEOJSON_SHAPES_LEGEND_ID) {
+          const shapeClass = geometricShapeClasses.find((item) => item.id === id)
+          if (shapeClass !== undefined) {
+            setGeometricAnnotations((current) =>
+              updateGeometricAnnotationsVisibility(
+                current,
+                shapeClass.featureIds,
+                visible,
+              ),
+            )
+          }
+        } else handleAnnotationVisibilityChange(id, visible, only)
       },
-      [handleAnnotationVisibilityChange, setTranscriptGeneVisible],
+      [
+        geometricShapeClasses,
+        handleAnnotationVisibilityChange,
+        setGeometricAnnotations,
+        setTranscriptGeneVisible,
+      ],
     )
   // The legend's "+N more in …" opens that list in the layer panel.
   const [layerReveal, setLayerReveal] = useState<LayerReveal | null>(null)
@@ -2515,6 +2539,7 @@ export function App({ dependencies }: AppProps = {}) {
           ...(expressionMatrixPath === undefined ? {} : { matrix: expressionMatrixPath }),
         },
         annotations: legendAnnotations,
+        shapes: geometricShapeClasses,
         metadataTrack:
           activeCellMetadataTrack === null || selectedCellMetadataTrack === null
             ? null
@@ -2563,6 +2588,7 @@ export function App({ dependencies }: AppProps = {}) {
       geneExpressionState.status,
       geneExpressionZScoreCellsShown,
       geneExpressionNonFiniteCount,
+      geometricShapeClasses,
       legendAnnotations,
       legendCellAreaMax,
       legendHasTranscriptCounts,
