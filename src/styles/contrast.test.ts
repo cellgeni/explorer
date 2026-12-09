@@ -112,6 +112,15 @@ describe('contrast outside the tokens', () => {
     ).toBeGreaterThan(
       Number(declaration('viewer.css', '.roi-lasso-path', 'stroke-width')) + 1,
     )
+    // The Measure line too (a11y-ui review ISS-002).
+    expect(declaration('viewer.css', '.measurement-casing', 'stroke')).toBe(
+      'var(--overlay-shade)',
+    )
+    expect(
+      Number(declaration('viewer.css', '.measurement-casing', 'stroke-width')),
+    ).toBeGreaterThan(
+      Number(declaration('viewer.css', '.measurement-line', 'stroke-width')) + 1,
+    )
     expect(declaration('viewer.css', '.viewer-minimap-view', 'box-shadow')).toContain(
       'var(--overlay-shade)',
     )

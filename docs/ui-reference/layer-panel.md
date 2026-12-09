@@ -324,7 +324,10 @@ Titled Spots on Visium and Bins on Visium HD. Its parts, top to bottom:
   - Notes: For AnnData other than Visium, outlines come from a label mask or
     polygons attached by a
     [manifest](../dataset-manifest.md#anndata-with-an-image) or
-    [collection](../dataset-collections.md#labels); without them there are none
+    [collection](../dataset-collections.md#labels); without them there are none.
+    In the main view each light outline has a dark 3 px line under it, so it
+    reads over a bright image channel (a11y-ui review ISS-110); `Cell boundary
+opacity` fades both
 - `Nucleus boundaries`
   - Type: Checkbox
   - Default: Off

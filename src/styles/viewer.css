@@ -666,6 +666,15 @@
   pointer-events: none;
 }
 
+/* Under the Measure line, as .roi-path-casing is under a selection, so the
+   line keeps 3:1 over H&E and bright fluorescence (ISS-002). */
+.measurement-casing {
+  stroke: var(--overlay-shade);
+  stroke-width: 4;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
 .measurement-line {
   stroke: var(--overlay-measure);
   stroke-width: 2;

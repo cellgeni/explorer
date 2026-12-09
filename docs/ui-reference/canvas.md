@@ -501,7 +501,8 @@ for an H5AD table drawn by a UMAP, t-SNE or PCA (`useCoordinateEmbedding`).
 ## Distance Measurement
 
 With the Measure tool on, drag in the view. Lines shorter than 3 screen px are
-ignored. The label shows µm or px; pixel values use the image µm/px. It sits
+ignored. The line has a dark line under it, as a selection's outline does, so
+it reads over H&E and bright fluorescence (a11y-ui review ISS-002). The label shows µm or px; pixel values use the image µm/px. It sits
 over the line's midpoint, moved along to stay inside the view near its left
 or right edge.
 
