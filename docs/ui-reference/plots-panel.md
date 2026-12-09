@@ -161,7 +161,8 @@ conditions. The status line says "CD8A against CD3E by leiden".
 - Every cell of the matrix is a point; a cell with nothing stored for a
   gene is at 0. The points are counted into a grid of 2 px squares, each in
   the mean colour of its cells' first classes and more opaque with more
-  cells, so a million cells draw at once and no class hides another by
+  cells (60 % for one cell, opaque for the fullest square, on a log scale;
+  a11y-ui review ISS-123), so a million cells draw at once and no class hides another by
   being drawn last. Cells in no shown class are grey (`No class` in the
   legend). Counts fall on a lattice of whole numbers; with few squares
   filled they are drawn 4 or 6 px across.

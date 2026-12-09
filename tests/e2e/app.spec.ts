@@ -1572,6 +1572,55 @@ test('measures a distance by two clicks and by Enter at each end @smoke @cross-b
   await expect(announcer).toHaveText(`Measured ${await label.textContent()}.`)
 })
 
+// a11y-ui review ISS-079, ISS-115, ISS-116, ISS-117: the gene scale's low
+// end reaches 3:1 against the legend, and the key draws the map opaque.
+test('starts the legend gene scale 3:1 against the legend @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-smoke.h5ad', page.url()).href)
+  await start.getByLabel('Dataset or image URL').press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const cells = page
+    .getByRole('complementary', { name: 'Layers' })
+    .getByRole('region', { name: /^Cells/ })
+  await cells.getByLabel('Gene selection').fill('Gad')
+  await cells.getByRole('button', { name: 'Gad1', exact: true }).click()
+  const legend = page.getByRole('region', { name: 'Legend' })
+  const gradient = legend.locator('.viewer-legend-gradient').first()
+  await expect(gradient).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  const { image, background } = await gradient.evaluate((element) => {
+    let surface: Element | null = element
+    let colour = 'rgba(0, 0, 0, 0)'
+    while (surface !== null && /rgba\(.*, 0\)$|transparent/.test(colour)) {
+      colour = getComputedStyle(surface).backgroundColor
+      surface = surface.parentElement
+    }
+    return { image: getComputedStyle(element).backgroundImage, background: colour }
+  })
+  expect(image).not.toContain('rgba(')
+  const channels = (css: string) =>
+    (/rgba?\(([^)]*)\)/.exec(css)?.[1] ?? '').split(',').map((part) => Number(part))
+  const luminance = ([red = 0, green = 0, blue = 0]: number[]) => {
+    const linear = (value: number) => {
+      const channel = value / 255
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+  }
+  const low = luminance(channels(image))
+  const surface = luminance(channels(background))
+  const ratio = (Math.max(low, surface) + 0.05) / (Math.min(low, surface) + 0.05)
+  expect(ratio).toBeGreaterThanOrEqual(3)
+})
+
 test('shows transcript overlay controls in the browser shell @smoke', async ({
   page,
 }) => {

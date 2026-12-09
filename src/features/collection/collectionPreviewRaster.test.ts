@@ -202,9 +202,9 @@ describe('rasterizePreview', () => {
       OPTIONS,
     )
 
-    expect(pixel(pixels, 0, 0)).toEqual([68, 1, 84, 255])
+    expect(pixel(pixels, 0, 0)).toEqual([42, 110, 126, 255])
     expect(pixel(pixels, 9, 0)).toEqual([253, 231, 37, 255])
-    expect(pixel(pixels, 9, 9)).toEqual([33, 145, 140, 255])
+    expect(pixel(pixels, 9, 9)).toEqual([116, 177, 101, 255])
     expect(pixel(pixels, 0, 9)).toEqual([92, 88, 76, 72])
     expect(scaleMax).toBe(0)
   })

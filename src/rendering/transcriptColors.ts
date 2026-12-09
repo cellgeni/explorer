@@ -40,7 +40,8 @@ export function transcriptQualityGradient(): string {
 export function transcriptQualityColor(qv: number): Color {
   const t = Math.max(0, Math.min(1, qv / TRANSCRIPT_QUALITY_SCALE_MAX))
   return interpolateColorStops(
-    [127, 77, 35, 170],
+    // The low end reaches 3:1 against the legend (a11y-ui review ISS-079).
+    [145, 87, 43, 170],
     [221, 127, 75, 215],
     [58, 176, 145, 245],
     Math.sqrt(t),

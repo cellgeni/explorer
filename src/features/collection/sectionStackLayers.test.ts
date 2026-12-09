@@ -217,7 +217,7 @@ describe('sectionStackLayers', () => {
     expect([...shown.data.attributes.getPosition!.value]).toEqual([0, -0, 30, -5])
     // The main view's metadata colours, lowest to highest.
     expect([...shown.data.attributes.getFillColor!.value]).toEqual([
-      68, 1, 84, 255, 253, 231, 37, 255,
+      42, 110, 126, 255, 253, 231, 37, 255,
     ])
     expect([...props(layers[1]).data.attributes.getPosition!.value]).toEqual([10, -20])
 
@@ -235,7 +235,7 @@ describe('sectionStackLayers', () => {
       OPTIONS,
     )
     expect([...props(wider.layers[0]).data.attributes.getFillColor!.value]).toEqual([
-      68, 1, 84, 255, 33, 145, 140, 255,
+      42, 110, 126, 255, 116, 177, 101, 255,
     ])
   })
 
