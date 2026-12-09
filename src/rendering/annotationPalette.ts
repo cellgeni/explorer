@@ -1,7 +1,9 @@
 // Categorical colours for sets whose file gives none: Okabe-Ito's seven
 // (black left out), which stay apart under protanopia and deuteranopia (the
 // first three at least CIEDE2000 17, all seven 11; a11y-ui review ISS-105),
-// then tab10 and tab20, Set1, Dark2, Set3, Paired and others. No two are
+// then tab10's brown, which keeps the first eight as far apart (tab10's
+// orange was 1.6 from Okabe-Ito's under deuteranopia), then the rest of
+// tab10 and tab20, Set1, Dark2, Set3, Paired and others. No two are
 // within CIE76 ΔE 5 of each other (the test checks): tab10's blue and the
 // Dark2 green and orange that Okabe-Ito's own come within that of were left
 // out, and the Set1, Paired and later entries that repeated an earlier colour
@@ -14,11 +16,11 @@ export const ANNOTATION_DEFAULT_PALETTE = [
   '#56b4e9',
   '#d55e00',
   '#f0e442',
+  '#8c564b',
   '#ff7f0e',
   '#2ca02c',
   '#d62728',
   '#9467bd',
-  '#8c564b',
   '#e377c2',
   '#7f7f7f',
   '#bcbd22',
