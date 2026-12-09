@@ -158,6 +158,8 @@ interface ShareableGeneHashOptions {
   readonly geneExpressionScoreMode: string
   // The saved gene sets (geneSets=), if any.
   readonly geneSets?: string | undefined
+  // Their colours changed from the defaults (geneSetColors=), if any.
+  readonly geneSetColors?: string | undefined
   // The AnnData matrix the gene numbers are read from, by path, when not /X
   // (matrix=).
   readonly expressionMatrix?: string | undefined
@@ -380,6 +382,7 @@ export function useShareableUrlHash({
     geneExpressionDetailMode,
     geneExpressionScoreMode,
     geneSets,
+    geneSetColors,
     expressionMatrix,
     selectedGenes,
   } = genes
@@ -536,6 +539,7 @@ export function useShareableUrlHash({
           selectedGenes,
           ...(expressionMatrix === undefined ? {} : { expressionMatrix }),
           ...(geneSets === undefined ? {} : { geneSets }),
+          ...(geneSetColors === undefined ? {} : { geneSetColors }),
           ...(shareableViewState === undefined ? {} : { viewState: shareableViewState }),
           ...(activeRoiSelection === null ? {} : { roiSelection: activeRoiSelection }),
           ...(panels === undefined ? {} : { panels }),
@@ -686,6 +690,7 @@ export function useShareableUrlHash({
     geneExpressionScaleRange,
     geneExpressionScoreMode,
     geneSets,
+    geneSetColors,
     expressionMatrix,
     imageOpacity,
     cellFillOpacity,

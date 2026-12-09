@@ -132,6 +132,7 @@ import {
   IDLE_ROI_REFERENCE_STATE,
   type RoiReferenceState,
 } from '../roi/roiEnrichmentModel'
+import { parseGeneSetColorsLink } from '../transcripts/transcriptGeneLegendModel'
 import {
   IDLE_TRANSCRIPT_CAPABILITY_STATE,
   IDLE_TRANSCRIPT_LAYER_STATE,
@@ -375,7 +376,8 @@ export function useAppDomainState({
     ),
   )
   // The transcript gene legend (15.4-C): edited colours, and genes whose
-  // points are hidden; with Point color on Gene set, the same by set ID.
+  // points are hidden; with Point color on Gene set, the same by set ID, the
+  // colours from the link with its sets (plan 5.1, D3).
   const [transcriptGeneColors, setTranscriptGeneColors] = useState<
     Readonly<Record<string, string>>
   >({})
@@ -384,7 +386,12 @@ export function useAppDomainState({
   )
   const [transcriptGeneSetColors, setTranscriptGeneSetColors] = useState<
     Readonly<Record<string, string>>
-  >({})
+  >(() =>
+    parseGeneSetColorsLink(
+      initialShareableState.geneSetColors,
+      parseGeneSetsLink(initialShareableState.geneSets),
+    ),
+  )
   const [hiddenTranscriptGeneSets, setHiddenTranscriptGeneSets] = useState<
     readonly string[]
   >([])

@@ -458,6 +458,48 @@ describe('useDatasetLifecycle', () => {
     expect(geneScaleRange.state.range).toEqual({ min: null, max: 40 })
   })
 
+  it('restores gene set colours with the link’s dataset and clears them for another', async () => {
+    const refs = createLifecycleRefs()
+    const startDatasetLoadRef: LifecycleOptions['refs']['startDatasetLoadRef'] = {
+      current: null,
+    }
+    const datasetUrl = 'https://example.test/xenium'
+    const setSavedGeneSets = vi.fn()
+    const setTranscriptGeneSetColors = vi.fn()
+    const setLoadState = vi.fn()
+
+    render(
+      <Probe
+        refs={refs}
+        startDatasetLoadRef={startDatasetLoadRef}
+        extraSetters={{ setSavedGeneSets, setTranscriptGeneSetColors }}
+        initialShareableState={{
+          datasetUrl,
+          geneSets: 'Epithelial|mean|EPCAM;Immune|sum|PTPRC',
+          // A set the link does not save is left out.
+          geneSetColors: 'epithelial:FF0000,Gone:00ff00,:000000',
+        }}
+        setLoadState={setLoadState}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(setLoadState).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'ready', url: datasetUrl }),
+      )
+    })
+    expect(setTranscriptGeneSetColors).toHaveBeenLastCalledWith({
+      'gene-set:epithelial': '#ff0000',
+      'other-genes': '#000000',
+    })
+
+    await act(async () => {
+      await startDatasetLoadRef.current?.('https://example.test/other', false)
+    })
+    expect(setSavedGeneSets).toHaveBeenLastCalledWith([])
+    expect(setTranscriptGeneSetColors).toHaveBeenLastCalledWith({})
+  })
+
   it('detects with the reader chosen, and keeps it for a view change', async () => {
     const refs = createLifecycleRefs()
     const startDatasetLoadRef: LifecycleOptions['refs']['startDatasetLoadRef'] = {

@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { transcriptFeatureColor } from '../../rendering/transcriptColors'
 import {
+  formatGeneSetsLink,
+  parseGeneSetsLink,
+  savedGeneSetId,
+} from '../genes/geneControlsModel'
+import {
   OTHER_TRANSCRIPT_GENES_COLOR,
   OTHER_TRANSCRIPT_GENES_ID,
   TRANSCRIPT_GENE_PALETTE,
   assignTranscriptGeneColors,
   countTranscriptsByGene,
+  formatGeneSetColorsLink,
   genesInHiddenSets,
   hashedTranscriptGeneColor,
   hexToTranscriptColor,
+  parseGeneSetColorsLink,
   transcriptGeneColor,
   transcriptGeneLegend,
   transcriptGeneSetGrouping,
@@ -164,5 +171,96 @@ describe('transcriptGeneLegendModel', () => {
       'GFAP',
       'AQP4',
     ])
+  })
+
+  describe('geneSetColors= (plan 5.1, D1–D3)', () => {
+    const geneSet = (name: string) => ({
+      id: savedGeneSetId(name),
+      name,
+      genes: ['GFAP'],
+    })
+    const sets = [geneSet('A'), geneSet('B'), geneSet('C')]
+
+    it('writes only the colours changed from those the sets’ places give', () => {
+      expect(formatGeneSetColorsLink(sets, {})).toBeUndefined()
+      expect(
+        formatGeneSetColorsLink(sets, {
+          // Picked, but the colour A has anyway.
+          'gene-set:a': TRANSCRIPT_GENE_PALETTE[0],
+          'gene-set:c': '#ABCDEF',
+          'gene-set:b': '#123456',
+          // Deleted, kept for Undo.
+          'gene-set:gone': '#654321',
+          [OTHER_TRANSCRIPT_GENES_ID]: OTHER_TRANSCRIPT_GENES_COLOR,
+        }),
+      ).toBe('B:123456,C:abcdef')
+      // Other genes has no name; anything not #rrggbb is left out.
+      expect(
+        formatGeneSetColorsLink(sets, {
+          'gene-set:a': 'red',
+          [OTHER_TRANSCRIPT_GENES_ID]: '#000000',
+        }),
+      ).toBe(':000000')
+    })
+
+    it('keeps an edited colour with its set as sets are saved before it', () => {
+      const colors = { 'gene-set:a': '#123456', 'gene-set:b': TRANSCRIPT_GENE_PALETTE[2] }
+
+      expect(formatGeneSetColorsLink(sets.slice(0, 2), colors)).toBe(
+        `A:123456,B:${TRANSCRIPT_GENE_PALETTE[2].slice(1)}`,
+      )
+      // A new set goes first: A keeps its colour, and B's is now the one its
+      // place gives.
+      expect(formatGeneSetColorsLink([geneSet('New'), ...sets.slice(0, 2)], colors)).toBe(
+        'A:123456',
+      )
+    })
+
+    it('escapes names as geneSets= does and reads them back in any case', () => {
+      const named = [
+        { ...geneSet('T cells; CD4|CD8, 50%: naive'), scoreMode: 'mean' as const },
+        { ...geneSet('B'), scoreMode: 'sum' as const },
+      ]
+      const link = formatGeneSetColorsLink(named, {
+        [savedGeneSetId('T cells; CD4|CD8, 50%: naive')]: '#ff0000',
+        [OTHER_TRANSCRIPT_GENES_ID]: '#00ff00',
+      })
+
+      expect(link).toBe('T cells%3B CD4%7CCD8%2C 50%25: naive:ff0000,:00ff00')
+      expect(
+        parseGeneSetColorsLink(link, parseGeneSetsLink(formatGeneSetsLink(named))),
+      ).toEqual({
+        'gene-set:t cells; cd4|cd8, 50%: naive': '#ff0000',
+        [OTHER_TRANSCRIPT_GENES_ID]: '#00ff00',
+      })
+      expect(parseGeneSetColorsLink('b:ABCDEF', named)).toEqual({
+        'gene-set:b': '#abcdef',
+      })
+    })
+
+    it('skips entries naming no saved set, without a colour, or repeated', () => {
+      expect(parseGeneSetColorsLink(undefined, sets)).toEqual({})
+      expect(
+        parseGeneSetColorsLink(
+          'A:123456,Gone:654321,B:12345,C,ff0000,:zzzzzz,a:abcdef, :00ff00 ,:0000ff',
+          sets,
+        ),
+      ).toEqual({ 'gene-set:a': '#123456', [OTHER_TRANSCRIPT_GENES_ID]: '#00ff00' })
+    })
+
+    it('gives the sets the same colours after a round trip', () => {
+      const colors = {
+        'gene-set:b': '#123456',
+        [OTHER_TRANSCRIPT_GENES_ID]: '#000000',
+      }
+      const restored = parseGeneSetColorsLink(formatGeneSetColorsLink(sets, colors), sets)
+
+      expect(restored).toEqual(colors)
+      expect(
+        transcriptGeneSetGrouping(sets, restored).groups.map((group) => group.color),
+      ).toEqual(
+        transcriptGeneSetGrouping(sets, colors).groups.map((group) => group.color),
+      )
+    })
   })
 })

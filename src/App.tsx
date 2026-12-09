@@ -400,6 +400,7 @@ import { useMagicLensWorkflow } from './features/roi/useMagicLensWorkflow'
 import { useVisiumHdMagicLensSummary } from './features/roi/useVisiumHdMagicLensSummary'
 import { useRoiWorkflow } from './features/roi/useRoiWorkflow'
 import { useSelectionList } from './features/roi/useSelectionList'
+import { formatGeneSetColorsLink } from './features/transcripts/transcriptGeneLegendModel'
 import { useTranscriptGeneLegend } from './features/transcripts/useTranscriptGeneLegend'
 import { useTranscriptHover } from './features/transcripts/useTranscriptHover'
 import {
@@ -1845,7 +1846,8 @@ export function App({ dependencies }: AppProps = {}) {
     setHiddenGenes: setHiddenTranscriptGenes,
     setHiddenGeneSets: setHiddenTranscriptGeneSets,
   })
-  // Hidden genes and sets belong to the dataset; colours are kept.
+  // Hidden genes and sets belong to the dataset. Gene colours are kept; set
+  // colours go with the sets, which a load sets from the link or clears.
   useEffect(() => {
     setHiddenTranscriptGenes([])
     setHiddenTranscriptGeneSets([])
@@ -5061,6 +5063,7 @@ export function App({ dependencies }: AppProps = {}) {
       setSelectedGridCell,
       setSelectedEmbeddingKind,
       setSavedGeneSets,
+      setTranscriptGeneSetColors,
       setSavedChannelSets,
       setSelectedGenes,
       setShowCellBoundaries,
@@ -5636,6 +5639,7 @@ export function App({ dependencies }: AppProps = {}) {
       geneExpressionScaleRange: formatGeneScaleRange(geneExpressionScaleRange),
       geneExpressionScoreMode,
       geneSets: formatGeneSetsLink(savedGeneSets),
+      geneSetColors: formatGeneSetColorsLink(savedGeneSets, transcriptGeneSetColors),
       ...(expressionMatrix === DEFAULT_EXPRESSION_MATRIX ? {} : { expressionMatrix }),
       selectedGenes,
     },

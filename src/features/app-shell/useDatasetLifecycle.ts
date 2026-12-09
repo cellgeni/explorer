@@ -156,6 +156,7 @@ import {
   type RoiState,
   type RoiTranscriptExportState,
 } from '../roi/roiModel'
+import { parseGeneSetColorsLink } from '../transcripts/transcriptGeneLegendModel'
 import {
   IDLE_TRANSCRIPT_CAPABILITY_STATE,
   IDLE_TRANSCRIPT_LAYER_STATE,
@@ -608,6 +609,9 @@ interface UseDatasetLifecycleSetters {
   readonly setSelectedGridCell: Setter<GridCellDatum | null>
   readonly setSelectedEmbeddingKind: Setter<AnalysisEmbeddingKind>
   readonly setSavedGeneSets: Setter<readonly SavedGeneSet[]>
+  // Point color › Gene set's edited set colours, which go with the sets
+  // (plan 5.1, D3).
+  readonly setTranscriptGeneSetColors?: Setter<Readonly<Record<string, string>>>
   // The image's channel sets (plan 44), from the link or the manifest and
   // collection.
   readonly setSavedChannelSets?: Setter<readonly ChannelSet[]>
@@ -821,6 +825,7 @@ export function useDatasetLifecycle({
     setSelectedGridCell,
     setSelectedEmbeddingKind,
     setSavedGeneSets,
+    setTranscriptGeneSetColors,
     setSavedChannelSets,
     setSelectedGenes,
     setShowCellBoundaries,
@@ -1481,8 +1486,14 @@ export function useDatasetLifecycle({
               : current,
           )
           setSelectedGenes(sharedSelectedGenes)
-          setSavedGeneSets(
-            shouldRestoreSharedState ? parseGeneSetsLink(sharedState?.geneSets) : [],
+          const sharedGeneSets = shouldRestoreSharedState
+            ? parseGeneSetsLink(sharedState?.geneSets)
+            : []
+          setSavedGeneSets(sharedGeneSets)
+          setTranscriptGeneSetColors?.(
+            shouldRestoreSharedState
+              ? parseGeneSetColorsLink(sharedState?.geneSetColors, sharedGeneSets)
+              : {},
           )
           // The load's own, from the link or the manifest, are queued.
           setSavedChannelSets?.([])

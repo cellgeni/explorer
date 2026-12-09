@@ -127,6 +127,9 @@ export interface ShareableState {
   // The gene picker's saved gene sets: `geneSets=`, in the form
   // `formatGeneSetsLink` writes.
   readonly geneSets?: string
+  // Point color › Gene set's edited set colours (plan 5.1, D1):
+  // `geneSetColors=`, in the form `formatGeneSetColorsLink` writes.
+  readonly geneSetColors?: string
   readonly viewState?: ShareableViewState
   readonly roiSelection?: RoiSelection
   // An old link's control tab, which the shell maps onto panels, card and
@@ -319,6 +322,7 @@ export function parseShareableState(hash: string): ShareableState {
   // An empty genes= clears a dataset manifest's genes.
   const selectedGenes = readCsvAllowEmpty(params, 'genes')?.map(unescapeCsvEntry)
   const geneSets = readString(params, 'geneSets')
+  const geneSetColors = readString(params, 'geneSetColors')
   // Not trimmed, as a layer's name is written as it is.
   const expressionMatrix = expressionMatrixFromLink(params.get('matrix') ?? '')
   const viewState = parseViewState(params.get('view'))
@@ -529,6 +533,9 @@ export function parseShareableState(hash: string): ShareableState {
   }
   if (geneSets !== undefined) {
     state.geneSets = geneSets
+  }
+  if (geneSetColors !== undefined) {
+    state.geneSetColors = geneSetColors
   }
   if (expressionMatrix !== undefined) {
     state.expressionMatrix = expressionMatrix
@@ -979,6 +986,7 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'geneSets', state.geneSets)
+  setOptionalString(params, 'geneSetColors', state.geneSetColors)
 
   const matrixLink =
     state.expressionMatrix === undefined

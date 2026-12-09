@@ -598,13 +598,16 @@ The `Point color` control colors exact transcript points by feature
 identity, by gene set, or by QV. Colored by feature, the Transcripts section and the canvas
 legend list the genes on screen, each with its color, an eye that hides its
 points, and its number of points in view; selected genes each get their own
-color, and clicking a swatch changes it.
+color, and clicking a swatch changes it for the session (the share link does
+not keep a gene's color).
 
 Colored by `Gene set`, like 10x Explorer's gene groups, each gene set saved
 under Cells › Genes is one color: the list and the legend show one row per
 set, with its eye and its points in view, and genes in no set are
-`Other genes`, in grey. Gene markers then draw one circle per set in each
-square. To show several groups, save each as a set, then `Apply` one and
+`Other genes`, in grey. Each set takes the next color in the list's order;
+clicking its swatch changes it, and the share link keeps the colors you
+changed, by set name, until another dataset opens. Gene markers then draw
+one circle per set in each square. To show several groups, save each as a set, then `Apply` one and
 `Add` the others, which adds a set's genes to the selection (on Atera only
 selected genes' transcripts are read).
 

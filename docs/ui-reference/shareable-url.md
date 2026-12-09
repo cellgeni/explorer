@@ -131,6 +131,16 @@ anchor, reloads nothing: the address the page wrote is put back.
   and genes joined by `|`, the genes by `,`. `%`, `;`, `|`, `,` in a name or
   gene are written `%25`, `%3B`, `%7C`, `%2C`. Restored with the dataset the
   link names
+- `geneSetColors`: [Gene set colours](layer-panel.md#transcripts)
+  (`Point color` Gene set) changed from those the sets' places in the list
+  give: `name:rrggbb` entries by set name, in the sets' order,
+  comma-separated, such as `T cells:ff7f0e`. A name is written as in `geneSets` (`%`, `;`, `|`, `,`
+  as `%25`, `%3B`, `%7C`, `%2C`), and the colour follows its last `:`.
+  `Other genes` has no name (`:000000`). A colour set back to its default, and
+  a deleted set's, are left out. Restored with the dataset the link names, for
+  the sets its `geneSets` saves, matching names in any case; an entry naming
+  no such set is ignored. Per-gene colours (`Point color` Feature) are not in
+  the link
 - `view`: Target x, y, z, zoom, for the dataset the link names, when it first
   opens. A dataset opened after it, or the same one loaded again, starts fitted
   to its extent

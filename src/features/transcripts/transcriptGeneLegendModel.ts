@@ -1,9 +1,11 @@
 import type { Color } from '@deck.gl/core'
+import { escapeLinkPart, unescapeLinkPart } from '../../data/shareableState'
 import type {
   TranscriptAggregateBin,
   TranscriptFeatureFilterMode,
   TranscriptPoint,
 } from '../../data/transcriptOverlay'
+import { savedGeneSetId, type SavedGeneSet } from '../genes/geneControlsModel'
 
 // The transcript gene legend (plan 15.4-C): with points coloured
 // by gene, each gene shown gets a swatch, an eye and its count, in the
@@ -167,6 +169,14 @@ export interface TranscriptGeneSetGrouping {
   readonly groupOf: (gene: string) => TranscriptGeneSetGroup
 }
 
+// A set's colour until it is edited: the palette's, by its place in the list.
+function defaultTranscriptGeneSetColor(index: number): string {
+  return (
+    TRANSCRIPT_GENE_PALETTE[index % TRANSCRIPT_GENE_PALETTE.length] ??
+    TRANSCRIPT_GENE_PALETTE[0]
+  )
+}
+
 // Set colours go round the palette in the sets' order; an edited one is kept
 // by the set's ID.
 export function transcriptGeneSetGrouping(
@@ -188,10 +198,7 @@ export function transcriptGeneSetGrouping(
     const group = {
       id: set.id,
       label: set.name,
-      color:
-        overrides[set.id] ??
-        TRANSCRIPT_GENE_PALETTE[index % TRANSCRIPT_GENE_PALETTE.length] ??
-        TRANSCRIPT_GENE_PALETTE[0],
+      color: overrides[set.id] ?? defaultTranscriptGeneSetColor(index),
       geneCount: set.genes.length,
     }
 
@@ -206,6 +213,62 @@ export function transcriptGeneSetGrouping(
     groups: [...groups, other],
     groupOf: (gene) => byGene.get(gene) ?? other,
   }
+}
+
+const HEX_COLOR_PATTERN = /^#([\da-f]{6})$/i
+
+// `geneSetColors=` (plan 5.1, D1–D2): the saved sets' colours that differ
+// from those their places give, and Other genes' when it is not grey, in the
+// list's order, as `name:rrggbb` entries joined by `,`. A name is written as
+// `geneSets=` writes it (`%`, `;`, `|` and `,` as `%25`, `%3B`, `%7C` and
+// `%2C`) and the colour follows the last `:`, so a name may hold colons.
+// Other genes is written with no name, which no saved set can have.
+export function formatGeneSetColorsLink(
+  sets: readonly Pick<SavedGeneSet, 'id' | 'name'>[],
+  colors: Readonly<Record<string, string>>,
+): string | undefined {
+  const rows = [
+    ...sets.map((set, index) => ({
+      id: set.id,
+      name: escapeLinkPart(set.name),
+      color: defaultTranscriptGeneSetColor(index),
+    })),
+    { id: OTHER_TRANSCRIPT_GENES_ID, name: '', color: OTHER_TRANSCRIPT_GENES_COLOR },
+  ]
+  const entries = rows.flatMap((row) => {
+    const hex = HEX_COLOR_PATTERN.exec(colors[row.id] ?? '')?.[1]?.toLowerCase()
+
+    return hex === undefined || `#${hex}` === row.color ? [] : [`${row.name}:${hex}`]
+  })
+
+  return entries.length === 0 ? undefined : entries.join(',')
+}
+
+// The colours a link gives the sets it saves, by set ID (plan 5.1, D3). A
+// name matches its set in any case, as saving does. An entry naming no
+// saved set, or without six hex digits, is skipped, as is a later entry for
+// a set already read.
+export function parseGeneSetColorsLink(
+  value: string | undefined,
+  sets: readonly Pick<SavedGeneSet, 'id'>[],
+): Readonly<Record<string, string>> {
+  const ids = new Set([...sets.map((set) => set.id), OTHER_TRANSCRIPT_GENES_ID])
+  const colors: Record<string, string> = {}
+
+  for (const entry of value?.split(',') ?? []) {
+    const separator = entry.lastIndexOf(':')
+    if (separator < 0) continue
+
+    const hex = /^[\da-f]{6}$/i.exec(entry.slice(separator + 1).trim())?.[0]
+    const name = unescapeLinkPart(entry.slice(0, separator)).trim()
+    const id = name === '' ? OTHER_TRANSCRIPT_GENES_ID : savedGeneSetId(name)
+
+    if (hex !== undefined && ids.has(id) && !Object.hasOwn(colors, id)) {
+      colors[id] = `#${hex.toLowerCase()}`
+    }
+  }
+
+  return colors
 }
 
 // One row per set, every set listed, then Other genes when it has points.
