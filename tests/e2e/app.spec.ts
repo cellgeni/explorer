@@ -1831,7 +1831,7 @@ test('runs the first five review tasks with the keyboard alone @smoke', async ({
   await expect(selection.getByLabel('ROI gene distribution')).toContainText('Gad1', {
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
-  await expect(page.getByRole('button', { name: 'Pan' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Pan', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
@@ -2028,24 +2028,16 @@ test('says when Enter or Shift+Enter finds nothing at the centre of the view @sm
   await expect(announcer).toHaveText('No transcript at the centre of the view.')
 })
 
-test('shows transcript overlay controls in the browser shell @smoke', async ({
+// Behind the start screen the Layers panel is inert (a11y-ui review
+// ISS-049), so the transcript controls' defaults are checked in App.test.tsx.
+test('lists the transcript overlay in the Layers panel behind the start screen @smoke', async ({
   page,
 }) => {
   await page.goto('/')
 
-  await openControls(page, 'transcripts')
-
-  await expect(page.getByRole('heading', { name: /^Transcripts/ })).toBeVisible()
-  await expect(
-    page.getByRole('checkbox', { name: 'Show transcripts', exact: true }),
-  ).toBeDisabled()
-  await expect(page.getByRole('combobox', { name: 'Detail' })).toHaveValue('auto')
-  await expect(page.getByRole('combobox', { name: 'Feature filter' })).toHaveValue('all')
-  await expect(page.getByLabel('Feature search')).toBeDisabled()
-  await expect(page.getByRole('combobox', { name: 'Density color' })).toHaveValue(
-    'thermal',
-  )
-  await expect(page.getByRole('combobox', { name: 'Point color' })).toHaveValue('feature')
+  const layers = page.getByRole('complementary', { name: 'Layers' })
+  await expect(layers.getByRole('button', { name: /^Transcripts/ })).toBeVisible()
+  await expect(layers).toHaveAttribute('inert', '')
 })
 
 test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cross-browser', async ({
