@@ -248,7 +248,10 @@ While it runs the popover shows its progress with `Cancel`, and so does the
 loading list, as `Screenshot`; closing the popover does not stop it. One runs
 at a time, and opening another dataset cancels it. A tile that cannot be read
 after the canvas's retries (1, 2 and 4 s) fails it with `Retry`, which reads
-again with new caches; a figure with a hole in it is worse than none. It ends
+again with new caches; a figure with a hole in it is worse than none. A slow
+tile is waited for: the tiles read around it do not push it out of the
+screenshot's cache (a11y-ui review ISS-130; 8x of the LYNX example failed so
+with "Tile 2:9:0 was evicted before decode completed"). It ends
 with "Saved {file}". Save PNG hands focus to `Cancel` as it starts, and
 `Cancel` back to Save PNG as the run ends. The form's code loads as the
 pointer or focus comes to `Screenshot`, or on the first open, when it takes

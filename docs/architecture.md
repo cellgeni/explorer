@@ -892,7 +892,9 @@ See [S3/CORS hosting playbook](./s3-cors-playbook.md) for server setup.
   - File: `src/zarr/zarrStores.ts`
 - Decoded tile samples
   - Scope: Per image channel
-  - Limits: Performance budget
+  - Limits: Performance budget, least recently used first; a tile still being
+    read is not evicted, so the cache holds as many more as are in flight
+    (a11y-ui review ISS-130)
   - File: `src/tiff/tileCache.ts`
 - Image tile textures
   - Scope: One shared WebGL2 context

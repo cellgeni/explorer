@@ -385,29 +385,31 @@ describe('TileCache', () => {
     }
   })
 
-  it('keeps no failure for a tile evicted while it loaded', async () => {
-    let failRead: (error: Error) => void = () => {}
+  // a11y-ui review ISS-130: a slow read is not evicted by the reads that
+  // finish around it, so it is not thrown away when it comes.
+  it('keeps a tile still being read, and evicts the others around it', async () => {
+    let finishRead: (bytes: Uint8Array) => void = () => {}
     const source = new FakeTileSource()
     source.fetchTileBytes = (level, col, row) => {
       source.fetches.push(`${level}:${col}:${row}`)
       return level === 0 && col === 0
-        ? new Promise((_resolve, reject) => {
-            failRead = reject
+        ? new Promise((resolve) => {
+            finishRead = resolve
           })
         : Promise.resolve(new Uint8Array([1, 2, 3]))
     }
-    const onError = vi.fn()
-    const cache = new TileCache({ maxTiles: 1, decodeTile: readyDecode, onError })
+    const cache = new TileCache({ maxTiles: 2, decodeTile: readyDecode })
 
-    const first = cache.request(source, 0, 0, 0)
-    await cache.request(source, 0, 1, 0)
-    expect(cache.get(0, 0, 0)).toBeUndefined()
+    const slow = cache.request(source, 0, 0, 0)
+    for (let col = 1; col <= 4; col += 1) await cache.request(source, 0, col, 0)
+    expect(cache.get(0, 0, 0)).toMatchObject({ state: 'loading' })
+    expect(cache.get(0, 1, 0)).toBeUndefined()
+    expect(cache.get(0, 4, 0)).toMatchObject({ state: 'ready' })
 
-    failRead(new TypeError('Failed to fetch'))
-    await expect(first).resolves.toMatchObject({ state: 'error' })
-    expect(cache.get(0, 0, 0)).toBeUndefined()
-    expect(cache.get(0, 1, 0)).toMatchObject({ state: 'ready' })
-    expect(onError).not.toHaveBeenCalled()
+    finishRead(new Uint8Array([1, 2, 3]))
+    await expect(slow).resolves.toMatchObject({ state: 'ready' })
+    expect(cache.get(0, 0, 0)).toMatchObject({ state: 'ready' })
+    expect(cache.heldTiles().tiles).toBe(2)
   })
 
   // A fetch can fail with a network error rather than an abort once it is
