@@ -1857,7 +1857,7 @@ test('keeps focus as Save PNG, Preview size and Close Collection leave or turn o
   const download = page.waitForEvent('download')
   await page.keyboard.press('Enter')
   await download
-  await expect(dialog.getByText(/^Saved /)).toBeVisible()
+  await expect(dialog.locator('.shell-screenshot-saved')).toHaveText(/^Saved /)
   await expect(save).toBeFocused()
   await page.keyboard.press('Escape')
 
@@ -4776,7 +4776,9 @@ test('saves a 2× screenshot of the view that matches the screen @smoke @cross-b
   await dialog.getByRole('button', { name: 'Save PNG' }).click()
   const download = await downloading
   expect(download.suggestedFilename()).toBe('slide-screenshot.png')
-  await expect(dialog.getByText('Saved slide-screenshot.png.')).toBeVisible()
+  await expect(dialog.locator('.shell-screenshot-saved')).toHaveText(
+    'Saved slide-screenshot.png.',
+  )
   // The screenshot's Deck gave its WebGL context back once it left the
   // page, so the view keeps its own and counts no loss.
   await expect.poll(async () => (await webglContexts()).live).toBe(1)
