@@ -7697,6 +7697,13 @@ export function App({ dependencies }: AppProps = {}) {
                       loadedDatasetUrl,
                       linkedSections,
                       entry,
+                      {
+                        image: layerVisibility.image && morphologyImage !== null,
+                        boundaries: showCellBoundaries,
+                        nuclei:
+                          platformAdapter.capabilities.nucleusBoundaries &&
+                          showNucleusBoundaries,
+                      },
                     ),
                   )
                 },

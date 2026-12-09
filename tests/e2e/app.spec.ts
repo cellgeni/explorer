@@ -4860,6 +4860,48 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
   await expectLogEntry(page, /Cell query: measured DAPI at level 0 in /)
 })
 
+// a11y-ui review ISS-152: a panel beside opens with the main view's image and
+// cell boundaries, so two sections compare like with like.
+test('opens a panel beside with the main view’s image and boundaries @smoke @cross-browser', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await routeMerscopeFixture(page, '/beside-layers/a', { vzg: true })
+  await routeMerscopeFixture(page, '/beside-layers/b', { vzg: true })
+  await page.route('**/beside-layers/collection.json', (route) =>
+    route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: 1,
+        name: 'Two regions',
+        datasets: [
+          { dataset: 'a/', name: 'A' },
+          { dataset: 'b/', name: 'B' },
+        ],
+      }),
+    }),
+  )
+  const folder = new URL('/beside-layers/', baseURL).toString()
+  await page.goto(
+    `/#${new URLSearchParams({ collection: `${folder}collection.json`, dataset: `${folder}a/` }).toString()}`,
+  )
+  await expectLogEntry(page, /Morphology image ready/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  const cells = await openControls(page, 'cell-appearance')
+  await expect(cells.getByLabel('Cell boundaries', { exact: true })).toBeChecked()
+
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await bar.getByRole('button', { name: 'Show B beside' }).click()
+  const panel = page.getByRole('region', { name: 'B', exact: true })
+  await expect(
+    panel.getByRole('button', { name: 'Show the image of B' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    panel.getByRole('button', { name: 'Show the cell boundaries of B' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('loads a MERSCOPE region folder with its cell outlines and genes @smoke @cross-browser', async ({
   page,
 }) => {

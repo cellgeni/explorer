@@ -151,7 +151,11 @@ the open dataset itself, from the Image section's `Show beside`, is named
 "{label}, beside", then "{label}, beside 2", and has no `Open`)
 has a pill at its top centre with the name, its top, the score at the
 percentile of its own cells (`p99 151`), or highest score (or
-the name of an annotation set of its own),
+the name of an annotation set of its own). A panel opens drawing what the
+main view does: its image under the cells while the main view shows its
+image, and its cell and nucleus boundaries while the main view draws them,
+so two sections compare like with like (a11y-ui review ISS-152); its own
+buttons change it after:
 `Show the image of {label}` (picture, `aria-pressed`; not on a section
 without cells, which shows its image at once), `Channels of {label}` (three
 sliders, once the image is read: a popover named `Image of {label}`, centred
