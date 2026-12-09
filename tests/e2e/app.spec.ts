@@ -2438,7 +2438,12 @@ test('lays the Layers panel and Screenshot out at 200 percent text @smoke @cross
   await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
     timeout: H5AD_LOAD_TIMEOUT_MS,
   })
-  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
+  // Verdana: about as wide as Linux CI's DejaVu Sans, which macOS's fonts
+  // hide overflows from.
+  await page.addStyleTag({
+    content:
+      "html { font-size: 200% !important; } body, body * { font-family: Verdana, 'DejaVu Sans', sans-serif !important; }",
+  })
   const clusters = await openControls(page, 'clusters')
   await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
   await clusters.getByRole('button', { name: 'Load Annotations' }).click()
