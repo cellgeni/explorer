@@ -606,11 +606,12 @@ function RegionSelectionCard({
           <SelectionLens lens={card.lens} />
         )}
       </Tabs>
+      {/* Secondary buttons, as in Cell Query and Plots (a11y-ui review
+          ISS-158). */}
       <div className="shell-card-actions">
         {card.onView3d === undefined || card.onView3d === null ? null : (
           <Button
             title="Show the selection's transcripts at their depth, with the cells' outlines, in 3D"
-            variant="ghost"
             onClick={card.onView3d}
           >
             View in 3D
@@ -620,7 +621,6 @@ function RegionSelectionCard({
           <Button
             key={action.label}
             title={action.title}
-            variant="ghost"
             disabled={!card.ready || action.busy}
             onClick={action.onExport}
           >
@@ -630,7 +630,6 @@ function RegionSelectionCard({
         {card.redraw === undefined || card.redraw === null ? null : (
           <Button
             title="Draw the selection again, keeping its name and colour"
-            variant="ghost"
             aria-pressed={card.redraw.pressed}
             onClick={card.redraw.onRedraw}
           >

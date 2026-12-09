@@ -85,7 +85,9 @@ the [3D selection view](canvas.md#3d-selection-view).
 ### Genes tab
 
 Phase 15.4-B (`src/features/roi/roiEnrichmentModel.ts`,
-`src/features/roi/RoiPanels.tsx`). Up to 20 genes, each with a bar, the share
+`src/features/roi/RoiPanels.tsx`). Up to 20 genes, each with a bar (one accent
+fill, as the Cell card's and Magic Lens's share bars and the channel histograms
+are; danger and warning stay for alerts, a11y-ui review ISS-169), the share
 of cells (spots, bins) expressing it inside and outside, and its mean per
 cell inside; under Most abundant also its count and share of all counts.
 
@@ -150,7 +152,9 @@ the cells read, so up to 50,000 on Xenium and every cell elsewhere),
 (`{name}-transcripts.csv`, up to 100,000 transcripts; Xenium, and the selected
 genes on Atera; drawing or choosing another selection stops it, as `Clear`
 does), or for Visium HD `Export Barcodes`
-(`{name}-barcodes.csv`, up to 50,000 bins).
+(`{name}-barcodes.csv`, up to 50,000 bins). The exports, `View in 3D` and
+`Redraw` are secondary buttons, as `Save ROI` and the exports in Cell Query and
+Plots are (a11y-ui review ISS-158).
 
 In these CSVs and `annotations.csv`, a field that starts with `=`, `+`, `-`,
 `@`, a tab or a line break and is not a number gets a leading `'`, so a
@@ -184,7 +188,8 @@ ring around the point. Esc on the canvas, or closing the card, clears it.
   circularity (`CellNucleusRows.tsx`); Atera rows follow the observations.
   Numeric `obs` values below 10 keep four significant digits (`0.0123`), and
   one decimal from 10 up. Then a "Gene expression" list for the cell with a
-  search filter (`CellGeneExpressionList.tsx`): each gene's count and share of
+  search filter (`Gene filter`, a field like the cards' others, a11y-ui review
+  ISS-168; `CellGeneExpressionList.tsx`): each gene's count and share of
   the cell's total (`<0.1%` for a share that rounds to 0); a stored NaN or
   infinite value is left out of the list, the total and the shares. The list
   scrolls past 230 px and is a tab stop, so the arrow keys scroll it (a11y-ui

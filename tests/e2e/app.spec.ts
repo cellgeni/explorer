@@ -2160,6 +2160,80 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+// a11y-ui review ISS-158, ISS-168, ISS-169: the ROI card's actions are
+// secondary buttons, the Cell card's search field has the shared look, and
+// share bars are one accent fill, not danger to warning.
+test('draws the card buttons, the gene search and the share bars in the shared styles @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad#card=cell%3Acell-b')
+  const cellCard = page.getByRole('region', { name: 'Cell', exact: true })
+  await expect(cellCard).toContainText('n_genes', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  const accent = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+  )
+  const fill = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((bar) => {
+        const style = getComputedStyle(bar, '::before')
+        return { image: style.backgroundImage, colour: style.backgroundColor }
+      })
+  const accentRgb = await page.evaluate((hex) => {
+    const probe = document.createElement('i')
+    probe.style.color = hex
+    document.body.append(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  }, accent)
+
+  const search = cellCard.getByRole('searchbox', { name: 'Gene filter' })
+  await expect(search).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const field = await search.evaluate((input) => {
+    const style = getComputedStyle(input)
+    return {
+      height: input.getBoundingClientRect().height,
+      radius: style.borderTopLeftRadius,
+      border: style.borderTopStyle,
+    }
+  })
+  expect(field.height).toBeGreaterThanOrEqual(28)
+  expect(field).toMatchObject({ radius: '6px', border: 'solid' })
+  expect(await fill('.cell-expression-bar')).toEqual({ image: 'none', colour: accentRgb })
+
+  await cellCard.getByRole('button', { name: /^Clear selected cell/ }).click()
+  await expect(cellCard).toHaveCount(0)
+  await page.getByRole('button', { name: 'Box selection' }).click()
+  const canvasBox = await page
+    .getByRole('img', { name: 'Spatial viewer canvas area' })
+    .boundingBox()
+  if (canvasBox === null) throw new Error('No canvas')
+  // Round the top two cells.
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.35, canvasBox.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + 320, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  const roiCard = page.getByRole('region', { name: 'ROI 1' })
+  const save = roiCard.getByRole('button', { name: 'Save ROI' })
+  const exportGeoJson = roiCard.getByRole('button', { name: 'Export GeoJSON' })
+  await expect(exportGeoJson).toBeVisible()
+  const look = (button: Locator) =>
+    button.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { background: style.backgroundColor, border: style.borderTopColor }
+    })
+  expect(await look(exportGeoJson)).toEqual(await look(save))
+  await expect(roiCard.locator('.roi-gene-bar').first()).toBeAttached({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  expect(await fill('.roi-gene-bar')).toEqual({ image: 'none', colour: accentRgb })
+})
+
 // a11y-ui review ISS-072, ISS-161: a gene set's name comes before Save Set,
 // and Clear conditions removes every Cell Query condition, with Undo.
 test('names a gene set before saving it, and clears the query conditions with Undo @smoke @cross-browser', async ({
@@ -4535,6 +4609,44 @@ async function routeMerscopeFixture(
     )
   })
 }
+
+// a11y-ui review ISS-162: Auto contrast is a secondary button; warning
+// yellow is for warnings.
+test('draws Auto contrast as a secondary button @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeMerscopeFixture(page, '/merscope-vzg', { vzg: true })
+  await page.goto('/')
+  await openControls(page, 'open-dataset')
+  await page
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/merscope-vzg/', page.url()).toString())
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /Morphology image ready/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  const image = await openControls(page, 'image')
+  const auto = image.getByRole('button', { name: 'DAPI auto contrast' })
+  await expect(auto).toBeVisible()
+  const look = await auto.evaluate((button) => {
+    const style = getComputedStyle(button)
+    const tokens = getComputedStyle(document.documentElement)
+    const probe = document.createElement('i')
+    document.body.append(probe)
+    const colour = (token: string) => {
+      probe.style.color = tokens.getPropertyValue(token)
+      return getComputedStyle(probe).color
+    }
+    const result = {
+      background: style.backgroundColor,
+      surface: colour('--surface-3'),
+      warning: colour('--warning'),
+    }
+    probe.remove()
+    return result
+  })
+  expect(look.background).toBe(look.surface)
+  expect(look.background).not.toBe(look.warning)
+})
 
 test('shows a MERSCOPE .vzg stain and switches it off @smoke', async ({ page }) => {
   await routeMerscopeFixture(page, '/merscope-vzg', { vzg: true })

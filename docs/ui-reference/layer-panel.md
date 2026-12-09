@@ -201,7 +201,8 @@ Each row has:
 - Colour picker: Hidden for native RGB images
 - `Auto`: Recomputes the contrast window from the coarsest level. Runs on load
   for every channel, or only the channels that are on when there are more than
-  six
+  six. A compact secondary button: warning yellow is kept for warnings, and the
+  loading list's spinner and bullets take the accent (a11y-ui review ISS-162)
 - Min / Max: Contrast window. A Min or Max set while auto-contrast runs is kept;
   the result then updates only the histogram
 - Histogram: 32 bins from the last auto-contrast, an image named
