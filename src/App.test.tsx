@@ -5471,6 +5471,7 @@ describe('App', () => {
       fireEvent.change(within(panel).getByRole('combobox', { name: 'Add condition' }), {
         target: { value: 'track:h5ad:score' },
       })
+      fireEvent.click(within(panel).getByRole('button', { name: 'Add' }))
       fireEvent.change(
         await within(panel).findByRole('combobox', { name: 'score: comparison' }),
         { target: { value: 'at-least' } },

@@ -792,6 +792,18 @@
   flex: 0 1 168px;
 }
 
+/* Add condition: the column list, then Add (ISS-068). */
+.cell-query-add-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.cell-query-add-row > .cell-query-add {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .cell-query-picture-field {
   flex: none;
 }
