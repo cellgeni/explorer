@@ -1943,6 +1943,7 @@
 
 .shell-layer-section-header button {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   width: 100%;
@@ -1972,12 +1973,14 @@
 }
 
 /* Two lines before it is cut, so larger text does not cut a short summary
-   ("No selections"; a11y-ui review ISS-053). */
+   ("No selections"; a11y-ui review ISS-053). Without 8em beside the name,
+   as at 200% in Linux's wider fonts, it goes under the name. */
 .shell-layer-section-summary {
   display: -webkit-box;
-  flex: 1 1 auto;
+  flex: 1 1 8em;
   min-width: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-2);
   font-size: var(--font-control);
   text-align: right;
