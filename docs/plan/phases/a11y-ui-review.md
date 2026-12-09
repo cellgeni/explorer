@@ -256,6 +256,25 @@ After checkpoint 3 (2026-12-09): 175 issues, 172 confirmed (4 high, 54
 medium, 114 low) and 3 rejected. Each issue's evidence and suggested fix are
 in the untracked `issues.csv` (D2).
 
+- **DECISION** (2026-12-09, owner): fix waves approved, with waves 3 and 4
+  combined into two PRs each, split by effort. The scope is waves 1 to 4;
+  wave 5 and the two deferred features are open items under Known Gaps.
+  Claude opens each fix PR once its local checks pass, and the owner
+  reviews and merges.
+  - Wave 1, high: F01 window status lines as live regions (ISS-056,
+    ISS-057); F02 top bar end group keeps its content width (ISS-064); F03
+    collection bar heading sized to its buttons (ISS-089).
+  - Wave 2, medium in design system components: F04 NumberField says when
+    it clamps or refuses (ISS-004, ISS-069, ISS-076, ISS-077); F05 one
+    Escape stack (ISS-022, ISS-005, ISS-023, ISS-025, ISS-031); F06 InfoTip
+    placed against its scroll parent (ISS-019, ISS-020); F07 InfoTip opens
+    on tap (ISS-021); F08 Cell Query "Add condition" (ISS-068).
+  - Wave 3, medium in local code: F09 small-effort fixes (48 issues in 21
+    groups) and F10 medium-effort fixes (27 issues in 15 groups).
+  - Wave 4, low: F11 small-effort fixes (39 issues in 10 groups) and F12
+    medium-effort fixes (28 issues in 7 groups).
+  - Inside F09 to F12 each fix group is its own commit, with its own test.
+
 Fix PRs:
 
 - ISS-058: #606, before checkpoint 2 (owner). Test: the policy smoke test
@@ -264,7 +283,8 @@ Fix PRs:
 ## Fix PR Rules
 
 - Each PR covers one issue, or several issues with one cause. It is branched
-  from `origin/main`.
+  from `origin/main`. The exception is F09 to F12 (owner, 2026-12-09), which
+  combine many causes, one commit per cause.
 - Each PR adds a regression test. It can be a unit test, a stylesheet check
   in `src/styles/*.test.ts`, or an e2e or axe state in the smoke tests where
   they do not reach the state. If no test is possible, the PR says why.
@@ -283,11 +303,18 @@ Fix PRs:
       checkpoint 2 approved 2026-12-08.
 - [x] Week 3: usability and visual reviews and task walkthroughs;
       checkpoint 3 approved 2026-12-09.
-- [ ] Week 4:
-  - agree priorities and fix waves;
-  - make the fix PRs;
+- [ ] Week 4 (priorities and fix waves agreed 2026-12-09):
+  - make the fix PRs F01 to F12;
   - retest;
   - get checkpoint 4 approved.
+- [ ] Wave 5, design system consolidation (outside this review's fix
+      stage, owner 2026-12-09):
+  - controls onto the primitives (ISS-009 to ISS-013, ISS-018);
+  - tokens for spacing, radius, type and weights, with contrast tests for
+    every surface (ISS-014, ISS-017, ISS-164);
+  - shared chrome for windows, the legend and the sheet (ISS-032).
+- [ ] Deferred features (owner, 2026-12-09): two genes shown apart
+      (ISS-132) and a marker-gene ranking for a class (ISS-150).
 - [ ] Close-out:
   - record the walkthrough results and the issues left open here;
   - point the code review table in
