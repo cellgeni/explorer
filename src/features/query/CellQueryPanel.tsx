@@ -6,6 +6,7 @@ import {
   IconButton,
   NumberField,
   Select,
+  Switch,
   type SelectOption,
 } from '../../components/ui'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
@@ -671,6 +672,12 @@ function CellQueryActions({ query }: { readonly query: CellQueryModel }) {
         </div>
       )}
       <div className="cell-query-actions">
+        <Switch
+          title={`Ring the matching ${query.elementNoun} on the map while this window is open`}
+          label="Show on map"
+          checked={query.showOnMap}
+          onChange={query.onShowOnMapChange}
+        />
         <div className="cell-query-name">
           <label htmlFor={nameId} className="visually-hidden">
             Class name

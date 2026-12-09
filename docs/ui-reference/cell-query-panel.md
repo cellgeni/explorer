@@ -69,6 +69,11 @@ or spots but Visium HD, whose bins are not listed one by one.
   640 MiB of the matrix, uncompressed."): reads them, and later genes of up to
   that size for the dataset without asking. A read over 256 MiB is refused, as
   in Plots
+- `Show on map` (Switch, on): While the window is open and a condition leaves
+  some cells out, the matching cells are ringed on the map in the selections'
+  amber, over Python's layers, and the legend starts with "Ringed: the 194
+  cells Cell Query matches." (printed in a screenshot too). Off, or with the
+  window closed, the rings go (a11y-ui review ISS-144)
 - Class name: The name `Save As Class` gives; "Query 1", "Query 2" and so on
   when left empty
 - `Save As Class`: Adds the matching cells as one class of a set named Queries,

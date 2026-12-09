@@ -1167,6 +1167,40 @@ test('hides a heatmap tip on Escape and describes its colours @smoke @cross-brow
   await expect(plots).toBeVisible()
 })
 
+// a11y-ui review ISS-144: while Cell Query is open, its matches are ringed
+// on the map and the legend says so; Show on map turns the rings off.
+test('rings the cells Cell Query matches on the map @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const query = await openControls(page, 'query')
+  await query
+    .getByRole('combobox', { name: 'Add condition' })
+    .selectOption({ label: 'Actb' })
+  await query.getByRole('spinbutton', { name: 'From' }).fill('2')
+  await query.getByRole('spinbutton', { name: 'From' }).press('Enter')
+  await expect(query.getByText('2 of 4 cells match')).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const legend = page.getByRole('region', { name: 'Legend' })
+  const note = legend.getByText('Ringed: the 2 cells Cell Query matches.')
+  await expect(note).toBeVisible()
+  const showOnMap = query.getByRole('switch', { name: 'Show on map' })
+  await showOnMap.click()
+  await expect(note).toHaveCount(0)
+  await showOnMap.click()
+  await expect(note).toBeVisible()
+  await page.getByRole('button', { name: 'Close cell query' }).click()
+  await expect(note).toHaveCount(0)
+})
+
 test('gates cells on gene expression in Cell Query and Plots @smoke', async ({
   page,
 }) => {

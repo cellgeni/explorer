@@ -232,6 +232,11 @@ export interface CellQueryModel {
   readonly imageProgress: CellQueryImageProgress
   // Genes whose read waits for Read (plan 35-D3), or null.
   readonly geneRead: CellQueryGeneRead | null
+  // The matching rows the map rings while the window is open, or null
+  // (a11y-ui review ISS-144).
+  readonly mapRows: Uint32Array | null
+  readonly showOnMap: boolean
+  readonly onShowOnMapChange: (show: boolean) => void
 }
 
 export interface CellQueryGeneRead {
@@ -1317,6 +1322,18 @@ export function useCellQueryModel({
   // Save as class and export (23-D7, 23-D8), for the query as it stands: an
   // edit's rows stay listed until its own result arrives.
   const resultIsCurrent = currentResult !== null && currentResult.key === runKey
+  // The matches ring on the map while the window is open, with a condition
+  // that leaves some cells out (a11y-ui review ISS-144).
+  const [showOnMap, setShowOnMap] = useState(true)
+  const mapRows =
+    open &&
+    showOnMap &&
+    resultIsCurrent &&
+    currentResult.error === null &&
+    activeConditions.length > 0 &&
+    currentResult.rows.length < cells.length
+      ? currentResult.rows
+      : null
   const saveNamePlaceholder = defaultQueryClassName(annotations)
   const handleSaveClass = useCallback(() => {
     if (rows === null || rows.length === 0) return
@@ -1479,6 +1496,9 @@ export function useCellQueryModel({
                   : cellQueryCountCopy(matchCount, totalCount, elementNoun),
     loading: matching || loadingColumns || exporting,
     elementNoun,
+    mapRows,
+    showOnMap,
+    onShowOnMapChange: setShowOnMap,
     columnOptions,
     conditions: conditionViews,
     onAddCondition,

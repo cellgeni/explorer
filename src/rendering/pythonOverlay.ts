@@ -52,6 +52,22 @@ export interface PythonOverlay {
   readonly others: PythonOthersMode
 }
 
+// The Python layers with one more ring layer over them, for `cellCount`
+// cells: Cell Query's matches (a11y-ui review ISS-144).
+export function withHighlightLayer(
+  overlay: PythonOverlay,
+  layer: PythonHighlightLayer,
+  cellCount: number,
+): PythonOverlay {
+  if (overlay.cellCount !== cellCount && overlay.layers.length > 0) return overlay
+  return {
+    ...overlay,
+    version: overlay.version + 1,
+    cellCount,
+    layers: [...overlay.layers, layer],
+  }
+}
+
 export const EMPTY_PYTHON_OVERLAY: PythonOverlay = {
   version: 0,
   cellCount: 0,
