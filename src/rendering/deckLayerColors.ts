@@ -29,7 +29,6 @@ export const GENE_EXPRESSION_COLOR_SCALE_OPTIONS: readonly GeneExpressionColorSc
     { id: 'cividis', label: 'Cividis' },
     { id: 'teal', label: 'Teal' },
     { id: 'rose', label: 'Rose' },
-    { id: 'glasbey', label: 'Glasbey' },
   ]
 
 export const GENE_EXPRESSION_SCORE_MODE_OPTIONS: readonly GeneExpressionScoreModeOption[] =
@@ -110,11 +109,6 @@ const GENE_EXPRESSION_COLOR_STOPS: Record<
     [64, 18, 77, 130],
     [211, 69, 114, 205],
     [255, 188, 121, 245],
-  ],
-  glasbey: [
-    [214, 0, 0, 130],
-    [140, 59, 255, 205],
-    [1, 135, 0, 245],
   ],
 }
 

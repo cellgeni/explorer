@@ -503,8 +503,10 @@ chosen. `cellColor=distinct` in the [link](shareable-url.md).
 - `Gene scale`
   - Type: Select + gradient preview; the ends under it as fields; `Reset` after
     the label while a range is set
-  - Values / default: Gold, Magma, Viridis, **Plasma**, Cividis, Teal, Rose,
-    Glasbey
+  - Values / default: Gold, Magma, Viridis, **Plasma**, Cividis, Teal, Rose.
+    Each grows lighter from end to end; Glasbey, a class palette with no
+    order of lightness, was dropped (a11y-ui review ISS-106), and a link or
+    manifest that names it gets the default
   - Notes: The gene colour bar. Under the gradient, its ends and the score at
     its middle, a quarter of the way up the range, as colours follow the square
     root of each score's share. On Auto, the ends are 0 and the 99th percentile

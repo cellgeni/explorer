@@ -4781,13 +4781,15 @@ describe('App', () => {
     expect(
       within(geneScaleInput).getByRole('option', { name: 'Rose' }),
     ).toBeInTheDocument()
+    // Glasbey, a palette for classes with no order of lightness, is not a
+    // gene scale (a11y-ui review ISS-106).
     expect(
-      within(geneScaleInput).getByRole('option', { name: 'Glasbey' }),
-    ).toBeInTheDocument()
+      within(geneScaleInput).queryByRole('option', { name: 'Glasbey' }),
+    ).not.toBeInTheDocument()
 
-    fireEvent.change(geneScaleInput, { target: { value: 'glasbey' } })
+    fireEvent.change(geneScaleInput, { target: { value: 'rose' } })
 
-    expect(geneScaleInput).toHaveValue('glasbey')
+    expect(geneScaleInput).toHaveValue('rose')
   })
 
   it('loads an embedding panel linked to ROI cells', async () => {

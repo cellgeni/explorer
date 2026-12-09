@@ -122,6 +122,12 @@ describe('manifestDefaultsToShareableState', () => {
       state: {},
       ignored: [],
     })
+    // Glasbey was a gene scale once; it no longer is (a11y-ui review
+    // ISS-106).
+    expect(manifestDefaultsToShareableState({ geneColorScale: 'glasbey' })).toEqual({
+      state: {},
+      ignored: ['defaults.geneColorScale "glasbey" is not a known value'],
+    })
   })
 
   it('lists custom image layers as a link does, opacities only when one is not 1', () => {
