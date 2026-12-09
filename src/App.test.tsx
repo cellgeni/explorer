@@ -4886,7 +4886,7 @@ describe('App', () => {
     }
   })
 
-  it('lists H5AD annotations and obsm embeddings without loading them by default', async () => {
+  it('lists H5AD annotations and obsm embeddings, loading one when its window first opens', async () => {
     const viewport = installAppViewportFixture(
       appViewportRectFixture({ width: 1000, height: 1000, right: 1000, bottom: 1000 }),
     )
@@ -5017,6 +5017,7 @@ describe('App', () => {
         expect.anything(),
       )
 
+      expect(h5adDataset.embeddings).not.toHaveBeenCalled()
       openControls('embedding')
       const embeddingView = screen.getByRole('combobox', { name: 'Embedding view' })
 
@@ -5026,11 +5027,11 @@ describe('App', () => {
       expect(within(embeddingView).getByRole('option', { name: 'PCA' })).toHaveValue(
         'X_pca',
       )
-      expect(h5adDataset.embeddings).not.toHaveBeenCalled()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Load Embeddings' }))
-
+      // The window's first open loads the first embedding (a11y-ui review
+      // ISS-160).
       expect(await screen.findByText('UMAP: 1 cells')).toBeInTheDocument()
+      expect(h5adDataset.embeddings).toHaveBeenCalledTimes(1)
       expect(screen.getByLabelText('UMAP embedding, 1 cells')).toBeInTheDocument()
       expect(h5adDataset.embeddings).toHaveBeenCalledWith(
         expect.objectContaining({ kind: 'X_umap' }),

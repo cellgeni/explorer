@@ -741,8 +741,8 @@ test('selects a cell in the embedding with the keyboard @smoke @cross-browser', 
 }) => {
   await routeTinyH5adFixture(page)
   await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  // The window's first open loads the UMAP (a11y-ui review ISS-160).
   const embedding = await openControls(page, 'embedding')
-  await embedding.getByRole('button', { name: 'Load Embeddings' }).click()
   const plot = embedding.getByRole('img', { name: 'UMAP embedding, 4 cells' })
   await expect(plot).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
   await plot.focus()
@@ -773,8 +773,8 @@ test('names the embedding axes and exports it as CSV and PNG @smoke @cross-brows
 }) => {
   await routeTinyH5adFixture(page)
   await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  // The window's first open loads the UMAP (a11y-ui review ISS-160).
   const embedding = await openControls(page, 'embedding')
-  await embedding.getByRole('button', { name: 'Load Embeddings' }).click()
   await expect(
     embedding.getByRole('img', { name: 'UMAP embedding, 4 cells' }),
   ).toBeVisible({
@@ -805,8 +805,8 @@ test('docks the embedding beside the view, which narrows to make room @smoke', a
   await page.setViewportSize({ width: 1400, height: 860 })
   await routeTinyH5adFixture(page)
   await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  // The window's first open loads the UMAP (a11y-ui review ISS-160).
   const embedding = await openControls(page, 'embedding')
-  await embedding.getByRole('button', { name: 'Load Embeddings' }).click()
   const plot = embedding.getByRole('img', { name: 'UMAP embedding, 4 cells' })
   await expect(plot).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
   const viewer = page.locator('.viewer-region')
@@ -2114,8 +2114,8 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
     'score',
   )
 
+  // The window's first open loads the UMAP (a11y-ui review ISS-160).
   const cellPanel = await openControls(page, 'embedding')
-  await cellPanel.getByRole('button', { name: 'Load Embeddings' }).click()
   await expect(cellPanel.getByRole('combobox', { name: 'Embedding view' })).toContainText(
     'UMAP',
     {
@@ -2160,6 +2160,38 @@ test('loads a local H5AD fixture with obs tracks and gene expression @smoke @cro
 
 // No focus ring in the layer sections or the Cell Query window is cut off by
 // the box that scrolls it (a11y-ui review ISS-001).
+// a11y-ui review ISS-160, ISS-170: the Embedding window loads the plot the
+// first time it opens, and draws its counts in the text colour, keeping the
+// accent for what acts.
+test('loads the embedding on first open and draws its counts as text @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const embedding = await openControls(page, 'embedding')
+  await expect(
+    embedding.getByRole('img', { name: 'UMAP embedding, 4 cells' }),
+  ).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const counts = embedding.getByRole('definition')
+  await expect(counts.first()).toHaveText('4')
+  const textColour = await page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--text-1)'
+    document.body.append(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  })
+  for (const count of await counts.all()) {
+    await expect(count).toHaveCSS('color', textColour)
+  }
+})
+
 // a11y-ui review ISS-157: the loading list sits above the legend, which
 // keeps its place, rather than over its lower half.
 test('keeps the loading list above the legend @smoke @cross-browser', async ({

@@ -40,16 +40,23 @@ button).
   loaded one until Load. `About Embedding view`, beside the label, says what an
   embedding is (a11y-ui review ISS-149)
 - `Load Embeddings`: Loads the projection. On Visium HD a bin-size switch drops
-  it, since it names that bin size's bins
+  it, since it names that bin size's bins. The first time the window opens on
+  a dataset that lists embeddings, it loads the view shown by itself; later
+  opens load nothing (a11y-ui review ISS-160)
 - Scatter plot (`src/features/analysis/EmbeddingPanel.tsx`): Up to 120,000
-  points; coloured by annotation when active; ROI members yellow; selection
-  pink. Click selects the nearest cell or bin (within 9 px) and centres the
+  points, 2 px across up to 20,000 (1.5 px up to 60,000, 1.2 px beyond), at
+  60% white when no annotation colours them (about 6:1 on the plot);
+  coloured by annotation when active; ROI members ringed in white, so their
+  class colour stays and no class can look like the ROI (a11y-ui review
+  ISS-121); selection pink. Click selects the nearest cell or bin (within 9 px) and centres the
   spatial view. The plot is a Tab stop (a11y-ui review ISS-060): while it has
   keyboard focus a ring marks a crosshair, which the arrow keys move by 2.5 %
   of the plot (10 % with Shift); `Enter` or `Space` selects the cell or bin
   nearest it, within the ring's 16 px, and the page's status line says
   "Selected cell {id}." or "No cell at the crosshair. Move it with the arrow
   keys."
+- Counts: `Cells` (or `Bins`, `Spots`), `Shown`, `ROI` and `Selected`, in
+  the text colour; the accent is kept for what acts (a11y-ui review ISS-170)
 - Axes, classes and exports (a11y-ui review ISS-120): the plot's axes are
   named "{embedding} 1" under it and "{embedding} 2" up its left side (the
   coordinates have no unit). While points are coloured by annotation, a key

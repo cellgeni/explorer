@@ -490,6 +490,7 @@ export function testEmbeddingModel(
     onKindChange: vi.fn(),
     canLoad: true,
     onLoad: vi.fn(),
+    loadOnOpen: false,
     embedding: null,
     annotationStyles: [],
     roiElementIds: [],
