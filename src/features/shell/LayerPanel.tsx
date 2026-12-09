@@ -417,17 +417,20 @@ function CellsSection({
         <SubHeading>Colour by</SubHeading>
         <CellColorControls colour={cells.colour} />
 
+        {/* Under Cell color, so both ways of colouring cells are on the
+            first screen; the class list scrolls in 120 px (a11y-ui review
+            ISS-175). */}
+        <SubHeading anchor="clusters">Clusters</SubHeading>
+        <AnnotationSetControls sets={annotations.sets} />
+        <AnnotationLabelLists sets={annotations.sets} />
+        <MetadataTracksPanel metadataTracks={annotations.metadataTracks} />
+
         <SubHeading>Genes</SubHeading>
         <GenePicker genes={cells.genes} />
         <GeneExpressionControls colour={cells.colour} />
         <p className="analysis-status" aria-live="polite">
           {cells.colour.statusCopy}
         </p>
-
-        <SubHeading anchor="clusters">Clusters</SubHeading>
-        <AnnotationSetControls sets={annotations.sets} />
-        <AnnotationLabelLists sets={annotations.sets} />
-        <MetadataTracksPanel metadataTracks={annotations.metadataTracks} />
 
         <Disclosure title="Advanced cell options" summary="Advanced">
           <ExpressionDetailControl colour={cells.colour} />
