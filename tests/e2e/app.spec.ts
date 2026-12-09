@@ -3517,6 +3517,13 @@ test('keeps every top bar button clear at any width, font and text size @smoke @
 
   const widths = [1100, 1180, 1200, 1230, 1260, 1280, 1340, 1366, 1380, 1400, 1440]
   await checkWidths('default font', widths)
+  // Narrow screens, with Pan: the name gives way to its chevron, so Dataset
+  // info stays clear of the tools menu (a11y-ui review ISS-176).
+  await page.getByRole('button', { name: 'Pan', exact: true }).click()
+  await checkWidths('narrow', [320, 340, 360, 390, 600, 859])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('button', { name: 'Measure', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Measure options' })).toBeVisible()
   await page.addStyleTag({
     content:
       "body, body * { font-family: Verdana, 'DejaVu Sans', sans-serif !important }",
@@ -3533,6 +3540,47 @@ test('keeps every top bar button clear at any width, font and text size @smoke @
       .first()
       .evaluate((label) => label.getBoundingClientRect().width),
   ).toBeLessThanOrEqual(1)
+})
+
+// a11y-ui review ISS-159: where the bar is tight, a long dataset name is cut
+// first, down to a few letters, so the summary keeps its counts whole. A
+// shrink share took a pixel or two from the summary while the name still had
+// room.
+test('cuts a long dataset name before the summary counts @smoke @cross-browser', async ({
+  page,
+}) => {
+  const name = 'Human liver NIH_F5, section 01 (registered to section 04).h5ad'
+  await routeTinyH5adFixture(page, `/${encodeURIComponent(name)}`)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/?dataset=${encodeURIComponent(`/${encodeURIComponent(name)}`)}`)
+  await expect(page.getByRole('status').filter({ hasText: '4 cells' })).toBeVisible({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+
+  const widths = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => {
+        const element = document.querySelector(selector)
+        if (!(element instanceof HTMLElement)) throw new Error(`no ${selector}`)
+        return { shown: element.clientWidth, whole: element.scrollWidth }
+      }
+      return { name: box('.shell-dataset-name > span'), summary: box('.shell-summary') }
+    })
+  for (const width of [1000, 1100, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect
+      .poll(
+        async () => {
+          const { name: shownName, summary } = await widths()
+          return {
+            nameCut: shownName.shown < shownName.whole,
+            summaryWhole: summary.shown >= summary.whole,
+          }
+        },
+        { message: `at ${String(width)} px` },
+      )
+      .toEqual({ nameCut: true, summaryWhole: true })
+  }
 })
 
 // The top bar's popovers hang from their buttons, so on a phone those near
