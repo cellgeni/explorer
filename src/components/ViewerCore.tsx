@@ -209,6 +209,8 @@ import {
 import {
   gridCellAtPoint,
   KEYBOARD_PICK_RADIUS_PIXELS,
+  KEYBOARD_TRANSCRIPT_RADIUS_PIXELS,
+  transcriptAtPoint,
   nearestOverviewCell,
 } from './viewerKeyboardPick'
 import type {
@@ -1833,11 +1835,34 @@ function ViewerSurface({
           return
         }
 
-        // Hidden cells and bins cannot be picked (15.2-C).
-        if (activeToolHint !== null || !cellLayersVisible) return
+        if (activeToolHint !== null) return
 
         const [x = 0, deckY = 0] = viewState.target
-        const reach = KEYBOARD_PICK_RADIUS_PIXELS / scaleFromZoom(viewState.zoom)
+        const scale = scaleFromZoom(viewState.zoom)
+        if (event.shiftKey) {
+          event.preventDefault()
+          const picked = transcriptAtPoint(
+            transcriptPoints,
+            transcriptAggregateBins,
+            x,
+            deckY,
+            KEYBOARD_TRANSCRIPT_RADIUS_PIXELS / scale,
+          )
+          if (picked === null) {
+            announce('No transcript at the centre of the view.')
+          } else {
+            onTranscriptClick?.({
+              ...picked,
+              screen: { x: viewport.width / 2, y: viewport.height / 2 },
+            })
+          }
+          return
+        }
+
+        // Hidden cells and bins cannot be picked (15.2-C).
+        if (!cellLayersVisible) return
+
+        const reach = KEYBOARD_PICK_RADIUS_PIXELS / scale
         const bin = gridCellAtPoint(renderLodGridCells, x, -deckY)
 
         if (bin !== null && onGridCellClick !== undefined) {
@@ -1860,6 +1885,13 @@ function ViewerSurface({
         if (cell !== null && onCellClick !== undefined) {
           event.preventDefault()
           onCellClick(cell)
+          return
+        }
+        // Said, as the miss is not seen (a11y-ui review ISS-080).
+        if (onCellClick !== undefined || onGridCellClick !== undefined) {
+          announce(
+            'Nothing at the centre of the view. Pan with the arrow keys, or zoom out with minus.',
+          )
         }
         return
       }
@@ -1890,12 +1922,16 @@ function ViewerSurface({
       onClearSelection,
       onGridCellClick,
       onRoiComplete,
+      onTranscriptClick,
       overviewCellIndex,
       pythonLayers,
       renderLodGridCells,
       roiMode,
       selectionHighlight,
+      transcriptAggregateBins,
+      transcriptPoints,
       viewState,
+      viewport,
       viewportBbox,
     ],
   )
@@ -2529,7 +2565,7 @@ function ViewerSurface({
         role="img"
         aria-label="Spatial viewer canvas area"
         aria-describedby={keyboardHelpId}
-        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - Home Enter"
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - Home Enter Shift+Enter"
         tabIndex={keyboardFocusable ? 0 : -1}
         onKeyDown={handleKeyboardNavigation}
         onPointerMove={handleMouseCoordinatePointerMove}
@@ -2538,8 +2574,9 @@ function ViewerSurface({
         <p id={keyboardHelpId} className="visually-hidden">
           Use arrow keys to pan, plus or minus to zoom, and Home to reset the spatial
           view. Enter opens the cell at the centre of the view, or with Box selection
-          selects the whole view. With Measure on, Enter places each end of a line at the
-          centre of the view; a click places each end, or drag across the view.
+          selects the whole view; Shift+Enter opens the transcript there. With Measure on,
+          Enter places each end of a line at the centre of the view; a click places each
+          end, or drag across the view.
         </p>
         {!hasImage ? <div className="viewport-grid" aria-hidden="true" /> : null}
         <span className="viewer-keyboard-crosshair" aria-hidden="true" />

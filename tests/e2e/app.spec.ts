@@ -1854,6 +1854,33 @@ test('keeps the whole name of a section beside the open one in its header @smoke
   )
 })
 
+// a11y-ui review ISS-080, ISS-085: Enter with nothing at the centre says so,
+// and Shift+Enter says when no transcript is there.
+test('says when Enter or Shift+Enter finds nothing at the centre of the view @smoke @cross-browser', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  const canvas = page.getByRole('img', { name: 'Spatial viewer canvas area' })
+  await expect(page.getByRole('button', { name: 'Box selection' })).toHaveAttribute(
+    'aria-disabled',
+    'false',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+  await page.getByRole('link', { name: 'Skip To Spatial View' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(canvas).toBeFocused()
+  // Well to the left of the cells.
+  for (let step = 0; step < 8; step += 1) await page.keyboard.press('ArrowLeft')
+  const announcer = page.locator('#app-announcer')
+  await page.keyboard.press('Enter')
+  await expect(announcer).toHaveText(
+    'Nothing at the centre of the view. Pan with the arrow keys, or zoom out with minus.',
+  )
+  await page.keyboard.press('Shift+Enter')
+  await expect(announcer).toHaveText('No transcript at the centre of the view.')
+})
+
 test('shows transcript overlay controls in the browser shell @smoke', async ({
   page,
 }) => {

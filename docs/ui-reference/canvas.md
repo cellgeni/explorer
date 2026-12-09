@@ -442,6 +442,7 @@ the top bar and every other layer.
 | `F`                | Fit the data to the view, from anywhere         |
 | `Home`             | Return to the first view (the link's, or a fit) |
 | `Enter`            | Open what is at the centre; see below           |
+| `Shift`+`Enter`    | Open the transcript at the centre               |
 | `Esc`              | Clear the selected cell                         |
 
 The pan is the same 64 px at every zoom. With Ctrl, Cmd or Alt held, these
@@ -453,6 +454,12 @@ nearest it within 24 screen px (or inside its drawn size), as a click would
 (`src/components/viewerKeyboardPick.ts`, 15.5-D). With Box selection on,
 `Enter` selects the whole view instead, so a selection can be framed with the
 arrow keys and `+`/`-` and made without a pointer. Lasso stays pointer-only.
+With nothing at the centre, the page's status line says "Nothing at the
+centre of the view. Pan with the arrow keys, or zoom out with minus."
+(a11y-ui review ISS-080). `Shift`+`Enter` pins the transcript point nearest
+the centre within 6 screen px, or else the density square or gene marker
+drawn over it, in the Transcript card, as a click on it does (ISS-085); with
+none, the status line says "No transcript at the centre of the view."
 
 ## Lost Graphics
 
@@ -473,8 +480,8 @@ Click (`ViewerCore.tsx`, `src/components/viewerPicking.ts`):
 - Visium HD bin: selects the bin (zoomed-out aggregate bins are not pickable).
 - Cell point or boundary: selects the cell.
 - Embedding point: selects the cell or bin and recentres the view.
-- `Enter` on the focused view: the bin or cell at its centre (see
-  [Navigation](#navigation)).
+- `Enter` on the focused view: the bin or cell at its centre, and
+  `Shift`+`Enter` the transcript there (see [Navigation](#navigation)).
 
 A press counts as a click however long it is held, as long as the pointer
 stays within 9 px. deck.gl's 250 ms click limit is lifted, because it
