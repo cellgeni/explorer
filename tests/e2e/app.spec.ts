@@ -2188,6 +2188,19 @@ test('keeps the collection bar buttons clear of its datasets @smoke', async ({
   expect(room.map).toBeGreaterThan(30)
   expect(room).toMatchObject({ barUnderSheet: 0, previewShown: false })
 
+  // At 200 % text the kicker and its four buttons are wider than the
+  // heading's 220 px, so the first group started under Stack in 3D, which a
+  // pointer then could not press; the buttons wrap under the kicker instead
+  // (a11y-ui review ISS-089).
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expectButtonsClear(`200 % text, ${String(width)} px, previews`)
+  }
+  await previews.click()
+  await expect(previews).toHaveAttribute('aria-pressed', 'false')
+  await expectButtonsClear('200 % text, 1024 px, names only')
+
   expectAxeFindingsMatchBaseline(findings)
 })
 
