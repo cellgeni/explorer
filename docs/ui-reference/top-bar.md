@@ -11,7 +11,9 @@ Part of the [UI reference](../ui-reference.md).
   few letters, and then the summary, so its counts stay whole; hovering the
   name shows it whole (a11y-ui review ISS-159). On narrow screens, with no
   summary, the name gives way down to its chevron, so Dataset info stays
-  clear of the tools menu (ISS-176). Opens a menu with the
+  clear of the tools menu (ISS-176); under 360 px the bar's gaps halve, so
+  it does with a tool's options button showing too (ISS-181). Opens a menu
+  with the
   [open-dataset form](info-drawer.md#open-another-dataset), Recent and
   Examples ([start screen](start-screen.md)). An example's name wraps to show
   it whole (a11y-ui review ISS-046); a recent dataset's name is drawn as an

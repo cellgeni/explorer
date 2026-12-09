@@ -12,7 +12,8 @@ stylesheet's narrow rules use too) the shell folds up:
   Share show only their icons. The Magic Lens options appear only while the lens is on. The dataset
   name gives way to the buttons, ending in "…", down to its chevron on the
   narrowest screens, so Dataset info stays clear of the tools menu (a11y-ui
-  review ISS-176).
+  review ISS-176). Under 360 px the bar's gaps and ends are halved, so this
+  holds at 320 px with a tool's options button showing too (ISS-181).
 - The window toggles fold into a `Panels` menu beside Share, listing
   `Embedding`, `Plots` and `Query` with the open one pressed. Picking one
   closes the menu.
