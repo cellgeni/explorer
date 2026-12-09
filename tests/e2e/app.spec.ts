@@ -1168,6 +1168,70 @@ test('plots the selected genes by cluster and exports the numbers @smoke @cross-
   expect([...png.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
 })
 
+// Chromium only: Firefox and WebKit emulate the media query, not the colours.
+test('keeps Load Dataset, open popovers and plot text visible in forced colours @smoke', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.emulateMedia({ forcedColors: 'active' })
+  await routeTinyH5adFixture(page)
+  await page.goto('/')
+  const systemColour = (keyword: string) =>
+    page.evaluate((colour) => {
+      const probe = document.createElement('span')
+      probe.style.color = colour
+      document.body.append(probe)
+      const value = getComputedStyle(probe).color
+      probe.remove()
+      return value
+    }, keyword)
+
+  // The filled Load Dataset button keeps a border (ISS-044).
+  const load = page.getByRole('button', { name: 'Load Dataset' })
+  expect(
+    await load.evaluate((button) => {
+      const style = getComputedStyle(button)
+      return [style.borderTopStyle, style.borderTopWidth]
+    }),
+  ).toEqual(['solid', '1px'])
+
+  // An open popover's trigger is marked in Highlight (ISS-028).
+  const settings = page.getByRole('button', { name: 'Settings' })
+  const background = () =>
+    settings.evaluate((button) => getComputedStyle(button).backgroundColor)
+  const closed = await background()
+  await settings.click()
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  expect(await background()).toBe(await systemColour('Highlight'))
+  expect(closed).not.toBe(await systemColour('Highlight'))
+  await page.keyboard.press('Escape')
+
+  // A Plots figure's labels in CanvasText, on Canvas (ISS-066).
+  await openControls(page, 'open-dataset')
+  await page
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5ad-smoke.h5ad', page.url()).toString())
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /H5AD ready: 4 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  const genesPanel = await openControls(page, 'genes')
+  await genesPanel.getByRole('button', { name: 'Actb', exact: true }).click()
+  const clusters = await openControls(page, 'clusters')
+  await clusters.getByLabel('Annotation set').selectOption({ label: 'cluster' })
+  await clusters.getByRole('button', { name: 'Load Annotations' }).click()
+  const plots = await openControls(page, 'plots')
+  const figure = plots.getByRole('img', { name: /^Dot plot of Actb across 2 groups/ })
+  await expect(figure).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
+  const canvasText = await systemColour('CanvasText')
+  const fills = await figure
+    .locator('.plot-text, .plot-muted')
+    .evaluateAll((labels) => [
+      ...new Set(labels.map((label) => getComputedStyle(label).fill)),
+    ])
+  expect(fills).toEqual([canvasText])
+})
+
 // Presses Tab until the target has focus, as a keyboard user would, and
 // fails if it is not in the tab order.
 async function tabTo(page: Page, target: Locator, limit = 150): Promise<void> {

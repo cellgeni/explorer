@@ -103,10 +103,12 @@ the user's system colours replace the theme. Class swatches, size bars and
 colour scales keep their own colours, as the canvas still draws them. Pressed,
 on, selected and current controls (tools, panel toggles, Segmented options,
 switches, the Tools menu, the collection bar's open dataset and toggles, the
-selected structure tree and Cell Query rows) are drawn in Highlight and
-HighlightText, and the selected card tab is underlined in Highlight. Bars that
-show an amount are drawn in CanvasText, and the layer panel's selects keep the
-system arrow.
+selected structure tree and Cell Query rows, and a popover's trigger while it
+is open) are drawn in Highlight and HighlightText, and the selected card tab is
+underlined in Highlight. Bars that show an amount are drawn in CanvasText, and
+the layer panel's selects keep the system arrow. `Load Dataset`, drawn by its
+fill elsewhere, gets a ButtonText border. Plots figures draw their labels, axes
+and marks in CanvasText on Canvas; their series keep their colours.
 
 ## State
 
