@@ -54,37 +54,21 @@ One page per change, in the order they were recorded.
 
 ## Known Gaps
 
-- [ ] Memory ceiling with eviction telemetry beyond tile caches. Partly done:
-      budgets scale with device memory, and the tile LRU (with eviction
-      telemetry), the OME-Zarr chunk cache and the IndexedDB cache each evict
-      on their own. Since O20 (2026-11-27) Data access notes shows what each
-      cache and worker pool holds
-      ([Memory Held, Counted](optimization-pass/2026-11-27-memory-held-counted.md)).
-      There is no app-wide ceiling; one tile budget across channels in bytes
-      is proposed there.
+- [ ] No app-wide memory ceiling. The tile LRU (with eviction telemetry), the
+      OME-Zarr chunk cache and the IndexedDB cache each evict on their own,
+      with budgets that scale with device memory. One tile budget across
+      channels, in bytes, is proposed in
+      [Memory Held, Counted](optimization-pass/2026-11-27-memory-held-counted.md)
+      and waits for a decision.
 - [ ] Main-thread exceptions to the worker convention: hyparquet reads other
-      than the Xenium overview, SpatialData shapes, imported vector
-      segmentations and, since O16 (2026-11-27), Visium HD positions and bin
-      mappings, which have workers of their own
-      ([Visium HD Tables Read In A Worker](optimization-pass/2026-11-27-visium-hd-tables-read-in-a-worker.md)),
-      and the fetching and assembly in zarrita reads. The
-      AnnData table code also runs there, for both H5AD backends, except a
-      CSR `.h5ad`'s gene scan, which runs in the H5 worker since O17
-      (2026-11-27,
-      [A CSR Matrix Kept In The H5 Worker](optimization-pass/2026-11-27-a-csr-matrix-kept-in-the-h5-worker.md)).
-      Since O15 (2026-11-27) its passes are cheaper: on the 598,222-cell
-      460-plex zip, whose table is AnnData Zarr, a load spends 0.33–0.38 s
-      on making the cell IDs unique, counting string columns' values and
-      number columns, against 1.3 s, and the CSR scan for a gene
-      0.22–0.26 s, against 0.69–0.70 s
-      ([AnnData Tables Read In Place](optimization-pass/2026-11-27-anndata-tables-read-in-place.md)).
-      The moves so far, with their measurements, are under
-      [Worker Moves](optimization-pass/2026-11-13-worker-moves.md).
-      Not listed until 2026-11-16: an annotation file named by
-      `annotationUrl=` (`customAnnotations.ts`) and an embedding's projection
-      CSV (`analysisEmbeddings.ts`) were parsed there too; since O18
-      (2026-11-27) a worker parses them
-      ([CSV Files Parsed In A Worker](optimization-pass/2026-11-27-csv-files-parsed-in-a-worker.md)).
+      than the Xenium overview, SpatialData shapes and points, imported
+      vector segmentations, and Visium HD positions and bin mappings, which
+      have workers of their own; the fetching and assembly in zarrita reads;
+      and the AnnData table code, for both H5AD backends, except a CSR
+      `.h5ad`'s gene scan, which runs in the H5 worker. The moves so far, with
+      their measurements, are under
+      [Worker Moves](optimization-pass/2026-11-13-worker-moves.md) and in the
+      closed item below.
 
 ## Closed Open Items
 
@@ -92,6 +76,26 @@ Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-
 
 Other gaps found in the review:
 
+- [x] What memory is held, counted (O20, 2026-11-27): Data access notes
+      shows what each cache and worker pool holds
+      ([Memory Held, Counted](optimization-pass/2026-11-27-memory-held-counted.md)).
+- [x] Main-thread work moved to workers or made cheaper (2026-11-27). O16
+      gave Visium HD positions and bin mappings workers of their own
+      ([Visium HD Tables Read In A Worker](optimization-pass/2026-11-27-visium-hd-tables-read-in-a-worker.md)).
+      O17 moved a CSR `.h5ad`'s gene scan into the H5 worker
+      ([A CSR Matrix Kept In The H5 Worker](optimization-pass/2026-11-27-a-csr-matrix-kept-in-the-h5-worker.md)).
+      O15 made the AnnData table's passes cheaper: on the 598,222-cell
+      460-plex zip, whose table is AnnData Zarr, a load spends 0.33–0.38 s
+      on making the cell IDs unique, counting string columns' values and
+      number columns, against 1.3 s, and the CSR scan for a gene
+      0.22–0.26 s, against 0.69–0.70 s
+      ([AnnData Tables Read In Place](optimization-pass/2026-11-27-anndata-tables-read-in-place.md)).
+      O18 moved two parsers that were not listed until 2026-11-16, an
+      annotation file named by `annotationUrl=` (`customAnnotations.ts`) and
+      an embedding's projection CSV (`analysisEmbeddings.ts`), into a worker
+      ([CSV Files Parsed In A Worker](optimization-pass/2026-11-27-csv-files-parsed-in-a-worker.md)).
+      SpatialData points have been read in a worker since they were first
+      read (2026-12-03).
 - [x] Byte-range cache eviction read every cached range (2026-11-13). After
       each write, `evict` (`src/data/persistentByteRangeCache.ts`) called
       `getAll()` on the store, so the bytes of every cached range (up to 256 MiB)

@@ -112,8 +112,10 @@ Measured live:
       of the one-page fixture took 12 requests and 9.8 KB, now 4 and 3.3 KB.
 - [ ] On a canvas under 660 px the info drawer is as wide as the canvas or
       nearly, so the drawer covers its open-dataset form until one is closed
-      or pressed to the front. It has been clear of the start screen's form
-      since 2026-11-29.
+      or pressed to the front.
+- [x] The drawer covered the start screen's address form on a narrow canvas
+      (2026-11-29): it now sits clear of it, which a smoke test checks at
+      four widths.
 - [x] HDF5 files were browsed from the dataset field only. Since 2026-11-30
       a listed `.h5`, `.h5ad`, `.hdf5`, `.loom` or `.he5` file has Browse
       File, a zip without a Zarr store is listed as a folder, a stored zip

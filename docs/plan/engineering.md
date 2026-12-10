@@ -117,12 +117,12 @@ and the 14-item numbering.
 ### Known Gaps
 
 - [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is one async function of
-      about 1,600 lines (1,350 on 2026-11-16) with a branch per platform.
-      `h5adDataset.ts` (6,590 lines, from 4,229), `tiff/loader.ts` (3,520),
-      `datasetFactory.ts` (2,630) and `datasetDiagnostics.ts` (2,320) each
+      about 1,960 lines (counted 2026-12-10) with a branch per platform.
+      `h5adDataset.ts` (7,370 lines), `tiff/loader.ts` (4,040),
+      `datasetFactory.ts` (3,500) and `datasetDiagnostics.ts` (2,860) each
       hold parts that could stand alone: matrix reading, the NDPI, QPTIFF
       and SVS pyramids, detection, and the SpatialData and Visium HD
-      runners.
+      runners. (2026-11-16: 1,350 lines; `h5adDataset.ts` 4,229.)
 
 ## Dataset Hosting Requirements
 
@@ -287,38 +287,13 @@ From a run of `npm test` and the repository:
       30 s and `waitFor`/`findBy` 5 s (`vitest.config.ts`, `src/test/setup.ts`);
       `npm test` keeps the 5 s and 1 s defaults. Two checks that read the image
       channels and the linked annotation set before they loaded now wait.
-- [ ] Make the coverage job required once it has passed on the runner for a
-      while; if another `App.test.tsx` check fails there, make it wait for the
-      state it reads. The native density-squares check failed in the required
-      job (CI #126 and #138, 2026-11-13): it showed transcripts before the
-      viewer reported its fitted view, so one 1 s wait held the 180 ms report
-      and the renders after it. It now waits for the Exact points meter, then
-      the density read. The three checks that wait for `loadGeneExpression`
-      (CI #128) had the same shape; since 2026-11-14 they wait for the meter,
-      mounted while Transcripts is closed, before they pick a gene. Those
-      waits kept failing in plain `npm test` (seven CI runs on 2026-11-15)
-      because work from earlier tests ran inside them: loaders a test left
-      alone read the demo dataset from `mp33.cog.sanger.ac.uk`, carried on
-      after the test's App unmounted, and decoded on the test thread. First
-      the morphology tiles (JPEG 2000, up to 0.9 s locally; the harness stubs
-      that loader since PR #109), then the cell feature matrix's cell-ID
-      index (about 1 s locally, in a random test each run). Since 2026-11-15
-      `fetch` fails every request in `App.test.tsx`, between tests too
-      (`offlineFetch` in `src/test/appTestHarness.ts`), and the longest stall
-      in a full run is the tests' own 0.25 s of queries. On 2026-11-16 the
-      coverage job had passed in all 87 completed CI runs of 2026-11-15 and
-      2026-11-16, so the condition is met. What is left: drop
-      `continue-on-error` and "(not required)" from `ci.yml`, and make the
-      job a required check, which needs a repository admin. `main` has no
-      branch protection or rulesets (checked 2026-11-16), so CI reports on
-      every PR but no check blocks a merge, `npm test` included; "required"
-      above means required by convention. Protecting `main` with the
-      existing checks would come first. On 2026-11-24 the coverage job failed
-      on #409 and #411, and the required job on #412 and #420, from a flaky
-      `MorphologyCanvas` tile-retry test (added in #405, fixed in #426: an
-      early timer now waits for the cache's retry time) and `App.test.tsx`
-      timeouts. Since then it has not failed: it passed in all 156 completed
-      CI runs from 2026-11-25 to 2026-11-29.
+- [ ] Make the coverage job required: drop `continue-on-error` and
+      "(not required)" from `ci.yml`, and make it a required check, which
+      needs a repository admin. `main` has no branch protection or rulesets,
+      so no check blocks a merge, `npm test` included ("required" here means
+      by convention); protecting `main` with the existing checks would come
+      first. If another `App.test.tsx` check fails there, make it wait for
+      the state it reads (see Closed Open Items for the record).
 - [x] Deeper Visium HD browser coverage: segmentation controls, Bin Info
       inspection, and loading the 2 µm tier when the environment allows.
       Done 2026-11-12; see [Closed Open Items](#closed-open-items).
@@ -342,39 +317,25 @@ From a run of `npm test` and the repository:
       adds that to the branch's history and the 1 GB site limit holds about
       nine previews. Without a URL, CI could upload each PR's build as an
       artifact.
-- [ ] A committed Xenium-shaped golden fixture bundle. Unit tests build their
-      Xenium data in code, and the smoke tests have no Xenium dataset.
-- [ ] E2E for SpatialData (shapes and labels stores), and smoke tests for
-      OME-Zarr and image-only TIFF. Partly done: the nightly examples test
-      loads an OME-Zarr, a QPTIFF, and a SpatialData store (Zarr v2 with
-      circle shapes). Smoke tests load a Zarr v3 SpatialData store with an
-      image, circles and a sharded table (#197), an OME-Zarr z-stack in the
-      3D view (#203), and OME-TIFF images and a plain TIFF with a label mask
-      (#193, #205, #234, #255), AnnData from an Icechunk repository
-      (2026-11-10) and a 2D OME-Zarr image beside itself (#490); a live test
-      loads a zipped SpatialData store (STHELAR, #162). Icechunk images and
-      SpatialData stores have Vitest integration tests only, and
-      labels-annotated SpatialData stores are tested by hand.
-- [ ] E2E for what shipped without it (checked 2026-11-16): dataset
-      collections (the bar, previews, the grid, side by side and `compare=`),
-      Browse Store and Browse File, SVS, NDPI and plain TIFF, GeoJSON import
-      and export, and load errors (404, CORS, `http://` data). Xenium, Atera,
-      Visium HD, SpatialData, QPTIFF and OME-Zarr have live tests only. Every
-      test runs in desktop Chromium, and one smoke test at 390 × 844 (the
-      layer sheet and the Panels menu, through `openControls`); the rest
-      assume the desktop layout. The axe walk does not reach the collection
-      bar, side-by-side panels or the structure drawer. The Xenium, Visium
-      HD and STHELAR live tests and the nightly examples fail rather than
-      skip when their storage is down. Partly done: smoke tests open
-      collections (the bar, previews, Expand, side by side and Stack in 3D)
-      and a plain TIFF (#193, #203, #206, #218, #235, #407); smoke tests run
-      at 390 × 844, 320 × 640, 844 × 390 and 320 × 180 as well as the desktop
-      size (#206, #234, #406, #407); the axe walk reaches the collection bar
-      and the 3D views (#206, #235) and the side-by-side panels (#490); smoke
-      tests open `compare=` links on local OME-Zarr fixtures (#490, #500);
-      and 18 `@cross-browser` flows run in Firefox and WebKit too, in a CI job
-      that is not required (R5, 2026-11-28). The axe walk still does not
-      reach the structure drawer.
+- [ ] A Xenium fixture for the smoke tests. They have no Xenium dataset, and
+      unit tests build their Xenium data in code (`src/test/fixtures/xenium/`
+      holds only `cells.parquet` files). The `@private-s3` tests have a small
+      Xenium run (`tests/e2e/fixtures/private-s3/xenium/`) that could serve.
+- [ ] E2E for SpatialData labels and points, and for images and SpatialData
+      stores in Icechunk repositories: unit tests and checks by hand cover
+      them. Smoke tests load a Zarr v3 SpatialData store with an image,
+      circles and a sharded table, OME-Zarr images (2D, beside itself, a
+      z-stack in the 3D view), OME-TIFF images and a plain TIFF with a label
+      mask, and AnnData from an Icechunk repository; the nightly examples
+      test loads a SpatialData store with circle shapes, an OME-Zarr and a
+      QPTIFF, and a live test a zipped SpatialData store (STHELAR).
+- [ ] E2E for what still has none (checked 2026-12-10): what Browse Store and
+      Browse File list (smoke tests open them for layout and focus only),
+      SVS and NDPI images, GeoJSON export, and CORS and `http://` load errors
+      (a 404 and a file that is not a dataset are tested). Xenium, Atera,
+      Visium HD and QPTIFF have live tests only. The axe walk does not reach
+      the structure drawer. The Xenium, Visium HD and STHELAR live tests and
+      the nightly examples fail rather than skip when their storage is down.
 - [x] Unit coverage is thin where it is hardest to see by eye (V8 report of
       2026-11-12): `gridBinLayer.ts` (0% of branches), `viewerPicking.ts`
       (28% of lines; the polygon hit test never runs), the chunk cache in
@@ -415,6 +376,42 @@ Testing:
 - [x] Coverage reporter and thresholds (2026-11-12): `npm run test:coverage`,
       run by CI in a job that does not block; see
       [Testing And CI](#testing-and-ci).
+- [x] E2E added from 2026-11-16 to 2026-12-10, from the two items above:
+      smoke tests open collections (the bar, previews, Expand, side by side,
+      Stack in 3D and `compare=` links), a plain TIFF, Space Ranger Visium and
+      MERSCOPE folders and a Zarr v3 SpatialData store, import GeoJSON shapes,
+      and load a 404 and a file that is not a dataset (#193, #197, #203, #206,
+      #218, #235, #407, #490, #500); they run at 390 × 844, 320 × 640,
+      844 × 390 and 320 × 180 as well as the desktop size (#206, #234, #406,
+      #407); the axe walk reaches the collection bar, the 3D views and the
+      side-by-side panels (#206, #235, #490); and the `@cross-browser` flows
+      (69 on 2026-12-10) run in Firefox and WebKit too, in a CI job that is
+      not required (R5, 2026-11-28).
+- [x] The coverage job's `App.test.tsx` failures (2026-11-13 to 2026-12-10). The
+      native density-squares check failed in the required job (CI #126 and #138,
+      2026-11-13): it showed transcripts before the viewer reported its fitted
+      view, so one 1 s wait held the 180 ms report and the renders after it. It
+      now waits for the Exact points meter, then the density read. The three
+      checks that wait for `loadGeneExpression` (CI #128) had the same shape;
+      since 2026-11-14 they wait for the meter, mounted while Transcripts is
+      closed, before they pick a gene. Those waits kept failing in plain
+      `npm test` (seven CI runs on 2026-11-15) because work from earlier tests
+      ran inside them: loaders a test left alone read the demo dataset from
+      `mp33.cog.sanger.ac.uk`, carried on after the test's App unmounted, and
+      decoded on the test thread. First the morphology tiles (JPEG 2000, up to
+      0.9 s locally; the harness stubs that loader since PR #109), then the cell
+      feature matrix's cell-ID index (about 1 s locally, in a random test each
+      run). Since 2026-11-15 `fetch` fails every request in `App.test.tsx`,
+      between tests too (`offlineFetch` in `src/test/appTestHarness.ts`), and
+      the longest stall in a full run is the tests' own 0.25 s of queries. On
+      2026-11-16 the coverage job had passed in all 87 completed CI runs of
+      2026-11-15 and 2026-11-16, so the condition is met. On 2026-11-24 the
+      coverage job failed on #409 and #411, and the required job on #412 and
+      #420, from a flaky `MorphologyCanvas` tile-retry test (added in #405,
+      fixed in #426: an early timer now waits for the cache's retry time) and
+      `App.test.tsx` timeouts. Since then it has not failed: it passed in all
+      156 completed CI runs from 2026-11-25 to 2026-11-29. A gene set colour
+      check failed it again on 2026-12-09 and was fixed in #628 (2026-12-10).
 - [x] Deeper Visium HD browser coverage. Partly done: the live test covers the
       8 and 16 µm tiers, a Feature Slice gene, Summarise View, a box ROI and
       barcode export. Segmentation boundaries, the Bin card and the 2 µm tier
@@ -525,12 +522,12 @@ Code structure:
 
 ### Known Gaps
 
-- [ ] `hyparquet` 1.33.2 and `zarrita` 0.7.7 carry patches
-      (`patches/`, checked 2026-11-28: each adds a bound or skips an empty
-      read), so each update means porting them. There is no Dependabot, so
-      updates are made by hand. Since 2026-11-16 `audit.yml` flags
-      advisories (high and above fail it again since 2026-11-28); the dev
-      tools' 21 (8 high) had built up unseen before then.
+- [ ] `hyparquet` 1.33.2, `zarrita` 0.7.7 and `geotiff` 3.0.5 carry patches
+      (`patches/`), so each update means porting them: hyparquet's and
+      zarrita's add a bound or skip an empty read, or encode store paths
+      (checked 2026-11-28), and geotiff's waits a timer turn only when a read
+      has blocks to fetch (2026-12-03). There is no Dependabot, so updates
+      are made by hand; `audit.yml` flags advisories.
 
 ## Risks And Mitigations
 

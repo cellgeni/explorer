@@ -632,10 +632,10 @@ selections began taking their cells from the overview too
       checks"), with or without the CSP (2026-11-29); its codecs then
       decode on the main thread (`workerZarrCodecs.ts`).
 - [ ] Firefox crashes in WebGL on macOS in 9 of the 34 smoke tests (also
-      with software WebGL). On CI's Linux runner it does not crash (the job
-      has passed on every run since 2026-11-29 01:45 UTC); CI's
-      cross-browser job stays not required until it has passed there for a
-      while.
+      with software WebGL; counted 2026-11-29). On CI's Linux runner it does
+      not crash. CI's cross-browser job stays not required until it has
+      passed there for a while; it failed on some branches' runs on
+      2026-12-09.
 
 Recorded limitations, with no item:
 
