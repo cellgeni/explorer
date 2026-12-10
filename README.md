@@ -73,6 +73,8 @@ npm run dev
 
 [Development](docs/development.md) has the checks CI runs, the unit,
 end-to-end and accessibility tests, and how releases are cut.
+[CLAUDE.md](CLAUDE.md) has the working rules, the definition of done and the
+gotchas that recur, for contributors and coding agents.
 [Architecture](docs/architecture.md) explains the source layout and how a URL
 becomes pixels, and the [plan](PLAN.md) records each phase's status and
 decisions.

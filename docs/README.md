@@ -109,8 +109,9 @@
 
 ## Planning Records
 
-[`PLAN.md`](../PLAN.md) in the repository root is the build plan: scope,
-working rules, and each phase's status. Its records are in [`plan/`](./plan/):
+[`PLAN.md`](../PLAN.md) in the repository root is the build plan: scope and
+each phase's status. The working rules, commands and recurring gotchas are in
+[`CLAUDE.md`](../CLAUDE.md). The plan's records are in [`plan/`](./plan/):
 a file per phase or track with its tasks, decisions, results and open work,
 plus architecture decisions, data contracts, and the engineering record. They
 describe intent and history; the pages above describe current behaviour.
