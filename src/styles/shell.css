@@ -2286,6 +2286,22 @@
   }
 }
 
+/* Under 360 px the bar's gaps and ends are halved, so with a tool's options
+   button beside the Tools menu the dataset name keeps its chevron and stays
+   clear of Dataset info (a11y-ui review ISS-181). */
+@media (max-width: 359.98px) {
+  .shell-top-bar {
+    padding: 0 var(--space-1);
+  }
+
+  .shell-top-bar,
+  .shell-top-bar-start,
+  .shell-top-bar-tools,
+  .shell-top-bar-end {
+    gap: 2px;
+  }
+}
+
 /* Gene against gene (plan 35-D8): the plot area takes a drag as the gate's
    box, drawn while dragging. */
 .plots-scatter {

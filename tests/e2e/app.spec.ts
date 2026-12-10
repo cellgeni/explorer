@@ -3580,13 +3580,12 @@ test('keeps every top bar button clear at any width, font and text size @smoke @
 
   const widths = [1100, 1180, 1200, 1230, 1260, 1280, 1340, 1366, 1380, 1400, 1440]
   await checkWidths('default font', widths)
-  // Narrow screens, with Pan: the name gives way to its chevron, so Dataset
-  // info stays clear of the tools menu (a11y-ui review ISS-176).
-  await page.getByRole('button', { name: 'Pan', exact: true }).click()
-  await checkWidths('narrow', [320, 340, 360, 390, 600, 859])
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.getByRole('button', { name: 'Measure', exact: true }).click()
+  // Narrow screens: the name gives way to its chevron, so Dataset info stays
+  // clear of the tools menu (a11y-ui review ISS-176), and under 360 px the
+  // gaps halve, so it does with Measure's options button too (ISS-181).
+  await checkWidths('narrow', [320, 330, 340, 350, 360, 390, 600, 859])
   await expect(page.getByRole('button', { name: 'Measure options' })).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.addStyleTag({
     content:
       "body, body * { font-family: Verdana, 'DejaVu Sans', sans-serif !important }",
