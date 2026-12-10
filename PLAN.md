@@ -60,10 +60,11 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Scope: Credentials, bounded reads, feature contract, request rounds,
     deployment
   - Status: Done 2026-11-28; open items under its Remaining
-- [Accessibility and UI review](docs/plan/phases/a11y-ui-review.md)
+- [Accessibility and UI review](docs/plan/archive/a11y-ui-review.md)
   - Scope: WCAG 2.2 AA, usability for two user types, visual consistency
-  - Status: Checkpoint 4 approved 2026-12-09 (fix PRs #609–#624, 135 of
-    159 verified); follow-up F16, then close-out
+  - Status: Done 2026-12-10 (fix PRs #606–#627, 149 of 184 issues
+    verified, no high left); open items in the
+    [feature-fix pass](docs/plan/phases/feature-fix-pass.md#accessibility-and-ui-review-2026-12-08-to-2026-12-10)
 - [Phase 5.1](docs/plan/phases/05.1-transcripts.md)
   - Scope: Transcript visualization with LOD
   - Status: Done; gene set colours in links 2026-12-09

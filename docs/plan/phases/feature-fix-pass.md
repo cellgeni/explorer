@@ -78,6 +78,9 @@ committed.
 | 9    | 2026-11-23 | UI shell logic and components, and the HDF5 file browser | EXP-250–294 | 0   | 10  | 35  | T166–T186 | #382 to #402 |
 | 10   | 2026-11-24 | Stylesheets, an accessibility sweep, and sampled files   | EXP-295–332 | 0   | 4   | 34  | T187–T207 | #404 to #424 |
 
+The [accessibility and UI review](#accessibility-and-ui-review-2026-12-08-to-2026-12-10)
+of 2026-12-08 to 2026-12-10 followed these passes, with its own issue list.
+
 In all, 332 findings (no P0, 7 P1, 56 P2, 269 P3) and 207 tasks, all merged
 by 2026-11-24 (`24f0fd2`). The PR ranges hold a few PRs that are not review
 fixes.
@@ -101,3 +104,83 @@ became an open item, closed below.
       remapped or limited to the focused view, as WCAG 2.1.4 asks; 10x
       Explorer's work the same way. The review left this as a lead, decided
       on 2026-11-24.
+
+## Accessibility And UI Review (2026-12-08 To 2026-12-10)
+
+A review of accessibility (WCAG 2.2 AA), of usability for two kinds of
+user, and of visual consistency, coordinated by Claude with Sonnet
+subagents and approved by the owner at four checkpoints. Its record, with
+the scope, decisions, checkpoints, fix PRs, walkthroughs and completion
+criteria, is in the archive:
+[Accessibility And UI Review](../archive/a11y-ui-review.md).
+
+At close-out it had 184 issues. Of these, 149 were verified by a retest,
+28 stay confirmed (7 medium, 21 low), 3 are open (low) and 4 were
+rejected. No critical or high issue is left. The fix PRs
+were #606, #609 to #620, #624, #626 and #627, each with regression tests.
+The issue list is in the untracked review folder. The work it left open
+moved here:
+
+- [ ] Legend checkboxes are 13 px at 320 x 568 with Plots or Embedding open
+      (ISS-071). A native checkbox ignores padding, and the Embedding window
+      ends over the legend. Choose a custom-drawn legend checkbox, or
+      windows that stop above the legend on phones.
+- [ ] Left by F16, or found in its retest (2026-12-10):
+  - the Neighbourhoods column labels, written vertically, are cut in the
+    middle and then clipped by `max-height: 16ch` (ISS-125);
+  - on selection boxes under about 48 x 36 px, the move grip lies partly
+    under the corner buttons (ISS-182);
+  - Cell Query's "Add column" select disables itself after the last column
+    and focus falls to the page (ISS-183); in WebKit, typing a column at
+    the list position of the one just added fires no change event, so
+    `Add Column` stays off (ISS-184, low confidence);
+  - a mistyped folder on a host that answers 404 says none of the expected
+    files were found, and an unreachable host is told to check CORS
+    (ISS-136);
+  - default class colours 9 to 12 have close pairs under colour-vision
+    deficiency (ISS-105).
+- [ ] Partly fixed, left open at checkpoint 4 (owner, 2026-12-09):
+  - contrast at the default opacities: ramp low ends and density squares
+    (ISS-079), outlines (ISS-110), one-cell Gene vs gene bins (ISS-123),
+    embedding points (ISS-121), and one Distinct pair at 4.7 (ISS-107);
+  - ISS-105: a legend row does not highlight its class on the canvas;
+  - plot marks take no keyboard focus; Show numbers is the route (ISS-118);
+  - imported shapes cannot be hovered or picked (ISS-112), and the
+    embedding names no class under the pointer (ISS-121);
+  - the 3D stack is not centred beside the open settings card (ISS-173);
+  - a tap shows no button name, and text triggers, disabled icon buttons
+    and the narrow Tools and Panels menus keep native titles (ISS-030);
+  - Enter on Screenshot and then Tab while its form loads leaves the
+    popover (ISS-097);
+  - Also search offers columns that cannot hold names; leaving them out
+    needs a rule from the file (ISS-135);
+  - "ROI 1" default names and the "Clusters" heading (ISS-140); panels
+    beside are still "panels" in their own controls (ISS-141);
+  - no field shows or selects the shared link, and its length is not said
+    (ISS-174).
+- [ ] Left in fix PRs whose issues passed the retest:
+  - the embedding has a CSV but no on-screen table (F10, ISS-120);
+  - each key press that moves a selection is its own undo step (F10,
+    ISS-061);
+  - Cell Query matches have no rings in the 3D views (F10, ISS-144);
+  - no glossary in the Help popover (F10, ISS-149);
+  - the 2D Legend stays behind a 3D view (F10, ISS-172);
+  - Redraw has no visible pressed style (F11);
+  - the Selection GeoJSON writes `coordinate_unit: micrometer` when the
+    units are unknown, `cell_area` names no unit, and the export
+    Background and PNG size are not remembered (F12);
+  - the collection description is in Dataset info only; no manifest field
+    for class colours; position colours can repeat across two sets (F12);
+  - `geometric-annotations.geojson` has no dataset prefix (F12);
+  - the 3D views' hover tooltips have no Escape (F12).
+- [ ] Wave 5, design system consolidation (outside this review's fix
+      stage, owner 2026-12-09):
+  - controls onto the primitives (ISS-009 to ISS-013, ISS-018);
+  - tokens for spacing, radius, type and weights, with contrast tests for
+    every surface (ISS-014, ISS-017, ISS-164);
+  - shared chrome for windows, the legend and the sheet (ISS-032).
+- [ ] Deferred features (owner, 2026-12-09): two genes shown apart
+      (ISS-132) and a marker-gene ranking for a class (ISS-150).
+- [ ] A usability round with real users: colleagues, external users and
+      users with disabilities, with SUS and a screen reader check. None took
+      part in this review (D7, D8).
