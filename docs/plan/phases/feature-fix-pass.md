@@ -114,15 +114,13 @@ the scope, decisions, checkpoints, fix PRs, walkthroughs and completion
 criteria, is in the archive:
 [Accessibility And UI Review](../archive/a11y-ui-review.md).
 
-At close-out it had 184 issues. Of these, 148 were verified by a retest,
-28 stay confirmed (7 medium, 21 low), 1 is fixed in an open PR, 3 are open
-(low) and 4 were rejected. No critical or high issue is left. The fix PRs
+At close-out it had 184 issues. Of these, 149 were verified by a retest,
+28 stay confirmed (7 medium, 21 low), 3 are open (low) and 4 were
+rejected. No critical or high issue is left. The fix PRs
 were #606, #609 to #620, #624, #626 and #627, each with regression tests.
 The issue list is in the untracked review folder. The work it left open
 moved here:
 
-- [ ] Merge #627: the top bar at 320 px with a tool's options button
-      (ISS-181). Its retest passed on the PR's build.
 - [ ] Legend checkboxes are 13 px at 320 x 568 with Plots or Embedding open
       (ISS-071). A native checkbox ignores padding, and the Embedding window
       ends over the legend. Choose a custom-drawn legend checkbox, or

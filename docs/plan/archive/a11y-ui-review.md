@@ -312,7 +312,8 @@ After checkpoint 4 (2026-12-09 to 2026-12-10):
   custom-drawn legend checkbox, or windows that stop above the legend on
   phones.
 - F16 found ISS-181: at 320 px, a tool's options button left the top bar
-  22 px short. The owner asked for it to be fixed, in #627: under 360 px
+  22 px short. The owner asked for it to be fixed, in #627 (merged
+  2026-12-10): under 360 px
   the bar's gaps and ends are halved. #628 fixed a flaky App test that had
   failed two of these PRs' coverage runs.
 - The F16 retest ran on main at `7ef1756b`, and on #627's build for
@@ -338,11 +339,11 @@ After checkpoint 4 (2026-12-09 to 2026-12-10):
 
 At close-out (2026-12-10): 184 issues.
 
-- 148 are verified by a retest.
+- 149 are verified by a retest. ISS-181's retest ran on #627's build,
+  which is the tree `main` has since #627 merged.
 - 28 are confirmed:
   - 16 partly fixed: the 14 left open at checkpoint 4, ISS-071 and ISS-125;
   - 12 never in a fix wave: wave 5 and the two deferred features.
-- ISS-181 is fixed in #627, not merged at close-out.
 - 3 are open: ISS-182 to ISS-184, found in the F16 retest.
 - 4 are rejected.
 
@@ -388,7 +389,7 @@ Fix PRs, all merged 2026-12-09 except #606:
 - F16 #626 (ISS-176, ISS-159, ISS-177, ISS-179, ISS-180, ISS-175, ISS-002,
   ISS-105, ISS-125, ISS-119, ISS-136, ISS-084, ISS-102, ISS-101), merged
   2026-12-09.
-- ISS-181: #627, open at close-out.
+- ISS-181: #627, merged 2026-12-10.
 
 Checks that became tests:
 
@@ -505,7 +506,7 @@ Checked at close-out against the plan's section 12:
 
 Open at close-out, and moved to
 [Accessibility And UI Review](../phases/feature-fix-pass.md#accessibility-and-ui-review-2026-12-08-to-2026-12-10)
-in the feature-fix pass: #627 (ISS-181) to merge; ISS-071; what F16 left
+in the feature-fix pass: ISS-071; what F16 left
 and its retest found (ISS-125, ISS-182 to ISS-184, two ISS-136 cases,
 default colours 9 to 12); the 14 issues partly fixed at checkpoint 4; what
 fix PRs left; wave 5; the two deferred features; and a round with real
