@@ -17,7 +17,7 @@ load was measured first, with `scripts/range-server.mjs --validators`
   again, from either host.
 
 So only shard ranges were added, under `zarr-range`
-([OME-Zarr](../../../modalities/image.md#ome-zarr)). They are versioned by
+([OME-Zarr](../../../modalities/image/ome-zarr.md)). They are versioned by
 the `HEAD` zarrita already sends for each shard's size, rather than by the
 store's metadata: its size and validator name the shard's own version, as a
 zip's `HEAD` does, at no extra request. A range of a file the store has not

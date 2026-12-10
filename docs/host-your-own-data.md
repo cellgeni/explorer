@@ -221,7 +221,7 @@ and WebKit, Safari's engine, in November 2026. Other browsers were not tested.
 ### Serve The Viewer With The Data
 
 This setup works in every browser. Serve a
-[release zip](../README.md#releases) and your data from the same server. The
+[release zip](./deploy-to-s3.md#use-a-release-build) and your data from the same server. The
 viewer and the data then share an origin, so no CORS headers or browser
 permissions are needed:
 
@@ -747,9 +747,16 @@ Enter a direct image URL in `Dataset or image URL`. Supported URL forms are:
 - `.svs`, as written by Aperio and Leica scanners
 - `.ome.zarr`, `.zarr`, `zarr.json`, and `.zattrs`
 - `.ndpi`, as written by Hamamatsu NanoZoomer scanners
+- `.nd2`, as written by Nikon NIS-Elements
+- `.czi`, as written by Zeiss ZEN
+- `.lif`, as written by Leica LAS X and LAS AF
+- `.png`, `.jpg`, `.jpeg` and `.jfif`
 - `.xml`, a BigDataViewer or BigStitcher dataset, with the HDF5 file (or
   partition files) it names on the same host; or the `.h5`, with its `.xml`
   of the same name beside it (without it, the voxel size is unknown)
+
+TIFF includes ImageJ hyperstacks, whose description gives their channels and
+slices.
 
 OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 `SubIFDs`. Stripped TIFFs open too, but they are read in bands of whole rows,
@@ -771,7 +778,8 @@ that decodes to more than 256 MiB (about 9,400 pixels square in RGB) needs
 converting to pyramidal OME-TIFF, and the scale bar shows 1 µm per pixel.
 BigDataViewer datasets can be hosted as saved, the `.xml` beside its `.h5`;
 an XML that names its HDF5 file by a path on the writing computer is read
-with the file of that name beside it. OME-Zarr sources must expose
+with the file of that name beside it. Datasets stored as N5 or OME-Zarr
+(`bdv.n5`, `bdv.ome.zarr`) are not read. OME-Zarr sources must expose
 OME multiscales metadata. See
 [Image-only and GeoJSON](./image-only-and-geojson.md#supported-image-urls).
 

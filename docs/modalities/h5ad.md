@@ -122,8 +122,10 @@ next to the H5AD file. [Large H5AD files](../h5ad-reference.md) covers what
 they hold, generating them, what each feature reads through them, and timings.
 
 Both backends hydrate a group tree and pass it to `readH5adCacheFromGroup`, so
-everything below applies to either. The parsed result is cached once per
-dataset instance (`cachePromise`, reset on error).
+everything below applies to either. The parsed result is kept once per dataset
+instance (`baseLoad`, a `sharedLoadSlot` from `src/utils/sharedLoad.ts`): every
+caller waits on the same read, which is cancelled only once all of them have
+cancelled, and a failed or cancelled read is started again by the next caller.
 
 ## AnnData In Icechunk
 

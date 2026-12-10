@@ -3,13 +3,13 @@
 Part of the [UI reference](../ui-reference.md).
 
 The layer panel is an accordion with a section per layer. Each header has a
-checkbox that hides the layer (`Show {layer}`), the name, its state (two
-lines at most, so larger text does not cut a short one; a11y-ui review
-ISS-053) and a dot while the section's data loads; the header button opens and closes the
-section. Cells is open at first, or the first section on an image. Sections
-stay mounted while closed, so a gene search survives. `Layers panel` (titled
-"Hide layers (\)", "Show layers" while collapsed; `aria-expanded` gives the
-state, a11y-ui review ISS-026), or `\`, collapses the panel to a 40 px strip and gives the canvas the space.
+checkbox that hides the layer (`Show {layer}`), the name, its state (two lines
+at most, so larger text does not cut a short one) and a dot while the section's
+data loads; the header button opens and closes the section. Cells is open at
+first, or the first section on an image. Sections stay mounted while closed, so
+a gene search survives. `Layers panel` (titled "Hide layers (\)", "Show layers"
+while collapsed; `aria-expanded` gives the state), or `\`, collapses the panel
+to a 40 px strip and gives the canvas the space.
 
 A control that takes itself away or turns itself off hands keyboard focus on
 rather than dropping it to the page (`useKeepFocus`): a selected gene's,
@@ -202,15 +202,14 @@ Each row has:
 - `Auto`: Recomputes the contrast window from the coarsest level. Runs on load
   for every channel, or only the channels that are on when there are more than
   six. A compact secondary button: warning yellow is kept for warnings, and the
-  loading list's spinner and bullets take the accent (a11y-ui review ISS-162)
+  loading list's spinner and bullets take the accent
 - Min / Max: Contrast window. A Min or Max set while auto-contrast runs is kept;
   the result then updates only the histogram. A Min at or above the Max is
   kept while the other is changed, but both are marked invalid with "The
   minimum must be below the maximum, 3000" under them
 - Histogram: 32 bins from the last auto-contrast, an image named
   `{channel} histogram` with its range, samples and fullest bin ("DAPI
-  histogram, from 0 to 4,095, 26,214 samples; most from 128 to 256"; a11y-ui
-  review ISS-127)
+  histogram, from 0 to 4,095, 26,214 samples; most from 128 to 256")
 
 ## Segmentation
 
@@ -283,8 +282,8 @@ plan 34):
   - Default: The coarsest whose median cell holds 25 pixels
   - Notes: The read is every measured channel's, for the whole level: exact for
     a TIFF, "up to" for OME-Zarr. A mask's median cell comes from the whole
-    labels of a few traced windows; without one, the image's default level
-    (26-D5). Hidden for an image with no channels to measure and polygons
+    labels of a few traced windows; without one, the image's default level (plan
+    26, D5). Hidden for an image with no channels to measure and polygons
 - `Measure Cells`
   - Type: Button
   - Notes: Opens the cells view. Disabled while measuring and for a refused
@@ -324,9 +323,8 @@ Titled Spots on Visium and Bins on Visium HD. Its parts, top to bottom:
 
 **Appearance**
 
-The boundary checkboxes sit in columns at least 8rem wide, so larger text
-gives one column, and their labels wrap rather than being cut (a11y-ui
-review ISS-053).
+The boundary checkboxes sit in columns at least 8rem wide, so larger text gives
+one column, and their labels wrap rather than being cut.
 
 - `Cell boundaries`
   - Type: Checkbox
@@ -337,8 +335,7 @@ review ISS-053).
     [manifest](../dataset-manifest.md#anndata-with-an-image) or
     [collection](../dataset-collections.md#labels); without them there are none.
     In the main view each light outline has a dark 3 px line under it, so it
-    reads over a bright image channel (a11y-ui review ISS-110); `Cell boundary
-opacity` fades both
+    reads over a bright image channel; `Cell boundary opacity` fades both
 - `Nucleus boundaries`
   - Type: Checkbox
   - Default: Off
@@ -420,25 +417,24 @@ screenshots draw the outlines, and compare panels draw no raster. See
     values on first selection; a failed read is logged in the activity log and
     tried again when the track, or Metadata, is chosen again
 
-Distinct (`src/features/neighbourhood/distinctColors.ts`, plan 43) colours
-each cell in one of 12 colours that no cell within the reach has
-(Trubetskoy's, with olive and beige for magenta and lime, which looked like
-teal and yellow under colour-vision deficiency; a11y-ui review ISS-107). The reach is
-1.25 times the median distance from a cell to its sixth nearest (over 4,096
-cells spread through the table; with fewer than seven cells, the farthest
-other cell), so it takes in a cell's touching neighbours. Each cell prefers a
-colour its row picks, so the colours look varied; a cell whose neighbours
-hold every colour takes the one whose nearest holder is farthest. Points,
-outlines (filled, as for classes), the labels raster, screenshots and the
-image's 3D view take the colours; the legend shows none. The colours are found
-in a worker, once for each set of cells, and kept when another mode is
-chosen. `cellColor=distinct` in the [link](shareable-url.md).
+Distinct (`src/features/neighbourhood/distinctColors.ts`, plan 43) colours each
+cell in one of 12 colours that no cell within the reach has (Trubetskoy's, with
+olive and beige for magenta and lime, which looked like teal and yellow under
+colour-vision deficiency). The reach is 1.25 times the median distance from a
+cell to its sixth nearest (over 4,096 cells spread through the table; with fewer
+than seven cells, the farthest other cell), so it takes in a cell's touching
+neighbours. Each cell prefers a colour its row picks, so the colours look
+varied; a cell whose neighbours hold every colour takes the one whose nearest
+holder is farthest. Points, outlines (filled, as for classes), the labels
+raster, screenshots and the image's 3D view take the colours; the legend shows
+none. The colours are found in a worker, once for each set of cells, and kept
+when another mode is chosen. `cellColor=distinct` in the
+[link](shareable-url.md).
 
-**Clusters** (Xenium, Atera, Visium, H5AD, SpatialData; D4)
+**Clusters** (Xenium, Atera, Visium, H5AD, SpatialData; plan 15, D4)
 
-Under `Cell color`, before the genes, so both ways of colouring cells are on
-the first screen (a11y-ui review ISS-175); the metadata tracks list stays
-under the genes.
+Under `Cell color`, before the genes, so both ways of colouring cells are on the
+first screen; the metadata tracks list stays under the genes.
 
 - `Annotation set`
   - Type: Select
@@ -464,9 +460,9 @@ under the genes.
   - Type: Button
 - `Export Annotations`
   - Type: Button
-  - Notes: Downloads `{dataset}-annotations.csv`, named after the dataset
-    as the other exports are (a11y-ui review ISS-096); a field a spreadsheet would run as a
-    formula starts with `'` (see [Selection](cards.md#selection))
+  - Notes: Downloads `{dataset}-annotations.csv`, named after the dataset as the
+    other exports are; a field a spreadsheet would run as a formula starts with
+    `'` (see [Selection](cards.md#selection))
 - `Import File`
   - Type: File input (`.csv`, `.tsv`, `.txt`, `.json`)
   - Notes: CSV, separated by commas, tabs or semicolons: a
@@ -507,35 +503,39 @@ label shows the focus ring.
 
 Loaded state:
 
-- **Loaded annotations**: one list per set, largest class first, listing
-  every class (the panel scrolls, not the list). The heading has the set's
-  eye (`{set} visible`), which turns its colours off and on and keeps the
-  classes' checkboxes; a checkbox for all its classes (`All {set} classes`),
-  checked when every class shows, a dash when some do, that checks or
-  unchecks them all; the set name and its cell total, each cell once where
-  classes overlap (Cell Query's Queries, `Save Selection` classes, imports), and
-  each class's share is of that total. A set of more than
-  8 classes has a search box under its heading (`Search {set} classes`) that
-  lists only the classes whose name contains the text, with "N of M" beside
-  it; the all-classes checkbox then checks or unchecks only those, so
-  unchecking all and searching shows one family of classes. Escape clears it. Each row has a colour
-  picker (the colour the dataset stores for the class, such as Atera's
-  Azimuth colours or an AnnData column's scanpy colours in
-  `uns/<column>_colors`, else the palette colour of the class's place in its set as the file lists the classes, so a class has one colour in every section, panel and entry point (a11y-ui review ISS-133; two sets shown at once can share colours); a class made in the viewer or imported takes the first palette colour no other class has, so a removed class's colour is used again; the palette starts with Okabe-Ito's seven colours, which stay apart under colour-vision deficiency, then tab10's brown, which keeps the first eight as far apart, then the rest of tab10 and tab20, a11y-ui review ISS-105), a visibility checkbox, the label without the set prefix, a bar of
-  its size, its cell count and share of the set (whose column grows with the
-  text, so the two never overlap; a11y-ui review ISS-065), and `×`. When `×`
-  removes the last class shown, `Cell color` goes back to the mode used
+- **Loaded annotations**: one list per set, largest class first, listing every
+  class (the panel scrolls, not the list). The heading has the set's eye
+  (`{set} visible`), which turns its colours off and on and keeps the classes'
+  checkboxes; a checkbox for all its classes (`All {set} classes`), checked when
+  every class shows, a dash when some do, that checks or unchecks them all; the
+  set name and its cell total, each cell once where classes overlap (Cell
+  Query's Queries, `Save Selection` classes, imports), and each class's share is
+  of that total. A set of more than 8 classes has a search box under its heading
+  (`Search {set} classes`) that lists only the classes whose name contains the
+  text, with "N of M" beside it; the all-classes checkbox then checks or
+  unchecks only those, so unchecking all and searching shows one family of
+  classes. Escape clears it. Each row has a colour picker (the colour the
+  dataset stores for the class, such as Atera's Azimuth colours or an AnnData
+  column's scanpy colours in `uns/<column>_colors`, else the palette colour of
+  the class's place in its set as the file lists the classes, so a class has one
+  colour in every section, panel and entry point (two sets shown at once can
+  share colours); a class made in the viewer or imported takes the first palette
+  colour no other class has, so a removed class's colour is used again; the
+  palette starts with Okabe-Ito's seven colours, which stay apart under
+  colour-vision deficiency, then tab10's brown, which keeps the first eight as
+  far apart, then the rest of tab10 and tab20), a visibility checkbox, the label
+  without the set prefix, a bar of its size, its cell count and share of the set
+  (whose column grows with the text, so the two never overlap), and `×`. When
+  `×` removes the last class shown, `Cell color` goes back to the mode used
   before Annotations (gene expression for genes still selected, the metadata
-  track shown), or to Metadata or Transcript count where that mode has
-  nothing left to show (a11y-ui review ISS-148). A colour picked is
-  kept in the link (`classColors`) until it is set back to the one the class
-  opens with. An unchecked
-  class's name turns grey (`--text-3`, which keeps 4.5:1) and its size bar
-  dims. With the eye shut,
+  track shown), or to Metadata or Transcript count where that mode has nothing
+  left to show. A colour picked is kept in the link (`classColors`) until it is
+  set back to the one the class opens with. An unchecked class's name turns grey
+  (`--text-3`, which keeps 4.5:1) and its size bar dims. With the eye shut,
   cells, previews and the legend go back to the default colouring, the set's
-  names turn grey and its swatches and size bars dim; with
-  every class unchecked, all cells fade. Visium spots hidden off the tissue
-  are not counted, here or in the legend.
+  names turn grey and its swatches and size bars dim; with every class
+  unchecked, all cells fade. Visium spots hidden off the tissue are not counted,
+  here or in the legend.
 
 **Genes**
 
@@ -583,9 +583,9 @@ Loaded state:
     expression. A gene picked with Enter or Space leaves the list, and focus
     goes to the gene now in its place, or back to the search box, cleared, when
     the gene was found by searching. The list is one Tab stop, the gene last
-    focused (a11y-ui review ISS-086): the arrow keys, Home, End, Page Up and
-    Page Down move between genes, rows not drawn included, and typing a
-    gene's first letters moves to the next gene starting with them
+    focused: the arrow keys, Home, End, Page Up and Page Down move between
+    genes, rows not drawn included, and typing a gene's first letters moves to
+    the next gene starting with them
 - Selected-gene chips
   - Type: Chips with ×
   - Notes: × (`Remove {gene}`) removes. Removing the last gene puts `Cell color`
@@ -601,21 +601,20 @@ Loaded state:
     none matching, the selection stays. Editing the symbols clears the notice
 - `Set name` / `Save Set`
   - Type: Text + button
-  - Notes: The name field comes before its button, on a row of their own
-    under `Apply Symbols` (WCAG 2.4.3, a11y-ui review ISS-072). Saves the
-    selection and score mode, kept in the
-    [link](shareable-url.md) (`geneSets`) until another dataset opens. A typed
-    name replaces a saved set of that name. Unnamed, it is named after its genes
-    (the first three, then "+N"), numbered "(2)", "(3)" where a set of other
-    genes has that name; the field shows the name it will take. A hidden live
-    region tells screen readers "Saved set {name}: N genes"
+  - Notes: The name field comes before its button, on a row of their own under
+    `Apply Symbols` (WCAG 2.4.3). Saves the selection and score mode, kept in
+    the [link](shareable-url.md) (`geneSets`) until another dataset opens. A
+    typed name replaces a saved set of that name. Unnamed, it is named after its
+    genes (the first three, then "+N"), numbered "(2)", "(3)" where a set of
+    other genes has that name; the field shows the name it will take. A hidden
+    live region tells screen readers "Saved set {name}: N genes"
 - Saved sets
   - Type: Apply / `Add` / `x` buttons
-  - Notes: Apply restores genes and score mode; it shows the set's name and
-    mode and is named "Apply {set} {mode}" (WCAG 2.5.3, a11y-ui review
-    ISS-062). Add (`Add {set}`) adds the set's
-    genes to the selection, sorted, keeping the score mode; disabled when they
-    are all selected, so several sets show at once for `Point color` Gene set
+  - Notes: Apply restores genes and score mode; it shows the set's name and mode
+    and is named "Apply {set} {mode}" (WCAG 2.5.3). Add (`Add {set}`) adds the
+    set's genes to the selection, sorted, keeping the score mode; disabled when
+    they are all selected, so several sets show at once for `Point color` Gene
+    set
 - `Combine genes`
   - Type: Select
   - Values / default: **Sum**, Mean, Z-score
@@ -624,14 +623,13 @@ Loaded state:
   - Type: Select + gradient preview; the ends under it as fields; `Reset` after
     the label while a range is set
   - Values / default: Gold, Magma, Viridis, **Plasma**, Cividis, Teal, Rose.
-    Each grows lighter from end to end; Glasbey, a class palette with no
-    order of lightness, was dropped (a11y-ui review ISS-106), and a link or
-    manifest that names it gets the default. Each map starts where it reaches
-    3:1 against the legend, the Plots panel and the canvas (its darker part is
-    left out; a11y-ui review ISS-079, ISS-115, ISS-116); the `Density color`
-    maps and the metadata, `Cell area` and QV colours do too. The preview, the
-    legend and the Plots figures draw the map opaque, so all show the same
-    colours (ISS-117); the canvas draws them at the fill opacity
+    Each grows lighter from end to end; Glasbey, a class palette with no order
+    of lightness, was dropped, and a link or manifest that names it gets the
+    default. Each map starts where it reaches 3:1 against the legend, the Plots
+    panel and the canvas (its darker part is left out); the `Density color` maps
+    and the metadata, `Cell area` and QV colours do too. The preview, the legend
+    and the Plots figures draw the map opaque, so all show the same colours; the
+    canvas draws them at the fill opacity
   - Notes: The gene colour bar. Under the gradient, its ends and the score at
     its middle, a quarter of the way up the range, as colours follow the square
     root of each score's share. On Auto, the ends are 0 and the 99th percentile
@@ -657,10 +655,10 @@ Loaded state:
   - Type: Text
   - Values / default: e.g. "600 of 600 cells have Actb", "25 of 1,000 cells
     in view have Actb or Cd3e (sample)", "3 cells in view have one of 4 genes"
-  - Notes: How many cells (spots or bins) have the genes, of all of them, or
-    of those in view; the read is named only when it is not every cell:
-    `(overview)` or `(sample)` (a11y-ui review ISS-156). An exact read, which
-    takes a margin around the view, gives no total
+  - Notes: How many cells (spots or bins) have the genes, of all of them, or of
+    those in view; the read is named only when it is not every cell:
+    `(overview)` or `(sample)`. An exact read, which takes a margin around the
+    view, gives no total
 
 `Gene scale` ends: a bottom kept from another gene or dataset that is not
 below this gene's top, on Auto or a percentile, is left out here and the
@@ -669,12 +667,11 @@ again where it fits. The ends and the labels under the gradient, in the
 legend and in the collection bar write two significant digits below 1
 (0.0042), two decimals below 10 and one above.
 
-**Metadata tracks**, under the genes: every track, with its label, cell
-count, range, and `x` (the panel scrolls, not the list). A range, here and
-in `Metadata track`, has three significant digits below 1,000 and whole
-numbers above ("503-12,346"). Its tracks load as a dataset opens, so it
-stays under the genes rather than moving them down as the page settles
-(a11y-ui review ISS-175).
+**Metadata tracks**, under the genes: every track, with its label, cell count,
+range, and `x` (the panel scrolls, not the list). A range, here and in
+`Metadata track`, has three significant digits below 1,000 and whole numbers
+above ("503-12,346"). Its tracks load as a dataset opens, so it stays under the
+genes rather than moving them down as the page settles.
 
 **Advanced**: `Expression detail`, a select of **Auto LOD**, Exact region and
 All cells.
@@ -831,13 +828,12 @@ coloured on the canvas: the
 selected genes in order with Selected genes, or the 24 genes with most points
 in view with All features ("+n more genes in view"). Each row has:
 
-- a swatch (`{gene} transcript color`). A selected gene gets the first of
-  12 colours no other selected gene has, and keeps it while others are added
-  or removed; other genes keep the colour from their name. The colours are in
-  an order that keeps the first seven genes apart under colour-vision
-  deficiency (a11y-ui review ISS-108). A colour chosen
-  here is kept for that gene, also in other datasets, for the session; the
-  link does not keep it.
+- a swatch (`{gene} transcript color`). A selected gene gets the first of 12
+  colours no other selected gene has, and keeps it while others are added or
+  removed; other genes keep the colour from their name. The colours are in an
+  order that keeps the first seven genes apart under colour-vision deficiency. A
+  colour chosen here is kept for that gene, also in other datasets, for the
+  session; the link does not keep it.
 - an eye (`{gene} transcripts visible`), which hides that gene's points or
   markers. `Show All` shows them again; it is there while a gene that can
   still show is hidden. A gene taken out of the selected genes is no longer
@@ -975,7 +971,7 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
   Image, Micrometres otherwise
 - Shape rows: Colour, visible, label, class (QuPath's classification) and
   polygon count, `x`. The [legend](canvas.md#legend) lists the shapes by name
-  and colour (a11y-ui review ISS-112)
+  and colour
 - Import message: When an import adds no shapes, the file name and the reason
   (not JSON, no polygons); when it skips features, how many of each (points,
   lines, QuPath detections)

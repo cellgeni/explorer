@@ -13,7 +13,7 @@ five 2× levels, 0.2212 µm/px). Before this phase, `.ndpi` URLs went through
 - **DECISION:** Read NDPI in the TIFF loader, as for SVS and QPTIFF, rather
   than as a new platform: it is an image-only source, a custom layer, or a
   manifest `image` like any TIFF. See
-  [image.md](../../modalities/image.md#ndpi).
+  [image.md](../../modalities/image/tiff.md#ndpi).
 - **DECISION:** Use the McuStarts tag, as OpenSlide does: each level is one
   JPEG, but the scanner lists where each restart interval starts, so a run
   of intervals decodes as a JPEG of its own (the level's header with the
@@ -147,12 +147,6 @@ could be made per level from the number of intervals per row.
 
 ## Known Gaps
 
-- [ ] NDPI: files over 4 GB (64-bit offsets; test files and what support
-      needs in [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)),
-      and decoding blocks with the browser's JPEG decoder. Since 2026-11-30 an NDPI at
-      an address without `.ndpi` opens, the macro image is a choice, and
-      other focal planes have a `Z plane` control. Also: no fluorescence or
-      real multi-plane NDPI has been tried.
 - [ ] Files over 4 GB are not read (see
       [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)); on hosts that hide
       the file size, such as Zenodo, the open fails with a parse error rather
@@ -180,4 +174,5 @@ could be made per level from the number of intervals per row.
       when it is the first. The bytes serve the first tile's read; on the
       Sanger slide they lie in the 64 KiB blocks the IFD walk reads, and it
       still opens in 11 requests.
-- [ ] Fluorescence NDPI has not been tried.
+- [ ] Fluorescence NDPI, and a real NDPI with several focal planes, have
+      not been tried.

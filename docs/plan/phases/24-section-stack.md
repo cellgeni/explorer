@@ -64,19 +64,9 @@ hovering names the section and the Aqp4 score.
 
 ## Known Gaps
 
-- [ ] 3D section stack: one coarse image level per section, blended in
-      section order, and a SpatialData image turned into the registering
-      coordinate system (drawn since #531) not checked in the stack; outlines
-      and transcripts drawn in their
-      section's plane (transcripts for Xenium and Atera only); a SpatialData
-      store's own transformations not read for the collection (a `transform`
-      on the entry is); the faint cells left out while a stack of over
-      250,000 moves, a limit measured on one laptop GPU; and only the images
-      checked end to end. The 3D view of one
-      dataset's cells takes z only from a third obsm `spatial` column (see the
-      [follow-up](#follow-up-2026-11-20-cells-placed-in-3d-in-one-dataset)).
-      A table's sections split by one obs column, or a Visium table's by its
-      library (see [Sections Of One Table](#follow-up-2026-11-20-sections-of-one-table)).
+- [ ] A SpatialData store's own transformations are not read for the
+      collection: a manifest's `coordinateSystem` chooses the one that
+      registers it, and an entry's `transform` places a section.
 - [x] A truly registered serial-section dataset in the stack (2026-11-18):
       [`examples/zenodo/21110855-liver-sections.json`](../../../examples/zenodo/21110855-liver-sections.json),
       seven LYNX liver Xenium sections 5 µm apart, each opened by a manifest
@@ -88,9 +78,7 @@ hovering names the section and the Aqp4 score.
       [the follow-up](#follow-up-2026-11-30-images-outlines-transcripts-and-transforms)).
 - [x] A per-section `transform` in the collection (2026-11-30): a 2 × 3
       affine matrix in micrometres places each section's cells, image and
-      outlines. A SpatialData store's own transformations are still not read
-      for the collection: a manifest's `coordinateSystem` chooses the one
-      that registers it.
+      outlines.
 - [x] Measured on large stacks (2026-11-30), up to 1.9 million cells; a
       stack with over 250,000 faint cells leaves them out while the camera
       moves (see the follow-up).
@@ -179,8 +167,8 @@ Known gaps:
       has not been checked in the stack.
 - [ ] Outlines and transcripts are drawn in their section's plane, over the
       cells of every section; a transcript's own z is not used. SpatialData
-      points are not read, and platforms other than Xenium and Atera have
-      no transcripts in the stack.
+      points are read only for a store's own 2D view, so platforms other
+      than Xenium and Atera have no transcripts in the stack.
 - [ ] The 250,000-cell rule was measured on one laptop GPU only; a slower
       GPU may need it lower.
 

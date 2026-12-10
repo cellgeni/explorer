@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkDocs,
+  codeSpanNames,
+  EXTERNAL_NAMES,
   headingAnchors,
   headingSlug,
   longTableCells,
@@ -8,13 +10,19 @@ import {
   type DocsTree,
 } from './check-docs.ts'
 
-function tree(files: Record<string, string>, others: readonly string[] = []): DocsTree {
+function tree(
+  files: Record<string, string>,
+  others: readonly string[] = [],
+  names: readonly string[] = [],
+): DocsTree {
   const paths = new Set([...Object.keys(files), ...others])
   return {
     files: Object.keys(files),
     read: (path) => files[path] ?? '',
     exists: (path) =>
       paths.has(path) || [...paths].some((known) => known.startsWith(`${path}/`)),
+    hasName: (name) =>
+      names.includes(name) || [...paths].some((path) => path.endsWith(`/${name}`)),
   }
 }
 
@@ -53,6 +61,28 @@ describe('markdownLinks', () => {
       ['./a.md#x', 1],
       ['b.png', 1],
       ['./e.md', 7],
+    ])
+  })
+})
+
+describe('codeSpanNames', () => {
+  it('finds hooks, camelCase and PascalCase names, calls and bare file names', () => {
+    const names = codeSpanNames(
+      [
+        'Run by `useMorphologyPlaneWorkflow` and `readTiff()`, typed `ImagePyramidLoader`,',
+        'in `loader.ts` or `h5File.worker.ts`; not `src/tiff/loader.ts`, `Load Dataset`,',
+        '`MAX_3D_TEXTURE_SIZE`, `zarr.get`, `obsm`, `Xenium` or `cellColor=distinct`.',
+        '```ts',
+        'const `useInsideFence` = 1',
+        '```',
+      ].join('\n'),
+    )
+    expect(names.map((name) => [name.target, name.line])).toEqual([
+      ['useMorphologyPlaneWorkflow', 1],
+      ['readTiff', 1],
+      ['ImagePyramidLoader', 1],
+      ['loader.ts', 2],
+      ['h5File.worker.ts', 2],
     ])
   })
 })
@@ -118,6 +148,43 @@ describe('checkDocs', () => {
       }),
     )
     expect(problems.map((problem) => problem.line)).toEqual([2])
+  })
+
+  it('checks code names on current pages against the source', () => {
+    const page =
+      'Read by `useMorphologyZPlaneWorkflow`, `readTiff()` in `loader.ts`, and `isEllipse`.\n'
+    const problems = checkDocs(
+      tree(
+        { 'docs/modalities/image.md': page, 'docs/plan/phases/09.md': page },
+        ['src/tiff/loader.ts'],
+        ['readTiff'],
+      ),
+    )
+    expect(EXTERNAL_NAMES.has('isEllipse')).toBe(true)
+    expect(problems).toEqual([
+      {
+        file: 'docs/modalities/image.md',
+        line: 1,
+        message: '`useMorphologyZPlaneWorkflow`: not in the source (renamed or removed?)',
+      },
+    ])
+  })
+
+  it('reports review issue IDs on current pages only', () => {
+    const page = 'Two lines at most (a11y-ui review ISS-053).\n\n```\nISS-001\n```\n'
+    const problems = checkDocs(
+      tree({
+        'docs/ui-reference/layer-panel.md': page,
+        'docs/plan/archive/review.md': page,
+      }),
+    )
+    expect(problems).toEqual([
+      {
+        file: 'docs/ui-reference/layer-panel.md',
+        line: 1,
+        message: 'ISS-053: a review issue on a current page; give the reason instead',
+      },
+    ])
   })
 
   it('checks repository paths in code spans on current pages only', () => {

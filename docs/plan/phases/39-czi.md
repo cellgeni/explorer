@@ -127,7 +127,7 @@ for the user (M4), who revived it on 2026-12-04.
       subblock metadata, both Zstandard forms, colour, scenes, missing
       planes, long directories, hidden `Content-Range`, and the refusals.
 - [x] Checked in headless Chromium with the GPU on `Image 4_Stitch.czi`: see
-      [CZI](../../modalities/image.md#czi). The plane shown was checked
+      [CZI](../../modalities/image/czi.md). The plane shown was checked
       against a standalone render of the subblocks' bytes.
 
 ## Delivered (M2)
@@ -150,7 +150,7 @@ for the user (M4), who revived it on 2026-12-04.
       position in the volume key; `peek`; the JPEG frame header reader.
 - [x] Checked on real files: OpenSlide's Zstd0 and Zstd1 slide previews
       (pixels against Python's own decode), an IDR stack and
-      `Image 4_Stitch.czi` in 3D: see [CZI](../../modalities/image.md#czi).
+      `Image 4_Stitch.czi` in 3D: see [CZI](../../modalities/image/czi.md).
 
 ## Delivered (M4)
 
@@ -168,7 +168,7 @@ for the user (M4), who revived it on 2026-12-04.
       the app, against imagecodecs and against the Zstd0 copy of the same
       preview; frames of the Axioscan (`24bppBGR`) and Zenodo (`Gray16`)
       mosaics decoded under Node against imagecodecs. See
-      [CZI](../../modalities/image.md#czi).
+      [CZI](../../modalities/image/czi.md).
 
 ## Delivered (3D reading speed)
 
@@ -184,7 +184,7 @@ for the user (M4), who revived it on 2026-12-04.
       requests, one of the wrong size read again, the store's keys and
       deletion, the planner's strides, the control and status.
 - [x] Checked on `Image 4_Stitch.czi`: see
-      [CZI](../../modalities/image.md#czi).
+      [CZI](../../modalities/image/czi.md).
 
 ## Next Milestones
 

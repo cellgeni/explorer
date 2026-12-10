@@ -109,7 +109,7 @@ Requests` (133 a minute); through windows it is 8.
 - [x] Checked on real files: 276 samples of 34 images in nine Zenodo files
       against `liffile`, an RGB snapshot with padded rows, and a plane past
       4 GiB in a 4.5 GB file; timings in headless Chromium. See
-      [LIF](../../modalities/image.md#lif).
+      [LIF](../../modalities/image/lif.md).
 
 ## Next Milestones
 

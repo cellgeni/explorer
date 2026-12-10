@@ -125,32 +125,15 @@ in a cache entry of its own that the main view does not share.
 
 ## Known Gaps
 
-- [ ] Collections: a side-by-side panel's selection is not saved or
-      exported, and a section a transform moves draws only its cells; a Visium
-      HD or image-only section shows its image alone, with no cells. Since
-      2026-11-30 collections open in place, previews can be ordered by mean
-      expression, class colours are in links, `labels` need no `image` when
-      polygons are in micrometres or a mask records its pixel size, an image
-      group inside a SpatialData store is placed by the store's
-      transformation, panels draw nucleus boundaries and transcripts (Xenium,
-      Atera), have their own Box and Lasso selection, Measure, Magic Lens and
-      cell card, and show their image's own z plane, time point and
-      position (all but the tools in the link), and the embedding docks
-      beside the view (see
-      [Phase 30](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)
-      and its
-      [Panel Tools](30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
 - [x] An embedding docked next to the spatial view (2026-11-30): the
       Embedding window's Dock button makes it a column beside the view,
       which narrows to make room
       ([Phase 30](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)).
-- [ ] Side-by-side panels' selections are not saved or exported (Phase 30;
-      nucleus boundaries, transcripts, plane controls, Box and Lasso
-      selection, Measure, the Magic Lens and cell cards since 2026-11-30).
+- [ ] Side-by-side panels' selections are not saved or exported, and a
+      section a transform moves draws only its cells (see
+      [Phase 30](30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
       Visium HD and image-only datasets have no preview, so a panel of one
-      shows its image alone. (Panels drew every cell 10 µm
-      across until 2026-11-27; they size each by its area, by its platform's
-      full-view scale since 2026-11-28.)
+      shows its image alone.
 - [ ] Side by side's E2E smoke tests check the drawn pixels of panel images
       only, on local two-channel OME-Zarr fixtures (Phase 30 B6, #490), not
       the cells or boundaries a panel draws, and side by side has been
@@ -158,6 +141,21 @@ in a cache entry of its own that the main view does not share.
       system, which are not truly registered.
 
 ## Closed Open Items
+
+- [x] Collections and their panels (2026-11-27 to 2026-11-30). Panels drew
+      every cell 10 µm across until 2026-11-27; they size each by its area,
+      by its platform's full-view scale since 2026-11-28. Since 2026-11-30
+      collections open in place, previews can be ordered by mean expression,
+      class colours are in links, `labels` need no `image` when polygons are
+      in micrometres or a mask records its pixel size, and an image group
+      inside a SpatialData store is placed by the store's transformation.
+      Panels draw nucleus boundaries and transcripts (Xenium, Atera), have
+      their own Box and Lasso selection, Measure, Magic Lens and cell card,
+      and show their image's own z plane, time point and position (all but
+      the tools in the link), and the embedding docks beside the view (see
+      [Phase 30](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)
+      and its
+      [Panel Tools](30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
 
 From the Known Gaps above:
 

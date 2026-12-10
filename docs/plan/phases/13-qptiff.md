@@ -10,7 +10,7 @@ post-Xenium skin scan in BioImage Archive `S-BIAD3788`
 - **DECISION:** Read QPTIFF in the TIFF loader rather than a new platform.
   It is an image-only source, a custom layer, or a manifest `image` like any
   TIFF; only the IFD layout and metadata differ. See
-  [image.md](../../modalities/image.md#qptiff).
+  [image.md](../../modalities/image/tiff.md#qptiff).
 - **DECISION:** Walk the IFD chain once per file through a geotiff block
   cache (1 MiB blocks) and share it between channel loaders. Akoya writes all
   369 IFDs in the first 7.5 MB, so opening takes 8 range requests instead of

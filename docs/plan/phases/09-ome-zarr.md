@@ -49,19 +49,23 @@ Known gaps:
 - [x] Only one `t` is shown: `omero.rdefs.defaultT`, else 0. Since
       2026-11-25 `Time point` and `Play time points` choose and play time
       points ([Phase 28](28-time-points.md), PR 431).
-- [ ] The 3D view: its camera in the share link. Since 2026-11-30 it shows
-      OME-TIFF z-stacks (`readTiffVolume`) and custom z-stack layers, which
-      share the GPU budget (`planVolumeLevels`) and are drawn additively, and
-      draws cells and transcripts with the volume, in the 2D view's colours,
-      at their own z where the image gives its plane spacing (Xenium cells'
-      `z_centroid` is not read yet), with hover and click as in 2D. The
-      volume writes no depth, so points always show. Since
+- [ ] The 3D view's camera is not in the share link, which keeps only
+      that the view is open (`imageView=3d`).
+- [x] The 3D view showed OME-Zarr images only. The link has kept the view
+      itself as `imageView=3d` since 2026-11-18, and cells placed in 3D have
+      a 3D view of their own, `cellView=3d` (Phase 24, 2026-11-20). Since
       2026-11-29 it keeps to the GPU's own 3D texture size, which the main
-      view's WebGL context gives, rather than 2,048. The link keeps the view
-      itself as `imageView=3d` (2026-11-18), and cells placed in 3D have a
-      3D view of their own, `cellView=3d` (Phase 24, 2026-11-20).
-- [ ] Custom image layers (OME-TIFF and OME-Zarr) have no `Z plane`
-      control.
+      view's WebGL context gives, rather than 2,048. Since 2026-11-30 it
+      shows OME-TIFF z-stacks (`readTiffVolume`) and custom z-stack layers,
+      which share the GPU budget (`planVolumeLevels`) and are drawn
+      additively, and draws cells and transcripts with the volume, in the 2D
+      view's colours, at their own z where the image gives its plane spacing
+      (Xenium cells' `z_centroid` is not read yet), with hover and click as
+      in 2D. The volume writes no depth, so points always show.
+- [x] Custom image layers (OME-TIFF and OME-Zarr) had no `Z plane` control.
+      Since 2026-11-30 a custom layer that is a z-stack has a `Z plane`
+      slider of its own (`useCustomLayerPlaneWorkflow`), kept in the link as
+      `customImageZ`.
 - [x] No IndexedDB caching of OME-Zarr chunks. Closed by the optimization
       pass's O14 (2026-11-26): a sharded array's range reads are cached;
       whole chunk files come from Chromium's HTTP cache. See

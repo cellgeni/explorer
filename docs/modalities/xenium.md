@@ -469,7 +469,7 @@ or exact points.
 
 A run whose morphology image is a z-stack shows it in 3D (Image › `View` ›
 `3D`), and the 3D view draws the run's cells and transcripts with the volume
-([how they are placed](./image.md#3d-view),
+([how they are placed](./image/3d-view.md),
 [controls](../ui-reference/canvas.md#3d-view)). The z-stack is an OME-TIFF opened as
 the image, or an OME-Zarr that a [manifest](../dataset-manifest.md) names as
 `morphology`. The points are placed in the dataset image's volume, not in a

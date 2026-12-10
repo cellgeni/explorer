@@ -7,21 +7,17 @@ Part of the [UI reference](../ui-reference.md).
   ([Deploy to S3](../deploy-to-s3.md#build-locally)). Not a link on narrow
   screens, where it is hidden
 - Dataset name ▾: The loaded dataset's name (manifest name or folder), or "Open
-  a dataset". Where the bar is tight the name is cut short first, down to a
-  few letters, and then the summary, so its counts stay whole; hovering the
-  name shows it whole (a11y-ui review ISS-159). On narrow screens, with no
-  summary, the name gives way down to its chevron, so Dataset info stays
-  clear of the tools menu (ISS-176); under 360 px the bar's gaps halve, so
-  it does with a tool's options button showing too (ISS-181). Opens a menu
-  with the
-  [open-dataset form](info-drawer.md#open-another-dataset), Recent and
-  Examples ([start screen](start-screen.md)). An example's name wraps to show
-  it whole (a11y-ui review ISS-046); a recent dataset's name is drawn as an
-  example's is (ISS-165)
+  a dataset". Where the bar is tight the name is cut short first, down to a few
+  letters, and then the summary, so its counts stay whole; hovering the name
+  shows it whole. On narrow screens, with no summary, the name gives way down to
+  its chevron, so Dataset info stays clear of the tools menu; under 360 px the
+  bar's gaps halve, so it does with a tool's options button showing too. Opens a
+  menu with the [open-dataset form](info-drawer.md#open-another-dataset), Recent
+  and Examples ([start screen](start-screen.md)). An example's name wraps to
+  show it whole; a recent dataset's name is drawn as an example's is
 - Summary: Platform and counts, e.g. "Xenium · 1.41 M cells · 5,001 genes";
-  "Opening {name}…" while one loads; "Stopped opening {name}" when a load
-  is cancelled or fails with nothing open (a11y-ui review ISS-051). A
-  `status` region
+  "Opening {name}…" while one loads; "Stopped opening {name}" when a load is
+  cancelled or fails with nothing open. A `status` region
 - `Dataset info`: ⓘ: opens the [info drawer](info-drawer.md). A badge counts
   load issues, and the name says so: "Dataset info (2 issues)"
 - Tools: Pan `P`, Box selection `R`, Lasso selection `L`, Measure `M`, Magic
@@ -37,33 +33,32 @@ Part of the [UI reference](../ui-reference.md).
   is pressed
 - `Screenshot`: A camera: saves the spatial view as a PNG at 1×, 2×, 4× or 8×
   its size; see [Screenshot](#screenshot)
-- `Share`: Copies the link (the address, which holds the view) and says what
-  it holds, until the next click or key press (a11y-ui review ISS-174): "Link
-  copied: view, genes, colouring and 1 panel beside. Contrast windows are not
-  in links". See [Shareable URL](shareable-url.md)
+- `Share`: Copies the link (the address, which holds the view) and says what it
+  holds, until the next click or key press: "Link copied: view, genes, colouring
+  and 1 panel beside. Contrast windows are not in links". See [Shareable
+  URL](shareable-url.md)
 - `Help`: `?` opens and closes it. Lists the keyboard shortcuts, from
   `SHORTCUTS` (`src/features/shell/shortcuts.ts`), the table the key handlers
   read, and links to the guides on GitHub (`HELP_LINKS`)
 - `Settings`: See [Settings](#settings)
 
-**Panels** (the `Panels` group, `PanelToggles` in `TopBar.tsx`): the
-windows' toggles sit at the right of the bar, above where the windows open.
-A dataset shows only the ones it has: none on images, no `Plots` or `Query`
-on Visium HD, whose bins are not cells the panels can read. Each shows its
-icon and name where the bar has room for them, judged by the bar's own width
-in rem so the text size counts: from 76rem of bar (about 1240 px of window
-at the default text size; none at 200 % text on a 1440 px screen). With
-less room only the icon shows, with the name still read and in the tooltip.
-`Screenshot` shows its name from 86rem (about 1400 px), and its camera alone
-below that. The right side of the bar is never narrower than its buttons, so
-in a wide font they push the tools left and the dataset name gives way
-rather than running under the tools (a11y-ui review ISS-064; until
-2026-12-09 window breakpoints at 1180 and 1340 px let them overlap up to
-1230 and 1380 px, and at any width at 200 % text). Under 860 px they fold
-into a menu (see [Narrow Screens](narrow-screens.md)). Until 2026-11-19 they
-were Cells › Panels › `Show Embedding`, `Show Plots` and `Show Query`, below
-the genes and clusters. A window the open dataset lacks closes, so a dataset
-opened later does not open it.
+**Panels** (the `Panels` group, `PanelToggles` in `TopBar.tsx`): the windows'
+toggles sit at the right of the bar, above where the windows open. A dataset
+shows only the ones it has: none on images, no `Plots` or `Query` on Visium HD,
+whose bins are not cells the panels can read. Each shows its icon and name where
+the bar has room for them, judged by the bar's own width in rem so the text size
+counts: from 76rem of bar (about 1240 px of window at the default text size;
+none at 200 % text on a 1440 px screen). With less room only the icon shows,
+with the name still read and in the tooltip. `Screenshot` shows its name from
+86rem (about 1400 px), and its camera alone below that. The right side of the
+bar is never narrower than its buttons, so in a wide font they push the tools
+left and the dataset name gives way rather than running under the tools (until
+2026-12-09 window breakpoints at 1180 and 1340 px let them overlap up to 1230
+and 1380 px, and at any width at 200 % text). Under 860 px they fold into a menu
+(see [Narrow Screens](narrow-screens.md)). Until 2026-11-19 they were Cells ›
+Panels › `Show Embedding`, `Show Plots` and `Show Query`, below the genes and
+clusters. A window the open dataset lacks closes, so a dataset opened later does
+not open it.
 
 A tool that cannot be used says why in its tooltip: "Open a dataset", "The
 dataset is still opening" while the first dataset opens, or for Box and Lasso
@@ -96,18 +91,17 @@ Help's guides are the [User guide](../user-guide.md), "What can I open?"
 new tab (`src/features/shell/docLinks.ts`).
 
 **Info tips** (`InfoTip`, `src/components/ui/InfoTip.tsx`, 15.3-B): a small ⓘ
-after some labels explains the term on hover or keyboard focus, and a click
-or tap shows it until a second one, Escape or a press elsewhere, also where a
-tap does not focus the button, as in Safari (a11y-ui review ISS-021). It
-describes its button (`About {term}`) for screen readers. Like every tooltip
-(`Tooltip`), it is drawn at the end of the page and placed against the window
-(`tooltipPlacement.ts`): above its anchor, or below it where there is no room
-above, and moved back inside the window where it would run past an edge. So a
-scrolling panel, such as the info drawer, a popover or the Layers sheet, does
-not cut it off, and the top bar does not cover it (a11y-ui review ISS-019,
-ISS-020). It stays while the pointer moves onto it to read it, a click on it
-does not close the popover it was shown in, and Escape hides it wherever
-focus is (WCAG 1.4.13). The texts are in
+after some labels explains the term on hover or keyboard focus, and a click or
+tap shows it until a second one, Escape or a press elsewhere, also where a tap
+does not focus the button, as in Safari. It describes its button
+(`About {term}`) for screen readers. Like every tooltip (`Tooltip`), it is drawn
+at the end of the page and placed against the window (`tooltipPlacement.ts`):
+above its anchor, or below it where there is no room above, and moved back
+inside the window where it would run past an edge. So a scrolling panel, such as
+the info drawer, a popover or the Layers sheet, does not cut it off, and the top
+bar does not cover it. It stays while the pointer moves onto it to read it, a
+click on it does not close the popover it was shown in, and Escape hides it
+wherever focus is (WCAG 1.4.13). The texts are in
 `src/features/shell/helpText.ts`:
 
 | Beside                                   | Explains                                                                 |
@@ -119,39 +113,37 @@ focus is (WCAG 1.4.13). The texts are in
 | Settings and Advanced › `Boundary limit` | When outlines are drawn instead of points, and what a higher limit costs |
 | Advanced › `Simplify outlines`           | What simplifying does, how close the outlines stay, and turning it off   |
 
-One tool is on at a time (`activeTool`, `src/features/app-shell/activeToolModel.ts`,
-D8). Turning one on turns the others off. While a tool other than Pan is on,
-the top of the canvas says what to do, such as "Drag to draw a box. Esc
-cancels." (under the main view's name, with sections shown beside it). The tools are one tab stop, on the active tool; the arrow keys,
-`Home` and `End` move between them (the ARIA toolbar pattern). Esc, anywhere
-except a text field, returns to Pan and drops a
-half-drawn shape or measurement; finishing a box or lasso also returns to Pan.
-A tool draws with the primary button only, not a right or middle press. An
-Esc that closes a popover, the info drawer, the Embedding or Plots panel or a
-shown tooltip does only that, and the tool stays.
+One tool is on at a time (`activeTool`,
+`src/features/app-shell/activeToolModel.ts`, plan 15, D8). Turning one on turns
+the others off. While a tool other than Pan is on, the top of the canvas says
+what to do, such as "Drag to draw a box. Esc cancels." (under the main view's
+name, with sections shown beside it). The tools are one tab stop, on the active
+tool; the arrow keys, `Home` and `End` move between them (the ARIA toolbar
+pattern). Esc, anywhere except a text field, returns to Pan and drops a
+half-drawn shape or measurement; finishing a box or lasso also returns to Pan. A
+tool draws with the primary button only, not a right or middle press. An Esc
+that closes a popover, the info drawer, the Embedding or Plots panel or a shown
+tooltip does only that, and the tool stays.
 
-Esc goes to the newest of what is showing (`src/components/ui/escapeStack.ts`,
-a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
+Esc goes to the newest of what is showing (`src/components/ui/escapeStack.ts`):
 
 - A shown tooltip hides first, even one shown inside a popover such as
   Settings; the next Esc closes the popover.
-- In a text field inside a popover, the info drawer or a window, the first
-  Esc is the field's: a number field puts back what was typed, and focus
-  leaves the field for the panel, which shows an inset focus ring
-  (`focusFromKeyboard`, a11y-ui review ISS-033). The next Esc closes the
-  panel. Esc in a text
-  field also leaves the active tool alone. A text field is a text, number or
-  search field or a text area (`fieldTakesEscape`,
-  `src/components/ui/textEntry.ts`), alike in every panel. A closed select has
-  no use for Esc, so there Esc closes the panel at once; single-key shortcuts
-  still skip selects, which pick an option by its letters
+- In a text field inside a popover, the info drawer or a window, the first Esc
+  is the field's: a number field puts back what was typed, and focus leaves the
+  field for the panel, which shows an inset focus ring (`focusFromKeyboard`).
+  The next Esc closes the panel. Esc in a text field also leaves the active tool
+  alone. A text field is a text, number or search field or a text area
+  (`fieldTakesEscape`, `src/components/ui/textEntry.ts`), alike in every panel.
+  A closed select has no use for Esc, so there Esc closes the panel at once;
+  single-key shortcuts still skip selects, which pick an option by its letters
   (`isTextEntryTarget`).
 - One popover is open at a time: opening one, by its button or as Help opens
   with `?`, closes the others, except a popover opened from inside one. Of a
   popover and one opened from inside it, Esc closes the newer first.
 - Focus moving out of a popover, as Tab past its last control does, closes it
   without moving focus, as a click outside does; Esc returns focus to the
-  trigger only from inside the popover (a11y-ui review ISS-034).
+  trigger only from inside the popover.
 
 - **Box selection** and **Lasso selection** draw a selection (see
   [ROI drawing](canvas.md#roi-drawing)); its results open in the Selection card. On an
@@ -159,13 +151,13 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
 - **Measure**: drag in the view, click at each end, or press `Enter` at each
   end on the focused view to measure; see
   [Distance measurement](canvas.md#distance-measurement).
-- **Magic Lens** is the cursor lens (D14): a circle follows the mouse (a
-  light rim with a dark line inside it, for bright and dark images) and the
+- **Magic Lens** is the cursor lens (plan 15, D14): a circle follows the mouse
+  (a light rim with a dark line inside it, for bright and dark images) and the
   Magic Lens card summarises the transcripts (Xenium, Atera) or expression
-  (Visium HD, and the other AnnData platforms) under it; queries are
-  debounced by 320 ms. It is not offered on images. It has no QV filter: the `Min QV` setting
-  changed nothing (F21) and was removed in 15.5-C. Any other tool (Pan, Box
-  selection, Lasso selection, Measure) leaves it: a pending or running scan
+  (Visium HD, and the other AnnData platforms) under it; queries are debounced
+  by 320 ms. It is not offered on images. It has no QV filter: the `Min QV`
+  setting changed nothing (F21) and was removed in 15.5-C. Any other tool (Pan,
+  Box selection, Lasso selection, Measure) leaves it: a pending or running scan
   stops and its card closes.
 
 ## Settings
@@ -213,7 +205,7 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
   - Type: Switch
   - Default: Off, or on with `?debug=1` (or `#debug=1`)
   - Notes: Shows the zoom number, and the deck.gl layer and budget lines in
-    Diagnostics (D6)
+    Diagnostics (plan 15, D6)
 - `Single-key shortcuts`
   - Type: Switch
   - Default: On
@@ -228,11 +220,11 @@ a11y-ui review ISS-022, ISS-005, ISS-023, ISS-025, ISS-031):
   - Notes: Asks `Clear` or `Cancel`; deletes what the viewer saved in this
     browser
 
-`Boundary limit` is a number field like the others (a11y-ui review ISS-024):
-typed text applies on Enter or when the field is left, a step applies at once,
-and the range is 1 to the device's maximum, clamped with a note. Escape puts
-the limit back and leaves the field, and a second Escape closes Settings; a
-field left empty keeps the limit and says so.
+`Boundary limit` is a number field like the others: typed text applies on Enter
+or when the field is left, a step applies at once, and the range is 1 to the
+device's maximum, clamped with a note. Escape puts the limit back and leaves the
+field, and a second Escape closes Settings; a field left empty keeps the limit
+and says so.
 
 `Keep Python history` off deletes the saved inputs and keeps none; `Up` and
 `Down` in the console still walk the inputs of the current page. `Clear Saved
@@ -248,13 +240,12 @@ stays.
 
 ## Screenshot
 
-`Screenshot` (`ScreenshotButton`, `src/features/screenshot/`, plan 27) saves
-the spatial view as a PNG for a figure: the main 2D view, with the panels
-beside it when there are any (sections side by side, or the image
-`Show beside` itself), or the 3D view shown over it. It is off until a
-dataset is open, and says so when the view has not drawn yet. Its button's
-tooltip says what it does; its popover is named "Screenshot", as the button
-is (a11y-ui review ISS-035). Its popover:
+`Screenshot` (`ScreenshotButton`, `src/features/screenshot/`, plan 27) saves the
+spatial view as a PNG for a figure: the main 2D view, with the panels beside it
+when there are any (sections side by side, or the image `Show beside` itself),
+or the 3D view shown over it. It is off until a dataset is open, and says so
+when the view has not drawn yet. Its button's tooltip says what it does; its
+popover is named "Screenshot", as the button is. Its popover:
 
 - `Scale`
   - Type: Segmented 1× / 2× / 4× / 8×
@@ -272,25 +263,23 @@ is (a11y-ui review ISS-035). Its popover:
   - Type: Checkboxes
   - Default: `Scale bar`, `Legend`, `Axes` from Settings; `Selections` on
   - Notes: The scale bar bottom right, the legend bottom left, the rulers, and
-    the saved and active selections. The PNG's legend names every class shown
-    on the map, not the first 12 as the screen does: a list too long for the
+    the saved and active selections. The PNG's legend names every class shown on
+    the map, not the first 12 as the screen does: a list too long for the
     frame's height runs on in more columns, and only what the frame's width
-    cannot hold either is "+n more" (a11y-ui review ISS-131). A caption that
-    is too long wraps. A 3D stack's or 3D cells' legend starts with what the
-    view shows: "7 sections, z 0 to 35 µm; depth ×32 (×1 is their true
-    spacing)" (ISS-137)
+    cannot hold either is "+n more". A caption that is too long wraps. A 3D
+    stack's or 3D cells' legend starts with what the view shows: "7 sections, z
+    0 to 35 µm; depth ×32 (×1 is their true spacing)"
 - `Names`
   - Type: Checkbox, with panels beside
   - Default: On
   - Notes: Each viewer's name at its top centre, as its header shows it, without
     the header's buttons: the open dataset's too is its collection label
-    (a11y-ui review ISS-143)
 - `Background`
   - Type: Segmented Canvas / White / Transparent
   - Default: Canvas
-  - Notes: Each segment is as wide as its label, and the group wraps where
-    the popover is too narrow, as with larger text (a11y-ui review ISS-098;
-    every `Segmented` does). On White the scale bar's and legend's boxes turn white with dark text
+  - Notes: Each segment is as wide as its label, and the group wraps where the
+    popover is too narrow, as with larger text (every `Segmented` does). On
+    White the scale bar's and legend's boxes turn white with dark text
 - Read line
   - Type: Text
   - Notes: "Reads 480 image tiles (96 MB)": the tiles at the PNG's scale, and
@@ -305,17 +294,16 @@ is (a11y-ui review ISS-035). Its popover:
     `Back`
 
 While it runs the popover shows its progress with `Cancel`, and so does the
-loading list, as `Screenshot`; closing the popover does not stop it. One runs
-at a time, and opening another dataset cancels it. A tile that cannot be read
-after the canvas's retries (1, 2 and 4 s) fails it with `Retry`, which reads
-again with new caches; a figure with a hole in it is worse than none. A slow
-tile is waited for: the tiles read around it do not push it out of the
-screenshot's cache (a11y-ui review ISS-130; 8x of the LYNX example failed so
-with "Tile 2:9:0 was evicted before decode completed"). It ends
-with "Saved {file}". Save PNG hands focus to `Cancel` as it starts, and
-`Cancel` back to Save PNG as the run ends. The form's code loads as the
-pointer or focus comes to `Screenshot`, or on the first open, when it takes
-focus as it arrives.
+loading list, as `Screenshot`; closing the popover does not stop it. One runs at
+a time, and opening another dataset cancels it. A tile that cannot be read after
+the canvas's retries (1, 2 and 4 s) fails it with `Retry`, which reads again
+with new caches; a figure with a hole in it is worse than none. A slow tile is
+waited for: the tiles read around it do not push it out of the screenshot's
+cache (8x of the LYNX example failed so with "Tile 2:9:0 was evicted before
+decode completed"). It ends with "Saved {file}". Save PNG hands focus to
+`Cancel` as it starts, and `Cancel` back to Save PNG as the run ends. The form's
+code loads as the pointer or focus comes to `Screenshot`, or on the first open,
+when it takes focus as it arrives.
 
 The PNG is the canvas's frame, the part under the layer panel and the cards
 included, drawn again off screen rather than copied (the live view is never
@@ -366,14 +354,12 @@ the metadata track's range, or the annotation set's classes across the
 sections. Under a 3D view the size line has no µm per pixel and the 2D
 view's notes are left out. The z-stack's cells and transcripts are drawn in it.
 
-The file is `{dataset}-screenshot.png`, named as plot exports are; a
-screenshot of the 3D section stack, which shows the whole collection, is
-`{collection}-screenshot.png`, as Plots names its plots across the datasets
-(a11y-ui review ISS-096). It records
-its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release and
-commit), `Source` (the dataset address without a presigned URL's
-signature), `Description` (the view's x and y ranges, µm per pixel, the
-scale and, for a z-stack, the plane; with panels, each viewer's ranges and
-µm per pixel after its name; for a 3D view, what it shows, such as "3D
-section stack, 7 sections, z 0 to 30 µm, depth ×1") and `Creation Time`
-(UTC, ISO 8601).
+The file is `{dataset}-screenshot.png`, named as plot exports are; a screenshot
+of the 3D section stack, which shows the whole collection, is
+`{collection}-screenshot.png`, as Plots names its plots across the datasets. It
+records its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release
+and commit), `Source` (the dataset address without a presigned URL's signature),
+`Description` (the view's x and y ranges, µm per pixel, the scale and, for a
+z-stack, the plane; with panels, each viewer's ranges and µm per pixel after its
+name; for a 3D view, what it shows, such as "3D section stack, 7 sections, z 0
+to 30 µm, depth ×1") and `Creation Time` (UTC, ISO 8601).

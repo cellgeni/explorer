@@ -12,7 +12,7 @@ EBI FTP server.
 - **DECISION:** Read SVS in the TIFF loader, sharing the top-level IFD
   pyramid code with QPTIFF, rather than a new platform. It is an image-only
   source, a custom layer, or a manifest `image` like any TIFF. See
-  [image.md](../../modalities/image.md#svs).
+  [image.md](../../modalities/image/tiff.md#svs).
 - **DECISION:** Every tiled IFD is a level, as OpenSlide reads SVS. The IFD
   walk uses 64 KiB blocks and stops at the label: 5 range requests to open
   the slide above, against 10 reading exact ranges.
@@ -139,8 +139,6 @@ see Known Gaps.
 
 ## Known Gaps
 
-- [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
-      per listed file (each file opens on its own now).
 - [ ] An Aperio FL scan's `.afi` file is not read, so its channels open one
       file at a time.
 - [x] Zenodo's CORS-enabled `/api/records/…/content` URLs (2026-11-29).

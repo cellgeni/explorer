@@ -356,13 +356,19 @@ selection}` (`selectionListModel.ts:9`), named `ROI 1`, `ROI 2` and so on,
       (Phase 27) include the layers. Tests: composition against a plain
       loop (fast-check), hidden cells never picked, and the no-redraw test
       (typing and running code that draws nothing must not render DeckGL).
-- [ ] **H. Docs and end-to-end tests.** (M) [Docs To Update](#docs-to-update).
-      E2E in Chromium on the H5AD fixture with the real Pyodide from the
-      build: open the window, run both requests above with the fixture's
-      names, check the legend and a cell's colour, `others("hide")`, `Stop`.
-      The axe test opens the window empty and with output; the baseline
-      stays `{}`. A nightly `@live` test on the Xenium demo records the time
-      to the first prompt and to the first coloured canvas.
+- [ ] **H. Docs and end-to-end tests.** (M) Left: the user guide's
+      walkthrough from a question to a coloured canvas
+      ([Docs To Update](#docs-to-update)), and the E2E. In Chromium on the
+      H5AD fixture with the real Pyodide from the build: open the window,
+      run both requests above with the fixture's names, check the legend
+      and a cell's colour, `others("hide")`, `Stop`. The axe test opens the
+      window empty and with output; the baseline stays `{}`. A nightly
+      `@live` test on the Xenium demo records the time to the first prompt
+      and to the first coloured canvas.
+  - Done: the other pages in Docs To Update, with M1 and M2 (2026-11-26),
+    and a `@smoke @cross-browser` test that runs one input on the H5AD
+    fixture, or checks the message where the browser lacks JSPI
+    (2026-11-28, the review and hardening pass's R5).
 
 ## Spike Results (2026-11-26)
 

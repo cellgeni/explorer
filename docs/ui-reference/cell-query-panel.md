@@ -2,46 +2,44 @@
 
 Part of the [UI reference](../ui-reference.md).
 
-The Cell Query panel finds cells by their classes and values and lists them
-in a table ([plan 23](../plan/phases/23-cell-query.md); `src/features/query/`,
-`src/features/shell/QueryWindow.tsx`). It opens from `Query` in the top bar
-and closes with `Close cell query` or Esc. It sits at the top right of the
-canvas, 520 × 460 px at first, to the left of the Embedding and Plots panels
-when they are open, or as far left as it fits over them, as Plots does. Its
-grip resizes it from 360 × 300 px up to the canvas,
-and its title bar and `Move the cell query window` move it, as the Embedding
-panel's do. Its status line says how many cells match
-("1,234 of 56,789 cells match"). Like the Plots and Embedding windows' status
-lines, it is a polite live region, so screen readers read each count without
-a focus move (a11y-ui review ISS-056). It is offered on every platform with cells
-or spots but Visium HD, whose bins are not listed one by one.
+The Cell Query panel finds cells by their classes and values and lists them in a
+table ([plan 23](../plan/phases/23-cell-query.md); `src/features/query/`,
+`src/features/shell/QueryWindow.tsx`). It opens from `Query` in the top bar and
+closes with `Close cell query` or Esc. It sits at the top right of the canvas,
+520 × 460 px at first, to the left of the Embedding and Plots panels when they
+are open, or as far left as it fits over them, as Plots does. Its grip resizes
+it from 360 × 300 px up to the canvas, and its title bar and
+`Move the cell query window` move it, as the Embedding panel's do. Its status
+line says how many cells match ("1,234 of 56,789 cells match"). Like the Plots
+and Embedding windows' status lines, it is a polite live region, so screen
+readers read each count without a focus move. It is offered on every platform
+with cells or spots but Visium HD, whose bins are not listed one by one.
 
 - `Add condition` and `Add`: pick a column in the list, then `Add` adds a
   condition on it. Moving through the list with the keyboard, or typing a name
-  into it, only picks (WCAG 3.2.2, a11y-ui review ISS-068). After `Add` the
-  list goes back to `Add condition…` and takes focus, and `Add` is off until
-  another column is picked. Under `Cell`, the overview's
-  own values where the platform has them (`Transcript count`, `Cell area` in
-  µm², `Nucleus count`, `Segmentation`). Under `Classes`, the sets Plots'
-  `Group by` lists: the loaded sets, the dataset's other sets (read for the
-  query alone, leaving the map and Clusters as they are), and `Selections`. A
-  condition on a dataset set keeps matching when Clusters loads that set or
-  moves on to another, read for the query alone where needed. Under `Genes`, the
-  genes selected in Cells › Genes that the matrix holds (with none selected, a
-  note says where to choose them). Under `Metadata`, the metadata tracks. Under
-  `Neighbourhood`, `Distance to a {set} class` for each set under `Classes`
-  (below), where the cells are placed in space. Under `Image`, each fluorescence
-  channel's `{channel} mean` and `{channel} % above {threshold}`, measured under
-  every cell (below); an RGB image, or one that cannot be measured yet, lists a
-  note instead
+  into it, only picks (WCAG 3.2.2). After `Add` the list goes back to
+  `Add condition…` and takes focus, and `Add` is off until another column is
+  picked. Under `Cell`, the overview's own values where the platform has them
+  (`Transcript count`, `Cell area` in µm², `Nucleus count`, `Segmentation`).
+  Under `Classes`, the sets Plots' `Group by` lists: the loaded sets, the
+  dataset's other sets (read for the query alone, leaving the map and Clusters
+  as they are), and `Selections`. A condition on a dataset set keeps matching
+  when Clusters loads that set or moves on to another, read for the query alone
+  where needed. Under `Genes`, the genes selected in Cells › Genes that the
+  matrix holds (with none selected, a note says where to choose them). Under
+  `Metadata`, the metadata tracks. Under `Neighbourhood`,
+  `Distance to a {set} class` for each set under `Classes` (below), where the
+  cells are placed in space. Under `Image`, each fluorescence channel's
+  `{channel} mean` and `{channel} % above {threshold}`, measured under every
+  cell (below); an RGB image, or one that cannot be measured yet, lists a note
+  instead
 - Comparison: Classes: `Is one of` or `Is not one of` the classes ticked below.
-  Numbers: `Between`, `At least` or `At most`, with `From` and `To` fields
-  whose typed text applies on Enter or when they lose focus, with "Press
-  Enter to apply" under a field until then; the arrow keys apply a step at
-  once (a11y-ui review ISS-003, ISS-145). A number condition starts at the
-  column's whole range; a gene's at `At least` 1. `From` above `To` is kept,
-  so either can be set first, but both are marked invalid and "From is above
-  To, so nothing can match" shows under them
+  Numbers: `Between`, `At least` or `At most`, with `From` and `To` fields whose
+  typed text applies on Enter or when they lose focus, with "Press Enter to
+  apply" under a field until then; the arrow keys apply a step at once. A number
+  condition starts at the column's whole range; a gene's at `At least` 1. `From`
+  above `To` is kept, so either can be set first, but both are marked invalid
+  and "From is above To, so nothing can match" shows under them
 - Classes: A tick per class with its count of cells on the map (as Clusters
   counts them, so Visium spots off the tissue are left out), under its current
   name; a search field over 12 classes. Up to 200 are listed at once; search for
@@ -52,8 +50,7 @@ or spots but Visium HD, whose bins are not listed one by one.
   measures again. The condition starts at `At most` 20 µm, "within 20 µm of",
   and is left out until a class is ticked. `About Distance to a class`, beside
   the condition's name, says what is measured: from each cell's centre to the
-  centre of the nearest other cell in the ticked classes (a11y-ui review
-  ISS-149)
+  centre of the nearest other cell in the ticked classes
 - `Colour Cells`: A distance condition's: adds every cell's distance as a
   metadata track, "Distance to Cluster 14 (graphclust), µm", and colours the
   cells by it. Saving the same distance again replaces the track; Annotations ›
@@ -61,7 +58,7 @@ or spots but Visium HD, whose bins are not listed one by one.
 - `Remove the condition on …`: The × beside a condition
 - `Clear conditions`: Under `Add condition`, shown with a condition: removes
   them all and the sort, and offers [Undo](canvas.md#undo) ("Cleared 2
-  conditions"), which puts them back (a11y-ui review ISS-161)
+  conditions"), which puts them back
 - `Resolution`: An image condition's pyramid level, by its µm per pixel and the
   size of its tiles (`0.85 µm/px, 172 MiB (default)` for the Xenium demo's
   DAPI). For an OME-Zarr image the size is its chunks decoded, `up to` what is
@@ -70,11 +67,10 @@ or spots but Visium HD, whose bins are not listed one by one.
   Changing it measures again
 - `Threshold`: `% above` only: the pixel value that counts as above, in the
   image's units, drawn as a line on the channel's histogram (named with its
-  range, samples, fullest bin and the threshold, as the channel's histogram is;
-  a11y-ui review ISS-127). It starts at Otsu's
-  threshold on the pixels auto-contrast samples, leaving out zeros (2,188 for
-  the Xenium demo's DAPI). Applies on Enter or when the field loses focus, and
-  measures again
+  range, samples, fullest bin and the threshold, as the channel's histogram is).
+  It starts at Otsu's threshold on the pixels auto-contrast samples, leaving out
+  zeros (2,188 for the Xenium demo's DAPI). Applies on Enter or when the field
+  loses focus, and measures again
 - `Radius`: Image conditions where the cells have no area (MERSCOPE,
   SpatialData, AnnData other than Visium): the radius of each cell's disc, 5 µm
   at first. Changing it measures again
@@ -89,9 +85,9 @@ or spots but Visium HD, whose bins are not listed one by one.
   in Plots
 - `Show on map` (Switch, on): While the window is open and a condition leaves
   some cells out, the matching cells are ringed on the map in the selections'
-  amber, over Python's layers, and the legend starts with "Ringed: the 194
-  cells Cell Query matches." (printed in a screenshot too). Off, or with the
-  window closed, the rings go (a11y-ui review ISS-144)
+  amber, over Python's layers, and the legend starts with "Ringed: the 194 cells
+  Cell Query matches." (printed in a screenshot too). Off, or with the window
+  closed, the rings go
 - Class name: The name `Save As Class` gives; "Query 1", "Query 2" and so on
   when left empty
 - `Save As Class`: Adds the matching cells as one class of a set named Queries,
@@ -106,10 +102,9 @@ or spots but Visium HD, whose bins are not listed one by one.
   The file is `{dataset}-cell-query.csv`
 - `Add column` and `Add Column`: pick a column in the list, then `Add Column`
   shows it in the table. Moving through the list with the keyboard only picks
-  (WCAG 3.2.2, a11y-ui review ISS-180); after `Add Column` the list goes back
-  to `Add column…` and takes focus. Columns added this way have a
-  `Remove the … column` button in their header; a condition's column stays while
-  the condition does
+  (WCAG 3.2.2); after `Add Column` the list goes back to `Add column…` and takes
+  focus. Columns added this way have a `Remove the … column` button in their
+  header; a condition's column stays while the condition does
 - `Picture`: `No pictures`, or a picture of each cell 20, 40 or 80 µm across. 40
   µm when the dataset has an image (80 µm for Visium spots, 55 µm across), no
   pictures when it has none; the choice stays when the dataset changes

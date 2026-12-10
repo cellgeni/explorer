@@ -43,7 +43,7 @@ TIFF requirements:
   tiled images load faster, and compressed strips that decode to more than
   256 MiB each are refused.
 - Pyramid levels stored as `SubIFDs` of the base image, or, without
-  OME-XML, as a [page pyramid](./modalities/image.md#page-pyramids): later
+  OME-XML, as a [page pyramid](./modalities/image/tiff.md#page-pyramids): later
   top-level IFDs tiled with the first one's tile size, each smaller, as SVS
   stores them. Other top-level IFDs are not taken as levels; without a
   pyramid, only full resolution is shown.
@@ -68,7 +68,7 @@ Image section's `Slide image` switches between the slide and its macro image
 (a photograph of the whole glass slide, opened on its own with its own
 scale). A slide scanned at several focal planes opens on the one at the
 slide's centre, and `Z plane` shows the others, each labelled with its Z
-offset. See [NDPI](./modalities/image.md#ndpi).
+offset. See [NDPI](./modalities/image/tiff.md#ndpi).
 
 ND2 files from NIS-Elements (format versions 2 and 3) open as they were
 saved, with their channel names, colours, and pixel size, and with
@@ -83,7 +83,7 @@ compression are read and inflated whole, up to 128 MB a frame. Frames saved
 with lossy compression, larger compressed frames, 32-bit images, and the
 original JPEG 2000 ND2 files are not read; convert them to OME-TIFF, for
 example with `bfconvert`.
-See [ND2](./modalities/image.md#nd2).
+See [ND2](./modalities/image/nd2.md).
 
 CZI files from ZEN open as they were saved when each channel, z plane, time
 point and scene is one image: a confocal stack, or a tile scan that ZEN has
@@ -98,7 +98,7 @@ takes as long as its whole file to download. Mosaics that ZEN has not
 stitched (slide scans, unstitched tile scans, so most Axioscan JPEG XR
 files), 32-bit and floating-point pixels, and multi-file CZIs are not read; convert them to
 OME-Zarr, for example with `bioformats2raw`.
-See [CZI](./modalities/image.md#czi).
+See [CZI](./modalities/image/czi.md).
 
 LIF files from LAS X and LAS AF open as they were saved. A LIF is a project
 of many images: `Image` in the Image section lists them by their place in
@@ -117,7 +117,7 @@ view, as for CZI. Images of floating-point or 32-bit samples (FLIM
 results), line scans, and LAS X's folder formats (LOF, XLIF, XLEF) are not
 read; the file still opens on its other images, with a notice naming the
 ones it leaves out.
-See [LIF](./modalities/image.md#lif).
+See [LIF](./modalities/image/lif.md).
 
 BigDataViewer datasets, as BigStitcher, Fiji's BigDataViewer, MaMuT and
 ELEPHANT save them, open from their `.xml`, which names the HDF5 file (or
@@ -138,7 +138,7 @@ through the `.xml` of the same name beside it, or, without one, from the
 file alone, with each setup as a channel and the scale in pixels (Data
 access notes says so). Other `.h5` files, such as a 10x feature-barcode
 matrix, are not images and are not opened this way.
-See [BigDataViewer](./modalities/image.md#bigdataviewer).
+See [BigDataViewer](./modalities/image/bigdataviewer.md).
 
 PNG and JPEG files open as they were saved: a microscope's export, a
 photograph of a slide, Space Ranger's `tissue_hires_image.png`. Neither
@@ -157,13 +157,13 @@ decodes to more than 256 MiB (about 9,400 pixels square in colour, or
 a pyramidal OME-TIFF (for example with `vips tiffsave --tile --pyramid`).
 A PNG or JPEG can also be a custom image layer, or the image under an
 AnnData dataset's cells in a manifest or collection.
-See [PNG and JPEG](./modalities/image.md#png-and-jpeg).
+See [PNG and JPEG](./modalities/image/png-jpeg.md).
 
 QPTIFF files are read as they come from the scanner: the pyramid levels stored
 as top-level IFDs are used, each channel is named by its biomarker and drawn in
 its scanner colour, and the pixel size comes from the TIFF resolution tags.
 A QPTIFF saved under a `.tif` name is recognized from its image description.
-See [QPTIFF](./modalities/image.md#qptiff).
+See [QPTIFF](./modalities/image/tiff.md#qptiff).
 
 SVS slides are also read as they come from the scanner, JPEG or JPEG 2000:
 every tiled IFD is a pyramid level, the slide is shown in its own colours,
@@ -173,7 +173,7 @@ info drawer (ⓘ) shows the slide's label, macro (the whole glass slide), and
 thumbnail, each with a link that opens it on its own, and the minimap draws
 the thumbnail. An Aperio fluorescence channel file is named by its dye and
 drawn in its display colour; open the other channel files of the scan as
-custom layers. See [SVS](./modalities/image.md#svs).
+custom layers. See [SVS](./modalities/image/tiff.md#svs).
 
 An image with more than six channels, such as a multiplexed QPTIFF, opens with
 the first six channels on; turn others on in the Image section. Each is

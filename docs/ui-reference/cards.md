@@ -13,26 +13,25 @@ card is about (`zoomToBbox`). A card that closes while it holds keyboard
 focus hands it to the card now in its place, or to the spatial view. In the
 Selection card's tabs, the arrow keys, `Home` and `End` move between tabs.
 
-**Moving and folding.** Every card folds and moves like a window
-(`CardStack`, `src/features/cards/cardPlaceModel.ts`). The chevron before the
-grip, `{title} details` (titled "Collapse {title}", "Expand {title}" while
-folded; the name stays and `aria-expanded` gives the state, a11y-ui review
-ISS-026), folds the card to its header. Expanded, it is not filled, as an
-open popover's button is (ISS-027); the body stays mounted, so the tab and scroll are kept. Dragging
-the title bar (not its buttons) more than 3 px takes the card out of the stack
-to where it is dropped, drawn fixed over the canvas so the stack's scrolling
-box does not clip it; the grip, `Move the selection card` (`cell card`,
-`spot card`, `bin card`, `transcript card`, `density bin card`,
-`feature bin card`, `Magic Lens card`), moves it 20 px per arrow key, and says
-where it is. A moved card keeps 12 px inside the canvas at its full height
-where the canvas has room: one that grows or unfolds near the bottom slides
-up, and one taller than the canvas sits at the top and scrolls. `Home` on the
-grip, or a double-click on the title bar, puts it back in the stack. The place
-and fold belong to the card, not to what it shows: the next selection, cell or
-pinned transcript opens where the last was left, folded or not, as does a card
-closed and opened again. Of the moved cards, the one last pressed or focused
-is drawn over the others. Under 860 px the cards dock at the bottom and do not
-move (no grip), but still fold.
+**Moving and folding.** Every card folds and moves like a window (`CardStack`,
+`src/features/cards/cardPlaceModel.ts`). The chevron before the grip,
+`{title} details` (titled "Collapse {title}", "Expand {title}" while folded; the
+name stays and `aria-expanded` gives the state), folds the card to its header.
+Expanded, it is not filled, as an open popover's button is; the body stays
+mounted, so the tab and scroll are kept. Dragging the title bar (not its
+buttons) more than 3 px takes the card out of the stack to where it is dropped,
+drawn fixed over the canvas so the stack's scrolling box does not clip it; the
+grip, `Move the selection card` (`cell card`, `spot card`, `bin card`,
+`transcript card`, `density bin card`, `feature bin card`, `Magic Lens card`),
+moves it 20 px per arrow key, and says where it is. A moved card keeps 12 px
+inside the canvas at its full height where the canvas has room: one that grows
+or unfolds near the bottom slides up, and one taller than the canvas sits at the
+top and scrolls. `Home` on the grip, or a double-click on the title bar, puts it
+back in the stack. The place and fold belong to the card, not to what it shows:
+the next selection, cell or pinned transcript opens where the last was left,
+folded or not, as does a card closed and opened again. Of the moved cards, the
+one last pressed or focused is drawn over the others. Under 860 px the cards
+dock at the bottom and do not move (no grip), but still fold.
 
 **Which is in front.** Where the canvas is small, the info drawer, the store
 structure drawer, the cards, the Embedding, Plots and Cell Query windows and,
@@ -80,16 +79,16 @@ the [3D selection view](canvas.md#3d-selection-view).
   carry them (not on AnnData-backed platforms); for bins, the count, bin size
   and in-tissue count
 - Transcripts (or Expression): `Summarise Transcripts`: Magic Lens over the
-  selection (D14). Expression where the lens counts UMIs or values
+  selection (plan 15, D14). Expression where the lens counts UMIs or values
 
 ### Genes tab
 
 Phase 15.4-B (`src/features/roi/roiEnrichmentModel.ts`,
 `src/features/roi/RoiPanels.tsx`). Up to 20 genes, each with a bar (one accent
 fill, as the Cell card's and Magic Lens's share bars and the channel histograms
-are; danger and warning stay for alerts, a11y-ui review ISS-169), the share
-of cells (spots, bins) expressing it inside and outside, and its mean per
-cell inside; under Most abundant also its count and share of all counts.
+are; danger and warning stay for alerts), the share of cells (spots, bins)
+expressing it inside and outside, and its mean per cell inside; under Most
+abundant also its count and share of all counts.
 
 - `Enriched` / `Most abundant`: Enriched (the default) ranks by log2 fold change
   over the cells outside, shown as "+2.4"; Most abundant by count inside
@@ -141,32 +140,30 @@ Method:
 
 Exports: each file starts with the dataset's name, as Plots' exports do
 (`{dataset}`: the file name in the address, decoded, without its data
-extensions; a11y-ui review ISS-096). `{name}` in a file name is the
-selection's name with its letters and
-digits in any script, accents on Latin, Greek and Cyrillic letters dropped;
-other scripts keep the marks that are part of their letters (`がん`, `हिन्दी`). `Export GeoJSON` (`{dataset}-{name}-roi.geojson`:
-the selection's polygon with its name in `name`, as QuPath and Import GeoJSON
-read it, and `objectType` `annotation`; the dataset URL, without a presigned
-URL's signature; the cell or barcode count and the time of export,
-`exported_at`, in UTC; `hit_cell_limit` is true when Xenium stopped at 50,000
-cells), `Export Cells` (`{dataset}-{name}-cells.csv`:
-the cells read, so up to 50,000 on Xenium and every cell elsewhere: `cell_id`,
-`x_centroid` and `y_centroid` (`x_centroid_um` and `y_centroid_um` where the
-dataset's lengths are micrometres; unknown units are not named),
-`transcript_counts` and `cell_area` where any cell has them, then a column per
-loaded set with each cell's class there, several joined by `; `, as Cell
-Query's CSV has its class columns; a11y-ui review ISS-095),
-`Export Transcripts`
-(`{dataset}-{name}-transcripts.csv`, up to 100,000 transcripts; Xenium, and the selected
-genes on Atera; drawing or choosing another selection stops it, as `Clear`
-does), or for Visium HD `Export Barcodes`
-(`{dataset}-{name}-barcodes.csv`, up to 50,000 bins). The exports, `View in 3D` and
-`Redraw` are secondary buttons, as `Save Selection` and the exports in Cell Query and
-Plots are (a11y-ui review ISS-158).
+extensions). `{name}` in a file name is the selection's name with its letters
+and digits in any script, accents on Latin, Greek and Cyrillic letters dropped;
+other scripts keep the marks that are part of their letters (`がん`, `हिन्दी`).
+`Export GeoJSON` (`{dataset}-{name}-roi.geojson`: the selection's polygon with
+its name in `name`, as QuPath and Import GeoJSON read it, and `objectType`
+`annotation`; the dataset URL, without a presigned URL's signature; the cell or
+barcode count and the time of export, `exported_at`, in UTC; `hit_cell_limit` is
+true when Xenium stopped at 50,000 cells), `Export Cells`
+(`{dataset}-{name}-cells.csv`: the cells read, so up to 50,000 on Xenium and
+every cell elsewhere: `cell_id`, `x_centroid` and `y_centroid` (`x_centroid_um`
+and `y_centroid_um` where the dataset's lengths are micrometres; unknown units
+are not named), `transcript_counts` and `cell_area` where any cell has them,
+then a column per loaded set with each cell's class there, several joined by
+`; `, as Cell Query's CSV has its class columns), `Export Transcripts`
+(`{dataset}-{name}-transcripts.csv`, up to 100,000 transcripts; Xenium, and the
+selected genes on Atera; drawing or choosing another selection stops it, as
+`Clear` does), or for Visium HD `Export Barcodes`
+(`{dataset}-{name}-barcodes.csv`, up to 50,000 bins). The exports, `View in 3D`
+and `Redraw` are secondary buttons, as `Save Selection` and the exports in Cell
+Query and Plots are.
 
-Every CSV the app writes ends each row, the last too, with a line break
-(a11y-ui review ISS-096). In these CSVs and `{dataset}-annotations.csv`, a field that starts with `=`, `+`, `-`,
-`@`, a tab or a line break and is not a number gets a leading `'`, so a
+Every CSV the app writes ends each row, the last too, with a line break. In
+these CSVs and `{dataset}-annotations.csv`, a field that starts with `=`, `+`,
+`-`, `@`, a tab or a line break and is not a number gets a leading `'`, so a
 spreadsheet shows it as text rather than running it as a formula. Cell IDs,
 labels and gene names come from the dataset or an imported file, so any of them
 could hold a formula. Negative coordinates stay numbers. Importing the file as
@@ -184,28 +181,25 @@ highlight colour: its outline when its boundary or bin is drawn, otherwise a
 ring around the point. Esc on the canvas, or closing the card, clears it.
 
 - Cell (`src/features/cells/CellInfoPanel.tsx`). Xenium: ID, position,
-  transcripts, nuclei, segmentation, annotations, shape metrics (area,
-  diameter, eccentricity, axes, perimeter, circularity), and a "Z-axis
-  transcripts" histogram, named with its range and fullest bin ("Most, 15
-  transcripts, at 13.3-14.1 µm"; a11y-ui review ISS-127). Visium, H5AD, SpatialData: ID, annotations (when it
-  has any) and `obs` values ("Observations"); a Visium spot's barcode is its
-  ID. Areas there are in "units²" where a SpatialData dataset's units are
-  unknown. Each annotation is a chip that wraps a long class name rather
-  than cutting it. While
-  `Nucleus boundaries` is on, each of the cell's nuclei in view adds a
+  transcripts, nuclei, segmentation, annotations, shape metrics (area, diameter,
+  eccentricity, axes, perimeter, circularity), and a "Z-axis transcripts"
+  histogram, named with its range and fullest bin ("Most, 15 transcripts, at
+  13.3-14.1 µm"). Visium, H5AD, SpatialData: ID, annotations (when it has any)
+  and `obs` values ("Observations"); a Visium spot's barcode is its ID. Areas
+  there are in "units²" where a SpatialData dataset's units are unknown. Each
+  annotation is a chip that wraps a long class name rather than cutting it.
+  While `Nucleus boundaries` is on, each of the cell's nuclei in view adds a
   `Nucleus` row (`Nucleus 1`, `Nucleus 2`, … for several) with its area and
   circularity (`CellNucleusRows.tsx`); Atera rows follow the observations.
-  Numeric `obs` values below 10 keep four significant digits (`0.0123`), and
-  one decimal from 10 up. Then a "Gene expression" list for the cell with a
-  search filter (`Gene filter`, a field like the cards' others, a11y-ui review
-  ISS-168; `CellGeneExpressionList.tsx`): each gene's count and share of
-  the cell's total (`<0.1%` for a share that rounds to 0); a stored NaN or
-  infinite value is left out of the list, the total and the shares. The list
-  scrolls past 230 px and is a tab stop, so the arrow keys scroll it (a11y-ui
-  review ISS-063). Where the
-  table has several matrices, the list is of the one chosen under
-  `Gene selection`, and its total reads "{n} in /raw/X", its path, not
-  "counts".
+  Numeric `obs` values below 10 keep four significant digits (`0.0123`), and one
+  decimal from 10 up. Then a "Gene expression" list for the cell with a search
+  filter (`Gene filter`, a field like the cards' others;
+  `CellGeneExpressionList.tsx`): each gene's count and share of the cell's total
+  (`<0.1%` for a share that rounds to 0); a stored NaN or infinite value is left
+  out of the list, the total and the shares. The list scrolls past 230 px and is
+  a tab stop, so the arrow keys scroll it. Where the table has several matrices,
+  the list is of the one chosen under `Gene selection`, and its total reads "{n}
+  in /raw/X", its path, not "counts".
 - Bin, Visium HD (`src/features/cells/GridCellInfoPanel.tsx`): barcode, bin
   size, tissue, array row/column, image pixel position; cell assignment from
   `barcode_mappings.parquet` (for 8 and 16 µm bins, the cell holding most of

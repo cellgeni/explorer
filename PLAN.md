@@ -145,8 +145,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: M1–M3 built (2026-11-25), PR 431; M4 not implemented
 - [Phase 29](docs/plan/phases/29-python-terminal.md)
   - Scope: Python terminal: filter and colour cells with Pyodide
-  - Status: M0–M2 built (2026-11-26): M1 PRs #450–#455, M2 PR #456; H (docs,
-    E2E) next
+  - Status: M0–M2 built (2026-11-26): M1 PRs #450–#455, M2 PR #456; docs
+    written; H's E2E and user-guide walkthrough open
 - [Phase 30](docs/plan/phases/30-compare-panels.md)
   - Scope: Compare panels: links and offsets, images, same image
   - Status: M1–M4 built 2026-11-27: links, offsets, images, same image,
@@ -244,6 +244,11 @@ request:
 | Visium (spots) | Space Ranger `outs/` folder, or `.h5ad` with `uns/spatial`     | Phase 14 (original Phase 6)  | Done (2026-11-10)               |
 | MERSCOPE       | Vizgen region folder (CSV tables, boundary GeoParquet, `.vzg`) | Phase 18                     | Done (2026-11-14)               |
 | CosMx          | AtoMx flat files of one run (CSV tables, polygons)             | Phase 32                     | M1 built (2026-11-30)           |
+| ND2 image      | Direct Nikon `.nd2` URL                                        | Phase 31                     | M1 and M2 built (2026-11-28)    |
+| BigDataViewer  | BigDataViewer / BigStitcher `.xml` (or its `.h5`) URL          | Phase 38                     | M1 built (2026-12-03)           |
+| CZI image      | Direct Zeiss `.czi` URL                                        | Phase 39                     | M1 and M2 built (2026-12-04)    |
+| LIF image      | Direct Leica `.lif` URL                                        | Phase 40                     | M1 built (2026-12-06)           |
+| PNG/JPEG image | Direct `.png`, `.jpg` or `.jpeg` URL                           | Phase 42                     | Built (2026-12-06)              |
 | Collections    | A JSON list of datasets, opened with `collection=`             | Phase 20 (recorded from git) | Done (2026-11-14 to 2026-11-16) |
 
 ### Reference Datasets
