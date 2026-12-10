@@ -1,7 +1,7 @@
 # Spatial Omics Explorer — Plan
 
-The build plan: scope, working rules, and where each phase stands. The
-records are in [`docs/plan/`](docs/plan/):
+The build plan: scope and where each phase stands; the working rules are in
+[CLAUDE.md](CLAUDE.md). The records are in [`docs/plan/`](docs/plan/):
 
 - [Architecture decisions](docs/plan/decisions.md): Decisions 4.1–4.12: stack,
   state, rendering, data sources, stores, units, credentials; and what was not
@@ -320,113 +320,7 @@ Archive below, are tested by hand, and no smoke test covers SpatialData:
 
 ## Working Rules
 
-### How To Use This Document
-
-- This plan, this file and the records in `docs/plan/`, is the source of truth
-  for scope and sequencing. Work phase by phase. Do not start a phase until the previous phase's definition of done is
-  met, unless the user explicitly changes the order. The user did this twice:
-  to pull the first gene-expression slice ahead of Phase 4, and to start Phase 3
-  without JPEG XR and Z-stack.
-- Each task is a checkbox and a small, reviewable PR.
-- **DECISION** marks a default that has already been chosen. Deviate only on a
-  concrete blocker, and record why in the PR.
-- Where the POC already solves something, port and harden it. Do not
-  reimplement it.
-- Prefer small, pure, unit-tested modules over large stateful files.
-- **Current sequence (2026-06-07):** fix existing functionality first, then
-  optimize. The correctness pass needed before Phase 5.1 is closed. The broader
-  optimization pass is still open.
-- Phases 9 and 10 and the November 2026 rendering work were not planned in
-  advance. They are recorded from commits, and their task lists describe what
-  shipped.
-- When a feature ships, update its phase file, its entry in
-  [Status At A Glance](#status-at-a-glance), and the matching page in `docs/`,
-  in the same PR.
-- A new phase gets a file in `docs/plan/phases/`, named `NN-slug.md`, and an
-  entry in the status list. It takes the next free number when its PR merges, not
-  when the branch starts. Two branches that both add Phase N clash on that entry,
-  and the one that merges second renumbers.
-- Open work is an unchecked item in the phase or track file it belongs to,
-  most under Known Gaps; `npm run open-items` lists them all, so there is no
-  separate list to keep in step. When an item closes, tick it and move it
-  under Closed Open Items in the same file. A finished one-off record, such
-  as a review that has been acted on, goes in
-  [`docs/plan/archive/`](docs/plan/archive/).
-- How the docs are laid out, when to use a table, and the checks they must
-  pass are in [Writing These Docs](docs/README.md#writing-these-docs).
-- Working rules say what to do. Dated progress goes in the phase or track file.
-- Code comments cite the plan by ID, not by file: `plan 15.2-A` is task A of
-  15.2 in Phase 15's file, and `plan 15, D5` is decision D5 in that file.
-
-### Conventions For Every Task
-
-- **TypeScript in strict mode, with zero `any` in the data layer.** Model Arrow
-  `bigint` vs `number`, cell-ID string vs integer pair, and µm vs px as distinct
-  (branded) types, so the compiler catches conversions.
-- **One coordinate module.** All screen↔data, µm↔px, and tile-bounds maths lives
-  in `coords.ts`. It reads a `units` descriptor from the dataset.
-- **Heavy data stays out of the global store.** The store holds descriptors,
-  selection geometry, gene picks, view state, and UI flags. Arrow tables, typed
-  arrays, and `ImageBitmap`s live in modules or caches, referenced by ID.
-- **Decode and bulk parsing run in Web Workers.** The main thread schedules and
-  draws. Transfer `ArrayBuffer`s and `ImageBitmap`s instead of copying them.
-  The known exceptions are an
-  [open item](docs/plan/phases/optimization-pass.md#known-gaps), and the
-  moves so far are recorded in the
-  [optimization pass](docs/plan/phases/optimization-pass/2026-11-13-worker-moves.md).
-- **Every error reaches the UI.** No silent `console.warn`. A failed fetch, a
-  403, a decode error, or a corrupt Zarr must be shown to the user.
-- **Tests go in the same PR as the code.** A module without tests is not done.
-- **Pin dependency versions.** No CDN `<script>` tags in the app bundle.
-
-### Refactor Rules (2026-06-07)
-
-- Shrink `App.tsx` by extracting coherent feature or domain boundaries, not by
-  line count. `App.tsx` stays the orchestration root.
-- Do not move state into Zustand just to make `App.tsx` shorter.
-- Do not combine a refactor with behaviour changes. Keep product behaviour and UI
-  copy unless a task explicitly asks for a change.
-- No generic catch-all hooks such as `useAppState`.
-- Avoid components with very large prop bags. Extract a view/model boundary
-  together with the component, or leave the section in `App.tsx`.
-
-### Global Definition Of Done
-
-A task or phase is done when the code is typed and lint-clean, its unit and
-integration tests pass in CI, it works against the demo dataset, and the phase's
-exit criteria have not regressed. In practice, each phase closed after
-`npm test`, `npm run build`, `npm run typecheck`, `npm run lint`, and
-`npm run test:e2e` passed. Since 2026-12-02 `npm run check:docs` checks the
-docs as well.
-
-### Skills
-
-- `frontend-design`: Building or styling any UI: components, panels, controls,
-  layout. Primary skill for Phases 1, 3, 4, and 5
-- `vercel-react-best-practices`: Writing React code
-- `vercel-composition-patterns`: Shaping reusable React components
-- `web-design-guidelines`: UI review. Source: <https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/main/command.md>
-
-If the environment auto-discovers `SKILL.md` files, read the relevant one before
-writing UI code.
-
-### Required Competencies
-
-1. Strict TypeScript and Vite, including WASM asset handling and dev-server
-   COOP/COEP headers.
-2. deck.gl and WebGL: `OrthographicView`, `ScatterplotLayer`, `PolygonLayer`,
-   custom layers, `updateTriggers`, and picking.
-3. DuckDB SQL over HTTP: predicate pushdown, Parquet row-group statistics, the
-   `spatial` extension (`ST_Within`, `ST_Point`, `ST_GeomFromText`), and
-   duckdb-wasm specifics (web filesystem, `enable_http_metadata_cache`).
-4. Columnar and array formats: Parquet internals, Zarr (chunking, CSC/CSR
-   sparse layouts, `.zarr.zip` over Range), and the 10x HDF5 feature-barcode
-   matrix.
-5. Bioimage formats: OME-TIFF (IFD/SubIFD pyramids, `TileOffsets`,
-   `TileByteCounts`, OME-XML) and 16-bit JPEG-2000.
-6. Web Workers and performance: worker pools, transferables, `AbortController`,
-   persistent caches, LRU eviction, and memory budgets.
-7. Spatial-omics domain knowledge: Xenium, Visium HD, and AnnData output
-   contracts; microns vs pixels; cells vs spots vs bins; QV filtering; genes vs
-   control probes; clustering and UMAP outputs.
-8. Testing: Vitest, Playwright, and golden-data fixtures.
+The working rules are in [CLAUDE.md](CLAUDE.md), which Claude Code reads at
+the start of every session: how the plan and the docs are kept, the
+conventions for every task, the refactor rules, the definition of done, and
+the gotchas that recur in this repository.
