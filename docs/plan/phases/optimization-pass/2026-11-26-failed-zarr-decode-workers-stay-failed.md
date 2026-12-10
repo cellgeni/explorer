@@ -8,7 +8,7 @@ once one does not start, the pool starts no more until the page is
 reloaded. It refuses later requests at once, without reading a tile's chunk
 for a worker, so OME-Zarr tiles and SpatialData labels decode on the main
 thread, as the codecs already did
-([Decode Workers](../../../architecture.md#decode-workers)). The label tracer
+([Decode Workers](../../../architecture/workers.md#decode-workers)). The label tracer
 then reads and traces each chunk on the main thread alone. `terminate()`,
 which Cell Query's measurer calls on close, is not a failure.
 

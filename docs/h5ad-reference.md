@@ -170,7 +170,7 @@ For a file over 300 MiB that it cannot read by range,
    (`H5AD_REFERENCE_FETCH_CONCURRENCY`, and the same limit for everything an
    Icechunk repository reads), only when they are needed. The requests are
    made on the main thread; the chunks are decompressed, and strings decoded,
-   in the Zarr decode workers ([Workers](./architecture.md#workers)):
+   in the Zarr decode workers ([Workers](./architecture/workers.md)):
 
 - Load: Every `obs` column, the `var` index and gene-name column, the `obsm`
   coordinate matrix, and `/X/indptr` for sparse `/X`. Visium: scale factors and

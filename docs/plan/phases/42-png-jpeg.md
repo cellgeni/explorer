@@ -11,7 +11,7 @@ as one picture.
 
 Current behaviour is documented in
 [`docs/image-only-and-geojson.md`](../../image-only-and-geojson.md) and
-[`docs/modalities/image.md`](../../modalities/image.md#png-and-jpeg).
+[`docs/modalities/image.md`](../../modalities/image/png-jpeg.md).
 
 ## Product Decisions
 

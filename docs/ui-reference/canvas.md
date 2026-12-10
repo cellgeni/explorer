@@ -75,7 +75,7 @@ on adds nothing, and a layer's read error appears under its name.
 Where the dataset has cells or transcripts, the view draws them with the
 volumes, from what the 2D view holds, in the dataset image's volume
 (micrometres, z stretched by `Depth`; never a custom layer's): see
-[Image sources](../modalities/image.md#3d-view) for how they are placed. The
+[Image sources](../modalities/image/3d-view.md) for how they are placed. The
 `Cells` checkbox in the Layers tab and `Show transcripts` turn them on and off,
 as in 2D. Balls face the camera and hide one another by depth; no volume hides
 one. Under the status, a line each says what is drawn:

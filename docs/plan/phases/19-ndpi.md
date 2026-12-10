@@ -13,7 +13,7 @@ five 2× levels, 0.2212 µm/px). Before this phase, `.ndpi` URLs went through
 - **DECISION:** Read NDPI in the TIFF loader, as for SVS and QPTIFF, rather
   than as a new platform: it is an image-only source, a custom layer, or a
   manifest `image` like any TIFF. See
-  [image.md](../../modalities/image.md#ndpi).
+  [image.md](../../modalities/image/tiff.md#ndpi).
 - **DECISION:** Use the McuStarts tag, as OpenSlide does: each level is one
   JPEG, but the scanner lists where each restart interval starts, so a run
   of intervals decodes as a JPEG of its own (the level's header with the

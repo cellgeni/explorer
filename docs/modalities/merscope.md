@@ -156,10 +156,10 @@ deflate stream cannot be read from the middle, so an image is read whole:
    for the entry's local extra field; when a writer padded it more, the rest
    of the data is fetched with a second range.
 3. The TIFF is opened from memory as a [page
-   pyramid](./image.md#page-pyramids) at the transform's origin
+   pyramid](./image/tiff.md#page-pyramids) at the transform's origin
    (−translation ÷ scale, the mosaic's `bbox_microns` corner, in stage µm)
    and pixel size. Its tiles decode as 12-bit JPEG
-   ([Codecs](./image.md#codecs)). The image is drawn with square pixels, so
+   ([Codecs](./image/tiff.md#codecs)). The image is drawn with square pixels, so
    a transform whose x and y scales differ by more than 0.1%, or that shears,
    is refused with a message naming the scales.
 

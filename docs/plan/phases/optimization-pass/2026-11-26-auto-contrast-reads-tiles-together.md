@@ -15,7 +15,7 @@ tiles, and a tile that one of them was reading was read again by the other,
 unless a run had read it ahead: main read 27–28 tiles per channel for 18. A
 tile fetched while another fetch reads it now waits for that request, and
 takes its own copy of the bytes
-([Fetching And Decoding](../../../modalities/image.md#fetching-and-decoding)).
+([Fetching And Decoding](../../../modalities/image/tiff.md#fetching-and-decoding)).
 
 Measured on the tonsil QPTIFF (S-BIAD2491: 19 channels, 13 GB) through
 `scripts/range-server.mjs --mirror` at 300 ms a request (S9): production
