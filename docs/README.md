@@ -37,7 +37,8 @@
 ## How It Works
 
 - [Architecture](./architecture.md): source layout, detection order, load
-  pipeline, platform gating, coordinates, caching, workers, and errors.
+  pipeline, platform gating, coordinates, caching, and errors;
+  [Workers](./architecture/workers.md) has every worker and the decode pools.
 - Modalities, one page each with detection, every file read, the libraries
   used, the read path for each feature, source files, and known limitations:
 
@@ -81,7 +82,8 @@
     - Input: OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, BigDataViewer
       XML, PNG, JPEG, or OME-Zarr URL
     - Detected by: URL suffix or Zarr metadata
-    - Doc: [image.md](./modalities/image.md)
+    - Doc: [image.md](./modalities/image.md), with a page per format's reader
+      in [`modalities/image/`](./modalities/image/)
 
   Any of these can instead be described by a
   [dataset manifest](./dataset-manifest.md), which names the platform and
@@ -115,14 +117,27 @@ pages, are in [`plan/archive/`](./plan/archive/).
 ## Writing These Docs
 
 - **Where things go.** The pages above say how the viewer works now, without
-  dates or PR numbers. Intent, decisions and dated progress go in
-  [`plan/`](./plan/). Open work is an unchecked item (`- [ ]`) in the phase or
-  track file it belongs to, most under Known Gaps; `npm run open-items` lists
-  every one. A record that is finished goes in [`plan/archive/`](./plan/archive/).
+  dates, PR numbers or review issue IDs (the accessibility review's `ISS-`
+  numbers). Intent, decisions and dated progress go in [`plan/`](./plan/). A
+  current page that needs a decision's reason gives it in the text, or cites
+  it as the code does, `plan 15, D14`, never a bare `D14`. Open work is an
+  unchecked item (`- [ ]`) in the phase or track file it belongs to, most
+  under Known Gaps; `npm run open-items` lists every one. A record that is
+  finished goes in [`plan/archive/`](./plan/archive/).
+- **An open item says what is left.** When part of it ships, cut that part
+  from the item and record it, dated, as a ticked item under Closed Open Items
+  (or, for a task, a `Done:` line under it); do not add "Since <date> …" to
+  the open item. One gap is one item: before adding one, search the file for
+  it, and extend that item instead. When an item closes, tick it and move it
+  under Closed Open Items in the same file.
 - **Large pages are split.** The [UI reference](./ui-reference.md) has a page
-  per part of the interface, and the
+  per part of the interface, [Image sources](./modalities/image.md) a page per
+  format, [Architecture](./architecture.md) a page for its
+  [Workers](./architecture/workers.md), and the
   [optimization pass](./plan/phases/optimization-pass.md) a page per change.
-  A new part or change gets a page of its own and a line in its index.
+  A new part, format or change gets a page of its own and a line in its index.
+  A page over about 1,000 lines is a candidate for splitting: an agent reads
+  the whole page to change one part of it.
 - **Tables only for short cells.** Prettier pads every column of a table to
   its widest cell, so a longer cell rewrites every row and clashes with any
   other branch that touched the table. Use a table only when every cell is 80
@@ -135,7 +150,11 @@ pages, are in [`plan/archive/`](./plan/archive/).
   Prettier never settles on it, and `npm run format:check` fails after
   `npm run format`.
 - **Checks.** `npm run check:docs`, which CI runs, fails on a relative link to
-  a missing file, a link to a heading that does not exist, a repository path
-  in backticks on a current page (outside `plan/`) that does not exist, and a
-  table cell over 80 characters, in every Markdown file in the repository.
-  Generated tables, such as the examples list, are left alone.
+  a missing file, a link to a heading that does not exist, and a table cell
+  over 80 characters, in every Markdown file in the repository. On a current
+  page (outside `plan/` and `PLAN.md`) it also fails on a repository path in
+  backticks that does not exist, a code name in backticks (`useFoo`,
+  `readTiff()`, `ImagePyramidLoader`, `loader.ts`) that is not in the source,
+  and a review issue ID. A name from another program, such as a file format's
+  element, goes in `EXTERNAL_NAMES` in `scripts/check-docs.ts`. Generated
+  tables, such as the examples list, are left alone.

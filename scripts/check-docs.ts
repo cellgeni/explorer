@@ -5,6 +5,13 @@
 // - a repository path in a code span on a current page (outside docs/plan/)
 //   exists, from the root or the page's folder, so renaming a module cannot
 //   leave the docs naming the old one;
+// - a code name in a code span on a current page (`useMorphologyPlaneWorkflow`,
+//   `readH5adCacheFromGroup()`, `loader.ts`) is in the source, so renaming a
+//   function, type or file cannot either; names from other software are listed
+//   in EXTERNAL_NAMES;
+// - a current page cites no review issue (`ISS-123`): the review's issue list
+//   is not in the repository, so the reason goes in the text, and the ID in
+//   the plan's record;
 // - no table cell is over 80 characters, since one longer cell re-pads every
 //   row of the table; such a table is written as a list.
 //
@@ -25,6 +32,27 @@ export const TABLE_CELL_LIMIT = 80
 // folders, without wildcards or placeholders.
 const CHECKED_PATH =
   /^(?:src|scripts|tests|public|examples|patches|docs)\/[^\s*<>{}[\]…]*$/
+
+// A code name: a hook (`useFoo`), a camelCase or PascalCase name with a hump
+// (`readTiff`, `ImagePyramidLoader`), optionally called (`()`), or a file name
+// without a folder (`loader.ts`).
+const CODE_NAME = /^(?:use[A-Z]\w*|[a-z][a-z\d]*[A-Z]\w*|[A-Z][a-z\d]+[A-Z]\w*)(?:\(\))?$/
+const FILE_NAME = /^[\w-]+(?:\.[\w-]+)*\.(?:ts|tsx|js|mjs|py|css)$/
+
+// Code names the current pages take from file formats, other libraries and
+// services, which the source never spells out.
+export const EXTERNAL_NAMES: ReadonlySet<string> = new Set([
+  'AllowedOrigin', // S3's CORS configuration
+  'RangeIndex', // pandas
+  'SingleMoleculeDetection', // CZI metadata
+  'TimeStampList', // LIF metadata
+  'ViewRegistrations', // BigDataViewer XML
+  'encoding.js', // hyparquet's module
+  'isEllipse', // QuPath GeoJSON
+])
+
+// A review issue ID, as the 2026-12 accessibility and UI review numbered them.
+const REVIEW_ISSUE = /\bISS-\d+\b/g
 
 // Absolute links into this repository's main branch are checked as local ones.
 const REPOSITORY_BLOB =
@@ -127,6 +155,20 @@ export function codeSpanPaths(markdown: string): MarkdownLink[] {
   return paths
 }
 
+// Code names and bare file names in code spans, outside code blocks.
+export function codeSpanNames(markdown: string): MarkdownLink[] {
+  const names: MarkdownLink[] = []
+  for (const { text, line } of proseLines(markdown)) {
+    for (const match of text.matchAll(/(`+)(.+?)\1/g)) {
+      const span = (match[2] ?? '').trim()
+      if (CODE_NAME.test(span) || FILE_NAME.test(span)) {
+        names.push({ target: span.replace(/\(\)$/, ''), line })
+      }
+    }
+  }
+  return names
+}
+
 function tableCells(row: string): string[] {
   let body = row.trim().slice(1)
   if (body.endsWith('|') && !body.endsWith('\\|')) body = body.slice(0, -1)
@@ -160,6 +202,9 @@ export interface DocsTree {
   readonly files: readonly string[]
   readonly read: (path: string) => string
   readonly exists: (path: string) => boolean
+  // Whether the source (every tracked file but Markdown) holds a code name,
+  // or has a file of that name.
+  readonly hasName: (name: string) => boolean
 }
 
 function decoded(text: string): string {
@@ -221,6 +266,24 @@ export function checkDocs(tree: DocsTree): DocProblem[] {
           problems.push({ file, line, message: `\`${target}\`: no such path` })
         }
       }
+      for (const { target, line } of codeSpanNames(markdown)) {
+        if (!EXTERNAL_NAMES.has(target) && !tree.hasName(target)) {
+          problems.push({
+            file,
+            line,
+            message: `\`${target}\`: not in the source (renamed or removed?)`,
+          })
+        }
+      }
+      for (const { text, line } of proseLines(markdown)) {
+        for (const match of text.matchAll(REVIEW_ISSUE)) {
+          problems.push({
+            file,
+            line,
+            message: `${match[0]}: a review issue on a current page; give the reason instead`,
+          })
+        }
+      }
     }
 
     for (const { line, length } of longTableCells(markdown)) {
@@ -243,6 +306,28 @@ export function repositoryTree(rootDir: string): DocsTree {
     .split('\0')
     .filter((file) => file !== '' && existsSync(join(rootDir, file)))
     .sort()
+  let source: { text: string; fileNames: Set<string> } | null = null
+  const sourceOf = () => {
+    if (source === null) {
+      const paths = execFileSync('git', ['ls-files', '-z'], {
+        cwd: rootDir,
+        encoding: 'utf8',
+      })
+        .split('\0')
+        .filter((path) => path !== '' && existsSync(join(rootDir, path)))
+      const fileNames = new Set(
+        paths.map((path) => path.slice(path.lastIndexOf('/') + 1)),
+      )
+      const text = paths
+        .filter(
+          (path) => SOURCE_FILE.test(path) && !path.startsWith('src/test/fixtures/'),
+        )
+        .map((path) => readFileSync(join(rootDir, path), 'utf8'))
+        .join('\n')
+      source = { text, fileNames }
+    }
+    return source
+  }
   return {
     files,
     read: (path) => readFileSync(join(rootDir, path), 'utf8'),
@@ -254,8 +339,16 @@ export function repositoryTree(rootDir: string): DocsTree {
         return false
       }
     },
+    hasName: (name) => {
+      const { text, fileNames } = sourceOf()
+      return FILE_NAME.test(name) ? fileNames.has(name) : text.includes(name)
+    },
   }
 }
+
+// The files searched for code names: code, styles, workflows and schemas.
+const SOURCE_FILE =
+  /\.(?:ts|tsx|js|mjs|cjs|py|css|html|ya?ml)$|^public\/schemas\/.*\.json$/
 
 function main(): void {
   const rootDir = join(fileURLToPath(new URL('.', import.meta.url)), '..')
