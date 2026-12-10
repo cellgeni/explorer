@@ -143,6 +143,7 @@ in this phase.
   (after `Retry-After` where the page can read it), which stalls tile loading
   for a while. No 429 was seen while checking the four Zenodo deposits, but stepping
   through time points of a large deposit quickly could meet one.
-- Real files tried: see [BigDataViewer](../../modalities/image/bigdataviewer.md).
-  BioImage Archive S-BIAD332 (96 setups) was not opened: EBI refused
-  connections while this was checked.
+- Real files tried: see
+  [BigDataViewer](../../modalities/image/bigdataviewer.md). BioImage Archive
+  S-BIAD332 (96 setups) was not opened: EBI refused connections while this was
+  checked.

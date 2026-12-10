@@ -2,15 +2,14 @@
 
 Part of the [optimization pass](../optimization-pass.md).
 
-Task O13, [#457](https://github.com/cellgeni/explorer/pull/457). Once a
-Zarr decode worker fails, because its script did not load or it stopped, or
-once one does not start, the pool starts no more until the page is
-reloaded. It refuses later requests at once, without reading a tile's chunk
-for a worker, so OME-Zarr tiles and SpatialData labels decode on the main
-thread, as the codecs already did
-([Decode Workers](../../../architecture/workers.md#decode-workers)). The label tracer
-then reads and traces each chunk on the main thread alone. `terminate()`,
-which Cell Query's measurer calls on close, is not a failure.
+Task O13, [#457](https://github.com/cellgeni/explorer/pull/457). Once a Zarr
+decode worker fails, because its script did not load or it stopped, or once one
+does not start, the pool starts no more until the page is reloaded. It refuses
+later requests at once, without reading a tile's chunk for a worker, so OME-Zarr
+tiles and SpatialData labels decode on the main thread, as the codecs already
+did ([Decode Workers](../../../architecture/workers.md#decode-workers)). The
+label tracer then reads and traces each chunk on the main thread alone.
+`terminate()`, which Cell Query's measurer calls on close, is not a failure.
 
 Measured on a synthetic OME-Zarr image (2 channels of 6,144 × 6,144
 uint16, 512-pixel zlib chunks, 4 levels) with an OME-Zarr label image of

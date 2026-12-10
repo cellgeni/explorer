@@ -5,24 +5,22 @@ Part of the [UI reference](../ui-reference.md).
 Until a dataset opens, the canvas shows the start screen
 (`src/features/start/StartScreen.tsx`, 15.3-A), "Open a dataset". A dataset
 opens from an address (web, site path or `s3://`); a file on this computer
-cannot be opened (`Browse Local File`, which browses an HDF5 file's
-structure, is hidden; a11y-ui review ISS-043). Meanwhile the
-[Layers panel](layer-panel.md) is inert, out of the tab order and dimmed,
-as its controls act on nothing (ISS-049). The start screen's first Tab
-stop, after the top bar, is `Skip To Examples`. Shown at the top left of the
-start screen while focused (ISS-177), it moves focus to the Examples
-heading, past the form and the recent datasets (ISS-088).
+cannot be opened (`Browse Local File`, which browses an HDF5 file's structure,
+is hidden). Meanwhile the [Layers panel](layer-panel.md) is inert, out of the
+tab order and dimmed, as its controls act on nothing. The start screen's first
+Tab stop, after the top bar, is `Skip To Examples`. Shown at the top left of the
+start screen while focused, it moves focus to the Examples heading, past the
+form and the recent datasets.
 
-- The `Dataset or image URL` field, `Morphology image` and `Load Dataset`,
-  with `Browse Store` beside it for a Zarr store or zip address (or a web
-  address whose host serves a root `zarr.json` or `.zgroup`), else
-  `Browse File` for a Parquet or HDF5 file, and `Browse Folder` for any web
-  or S3 address ([Folder listing](info-drawer.md#folder-listing-view)). Both
-  Browse buttons are always there, off where the address cannot be browsed
-  (their titles say what to type), so `Load Dataset` keeps its width while
-  typing (a11y-ui review ISS-155). Where `Load Dataset` would be narrower
-  than 8rem (the info drawer, larger text), they wrap under it. The field starts
-  empty. The boundary limit is in Settings.
+- The `Dataset or image URL` field, `Morphology image` and `Load Dataset`, with
+  `Browse Store` beside it for a Zarr store or zip address (or a web address
+  whose host serves a root `zarr.json` or `.zgroup`), else `Browse File` for a
+  Parquet or HDF5 file, and `Browse Folder` for any web or S3 address ([Folder
+  listing](info-drawer.md#folder-listing-view)). Both Browse buttons are always
+  there, off where the address cannot be browsed (their titles say what to
+  type), so `Load Dataset` keeps its width while typing. Where `Load Dataset`
+  would be narrower than 8rem (the info drawer, larger text), they wrap under
+  it. The field starts empty. The boundary limit is in Settings.
 - For an [S3 address](../host-your-own-data.md#s3-addresses) in the field
   (`s3://bucket/key`), or once a setting is changed, `S3 endpoint`:
   `Endpoint` (placeholder "Amazon S3"), `Region` (placeholder `us-east-1`,

@@ -147,6 +147,9 @@ served over HTTP; opening `index.html` from disk does not work. See
 - `src/tiff/`, `src/codecs/`, `src/zarr/`, and `src/workers/` handle tiled
   OME-TIFF and OME-Zarr loading, JPEG2000 decoding, byte-range chunk access,
   tile caching, and worker-backed decode concurrency.
+- `src/nd2/`, `src/czi/`, `src/lif/`, `src/bdv/` (with `src/hdf5/`) and
+  `src/raster/` read ND2, CZI, LIF, BigDataViewer, and PNG and JPEG images;
+  `src/numpy/` reads NumPy label masks.
 - `tests/e2e/` contains Playwright coverage; colocated `*.test.ts` and
   `*.test.tsx` files cover the data, rendering, component, and store modules.
 

@@ -8,6 +8,9 @@ This page covers two things:
 - The shared **image pyramid pipeline** used by every platform for morphology
   images (Xenium), SpatialData images, and custom image layers.
 
+Each format's reader, and the 3D view, have a page of their own, listed under
+[Formats](#formats).
+
 For usage of image-only sources and GeoJSON shapes see
 [Image-only and GeoJSON](../image-only-and-geojson.md).
 
@@ -85,9 +88,9 @@ as its own OME-Zarr image; the enclosing store is not read.
 `omeZarrImageRootUrl` strips a trailing `/zarr.json` or `/.zattrs` to find the
 store root. `createSpatialDataset` builds an `ImageOnlyDataset`
 (`src/datasets/imageOnlyDataset.ts`). NDPI files open in the TIFF loader's
-[NDPI](./image/tiff.md#ndpi) reader, ND2 files in their own [ND2](./image/nd2.md) reader, CZI files in
-theirs ([CZI](./image/czi.md)), and BigDataViewer datasets in the
-[BigDataViewer](./image/bigdataviewer.md) reader.
+[NDPI](./image/tiff.md#ndpi) reader, ND2 files in their own
+[ND2](./image/nd2.md) reader, CZI files in theirs ([CZI](./image/czi.md)), and
+BigDataViewer datasets in the [BigDataViewer](./image/bigdataviewer.md) reader.
 
 ## ImageOnlyDataset
 
@@ -125,16 +128,16 @@ which saves drawn shapes as GeoJSON annotations.
 
 ## ImagePyramidLoader
 
-All images implement `ImagePyramidLoader` (`src/data/imagePyramid.ts`):
-`url`, `units`, tile size, `numLevels`, image size, `channels`, plus
-`bestLevel`, `tilesForBbox`, `tilesForLevel`, `tileBounds`, and
-`tileSourceSize`. TIFF loaders add `fetchTileBytes`/`tileDecodeOptions`;
-Zarr loaders add `loadTile`/`loadTilePixels`/`sampleTilePixels`. A caller
-passes `fetchTileBytes` the tiles it will fetch next (`upcoming`), and is told
-(`onSharedRead`) when a tile's bytes come from another tile's request (see
-[Fetching And Decoding](./image/tiff.md#fetching-and-decoding)). An SVS loader also has an
-`overview`, the thumbnail the minimap draws, and `associatedImages`, which
-lists the label, macro, and thumbnail.
+All images implement `ImagePyramidLoader` (`src/data/imagePyramid.ts`): `url`,
+`units`, tile size, `numLevels`, image size, `channels`, plus `bestLevel`,
+`tilesForBbox`, `tilesForLevel`, `tileBounds`, and `tileSourceSize`. TIFF
+loaders add `fetchTileBytes`/`tileDecodeOptions`; Zarr loaders add
+`loadTile`/`loadTilePixels`/`sampleTilePixels`. A caller passes `fetchTileBytes`
+the tiles it will fetch next (`upcoming`), and is told (`onSharedRead`) when a
+tile's bytes come from another tile's request (see [Fetching And
+Decoding](./image/tiff.md#fetching-and-decoding)). An SVS loader also has an
+`overview`, the thumbnail the minimap draws, and `associatedImages`, which lists
+the label, macro, and thumbnail.
 
 `openImagePyramid` (`src/data/morphologyImage.ts`) sends Zarr-looking URLs to
 `openOmeZarrImage` and everything else to `openTiff`.
@@ -300,8 +303,9 @@ fails, tiles are decoded and sampled on the main thread.
   - Value: 1.5 screen px per source px
   - File: `loader.ts`, `omeZarrLoader.ts`
 - Decode workers
-  - Value: Per pool, see [Decode workers](../architecture/workers.md#decode-workers): up
-    to 20 at once on 6 or more cores
+  - Value: Per pool, see [Decode
+    workers](../architecture/workers.md#decode-workers): up to 20 at once on 6
+    or more cores
   - File: `tileDecodePool.ts`, `zarrDecodePool.ts`, `cellImageMeasurer.ts`
 - Tile cache / concurrency
   - Value: compact 72 / 2, balanced 120 / 4, expanded 180 / 6; up to 4× for

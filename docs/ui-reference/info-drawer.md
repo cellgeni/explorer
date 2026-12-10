@@ -16,9 +16,8 @@ resized to. Windows already open, moved or not, stay where they are.
   "Loading…", "None"), image size, pixel size in µm/px, address
 - Slide images: For an SVS image: the label, the macro (the whole glass slide),
   and the thumbnail; see [Slide Images](#slide-images)
-- Collection: While a collection is open, its name, description, source,
-  licence and citation, when its file has them (a11y-ui review ISS-074); see
-  [About](#about)
+- Collection: While a collection is open, its name, description, source, licence
+  and citation, when its file has them; see [About](#about)
 - About: The manifest's name, description, source, licence and citation, when it
   has them
 - Run metrics: For a Xenium run, a Visium HD run, or Visium opened from Space
@@ -126,21 +125,20 @@ viewer's own site (`/data/run.h5ad`, `./run-1`) loads, and an address without
 its scheme gets "Not a web address". Enter in `Boundary limit` applies the
 limit and does not load the dataset.
 
-The open dataset stays on screen and usable while another loads (Phase
-15.1-F); the loading list shows "Loading dataset {name}", with the load's
-step and the time it has taken ([canvas](canvas.md)), and `Cancel`,
-which drops the new load and keeps the open one (15.3-D). If the new one
-fails, the open one stays and a toast at the bottom of the view says so
-("Dataset not found: missing could not be opened; {open dataset} is still
-open.", with the error's next step and `Dismiss`, which hands focus to the
-dataset name). Focus does not fall to the page as a load's controls go
-(a11y-ui review ISS-037, ISS-038): when the start screen leaves as a load
-starts, focus goes to the load's `Cancel`; when `Cancel` goes, as the load
-ends or is cancelled, to another `Cancel`, the start screen's address field
-if it is back, or the Spatial View. Diagnostics lists the full
-error until it is dismissed or another load starts. A Visium library or
-off-tissue change also reloads this way: the controls show the new choice at
-once, and the spots change when the reload is ready.
+The open dataset stays on screen and usable while another loads (Phase 15.1-F);
+the loading list shows "Loading dataset {name}", with the load's step and the
+time it has taken ([canvas](canvas.md)), and `Cancel`, which drops the new load
+and keeps the open one (15.3-D). If the new one fails, the open one stays and a
+toast at the bottom of the view says so ("Dataset not found: missing could not
+be opened; {open dataset} is still open.", with the error's next step and
+`Dismiss`, which hands focus to the dataset name). Focus does not fall to the
+page as a load's controls go: when the start screen leaves as a load starts,
+focus goes to the load's `Cancel`; when `Cancel` goes, as the load ends or is
+cancelled, to another `Cancel`, the start screen's address field if it is back,
+or the Spatial View. Diagnostics lists the full error until it is dismissed or
+another load starts. A Visium library or off-tissue change also reloads this
+way: the controls show the new choice at once, and the spots change when the
+reload is ready.
 
 ## Store Structure Drawer
 
@@ -641,19 +639,19 @@ themselves. Then
   site it says how to allow the read or avoid it), "Host not responding" (no
   answer within the 15 s timeout), "Host server error", "Request refused"
   (another 4xx, such as 400, 405 or 429), "Unsupported dataset layout" with the
-  files it did find, or "Not a web address" (no `https://`, `http://` or
-  leading `/`; nothing is requested). It lists the first six files checked,
-  with "no response" for a fetch that got none, and offers `Run Diagnostics`.
-  A single file is named as typed, and its 403 is "refused" rather than "not
-  found". An address with a file ending where nothing was found says "Nothing
-  was found at {address}" and to check it for a typo. An `s3://` address read
-  without credentials adds that a private bucket's credentials go under
-  Credentials for a private bucket; a bucket that refuses the credentials given
-  says so ("Private bucket needs credentials"). A file HDF5 cannot open is "Not
-  an HDF5 file", and a file the host answers with a web page "Web page, not a
-  dataset file": both say to check the address. The web page message names
-  the address typed, not a file looked for under it, such as its
-  `cells.parquet` (a11y-ui review ISS-136). ⓘ counts them
+  files it did find, or "Not a web address" (no `https://`, `http://` or leading
+  `/`; nothing is requested). It lists the first six files checked, with "no
+  response" for a fetch that got none, and offers `Run Diagnostics`. A single
+  file is named as typed, and its 403 is "refused" rather than "not found". An
+  address with a file ending where nothing was found says "Nothing was found at
+  {address}" and to check it for a typo. An `s3://` address read without
+  credentials adds that a private bucket's credentials go under Credentials for
+  a private bucket; a bucket that refuses the credentials given says so
+  ("Private bucket needs credentials"). A file HDF5 cannot open is "Not an HDF5
+  file", and a file the host answers with a web page "Web page, not a dataset
+  file": both say to check the address. The web page message names the address
+  typed, not a file looked for under it, such as its `cells.parquet`. ⓘ counts
+  them
 - Log (n): Closed by default. Up to 32 timestamped activity entries, newest
   first; `Clear` empties it
 

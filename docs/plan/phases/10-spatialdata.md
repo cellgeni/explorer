@@ -72,38 +72,8 @@ planned in advance.
 Checked against the code on 2026-11-17. Ordered roughly by how soon they
 matter on real stores.
 
-- [ ] SpatialData: `points` over 5,000,000 (read whole below that since
-      2026-12-03; SpatialData points in collection panels and the 3D stack
-      too), and viewport-scoped shape reads; also HTTP diagnostics that probe at most 2,000
-      table chunks (spread over every array since 2026-11-29) and only the
-      first chunk of the coarsest level. Since 2026-11-30
-      rotated and sheared images are drawn in place, labels can be drawn as a
-      raster, nucleus labels are outlined (linked to cells by pixel overlap),
-      and polygons keep their holes and every part. Partly done: the info
-      drawer picks one table and one image at a time (a Visium HD store opens
-      on its coarsest bins). Since 2026-11-17 nucleus shapes are drawn,
-      flipped and axis-swapped images (STHELAR's H&E) are shown, and zipped
-      stores have every chunk diagnosed. Points over the limit are not read;
-      the 460-plex store's carry x/y row-group statistics but no page index, so a 100 µm
-      view would read 4.7 million rows. Shapes are read whole, in a worker
-      since 2026-11-13, then filtered to the viewport. spatialdata-io's
-      `shapes.parquet` cannot be read by viewport: the 460-plex
-      `cell_boundaries` is one row group of 598,222 rows with no per-shape
-      bounding-box column. Since 2026-11-18 the image opens alongside the
-      table when the units are known without it (an override, declared axis
-      units, or a Xenium table's `pixel_size`). With estimated units it still
-      waits for the region shapes; it could open at 1 µm per unit and be
-      rescaled. The cells wait for the region shapes even when
-      `obsm/spatial` could place them.
-- [x] Images whose affine rotates or shears were skipped. Since 2026-11-30
-      any invertible affine is carried to the tiles (`ImageFramePlacement`),
-      tiles are chosen through its inverse and drawn turned
-      (`drawTurnedTile`), and the extent, pixel mapping, Cell Query, minimap,
-      compare panels and screenshots follow; the 1e-4 rad threshold only
-      picks the axis-aligned path. Checked on the LYNX liver sections in
-      their `aligned` frame, whose images turn up to about 95°: nuclei sit in
-      their cells. The 3D view still ignores the placement.
-- [ ] `points` (transcripts) are not read. Checked 2026-11-17 by reading
+- [ ] A `points` element over 5,000,000 rows is not read; smaller ones are
+      read whole ([Delivered](#delivered)). Checked 2026-11-17 by reading
       every footer of the 460-plex store's `points/transcripts` (190 parts,
       8.8 GB, stored in the zip, 503.5 million rows in 569 row groups of
       about a million rows): every row group has x/y min/max, as parts are x
@@ -116,6 +86,23 @@ matter on real stores.
       with rows run-sorted by gene (about 10 KB a row group). STHELAR's
       `points/st` is one deflated zip entry (156 MB) whose row groups are
       1,250-wide x strips over the full y range, so it would be read whole.
+- [ ] One table, one image and one coordinate system are shown at a time;
+      the info drawer's View options choose which (a Visium HD store opens
+      on its coarsest bins).
+- [ ] With estimated units the image waits for the region shapes. It could
+      open at 1 µm per unit and be rescaled. The image opens alongside the
+      table when the units are known without the shapes: an override,
+      declared axis units, or a Xenium table's `pixel_size`.
+- [ ] The cells wait for the region shapes even when `obsm/spatial` could
+      place them.
+- [x] Images whose affine rotates or shears were skipped. Since 2026-11-30
+      any invertible affine is carried to the tiles (`ImageFramePlacement`),
+      tiles are chosen through its inverse and drawn turned
+      (`drawTurnedTile`), and the extent, pixel mapping, Cell Query, minimap,
+      compare panels and screenshots follow; the 1e-4 rad threshold only
+      picks the axis-aligned path. Checked on the LYNX liver sections in
+      their `aligned` frame, whose images turn up to about 95°: nuclei sit in
+      their cells. The 3D view still ignores the placement.
 - [x] Magic Lens (2026-12-01). `magicLensAvailability` said "Unavailable
       for SpatialData", although the capability was on and, since
       [Phase 12](12-atera.md#closed-open-items) (PR #157), the lens reads
@@ -159,6 +146,10 @@ matter on real stores.
 
 ## Closed Open Items
 
+- [x] `points` (transcripts) were not read (2026-12-03): a points element
+      of up to 5,000,000 rows is read whole as transcripts
+      ([Delivered](#delivered)); larger ones are the open item under Known
+      Gaps.
 - [x] HTTP diagnostics of a table with more than 2,000 chunks (2026-11-29)
       had probed the first 2,000, string arrays first, so an upload cut off
       in a later array passed. `sampleTableChunks` now probes every array's

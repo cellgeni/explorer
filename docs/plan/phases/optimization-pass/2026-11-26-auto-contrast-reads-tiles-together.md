@@ -9,13 +9,13 @@ loader reads tiles stored back to back in one request. Tiles are still
 sampled in order, in one worker, so the samples and the window are the same
 ([Auto-Contrast](../../../modalities/image.md#auto-contrast)).
 
-The first runs showed that the request count, not the order, set the time.
-As a QPTIFF opens, the canvas and auto-contrast read the same coarsest
-tiles, and a tile that one of them was reading was read again by the other,
-unless a run had read it ahead: main read 27–28 tiles per channel for 18. A
-tile fetched while another fetch reads it now waits for that request, and
-takes its own copy of the bytes
-([Fetching And Decoding](../../../modalities/image/tiff.md#fetching-and-decoding)).
+The first runs showed that the request count, not the order, set the time. As a
+QPTIFF opens, the canvas and auto-contrast read the same coarsest tiles, and a
+tile that one of them was reading was read again by the other, unless a run had
+read it ahead: main read 27–28 tiles per channel for 18. A tile fetched while
+another fetch reads it now waits for that request, and takes its own copy of the
+bytes ([Fetching And
+Decoding](../../../modalities/image/tiff.md#fetching-and-decoding)).
 
 Measured on the tonsil QPTIFF (S-BIAD2491: 19 channels, 13 GB) through
 `scripts/range-server.mjs --mirror` at 300 ms a request (S9): production

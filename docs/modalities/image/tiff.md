@@ -64,7 +64,7 @@ Each channel gets `zPlanes` (IFD and file per z) and the loader gets
 the middle plane, or the shared link's `z`, as `#ifd=N` loaders (or
 `<file>#ifd=N` for multi-file stacks). `MorphologyImage.zStack.openPlane`
 opens another plane; it keeps the channel loaders of the 8 most recent planes.
-`useMorphologyZPlaneWorkflow` (`src/features/morphology/`) runs the `Z plane`
+`useMorphologyPlaneWorkflow` (`src/features/morphology/`) runs the `Z plane`
 slider: the latest request wins, and channel colours and contrast windows carry
 over (press `Auto` to fit the new plane). Each plane is read like a 2D image,
 so each needs its own `SubIFDs` pyramid; a `.zchunkstore` for a single-channel
@@ -278,25 +278,25 @@ top-level IFD code with QPTIFF (`src/tiff/loader.ts`, layout and metadata in
   label first, and `#ifd=N` on the slide's URL opens one as an image of its
   own. The list is read when the section opens, once per loader; reading it
   costs the macro IFD's block.
-- **Minimap.** An RGB slide's thumbnail, stretched over the slide's extent,
-  is the loader's `overview`, which the [minimap](../../ui-reference/canvas.md#minimap)
-  draws instead of the coarsest level: one strip read and decode (132 KB for
-  the slide below) rather than every tile of that level (130). A thumbnail
-  that cannot be read leaves the minimap to the coarsest level, with a
-  notice.
+- **Minimap.** An RGB slide's thumbnail, stretched over the slide's extent, is
+  the loader's `overview`, which the
+  [minimap](../../ui-reference/canvas.md#minimap) draws instead of the coarsest
+  level: one strip read and decode (132 KB for the slide below) rather than
+  every tile of that level (130). A thumbnail that cannot be read leaves the
+  minimap to the coarsest level, with a notice.
 - **Metadata.** The pixel size is `MPP` from the description (`|`-separated
   `key = value` fields, any spacing around `=`), else `XResolution` in
   `ResolutionUnit`, else 1 µm with a notice. The slide is one channel, `RGB`, drawn as
   stored; a single-sample slide is one channel with the window of its bit
   depth.
 - **Fluorescence.** Aperio FL scanners write one SVS per channel (16-bit,
-  uncompressed 256-pixel tiles, with an RGB thumbnail, label, and macro) and
-  an `.afi` XML file that lists a scan's channel files. A channel file's
-  channel is named by `Dye` and drawn in `DisplayColor` (a packed `0xRRGGBB`
-  integer). `Acquisition Bit Depth` (10) is the camera's: the samples span
-  the full 16 bits, so it does not set the window. Open one channel file as
-  the image and the others as [custom layers](../image.md#custom-image-layers); `.afi`
-  files are not read.
+  uncompressed 256-pixel tiles, with an RGB thumbnail, label, and macro) and an
+  `.afi` XML file that lists a scan's channel files. A channel file's channel is
+  named by `Dye` and drawn in `DisplayColor` (a packed `0xRRGGBB` integer).
+  `Acquisition Bit Depth` (10) is the camera's: the samples span the full 16
+  bits, so it does not set the window. Open one channel file as the image and
+  the others as [custom layers](../image.md#custom-image-layers); `.afi` files
+  are not read.
 - **Per-level tags.** Each level is decoded with its own IFD's tags: Aperio
   writes different JPEG quantization tables for each level.
 - **Tile offsets** of a level are read when its first tile is fetched, so

@@ -182,13 +182,14 @@ the grid cells in the box.
 
 The MERSCOPE table, MEX matrix and zip entry workers each fetch their files
 themselves and send back progress messages, then the result by transfer. The
-Visium HD segmentation index worker fetches nothing: the main thread fetches
-the GeoJSON, so custom fetchers and the full-file budget apply, and hands its
-body over chunk by chunk. Each ends once it has answered, or on abort. With a
-custom fetcher (except the segmentation index), with no `Worker`, or if the
-worker fails to run, the same reader runs on the main thread. See
-[MERSCOPE](../modalities/merscope.md), [Standard Visium](../modalities/visium.md)
-and [Visium HD](../modalities/visium-hd.md#caching-and-workers).
+Visium HD segmentation index worker fetches nothing: the main thread fetches the
+GeoJSON, so custom fetchers and the full-file budget apply, and hands its body
+over chunk by chunk. Each ends once it has answered, or on abort. With a custom
+fetcher (except the segmentation index), with no `Worker`, or if the worker
+fails to run, the same reader runs on the main thread. See
+[MERSCOPE](../modalities/merscope.md), [Standard
+Visium](../modalities/visium.md) and [Visium
+HD](../modalities/visium-hd.md#caching-and-workers).
 
 The one-shot readers (the cells overview, shapes, MERSCOPE table, MEX matrix,
 zip entry and imported segmentation workers) share `runWorkerOnce`

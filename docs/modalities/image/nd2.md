@@ -85,11 +85,11 @@ does.
 - **Pixel size.** `dCalibration`, when the image is calibrated; otherwise
   1 µm per pixel, with a notice.
 
-Not read, each with a message: frames with lossy compression, compressed
-frames over 128 MB, version 1.0 files (JPEG 2000), and 32-bit samples (such
-as SIM reconstructions). Large stitched images are one frame with no reduced
-levels, so a zoomed-out view reads the whole frame, as for a
-[stripped TIFF](tiff.md#stripped-tiffs) without them. There is no 3D view for ND2
+Not read, each with a message: frames with lossy compression, compressed frames
+over 128 MB, version 1.0 files (JPEG 2000), and 32-bit samples (such as SIM
+reconstructions). Large stitched images are one frame with no reduced levels, so
+a zoomed-out view reads the whole frame, as for a [stripped
+TIFF](tiff.md#stripped-tiffs) without them. There is no 3D view for ND2
 z-stacks.
 
 Checked against BioImage Archive

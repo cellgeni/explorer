@@ -91,6 +91,13 @@ blocks to fetch.
 - `src/tiff/`, `src/codecs/`, `src/zarr/`: Image pyramid loaders and tile
   codecs; Zarr stores (HTTP, zipped, Icechunk), `Browse Store`'s readers
   (`zarrStructure.ts`, `zarrValuePreview.ts`) and lister (`zarrFolderLister.ts`)
+- `src/nd2/`, `src/czi/`, `src/lif/`, `src/bdv/`, `src/raster/`: The ND2, CZI,
+  LIF, BigDataViewer, and PNG and JPEG readers, each with a page under [Image
+  sources](./modalities/image.md#formats); `src/hdf5/`: HDF5 read by range for
+  BigDataViewer
+- `src/numpy/`: NumPy `.npy` and `.npz` label masks and Cellpose's `_seg.npy`,
+  read as a Zarr store for [imported
+  segmentations](./image-only-and-geojson.md#imported-segmentations)
 - `src/workers/`: Worker entry points (`*.worker.ts`) with their handlers
   (`*Core.ts`) and messages, the decode pools, `runWorkerOnce`, and the H5
   range-read file; see [Workers](./architecture/workers.md)
@@ -904,7 +911,6 @@ See [S3/CORS hosting playbook](./s3-cors-playbook.md) for server setup.
   - Scope: Per image channel
   - Limits: Performance budget, least recently used first; a tile still being
     read is not evicted, so the cache holds as many more as are in flight
-    (a11y-ui review ISS-130)
   - File: `src/tiff/tileCache.ts`
 - Image tile textures
   - Scope: One shared WebGL2 context
@@ -984,9 +990,9 @@ which zarrita's `ZipFileStore` reads without one.
 
 ## Workers
 
-Decoding and bulk parsing run in Web Workers. Each worker, what creates it
-and what it does, and the decode pools' sizes, scheduling and failure rules
-are on a page of their own: [Workers](./architecture/workers.md).
+Decoding and bulk parsing run in Web Workers. Each worker, what creates it and
+what it does, and the decode pools' sizes, scheduling and failure rules are on a
+page of their own: [Workers](./architecture/workers.md).
 
 ## Performance Budget
 

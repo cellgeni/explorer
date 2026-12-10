@@ -139,8 +139,6 @@ see Known Gaps.
 
 ## Known Gaps
 
-- [ ] SVS: read an Aperio FL scan's `.afi` file as one image with a channel
-      per listed file (each file opens on its own now).
 - [ ] An Aperio FL scan's `.afi` file is not read, so its channels open one
       file at a time.
 - [x] Zenodo's CORS-enabled `/api/records/…/content` URLs (2026-11-29).

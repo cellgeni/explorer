@@ -5,15 +5,15 @@ Part of the [UI reference](../ui-reference.md).
 Under 860 px wide (`useNarrowScreen`, `max-width: 859.98px`, the query every
 stylesheet's narrow rules use too) the shell folds up:
 
-- The tools fold into a menu: its button shows the active tool ("Tools:
-  Pan"), and it lists each tool with its key and, when off, why. Picking one
-  closes the menu and returns focus to its button. The brand is
-  hidden, the summary chip is read out but not shown, and Screenshot and
-  Share show only their icons. The Magic Lens options appear only while the lens is on. The dataset
-  name gives way to the buttons, ending in "…", down to its chevron on the
-  narrowest screens, so Dataset info stays clear of the tools menu (a11y-ui
-  review ISS-176). Under 360 px the bar's gaps and ends are halved, so this
-  holds at 320 px with a tool's options button showing too (ISS-181).
+- The tools fold into a menu: its button shows the active tool ("Tools: Pan"),
+  and it lists each tool with its key and, when off, why. Picking one closes the
+  menu and returns focus to its button. The brand is hidden, the summary chip is
+  read out but not shown, and Screenshot and Share show only their icons. The
+  Magic Lens options appear only while the lens is on. The dataset name gives
+  way to the buttons, ending in "…", down to its chevron on the narrowest
+  screens, so Dataset info stays clear of the tools menu. Under 360 px the bar's
+  gaps and ends are halved, so this holds at 320 px with a tool's options button
+  showing too.
 - The window toggles fold into a `Panels` menu beside Share, listing
   `Embedding`, `Plots` and `Query` with the open one pressed. Picking one
   closes the menu.

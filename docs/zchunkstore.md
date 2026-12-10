@@ -21,7 +21,8 @@ A sidecar replaces the offset reads with one `GET`, shared by every channel
 file; the viewer still reads the TIFF's first directory for the OME-XML and
 compression tags. It helps most on high-latency connections, where the
 sequential round trips of walking the TIFF's levels add up. It works with any
-compression the viewer can decode (see [Codecs](./modalities/image/tiff.md#codecs)).
+compression the viewer can decode (see
+[Codecs](./modalities/image/tiff.md#codecs)).
 
 ## Format
 
