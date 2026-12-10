@@ -96,8 +96,10 @@ instead of extending cell-ID annotations. Shipped on 2026-07-09 (`f7ff9c5`,
       hidden, and export writes each shape's `visible`, so hidden shapes
       stay hidden through a round trip; any other value shows the shape, as
       before.
-- [ ] No E2E test of GeoJSON import or export. Smoke tests load OME-TIFF
-      images and a plain TIFF with a label mask (#193, #205, #234, #255).
+- [ ] No E2E test of GeoJSON export. A smoke test imports a GeoJSON file
+      onto an OME-Zarr image and finds its shapes in the legend by name and
+      colour (2026-12-09); others load OME-TIFF images and a plain TIFF with a
+      label mask (#193, #205, #234, #255).
 
 ## Closed Open Items
 

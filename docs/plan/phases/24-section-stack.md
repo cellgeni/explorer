@@ -106,8 +106,9 @@ hovering names the section and the Aqp4 score.
       Ranger sections' tissue images as planes and checks the canvas differs
       from the cells alone (2026-11-30). Other smoke tests open the stack to
       check that its WebGL context is given back (#203), that axe finds
-      nothing (#235) and that a screenshot matches the screen (#501); none
-      checks the cells' colours, outlines or transcripts.
+      nothing (#235), that a screenshot matches the screen (#501) and that
+      its key lists a split collection's classes (2026-12-09); none checks
+      the cells' colours, outlines or transcripts.
 
 ## Follow-Up (2026-11-30): Images, Outlines, Transcripts And Transforms
 
@@ -232,18 +233,20 @@ consolidated metadata and from a walk.
 
 Known gaps:
 
-- [ ] A depth only from obsm `spatial`: not an obs column such as `z_um`, nor
-      `uns` per-section depths, nor other platforms' z (Xenium cells have
-      none; transcripts do).
+- [ ] Each cell's depth only from a third obsm `spatial` column: not an obs
+      column such as `z_um` (which gives a section its depth when the table
+      is split into sections, see the next follow-up), nor `uns` per-section
+      depths, nor other platforms' z (Xenium cells have none; transcripts
+      do).
 - [x] The cells of one file cannot be opened a section at a time, nor shown
       side by side: the file is not split into a collection. Closed by the
       next follow-up (#202, 2026-11-20).
 - [ ] Other `Cell color` modes (transcript count, cell area) draw every cell
       grey, as in the stack. `Metadata` colours both since #438
       (2026-11-25).
-- [ ] No E2E test of what the 3D cell view draws. Smoke tests open it only
-      to check that its WebGL context is given back (#203) and that axe finds
-      nothing (#235).
+- [ ] No E2E test of what the 3D cell view draws. Smoke tests open it to
+      check that its WebGL context is given back (#203), that axe finds
+      nothing (#235) and that its key lists the classes (2026-12-09).
 
 ## Follow-Up (2026-11-20): Sections Of One Table
 
@@ -313,6 +316,7 @@ Known gaps:
 - [ ] Each section copies its rows' coordinates and obs columns, about one
       table's worth across all its sections; `embeddings()` reads the
       table's whole obsm matrix for each section.
-- [ ] No App test of a split collection, and no E2E test of what it shows:
-      a smoke test opens one (`collection=` naming an `.h5ad`) only to check
-      the WebGL contexts of its panels and 3D views (#203).
+- [ ] No App test of a split collection, and no E2E test of what it draws.
+      Smoke tests open one (`collection=` naming an `.h5ad`) to check the
+      WebGL contexts of its panels and 3D views (#203), and its sections in
+      the bar and the classes the 3D views list (2026-12-09).

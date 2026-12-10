@@ -725,21 +725,11 @@ Answered by the user on 2026-11-25 and folded into the decisions.
 
 ## Known Gaps
 
-- [ ] A `Time point` control for custom image layers (OME-Zarr and ND2
-      dataset images have one, OME-Zarr's since Phase 28 M1, 2026-11-25;
-      custom layers have had a `Z plane` control since 2026-11-30, in the link
-      as `customImageZ`, but no `Time point`). The 3D view does not keep its
-      camera in the link (it shows OME-TIFF z-stacks, custom layers, cells and
-      transcripts since 2026-11-30) (see
-      [Phase 9](09-ome-zarr.md)). The link keeps the view itself
-      (`imageView=3d`), and cells placed in 3D have a 3D view of their own
-      (`cellView=3d`, Phase 24). Time points, Play and labels that
-      follow the image's plane shipped in PR 431
-      (2026-11-25). Its M4 has not been implemented: the screenshot
-      PNG's time point, Cell Query paused during Play, the SpatialData `t`
-      fixture, end-to-end, axe and nightly live tests
-      ([M4 Status](#m4-status-2026-11-25)). Only the
-      3D view at a time point, the docs and two gallery examples were done.
+- [ ] A `Time point` control for custom image layers: they open at the
+      dataset image's own time point. Dataset images in OME-Zarr, ND2, CZI,
+      LIF and BigDataViewer have one. (The 3D view's camera in the link is
+      [Phase 9](09-ome-zarr.md)'s item; what is left of M4 is tasks J and L,
+      see [M4 Status](#m4-status-2026-11-25).)
 
 ## Later
 

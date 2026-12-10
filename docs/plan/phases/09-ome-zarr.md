@@ -70,6 +70,8 @@ Known gaps:
       pass's O14 (2026-11-26): a sharded array's range reads are cached;
       whole chunk files come from Chromium's HTTP cache. See
       [OME-Zarr Shard Ranges Kept Across Loads](optimization-pass/2026-11-26-ome-zarr-shard-ranges-kept-across-loads.md).
-- [ ] One smoke test opens an OME-Zarr z-stack, to check that the 3D volume
-      view gives back its WebGL context (#203); the nightly examples test
-      loads one OME-Zarr image.
+- [ ] No E2E test checks what the 3D volume view draws against the data.
+      Smoke tests open an OME-Zarr z-stack in it to check that it gives back
+      its WebGL context (#203), that axe finds nothing with it open, and that
+      its screenshot matches the screen; the nightly examples test loads one
+      OME-Zarr image.
