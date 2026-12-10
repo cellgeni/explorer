@@ -11,10 +11,15 @@ As with the code review passes, that folder is untracked and is never
 committed. This file is the record: scope, decisions, checkpoints, issues
 and their fix PRs, and open work.
 
+Closed out on 2026-12-10 and moved to the archive. The work it left open is
+under
+[Accessibility And UI Review](../phases/feature-fix-pass.md#accessibility-and-ui-review-2026-12-08-to-2026-12-10)
+in the feature-fix pass, where `npm run open-items` lists it.
+
 ## Why
 
 The code review of 2026-11-19 to 2026-11-24
-([feature-fix-pass.md](feature-fix-pass.md#code-review-2026-11-19-to-2026-11-24))
+([feature-fix-pass.md](../phases/feature-fix-pass.md#code-review-2026-11-19-to-2026-11-24))
 fixed 332 findings. Its "Not covered" note lists gaps:
 
 - No screen reader was used.
@@ -22,14 +27,14 @@ fixed 332 findings. Its "Not covered" note lists gaps:
 - No hosted data was read.
 
 Usability and visual consistency have not been reviewed since Phase 15's
-[review after M4](15-interface-redesign.md#review-after-m4-2026-11-11).
+[review after M4](../phases/15-interface-redesign.md#review-after-m4-2026-11-11).
 
 ## Scope
 
 - **Standards**
   - WCAG 2.2 Level AA.
   - The design system is Phase 15's
-    [Visual System](15-interface-redesign.md#visual-system), which defines
+    [Visual System](../phases/15-interface-redesign.md#visual-system), which defines
     the tokens in `src/styles/tokens.css` and the components in
     `src/components/ui/`.
   - The behaviour spec is the [UI reference](../../ui-reference.md). Where
@@ -298,14 +303,53 @@ Checkpoint 4 (2026-12-09):
   broke 320 px. The skip link's test checked that focus moved, not that the
   link could be seen.
 
+After checkpoint 4 (2026-12-09 to 2026-12-10):
+
+- F16 (#626) fixed the 14 issues checkpoint 4 gave it, one commit per
+  issue or cause, and was merged on 2026-12-09. ISS-071 was not fixed. A
+  native checkbox ignores padding in all three browsers. At 320 x 568 the
+  Embedding window also ends over the legend. A fix needs a choice: a
+  custom-drawn legend checkbox, or windows that stop above the legend on
+  phones.
+- F16 found ISS-181: at 320 px, a tool's options button left the top bar
+  22 px short. The owner asked for it to be fixed, in #627: under 360 px
+  the bar's gaps and ends are halved. #628 fixed a flaky App test that had
+  failed two of these PRs' coverage runs.
+- The F16 retest ran on main at `7ef1756b`, and on #627's build for
+  ISS-181:
+  - 13 of the 14 are verified, and ISS-181 passes on #627's build.
+  - ISS-125 is still partly open: the Neighbourhoods column labels, written
+    vertically, are cut in the middle and then clipped again by the
+    stylesheet.
+  - Every F16 regression e2e test passes in Chromium, Firefox and WebKit.
+  - The retest found 3 low issues, ISS-182 to ISS-184. One is a remainder
+    of the handle fix: on boxes under about 48 x 36 px, the move grip lies
+    partly under the corner buttons. Two follow the Add column fix: focus
+    is lost after the last column, and in WebKit typing sometimes fires no
+    change event.
+- Learned, again: ISS-125's unit test checked the labels' text in the DOM,
+  not what the stylesheet then clips. What a label shows needs a check in
+  the browser.
+- Close-out on 2026-12-10: walkthroughs and completion criteria are below.
+  The open items moved to the feature-fix pass, and this record moved to
+  the archive.
+
 ## Issues And Fix PRs
 
-After checkpoint 4 (2026-12-09): 180 issues. 135 are verified by the
-retest; 41 are confirmed (24 partly fixed, 4 found in the retest or at the
-checkpoint, 13 never in a fix wave); 4 are rejected. Each issue's evidence,
-suggested fix, PR and retest result are in the untracked `issues.csv` (D2).
-At checkpoint 3 there were 175 issues: 172 confirmed (4 high, 54 medium,
-114 low) and 3 rejected.
+At close-out (2026-12-10): 184 issues.
+
+- 148 are verified by a retest.
+- 28 are confirmed:
+  - 16 partly fixed: the 14 left open at checkpoint 4, ISS-071 and ISS-125;
+  - 12 never in a fix wave: wave 5 and the two deferred features.
+- ISS-181 is fixed in #627, not merged at close-out.
+- 3 are open: ISS-182 to ISS-184, found in the F16 retest.
+- 4 are rejected.
+
+Each issue's evidence, suggested fix, PR and retest result are in the
+untracked `issues.csv` (D2). After checkpoint 4 there were 180 issues: 135
+verified, 41 confirmed and 4 rejected. At checkpoint 3 there were 175: 172
+confirmed (4 high, 54 medium, 114 low) and 3 rejected.
 
 - **DECISION** (2026-12-09, owner): fix waves approved, with waves 3 and 4
   combined into two PRs each, split by effort. The scope is waves 1 to 4;
@@ -341,7 +385,10 @@ Fix PRs, all merged 2026-12-09 except #606:
   ISS-036, ISS-029, ISS-030, ISS-035). F11b came from main after wave 2,
   because it rewrites the NumberField, Popover and Tooltip that F04 to F07
   changed. ISS-175 was left out of F12.
-- F16: planned at checkpoint 4.
+- F16 #626 (ISS-176, ISS-159, ISS-177, ISS-179, ISS-180, ISS-175, ISS-002,
+  ISS-105, ISS-125, ISS-119, ISS-136, ISS-084, ISS-102, ISS-101), merged
+  2026-12-09.
+- ISS-181: #627, open at close-out.
 
 Checks that became tests:
 
@@ -362,6 +409,68 @@ Checks that became tests:
   - landmarks, the scale bar and the minimap named (F11);
   - icon button tooltips on keyboard focus (F11b).
 - `tests/e2e/axe.ts` skips a `region` finding inside a tooltip (#624).
+- From F16 and #627, found by the retest rather than by the fix PRs' own
+  tests:
+  - the top bar sweep covers 320 to 859 px, with a tool's options button
+    showing (ISS-176, ISS-181);
+  - a focused link's centre and corners must be its own, not only focused
+    (ISS-177);
+  - selection handle buttons are at least 24 px (ISS-179);
+  - `src/test/colorDifference.ts` measures CIEDE2000 under simulated
+    protanopia and deuteranopia, for the default class colours (ISS-105).
+
+## Task Walkthroughs
+
+An agent did the eight task walkthroughs in week 3, in place of colleague
+sessions (D7). It had read the journeys or the UI reference first, so
+"completed without the docs" is weak evidence, and its times are script
+times. Results are in the untracked `summary.md`.
+
+| Task                                                     | User type    | Completed                           | Problems | Since the fixes                                            |
+| -------------------------------------------------------- | ------------ | ----------------------------------- | -------- | ---------------------------------------------------------- |
+| E1: count one cluster's Actb cells, save them as a group | Exploration  | Yes, 9 actions                      | 9        |                                                            |
+| E2: a cluster's marker genes, plot, save the numbers     | Exploration  | Yes, 15 actions                     | 6        | A marker-gene ranking is deferred (ISS-150)                |
+| E3: compare LYNX sections 01 and 08                      | Exploration  | Yes, 6 actions                      | 8        |                                                            |
+| L1: open an address with a typo, then the right one      | Exploration  | Yes, 6 actions                      | 4        | Load errors say what to correct, tied to the address (F09) |
+| R1: zonation figure, CYP3A4 and HAMP with cell types     | Reproduction | Not as one figure; as three images  | 6        | Two genes shown apart is deferred (ISS-132)                |
+| R2: HAMP image for a paper, with a scale bar             | Reproduction | Yes, after the 8x Screenshot failed | 5        | 8x saves (ISS-130, F10)                                    |
+| R3: share a link to the current view                     | Reproduction | Yes                                 | 3        |                                                            |
+| B1: open an address with a typo, then the right one      | Reproduction | Yes; errors in 1.3 to 2.1 s         | 5        | As L1                                                      |
+
+## Completion Criteria
+
+Checked at close-out against the plan's section 12:
+
+- No critical or high issue is open, confirmed or fixed on the key journeys:
+  **met**. All 4 high issues are verified.
+- Each plot has a text summary and a data table or download: **met for the
+  data plots**, checked against the 41 rows of the plot inventory.
+  - The Plots figures (dot plot, violin, heatmap, neighbourhoods, gene
+    against gene, and across collection datasets): a summary as the
+    figure's name, a table through Show numbers, and a CSV.
+  - The embedding: its name gives the count, the class list gives counts,
+    and it exports a CSV. It has no on-screen table, which F10 left out
+    (ISS-120).
+  - Cell Query pictures are named by cell and size, and the table beside
+    them exports a CSV.
+  - The three small histograms (image channel, Cell Query threshold and
+    the cell's z axis) give their range and count in their names
+    (ISS-127), but have no table or download.
+  - Not counted as plots: the map's layers and the 3D views, whose data the
+    legend, the cards and the selection exports carry; the legends, which
+    are text; the colour ramp previews; the collection previews, whose
+    maximum and mean are text beside them; and overlays such as the
+    measure line, scale bar, axes, minimap and tooltips.
+- Each drag action has a non-drag alternative: **met** for the measure
+  (ISS-104), the selection handles (ISS-061) and embedding picking
+  (ISS-060).
+- Each fixed issue has a regression test, or its PR says why: **met**. F01
+  and F04 have unit tests only, as their PRs say.
+- Walkthrough results are in `summary.md` and above, and a round with real
+  users is an open item: **met**.
+- The track file is closed out, the feature-fix pass points to it, and it
+  is in the archive: **met** by this close-out.
+- The owner accepts the issue list: **met** at checkpoint 4.
 
 ## Fix PR Rules
 
@@ -388,58 +497,16 @@ Checks that became tests:
       checkpoint 3 approved 2026-12-09.
 - [x] Week 4: fix PRs F01 to F12 and F11b merged 2026-12-09; retest
       2026-12-09 (135 of 159 verified); checkpoint 4 approved 2026-12-09.
-- [ ] F16 (checkpoint 4):
-  - fix ISS-176, ISS-177, ISS-179, ISS-180 and ISS-175, and the parts left
-    of ISS-002, ISS-071, ISS-084, ISS-101, ISS-102, ISS-105 (8th colour),
-    ISS-119, ISS-125, ISS-136 and ISS-159;
-  - retest them.
-- [ ] Partly fixed, left open at checkpoint 4 (owner, 2026-12-09):
-  - contrast at the default opacities: ramp low ends and density squares
-    (ISS-079), outlines (ISS-110), one-cell Gene vs gene bins (ISS-123),
-    embedding points (ISS-121), and one Distinct pair at 4.7 (ISS-107);
-  - ISS-105: a legend row does not highlight its class on the canvas;
-  - plot marks take no keyboard focus; Show numbers is the route (ISS-118);
-  - imported shapes cannot be hovered or picked (ISS-112), and the
-    embedding names no class under the pointer (ISS-121);
-  - the 3D stack is not centred beside the open settings card (ISS-173);
-  - a tap shows no button name, and text triggers, disabled icon buttons
-    and the narrow Tools and Panels menus keep native titles (ISS-030);
-  - Enter on Screenshot and then Tab while its form loads leaves the
-    popover (ISS-097);
-  - Also search offers columns that cannot hold names; leaving them out
-    needs a rule from the file (ISS-135);
-  - "ROI 1" default names and the "Clusters" heading (ISS-140); panels
-    beside are still "panels" in their own controls (ISS-141);
-  - no field shows or selects the shared link, and its length is not said
-    (ISS-174).
-- [ ] Left in fix PRs whose issues passed the retest:
-  - the embedding has a CSV but no on-screen table (F10, ISS-120);
-  - each key press that moves a selection is its own undo step (F10,
-    ISS-061);
-  - Cell Query matches have no rings in the 3D views (F10, ISS-144);
-  - no glossary in the Help popover (F10, ISS-149);
-  - the 2D Legend stays behind a 3D view (F10, ISS-172);
-  - Redraw has no visible pressed style (F11);
-  - the Selection GeoJSON writes `coordinate_unit: micrometer` when the
-    units are unknown, `cell_area` names no unit, and the export
-    Background and PNG size are not remembered (F12);
-  - the collection description is in Dataset info only; no manifest field
-    for class colours; position colours can repeat across two sets (F12);
-  - `geometric-annotations.geojson` has no dataset prefix (F12);
-  - the 3D views' hover tooltips have no Escape (F12).
-- [ ] Wave 5, design system consolidation (outside this review's fix
-      stage, owner 2026-12-09):
-  - controls onto the primitives (ISS-009 to ISS-013, ISS-018);
-  - tokens for spacing, radius, type and weights, with contrast tests for
-    every surface (ISS-014, ISS-017, ISS-164);
-  - shared chrome for windows, the legend and the sheet (ISS-032).
-- [ ] Deferred features (owner, 2026-12-09): two genes shown apart
-      (ISS-132) and a marker-gene ranking for a class (ISS-150).
-- [ ] Close-out:
-  - record the walkthrough results and the issues left open here;
-  - point the code review table in
-    [feature-fix-pass.md](feature-fix-pass.md) to this file;
-  - move this record to [`archive/`](../archive/).
-- [ ] A usability round with real users: colleagues, external users and
-      users with disabilities, with SUS and a screen reader check. None took
-      part in this review (D7, D8).
+- [x] F16 (checkpoint 4): #626 merged 2026-12-09; retest 2026-12-10, 13 of
+      14 verified, ISS-125 partly. ISS-071 was not fixed.
+- [x] Close-out (2026-12-10): walkthroughs and completion criteria above;
+      the open items moved to the feature-fix pass; this record moved to
+      the archive.
+
+Open at close-out, and moved to
+[Accessibility And UI Review](../phases/feature-fix-pass.md#accessibility-and-ui-review-2026-12-08-to-2026-12-10)
+in the feature-fix pass: #627 (ISS-181) to merge; ISS-071; what F16 left
+and its retest found (ISS-125, ISS-182 to ISS-184, two ISS-136 cases,
+default colours 9 to 12); the 14 issues partly fixed at checkpoint 4; what
+fix PRs left; wave 5; the two deferred features; and a round with real
+users.
