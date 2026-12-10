@@ -21,7 +21,7 @@ already listening there, which may be another checkout's build.
 
 Then profile a load in headless Chromium. The script uses Playwright's
 Chromium, installed as for the E2E tests (see the
-[README](../README.md#quick-start)):
+[Development](./development.md#end-to-end-tests)):
 
 ```sh
 node scripts/profile-load.mjs http://127.0.0.1:4198 <dataset-url> --gene SNAP25

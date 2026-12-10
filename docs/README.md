@@ -91,6 +91,9 @@
 
 ## Developing
 
+- [Development](./development.md): setup, the checks CI runs, unit,
+  end-to-end and accessibility tests, the Python console's package, and
+  releases.
 - [Profiling](./profiling.md): CPU profiles of the built app loading a
   dataset (`scripts/profile-load.mjs`), comparing two builds, and serving
   data locally with byte ranges, including a sparse mirror of a remote file
