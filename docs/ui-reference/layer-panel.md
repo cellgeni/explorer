@@ -87,8 +87,8 @@ Enter on the checkbox, the keyboard's route.
 - `View`
   - Type: Segmented: 2D, 3D
   - Range / default: 2D
-  - Notes: OME-Zarr and OME-TIFF z-stacks. 3D shows the [3D
-    view](canvas.md#3d-view) over the canvas; `imageView`
+  - Notes: OME-Zarr, OME-TIFF, BigDataViewer, CZI, LIF and ND2 z-stacks. 3D
+    shows the [3D view](canvas.md#3d-view) over the canvas; `imageView`
 - `Show beside`
   - Type: Button (two columns); `Show beside again` once shown
   - Notes: 2D with an image. A [panel](collection-bar.md#sections-side-by-side)

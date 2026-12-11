@@ -48,7 +48,7 @@ the last 1 MiB (the chunk map, and often the metadata), then any metadata
 chunk outside those reads and the first frame's header. That is 3 to 6 range
 requests and about 1.2 MB; nothing in the file is read whole.
 
-Each frame is one level, shown in 512-pixel tiles cut from bands of whole
+Each frame is shown in 512-pixel tiles cut from bands of whole
 rows of about 8 MiB (the byte-range cache's entry limit), split evenly over
 the frame. A band is read once for every channel: each channel is its own
 loader (`#c=N`, as OME-Zarr channels are), and the loaders share the bands
@@ -59,6 +59,29 @@ Inflating runs on the main thread, in `DecompressionStream`'s chunks. Tiles
 are uncompressed TIFF tiles of the channel's samples, decoded in the tile
 decode workers; the loader sets `tilesFromSharedReads`, as the NDPI reader
 does.
+
+- **Reduced levels** (plan 31 M3). A frame has no pyramid, so the loader
+  makes levels (`src/data/halvedLevels.ts`), as the LIF reader does: each
+  halves the one above it, every pixel the rounded mean of the 2 × 2 it
+  covers, down to the first that fits in one tile (a 1,392 × 1,040 frame has
+  levels of 696 × 520 and 348 × 260). A row of tiles of the first reduced
+  level is made from the frame's rows under it, cut to the channel about
+  8 MiB at a time with two such reads ahead, two rows at once; a row of a
+  lower level from the two rows above it. Rows are kept in memory (128 MiB
+  for every open file), so the level's other tiles and the levels below are
+  made without requests. A zoomed-out view still reads every band of the
+  frame once, but draws a few tiles rather than every full-resolution one.
+  The view takes a level whose pixels are at most 1.5 screen pixels across.
+- **3D view** (plan 31 M3). A z-stack opens in the [3D view](3d-view.md): the
+  loader lists levels halving x and y down to 64 pixels a side, each with
+  every plane or every `planeStride`th (`Planes`), and reads each plane's
+  frame whole, cut to the channel, averaging each square into a voxel
+  (`src/data/stackVolume.ts`, as for CZI and LIF). A frame holds every
+  channel, so its bands are kept a while (96 MiB) for the other channels'
+  reads: a two-channel stack is read once, not twice. Bands go past the 2D
+  view's band cache and are not added to the byte-range cache; each plane's
+  voxels are kept in IndexedDB, so a plane is read once. An RGB image has no
+  3D view.
 
 - **Channels.** Names and colours from the picture metadata (the colour is
   stored as ABGR). The contrast range is the significant bits (0 to 16,383
@@ -87,10 +110,7 @@ does.
 
 Not read, each with a message: frames with lossy compression, compressed frames
 over 128 MB, version 1.0 files (JPEG 2000), and 32-bit samples (such as SIM
-reconstructions). Large stitched images are one frame with no reduced levels, so
-a zoomed-out view reads the whole frame, as for a [stripped
-TIFF](tiff.md#stripped-tiffs) without them. There is no 3D view for ND2
-z-stacks.
+reconstructions).
 
 Checked against BioImage Archive
 [S-BIAD3015](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD3015)
@@ -139,7 +159,20 @@ include the proxy:
 The frames the app read from `wtf_DIC.nd2` were checked against a
 standalone read at the same offsets.
 
+Reduced levels and the 3D view (2026-12-11, headless Chromium with the GPU,
+the built app):
+
+- The `#p=9&t=99` frame of the 23 GB file above, fitted: 10 requests,
+  10.0 MB, the same bytes as before reduced levels (EBI answered slowly
+  that day: 17.7 s to the last response).
+- OME `jonas/512c/wtf_DIC.nd2` (1,392 × 1,040, two channels, 31 z planes),
+  through a local mirror that added CORS headers: `3D` opened level 2 of 6
+  (696 × 520 × 31 voxels) for both channels in 30 requests and 174 MB, one
+  read per frame. Before frames were shared between the channels it took 60
+  requests and 347 MB (113 s at the mirror's 3 MB/s).
+
 ## Source Files
 
 - `src/nd2/nd2Loader.ts`, `nd2Format.ts`, `nd2Variant.ts`, `nd2Xml.ts`,
-  `nd2Url.ts`: ND2 opening, chunk map and metadata, frame bands and tiles
+  `nd2Url.ts`: ND2 opening, chunk map and metadata, frame bands and tiles,
+  reduced levels, 3D reads

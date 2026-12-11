@@ -357,6 +357,180 @@ describe('openNd2Image', () => {
     ).toEqual(expectedTile(8, 8, 4, 0))
   })
 
+  it('makes reduced levels from the rows, down to one tile (plan 31, M3)', async () => {
+    // 1,100 × 700 of two 16-bit channels: levels of 550 × 350 and 275 × 175.
+    const { fetcher, requests } = nd2RangeFetcher(
+      buildNd2File({
+        width: 1100,
+        height: 700,
+        components: 2,
+        channels: [
+          { name: 'A', color: 0xffffff },
+          { name: 'B', color: 0xffffff },
+        ],
+        micrometersPerPixel: 0.5,
+      }),
+    )
+    const loader = await openNd2Image(`${URL}#c=1`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    // A level's pixel averages the 2 × 2 pixels above it: channel B's
+    // samples, 100 + 7y + x, average to 104 + 14y + 2x, then 112 + 28y + 4x.
+    const levelOne = (x: number, y: number) => 104 + 14 * y + 2 * x
+    const levelTwo = (x: number, y: number) => 112 + 28 * y + 4 * x
+
+    expect(loader.numLevels).toBe(3)
+    expect([0.5, 1, 4].map((deckScale) => loader.bestLevel(deckScale))).toEqual([2, 1, 0])
+    expect(loader.tileSourceSize(1, 1, 0)).toEqual({ width: 38, height: 350 })
+    expect(loader.tileBounds(1, 1, 0)).toEqual({
+      minX: 512,
+      maxX: 550,
+      minY: 0,
+      maxY: 350,
+    })
+    expect(loader.tilesForLevel(2)).toEqual([{ col: 0, row: 0 }])
+
+    const right = tileSamples(await loader.fetchTileBytes(1, 1, 0), 16)
+    const read = requests.length
+    const left = tileSamples(await loader.fetchTileBytes(1, 0, 0), 16)
+    const whole = tileSamples(await loader.fetchTileBytes(2, 0, 0), 16)
+
+    expect(right[0]).toBe(levelOne(512, 0))
+    expect(right[ND2_TILE_SIZE * 349 + 37]).toBe(levelOne(549, 349))
+    expect(right[38]).toBe(0)
+    expect(left[ND2_TILE_SIZE * 20 + 10]).toBe(levelOne(10, 20))
+    expect(whole[ND2_TILE_SIZE * 174 + 274]).toBe(levelTwo(274, 174))
+    // The row of tiles is made once, and the level below from it.
+    expect(requests.length).toBe(read)
+  })
+
+  it('makes reduced levels of a compressed frame from the inflated frame', async () => {
+    const { fetcher } = nd2RangeFetcher(
+      buildNd2File({
+        width: 600,
+        height: 9,
+        components: 1,
+        rowPadding: 2,
+        compression: 0,
+        channels: [{ name: 'A', color: 0xffffff }],
+      }),
+    )
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const tile = tileSamples(await loader.fetchTileBytes(1, 0, 0), 16)
+
+    expect(loader.numLevels).toBe(2)
+    // The last row stands for both of its pair: rows 8 and 8.
+    expect(tile[ND2_TILE_SIZE * 4 + 299]).toBe(
+      Math.round((2 * (56 + 598) + 2 * (56 + 599)) / 4),
+    )
+    expect(tile[0]).toBe(4)
+  })
+
+  it('reads a z-stack for the 3D view, every plane or every second, averaged per level', async () => {
+    const { fetcher, requests } = nd2RangeFetcher(
+      buildNd2File({
+        width: 100,
+        height: 80,
+        components: 1,
+        loops: [{ kind: 'z', count: 5, stepMicrometers: 0.3 }],
+        channels: [{ name: 'DAPI', color: 0xff0000 }],
+        micrometersPerPixel: 0.1,
+      }),
+    )
+    const loader = await openNd2Image(URL, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+      volumePlaneCache: null,
+    })
+
+    expect(loader.volumePlaneStrides).toBe(true)
+    expect(
+      loader.volumeLevels().map(({ width, height, depth }) => [width, height, depth]),
+    ).toEqual([
+      [100, 80, 5],
+      [50, 40, 5],
+    ])
+    expect(loader.volumeLevels(2)[1]).toMatchObject({
+      depth: 3,
+      planeStride: 2,
+      voxelSize: { x: 0.2, y: 0.2, z: 0.6 },
+    })
+
+    const volume = await loader.loadVolume(1)
+    // Plane z's samples are 1000z + 7y + x; a voxel averages 2 × 2 of them.
+    const voxel = (x: number, y: number, z: number) => volume.data[(z * 40 + y) * 50 + x]
+
+    expect(volume).toMatchObject({ width: 50, height: 40, depth: 5 })
+    expect(volume.data).toBeInstanceOf(Uint16Array)
+    expect([voxel(0, 0, 0), voxel(49, 39, 4), voxel(3, 5, 2)]).toEqual([
+      4,
+      4000 + 14 * 39 + 2 * 49 + 4,
+      2000 + 14 * 5 + 2 * 3 + 4,
+    ])
+
+    const before = requests.length
+    const strided = await loader.atPlane({ z: 0 }).loadVolume(0, undefined, undefined, 2)
+
+    expect(strided.depth).toBe(3)
+    expect(strided.data[2 * 100 * 80 + 80 * 100 - 1]).toBe(4000 + 7 * 79 + 99)
+    // The planes' frames were kept from the first read.
+    expect(requests.length - before).toBe(0)
+  })
+
+  it('reads each frame once for the 3D view of every channel', async () => {
+    const { fetcher, requests } = nd2RangeFetcher(
+      buildNd2File({
+        width: 100,
+        height: 80,
+        components: 2,
+        loops: [{ kind: 'z', count: 4 }],
+        channels: [
+          { name: 'GFP', color: 0x00ff00 },
+          { name: 'DIC', color: 0xffffff },
+        ],
+      }),
+    )
+    const options = { fetcher, byteRangeCache: null, volumePlaneCache: null }
+    const gfp = await openNd2Image(URL, undefined, undefined, options)
+    const dic = await openNd2Image(`${URL}#c=1`, undefined, undefined, options)
+    const before = requests.length
+    const [green, grey] = await Promise.all([gfp.loadVolume(0), dic.loadVolume(0)])
+
+    expect(requests.length - before).toBe(4)
+    expect([green.data[100 * 80 + 1], grey.data[100 * 80 + 1]]).toEqual([1001, 1101])
+  })
+
+  it('offers no 3D view for a single plane or an RGB image', async () => {
+    const plane = await openNd2Image(URL, undefined, undefined, {
+      fetcher: nd2RangeFetcher(buildNd2File(TIME_LAPSE)).fetcher,
+      byteRangeCache: null,
+    })
+
+    clearOpenNd2Files()
+
+    const rgb = await openNd2Image(URL, undefined, undefined, {
+      fetcher: nd2RangeFetcher(
+        buildNd2File({
+          width: 8,
+          height: 8,
+          components: 3,
+          bitsPerComponent: 8,
+          loops: [{ kind: 'z', count: 3 }],
+          channels: [{ name: 'RGB', color: 0xffffff }],
+        }),
+      ).fetcher,
+      byteRangeCache: null,
+    })
+
+    expect(plane.volumeLevels()).toEqual([])
+    expect(rgb.volumeLevels()).toEqual([])
+    await expect(rgb.loadVolume(0)).rejects.toThrow(/no level 0 to show in 3D/)
+  })
+
   it('cuts edge tiles from padded rows, whatever the frame name padding', async () => {
     const width = ND2_TILE_SIZE + 9
     const { fetcher } = nd2RangeFetcher(

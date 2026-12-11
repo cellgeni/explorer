@@ -1,11 +1,14 @@
 // Nikon ND2 images (version 2 and 3 files), read over HTTP Range requests.
 // Opening reads the file's start, its end (the chunk map) and three metadata
-// chunks. Each frame holds every channel, row by row, with no pyramid, so the
-// loader shows one level, in tiles cut from bands of rows that the loaders of
-// every channel share: a band is read once for all of them, as a stripped
-// TIFF's bands are (see src/tiff/strips.ts). A compressed frame is one zlib
-// stream, read and inflated whole, then shared the same way. The layout is
-// in nd2Format.ts.
+// chunks. Each frame holds every channel, row by row, with no pyramid: tiles
+// are cut from bands of rows that the loaders of every channel share, a band
+// read once for all of them, as a stripped TIFF's bands are (see
+// src/tiff/strips.ts), and the loader makes reduced levels from the rows, a
+// level's rows from the level above's, kept in memory (plan 31, M3). A
+// compressed frame is one zlib stream, read and inflated whole, then shared
+// the same way. The 3D view reads a z-stack's planes whole and averages them
+// into levels the loader makes, as for CZI and LIF. The layout is in
+// nd2Format.ts.
 import { TIFF_COMPRESSION_NONE, type TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import {
   imagePixels,
@@ -17,6 +20,7 @@ import {
   type UnitsDescriptor,
 } from '../data/coords'
 import { releaseWithDatasets } from '../data/datasetResources'
+import { halvedLevelSizes, halveRows, type HalvedLevelSize } from '../data/halvedLevels'
 import { notifyFallback, type FallbackNotifier } from '../data/fallbackNotice'
 import { retryingFetch } from '../data/fetchRetry'
 import { fetchHead } from '../data/hostResponses'
@@ -27,6 +31,8 @@ import {
   type ImagePyramidPlane,
   type ImagePyramidPositions,
   type ImagePyramidTimeSeries,
+  type ImagePyramidVolume,
+  type ImagePyramidVolumeLevel,
   type ImagePyramidZStack,
 } from '../data/imagePyramid'
 import {
@@ -43,9 +49,20 @@ import {
   type PlaneSelection,
 } from '../data/planeSelection'
 import { fetchFileRange, readFileBytes, type KnownBytes } from '../data/rangeFileReads'
-import { cutChannelTile } from '../data/rowBands'
+import { cutChannelTile, type RowBand } from '../data/rowBands'
+import {
+  addBlockSums,
+  averageBlockSums,
+  checkedPlaneStride,
+  readStackVolume,
+  stackVolumeLevels,
+  type StackVolumePlane,
+} from '../data/stackVolume'
+import { defaultVolumePlaneCache, type VolumePlaneCache } from '../data/volumePlaneCache'
 import { StripBandCache } from '../tiff/strips'
+import { throwIfAborted } from '../utils/abort'
 import { abortable } from '../utils/abortable'
+import { createAsyncLimiter } from '../utils/asyncLimiter'
 import { isNd2Url } from './nd2Url'
 import {
   ND2_CHUNK_HEADER_BYTES,
@@ -89,6 +106,24 @@ const MAX_COMPRESSED_FRAME_BYTES = BAND_CACHE_BYTES / 2
 // The first frame's header and as much of its name as tells whether the
 // names are padded.
 const FRAME_HEADER_READ_BYTES = ND2_CHUNK_HEADER_BYTES + 32
+// Rows of reduced levels kept in memory, for every open ND2 file together:
+// a level's row of tiles is made from two of the level above, and the first
+// reduced level's from the frame's rows, cut to the channel this many bytes
+// of rows at a time (an even number of rows, about a band) with this many
+// such reads ahead.
+const REDUCED_ROW_CACHE_BYTES = 128 * 1024 * 1024
+const REDUCED_CHUNK_BYTES = 8 * 1024 * 1024
+const REDUCED_CHUNKS_AHEAD = 2
+const REDUCED_IMAGE_ROWS_AT_ONCE = 2
+// The view reads a level whose pixels are at most this many screen pixels
+// across, as for other images.
+const MAX_SOURCE_PIXEL_SCREEN_SIZE = 1.5
+// What the volume plane cache keeps a channel's averaged plane as.
+const VOLUME_PLANE_NAMESPACE = 'nd2-plane'
+// Frame bands the 3D view reads, kept for every open ND2 file together, so
+// that the other channels' reads of a frame, which holds every channel, find
+// them: a two-channel stack is read once, not once per channel.
+const VOLUME_BAND_CACHE_BYTES = 96 * 1024 * 1024
 const OPEN_FILE_LIMIT = 4
 // Loaders derived for other planes, kept by the loader they come from.
 const CACHED_PLANE_LOADERS = 8
@@ -96,6 +131,11 @@ const CACHED_PLANE_LOADERS = 8
 export { isNd2Url }
 
 const frameBands = new StripBandCache(BAND_CACHE_BYTES)
+const reducedRows = new StripBandCache(REDUCED_ROW_CACHE_BYTES)
+const volumeBands = new StripBandCache(VOLUME_BAND_CACHE_BYTES)
+// Rows of the first reduced level made at once, the rest waiting in the
+// order they were asked for: top to bottom for a level below.
+const reducingImageRows = createAsyncLimiter(REDUCED_IMAGE_ROWS_AT_ONCE)
 const openFiles = new Map<string, Promise<Nd2File>>()
 releaseWithDatasets(openFiles)
 
@@ -103,11 +143,15 @@ releaseWithDatasets(openFiles)
 export function clearOpenNd2Files(): void {
   openFiles.clear()
   frameBands.clear()
+  reducedRows.clear()
+  volumeBands.clear()
 }
 
 export interface OpenNd2ImageOptions {
   readonly fetcher?: typeof fetch
   readonly byteRangeCache?: PersistentByteRangeCache | null
+  // Where the 3D view keeps averaged planes; the browser's by default.
+  readonly volumePlaneCache?: VolumePlaneCache | null
 }
 
 interface Nd2File {
@@ -160,6 +204,9 @@ export async function openNd2Image(
       options.byteRangeCache === undefined
         ? defaultPersistentByteRangeCache()
         : options.byteRangeCache,
+    ...(options.volumePlaneCache === undefined
+      ? {}
+      : { volumePlaneCache: options.volumePlaneCache }),
   })
 }
 
@@ -169,6 +216,7 @@ interface Nd2LoaderOptions {
   readonly file: Nd2File
   readonly fetcher: typeof fetch
   readonly byteRangeCache: PersistentByteRangeCache | null
+  readonly volumePlaneCache?: VolumePlaneCache | null
 }
 
 export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
@@ -176,7 +224,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
   readonly units: UnitsDescriptor
   readonly tileWidth: ImagePixels = imagePixels(ND2_TILE_SIZE)
   readonly tileHeight: ImagePixels = imagePixels(ND2_TILE_SIZE)
-  readonly numLevels = 1
+  readonly numLevels: number
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
   readonly channels: readonly ImagePyramidChannelInfo[]
@@ -185,6 +233,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
   readonly positions?: ImagePyramidPositions
   // Tiles are cut from bands of rows read once for many tiles.
   readonly tilesFromSharedReads = true
+  readonly volumePlaneStrides = true
   private readonly options: Nd2LoaderOptions
   private readonly file: Nd2File
   private readonly channelIndex: number
@@ -196,6 +245,13 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
   private readonly root: Nd2ImagePyramidLoader
   // On the root: loaders derived for other planes, most recent last.
   private readonly planeLoaders = new Map<string, Nd2ImagePyramidLoader>()
+  // The image and the reduced levels the loader makes, down to one tile.
+  private readonly levelSizes: readonly HalvedLevelSize[]
+  // On the root: volumeLevels, once worked out, by plane stride.
+  private readonly volumeLevelLists = new Map<
+    number,
+    readonly ImagePyramidVolumeLevel[]
+  >()
 
   constructor(options: Nd2LoaderOptions, root?: Nd2ImagePyramidLoader) {
     const { file, selection } = options
@@ -214,6 +270,8 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     this.p = clampIndex(selection.p ?? 0, sizeP)
     this.imageWidth = imagePixels(attributes.width)
     this.imageHeight = imagePixels(attributes.height)
+    this.levelSizes = halvedLevelSizes(this.imageWidth, this.imageHeight, ND2_TILE_SIZE)
+    this.numLevels = this.levelSizes.length
     this.units = {
       dataUnit: 'micrometer',
       imageUnit: 'pixel',
@@ -310,11 +368,21 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     return loader
   }
 
-  bestLevel(): number {
+  bestLevel(deckScale: number): number {
+    const pixelSize = this.units.micrometersPerPixel
+
+    for (let level = this.numLevels - 1; level >= 0; level -= 1) {
+      if (pixelSize * levelScale(level) * deckScale <= MAX_SOURCE_PIXEL_SCREEN_SIZE) {
+        return level
+      }
+    }
+
     return 0
   }
 
-  tilesForBbox(_level: number, bbox: BBox): readonly TileIndex[] {
+  tilesForBbox(level: number, bbox: BBox): readonly TileIndex[] {
+    const { width, height } = this.levelSize(level)
+    const scale = levelScale(level)
     const micrometersPerPixel = this.units.micrometersPerPixel
 
     return tilesForBboxOnAxes(
@@ -322,25 +390,26 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
       {
         origin: 0,
         imageExtent: this.imageWidth * micrometersPerPixel,
-        micrometersPerPixel,
+        micrometersPerPixel: micrometersPerPixel * scale,
         tileSize: this.tileWidth,
-        tileCount: Math.ceil(this.imageWidth / this.tileWidth),
+        tileCount: Math.ceil(width / this.tileWidth),
       },
       {
         origin: 0,
         imageExtent: this.imageHeight * micrometersPerPixel,
-        micrometersPerPixel,
+        micrometersPerPixel: micrometersPerPixel * scale,
         tileSize: this.tileHeight,
-        tileCount: Math.ceil(this.imageHeight / this.tileHeight),
+        tileCount: Math.ceil(height / this.tileHeight),
       },
     )
   }
 
-  tilesForLevel(): readonly TileIndex[] {
+  tilesForLevel(level = 0): readonly TileIndex[] {
+    const { width, height } = this.levelSize(level)
     const tiles: TileIndex[] = []
 
-    for (let row = 0; row < Math.ceil(this.imageHeight / this.tileHeight); row += 1) {
-      for (let col = 0; col < Math.ceil(this.imageWidth / this.tileWidth); col += 1) {
+    for (let row = 0; row < Math.ceil(height / this.tileHeight); row += 1) {
+      for (let col = 0; col < Math.ceil(width / this.tileWidth); col += 1) {
         tiles.push({ col, row })
       }
     }
@@ -348,34 +417,37 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     return tiles
   }
 
-  tileBounds(_level: number, col: number, row: number): BBox {
+  // A level's pixel is 2^level full-resolution pixels across, the last
+  // column and row cut to the image.
+  tileBounds(level: number, col: number, row: number): BBox {
+    const scale = levelScale(level)
     const micrometersPerPixel = this.units.micrometersPerPixel
     const width = this.imageWidth * micrometersPerPixel
     const height = this.imageHeight * micrometersPerPixel
+    const tileWidth = this.tileWidth * scale * micrometersPerPixel
+    const tileHeight = this.tileHeight * scale * micrometersPerPixel
 
     return {
-      minX: micrometers(Math.max(0, col * this.tileWidth * micrometersPerPixel)),
-      maxX: micrometers(
-        Math.min(width, (col + 1) * this.tileWidth * micrometersPerPixel),
-      ),
-      minY: micrometers(Math.max(0, row * this.tileHeight * micrometersPerPixel)),
-      maxY: micrometers(
-        Math.min(height, (row + 1) * this.tileHeight * micrometersPerPixel),
-      ),
+      minX: micrometers(Math.max(0, col * tileWidth)),
+      maxX: micrometers(Math.min(width, (col + 1) * tileWidth)),
+      minY: micrometers(Math.max(0, row * tileHeight)),
+      maxY: micrometers(Math.min(height, (row + 1) * tileHeight)),
     }
   }
 
   tileSourceSize(
-    _level: number,
+    level: number,
     col: number,
     row: number,
   ): { readonly width: ImagePixels; readonly height: ImagePixels } {
+    const { width, height } = this.levelSize(level)
+
     return {
       width: imagePixels(
-        Math.max(1, Math.min(this.tileWidth, this.imageWidth - col * this.tileWidth)),
+        Math.max(1, Math.min(this.tileWidth, width - col * this.tileWidth)),
       ),
       height: imagePixels(
-        Math.max(1, Math.min(this.tileHeight, this.imageHeight - row * this.tileHeight)),
+        Math.max(1, Math.min(this.tileHeight, height - row * this.tileHeight)),
       ),
     }
   }
@@ -404,29 +476,64 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     return Promise.resolve(null)
   }
 
+  // A tile of the image, or of a reduced level, cut from that level's row of
+  // tiles.
   async fetchTileBytes(
-    _level: number,
+    level: number,
     col: number,
     row: number,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
-    const { file } = this
-    const size = this.tileSourceSize(0, col, row)
-    const window = {
-      left: col * this.tileWidth,
-      top: row * this.tileHeight,
-      width: size.width,
-      height: size.height,
-    }
-    const frame = nd2SequenceIndex(file.loops, { t: this.t, p: this.p, z: this.z })
-    const chunk = file.frames.get(frame)
-    const channelPixelBytes =
-      file.componentsPerChannel * (file.attributes.bitsPerComponent / 8)
-    const tile = new Uint8Array(this.tileWidth * this.tileHeight * channelPixelBytes)
+    const pixelBytes = this.channelPixelBytes()
+    const tile = new Uint8Array(this.tileWidth * this.tileHeight * pixelBytes)
+    const size = this.tileSourceSize(level, col, row)
+    const left = col * this.tileWidth
 
-    // A frame the acquisition did not reach is blank.
-    if (chunk === undefined) {
+    if (level === 0) {
+      await this.readFullResolution(
+        { left, top: row * this.tileHeight, width: size.width, height: size.height },
+        tile,
+        this.tileWidth,
+        signal,
+      )
       return tile
+    }
+
+    const rows = await this.reducedRow(level, row, signal)
+    const rowBytes = this.levelSize(level).width * pixelBytes
+
+    for (let y = 0; y < size.height; y += 1) {
+      const from = y * rowBytes + left * pixelBytes
+
+      tile.set(
+        rows.subarray(from, from + size.width * pixelBytes),
+        y * this.tileWidth * pixelBytes,
+      )
+    }
+
+    return tile
+  }
+
+  // This loader's channel in `window` of its frame, into `target`
+  // (`targetWidth` pixels a row): cut from the bands of the rows, or from
+  // the inflated frame. A frame the acquisition did not reach is blank.
+  private async readFullResolution(
+    window: {
+      readonly left: number
+      readonly top: number
+      readonly width: number
+      readonly height: number
+    },
+    target: Uint8Array,
+    targetWidth: number,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const { file } = this
+    const frame = this.frameIndex(this.z)
+    const chunk = file.frames.get(frame)
+
+    if (chunk === undefined) {
+      return
     }
 
     const bandKey = `${file.sourceUrl}|${file.version}|${frame.toString()}`
@@ -444,18 +551,383 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
           ]
         : await this.readBands(bandKey, chunk, window, signal)
 
+    this.cutChannel(bands, window, target, targetWidth)
+  }
+
+  private cutChannel(
+    bands: readonly RowBand[],
+    window: {
+      readonly left: number
+      readonly top: number
+      readonly width: number
+      readonly height: number
+    },
+    target: Uint8Array,
+    targetWidth: number,
+  ): void {
+    const { attributes } = this.file
+    const channelPixelBytes = this.channelPixelBytes()
+
     cutChannelTile({
       bands,
-      tile,
+      tile: target,
       window,
-      tileWidth: this.tileWidth,
-      widthBytes: file.attributes.widthBytes,
-      pixelBytes: file.attributes.componentCount * (file.attributes.bitsPerComponent / 8),
+      tileWidth: targetWidth,
+      widthBytes: attributes.widthBytes,
+      pixelBytes: attributes.componentCount * (attributes.bitsPerComponent / 8),
       channelOffsetBytes: this.channelIndex * channelPixelBytes,
       channelPixelBytes,
     })
+  }
 
-    return tile
+  private channelPixelBytes(): number {
+    const { file } = this
+    return file.componentsPerChannel * (file.attributes.bitsPerComponent / 8)
+  }
+
+  // The frame of this loader's time point and position at plane `z`.
+  private frameIndex(z: number): number {
+    return nd2SequenceIndex(this.file.loops, { t: this.t, p: this.p, z })
+  }
+
+  // Row `row` of tiles of reduced level `level`, whole across the level, as
+  // the channel's samples; kept in memory for the level's other tiles and the
+  // levels below it.
+  private reducedRow(
+    level: number,
+    row: number,
+    signal: AbortSignal | undefined,
+  ): Promise<Uint8Array> {
+    const { file } = this
+    const key = [
+      file.sourceUrl,
+      file.version,
+      this.frameIndex(this.z).toString(),
+      this.channelIndex.toString(),
+      level.toString(),
+      row.toString(),
+    ].join('|')
+
+    return reducedRows.get(
+      key,
+      (rowSignal) =>
+        level === 1
+          ? reducingImageRows(() => {
+              throwIfAborted(rowSignal)
+              return this.reduceImageRows(row, rowSignal)
+            })
+          : this.reduceLevelRows(level, row, rowSignal),
+      signal,
+    )
+  }
+
+  // A row of tiles of the first reduced level: the frame's rows under it,
+  // cut to the channel a few at a time, and halved.
+  private async reduceImageRows(row: number, signal: AbortSignal): Promise<Uint8Array> {
+    const pixelBytes = this.channelPixelBytes()
+    const width = this.imageWidth
+    const level = this.levelSize(1)
+    const top = row * this.tileHeight * 2
+    const bottom = Math.min(this.imageHeight, top + this.tileHeight * 2)
+    const output = new Uint8Array(
+      Math.min(this.tileHeight, level.height - row * this.tileHeight) *
+        level.width *
+        pixelBytes,
+    )
+    const chunkRows = Math.max(
+      2,
+      2 * Math.floor(REDUCED_CHUNK_BYTES / (2 * width * pixelBytes)),
+    )
+    const chunkTops = Array.from(
+      { length: Math.ceil((bottom - top) / chunkRows) },
+      (_value, index) => top + index * chunkRows,
+    )
+    const reads: Promise<Uint8Array>[] = []
+    const read = (index: number) => {
+      const chunkTop = chunkTops[index] ?? top
+      const height = Math.min(chunkRows, bottom - chunkTop)
+      const chunk = new Uint8Array(width * height * pixelBytes)
+
+      return this.readFullResolution(
+        { left: 0, top: chunkTop, width, height },
+        chunk,
+        width,
+        signal,
+      ).then(() => chunk)
+    }
+
+    for (const [index, chunkTop] of chunkTops.entries()) {
+      for (
+        let ahead = reads.length;
+        ahead <= Math.min(chunkTops.length - 1, index + REDUCED_CHUNKS_AHEAD);
+        ahead += 1
+      ) {
+        const next = read(ahead)
+
+        next.catch(noop)
+        reads.push(next)
+      }
+
+      const chunk = await (reads[index] ?? read(index))
+
+      throwIfAborted(signal)
+      output.set(
+        halveRows({
+          source: chunk,
+          width,
+          height: Math.min(chunkRows, bottom - chunkTop),
+          samplesPerPixel: this.file.componentsPerChannel,
+          sampleBytes: this.sampleBytes(),
+        }),
+        ((chunkTop - top) / 2) * level.width * pixelBytes,
+      )
+    }
+
+    return output
+  }
+
+  // A row of tiles of a level below the first: the two rows of the level
+  // above it, halved, one above the other.
+  private async reduceLevelRows(
+    level: number,
+    row: number,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    const pixelBytes = this.channelPixelBytes()
+    const above = this.levelSize(level - 1)
+    const size = this.levelSize(level)
+    const output = new Uint8Array(
+      Math.min(this.tileHeight, size.height - row * this.tileHeight) *
+        size.width *
+        pixelBytes,
+    )
+
+    // Both are asked for at once, so a row already made is found before
+    // the other's reads push it out of memory.
+    const aboveRows = [2 * row, 2 * row + 1].filter(
+      (aboveRow) => aboveRow * this.tileHeight < above.height,
+    )
+    const sources = await Promise.all(
+      aboveRows.map((aboveRow) => this.reducedRow(level - 1, aboveRow, signal)),
+    )
+
+    throwIfAborted(signal)
+
+    for (const [half, source] of sources.entries()) {
+      const aboveRow = aboveRows[half] ?? 2 * row
+
+      output.set(
+        halveRows({
+          source,
+          width: above.width,
+          height: Math.min(this.tileHeight, above.height - aboveRow * this.tileHeight),
+          samplesPerPixel: this.file.componentsPerChannel,
+          sampleBytes: this.sampleBytes(),
+        }),
+        half * (this.tileHeight / 2) * size.width * pixelBytes,
+      )
+    }
+
+    return output
+  }
+
+  private sampleBytes(): 1 | 2 {
+    return this.file.attributes.bitsPerComponent === 16 ? 2 : 1
+  }
+
+  private levelSize(level: number): HalvedLevelSize {
+    const size = this.levelSizes[level]
+
+    if (size === undefined) {
+      throw new Error(`The ND2 image has no level ${level.toString()}.`)
+    }
+
+    return size
+  }
+
+  // The levels the 3D view can read this channel's z-stack at: the image and
+  // its halvings in x and y, each with every z plane, or every
+  // `planeStride`th from the first, made from the whole frames as they are
+  // read, since the file has no reduced levels. RGB images are not read in
+  // 3D.
+  volumeLevels(planeStride = 1): readonly ImagePyramidVolumeLevel[] {
+    const root = this.root
+
+    if (root !== this) {
+      return root.volumeLevels(planeStride)
+    }
+
+    const stride = checkedPlaneStride(planeStride)
+    const known = this.volumeLevelLists.get(stride)
+
+    if (known !== undefined) {
+      return known
+    }
+
+    const levels =
+      this.zStack !== undefined && this.file.componentsPerChannel === 1
+        ? stackVolumeLevels({
+            width: this.imageWidth,
+            height: this.imageHeight,
+            sizeZ: this.zStack.sizeZ,
+            micrometersPerPixel: this.units.micrometersPerPixel,
+            micrometersPerPlane: this.zStack.micrometersPerPlane,
+            stride,
+          })
+        : []
+
+    this.volumeLevelLists.set(stride, levels)
+    return levels
+  }
+
+  // Reads every plane of this channel, or every `planeStride`th, at the
+  // loader's time point and position, whole, and averages each
+  // `2 ** level`-pixel square into a voxel. Bands are read past the band
+  // cache, into a smaller one the other channels' reads share, and the
+  // persistent cache is read but not added to, so a stack does not push out
+  // what the 2D view keeps. Each plane's voxels are kept
+  // in the volume plane cache instead, and a plane kept there is not read.
+  loadVolume(
+    level: number,
+    signal?: AbortSignal,
+    onProgress?: (planesRead: number) => void,
+    planeStride = 1,
+  ): Promise<ImagePyramidVolume> {
+    const volumeLevel = this.volumeLevels(planeStride).find(
+      (candidate) => candidate.level === level,
+    )
+
+    if (volumeLevel === undefined) {
+      return Promise.reject(
+        new Error(`The ND2 image has no level ${level.toString()} to show in 3D.`),
+      )
+    }
+
+    return readStackVolume({
+      volumeLevel,
+      bitsPerSample: this.file.attributes.bitsPerComponent,
+      signal,
+      onProgress,
+      readPlane: (plane) => this.reduceVolumePlane(plane),
+    })
+  }
+
+  // One plane of a volume: the frame's bands read whole, cut to the channel
+  // and each square of `factor` pixels summed as they arrive, then averaged
+  // into `output` and kept; or the voxels kept from an earlier read. A frame
+  // the acquisition did not reach is blank.
+  private async reduceVolumePlane(options: StackVolumePlane): Promise<void> {
+    const { factor, output, width, signal } = options
+    const { file } = this
+    const { attributes } = file
+    const frame = this.frameIndex(options.z)
+    const chunk = file.frames.get(frame)
+
+    if (chunk === undefined) {
+      return
+    }
+
+    const cache =
+      this.options.volumePlaneCache === undefined
+        ? defaultVolumePlaneCache()
+        : this.options.volumePlaneCache
+    const key = {
+      namespace: VOLUME_PLANE_NAMESPACE,
+      url: file.sourceUrl,
+      version: file.version,
+      plane: frame * file.channelCount + this.channelIndex,
+      factor,
+    }
+    const outputBytes = new Uint8Array(
+      output.buffer,
+      output.byteOffset,
+      output.byteLength,
+    )
+    const kept = await cache?.read(key).catch(() => null)
+
+    throwIfAborted(signal)
+
+    // One of another size was kept for another version of the reader.
+    if (kept !== undefined && kept !== null && kept.byteLength === output.byteLength) {
+      outputBytes.set(new Uint8Array(kept))
+      return
+    }
+
+    const sums = new Float64Array(output.length)
+    const sampleBytes = this.sampleBytes()
+    const bandKey = `${file.sourceUrl}|${file.version}|${frame.toString()}`
+    const layout = nd2BandLayout(attributes)
+    // Each band with its rows; an inflated frame is every row, its last
+    // row's padding perhaps left out.
+    const bands: Promise<{ readonly band: RowBand; readonly rows: number }>[] =
+      attributes.compression === 'lossless'
+        ? [
+            (
+              frameBands.peek(`${bandKey}:inflated`) ??
+              volumeBands.get(
+                `${bandKey}:inflated`,
+                (bandSignal) => this.readCompressedFrame(frame, chunk, bandSignal, false),
+                signal,
+              )
+            ).then((bytes) => ({ band: { top: 0, bytes }, rows: attributes.height })),
+          ]
+        : Array.from({ length: layout.bandCount }, async (_value, index) => {
+            const top = index * layout.bandRows
+            const key = `${bandKey}:${index.toString()}`
+            const bytes = await (frameBands.peek(key) ??
+              volumeBands.get(
+                key,
+                (bandSignal) =>
+                  this.readBand(
+                    chunk.offset + chunk.dataStart + ND2_FRAME_TIMESTAMP_BYTES,
+                    layout,
+                    index,
+                    bandSignal,
+                    false,
+                  ),
+                signal,
+              ))
+
+            return {
+              band: { top, bytes },
+              rows: Math.min(layout.bandRows, attributes.height - top),
+            }
+          })
+
+    await Promise.all(
+      bands.map(async (read) => {
+        const { band, rows } = await read
+        const samples = new Uint8Array(attributes.width * rows * sampleBytes)
+
+        this.cutChannel(
+          [band],
+          { left: 0, top: band.top, width: attributes.width, height: rows },
+          samples,
+          attributes.width,
+        )
+        addBlockSums({
+          sums,
+          band: { top: band.top, bytes: samples },
+          frameWidth: attributes.width,
+          factor,
+          width,
+          sampleBytes,
+        })
+      }),
+    )
+
+    throwIfAborted(signal)
+    averageBlockSums({
+      sums,
+      output,
+      width,
+      height: options.height,
+      factor,
+      frameWidth: attributes.width,
+      frameHeight: attributes.height,
+    })
+
+    void cache?.write(key, outputBytes.slice()).catch(noop)
   }
 
   private readBands(
@@ -484,6 +956,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     layout: Nd2BandLayout,
     band: number,
     signal: AbortSignal,
+    write = true,
   ): Promise<Uint8Array> {
     const { file } = this
     const top = band * layout.bandRows
@@ -493,6 +966,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
       pixelOffset + top * file.attributes.widthBytes,
       pixelOffset + bottom * file.attributes.widthBytes,
       signal,
+      write,
     )
   }
 
@@ -502,9 +976,10 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     frame: number,
     chunk: Nd2FrameChunk,
     signal: AbortSignal,
+    write = true,
   ): Promise<Uint8Array> {
     const { attributes } = this.file
-    const bytes = await this.readCached(chunk.offset, chunk.end, signal)
+    const bytes = await this.readCached(chunk.offset, chunk.end, signal, write)
     const header = readNd2ChunkHeader(bytes)
     const dataEnd = header.dataStart + header.dataLength
 
@@ -540,10 +1015,13 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
     return pixels
   }
 
+  // `write`: whether a range read from the host is added to the persistent
+  // cache (not for the 3D view's planes).
   private readCached(
     start: number,
     end: number,
     signal: AbortSignal,
+    write = true,
   ): Promise<Uint8Array> {
     const { file } = this
 
@@ -555,6 +1033,7 @@ export class Nd2ImagePyramidLoader implements ImagePyramidLoader {
       start,
       end,
       signal,
+      write,
       fetchRange: async (rangeSignal) =>
         (
           await fetchFileRange(
@@ -589,6 +1068,12 @@ function bandsForRows(layout: Nd2BandLayout, top: number, bottom: number): numbe
 
   return Array.from({ length: last - first + 1 }, (_value, index) => first + index)
 }
+
+function levelScale(level: number): number {
+  return 2 ** level
+}
+
+function noop(): void {}
 
 function nd2Channels(
   file: Nd2File,

@@ -54,7 +54,9 @@ custom image layers (2026-11-30).
 - **CZI.** The loader makes its own levels, halving x and y and keeping
   every plane, and reads each plane whole to average it down, so `Planes`
   saves the most here. Each plane's voxels are kept in IndexedDB, so a plane
-  is read once: see [CZI](czi.md).
+  is read once: see [CZI](czi.md). LIF and ND2 stacks are read the same way
+  (ND2 2026-12-11, its frames shared between the channels' reads): see
+  [LIF](lif.md) and [ND2](nd2.md).
 - **Planes.** `Planes` in the toolbar reads every 2nd, 4th… plane of the
   dataset image's stack from the first (powers of two, while at least four
   planes are left; CZI 2026-12-04, OME-Zarr, BigDataViewer and OME-TIFF
@@ -179,12 +181,12 @@ custom image layers (2026-11-30).
   view is open, and its camera once moved (`imageCamera=`, the target, zoom
   and rotations), which the view opens at again; a dataset manifest's `"imageView": "3d"` default opens it
   (`imageView=2d` in a link undoes that). Either applies once the image is
-  read; an image that is not an OME-Zarr or OME-TIFF z-stack opens in 2D.
+  read; an image that is not a z-stack of a format listed below opens in 2D.
   Custom layers are in the link as always.
 
 ## Known Limitations
 
-- The 3D view shows OME-Zarr, BigDataViewer, OME-TIFF, CZI and LIF z-stacks, as the
+- The 3D view shows OME-Zarr, BigDataViewer, OME-TIFF, CZI, LIF and ND2 z-stacks, as the
   dataset image and as custom layers. It draws the cells and transcripts of the main view as
   points (above), but no outlines, ROI or measurement. A custom
   layer that is not a z-stack is not drawn, and layers are placed by their

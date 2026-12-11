@@ -160,7 +160,7 @@ source files and its known limitations.
 - [OME-Zarr](./image/ome-zarr.md): OME-Zarr images, also in Icechunk
   repositories and SpatialData stores.
 - [3D View](./image/3d-view.md): z-stacks (OME-Zarr, OME-TIFF,
-  BigDataViewer, CZI, LIF) drawn as volumes.
+  BigDataViewer, CZI, LIF, ND2) drawn as volumes.
 
 ## Rendering
 
@@ -325,8 +325,11 @@ fails, tiles are decoded and sampled on the main thread.
   - File: `ndpi.ts`, `loader.ts`
 - ND2
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
-    compressed frames ≤ 128 MB; 4 open files; 1 MiB end read
-  - File: `nd2Loader.ts`
+    compressed frames ≤ 128 MB; 4 open files; 1 MiB end read; levels halved
+    to one tile, 128 MiB of their rows kept, 2 rows of the first made at
+    once; volume levels halved to 64 px a side, 96 MiB of frame bands kept
+    for the channels' 3D reads
+  - File: `nd2Loader.ts`, `halvedLevels.ts`, `stackVolume.ts`
 - CZI
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
     compressed subblocks ≤ 128 MB; 4 open files; 256 KiB read ahead for the
@@ -364,9 +367,9 @@ fails, tiles are decoded and sampled on the main thread.
   `#c=`, `#z=`, `#t=`, `#p=` selections the ND2, CZI and LIF readers share
 - `src/data/rowBands.ts`, `stackVolume.ts`: Bands of whole rows and one
   channel's tile cut from them (ND2, CZI, LIF); levels and reads of stacks
-  without reduced levels for the 3D view (CZI, LIF)
+  without reduced levels for the 3D view (CZI, LIF, ND2)
 - `src/data/halvedLevels.ts`: Reduced 2D levels halved from the rows of an
-  image whose file stores none (LIF)
+  image whose file stores none (LIF, ND2)
 - `src/workers/tileDecode.worker.ts`, `tileDecodePool.ts`,
   `tileDecodeMessages.ts`, `tileSamplesCore.ts`: Decode workers
 - `src/workers/zarrDecode.worker.ts`, `zarrDecodePool.ts`, `zarrDecodeCore.ts`:
