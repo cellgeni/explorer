@@ -109,11 +109,12 @@ viewer can show. Images open with their channel colours (the lookup table
 LAS X shows them with), dye names where the file gives them, pixel size and
 z spacing, and `Z plane` and `Time point` controls; `#c=N`, `#z=N` and
 `#t=N` open on another channel, plane or time point. A colour camera's
-image is one RGB channel. A tile scan shows one tile at a time (`Tile`,
-`#p=N`), not stitched; LAS X's Mosaic Merge saves a stitched copy as
-another image of the file. Images are read in bands of whole rows, with no
-pyramid, so a large image is read whole to show it whole; a z-stack has a 3D
-view, as for CZI. Images of floating-point or 32-bit samples (FLIM
+image is one RGB channel. A tile scan opens stitched, each tile where the
+stage positions the file records put it, a later tile over an earlier one;
+`#p=N` opens one tile, with `Tile` to step through them. Images are read in
+bands of whole rows; the file has no pyramid, so the viewer makes reduced
+levels from the rows it reads, and a large image is read whole to show it
+whole; a z-stack has a 3D view, as for CZI. Images of floating-point or 32-bit samples (FLIM
 results), line scans, and LAS X's folder formats (LOF, XLIF, XLEF) are not
 read; the file still opens on its other images, with a notice naming the
 ones it leaves out.

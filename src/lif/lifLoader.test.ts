@@ -53,6 +53,32 @@ function tileSamples(tile: Uint8Array): number[] {
   return Array.from(new Uint16Array(tile.buffer, tile.byteOffset, tile.byteLength / 2))
 }
 
+// A level halved as the loader halves it: each pixel the rounded mean of
+// the 2 × 2 block it covers, an odd last column or row standing for both.
+function halvedReference(values: ArrayLike<number>, width: number, height: number) {
+  const half = { width: Math.ceil(width / 2), height: Math.ceil(height / 2) }
+  const halved = new Float64Array(half.width * half.height)
+
+  for (let y = 0; y < half.height; y += 1) {
+    const top = 2 * y * width
+    const bottom = Math.min(2 * y + 1, height - 1) * width
+
+    for (let x = 0; x < half.width; x += 1) {
+      const left = 2 * x
+      const right = Math.min(2 * x + 1, width - 1)
+      const sum =
+        (values[top + left] ?? 0) +
+        (values[top + right] ?? 0) +
+        (values[bottom + left] ?? 0) +
+        (values[bottom + right] ?? 0)
+
+      halved[y * half.width + x] = Math.floor((sum + 2) / 4)
+    }
+  }
+
+  return { ...half, values: halved }
+}
+
 async function open(
   options: TestLifOptions,
   hash = '',
@@ -342,7 +368,209 @@ describe('openLifImage', () => {
       ),
     ).toEqual([120, 121, 122])
     expect(onFallback).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringMatching(/tile scan of 3 tiles/) }),
+      expect.objectContaining({
+        message: expect.stringMatching(
+          /tile scan of 3 tiles, shown one at a time .* does not place every tile/,
+        ),
+      }),
+    )
+  })
+
+  it('stitches a tile scan at its stage positions, later tiles over earlier (plan 40, M2)', async () => {
+    // Three 8 × 6 tiles at 1 µm a pixel: the second 6 µm before the first
+    // along the stage's x, the third 4 µm along its y from the second. With
+    // FlipX the stage's x runs right to left, so the first is at the left.
+    const image = planarGray16Image({
+      name: 'TileScan 1',
+      width: 8,
+      height: 6,
+      channels: 1,
+      micrometersPerPixel: 1,
+      outer: [[10, 3]],
+      value: ({ outer, x, y }) => 1000 * ((outer[0] ?? 0) + 1) + 10 * y + x,
+    })
+    const tiles = [
+      { fieldX: 0, fieldY: 0, posX: 0.001012, posY: 0.002 },
+      { fieldX: 1, fieldY: 0, posX: 0.001006, posY: 0.002 },
+      { fieldX: 1, fieldY: 1, posX: 0.001006, posY: 0.002004 },
+    ]
+    const { loader, onFallback } = await open({
+      images: [{ ...image, tileScan: { flipX: true, tiles } }],
+    })
+
+    expect(loader.stitched).toBe(true)
+    expect(loader.positions).toBeUndefined()
+    expect([loader.imageWidth, loader.imageHeight]).toEqual([14, 10])
+    const samples = tileSamples(await loader.fetchTileBytes(0, 0, 0))
+    const at = (x: number, y: number) => samples[y * LIF_TILE_SIZE + x]
+    // The first tile at the left, the second from x 6 over it, the third at
+    // (6, 4) over the second; nothing past the tiles.
+    expect([at(0, 0), at(5, 0), at(6, 0), at(13, 0)]).toEqual([1000, 1005, 2000, 2007])
+    expect([at(6, 4), at(13, 9), at(0, 4), at(0, 9)]).toEqual([3000, 3057, 1040, 0])
+    expect(onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringMatching(/tile scan of 3 tiles, stitched/),
+      }),
+    )
+
+    // `#p=` still opens one tile.
+    const { loader: one, onFallback: oneFallback } = await open(
+      { images: [{ ...image, tileScan: { flipX: true, tiles } }] },
+      '#p=2',
+    )
+    expect(one.stitched).toBe(false)
+    expect(oneFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringMatching(/opened at the one #p= names/),
+      }),
+    )
+    expect(one.positions?.sizeP).toBe(3)
+    expect(tileSamples(await one.fetchTileBytes(0, 0, 0))[0]).toBe(3000)
+  })
+
+  it('makes reduced levels from the rows, each halving the level above, down to one tile (plan 40)', async () => {
+    // 4,200 16-bit pixels a row: the first reduced level's row of tiles is
+    // cut from the image's rows in two reads of 998 and 26 rows.
+    const width = 4200
+    const height = 1030
+    const value = (x: number, y: number) => (7 * x + 13 * y) % 4096
+    const { loader, requests } = await open({
+      images: [
+        planarGray16Image({
+          name: 'Slide',
+          width,
+          height,
+          channels: 1,
+          micrometersPerPixel: 0.5,
+          value: ({ x, y }) => value(x, y),
+        }),
+      ],
+    })
+    const image = new Float64Array(width * height)
+
+    for (let index = 0; index < image.length; index += 1) {
+      image[index] = value(index % width, Math.floor(index / width))
+    }
+
+    let above = { width, height, values: image }
+    const levels = [above]
+
+    while (levels.length < 5) {
+      above = halvedReference(above.values, above.width, above.height)
+      levels.push(above)
+    }
+
+    expect(loader.numLevels).toBe(5)
+    expect(levels.map((level) => [level.width, level.height])).toEqual([
+      [4200, 1030],
+      [2100, 515],
+      [1050, 258],
+      [525, 129],
+      [263, 65],
+    ])
+    expect([loader.bestLevel(4), loader.bestLevel(1), loader.bestLevel(0.1)]).toEqual([
+      0, 1, 4,
+    ])
+    expect(loader.tilesForLevel(1)).toHaveLength(10)
+    expect(loader.tileSourceSize(1, 4, 1)).toEqual({ width: 52, height: 3 })
+    expect(loader.tileBounds(2, 1, 0)).toEqual({
+      minX: 1024,
+      maxX: 2048,
+      minY: 0,
+      maxY: 515,
+    })
+
+    // The smallest level reads the plane's two bands once; every level above
+    // it is then made from rows already made.
+    const opened = requests.length
+    // The pixels of a level's tile that differ from the reference, as
+    // [x, y, read, expected], the first few.
+    const tileMismatches = async (level: number, col: number, row: number) => {
+      const reference = levels[level] ?? above
+      const size = loader.tileSourceSize(level, col, row)
+      const tile = await loader.fetchTileBytes(level, col, row)
+      const samples = new Uint16Array(tile.buffer, tile.byteOffset, tile.byteLength / 2)
+      const mismatches: number[][] = []
+
+      for (let y = 0; y < LIF_TILE_SIZE; y += 1) {
+        for (let x = 0; x < LIF_TILE_SIZE; x += 1) {
+          const read = samples[y * LIF_TILE_SIZE + x] ?? -1
+          const expected =
+            x < size.width && y < size.height
+              ? (reference.values[
+                  (row * LIF_TILE_SIZE + y) * reference.width + col * LIF_TILE_SIZE + x
+                ] ?? -1)
+              : 0
+
+          if (read !== expected && mismatches.length < 5) {
+            mismatches.push([x, y, read, expected])
+          }
+        }
+      }
+
+      return mismatches
+    }
+
+    expect(await tileMismatches(4, 0, 0)).toEqual([])
+    expect(requests.length - opened).toBe(2)
+    expect(await tileMismatches(1, 1, 0)).toEqual([])
+    expect(await tileMismatches(1, 4, 1)).toEqual([])
+    expect(await tileMismatches(2, 2, 0)).toEqual([])
+    expect(await tileMismatches(3, 1, 0)).toEqual([])
+    expect(requests.length - opened).toBe(2)
+  })
+
+  it('turns a colour image’s reduced levels red first, and makes a stitched tile scan’s from its stitched rows', async () => {
+    const { loader: colour } = await open({ images: [colourImage('Snapshot', 600, 3)] })
+
+    expect(colour.numLevels).toBe(2)
+    // Pixels 0, 1, 600 and 601, stored blue, green, red: (0, 100, 200),
+    // (1, 100, 201), (5, 100, 200) and (6, 100, 201).
+    expect(Array.from((await colour.fetchTileBytes(1, 0, 0)).subarray(0, 3))).toEqual([
+      201, 100, 3,
+    ])
+
+    // Three 300 × 4 tiles 290 µm apart along x: 880 × 4 stitched.
+    clearOpenLifFiles()
+    const image = planarGray16Image({
+      name: 'TileScan 1',
+      width: 300,
+      height: 4,
+      channels: 1,
+      micrometersPerPixel: 1,
+      outer: [[10, 3]],
+      value: ({ outer, x, y }) => 1000 * ((outer[0] ?? 0) + 1) + 10 * y + x,
+    })
+    const tiles = [0, 1, 2].map((index) => ({
+      fieldX: index,
+      fieldY: 0,
+      posX: 0.001 + index * 0.00029,
+      posY: 0.002,
+    }))
+    const { loader: stitched } = await open({
+      images: [{ ...image, tileScan: { tiles } }],
+    })
+
+    expect([stitched.imageWidth, stitched.imageHeight, stitched.numLevels]).toEqual([
+      880, 4, 2,
+    ])
+    const first = tileSamples(await stitched.fetchTileBytes(0, 0, 0))
+    const second = tileSamples(await stitched.fetchTileBytes(0, 1, 0))
+    const full = Array.from({ length: 880 * 4 }, (_v, index) => {
+      const x = index % 880
+      const y = Math.floor(index / 880)
+      return x < LIF_TILE_SIZE
+        ? (first[y * LIF_TILE_SIZE + x] ?? -1)
+        : (second[y * LIF_TILE_SIZE + x - LIF_TILE_SIZE] ?? -1)
+    })
+    const half = halvedReference(full, 880, 4)
+
+    expect(tileSamples(await stitched.fetchTileBytes(1, 0, 0))).toEqual(
+      expectedTile(
+        half.width,
+        half.height,
+        (x, y) => half.values[y * half.width + x] ?? -1,
+      ),
     )
   })
 

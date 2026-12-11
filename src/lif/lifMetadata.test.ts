@@ -122,4 +122,18 @@ describe('parseLifXml', () => {
     expect(() => parseLifXml('<ImageDocument/>')).toThrow(/LMSDataContainerHeader/)
     expect(() => parseLifXml('<LMSDataContainerHeader/>')).toThrow(/version/)
   })
+
+  it('reads a tile scan’s TileScanInfo (plan 40, M2)', () => {
+    const text = `<LMSDataContainerHeader Version="2"><Element Name="p"><Data><Experiment/></Data><Memory Size="0" MemoryBlockID="MemBlock_0"/><Children><Element Name="TileScan 1"><Data><Image><ImageDescription><Channels/><Dimensions/></ImageDescription><Attachment Name="TileScanInfo" Application="LAS AF" FlipX="1" FlipY="0" SwapXY="0"><Tile FieldX="0" FieldY="0" PosX="0.0521266048368" PosY="0.04077160393432"/><Tile FieldX="1" FieldY="0" PosX="0.05327159214" PosY="0.04077160393432"/></Attachment></Image></Data><Memory Size="8" MemoryBlockID="MemBlock_1"/><Children/></Element></Children></Element></LMSDataContainerHeader>`
+
+    expect(parseLifXml(text).images[0]?.tileScan).toEqual({
+      flipX: true,
+      flipY: false,
+      swapXY: false,
+      tiles: [
+        { fieldX: 0, fieldY: 0, posX: 0.0521266048368, posY: 0.04077160393432 },
+        { fieldX: 1, fieldY: 0, posX: 0.05327159214, posY: 0.04077160393432 },
+      ],
+    })
+  })
 })

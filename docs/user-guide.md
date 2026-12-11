@@ -468,7 +468,8 @@ plane, and the share link keeps the position. A BigDataViewer dataset of
 several tiles, angles or illuminations shows one at a time the same way,
 with `Tile`, `Angle`, `Illumination` or `View` (when more than one of these
 varies) in place of `Position`; tiles are not stitched together. A CZI of
-several scenes has `Scene`, and a LIF tile scan `Tile`. A LIF file holds a
+several scenes has `Scene`. A LIF tile scan opens stitched, and has `Tile`
+when its image URL names one tile (`#p=N`). A LIF file holds a
 project's images: `Image` switches between them, each opened as a dataset
 of its own. Where a BigDataViewer dataset's
 setups differ in size, such as an electron microscopy volume beside light
