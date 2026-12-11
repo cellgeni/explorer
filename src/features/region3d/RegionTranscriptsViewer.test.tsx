@@ -256,6 +256,27 @@ describe('RegionTranscriptsViewer', () => {
     ).toBeTruthy()
   })
 
+  it('says when it shows an even sample of the selection over the budget', async () => {
+    await renderViewer({
+      loaders: loaders({
+        loadTranscripts: () =>
+          Promise.resolve({
+            points: POINTS,
+            hitPointLimit: true,
+            sampled: true,
+            regionCount: 412_345,
+          }),
+      }),
+    })
+
+    expect(
+      screen.getByText(
+        /An even sample of 100,000 of the selection's 412,345 transcripts/,
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByText(/Stopped at the Exact budget/)).toBeNull()
+  })
+
   it('shows a read error', async () => {
     await renderViewer({
       loaders: loaders({

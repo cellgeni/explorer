@@ -259,8 +259,11 @@ GB)` beside it reads every gene instead (see below).
   with its instance as its cell and its z when the element has one.
 - **MERSCOPE**: the same from `detected_transcripts.csv`, each with its
   `cell_id` as its cell and no z, so they lie in one plane.
-- Up to `Exact budget` transcripts, in file order; over it the view draws
-  those read and says where it stopped.
+- Up to `Exact budget` transcripts. Over it, Xenium draws an even sample of
+  the selection's transcripts, the same each time, and says of how many
+  ("An even sample of 100,000 of the selection's 306,340 transcripts, the
+  Exact budget: …"); the other platforms draw the first read, in file order,
+  and say where the read stopped.
 - The cell outlines of the selection's box and 10 µm around it, as the 2D
   view reads them, unless the selection holds more cells than Settings ›
   `Boundary limit`. The view keeps the outlines of the cells holding a

@@ -963,7 +963,15 @@ function regionStatusLines({
     lines.push({ text: summary, error: false })
 
     if (transcripts.result.hitPointLimit) {
-      lines.push({ text: regionLimitText(request.pointLimit), error: false })
+      lines.push({
+        text: regionLimitText(
+          request.pointLimit,
+          transcripts.result.sampled === true
+            ? { regionCount: transcripts.result.regionCount }
+            : undefined,
+        ),
+        error: false,
+      })
     }
 
     if (perGene && request.featureNames.length > 0) {

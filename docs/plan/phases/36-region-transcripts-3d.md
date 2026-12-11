@@ -237,5 +237,19 @@ view.
       tells of them once it rests, and they are kept for the dataset when it
       closes. DECISION (Claude, 2026-12-11): one key for the settings, so the
       view adds one word to the link rather than six keys.
-- [ ] Over the budget the read keeps the first transcripts in file order (by
-      field of view on Xenium), not an even sample of the region.
+- [ ] Over the budget, Atera, SpatialData and MERSCOPE keep the first
+      transcripts read (Atera gene by gene), not an even sample of the
+      region; Xenium samples since 2026-12-11 (Closed Open Items).
+- [x] Over the budget Xenium kept the first transcripts in file order, which
+      come a field of view at a time and, within one, grouped by gene. Since
+      2026-12-11 a read that overflows counts the selection and draws a
+      reservoir sample of the budget with a fixed seed
+      (`readXeniumTranscriptsInRegion`), and the view says "An even sample
+      of 100,000 of the selection's 306,340 transcripts". Demo, a 200 µm box
+      over two fields of view: 14.7 s, 38.6 MB; the first 100,000 rows held
+      4,412 of its 4,950 genes in 97 of its 20 µm squares, the sample 4,566
+      genes in 112. **DECISION** (2026-12-11, Claude): the extra queries run
+      only over the budget, so a read under it costs what it did; the seed
+      draws the same sample each time, so the same link shows the same
+      transcripts. The other platforms' readers stop at the budget to save
+      reading the rest, so sampling them would read every row first.
