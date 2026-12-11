@@ -227,8 +227,9 @@ file.
   20 columns of a 2D one. They are read when the dataset is selected if that
   reads at most about 4 MB; otherwise the panel says how much it may read and
   waits for `Read Values`. A ragged array, read whole, always waits.
-  Datasets compressed with an HDF5 plugin (LZF,
-  Blosc, bitshuffle, Zstandard) cannot be read here, and the panel says so.
+  Datasets compressed with an HDF5 plugin filter are read with its plugin,
+  fetched the first time one needs it: BZip2, LZF, Blosc, Blosc2, LZ4, bitshuffle, ZFP, Zstandard, JPEG, BitGroom and BitRound. A dataset under any
+  other plugin cannot be read here, and the panel says so.
 
 The walk lists the groups near the root first, stops after 5,000 objects and
 marks the groups it did not finish as `not listed`. A soft link to a group it

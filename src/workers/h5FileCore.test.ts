@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createH5Bytes,
@@ -1502,5 +1503,59 @@ describe('createH5FileHandler for a private bucket', () => {
 
     expect(cellsOf(reply).get(id)).toEqual(matrix.cell(77))
     expect(xhrUrls.some((sent) => signedAt(sent) === '20261203T121600Z')).toBe(true)
+  })
+})
+
+describe('the H5 file worker and HDF5 plugin filters (plan 21)', () => {
+  // h5wasm reads a chunk under a filter it has no plugin for as zeros, so
+  // every value is checked: 0 to 99 in each dataset (make_plugin_filters.py).
+  it('reads datasets under each plugin filter, loading each plugin once', async () => {
+    const loaded: string[] = []
+    const harness = createHarness({
+      loadFilterPlugin: async (plugin) => {
+        loaded.push(plugin.name)
+        return new Uint8Array(
+          await readFile(`node_modules/h5wasm-plugins/plugins/libH5Z${plugin.name}.so`),
+        )
+      },
+    })
+    await harness.send({
+      op: 'open',
+      source: {
+        kind: 'bytes',
+        bytes: new Uint8Array(await readFile('src/test/fixtures/h5/plugin-filters.h5')),
+      },
+      tree: false,
+    })
+    const values = Int32Array.from({ length: 100 }, (_, index) => index)
+
+    for (const path of [
+      'lzf',
+      'blosc_lz4',
+      'blosc2_zstd',
+      'bitshuffle_lz4',
+      'lz4',
+      'zstd',
+      'bzip2',
+      'gzip',
+      'lzf',
+    ]) {
+      const reply = await harness.send({ op: 'read', path })
+      expect(reply.response, path).toMatchObject({ ok: true, value: values })
+    }
+
+    expect((await harness.send({ op: 'preview', path: 'zstd' })).response).toMatchObject({
+      ok: true,
+      op: 'preview',
+    })
+    expect(loaded.sort()).toEqual([
+      'blosc',
+      'blosc2',
+      'bshuf',
+      'bz2',
+      'lz4',
+      'lzf',
+      'zstd',
+    ])
   })
 })

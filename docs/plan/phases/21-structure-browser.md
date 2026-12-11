@@ -124,5 +124,18 @@ Measured live:
       File, a zip without a Zarr store is listed as a folder, a stored zip
       entry is read by range and a deflated one whole up to 300 MiB, and
       Browse Local File reads a picked file in place, uploading nothing.
-- [ ] HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) have no
-      decoder here, so those datasets show no values.
+- [x] HDF5 plugin filters (LZF, Blosc, bitshuffle, Zstandard) had no
+      decoder here, so those datasets showed no values, and an H5AD written
+      with anndata's `compression="lzf"` was read as zeros: h5wasm reads a
+      chunk under a filter it has no plugin for as zeros, logging to the
+      console only. Since 2026-12-11 the H5 file worker checks a dataset's
+      filters before a read by path, Keep CSR or a preview, installs the
+      plugin from h5wasm-plugins 0.3.0 (built for h5wasm 0.10), and refuses a
+      plugin filter with none (`h5FilterPlugins.ts`); a smoke test reads
+      LZF, Blosc, bitshuffle and Zstandard datasets in Browse File.
+      **DECISION** (2026-12-11, Claude): each plugin is a build asset
+      fetched the first time a dataset needs it (6 KB to 826 KB each, 3.9 MB
+      in all), not part of the worker.
+- [ ] The 10x matrix and Visium HD `feature_slice.h5` readers in the H5 file
+      worker do not check filters, so a plugin-filtered dataset there would
+      read as zeros; 10x writes them with gzip.

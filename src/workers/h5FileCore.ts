@@ -48,6 +48,7 @@ import { CsrRowSums, sumCsrRows, type CsrArrays } from '../data/csrRowSums'
 import { geneValuesFromCsr } from '../data/geneValues'
 import { isNumericTypedArray, type NumericTypedArray } from '../data/numericArray'
 import { workerErrorFields } from './workerError'
+import { prepareH5FilterPlugins, type H5FilterPluginLoader } from './h5FilterPlugins'
 
 // The H5 file worker's handler. It also runs on the main thread where there is
 // no Worker (Vitest's jsdom), through `createInProcessH5FileWorker`.
@@ -75,6 +76,8 @@ export interface H5FileHandlerOptions {
   // read whole, within H5_WHOLE_FILE_MAX_BYTES.
   readonly createFileRead?: (file: File) => SyncRangeRead
   readonly maxKeptMatrixBarcodes?: number
+  // How an HDF5 plugin filter's plugin is fetched; tests read it from disk.
+  readonly loadFilterPlugin?: H5FilterPluginLoader
 }
 
 // A matrix reader indexes every barcode in a Map: about 283 MB for the 3.4
@@ -174,6 +177,29 @@ export function createH5FileHandler(
     return matrix
   }
 
+  // The plugins a dataset's filters need, before its values are read: h5wasm
+  // reads a chunk it has no plugin for as zeros.
+  const prepareFilters = async (
+    current: OpenH5File,
+    path: string,
+    dataset: InstanceType<H5wasm['Dataset']>,
+  ): Promise<void> => {
+    let filterIds: number[]
+
+    try {
+      filterIds = dataset.filters.map((filter) => filter.id)
+    } catch {
+      return
+    }
+
+    await prepareH5FilterPlugins(
+      await current.h5wasm.ready,
+      path,
+      filterIds,
+      options.loadFilterPlugin,
+    )
+  }
+
   const processRequest = async (
     request: H5FileWorkerRequest,
     replay = true,
@@ -234,6 +260,7 @@ export function createH5FileHandler(
             throw new Error(`H5 path ${request.path} is not a dataset.`)
           }
 
+          await prepareFilters(current, request.path, entity)
           const value =
             request.slice === undefined
               ? entity.value
@@ -247,13 +274,21 @@ export function createH5FileHandler(
           const { paths } = request
 
           if (!keptCsr.has(paths.data)) {
-            const arrays = [paths.data, paths.indices, paths.indptr].map((path) => {
+            const datasets = [paths.data, paths.indices, paths.indptr].map((path) => {
               const entity = current.file.get(path)
 
               if (!(entity instanceof current.h5wasm.Dataset)) {
                 throw new Error(`H5 path ${path} is not a dataset.`)
               }
 
+              return [path, entity] as const
+            })
+
+            for (const [path, entity] of datasets) {
+              await prepareFilters(current, path, entity)
+            }
+
+            const arrays = datasets.map(([path, entity]) => {
               const value: unknown = entity.value
               throwRangeError(current)
 
@@ -343,6 +378,7 @@ export function createH5FileHandler(
             throw new Error(`H5 path ${request.path} is not a dataset.`)
           }
 
+          await prepareFilters(current, request.path, entity)
           const preview = previewH5Dataset(await current.h5wasm.ready, entity, () => {
             throwRangeError(current)
           })

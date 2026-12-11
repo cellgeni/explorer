@@ -1,4 +1,9 @@
 import {
+  H5_FILTER_PLUGINS,
+  isH5PluginFilter,
+  isUndecodableH5Filter,
+} from '../../hdf5/hdf5PluginFilters'
+import {
   H5_ZIPPED_ENTRY_MAX_BYTES,
   isH5FileName,
   type H5FileRef,
@@ -187,24 +192,19 @@ const FILTER_NAMES: Readonly<Record<number, string>> = {
   4: 'szip',
   5: 'n-bit',
   6: 'scale-offset',
-  32000: 'LZF',
-  32001: 'Blosc',
-  32004: 'LZ4',
-  32008: 'bitshuffle',
-  32015: 'Zstandard',
 }
 
-// Filters past these are HDF5 plugins, which this h5wasm build does not have.
-const BUILT_IN_FILTER_MAX = 255
-
 export function h5FilterLabel(filter: H5Filter): string {
-  const name = FILTER_NAMES[filter.id] ?? (filter.name || `filter ${filter.id}`)
+  const name =
+    FILTER_NAMES[filter.id] ??
+    H5_FILTER_PLUGINS.get(filter.id)?.label ??
+    (filter.name || `filter ${filter.id}`)
 
   if (filter.id === 1 && filter.values[0] !== undefined) {
     return `${name} (level ${filter.values[0]})`
   }
 
-  return filter.id > BUILT_IN_FILTER_MAX ? `${name} (plugin ${filter.id})` : name
+  return isH5PluginFilter(filter.id) ? `${name} (plugin ${filter.id})` : name
 }
 
 // The formats the file was written as, from its root.
@@ -419,7 +419,8 @@ export function h5PreviewUnavailable(dataset: H5DatasetInfo): string | null {
     return 'It has no dataspace, so it holds no values.'
   }
 
-  const plugin = dataset.filters.find((filter) => filter.id > BUILT_IN_FILTER_MAX)
+  // A plugin h5wasm-plugins has is installed when the values are read.
+  const plugin = dataset.filters.find((filter) => isUndecodableH5Filter(filter.id))
 
   if (plugin !== undefined) {
     return `Its values are compressed with ${h5FilterLabel(plugin)}, an HDF5 plugin the browser’s HDF5 library does not have.`

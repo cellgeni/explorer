@@ -188,11 +188,18 @@ describe('h5PreviewUnavailable', () => {
   it('explains datasets whose values cannot be read here', () => {
     expect(h5PreviewUnavailable(dataset({}))).toBeNull()
     expect(h5PreviewUnavailable(dataset({ shape: null }))).toMatch(/no dataspace/)
+    // Blosc's plugin is installed when its values are read; filter 40000 has
+    // none.
     expect(
       h5PreviewUnavailable(
         dataset({ filters: [{ id: 32001, name: 'blosc', values: [] }] }),
       ),
-    ).toMatch(/Blosc \(plugin 32001\)/)
+    ).toBeNull()
+    expect(
+      h5PreviewUnavailable(
+        dataset({ filters: [{ id: 40000, name: 'mine', values: [] }] }),
+      ),
+    ).toMatch(/mine \(plugin 40000\), an HDF5 plugin/)
     expect(
       h5PreviewUnavailable(
         dataset({ dtype: dtype({ typeClass: H5T_CLASS.STRING, vlen: true }) }),
