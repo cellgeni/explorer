@@ -6352,6 +6352,19 @@ export function App({ dependencies }: AppProps = {}) {
     openTrack: cellViewOpenTrack,
     paused: isLoading,
   })
+  // The main view's own colours of its cells for the 3D cell view, under the
+  // Cell color modes a preview cannot read (plan 24, 43): a cell keeps its
+  // colour from one view to the other.
+  const cellViewCellColors = useMemo(
+    () =>
+      cellViewShown &&
+      (observationColorMode === 'transcript-count' ||
+        observationColorMode === 'cell-area' ||
+        observationColorMode === 'distinct')
+        ? new Map(styledOverviewCells.map((cell) => [cell.id, cell.fillColor]))
+        : null,
+    [cellViewShown, observationColorMode, styledOverviewCells],
+  )
   const cellViewStore = useOpenDatasetPreviewStore({
     url: cellViewShown ? loadedDatasetUrl : null,
     loaders: collectionPreviewLoaders,
@@ -7663,6 +7676,7 @@ export function App({ dependencies }: AppProps = {}) {
               cellPointScale={cellPointScale}
               hoverTooltips={showHoverTooltips}
               python={cellViewPython}
+              cellColors={cellViewCellColors}
               screenshot={screenshotRunner}
               onClose={() => {
                 setCellViewOpen(false)

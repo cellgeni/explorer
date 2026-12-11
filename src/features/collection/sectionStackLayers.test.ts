@@ -12,6 +12,7 @@ import {
 import {
   contextPointCount,
   sectionStackLayers,
+  stackCellColors,
   stackPick,
   stackPickDepth,
   stackPickPosition,
@@ -237,6 +238,29 @@ describe('sectionStackLayers', () => {
     expect([...props(wider.layers[0]).data.attributes.getFillColor!.value]).toEqual([
       42, 110, 126, 255, 116, 177, 101, 255,
     ])
+  })
+
+  it('draws the main view’s own colours on its cells, by ID (plan 24, 43)', () => {
+    const byId = new Map([
+      ['cell-2', [10, 20, 30, 200] as const],
+      ['cell-0', [1, 2, 3] as const],
+    ])
+    const overlay = stackCellColors(CELLS, byId)
+    expect(stackCellColors(CELLS, byId)).toBe(overlay)
+    const input = section({ overlay })
+    const { layers, targets } = sectionStackLayers([input], OPTIONS)
+
+    expect(layers.map((layer) => props(layer).id)).toEqual([
+      'section-stack-0-colors',
+      'section-stack-0-context',
+    ])
+    expect([...props(layers[0]).data.attributes.getFillColor!.value]).toEqual([
+      1, 2, 3, 255, 10, 20, 30, 200,
+    ])
+    // cell-1 has no colour in the main view, so is the outline.
+    expect([...props(layers[1]).data.attributes.getPosition!.value]).toEqual([10, -20])
+    const picked = stackPick(pick('section-stack-0-colors', 1), targets)
+    expect(stackPickText(picked!, 'S1', input, [])).toBe('S1 · cell-2')
   })
 
   it('hands deck.gl the same data while only the depth changes', () => {

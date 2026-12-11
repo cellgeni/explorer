@@ -173,8 +173,10 @@ open dataset at its x, y and z (a third column of obsm `spatial`), as balls
 on the `Gene scale`, by the annotation set's classes, or by the metadata
 track's values over its range, in the 2D view's metadata colours. Cells that
 score, are in a shown class, or have a value of the track are solid; the
-others are a faint outline. `Transcript count`, `Cell area` and `Distinct`
-draw every cell grey. While the [Python console](python-panel.md) has drawn colour layers
+others are a faint outline. Under `Transcript count`, `Cell area` and
+`Distinct` each cell takes the colour the 2D view gives it, matched by cell
+ID, so it keeps its colour from one view to the other; Distinct's colours
+are found on x and y, as in 2D. While the [Python console](python-panel.md) has drawn colour layers
 or hidden cells, they colour the view instead: cells in a colour layer solid
 in its colour, the others faint (`Other cells`), hidden cells not drawn; with
 `show()` alone the shown cells are grey. Highlights ring their cells, and the

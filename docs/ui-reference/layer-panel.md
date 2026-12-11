@@ -443,8 +443,8 @@ than seven cells, the farthest other cell), so it takes in a cell's touching
 neighbours. Each cell prefers a colour its row picks, so the colours look
 varied; a cell whose neighbours hold every colour takes the one whose nearest
 holder is farthest. Points, outlines (filled, as for classes), the labels
-raster, screenshots and the image's 3D view take the colours; the legend shows
-none. The colours are found in a worker, once for each set of cells, and kept
+raster, screenshots, the image's 3D view and the 3D cell view take the
+colours; the legend shows none. The colours are found in a worker, once for each set of cells, and kept
 when another mode is chosen. `cellColor=distinct` in the
 [link](shareable-url.md).
 

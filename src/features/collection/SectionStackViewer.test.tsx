@@ -1,3 +1,4 @@
+import type { Color } from '@deck.gl/core'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -131,11 +132,13 @@ function CellView({
   depths,
   coloring = COLORING,
   entry = {},
+  cellColors = null,
   onClose = vi.fn(),
 }: {
   readonly depths: readonly number[]
   readonly coloring?: LinkedSectionsColoring
   readonly entry?: Partial<PreviewEntry>
+  readonly cellColors?: ReadonlyMap<string, Color> | null
   readonly onClose?: () => void
 }) {
   const cells = cellsAt(
@@ -152,6 +155,7 @@ function CellView({
       sections={[{ entry: SECTION, z: 0 }]}
       store={fakeStore({ [SECTION.url]: { cells, ...entry } })}
       coloring={coloring}
+      cellColors={cellColors}
       cellPointScale={1}
       hoverTooltips
       onClose={onClose}
@@ -255,6 +259,28 @@ describe('SectionStackViewer with a transform per section', () => {
 })
 
 describe('SectionStackViewer', () => {
+  it('colours the open dataset’s cells as the main view does under Cell area and Distinct (plan 24, 43)', () => {
+    render(
+      <CellView
+        depths={[0, 5, 10]}
+        cellColors={
+          new Map([
+            ['cell-0', [200, 10, 10, 255]],
+            ['cell-2', [10, 10, 200, 255]],
+          ])
+        }
+      />,
+    )
+    const layers =
+      deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)?.props
+        .layers ?? []
+
+    expect(layers.map((layer) => layer.id)).toEqual([
+      'section-stack-0-colors',
+      'section-stack-0-context',
+    ])
+  })
+
   // A new view state on each render redrew every cell on each hover
   // (EXP-247).
   it('gives deck.gl the same props while hovering before the first drag', () => {
