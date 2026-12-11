@@ -316,6 +316,7 @@ import {
   type DatasetOpeningState,
   type DatasetPlaneStride,
   type DatasetVolumeCamera,
+  type DatasetRegionView,
   type StartDatasetLoad,
 } from './features/app-shell/useDatasetLifecycle'
 import { useAppDomainState } from './features/app-shell/useAppDomainState'
@@ -381,6 +382,11 @@ import { useTimePointPlayback } from './features/morphology/useTimePointPlayback
 import { morphologyTimePointDescription } from './features/morphology/morphologyTimePoint'
 import { plotFileName } from './features/plots/plotExport'
 import { orbitCameraLink, type OrbitCamera } from './components/orbitCamera'
+import {
+  OPENING_REGION_VIEW,
+  regionViewLink,
+  type RegionView,
+} from './features/region3d/regionViewLink'
 import { useChannelSets } from './features/morphology/useChannelSets'
 import { formatChannelSetsLink } from './features/morphology/channelSets'
 import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView'
@@ -4440,6 +4446,15 @@ export function App({ dependencies }: AppProps = {}) {
       setSelectedGridCell,
     ],
   )
+  // A cell clicked in the selection's 3D view opens its card, as a click in
+  // 2D does; a cell the overview does not hold opens nothing.
+  const handleRegionCellOpen = useCallback(
+    (cellId: string) => {
+      const cell = overviewCellById.get(cellId)
+      if (cell !== undefined) handleViewerCellClick(cell)
+    },
+    [handleViewerCellClick, overviewCellById],
+  )
   const handleViewerCellBoundaryClick = useCallback(
     (cell: CellBoundaryDatum) => {
       clearVisiumHdExpressionProfileState()
@@ -4643,6 +4658,19 @@ export function App({ dependencies }: AppProps = {}) {
   // others are, for whichever selection is active while it is open for the
   // dataset.
   const [regionViewDatasetUrl, setRegionViewDatasetUrl] = useState<string | null>(null)
+  // That view's camera and settings, for the dataset, across closing and
+  // opening it, and in the link while it is shown (roiCamera=, roi3d=).
+  const [regionView, setRegionView] = useState<DatasetRegionView | null>(null)
+  const shownRegionView =
+    regionView !== null && regionView.datasetUrl === loadedDatasetUrl
+      ? regionView.view
+      : OPENING_REGION_VIEW
+  const changeRegionView = useCallback(
+    (view: RegionView) => {
+      setRegionView({ datasetUrl: loadedDatasetUrl, view })
+    },
+    [loadedDatasetUrl],
+  )
   const regionViewAvailable = platformAdapter.capabilities.transcripts
   const regionViewShown =
     regionViewAvailable &&
@@ -5046,6 +5074,7 @@ export function App({ dependencies }: AppProps = {}) {
       setVolumeViewDatasetUrl,
       setVolumePlaneStride,
       setVolumeCamera,
+      setRegionView,
       setCellViewDatasetUrl,
       setRegionViewDatasetUrl,
       setImageLayerOpacity,
@@ -5707,6 +5736,15 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyTimePoint: shareableMorphologyTimePoint,
       morphologyPosition: shareableMorphologyPosition,
       imageView: shareableImageView,
+      // While the selection's 3D view is shown; while it opens, the link's.
+      ...(shareableRoiView !== '3d'
+        ? {}
+        : regionViewShown
+          ? regionViewLink(shownRegionView)
+          : {
+              roiCamera: initialShareableState.roiCamera,
+              roi3d: initialShareableState.roi3d,
+            }),
       // While the 3D view is shown; while the image opens, the link's.
       imageCamera:
         shareableImageView !== '3d'
@@ -7601,6 +7639,9 @@ export function App({ dependencies }: AppProps = {}) {
               perGene={platformAdapter.kind === 'atera'}
               geneRanking={regionViewGeneRanking}
               screenshot={screenshotRunner}
+              initialView={shownRegionView}
+              onViewChange={changeRegionView}
+              onOpenCell={handleRegionCellOpen}
               onClose={() => {
                 setRegionViewOpen(false)
               }}

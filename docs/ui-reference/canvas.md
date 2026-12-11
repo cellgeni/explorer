@@ -327,8 +327,10 @@ the toolbar lists the genes with most transcripts, each with its colour.
 The Transcripts section's point size and opacity apply as in 2D.
 
 Clicking a transcript that has a cell, or an outline, focuses that cell: its
-transcripts and outline are drawn in front and the rest faintly. Clicking it
-again or empty space, or Escape, shows every cell again. Hovering a
+transcripts and outline are drawn in front and the rest faintly, and its Cell
+card opens, as a click in 2D opens it (a cell the dataset's cells do not hold
+opens no card). Clicking empty space, or Escape, shows every cell again;
+clicking the focused cell again shows them too. Hovering a
 transcript shows the 2D view's transcript tooltip (gene, cell, QV, x/y, z,
 nucleus and distance where the file gives them); hovering an outline names
 its cell and counts its transcripts in view (Settings › `Hover tooltips`).

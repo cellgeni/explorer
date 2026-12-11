@@ -228,6 +228,10 @@ export interface ShareableState {
   // `3d` when the selection's transcripts are shown in 3D (plan 36):
   // `roiView=`.
   readonly roiView?: string
+  // That view's camera once moved (`roiCamera=`, as sectionCamera=) and its
+  // settings changed from how it opens (`roi3d=`, `regionViewLink`; plan 36).
+  readonly roiCamera?: string
+  readonly roi3d?: string
   // Image channels are drawn in a window from their loaded tiles while they
   // are auto-contrasted: `provisionalContrast=1`.
   readonly provisionalContrast?: boolean
@@ -378,6 +382,8 @@ export function parseShareableState(hash: string): ShareableState {
   const imagePlaneStride = parsePositiveInteger(params.get('planeStride'))
   const cellView = readString(params, 'cellView')
   const roiView = readString(params, 'roiView')
+  const roiCamera = readString(params, 'roiCamera')
+  const roi3d = readString(params, 'roi3d')
   const provisionalContrast = parseBoolean(params.get('provisionalContrast'))
   const transcriptOverlay = parseBoolean(params.get('tx'))
   const transcriptDetailMode = readString(params, 'txDetail')
@@ -731,6 +737,14 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (roiView !== undefined) {
     state.roiView = roiView
+  }
+
+  if (roiCamera !== undefined) {
+    state.roiCamera = roiCamera
+  }
+
+  if (roi3d !== undefined) {
+    state.roi3d = roi3d
   }
 
   if (provisionalContrast !== undefined) {
@@ -1170,6 +1184,8 @@ export function formatShareableState(state: ShareableState): string {
   }
   setOptionalString(params, 'cellView', state.cellView)
   setOptionalString(params, 'roiView', state.roiView)
+  setOptionalString(params, 'roiCamera', state.roiCamera)
+  setOptionalString(params, 'roi3d', state.roi3d)
 
   if (state.provisionalContrast !== undefined) {
     params.set('provisionalContrast', state.provisionalContrast ? '1' : '0')

@@ -7,7 +7,7 @@ const LINK_PARTS: readonly {
   readonly label: string
   readonly keys: readonly string[]
 }[] = [
-  { label: 'view', keys: ['view', 'sectionCamera', 'imageCamera'] },
+  { label: 'view', keys: ['view', 'sectionCamera', 'imageCamera', 'roiCamera', 'roi3d'] },
   { label: 'genes', keys: ['genes', 'geneSets'] },
   {
     label: 'colouring',

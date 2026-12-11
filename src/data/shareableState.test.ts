@@ -646,6 +646,19 @@ describe('shareableState', () => {
     })
   })
 
+  it('round-trips the camera and settings of a selection in 3D (plan 36)', () => {
+    const view = {
+      roiView: '3d',
+      roiCamera: '1,-2,3,2.5,40,-10',
+      roi3d: 'gene,depth:4,flat',
+    }
+
+    expect(parseShareableState(formatShareableState(view))).toEqual({
+      linkVersion: 2,
+      ...view,
+    })
+  })
+
   it('round-trips the plane stride of the 3D view, a whole number from 1', () => {
     const hash = formatShareableState({ imageView: '3d', imagePlaneStride: 16 })
 

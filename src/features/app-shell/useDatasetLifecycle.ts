@@ -187,6 +187,7 @@ import {
   type DebugLogAppendOptions,
 } from './appRuntimeModel'
 import { orbitCameraFromLink, type OrbitCamera } from '../../components/orbitCamera'
+import { regionViewFromLink, type RegionView } from '../region3d/regionViewLink'
 import { parseObservationColorMode, sharedObservationColorMode } from './appShellModel'
 import {
   IDLE_BOUNDARY_LOAD_STATE,
@@ -313,6 +314,12 @@ type Setter<T> = Dispatch<SetStateAction<T>>
 export interface DatasetPlaneStride {
   readonly datasetUrl: string | null
   readonly stride: number
+}
+
+// A selection's 3D view's camera and settings, for the dataset (plan 36).
+export interface DatasetRegionView {
+  readonly datasetUrl: string | null
+  readonly view: RegionView
 }
 
 // The image's 3D view's camera, for the dataset it was moved on (plan 9).
@@ -537,6 +544,7 @@ interface UseDatasetLifecycleSetters {
   // The plane stride its 3D view reads the stack at (`Planes`).
   readonly setVolumePlaneStride?: Setter<DatasetPlaneStride | null>
   readonly setVolumeCamera?: Setter<DatasetVolumeCamera | null>
+  readonly setRegionView?: Setter<DatasetRegionView | null>
   // The dataset the 3D view of cells is open for, which shows it once its
   // cells are placed in 3D.
   readonly setCellViewDatasetUrl?: Setter<string | null>
@@ -772,6 +780,7 @@ export function useDatasetLifecycle({
     setVolumeViewDatasetUrl,
     setVolumePlaneStride,
     setVolumeCamera,
+    setRegionView,
     setCellViewDatasetUrl,
     setRegionViewDatasetUrl,
     setImageLayerOpacity,
@@ -1719,7 +1728,8 @@ export function useDatasetLifecycle({
           })
         }
 
-        // The selection's transcripts in 3D, once its selection is restored.
+        // The selection's transcripts in 3D, once its selection is restored,
+        // at the link's camera and settings.
         if (restoreState.roiView !== undefined) {
           const restoredRoiView = restoreState.roiView
 
@@ -1727,6 +1737,12 @@ export function useDatasetLifecycle({
             setRegionViewDatasetUrl?.(restoredRoiView === '3d' ? requestedUrl : null)
           })
         }
+
+        const restoredRegionView = regionViewFromLink(restoreState)
+
+        whenCommitted(() => {
+          setRegionView?.({ datasetUrl: requestedUrl, view: restoredRegionView })
+        })
 
         if (manifest !== undefined) {
           appendDebugEvent(

@@ -252,6 +252,13 @@ anchor, reloads nothing: the address the page wrote is put back.
   `2d` only to undo a manifest's `3d`
 - `roiView`: `3d` while the [3D selection view](canvas.md#3d-selection-view) of
   the `roi` selection is open
+- `roiCamera`: That view's camera once it is moved, as `sectionCamera` writes
+  it. Written only with `roiView=3d`
+- `roi3d`: That view's settings changed from how it opens, as words joined by
+  `,`: `gene` (Colour by › Gene), `depth:4` (Depth, × the true spacing),
+  `top:20` (Top genes), `outlines:0` (Boundaries off), `unassigned:0`
+  (Unassigned off), `flat` (Perspective off). Written only with `roiView=3d`;
+  a word that cannot be read leaves its setting as the view opens it
 - `tx`, `txDetail`, `txFilter`, `txGene`, `txBudget`, `txQv`, `txSize`,
   `txOpacity`, `txDensity`, `txColor`: Transcript controls. `txFilter` is the
   chosen `Feature filter`, not the All features shown while no gene is selected,

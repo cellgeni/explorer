@@ -146,6 +146,9 @@ interface ShareableLayerHashOptions {
   readonly imagePlaneStride?: number | undefined
   readonly cellView: string | undefined
   readonly roiView: string | undefined
+  // The selection's 3D view's camera and settings (roiCamera=, roi3d=).
+  readonly roiCamera?: string | undefined
+  readonly roi3d?: string | undefined
   readonly provisionalContrast: boolean
   readonly measurementUnit: string
   readonly observationColorMode: string
@@ -367,6 +370,8 @@ export function useShareableUrlHash({
     imagePlaneStride,
     cellView,
     roiView,
+    roiCamera,
+    roi3d,
     provisionalContrast,
     observationColorMode,
     shouldLoadMorphology,
@@ -591,6 +596,8 @@ export function useShareableUrlHash({
           ...(imagePlaneStride === undefined ? {} : { imagePlaneStride }),
           ...(cellView === undefined ? {} : { cellView }),
           ...(roiView === undefined ? {} : { roiView }),
+          ...(roiCamera === undefined ? {} : { roiCamera }),
+          ...(roi3d === undefined ? {} : { roi3d }),
           provisionalContrast,
           transcriptOverlay: showTranscriptOverlay,
           transcriptDetailMode,
@@ -719,6 +726,8 @@ export function useShareableUrlHash({
     imagePlaneStride,
     cellView,
     roiView,
+    roiCamera,
+    roi3d,
     provisionalContrast,
     linkOpening,
     magicLensRadiusMicrometers,
