@@ -84,8 +84,11 @@ by range (`H5AD_MAX_FILE_BYTES` = 300 MiB = 314,572,800 bytes):
   attributes under `X`, `obs`, `var`, `obsm`, `uns/spatial`,
   `uns/spatialdata_attrs` and `uns/*_colors` (`H5AD_TREE_PATHS`; a part
   starting with `*` takes every child ending in the rest), then each dataset
-  as it is
-  read. How the worker gets the file:
+  as it is read. A dataset under an HDF5 plugin filter, such as anndata's
+  `compression="lzf"` or hdf5plugin's Blosc and Zstandard, is read with its
+  plugin from h5wasm-plugins, fetched the first time one needs it; one under a
+  plugin filter with none here is refused, rather than read as zeros as
+  h5wasm alone does. How the worker gets the file:
   - **Up to 64 MiB** (`H5AD_RANGE_MIN_FILE_BYTES`): downloaded whole on the
     main thread with one plain `GET` and transferred to the worker.
   - **Over 64 MiB, or no `Content-Length`** (`readH5adByRange`): the worker

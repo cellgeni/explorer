@@ -121,7 +121,11 @@ So on six or more cores up to 20 decode workers can run at once: 4 for tiles,
 
 An H5 file worker gets the downloaded bytes by transfer (H5AD up to 64 MiB,
 standard Visium), writes them into its own h5wasm file system, and answers
-reads by path. The Xenium H5 fallback, the Visium HD filtered matrices,
+reads by path. Before a read by path, Keep CSR or a Browse File preview, it
+checks the dataset's filters: a plugin filter's plugin (h5wasm-plugins, built
+for this h5wasm) is fetched from the build's assets and written to h5wasm's
+plugin folder once a worker, and a plugin filter with none is refused
+(`src/workers/h5FilterPlugins.ts`), as h5wasm reads its chunks as zeros. The Xenium H5 fallback, the Visium HD filtered matrices,
 `feature_slice.h5` and larger H5AD files it reads itself: the file sits in h5wasm's file system as a
 range-read file (`h5RangeFile.ts`) whose blocks come from synchronous range
 requests with read-ahead (`rangeBlockCache.ts`), so HDF5 fetches only what it

@@ -269,8 +269,9 @@ datasets and platforms the tests did not cover may need more.
 - `script-src 'self'`: Only the app's own bundles run: no inline scripts, no
   CDN. Pyodide and its NumPy wheel are served from the same origin (`pyodide/`),
   not a CDN.
-- `'wasm-unsafe-eval'`: WebAssembly compiles: h5wasm (inlined in its chunk),
-  DuckDB-WASM, OpenJPEG and Pyodide. It does not allow `eval`.
+- `'wasm-unsafe-eval'`: WebAssembly compiles: h5wasm (inlined in its chunk)
+  and its HDF5 plugin filters (`assets/libH5Z*.so`, fetched when a dataset
+  needs one), DuckDB-WASM, OpenJPEG and Pyodide. It does not allow `eval`.
 - `'unsafe-eval'`: Needed by the Blosc, LZ4 and Zstandard Zarr codecs
   (`numcodecs`, built with Emscripten's embind, which makes functions with
   `new Function`), on the main thread and in the Zarr decode workers. Without it

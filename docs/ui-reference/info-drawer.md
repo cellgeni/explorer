@@ -535,8 +535,10 @@ exactly, opaque bytes as above, and references as "object reference" or
 `Read Values` and `Retry` give way to "Reading…", so focus moves to it, and
 then to the `Values` heading, or to `Retry` if the read fails.
 
-- Unavailable: Why: no dataspace, an HDF5 plugin filter, or variable-length
-  elements in a dataset too large to read whole
+- Unavailable: Why: no dataspace, an HDF5 plugin filter with no plugin here,
+  or variable-length elements in a dataset too large to read whole. The
+  plugins here are BZip2, LZF, Blosc, Blosc2, LZ4, bitshuffle, ZFP, Zstandard, JPEG, BitGroom and BitRound, from h5wasm-plugins; the H5 file worker fetches
+  one before the first values it decodes are read
 - Asking: When the chunks touched, or the span of a contiguous dataset, are over
   4 MB (`AUTO_READ_VALUES_BYTES`): how much it may read, and `Read Values`.
   Smaller datasets read on selection. A ragged array or a compound with
