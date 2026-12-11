@@ -4,7 +4,7 @@ Requested 2026-12-03 as support for BigStitcher HDF5 files, then narrowed to
 the BigDataViewer XML + HDF5 layout BigStitcher, Fiji's BigDataViewer, and
 MaMuT/ELEPHANT write, with no gallery example. M1 built 2026-12-03; M2's
 tiles placed by their registrations and `.settings.xml` colours built
-2026-12-11.
+2026-12-11; M3's N5 datasets (`bdv.n5`, `bdv.n5.cloud`) built 2026-12-11.
 
 The first file offered, BioImage Archive S-BIAD4427's `Cam_short_00000.lux.h5`,
 is a Luxendo `.lux.h5` (raw camera stacks), not BDV; Luxendo files are not
@@ -92,6 +92,38 @@ in this phase.
   the XML, as BigDataViewer saves it: each channel takes its first setup's
   colour and range, written as the store's `omero` channel. A missing file
   (404, or S3's 403) is passed over, an unreadable one is a notice.
+- **DECISION (M3, 2026-12-11, Claude):** Read `bdv.n5` and `bdv.n5.cloud`
+  datasets, BigStitcher's N5 output, with a reader written for the app
+  (`bdvN5.ts`): N5 is a JSON file per group and level and a file per block,
+  little enough to read directly, and zarrita has no N5 store. Each image is
+  presented through the same virtual OME-Zarr store, an array chunk per N5
+  block, so levels, planes, time points and the 3D view work as for HDF5; the
+  block is decoded in the Zarr decode workers by a `bdv-n5` codec (raw, gzip
+  or zlib with fflate, Zstandard with fzstd, both already bundled). Each
+  block travels with its view's compression, since the setups of one image
+  may be compressed differently. Levels come from the setup group's
+  `downsamplingFactors`, as BigDataViewer's N5 loader reads them; a level,
+  view or block the folder lacks (404, or S3's 403) reads as zeros. Tiles are
+  not placed, as the mosaic's chunk bundles are made of HDF5 chunks; they
+  stay views. Blosc, LZ4, XZ and bzip2 blocks and 64-bit integer samples are
+  refused with their names.
+
+## Delivered (M3: N5, 2026-12-11)
+
+- [x] `bdv.n5` and `bdv.n5.cloud` image loaders: the `n5` folder from the
+      XML, setup attributes, level attributes per view and level (cached),
+      blocks by path; Diagnose Dataset reads the folder's `attributes.json`.
+- [x] Blocks decoded in the Zarr decode workers (`bdv-n5` codec): modes 0
+      and 1, raw, gzip, zlib and Zstandard, big-endian samples of 8, 16 and
+      32 bits and 32- and 64-bit floats, edge blocks padded, missing blocks
+      as zeros.
+- [x] Unit tests: level attributes and their refusals, each compression on
+      an edge block, mode 1, block paths, the compression carried with a
+      block, and a two-channel N5 dataset (Zstandard and gzip) read through
+      the loader block by block, levels and a missing block included.
+- [x] Checked on BigStitcher-Spark's `IP/dataset.xml` on Janelia's bucket in
+      headless Chromium: seven angles, two time points. See
+      [BigDataViewer](../../modalities/image/bigdataviewer.md).
 
 ## Delivered (M2: Tiles And Settings, 2026-12-11)
 
@@ -153,8 +185,8 @@ in this phase.
 
 - **M2 (rest).** Angles placed by their registrations, which turn them:
   resampled views, or the views drawn turned.
-- **M3.** Other BDV image loaders: `bdv.n5` and `bdv.ome.zarr` (BigStitcher's
-  newer outputs), and Luxendo `.lux.h5` stacks if asked for.
+- **M3 (rest).** The `bdv.ome.zarr` image loader (BigStitcher's newer
+  output), and Luxendo `.lux.h5` stacks if asked for.
 
 ## Known Gaps
 
@@ -164,7 +196,15 @@ in this phase.
   fused or blended; the first time point's registrations place every time
   point. Zenodo 8060528's registrations are its stage positions, and its
   tissue does not run on across the tiles' edges.
-- [ ] `bdv.n5` and `bdv.ome.zarr` datasets are refused (M3).
+- [ ] `bdv.ome.zarr` datasets are refused (M3, rest).
+- [ ] An N5 dataset's tiles are not placed by their registrations: they stay
+      views, one at a time (M3).
+- [ ] Images are named by their channels alone, so a dataset whose angles
+      differ in size (Janelia's `IP/dataset.xml`: seven angles in five
+      images) lists the same name ("Channel 0") several times in `Image`.
+- N5 blocks compressed with Blosc, LZ4, XZ or bzip2, and 64-bit integer N5
+  samples, are refused. N5 blocks go through the browser's HTTP cache, not
+  the byte-range cache.
 - An `.h5` opened without its XML has no voxel size, channel names, or tile
   and angle attributes: each setup is a channel, and the scale bar counts
   pixels. Its root group is listed whole, which on a file of many time
@@ -192,3 +232,5 @@ in this phase.
 
 - 2026-12-11: tiles placed by their registrations, and `.settings.xml`
   colours and ranges read (M2); angles remain.
+- 2026-12-11: `bdv.n5` and `bdv.n5.cloud` datasets read (M3); `bdv.ome.zarr`
+  remains.

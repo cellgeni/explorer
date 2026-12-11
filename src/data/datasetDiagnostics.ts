@@ -2557,7 +2557,9 @@ async function checkBdvDataset(
   return checkDirectRangeFile(
     hdf5Url,
     'image-file',
-    'BigDataViewer HDF5 file',
+    hdf5Url.endsWith('/attributes.json')
+      ? 'BigDataViewer N5 folder'
+      : 'BigDataViewer HDF5 file',
     true,
     options,
   )

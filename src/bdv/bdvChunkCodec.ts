@@ -9,8 +9,13 @@
 // the header, then each stored chunk's bytes in the header's order.
 import * as zarr from 'zarrita'
 import { decodeHdf5Chunk, swapBytes, type Hdf5FilterSpec } from '../hdf5/hdf5Filters'
+import { decodeBdvN5Envelope } from './bdvN5'
 
 export const BDV_CHUNK_CODEC = 'bdv-hdf5'
+// An N5 block's file in its envelope (bdvN5.ts): the arrays of an N5
+// dataset name it as their compressor, with the block's shape and sample
+// size.
+export const BDV_N5_CODEC = 'bdv-n5'
 const BUNDLE_MAGIC = 0x31564442 // "BDV1"
 
 export interface BdvChunkBundleHeader {
@@ -149,6 +154,33 @@ class BdvChunkCodec {
   }
 }
 
+class BdvN5Codec {
+  readonly kind = 'bytes_to_bytes'
+
+  constructor(
+    private readonly blockShape: readonly [number, number, number],
+    private readonly elementSize: number,
+  ) {}
+
+  static fromConfig(config: {
+    readonly blockShape: readonly [number, number, number]
+    readonly elementSize: number
+  }): BdvN5Codec {
+    return new BdvN5Codec(config.blockShape, config.elementSize)
+  }
+
+  encode(): Uint8Array {
+    throw new Error('BigDataViewer N5 blocks cannot be written.')
+  }
+
+  decode(bytes: Uint8Array): Uint8Array {
+    return decodeBdvN5Envelope(bytes, {
+      blockShape: this.blockShape,
+      elementSize: this.elementSize,
+    })
+  }
+}
+
 type ZarrCodecLoader = typeof zarr.registry extends Map<string, infer Load> ? Load : never
 
 // Adds the codec to zarrita's registry, under its name and the `numcodecs.`
@@ -158,11 +190,18 @@ type ZarrCodecLoader = typeof zarr.registry extends Map<string, infer Load> ? Lo
 export function registerBdvChunkCodec(
   registry: Map<string, ZarrCodecLoader> = zarr.registry,
 ): void {
-  const load = (() => Promise.resolve(BdvChunkCodec)) as unknown as ZarrCodecLoader
+  const codecs: readonly [string, unknown][] = [
+    [BDV_CHUNK_CODEC, BdvChunkCodec],
+    [BDV_N5_CODEC, BdvN5Codec],
+  ]
 
-  for (const name of [BDV_CHUNK_CODEC, `numcodecs.${BDV_CHUNK_CODEC}`]) {
-    if (!registry.has(name)) {
-      registry.set(name, load)
+  for (const [name, codec] of codecs) {
+    const load = (() => Promise.resolve(codec)) as unknown as ZarrCodecLoader
+
+    for (const key of [name, `numcodecs.${name}`]) {
+      if (!registry.has(key)) {
+        registry.set(key, load)
+      }
     }
   }
 }

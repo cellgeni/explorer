@@ -32,6 +32,8 @@ export interface BdvSpimData {
   readonly imageLoaderFormat: string
   // The HDF5 file, for format `bdv.hdf5`.
   readonly hdf5?: { readonly path: string; readonly type: 'relative' | 'absolute' }
+  // The N5 folder, for formats `bdv.n5` and `bdv.n5.cloud`.
+  readonly n5?: { readonly path: string; readonly type: 'relative' | 'absolute' }
   readonly partitions: readonly BdvPartition[]
   readonly basePath: { readonly path: string; readonly type: 'relative' | 'absolute' }
   readonly setups: readonly BdvViewSetup[]
@@ -91,6 +93,7 @@ export function parseBdvXml(text: string): BdvSpimData {
   const imageLoader = child(sequence, 'ImageLoader')
   const format = imageLoader?.getAttribute('format') ?? ''
   const hdf5Element = imageLoader === undefined ? undefined : child(imageLoader, 'hdf5')
+  const n5Element = imageLoader === undefined ? undefined : child(imageLoader, 'n5')
   const basePathElement = child(root, 'BasePath')
   const viewSetups = child(sequence, 'ViewSetups')
 
@@ -99,6 +102,9 @@ export function parseBdvXml(text: string): BdvSpimData {
     ...(hdf5Element === undefined
       ? {}
       : { hdf5: { path: text_(hdf5Element), type: pathType(hdf5Element) } }),
+    ...(n5Element === undefined
+      ? {}
+      : { n5: { path: text_(n5Element), type: pathType(n5Element) } }),
     partitions:
       imageLoader === undefined
         ? []

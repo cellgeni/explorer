@@ -39,7 +39,7 @@ which stay in the tab. Supported sources are:
 - Icechunk repository URLs ending in `.icechunk` that hold AnnData,
   SpatialData, or an OME-Zarr image.
 - A BigDataViewer or BigStitcher dataset's `.xml` URL, with its HDF5 file
-  beside it, or the `.h5` itself (without its XML, the voxel size and
+  or N5 folder beside it, or the `.h5` itself (without its XML, the voxel size and
   channel names are unknown).
 - Direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, PNG, JPEG, or OME-Zarr image URLs, including
   a zipped OME-Zarr such as `image.ome.zarr.zip`. A PNG or JPEG is read

@@ -226,15 +226,27 @@ describe('BigDataViewer paths', () => {
     ).toBe('https://example.org')
   })
 
-  it('refuses datasets stored other than in HDF5', () => {
-    const spim = parseBdvXml(
+  it('finds an N5 folder beside the XML, and refuses other loaders', () => {
+    const n5 = parseBdvXml(
       spimData(
         '',
-        '<ImageLoader format="bdv.n5"><n5 type="relative">data.n5</n5></ImageLoader>',
+        '<ImageLoader format="bdv.n5.cloud" version="0.1"><n5 type="relative">data.n5</n5></ImageLoader>',
+      ),
+    )
+    const zarr = parseBdvXml(
+      spimData(
+        '',
+        '<ImageLoader format="bdv.multimg.zarr"><zarr type="relative">data.ome.zarr</zarr></ImageLoader>',
       ),
     )
 
-    expect(() => bdvMainFileUrl(xmlUrl, spim)).toThrow(/"bdv.n5"; only HDF5/)
+    expect(n5.n5).toEqual({ path: 'data.n5', type: 'relative' })
+    expect(bdvMainFileUrl(xmlUrl, n5)).toBe(
+      'https://example.org/data/set/data.n5/attributes.json',
+    )
+    expect(() => bdvMainFileUrl(xmlUrl, zarr)).toThrow(
+      /"bdv.multimg.zarr"; HDF5 \(bdv.hdf5\) and N5/,
+    )
   })
 
   it('recognises BigDataViewer XML URLs but not OME companions', () => {
