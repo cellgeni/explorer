@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   convertYCbCrToRgb,
   decodeJpegTileBitmap,
+  decodeJpegTileSamples,
   jpegTileColorSpace,
   standaloneJpegTile,
 } from './jpeg'
-import { decodeTiffTilePixels } from './tiffTile'
+import { decodeTiffChunkSamples, decodeTiffTilePixels } from './tiffTile'
 import {
   APERIO_RGB_JPEG_TABLES,
   APERIO_RGB_JPEG_TILE,
@@ -157,6 +158,119 @@ describe('decodeJpegTileBitmap', () => {
     await expect(decodeJpegTileBitmap(aperioTile)).resolves.toBeUndefined()
   })
 })
+
+describe('decodeJpegTileSamples (plan 19)', () => {
+  it("reads the browser's decode back as RGB samples", async () => {
+    const close = stubBrowserDecoder(
+      { width: 2, height: 1 },
+      [1, 2, 3, 255, 4, 5, 6, 255],
+    )
+
+    await expect(decodeJpegTileSamples(aperioTile, 2, 1)).resolves.toEqual(
+      Uint8Array.of(1, 2, 3, 4, 5, 6),
+    )
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('returns nothing for a decode of another size', async () => {
+    const close = stubBrowserDecoder({ width: 2, height: 2 }, [])
+
+    await expect(decodeJpegTileSamples(aperioTile, 2, 1)).resolves.toBeUndefined()
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('returns nothing without a canvas to read the decode from', async () => {
+    const decode = vi.fn()
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.stubGlobal('OffscreenCanvas', undefined)
+
+    await expect(decodeJpegTileSamples(aperioTile, 2, 1)).resolves.toBeUndefined()
+    expect(decode).not.toHaveBeenCalled()
+  })
+})
+
+describe('decodeTiffChunkSamples with jpegBrowserDecode (plan 19)', () => {
+  const metadata = {
+    compression: 7,
+    tileWidth: 16,
+    tileHeight: 16,
+    bitsPerSample: [8, 8, 8],
+    samplesPerPixel: 3,
+    photometric: 6,
+    jpegBrowserDecode: true,
+  }
+
+  it("takes the browser's decode where there is one", async () => {
+    stubBrowserDecoder(
+      { width: 16, height: 16 },
+      Array.from({ length: 16 * 16 }, () => [7, 8, 9, 255]).flat(),
+    )
+
+    const samples = new Uint8Array(
+      await decodeTiffChunkSamples(JFIF_YCBCR_TILE, metadata),
+    )
+
+    expect([...samples.subarray(0, 6)]).toEqual([7, 8, 9, 7, 8, 9])
+  })
+
+  it("decodes with geotiff's decoder where the browser cannot", async () => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw new Error('decode failed')
+      }),
+    )
+    vi.stubGlobal('OffscreenCanvas', class {})
+
+    const samples = new Uint8Array(
+      await decodeTiffChunkSamples(JFIF_YCBCR_TILE, metadata),
+    )
+
+    expectPixelNear(samples, JPEG_FIXTURE_COLOR)
+  })
+
+  it('reads DC terms with its own decoder', async () => {
+    const close = stubBrowserDecoder({ width: 2, height: 2 }, [])
+    const samples = new Uint8Array(
+      await decodeTiffChunkSamples(JFIF_YCBCR_TILE, {
+        ...metadata,
+        jpegDcOnly: true,
+        tileWidth: 2,
+        tileHeight: 2,
+      }),
+    )
+
+    expect(close).not.toHaveBeenCalled()
+    expectPixelNear(samples, JPEG_FIXTURE_COLOR)
+  })
+})
+
+// A browser decoder that decodes every stream to a bitmap of `size`, read
+// back as `rgba`. Returns the bitmap's close.
+function stubBrowserDecoder(
+  size: { readonly width: number; readonly height: number },
+  rgba: readonly number[],
+) {
+  const close = vi.fn()
+
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(async () => ({ ...size, close })),
+  )
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext() {
+        return {
+          drawImage: vi.fn(),
+          getImageData: () => ({ data: Uint8ClampedArray.from(rgba) }),
+        }
+      }
+    },
+  )
+
+  return close
+}
 
 function markerCount(bytes: Uint8Array, marker: number): number {
   let count = 0

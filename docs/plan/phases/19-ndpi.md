@@ -45,7 +45,27 @@ five 2× levels, 0.2212 µm/px). Before this phase, `.ndpi` URLs went through
   does not read; no such file was at hand to test against. The message shows
   only when the reader can tell; on Zenodo it cannot (see
   [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)). Support was asked to be
-  recorded, not built (2026-11-15).
+  recorded, not built (2026-11-15). Superseded by the next decision.
+- **DECISION (2026-12-11, Claude, asked to build the readers):** Read every
+  NDPI's IFDs with its own directory reader
+  (`src/tiff/ndpiDirectory.ts`), with the 8-byte IFD offsets and the arrays
+  of upper halves, as tifffile does, rather than with geotiff's. The layout
+  is the same below 4 GB, where every upper half is zero (checked on the
+  Sanger slide), so one reader serves every NDPI. geotiff still reads the
+  header and serves the bytes. The directories are geotiff's own
+  `ImageFileDirectory` objects, so the level reader is unchanged.
+- **DECISION (2026-12-11, Claude):** Leave out a stripped level whose IFD is
+  past 4 GiB and that has more than one strip. The upper halves cover each
+  entry's value field, so one strip's offset is whole, but a list of offsets
+  keeps only their lower halves. No such level has been seen; the levels of
+  Zenodo's slides have McuStarts, and their single-strip macro opens.
+- **DECISION (2026-12-11, Claude):** Decode full-size blocks with the
+  browser's JPEG decoder (`createImageBitmap`, read back through an
+  `OffscreenCanvas` in the decode worker), and with geotiff's where the
+  browser cannot. In headless Chromium a 3,584 × 128 block took 4.1 ms
+  against 17.4 ms, and a 1,024 × 1,024 one 7.6 ms against 41 ms, with
+  samples 0.86 apart on average (chroma upsampling). DC-term blocks keep the
+  built-in decoder.
 
 ## Delivered
 
@@ -71,10 +91,14 @@ five 2× levels, 0.2212 µm/px). Before this phase, `.ndpi` URLs went through
       4:2:0 and 4:4:4, `src/test/fixtures/ndpi/make_fixtures.py`) served by
       range requests: every block decodes to the pixels of the whole image,
       at full size and from DC terms.
+- [x] 2026-12-11: files over 4 GB open, read with the NDPI's own 64-bit
+      layout (see [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)).
+- [x] 2026-12-11: full-size blocks decode with the browser's JPEG decoder,
+      about four times faster than geotiff's.
 
 ## 64-Bit NDPI Files (Over 4 GB)
 
-Recorded 2026-11-15; not built.
+Recorded 2026-11-15; built 2026-12-11.
 
 **Layout.** Classic TIFF positions are 32-bit, so they cannot point past
 4 GiB (4,294,967,296 bytes). Hamamatsu keeps the classic TIFF header and IFD
@@ -106,56 +130,63 @@ tifffile over HTTP:
 - Level 0 has 61 restart intervals per MCU row, about 420 KB of JPEG per row
   on average.
 
-**What the app does today.**
+**Before 2026-12-11.** geotiff took the lower half of the first-IFD offset
+and read IFD 0 at 5,914,762, inside level 0's JPEG, so the open failed. The
+file size that would have told the reader comes from `Content-Range`, which
+Zenodo does not expose to scripts (its `Access-Control-Expose-Headers` lists
+`Content-Type`, `ETag`, `Link`, and rate-limit headers), so from that morning
+a failed open read the header's 8-byte offset and gave a message to convert
+the file.
 
-- geotiff takes the lower half of the first-IFD offset and reads IFD 0 at
-  5,914,762, inside level 0's JPEG, so the open fails with a parse error.
-- The over-4-GB message came from the file size in `Content-Range`, which
-  Zenodo does not expose to scripts (its `Access-Control-Expose-Headers`
-  lists `Content-Type`, `ETag`, `Link`, and rate-limit headers), and from the
-  McuStartsHighBytes check, which runs only after the IFDs parse. Since
-  2026-12-11 a failed open reads the header again and the 2 KiB at the
-  8-byte offset, and gives the message when the IFD there has the NDPI
-  format tag (`ndpiOver4GbError`, `src/tiff/loader.ts`).
-- Zenodo sends CORS headers for
-  `https://zenodo.org/api/records/8234093/files/<name>/content`, which URL
-  detection has taken for an NDPI since 2026-11-29 (`.ndpi/content`); the
-  files then fail as over 4 GB on a host that hides `Content-Range`. The
-  `https://zenodo.org/records/8234093/files/<name>?download=1` form ends in
-  `.ndpi`, but its response has no CORS header.
-- A dataset manifest `image` without a known suffix opens as a plain TIFF,
-  where the NDPI reader is chosen by the format tag in IFD 0. That works
-  under 4 GB; over it, IFD 0 cannot be found without knowing first that the
-  file is NDPI, so the failed open gives the over-4-GB message as above.
+**What was built (2026-12-11).**
 
-**What support needs.**
-
-- An NDPI directory reader, used instead of geotiff for NDPI files, that
-  reads the 8-byte IFD offsets and the upper-half arrays and serves the tags
-  the NDPI reader uses (image size, compression, strip offsets and counts,
-  resolution, and the NDPI tags). Offsets fit JavaScript numbers.
-- McuStarts combined with McuStartsHighBytes.
-- A way to open an NDPI whose URL has no `.ndpi` suffix: a manifest field,
-  or trying the 8-byte header offset when the 4-byte one does not lead to an
-  IFD.
-- The over-4-GB message removed, or kept for files the reader cannot open.
+- `readNdpiDirectory` and `readNdpiDirectoryChain`
+  (`src/tiff/ndpiDirectory.ts`) read an IFD's entries, its 8-byte next
+  offset and its upper halves, and fetch tag data up to 1 KiB with the IFD
+  in one batched read; larger arrays (McuStarts) are read when first used.
+  A single LONG with an upper half, such as one strip's offset, becomes the
+  whole number. Offsets fit JavaScript numbers.
+- `combineNdpiMcuStarts` adds McuStartsHighBytes to McuStarts, and refuses
+  a file whose two lists differ in length.
+- `.ndpi` addresses, and Zenodo's `.ndpi/content` ones, open the NDPI reader
+  from the header's 8-byte offset. An address without a suffix opens as a
+  TIFF, where `isWideNdpi` (`src/tiff/loader.ts`) checks first whether the
+  4-byte offset leads to no IFD and the 8-byte one to an IFD with the NDPI
+  format tag, two small reads, and opens such a file as an NDPI.
+- The over-4-GB message and the McuStartsHighBytes refusal are gone.
+- Checked in headless Chromium against Zenodo's `Dguok_A_6275_Con_OV_01.ndpi`
+  (4.5 GB): the whole-slide view opened in about 0.3 s from IFD reads at
+  4.30 to 4.51 GB, and a full-resolution view of the slide's bottom edge
+  read bytes 4,294,387,873 to 4,295,900,553, across 4 GiB, and drew as
+  tifffile reads it.
+- Unit tests build a sparse NDPI that starts 1,000 bytes past 4 GiB
+  (`sparseNdpiFixture`, `src/test/ndpiFixtures.ts`), open it by name and
+  without one at every level and its macro, and check that nothing between
+  64 KiB and 4 GiB is read.
 
 **Open question.** Whole-row bands suit level 0 of this slide poorly. A
-1,400 × 900 view at full resolution spans about 85 MCU rows: about 36 MB of
-whole rows, estimated from the average row size, for about 1 MB in the one
-or two intervals in view. Reading only those intervals would cost about 85
-requests per view. Measure both against Zenodo before choosing; the choice
-could be made per level from the number of intervals per row.
+1,400 × 900 view at full resolution spans about 85 MCU rows. The
+bottom-edge view above read about 36 MB in 24 band requests, for about 1 MB
+in the one or two intervals in view. Reading only those intervals would cost
+about 85 requests per view, not yet measured; the choice could be made per
+level from the number of intervals per row.
 
 ## Known Gaps
 
-- [ ] Files over 4 GB are not read (see
+- [x] Files over 4 GB were not read. Since 2026-12-11 they are (see
       [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)).
 - [x] On hosts that hide the file size, such as Zenodo, an NDPI over 4 GB
-      failed with a parse error rather than the over-4-GB message. Since
-      2026-12-11 a failed open checks the header's 8-byte offset and the
-      format tag of the IFD it points to, two small reads, under an `.ndpi`
-      name or none (a sparse 4.3 GB file in `ndpi.test.ts`).
+      failed with a parse error rather than the over-4-GB message. From
+      2026-12-11 a failed open checked the header's 8-byte offset and the
+      format tag of the IFD it points to; later that day such a file opened
+      instead.
+- [ ] Level 0 of a slide over 4 GB reads about 36 MB of whole MCU rows for
+      a full-resolution view; reading only the intervals in view has not
+      been measured (see the open question under
+      [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)).
+- [ ] A stripped level past 4 GiB with more than one strip is left out, as
+      the NDPI keeps only the lower halves of a list of offsets. None has
+      been seen.
 - [x] Other focal planes had no `Z plane` control, and the macro image and
       map showed only through `#ifd=N`. Since 2026-11-30 planes are grouped by
       Z offset (tag 65424, read as nanometres as Bio-Formats does; a tag-less
@@ -168,9 +199,11 @@ could be made per level from the number of intervals per row.
       once nothing else matched (two requests, as NanoZoomer writes IFD 0
       after level 0's JPEG), and opens one with tag 65420 as NDPI and any
       other TIFF as a TIFF (`sniffImageFile`, `src/tiff/tiffSniff.ts`).
-- [ ] Blocks decode with `geotiff`'s JavaScript decoder (about 40 ms for a
-      3,584 × 128 block in Node); the browser's decoder, which SVS tiles use,
-      would be faster.
+- [x] Blocks decoded with `geotiff`'s JavaScript decoder (about 40 ms for a
+      3,584 × 128 block in Node). Since 2026-12-11 full-size blocks decode
+      with the browser's decoder, as SVS tiles do (`jpegBrowserDecode`,
+      `src/codecs/tiffTile.ts`): 4.1 ms against 17.4 ms for such a block in
+      headless Chromium.
 - [x] A level whose restart intervals do not divide its MCU rows failed
       when its tiles loaded rather than at open (no such file has been
       seen). Since 2026-11-29 the open reads each level's first 4 KiB,

@@ -62,9 +62,8 @@ blocks, using the restart offsets the scanner writes. The pixel size comes
 from the TIFF resolution tags, and a slide whose smallest level is still
 large gets an extra level an eighth its size for the whole-slide view. An
 NDPI saved under a `.tif` name, or one with no suffix, is recognized from its
-NDPI tags. Files over 4 GB are not read; convert them to pyramidal OME-TIFF
-(for example with `bfconvert`, or `bioformats2raw` and `raw2ometiff`). The
-Image section's `Slide image` switches between the slide and its macro image
+NDPI tags. Files over 4 GB open too, read with the 64-bit offsets the
+scanner writes. The Image section's `Slide image` switches between the slide and its macro image
 (a photograph of the whole glass slide, opened on its own with its own
 scale). A slide scanned at several focal planes opens on the one at the
 slide's centre, and `Z plane` shows the others, each labelled with its Z

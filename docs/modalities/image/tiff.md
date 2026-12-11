@@ -365,7 +365,22 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   slides below, 3,584 pixels wide at full resolution.
 - **IFD walk.** As for SVS, through 64 KiB blocks, stopping at the macro
   (magnification tag 65421 of −1), so the map's IFD is not read. The Sanger
-  slide below opens in 8 range requests.
+  slide below opens in 8 range requests. The IFDs are read by the NDPI's own
+  directory reader (`readNdpiDirectoryChain`, `src/tiff/ndpiDirectory.ts`)
+  rather than geotiff's, for the 64-bit offsets below.
+- **64-bit offsets.** Classic TIFF offsets are 32-bit. NanoZoomer keeps the
+  classic header and entries and stores the upper 32 bits elsewhere, as
+  tifffile reads them: the header's first-IFD offset and each IFD's next-IFD
+  offset are 8 bytes, each next-IFD offset is followed by the upper halves of
+  the IFD's value fields, and McuStartsHighBytes (65432) holds the upper
+  halves of McuStarts (`combineNdpiMcuStarts`). Below 4 GiB every upper half
+  is zero, so one reader serves every NDPI. A stripped level past 4 GiB with
+  more than one strip is left out, as only a single strip's offset has its
+  upper half; none has been seen. An NDPI over 4 GB at an address without
+  `.ndpi` opens as a TIFF, where the 4-byte first-IFD offset leads into image
+  data rather than an IFD; `isWideNdpi` (`src/tiff/loader.ts`) then reads the
+  IFD at the 8-byte offset, and opens the file as an NDPI when it has the
+  format tag.
 - **Layout.** The images with a positive magnification, grouped into focal
   planes by Z offset (see **Focal planes**), largest first within a plane,
   each smaller than the one before. A level with McuStarts is read by block.
@@ -386,9 +401,10 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   about 2,048 px wide (one 3,584-px interval at full resolution). It decodes
   as a JPEG of its own: the level's header with the block's size written in,
   the intervals' entropy-coded data, and restart markers numbered afresh
-  from RST0. Blocks decode in the strip-band decode workers with `geotiff`'s
-  decoder and are kept with stripped bands (256 MiB). Tiles of 512 px are
-  cut from them.
+  from RST0. Blocks decode in the strip-band decode workers with the
+  browser's JPEG decoder (`jpegBrowserDecode`, see [Codecs](#codecs)), or
+  `geotiff`'s where the browser cannot, and are kept with stripped bands
+  (256 MiB). Tiles of 512 px are cut from them.
 - **DC level.** When the smallest level is over 2,048 px wide or tall, a
   level an eighth its size is added. Its blocks decode only each 8 × 8 JPEG
   block's DC term, one pixel per block (the block's mean), with the built-in
@@ -441,16 +457,9 @@ layout, blocks, and tiles in `src/tiff/ndpi.ts`):
   dataset is the file itself, not a manifest's `image` (opening the raw file
   would leave the manifest's settings behind), and not for a file in memory.
   `#ifd=N` on any other IFD, the map included, opens as a plain TIFF.
-- **Not read.** Files over 4 GB keep the upper 32 bits of their offsets
-  outside the TIFF fields: in 8-byte IFD offsets, an array after each IFD,
-  and the McuStartsHighBytes tag (65432). They are refused with a message
-  when the file size is readable from `Content-Range` or the IFDs parse far
-  enough to show that tag; otherwise, as on Zenodo, which hides
-  `Content-Range`, the open fails with a parse error. See
-  [Phase 19](../../plan/phases/19-ndpi.md#64-bit-ndpi-files-over-4-gb) for the
-  layout, test files, and what support needs. The map shows only through
-  `#ifd=N`, which opens one IFD on its own as a plain TIFF (`#ifd=7` on the
-  Sanger slide). Fluorescence NDPI has not been tried.
+- **Not read.** The map shows only through `#ifd=N`, which opens one IFD on
+  its own as a plain TIFF (`#ifd=7` on the Sanger slide). Fluorescence NDPI
+  has not been tried.
 
 Checked against:
 
@@ -464,6 +473,12 @@ Checked against:
   - Scanner: NanoZoomer
   - Levels: 91,264 × 78,080 (both over 65,535), five 2× levels, all with restart
     markers
+- Zenodo [10.5281/zenodo.8234093](https://zenodo.org/records/8234093)
+  `Dguok_A_6275_Con_OV_01.ndpi` (4.5 GB, CC BY 4.0), from
+  `https://zenodo.org/api/records/8234093/files/Dguok_A_6275_Con_OV_01.ndpi/content`
+  - Levels: 234,240 × 81,664 at 40×, then 10× and 2.5×, all with restart
+    markers; every IFD past 4 GiB, and level 0's JPEG ends 924,290 bytes past
+    it
 
 A tile at each level of the Sanger slide, edge tiles included, was compared
 with tifffile's decode (libjpeg-turbo): at most 3 levels apart, 0.15 on
@@ -481,6 +496,12 @@ about 1.5 MB for the intervals in view. Reading only those intervals would
 cost a request per 8-pixel MCU row in view, about 85 to 170 for that view,
 at 0.4 s each on that network.
 
+On 2026-12-11 the Zenodo slide's whole-slide view opened in about 0.3 s, its
+IFDs read between 4.30 and 4.51 GB, and a full-resolution view of its bottom
+edge read about 36 MB in 24 band requests, bytes 4,294,387,873 to
+4,295,900,553 among them, across 4 GiB. Its level 0 has 61 intervals per
+row, so whole rows cost it more than the slides above.
+
 ## Codecs
 
 `decodeTiffTilePixels` (`src/codecs/tiffTile.ts`):
@@ -493,8 +514,10 @@ at 0.4 s each on that network.
   worker (`src/codecs/jpeg.ts`); `geotiff` if not
 - 7 (JPEG), more than 8 bits per sample: Built-in sequential decoder
   (`src/codecs/jpegSequential.ts`), 16-bit samples
-- 7 (JPEG), NDPI blocks: `geotiff`, in the strip-band decode workers; the DC
-  level the built-in decoder's `dcOnly` mode
+- 7 (JPEG), NDPI blocks: the browser's decoder, read back through an
+  `OffscreenCanvas` (`decodeJpegTileSamples`, `src/codecs/jpeg.ts`), in the
+  strip-band decode workers; `geotiff` if not; the DC level the built-in
+  decoder's `dcOnly` mode
 - 22610 (JPEG XR): jxrlib in WebAssembly (the `jpegxr` package,
   `src/codecs/jpegXr.ts`), the tile one whole image of its size; written for
   [CZI](czi.md) subblocks, and tried on no JPEG XR TIFF
@@ -530,7 +553,11 @@ the tile and adds an Adobe marker (transform 0) before decoding. The browser
 decodes a 256-pixel tile in about 1 ms, against about 15 ms in JavaScript,
 and the result is the bitmap the canvas draws, with no window or colour step.
 `geotiff`'s decoder returns the components unconverted, so YCbCr tiles
-decoded there are converted to RGB after it (JFIF coefficients).
+decoded there are converted to RGB after it (JFIF coefficients). NDPI blocks
+need their samples, not a bitmap, so the worker draws the browser's decode
+into an `OffscreenCanvas` and reads it back: a 3,584 × 128 block in 4.1 ms
+against 17.4 ms in JavaScript in headless Chromium, the samples 0.86 apart
+on average, as browsers upsample chroma smoothly.
 
 **JPEG 2000 colour.** Aperio 33003 tiles hold YCbCr with chroma at half
 width and no colour transform in the codestream; OpenJPEG converts such
@@ -629,15 +656,12 @@ transform.
   fluorescence slide draws the coarsest level, not the thumbnail. A JPEG 2000
   33003 tile with full-width chroma would be shown as YCbCr; no such file has
   been seen.
-- NDPI: files over 4 GB are not read. Where the host hides `Content-Range`
-  (Zenodo), such a file is told by its header once the open fails: the
-  upper half of the first IFD's offset, and the NDPI format tag in the IFD
-  there. The map shows only through `#ifd=N`. A slide with focal
+- NDPI: a stripped level past 4 GiB with more than one strip is left out
+  (none has been seen). The map shows only through `#ifd=N`. A slide with focal
   planes could not be tested on a real file, a plane's levels are not
   borrowed from another's when it has fewer, and each plane's IFD costs a
   request to find when the slide opens. Choosing the macro
   image opens it as another dataset, as opening another address does, so
   shapes drawn on the slide are cleared. Full-resolution views read whole MCU
-  rows, many times the bytes of the intervals in view. Blocks decode in
-  JavaScript (`geotiff`), not with the browser's JPEG decoder that SVS tiles
-  use.
+  rows, many times the bytes of the intervals in view (about 36 MB a view
+  on the Zenodo slide over 4 GB).

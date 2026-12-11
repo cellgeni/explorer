@@ -61,7 +61,6 @@ import {
   NDPI_MAGNIFICATION_TAG,
   NDPI_MCU_STARTS_HIGH_BYTES_TAG,
   NDPI_MCU_STARTS_TAG,
-  NDPI_OVER_4GB_MESSAGE,
   NDPI_TILE_SIZE,
   NDPI_Z_OFFSET_TAG,
   ndpiBandByteRange,
@@ -136,6 +135,11 @@ import { readRangeReply } from '../data/hostResponses'
 import { releaseWithDatasets } from '../data/datasetResources'
 import { checkedPlaneStride } from '../data/stackVolume'
 import { readTiffHeader, scanFirstIfd } from './tiffSniff'
+import {
+  combineNdpiMcuStarts,
+  ndpiDirectoryOffset,
+  readNdpiDirectoryChain,
+} from './ndpiDirectory'
 
 export interface TiffChunk {
   readonly offset: number
@@ -309,8 +313,23 @@ export async function openTiff(
   }
 
   // `#ifd=N` opens one IFD on its own, such as the macro image.
-  if (isNdpiUrl(selection.sourceUrl) && selection.ifdIndex === undefined) {
-    return openNdpi(url, selection, signal, onFallback, options)
+  if (isNdpiUrl(selection.sourceUrl)) {
+    if (selection.ifdIndex === undefined) {
+      return openNdpi(url, selection, signal, onFallback, options)
+    }
+
+    const ifd = await openNdpiIfd(
+      url,
+      selection,
+      selection.ifdIndex,
+      signal,
+      onFallback,
+      options,
+    )
+
+    if (ifd !== undefined) {
+      return ifd
+    }
   }
 
   // An OME-TIFF's sidecar lookups go out with its header read rather than
@@ -327,13 +346,28 @@ export async function openTiff(
     // still need it; `abortable` stops this caller waiting instead.
     const tiff = await abortable(file, signal)
 
-    try {
-      return await openTiffImage(url, selection, tiff, signal, onFallback, options)
-    } catch (cause) {
-      // An NDPI over 4 GB under another name: its 4-byte IFD offset points
-      // into image data, so the open fails before its format tag is read.
-      throw await ndpiOver4GbError(tiff, cause)
+    // An NDPI over 4 GiB under another name: its 4-byte IFD offset points
+    // into image data, so its format tag is found at the 8-byte one.
+    if (await isWideNdpi(tiff)) {
+      const loader =
+        selection.ifdIndex === undefined
+          ? await openNdpi(url, selection, signal, onFallback, options, tiff)
+          : await openNdpiIfd(
+              url,
+              selection,
+              selection.ifdIndex,
+              signal,
+              onFallback,
+              options,
+              tiff,
+            )
+
+      if (loader !== undefined) {
+        return loader
+      }
     }
+
+    return await openTiffImage(url, selection, tiff, signal, onFallback, options)
   } catch (cause) {
     if (!isAbortError(cause)) {
       forgetTiffFile(selection.sourceUrl, file)
@@ -394,6 +428,7 @@ async function openTiffImage(
       selection,
       selection.ifdIndex,
       tiff,
+      (await tiff.getImage(selection.ifdIndex)).getFileDirectory(),
       onFallback,
       options,
     )
@@ -1324,13 +1359,15 @@ function sharedPyramidFile<T>(
 // reads them: levels with restart offsets by block, and small levels without
 // them by strip.
 interface NdpiFile {
+  readonly tiff: GeoTIFF
   readonly sourceVersion: string
   // Lowest Z offset first.
   readonly planes: readonly NdpiFilePlane[]
   // The plane at the slide's centre, else the first.
   readonly defaultPlane: number
-  // The macro image's IFD, which the walk stops at.
+  // The macro image's IFD, which the walk stops at, and its directory.
   readonly macroIfd?: number
+  readonly macroDirectory?: ImageFileDirectory
 }
 
 interface NdpiFilePlane {
@@ -1377,17 +1414,7 @@ async function openNdpi(
 ): Promise<TiffPyramidLoader> {
   notifyUnusedZchunkStore(onFallback, options, NDPI_FORMAT)
 
-  const file = await abortable(
-    sharedPyramidFile(ndpiFiles, selection.sourceUrl, async () => {
-      const tiff =
-        openedTiff ??
-        (options.bytes === undefined
-          ? await openRemoteTiff(selection.sourceUrl, NDPI_SOURCE_OPTIONS)
-          : await fromArrayBuffer(wholeArrayBuffer(options.bytes)))
-      return readNdpiFile(tiff)
-    }),
-    signal,
-  )
+  const file = await openNdpiFile(selection, signal, options, openedTiff)
   // `#z=N` names a focal plane; an address without it opens the default one.
   const planeIndex = selection.zPlane ?? file.defaultPlane
   const plane = file.planes[planeIndex]
@@ -1458,6 +1485,54 @@ async function openNdpi(
   })
 }
 
+function openNdpiFile(
+  selection: TiffImageSelection,
+  signal: AbortSignal | undefined,
+  options: OpenImagePyramidOptions,
+  openedTiff?: GeoTIFF,
+): Promise<NdpiFile> {
+  return abortable(
+    sharedPyramidFile(ndpiFiles, selection.sourceUrl, async () => {
+      const tiff =
+        openedTiff ??
+        (options.bytes === undefined
+          ? await openRemoteTiff(selection.sourceUrl, NDPI_SOURCE_OPTIONS)
+          : await fromArrayBuffer(wholeArrayBuffer(options.bytes)))
+      return readNdpiFile(tiff)
+    }),
+    signal,
+  )
+}
+
+// One IFD of an NDPI that `#ifd=N` names: the macro image from the NDPI's own
+// directories, which hold an NDPI over 4 GiB too; any other IFD as a plain
+// TIFF, which geotiff reads under 4 GiB.
+async function openNdpiIfd(
+  url: string,
+  selection: TiffImageSelection,
+  ifdIndex: number,
+  signal: AbortSignal | undefined,
+  onFallback: FallbackNotifier | undefined,
+  options: OpenImagePyramidOptions,
+  openedTiff?: GeoTIFF,
+): Promise<TiffPyramidLoader | undefined> {
+  const file = await openNdpiFile(selection, signal, options, openedTiff)
+
+  if (file.macroIfd !== ifdIndex || file.macroDirectory === undefined) {
+    return undefined
+  }
+
+  return openNdpiMacro(
+    url,
+    selection,
+    ifdIndex,
+    file.tiff,
+    file.macroDirectory,
+    onFallback,
+    options,
+  )
+}
+
 // The slide and its macro image, each opened at its own address: the slide at
 // the file's, the macro with `#ifd=N`.
 function ndpiImageChoices(
@@ -1491,11 +1566,10 @@ async function openNdpiMacro(
   selection: TiffImageSelection,
   ifdIndex: number,
   tiff: GeoTIFF,
+  directory: ImageFileDirectory,
   onFallback: FallbackNotifier | undefined,
   options: OpenImagePyramidOptions,
 ): Promise<TiffPyramidLoader | undefined> {
-  const directory = (await tiff.getImage(ifdIndex)).getFileDirectory()
-
   if (
     (await readOptionalFloatTag(directory, NDPI_MAGNIFICATION_TAG)) !==
     NDPI_MACRO_MAGNIFICATION
@@ -1526,56 +1600,70 @@ async function openNdpiMacro(
   )
 }
 
-// The error for a failed open: NDPI_OVER_4GB_MESSAGE when the file is an
-// NDPI over 4 GB, else `cause`. Such a file keeps its first IFD's offset in
-// 8 header bytes (`readTiffHeader`), so a reader of the 4-byte offset lands in
-// image data; the IFD at the 8-byte offset has the NDPI format tag. Two small
-// reads, made only once the open has failed, so it holds on hosts that hide
-// the file's size, as Zenodo does, where the size check above cannot.
-async function ndpiOver4GbError(tiff: GeoTIFF, cause: unknown): Promise<unknown> {
-  if (isAbortError(cause)) {
-    return cause
-  }
-
-  const read = async (offset: number, length: number) => {
-    const [bytes] = await tiff.source.fetch([{ offset, length }])
-    return bytes === undefined ? null : new Uint8Array(bytes)
-  }
-
+// Whether a file is an NDPI over 4 GiB: such a file keeps its first IFD's
+// offset in 8 header bytes (`readTiffHeader`), so the 4-byte offset lands in
+// image data, not an IFD, and the IFD at the 8-byte offset has the NDPI
+// format tag. A classic TIFF's header and first IFD are read anyway, so only
+// a file whose 4-byte offset leads nowhere costs a read more.
+async function isWideNdpi(tiff: GeoTIFF): Promise<boolean> {
   try {
-    const header = readTiffHeader((await read(0, 12)) ?? new Uint8Array(0))
-    const wideOffset = header?.ifdOffsets[1]
+    const header = readTiffHeader(await readSourceBytes(tiff, 0, 12))
+    const [narrowOffset, wideOffset] = header?.ifdOffsets ?? []
 
-    if (header === null || wideOffset === undefined || wideOffset <= 0xffff_ffff) {
-      return cause
+    if (
+      header === null ||
+      narrowOffset === undefined ||
+      wideOffset === undefined ||
+      wideOffset <= 0xffff_ffff ||
+      scanFirstIfd(
+        await readSourceBytes(tiff, narrowOffset, 2048),
+        header.littleEndian,
+      ) !== 'invalid'
+    ) {
+      return false
     }
 
-    const ifd = await read(wideOffset, 2048)
-
-    return ifd !== null && scanFirstIfd(ifd, header.littleEndian) === 'ndpi'
-      ? new Error(NDPI_OVER_4GB_MESSAGE)
-      : cause
+    return (
+      scanFirstIfd(await readSourceBytes(tiff, wideOffset, 2048), header.littleEndian) ===
+      'ndpi'
+    )
   } catch {
-    return cause
+    return false
   }
 }
 
+async function readSourceBytes(
+  tiff: GeoTIFF,
+  offset: number,
+  length: number,
+): Promise<Uint8Array> {
+  const [bytes] = await tiff.source.fetch([{ offset, length }])
+  return new Uint8Array(bytes ?? new ArrayBuffer(0))
+}
+
 async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
-  if ((tiff.source.fileSize ?? 0) > 0xffff_ffff) {
-    throw new Error(NDPI_OVER_4GB_MESSAGE)
+  const header = readTiffHeader(await readSourceBytes(tiff, 0, 16))
+  // The 8-byte offset when its upper half is set: an NDPI over 4 GiB.
+  const firstIfd = header?.ifdOffsets.at(-1)
+
+  if (header === null || header.bigTiff || firstIfd === undefined) {
+    throw new Error('The NDPI does not start with a classic TIFF header.')
   }
 
   // The macro image and map follow the pyramid, so the walk stops at the
-  // macro rather than reading the map's IFD too. A host that hides the size
-  // leaves an NDPI over 4 GB to fail here, at its first IFD.
-  const directories = await readIfdChain(
-    tiff,
-    async (directory, index) =>
-      index > 0 &&
-      ((await readOptionalFloatTag(directory, NDPI_MAGNIFICATION_TAG)) ?? 0) < 0,
-  ).catch(async (cause: unknown) => {
-    throw await ndpiOver4GbError(tiff, cause)
-  })
+  // macro rather than reading the map's IFD too. Read with the NDPI's own
+  // 64-bit offsets (ndpiDirectory.ts), which a file under 4 GiB has too.
+  const directories = await readNdpiDirectoryChain(
+    tiff.source,
+    firstIfd,
+    header.littleEndian,
+    {
+      maxIfds: TOP_LEVEL_PYRAMID_MAX_IFDS,
+      isLast: async (directory, index) =>
+        index > 0 &&
+        ((await readOptionalFloatTag(directory, NDPI_MAGNIFICATION_TAG)) ?? 0) < 0,
+    },
+  )
   const summaries = await Promise.all(
     directories.map(async (directory, index): Promise<NdpiIfdSummary> => {
       const [shape, magnification, zOffset] = await Promise.all([
@@ -1594,10 +1682,6 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
     }),
   )
 
-  if (directories.some((directory) => directory.hasTag(NDPI_MCU_STARTS_HIGH_BYTES_TAG))) {
-    throw new Error(NDPI_OVER_4GB_MESSAGE)
-  }
-
   const macroIfd = summaries.find(
     (summary) => summary.magnification === NDPI_MACRO_MAGNIFICATION,
   )?.index
@@ -1607,7 +1691,9 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
     throw new Error('The NDPI has no pyramid images.')
   }
 
+  const macroDirectory = macroIfd === undefined ? undefined : directories[macroIfd]
   const file: NdpiFile = {
+    tiff,
     sourceVersion: remoteTiffVersion(tiff),
     defaultPlane: ndpiDefaultPlane(planes),
     planes: planes.map((plane) => ({
@@ -1616,7 +1702,9 @@ async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
         readNdpiPlaneLevels(tiff, directories, summaries, plane, planes.length > 1),
       ),
     })),
-    ...(macroIfd === undefined ? {} : { macroIfd }),
+    ...(macroIfd === undefined || macroDirectory === undefined
+      ? {}
+      : { macroIfd, macroDirectory }),
   }
 
   // The default plane is read now, so that a slide whose full-resolution
@@ -1849,6 +1937,18 @@ async function readNdpiLevel(
     }
   }
 
+  // A list of offsets keeps only their lower halves: the upper halves the
+  // NDPI stores are of single values. Strips are written before their IFD,
+  // so an IFD under 4 GiB has none past it.
+  if (
+    (ndpiDirectoryOffset(directory) ?? 0) > 0xffff_ffff &&
+    stripTags.offsets.length > 1
+  ) {
+    return {
+      error: `IFD ${summary.index} has ${stripTags.offsets.length.toString()} strips past 4 GiB, whose offsets the NDPI keeps only the lower 32 bits of.`,
+    }
+  }
+
   try {
     return {
       ...base,
@@ -1896,8 +1996,25 @@ function ndpiRestartLayoutError(
   }
 }
 
+// McuStarts, with the upper halves of its offsets from McuStartsHighBytes,
+// which a level whose JPEG is over 4 GiB has.
 async function readMcuStarts(directory: ImageFileDirectory): Promise<ArrayLike<number>> {
-  const value: unknown = await directory.loadValue(NDPI_MCU_STARTS_TAG)
+  const [low, high] = await Promise.all([
+    readOffsetList(directory, NDPI_MCU_STARTS_TAG, 'McuStarts'),
+    directory.hasTag(NDPI_MCU_STARTS_HIGH_BYTES_TAG)
+      ? readOffsetList(directory, NDPI_MCU_STARTS_HIGH_BYTES_TAG, 'McuStartsHighBytes')
+      : Promise.resolve(undefined),
+  ])
+
+  return combineNdpiMcuStarts(low, high)
+}
+
+async function readOffsetList(
+  directory: ImageFileDirectory,
+  tag: number,
+  name: string,
+): Promise<ArrayLike<number>> {
+  const value: unknown = await directory.loadValue(tag)
 
   if (typeof value === 'number') {
     return [value]
@@ -1911,7 +2028,7 @@ async function readMcuStarts(directory: ImageFileDirectory): Promise<ArrayLike<n
     return value
   }
 
-  throw new Error('The NDPI McuStarts tag is not a list of offsets.')
+  throw new Error(`The NDPI ${name} tag is not a list of offsets.`)
 }
 
 async function readQptiffFile(

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   buildTiffFile,
+  NDPI_TEST_HEADER_BYTES,
   TIFF_FLOAT,
   TIFF_LONG,
   TIFF_SHORT,
@@ -102,11 +103,15 @@ export interface NdpiFixtureOptions {
   // How the planes' IFDs follow each other: every level of one plane and then
   // the next plane (the default), or each level of every plane in turn.
   readonly planeOrder?: 'by-plane' | 'by-level'
+  // Places everything after the header this many bytes further into the
+  // file, as `sparseNdpiFixture` serves it (past 4 GiB, say).
+  readonly base?: number
 }
 
-// A NanoZoomer-style NDPI: three levels, each one JPEG strip, then the
-// macro image and the map. The map's IFD claims 65,535 entries, past the end
-// of the file, so the open fails if the IFD walk goes past the macro.
+// A NanoZoomer-style NDPI, in its 64-bit layout: three levels, each one JPEG
+// strip, then the macro image and the map. The map's IFD claims 65,535
+// entries, past the end of the file, so the open fails if the IFD walk goes
+// past the macro.
 export function ndpiFixtureFile(options: NdpiFixtureOptions = {}): Uint8Array {
   const image = (
     name: NdpiFixtureJpeg,
@@ -165,12 +170,45 @@ export function ndpiFixtureFile(options: NdpiFixtureOptions = {}): Uint8Array {
     options.planeOrder === 'by-level'
       ? levelNames.flatMap((name) => planes.map((zOffset) => planeLevel(name, zOffset)))
       : planes.flatMap((zOffset) => levelNames.map((name) => planeLevel(name, zOffset)))
-  const { bytes, ifdOffsets } = buildTiffFile([
-    ...levelImages,
-    image('macro', -1, ndpiFixtureJpeg('macro')),
-    image('macro', -2, ndpiFixtureJpeg('macro')),
-  ])
+  const base = options.base ?? 0
+  const { bytes, ifdOffsets } = buildTiffFile(
+    [
+      ...levelImages,
+      image('macro', -1, ndpiFixtureJpeg('macro')),
+      image('macro', -2, ndpiFixtureJpeg('macro')),
+    ],
+    { ndpi: { base } },
+  )
 
-  bytes.set(u16(0xffff), ifdOffsets.at(-1) ?? 0)
+  bytes.set(u16(0xffff), (ifdOffsets.at(-1) ?? 0) - base)
   return bytes
+}
+
+// The file an NDPI fixture written with `base` stands for: its header, then
+// zeros up to `base` bytes past it, then the rest. Byte ranges are cut from it
+// without making the file.
+export function sparseNdpiFixture(bytes: Uint8Array, base: number) {
+  const size = bytes.byteLength + base
+
+  return {
+    size,
+    range(start: number, end: number): Uint8Array<ArrayBuffer> {
+      const last = Math.min(end, size - 1)
+      const out = new Uint8Array(Math.max(0, last - start + 1))
+
+      for (const [from, to, offset] of [
+        [0, NDPI_TEST_HEADER_BYTES, 0],
+        [NDPI_TEST_HEADER_BYTES + base, size, base],
+      ] as const) {
+        const lo = Math.max(start, from)
+        const hi = Math.min(last + 1, to)
+
+        if (lo < hi) {
+          out.set(bytes.subarray(lo - offset, hi - offset), lo - start)
+        }
+      }
+
+      return out
+    },
+  }
 }
