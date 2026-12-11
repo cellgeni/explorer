@@ -209,6 +209,13 @@ read that needs credentials is titled "Private bucket needs credentials", as a
 read on the page is. `runWorkerOnce`, the H5 file worker and the Visium HD
 segmentation index worker rebuild through it.
 
+Before its first request, `runWorkerOnce` and the H5 file worker give the
+worker the page's private bucket routes (`connectS3Access`) and the registered
+zip folders (`connectZipFolders`, `src/data/zipFolder.ts`), posting the folders
+again when they change. Each worker that reads dataset files takes both
+(`acceptS3Access`, `acceptZipFolders`), so a file of a zipped run is read from
+its zip there as on the page.
+
 The Plots panel reads each selected gene's value in every cell with the
 dataset's `geneValues(genes)` (`src/data/geneValues.ts`): the rows with a
 stored value other than 0, and those values, as typed arrays. A matrix held

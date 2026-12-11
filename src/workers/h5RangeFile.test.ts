@@ -5,9 +5,13 @@ import {
   type H5FileLike,
 } from '../data/featureBarcodeMatrixH5'
 import { createH5Bytes, writeLargeFeatureBarcodeMatrix } from '../test/h5Fixtures'
+import { zipArchive } from '../test/zipFixtures'
+import { readZipDirectory } from '../data/zipArchive'
+import { clearZipFolders, registerZipFolder } from '../data/zipFolder'
 import {
   contentRangeSize,
   createFileReaderSyncRead,
+  createRemoteRangeRead,
   createXhrRangeRead,
   mountRangeFile,
   type RangeFileSystem,
@@ -414,5 +418,72 @@ describe('contentRangeSize', () => {
     expect(contentRangeSize('bytes 0-1023/*')).toBeNull()
     expect(contentRangeSize(null)).toBeNull()
     expect(contentRangeSize('nonsense')).toBeNull()
+  })
+})
+
+describe('createRemoteRangeRead of a zip folder file (plan 1)', () => {
+  it('reads the file from its zip, at the place its local header gives', async () => {
+    const zipUrl = 'https://example.test/runs/run_outs.zip'
+    const matrix = Uint8Array.from({ length: 3000 }, (_, index) => (index * 7) % 256)
+    const zip = new Uint8Array(
+      zipArchive([
+        { name: 'outs/experiment.xenium', data: Uint8Array.of(1, 2, 3) },
+        { name: 'outs/cell_feature_matrix.h5', data: matrix },
+      ]),
+    )
+    const directory = await readZipDirectory(zipUrl, {
+      fetcher: async (_input, init) => {
+        const range = /bytes=(\d+)-(\d+)/.exec(
+          new Headers(init?.headers).get('Range') ?? '',
+        )
+        return range === null
+          ? new Response(zip, { headers: { 'Content-Length': String(zip.length) } })
+          : new Response(zip.slice(Number(range[1]), Number(range[2]) + 1), {
+              status: 206,
+              headers: { 'Content-Range': `bytes ${range[1]}-${range[2]}/${zip.length}` },
+            })
+      },
+    })
+    registerZipFolder({ url: zipUrl, root: 'outs/', directory })
+    const sent: { url: string; range: string }[] = []
+    // A synchronous request answered from the zip's bytes.
+    const createRequest = () => {
+      let url = ''
+      let range = ''
+      const request = {
+        responseType: '',
+        timeout: 0,
+        status: 0,
+        response: null as ArrayBuffer | null,
+        open(_method: string, nextUrl: string) {
+          url = nextUrl
+        },
+        setRequestHeader(_name: string, value: string) {
+          range = value
+        },
+        getResponseHeader: () => null,
+        send() {
+          sent.push({ url, range })
+          const [, start = '0', end = '0'] = /bytes=(\d+)-(\d+)/.exec(range) ?? []
+          request.status = 206
+          request.response = zip.slice(Number(start), Number(end) + 1).buffer
+        },
+      }
+      return request as unknown as XMLHttpRequest
+    }
+
+    try {
+      const read = createRemoteRangeRead(`${zipUrl}/cell_feature_matrix.h5`, 'matrix', {
+        createRequest,
+      })
+
+      expect(read(100, 200)).toEqual(matrix.subarray(100, 200))
+      // Past the file's end, its last bytes.
+      expect(read(2990, 4000)).toEqual(matrix.subarray(2990))
+      expect(sent.map((request) => request.url)).toEqual([zipUrl, zipUrl, zipUrl])
+      expect(sent).toHaveLength(3)
+    } finally {
+      clearZipFolders()
+    }
   })
 })

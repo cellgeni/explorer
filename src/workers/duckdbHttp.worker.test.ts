@@ -89,6 +89,55 @@ describe('the DuckDB worker wrapper', () => {
     )
   })
 
+  it('reads a zip folder file from its range of the zip (plan 1)', () => {
+    const { scope, sent, post } = runWrapper()
+    const file = 'https://data.test/run_outs.zip/cells.parquet'
+    const zip = 'https://data.test/run_outs.zip'
+    post({ explorerDuckDbUrls: { [file]: { url: zip, offset: 1000, size: 500 } } })
+
+    // The HEAD gives the file's size.
+    const head = new scope.XMLHttpRequest()
+    head.open('HEAD', file, false)
+    head.send()
+    expect(sent.at(-1)).toEqual({
+      method: 'GET',
+      url: zip,
+      headers: { Range: 'bytes=1000-1000' },
+    })
+    expect(head.status).toBe(200)
+    expect(head.getResponseHeader('Content-Length')).toBe('500')
+    expect(head.responseURL).toBe(file)
+
+    // A range of the file, moved to its place in the zip, answered as the
+    // file's.
+    const get = new scope.XMLHttpRequest()
+    get.open('GET', file, false)
+    get.setRequestHeader('Range', 'bytes=100-199')
+    get.send()
+    expect(sent.at(-1)).toEqual({
+      method: 'GET',
+      url: zip,
+      headers: { Range: 'bytes=1100-1199' },
+    })
+    expect(get.status).toBe(206)
+    expect(get.getResponseHeader('Content-Range')).toBe('bytes 100-199/500')
+    expect(get.getAllResponseHeaders()).toBe('content-range: bytes 100-199/500\r\n')
+
+    // A read past the end stops at the file's last byte, and a whole read is
+    // the file's range, answered as a whole file.
+    const tail = new scope.XMLHttpRequest()
+    tail.open('GET', file, false)
+    tail.setRequestHeader('Range', 'bytes=400-')
+    tail.send()
+    expect(sent.at(-1)?.headers).toEqual({ Range: 'bytes=1400-1499' })
+    const whole = new scope.XMLHttpRequest()
+    whole.open('GET', file, false)
+    whole.send()
+    expect(sent.at(-1)?.headers).toEqual({ Range: 'bytes=1000-1499' })
+    expect(whole.status).toBe(200)
+    expect(whole.getResponseHeader('Content-Range')).toBeNull()
+  })
+
   it('sends DuckDB’s reads of a private object to its presigned address', () => {
     const { scope, sent, duckDbSaw, post } = runWrapper()
     post({ explorerDuckDbUrls: { [KEY]: SIGNED } })

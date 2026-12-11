@@ -14,6 +14,7 @@ import {
   signedS3UrlNow,
   subscribeS3Access,
 } from './s3Access'
+import { zipFolderStoredRange } from './zipFolder'
 
 export interface DuckDbQueryConnection {
   query(sql: string): Promise<unknown>
@@ -176,38 +177,56 @@ export function loadDuckDbSpatial(conn: DuckDbQueryConnection): Promise<void> {
 // address the page posts it before each query that reads it, while DuckDB
 // itself only ever sees the object's own address. The address is renewed
 // before a query unless it has five minutes left; a query that fails with an
-// address all but ended runs once more.
+// address all but ended runs once more. A file of a registered zip folder
+// (zipFolder.ts) is posted the same way, as the zip's address and where the
+// file lies in it, so the worker reads it from the zip.
 const DUCKDB_URLS_MESSAGE = 'explorerDuckDbUrls'
 const SIGNED_QUERY_MARGIN_MS = 5 * 60_000
 const SIGNED_QUERY_ENDING_MS = 30_000
 
+// Where the worker reads an address: a presigned address, or a range of a
+// zip.
+export type DuckDbRoute =
+  string | { readonly url: string; readonly offset: number; readonly size: number }
+
 export class DuckDbPresignedUrls {
-  // The address last posted for each object.
+  // The route last posted for each object, as JSON.
   private readonly posted = new Map<string, string>()
 
   constructor(private readonly worker: Pick<Worker, 'postMessage'>) {}
 
-  // Posts the presigned address of each private object among a query's
-  // parameters that has changed, and returns those objects.
+  // Posts the route of each private object or zip folder file among a
+  // query's parameters that has changed, and returns the private objects
+  // read, a zip folder's zip among them.
   async prepare(params: readonly unknown[]): Promise<readonly string[]> {
-    const addresses = [
-      ...new Set(
-        params.filter(
-          (param): param is string =>
-            typeof param === 'string' && isPrivateS3Address(param),
-        ),
-      ),
+    const strings = [
+      ...new Set(params.filter((param): param is string => typeof param === 'string')),
     ]
-    const changed: Record<string, string> = {}
+    const addresses: string[] = []
+    const changed: Record<string, DuckDbRoute> = {}
+    const signed = async (address: string) => {
+      if (!isPrivateS3Address(address)) return address
 
-    for (const address of addresses) {
-      const url = await presignS3Url('GET', address, {
-        atLeastMs: SIGNED_QUERY_MARGIN_MS,
-      })
+      addresses.push(address)
+      return presignS3Url('GET', address, { atLeastMs: SIGNED_QUERY_MARGIN_MS })
+    }
 
-      if (this.posted.get(address) !== url) {
-        changed[address] = url
-        this.posted.set(address, url)
+    for (const address of strings) {
+      const zipped = await zipFolderStoredRange(address)
+      const route: DuckDbRoute | undefined =
+        zipped !== undefined
+          ? { url: await signed(zipped.zipUrl), offset: zipped.start, size: zipped.size }
+          : isPrivateS3Address(address)
+            ? await signed(address)
+            : undefined
+
+      if (route === undefined) continue
+
+      const key = JSON.stringify(route)
+
+      if (this.posted.get(address) !== key) {
+        changed[address] = route
+        this.posted.set(address, key)
       }
     }
 

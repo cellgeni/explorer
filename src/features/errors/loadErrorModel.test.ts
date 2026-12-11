@@ -853,7 +853,7 @@ describe('errors as the readers word them (EXP-327, EXP-328)', () => {
     })
   })
 
-  it('tells a zipped Xenium run to be unzipped, not to check experiment.xenium', async () => {
+  it('tells a zipped Xenium run with compressed files to be zipped without compression, not to check experiment.xenium', async () => {
     const zip = 'https://example.test/zips/xenium_outs.zip'
     const fetcher = byteRangeFetcher(
       new Map([
@@ -861,6 +861,7 @@ describe('errors as the readers word them (EXP-327, EXP-328)', () => {
           zip,
           zipArchive([
             { name: 'outs/experiment.xenium', data: new TextEncoder().encode('{}') },
+            { name: 'outs/cells.parquet', data: new Uint8Array(100), deflate: true },
           ]),
         ],
       ]),
@@ -870,11 +871,9 @@ describe('errors as the readers word them (EXP-327, EXP-328)', () => {
       await failureOf(() => detectSpatialDataset(zip, { fetcher })),
     )
 
-    expect(error).toMatchObject({
-      code: 'unsupported',
-      title: 'Zip contents not supported',
-    })
-    expect(error.message).toContain('unzip the run and host its folder')
+    expect(error.message).toContain(
+      'Zip the run folder without compression (zip -0 -r) or host it unzipped.',
+    )
     expect(error.action).not.toContain('experiment.xenium')
   })
 

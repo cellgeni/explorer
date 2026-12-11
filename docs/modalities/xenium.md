@@ -20,6 +20,28 @@ platform and can relocate every file below. Otherwise a `2xx` for
 other status, a network error, or a timeout moves on to the other platforms'
 probes, in the order [Architecture](../architecture.md#1-detection) lists.
 
+### Zipped Runs
+
+A Xenium output folder zipped whole, such as `<run>_outs.zip`, opens from its
+URL, as an [Atera run zipped whole](atera.md#zipped-runs) does: when the zip
+holds no Zarr store, detection reads its directory, takes the shallowest
+folder holding `experiment.xenium` as the run's, and registers it, so
+`<zip url>/cells.parquet` names that file in the zip. An `explorer.json` in
+the run's folder is read as a folder's manifest, and a manifest's `root` may
+name such a zip. Since 2026-12-11 the readers that run in workers read from
+the zip too: the cells overview and other workers wrap their `fetch` with the
+registered folders the page posts them, the H5 matrix worker reads a stored
+`cell_feature_matrix.h5` from its local header's offset, and DuckDB is told
+where `cells.parquet` and the boundary files lie in the zip before each query
+(see [Zipped run folders](../architecture.md#http-requirements-in-code)).
+
+Only stored entries can be read in parts. A zip whose `cells.parquet` or
+`cell_feature_matrix.h5` is deflated is refused at detection, with advice to
+zip with `zip -0 -r`; other deflated files are read whole, and ranges of them
+only under 32 MiB, so a deflated morphology TIFF fails when its tiles load.
+GEO GSM7780153 (XOA 1.0.1, 9.9 GB), the one public Xenium zip found, deflates
+everything but its four `*.zarr.zip`, and is refused.
+
 The file names below are the standard ones. Readers ask for each file by role
 (`datasetFileUrlFor(baseUrl, 'cells')`, `src/data/datasetFiles.ts`), which
 returns the manifest's location when there is one.

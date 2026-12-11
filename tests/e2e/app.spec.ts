@@ -11,6 +11,7 @@ import {
 import { expectLogEntry, openControls, panelMenuButton } from './controls'
 import { failExamplesIndex, routeLocalExamplesIndex } from './examples'
 import { LEGACY_RUN, cosmxRunFiles } from '../../src/test/cosmxFixtures'
+import { zipArchive } from '../../src/test/zipFixtures'
 
 const XENIUM_DEMO_URL =
   'https://mp33.cog.sanger.ac.uk/public/xenium/output-XETG00155__0033412__Sob23-BRA-0-FFPE-2-s30__20240829__110328'
@@ -5968,6 +5969,46 @@ test('draws contrast edits from tiles decoded once, with one set of workers @smo
   expect(await decodes()).toBe(decoded)
   await page.waitForTimeout(1000)
   expect(alive.size).toBeLessThanOrEqual(8)
+})
+
+test('opens a Xenium run zipped whole, its workers reading from the zip @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  // The private-bucket Xenium run, zipped without compression as `zip -0 -r`
+  // does: DuckDB reads its cells and a worker its outlines, from the zip.
+  const folder = 'tests/e2e/fixtures/private-s3/xenium'
+  const names = [
+    'cell_boundaries.parquet',
+    'cells.parquet',
+    'experiment.xenium',
+    'explorer.json',
+    'gene_panel.json',
+    'morphology.ome.tif',
+  ]
+  const zip = zipArchive(
+    await Promise.all(
+      names.map(async (name) => ({
+        name: `run_outs/${name}`,
+        data: new Uint8Array(await readFile(`${folder}/${name}`)),
+      })),
+    ),
+  )
+  const paths: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/zipped-xenium/')) paths.push(path)
+  })
+  await routeRangeFiles(page, '/zipped-xenium', { 'run_outs.zip': Buffer.from(zip) })
+  const url = new URL('/zipped-xenium/run_outs.zip', baseURL).toString()
+  await page.goto(`/#dataset=${encodeURIComponent(url)}`)
+
+  await expectLogEntry(page, /Dataset ready: 12 cells/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expectLogEntry(page, /Morphology image ready/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  // Every read went to the zip itself, none to a path inside it.
+  expect(paths.length).toBeGreaterThan(0)
+  expect(paths.filter((path) => path !== '/zipped-xenium/run_outs.zip')).toEqual([])
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test("has no accessibility violations in an image's channel controls @smoke", async ({
