@@ -411,7 +411,9 @@ zip -0 -r run_outs.zip outs
 
 `experiment.spatial` can be at the top of the zip or in a folder inside it.
 The zip needs byte-range support like the files above. See
-[Zipped runs](./modalities/atera.md#zipped-runs).
+[Zipped runs](./modalities/atera.md#zipped-runs). A Xenium output folder
+zipped the same way (`zip -0 -r`) opens too, its `explorer.json` read if it
+has one.
 
 ## Host Your Own Standard Visium Data
 

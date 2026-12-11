@@ -17,6 +17,11 @@
 // the size, and the GETs as they are. A request for any other address is sent
 // unchanged. The adapter keeps no credentials and DuckDB never sees a signed
 // address, so none reaches its errors or logs.
+//
+// A file of a zip folder (zipFolder.ts) comes the same way, as the zip's
+// address with where the file starts in it and its size: each range is sent
+// moved by that start, a whole read as the file's range, and DuckDB is told
+// the file's size and ranges, never the zip's.
 
 const DUCKDB_URLS_MESSAGE = 'explorerDuckDbUrls'
 
@@ -29,10 +34,17 @@ interface DuckDbWorkerScope {
   ): void
 }
 
+interface Route {
+  readonly url: string
+  // A zip folder file's start in the zip, and its size.
+  readonly offset?: number
+  readonly size?: number
+}
+
 function installPresignedReads(scope: DuckDbWorkerScope): void {
   const Native = scope.XMLHttpRequest
-  // The object's address → its current presigned GET address.
-  const signed = new Map<string, string>()
+  // The object's address → where to read it.
+  const signed = new Map<string, Route>()
 
   // The page's addresses come on DuckDB's own channel, just before the query
   // that reads them, so they are in place when it runs. DuckDB never sees
@@ -54,9 +66,20 @@ function installPresignedReads(scope: DuckDbWorkerScope): void {
 
     if (typeof urls !== 'object') return
 
-    for (const [address, url] of Object.entries(urls as Record<string, unknown>)) {
-      if (typeof url === 'string') signed.set(address, url)
-      else signed.delete(address)
+    for (const [address, route] of Object.entries(urls as Record<string, unknown>)) {
+      if (typeof route === 'string') {
+        signed.set(address, { url: route })
+      } else if (
+        typeof route === 'object' &&
+        route !== null &&
+        typeof (route as Route).url === 'string' &&
+        typeof (route as Route).offset === 'number' &&
+        typeof (route as Route).size === 'number'
+      ) {
+        signed.set(address, route as Route)
+      } else {
+        signed.delete(address)
+      }
     }
   })
 
@@ -64,25 +87,58 @@ function installPresignedReads(scope: DuckDbWorkerScope): void {
     private readonly request = new Native()
     private address = ''
     private sentTo: string | null = null
+    private route: Route | undefined
     private head = false
     private rangeAsked = false
+    // The range DuckDB asked for of a zip folder file, in the file's bytes.
+    private fileRange: { readonly start: number; readonly end: number } | null = null
 
     open(method: string, url: string | URL, async = true): void {
       this.address = String(url)
-      this.sentTo = signed.get(this.address) ?? null
+      this.route = signed.get(this.address)
+      this.sentTo = this.route?.url ?? null
       this.head = this.sentTo !== null && method.toUpperCase() === 'HEAD'
       this.request.open(this.head ? 'GET' : method, this.sentTo ?? this.address, async)
     }
 
     setRequestHeader(name: string, value: string): void {
-      if (name.toLowerCase() === 'range') this.rangeAsked = true
-      // The HEAD's own Range, if any, gives way to its one byte.
-      if (!this.head) this.request.setRequestHeader(name, value)
+      const range = name.toLowerCase() === 'range'
+      if (range) this.rangeAsked = true
+      // The HEAD's own Range, if any, gives way to its one byte; a zip folder
+      // file's is moved to the file's place in the zip, in send.
+      if (this.head) return
+
+      if (range && this.zipped()) {
+        const asked = /^bytes=(\d+)-(\d*)$/.exec(value.trim())
+        const size = this.route?.size ?? 0
+        const start = Number(asked?.[1] ?? 0)
+        const end =
+          asked?.[2] === undefined || asked[2] === '' ? size - 1 : Number(asked[2])
+        this.fileRange = { start, end: Math.min(end, size - 1) }
+        return
+      }
+
+      this.request.setRequestHeader(name, value)
     }
 
     send(body?: Document | XMLHttpRequestBodyInit | null): void {
-      if (this.head) this.request.setRequestHeader('Range', 'bytes=0-0')
+      const offset = this.route?.offset ?? 0
+
+      if (this.head) {
+        this.request.setRequestHeader('Range', `bytes=${offset}-${offset}`)
+      } else if (this.zipped()) {
+        const { start, end } = this.fileRange ?? {
+          start: 0,
+          end: (this.route?.size ?? 0) - 1,
+        }
+        this.request.setRequestHeader('Range', `bytes=${offset + start}-${offset + end}`)
+      }
+
       this.request.send(body)
+    }
+
+    private zipped(): boolean {
+      return this.route?.offset !== undefined
     }
 
     // A signed read is not followed to another address. A synchronous request
@@ -101,6 +157,11 @@ function installPresignedReads(scope: DuckDbWorkerScope): void {
 
       if (this.head && (status === 206 || status === 200)) {
         return this.rangeAsked ? 206 : 200
+      }
+
+      // A zip folder file read whole is answered as a whole file.
+      if (this.zipped() && status === 206) {
+        return this.fileRange === null ? 200 : 206
       }
 
       return status
@@ -166,11 +227,35 @@ function installPresignedReads(scope: DuckDbWorkerScope): void {
         }
       }
 
+      if (this.zipped() && name.toLowerCase() === 'content-range') {
+        return this.fileContentRange()
+      }
+
       return this.request.getResponseHeader(name)
     }
 
     getAllResponseHeaders(): string {
-      return this.redirected() ? '' : this.request.getAllResponseHeaders()
+      if (this.redirected()) return ''
+
+      const headers = this.request.getAllResponseHeaders()
+
+      if (!this.zipped()) return headers
+
+      // The zip's Content-Range gives way to the file's.
+      const range = this.fileContentRange()
+      const others = headers
+        .split('\r\n')
+        .filter((line) => line !== '' && !/^content-range:/i.test(line))
+
+      return [...others, ...(range === null ? [] : [`content-range: ${range}`])]
+        .map((line) => `${line}\r\n`)
+        .join('')
+    }
+
+    // A zip folder file's range as DuckDB asked for it, of the file's size.
+    private fileContentRange(): string | null {
+      if (this.fileRange === null) return null
+      return `bytes ${this.fileRange.start}-${this.fileRange.end}/${this.route?.size ?? 0}`
     }
 
     overrideMimeType(type: string): void {
@@ -200,6 +285,8 @@ function installPresignedReads(scope: DuckDbWorkerScope): void {
     // The object's size, from the Content-Range of its first byte (which the
     // bucket's CORS rules must expose), or a whole reply's length.
     private size(): string | null {
+      if (this.route?.size !== undefined) return String(this.route.size)
+
       const range = this.request.getResponseHeader('Content-Range')
       const total = range === null ? null : /\/(\d+)\s*$/.exec(range)?.[1]
 

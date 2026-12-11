@@ -121,7 +121,7 @@ their sizes where the host gives them. Nothing else is listed, and a host that
 lists no folders is asked once.
 
 A zip that holds no Zarr store, such as a Xenium or Atera run folder zipped
-whole (`<run>_outs.zip`), is listed too, as a plain folder of its files, so
+whole (`<run>_outs.zip`, which also opens as the run), is listed too, as a plain folder of its files, so
 you can see what it holds and open its HDF5 files (see below).
 
 ### Browsing A Folder

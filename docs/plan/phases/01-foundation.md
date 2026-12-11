@@ -46,18 +46,34 @@ unit-tested; runs against the demo dataset.
 
 ## Known Gaps
 
-- [ ] Xenium runs zipped whole. A `.zip` holding `experiment.xenium` is
-      detected as a Xenium run and refused, because only the main thread's
-      `fetch` answers `<zip url>/<path>` from the zip (`zipFolder.ts`), and
-      Xenium reads in workers: DuckDB, the H5 matrix and the Parquet
-      workers. Atera runs open from a zip since 2026-11-18 (see
-      [Phase 12](12-atera.md#zipped-runs)). The workers would need the
-      zip's directory to turn inner paths into byte ranges themselves. The
-      one public Xenium zip found, GEO GSM7780153 (XOA 1.0.1, 9.9 GB), stores
-      its four `*.zarr.zip` but deflates everything else, the morphology
-      TIFFs (628 MB to 5.2 GB) included, so its image cannot be read by tile.
+- [ ] A Xenium run zipped with its files compressed, as GEO GSM7780153
+      (XOA 1.0.1, 9.9 GB, the one public Xenium zip found) is, cannot be
+      read in parts: it stores its four `*.zarr.zip` but deflates
+      everything else, the morphology TIFFs (628 MB to 5.2 GB) included.
+      Such a zip is refused when `cells.parquet` or
+      `cell_feature_matrix.h5` is compressed.
 
 ## Closed Open Items
+
+- [x] Xenium runs zipped whole were refused, because only the page's
+      `fetch` answered `<zip url>/<path>` from the zip, and Xenium reads in
+      workers: DuckDB, the H5 matrix and the Parquet workers (2026-12-11).
+      **DECISION (2026-12-11, Claude, asked to build the readers' open
+      items):** give the workers the zip's directory along the paths
+      private buckets' routes take, rather than read on the page. Each
+      worker that reads dataset files is posted the registered zip folders
+      when it starts and when they change (`connectZipFolders`,
+      `acceptZipFolders`, `src/data/zipFolder.ts`) and wraps its own
+      `fetch` with them; h5wasm's synchronous reads find a stored file's
+      place from its local header (`src/workers/h5RangeFile.ts`); and DuckDB
+      is posted each file's zip, offset and size before a query, which its
+      request adapter turns into ranges of the zip and the file's own size
+      and `Content-Range` (`src/workers/duckdbHttp.worker.ts`). Detection
+      registers a zip holding `experiment.xenium` as the run's folder,
+      reads an `explorer.json` in it, and refuses one whose `cells.parquet`
+      or `cell_feature_matrix.h5` is compressed. A smoke test opens the
+      private-bucket Xenium fixture zipped with `zip -0`: 12 cells through
+      DuckDB, the image, and no request for a path inside the zip.
 
 Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) on 2026-11-14.
 

@@ -184,8 +184,9 @@ match:
   - Platform: `h5ad` (AnnData), `spatialdata`, or `image`
 - 1c
   - Test: URL path ends in `.zip`, and `HEAD` succeeds: a zipped store, else a
-    zipped Atera run (`experiment.spatial`); anything else is an error
-  - Platform: `spatialdata`, `h5ad` (AnnData), `image`, or `atera`
+    zipped Atera or Xenium run (`experiment.spatial`, `experiment.xenium`);
+    anything else is an error
+  - Platform: `spatialdata`, `h5ad` (AnnData), `image`, `atera`, or `xenium`
 - 1d
   - Test: File name ends in a CosMx flat-file suffix (`_exprMat_file.csv`,
     `-polygons.csv`, … , gzip allowed): the run's count matrix and metadata
@@ -795,8 +796,8 @@ All screen↔data conversions go through `coords.ts`.
   which goes through the HTTP cache, take an idle connection first. A host
   is warmed at most once in 10 s, a body sent whole is cancelled, and
   failures are ignored. Unit tests turn it off (`configureHostWarming`).
-- **Zipped run folders.** A zip that holds an Atera run instead of a Zarr
-  store is registered as a folder (`registerZipFolder`,
+- **Zipped run folders.** A zip that holds an Atera or Xenium run instead
+  of a Zarr store is registered as a folder (`registerZipFolder`,
   `src/data/zipFolder.ts`), and `installZipFolderFetch` (called from
   `main.tsx`) wraps the page's `fetch` so `<zip url>/<path>` is answered from
   the zip: `HEAD` from its directory, and `GET`, with or without one `Range`,
@@ -804,9 +805,15 @@ All screen↔data conversions go through `coords.ts`.
   from its local header). Readers, probes and diagnostics then open the run as
   a folder. Other URLs pass through untouched. A cancelled read rejects with
   the abort, as a host's would: Chromium otherwise fails body reads of a
-  Response built from a stream with `TypeError: Failed to fetch`. Workers keep
-  the plain `fetch`, which is why only Atera, read entirely on the main
-  thread, opens from a zip.
+  Response built from a stream with `TypeError: Failed to fetch`. Workers
+  that read dataset files are posted the registered folders
+  (`connectZipFolders` where they start, `acceptZipFolders` in each) and
+  wrap their own `fetch` the same way. h5wasm's synchronous range reads find
+  a stored file's place from its local header (`zipFolderStoredFile`,
+  `src/workers/h5RangeFile.ts`), and DuckDB is told before each query where
+  each file lies in its zip (`zipFolderStoredRange`), which its worker's
+  request adapter (`src/workers/duckdbHttp.worker.ts`) reads as the file's
+  ranges.
 - **Range probe.** `assertHttpRangeSupport` (`src/data/rangeSupport.ts`) sends
   `GET` with `Range: bytes=0-0` before large reads and requires `206`.
   `Content-Range` is not required, because hosts that leave it out of

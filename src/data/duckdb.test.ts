@@ -15,6 +15,9 @@ import {
   setS3AccessClock,
 } from './s3Access'
 import type { DuckDbQueryConnection } from './duckdb'
+import { byteRangeFetcher, zipArchive } from '../test/zipFixtures'
+import { readZipDirectory } from './zipArchive'
+import { clearZipFolders, registerZipFolder } from './zipFolder'
 
 const duckDbWasm = vi.hoisted(() => ({
   connect: vi.fn<() => Promise<unknown>>(),
@@ -379,6 +382,45 @@ describe('private buckets in DuckDB queries', () => {
     now += 11 * 60_000
     await statement.query(OBJECT)
     expect(posted(worker)).toHaveLength(2)
+  })
+
+  it('posts where a zip folder file lies in its zip before its query (plan 1)', async () => {
+    const zipUrl = 'https://example.test/runs/run_outs.zip'
+    const cells = new Uint8Array(700)
+    const fetcher = byteRangeFetcher(
+      new Map([
+        [
+          zipUrl,
+          zipArchive([
+            { name: 'experiment.xenium', data: Uint8Array.of(1) },
+            { name: 'cells.parquet', data: cells },
+          ]),
+        ],
+      ]),
+    )
+    registerZipFolder(
+      { url: zipUrl, root: '', directory: await readZipDirectory(zipUrl, { fetcher }) },
+      fetcher,
+    )
+
+    try {
+      const { worker, conn } = preparedConnection(async () => 'rows')
+      const statement = await conn.prepare('SELECT count(*) FROM read_parquet( ? )')
+      await statement.query(`${zipUrl}/cells.parquet`)
+      await statement.query(`${zipUrl}/cells.parquet`)
+
+      const messages = posted(worker)
+      expect(messages).toHaveLength(1)
+      expect(messages[0]?.explorerDuckDbUrls).toEqual({
+        [`${zipUrl}/cells.parquet`]: {
+          url: zipUrl,
+          offset: expect.any(Number) as unknown,
+          size: 700,
+        },
+      })
+    } finally {
+      clearZipFolders()
+    }
   })
 
   it('runs a query once more when its address ended part way', async () => {

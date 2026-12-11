@@ -284,8 +284,8 @@ All entries are optional. Leave one out to use the path in
 
 `root` may be a run zipped whole, such as
 `"root": "https://host/run_outs.zip"`: paths then name files inside the zip
-(see [Zipped runs](./modalities/atera.md#zipped-runs)). Only an Atera
-manifest's `root` can be a zip.
+(see [Zipped runs](./modalities/atera.md#zipped-runs)). Only an Atera or
+Xenium manifest's `root` can be a zip, one that holds that platform's run.
 
 - `experiment`
   - Standard name: `experiment.spatial`

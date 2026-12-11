@@ -3233,6 +3233,28 @@ describe('Icechunk repositories', () => {
             `${zips}/xenium_outs.zip`,
             zipArchive([{ name: 'outs/experiment.xenium', data: json({}) }]),
           ],
+          [
+            `${zips}/xenium_manifest.zip`,
+            zipArchive([
+              { name: 'experiment.xenium', data: json({}) },
+              {
+                name: 'explorer.json',
+                data: json({
+                  version: 1,
+                  platform: 'xenium',
+                  name: 'Zipped Xenium',
+                  files: { cells: 'cells/cells.parquet' },
+                }),
+              },
+            ]),
+          ],
+          [
+            `${zips}/xenium_deflated.zip`,
+            zipArchive([
+              { name: 'experiment.xenium', data: json({}) },
+              { name: 'cells.parquet', data: new Uint8Array(100), deflate: true },
+            ]),
+          ],
           [`${zips}/notes.zip`, zipArchive([{ name: 'notes.txt', data: json({}) }])],
         ]),
         requests,
@@ -3273,9 +3295,31 @@ describe('Icechunk repositories', () => {
     )
     await expect(
       detectSpatialDataset(`${zips}/xenium_outs.zip`, { fetcher }),
-    ).rejects.toThrow('holds a Xenium run (outs/experiment.xenium).')
+    ).resolves.toMatchObject({
+      platform: 'xenium',
+      baseUrl: `${zips}/xenium_outs.zip`,
+      checked: expect.arrayContaining([
+        expect.objectContaining({
+          path: 'outs/experiment.xenium in the zip (Xenium run)',
+          ok: true,
+        }),
+      ]) as unknown,
+    })
+    // A manifest in the zip is read as a folder's.
+    await expect(
+      detectSpatialDataset(`${zips}/xenium_manifest.zip`, { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'xenium',
+      baseUrl: `${zips}/xenium_manifest.zip`,
+      manifest: { name: 'Zipped Xenium' },
+    })
+    await expect(
+      detectSpatialDataset(`${zips}/xenium_deflated.zip`, { fetcher }),
+    ).rejects.toThrow(
+      'holds a Xenium run, but cells.parquet is compressed in it, so it cannot be read in parts.',
+    )
     await expect(detectSpatialDataset(`${zips}/notes.zip`, { fetcher })).rejects.toThrow(
-      'holds no Zarr store: no zarr.json, .zgroup, .zattrs, or zmetadata file was found. Nor does it hold an Atera run (experiment.spatial).',
+      'holds no Zarr store: no zarr.json, .zgroup, .zattrs, or zmetadata file was found. Nor does it hold an Atera run (experiment.spatial) or a Xenium run (experiment.xenium).',
     )
   })
 
@@ -3355,7 +3399,7 @@ describe('Icechunk repositories', () => {
         fetcher,
       }),
     ).rejects.toThrow(
-      'which can only be the root of an "atera" manifest whose zip holds an Atera run',
+      'which can only be the root of an "atera" or "xenium" manifest whose zip holds that run',
     )
   })
 

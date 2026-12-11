@@ -2,6 +2,7 @@ import { abortError } from '../utils/abort'
 import { workerFailureError } from './workerStartError'
 import { workerTally } from '../data/memoryTelemetry'
 import { connectS3Access } from '../data/s3Access'
+import { connectZipFolders } from '../data/zipFolder'
 import { errorFromWorker, type WorkerErrorFields } from './workerError'
 
 // Runs one request in a worker of its own and settles with its answer. The
@@ -58,9 +59,11 @@ export function runWorkerOnce<Request, Response, Result>(
   return new Promise<Result>((resolve, reject) => {
     let finished = false
     let closeS3Access: (() => void) | undefined
+    let closeZipFolders: (() => void) | undefined
     const finish = () => {
       finished = true
       closeS3Access?.()
+      closeZipFolders?.()
       signal?.removeEventListener('abort', handleAbort)
       worker.onmessage = null
       worker.onerror = null
@@ -118,10 +121,16 @@ export function runWorkerOnce<Request, Response, Result>(
     signal?.addEventListener('abort', handleAbort, { once: true })
 
     try {
-      // Private buckets' routes and signing port go first (s3Access.ts).
+      // Private buckets' routes and signing port go first (s3Access.ts),
+      // and the zip folders whose files it may read (zipFolder.ts).
       closeS3Access = connectS3Access({
         postMessage(message, transfer) {
           worker.postMessage(message as Request, transfer)
+        },
+      })
+      closeZipFolders = connectZipFolders({
+        postMessage(message) {
+          worker.postMessage(message as Request)
         },
       })
       worker.postMessage(request)

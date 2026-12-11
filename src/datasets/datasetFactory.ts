@@ -22,7 +22,12 @@ import {
 } from '../data/hostResponses'
 import { responseValidator } from '../data/persistentByteRangeCache'
 import { readZipDirectory, ZIP_METHOD_STORED } from '../data/zipArchive'
-import { registerZipFolder, zipFolderFor, zipFolderRoot } from '../data/zipFolder'
+import {
+  registerZipFolder,
+  withZipFolders,
+  zipFolderFor,
+  zipFolderRoot,
+} from '../data/zipFolder'
 import {
   CosmxRunChoiceError,
   DatasetAddressCredentialsError,
@@ -70,6 +75,7 @@ import {
   type VisiumDatasetManifest,
   type VisiumHdDatasetManifest,
   type VisiumHdManifestSegmentedOutput,
+  XENIUM_MANIFEST_FILE_DEFAULTS,
 } from './datasetManifest'
 import {
   isMexMatrixPath,
@@ -1314,42 +1320,69 @@ async function zippedAnnDataRoot(
   return attrs?.['encoding-type'] === 'dataframe' ? `${zip.root}obs/.zattrs` : null
 }
 
-// An Atera run folder zipped whole, such as `<run>_outs.zip`, with
-// experiment.spatial at the top of the zip or in a folder inside it. The zip
-// is registered as a folder, so the run's files are read in place under
-// `<zip url>/`.
+// An Atera or Xenium run folder zipped whole, such as `<run>_outs.zip`, with
+// experiment.spatial or experiment.xenium at the top of the zip or in a
+// folder inside it. The zip is registered as a folder, so the run's files are
+// read in place under `<zip url>/`, workers' reads too (zipFolder.ts). A
+// Xenium run's manifest in the zip is read as a folder's is.
 async function detectZippedRun(
   url: string,
   noStoreMessage: string,
   options: DetectSpatialDatasetOptions,
   checked: DatasetProbeResult[],
 ): Promise<SpatialDatasetDetection> {
-  const root = await registerZippedRunFolder(url, options)
+  const run = await registerZippedRunFolder(url, options)
 
-  if (root.atera === undefined) {
+  if (run === undefined) {
     throw new UnsupportedZipError(
-      root.xenium === undefined
-        ? `${noStoreMessage} Nor does it hold an Atera run (${ATERA_EXPERIMENT_FILE}). A zip can hold a SpatialData or AnnData Zarr store, an OME-Zarr image, or an Atera run folder.`
-        : `The zip at ${url} holds a Xenium run (${root.xenium}experiment.xenium). Only Atera runs can be opened from a zip; unzip the run and host its folder.`,
+      `${noStoreMessage} Nor does it hold an Atera run (${ATERA_EXPERIMENT_FILE}) or a Xenium run (experiment.xenium). A zip can hold a SpatialData or AnnData Zarr store, an OME-Zarr image, or an Atera or Xenium run folder.`,
     )
   }
 
+  if (run.platform === 'atera') {
+    checked.push({
+      path: `${run.root}${ATERA_EXPERIMENT_FILE} in the zip (Atera run)`,
+      url,
+      ok: true,
+    })
+    return { platform: 'atera', baseUrl: url, checked }
+  }
+
   checked.push({
-    path: `${root.atera}${ATERA_EXPERIMENT_FILE} in the zip (Atera run)`,
+    path: `${run.root}experiment.xenium in the zip (Xenium run)`,
     url,
     ok: true,
   })
-  return { platform: 'atera', baseUrl: url, checked }
+
+  const manifest = await readDatasetManifest(
+    manifestUrlIn(url),
+    'optional',
+    { ...options, fetcher: withZipFolders(options.fetcher ?? datasetFetch) },
+    checked,
+  )
+
+  return manifest === undefined
+    ? { platform: 'xenium', baseUrl: url, checked }
+    : detectFromManifest(url, manifest, options, checked)
 }
 
-// Reads the zip's directory and, when it holds an Atera run, registers it as
-// the run's folder. The matrix is read in parts, so a run whose matrix was
-// compressed into the zip is refused here rather than failing later. A zip
-// registered before is kept until the page reloads, as opened zip stores are.
+// Files of a zipped run read in parts, which a zip can hold only stored:
+// compressed, they are refused here rather than failing later.
+const ZIPPED_RUN_PARTLY_READ_FILES = {
+  atera: [ATERA_FILE_DEFAULTS.cellFeatureMatrix],
+  xenium: [
+    XENIUM_MANIFEST_FILE_DEFAULTS.cells,
+    XENIUM_MANIFEST_FILE_DEFAULTS.cellFeatureMatrixH5,
+  ],
+} as const
+
+// Reads the zip's directory and, when it holds an Atera or Xenium run,
+// registers it as the run's folder. A zip registered before is kept until the
+// page reloads, as opened zip stores are.
 async function registerZippedRunFolder(
   url: string,
   options: DetectSpatialDatasetOptions,
-): Promise<{ readonly atera?: string; readonly xenium?: string }> {
+): Promise<{ readonly platform: 'atera' | 'xenium'; readonly root: string } | undefined> {
   const registered = zipFolderFor(url)
 
   if (registered !== undefined) {
@@ -1359,7 +1392,14 @@ async function registerZippedRunFolder(
       registerZipFolder({ ...registered, url }, options.fetcher)
     }
 
-    return { atera: registered.root }
+    return {
+      platform: registered.directory.entries.has(
+        `${registered.root}${ATERA_EXPERIMENT_FILE}`,
+      )
+        ? 'atera'
+        : 'xenium',
+      root: registered.root,
+    }
   }
 
   const directory = await readZipDirectory(url, {
@@ -1367,22 +1407,33 @@ async function registerZippedRunFolder(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
   const atera = zipFolderRoot(directory.entries.keys(), ATERA_EXPERIMENT_FILE)
+  const xenium =
+    atera === undefined
+      ? zipFolderRoot(directory.entries.keys(), 'experiment.xenium')
+      : undefined
+  const run =
+    atera !== undefined
+      ? ({ platform: 'atera', root: atera } as const)
+      : xenium !== undefined
+        ? ({ platform: 'xenium', root: xenium } as const)
+        : undefined
 
-  if (atera === undefined) {
-    const xenium = zipFolderRoot(directory.entries.keys(), 'experiment.xenium')
-    return xenium === undefined ? {} : { xenium }
+  if (run === undefined) {
+    return undefined
   }
 
-  const matrix = directory.entries.get(`${atera}${ATERA_FILE_DEFAULTS.cellFeatureMatrix}`)
+  for (const file of ZIPPED_RUN_PARTLY_READ_FILES[run.platform]) {
+    const entry = directory.entries.get(`${run.root}${file}`)
 
-  if (matrix !== undefined && matrix.method !== ZIP_METHOD_STORED) {
-    throw new Error(
-      `The zip at ${url} holds an Atera run, but ${ATERA_FILE_DEFAULTS.cellFeatureMatrix} is compressed in it, so it cannot be read in parts. Zip the run folder without compression (zip -0 -r) or host it unzipped.`,
-    )
+    if (entry !== undefined && entry.method !== ZIP_METHOD_STORED) {
+      throw new Error(
+        `The zip at ${url} holds ${run.platform === 'atera' ? 'an Atera' : 'a Xenium'} run, but ${file} is compressed in it, so it cannot be read in parts. Zip the run folder without compression (zip -0 -r) or host it unzipped.`,
+      )
+    }
   }
 
-  registerZipFolder({ url, root: atera, directory }, options.fetcher)
-  return { atera }
+  registerZipFolder({ url, root: run.root, directory }, options.fetcher)
+  return run
 }
 
 const SPATIALDATA_ELEMENT_GROUPS = [
@@ -3318,7 +3369,7 @@ async function fetchWithTimeout(
 // Reads and registers the folder's index page, so detection and the readers
 // skip the files it does not list. Clears the folder's listing when the host
 // serves none.
-// A manifest's root is a folder, or a zipped Atera run read as one.
+// A manifest's root is a folder, or a zipped Atera or Xenium run read as one.
 async function registerManifestRoot(
   manifest: DatasetManifest,
   options: DetectSpatialDatasetOptions,
@@ -3328,15 +3379,15 @@ async function registerManifestRoot(
     return
   }
 
-  const root =
-    manifest.platform === 'atera'
+  const run =
+    manifest.platform === 'atera' || manifest.platform === 'xenium'
       ? await registerZippedRunFolder(manifest.rootUrl, options)
-      : {}
+      : undefined
 
-  if (root.atera === undefined) {
+  if (run?.platform !== manifest.platform) {
     throw new DatasetManifestError(
       manifest.url,
-      `"root" is a zip (${manifest.rootUrl}), which can only be the root of an "atera" manifest whose zip holds an Atera run (${ATERA_EXPERIMENT_FILE}).`,
+      `"root" is a zip (${manifest.rootUrl}), which can only be the root of an "atera" or "xenium" manifest whose zip holds that run (${ATERA_EXPERIMENT_FILE} or experiment.xenium).`,
     )
   }
 }
