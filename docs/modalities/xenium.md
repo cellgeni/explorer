@@ -522,6 +522,20 @@ a lasso, `qv >=`, `is_gene` and the gene filter, `LIMIT` one over the
 budget and no `ORDER BY`. The cells' outlines come from the boundary reader
 the 2D view uses.
 
+A run without `transcripts.parquet` has the selection read from
+`transcripts.zarr.zip` (`loadDatasetRegionTranscripts`), whose level-0 tiles
+hold each transcript's `location` (x, y and z), gene and QV but no cell
+(`cell_id` and `overlaps_nucleus` are only in the Parquet). The Parquet is
+taken as missing where the manifest declares it `null`, the folder's listing
+leaves it out, or a `HEAD` for it is answered 404 or 403; any other answer
+keeps the Parquet read, which says what failed. The view says the cells are
+not known and colours by gene; no transcript is placed in a cell by its
+outline. On the demo, with a manifest declaring the Parquet `null`, the same
+100 µm box gave 76,511 transcripts in 9.3 s from 54 requests for 22.6 MB of
+the Zarr: the Parquet's 76,378 genes and 133 rows its `is_gene` leaves out
+(107 deprecated codewords, 25 genomic control probes, 1 negative control
+codeword), which the Zarr reader keeps under `Gene-only calls`.
+
 Measured 2026-12-02 on the demo, headless Chromium on the Mac's GPU: a 100 ×
 100 µm box in the brain (`roi=box:1253,1870,1353,1970`) held 76,378
 transcripts at QV ≥ 20 in 373 cells (444 unassigned), z 12.1–27.4 µm. The

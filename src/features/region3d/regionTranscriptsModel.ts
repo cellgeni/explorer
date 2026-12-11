@@ -598,12 +598,13 @@ export function regionGeneLegend(
 }
 
 // The first status line once the transcripts are read: how many, at which
-// QV, in how many cells, over what depth.
+// QV, in how many cells (where their cells are known), over what depth.
 export function regionSummaryText(
   points: readonly TranscriptPoint[],
   cells: RegionCells,
   frame: RegionFrame,
   minQv: number,
+  options: { readonly cellsKnown?: boolean } = {},
 ): string {
   if (points.length === 0) {
     return `No transcripts at QV ≥ ${minQv.toLocaleString()} in the selection.`
@@ -624,7 +625,9 @@ export function regionSummaryText(
       ? `, z ${formatMicrometres(frame.zMin)} to ${formatMicrometres(frame.zMax)} µm`
       : ''
 
-  return `${transcripts} at QV ≥ ${minQv.toLocaleString()} ${inCells}${unassigned}${depth}.`
+  return options.cellsKnown === false
+    ? `${transcripts} at QV ≥ ${minQv.toLocaleString()}${depth}.`
+    : `${transcripts} at QV ≥ ${minQv.toLocaleString()} ${inCells}${unassigned}${depth}.`
 }
 
 export function regionLimitText(limit: number): string {

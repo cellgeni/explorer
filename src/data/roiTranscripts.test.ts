@@ -3,6 +3,7 @@ import { intToCellId } from './cellid'
 import { micrometers } from './coords'
 import {
   ROI_TRANSCRIPT_EXPORT_LIMIT,
+  ZARR_REGION_CELLS_UNAVAILABLE,
   loadDatasetRegionTranscripts,
   loadDatasetRoiTranscripts,
   loadPerGeneRegionTranscripts,
@@ -10,12 +11,21 @@ import {
   type PerGeneTranscriptReader,
 } from './roiTranscripts'
 import { cachedXeniumTranscriptDataset } from './xeniumDatasetCache'
+import { loadTranscriptZarrViewport } from './transcriptZarr'
 import type { RoiSelection } from './roiSelection'
 import type { XeniumDataset } from '../datasets/xeniumDataset'
 
 vi.mock('./xeniumDatasetCache', () => ({
   cachedXeniumTranscriptDataset: vi.fn(),
 }))
+vi.mock('./transcriptZarr', () => ({
+  loadTranscriptZarrViewport: vi.fn(),
+}))
+
+// Answers the HEAD for transcripts.parquet.
+function headStatus(status: number) {
+  return vi.fn(async () => new Response(null, { status }))
+}
 
 const bbox = {
   minX: micrometers(1),
@@ -238,6 +248,7 @@ describe("a selection's transcripts for its 3D view (plan 36)", () => {
     await expect(
       loadDatasetRegionTranscripts('https://example.test/xenium/', bbox, {
         validateRangeSupport,
+        fetcher: headStatus(200),
         pointLimit: 500,
         minQv: 30,
         geneOnly: false,
@@ -264,6 +275,7 @@ describe("a selection's transcripts for its 3D view (plan 36)", () => {
     await loadDatasetRegionTranscripts('https://example.test/xenium/', bbox, {
       getDataset,
       validateRangeSupport: async () => undefined,
+      fetcher: headStatus(200),
     })
 
     expect(transcriptsInRegion).toHaveBeenCalledWith(
@@ -275,6 +287,101 @@ describe("a selection's transcripts for its 3D view (plan 36)", () => {
         featureNames: [],
       },
     )
+  })
+
+  it('reads a run without transcripts.parquet from transcripts.zarr.zip, saying its cells are not known', async () => {
+    const zarrPoint = { ...point, cellId: null, cellAssignment: 'unavailable' as const }
+    vi.mocked(loadTranscriptZarrViewport)
+      .mockReset()
+      .mockResolvedValue({
+        points: [zarrPoint],
+        groups: [],
+        hitPointLimit: false,
+      })
+    const getDataset = vi.fn()
+    const validateRangeSupport = vi.fn(async () => undefined)
+    const fetcher = headStatus(404)
+    const lasso: RoiSelection = {
+      kind: 'lasso',
+      bbox,
+      points: [
+        { x: micrometers(1), y: micrometers(3) },
+        { x: micrometers(2), y: micrometers(3) },
+        { x: micrometers(1), y: micrometers(4) },
+      ],
+    }
+    const read = () =>
+      loadDatasetRegionTranscripts('https://example.test/zarr-only/', lasso, {
+        getDataset,
+        validateRangeSupport,
+        fetcher,
+        pointLimit: 500,
+        minQv: 30,
+        featureNames: ['UMOD'],
+      })
+
+    await expect(read()).resolves.toEqual({
+      points: [zarrPoint],
+      hitPointLimit: false,
+      cellsUnavailable: ZARR_REGION_CELLS_UNAVAILABLE,
+    })
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://example.test/zarr-only/transcripts.parquet',
+      expect.objectContaining({ method: 'HEAD' }),
+    )
+    expect(validateRangeSupport).toHaveBeenCalledWith(
+      'https://example.test/zarr-only/transcripts.zarr.zip',
+      { label: 'transcripts.zarr.zip' },
+    )
+    expect(getDataset).not.toHaveBeenCalled()
+    const [url, readBox, options] = vi.mocked(loadTranscriptZarrViewport).mock.calls[0]!
+    expect([url, readBox]).toEqual([
+      'https://example.test/zarr-only/transcripts.zarr.zip',
+      bbox,
+    ])
+    expect(options).toMatchObject({
+      pointLimit: 500,
+      minQv: 30,
+      geneOnly: true,
+      featureNames: ['UMOD'],
+    })
+    // The lasso is tested point by point, before the limit counts them.
+    expect(options?.contains?.({ x: micrometers(1.1), y: micrometers(3.1) })).toBe(true)
+    expect(options?.contains?.({ x: micrometers(1.9), y: micrometers(3.9) })).toBe(false)
+
+    // The run is asked once.
+    await read()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes a 403 for transcripts.parquet as missing, and a failed HEAD as there', async () => {
+    vi.mocked(loadTranscriptZarrViewport).mockReset().mockResolvedValue({
+      points: [],
+      groups: [],
+      hitPointLimit: false,
+    })
+    const transcriptsInRegion = vi.fn(async () => ({ points: [], hitPointLimit: false }))
+    const getDataset = vi.fn(
+      async () => ({ transcriptsInRegion }) as unknown as XeniumDataset,
+    )
+    const options = { getDataset, validateRangeSupport: async () => undefined }
+
+    await expect(
+      loadDatasetRegionTranscripts('https://example.test/refused/', bbox, {
+        ...options,
+        fetcher: headStatus(403),
+      }),
+    ).resolves.toMatchObject({ cellsUnavailable: ZARR_REGION_CELLS_UNAVAILABLE })
+
+    await expect(
+      loadDatasetRegionTranscripts('https://example.test/offline/', bbox, {
+        ...options,
+        fetcher: vi.fn(async () => {
+          throw new TypeError('Failed to fetch')
+        }),
+      }),
+    ).resolves.toEqual({ points: [], hitPointLimit: false })
+    expect(transcriptsInRegion).toHaveBeenCalledTimes(1)
   })
 
   it("reads a per-gene dataset's selected genes, keeping a lasso's points before the limit", async () => {
