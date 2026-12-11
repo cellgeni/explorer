@@ -140,8 +140,8 @@ not. Outlines and transcripts are read for the part of each section the
 camera sees, once it rests, as a panel's outlines are. A section that a
 collection [`transform`](../dataset-collections.md#transforms) moves has its
 image, outlines and transcripts drawn through it, turned and shifted with its
-cells, unlike a panel beside the open dataset, whose image and outline buttons
-are off for a moved section. While transcripts are
+cells, as a panel beside the open dataset draws its outlines and transcripts,
+though not its image. While transcripts are
 drawn, the genes with points are listed beside the switch, each by its
 colour, up to four and then a count.
 
