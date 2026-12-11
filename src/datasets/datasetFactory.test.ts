@@ -44,6 +44,7 @@ import {
 import { ICECHUNK_FIXTURE_ORIGIN, icechunkFixtureFetcher } from '../test/icechunkFixtures'
 import { byteRangeFetcher, zipArchive, type ByteRangeRequest } from '../test/zipFixtures'
 import { ndpiFixtureFile } from '../test/ndpiFixtures'
+import { encodeTestPng } from '../test/rasterFixtures'
 import { bdvFixtureFetcher } from '../test/bdvFixtures'
 import { clearOpenBdvDatasets } from '../bdv/bdvLoader'
 import { buildTiff, rangeResponse } from '../test/tiffFixtures'
@@ -3668,6 +3669,36 @@ describe('image files without a recognised name', () => {
 
     expect(dataset).toBeInstanceOf(ImageOnlyDataset)
     expect((dataset as ImageOnlyDataset).imageUrl).toBe(url)
+  })
+
+  it('detects a PNG or a JPEG by its signature, from the header read alone', async () => {
+    const png = encodeTestPng({
+      width: 2,
+      height: 2,
+      colorType: 0,
+      bitDepth: 8,
+      samples: [0, 1, 2, 3],
+    })
+    // A JPEG's start-of-image marker and an APP0 segment's start.
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46])
+
+    for (const [path, file, imageKind] of [
+      ['/files/photo', png, 'png'],
+      ['/files/scan', jpeg, 'jpeg'],
+    ] as const) {
+      const fetcher = fileFetcher(path, file)
+
+      await expect(
+        detectSpatialDataset(`${origin}${path}`, { fetcher }),
+      ).resolves.toMatchObject({
+        platform: 'image',
+        imageUrl: `${origin}${path}`,
+        imageKind,
+      })
+      expect(
+        rangeRequests(fetcher).map(([, init]) => new Headers(init?.headers).get('Range')),
+      ).toEqual(['bytes=0-11'])
+    }
   })
 
   it('detects another TIFF as a TIFF', async () => {

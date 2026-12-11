@@ -2635,6 +2635,7 @@ export function useDatasetLifecycle({
           const dataset = await getSpatialDataset(detection.baseUrl, {
             detection,
             signal,
+            onH5adLoadProgress: reportDatasetStep,
           })
           const [meta, imageSource] = await Promise.all([dataset.meta(), dataset.image()])
 

@@ -45,7 +45,7 @@ import { urlFileName } from '../data/urlFileName'
 import { isNd2Url } from '../nd2/nd2Url'
 import { isCziUrl } from '../czi/cziUrl'
 import { isLifUrl } from '../lif/lifUrl'
-import { isJpegUrl, isPngUrl } from '../raster/rasterUrl'
+import { isJpegUrl, isPngUrl, sniffRasterKind } from '../raster/rasterUrl'
 import { isBdvHdf5CandidateUrl, isBdvUrl } from '../bdv/bdvUrl'
 import { isZarrZipUrl } from '../zarr/zarrZipUrl'
 import { isQptiffUrl } from '../tiff/qptiff'
@@ -880,11 +880,26 @@ async function detectSpatialDatasetLayout(
   }
 }
 
+// A PNG or JPEG that detection knew by its first bytes rather than its name.
+function isSniffedRaster(
+  detection: Extract<SpatialDatasetDetection, { readonly platform: 'image' }>,
+): boolean {
+  return (
+    (detection.imageKind === 'png' || detection.imageKind === 'jpeg') &&
+    !isPngUrl(detection.imageUrl) &&
+    !isJpegUrl(detection.imageUrl)
+  )
+}
+
+// A TIFF header and the 4 bytes after it, which hold a PNG's 8-byte
+// signature and a JPEG's start-of-image marker too.
+const SNIFF_HEADER_BYTES = 12
+
 // Reads the first bytes of an address that matched no dataset layout, in case
-// it is a TIFF saved without a name that says so: an NDPI slide, or another
-// TIFF (which the loader tells apart, an SVS or QPTIFF by their descriptions).
-// The probe joins `checked` only when a TIFF is found, so an address that is
-// not one is reported as before.
+// it is an image saved without a name that says so: a PNG or JPEG by its
+// signature, an NDPI slide, or another TIFF (which the loader tells apart, an
+// SVS or QPTIFF by their descriptions). The probe joins `checked` only when
+// an image is found, so an address that is not one is reported as before.
 async function sniffImageFile(
   url: string,
   options: DetectSpatialDatasetOptions,
@@ -915,7 +930,20 @@ async function sniffImageFile(
   }
 
   try {
-    const kind = await sniffTiffKind(read)
+    // The header read serves the raster check and the TIFF's first read.
+    const header = await read(0, SNIFF_HEADER_BYTES)
+
+    if (header === null) {
+      return null
+    }
+
+    const kind =
+      sniffRasterKind(header) ??
+      (await sniffTiffKind((start, length) =>
+        start === 0 && length <= header.length
+          ? Promise.resolve(header.subarray(0, length))
+          : read(start, length),
+      ))
 
     return kind === null
       ? null
@@ -2714,6 +2742,7 @@ export async function createSpatialDataset(
       imageUrl: detection.imageUrl,
       view: options.imageCellsView,
       ...(zchunkStoreUrl === undefined ? {} : { zchunkStoreUrl }),
+      ...(isSniffedRaster(detection) ? { raster: true } : {}),
       ...(options.onH5adLoadProgress === undefined
         ? {}
         : { onProgress: options.onH5adLoadProgress }),
@@ -2727,6 +2756,10 @@ export async function createSpatialDataset(
     return new ImageOnlyDataset({
       imageUrl: detection.imageUrl,
       ...(zchunkStoreUrl === undefined ? {} : { zchunkStoreUrl }),
+      ...(isSniffedRaster(detection) ? { raster: true } : {}),
+      ...(options.onH5adLoadProgress === undefined
+        ? {}
+        : { onProgress: options.onH5adLoadProgress }),
     })
   }
 

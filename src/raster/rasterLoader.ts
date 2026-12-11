@@ -68,6 +68,8 @@ export interface OpenRasterImageOptions {
   readonly browserDecoder?: boolean
   // Replaces the name of a grey image's channel.
   readonly channelName?: string
+  // The bytes read so far, and the file's size when the host says it.
+  readonly onProgress?: (received: number, total: number | undefined) => void
 }
 
 export async function openRasterImage(
@@ -91,6 +93,7 @@ export async function openRasterImage(
         ...(options.browserDecoder === undefined
           ? {}
           : { browserDecoder: options.browserDecoder }),
+        ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
       }),
     signal,
   )

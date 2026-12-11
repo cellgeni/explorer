@@ -29,10 +29,10 @@ A Zenodo file URL, which ends in `/content` after the file name
 file it names: a TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, BigDataViewer XML,
 PNG or JPEG.
 
-A TIFF or NDPI at an address whose name does not say so (`.../files/slide`, or
-a download link) opens too, once no other dataset layout matches: the viewer
-then reads the file's first bytes, never the whole file, and needs the host
-to answer `Range` requests. An address ending in `/` is taken for a folder.
+A TIFF, NDPI, PNG or JPEG at an address whose name does not say so
+(`.../files/slide`, or a download link) opens too, once no other dataset
+layout matches: the viewer then reads the file's first bytes, never the whole
+file, and needs the host to answer `Range` requests. An address ending in `/` is taken for a folder.
 
 A Zarr root whose attributes contain `spatialdata_attrs` loads as
 [SpatialData](./modalities/spatialdata.md) instead of as an image.

@@ -59,9 +59,10 @@ URL shape before any Xenium probe:
   - Result: SpatialData, or image pointing at that metadata file
 - Any other address, when no dataset layout matched (no trailing slash, and no
   folder listing)
-  - Check: `Range` reads of the first bytes: the TIFF header, then the first IFD
-  - Result: Image (`imageKind: 'ndpi'` with the NDPI format tag in the first
-    IFD, else `'tiff'`)
+  - Check: `Range` reads of the first bytes: 12 bytes, then for a TIFF the
+    first IFD
+  - Result: Image (`imageKind: 'png'` or `'jpeg'` by the signature,
+    `'ndpi'` with the NDPI format tag in the first IFD, else `'tiff'`)
 - Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)
   - Check: Opens the repository's `repo` file and snapshot
   - Result: AnnData, SpatialData, or, with root `multiscales`, image

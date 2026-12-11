@@ -232,18 +232,23 @@ match:
   - Platform: `h5ad` (AnnData)
 - 9
   - Test: Nothing above matched, no trailing slash, no folder listing: the
-    file's first bytes are a TIFF header (see below)
-  - Platform: `image` (`ndpi` kind if the first IFD has the NDPI format tag)
+    file's first bytes are a PNG signature, a JPEG start-of-image marker or a
+    TIFF header (see below)
+  - Platform: `image` (`png` or `jpeg` kind by the signature; `ndpi` kind if
+    the first IFD has the NDPI format tag)
 - —
   - Test: Nothing matched
   - Platform: `unknown` → "Unsupported spatial dataset layout."
 
 Step 9 is last, so no dataset above it makes the request. It reads the file
-by `Range`: 12 bytes for the TIFF header, then 2 KiB at the first IFD's
-offset, which NanoZoomer writes after the first level's JPEG, so far into the
+by `Range`: 12 bytes, which hold a PNG's signature or a JPEG's start-of-image
+marker (`sniffRasterKind`, `src/raster/rasterUrl.ts`) or the TIFF header, then
+for a TIFF 2 KiB at the first IFD's offset, which NanoZoomer writes after the first level's JPEG, so far into the
 file (`sniffTiffKind`, `src/tiff/tiffSniff.ts`). A BigTIFF is taken as a TIFF
 from its header alone. A host that answers 200 instead of 206 is not read on,
-and an address that is not a TIFF is reported as before, with no probe added.
+and an address that is none of these is reported as before, with no probe
+added. A PNG or JPEG found this way is read by the raster reader whatever its
+name (`raster` in `OpenImagePyramidOptions`).
 An NDPI over 4 GB keeps the upper half of the offset in the next 4 header
 bytes, which is tried when the 4-byte offset does not lead to an IFD. The
 loader then opens the file by its format tag, as it opens an NDPI saved under

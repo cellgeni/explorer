@@ -12,18 +12,32 @@ import type {
   SpatialElementId,
 } from './spatialDataset'
 import type { Annotation } from '../data/annotation'
+import { urlFileName } from '../data/urlFileName'
+import {
+  byteProgressText,
+  throttleByteProgress,
+  type LoadStepReporter,
+} from '../data/loadProgress'
 
 export interface ImageOnlyDatasetOptions {
   readonly imageUrl: string
   // `.zchunkstore` sidecar named by the dataset manifest.
   readonly zchunkStoreUrl?: string
   readonly openImage?: ImagePyramidOpener
+  // A PNG or JPEG at an address whose name does not say so, which detection
+  // knew by its first bytes.
+  readonly raster?: boolean
+  // The load's step line: a PNG or JPEG is read whole before it is drawn,
+  // so its bytes read are reported.
+  readonly onProgress?: LoadStepReporter
 }
 
 export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
   readonly imageUrl: string
   private readonly zchunkStoreUrl: string | undefined
   private readonly openImage: ImagePyramidOpener
+  private readonly onProgress: LoadStepReporter | undefined
+  private readonly raster: boolean
   private loaderPromise: Promise<ImagePyramidLoader> | null = null
   // What opening the image noted (a pixel size it assumed, say): the image
   // opens once, for meta() as well as the viewer.
@@ -33,6 +47,8 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
     this.imageUrl = options.imageUrl
     this.zchunkStoreUrl = options.zchunkStoreUrl
     this.openImage = options.openImage ?? openImagePyramid
+    this.onProgress = options.onProgress
+    this.raster = options.raster === true
     // The user or a manifest named the image, so it should be there.
     noteExpectedFile(this.imageUrl)
   }
@@ -97,9 +113,14 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
     if (this.loaderPromise === null) {
       const notices: FallbackNotice[] = []
       this.openingNotices = notices
-      const promise = this.openSourceImage(this.imageUrl, undefined, (notice) => {
-        notices.push(notice)
-      })
+      const promise = this.openSourceImage(
+        this.imageUrl,
+        undefined,
+        (notice) => {
+          notices.push(notice)
+        },
+        this.readProgress(),
+      )
       this.loaderPromise = promise
       promise.catch(() => {
         if (this.loaderPromise === promise) {
@@ -117,12 +138,45 @@ export class ImageOnlyDataset implements SpatialDataset<SpatialElementId> {
     url: string,
     signal?: AbortSignal,
     onFallback?: FallbackNotifier,
+    onReadProgress?: (received: number, total: number | undefined) => void,
   ): Promise<ImagePyramidLoader> {
+    const options = openImagePyramidOptions(this.zchunkStoreUrl)
+    const raster = this.raster && sameFile(url, this.imageUrl)
+
     return this.openImage(
       url,
       signal,
       onFallback,
-      openImagePyramidOptions(this.zchunkStoreUrl),
+      onReadProgress === undefined && !raster
+        ? options
+        : {
+            ...options,
+            ...(raster ? { raster } : {}),
+            ...(onReadProgress === undefined ? {} : { onReadProgress }),
+          },
     )
   }
+
+  // "Reading slide.png: 45% of 12.3 MB", in place of the last such step.
+  private readProgress():
+    ((received: number, total: number | undefined) => void) | undefined {
+    const report = this.onProgress
+
+    if (report === undefined) {
+      return undefined
+    }
+
+    const name = urlFileName(this.imageUrl)
+    return throttleByteProgress((received, total) => {
+      report(`Reading ${name}: ${byteProgressText(received, total)}`, {
+        coalesceKey: `image-read:${this.imageUrl}`,
+      })
+    })
+  }
+}
+
+// Whether two addresses name one file, whatever view of it their fragments
+// choose.
+function sameFile(url: string, other: string): boolean {
+  return (url.split('#')[0] ?? url) === (other.split('#')[0] ?? other)
 }

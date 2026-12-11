@@ -15,7 +15,14 @@ and `.jfif` URLs, and Zenodo's `/content` ones, to `openRasterImage`
   file, if smaller), the header gives the decoded size, and an image over
   256 MiB decoded is refused before the rest is read. A file at a URL in a
   registered zip folder, or read with a test's fetch, is read on the main
-  thread.
+  thread. The loading list's step line says how much has been read
+  ("Reading slide.png: 45% of 12.3 MB", or the megabytes alone when the host
+  does not give the size), twice a second at most.
+- **Detection.** An address whose name says PNG or JPEG (`.png`, `.jpg`,
+  `.jpeg`, `.jfif`, or Zenodo's `/content` after one) opens as one. An
+  address that names no format is read last in detection: 12 bytes by
+  `Range`, and a PNG signature or JPEG start-of-image marker opens it as
+  that format, as a TIFF header opens a TIFF.
 - **PNG.** The app's own decoder (`pngFormat.ts`, `pngDecode.ts`): the IDAT
   chunks are inflated whole by `DecompressionStream('deflate')` into a buffer
   of the size the header gives, each row unfiltered in place (none, sub, up,
@@ -90,9 +97,8 @@ server also compiles the worker's modules (about 4 s).
 
 ## Known Limitations
 
-- PNG and JPEG: the file is read whole before anything is drawn, with no
-  percentage in the loading list; images over 256 MiB decoded are refused;
-  the pixel size is always 1 µm; an address whose name does not say PNG or
-  JPEG is not recognised by its first bytes; a grey or RGB PNG's
+- PNG and JPEG: the file is read whole before anything is drawn; images
+  over 256 MiB decoded are refused; the pixel size is always 1 µm; a grey or
+  RGB PNG's
   transparent colour is not drawn transparent and a pHYs aspect ratio is
   not applied; PNG and JPEG label masks are not read as segmentations.

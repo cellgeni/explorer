@@ -92,14 +92,11 @@ beside` and the attached image of an AnnData dataset. A `.png`, `.jpg`,
 
 ## Known Gaps
 
-- [ ] The file is read whole before anything is drawn, and the loading
-      list shows no percentage for it (`Waiting for host` still shows a
-      stalled host).
+- [ ] The file is read whole before anything is drawn: PNG and JPEG have
+      no tiles to read apart.
 - [ ] Images over 256 MiB decoded are refused: there is no reduced reading
       (a JPEG's 1/8 DC-only decode, as NDPI uses, would give a large JPEG's
       overview).
-- [ ] An address whose name does not say PNG or JPEG is not recognised by
-      its first bytes, as an unnamed TIFF is.
 - PNG and JPEG label masks (Cellpose's `_cp_masks.png`) are not read as
   segmentations.
 - A grey or RGB PNG's transparent colour (tRNS) is not drawn transparent,
@@ -108,3 +105,20 @@ beside` and the attached image of an AnnData dataset. A `.png`, `.jpg`,
 - CMYK and other four-component JPEGs, and arithmetic-coded or lossless
   ones, open only where the browser's decoder reads them, not in the app's
   own fallback decoder.
+
+## Closed Open Items
+
+- [x] The loading list showed no percentage while the file was read
+      (2026-12-11). The image dataset reports the bytes read as its load
+      step, "Reading slide.png: 45% of 12.3 MB", from the worker's progress
+      messages (every 4 MiB) or a main-thread read's chunks, twice a second
+      at most (`throttleByteProgress`, `byteProgressText` in
+      `src/data/loadProgress.ts`). `Waiting for host` still shows a stalled
+      host.
+- [x] An address whose name did not say PNG or JPEG was not recognised by
+      its first bytes, as an unnamed TIFF is (2026-12-11). Detection's last
+      step reads 12 bytes, and a PNG signature or JPEG start-of-image marker
+      (`sniffRasterKind`) gives the `png` or `jpeg` kind before the TIFF
+      header is tried; the image opens through the raster reader with
+      `raster` in `OpenImagePyramidOptions`, the measured cells view too.
+      The same one request as before for a file that is neither.
