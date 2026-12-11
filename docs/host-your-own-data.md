@@ -765,7 +765,7 @@ Enter a direct image URL in `Dataset or image URL`. Supported URL forms are:
 - `.lif`, as written by Leica LAS X and LAS AF
 - `.png`, `.jpg`, `.jpeg` and `.jfif`
 - `.xml`, a BigDataViewer or BigStitcher dataset, with the HDF5 file (or
-  partition files) it names on the same host; or the `.h5`, with its `.xml`
+  partition files) or N5 folder it names on the same host; or the `.h5`, with its `.xml`
   of the same name beside it (without it, the voxel size is unknown)
 
 TIFF includes ImageJ hyperstacks, whose description gives their channels and
@@ -791,8 +791,9 @@ that decodes to more than 256 MiB (about 9,400 pixels square in RGB) needs
 converting to pyramidal OME-TIFF, and the scale bar shows 1 µm per pixel.
 BigDataViewer datasets can be hosted as saved, the `.xml` beside its `.h5`;
 an XML that names its HDF5 file by a path on the writing computer is read
-with the file of that name beside it. Datasets stored as N5 or OME-Zarr
-(`bdv.n5`, `bdv.ome.zarr`) are not read. OME-Zarr sources must expose
+with the file of that name beside it. Datasets stored as N5 (`bdv.n5`,
+`bdv.n5.cloud`) can be hosted as saved too, the folder beside the XML, raw,
+gzip or Zstandard; ones stored as OME-Zarr (`bdv.ome.zarr`) are not read. OME-Zarr sources must expose
 OME multiscales metadata. See
 [Image-only and GeoJSON](./image-only-and-geojson.md#supported-image-urls).
 
@@ -805,7 +806,7 @@ and GeoJSON shape annotation import/export available.
 Use the app's `Diagnose Dataset` button against the hosted source before sharing
 the link. For an image-only dataset it reads a TIFF, QPTIFF, SVS, NDPI, ND2, CZI or LIF file
 by a one-byte Range request, as its tiles are read, a BigDataViewer dataset's
-XML and then its HDF5 file the same way, an OME-Zarr image's multiscale
+XML and then its HDF5 file (an N5 folder's `attributes.json`) the same way, an OME-Zarr image's multiscale
 metadata, and checks that a PNG or JPEG file answers `HEAD`. For command-line validation, run a one-byte Range check against a key
 large file. This example checks Xenium `cells.parquet`; substitute a Visium HD
 positions Parquet, H5AD file, SpatialData `shapes.parquet`, image TIFF, or

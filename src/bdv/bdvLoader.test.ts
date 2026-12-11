@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ImagePyramidLoader } from '../data/imagePyramid'
 import { openImagePyramid } from '../data/morphologyImage'
 import { bdvFixtureBytes, bdvFixtureFetcher, bdvFixtureValue } from '../test/bdvFixtures'
+import { n5Block, n5FolderFetcher } from '../test/bdvN5Fixtures'
 import { clearOpenBdvDatasets, isBdvHdf5File, openBdvImage } from './bdvLoader'
 
 const BASE = 'https://example.org/bdv'
@@ -156,6 +157,123 @@ describe('openBdvImage', () => {
     })
 
     expect(values).toEqual(expected)
+  })
+
+  it('reads a dataset stored as N5, block by block, a missing block as zeros (plan 38, M3)', async () => {
+    // Two channels of 40 × 20 × 6 uint16 at time point 3, in blocks of
+    // 16 × 8 × 4 (x, y, z), zstd and gzip, with a level at half x and y.
+    const value = (setup: number, level: number, x: number, y: number, z: number) =>
+      10_000 * setup + 5000 * level + 1000 * z + 40 * y + x
+    const files = new Map<string, Uint8Array | string>()
+    const sizes = [
+      [40, 20, 6],
+      [20, 10, 6],
+    ] as const
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<SpimData version="0.2"><BasePath type="relative">.</BasePath><SequenceDescription>
+  <ImageLoader format="bdv.n5.cloud" version="0.1"><n5 type="relative">dataset.n5</n5></ImageLoader>
+  <ViewSetups>
+    ${[0, 1]
+      .map(
+        (setup) =>
+          `<ViewSetup><id>${setup.toString()}</id><name>${setup.toString()}</name><size>40 20 6</size><voxelSize><unit>µm</unit><size>0.5 0.5 2.0</size></voxelSize><attributes><channel>${setup.toString()}</channel></attributes></ViewSetup>`,
+      )
+      .join('')}
+    <Attributes name="channel"><Channel><id>0</id><name>DAPI</name></Channel><Channel><id>1</id><name>GFP</name></Channel></Attributes>
+  </ViewSetups>
+  <Timepoints type="pattern"><integerpattern>3</integerpattern></Timepoints>
+</SequenceDescription></SpimData>`
+
+    files.set('n5.xml', xml)
+
+    for (const setup of [0, 1]) {
+      const compression = setup === 0 ? 'zstd' : 'gzip'
+      files.set(
+        `dataset.n5/setup${setup.toString()}/attributes.json`,
+        JSON.stringify({
+          downsamplingFactors: [
+            [1, 1, 1],
+            [2, 2, 1],
+          ],
+          dataType: 'uint16',
+          blockSize: [16, 8, 4],
+        }),
+      )
+
+      for (const [level, [width, height, depth]] of sizes.entries()) {
+        const folder = `dataset.n5/setup${setup.toString()}/timepoint3/s${level.toString()}`
+        files.set(
+          `${folder}/attributes.json`,
+          JSON.stringify({
+            dimensions: [width, height, depth],
+            blockSize: [16, 8, 4],
+            dataType: 'uint16',
+            compression: { type: compression },
+          }),
+        )
+
+        for (let bz = 0; bz * 4 < depth; bz += 1) {
+          for (let by = 0; by * 8 < height; by += 1) {
+            for (let bx = 0; bx * 16 < width; bx += 1) {
+              // Setup 0's block x 2, y 0, z 0 was never written.
+              if (setup === 0 && level === 0 && bx === 2 && by === 0 && bz === 0) {
+                continue
+              }
+
+              files.set(
+                `${folder}/${bx.toString()}/${by.toString()}/${bz.toString()}`,
+                n5Block({
+                  size: [
+                    Math.min(16, width - bx * 16),
+                    Math.min(8, height - by * 8),
+                    Math.min(4, depth - bz * 4),
+                  ],
+                  elementSize: 2,
+                  compression,
+                  value: (x, y, z) =>
+                    value(setup, level, bx * 16 + x, by * 8 + y, bz * 4 + z),
+                }),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    const fetcher = n5FolderFetcher(`${BASE}/`, files)
+    const loader = await openBdvImage(`${BASE}/n5.xml`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+
+    expect([loader.imageWidth, loader.imageHeight, loader.numLevels]).toEqual([40, 20, 2])
+    expect(loader.channels.map((channel) => channel.name)).toEqual(['DAPI', 'GFP'])
+    expect(loader.zStack).toMatchObject({ sizeZ: 6, defaultZPlane: 2 })
+    // Tiles are the blocks: the first, the missing one, and at the coarser
+    // level the GFP channel's block x 1, y 1 (an edge block, 4 × 2).
+    const tile = async (
+      from: ImagePyramidLoader,
+      level: number,
+      col: number,
+      row: number,
+    ) => [...((await from.loadTilePixels?.(level, col, row))?.pixels ?? [])]
+
+    expect(await tile(loader, 0, 0, 0)).toEqual(
+      Array.from({ length: 16 * 8 }, (_value, index) =>
+        value(0, 0, index % 16, Math.floor(index / 16), 2),
+      ),
+    )
+    expect((await tile(loader, 0, 2, 0)).every((sample) => sample === 0)).toBe(true)
+
+    const gfp = await openBdvImage(`${BASE}/n5.xml#c=1`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const edge = await tile(gfp, 1, 1, 1)
+
+    expect(edge[0]).toBe(value(1, 1, 16, 8, 2))
+    expect(edge).toContain(value(1, 1, 19, 9, 2))
+    expect(fetcher.requests).toContain('dataset.n5/setup1/timepoint3/s1/1/1/0')
   })
 
   it('reads a level of a channel whole for the 3D view', async () => {

@@ -34,9 +34,17 @@ import { hdf5FilterName } from '../hdf5/hdf5Filters'
 import { SUPPORTED_HDF5_FILTERS } from '../hdf5/hdf5File'
 import {
   BDV_CHUNK_CODEC,
+  BDV_N5_CODEC,
   encodeBdvChunkBundle,
   type BdvChunkBundleHeader,
 } from './bdvChunkCodec'
+import {
+  bdvN5BlockPath,
+  bdvN5DataType,
+  encodeBdvN5Envelope,
+  parseBdvN5Level,
+  type BdvN5Level,
+} from './bdvN5'
 import {
   bdvMosaicLevel,
   bdvTileChunks,
@@ -115,6 +123,8 @@ export interface BdvLevel {
   // A mosaic's tiles: their size and their corners at the level.
   readonly tileShape?: readonly [number, number, number]
   readonly tileOffsets?: ReadonlyMap<number, BdvTileOffset>
+  // Set for an N5 level: its array chunks are its blocks.
+  readonly n5?: true
 }
 
 export interface BdvGroupLayout {
@@ -147,8 +157,12 @@ export class BdvDataset {
   readonly timepoints: readonly number[]
   readonly groups: readonly BdvImageGroup[]
   readonly notices: readonly BdvNotice[]
-  private readonly main: Hdf5File
+  // The HDF5 file, or for an N5 dataset undefined.
+  private readonly main: Hdf5File | undefined
   private readonly mainUrl: string
+  // The N5 folder, ending in a slash, for an N5 dataset.
+  private readonly n5Url: string | undefined
+  private readonly n5Levels = new Map<string, Promise<BdvN5Level | undefined>>()
   private readonly options: BdvDatasetOptions
   private readonly setupInfo: ReadonlyMap<number, BdvSetupInfo>
   private readonly partitionFiles = new Map<string, Promise<Hdf5File>>()
@@ -158,8 +172,9 @@ export class BdvDataset {
   private constructor(options: {
     readonly xmlUrl: string
     readonly spim: BdvSpimData
-    readonly main: Hdf5File
+    readonly main: Hdf5File | undefined
     readonly mainUrl: string
+    readonly n5Url?: string
     readonly setupInfo: ReadonlyMap<number, BdvSetupInfo>
     readonly groups: readonly BdvImageGroup[]
     readonly notices: readonly BdvNotice[]
@@ -170,6 +185,7 @@ export class BdvDataset {
     this.timepoints = options.spim.timepoints
     this.main = options.main
     this.mainUrl = options.mainUrl
+    this.n5Url = options.n5Url
     this.setupInfo = options.setupInfo
     this.groups = options.groups
     this.notices = options.notices
@@ -309,9 +325,13 @@ export class BdvDataset {
       readonly notices: readonly BdvNotice[]
     },
   ): Promise<BdvDataset> {
+    if (BDV_N5_FORMATS.has(spim.imageLoaderFormat)) {
+      return BdvDataset.fromN5(xmlUrl, spim, options, displays)
+    }
+
     if (spim.imageLoaderFormat !== 'bdv.hdf5') {
       throw new Hdf5UnsupportedError(
-        `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; only HDF5 (bdv.hdf5) is read.`,
+        `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; HDF5 (bdv.hdf5) and N5 (bdv.n5, bdv.n5.cloud) are read.`,
       )
     }
 
@@ -351,6 +371,138 @@ export class BdvDataset {
       notices,
       datasetOptions: options,
     })
+  }
+
+  // A dataset stored as N5: each setup's `attributes.json` gives its
+  // downsampling factors and data type, as BigDataViewer's N5 loader reads
+  // them. Its tiles are not placed by their registrations.
+  private static async fromN5(
+    xmlUrl: string,
+    spim: BdvSpimData,
+    options: BdvDatasetOptions,
+    displays:
+      | {
+          readonly settings: ReadonlyMap<number, BdvSetupDisplay>
+          readonly notices: readonly BdvNotice[]
+        }
+      | undefined,
+  ): Promise<BdvDataset> {
+    if (spim.n5 === undefined) {
+      throw new Error('The BigDataViewer XML does not name its N5 folder.')
+    }
+
+    if (spim.setups.length === 0) {
+      throw new Error('The BigDataViewer XML lists no view setups.')
+    }
+
+    const notices: BdvNotice[] = [...(displays?.notices ?? [])]
+    const folder = resolveBdvPath(xmlUrl, spim, spim.n5.path, spim.n5.type, notices)
+    const n5Url = folder.endsWith('/') ? folder : `${folder}/`
+    const fetcher = retryingFetch(
+      options.fetcher === undefined ? {} : { fetcher: options.fetcher },
+    )
+    const setupInfo = new Map(
+      await Promise.all(
+        spim.setups.map(async (setup) => {
+          const attributes = await readN5Json(
+            fetcher,
+            `${n5Url}setup${setup.id.toString()}/attributes.json`,
+          )
+
+          return [setup.id, n5SetupInfo(attributes, setup.id)] as const
+        }),
+      ),
+    )
+    const groups = groupSetups(
+      spim,
+      setupInfo,
+      notices,
+      displays?.settings ?? new Map(),
+      {
+        placeTiles: false,
+      },
+    )
+
+    return new BdvDataset({
+      xmlUrl,
+      spim,
+      main: undefined,
+      mainUrl: n5Url,
+      n5Url,
+      setupInfo,
+      groups,
+      notices,
+      datasetOptions: options,
+    })
+  }
+
+  // An N5 level's attributes; undefined where the folder has none.
+  n5Level(
+    timepoint: number,
+    setup: number,
+    level: number,
+  ): Promise<BdvN5Level | undefined> {
+    const key = `${timepoint.toString()}:${setup.toString()}:${level.toString()}`
+    const known = this.n5Levels.get(key)
+
+    if (known !== undefined) {
+      return known
+    }
+
+    const path = `setup${setup.toString()}/timepoint${timepoint.toString()}/s${level.toString()}`
+    const promise = (async () => {
+      if (this.spim.missingViews.has(`${timepoint.toString()}:${setup.toString()}`)) {
+        return undefined
+      }
+
+      const attributes = await readN5Json(
+        this.n5Fetcher(),
+        `${this.n5Url ?? ''}${path}/attributes.json`,
+        true,
+      )
+      return attributes === undefined ? undefined : parseBdvN5Level(attributes, path)
+    })()
+
+    this.n5Levels.set(key, promise)
+    promise.catch(() => this.n5Levels.delete(key))
+    return promise
+  }
+
+  // An N5 block's file, in the envelope that names its view's compression;
+  // undefined for a view the folder does not have or a block never written.
+  async n5Block(
+    timepoint: number,
+    setup: number,
+    level: number,
+    block: readonly [number, number, number],
+  ): Promise<Uint8Array | undefined> {
+    const attributes = await this.n5Level(timepoint, setup, level)
+
+    if (attributes === undefined) {
+      return undefined
+    }
+
+    const url = `${this.n5Url ?? ''}${bdvN5BlockPath(setup, timepoint, level, block)}`
+    const response = await this.n5Fetcher()(url)
+
+    if (isMissingN5File(response)) {
+      return undefined
+    }
+
+    if (!response.ok) {
+      throw new Error(`${url} could not be read (HTTP ${response.status.toString()}).`)
+    }
+
+    return encodeBdvN5Envelope(
+      attributes.compression,
+      new Uint8Array(await response.arrayBuffer()),
+    )
+  }
+
+  private n5Fetcher(): typeof fetch {
+    return retryingFetch(
+      this.options.fetcher === undefined ? {} : { fetcher: this.options.fetcher },
+    )
   }
 
   // The cells of a view at a level, from the main file or the partition that
@@ -419,6 +571,10 @@ export class BdvDataset {
       }
     }
 
+    if (this.main === undefined) {
+      throw new Error('The BigDataViewer dataset has no HDF5 file.')
+    }
+
     return { file: Promise.resolve(this.main), timepoint, setup }
   }
 
@@ -437,6 +593,10 @@ export class BdvDataset {
   }
 
   private async readLayout(groupIndex: number): Promise<BdvGroupLayout> {
+    if (this.n5Url !== undefined) {
+      return this.readN5Layout(groupIndex)
+    }
+
     const group = this.requireGroup(groupIndex)
     const firstSetup = group.setupIds[0]
     const info = firstSetup === undefined ? undefined : this.setupInfo.get(firstSetup)
@@ -513,6 +673,65 @@ export class BdvDataset {
     }
   }
 
+  // An N5 image's levels: each level's dataset at the first view the folder
+  // holds, its blocks as array chunks.
+  private async readN5Layout(groupIndex: number): Promise<BdvGroupLayout> {
+    const group = this.requireGroup(groupIndex)
+    const firstSetup = group.setupIds[0]
+    const info = firstSetup === undefined ? undefined : this.setupInfo.get(firstSetup)
+
+    if (firstSetup === undefined || info === undefined) {
+      throw new Error('The BigDataViewer image has no setups.')
+    }
+
+    const candidates = this.timepoints
+      .slice(0, 4)
+      .flatMap((timepoint) => group.setupIds.map((setup) => ({ timepoint, setup })))
+      .slice(0, 16)
+    let view: { readonly timepoint: number; readonly setup: number } | undefined
+
+    for (const candidate of candidates) {
+      if ((await this.n5Level(candidate.timepoint, candidate.setup, 0)) !== undefined) {
+        view = candidate
+        break
+      }
+    }
+
+    if (view === undefined) {
+      throw new Error('The BigDataViewer N5 folder holds none of the image’s views.')
+    }
+
+    const found = view
+    const levels = await Promise.all(
+      info.resolutions.map((_factors, level) =>
+        this.n5Level(found.timepoint, found.setup, level),
+      ),
+    )
+    // Levels stop at the first the folder does not have.
+    const missing = levels.findIndex((level) => level === undefined)
+    const present = (missing < 0 ? levels : levels.slice(0, missing)).flatMap((level) =>
+      level === undefined ? [] : [level],
+    )
+    const first = present[0]
+
+    if (first === undefined) {
+      throw new Error('The BigDataViewer N5 folder has no full-resolution level.')
+    }
+
+    const { dtype, size } = bdvN5DataType(first.dataType)
+
+    return {
+      dtype,
+      elementSize: size,
+      levels: present.map((level, index) => ({
+        factors: info.resolutions[index] ?? [1, 1, 1],
+        shape: level.shape,
+        chunk: level.blockShape,
+        n5: true as const,
+      })),
+    }
+  }
+
   private async firstView(
     group: BdvImageGroup,
   ): Promise<{ readonly timepoint: number; readonly setup: number } | undefined> {
@@ -549,6 +768,68 @@ export class BdvDataset {
 
   get mainFileUrl(): string {
     return this.mainUrl
+  }
+}
+
+// The image loader formats BigDataViewer reads N5 with: a folder beside the
+// XML, and the same named by a URI (`bdv.n5.cloud`).
+const BDV_N5_FORMATS: ReadonlySet<string> = new Set(['bdv.n5', 'bdv.n5.cloud'])
+
+// A host's answer for a file it does not have: 404, or S3's 403.
+function isMissingN5File(response: Response): boolean {
+  return response.status === 404 || response.status === 403
+}
+
+// An N5 group's or dataset's attributes; undefined for one the host does not
+// have, when `optional`.
+async function readN5Json(
+  fetcher: typeof fetch,
+  url: string,
+  optional = false,
+): Promise<unknown> {
+  const response = await fetcher(url)
+
+  if (optional && isMissingN5File(response)) {
+    return undefined
+  }
+
+  if (!response.ok) {
+    throw new Error(`${url} could not be read (HTTP ${response.status.toString()}).`)
+  }
+
+  return JSON.parse(new TextDecoder().decode(await response.arrayBuffer())) as unknown
+}
+
+// A setup's levels and data type from its N5 group's attributes: the
+// downsampling factors (x, y, z) of each level and its block size.
+function n5SetupInfo(attributes: unknown, setup: number): BdvSetupInfo {
+  const record =
+    typeof attributes === 'object' && attributes !== null
+      ? (attributes as Record<string, unknown>)
+      : {}
+  const triples = (value: unknown) =>
+    Array.isArray(value)
+      ? value.flatMap((entry) =>
+          Array.isArray(entry) &&
+          entry.length === 3 &&
+          entry.every((item) => typeof item === 'number' && item > 0)
+            ? [[entry[0], entry[1], entry[2]] as [number, number, number]]
+            : [],
+        )
+      : []
+  const resolutions = triples(record.downsamplingFactors)
+  const blockSize = triples([record.blockSize])
+
+  if (resolutions.length === 0) {
+    throw new Error(
+      `The BigDataViewer N5 folder gives no downsampling factors for setup ${setup.toString()}.`,
+    )
+  }
+
+  return {
+    resolutions,
+    subdivisions: blockSize,
+    ...(typeof record.dataType === 'string' ? { dataType: record.dataType } : {}),
   }
 }
 
@@ -636,6 +917,7 @@ function groupSetups(
   setupInfo: ReadonlyMap<number, BdvSetupInfo>,
   notices: BdvNotice[],
   displays: ReadonlyMap<number, BdvSetupDisplay>,
+  options: { readonly placeTiles: boolean } = { placeTiles: true },
 ): readonly BdvImageGroup[] {
   const byKey = new Map<string, BdvViewSetup[]>()
 
@@ -654,7 +936,7 @@ function groupSetups(
   }
 
   return [...byKey.values()].map((setups, index) =>
-    imageGroup(spim, setups, index, notices, displays),
+    imageGroup(spim, setups, index, notices, displays, options.placeTiles),
   )
 }
 
@@ -664,6 +946,7 @@ function imageGroup(
   index: number,
   notices: BdvNotice[],
   displays: ReadonlyMap<number, BdvSetupDisplay>,
+  placeTiles: boolean,
 ): BdvImageGroup {
   const channelIds = distinct(setups.map((setup) => setup.attributes.get('channel')))
   const variedAttributes = [
@@ -680,16 +963,19 @@ function imageGroup(
   // Tiles whose registrations at the first timepoint only shift them are one
   // image; the other attributes stay views.
   const firstTimepoint = spim.timepoints[0] ?? 0
-  const registered = variedAttributes.includes('tile')
-    ? bdvTilePlacement(
-        new Map(
-          setups.map((setup) => [
-            setup.id,
-            spim.registrations.get(`${firstTimepoint.toString()}:${setup.id.toString()}`),
-          ]),
-        ),
-      )
-    : undefined
+  const registered =
+    placeTiles && variedAttributes.includes('tile')
+      ? bdvTilePlacement(
+          new Map(
+            setups.map((setup) => [
+              setup.id,
+              spim.registrations.get(
+                `${firstTimepoint.toString()}:${setup.id.toString()}`,
+              ),
+            ]),
+          ),
+        )
+      : undefined
   // Tiles registered at one place (as a plain export leaves them) stay views.
   const tileCorners = new Map(
     setups.map((setup) => {
@@ -1061,7 +1347,14 @@ class BdvGroupStore implements zarr.AsyncReadable {
       shape: this.shapeOf(level),
       chunks: [...this.axes.map(() => 1), ...level.chunk],
       dtype: this.layout.dtype,
-      compressor: { id: BDV_CHUNK_CODEC },
+      compressor:
+        level.n5 === undefined
+          ? { id: BDV_CHUNK_CODEC }
+          : {
+              id: BDV_N5_CODEC,
+              blockShape: level.chunk,
+              elementSize: this.layout.elementSize,
+            },
       filters: null,
       fill_value: 0,
       order: 'C',
@@ -1140,6 +1433,10 @@ class BdvGroupStore implements zarr.AsyncReadable {
 
     if (setup === undefined || timepoint === undefined) {
       return undefined
+    }
+
+    if (level.n5 !== undefined) {
+      return this.dataset.n5Block(timepoint, setup, levelIndex, [zChunk, yChunk, xChunk])
     }
 
     const tiles = this.group.mosaic?.tiles[at('p')]?.[at('c')]
@@ -1432,9 +1729,14 @@ function sameFile(left: string, right: string): boolean {
 
 // The URL of the HDF5 file the XML names, for checks that read nothing else.
 export function bdvMainFileUrl(xmlUrl: string, spim: BdvSpimData): string {
+  if (BDV_N5_FORMATS.has(spim.imageLoaderFormat) && spim.n5 !== undefined) {
+    const folder = resolveBdvPath(xmlUrl, spim, spim.n5.path, spim.n5.type, [])
+    return `${folder.endsWith('/') ? folder : `${folder}/`}attributes.json`
+  }
+
   if (spim.imageLoaderFormat !== 'bdv.hdf5' || spim.hdf5 === undefined) {
     throw new Hdf5UnsupportedError(
-      `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; only HDF5 (bdv.hdf5) is read.`,
+      `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; HDF5 (bdv.hdf5) and N5 (bdv.n5, bdv.n5.cloud) are read.`,
     )
   }
 

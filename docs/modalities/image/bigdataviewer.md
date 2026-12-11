@@ -3,12 +3,13 @@
 Part of [Image sources](../image.md).
 
 BigDataViewer, BigStitcher, MaMuT and ELEPHANT keep a dataset as an XML file
-(SpimData) and an HDF5 file it names. `openImagePyramid` sends `.xml` URLs
-(not `.ome.xml`), and Zenodo's `.xml/content` ones, to `openBdvImage`
-(`src/bdv/bdvLoader.ts`; the XML in `bdvXml.ts`, the dataset in
-`bdvDataset.ts`, the chunk bundles in `bdvChunkCodec.ts`), which reads the
-HDF5 file with the app's own reader (`src/hdf5/`; see
-[Phase 38](../../plan/phases/38-bdv.md) for why not h5wasm). An `.h5` URL opens
+(SpimData) and an HDF5 file or N5 folder it names. `openImagePyramid` sends
+`.xml` URLs (not `.ome.xml`), and Zenodo's `.xml/content` ones, to
+`openBdvImage` (`src/bdv/bdvLoader.ts`; the XML in `bdvXml.ts`, the dataset in
+`bdvDataset.ts`, the chunk bundles in `bdvChunkCodec.ts`, N5 blocks in
+`bdvN5.ts`), which reads the HDF5 file with the app's own reader
+(`src/hdf5/`; see [Phase 38](../../plan/phases/38-bdv.md) for why not
+h5wasm), or the N5 folder's files one by one. An `.h5` URL opens
 the same way through the `<name>.xml` BigDataViewer writes beside it, when
 that XML names the file. Without it, the file is read alone: its `s{SS}`
 groups are the setups (each a channel, "Setup N", since only the XML tells
@@ -21,9 +22,9 @@ detection goes on as for any address.
   `channel`, `tile`, `angle` and `illumination` attributes, named under
   `Attributes`), `Timepoints` (`range`, `pattern` or `list`), `MissingViews`,
   `ViewRegistrations` (each view's `ViewTransform` affines, the world side
-  first, composed into one), `BasePath`, and the `ImageLoader`: `bdv.hdf5`
-  only, with its `hdf5` path
-  and any `partition`s. Paths are relative to the base path, itself relative
+  first, composed into one), `BasePath`, and the `ImageLoader`: `bdv.hdf5`,
+  with its `hdf5` path and any `partition`s, or `bdv.n5` and `bdv.n5.cloud`,
+  with its `n5` folder. Paths are relative to the base path, itself relative
   to the XML; beside a Zenodo `…/files/<name>/content` lies
   `…/files/<other>/content`. A path on the writer's disk is looked for
   beside the XML, with a notice. Files the XML names must be on its own host,
@@ -54,6 +55,18 @@ detection goes on as for any address.
   (plugin filter 32015, as `hdf5plugin.Zstd()` writes it; decoded with
   fzstd). Chunks that skip a filter (the filter mask) and unfiltered edge
   chunks are read; chunks never written read as zeros.
+- **N5 layout** (plan 38 M3). Per setup, `setup{S}/attributes.json` gives
+  each level's `downsamplingFactors` (x, y, z) and the `dataType`; each level
+  is an N5 dataset, `setup{S}/timepoint{T}/s{L}`, whose `attributes.json`
+  gives its `dimensions`, `blockSize`, `dataType` and `compression`, read
+  once per view and level. A block is a file of its own at `{x}/{y}/{z}`
+  below the level: a big-endian header (mode 0, or 1 with an element count;
+  three dimensions; the block's size, x first), then its samples, big-endian,
+  x fastest, raw, gzip (or zlib, `useZlib`) or Zstandard. Blocks at the far
+  edges are stored smaller and padded with zeros; a block, view or level the
+  host does not have (404, or S3's 403) reads as zeros. Blocks are fetched
+  whole, with retries, and kept by the browser's HTTP cache, not the
+  byte-range cache.
 
 Each image of the dataset is presented as an OME-Zarr 0.4 store in memory
 (`BdvGroupStore`) and opened by the [OME-Zarr](ome-zarr.md) loader, so levels,
@@ -63,6 +76,9 @@ link work as for OME-Zarr. Its multiscales have the voxel size as scale (in
 there is more than one of each, then `z`, `y`, `x`. An array chunk is the
 HDF5 chunk's depth and up to 512 pixels a side (8 MiB at most); its bytes
 are a bundle of the HDF5 chunks under it, decoded by the `bdv-hdf5` codec.
+In an N5 dataset an array chunk is an N5 block, sent to the Zarr decode
+workers with its view's compression ahead of it (setups of one image may be
+compressed differently) and decoded by the `bdv-n5` codec, little-endian.
 
 - **Images.** Setups with the same size, voxel size, pyramid, chunking and
   type make an image. Where the dataset has more than one (MagC's electron
@@ -90,7 +106,7 @@ are a bundle of the HDF5 chunks under it, decoded by the `bdv-hdf5` codec.
   differ, and each level places the tiles at their shifts over its
   downsampling. Tiles turned or sheared by their registrations (another
   angle), scaled apart, unregistered, or all registered at one place (as a
-  plain export leaves them) stay views.
+  plain export leaves them) stay views, as do an N5 dataset's tiles.
 - **Views.** Setups that differ by angle or illumination, or by tile where
   the tiles are not placed, are views,
   shown one at a time as a plane of the `p` axis, as an ND2's stage positions
@@ -105,10 +121,12 @@ are a bundle of the HDF5 chunks under it, decoded by the `bdv-hdf5` codec.
   first. A missing view, a view the files do not hold, or a level a view
   lacks is shown as zeros.
 
-Not read, each with a message: `bdv.n5` and `bdv.ome.zarr` loaders, dense
-link storage (groups of more than 8 links in the HDF5 1.8 format or later),
-extensible array and version 2 B-tree chunk indexes, and LZF, Blosc, SZIP,
-N-bit and floating-point scale-offset chunks.
+Not read, each with a message: the `bdv.ome.zarr` loader, dense link
+storage (groups of more than 8 links in the HDF5 1.8 format or later),
+extensible array and version 2 B-tree chunk indexes, LZF, Blosc, SZIP,
+N-bit and floating-point scale-offset chunks, N5 blocks compressed other
+than raw, gzip or Zstandard (Blosc, LZ4, XZ, bzip2), and 64-bit integer N5
+samples.
 
 Checked in the built app, in the desktop app's browser, from a cold cache
 (2026-12-03). Times are to the last response for the first view; requests
@@ -148,6 +166,17 @@ include the detection `HEAD`:
   - Layout: One channel ("638 nm"), 1,425 z planes, scale-offset without
     deflate
   - Opening: 128 requests, 72 s while EBI answered slowly after an outage
+- BigStitcher-Spark's example data on Janelia's public bucket,
+  `https://janelia-bigstitcher-spark.s3.amazonaws.com/IP/dataset.xml`
+  (`bdv.n5.cloud`; 2026-12-11, headless Chromium, the built app)
+  - Layout: Seven angles, 0° to 270°, of a Drosophila embryo, 1,388 × 1,040
+    × 81 to 102 at 0.731 × 0.731 × 2 µm, uint8, Zstandard blocks of 128 ×
+    128 × 64, four levels, two time points (18 and 30). The angles of the
+    same size share an image, so `Image` lists five images, each named
+    "Channel 0"
+  - Opening: 1.6 s, 49 requests, 1.7 MB; zoomed to full resolution, 24 more
+    requests, 5.3 MB; time point 2 (`#t=1`): 1.6 s, 51 requests. Rows either
+    side of a block edge match the blocks decoded in Node
 - BioImage Archive
   [S-BIAD1682](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1682)
   `Movie1/dataset.xml`
@@ -162,6 +191,8 @@ include the detection `HEAD`:
 - `src/bdv/bdvLoader.ts`, `bdvDataset.ts`, `bdvXml.ts`, `bdvMosaic.ts`,
   `bdvChunkCodec.ts`, `bdvUrl.ts`: BigDataViewer datasets as OME-Zarr stores,
   the XML and display settings, tiles placed by registrations, chunk bundles
+- `src/bdv/bdvN5.ts`: N5 level attributes, block paths, and blocks decoded
+  for the `bdv-n5` codec
 - `src/hdf5/hdf5File.ts`, `hdf5Format.ts`, `hdf5Filters.ts`,
   `hdf5HttpSource.ts`: HDF5 reading over range requests, chunk filters
 
@@ -170,7 +201,9 @@ include the detection `HEAD`:
 - BigDataViewer: tiles are placed only by registrations that shift them,
   drawn in order rather than fused; angles and illuminations are shown one
   at a time, not placed by their registrations
-  ([Phase 38](../../plan/phases/38-bdv.md)); `bdv.n5` and `bdv.ome.zarr` are
-  not read. A time step reads the time
-  point's groups one after another before its chunks (about ten small reads),
-  and a z plane reads whole HDF5 chunks, as deep as the file's chunks.
+  ([Phase 38](../../plan/phases/38-bdv.md)); an N5 dataset's tiles are not
+  placed; `bdv.ome.zarr` is not read. Images are named by their channels
+  alone, so angles of different sizes repeat a name in `Image`. A time step
+  of an HDF5 dataset reads the time point's groups one after another before
+  its chunks (about ten small reads), and a z plane reads whole chunks
+  (blocks, in N5), as deep as the file's chunks.

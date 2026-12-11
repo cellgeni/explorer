@@ -19,8 +19,8 @@ Use `Dataset or image URL` with one of these direct URL forms:
 - `.nd2` (Nikon NIS-Elements), see below
 - `.czi` (Zeiss ZEN), see below
 - `.lif` (Leica LAS X and LAS AF), see below
-- `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file), or
-  that HDF5 file's `.h5`, see below
+- `.xml` (a BigDataViewer or BigStitcher dataset, with its HDF5 file or N5
+  folder), or that HDF5 file's `.h5`, see below
 - `.png`, `.jpg`, `.jpeg` or `.jfif`, see below
 - A folder URL whose `zarr.json` or `.zattrs` holds OME multiscales metadata
 
@@ -121,7 +121,8 @@ See [LIF](./modalities/image/lif.md).
 
 BigDataViewer datasets, as BigStitcher, Fiji's BigDataViewer, MaMuT and
 ELEPHANT save them, open from their `.xml`, which names the HDF5 file (or
-one file per time point, for a partitioned dataset) on the same host.
+one file per time point, for a partitioned dataset) or the N5 folder on the
+same host.
 Channels open with their names, z-stacks on the middle plane, time-lapses
 with `Time point`, and the voxel size sets the scale; channels take the
 colours and display ranges BigDataViewer saved in `<name>.settings.xml`
@@ -133,9 +134,10 @@ illuminations, or of tiles that are not placed, shows one at a time:
 them, `#p=N` on the URL opens another, and the share link keeps it. Setups of
 different sizes, such as an electron microscopy volume beside light
 microscopy channels, are separate images: `Image` in the Image section
-switches between them, and `#image=N` opens one. Only HDF5 datasets are
-read, not BigDataViewer's N5 or OME-Zarr ones; Luxendo `.lux.h5` files are
-not BigDataViewer datasets and are not read. The `.h5` itself opens too:
+switches between them, and `#image=N` opens one. HDF5 and N5 datasets are
+read, not BigDataViewer's OME-Zarr ones, and an N5 dataset's tiles show one
+at a time; Luxendo `.lux.h5` files are not BigDataViewer datasets and are
+not read. The `.h5` itself opens too:
 through the `.xml` of the same name beside it, or, without one, from the
 file alone, with each setup as a channel and the scale in pixels (Data
 access notes says so). Other `.h5` files, such as a 10x feature-barcode
