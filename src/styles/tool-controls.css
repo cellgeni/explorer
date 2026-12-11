@@ -353,6 +353,40 @@
   font-weight: 700;
 }
 
+/* The open store's other images, each added as a layer by its button. */
+.dataset-image-layers {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.dataset-image-layers > span {
+  color: var(--text-2);
+  font-size: var(--font-control);
+  font-weight: 700;
+}
+
+.dataset-image-layers ul {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dataset-image-layers li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dataset-image-layers button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .custom-layer-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -414,6 +448,20 @@
 
 .custom-layer-opacity-control {
   padding-top: 2px;
+}
+
+/* A layer named without spaces, as a store's images are, stays in the
+   panel. */
+.custom-layer-list,
+.custom-layer-list li {
+  min-width: 0;
+}
+
+.custom-layer-opacity-control .layer-opacity-header label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Segmentation section (plan 25): the import form and the imported layer. */

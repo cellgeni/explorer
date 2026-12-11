@@ -502,7 +502,9 @@ Hovering a nucleus shows its cell; clicking it selects the cell, and the Cell
 card lists the cell's nuclei with their area and circularity.
 
 Custom image layers accept remote OME-TIFF or OME-Zarr URLs and render through
-the same channel controls as dataset morphology. A dataset manifest or a
+the same channel controls as dataset morphology. A SpatialData store's other
+images in the coordinate system shown are listed above the URL form under
+`Store images`, and each `Add` places one as the store does. A dataset manifest or a
 collection entry can list layers to open with the dataset, such as a
 registered post-Xenium H&E over the focus image (see the
 [manifest](./dataset-manifest.md#custom-image-layers) and

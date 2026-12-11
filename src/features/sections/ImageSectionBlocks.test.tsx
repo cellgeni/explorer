@@ -204,3 +204,58 @@ describe('ImageChoiceSelect', () => {
     expect(screen.getByRole('combobox', { name: 'Slide image' })).toBeDisabled()
   })
 })
+
+describe('CustomImageLayers store images', () => {
+  const STORE = 'https://example.test/sample.sdata.zarr'
+
+  it("adds one of the store's other images as a layer, once", () => {
+    const onLoad = vi.fn(async () => true)
+    const added = createCustomMorphologyLayer('custom-layer:1', {
+      url: `${STORE}/images/he`,
+      loader: { channels: [] } as unknown as TiffPyramidLoader,
+      channels: [],
+      channelLoaders: [],
+    })
+    render(
+      <CustomImageLayers
+        layers={
+          testImageSectionModel({
+            customLayers: {
+              layers: [added],
+              datasetImages: [
+                { name: 'he', url: `${STORE}/images/he` },
+                { name: 'dapi', url: `${STORE}/images/dapi` },
+              ],
+              onLoad,
+            },
+          }).customLayers
+        }
+      />,
+    )
+    const group = screen.getByRole('group', { name: 'Store images' })
+
+    expect(within(group).getByRole('button', { name: 'he added' })).toBeDisabled()
+    fireEvent.click(within(group).getByRole('button', { name: 'Add dapi' }))
+    expect(onLoad).toHaveBeenCalledWith(`${STORE}/images/dapi`)
+  })
+
+  it('waits while a layer opens, and is absent without store images', () => {
+    const { rerender } = render(
+      <CustomImageLayers
+        layers={
+          testImageSectionModel({
+            customLayers: {
+              datasetImages: [{ name: 'dapi', url: `${STORE}/images/dapi` }],
+              loadState: { status: 'loading', url: 'https://example.test/he.ome.tif' },
+            },
+          }).customLayers
+        }
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Add dapi' })).toBeDisabled()
+
+    rerender(<CustomImageLayers layers={testImageSectionModel().customLayers} />)
+    expect(screen.queryByRole('group', { name: 'Store images' })).not.toBeInTheDocument()
+  })
+})

@@ -301,6 +301,7 @@ import {
   type AppProps,
   type BoundaryElementsLoader,
   type CellOutlinesLoader,
+  type CustomMorphologyLayerLoader,
   type CellTranscriptDistributionLoader,
   type GeneExpressionLoader,
   type RoiCellsLoader,
@@ -347,6 +348,7 @@ import {
   createDebugLogEntry,
   downloadTextFile,
   invalidateLatestRequest,
+  shortDatasetLabel,
   type CancellableLoadingTaskId,
   type DatasetLoadProgress,
   type DebugLogAppendOptions,
@@ -401,9 +403,11 @@ import {
   customMorphologyLayerLinkTimePoint,
   customMorphologyLayerLinkZPlane,
   type CustomImagesToOpen,
+  type DatasetImageLayerChoice,
 } from './features/morphology/customMorphologyLayers'
 import { useCustomLayerPlaneWorkflow } from './features/morphology/useCustomLayerPlaneWorkflow'
 import { useCustomMorphologyLayerWorkflow } from './features/morphology/useCustomMorphologyLayerWorkflow'
+import { loadDatasetImageLayer } from './features/morphology/datasetImageLayers'
 import { useCustomImagesToOpen } from './features/morphology/useCustomImagesToOpen'
 import {
   formatMagicLensRadius,
@@ -582,6 +586,7 @@ const EMPTY_ANNOTATIONS: readonly Annotation[] = []
 const EMPTY_GROUPS: readonly { readonly id: string; readonly label: string }[] = []
 const EMPTY_GENE_NAMES: readonly string[] = []
 const NO_MORPHOLOGY_CHANNELS: readonly MorphologyImageChannel[] = []
+const NO_DATASET_IMAGE_LAYERS: readonly DatasetImageLayerChoice[] = []
 
 export type {
   AnalysisEmbeddingsLoader,
@@ -4846,6 +4851,30 @@ export function App({ dependencies }: AppProps = {}) {
           volumePlaneStride.datasetUrl === datasetUrl
         ? volumePlaneStride.stride
         : undefined
+  // A layer naming another image of the open store opens placed by the
+  // store's transformations (SpatialData).
+  const loadCustomLayerImage = useCallback<CustomMorphologyLayerLoader>(
+    (url, options) =>
+      loadDatasetImageLayer(url, options, {
+        dataset: async () =>
+          loadedDatasetUrl === null || datasetPlatform !== 'spatialdata'
+            ? null
+            : getSpatialDataset(loadedDatasetUrl),
+        loadCustomMorphologyLayer,
+        onPlaced: (url) => {
+          appendDebugEvent(
+            `Custom layer ${shortDatasetLabel(url)} placed by the store's transformations`,
+          )
+        },
+      }),
+    [
+      appendDebugEvent,
+      datasetPlatform,
+      getSpatialDataset,
+      loadCustomMorphologyLayer,
+      loadedDatasetUrl,
+    ],
+  )
   const { handleLoadCustomLayer, handleRemoveCustomLayer } =
     useCustomMorphologyLayerWorkflow({
       callbacks: {
@@ -4855,7 +4884,7 @@ export function App({ dependencies }: AppProps = {}) {
       data: {
         customLayers: customMorphologyLayers,
       },
-      loaders: { loadCustomMorphologyLayer },
+      loaders: { loadCustomMorphologyLayer: loadCustomLayerImage },
       refs: {
         customLayerAbortRef: customMorphologyLayerAbortRef,
         customLayerIdRef: customMorphologyLayerIdRef,
@@ -6497,6 +6526,10 @@ export function App({ dependencies }: AppProps = {}) {
     customLayerLoadState: customMorphologyLayerState,
     customLayerOpacities: customImageLayerOpacities,
     customLayers: customMorphologyLayers,
+    datasetImageLayers:
+      spatialDataControlState.status === 'idle'
+        ? NO_DATASET_IMAGE_LAYERS
+        : spatialDataControlState.imageLayers,
     handleAutoContrast,
     handleLoadCustomLayer,
     handleRemoveCustomLayer: handleRemoveCustomImageLayer,

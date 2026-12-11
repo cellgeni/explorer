@@ -187,6 +187,7 @@ describe('SpatialDataDataset', () => {
       coordinateSystems: ['global'],
       image: 'he',
       images: ['he'],
+      imageLayers: [],
       table: 'table',
       tables: ['table'],
       regions: ['cells'],
@@ -893,6 +894,45 @@ describe('SpatialDataDataset units and labels', () => {
       images: ['he', 'if'],
     })
     await expect(dataset.imageUrl()).resolves.toBe(`${STORE_URL}/images/if`)
+  })
+
+  it("opens the coordinate system's other images as layers, each by its own transformation", async () => {
+    const openImage = imageOpenerFixture()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ secondImage: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage,
+      micrometersPerUnit: 0.5,
+    })
+
+    await expect(dataset.summary()).resolves.toMatchObject({
+      image: 'he',
+      imageLayers: [{ name: 'if', url: `${STORE_URL}/images/if` }],
+    })
+
+    // As the custom layer form or a link writes it, with a trailing slash.
+    const layer = await dataset.imageLayer(`${STORE_URL}/images/if/`)
+    const ifTransform = { scaleX: 0.5, scaleY: 0.5, translateX: 0, translateY: 0 }
+
+    expect(layer?.kind).toBe('pyramid')
+    expect(openImage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ url: `${STORE_URL}/images/if`, transform: ifTransform }),
+    )
+    if (layer?.kind === 'pyramid') {
+      await layer.openChannelLoader?.(`${STORE_URL}/images/if#c=1`)
+    }
+    expect(openImage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        url: `${STORE_URL}/images/if#c=1`,
+        transform: ifTransform,
+      }),
+    )
+    // Any other address is not the store's to place.
+    await expect(dataset.imageLayer(`${STORE_URL}/images/dapi`)).resolves.toBeNull()
+    await expect(
+      dataset.imageLayer('https://example.test/he.ome.tif'),
+    ).resolves.toBeNull()
   })
 
   it('places label-annotated rows and traces their outlines', async () => {

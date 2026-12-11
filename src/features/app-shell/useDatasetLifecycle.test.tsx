@@ -929,6 +929,7 @@ describe('useDatasetLifecycle', () => {
           coordinateSystem: 'global',
           coordinateSystems: ['global'],
           images: ['he'],
+          imageLayers: [],
           tables: [],
           regions: [],
           cellLabels: [],
@@ -1205,6 +1206,7 @@ describe('useDatasetLifecycle', () => {
         readonly coordinateSystem: string
         readonly coordinateSystems: readonly string[]
         readonly images: readonly string[]
+        readonly imageLayers: readonly { readonly name: string; readonly url: string }[]
         readonly tables: readonly string[]
         readonly regions: readonly string[]
         readonly cellLabels: readonly string[]
@@ -1260,6 +1262,7 @@ describe('useDatasetLifecycle', () => {
           coordinateSystem: 'global',
           coordinateSystems: ['global'],
           images: [],
+          imageLayers: [],
           tables: ['table'],
           regions: [],
           cellLabels: [],
