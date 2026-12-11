@@ -49,6 +49,19 @@ Current behaviour is documented in
 - **DECISION:** No pixel size: NumPy records none, so a mask covers the
   image, as other imported masks do, and AnnData `labels` in NumPy need an
   `image` to be placed on.
+- **DECISION (2026-12-11, Claude, asked to build the readers' open
+  items):** Give a mask of more than 16 million pixels (what the label
+  tracer reads from one level) levels 2 and 4 times smaller, the coarsest
+  the tracer reads, made by taking every other or fourth label of every
+  other or fourth row, as `mask[::2, ::2]` does and as the docs advise for
+  a tiled TIFF mask, so labels stay whole. They are cut from the bands of
+  whole rows level 0 reads, since the rows a level samples lie apart in the
+  file and would each cost a request; a view of the whole mask then reads
+  all of it. So only a plane of at most 256 MiB, the band cache's size,
+  gets them (8,192 pixels square at 32 bits); a larger mask is traced only
+  in views of up to 16 million pixels, as before. The levels are listed in
+  the store's `multiscales` with their scales, so the labels reader, the
+  tracer and Measure Cells take them as an OME-Zarr label pyramid's.
 - **DECISION:** An `.npz` member saved compressed (`np.savez_compressed`) is
   inflated whole (up to 1 GiB), since a deflate stream cannot be read from
   the middle; to choose among members, each one's header is read from its
@@ -80,10 +93,21 @@ Current behaviour is documented in
 
 ## Known Gaps
 
-- [ ] A `.npy` mask of a whole slide reads whole rows for each view, as a
-      stripped TIFF does (40 MB for a 1,400 × 900 view of a 6,000-pixel-wide
-      32-bit mask), and has no pyramid, so only views up to 16 million mask
-      pixels are traced.
+- [x] A `.npy` mask of a whole slide had no pyramid, so only views up to
+      16 million mask pixels were traced. Since 2026-12-11 a mask of up to
+      256 MiB a plane gets levels 2 and 4 times smaller
+      (`npyReducedLevelCount`, `cutSampledLines`,
+      `src/numpy/npyZarrStore.ts`). A 6,000 × 6,000 32-bit `.npy` with
+      81,796 cells (144 MB), served with 100 ms of latency, drew all 81,796
+      outlines of the whole slide in headless Chromium about 1.4 s after the
+      dataset opened, reading the whole mask in 21 requests; a 1,400 × 900
+      view at full resolution still traced from level 0 (4,712 outlines,
+      56 MB of rows).
+- [ ] A `.npy` mask whose plane takes more than 256 MiB has no reduced
+      levels, so only its views of up to 16 million mask pixels are traced.
+- A `.npy` has no tiles, so each view reads whole rows of the mask, as a
+  stripped TIFF does (40 to 56 MB for a 1,400 × 900 view of a
+  6,000-pixel-wide 32-bit mask).
 - Mask bands are not kept in the persistent byte-range cache: a reload reads
   them again.
 - A picked `.npz` with several candidate arrays cannot name one.

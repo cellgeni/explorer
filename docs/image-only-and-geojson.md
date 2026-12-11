@@ -393,7 +393,10 @@ WKT CSV (226 MB) (headless Chromium with the GPU). The same kind of slide
 with 81,796 cells as a 32-bit `.npy` (144 MB), a compressed `.npz` (2.4 MB)
 and a stripped Deflate TIFF, served with 100 ms of latency, each drew the
 same 3,564 outlines in about 1.7 s; the `.npy` read 40 MB of whole rows for
-the view, the others 1–3 MB, and a pan drew in 0.5 s for each.
+the view, the others 1–3 MB, and a pan drew in 0.5 s for each. On
+2026-12-11 the same kind of `.npy` (144 MB) drew all 81,796 outlines of the
+whole slide from its level 2 times smaller, about 1.4 s after the dataset
+opened, reading the whole mask in 21 requests.
 
 ### Masks For Whole Slides
 
@@ -416,10 +419,15 @@ with tifffile.TiffWriter('slide_masks.ome.tif', bigtiff=True) as tif:
         tif.write(level, subfiletype=1, **options)
 ```
 
-A NumPy mask is no better: a `.npy` is uncompressed rows, read in bands of
-whole rows (512-pixel tiles are cut from them, as from TIFF strips), and an
-`.npz` saved with `np.savez_compressed` is inflated whole into memory (up to
-1 GiB). Save a whole-slide NumPy mask as the tiled TIFF above
+A NumPy mask reads no better: a `.npy` is uncompressed rows, read in bands
+of whole rows (512-pixel tiles are cut from them, as from TIFF strips), and
+an `.npz` saved with `np.savez_compressed` is inflated whole into memory (up
+to 1 GiB). A mask of more than 16 million pixels whose plane takes at most
+256 MiB (8,192 pixels square at 32 bits) gets levels 2 and 4 times smaller,
+taking every other or fourth label of every other or fourth row, as the
+tiled TIFF above does, so a view of all of it is traced; they are cut from
+the same whole rows, so such a view reads the whole mask. Save a larger
+NumPy mask as the tiled TIFF above
 (`mask = numpy.load('slide_seg.npy', allow_pickle=True).item()['masks']` for
 Cellpose's).
 

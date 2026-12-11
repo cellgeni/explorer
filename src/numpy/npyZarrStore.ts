@@ -14,7 +14,10 @@ import type { NpyMaskArray } from './npyMask'
 // decode workers). Chunks are square tiles, cut from bands of whole rows read
 // once for every tile across them, as stripped TIFF masks are; a 2D mask
 // saved in Fortran order is read in bands of whole columns and its tiles
-// turned.
+// turned. A mask too large to trace whole gets levels 2 and 4 times smaller,
+// taking every other or fourth label of every other or fourth row (plan 41),
+// as `mask[::2, ::2]` does, so labels stay whole; they are cut from the same
+// bands, so a view of them still reads its rows whole.
 
 export const NPY_LABEL_CHUNK_SIZE = 512
 // The one level's path in the store.
@@ -22,13 +25,38 @@ export const NPY_LABEL_LEVEL_PATH = '0'
 // Bands kept for the tiles that cross them. A tile row of a 40,000-pixel-wide
 // 32-bit mask is 160 MiB of bands.
 const BAND_CACHE_BYTES = 256 * 1024 * 1024
+// The reduced levels: 2 and 4 times smaller, the coarsest the label tracer
+// reads.
+export const NPY_REDUCED_LEVEL_COUNT = 2
+// The largest plane given reduced levels: a whole view of one reads all its
+// rows, and the band cache holds them.
+export const NPY_REDUCED_LEVEL_MAX_PLANE_BYTES = BAND_CACHE_BYTES
 
 const bandCache = new StripBandCache(BAND_CACHE_BYTES)
 let openedStores = 0
 
-// The group's attributes: one level, with a z axis for a z-stack. The axes
-// declare no unit, so the label reader records no pixel size.
-export function npyLabelAttrs(mask: NpyMaskArray): Record<string, unknown> {
+// How many reduced levels a mask gets: none when its plane has no more
+// labels than the tracer reads from one level (`maxTracedPixels`), or more
+// bytes than NPY_REDUCED_LEVEL_MAX_PLANE_BYTES.
+export function npyReducedLevelCount(
+  mask: NpyMaskArray,
+  maxTracedPixels: number,
+): number {
+  const pixels = mask.width * mask.height
+
+  return pixels > maxTracedPixels &&
+    pixels * mask.dtype.itemSize <= NPY_REDUCED_LEVEL_MAX_PLANE_BYTES
+    ? NPY_REDUCED_LEVEL_COUNT
+    : 0
+}
+
+// The group's attributes: level 0 and any reduced levels, with a z axis for
+// a z-stack. The axes declare no unit, so the label reader records no pixel
+// size.
+export function npyLabelAttrs(
+  mask: NpyMaskArray,
+  reducedLevels = 0,
+): Record<string, unknown> {
   return {
     multiscales: [
       {
@@ -38,13 +66,28 @@ export function npyLabelAttrs(mask: NpyMaskArray): Record<string, unknown> {
           { name: 'y', type: 'space' },
           { name: 'x', type: 'space' },
         ],
-        datasets: [{ path: NPY_LABEL_LEVEL_PATH }],
+        datasets: [
+          { path: NPY_LABEL_LEVEL_PATH },
+          ...Array.from({ length: reducedLevels }, (_, index) => {
+            const step = 2 ** (index + 1)
+
+            return {
+              path: (index + 1).toString(),
+              coordinateTransformations: [
+                {
+                  type: 'scale',
+                  scale: [...(mask.depth > 1 ? [1] : []), step, step],
+                },
+              ],
+            }
+          }),
+        ],
       },
     ],
   }
 }
 
-export function npyZarrStore(mask: NpyMaskArray): zarr.AsyncReadable {
+export function npyZarrStore(mask: NpyMaskArray, reducedLevels = 0): zarr.AsyncReadable {
   openedStores += 1
   const storeId = openedStores
   const { itemSize } = mask.dtype
@@ -61,10 +104,20 @@ export function npyZarrStore(mask: NpyMaskArray): zarr.AsyncReadable {
     order: 'C',
     dimension_separator: '.',
   }
+  const levelShape = (step: number) => {
+    const height = Math.ceil(mask.height / step)
+    const width = Math.ceil(mask.width / step)
+
+    return mask.depth > 1 ? [mask.depth, height, width] : [height, width]
+  }
   const metadata = new Map<string, Uint8Array>([
     ['/.zgroup', json({ zarr_format: 2 })],
-    ['/.zattrs', json(npyLabelAttrs(mask))],
+    ['/.zattrs', json(npyLabelAttrs(mask, reducedLevels))],
     [`/${NPY_LABEL_LEVEL_PATH}/.zarray`, json(zarray)],
+    ...Array.from({ length: reducedLevels }, (_, index): [string, Uint8Array] => [
+      `/${(index + 1).toString()}/.zarray`,
+      json({ ...zarray, shape: levelShape(2 ** (index + 1)) }),
+    ]),
   ])
   // Lines are rows (z planes one after another) or, in Fortran order,
   // columns.
@@ -90,7 +143,7 @@ export function npyZarrStore(mask: NpyMaskArray): zarr.AsyncReadable {
         return { top: first, bytes }
       }),
     )
-  const chunkPattern = new RegExp(`^/${NPY_LABEL_LEVEL_PATH}/(\\d+(?:\\.\\d+)*)$`)
+  const chunkPattern = /^\/(\d+)\/(\d+(?:\.\d+)*)$/
 
   return {
     get: async (key, options) => {
@@ -100,13 +153,58 @@ export function npyZarrStore(mask: NpyMaskArray): zarr.AsyncReadable {
         return known
       }
 
-      const coords = chunkPattern.exec(key)?.[1]?.split('.').map(Number)
+      const match = chunkPattern.exec(key)
+      const level = Number(match?.[1])
+      const coords = match?.[2]?.split('.').map(Number)
 
-      if (coords === undefined || coords.length !== zarray.shape.length) {
+      if (
+        coords === undefined ||
+        coords.length !== zarray.shape.length ||
+        !(level <= reducedLevels)
+      ) {
         return undefined
       }
 
       const [z = 0, row = 0, col = 0] = coords.length === 3 ? coords : [0, ...coords]
+
+      if (level > 0) {
+        const step = 2 ** level
+        const [levelHeight = 0, levelWidth = 0] = levelShape(step).slice(-2)
+        const x0 = col * size
+        const y0 = row * size
+
+        if (z >= mask.depth || x0 >= levelWidth || y0 >= levelHeight) {
+          return undefined
+        }
+
+        const width = Math.min(size, levelWidth - x0)
+        const height = Math.min(size, levelHeight - y0)
+        // In Fortran order lines are columns, and the samples along them rows.
+        const [firstLine, lineCount, firstSample, sampleCount] = mask.fortranOrder
+          ? [x0 * step, width, y0 * step, height]
+          : [z * mask.height + y0 * step, height, x0 * step, width]
+        const tile = new Uint8Array(size * size * itemSize)
+
+        cutSampledLines({
+          bands: await linesFrom(
+            firstLine,
+            firstLine + (lineCount - 1) * step + 1,
+            options?.signal,
+          ),
+          lineBytes,
+          itemSize,
+          firstLine,
+          lineCount,
+          firstSample,
+          sampleCount,
+          step,
+          tile,
+          tileWidth: size,
+          turned: mask.fortranOrder,
+        })
+        return tile
+      }
+
       const x0 = col * size
       const y0 = row * size
 
@@ -157,6 +255,51 @@ export function npyZarrStore(mask: NpyMaskArray): zarr.AsyncReadable {
 
       return tile
     },
+  }
+}
+
+// Every `step`th sample of every `step`th line, from bands of whole lines,
+// into `tile` (`tileWidth` samples a row): the lines become the tile's rows,
+// or its columns when `turned`.
+export function cutSampledLines(options: {
+  readonly bands: readonly RowBand[]
+  readonly lineBytes: number
+  readonly itemSize: number
+  readonly firstLine: number
+  readonly lineCount: number
+  readonly firstSample: number
+  readonly sampleCount: number
+  readonly step: number
+  readonly tile: Uint8Array
+  readonly tileWidth: number
+  readonly turned: boolean
+}): void {
+  const { bands, lineBytes, itemSize, step, tile, tileWidth } = options
+
+  for (let index = 0; index < options.lineCount; index += 1) {
+    const line = options.firstLine + index * step
+    const band = bands.find(
+      (candidate) =>
+        line >= candidate.top &&
+        line < candidate.top + Math.floor(candidate.bytes.byteLength / lineBytes),
+    )
+
+    if (band === undefined) {
+      continue
+    }
+
+    const lineStart = (line - band.top) * lineBytes
+
+    for (let sample = 0; sample < options.sampleCount; sample += 1) {
+      const from = lineStart + (options.firstSample + sample * step) * itemSize
+      const to = options.turned
+        ? (sample * tileWidth + index) * itemSize
+        : (index * tileWidth + sample) * itemSize
+
+      for (let byte = 0; byte < itemSize; byte += 1) {
+        tile[to + byte] = band.bytes[from + byte] ?? 0
+      }
+    }
   }
 }
 
