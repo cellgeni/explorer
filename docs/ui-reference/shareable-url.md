@@ -161,6 +161,10 @@ anchor, reloads nothing: the address the page wrote is put back.
   for Pan. Replaces `lens=1`, which version 1 links still use
 - `plot`: The Plots panel's plot: `violin`, `heatmap`, `neighbourhood` or
   `scatter` (Gene vs gene); left out for the dot plot
+- `nbhd`: The neighbourhood matrix's settings changed from their defaults,
+  while it is the plot: `radius:30`, `shuffles:500`, `value:log2-ratio`, joined
+  by `,`. A word that cannot be read leaves its setting at the default. Group
+  by is not kept
 - `query`: Cell Query's conditions, `;`-separated: column, operator and values
   joined by `|`; class IDs joined by `,`, or the bounds. `%`, `;`, `|`, `,` in a
   part are `%25`, `%3B`, `%7C`, `%2C`. Image columns are

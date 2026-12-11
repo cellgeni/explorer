@@ -28,6 +28,7 @@ import type { RegionReadRequest, RegionTranscriptLoaders } from './useRegionTran
 
 interface DeckGlMockProps {
   readonly layers?: readonly Layer[]
+  readonly viewState?: Readonly<Record<string, unknown>>
   readonly onClick?: (info: unknown) => void
   readonly onHover?: (info: unknown) => void
 }

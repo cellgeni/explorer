@@ -383,6 +383,10 @@ import { morphologyTimePointDescription } from './features/morphology/morphology
 import { plotFileName } from './features/plots/plotExport'
 import { orbitCameraLink, type OrbitCamera } from './components/orbitCamera'
 import {
+  neighbourhoodSettingsFromLink,
+  neighbourhoodSettingsLink,
+} from './features/plots/neighbourhoodSettings'
+import {
   OPENING_REGION_VIEW,
   regionViewLink,
   type RegionView,
@@ -671,6 +675,11 @@ export function App({ dependencies }: AppProps = {}) {
   const [debugMode, setDebugMode] = useState(readDebugModeFromLocation)
   const [shellPanels, setShellPanels] = useState<ShellPanelState>(() =>
     panelsFromLink(initialShareableState),
+  )
+  // The neighbourhood matrix's Radius, Shuffles and Value (plan 33), in the
+  // link as nbhd= while it is the plot.
+  const [neighbourhoodSettings, setNeighbourhoodSettings] = useState(() =>
+    neighbourhoodSettingsFromLink(initialShareableState.neighbourhood),
   )
   const [plotKind, setPlotKind] = useState<PlotKind>(() =>
     parsePlotKind(initialShareableState.plot),
@@ -5802,6 +5811,10 @@ export function App({ dependencies }: AppProps = {}) {
         }) ?? (linkCardPending ? initialShareableState.card : undefined),
       tool: activeTool,
       plot: plotKind,
+      neighbourhood:
+        plotKind === 'neighbourhood'
+          ? neighbourhoodSettingsLink(neighbourhoodSettings)
+          : undefined,
       query: formatCellQueryLink(queryConditions),
       hiddenLayers: sharedHiddenLayers,
     },
@@ -6935,6 +6948,8 @@ export function App({ dependencies }: AppProps = {}) {
     open: shellPanels.plotsOpen,
     plotKind,
     onPlotKindChange: setPlotKind,
+    neighbourhoodSettings,
+    onNeighbourhoodSettingsChange: setNeighbourhoodSettings,
     available: plotsAvailable,
     datasetUrl: loadedDatasetUrl,
     datasetReady: loadState.status === 'ready',

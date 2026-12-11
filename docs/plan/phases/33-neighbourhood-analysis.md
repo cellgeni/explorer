@@ -188,8 +188,10 @@ was still loading.
 - [ ] **One dataset at a time.** Neither the condition nor the matrix spans a
       collection's sections (the review's cross-section comparison needs the
       collection's statistics path).
-- [ ] **The matrix is not in the link.** As Group by, Radius, Shuffles and Value
-      are not; `plot=neighbourhood` is.
+- [ ] **Group by is not in the link**, for the matrix as for every plot;
+      `plot=neighbourhood` is, and since 2026-12-11 Radius, Shuffles and
+      Value are, as `nbhd=` (`neighbourhoodSettings.ts`), held in App as the
+      plot kind is.
 - [ ] **Colour Cells holds every value on the main thread** as a metadata
       track (an object per cell), as every track does: a 369 ms task on the
       demo.

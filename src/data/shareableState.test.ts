@@ -646,6 +646,20 @@ describe('shareableState', () => {
     })
   })
 
+  it('round-trips the neighbourhood matrix settings (plan 33)', () => {
+    const hash = formatShareableState({
+      plot: 'neighbourhood',
+      neighbourhood: 'radius:30,value:log2-ratio',
+    })
+
+    expect(hash).toContain('nbhd=radius%3A30%2Cvalue%3Alog2-ratio')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      plot: 'neighbourhood',
+      neighbourhood: 'radius:30,value:log2-ratio',
+    })
+  })
+
   it('round-trips the camera and settings of a selection in 3D (plan 36)', () => {
     const view = {
       roiView: '3d',

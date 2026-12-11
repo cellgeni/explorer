@@ -144,6 +144,10 @@ export interface ShareableState {
   // The Plots panel's plot when it is not the dot plot: `plot=` (plan
   // 22-D8).
   readonly plot?: string
+  // The neighbourhood matrix's Radius, Shuffles and Value changed from their
+  // defaults, while it is the plot: `nbhd=` (plan 33,
+  // `neighbourhoodSettingsLink`).
+  readonly neighbourhood?: string
   // The Cell Query window's conditions: `query=` (plan 23-D9), in the form
   // `formatCellQueryLink` writes.
   readonly query?: string
@@ -339,6 +343,7 @@ export function parseShareableState(hash: string): ShareableState {
   const card = readString(params, 'card')
   const tool = readString(params, 'tool')
   const plot = readString(params, 'plot')
+  const neighbourhood = readString(params, 'nbhd')
   const query = readString(params, 'query')
   const hiddenLayers = readEscapedCsv(params, 'hidden')
   const hiddenAnnotationIds = readEscapedCsv(params, 'hiddenClasses')
@@ -577,6 +582,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (plot !== undefined) {
     state.plot = plot
+  }
+
+  if (neighbourhood !== undefined) {
+    state.neighbourhood = neighbourhood
   }
 
   if (query !== undefined) {
@@ -1036,6 +1045,7 @@ export function formatShareableState(state: ShareableState): string {
   setOptionalString(params, 'card', state.card)
   setOptionalString(params, 'tool', state.tool)
   setOptionalString(params, 'plot', state.plot)
+  setOptionalString(params, 'nbhd', state.neighbourhood)
   setOptionalString(params, 'query', state.query)
 
   if (state.hiddenLayers !== undefined && state.hiddenLayers.length > 0) {

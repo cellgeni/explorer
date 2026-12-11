@@ -108,6 +108,8 @@ interface ShareableViewHashOptions {
   readonly hiddenLayers: readonly string[]
   // The Plots panel's plot (plot=).
   readonly plot: string
+  // The neighbourhood matrix's settings (nbhd=), while it is the plot.
+  readonly neighbourhood?: string | undefined
   // The Cell Query window's conditions (query=), if any.
   readonly query?: string | undefined
 }
@@ -344,6 +346,7 @@ export function useShareableUrlHash({
     hiddenLayers,
     panels,
     plot,
+    neighbourhood,
     query,
     shareableViewState,
     tool,
@@ -554,6 +557,7 @@ export function useShareableUrlHash({
           ...(card === undefined ? {} : { card }),
           tool,
           plot,
+          ...(neighbourhood === undefined ? {} : { neighbourhood }),
           ...(query === undefined ? {} : { query }),
           hiddenLayers,
           ...(annotationColors === undefined ? {} : { annotationColors }),
@@ -664,6 +668,7 @@ export function useShareableUrlHash({
     panels,
     shownAnnotationIds,
     plot,
+    neighbourhood,
     query,
     tool,
     annotationUrl,
