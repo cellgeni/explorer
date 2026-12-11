@@ -124,6 +124,15 @@ in-memory AnnData table with the same layout scanpy writes
   - Library: fetch + CSV
   - What is read: `Barcode,Cluster`
   - Used for: `graphclust` annotation set
+- `analysis/clustering/gene_expression_kmeans_{k}_clusters/clusters.csv`,
+  k from 2 to 10, in the layout graphclust's candidates name
+  (`kmeans_{k}_clusters` for Space Ranger 1.x)
+  - Required: No
+  - Library: HEAD, then fetch + CSV (`src/datasets/visiumKMeans.ts`)
+  - What is read: Each file's head as the sets are listed (k = 2 for each
+    layout until one answers, then the other eight); a file whole when its
+    set is chosen
+  - Used for: `kmeans {k}` annotation sets, left out of `All`
 - `analysis/{umap,tsne}/gene_expression_2_components/projection.csv`, then
   `…/2_components/…`
   - Required: No
@@ -169,7 +178,7 @@ The table it builds:
 - **uns**: `spatial/<library>/scalefactors` and `metadata`, where `<library>`
   is the matrix's first `library_ids` entry, else `visium`.
 
-Not read: the raw matrix (`.h5` or MEX), `molecule_info.h5`, k-means clusterings, `diffexp/`, `spatial_enrichment.csv`,
+Not read: the raw matrix (`.h5` or MEX), `molecule_info.h5`, `diffexp/`, `spatial_enrichment.csv`,
 `barcode_fluorescence_intensity.csv`, `cytassist_image.tiff`,
 `aligned_fiducials.jpg`, `detected_tissue_image.jpg`, and the full-resolution
 microscope image (it is a Space Ranger input, not an output).
@@ -356,7 +365,8 @@ diagnostics.
   or a reference leaves unread.
 - The full-resolution microscope image is not shown, only the hires and
   lowres images.
-- Only the graph-based clustering is read from `analysis/`; k-means
-  clusterings and differential expression are not.
+- Of `analysis/`, the graph-based and k-means clusterings and the
+  projections are read; differential expression and
+  `spatial_enrichment.csv` are not.
 - Antibody Capture features are listed with genes; a name shared with a gene
   gets a `-2` suffix.

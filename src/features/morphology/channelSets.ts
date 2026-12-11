@@ -159,7 +159,51 @@ export function unnamedChannelSetName(
   }
 }
 
-function sameChannels(a: readonly string[], b: readonly string[]): boolean {
+// The sets with one renamed, keeping its place; null for an empty name or
+// one another set has (any case), as no two sets share a name.
+export function renamedChannelSets(
+  sets: readonly ChannelSet[],
+  id: string,
+  name: string,
+): readonly ChannelSet[] | null {
+  const trimmed = name.trim()
+  const nextId = channelSetId(trimmed)
+
+  if (trimmed === '' || sets.some((set) => set.id === nextId && set.id !== id)) {
+    return null
+  }
+
+  return sets.map((set) => (set.id === id ? { ...set, id: nextId, name: trimmed } : set))
+}
+
+// The sets with one moved a place up (-1) or down (1); at the end it stays.
+export function movedChannelSets(
+  sets: readonly ChannelSet[],
+  id: string,
+  by: -1 | 1,
+): readonly ChannelSet[] {
+  const index = sets.findIndex((set) => set.id === id)
+  const to = index + by
+  const moving = sets[index]
+
+  if (moving === undefined || to < 0 || to >= sets.length) {
+    return sets
+  }
+
+  const rest = sets.filter((set) => set.id !== id)
+  return [...rest.slice(0, to), moving, ...rest.slice(to)]
+}
+
+// The sets with one holding other channels, such as those now on.
+export function withChannelSetChannels(
+  sets: readonly ChannelSet[],
+  id: string,
+  channels: readonly string[],
+): readonly ChannelSet[] {
+  return sets.map((set) => (set.id === id ? { ...set, channels } : set))
+}
+
+export function sameChannels(a: readonly string[], b: readonly string[]): boolean {
   const wanted = new Set(b.map((selector) => selector.toLowerCase()))
 
   return (

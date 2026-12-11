@@ -110,6 +110,9 @@ export interface ShareableState {
   // (`customImageZ=`): null, written empty, for a layer at the plane its
   // image opens on or without a z-stack.
   readonly customImageZPlanes?: readonly (number | null)[]
+  // Each custom image layer's zero-based time point, as `customImageZ=` is
+  // (`customImageT=`, plan 28).
+  readonly customImageTimePoints?: readonly (number | null)[]
   // A segmentation imported onto an image (plan 25): `segmentation=` its URL,
   // `segmentationFormat=` when the name does not tell it, and
   // `segmentationUnits=micrometers` for polygons in micrometres.
@@ -144,6 +147,10 @@ export interface ShareableState {
   // The Plots panel's plot when it is not the dot plot: `plot=` (plan
   // 22-D8).
   readonly plot?: string
+  // The neighbourhood matrix's Radius, Shuffles and Value changed from their
+  // defaults, while it is the plot: `nbhd=` (plan 33,
+  // `neighbourhoodSettingsLink`).
+  readonly neighbourhood?: string
   // The Cell Query window's conditions: `query=` (plan 23-D9), in the form
   // `formatCellQueryLink` writes.
   readonly query?: string
@@ -216,6 +223,9 @@ export interface ShareableState {
   readonly morphologyPosition?: number
   // `3d` when an OME-Zarr z-stack is shown in the 3D view: `imageView=`.
   readonly imageView?: string
+  // That view's camera (`imageCamera=`: target x, y, z, zoom, rotation about
+  // x, orbit), while it is shown and moved from its fitted view (plan 9).
+  readonly imageCamera?: string
   // The 3D view reads every so many planes of the stack (`Planes`):
   // `planeStride=`, 1 (every plane) by default.
   readonly imagePlaneStride?: number
@@ -225,6 +235,10 @@ export interface ShareableState {
   // `3d` when the selection's transcripts are shown in 3D (plan 36):
   // `roiView=`.
   readonly roiView?: string
+  // That view's camera once moved (`roiCamera=`, as sectionCamera=) and its
+  // settings changed from how it opens (`roi3d=`, `regionViewLink`; plan 36).
+  readonly roiCamera?: string
+  readonly roi3d?: string
   // Image channels are drawn in a window from their loaded tiles while they
   // are auto-contrasted: `provisionalContrast=1`.
   readonly provisionalContrast?: boolean
@@ -312,6 +326,7 @@ export function parseShareableState(hash: string): ShareableState {
     : undefined
   const customImageOpacities = readUnitNumbers(params, 'customImageOpacity')
   const customImageZPlanes = readOptionalIndices(params, 'customImageZ')
+  const customImageTimePoints = readOptionalIndices(params, 'customImageT')
   const segmentationUrl = readAddress(params, 'segmentation', s3)
   const segmentationFormat = readString(params, 'segmentationFormat')
   const segmentationUnits = readString(params, 'segmentationUnits')
@@ -332,6 +347,7 @@ export function parseShareableState(hash: string): ShareableState {
   const card = readString(params, 'card')
   const tool = readString(params, 'tool')
   const plot = readString(params, 'plot')
+  const neighbourhood = readString(params, 'nbhd')
   const query = readString(params, 'query')
   const hiddenLayers = readEscapedCsv(params, 'hidden')
   const hiddenAnnotationIds = readEscapedCsv(params, 'hiddenClasses')
@@ -371,9 +387,12 @@ export function parseShareableState(hash: string): ShareableState {
   const morphologyTimePoint = parseNonNegativeInteger(params.get('t'))
   const morphologyPosition = parseNonNegativeInteger(params.get('p'))
   const imageView = readString(params, 'imageView')
+  const imageCamera = readString(params, 'imageCamera')
   const imagePlaneStride = parsePositiveInteger(params.get('planeStride'))
   const cellView = readString(params, 'cellView')
   const roiView = readString(params, 'roiView')
+  const roiCamera = readString(params, 'roiCamera')
+  const roi3d = readString(params, 'roi3d')
   const provisionalContrast = parseBoolean(params.get('provisionalContrast'))
   const transcriptOverlay = parseBoolean(params.get('tx'))
   const transcriptDetailMode = readString(params, 'txDetail')
@@ -512,6 +531,10 @@ export function parseShareableState(hash: string): ShareableState {
     state.customImageZPlanes = customImageZPlanes
   }
 
+  if (customImageTimePoints !== undefined) {
+    state.customImageTimePoints = customImageTimePoints
+  }
+
   if (segmentationUrl !== undefined) {
     state.segmentationUrl = segmentationUrl
 
@@ -567,6 +590,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (plot !== undefined) {
     state.plot = plot
+  }
+
+  if (neighbourhood !== undefined) {
+    state.neighbourhood = neighbourhood
   }
 
   if (query !== undefined) {
@@ -713,6 +740,10 @@ export function parseShareableState(hash: string): ShareableState {
     state.imageView = imageView
   }
 
+  if (imageCamera !== undefined) {
+    state.imageCamera = imageCamera
+  }
+
   if (imagePlaneStride !== undefined) {
     state.imagePlaneStride = imagePlaneStride
   }
@@ -723,6 +754,14 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (roiView !== undefined) {
     state.roiView = roiView
+  }
+
+  if (roiCamera !== undefined) {
+    state.roiCamera = roiCamera
+  }
+
+  if (roi3d !== undefined) {
+    state.roi3d = roi3d
   }
 
   if (provisionalContrast !== undefined) {
@@ -954,20 +993,8 @@ export function formatShareableState(state: ShareableState): string {
     }
   }
 
-  if (state.customImageZPlanes !== undefined) {
-    const planes = state.customImageZPlanes.map((plane) =>
-      plane !== null && Number.isFinite(plane) ? Math.max(0, Math.floor(plane)) : null,
-    )
-
-    // Layers after the last one off its default need no entry.
-    while (planes.at(-1) === null) {
-      planes.pop()
-    }
-
-    for (const plane of planes) {
-      params.append('customImageZ', plane === null ? '' : plane.toString())
-    }
-  }
+  appendLayerIndices(params, 'customImageZ', state.customImageZPlanes)
+  appendLayerIndices(params, 'customImageT', state.customImageTimePoints)
 
   if (state.segmentationUrl !== undefined && state.segmentationUrl.trim() !== '') {
     params.set('segmentation', linkAddress(state.segmentationUrl) ?? '')
@@ -1014,6 +1041,7 @@ export function formatShareableState(state: ShareableState): string {
   setOptionalString(params, 'card', state.card)
   setOptionalString(params, 'tool', state.tool)
   setOptionalString(params, 'plot', state.plot)
+  setOptionalString(params, 'nbhd', state.neighbourhood)
   setOptionalString(params, 'query', state.query)
 
   if (state.hiddenLayers !== undefined && state.hiddenLayers.length > 0) {
@@ -1151,6 +1179,7 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'imageView', state.imageView)
+  setOptionalString(params, 'imageCamera', state.imageCamera)
 
   if (
     state.imagePlaneStride !== undefined &&
@@ -1161,6 +1190,8 @@ export function formatShareableState(state: ShareableState): string {
   }
   setOptionalString(params, 'cellView', state.cellView)
   setOptionalString(params, 'roiView', state.roiView)
+  setOptionalString(params, 'roiCamera', state.roiCamera)
+  setOptionalString(params, 'roi3d', state.roi3d)
 
   if (state.provisionalContrast !== undefined) {
     params.set('provisionalContrast', state.provisionalContrast ? '1' : '0')
@@ -1434,6 +1465,30 @@ function readUnitNumbers(
     .filter((value): value is number => value !== undefined)
 
   return values.length === 0 ? undefined : values
+}
+
+// A custom image layer index per layer, such as its z plane: empty for a
+// layer at its image's default, and none after the last that is not.
+function appendLayerIndices(
+  params: URLSearchParams,
+  key: string,
+  values: readonly (number | null)[] | undefined,
+): void {
+  if (values === undefined) {
+    return
+  }
+
+  const indices = values.map((value) =>
+    value !== null && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : null,
+  )
+
+  while (indices.at(-1) === null) {
+    indices.pop()
+  }
+
+  for (const index of indices) {
+    params.append(key, index === null ? '' : index.toString())
+  }
 }
 
 // One entry for each time `name` repeats: a non-negative integer, or null

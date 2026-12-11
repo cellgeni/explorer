@@ -394,6 +394,62 @@ describe('VolumeViewer', () => {
     expect(deckGlMock.props.viewState).toEqual(fitted)
   })
 
+  it('opens at the camera it is given, and tells of a moved one once it rests (plan 9)', () => {
+    vi.useFakeTimers()
+    try {
+      const onCameraChange = vi.fn()
+      const { view } = renderViewer({
+        initialCamera: {
+          target: [1, 2, 3],
+          zoom: -1.5,
+          rotationX: 10,
+          rotationOrbit: 20,
+        },
+        onCameraChange,
+      })
+
+      expect(deckGlMock.props.viewState).toEqual({
+        target: [1, 2, 3],
+        zoom: -1.5,
+        rotationX: 10,
+        rotationOrbit: 20,
+      })
+      // Opening is not a change.
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+      expect(onCameraChange).not.toHaveBeenCalled()
+
+      for (const rotationOrbit of [40, 60, 90]) {
+        act(() => {
+          deckGlMock.props.onViewStateChange?.({
+            viewState: { ...deckGlMock.props.viewState!, rotationOrbit },
+          })
+        })
+      }
+      act(() => {
+        vi.advanceTimersByTime(180)
+      })
+      expect(onCameraChange).toHaveBeenCalledTimes(1)
+      expect(onCameraChange).toHaveBeenLastCalledWith({
+        target: [1, 2, 3],
+        zoom: -1.5,
+        rotationX: 10,
+        rotationOrbit: 90,
+      })
+
+      // Home fits the view again, which the link keeps as no camera.
+      const canvas = within(view).getByRole('img', { name: '3D view canvas area' })
+      fireEvent.keyDown(canvas, { key: 'Home', code: 'Home' })
+      act(() => {
+        vi.advanceTimersByTime(180)
+      })
+      expect(onCameraChange).toHaveBeenLastCalledWith(null)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows where x, y and z point as the view turns', () => {
     const { view } = renderViewer()
     const axisEnd = (name: string) => {
@@ -665,6 +721,24 @@ describe('VolumeViewer overlay', () => {
     })
     fireEvent.pointerLeave(view)
     expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+  })
+
+  it('hides the tooltip on Escape until the pointer reaches another item', () => {
+    const { view } = renderViewer({ overlay: overlayOf({}) })
+
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 1))
+    })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 1))
+    })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 0))
+    })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toHaveTextContent('cell-a')
   })
 
   it('shows no tooltip with Hover tooltips off, but still tells of a hovered transcript', () => {

@@ -81,6 +81,8 @@ export interface ScreenshotFileInfo {
   readonly source: string | null
   // The z-stack plane shown, counted from 1; null for a single plane.
   readonly zPlane: number | null
+  // The time point shown ("time point 22 of 40"); null for one time point.
+  readonly timePoint: string | null
   // The open dataset's name, which names the main view beside panels.
   readonly datasetName: string | null
 }
@@ -398,7 +400,10 @@ export function screenshotChunks(
     pngPhysChunk(options.dpi),
     pngTextChunk('Software', file.software),
     ...(file.source === null ? [] : [pngTextChunk('Source', file.source)]),
-    pngTextChunk('Description', screenshotDescription(scene, options, file.zPlane)),
+    pngTextChunk(
+      'Description',
+      screenshotDescription(scene, options, file.zPlane, file.timePoint),
+    ),
     pngTextChunk('Creation Time', createdAt.toISOString()),
   ]
 }
@@ -410,6 +415,8 @@ export function screenshotDescription(
   scene: Pick<ScreenshotScene, 'views'>,
   options: Pick<ScreenshotOptions, 'scale'>,
   zPlane: number | null,
+  // A time series' time point; a 3D view shows one too.
+  timePoint: string | null = null,
 ): string {
   const only = scene.views.length === 1 ? scene.views[0] : undefined
   const parts =
@@ -424,6 +431,9 @@ export function screenshotDescription(
   const main = scene.views[0]
   if (zPlane !== null && main !== undefined && !isOrbitSnapshot(main.snapshot)) {
     parts.push(`z plane ${zPlane.toString()}`)
+  }
+  if (timePoint !== null) {
+    parts.push(timePoint)
   }
   return parts.join('; ')
 }

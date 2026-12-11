@@ -11,6 +11,7 @@ import {
 } from './datasetCollection'
 import {
   DATASET_IMAGE_COORDINATES,
+  DATASET_MANIFEST_S3_KEYS,
   DATASET_MANIFEST_SOURCE_KEYS,
   parseDatasetManifest,
 } from './datasetManifest'
@@ -65,6 +66,7 @@ describe('dataset collection JSON Schema', () => {
     expect(keys(schema)).toEqual([...DATASET_COLLECTION_TOP_LEVEL_KEYS].sort())
     expect(keys(schema.$defs?.dataset)).toEqual([...DATASET_COLLECTION_ENTRY_KEYS].sort())
     expect(keys(schema.$defs?.source)).toEqual([...DATASET_MANIFEST_SOURCE_KEYS].sort())
+    expect(keys(schema.properties?.s3)).toEqual([...DATASET_MANIFEST_S3_KEYS].sort())
     expect(keys(schema.$defs?.defaults)).toEqual(
       [...DATASET_COLLECTION_DEFAULT_KEYS].sort(),
     )

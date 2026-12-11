@@ -110,11 +110,13 @@ tifffile over HTTP:
 
 - geotiff takes the lower half of the first-IFD offset and reads IFD 0 at
   5,914,762, inside level 0's JPEG, so the open fails with a parse error.
-- The over-4-GB message does not show. It relies on the file size from
-  `Content-Range`, which Zenodo does not expose to scripts (its
-  `Access-Control-Expose-Headers` lists `Content-Type`, `ETag`, `Link`, and
-  rate-limit headers), and the McuStartsHighBytes check runs only after the
-  IFDs parse.
+- The over-4-GB message came from the file size in `Content-Range`, which
+  Zenodo does not expose to scripts (its `Access-Control-Expose-Headers`
+  lists `Content-Type`, `ETag`, `Link`, and rate-limit headers), and from the
+  McuStartsHighBytes check, which runs only after the IFDs parse. Since
+  2026-12-11 a failed open reads the header again and the 2 KiB at the
+  8-byte offset, and gives the message when the IFD there has the NDPI
+  format tag (`ndpiOver4GbError`, `src/tiff/loader.ts`).
 - Zenodo sends CORS headers for
   `https://zenodo.org/api/records/8234093/files/<name>/content`, which URL
   detection has taken for an NDPI since 2026-11-29 (`.ndpi/content`); the
@@ -123,8 +125,8 @@ tifffile over HTTP:
   `.ndpi`, but its response has no CORS header.
 - A dataset manifest `image` without a known suffix opens as a plain TIFF,
   where the NDPI reader is chosen by the format tag in IFD 0. That works
-  under 4 GB, but not here: IFD 0 cannot be found without knowing first that
-  the file is NDPI.
+  under 4 GB; over it, IFD 0 cannot be found without knowing first that the
+  file is NDPI, so the failed open gives the over-4-GB message as above.
 
 **What support needs.**
 
@@ -148,9 +150,12 @@ could be made per level from the number of intervals per row.
 ## Known Gaps
 
 - [ ] Files over 4 GB are not read (see
-      [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)); on hosts that hide
-      the file size, such as Zenodo, the open fails with a parse error rather
-      than the over-4-GB message.
+      [64-Bit NDPI Files](#64-bit-ndpi-files-over-4-gb)).
+- [x] On hosts that hide the file size, such as Zenodo, an NDPI over 4 GB
+      failed with a parse error rather than the over-4-GB message. Since
+      2026-12-11 a failed open checks the header's 8-byte offset and the
+      format tag of the IFD it points to, two small reads, under an `.ndpi`
+      name or none (a sparse 4.3 GB file in `ndpi.test.ts`).
 - [x] Other focal planes had no `Z plane` control, and the macro image and
       map showed only through `#ifd=N`. Since 2026-11-30 planes are grouped by
       Z offset (tag 65424, read as nanometres as Bio-Formats does; a tag-less

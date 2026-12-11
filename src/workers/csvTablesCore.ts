@@ -4,6 +4,7 @@ import {
   parseCustomAnnotationImport,
 } from '../data/customAnnotations'
 import type { CsvTablesWorkerRequest, CsvTablesWorkerResponse } from './csvTablesMessages'
+import { workerErrorFields } from './workerError'
 
 export type CsvTablesResponder = (
   response: CsvTablesWorkerResponse,
@@ -36,10 +37,7 @@ export function csvTablesHandler(
       respond(
         {
           type: 'error',
-          error: cause instanceof Error ? cause.message : String(cause),
-          ...(cause instanceof Error && cause.name.length > 0
-            ? { errorName: cause.name }
-            : {}),
+          ...workerErrorFields(cause),
         },
         [],
       )

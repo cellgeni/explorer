@@ -3,6 +3,7 @@ import type {
   SpatialDataPointsLayout,
 } from '../datasets/spatialDataPoints'
 import type { Affine2D } from '../datasets/spatialDataTransforms'
+import type { WorkerErrorFields } from './workerError'
 
 // A SpatialData points worker reads one points element, every Parquet part of
 // it, and exits: it decodes the parts with hyparquet and sends the points back
@@ -38,4 +39,4 @@ export type SpatialDataPointsWorkerResponse =
       readonly end: number
     }
   | { readonly type: 'points'; readonly points: SpatialDataPoints }
-  | { readonly type: 'error'; readonly error: string; readonly errorName?: string }
+  | ({ readonly type: 'error' } & WorkerErrorFields)

@@ -28,6 +28,27 @@
       "$ref": "#/$defs/path",
       "description": "Base for relative dataset paths instead of the collection's folder. Relative to the collection, an http(s) URL, or an S3 address."
     },
+    "s3": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "An S3-compatible endpoint, such as https://cog.sanger.ac.uk: https (plain http only for localhost), no user name, password, query or fragment. Left out for Amazon S3."
+        },
+        "region": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "The bucket's region; us-east-1 when left out. On Amazon it names the host."
+        },
+        "style": {
+          "enum": ["virtual", "path"],
+          "description": "Virtual-hosted (bucket.host/key) or path-style (host/bucket/key) addressing. Left out: virtual-hosted on Amazon, path style elsewhere."
+        }
+      },
+      "description": "Endpoint settings for this file's absolute S3 addresses (s3://bucket/key), as a link's s3Endpoint=, s3Region= and s3Style= give them. They take the place of the settings of the S3 address this file was opened by, or else the link's. Relative paths in a file opened by an S3 address stay in its bucket, read as it was."
+    },
     "datasets": {
       "type": "array",
       "minItems": 1,
@@ -43,8 +64,8 @@
     "path": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^(?=[\\s\\S]*\\S)(?![A-Za-z][A-Za-z0-9+.-]*:)|^[Hh][Tt][Tt][Pp][Ss]?://|^[Ss]3://[A-Za-z0-9][A-Za-z0-9._-]{1,253}[A-Za-z0-9](?:/[^?#]*)?$",
-      "description": "A path relative to the collection's folder (or `root`), an http(s) URL, or an S3 address (s3://bucket/key) read with the link's S3 endpoint settings. In a collection opened by an S3 address, relative paths stay inside its bucket."
+      "pattern": "^(?=[\\s\\S]*\\S)(?![A-Za-z][A-Za-z0-9+.-]*:)|^[Hh][Tt][Tt][Pp][Ss]?://|^[Ss]3://[A-Za-z0-9][A-Za-z0-9._-]{1,253}[A-Za-z0-9](?:/[^?#]*(?:[^?#/]\\?versionId=[^?#&]+)?)?$",
+      "description": "A path relative to the collection's folder (or `root`), an http(s) URL, or an S3 address (s3://bucket/key, or s3://bucket/key?versionId=<id> for one version of an object) read with the link's S3 endpoint settings. In a collection opened by an S3 address, relative paths stay inside its bucket."
     },
     "dataset": {
       "type": "object",

@@ -16,8 +16,10 @@ import {
   type AnnDataAttachedImage,
   type AnnDataH5adDatasetOptions,
   type AnnDataLabelsOpener,
+  h5adReferenceUrl,
   uniqueSlugIds,
 } from './h5adDataset'
+import { resolveS3Address } from '../utils/s3Address'
 import { SpatialDataShapesBuilder } from './spatialDataShapes'
 import {
   SPATIALDATA_IMAGE,
@@ -1836,6 +1838,19 @@ describe('AnnDataH5adDataset', () => {
         cellId: 'cell-b',
         metadata: { cluster: 'B', score: 0.5, 'Cancer Epithelial': 0.25 },
       }),
+    )
+  })
+
+  // An object version names one object: the reference beside it has its own
+  // versions, while the chunks it points to are the named version's (plan 37).
+  it('asks for the reference of a versioned S3 object without the version', () => {
+    const source = resolveS3Address('s3://bucket/run/a.h5ad?versionId=v1')
+
+    expect(h5adReferenceUrl(source.url)).toBe(
+      'https://bucket.s3.us-east-1.amazonaws.com/run/a.h5ad.json',
+    )
+    expect(h5adReferenceUrl('https://example.test/a.h5ad?X-Amz-Signature=1')).toBe(
+      'https://example.test/a.h5ad.json?X-Amz-Signature=1',
     )
   })
 

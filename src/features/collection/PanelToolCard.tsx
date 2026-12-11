@@ -16,7 +16,8 @@ import type { PanelSelectionState } from './usePanelTools'
 // selection drawn in it, as the main view's Selection card shows the genes
 // of its own (count and area, then genes ranked as Enriched or Most
 // abundant), or the cell clicked in it, as the main view's cell card shows
-// one. Lengths and areas are in µm, as the panel's Measure gives them.
+// one. Areas are in the section's own unit: µm, or "units" where its lengths
+// have none (plan 30).
 
 export function PanelSelectionCard({
   label,
@@ -24,6 +25,7 @@ export function PanelSelectionCard({
   state,
   selectedGenes,
   matrixLabel,
+  unitLabel = MICROMETERS,
   onShowGene,
   onClose,
 }: {
@@ -33,6 +35,7 @@ export function PanelSelectionCard({
   readonly state: PanelSelectionState
   readonly selectedGenes: readonly string[]
   readonly matrixLabel?: string | undefined
+  readonly unitLabel?: string | undefined
   readonly onShowGene?: ((gene: string) => void) | undefined
   readonly onClose: () => void
 }) {
@@ -44,7 +47,7 @@ export function PanelSelectionCard({
           { singular: 'cell', plural: 'cells' },
           cells.hitCellLimit,
           selection,
-          MICROMETERS,
+          unitLabel,
         )
       : cells.status === 'error'
         ? cells.error.title
@@ -81,6 +84,7 @@ export function PanelCellCard({
   annotationLabels,
   observations,
   matrixLabel,
+  unitLabel = MICROMETERS,
   onClose,
 }: {
   readonly label: string
@@ -90,6 +94,7 @@ export function PanelCellCard({
   // An AnnData table's cell, shown by its observations.
   readonly observations: boolean
   readonly matrixLabel?: string | undefined
+  readonly unitLabel?: string | undefined
   readonly onClose: () => void
 }) {
   return (
@@ -103,7 +108,7 @@ export function PanelCellCard({
       <CellInfoPanel
         cell={cell}
         annotationLabels={annotationLabels}
-        unitLabel={MICROMETERS}
+        unitLabel={unitLabel}
         state={detail}
         transcriptDistributionState={IDLE_CELL_TRANSCRIPT_DISTRIBUTION_STATE}
         transcriptDistributionVisible={false}

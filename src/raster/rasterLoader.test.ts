@@ -320,6 +320,17 @@ describe('openRasterImage', () => {
 
     expect(tileSamples16(await loader.fetchTileBytes(0, 0, 0))[513]).toBe(GREY[WIDTH + 1])
   })
+
+  it('reports the bytes read, with the size the host gives', async () => {
+    const { fetcher } = fileFetcher(GREY_PNG, {
+      chunkBytes: Math.ceil(GREY_PNG.byteLength / 4),
+    })
+    const onProgress = vi.fn()
+    await openRasterImage(URL, undefined, undefined, { fetcher, onProgress })
+
+    expect(onProgress).toHaveBeenLastCalledWith(GREY_PNG.byteLength, GREY_PNG.byteLength)
+    expect(onProgress).toHaveBeenCalledTimes(4)
+  })
 })
 
 describe('rasterLevels', () => {

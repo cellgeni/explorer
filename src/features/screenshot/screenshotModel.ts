@@ -41,6 +41,7 @@ export function screenshotSoftware(
 export function screenshotFileInfo(
   datasetUrl: string,
   zPlane: number | null,
+  timePoint: string | null,
   datasetName: string | null = null,
   fileStem: string | null = null,
   software = screenshotSoftware(),
@@ -55,6 +56,7 @@ export function screenshotFileInfo(
     software,
     source: source.trim() === '' ? null : source,
     zPlane,
+    timePoint,
     datasetName,
   }
 }

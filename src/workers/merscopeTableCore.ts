@@ -4,6 +4,7 @@ import type {
   MerscopeTableWorkerRequest,
   MerscopeTableWorkerResponse,
 } from './merscopeTableMessages'
+import { workerErrorFields } from './workerError'
 
 export type MerscopeTableResponder = (
   response: MerscopeTableWorkerResponse,
@@ -29,10 +30,7 @@ export function merscopeTableHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

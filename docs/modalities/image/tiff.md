@@ -629,9 +629,10 @@ transform.
   fluorescence slide draws the coarsest level, not the thumbnail. A JPEG 2000
   33003 tile with full-width chroma would be shown as YCbCr; no such file has
   been seen.
-- NDPI: files over 4 GB are not read, and on hosts that hide
-  `Content-Range` (Zenodo) they fail with a parse error rather than the
-  over-4-GB message. The map shows only through `#ifd=N`. A slide with focal
+- NDPI: files over 4 GB are not read. Where the host hides `Content-Range`
+  (Zenodo), such a file is told by its header once the open fails: the
+  upper half of the first IFD's offset, and the NDPI format tag in the IFD
+  there. The map shows only through `#ifd=N`. A slide with focal
   planes could not be tested on a real file, a plane's levels are not
   borrowed from another's when it has fewer, and each plane's IFD costs a
   request to find when the slide opens. Choosing the macro

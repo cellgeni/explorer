@@ -4,6 +4,7 @@ import { App } from '../../App'
 import { imagePixels, micrometers } from '../../data/coords'
 import { clearCollectionDatasets } from '../../data/datasetFiles'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import { loadDatasetCollection } from '../../datasets/annDataSectionCollection'
 import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import { initialViewerState, useViewerStore } from '../../store/viewerStore'
 import {
@@ -1918,6 +1919,76 @@ describe('App with a dataset collection', () => {
     })
   })
 
+  it('keeps the channel sets saved and removed by hand from section to section (plan 44)', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(COLLECTION_URL)}&dataset=${encodeURIComponent(SHAM_A)}&channels=Channel%3A0`,
+    )
+    const collection = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [
+          {
+            dataset: 'sham-a.h5ad',
+            image: 'sham-a-raw.zarr',
+            coordinates: 'image-pixels',
+            name: 'Sham A',
+          },
+          {
+            dataset: '1dpi-a.h5ad',
+            image: 'sham-a-raw.zarr',
+            coordinates: 'image-pixels',
+            name: '1 dpi A',
+          },
+        ],
+        defaults: { channelSets: { Nuclei: ['DAPI'] } },
+      },
+      COLLECTION_URL,
+    )
+    const loader = imageLoaderFixture('https://example.test/injury/sham-a-raw.zarr', [
+      'DAPI',
+      'CD3',
+    ])
+    const dataset = {
+      ...h5adDataset(),
+      image: vi.fn(async () => ({ kind: 'pyramid' as const, loader })),
+    }
+
+    render(
+      <TestApp
+        loadCollection={vi.fn(async () => collection)}
+        getSpatialDataset={createSpatialDatasetLoaderMock(dataset)}
+        computeAutoChannelContrast={vi.fn(async () => ({
+          min: 0,
+          max: 255,
+          histogram: { bins: [1], maxCount: 1, min: 0, max: 255, sampleCount: 1 },
+        }))}
+      />,
+    )
+
+    openControls('image')
+    const sets = await screen.findByRole('group', { name: 'Channel sets' })
+    const save = screen.getByRole('form', { name: 'Save channel set' })
+    fireEvent.change(within(save).getByRole('textbox', { name: 'Channel set name' }), {
+      target: { value: 'Mine' },
+    })
+    fireEvent.click(within(save).getByRole('button', { name: 'Save Set' }))
+    fireEvent.click(within(sets).getByRole('button', { name: 'Remove Nuclei' }))
+    expect(within(sets).getByRole('checkbox', { name: 'Mine' })).toBeInTheDocument()
+
+    const bar = screen.getByRole('navigation', { name: 'Collection' })
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
+    expect(
+      await within(bar).findByRole('button', { name: /^1 dpi A\b/ }),
+    ).toHaveAttribute('aria-current', 'true')
+
+    openControls('image')
+    const nextSets = await screen.findByRole('group', { name: 'Channel sets' })
+    expect(within(nextSets).getByRole('checkbox', { name: 'Mine' })).toBeInTheDocument()
+    expect(within(nextSets).queryByRole('checkbox', { name: 'Nuclei' })).toBeNull()
+  })
+
   it('opens a dataset with labels alone as cell boundaries, with no image to load', async () => {
     window.history.replaceState(
       null,
@@ -1958,6 +2029,59 @@ describe('App with a dataset collection', () => {
     })
     expect(dataset.image).not.toHaveBeenCalled()
     expect(screen.queryByRole('checkbox', { name: 'DAPI' })).not.toBeInTheDocument()
+  })
+
+  it('splits an .h5ad that collection= names into its sections, stacked by depth (plan 24)', async () => {
+    const FILE = 'https://example.test/ef6/aligned.h5ad'
+    const section = (value: string) => `${FILE}#obs.section=${value}`
+    window.history.replaceState(null, '', `/#xv=2&collection=${encodeURIComponent(FILE)}`)
+    const table = {
+      sectionColumns: async () => [{ column: 'section', sectionCount: 2 }],
+      sections: async () => [
+        { value: 's01', cellCount: 2, z: 0 },
+        { value: 's02', cellCount: 2, z: 60 },
+      ],
+    }
+    const openDataset = vi.fn(async () => table)
+    const getSpatialDataset = createSpatialDatasetLoaderMock(h5adDataset())
+
+    render(
+      <TestApp
+        loadCollection={(url, options) =>
+          loadDatasetCollection(url, { ...options, openDataset })
+        }
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={getSpatialDataset}
+      />,
+    )
+
+    // The table is read once for its sections, and the first opens.
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(await within(bar).findByRole('button', { name: /^s01\b/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(openDataset).toHaveBeenCalledWith(FILE)
+    await waitFor(() => {
+      expect(useViewerStore.getState().datasetUrl).toBe(section('s01'))
+    })
+    // Every section has a depth, so the stack is offered.
+    expect(
+      await within(bar).findByRole('button', { name: 'Stack in 3D' }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(bar).getByRole('button', { name: /^s02\b/ }))
+    expect(await within(bar).findByRole('button', { name: /^s02\b/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(useViewerStore.getState().datasetUrl).toBe(section('s02'))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+    const hash = new URLSearchParams(window.location.hash.slice(1))
+    expect(hash.get('collection')).toBe(FILE)
+    expect(hash.get('dataset')).toBe(section('s02'))
   })
 
   it('shows the start screen when the collection cannot be read', async () => {

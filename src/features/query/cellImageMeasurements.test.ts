@@ -276,6 +276,23 @@ describe('CellImageMeasurements', () => {
     expect(Array.from(result.mean)).toEqual([10])
   })
 
+  it('starts nothing new while Play runs, and starts it when Play stops (plan 28-D14)', async () => {
+    const { store, context, stateOf, ready } = setup()
+    const first = mean({ timePoint: 5 })
+    // Another radius, so another pass than the first's.
+    const later = mean({ timePoint: 5, radius: 2 })
+
+    store.sync([first], context)
+    // Asked for while Play runs: waits, while the one already running goes on.
+    store.sync([first, later], { ...context, paused: true })
+    expect(stateOf(later.columnId)).toEqual({ status: 'paused' })
+    await ready(first.columnId)
+    expect(stateOf(later.columnId)).toEqual({ status: 'paused' })
+
+    store.sync([first, later], context)
+    expect((await ready(later.columnId)).mean).toHaveLength(CELLS.length)
+  })
+
   it('reports a channel or plane it has no loader for', async () => {
     const { store, context, stateOf } = setup()
     const other = mean({ channelId: 'Channel:9' })

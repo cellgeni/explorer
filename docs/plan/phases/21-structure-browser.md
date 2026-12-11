@@ -110,9 +110,12 @@ Measured live:
       whole row group for each Rows page. Since 2026-11-30 a chunk decoded
       whole is kept, up to 64 MiB a tab (`parquetChunkCache.ts`): three pages
       of the one-page fixture took 12 requests and 9.8 KB, now 4 and 3.3 KB.
-- [ ] On a canvas under 660 px the info drawer is as wide as the canvas or
-      nearly, so the drawer covers its open-dataset form until one is closed
-      or pressed to the front.
+- [x] On a canvas under 660 px the info drawer was as wide as the canvas or
+      nearly, so the drawer covered its open-dataset form until one was
+      closed or pressed to the front. Since 2026-12-11 the info drawer keeps
+      the top 320 px or half there and the drawer takes the rest, as on the
+      start screen (`store-structure.css`); a smoke test checks the form's
+      address and buttons at four widths.
 - [x] The drawer covered the start screen's address form on a narrow canvas
       (2026-11-29): it now sits clear of it, which a smoke test checks at
       four widths.

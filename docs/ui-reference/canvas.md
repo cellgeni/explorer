@@ -173,8 +173,11 @@ open dataset at its x, y and z (a third column of obsm `spatial`), as balls
 on the `Gene scale`, by the annotation set's classes, or by the metadata
 track's values over its range, in the 2D view's metadata colours. Cells that
 score, are in a shown class, or have a value of the track are solid; the
-others are a faint outline. `Transcript count`, `Cell area` and `Distinct`
-draw every cell grey. While the [Python console](python-panel.md) has drawn colour layers
+others are a faint outline. Under `Transcript count`, `Cell area` and
+`Distinct` each cell takes the colour the 2D view gives it, matched by cell
+ID, so it keeps its colour from one view to the other; Distinct's colours
+are found on x and y, as in 2D. A cell the 2D view gives no colour, such as
+one without a transcript count, is drawn grey. While the [Python console](python-panel.md) has drawn colour layers
 or hidden cells, they colour the view instead: cells in a colour layer solid
 in its colour, the others faint (`Other cells`), hidden cells not drawn; with
 `show()` alone the shown cells are grey. Highlights ring their cells, and the
@@ -327,8 +330,10 @@ the toolbar lists the genes with most transcripts, each with its colour.
 The Transcripts section's point size and opacity apply as in 2D.
 
 Clicking a transcript that has a cell, or an outline, focuses that cell: its
-transcripts and outline are drawn in front and the rest faintly. Clicking it
-again or empty space, or Escape, shows every cell again. Hovering a
+transcripts and outline are drawn in front and the rest faintly, and its Cell
+card opens, as a click in 2D opens it (a cell the dataset's cells do not hold
+opens no card). Clicking empty space, or Escape, shows every cell again;
+clicking the focused cell again shows them too. Hovering a
 transcript shows the 2D view's transcript tooltip (gene, cell, QV, x/y, z,
 nucleus and distance where the file gives them); hovering an outline names
 its cell and counts its transcripts in view (Settings › `Hover tooltips`).
@@ -515,7 +520,10 @@ above it where the view's right or bottom edge would cut it off
 for it either way, it keeps as far inside as it goes. Escape hides it until the
 pointer reaches another cell, bin, outline or transcript, or leaves and comes
 back (WCAG 1.4.13; `hoverCardsKey` in `src/components/viewerHoverModel.ts`).
-That Escape does nothing else, such as leaving the active tool.
+That Escape does nothing else, such as leaving the active tool. The 3D views
+(the volume, the section stack and its 3D cells, and a selection's
+transcripts) hide their tooltips on Escape in the same way, until the pointer
+reaches another item (`useEscapeHiddenTip`, `src/components/ui/useEscapeHidesTip.ts`).
 
 With the setting off and no transcripts drawn, ViewerCore gives deck.gl
 `onHover={null}` rather than leaving the prop out: deck.gl merges props, so a

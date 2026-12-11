@@ -94,6 +94,7 @@ interface CellBoundaryLayerOptions {
 // The layer a hovered or picked outline is found on.
 export const CELL_BOUNDARY_HIT_AREA_LAYER_ID = 'cell-boundary-hit-areas'
 export const CELL_BOUNDARY_CASING_LAYER_ID = 'cell-boundary-casing'
+export const CELL_BOUNDARY_FILL_LAYER_ID = 'cell-boundary-fills'
 
 const cellBoundaryLayerDataCache = new WeakMap<
   CellBoundaryLayerGeometry,
@@ -119,7 +120,7 @@ export function createCellBoundaryLayers(options: CellBoundaryLayerOptions): Lay
     if (boundaryFillData.length > 0) {
       layers.push(
         new SolidPolygonLayer<unknown>({
-          id: 'cell-boundary-fills',
+          id: CELL_BOUNDARY_FILL_LAYER_ID,
           data: boundaryFillData,
           dataComparator: hasSameCellBoundaryLayerGeometry,
           pickable: false,

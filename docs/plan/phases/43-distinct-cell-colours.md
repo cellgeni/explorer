@@ -101,9 +101,11 @@ Done 2026-12-07 (the dev server and Node 26 on the Mac):
 
 ## Known Gaps
 
-- [ ] The 3D cell view (a table with a third spatial column) draws every
-      cell grey under Distinct, as under Cell area; neighbours there would be
-      3D.
+- [x] The 3D cell view (a table with a third spatial column) drew every
+      cell grey under Distinct, as under Cell area. Since 2026-12-11 it takes
+      the 2D view's colours, by cell ID. DECISION (Claude, 2026-12-11): the
+      colours are those found on x and y, so a cell keeps its colour in both
+      views, rather than colours found again among 3D neighbours.
 - [ ] Compare panels and the collection previews do not take Distinct, as
       they do not take Cell area.
 - [ ] An imported segmentation's outlines are not coloured apart until

@@ -84,6 +84,23 @@ npx playwright install firefox webkit
 npm run test:e2e -- --project firefox --project webkit
 ```
 
+The tests tagged `@private-s3` read a private bucket on an S3-compatible
+store, [MinIO](https://github.com/minio/minio), with temporary credentials.
+MinIO no longer publishes binaries, so build it from its release commit,
+start it on port 9200, and give the tests its root user and password. Without
+them the tests are skipped and say why:
+
+```sh
+GOBIN="$HOME/minio-bin" go install github.com/minio/minio@9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
+MINIO_ROOT_USER=explorer-root MINIO_ROOT_PASSWORD=explorer-root-secret-1 "$HOME/minio-bin/minio" server /tmp/minio-data --address 127.0.0.1:9200
+E2E_S3_ROOT_USER=explorer-root E2E_S3_ROOT_PASSWORD=explorer-root-secret-1 npm run test:e2e -- --grep @private-s3 --project chromium
+```
+
+CI's `E2E private S3` job does the same, with the binary cached by the
+commit, and sets `E2E_S3_REQUIRED=1` so a store that is not there fails the
+tests instead of skipping them. It reports without blocking until it has
+passed on the runner.
+
 One smoke test runs the axe accessibility rules (WCAG 2.2 A and AA) on the
 layer sections, the info drawer, the dataset menu, Help, Settings and the
 Embedding panel, empty and with a fixture loaded. Known violations are

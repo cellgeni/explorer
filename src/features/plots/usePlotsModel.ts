@@ -61,12 +61,7 @@ import { openPlotsSource, usePlotsWorkflow, type PlotsData } from './usePlotsWor
 import { violinPlotModel } from './violinPlot'
 import type { Annotation } from '../../data/annotation'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
-import {
-  DEFAULT_NEIGHBOURHOOD_DISTANCE,
-  geneColumnId,
-  queryClassId,
-  savedClassCopy,
-} from '../query/cellQueryModel'
+import { geneColumnId, queryClassId, savedClassCopy } from '../query/cellQueryModel'
 import type { CellQueryCondition } from '../query/cellQuery'
 import type { PlotGate } from './plotScatter'
 import {
@@ -88,6 +83,11 @@ import {
   neighbourhoodPlotModel,
   type NeighbourhoodValue,
 } from './neighbourhoodPlot'
+import {
+  DEFAULT_NEIGHBOURHOOD_SETTINGS,
+  NEIGHBOURHOOD_PERMUTATIONS,
+  type NeighbourhoodSettings,
+} from './neighbourhoodSettings'
 
 // The Plots panel (plan 22-D): what it shows and what its controls do.
 
@@ -182,10 +182,6 @@ export interface PlotsNeighbourhoodControls {
   readonly onValueChange: (value: NeighbourhoodValue) => void
 }
 
-// Shuffles offered (33-D7), up to the device's limit.
-export const NEIGHBOURHOOD_PERMUTATIONS = [100, 200, 500, 1_000] as const
-const DEFAULT_NEIGHBOURHOOD_PERMUTATIONS = 100
-
 export interface PlotsNeighbourhoodLimits {
   readonly pairLimit: number
   readonly maxPermutations: number
@@ -202,6 +198,10 @@ export interface PlotsModelInput {
   // The plot shown, kept in the link as `plot=` (22-D8).
   readonly plotKind: PlotKind
   readonly onPlotKindChange: (kind: PlotKind) => void
+  // The neighbourhood matrix's Radius, Shuffles and Value, kept in the link
+  // as `nbhd=` (plan 33).
+  readonly neighbourhoodSettings?: NeighbourhoodSettings
+  readonly onNeighbourhoodSettingsChange?: (settings: NeighbourhoodSettings) => void
   // The platform's cells have annotation sets (Visium HD bins do not).
   readonly available: boolean
   readonly datasetUrl: string | null
@@ -276,6 +276,8 @@ export function usePlotsModel({
   open,
   plotKind,
   onPlotKindChange,
+  neighbourhoodSettings: givenNeighbourhoodSettings,
+  onNeighbourhoodSettingsChange,
   available,
   datasetUrl,
   datasetReady,
@@ -309,12 +311,18 @@ export function usePlotsModel({
   const [geneOrder, setGeneOrder] = useState<PlotGeneOrder>('listed')
   const [includeZeros, setIncludeZeros] = useState(true)
   const [showNumbers, setShowNumbers] = useState(false)
-  const [radius, setRadius] = useState(DEFAULT_NEIGHBOURHOOD_DISTANCE)
-  const [chosenPermutations, setPermutations] = useState(
-    DEFAULT_NEIGHBOURHOOD_PERMUTATIONS,
+  // App's, when it keeps them for the link; the model's own otherwise.
+  const [ownNeighbourhoodSettings, setOwnNeighbourhoodSettings] = useState(
+    DEFAULT_NEIGHBOURHOOD_SETTINGS,
   )
-  const [neighbourhoodValue, setNeighbourhoodValue] =
-    useState<NeighbourhoodValue>('z-score')
+  const neighbourhoodSettings = givenNeighbourhoodSettings ?? ownNeighbourhoodSettings
+  const changeNeighbourhoodSettings =
+    onNeighbourhoodSettingsChange ?? setOwnNeighbourhoodSettings
+  const {
+    radius,
+    permutations: chosenPermutations,
+    value: neighbourhoodValue,
+  } = neighbourhoodSettings
   const kindInfo = plotKindInfo(plotKind)
   const active = open && available && datasetReady
   const neighbourhoodMode = plotKind === 'neighbourhood'
@@ -928,15 +936,24 @@ export function usePlotsModel({
             unit: neighbourhoodUnit,
             radius,
             onRadiusChange: (next) => {
-              if (Number.isFinite(next) && next > 0) setRadius(next)
+              if (Number.isFinite(next) && next > 0) {
+                changeNeighbourhoodSettings({ ...neighbourhoodSettings, radius: next })
+              }
             },
             permutations,
             permutationOptions: NEIGHBOURHOOD_PERMUTATIONS.filter(
               (count) => count <= neighbourhoodLimits.maxPermutations,
             ),
-            onPermutationsChange: setPermutations,
+            onPermutationsChange: (next) => {
+              changeNeighbourhoodSettings({
+                ...neighbourhoodSettings,
+                permutations: next,
+              })
+            },
             value: neighbourhoodValue,
-            onValueChange: setNeighbourhoodValue,
+            onValueChange: (next) => {
+              changeNeighbourhoodSettings({ ...neighbourhoodSettings, value: next })
+            },
           }
         : null,
     scatter: scatterMode

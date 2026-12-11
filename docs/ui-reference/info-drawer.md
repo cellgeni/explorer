@@ -146,10 +146,11 @@ reload is ready.
 `src/features/store-structure/`): 560 px wide, on the right over the canvas,
 and not modal, so it can sit beside the info drawer: with the drawer open it
 narrows to the room beside it, down to 280 px (a 1024 px window, or a
-narrow window from 660 px), and below that the one last opened or used is in
-front. On the start screen it sits beside the address form in the same way,
-and on a canvas under 660 px it takes the canvas below the form's top 320 px
-or half. Esc or its `Close`
+narrow window from 660 px). On a canvas under 660 px the info drawer keeps
+the top 320 px or half, its address form scrolling there, and this drawer
+takes the canvas below it. On the start screen it sits beside the address
+form in the same way, and on a canvas under 660 px it takes the canvas below
+the form's top 320 px or half. Esc or its `Close`
 button (`Close Store structure`, `Close Parquet file` or `Close HDF5 file`,
 after its title) closes it. It keeps what it read while closed: `Browse Store` on
 the same address shows the same tree, and another address reads that store.
@@ -169,7 +170,10 @@ Closing it during a read stops the read. `readZarrStructure`
   ListObjectsV2, also at a bucket's root, or index pages,
   `createZarrFolderLister`), or else from its attributes; an S3 listing that
   leaves out the node's own metadata file is not used; groups whose children may
-  be missing are `not listed`
+  be missing are `not listed`. A store opened by an `s3://` address, or in a
+  bucket with credentials, is listed at its bucket's root as the `S3 endpoint`
+  settings build it; another is tried at the origin (a virtual-hosted bucket),
+  then at the first path segment (a path-style one)
 
 A consolidated store lists Zarr nodes only, so over HTTP the files beside
 them are read as folders are asked for (`listStoreFolder` and

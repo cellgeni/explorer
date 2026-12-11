@@ -135,6 +135,7 @@ import { retryingFetch } from '../data/fetchRetry'
 import { readRangeReply } from '../data/hostResponses'
 import { releaseWithDatasets } from '../data/datasetResources'
 import { checkedPlaneStride } from '../data/stackVolume'
+import { readTiffHeader, scanFirstIfd } from './tiffSniff'
 
 export interface TiffChunk {
   readonly offset: number
@@ -326,7 +327,13 @@ export async function openTiff(
     // still need it; `abortable` stops this caller waiting instead.
     const tiff = await abortable(file, signal)
 
-    return await openTiffImage(url, selection, tiff, signal, onFallback, options)
+    try {
+      return await openTiffImage(url, selection, tiff, signal, onFallback, options)
+    } catch (cause) {
+      // An NDPI over 4 GB under another name: its 4-byte IFD offset points
+      // into image data, so the open fails before its format tag is read.
+      throw await ndpiOver4GbError(tiff, cause)
+    }
   } catch (cause) {
     if (!isAbortError(cause)) {
       forgetTiffFile(selection.sourceUrl, file)
@@ -1519,19 +1526,56 @@ async function openNdpiMacro(
   )
 }
 
+// The error for a failed open: NDPI_OVER_4GB_MESSAGE when the file is an
+// NDPI over 4 GB, else `cause`. Such a file keeps its first IFD's offset in
+// 8 header bytes (`readTiffHeader`), so a reader of the 4-byte offset lands in
+// image data; the IFD at the 8-byte offset has the NDPI format tag. Two small
+// reads, made only once the open has failed, so it holds on hosts that hide
+// the file's size, as Zenodo does, where the size check above cannot.
+async function ndpiOver4GbError(tiff: GeoTIFF, cause: unknown): Promise<unknown> {
+  if (isAbortError(cause)) {
+    return cause
+  }
+
+  const read = async (offset: number, length: number) => {
+    const [bytes] = await tiff.source.fetch([{ offset, length }])
+    return bytes === undefined ? null : new Uint8Array(bytes)
+  }
+
+  try {
+    const header = readTiffHeader((await read(0, 12)) ?? new Uint8Array(0))
+    const wideOffset = header?.ifdOffsets[1]
+
+    if (header === null || wideOffset === undefined || wideOffset <= 0xffff_ffff) {
+      return cause
+    }
+
+    const ifd = await read(wideOffset, 2048)
+
+    return ifd !== null && scanFirstIfd(ifd, header.littleEndian) === 'ndpi'
+      ? new Error(NDPI_OVER_4GB_MESSAGE)
+      : cause
+  } catch {
+    return cause
+  }
+}
+
 async function readNdpiFile(tiff: GeoTIFF): Promise<NdpiFile> {
   if ((tiff.source.fileSize ?? 0) > 0xffff_ffff) {
     throw new Error(NDPI_OVER_4GB_MESSAGE)
   }
 
   // The macro image and map follow the pyramid, so the walk stops at the
-  // macro rather than reading the map's IFD too.
+  // macro rather than reading the map's IFD too. A host that hides the size
+  // leaves an NDPI over 4 GB to fail here, at its first IFD.
   const directories = await readIfdChain(
     tiff,
     async (directory, index) =>
       index > 0 &&
       ((await readOptionalFloatTag(directory, NDPI_MAGNIFICATION_TAG)) ?? 0) < 0,
-  )
+  ).catch(async (cause: unknown) => {
+    throw await ndpiOver4GbError(tiff, cause)
+  })
   const summaries = await Promise.all(
     directories.map(async (directory, index): Promise<NdpiIfdSummary> => {
       const [shape, magnification, zOffset] = await Promise.all([

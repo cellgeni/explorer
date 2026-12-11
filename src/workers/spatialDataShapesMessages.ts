@@ -3,6 +3,7 @@ import type {
   SpatialDataShapesReadLayout,
 } from '../datasets/spatialDataShapes'
 import type { Affine2D } from '../datasets/spatialDataTransforms'
+import type { WorkerErrorFields } from './workerError'
 
 // A SpatialData shapes worker reads one shapes.parquet and exits: it decodes
 // the file with hyparquet and sends the shapes back as transferred columns.
@@ -33,4 +34,4 @@ export type SpatialDataShapesWorkerResponse =
       readonly end: number
     }
   | { readonly type: 'shapes'; readonly shapes: SpatialDataShapes }
-  | { readonly type: 'error'; readonly error: string; readonly errorName?: string }
+  | ({ readonly type: 'error' } & WorkerErrorFields)

@@ -28,6 +28,7 @@ import type { RegionReadRequest, RegionTranscriptLoaders } from './useRegionTran
 
 interface DeckGlMockProps {
   readonly layers?: readonly Layer[]
+  readonly viewState?: Readonly<Record<string, unknown>>
   readonly onClick?: (info: unknown) => void
   readonly onHover?: (info: unknown) => void
 }
@@ -356,6 +357,85 @@ describe('RegionTranscriptsViewer', () => {
     expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 4 })
   })
 
+  it('opens the Cell card of a cell clicked, but not for unassigned transcripts or empty space', async () => {
+    const onOpenCell = vi.fn()
+    await renderViewer({ onOpenCell })
+
+    expect(
+      screen.getByText(
+        'Click a transcript or outline to focus its cell and open its card',
+      ),
+    ).toBeTruthy()
+    act(() => {
+      deckGlMock.props.onClick?.({
+        layer: { id: REGION_TRANSCRIPTS_LAYER_ID },
+        index: 2,
+        x: 10,
+        y: 10,
+      })
+    })
+    expect(onOpenCell).toHaveBeenCalledWith('cell-b')
+    // The fourth transcript is in no cell.
+    act(() => {
+      deckGlMock.props.onClick?.({
+        layer: { id: REGION_TRANSCRIPTS_LAYER_ID },
+        index: 3,
+        x: 10,
+        y: 10,
+      })
+    })
+    act(() => {
+      deckGlMock.props.onClick?.({ layer: null, index: -1, x: 1, y: 1 })
+    })
+    expect(onOpenCell).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens at the link’s camera and settings, and tells of changed ones once it rests', async () => {
+    const onViewChange = vi.fn()
+    await renderViewer({
+      initialView: {
+        camera: { target: [0, 0, 0], zoom: 3, rotationX: 15, rotationOrbit: 25 },
+        settings: {
+          colorBy: 'gene',
+          depthScaleLog2: 1,
+          topGeneCount: null,
+          showBoundaries: true,
+          showUnassigned: false,
+          perspective: false,
+        },
+      },
+      onViewChange,
+    })
+
+    expect(deckGlMock.props.viewState).toMatchObject({ zoom: 3, rotationOrbit: 25 })
+    expect(screen.getByRole('button', { name: 'Gene' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByRole('switch', { name: 'Unassigned' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Perspective' })).not.toBeChecked()
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(screen.getByRole('switch', { name: 'Perspective' }))
+      act(() => {
+        vi.advanceTimersByTime(180)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(onViewChange).toHaveBeenCalledTimes(1)
+    expect(onViewChange.mock.calls[0]?.[0]).toMatchObject({
+      camera: { zoom: 3, rotationOrbit: 25 },
+      settings: {
+        colorBy: 'gene',
+        depthScaleLog2: 1,
+        showUnassigned: false,
+        perspective: true,
+      },
+    })
+  })
+
   it('names each cell by its colour, and shows one in front from the list (ISS-109)', async () => {
     await renderViewer()
 
@@ -418,6 +498,29 @@ describe('RegionTranscriptsViewer', () => {
       })
     })
     expect(screen.getByText('Cell cell-b')).toBeTruthy()
+  })
+
+  it('hides the tooltip on Escape until the pointer reaches another transcript', async () => {
+    await renderViewer()
+    const hover = (index: number) => {
+      act(() => {
+        deckGlMock.props.onHover?.({
+          layer: { id: REGION_TRANSCRIPTS_LAYER_ID },
+          index,
+          x: 5,
+          y: 5,
+        })
+      })
+    }
+
+    hover(1)
+    expect(screen.getByText('KRT19')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByText('KRT19')).toBeNull()
+    hover(1)
+    expect(screen.queryByText('KRT19')).toBeNull()
+    hover(0)
+    expect(screen.getByText('EPCAM')).toBeTruthy()
   })
 
   it('reads again when the selection changes, cancelling the read before', async () => {

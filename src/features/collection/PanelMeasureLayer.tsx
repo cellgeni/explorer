@@ -10,14 +10,15 @@ import {
   type MeasurementPlacement,
 } from '../../components/viewerMeasurements'
 import { pointerEventToDataPoint } from '../../components/viewerNavigation'
+import { MICROMETERS } from '../../data/units'
 import type { OverviewViewState } from '../../rendering/deckLayers'
 import type { PanelSize } from './panelBoundaries'
 
 // A panel's Measure tool, as the main view's: with it on, a drag, or a click
 // at each end (a11y-ui review ISS-104), draws a line and its length, in the
 // coordinates the panel shows (the open dataset's, for a section a transform
-// moves). Lines shorter than 3 screen px are ignored. The line stays while
-// the tool is on, and goes when it is off.
+// moves), labelled in their unit. Lines shorter than 3 screen px are
+// ignored. The line stays while the tool is on, and goes when it is off.
 
 const NONE: MeasurementPlacement = { draft: null, line: null }
 
@@ -25,10 +26,13 @@ export function PanelMeasureLayer({
   enabled,
   viewState,
   size,
+  unitLabel = MICROMETERS,
 }: {
   readonly enabled: boolean
   readonly viewState: OverviewViewState
   readonly size: PanelSize | null
+  // "units" where the coordinates shown have none (plan 30).
+  readonly unitLabel?: string
 }) {
   const [drawn, setDrawn] = useState<MeasurementPlacement>(NONE)
   const [wasEnabled, setWasEnabled] = useState(enabled)
@@ -46,7 +50,7 @@ export function PanelMeasureLayer({
     if (placement.line === null) return
 
     const distance = measurementDistanceMicrometers(placement.line)
-    announce(`Measured ${formatMeasurementDistance(distance, 'um', 1)}.`)
+    announce(`Measured ${formatMeasurementDistance(distance, 'um', 1, unitLabel)}.`)
   }
   const shown =
     drawn.draft === null
@@ -91,7 +95,7 @@ export function PanelMeasureLayer({
     >
       {shown === null ? null : (
         <MeasurementOverlay
-          model={measurementOverlayModel(shown, viewState, size, 'um', 1)}
+          model={measurementOverlayModel(shown, viewState, size, 'um', 1, unitLabel)}
         />
       )}
     </div>

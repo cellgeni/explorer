@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinkedViewChannel } from '../../components/linkedView'
 import type { MorphologyCanvasProps } from '../../components/MorphologyCanvas'
@@ -170,6 +170,8 @@ async function renderPanel(
     readonly onPanelChange?: (panel: ResolvedPanel, patch: PanelPatch) => void
     // What the panel's selection, lens and clicked cell read.
     readonly toolLoaders?: PanelToolLoaders
+    // The unit of the open dataset's lengths.
+    readonly unitLabel?: string
   } = {},
 ) {
   rendered.decks.length = 0
@@ -209,6 +211,7 @@ async function renderPanel(
       {...(image === undefined ? {} : { imageLoaders: imageLoaders(image) })}
       {...(boundaryLoaders === undefined ? {} : { boundaryLoaders })}
       {...(options.toolLoaders === undefined ? {} : { toolLoaders: options.toolLoaders })}
+      {...(options.unitLabel === undefined ? {} : { unitLabel: options.unitLabel })}
       hoverTooltips
       onOpen={vi.fn()}
       onClose={vi.fn()}
@@ -956,9 +959,10 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     { id: 'b' as CellId, position: { x: micrometers(10), y: micrometers(10) } },
   ]
 
-  function toolLoaders(platform: Platform = 'h5ad') {
+  function toolLoaders(platform: Platform = 'h5ad', unitLabel = 'µm') {
     return {
       platform: vi.fn(() => Promise.resolve(platform)),
+      unitLabel: vi.fn(() => Promise.resolve(unitLabel)),
       loadRoiCells: vi.fn<PanelToolLoaders['loadRoiCells']>(() => Promise.resolve(CELLS)),
       loadRoiGeneStats: vi.fn(() => Promise.resolve(STATS)),
       loadCell: vi.fn((_url: string, pick: PanelCellPick) =>
@@ -1005,6 +1009,50 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear the selection in s2' }))
     expect(screen.queryByRole('region', { name: 'Selection in s2' })).toBeNull()
     expect(document.querySelector('.linked-section-selection')).toBeNull()
+  })
+
+  it('labels Measure in the section’s unit, or the open dataset’s over a moved section (plan 30)', async () => {
+    const measure = () => {
+      choosePanelTool('Measure')
+      const layer = document.querySelector('.measurement-draw-layer')
+      if (layer === null) throw new Error('Expected the Measure layer.')
+      fireEvent.pointerDown(layer, {
+        button: 0,
+        clientX: 100,
+        clientY: 100,
+        pointerId: 1,
+      })
+      fireEvent.pointerUp(layer, { clientX: 200, clientY: 100, pointerId: 1 })
+    }
+
+    await renderPanel({ toolLoaders: toolLoaders('spatialdata', 'units') })
+    measure()
+    await waitFor(() => {
+      expect(document.querySelector('.measurement-label')?.textContent).toMatch(/ units$/)
+    })
+    cleanup()
+
+    // Moved into the open dataset's coordinates, it measures in their unit.
+    await renderPanel({
+      toolLoaders: toolLoaders('spatialdata', 'units'),
+      placement: { a: 1, b: 0, c: 0, d: 1, e: 5, f: 0 },
+    })
+    measure()
+    expect(document.querySelector('.measurement-label')?.textContent).toMatch(/µm$/)
+  })
+
+  it('gives a section without units its area in units² (plan 30)', async () => {
+    const loaders = toolLoaders('spatialdata', 'units')
+    await renderPanel({ toolLoaders: loaders })
+
+    choosePanelTool('Box selection')
+    drag([100, 100], [300, 250])
+
+    const card = await screen.findByRole('region', { name: 'Selection in s2' })
+    await waitFor(() => {
+      expect(card).toHaveTextContent(/2 cells · [\d,.]+ units²/)
+    })
+    expect(loaders.unitLabel).toHaveBeenCalledWith(SECTION.url, expect.any(AbortSignal))
   })
 
   it('reads a selection drawn over a turned section in the section’s coordinates', async () => {

@@ -30,6 +30,8 @@ interface ShareableDatasetHashOptions {
   readonly customImageUrls: readonly string[]
   // Each layer's z plane, null at its default (customImageZ=).
   readonly customImageZPlanes?: readonly (number | null)[] | undefined
+  // Each layer's time point, null at its default (customImageT=).
+  readonly customImageTimePoints?: readonly (number | null)[] | undefined
   // An image's imported segmentation, when it was opened from a URL.
   readonly segmentation?:
     | {
@@ -108,6 +110,8 @@ interface ShareableViewHashOptions {
   readonly hiddenLayers: readonly string[]
   // The Plots panel's plot (plot=).
   readonly plot: string
+  // The neighbourhood matrix's settings (nbhd=), while it is the plot.
+  readonly neighbourhood?: string | undefined
   // The Cell Query window's conditions (query=), if any.
   readonly query?: string | undefined
 }
@@ -140,10 +144,15 @@ interface ShareableLayerHashOptions {
   readonly morphologyTimePoint: number | undefined
   readonly morphologyPosition: number | undefined
   readonly imageView: string | undefined
+  // The image's 3D view's camera (imageCamera=), while it is shown.
+  readonly imageCamera?: string | undefined
   // `Planes` in the image's 3D view (planeStride=), while it can be shown in 3D.
   readonly imagePlaneStride?: number | undefined
   readonly cellView: string | undefined
   readonly roiView: string | undefined
+  // The selection's 3D view's camera and settings (roiCamera=, roi3d=).
+  readonly roiCamera?: string | undefined
+  readonly roi3d?: string | undefined
   readonly provisionalContrast: boolean
   readonly measurementUnit: string
   readonly observationColorMode: string
@@ -287,6 +296,7 @@ export function useShareableUrlHash({
     customImageOpacities,
     customImageUrls,
     customImageZPlanes,
+    customImageTimePoints,
     datasetDefaults,
     datasetReader,
     datasetUrl,
@@ -339,6 +349,7 @@ export function useShareableUrlHash({
     hiddenLayers,
     panels,
     plot,
+    neighbourhood,
     query,
     shareableViewState,
     tool,
@@ -361,9 +372,12 @@ export function useShareableUrlHash({
     morphologyTimePoint,
     morphologyPosition,
     imageView,
+    imageCamera,
     imagePlaneStride,
     cellView,
     roiView,
+    roiCamera,
+    roi3d,
     provisionalContrast,
     observationColorMode,
     shouldLoadMorphology,
@@ -526,6 +540,7 @@ export function useShareableUrlHash({
           customImageUrls,
           ...(customImageOpacities === undefined ? {} : { customImageOpacities }),
           ...(customImageZPlanes === undefined ? {} : { customImageZPlanes }),
+          ...(customImageTimePoints === undefined ? {} : { customImageTimePoints }),
           ...(segmentationUrl === undefined
             ? {}
             : {
@@ -546,6 +561,7 @@ export function useShareableUrlHash({
           ...(card === undefined ? {} : { card }),
           tool,
           plot,
+          ...(neighbourhood === undefined ? {} : { neighbourhood }),
           ...(query === undefined ? {} : { query }),
           hiddenLayers,
           ...(annotationColors === undefined ? {} : { annotationColors }),
@@ -584,9 +600,12 @@ export function useShareableUrlHash({
           ...(morphologyTimePoint === undefined ? {} : { morphologyTimePoint }),
           ...(morphologyPosition === undefined ? {} : { morphologyPosition }),
           ...(imageView === undefined ? {} : { imageView }),
+          ...(imageCamera === undefined ? {} : { imageCamera }),
           ...(imagePlaneStride === undefined ? {} : { imagePlaneStride }),
           ...(cellView === undefined ? {} : { cellView }),
           ...(roiView === undefined ? {} : { roiView }),
+          ...(roiCamera === undefined ? {} : { roiCamera }),
+          ...(roi3d === undefined ? {} : { roi3d }),
           provisionalContrast,
           transcriptOverlay: showTranscriptOverlay,
           transcriptDetailMode,
@@ -653,6 +672,7 @@ export function useShareableUrlHash({
     panels,
     shownAnnotationIds,
     plot,
+    neighbourhood,
     query,
     tool,
     annotationUrl,
@@ -678,6 +698,7 @@ export function useShareableUrlHash({
     customImageOpacities,
     customImageUrls,
     customImageZPlanes,
+    customImageTimePoints,
     datasetDefaults,
     datasetReader,
     datasetUrl,
@@ -711,9 +732,12 @@ export function useShareableUrlHash({
     morphologyTimePoint,
     morphologyPosition,
     imageView,
+    imageCamera,
     imagePlaneStride,
     cellView,
     roiView,
+    roiCamera,
+    roi3d,
     provisionalContrast,
     linkOpening,
     magicLensRadiusMicrometers,

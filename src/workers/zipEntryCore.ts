@@ -1,5 +1,6 @@
 import { readZipEntry } from '../data/zipArchive'
 import type { ZipEntryWorkerRequest, ZipEntryWorkerResponse } from './zipEntryMessages'
+import { workerErrorFields } from './workerError'
 
 export type ZipEntryResponder = (
   response: ZipEntryWorkerResponse,
@@ -32,10 +33,7 @@ export function zipEntryHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

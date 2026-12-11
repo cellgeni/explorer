@@ -95,9 +95,12 @@ export interface CustomImageLayersModel {
   readonly onLoad: (url: string) => Promise<boolean>
   readonly onRemove: (layerId: string) => void
   readonly onOpacityPercentChange: (imageUrl: string, percent: number) => void
-  // The z plane each layer is opening, by layer ID, while it opens.
+  // The z plane and time point each layer is opening, by layer ID, while
+  // it opens.
   readonly requestedZPlanes: Readonly<Record<string, number>>
   readonly onZPlaneChange: (layerId: string, zPlane: number) => void
+  readonly requestedTimePoints: Readonly<Record<string, number>>
+  readonly onTimePointChange: (layerId: string, timePoint: number) => void
 }
 
 export interface ImageSectionModelInput {
@@ -118,6 +121,8 @@ export interface ImageSectionModelInput {
   readonly selectMorphologyZPlane: (zPlane: number) => void
   readonly requestedCustomLayerZPlanes: Readonly<Record<string, number>>
   readonly selectCustomLayerZPlane: (layerId: string, zPlane: number) => void
+  readonly requestedCustomLayerTimePoints: Readonly<Record<string, number>>
+  readonly selectCustomLayerTimePoint: (layerId: string, timePoint: number) => void
   readonly morphologyTimeSeries: MorphologyImageTimeSeries | undefined
   readonly requestedMorphologyTimePoint: number | null
   readonly selectMorphologyTimePoint: (timePoint: number) => void
@@ -167,6 +172,8 @@ export function useImageSectionModel({
   selectMorphologyZPlane,
   requestedCustomLayerZPlanes,
   selectCustomLayerZPlane,
+  requestedCustomLayerTimePoints,
+  selectCustomLayerTimePoint,
   morphologyTimeSeries,
   requestedMorphologyTimePoint,
   selectMorphologyTimePoint,
@@ -285,6 +292,8 @@ export function useImageSectionModel({
       onRemove: handleRemoveCustomLayer,
       requestedZPlanes: requestedCustomLayerZPlanes,
       onZPlaneChange: selectCustomLayerZPlane,
+      requestedTimePoints: requestedCustomLayerTimePoints,
+      onTimePointChange: selectCustomLayerTimePoint,
       onOpacityPercentChange: (imageUrl, nextPercent) => {
         setCustomLayerOpacity(imageUrl, percentToOpacity(nextPercent))
         appendDebugEvent(`Custom image opacity: ${nextPercent}%`, {

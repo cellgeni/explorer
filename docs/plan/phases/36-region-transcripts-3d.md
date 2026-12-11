@@ -227,8 +227,15 @@ view.
       scans are kept in memory only, so a reload reads again.
 - [ ] Xenium needs `transcripts.parquet`, as `Export Transcripts` does; a run
       with only the Zarr has no cells for its transcripts.
-- [ ] Clicking focuses a cell but opens no Cell card.
-- [ ] The camera, `Colour by`, `Depth`, `Top genes` and the switches are not
-      in the link.
+- [x] Clicking focused a cell but opened no Cell card. Since 2026-12-11 a
+      click on a cell's transcript or outline opens its card too, through
+      App's 2D cell click, for a cell the overview holds.
+- [x] The camera, `Colour by`, `Depth`, `Top genes` and the switches were
+      not in the link. Since 2026-12-11 `roiCamera=` keeps the camera, as
+      `sectionCamera=`, and `roi3d=` the settings changed from how the view
+      opens, as words (`regionViewLink`, `src/features/region3d/`); the view
+      tells of them once it rests, and they are kept for the dataset when it
+      closes. DECISION (Claude, 2026-12-11): one key for the settings, so the
+      view adds one word to the link rather than six keys.
 - [ ] Over the budget the read keeps the first transcripts in file order (by
       field of view on Xenium), not an even sample of the region.

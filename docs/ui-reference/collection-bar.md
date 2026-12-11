@@ -202,7 +202,9 @@ showed it, or else to the canvas.
 A panel's tools act on it alone (`panelTools.ts`), and its tool starts at
 Pan. Box and Lasso selection draw as the main view's (`PanelToolLayer.tsx`),
 then return to Pan, the selection outlined in the panel; Measure draws as
-the main view's Measure; the Magic Lens's circle and summary follow the
+the main view's Measure, in the unit of the coordinates the panel shows:
+the section's own, `units` where they have none, or the open dataset's
+for a section a transform moves; the Magic Lens's circle and summary follow the
 pointer over the panel, in place of its tooltips, at the main view's
 `Radius`. With Pan, a click on a cell marks it with the main view's ring
 and shows its card; a click beside the cells clears it. The card
@@ -212,7 +214,9 @@ short) is the selection's or the cell's, whichever was picked last:
 `Selection in {label}`, with "{n} cells · {area} µm²" and the Selection
 card's Genes tab (`Clear the selection in {label}`), or `Cell in {label}`,
 with the main view's cell card for the section's platform, without its
-z-axis histogram (`Clear the selected cell in {label}`). Escape in the
+z-axis histogram (`Clear the selected cell in {label}`). Areas are in the
+section's own unit, as the main view's: `units²` for a SpatialData section
+whose units are unknown or cells placed by a UMAP, t-SNE or PCA. Escape in the
 panel leaves its tool for Pan, else clears its cell. Each reads the
 section's dataset, opened as its preview opens it (`previewDatasetOptions`),
 by the main view's own reads (`platformRoiLoaders.ts`), with genes from the

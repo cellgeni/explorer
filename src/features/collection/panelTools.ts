@@ -7,6 +7,8 @@ import type { CellOverviewPoint } from '../../data/hyparquetCells'
 import { applyAffine, type Affine2D } from '../../datasets/spatialDataTransforms'
 import type { DatasetCell } from '../../datasets/spatialDataset'
 import type { Platform } from '../../datasets/spatialDataset'
+import type { SpatialDataUnits } from '../../datasets/spatialDataUnits'
+import { MICROMETERS } from '../../data/units'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import type {
   CellRowLoader,
@@ -95,6 +97,10 @@ export function panelLensUnavailable(
 export interface PanelToolLoaders {
   // The section's platform, once its dataset is open.
   readonly platform: (url: string, signal?: AbortSignal) => Promise<Platform>
+  // The unit of the section's own lengths and areas, as the main view's
+  // (plan 30): "units" for cells placed by a UMAP, t-SNE or PCA, or for a
+  // SpatialData store whose units are unknown, else µm.
+  readonly unitLabel: (url: string, signal?: AbortSignal) => Promise<string>
   readonly loadRoiCells: RoiCellsLoader
   readonly loadRoiGeneStats: RoiGeneStatsLoader
   readonly loadCell: (
@@ -102,6 +108,13 @@ export interface PanelToolLoaders {
     cell: PanelCellPick,
     signal?: AbortSignal,
   ) => Promise<OverviewCellDatum | null>
+}
+
+// A SpatialData store's micrometres per unit and where they come from.
+interface SpatialDataUnitsReader {
+  readonly units: (options?: {
+    readonly signal?: AbortSignal
+  }) => Promise<Pick<SpatialDataUnits, 'source'>>
 }
 
 // A cell clicked in a panel: its index among the section's cells, its ID, and
@@ -150,6 +163,17 @@ export function panelToolLoaders(
   const platformOf = async (url: string, signal?: AbortSignal) =>
     (await (await getSpatialDataset(url, signal === undefined ? {} : { signal })).meta())
       .platform
+  const unitLabelOf = async (url: string, signal?: AbortSignal) => {
+    const readOptions = signal === undefined ? {} : { signal }
+    const dataset = await getSpatialDataset(url, readOptions)
+    const meta = await dataset.meta()
+    if (meta.coordinateEmbedding !== undefined) return 'units'
+    const { units } = dataset as Partial<SpatialDataUnitsReader>
+    if (meta.platform !== 'spatialdata' || units === undefined) return MICROMETERS
+    return (await units.call(dataset, readOptions)).source === 'unknown'
+      ? 'units'
+      : MICROMETERS
+  }
   const adapterFor = async (url: string, signal?: AbortSignal) =>
     platformAdapterForPlatform(await platformOf(url, signal))
   const loadRoiCells: RoiCellsLoader = async (url, selection, readOptions) =>
@@ -175,6 +199,7 @@ export function panelToolLoaders(
 
   return {
     platform: platformOf,
+    unitLabel: unitLabelOf,
     loadRoiCells,
     loadRoiGeneStats,
     loadCell: async (url, cell, signal) => {

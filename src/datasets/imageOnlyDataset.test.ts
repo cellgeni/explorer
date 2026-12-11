@@ -4,6 +4,76 @@ import { ImageOnlyDataset } from './imageOnlyDataset'
 import type { TiffPyramidLoader } from '../tiff/loader'
 
 describe('ImageOnlyDataset', () => {
+  it('opens a PNG or JPEG whose address hides it as one, but not its other files', async () => {
+    const loader = tiffLoaderFixture({
+      imageWidth: imagePixels(4),
+      imageHeight: imagePixels(4),
+      micrometersPerPixel: 1,
+      channelCount: 1,
+    })
+    const openImage = vi.fn(async () => loader)
+    const dataset = new ImageOnlyDataset({
+      imageUrl: 'https://example.test/files/photo',
+      openImage,
+      raster: true,
+    })
+
+    const image = await dataset.image()
+    if (image.kind !== 'pyramid') {
+      throw new Error('Expected a pyramid image.')
+    }
+    await image.openChannelLoader?.('https://example.test/files/photo#ifd=0')
+    await image.openChannelLoader?.('https://example.test/files/other.tif')
+
+    expect(openImage.mock.calls.map((call) => call.at(3))).toEqual([
+      { raster: true },
+      { raster: true },
+      undefined,
+    ])
+  })
+
+  it('reports the bytes of the image read, as one step that replaces itself', async () => {
+    const loader = tiffLoaderFixture({
+      imageWidth: imagePixels(400),
+      imageHeight: imagePixels(200),
+      micrometersPerPixel: 1,
+      channelCount: 1,
+    })
+    const openImage = vi.fn(
+      async (
+        _url: string,
+        _signal?: AbortSignal,
+        _onFallback?: unknown,
+        options?: {
+          readonly onReadProgress?: (received: number, total: number | undefined) => void
+        },
+      ) => {
+        options?.onReadProgress?.(0, 4_000_000)
+        options?.onReadProgress?.(4_000_000, 4_000_000)
+        return loader
+      },
+    )
+    const onProgress = vi.fn()
+    const dataset = new ImageOnlyDataset({
+      imageUrl: 'https://example.test/images/slide%201.png',
+      openImage,
+      onProgress,
+    })
+
+    await dataset.image()
+
+    expect(onProgress.mock.calls).toEqual([
+      [
+        'Reading slide 1.png: 0% of 4 MB',
+        { coalesceKey: 'image-read:https://example.test/images/slide%201.png' },
+      ],
+      [
+        'Reading slide 1.png: 100% of 4 MB',
+        { coalesceKey: 'image-read:https://example.test/images/slide%201.png' },
+      ],
+    ])
+  })
+
   it('opens the image and its channel files with the manifest sidecar', async () => {
     const loader = tiffLoaderFixture({
       imageWidth: imagePixels(400),

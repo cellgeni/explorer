@@ -5,6 +5,7 @@ import type {
   CosmxTableWorkerRequest,
   CosmxTableWorkerResponse,
 } from './cosmxTableMessages'
+import { workerErrorFields } from './workerError'
 
 export type CosmxTableResponder = (
   response: CosmxTableWorkerResponse,
@@ -44,10 +45,7 @@ export function cosmxTableHandler(
       respond(
         {
           type: 'error',
-          error: cause instanceof Error ? cause.message : String(cause),
-          ...(cause instanceof Error && cause.name.length > 0
-            ? { errorName: cause.name }
-            : {}),
+          ...workerErrorFields(cause),
         },
         [],
       )

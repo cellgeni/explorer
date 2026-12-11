@@ -49,8 +49,12 @@ Known gaps:
 - [x] Only one `t` is shown: `omero.rdefs.defaultT`, else 0. Since
       2026-11-25 `Time point` and `Play time points` choose and play time
       points ([Phase 28](28-time-points.md), PR 431).
-- [ ] The 3D view's camera is not in the share link, which keeps only
-      that the view is open (`imageView=3d`).
+- [x] The 3D view's camera was not in the share link, which kept only
+      that the view is open (`imageView=3d`). Since 2026-12-11 it keeps the
+      camera once moved, `imageCamera=x,y,z,zoom,rotationX,orbit` as the
+      stack's `sectionCamera=` (`src/components/orbitCamera.ts`), told by
+      the view once it rests for 180 ms; the view opens at it, and Fit
+      leaves it out again.
 - [x] The 3D view showed OME-Zarr images only. The link has kept the view
       itself as `imageView=3d` since 2026-11-18, and cells placed in 3D have
       a 3D view of their own, `cellView=3d` (Phase 24, 2026-11-20). Since

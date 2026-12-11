@@ -24,6 +24,7 @@ const file = {
   software: 'Spatial Omics Explorer',
   source: null,
   zPlane: null,
+  timePoint: null,
   datasetName: 'Section 1',
 }
 

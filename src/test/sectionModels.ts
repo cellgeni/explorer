@@ -85,6 +85,8 @@ export function testImageSectionModel(
       onOpacityPercentChange: vi.fn(),
       requestedZPlanes: {},
       onZPlaneChange: vi.fn(),
+      requestedTimePoints: {},
+      onTimePointChange: vi.fn(),
       ...customLayers,
     },
   }

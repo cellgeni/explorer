@@ -611,8 +611,7 @@ selections began taking their cells from the overview too
       whole job, `npm ci` and the tests included; `pages.yml` gives
       `pages: write` and `id-token: write` to the build job. Split the
       upload into its own job, move the Pages scopes to `deploy` (check
-      whether `configure-pages` needs `pages: read`), and pin third-party
-      actions such as `astral-sh/setup-uv` by commit. Not changed blind: a
+      whether `configure-pages` needs `pages: read`). Not changed blind: a
       workflow that cannot run here could break the deploy.
 - [ ] Every build carries a `<meta>` Content Security Policy since
       2026-11-29 (S6, V11), but a meta policy governs the page only: the
@@ -659,3 +658,7 @@ Recorded limitations, with no item:
       WebGL 2 context, as the main view does since V14 (2026-11-29). They
       share its check (`useDeckWebgl2`); a panel's image, a 2D canvas, still
       shows. An e2e test refuses `webgl2` and opens each.
+- [x] Third-party actions pinned by commit (V12, 2026-12-11):
+      `astral-sh/setup-uv`, the only one, is pinned to v10.4.0's commit in
+      `ci.yml`, which runs on every pull request, so the pin is checked
+      before it merges. The token scopes stay open (see Remaining).

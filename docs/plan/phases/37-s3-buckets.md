@@ -44,7 +44,8 @@ usable alone: public S3 links (M1) and private access (M2).
   bare `%`, bytes that are not UTF-8, control characters, and bucket names
   outside 3–255 of `[A-Za-z0-9._-]`. Each address is checked to parse back
   unchanged. The viewer's own `#obs.…` fragment (AnnData sections) passes
-  through.
+  through. Since 2026-12-11 one query is taken, `?versionId=<id>` on an
+  object (see Closed Open Items).
 - **D6. Plain http for this computer.** The plan asks for an https
   endpoint. `http://localhost`, `*.localhost`, `127.0.0.1` and `[::1]` are
   accepted too, for a local test store such as MinIO (M2's browser tests),
@@ -240,16 +241,43 @@ on another origin with a 110 MB, 24-row-group Parquet file:
 
 - [ ] M2's 150 ms RTT comparison with a public run, and a check on a private
       Sanger bucket.
-- [ ] CI does not run the `@private-s3` tests: it would need a store (MinIO)
-      started in the job.
-- [ ] A worker's error loses `S3AccessError.needsCredentials` (only the name
-      and message cross), so such an error is titled "Private bucket read
-      failed" though its message asks for credentials.
-- [ ] A manifest or collection cannot give its own endpoint settings: its
-      absolute S3 entries take those of the S3 address it was opened by, or the
-      link's.
-- [ ] A public bucket's folder listing still guesses virtual or path style
-      from the HTTPS address (`zarrFolderLister.ts`); a private one's uses its
-      known route.
-- [ ] `versionId` and other S3 queries cannot be given: `?` is refused in an
-      S3 address.
+
+## Closed Open Items
+
+- [x] CI did not run the `@private-s3` tests: they need a store. Since
+      2026-12-11 the `E2E private S3` job builds MinIO from its
+      RELEASE.2025-10-15T17-29-55Z commit (MinIO no longer publishes
+      binaries or images), caches the binary, starts it on port 9200 and
+      runs them, with `E2E_S3_REQUIRED=1` so a missing store fails rather
+      than skips. **DECISION** (2026-12-11, Claude): a job of its own that
+      reports without blocking, as the cross-browser job did, until it has
+      passed on the runner; then it can join the smoke job.
+- [x] A manifest or collection could not give its own endpoint settings: its
+      absolute S3 entries took those of the S3 address it was opened by, or
+      the link's. Since 2026-12-11 a top-level `s3` object (`endpoint`,
+      `region`, `style`) gives them, checked as a link's are, in both
+      schemas. **DECISION** (2026-12-11, Claude): the file's own `s3` comes
+      before the settings it was opened by, which come before the link's,
+      and applies to absolute S3 addresses only: relative paths in a file
+      opened by an S3 address stay in its bucket, read as the file was.
+- [x] A public bucket's folder listing guessed virtual or path style from
+      the HTTPS address (`zarrFolderLister.ts`), so a path-style endpoint
+      was first asked at its root. Since 2026-12-11 a store under an address
+      built from an S3 address is listed at its bucket's root as its
+      settings build it (`s3BucketRootOf`), as a private bucket's is at its
+      grant's; an HTTPS address is still tried both ways.
+- [x] `versionId` could not be given, as `?` was refused in an S3 address.
+      Since 2026-12-11 `s3://bucket/key?versionId=<id>` reads that version
+      of an object, from the address form, a link, a manifest or a
+      collection; the HTTPS address carries it, which a grant already signed
+      (D7). An `.h5ad` file's `.json` and `.icechunk` companions are asked
+      for without it. **DECISION** (2026-12-11, Claude): `versionId` is the
+      only query an S3 address takes, on an object, not a folder, since a
+      grant reads only that one; any other query is refused with the
+      `%3F` hint as before.
+- [x] A worker's error lost `S3AccessError.needsCredentials` (only the name
+      and message crossed), so such an error was titled "Private bucket read
+      failed" though its message asked for credentials. Since 2026-12-11
+      every worker reports errors through `workerErrorFields`, which carries
+      the flag, and the page rebuilds them with `errorFromWorker`
+      (`src/workers/workerError.ts`).

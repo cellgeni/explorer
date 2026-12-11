@@ -26,9 +26,12 @@ import {
   Slider,
   Switch,
 } from '../../components/ui'
+import { useEscapeHiddenTip } from '../../components/ui/useEscapeHidesTip'
 import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
 import { TranscriptHoverTooltip } from '../../components/viewerHoverTooltips'
 import { VolumeViewerHint } from '../../components/VolumeViewerHint'
+import { orbitCameraOf, orbitViewStateOf } from '../../components/orbitCamera'
+import { OPENING_REGION_VIEW, regionViewLink, type RegionView } from './regionViewLink'
 import type { TranscriptPoint } from '../../data/transcriptOverlay'
 import { transcriptFeatureColor } from '../../rendering/transcriptColors'
 import { transcriptPointsToLayerData } from '../../rendering/transcriptRenderer'
@@ -118,6 +121,12 @@ export interface RegionTranscriptsViewerProps {
   readonly perGene: boolean
   readonly geneRanking?: RegionGeneRanking | undefined
   readonly screenshot?: ScreenshotRunner | null
+  // The camera and settings it opens with, and where it tells of new ones
+  // once the view rests (roiCamera= and roi3d=).
+  readonly initialView?: RegionView
+  readonly onViewChange?: (view: RegionView) => void
+  // A click on a cell's transcript or outline opens its Cell card, as in 2D.
+  readonly onOpenCell?: (cellId: string) => void
   readonly onClose: () => void
 }
 
@@ -125,6 +134,8 @@ interface RegionHover {
   readonly pick: RegionPick
   readonly x: number
   readonly y: number
+  // The picked layer and object, which Escape hides the tip for.
+  readonly key: string
 }
 
 // @deck.gl/react redraws every layer after each render of <DeckGL>, even
@@ -134,6 +145,11 @@ const MemoDeckGL = memo(DeckGL) as typeof DeckGL
 const DEFAULT_SIZE = { width: 800, height: 600 }
 const PICKING_RADIUS_PIXELS = 6
 const POINTER_HINTS = ['Click a transcript or outline to focus its cell']
+const OPEN_CELL_HINTS = [
+  'Click a transcript or outline to focus its cell and open its card',
+]
+// The view is told once it has rested this long, as the stack's is.
+const VIEW_REPORT_DELAY_MS = 180
 const NO_HIDDEN_GENES: ReadonlySet<string> = new Set()
 const LOADING_RANKING: RegionGeneRanking = { status: 'loading' }
 const TOP_GENE_COUNT_OPTIONS = REGION_TOP_GENE_COUNTS.map((count) => ({
@@ -167,11 +183,15 @@ export function RegionTranscriptsViewer({
   perGene,
   geneRanking = LOADING_RANKING,
   screenshot = null,
+  initialView = OPENING_REGION_VIEW,
+  onViewChange,
+  onOpenCell,
   onClose,
 }: RegionTranscriptsViewerProps) {
+  const opening = initialView.settings
   // How many of the selection's most abundant genes to show while none is
   // selected; null until asked for. It lasts while the view is open.
-  const [topGeneCount, setTopGeneCount] = useState<number | null>(null)
+  const [topGeneCount, setTopGeneCount] = useState<number | null>(opening.topGeneCount)
   const needsGenes = perGene && request.featureNames.length === 0
   // Read All Genes: every gene in the selection, scanned from the tiles it
   // touches, the top genes read first. Once done it holds every gene, so the
@@ -254,12 +274,55 @@ export function RegionTranscriptsViewer({
     readonly height: number
     readonly leftInset: number
   } | null>(null)
-  const [viewState, setViewState] = useState<OrbitViewState | null>(null)
-  const [depthScaleLog2, setDepthScaleLog2] = useState<number | null>(null)
-  const [colorBy, setColorBy] = useState<RegionColorBy>('cell')
-  const [showBoundaries, setShowBoundaries] = useState(true)
-  const [showUnassigned, setShowUnassigned] = useState(true)
-  const [perspective, setPerspective] = useState(true)
+  const [viewState, setViewState] = useState<OrbitViewState | null>(() =>
+    initialView.camera === null ? null : orbitViewStateOf(initialView.camera),
+  )
+  const [depthScaleLog2, setDepthScaleLog2] = useState<number | null>(
+    opening.depthScaleLog2,
+  )
+  const [colorBy, setColorBy] = useState<RegionColorBy>(opening.colorBy)
+  const [showBoundaries, setShowBoundaries] = useState(opening.showBoundaries)
+  const [showUnassigned, setShowUnassigned] = useState(opening.showUnassigned)
+  const [perspective, setPerspective] = useState(opening.perspective)
+  // The view the link keeps, once it rests and only when it changes.
+  const shownView = useMemo(
+    (): RegionView => ({
+      camera: viewState === null ? null : orbitCameraOf(viewState),
+      settings: {
+        colorBy,
+        depthScaleLog2,
+        topGeneCount,
+        showBoundaries,
+        showUnassigned,
+        perspective,
+      },
+    }),
+    [
+      colorBy,
+      depthScaleLog2,
+      perspective,
+      showBoundaries,
+      showUnassigned,
+      topGeneCount,
+      viewState,
+    ],
+  )
+  const reportedViewRef = useRef(JSON.stringify(regionViewLink(initialView)))
+  useEffect(() => {
+    if (onViewChange === undefined) return
+
+    const key = JSON.stringify(regionViewLink(shownView))
+    if (key === reportedViewRef.current) return
+
+    const timer = setTimeout(() => {
+      reportedViewRef.current = key
+      onViewChange(shownView)
+    }, VIEW_REPORT_DELAY_MS)
+
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [onViewChange, shownView])
   const view = perspective ? REGION_VIEW : FLAT_REGION_VIEW
   // The focused cell by ID, for the read it was chosen in.
   const [focused, setFocused] = useState<{
@@ -384,25 +447,40 @@ export function RegionTranscriptsViewer({
   const handleHover = useCallback(
     (info: PickingInfo) => {
       const pick = regionPick(info, layerInput)
-      setHover(pick === null ? null : { pick, x: info.x, y: info.y })
+      setHover(
+        pick === null
+          ? null
+          : {
+              pick,
+              x: info.x,
+              y: info.y,
+              key: `${info.layer?.id ?? ''}:${info.index.toString()}`,
+            },
+      )
     },
     [layerInput],
   )
+  // Escape hides the tip until the pointer reaches another item.
+  const hoverHidden = useEscapeHiddenTip(hover?.key ?? null)
   const handleClick = useCallback(
     (info: PickingInfo) => {
       const pick = regionPick(info, layerInput)
 
+      const cellId =
+        pick === null
+          ? null
+          : pick.kind === 'transcript'
+            ? (points[pick.index]?.cellId ?? null)
+            : (outlines[pick.outline]?.cellId ?? null)
+
       if (pick === null) {
         focusCell(null)
-      } else if (pick.kind === 'transcript') {
-        const cellId = points[pick.index]?.cellId ?? null
-        if (cellId !== null) focusCell(cellId)
-      } else {
-        const outline = outlines[pick.outline]
-        if (outline !== undefined) focusCell(outline.cellId)
+      } else if (cellId !== null) {
+        focusCell(cellId)
+        onOpenCell?.(cellId)
       }
     },
-    [focusCell, layerInput, outlines, points],
+    [focusCell, layerInput, onOpenCell, outlines, points],
   )
   const handleViewStateChange = useCallback(
     ({ viewState: next }: { readonly viewState: unknown }) => {
@@ -737,7 +815,7 @@ export function RegionTranscriptsViewer({
           </p>
         ) : null}
       </div>
-      {hover === null ? null : (
+      {hover === null || hoverHidden ? null : (
         <RegionHoverTooltip
           hover={hover}
           points={points}
@@ -748,7 +826,10 @@ export function RegionTranscriptsViewer({
           unitLabel={unitLabel}
         />
       )}
-      <VolumeViewerHint keysId={keysId} pointerHints={POINTER_HINTS} />
+      <VolumeViewerHint
+        keysId={keysId}
+        pointerHints={onOpenCell === undefined ? POINTER_HINTS : OPEN_CELL_HINTS}
+      />
     </section>
   )
 }

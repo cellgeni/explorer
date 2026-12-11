@@ -1,6 +1,7 @@
 import { connectS3Access } from './s3Access'
 import { workerFailureError } from '../workers/workerStartError'
 import { transferablesOf } from '../workers/h5FileTransfer'
+import { errorFromWorker } from '../workers/workerError'
 import { unpackGexResult } from '../workers/h5MatrixCellsPayload'
 import type { SharedLoad } from '../utils/sharedLoad'
 import type { GexResult } from './gexTypes'
@@ -483,9 +484,7 @@ class H5WorkerConnection {
       if (response.ok) {
         sent.request?.resolve(response)
       } else {
-        const error = new Error(response.error)
-        error.name = response.errorName ?? 'H5FileWorkerError'
-        sent.request?.reject(error)
+        sent.request?.reject(errorFromWorker(response, 'H5FileWorkerError'))
       }
 
       this.sendNext()

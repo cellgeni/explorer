@@ -7,6 +7,7 @@ import type {
   VisiumHdSegmentationIndexWorkerRequest,
   VisiumHdSegmentationIndexWorkerResponse,
 } from './visiumHdSegmentationIndexMessages'
+import { workerErrorFields } from './workerError'
 
 export type VisiumHdSegmentationIndexResponder = (
   response: VisiumHdSegmentationIndexWorkerResponse,
@@ -48,10 +49,7 @@ export function visiumHdSegmentationIndexHandler(
       respond(
         {
           type: 'error',
-          error: cause instanceof Error ? cause.message : String(cause),
-          ...(cause instanceof Error && cause.name.length > 0
-            ? { errorName: cause.name }
-            : {}),
+          ...workerErrorFields(cause),
         },
         [],
       )

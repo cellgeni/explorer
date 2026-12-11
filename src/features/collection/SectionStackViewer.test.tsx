@@ -1,3 +1,4 @@
+import type { Color } from '@deck.gl/core'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -131,11 +132,13 @@ function CellView({
   depths,
   coloring = COLORING,
   entry = {},
+  cellColors = null,
   onClose = vi.fn(),
 }: {
   readonly depths: readonly number[]
   readonly coloring?: LinkedSectionsColoring
   readonly entry?: Partial<PreviewEntry>
+  readonly cellColors?: ReadonlyMap<string, Color> | null
   readonly onClose?: () => void
 }) {
   const cells = cellsAt(
@@ -152,6 +155,7 @@ function CellView({
       sections={[{ entry: SECTION, z: 0 }]}
       store={fakeStore({ [SECTION.url]: { cells, ...entry } })}
       coloring={coloring}
+      cellColors={cellColors}
       cellPointScale={1}
       hoverTooltips
       onClose={onClose}
@@ -255,6 +259,26 @@ describe('SectionStackViewer with a transform per section', () => {
 })
 
 describe('SectionStackViewer', () => {
+  it('colours the open dataset’s cells as the main view does under Cell area and Distinct (plan 24, 43)', () => {
+    render(
+      <CellView
+        depths={[0, 5, 10]}
+        cellColors={
+          new Map([
+            ['cell-0', [200, 10, 10, 255]],
+            ['cell-2', [10, 10, 200, 255]],
+          ])
+        }
+      />,
+    )
+    const layers =
+      deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)?.props
+        .layers ?? []
+
+    // cell-1 has no colour of its own, so is drawn plain among them.
+    expect(layers.map((layer) => layer.id)).toEqual(['section-stack-0-colors'])
+  })
+
   // A new view state on each render redrew every cell on each hover
   // (EXP-247).
   it('gives deck.gl the same props while hovering before the first drag', () => {
@@ -273,6 +297,34 @@ describe('SectionStackViewer', () => {
 
     expect(screen.getByText(/z 5 µm/)).toBeInTheDocument()
     expect(stackRenders()).toHaveLength(before)
+  })
+
+  it('hides the hover tip on Escape until the pointer reaches another cell', () => {
+    deck.renders.length = 0
+    render(<CellView depths={[0, 5, 10]} />)
+    const hover = (index: number) => {
+      act(() => {
+        deck.renders
+          .filter(({ viewId }) => viewId === 'section-stack')
+          .at(-1)
+          ?.props.onHover?.({
+            index,
+            x: 20,
+            y: 10,
+            layer: { id: 'section-stack-0-cells' },
+          })
+      })
+    }
+
+    hover(1)
+    expect(screen.getByText(/z 5 µm/)).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByText(/z 5 µm/)).toBeNull()
+    // The same cell keeps it hidden; another shows its own.
+    hover(1)
+    expect(screen.queryByText(/z 5 µm/)).toBeNull()
+    hover(2)
+    expect(screen.getByText(/z 10 µm/)).toBeInTheDocument()
   })
 
   it('moves from the keyboard on its named canvas, and Home resets it (EXP-319)', () => {

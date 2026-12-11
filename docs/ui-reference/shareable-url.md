@@ -109,6 +109,9 @@ anchor, reloads nothing: the address the page wrote is put back.
   in the order of `customImageUrl`): empty for a layer on the plane its image
   opens on, and left out when every layer is. Without `customImageUrl` it sets
   the planes of the manifest's or collection entry's layers, by position
+- `customImageT`: A custom image layer's zero-based time point, as
+  `customImageZ` is: empty for a layer at the time point its image opens on
+  ([plan 28](../plan/phases/28-time-points.md))
 - `segmentation`, `segmentationFormat`, `segmentationUnits`: An image's
   [imported segmentation](../image-only-and-geojson.md#imported-segmentations),
   by URL (a picked file is not written), including an `.npz` or pickled
@@ -161,13 +164,19 @@ anchor, reloads nothing: the address the page wrote is put back.
   for Pan. Replaces `lens=1`, which version 1 links still use
 - `plot`: The Plots panel's plot: `violin`, `heatmap`, `neighbourhood` or
   `scatter` (Gene vs gene); left out for the dot plot
+- `nbhd`: The neighbourhood matrix's settings changed from their defaults,
+  while it is the plot: `radius:30`, `shuffles:500`, `value:log2-ratio`, joined
+  by `,`. A word that cannot be read leaves its setting at the default. Group
+  by is not kept
 - `query`: Cell Query's conditions, `;`-separated: column, operator and values
   joined by `|`; class IDs joined by `,`, or the bounds. `%`, `;`, `|`, `,` in a
   part are `%25`, `%3B`, `%7C`, `%2C`. Image columns are
   `image:{mean or above}:{level}:[z{plane}:][t{threshold}:][r{radius}:]{channel}`,
   such as `image:above:2:t2188:Channel:0|at-least|40`, and are measured as the
   link opens. Distance columns are `near:{set}:{class},{class}`, with `%`, `:`
-  and `,` in the set and classes written `%25`, `%3A`, `%2C`
+  and `,` in the set and classes written `%25`, `%3A`, `%2C`. A gene
+  condition whose `Values` is log1p adds `|log1p`, such as
+  `gene:EPCAM|at-least|0.5|log1p`
 - `card`: `cell:<id>`, `bin:<id>` (Visium HD) or `boundary:<id>` (an outline
   without a cell): the selection, made again once it is loaded in the link's
   view
@@ -241,6 +250,10 @@ anchor, reloads nothing: the address the page wrote is put back.
   view (tile, angle, illumination) of a BigDataViewer dataset image
 - `imageView`: `3d` while the [3D view](canvas.md#3d-view) is open; `2d` only to
   undo a manifest's `3d`
+- `imageCamera`: The 3D view's camera once it is moved: target x, y and z, zoom,
+  rotation about x and orbit, as `sectionCamera` writes them. Written only
+  with `imageView=3d`; `Fit` (Home) leaves it out again. Kept for the dataset
+  across 2D and 3D; another dataset opens fitted
 - `planeStride`: The 3D view's `Planes` for the dataset image's stack: `4`
   reads every 4th plane. Left out at every plane; a stride the stack is too
   shallow for reads every plane
@@ -248,6 +261,13 @@ anchor, reloads nothing: the address the page wrote is put back.
   `2d` only to undo a manifest's `3d`
 - `roiView`: `3d` while the [3D selection view](canvas.md#3d-selection-view) of
   the `roi` selection is open
+- `roiCamera`: That view's camera once it is moved, as `sectionCamera` writes
+  it. Written only with `roiView=3d`
+- `roi3d`: That view's settings changed from how it opens, as words joined by
+  `,`: `gene` (Colour by › Gene), `depth:4` (Depth, × the true spacing),
+  `top:20` (Top genes), `outlines:0` (Boundaries off), `unassigned:0`
+  (Unassigned off), `flat` (Perspective off). Written only with `roiView=3d`;
+  a word that cannot be read leaves its setting as the view opens it
 - `tx`, `txDetail`, `txFilter`, `txGene`, `txBudget`, `txQv`, `txSize`,
   `txOpacity`, `txDensity`, `txColor`: Transcript controls. `txFilter` is the
   chosen `Feature filter`, not the All features shown while no gene is selected,

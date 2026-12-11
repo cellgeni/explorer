@@ -462,6 +462,7 @@ export function cellColumnState(
           message: `The read is over the limit (${formatCellImageReadSize(state.size)}).`,
         }
       case 'asking':
+      case 'paused':
       case 'cancelled':
         return { status: 'waiting' }
       default:

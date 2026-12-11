@@ -130,10 +130,9 @@ moved here:
     middle and then clipped by `max-height: 16ch` (ISS-125);
   - on selection boxes under about 48 x 36 px, the move grip lies partly
     under the corner buttons (ISS-182);
-  - Cell Query's "Add column" select disables itself after the last column
-    and focus falls to the page (ISS-183); in WebKit, typing a column at
-    the list position of the one just added fires no change event, so
-    `Add Column` stays off (ISS-184, low confidence);
+  - in WebKit, typing a column in Cell Query's "Add column" list at the
+    position of the one just added fires no change event, so `Add Column`
+    stays off (ISS-184, low confidence);
   - a mistyped folder on a host that answers 404 says none of the expected
     files were found, and an unreachable host is told to check CORS
     (ISS-136);
@@ -165,14 +164,10 @@ moved here:
   - Cell Query matches have no rings in the 3D views (F10, ISS-144);
   - no glossary in the Help popover (F10, ISS-149);
   - the 2D Legend stays behind a 3D view (F10, ISS-172);
-  - Redraw has no visible pressed style (F11);
-  - the Selection GeoJSON writes `coordinate_unit: micrometer` when the
-    units are unknown, `cell_area` names no unit, and the export
-    Background and PNG size are not remembered (F12);
+  - `cell_area` names no unit, and the export Background and PNG size are
+    not remembered (F12);
   - the collection description is in Dataset info only; no manifest field
-    for class colours; position colours can repeat across two sets (F12);
-  - `geometric-annotations.geojson` has no dataset prefix (F12);
-  - the 3D views' hover tooltips have no Escape (F12).
+    for class colours; position colours can repeat across two sets (F12).
 - [ ] Wave 5, design system consolidation (outside this review's fix
       stage, owner 2026-12-09):
   - controls onto the primitives (ISS-009 to ISS-013, ISS-018);
@@ -181,6 +176,13 @@ moved here:
   - shared chrome for windows, the legend and the sheet (ISS-032).
 - [ ] Deferred features (owner, 2026-12-09): two genes shown apart
       (ISS-132) and a marker-gene ranking for a class (ISS-150).
+- [x] Closed since the review (2026-12-11): the Selection GeoJSON names
+      `coordinate_unit` only where the dataset's lengths are micrometres; the
+      shapes export is `{dataset}-geometric-annotations.geojson`; Escape hides
+      the 3D views' hover tooltips until the pointer reaches another item
+      (all F12); Cell Query's "Add column" list keeps focus once every column
+      is shown, reading `All columns shown` (ISS-183); a pressed toggle
+      button (Redraw, Pick Point) is tinted in the accent (F11).
 - [ ] A usability round with real users: colleagues, external users and
       users with disabilities, with SUS and a screen reader check. None took
       part in this review (D7, D8).

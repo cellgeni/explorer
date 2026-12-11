@@ -119,6 +119,12 @@ its standard name in the manifest's folder.
   - Required: No
   - Value: Base for relative paths instead of the manifest's folder. Relative to
     the manifest, or an http(s) URL
+- `s3`
+  - Required: No
+  - Value: Endpoint settings for the manifest's absolute S3 addresses:
+    `{ "endpoint": url, "region": name, "style": "virtual" | "path" }`, each
+    optional, as a link's `s3Endpoint=`, `s3Region=` and `s3Style=`. See
+    [Paths](#paths)
 - `files`
   - Required: Varies
   - Value: Where the platform's files are. See [Files](#files)
@@ -138,9 +144,15 @@ reported instead of falling back to the standard name.
 ### Paths
 
 Each path is relative, an `http://` / `https://` URL, or an
-[S3 address](./host-your-own-data.md#s3-addresses) (`s3://bucket/key`), read
-with the settings of the S3 address the manifest was opened by, or else the
-link's. Relative paths resolve against `root` when it is set, otherwise
+[S3 address](./host-your-own-data.md#s3-addresses) (`s3://bucket/key`, or
+`s3://bucket/key?versionId=<id>` for one version of an object). An S3
+address is read with the manifest's own `s3` settings, else those of the S3
+address the manifest was opened by, else the link's:
+`"s3": { "endpoint": "https://cog.sanger.ac.uk", "style": "virtual" }` reads
+`s3://gbmspace/run/cells.parquet` at
+`https://gbmspace.cog.sanger.ac.uk/run/cells.parquet`, whatever the link
+says. A setting left out takes its default, as in the address form. Relative
+paths resolve against `root` when it is set, otherwise
 against the folder the manifest is in, as links in a web page do: `../` is
 allowed, and a path starting with `/` starts from the host. In a manifest
 opened by an S3 address they resolve as S3 addresses in its bucket: `../`

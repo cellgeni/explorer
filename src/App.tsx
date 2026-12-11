@@ -315,6 +315,8 @@ import {
   useDatasetLifecycle,
   type DatasetOpeningState,
   type DatasetPlaneStride,
+  type DatasetVolumeCamera,
+  type DatasetRegionView,
   type StartDatasetLoad,
 } from './features/app-shell/useDatasetLifecycle'
 import { useAppDomainState } from './features/app-shell/useAppDomainState'
@@ -377,6 +379,18 @@ import {
   ShownMorphologyFrame,
 } from './features/morphology/morphologyFrame'
 import { useTimePointPlayback } from './features/morphology/useTimePointPlayback'
+import { morphologyTimePointDescription } from './features/morphology/morphologyTimePoint'
+import { plotFileName } from './features/plots/plotExport'
+import { orbitCameraLink, type OrbitCamera } from './components/orbitCamera'
+import {
+  neighbourhoodSettingsFromLink,
+  neighbourhoodSettingsLink,
+} from './features/plots/neighbourhoodSettings'
+import {
+  OPENING_REGION_VIEW,
+  regionViewLink,
+  type RegionView,
+} from './features/region3d/regionViewLink'
 import { useChannelSets } from './features/morphology/useChannelSets'
 import { formatChannelSetsLink } from './features/morphology/channelSets'
 import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView'
@@ -384,6 +398,7 @@ import { morphologyVolumeLevels } from './features/morphology/useMorphologyVolum
 import type { VolumeOverlaySources } from './features/morphology/volumeOverlaySources'
 import {
   customMorphologyLayerChannels,
+  customMorphologyLayerLinkTimePoint,
   customMorphologyLayerLinkZPlane,
   type CustomImagesToOpen,
 } from './features/morphology/customMorphologyLayers'
@@ -661,6 +676,11 @@ export function App({ dependencies }: AppProps = {}) {
   const [debugMode, setDebugMode] = useState(readDebugModeFromLocation)
   const [shellPanels, setShellPanels] = useState<ShellPanelState>(() =>
     panelsFromLink(initialShareableState),
+  )
+  // The neighbourhood matrix's Radius, Shuffles and Value (plan 33), in the
+  // link as nbhd= while it is the plot.
+  const [neighbourhoodSettings, setNeighbourhoodSettings] = useState(() =>
+    neighbourhoodSettingsFromLink(initialShareableState.neighbourhood),
   )
   const [plotKind, setPlotKind] = useState<PlotKind>(() =>
     parsePlotKind(initialShareableState.plot),
@@ -3382,6 +3402,19 @@ export function App({ dependencies }: AppProps = {}) {
     },
     [loadedDatasetUrl],
   )
+  // The 3D view's camera, kept for the dataset it was moved on across 2D
+  // and 3D, and in the link while the view is shown (imageCamera=, plan 9).
+  const [volumeCamera, setVolumeCamera] = useState<DatasetVolumeCamera | null>(null)
+  const shownVolumeCamera =
+    volumeCamera !== null && volumeCamera.datasetUrl === loadedDatasetUrl
+      ? volumeCamera.camera
+      : null
+  const changeVolumeCamera = useCallback(
+    (camera: OrbitCamera | null) => {
+      setVolumeCamera(camera === null ? null : { datasetUrl: loadedDatasetUrl, camera })
+    },
+    [loadedDatasetUrl],
+  )
   // The dataset image's plane, and the plane the canvas shows while the next
   // one loads (plan 28-D6).
   const morphologyFrame = useMemo(
@@ -4105,8 +4138,10 @@ export function App({ dependencies }: AppProps = {}) {
         return
       }
 
+      // `{dataset}-geometric-annotations.geojson`, named as the other
+      // exports are (a11y-ui review F12).
       downloadTextFile(
-        'geometric-annotations.geojson',
+        plotFileName(loadedDatasetUrl ?? '', 'geometric-annotations', null, 'geojson'),
         geometricAnnotationsToGeoJson(
           [...selectionsAsGeometricAnnotations(selections), ...geometricAnnotations],
           {
@@ -4120,7 +4155,12 @@ export function App({ dependencies }: AppProps = {}) {
         `GeoJSON annotations exported: ${selections.length.toLocaleString()} selections and ${geometricAnnotations.length.toLocaleString()} shapes in ${unit}s`,
       )
     },
-    [appendDebugEvent, geometricAnnotationPixelFrame, geometricAnnotations],
+    [
+      appendDebugEvent,
+      geometricAnnotationPixelFrame,
+      geometricAnnotations,
+      loadedDatasetUrl,
+    ],
   )
   const handleClearGeometricAnnotations = useCallback(() => {
     if (geometricAnnotations.length === 0) {
@@ -4416,6 +4456,15 @@ export function App({ dependencies }: AppProps = {}) {
       setSelectedGridCell,
     ],
   )
+  // A cell clicked in the selection's 3D view opens its card, as a click in
+  // 2D does; a cell the overview does not hold opens nothing.
+  const handleRegionCellOpen = useCallback(
+    (cellId: string) => {
+      const cell = overviewCellById.get(cellId)
+      if (cell !== undefined) handleViewerCellClick(cell)
+    },
+    [handleViewerCellClick, overviewCellById],
+  )
   const handleViewerCellBoundaryClick = useCallback(
     (cell: CellBoundaryDatum) => {
       clearVisiumHdExpressionProfileState()
@@ -4619,6 +4668,19 @@ export function App({ dependencies }: AppProps = {}) {
   // others are, for whichever selection is active while it is open for the
   // dataset.
   const [regionViewDatasetUrl, setRegionViewDatasetUrl] = useState<string | null>(null)
+  // That view's camera and settings, for the dataset, across closing and
+  // opening it, and in the link while it is shown (roiCamera=, roi3d=).
+  const [regionView, setRegionView] = useState<DatasetRegionView | null>(null)
+  const shownRegionView =
+    regionView !== null && regionView.datasetUrl === loadedDatasetUrl
+      ? regionView.view
+      : OPENING_REGION_VIEW
+  const changeRegionView = useCallback(
+    (view: RegionView) => {
+      setRegionView({ datasetUrl: loadedDatasetUrl, view })
+    },
+    [loadedDatasetUrl],
+  )
   const regionViewAvailable = platformAdapter.capabilities.transcripts
   const regionViewShown =
     regionViewAvailable &&
@@ -4799,16 +4861,20 @@ export function App({ dependencies }: AppProps = {}) {
         setMorphologyChannelSettings,
       },
     })
-  const { requestedZPlanes: requestedCustomLayerZPlanes, selectCustomLayerZPlane } =
-    useCustomLayerPlaneWorkflow({
-      callbacks: { appendDebugEvent },
-      data: { customLayers: customMorphologyLayers },
-      refs: { loadRequestIdRef: loadRequestId },
-      setters: {
-        setCustomLayers: setCustomMorphologyLayers,
-        setCustomLayerLoadState: setCustomMorphologyLayerState,
-      },
-    })
+  const {
+    requestedZPlanes: requestedCustomLayerZPlanes,
+    selectCustomLayerZPlane,
+    requestedTimePoints: requestedCustomLayerTimePoints,
+    selectCustomLayerTimePoint,
+  } = useCustomLayerPlaneWorkflow({
+    callbacks: { appendDebugEvent },
+    data: { customLayers: customMorphologyLayers },
+    refs: { loadRequestIdRef: loadRequestId },
+    setters: {
+      setCustomLayers: setCustomMorphologyLayers,
+      setCustomLayerLoadState: setCustomMorphologyLayerState,
+    },
+  })
   const handleCustomImageLayerOpacityChange = useCallback(
     (imageUrl: string, opacity: number) => {
       setCustomImageLayerOpacities((current) => ({
@@ -4850,6 +4916,7 @@ export function App({ dependencies }: AppProps = {}) {
       url: layer.image.url,
       opacity: normalizeLayerOpacity(customImageLayerOpacities[layer.image.url] ?? 1),
       zPlane: customMorphologyLayerLinkZPlane(layer),
+      timePoint: customMorphologyLayerLinkTimePoint(layer),
     }))
     const opening = customImagesStillToOpen
       .filter((image) => !open.some((layer) => layer.url === image.url))
@@ -4857,6 +4924,7 @@ export function App({ dependencies }: AppProps = {}) {
         url: image.url,
         opacity: image.opacity ?? 1,
         zPlane: image.zPlane ?? null,
+        timePoint: image.timePoint ?? null,
       }))
 
     return [...open, ...opening]
@@ -4870,11 +4938,17 @@ export function App({ dependencies }: AppProps = {}) {
 
     return opacities.some((opacity) => opacity !== 1) ? opacities : undefined
   }, [customImageLayersForLink])
-  // Written only while a layer is off the plane its image opens on.
+  // Written only while a layer is off the plane or time point its image
+  // opens on.
   const customImageZPlanes = useMemo(() => {
     const planes = customImageLayersForLink.map((layer) => layer.zPlane)
 
     return planes.some((plane) => plane !== null) ? planes : undefined
+  }, [customImageLayersForLink])
+  const customImageTimePoints = useMemo(() => {
+    const timePoints = customImageLayersForLink.map((layer) => layer.timePoint)
+
+    return timePoints.some((timePoint) => timePoint !== null) ? timePoints : undefined
   }, [customImageLayersForLink])
 
   // A segmentation the link names opens over the link's image; otherwise one
@@ -5021,6 +5095,8 @@ export function App({ dependencies }: AppProps = {}) {
       setCellPointScale,
       setVolumeViewDatasetUrl,
       setVolumePlaneStride,
+      setVolumeCamera,
+      setRegionView,
       setCellViewDatasetUrl,
       setRegionViewDatasetUrl,
       setImageLayerOpacity,
@@ -5587,6 +5663,7 @@ export function App({ dependencies }: AppProps = {}) {
       customImageOpacities,
       customImageUrls,
       customImageZPlanes,
+      customImageTimePoints,
       segmentation:
         platformAdapter.kind === 'image-cells' && imageCellsState.status === 'ready'
           ? withCellsLevel(
@@ -5682,6 +5759,24 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyTimePoint: shareableMorphologyTimePoint,
       morphologyPosition: shareableMorphologyPosition,
       imageView: shareableImageView,
+      // While the selection's 3D view is shown; while it opens, the link's.
+      ...(shareableRoiView !== '3d'
+        ? {}
+        : regionViewShown
+          ? regionViewLink(shownRegionView)
+          : {
+              roiCamera: initialShareableState.roiCamera,
+              roi3d: initialShareableState.roi3d,
+            }),
+      // While the 3D view is shown; while the image opens, the link's.
+      imageCamera:
+        shareableImageView !== '3d'
+          ? undefined
+          : volumeViewShown
+            ? shownVolumeCamera === null
+              ? undefined
+              : orbitCameraLink(shownVolumeCamera)
+            : initialShareableState.imageCamera,
       imagePlaneStride: shareableImagePlaneStride,
       cellView: shareableCellView,
       roiView: shareableRoiView,
@@ -5730,6 +5825,10 @@ export function App({ dependencies }: AppProps = {}) {
         }) ?? (linkCardPending ? initialShareableState.card : undefined),
       tool: activeTool,
       plot: plotKind,
+      neighbourhood:
+        plotKind === 'neighbourhood'
+          ? neighbourhoodSettingsLink(neighbourhoodSettings)
+          : undefined,
       query: formatCellQueryLink(queryConditions),
       hiddenLayers: sharedHiddenLayers,
     },
@@ -6045,7 +6144,13 @@ export function App({ dependencies }: AppProps = {}) {
         appendDebugEvent(`The collection's ${ignored}, so the viewer default is used.`)
       }
 
-      const linkState = { ...opening.linkState, datasetUrl: url }
+      // The channel sets carry over from another section of the collection,
+      // those saved or removed by hand too, as a link's sets open (plan 44).
+      const carriedChannelSets =
+        collectionEntry !== undefined && opening.linkState.channelSets === undefined
+          ? { channelSets: formatChannelSetsLink(savedChannelSets) }
+          : {}
+      const linkState = { ...opening.linkState, ...carriedChannelSets, datasetUrl: url }
       initialShareableStateRef.current = {
         ...linkState,
         ...(opening.annotationColors === undefined
@@ -6064,7 +6169,13 @@ export function App({ dependencies }: AppProps = {}) {
             : pendingAnnotationGroupsFor(linkState, loadedDatasetUrl)
       handleOpenDataset(url)
     },
-    [appendDebugEvent, handleOpenDataset, loadedDatasetUrl],
+    [
+      appendDebugEvent,
+      collectionEntry,
+      handleOpenDataset,
+      loadedDatasetUrl,
+      savedChannelSets,
+    ],
   )
   // In the commit, like startDatasetLoadRef, so a section opened from a
   // control the commit shows sees the dataset that is open.
@@ -6241,6 +6352,19 @@ export function App({ dependencies }: AppProps = {}) {
     openTrack: cellViewOpenTrack,
     paused: isLoading,
   })
+  // The main view's own colours of its cells for the 3D cell view, under the
+  // Cell color modes a preview cannot read (plan 24, 43): a cell keeps its
+  // colour from one view to the other.
+  const cellViewCellColors = useMemo(
+    () =>
+      cellViewShown &&
+      (observationColorMode === 'transcript-count' ||
+        observationColorMode === 'cell-area' ||
+        observationColorMode === 'distinct')
+        ? new Map(styledOverviewCells.map((cell) => [cell.id, cell.fillColor]))
+        : null,
+    [cellViewShown, observationColorMode, styledOverviewCells],
+  )
   const cellViewStore = useOpenDatasetPreviewStore({
     url: cellViewShown ? loadedDatasetUrl : null,
     loaders: collectionPreviewLoaders,
@@ -6377,6 +6501,8 @@ export function App({ dependencies }: AppProps = {}) {
     selectMorphologyZPlane,
     requestedCustomLayerZPlanes,
     selectCustomLayerZPlane,
+    requestedCustomLayerTimePoints,
+    selectCustomLayerTimePoint,
     morphologyTimeSeries: morphologyImage?.timeSeries,
     requestedMorphologyTimePoint,
     selectMorphologyTimePoint,
@@ -6710,6 +6836,12 @@ export function App({ dependencies }: AppProps = {}) {
               morphologyImage?.zStack === undefined
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
+              morphologyImage?.timeSeries === undefined
+                ? null
+                : morphologyTimePointDescription(
+                    morphologyImage.timeSeries,
+                    morphologyImage.timeSeries.timePoint,
+                  ),
               mainSectionName,
               sectionStackShown && readyCollection !== null
                 ? collectionFileStem(readyCollection.url, readyCollection.name)
@@ -6857,6 +6989,8 @@ export function App({ dependencies }: AppProps = {}) {
     open: shellPanels.plotsOpen,
     plotKind,
     onPlotKindChange: setPlotKind,
+    neighbourhoodSettings,
+    onNeighbourhoodSettingsChange: setNeighbourhoodSettings,
     available: plotsAvailable,
     datasetUrl: loadedDatasetUrl,
     datasetReady: loadState.status === 'ready',
@@ -7001,6 +7135,7 @@ export function App({ dependencies }: AppProps = {}) {
     imageChannels: cellQueryImageChannels,
     imageZPlane: morphologyImage?.zStack?.zPlane ?? null,
     imageTimePoint: morphologyImage?.timeSeries?.timePoint ?? null,
+    imagePlaying: timePointPlayback.playing,
     neighbourhoodUnit,
     onSaveTrack: handleSaveCellMetadataTrack,
     appendDebugEvent,
@@ -7523,6 +7658,8 @@ export function App({ dependencies }: AppProps = {}) {
               overlay={volumeOverlay}
               planeStride={shownVolumePlaneStride}
               onPlaneStrideChange={changeVolumePlaneStride}
+              camera={shownVolumeCamera}
+              onCameraChange={changeVolumeCamera}
               screenshot={screenshotRunner}
               onClose={() => {
                 setVolumeViewOpen(false)
@@ -7539,6 +7676,7 @@ export function App({ dependencies }: AppProps = {}) {
               cellPointScale={cellPointScale}
               hoverTooltips={showHoverTooltips}
               python={cellViewPython}
+              cellColors={cellViewCellColors}
               screenshot={screenshotRunner}
               onClose={() => {
                 setCellViewOpen(false)
@@ -7559,6 +7697,9 @@ export function App({ dependencies }: AppProps = {}) {
               perGene={platformAdapter.kind === 'atera'}
               geneRanking={regionViewGeneRanking}
               screenshot={screenshotRunner}
+              initialView={shownRegionView}
+              onViewChange={changeRegionView}
+              onOpenCell={handleRegionCellOpen}
               onClose={() => {
                 setRegionViewOpen(false)
               }}
@@ -7611,6 +7752,7 @@ export function App({ dependencies }: AppProps = {}) {
             lensRadius={magicLensRadiusMicrometers}
             onShowGene={showGene}
             matrixLabel={expressionMatrixPath}
+            unitLabel={dataUnitLabel}
             channelSets={channelSets}
           />
         )}

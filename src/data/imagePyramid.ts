@@ -460,6 +460,12 @@ export interface OpenImagePyramidOptions {
   readonly bytes?: Uint8Array<ArrayBuffer>
   // Replaces the name of a single-channel image's channel.
   readonly channelName?: string
+  // Read as a PNG or JPEG whatever the address's name says: detection found
+  // the file's signature (an address that hides the file's format).
+  readonly raster?: boolean
+  // The bytes read so far of a file read whole before it is drawn, and its
+  // size when the host says it. PNG and JPEG images only.
+  readonly onReadProgress?: (received: number, total: number | undefined) => void
   // Opens a segmentation label image, whose tiles are read as raw label
   // values: 32-bit samples are allowed. TIFF images only.
   readonly labels?: boolean

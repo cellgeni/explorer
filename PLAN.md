@@ -142,7 +142,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-11-24)
 - [Phase 28](docs/plan/phases/28-time-points.md)
   - Scope: Time points: a `t` slider and Play for OME-Zarr images
-  - Status: M1–M3 built (2026-11-25), PR 431; M4 not implemented
+  - Status: M1–M3 built (2026-11-25), PR 431; M4's J and K done
+    (2026-12-11), L (the E2E fixture) open
 - [Phase 29](docs/plan/phases/29-python-terminal.md)
   - Scope: Python terminal: filter and colour cells with Pyodide
   - Status: M0–M2 built (2026-11-26): M1 PRs #450–#455, M2 PR #456; docs
@@ -179,7 +180,9 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Scope: S3 addresses (`s3://bucket/key`) on Amazon and S3-compatible
     endpoints; private buckets with the reader's own credentials
   - Status: M1 (public S3 links) and M2 (private access) built 2026-12-03;
-    M2 checked against a private MinIO bucket
+    M2 checked against a private MinIO bucket, in CI since 2026-12-11;
+    `versionId`, listing at the bucket root and manifest `s3` settings
+    2026-12-11
 - [Phase 38](docs/plan/phases/38-bdv.md)
   - Scope: BigDataViewer / BigStitcher datasets (XML and HDF5): channels,
     tiles and other views, time, z, partitions

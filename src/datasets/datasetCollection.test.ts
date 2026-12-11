@@ -717,6 +717,38 @@ describe('parseDatasetCollection from S3', () => {
     ).toBe('https://gbmspace.cog.sanger.ac.uk/a.h5ad')
   })
 
+  it('reads its absolute S3 entries with its own s3 settings, and their manifests too', () => {
+    setActiveS3Settings({ region: 'eu-west-2' })
+    const collection = parse({
+      version: 1,
+      s3: { endpoint: 'https://cog.sanger.ac.uk', style: 'virtual' },
+      datasets: [
+        { dataset: 's3://gbmspace/a/explorer.json', image: 's3://images/a.ome.tif' },
+        { dataset: 'b.h5ad' },
+      ],
+    })
+
+    expect(collection.s3).toEqual({
+      endpoint: 'https://cog.sanger.ac.uk',
+      style: 'virtual',
+    })
+    expect(collection.datasets.map((entry) => entry.url)).toEqual([
+      'https://gbmspace.cog.sanger.ac.uk/a/explorer.json',
+      'https://example.test/studies/injury/b.h5ad',
+    ])
+    expect(collection.datasets[0]?.image?.url).toBe(
+      'https://images.cog.sanger.ac.uk/a.ome.tif',
+    )
+    // A manifest opened from the first entry reads its own S3 files with the
+    // settings it was opened by.
+    expect(
+      parseDatasetManifest(
+        { version: 1, platform: 'h5ad', files: { h5ad: 's3://other/a.h5ad' } },
+        collection.datasets[0]?.url ?? '',
+      ).files,
+    ).toMatchObject({ h5ad: { url: 'https://other.cog.sanger.ac.uk/a.h5ad' } })
+  })
+
   it('refuses a path an S3 folder cannot hold', () => {
     const { url } = resolveS3Address('s3://study/injury/collection.json', custom)
 

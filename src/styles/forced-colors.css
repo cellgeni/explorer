@@ -53,6 +53,7 @@
      keeps this look under the pointer, over the hover rules. */
   .shell-tool[aria-pressed='true'],
   .shell-panel-toggle[aria-pressed='true'],
+  .ui-button--secondary[aria-pressed='true'],
   .shell-tool-menu-item[aria-pressed='true'],
   .viewer-tile-action.is-active,
   .ui-segmented button[aria-pressed='true'],

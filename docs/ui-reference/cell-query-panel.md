@@ -103,7 +103,8 @@ with cells or spots but Visium HD, whose bins are not listed one by one.
 - `Add column` and `Add Column`: pick a column in the list, then `Add Column`
   shows it in the table. Moving through the list with the keyboard only picks
   (WCAG 3.2.2); after `Add Column` the list goes back to `Add column…` and takes
-  focus. Columns added this way have a `Remove the … column` button in their
+  focus, and once every column is shown it reads `All columns shown` and keeps
+  focus rather than turning off. Columns added this way have a `Remove the … column` button in their
   header; a condition's column stays while the condition does
 - `Picture`: `No pictures`, or a picture of each cell 20, 40 or 80 µm across. 40
   µm when the dataset has an image (80 µm for Visium spots, 55 µm across), no
@@ -151,6 +152,11 @@ How gene columns work ([plan 35](../plan/phases/35-expression-gating.md)):
   never matches. The range under the bounds is the gene's lowest to highest,
   and a note says the values are as stored in the matrix (named, such as `X`,
   for an AnnData table), as the legend and Plots may show another scale.
+- `Values` beside a gene's bounds takes them as `Stored` values or as
+  `log1p` of them; with `log1p`, log1p of each cell's value is compared, the
+  range is in log1p, and a line under the bounds says what they are as
+  stored values (`Stored values at least 1.718`). Changing it keeps the
+  numbers typed.
 - Genes are read with Plots' reader and budget, once per gene for the
   dataset; genes needed together are read together, so a CSR table is
   scanned once for them. Their values are placed on the cells in the
@@ -209,7 +215,13 @@ How image columns work ([plan 26](../plan/phases/26-image-channel-conditions.md)
   canvas cuts it into; a zipped one's chunks go into the byte-range cache
   as the canvas's do. Measurements are kept while the dataset is open, a
   few of them after their columns go. A z-stack is measured at the plane
-  the canvas shows when the measurement starts.
+  the canvas shows when the measurement starts, and a time series at its
+  time point, which the label names (`DAPI mean (t 5, 0.85 µm/px)`).
+- While `Play` runs no measurement starts: one asked for says `DAPI is
+measured when Play stops` and starts then, and one already running
+  finishes. The image columns offered keep the time point shown when Play
+  started, and are measured at it
+  ([plan 28-D14](../plan/phases/28-time-points.md)).
 - TIFF and OME-Zarr images are measured: Xenium, Atera, MERSCOPE,
   SpatialData, and an AnnData manifest's TIFF, OME-TIFF, QPTIFF or
   OME-Zarr image. A sharded OME-Zarr image (Zarr v3 shards) fails to

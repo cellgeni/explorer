@@ -13,10 +13,12 @@ import {
   resolveS3Address,
   resolveS3Path,
   s3AddressProblem,
+  s3BucketRootOf,
   s3HttpsUrl,
   s3ParentOf,
   s3SourceOf,
   setActiveS3Settings,
+  unversionedS3Url,
 } from './s3Address'
 
 const SANGER = { endpoint: 'https://cog.sanger.ac.uk', style: 'virtual' } as const
@@ -129,7 +131,14 @@ describe('s3HttpsUrl', () => {
 describe('parseS3Address', () => {
   it('refuses addresses the browser would read as another', () => {
     for (const [address, message] of [
-      ['s3://bucket/a?versionId=1', /query or fragment/],
+      ['s3://bucket/a?partNumber=1', /other than one versionId/],
+      ['s3://bucket/a?versionId=1&partNumber=1', /other than one versionId/],
+      ['s3://bucket/a?versionId=1#b', /other than one versionId/],
+      ['s3://bucket/a?versionId=', /other than one versionId/],
+      ['s3://bucket/a?versionId=%zz', /starts no escape/],
+      ['s3://bucket/a?versionId=%0A', /control character/],
+      ['s3://bucket/run/?versionId=1', /names a folder/],
+      ['s3://bucket?versionId=1', /names a folder/],
       ['s3://bucket/a#b', /query or fragment/],
       ['s3://bucket/a/../b', /"\." or "\.\."/],
       ['s3://bucket/a/%2e%2E/b', /"\." or "\.\."/],
@@ -154,6 +163,45 @@ describe('parseS3Address', () => {
       keyText: 'a%2Fb c+d',
       key: 'a/b c+d',
     })
+  })
+
+  it('reads an object version from versionId, written as in a URL', () => {
+    expect(parseS3Address('s3://bucket/run/a.h5ad?versionId=3%2F4+5')).toEqual({
+      bucket: 'bucket',
+      keyText: 'run/a.h5ad',
+      key: 'run/a.h5ad',
+      versionId: '3/4+5',
+    })
+  })
+})
+
+describe('an object version', () => {
+  it('is read from the object address with versionId, and written as given', () => {
+    const source = resolveS3Address('s3://bucket/run/a.h5ad?versionId=3%2F4+5', SANGER)
+
+    expect(source.url).toBe(
+      'https://bucket.cog.sanger.ac.uk/run/a.h5ad?versionId=3%2F4%2B5',
+    )
+    expect(displayAddress(source.url)).toBe('s3://bucket/run/a.h5ad?versionId=3%2F4+5')
+    expect(readsSameWith(source, SANGER)).toBe(true)
+    expect(previewS3Address('s3://bucket/a.h5ad?versionId=v1#obs.sample=A', {})).toEqual({
+      url: 'https://bucket.s3.us-east-1.amazonaws.com/a.h5ad?versionId=v1#obs.sample=A',
+    })
+  })
+
+  it('is left out of the folder holding the object, and of a file beside it', () => {
+    const source = resolveS3Address('s3://bucket/run/a.h5ad?versionId=v1')
+
+    expect(s3ParentOf(source).address).toBe('s3://bucket/run')
+    expect(resolveS3Path(s3ParentOf(source), 'a.h5ad.json').url).toBe(
+      'https://bucket.s3.us-east-1.amazonaws.com/run/a.h5ad.json',
+    )
+    expect(unversionedS3Url(`${source.url}#obs.sample=A`)).toBe(
+      'https://bucket.s3.us-east-1.amazonaws.com/run/a.h5ad#obs.sample=A',
+    )
+    expect(unversionedS3Url('https://example.test/a.h5ad?versionId=v1')).toBe(
+      'https://example.test/a.h5ad?versionId=v1',
+    )
   })
 })
 
@@ -277,6 +325,23 @@ describe('s3ParentOf', () => {
     expect(parent.address).toBe('s3://bucket/run')
     expect(parent.url).toBe('https://bucket.cog.sanger.ac.uk/run')
     expect(s3ParentOf(resolveS3Address('s3://bucket/x')).address).toBe('s3://bucket/')
+  })
+})
+
+describe('s3BucketRootOf', () => {
+  it('gives the bucket root of an address in a folder built from an S3 address', () => {
+    const store = resolveS3Address('s3://lab/run/s.zarr/', {
+      endpoint: 'https://s3.example.test/base',
+    }).url
+
+    expect(s3BucketRootOf(`${store}tables/table`)).toBe(
+      'https://s3.example.test/base/lab/',
+    )
+    expect(s3BucketRootOf(store)).toBe('https://s3.example.test/base/lab/')
+    expect(
+      s3BucketRootOf('https://s3.example.test/base/other/run/s.zarr'),
+    ).toBeUndefined()
+    expect(s3BucketRootOf('https://lab.s3.us-east-1.amazonaws.com/run/')).toBeUndefined()
   })
 })
 

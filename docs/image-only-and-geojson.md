@@ -29,10 +29,10 @@ A Zenodo file URL, which ends in `/content` after the file name
 file it names: a TIFF, QPTIFF, SVS, NDPI, ND2, CZI, LIF, BigDataViewer XML,
 PNG or JPEG.
 
-A TIFF or NDPI at an address whose name does not say so (`.../files/slide`, or
-a download link) opens too, once no other dataset layout matches: the viewer
-then reads the file's first bytes, never the whole file, and needs the host
-to answer `Range` requests. An address ending in `/` is taken for a folder.
+A TIFF, NDPI, PNG or JPEG at an address whose name does not say so
+(`.../files/slide`, or a download link) opens too, once no other dataset
+layout matches: the viewer then reads the file's first bytes, never the whole
+file, and needs the host to answer `Range` requests. An address ending in `/` is taken for a folder.
 
 A Zarr root whose attributes contain `spatialdata_attrs` loads as
 [SpatialData](./modalities/spatialdata.md) instead of as an image.
@@ -490,7 +490,8 @@ Annotations section instead of querying cells or genes.
 
 Use `Export GeoJSON` in the Annotations section to download all loaded
 geometric annotations, with any saved selections first, as
-`geometric-annotations.geojson`, in the units
+`{dataset}-geometric-annotations.geojson` (`sample-geometric-annotations.geojson`
+for `sample.ome.tif`), in the units
 `Shape coordinates` names, with `coordinate_unit` set so the file imports
 back the same way. Each feature is written as QuPath reads an annotation: the
 shape's UUID as the feature `id`, `objectType: "annotation"`, the label as

@@ -201,6 +201,14 @@ its `new Worker(new URL(...))` call, which Vite needs in the file that creates
 the worker. Abort errors come from `src/utils/abort.ts` (`abortError`,
 `throwIfAborted`, `isAbortError`).
 
+A worker reports a caught error as `workerErrorFields` writes it
+(`src/workers/workerError.ts`): its message, its name, and for a private
+bucket's refusal whether new credentials are the fix. `errorFromWorker`
+rebuilds it on the page, an `S3AccessError` where it was one, so a worker's
+read that needs credentials is titled "Private bucket needs credentials", as a
+read on the page is. `runWorkerOnce`, the H5 file worker and the Visium HD
+segmentation index worker rebuild through it.
+
 The Plots panel reads each selected gene's value in every cell with the
 dataset's `geneValues(genes)` (`src/data/geneValues.ts`): the rows with a
 stored value other than 0, and those values, as typed arrays. A matrix held

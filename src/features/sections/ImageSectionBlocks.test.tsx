@@ -123,6 +123,42 @@ describe('CustomImageLayers z planes', () => {
   })
 })
 
+describe('CustomImageLayers time points (plan 28)', () => {
+  it('gives a time series layer a Time point slider named for it', async () => {
+    const image = await stackMorphologyImage({
+      url: 'https://example.test/layers/movie.ome.zarr',
+    })
+    const movie = createCustomMorphologyLayer('custom-layer:4', {
+      ...image,
+      timeSeries: { sizeT: 12, timePoint: 0 },
+    })
+    const onTimePointChange = vi.fn()
+    render(
+      <CustomImageLayers
+        layers={
+          testImageSectionModel({
+            customLayers: {
+              layers: [movie],
+              requestedTimePoints: { 'custom-layer:4': 3 },
+              onTimePointChange,
+            },
+          }).customLayers
+        }
+      />,
+    )
+    const slider = screen.getByRole('slider', { name: 'movie.ome.zarr time point' })
+
+    // The time point being opened, as the Z plane slider shows its plane.
+    expect(slider).toHaveValue('3')
+    expect(slider).toHaveAttribute('max', '11')
+    expect(slider.closest('.time-point-control')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.queryByRole('button', { name: 'Play time points' })).toBeNull()
+
+    fireEvent.change(slider, { target: { value: '7' } })
+    expect(onTimePointChange).toHaveBeenCalledWith('custom-layer:4', 7)
+  })
+})
+
 describe('ImageChoiceSelect', () => {
   const choices = [
     { label: 'Slide', url: 'https://example.test/s.ndpi', title: 'The slide' },

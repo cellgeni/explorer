@@ -59,9 +59,10 @@ URL shape before any Xenium probe:
   - Result: SpatialData, or image pointing at that metadata file
 - Any other address, when no dataset layout matched (no trailing slash, and no
   folder listing)
-  - Check: `Range` reads of the first bytes: the TIFF header, then the first IFD
-  - Result: Image (`imageKind: 'ndpi'` with the NDPI format tag in the first
-    IFD, else `'tiff'`)
+  - Check: `Range` reads of the first bytes: 12 bytes, then for a TIFF the
+    first IFD
+  - Result: Image (`imageKind: 'png'` or `'jpeg'` by the signature,
+    `'ndpi'` with the NDPI format tag in the first IFD, else `'tiff'`)
 - Path ends in `.icechunk` (an [Icechunk](https://icechunk.io/) repository)
   - Check: Opens the repository's `repo` file and snapshot
   - Result: AnnData, SpatialData, or, with root `multiscales`, image
@@ -378,8 +379,8 @@ fails, tiles are decoded and sampled on the main thread.
 - Only `t = 0` of OME-TIFFs is shown. OME-Zarr, ND2, CZI, LIF and BigDataViewer time
   points play in 2D only ([Phase 28](../plan/phases/28-time-points.md)). Label TIFFs and polygon
   segmentations are the same at every plane.
-- Custom image layers have a `Z plane` slider but no `Time point` or
-  `Position` control: they open at the image's own time point and position.
-  A manifest or collection entry's `customImages` cannot name a plane, and
-  a layer's plane change does not wait for the whole view as the dataset
+- Custom image layers have `Z plane` and `Time point` sliders but no `Play`
+  or `Position` control: they open at the image's own position. A manifest
+  or collection entry's `customImages` cannot name a plane or time point,
+  and a layer's change does not wait for the whole view as the dataset
   image's does.

@@ -862,6 +862,42 @@ Plots panel. It plots the first two selected genes against each other
    and opens it, so you can narrow it further, say to one class, or export
    the cells.
 
+## Asking In Python
+
+The Python console answers questions the panels do not, and colours the
+canvas with the answer. It needs Chrome or Edge, and is offered where Cell
+Query is. The [Python API](./python-api.md) lists what it can read and draw;
+the [Python panel](./ui-reference/python-panel.md) describes the window.
+
+Take "which CD3E-high cells lie within 250 µm of this spot, nearest first?":
+
+1. Open `Python` in the top bar. Python starts the first time, which takes a
+   few seconds and about 9 MB of downloads; after that it comes from the
+   browser's cache. The status line gives its version when it is ready.
+2. Press `Pick Point`, then click the spot on the canvas. Its position, in
+   µm, goes into the input: `(5210.4, 3180.9)`.
+3. Finish the input and press `Enter`:
+
+   ```python
+   x0, y0 = (5210.4, 3180.9)
+   d = np.hypot(cells.x - x0, cells.y - y0)
+   near = (cells.gene("CD3E") > 20) & (d <= 250)
+   near
+   ```
+
+   The positions and the gene are read the first time they are used. The
+   output gives the mask's count, "mask: 1,234 of 1,414,155 cells".
+
+4. Draw it: `color(near, "green", by=d, reverse=True)`. Those cells turn
+   green, full at the point and pale at 250 µm; the others fade. The legend
+   lists the layer under _Python_, with its ramp and count.
+5. To see only them, run `others("hide")`; `others("fade")` brings the rest
+   back. The legend's `×` clears the layer, as `clear()` clears every layer.
+
+The layers stay when the console closes, and are cleared by another dataset.
+Screenshots include them. `Stop` ends an input that runs too long; `Tab`
+completes column and gene names, so `cells["` and `Tab` lists the columns.
+
 ## Standard Visium
 
 Standard Visium datasets load from a Space Ranger `outs/` folder or from an

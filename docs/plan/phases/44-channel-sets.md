@@ -102,8 +102,19 @@ CD3, PanCK, CD8, Vimentin, CD68, CD45, aSMA, CD163) served with Range:
 
 ## Known Gaps
 
-- [ ] Sets saved by hand are dropped when another dataset opens, including
-      another section of a collection; a collection's `channelSets` covers
-      its sections.
-- [ ] No way to rename or reorder a set, or edit its channels, other than
-      saving it again under its name.
+- [x] Sets saved by hand were dropped when another dataset opened,
+      including another section of a collection. Since 2026-12-11 a section
+      opened from another section of the collection keeps the sets as they
+      are, as a link's `channelSets` open, so those saved or removed by hand
+      carry over; another dataset still starts from its own. DECISION
+      (Claude, 2026-12-11): the list carries whole, removals too, and
+      replaces the new section's manifest sets as a link's would, rather than
+      merging them, which would bring back a set the user removed.
+- [x] No way to rename or reorder a set, or edit its channels, other than
+      saving it again under its name. Since 2026-12-11 each set's pencil
+      opens an Edit strip under its row: `Name`, `Move Up`, `Move Down`,
+      `Use Channels On` and `Done` (`ChannelSetEditor`). DECISION (Claude,
+      2026-12-11): one strip per set rather than more buttons on each row,
+      which already holds the checkbox, count, `Only` and remove; a name
+      another set has is refused, as saving under it would replace that
+      set.

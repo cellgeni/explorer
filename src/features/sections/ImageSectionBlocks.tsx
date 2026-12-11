@@ -313,6 +313,16 @@ export function CustomImageLayers({
                     }}
                   />
                 )}
+                {layer.image.timeSeries === undefined ? null : (
+                  <MorphologyTimePointControl
+                    timeSeries={layer.image.timeSeries}
+                    requestedTimePoint={model.requestedTimePoints[layer.id] ?? null}
+                    layerLabel={layer.label}
+                    onTimePointChange={(timePoint) => {
+                      model.onTimePointChange(layer.id, timePoint)
+                    }}
+                  />
+                )}
               </li>
             )
           })}

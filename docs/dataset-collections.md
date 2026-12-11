@@ -132,6 +132,11 @@ after `Stack in 3D` (34 MB more).
   - Required: No
   - Value: Base for relative dataset paths instead of the collection's folder.
     Relative to the collection, or a URL
+- `s3`
+  - Required: No
+  - Value: Endpoint settings for the collection's absolute S3 addresses, as a
+    [manifest's](./dataset-manifest.md#paths) `s3`. A manifest opened from such
+    an address reads its own S3 addresses with them, unless it has its own
 - `defaults`
   - Required: No
   - Value: Display settings for the first dataset opened, and channel colours
@@ -206,7 +211,7 @@ Unknown fields are errors, as in a dataset manifest.
 - Paths resolve and are checked like
   [manifest paths](./dataset-manifest.md#paths): against `root` when set
   (keeping a query on the root), otherwise against the collection's folder.
-  Other schemes such as `s3://` are rejected.
+  Other schemes such as `gs://` are rejected.
 - Each dataset may appear once, because the address names the open dataset
   by its URL.
 - The bar lists groups in the order they first appear, each with its
@@ -488,7 +493,8 @@ manifest.
 - `channelSets` applies to every dataset opened from the collection: each
   section lists the same sets, and the panels beside it apply them to their
   own channels. A set the dataset manifest also names (any case) is the
-  collection's; the manifest's others come first.
+  collection's; the manifest's others come first. Moving to another section
+  keeps the list as it is, with the sets saved or removed by hand.
 - A link that names a dataset as well as the collection is a shared view, so
   the link's settings apply instead.
 - A value that is not one of the listed options is ignored, with a line in

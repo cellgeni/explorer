@@ -215,6 +215,47 @@ describe('ChannelSetControls', () => {
     expect(screen.getByRole('button', { name: 'Show only Elsewhere' })).toBeDisabled()
   })
 
+  it('renames, moves and gives a set the channels on from its Edit strip (plan 44)', () => {
+    render(<Harness enabled={['CD45']} sets={[tissue, immune]} />)
+    const order = () =>
+      within(screen.getByRole('group', { name: 'Channel sets' }))
+        .getAllByRole('checkbox')
+        .map((box) => box.closest('label')?.textContent)
+
+    fireEvent.click(screen.getByRole('button', { name: /^Edit Immune/ }))
+    const strip = screen.getByRole('form', { name: 'Edit Immune' })
+    fireEvent.click(within(strip).getByRole('button', { name: 'Move Up' }))
+    expect(order()).toEqual(['Immune', 'Tissue'])
+    expect(within(strip).getByRole('button', { name: 'Move Up' })).toBeDisabled()
+
+    fireEvent.click(within(strip).getByRole('button', { name: 'Use Channels On' }))
+    expect(within(strip).getByRole('button', { name: 'Use Channels On' })).toBeDisabled()
+    expect(setBox('Immune').checked).toBe(true)
+
+    // A name another set has is refused, and said.
+    const name = within(strip).getByRole('textbox', { name: 'Name' })
+    fireEvent.change(name, { target: { value: 'tissue' } })
+    fireEvent.click(within(strip).getByRole('button', { name: 'Done' }))
+    expect(name).toHaveAccessibleDescription('Another set is named tissue.')
+
+    fireEvent.change(name, { target: { value: 'Leukocytes' } })
+    fireEvent.submit(strip)
+    expect(order()).toEqual(['Leukocytes', 'Tissue'])
+    expect(screen.queryByRole('form', { name: /^Edit / })).toBeNull()
+  })
+
+  it('closes the Edit strip on Escape without renaming', () => {
+    render(<Harness enabled={[]} sets={[tissue]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /^Edit Tissue/ }))
+    const name = screen.getByRole('textbox', { name: 'Name' })
+    fireEvent.change(name, { target: { value: 'Other' } })
+    fireEvent.keyDown(name, { key: 'Escape' })
+
+    expect(screen.queryByRole('form', { name: 'Edit Tissue' })).toBeNull()
+    expect(setBox('Tissue')).toBeInTheDocument()
+  })
+
   it('removes a set with Undo, which puts it back in its place', () => {
     const offerUndo = vi.fn<(offer: UndoOffer) => void>()
     render(<Harness enabled={[]} sets={[tissue, immune]} offerUndo={offerUndo} />)

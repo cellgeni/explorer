@@ -31,10 +31,10 @@ G, Play) followed, also the same day: [Spike Results](#spike-results-2026-11-25)
 and [M2 Results](#m2-results-2026-11-25). M3 (tasks H and I, labels at a
 plane) came next: [M3 Results](#m3-results-2026-11-25).
 
-**M4 (tasks J to L) has not been implemented.** Three parts were done ahead
+**M4 (tasks J to L) is done but for task L.** Three parts were done ahead
 of it, in PR 431: the 3D view at the chosen time point (part of
 J), the docs (task K, written with M1 to M3) and two gallery examples (part
-of L). The rest is listed in
+of L); the rest of J followed on 2026-12-11. What is left of L is listed in
 [M4 Status](#m4-status-2026-11-25).
 
 The plan rests on a code map made on 2026-11-25 at `d52cc1c`. It is cited
@@ -435,10 +435,18 @@ new time point until the outlines read at its plane have come (D9).
       boundaries read again on a plane change; outline readiness for Play
       (D8).
   - Tests in `spatialDataDataset.test.ts` and `datasetBoundaries` tests.
-- [ ] **J. 3D, Screenshot and Cell Query.** (S) The volume key with `t`
-      and `Play` hidden in 3D (D11), done; the PNG Description, and Play
-      stopped by a screenshot (D14); Cell Query image columns keyed by
-      `{ z, t }` and paused during Play (D14).
+- [x] **J. 3D, Screenshot and Cell Query.** (S) The volume key with `t`
+      and `Play` hidden in 3D (D11), done; Play stopped by a screenshot
+      (D14), done; the PNG Description's time point (D14), done 2026-12-11;
+      Cell Query image columns keyed by `{ z, t }`, their header saying
+      which (`t 5`), done. Since 2026-12-11 no image measurement starts
+      while Play runs: one asked for waits ("DAPI is measured when Play
+      stops") and one running finishes, and the columns offered keep the
+      time point Play started from. DECISION (Claude, 2026-12-11): such a
+      column is measured at that time point once Play stops, with the
+      channels it was shown with, rather than moved to where Play stopped,
+      as columns are keyed by their time point (M1) and a condition is not
+      rewritten under the user.
 - [x] **K. Docs.** (S) [Docs To Update](#docs-to-update). Written with M1
       to M3 in PR 431 (2026-11-25).
 - [ ] **L. End-to-end tests and the example.** (M)
@@ -456,13 +464,13 @@ new time point until the outlines read at its plane have come (D9).
 
 ## Order And Size
 
-| Milestone            | Contents | Size                                                                   |
-| -------------------- | -------- | ---------------------------------------------------------------------- |
-| M0 — Spike           | A        | S                                                                      |
-| M1 — Choosing a time | B to D   | About 1 week                                                           |
-| M2 — Play            | E to G   | About 1 week                                                           |
-| M3 — Labels follow   | H, I     | About 1 week                                                           |
-| M4 — The rest        | J to L   | About 4 days; not implemented (see [M4 Status](#m4-status-2026-11-25)) |
+| Milestone            | Contents | Size                                                                        |
+| -------------------- | -------- | --------------------------------------------------------------------------- |
+| M0 — Spike           | A        | S                                                                           |
+| M1 — Choosing a time | B to D   | About 1 week                                                                |
+| M2 — Play            | E to G   | About 1 week                                                                |
+| M3 — Labels follow   | H, I     | About 1 week                                                                |
+| M4 — The rest        | J to L   | About 4 days; J and K done, L open (see [M4 Status](#m4-status-2026-11-25)) |
 
 - M1 is useful on its own: a slider, the link and `defaultT`. It can merge
   before Play.
@@ -628,14 +636,13 @@ Tasks H and I, on the plan's branch.
 
 ## M4 Status (2026-11-25)
 
-M4 has not been implemented. Three parts were done ahead of it; the rest is
-open.
+Task J is done: Play stops for a screenshot (M2), Cell Query's image
+columns are keyed by the time point (M1), and since 2026-12-11 the
+screenshot PNG's Description names the time point
+(`morphologyTimePointDescription`) and Cell Query measures nothing new while
+Play runs. The rest is open.
 
 - **Not implemented:**
-  - task J: the time point in the screenshot PNG's Description (D14), and
-    Cell Query's image columns paused during Play (D14). Play already stops
-    for a screenshot (M2), and Cell Query's image columns are keyed by the
-    time point (M1);
   - task L: the SpatialData fixture with a `t` axis and its generator, the
     Playwright end-to-end test, the axe test with the control shown, and the
     nightly `@live` test that plays five time points.
@@ -725,11 +732,15 @@ Answered by the user on 2026-11-25 and folded into the decisions.
 
 ## Known Gaps
 
-- [ ] A `Time point` control for custom image layers: they open at the
-      dataset image's own time point. Dataset images in OME-Zarr, ND2, CZI,
-      LIF and BigDataViewer have one. (The 3D view's camera in the link is
-      [Phase 9](09-ome-zarr.md)'s item; what is left of M4 is tasks J and L,
-      see [M4 Status](#m4-status-2026-11-25).)
+- [x] A `Time point` control for custom image layers: they opened at the
+      image's own time point. Since 2026-12-11 a layer with time points has
+      its own `Time point` slider, without `Play`, and the link keeps it as
+      `customImageT=`, as `customImageZ=` keeps its plane; a plane and a time
+      point asked for together open together (`useCustomLayerPlaneWorkflow`).
+      DECISION (Claude, 2026-12-11): the dataset image's `Play` does not
+      move a layer, as their time axes need not match.
+      (What is left of M4 is task L, see
+      [M4 Status](#m4-status-2026-11-25).)
 
 ## Later
 

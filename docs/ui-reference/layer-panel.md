@@ -117,10 +117,12 @@ Enter on the checkbox, the keyboard's route.
   - Notes: Once a dataset is ready
 - Custom layer rows
   - Type: Name, channel count, `x` remove, opacity slider (100%), `Z plane`
-    slider
-  - Range / default: Middle plane or `defaultZ`
+    and `Time point` sliders
+  - Range / default: Middle plane or `defaultZ`; the time point the image
+    opens on
   - Notes: Per loaded custom layer; `Z plane` only for an OME-TIFF, OME-Zarr or
-    ND2 z-stack, and moves that layer alone
+    ND2 z-stack, `Time point` only for an image with time points, and each
+    moves that layer alone
 
 A custom layer's `Z plane` works as the dataset image's does, on that
 layer's image alone. It shows "plane / count", with the depth from the first
@@ -129,9 +131,14 @@ or the `defaultZ` an OME-Zarr names. The dataset image and the other layers
 keep their planes. A screen reader names the slider for its layer
 ("he.ome.tif Z plane"), because several can be open. The new plane fills in
 tile by tile, where the dataset image's waits until the view is whole.
-`Time point` and `Position` have no custom layer control: a layer opens at
-its image's own time point and position. The share link records the plane as
-`customImageZ`; a manifest or collection entry cannot name one.
+A layer's `Time point` works the same way, without `Play`, on an image
+with time points (OME-Zarr, ND2, CZI, LIF, BigDataViewer); it opens at the
+image's own time point and is named for its layer ("cells.ome.zarr time
+point"). A plane and a time point asked for together open together.
+`Position` has no custom layer control: a layer opens at its image's own
+position. The share link records the plane as `customImageZ` and the time
+point as `customImageT`; a manifest or collection entry cannot name
+either.
 
 ### Image Channel Controls
 
@@ -157,6 +164,14 @@ panel's own channels.
 - `Only` (`Show only {set}`)
   - Notes: Turns the set's channels on and every other channel off; disabled
     when only they are on, or the image has none of them
+- Pencil (`Edit {set}: its name, place and channels`)
+  - Notes: Opens the set's Edit strip under its row, or closes it
+- Edit strip: `Name`, `Move Up`, `Move Down`, `Use Channels On`, `Done`
+  - Notes: `Move Up` and `Move Down` move the set a place in the list;
+    `Use Channels On` makes it the channels that are on, disabled when none
+    are or it already is. `Done` or Enter keeps the name typed, refused (and
+    said) when empty or another set's in any case; Esc closes the strip
+    without it
 - `x` (`Remove {set}`)
   - Notes: Removes the set and offers Undo, which puts it back in its place
 - `Channel set name` + `Save Set`
@@ -171,7 +186,9 @@ saved on one section matches the same stains on another. A set holds no
 colours or windows. The sets come from the link (`channelSets`), else the
 [dataset manifest's](../dataset-manifest.md#defaults) and
 [collection's](../dataset-collections.md#defaults) `channelSets`, and are
-kept until another dataset opens.
+kept until another dataset opens. Another section of the open collection
+keeps them as they are, with the sets saved or removed by hand, as a link's
+sets open.
 
 With 8 or more channels (`CHANNEL_FILTER_MIN_COUNT`), a filter sits above the
 rows and stays at the top of the panel while they scroll:
@@ -426,8 +443,8 @@ than seven cells, the farthest other cell), so it takes in a cell's touching
 neighbours. Each cell prefers a colour its row picks, so the colours look
 varied; a cell whose neighbours hold every colour takes the one whose nearest
 holder is farthest. Points, outlines (filled, as for classes), the labels
-raster, screenshots and the image's 3D view take the colours; the legend shows
-none. The colours are found in a worker, once for each set of cells, and kept
+raster, screenshots, the image's 3D view and the 3D cell view take the
+colours; the legend shows none. The colours are found in a worker, once for each set of cells, and kept
 when another mode is chosen. `cellColor=distinct` in the
 [link](shareable-url.md).
 
@@ -961,7 +978,7 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
 - `Import GeoJSON`: `.geojson` / `.json` FeatureCollection, Feature or bare
   array of features (QuPath's export); Polygon and MultiPolygon features, other
   features skipped
-- `Export GeoJSON`: Downloads `geometric-annotations.geojson` in the
+- `Export GeoJSON`: Downloads `{dataset}-geometric-annotations.geojson` in the
   `Shape coordinates` units, as QuPath reads annotations: the saved
   selections (name, colour, visibility) and then the shapes. Enabled when
   there is either

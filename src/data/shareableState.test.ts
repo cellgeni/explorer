@@ -332,6 +332,25 @@ describe('shareableState', () => {
     ).toEqual([0])
   })
 
+  it('round-trips each custom image layer’s time point as its z plane (plan 28)', () => {
+    const hash = formatShareableState({
+      customImageUrls: ['https://example.test/a.ome.zarr', 'https://example.test/b.nd2'],
+      customImageZPlanes: [3, null],
+      customImageTimePoints: [null, 0],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    expect(params.getAll('customImageZ')).toEqual(['3'])
+    expect(params.getAll('customImageT')).toEqual(['', '0'])
+    expect(parseShareableState(hash)).toMatchObject({
+      customImageZPlanes: [3],
+      customImageTimePoints: [null, 0],
+    })
+    expect(
+      formatShareableState({ customImageUrls: ['x'], customImageTimePoints: [null] }),
+    ).not.toContain('customImageT')
+  })
+
   it('writes no z plane for custom image layers that are all at their defaults', () => {
     const hash = formatShareableState({
       customImageUrls: ['https://example.test/images/he.ome.tif'],
@@ -630,6 +649,47 @@ describe('shareableState', () => {
 
     expect(hash).toContain('imageView=3d')
     expect(parseShareableState(hash)).toEqual({ linkVersion: 2, imageView: '3d' })
+  })
+
+  it('round-trips the camera of the 3D view of a z-stack image (plan 9)', () => {
+    const hash = formatShareableState({
+      imageView: '3d',
+      imageCamera: '1.5,-2,0,-3.25,30,-45',
+    })
+
+    expect(hash).toContain('imageCamera=1.5%2C-2%2C0%2C-3.25%2C30%2C-45')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      imageView: '3d',
+      imageCamera: '1.5,-2,0,-3.25,30,-45',
+    })
+  })
+
+  it('round-trips the neighbourhood matrix settings (plan 33)', () => {
+    const hash = formatShareableState({
+      plot: 'neighbourhood',
+      neighbourhood: 'radius:30,value:log2-ratio',
+    })
+
+    expect(hash).toContain('nbhd=radius%3A30%2Cvalue%3Alog2-ratio')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      plot: 'neighbourhood',
+      neighbourhood: 'radius:30,value:log2-ratio',
+    })
+  })
+
+  it('round-trips the camera and settings of a selection in 3D (plan 36)', () => {
+    const view = {
+      roiView: '3d',
+      roiCamera: '1,-2,3,2.5,40,-10',
+      roi3d: 'gene,depth:4,flat',
+    }
+
+    expect(parseShareableState(formatShareableState(view))).toEqual({
+      linkVersion: 2,
+      ...view,
+    })
   })
 
   it('round-trips the plane stride of the 3D view, a whole number from 1', () => {

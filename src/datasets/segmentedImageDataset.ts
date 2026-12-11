@@ -95,6 +95,8 @@ export type {
 export interface SegmentedImageDatasetOptions {
   readonly imageUrl: string
   readonly zchunkStoreUrl?: string
+  // A PNG or JPEG whose address does not say so (ImageOnlyDataset).
+  readonly raster?: boolean
   readonly view: SegmentedImageView
   readonly onProgress?: H5adLoadProgressReporter
   readonly openImage?: ImagePyramidOpener
@@ -156,6 +158,7 @@ export class SegmentedImageDataset implements SpatialDataset<SpatialElementId> {
         ? {}
         : { zchunkStoreUrl: options.zchunkStoreUrl }),
       ...(options.openImage === undefined ? {} : { openImage: options.openImage }),
+      ...(options.raster === true ? { raster: true } : {}),
     })
     const { segmentation } = options.view
     this.table = new AnnDataH5adDataset({

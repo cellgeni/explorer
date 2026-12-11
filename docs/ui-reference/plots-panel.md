@@ -51,7 +51,8 @@ below.
 - `Shuffles`: Neighbourhoods: how often the classes are shuffled among the cells
   to find the pairs expected by chance: 100 at first, then 200, 500 or 1,000 (up
   to 200 on a compact device)
-- `Value`: Neighbourhoods: `Z-score`, or `log2(observed / expected)`
+- `Value`: Neighbourhoods: `Z-score`, or `log2(observed / expected)`. Radius,
+  Shuffles and Value are kept in the link while the matrix is shown (`nbhd=`)
 - `X gene`, `Y gene`: Gene vs gene: the genes along the bottom and up the side,
   from those selected in Cells › Genes; the first two at first. Only these two
   are read

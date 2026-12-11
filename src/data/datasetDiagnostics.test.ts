@@ -341,10 +341,12 @@ describe('runDatasetDiagnostics', () => {
   it('warns, not fails, for an H5AD file read whole on a host without Range', async () => {
     const h5adUrl = 'https://no-range.test/run.h5ad'
     const sizeOf = { bytes: 4_096 }
-    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
-      init?.method === 'HEAD'
-        ? new Response(null, { headers: { 'Content-Length': String(sizeOf.bytes) } })
-        : new Response(new Uint8Array(8)),
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('.h5ad.json')
+        ? new Response(null, { status: 404 })
+        : init?.method === 'HEAD'
+          ? new Response(null, { headers: { 'Content-Length': String(sizeOf.bytes) } })
+          : new Response(new Uint8Array(8)),
     ) as unknown as typeof fetch
     const detectDataset = vi.fn(async () => ({
       platform: 'h5ad' as const,
@@ -363,6 +365,101 @@ describe('runDatasetDiagnostics', () => {
     sizeOf.bytes = 400 * 1024 * 1024
     const large = await runDatasetDiagnostics(h5adUrl, { detectDataset, fetcher })
     expect(large.checks.at(-1)).toMatchObject({ id: 'h5ad-file', status: 'fail' })
+  })
+
+  // Over 300 MiB on a host the range check refuses (one that hides
+  // Content-Range), the reader goes through the `.h5ad.json` reference, whose
+  // chunks are byte ranges of the file (plan 7).
+  it("reads the first chunk of /X through an H5AD file's Kerchunk reference", async () => {
+    const h5adUrl = 'https://hidden-range.test/run.h5ad'
+    const values = new Float32Array([1, 2, 3, 4])
+    const reference = {
+      version: 1,
+      refs: {
+        '.zgroup': JSON.stringify({ zarr_format: 2 }),
+        'X/.zarray': JSON.stringify({
+          zarr_format: 2,
+          shape: [2, 2],
+          chunks: [2, 2],
+          dtype: '<f4',
+          compressor: null,
+          filters: null,
+          fill_value: 0,
+          order: 'C',
+        }),
+        // The URL the reference was written with is replaced by the file's.
+        'X/0.0': ['s3://elsewhere/run.h5ad', 8, values.byteLength],
+      },
+    }
+    const file = new Uint8Array(8 + values.byteLength)
+    file.set(new Uint8Array(values.buffer), 8)
+    const host = { rangeStatus: 206 }
+    const ranges: string[] = []
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+
+      if (request.url === `${h5adUrl}.json`) {
+        return Response.json(reference)
+      }
+
+      if (request.method === 'HEAD') {
+        return new Response(null, {
+          headers: { 'Content-Length': String(400 * 1024 * 1024) },
+        })
+      }
+
+      const match = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') ?? '')
+
+      if (request.url !== h5adUrl || match === null) {
+        return new Response(null, { status: 404 })
+      }
+
+      ranges.push(match[0])
+      return host.rangeStatus === 206
+        ? new Response(file.slice(Number(match[1]), Number(match[2]) + 1), {
+            status: 206,
+          })
+        : new Response(null, { status: host.rangeStatus })
+    }) as typeof fetch
+    const options = {
+      detectDataset: vi.fn(async () => ({
+        platform: 'h5ad' as const,
+        baseUrl: h5adUrl,
+        h5adUrl,
+        checked: [],
+      })),
+      fetcher,
+      rangeValidator: vi.fn(async () => {
+        throw new Error('H5AD file did not expose Content-Range.')
+      }),
+    }
+
+    const report = await runDatasetDiagnostics(h5adUrl, options)
+
+    expect(report.checks.slice(-2)).toEqual([
+      expect.objectContaining({
+        id: 'h5ad-file',
+        status: 'warning',
+        message:
+          'H5AD file did not expose Content-Range. It is read through its reference instead.',
+      }),
+      expect.objectContaining({
+        id: 'h5ad-reference',
+        status: 'pass',
+        url: `${h5adUrl}.json`,
+        message: '2 groups and arrays; read the first chunk of /X from the H5AD file',
+      }),
+    ])
+    expect(ranges).toEqual(['bytes=8-23'])
+    expect(summarizeDatasetDiagnostics(report)).not.toMatch(/fail/i)
+
+    host.rangeStatus = 403
+    const refused = await runDatasetDiagnostics(h5adUrl, options)
+
+    expect(refused.checks.slice(-2)).toEqual([
+      expect.objectContaining({ id: 'h5ad-file', status: 'fail' }),
+      expect.objectContaining({ id: 'h5ad-reference', status: 'fail' }),
+    ])
   })
 
   // An Atera run named by a dataset manifest may leave out

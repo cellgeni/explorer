@@ -40,6 +40,16 @@
   opacity: 0.5;
 }
 
+/* A toggle button while on, such as a selection card's Redraw or the Python
+   window's Pick Point, as the Panels toggles show theirs (a11y-ui review
+   F11). */
+.ui-button--secondary[aria-pressed='true'],
+.ui-button--secondary[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .ui-button--primary {
   border-color: var(--accent);
   background: var(--accent);

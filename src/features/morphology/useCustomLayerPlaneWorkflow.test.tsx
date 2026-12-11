@@ -60,8 +60,12 @@ interface Deferred {
 }
 
 // A layer whose planes open when the test says so.
-async function deferredLayer(id: string, url: string) {
-  const image = await stackMorphologyImage({ url })
+async function deferredLayer(
+  id: string,
+  url: string,
+  extra: Partial<Pick<MorphologyImage, 'timeSeries'>> = {},
+) {
+  const image = { ...(await stackMorphologyImage({ url })), ...extra }
   const requests: Deferred[] = []
   const openPlane: NonNullable<MorphologyImage['openPlane']> = (plane, signal) =>
     new Promise<MorphologyImage>((resolve, reject) => {
@@ -78,9 +82,14 @@ async function deferredLayer(id: string, url: string) {
 async function renderProbe(
   options: {
     readonly loadState?: CustomMorphologyLayerLoadState<StructuredLoadError>
+    readonly timeSeries?: MorphologyImage['timeSeries']
   } = {},
 ) {
-  const first = await deferredLayer('custom-layer:1', 'https://example.test/a.ome.tif')
+  const first = await deferredLayer(
+    'custom-layer:1',
+    'https://example.test/a.ome.tif',
+    options.timeSeries === undefined ? {} : { timeSeries: options.timeSeries },
+  )
   const second = await deferredLayer('custom-layer:2', 'https://example.test/b.ome.tif')
   const loadRequestIdRef = { current: 1 }
 
@@ -264,6 +273,45 @@ describe('useCustomLayerPlaneWorkflow', () => {
 
     expect(layerById('custom-layer:1').image.zStack?.zPlane).toBe(2)
     expect(snapshot.api.requestedZPlanes).toEqual({})
+  })
+
+  it('opens a layer’s time point, keeping a z plane still opening (plan 28)', async () => {
+    const { first } = await renderProbe({ timeSeries: { sizeT: 4, timePoint: 0 } })
+
+    act(() => {
+      snapshot.api.selectCustomLayerZPlane('custom-layer:1', 4)
+    })
+    act(() => {
+      snapshot.api.selectCustomLayerTimePoint('custom-layer:1', 2)
+    })
+
+    expect(first.requests.map((request) => request.plane)).toEqual([
+      { z: 4 },
+      { z: 4, t: 2 },
+    ])
+    expect(first.requests[0]?.signal?.aborted).toBe(true)
+    expect(snapshot.api.requestedZPlanes).toEqual({ 'custom-layer:1': 4 })
+    expect(snapshot.api.requestedTimePoints).toEqual({ 'custom-layer:1': 2 })
+
+    await act(async () => {
+      first.requests[1]?.resolve({
+        ...(await stackMorphologyImage({
+          url: 'https://example.test/a.ome.tif',
+          zPlane: 4,
+        })),
+        timeSeries: { sizeT: 4, timePoint: 2 },
+      })
+    })
+
+    expect(layerById('custom-layer:1').image.timeSeries?.timePoint).toBe(2)
+    expect(snapshot.api.requestedTimePoints).toEqual({})
+    expect(snapshot.messages).toEqual(['a.ome.tif: Z plane 5 of 5, Time point 3 of 4'])
+
+    // Back to the time point it shows: nothing to open.
+    act(() => {
+      snapshot.api.selectCustomLayerTimePoint('custom-layer:1', 2)
+    })
+    expect(first.requests).toHaveLength(2)
   })
 
   it('does nothing for a layer without planes to open', async () => {

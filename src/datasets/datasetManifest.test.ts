@@ -86,6 +86,64 @@ describe('parseDatasetManifest from S3', () => {
     })
   })
 
+  it('reads its absolute S3 files with its own s3 settings, before any other', () => {
+    setActiveS3Settings({ region: 'eu-west-2' })
+    const own = {
+      version: 1,
+      platform: 'xenium',
+      s3: { endpoint: 'https://cog.sanger.ac.uk/', style: 'virtual' },
+      root: 's3://gbmspace/run/',
+      files: { cells: 'cells.parquet', morphology: 's3://images/he.ome.tif' },
+      defaults: { customImages: [{ url: 's3://images/post.ome.tif' }] },
+    }
+    const fromHttps = parse(own)
+
+    expect(fromHttps.s3).toEqual({
+      endpoint: 'https://cog.sanger.ac.uk',
+      style: 'virtual',
+    })
+    expect(fromHttps.rootUrl).toBe('https://gbmspace.cog.sanger.ac.uk/run')
+    expect(fromHttps.files).toMatchObject({
+      cells: { url: 'https://gbmspace.cog.sanger.ac.uk/run/cells.parquet' },
+      morphology: { url: 'https://images.cog.sanger.ac.uk/he.ome.tif' },
+    })
+    expect(fromHttps.defaults?.customImages?.[0]?.url).toBe(
+      'https://images.cog.sanger.ac.uk/post.ome.tif',
+    )
+
+    // Opened by an S3 address read with other settings, its relative files
+    // stay where it was read, and its absolute ones take its own.
+    const { url } = resolveS3Address('s3://bucket/a/explorer.json', {
+      endpoint: 'https://s3.example.test',
+    })
+    const fromS3 = parseDatasetManifest({ ...own, root: undefined }, url)
+
+    expect(fromS3.files).toMatchObject({
+      cells: { url: 'https://s3.example.test/bucket/a/cells.parquet' },
+      morphology: { url: 'https://images.cog.sanger.ac.uk/he.ome.tif' },
+    })
+  })
+
+  it('refuses s3 settings a link would refuse', () => {
+    const manifest = (s3: unknown) => ({
+      version: 1,
+      platform: 'h5ad',
+      s3,
+      files: { h5ad: 'a.h5ad' },
+    })
+
+    expect(parseError(manifest('https://cog.sanger.ac.uk'))).toContain(
+      '"s3" must be an object.',
+    )
+    expect(parseError(manifest({ endpoint: 'http://s3.example.test' }))).toContain(
+      '"s3": The S3 endpoint http://s3.example.test is not https.',
+    )
+    expect(parseError(manifest({ style: 'Virtual' }))).toContain(
+      '"s3.style" must be "virtual" or "path".',
+    )
+    expect(parseError(manifest({ bucket: 'gbmspace' }))).toContain('s3.bucket')
+  })
+
   it('reads an S3 file of an HTTPS manifest with the link’s settings', () => {
     setActiveS3Settings({ region: 'eu-west-2' })
 
@@ -700,9 +758,11 @@ describe('parseDatasetManifest', () => {
       parseError({
         version: 1,
         platform: 'xenium',
-        files: { cells: 's3://bucket/cells.parquet?versionId=2' },
+        files: { cells: 's3://bucket/cells.parquet?partNumber=2' },
       }),
-    ).toContain('"files.cells": s3://bucket/cells.parquet?versionId=2 holds "?" or "#"')
+    ).toContain(
+      '"files.cells": s3://bucket/cells.parquet?partNumber=2 has a query or fragment other than one versionId',
+    )
   })
 
   it('checks paths as URLs, not as text (EXP-211)', () => {

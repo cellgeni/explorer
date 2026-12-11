@@ -104,6 +104,23 @@ describe('MorphologyTimePointControl', () => {
     expect(screen.queryByRole('combobox', { name: 'Speed' })).toBeNull()
   })
 
+  it('names a custom layer’s slider for the layer, without Play', () => {
+    const onTimePointChange = vi.fn()
+    render(
+      <MorphologyTimePointControl
+        timeSeries={{ sizeT: 8, timePoint: 2 }}
+        requestedTimePoint={null}
+        layerLabel="cells.ome.zarr"
+        onTimePointChange={onTimePointChange}
+      />,
+    )
+    const slider = screen.getByRole('slider', { name: 'cells.ome.zarr time point' })
+
+    fireEvent.change(slider, { target: { value: '5' } })
+    expect(onTimePointChange).toHaveBeenCalledWith(5)
+    expect(screen.queryByRole('button', { name: 'Play time points' })).toBeNull()
+  })
+
   it('adds the time since the first point when the time axis has a unit', () => {
     const timeSeries = { sizeT: 40, timeStep: { value: 1.5, unit: 'min' } }
 

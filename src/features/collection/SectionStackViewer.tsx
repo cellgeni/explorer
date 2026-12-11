@@ -1,3 +1,4 @@
+import type { Color } from '@deck.gl/core'
 import type { InteractionState, Layer, OrbitViewState, PickingInfo } from '@deck.gl/core'
 import { DeckGL } from '@deck.gl/react'
 import {
@@ -22,6 +23,7 @@ import {
   Slider,
   Switch,
 } from '../../components/ui'
+import { useEscapeHiddenTip } from '../../components/ui/useEscapeHidesTip'
 import { fittedVolumeViewState } from '../../components/volumeViewerModel'
 import { OrbitAxes } from '../../components/OrbitAxes'
 import { viewAlongAxis, type OrbitAxisName } from '../../components/orbitAxesModel'
@@ -75,6 +77,7 @@ import {
   stackPick,
   stackPickDepth,
   stackPickPosition,
+  stackCellColors,
   stackPickText,
   type StackSectionInput,
 } from './sectionStackLayers'
@@ -118,6 +121,10 @@ interface SectionStackViewerProps {
   // The Python console's layers, for the open dataset's cells (mode
   // 'cells'); null or left out when it has drawn none.
   readonly python?: StackPythonSource | null
+  // The main view's own colours of the open dataset's cells, by cell ID,
+  // under the Cell color modes a preview cannot read: transcript count, cell
+  // area and Distinct (mode 'cells', plan 24, 43).
+  readonly cellColors?: ReadonlyMap<string, Color> | null
   // Takes screenshots of the views (plan 27): the stack connects its own.
   readonly screenshot?: ScreenshotRunner | null
   // The camera, Depth and sections shown that it opens with.
@@ -177,6 +184,7 @@ export function SectionStackViewer({
   cellPointScale,
   hoverTooltips,
   python = null,
+  cellColors = null,
   screenshot = null,
   initialView = OPENING_STACK_VIEW,
   onViewChange,
@@ -317,18 +325,31 @@ export function SectionStackViewer({
   const colorings = useMemo(
     () =>
       previews.map((preview) => {
-        const overlay = sectionOverlay(preview, {
-          genes,
-          annotations,
-          metadata,
-          classColors,
-        })
+        const overlay =
+          cellsMode && cellColors !== null && preview?.cells != null
+            ? stackCellColors(preview.cells, cellColors)
+            : sectionOverlay(preview, {
+                genes,
+                annotations,
+                metadata,
+                classColors,
+              })
         const top = overlay?.kind === 'scores' ? ownTop(overlay.scores, percentile) : 0
         const { min, max } = geneScaleBounds(scaleRange, top)
 
         return { overlay, scaleMin: min, scaleMax: max }
       }),
-    [annotations, classColors, genes, metadata, percentile, previews, scaleRange],
+    [
+      annotations,
+      cellColors,
+      cellsMode,
+      classColors,
+      genes,
+      metadata,
+      percentile,
+      previews,
+      scaleRange,
+    ],
   )
   const baseInputs = useMemo(
     (): readonly (StackSectionInput | null)[] =>
@@ -522,6 +543,10 @@ export function SectionStackViewer({
       )
     },
     [cellsMode, genes, hoverTooltips, inputs, sections, stack.targets],
+  )
+  // Escape hides the tip until the pointer reaches another item.
+  const hoverHidden = useEscapeHiddenTip(
+    hover === null || !hoverTooltips ? null : hover.text,
   )
   // Stays the same while nothing moves, as the axes are redrawn on each hover
   // otherwise.
@@ -990,7 +1015,7 @@ export function SectionStackViewer({
           </p>
         ) : null}
       </div>
-      {hover === null || !hoverTooltips ? null : (
+      {hover === null || hoverHidden || !hoverTooltips ? null : (
         <PointerTooltip x={hover.x} y={hover.y} className="linked-section-tooltip">
           {hover.text}
         </PointerTooltip>

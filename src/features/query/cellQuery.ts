@@ -24,6 +24,10 @@ export interface CellQueryNumberCondition {
   // `between` takes both; `at-least` only min, `at-most` only max.
   readonly min: number
   readonly max: number
+  // A gene's bounds in log1p of the stored value, each cell's value taken
+  // to log1p before comparing; left out, the bounds are stored values
+  // (plan 35).
+  readonly scale?: 'log1p'
 }
 
 export interface CellQueryCategoryCondition {
@@ -375,18 +379,23 @@ export class CellQueryStore {
       if (column?.kind !== 'number') return () => false
       const { values } = column
       const { min, max } = condition
+      // log1p of a value under -1 is NaN, which matches nothing.
+      const valueAt =
+        condition.scale === 'log1p'
+          ? (row: number) => Math.log1p(values[row] ?? Number.NaN)
+          : (row: number) => values[row] ?? Number.NaN
 
       // NaN fails every comparison, so cells without a value never match.
       switch (condition.operator) {
         case 'between':
           return (row) => {
-            const value = values[row] ?? Number.NaN
+            const value = valueAt(row)
             return value >= min && value <= max
           }
         case 'at-least':
-          return (row) => (values[row] ?? Number.NaN) >= min
+          return (row) => valueAt(row) >= min
         case 'at-most':
-          return (row) => (values[row] ?? Number.NaN) <= max
+          return (row) => valueAt(row) <= max
       }
     }
 

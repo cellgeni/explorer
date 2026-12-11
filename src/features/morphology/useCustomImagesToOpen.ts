@@ -11,7 +11,7 @@ interface UseCustomImagesToOpenOptions {
   // Resolves false when the layer did not open.
   readonly loadCustomLayer: (
     url: string,
-    options?: { readonly zPlane?: number },
+    options?: { readonly zPlane?: number; readonly timePoint?: number },
   ) => Promise<boolean>
   readonly setLayerOpacity: (url: string, opacity: number) => void
 }
@@ -51,9 +51,12 @@ export function useCustomImagesToOpen({
           return
         }
 
-        const loaded = await (image.zPlane === undefined
+        const loaded = await (image.zPlane === undefined && image.timePoint === undefined
           ? loadCustomLayer(image.url)
-          : loadCustomLayer(image.url, { zPlane: image.zPlane }))
+          : loadCustomLayer(image.url, {
+              ...(image.zPlane === undefined ? {} : { zPlane: image.zPlane }),
+              ...(image.timePoint === undefined ? {} : { timePoint: image.timePoint }),
+            }))
 
         if (loaded && image.opacity !== undefined) {
           try {

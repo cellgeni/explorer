@@ -71,6 +71,9 @@ export interface S3Location {
   readonly keyText: string
   // The key itself.
   readonly key: string
+  // An object's version, from `?versionId=` (plan 37); the current version
+  // when absent.
+  readonly versionId?: string
 }
 
 // An S3 address with the HTTPS address it is read from.
@@ -89,12 +92,64 @@ export function parseS3Address(text: string): S3Location {
   }
 
   const rest = trimmed.slice('s3://'.length)
-  const slash = rest.indexOf('/')
-  const bucket = slash === -1 ? rest : rest.slice(0, slash)
-  const keyText = slash === -1 ? '' : rest.slice(slash + 1)
+  const queryStart = rest.indexOf('?')
+  const path = queryStart === -1 ? rest : rest.slice(0, queryStart)
+  const slash = path.indexOf('/')
+  const bucket = slash === -1 ? path : path.slice(0, slash)
+  const keyText = slash === -1 ? '' : path.slice(slash + 1)
 
   checkBucket(bucket, trimmed)
-  return { bucket, keyText, key: decodeKey(keyText, trimmed) }
+  const key = decodeKey(keyText, trimmed)
+
+  if (queryStart === -1) {
+    return { bucket, keyText, key }
+  }
+
+  const versionId = parseVersionQuery(rest.slice(queryStart + 1), trimmed)
+
+  if (keyText === '' || keyText.endsWith('/')) {
+    throw new S3AddressError(
+      `${trimmed} names a folder, which has no versions: a versionId names a version of one object.`,
+    )
+  }
+
+  return { bucket, keyText, key, versionId }
+}
+
+// The one query an S3 address takes, `versionId=<id>`: the version of the
+// object it names, read as S3 reads it in a GET's query, and the one query a
+// grant signs (s3Access). The id is written as in a URL, `%2F` for a slash.
+function parseVersionQuery(query: string, address: string): string {
+  const match = /^versionId=([^&#]+)$/.exec(query)
+
+  if (match === null) {
+    throw new S3AddressError(
+      `${address} has a query or fragment other than one versionId=<id>, the only query an S3 address takes. Write "?" and "#" in a key as %3F and %23.`,
+    )
+  }
+
+  let versionId: string
+
+  try {
+    versionId = decodeURIComponent(match[1] ?? '')
+  } catch {
+    throw new S3AddressError(
+      `The versionId in ${address} holds a "%" that starts no escape, or escapes that are not UTF-8 text.`,
+    )
+  }
+
+  if (versionId === '' || [...versionId].some((character) => isControl(character))) {
+    throw new S3AddressError(
+      `The versionId in ${address} is empty or holds a control character.`,
+    )
+  }
+
+  return versionId
+}
+
+function isControl(character: string): boolean {
+  const code = character.charCodeAt(0)
+  return code < 0x20 || code === 0x7f
 }
 
 // The settings as a link writes them: an endpoint without a trailing slash,
@@ -155,6 +210,10 @@ export function s3HttpsUrl(location: S3Location, settings: S3Settings = {}): str
       style === 'virtual'
         ? `${parsed.protocol}//${location.bucket}.${parsed.host}${basePath}/${path}`
         : `${parsed.origin}${basePath}/${location.bucket}/${path}`
+  }
+
+  if (location.versionId !== undefined) {
+    url = `${url}?versionId=${encodeKey(location.versionId).replaceAll('/', '%2F')}`
   }
 
   // The address is built so the browser reads it as written. Should its URL
@@ -294,6 +353,49 @@ export function s3SourceOf(url: string): S3Source | undefined {
   }
 
   return undefined
+}
+
+// The address of a file found beside an object, such as an `.h5ad` file's
+// `.json` reference, which has versions of its own: `url` without the
+// version its S3 address names. Any other address is returned unchanged.
+export function unversionedS3Url(url: string): string {
+  const { address, fragment } = splitViewerFragment(url)
+  const source = s3SourceOf(address)
+
+  if (source?.versionId === undefined) {
+    return url
+  }
+
+  return `${remember(withKeyText(source, source.keyText)).url}${fragment}`
+}
+
+// The HTTPS address of the bucket that an address built here, or one in a
+// folder built here, lies in, ending in '/': where the bucket's listing is
+// asked for, in the addressing its settings give. Undefined for an address
+// not under one built from an S3 address.
+export function s3BucketRootOf(url: string): string | undefined {
+  const address = splitViewerFragment(url).address.replace(/\?.*$/, '')
+  let candidate = address
+
+  for (;;) {
+    const source = s3SourceOf(candidate)
+
+    if (source !== undefined) {
+      const root = s3HttpsUrl(
+        { bucket: source.bucket, keyText: '', key: '' },
+        source.settings,
+      )
+      return `${address.replace(/\/+$/, '')}/`.startsWith(root) ? root : undefined
+    }
+
+    const parent = candidate.replace(/\/+$/, '').replace(/\/[^/]*$/, '')
+
+    if (parent === candidate || !/^[a-z][a-z\d+.-]*:\/\/[^/]+\//i.test(`${parent}/`)) {
+      return undefined
+    }
+
+    candidate = parent
+  }
 }
 
 // The address to show and to write for one read here: its S3 address when it
@@ -450,10 +552,8 @@ const ENCODER = new TextEncoder()
 // characters; a `%` that starts no escape; bytes that are not UTF-8; and `.`
 // or `..` as a whole segment, which the browser would resolve away.
 function decodeKey(keyText: string, address: string): string {
-  for (let index = 0; index < keyText.length; index += 1) {
-    const code = keyText.charCodeAt(index)
-
-    if (code < 0x20 || code === 0x7f) {
+  for (const character of keyText) {
+    if (isControl(character)) {
       throw new S3AddressError(
         `${JSON.stringify(address)} holds a control character such as a tab or line break.`,
       )

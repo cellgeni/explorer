@@ -62,16 +62,36 @@ export function usePanelPlatform(
   loaders: PanelToolLoaders | null,
   enabled: boolean,
 ): Platform | null {
-  const [read, setRead] = useState<{ url: string; platform: Platform } | null>(null)
+  return usePanelRead(url, loaders, enabled, 'platform')
+}
+
+// The unit of the section's lengths and areas once its dataset is open
+// (plan 30); null until then, or without loaders.
+export function usePanelUnitLabel(
+  url: string,
+  loaders: PanelToolLoaders | null,
+  enabled: boolean,
+): string | null {
+  return usePanelRead(url, loaders, enabled, 'unitLabel')
+}
+
+function usePanelRead<K extends 'platform' | 'unitLabel'>(
+  url: string,
+  loaders: PanelToolLoaders | null,
+  enabled: boolean,
+  key: K,
+): Awaited<ReturnType<PanelToolLoaders[K]>> | null {
+  type Value = Awaited<ReturnType<PanelToolLoaders[K]>>
+  const [read, setRead] = useState<{ url: string; value: Value } | null>(null)
 
   useEffect(() => {
     if (!enabled || loaders === null) return undefined
 
     const controller = new AbortController()
-    loaders
-      .platform(url, controller.signal)
-      .then((platform) => {
-        if (!controller.signal.aborted) setRead({ url, platform })
+    const load = loaders[key] as (url: string, signal: AbortSignal) => Promise<Value>
+    load(url, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setRead({ url, value })
       })
       .catch(() => {
         // A section that cannot be opened has no cells for the tools either.
@@ -80,9 +100,9 @@ export function usePanelPlatform(
     return () => {
       controller.abort()
     }
-  }, [enabled, loaders, url])
+  }, [enabled, key, loaders, url])
 
-  return read?.url === url ? read.platform : null
+  return read?.url === url ? read.value : null
 }
 
 export interface PanelSelectionState {

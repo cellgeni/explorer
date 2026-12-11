@@ -1,4 +1,10 @@
-import { OrbitView, type Layer, type LayerData, type PickingInfo } from '@deck.gl/core'
+import {
+  OrbitView,
+  type Color,
+  type Layer,
+  type LayerData,
+  type PickingInfo,
+} from '@deck.gl/core'
 import { BitmapLayer, ScatterplotLayer } from '@deck.gl/layers'
 import { createCellBoundaryLayers } from '../../rendering/cellBoundaryRenderer'
 import { metadataColor } from '../../rendering/cellStyling'
@@ -68,10 +74,64 @@ const TRANSCRIPT_RADIUS_MICROMETERS = 1.5
 const TRANSCRIPT_RADIUS_MIN_PIXELS = 1.5
 const TRANSCRIPT_RADIUS_MAX_PIXELS = 6
 
+// The main view's own colours of the open dataset's cells, for the Cell
+// color modes a preview cannot read (transcript count, cell area,
+// Distinct): RGBA per preview cell, alpha 0 for a cell without one (plan
+// 24, 43).
+export interface StackCellColors {
+  readonly kind: 'colors'
+  readonly colors: Uint8Array
+}
+
+export type StackOverlay = PreviewOverlay | StackCellColors
+
+const cellColorsCache = new WeakMap<
+  ReadonlyMap<string, Color>,
+  WeakMap<PreviewCells, StackCellColors | null>
+>()
+
+// The main view's colours on the preview's cells, by ID. A cell the main view
+// gives no colour, as one without a transcript count (alpha NaN) under
+// Transcript count, is drawn plain; null when no cell has a colour, so the
+// stack draws its plain cells.
+export function stackCellColors(
+  cells: PreviewCells,
+  colorById: ReadonlyMap<string, Color>,
+): StackCellColors | null {
+  let byCells = cellColorsCache.get(colorById)
+  if (byCells === undefined) {
+    byCells = new WeakMap()
+    cellColorsCache.set(colorById, byCells)
+  }
+  const cached = byCells.get(cells)
+  if (cached !== undefined) return cached
+
+  const colors = new Uint8Array(cells.cellIds.length * 4)
+  let colored = 0
+  cells.cellIds.forEach((cellId, cell) => {
+    const color = colorById.get(cellId)
+    const rgba =
+      color === undefined ? undefined : [color[0], color[1], color[2], color[3] ?? 255]
+
+    if (rgba === undefined || !rgba.every((channel) => Number.isFinite(channel))) {
+      colors.set(CELL_RGBA, cell * 4)
+      return
+    }
+
+    colors.set(rgba as number[], cell * 4)
+    colored += 1
+  })
+
+  const overlay: StackCellColors | null =
+    colored === 0 ? null : { kind: 'colors', colors }
+  byCells.set(cells, overlay)
+  return overlay
+}
+
 export interface StackSectionInput {
   readonly cells: PreviewCells
   readonly classes: PreviewClasses | null
-  readonly overlay: PreviewOverlay | null
+  readonly overlay: StackOverlay | null
   readonly modelMatrix: Float32Array
   // The section's own gene scale: its scores drawn at the bottom and top.
   readonly scaleMin: number
@@ -273,7 +333,11 @@ export function sectionStackLayers(
     }
 
     const split =
-      overlay.kind === 'classes' ? classSplit(cells, overlay) : valueSplit(cells, overlay)
+      overlay.kind === 'classes'
+        ? classSplit(cells, overlay)
+        : overlay.kind === 'colors'
+          ? colorSplit(cells, overlay)
+          : valueSplit(cells, overlay)
 
     if (options.showContext && split.faded.positions.length > 0) {
       context.push(
@@ -383,7 +447,12 @@ export function stackPickText(
       ? section.classes?.classes[classIndex]?.label
       : undefined
 
-  return [sectionLabel, cellId, classLabel, valueLabel(section.overlay, pick.index)]
+  return [
+    sectionLabel,
+    cellId,
+    classLabel,
+    valueLabel(previewOverlayOf(section.overlay), pick.index),
+  ]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ')
 }
@@ -454,10 +523,11 @@ function outlineStyle(
 ): CellBoundaryLayerStyle {
   // Python's colours are cell by cell; the outlines keep the main view's grey.
   const python = section.python ?? null
+  // So are the main view's own colours.
   const overlay =
     python !== null && (python.colors !== null || python.hidden !== null)
       ? null
-      : section.overlay
+      : previewOverlayOf(section.overlay)
   const key = `${options.colorScale}|${section.scaleMin}|${section.scaleMax}`
   const cached = outlineStyleCache.get(outlines)
   if (cached?.overlay === overlay && cached.key === key) return cached.style
@@ -747,6 +817,46 @@ function ringPoints(points: DeckPoints, cells: Uint32Array): DeckPoints {
 // Python's coloured cells in their colours (every shown cell in the cells'
 // colour, with show() alone), the uncoloured ones faint, hidden ones left
 // out. Cached per layers and cells, as classSplit is.
+function previewOverlayOf(overlay: StackOverlay | null): PreviewOverlay | null {
+  return overlay?.kind === 'colors' ? null : overlay
+}
+
+// The cells the main view colours in its colour, and the others faded.
+const colorSplitCache = new WeakMap<
+  Uint8Array,
+  { readonly cells: PreviewCells; readonly split: ClassSplit }
+>()
+
+function colorSplit(cells: PreviewCells, overlay: StackCellColors): ClassSplit {
+  const cached = colorSplitCache.get(overlay.colors)
+  if (cached?.cells === cells) return cached.split
+
+  const points = cellPoints(cells)
+  const { colors } = overlay
+  const shown: number[] = []
+  const faded: number[] = []
+
+  for (let cell = 0; cell < cells.cellIds.length; cell += 1) {
+    ;((colors[cell * 4 + 3] ?? 0) === 0 ? faded : shown).push(cell)
+  }
+
+  const shownColors = new Uint8Array(shown.length * 4)
+  shown.forEach((cell, index) => {
+    shownColors.set(colors.subarray(cell * 4, cell * 4 + 4), index * 4)
+  })
+
+  const split: ClassSplit = {
+    shown: {
+      ...gather(points, shown),
+      colors: shownColors,
+      index: Uint32Array.from(shown),
+    },
+    faded: gather(points, faded),
+  }
+  colorSplitCache.set(overlay.colors, { cells, split })
+  return split
+}
+
 const pythonSplitCache = new WeakMap<
   StackPythonLayers,
   { readonly cells: PreviewCells; readonly split: ClassSplit }

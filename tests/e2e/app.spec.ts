@@ -558,6 +558,71 @@ test('keeps the start screen address form clear of the Store structure drawer @s
   }
 })
 
+// With a dataset open, the info drawer's address form is beside the Store
+// structure drawer where the canvas has room for both, else above it (plan 21).
+test('keeps the info drawer address form clear of the Store structure drawer @smoke', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.route('**/store-structure-smoke/**', (route) =>
+    route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  )
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('region', { name: 'Open a dataset' })).toHaveCount(0)
+  const info = await openControls(page, 'dataset-info')
+  const form = info.getByRole('region', { name: 'Open another dataset' })
+  await form
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/store-structure-smoke/sample.zarr', page.url()).href)
+  await form.getByRole('button', { name: 'Browse Store' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Store structure' })
+  await expect(drawer).toBeVisible()
+
+  for (const [width, beside] of [
+    [1280, true],
+    [900, false],
+    [700, true],
+    [390, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(async () => {
+      // The address and the buttons under it, each scrolled into the
+      // drawer's view, as the drawer scrolls where it is short.
+      const covered = await form.evaluate((region) =>
+        [
+          ...region.querySelectorAll<HTMLElement>(
+            '.dataset-url-field input, .dataset-form-actions button',
+          ),
+        ]
+          .filter((control) => control.offsetParent !== null)
+          .filter((control) => {
+            control.scrollIntoView({ block: 'nearest' })
+            const box = control.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            )
+            return hit === null || !control.contains(hit)
+          })
+          .map((control) => control.getAttribute('aria-label') ?? control.textContent),
+      )
+      expect(covered, `${width} px`).toEqual([])
+      const infoBox = await info.boundingBox()
+      const drawerBox = await drawer.boundingBox()
+      if (infoBox === null || drawerBox === null) throw new Error('No layout')
+      if (beside) {
+        expect(infoBox.x + infoBox.width, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.x + 1,
+        )
+      } else {
+        expect(infoBox.y + infoBox.height, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.y + 1,
+        )
+      }
+    }).toPass({ timeout: 10_000 })
+  }
+})
+
 test('skips the start screen for a link that names a dataset @smoke @cross-browser', async ({
   page,
 }) => {
@@ -1623,6 +1688,49 @@ test('exports a white plot at 4x and names the class and selection files after t
   expect(csv).toMatch(/\n$/)
   expect(csv.split('\n')[0]).toMatch(/,cluster$/)
   expect(csv).not.toMatch(/,,|,$/m)
+
+  // The selection as a GeoJSON polygon: its outline, its name and the cells
+  // it holds, which Import GeoJSON and QuPath read.
+  const geoJsonDownload = page.waitForEvent('download')
+  await roiCard.getByRole('button', { name: 'Export GeoJSON' }).click()
+  const geoJsonFile = await geoJsonDownload
+  expect(geoJsonFile.suggestedFilename()).toBe('h5ad-smoke-roi-1-roi.geojson')
+  const geoJson = JSON.parse(await readFile(await geoJsonFile.path(), 'utf8')) as {
+    readonly type: string
+    readonly bbox: readonly number[]
+    readonly features: readonly {
+      readonly properties: Readonly<Record<string, unknown>>
+      readonly geometry: { readonly type: string; readonly coordinates: number[][][] }
+    }[]
+  }
+  expect(geoJson.type).toBe('FeatureCollection')
+  expect(geoJson.features).toHaveLength(1)
+  const [feature] = geoJson.features
+  expect(feature?.properties).toMatchObject({
+    roi_kind: 'box',
+    name: 'ROI 1',
+    roi_name: 'ROI 1',
+    objectType: 'annotation',
+    selected_cell_count: csv.trim().split('\n').length - 1,
+  })
+  // The unit is named as the cells CSV names it: only when it is known.
+  expect(feature?.properties.coordinate_unit).toBe(
+    csv.startsWith('cell_id,x_centroid_um,') ? 'micrometer' : undefined,
+  )
+  expect(feature?.geometry.type).toBe('Polygon')
+  const ring = feature?.geometry.coordinates[0] ?? []
+  // A box: four corners and the first again, inside the collection's bbox.
+  expect(ring).toHaveLength(5)
+  expect(ring.at(-1)).toEqual(ring[0])
+  const [minX = 0, minY = 0, maxX = 0, maxY = 0] = geoJson.bbox
+  expect(minX).toBeLessThan(maxX)
+  expect(minY).toBeLessThan(maxY)
+  for (const [x = Number.NaN, y = Number.NaN] of ring) {
+    expect(x).toBeGreaterThanOrEqual(minX)
+    expect(x).toBeLessThanOrEqual(maxX)
+    expect(y).toBeGreaterThanOrEqual(minY)
+    expect(y).toBeLessThanOrEqual(maxY)
+  }
 })
 
 // Plan 22: select genes, load a set, open Plots, read the numbers and
@@ -1892,8 +2000,13 @@ test('moves, resizes and redraws a selection in place @cross-browser', async ({
   expect(linkValue(page, 'view')).toBe(view)
 
   const redraw = card.getByRole('button', { name: 'Redraw' })
+  const background = () =>
+    redraw.evaluate((button) => getComputedStyle(button).backgroundColor)
+  const unpressed = await background()
   await redraw.click()
   await expect(redraw).toHaveAttribute('aria-pressed', 'true')
+  // Pressed looks pressed, not only to a screen reader (a11y-ui review F11).
+  expect(await background()).not.toBe(unpressed)
   await expect(boxTool).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('Drag a box to redraw ROI 1. Esc cancels.')).toBeVisible()
   await drag(at(0.45, 0.6), at(0.55, 0.75))

@@ -9,6 +9,7 @@ import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import { fakeCellImage, fakeOmeZarrCellImage } from '../../test/cellImageFixtures'
 import type { CellImageLoader } from '../../data/cellImageMeasurer'
+import type { GeneValuesSource } from '../../data/geneValues'
 import type { CellQueryCondition } from './cellQuery'
 import type { CellQueryImageChannel } from './cellQueryImage'
 import { createCellQuerySession, type CellQuerySession } from './cellQuerySession'
@@ -312,6 +313,35 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     })
   })
 
+  it('keeps focus on the column list after the last column is added (ISS-183)', async () => {
+    render(<Harness />)
+    await waitFor(() => {
+      expect(rowTexts()).toHaveLength(4)
+    })
+    const addColumn = screen.getByRole('combobox', { name: 'Add column' })
+    const addable = () =>
+      within(addColumn)
+        .getAllByRole('option')
+        .filter(
+          (option) =>
+            option.getAttribute('value') !== '' && !option.hasAttribute('disabled'),
+        )
+
+    while (addable().length > 0) {
+      fireEvent.change(addColumn, {
+        target: { value: addable()[0]?.getAttribute('value') },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Add Column' }))
+    }
+
+    expect(addColumn).toHaveFocus()
+    expect(addColumn).toBeEnabled()
+    expect(
+      within(addColumn).getByRole('option', { name: 'All columns shown' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add Column' })).toBeDisabled()
+  })
+
   it('sorts by a column, adds and removes columns, and selects a row', async () => {
     const onSelectCell = vi.fn()
     render(<Harness overrides={{ onSelectCell }} />)
@@ -437,6 +467,55 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
       expect(from).not.toHaveAttribute('aria-invalid')
     })
     expect(screen.queryByText('From is above To, so nothing can match')).toBeNull()
+  })
+
+  it('takes a gene condition’s bounds as log1p when asked (plan 35)', async () => {
+    // CD3E stores 1, 0, 5 and 2 counts in c1 to c4.
+    const source: GeneValuesSource = {
+      geneValuesRowIds: async () => ['c1', 'c2', 'c3', 'c4'],
+      estimateGeneValuesRead: async () => ({ kind: 'read', bytes: 1024 }),
+      geneValues: async (genes) =>
+        genes.map((gene) => ({
+          gene,
+          rows: Uint32Array.of(0, 2, 3),
+          values: Float32Array.of(1, 5, 2),
+        })),
+    }
+    render(
+      <Harness
+        initial={[
+          {
+            kind: 'number',
+            columnId: 'gene:CD3E',
+            operator: 'at-least',
+            min: 1,
+            max: Infinity,
+          },
+        ]}
+        overrides={{
+          genes: ['CD3E'],
+          geneNames: ['CD3E'],
+          openGeneSource: async () => source,
+        }}
+      />,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('3 of 4 cells match')
+    })
+    const bounds = screen.getByRole('group', { name: 'CD3E bounds' })
+    expect(within(bounds).getByText('Range 0 to 5')).toBeInTheDocument()
+
+    fireEvent.change(within(bounds).getByRole('combobox', { name: 'Values' }), {
+      target: { value: 'log1p' },
+    })
+
+    // At least 1 in log1p is at least 1.718 counts: c3 and c4.
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
+    })
+    expect(within(bounds).getByRole('spinbutton', { name: 'From' })).toHaveValue(1)
+    expect(bounds).toHaveAccessibleDescription(/Stored values at least 1\.718/)
+    expect(within(bounds).getByText('Range 0 to 1.792')).toBeInTheDocument()
   })
 
   it('saves the matches as a class and exports the table as CSV', async () => {
@@ -770,6 +849,42 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
       expect(appendDebugEvent).toHaveBeenCalledWith(
         expect.stringMatching(/^Cell query: measured DAPI at level 0 in /),
       )
+    })
+
+    it('measures nothing while Play runs, then at the time point it started from (plan 28-D14)', async () => {
+      const startLoader = fakeCellImage({
+        width: 8,
+        height: 8,
+        pixel: (x) => (x >= 4 ? 100 : 10),
+      }).loader
+      const laterLoader = fakeCellImage({ width: 8, height: 8, pixel: () => 0 }).loader
+      const at = (timePoint: number, imagePlaying: boolean) => (
+        <Harness
+          overrides={{
+            cells: IMAGE_CELLS,
+            imageChannels: [
+              imageChannel({}, timePoint === 2 ? startLoader : laterLoader),
+            ],
+            imageZPlane: null,
+            imageTimePoint: timePoint,
+            imagePlaying,
+          }}
+        />
+      )
+      const { rerender } = render(at(2, false))
+      rerender(at(2, true))
+      rerender(at(3, true))
+
+      // The menu keeps the time point Play started from, which the label says.
+      expect(imageOptions()[0]).toHaveTextContent('DAPI mean (t 2, 1 µm/px)')
+      addCondition('image:mean:0:time2:Channel:0')
+      expect(await screen.findByText('DAPI is measured when Play stops.')).toBeVisible()
+
+      rerender(at(4, false))
+      await waitFor(() => {
+        expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
+      })
+      expect(imageOptions()[0]).toHaveTextContent('DAPI mean (t 4, 1 µm/px)')
     })
 
     it('measures again with another threshold, shown on the histogram', async () => {

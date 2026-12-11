@@ -894,13 +894,13 @@ export async function openImagePyramid(
     return openBdvImage(url, signal, onFallback)
   }
 
-  if (isRasterImageUrl(url)) {
-    return openRasterImage(
-      url,
-      signal,
-      onFallback,
-      options?.channelName === undefined ? {} : { channelName: options.channelName },
-    )
+  if (isRasterImageUrl(url) || options?.raster === true) {
+    return openRasterImage(url, signal, onFallback, {
+      ...(options?.channelName === undefined ? {} : { channelName: options.channelName }),
+      ...(options?.onReadProgress === undefined
+        ? {}
+        : { onProgress: options.onReadProgress }),
+    })
   }
 
   return openTiff(url, signal, onFallback, options)

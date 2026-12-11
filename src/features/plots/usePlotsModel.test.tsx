@@ -299,6 +299,28 @@ describe('usePlotsModel', () => {
       expect(next?.kind === 'neighbourhood' && next.model.result.pairs).toBe(0)
     })
 
+    // App keeps the settings for the link: the model shows its and tells
+    // it of changes.
+    const onNeighbourhoodSettingsChange = vi.fn()
+    rerender({
+      ...props,
+      neighbourhoodSettings: { radius: 30, permutations: 200, value: 'log2-ratio' },
+      onNeighbourhoodSettingsChange,
+    })
+    expect(result.current.neighbourhood).toMatchObject({
+      radius: 30,
+      permutations: 200,
+      value: 'log2-ratio',
+    })
+    act(() => {
+      result.current.neighbourhood?.onPermutationsChange(100)
+    })
+    expect(onNeighbourhoodSettingsChange).toHaveBeenCalledWith({
+      radius: 30,
+      permutations: 100,
+      value: 'log2-ratio',
+    })
+
     // Cells placed by an embedding have no neighbourhoods.
     rerender({ ...props, neighbourhoodUnit: null })
     expect(result.current.neighbourhood).toBeNull()
