@@ -114,6 +114,54 @@
   }
 }
 
+/* With a dataset open, the info drawer and this one would cover each other
+   on a canvas under 660 px in the same way: the info drawer, with its
+   address form, keeps the top, up to 320 px or half the canvas, and this
+   drawer takes the rest (plan 21). */
+@media (max-width: 1019.98px) {
+  .shell-body:not(.is-narrow, .is-panel-collapsed)
+    .shell-canvas.has-info-drawer:not(:has(.start-screen)):has(
+      .store-structure-drawer:not([hidden])
+    )
+    .shell-info-drawer {
+    bottom: max(50%, 100% - 320px);
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .shell-body:not(.is-narrow, .is-panel-collapsed)
+    .shell-canvas.has-info-drawer:not(:has(.start-screen))
+    .store-structure-drawer {
+    top: min(50%, 320px);
+    width: 100%;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 659.98px) {
+  .shell-body.is-narrow
+    .shell-canvas.has-info-drawer:not(:has(.start-screen)):has(
+      .store-structure-drawer:not([hidden])
+    )
+    .shell-info-drawer {
+    bottom: max(50%, 100% - 320px);
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .shell-body.is-narrow
+    .shell-canvas.has-info-drawer:not(:has(.start-screen))
+    .store-structure-drawer {
+    top: min(50%, 320px);
+    width: 100%;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
 /* The tree takes the room the header and details leave. The body still
    scrolls (ui.css) where the drawer is too short for the header, the tree's
    least height and the details. */

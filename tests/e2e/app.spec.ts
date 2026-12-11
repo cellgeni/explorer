@@ -558,6 +558,71 @@ test('keeps the start screen address form clear of the Store structure drawer @s
   }
 })
 
+// With a dataset open, the info drawer's address form is beside the Store
+// structure drawer where the canvas has room for both, else above it (plan 21).
+test('keeps the info drawer address form clear of the Store structure drawer @smoke', async ({
+  page,
+}) => {
+  await routeTinyH5adFixture(page)
+  await page.route('**/store-structure-smoke/**', (route) =>
+    route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  )
+  await page.goto('/?dataset=%2Fh5ad-smoke.h5ad')
+  await expect(page.getByRole('region', { name: 'Open a dataset' })).toHaveCount(0)
+  const info = await openControls(page, 'dataset-info')
+  const form = info.getByRole('region', { name: 'Open another dataset' })
+  await form
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/store-structure-smoke/sample.zarr', page.url()).href)
+  await form.getByRole('button', { name: 'Browse Store' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Store structure' })
+  await expect(drawer).toBeVisible()
+
+  for (const [width, beside] of [
+    [1280, true],
+    [900, false],
+    [700, true],
+    [390, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(async () => {
+      // The address and the buttons under it, each scrolled into the
+      // drawer's view, as the drawer scrolls where it is short.
+      const covered = await form.evaluate((region) =>
+        [
+          ...region.querySelectorAll<HTMLElement>(
+            '.dataset-url-field input, .dataset-form-actions button',
+          ),
+        ]
+          .filter((control) => control.offsetParent !== null)
+          .filter((control) => {
+            control.scrollIntoView({ block: 'nearest' })
+            const box = control.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            )
+            return hit === null || !control.contains(hit)
+          })
+          .map((control) => control.getAttribute('aria-label') ?? control.textContent),
+      )
+      expect(covered, `${width} px`).toEqual([])
+      const infoBox = await info.boundingBox()
+      const drawerBox = await drawer.boundingBox()
+      if (infoBox === null || drawerBox === null) throw new Error('No layout')
+      if (beside) {
+        expect(infoBox.x + infoBox.width, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.x + 1,
+        )
+      } else {
+        expect(infoBox.y + infoBox.height, `${width} px`).toBeLessThanOrEqual(
+          drawerBox.y + 1,
+        )
+      }
+    }).toPass({ timeout: 10_000 })
+  }
+})
+
 test('skips the start screen for a link that names a dataset @smoke @cross-browser', async ({
   page,
 }) => {
