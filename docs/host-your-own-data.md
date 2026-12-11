@@ -778,12 +778,11 @@ OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 and without a pyramid every band is read to show the whole image. QPTIFF,
 SVS, NDPI, and ND2 files can be hosted unchanged, except ND2 files saved with lossy compression (or with lossless compression and
 frames over 128 MB), which need converting to pyramidal OME-TIFF. CZI files
-can be hosted unchanged when they hold one image per plane (a stack or a
-stitched tile scan), uncompressed or JPEG, JPEG XR, LZW or Zstandard;
-mosaics (most Axioscan slides among them) need converting, for example to
-OME-Zarr with
-`bioformats2raw`, which also gives a large stack the reduced levels its
-3D view reads instead of every plane. LIF files can be hosted as LAS X saves
+can be hosted unchanged, uncompressed or JPEG, JPEG XR, LZW or Zstandard,
+stacks and mosaics (Axioscan slides among them) alike; a mosaic saved with
+ZEN's pyramid opens zoomed out from it. A large stack converted to OME-Zarr
+with `bioformats2raw` gets the reduced levels its 3D view reads instead of
+every plane. LIF files can be hosted as LAS X saves
 them; images of floating-point or 32-bit samples (FLIM results) are left
 out. A slide-sized LIF image opens, but its file has no reduced levels and
 the viewer makes them from every row, so the whole image is read before it

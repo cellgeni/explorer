@@ -632,21 +632,134 @@ describe('openCziImage', () => {
     )
   })
 
-  it.each([
-    [
-      'a mosaic',
-      {
-        subBlocks: [0, 1].map((m) => ({
-          ...plane(0, 0),
-          dimensions: {
-            X: { start: m * 30, size: WIDTH },
-            Y: { start: 0, size: HEIGHT },
-            M: { start: m, size: 1 },
-          },
-        })),
+  it('draws a mosaic’s tiles at their coordinates, a later tile over an earlier one (plan 39, M3)', async () => {
+    // Scene 0: three 40 × 30 tiles stored M0, M2, M1; scene 1: one 20 × 20.
+    const mosaicTile = (
+      m: number,
+      x: number,
+      y: number,
+      s = 0,
+      size = [WIDTH, HEIGHT],
+    ) => ({
+      pixelType: 1,
+      dimensions: {
+        X: { start: x, size: size[0] ?? WIDTH },
+        Y: { start: y, size: size[1] ?? HEIGHT },
+        C: { start: 0, size: 1 },
+        S: { start: s, size: 1 },
+        M: { start: m, size: 1 },
       },
-      /mosaic of up to 2 tiles/,
-    ],
+      pixels: gray16Pixels(
+        size[0] ?? WIDTH,
+        size[1] ?? HEIGHT,
+        (px, py) => 1000 * (m + 1) + 40 * py + px,
+      ),
+    })
+    const subBlocks = [
+      mosaicTile(0, 1000, 500),
+      mosaicTile(2, 1030, 500),
+      mosaicTile(1, 1000, 525),
+      mosaicTile(0, 5000, 5000, 1, [20, 20]),
+    ]
+    const { loader, onFallback } = await open({ subBlocks })
+
+    expect([loader.imageWidth, loader.imageHeight, loader.numLevels]).toEqual([70, 55, 1])
+    expect(onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringMatching(/mosaic of up to 3 tiles/),
+      }),
+    )
+    const samples = tileSamples(await loader.fetchTileBytes(0, 0, 0))
+    const at = (x: number, y: number) => samples[y * CZI_TILE_SIZE + x]
+
+    // M0 alone; M2 over M0; M1 over M0; M2 over M1; no tile.
+    expect([at(0, 0), at(35, 0), at(0, 27), at(35, 27), at(60, 40)]).toEqual([
+      1000, 3005, 2080, 4085, 0,
+    ])
+
+    // Scene 1 from the top left of its own tiles.
+    const scene = tileSamples(await loader.atPlane({ p: 1 }).fetchTileBytes(0, 0, 0))
+    expect([scene[0], scene[19 * CZI_TILE_SIZE + 19], scene[20]]).toEqual([1000, 1779, 0])
+  })
+
+  it('reads a mosaic’s zoomed-out levels from its reduced copies, averaging a level it has none for', async () => {
+    // Two 600 × 300 Gray8 tiles side by side, and a copy at half size of
+    // other values, which the levels must show.
+    const gray8 = (
+      x: number,
+      width: number,
+      height: number,
+      value: number,
+      stored = 1,
+      m?: number,
+    ) => ({
+      pixelType: 0,
+      dimensions: {
+        X: { start: x, size: width, storedSize: width / stored },
+        Y: { start: 0, size: height, storedSize: height / stored },
+        C: { start: 0, size: 1 },
+        ...(m === undefined ? {} : { M: { start: m, size: 1 } }),
+      },
+      pixels: new Uint8Array((width / stored) * (height / stored)).fill(value),
+    })
+    const { loader, requests } = await open({
+      subBlocks: [
+        gray8(0, 600, 300, 10, 1, 0),
+        gray8(600, 600, 300, 20, 1, 1),
+        gray8(0, 1200, 300, 77, 2),
+      ],
+    })
+
+    expect(loader.numLevels).toBe(3)
+    expect(loader.tileSourceSize(1, 1, 0)).toEqual({ width: 88, height: 150 })
+    expect(loader.tileBounds(2, 0, 0)).toMatchObject({ maxX: 1200, maxY: 300 })
+    expect([loader.bestLevel(1), loader.bestLevel(0.5), loader.bestLevel(0.2)]).toEqual([
+      0, 1, 2,
+    ])
+
+    const opened = requests.length
+    const level1 = await loader.fetchTileBytes(1, 0, 0)
+    const level2 = await loader.fetchTileBytes(2, 0, 0)
+
+    expect([
+      level1[0],
+      level1[149 * CZI_TILE_SIZE + 511],
+      level1[150 * CZI_TILE_SIZE],
+    ]).toEqual([77, 77, 0])
+    expect([level2[0], level2[74 * CZI_TILE_SIZE + 299], level2[300]]).toEqual([
+      77, 77, 0,
+    ])
+    // Only the copy is read: its header and its pixels.
+    expect(requests.length - opened).toBe(2)
+    // Full resolution: the tiles, x 512 in the first and 612 in the second.
+    const full = await loader.fetchTileBytes(0, 1, 0)
+    expect([full[0], full[100]]).toEqual([10, 20])
+  })
+
+  it('averages a mosaic’s levels from its tiles when it has no copies, over the pixels they cover', async () => {
+    // Two 600 × 300 Gray8 tiles with a 2-pixel gap at x 600 and 601.
+    const gray8 = (x: number, value: number, m: number) => ({
+      pixelType: 0,
+      dimensions: {
+        X: { start: x, size: 600 },
+        Y: { start: 0, size: 300 },
+        C: { start: 0, size: 1 },
+        M: { start: m, size: 1 },
+      },
+      pixels: new Uint8Array(600 * 300).fill(value),
+    })
+    const { loader } = await open({ subBlocks: [gray8(0, 10, 0), gray8(602, 30, 1)] })
+
+    expect([loader.imageWidth, loader.numLevels]).toEqual([1202, 3])
+    const level2 = await loader.fetchTileBytes(2, 0, 0)
+
+    // Ratio 4: x 596–599 is the first tile; 600–603 only the second covers.
+    expect([level2[0], level2[149], level2[150], level2[300], level2[301]]).toEqual([
+      10, 10, 30, 30, 0,
+    ])
+  })
+
+  it.each([
     [
       'chunked frames',
       { subBlocks: [{ ...plane(0, 0), compression: 7 }] },

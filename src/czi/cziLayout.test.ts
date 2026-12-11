@@ -55,23 +55,56 @@ describe('cziImageLayout', () => {
     )
   })
 
-  it('leaves out a pyramid’s reduced copies', () => {
+  it('keeps a pyramid’s reduced copies with the plane’s tiles, not as its frame', () => {
     const full = entry({ ...frame(8, 6), C: 0 })
     const reduced = entry({ X: [0, 8, 4], Y: [0, 6, 3], C: 0 })
     const layout = cziImageLayout([full, reduced])
 
     expect(layout.tilesPerPlane).toBe(1)
     expect([...layout.frames.values()].map((value) => value.entry)).toEqual([full])
+    expect(layout.reducedCopies).toBe(true)
+    expect(
+      layout.tiles
+        .get(cziFrameKey({ c: 0, z: 0, t: 0, s: 0 }))
+        ?.map((tile) => [tile.frame.entry, tile.ratio, tile.frame.width]),
+    ).toEqual([
+      [full, 1, 8],
+      [reduced, 2, 4],
+    ])
   })
 
-  it('counts a mosaic’s tiles per plane', () => {
-    const layout = cziImageLayout([
+  it('counts a mosaic’s tiles per plane, and lists them in their mosaic order', () => {
+    const entries = [
+      entry({ X: [14, 8, 8], Y: [3, 6, 6], C: 0, M: 2 }),
       entry({ X: [0, 8, 8], Y: [0, 6, 6], C: 0, M: 0 }),
       entry({ X: [7, 8, 8], Y: [0, 6, 6], C: 0, M: 1 }),
-      entry({ X: [14, 8, 8], Y: [0, 6, 6], C: 0, M: 2 }),
-    ])
+    ]
+    const layout = cziImageLayout(entries)
 
     expect(layout.tilesPerPlane).toBe(3)
+    expect(layout.reducedCopies).toBe(false)
+    expect(
+      layout.tiles
+        .get(cziFrameKey({ c: 0, z: 0, t: 0, s: 0 }))
+        ?.map((tile) => [tile.x, tile.y]),
+    ).toEqual([
+      [0, 0],
+      [7, 0],
+      [14, 3],
+    ])
+  })
+
+  it('leaves out copies of planes the image does not have, or of uneven ratios', () => {
+    const layout = cziImageLayout([
+      entry({ ...frame(8, 6), C: 0 }),
+      // Another channel, another phase, and a ratio of 8 / 3 across.
+      entry({ X: [0, 8, 4], Y: [0, 6, 3], C: 1 }),
+      entry({ X: [0, 8, 4], Y: [0, 6, 3], C: 0, H: 1 }),
+      entry({ X: [0, 8, 3], Y: [0, 6, 3], C: 0 }),
+    ])
+
+    expect(layout.reducedCopies).toBe(false)
+    expect(layout.tiles.get(cziFrameKey({ c: 0, z: 0, t: 0, s: 0 }))).toHaveLength(1)
   })
 
   it('takes the largest frame as the image, and scenes as their own axis', () => {

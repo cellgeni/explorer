@@ -4,9 +4,9 @@ Part of [Image sources](../image.md).
 
 Zeiss ZEN writes CZI. `openImagePyramid` sends `.czi` URLs, and Zenodo's
 `.czi/content` ones, to `openCziImage` (`src/czi/cziLoader.ts`; the container
-in `cziFormat.ts`, the planes in `cziLayout.ts`, the metadata in
-`cziMetadata.ts`). The layout follows Zeiss's CZI specification, as libCZI
-reads it:
+in `cziFormat.ts`, the planes in `cziLayout.ts`, mosaics in `cziMosaic.ts`,
+the metadata in `cziMetadata.ts`). The layout follows Zeiss's CZI
+specification, as libCZI reads it:
 
 - **Container.** A run of segments, each a 32-byte header (a 16-byte id, the
   allocated and used size of its data) and its data. The file header, at 0,
@@ -23,10 +23,14 @@ reads it:
   read of 288 bytes (more for entries of over 11 dimensions), kept with the
   bands and in the byte-range cache.
 - **Planes.** Each channel, z plane, time point and scene is one subblock at
-  full resolution (`cziImageLayout`): a confocal stack, or a tile scan ZEN
-  has stitched. Reduced copies are left out. Other dimensions (phase,
-  rotation, illumination, view, block) with more than one coordinate are
-  read at their first, with a notice.
+  full resolution (`cziImageLayout`), as in a confocal stack or a tile scan
+  ZEN has stitched, or many: a mosaic, as in a slide scan or a tile scan ZEN
+  has not stitched. A plane's subblocks are kept with its reduced copies
+  (stored smaller than they span, by a whole ratio, 2, 4, 8… or 3, 9…, the
+  same in x and y), in the mosaic's order (`M`), then the directory's.
+  Other dimensions (phase, rotation, illumination, view, block) with more
+  than one coordinate are read at their first, with a notice, and copies at
+  another coordinate are left out.
 - **Pixels.** `Gray8`, `Gray16`, `Bgr24` and `Bgr48`, stored row by row with
   no padding; colour pixels are stored blue, green, red and swapped as tiles
   are cut. Compression 0 is none; 1 is a whole JPEG file, which decodes to
@@ -52,8 +56,9 @@ ahead of its header and the rest, if longer, in a second read. That is 4 to
 6 range requests. Metadata that cannot be parsed leaves the image to open
 with defaults and a notice; a failed read of it fails the open.
 
-Each plane is one level, shown in 512-pixel tiles cut from bands of whole
-rows of about 8 MiB, split evenly over the frame, as for [ND2](nd2.md). Each
+A plane of one subblock and no reduced copies is one level, shown in
+512-pixel tiles cut from bands of whole rows of about 8 MiB, split evenly
+over the frame, as for [ND2](nd2.md). Each
 channel is its own loader (`#c=N`) and its own subblock, so bands are shared
 by every tile across them rather than across channels. A compressed subblock
 is read whole and decoded once in the strip decode workers (as a TIFF strip
@@ -67,6 +72,31 @@ than 128 MB are refused when the file opens. Tiles are uncompressed TIFF tiles o
 channel's samples (three for colour), and the loader sets
 `tilesFromSharedReads`.
 
+A mosaic, or a plane with reduced copies, is drawn from its subblocks
+(`cziMosaic.ts`, plan 39 M3), with a notice for a mosaic:
+
+- **Placing.** A scene's box is the one its full-resolution subblocks cover
+  at every channel, plane and time point; every scene is shown at the size of
+  the largest box, each from its own box's top left. A subblock is drawn at
+  its `X` and `Y` from that corner, a later one in the mosaic's order over an
+  earlier one where they overlap, as libCZI draws them; the overlaps are not
+  blended. Where no subblock is, nothing is drawn: a slide scan's corners
+  between tiles are black, unless ZEN's reduced copies fill them (Axioscan
+  copies are white there).
+- **Levels.** The ratios the file's reduced copies have, every plane's
+  together, from 1, then twice the coarsest until a level fits in one tile;
+  copies past the first level that fits are not used. A level's pixel is
+  its ratio of full-resolution pixels across. A tile of a level is cut from
+  the plane's subblocks of the largest ratio that divides the level's: its
+  own copies where the plane has them, each at its coordinates over the
+  ratio, rounded. A level the plane has no copies at (a slide scan saved
+  without a pyramid, or a scene whose pyramid stops short of another's) is
+  drawn from the finer subblocks a few of its rows at a time (16 MiB of
+  them), and each square averaged over the pixels a subblock covers. Each
+  subblock is read as a single frame's is: raw in bands, compressed decoded
+  whole and kept as one band.
+- **3D.** A mosaic has no 3D view.
+
 - **Channels.** The channel's `Name`, followed by its dye in brackets when
   the file gives one that differs (`Ch2-T1 (Alexa Fluor 568)`). The colour is
   the display setting's `Color`, read as Bio-Formats reads it: `#AARRGGBB`,
@@ -79,9 +109,9 @@ channel's samples (three for colour), and the loader sets
   for ND2: a z-stack opens on its middle plane, with the `Scaling` z step as
   the plane spacing; time points have no time step; scenes are the `p` axis,
   named `Scene` in the Image section and listed by the names the file gives.
-  A scene smaller than the largest is drawn from the top left; frames are
-  not placed at their stage coordinates. A plane the file does not have is
-  blank.
+  A scene smaller than the largest is drawn from the top left, so scenes are
+  not placed at their stage coordinates relative to one another. A plane the
+  file does not have is blank.
 - **URL selections.** `#c=`, `#z=`, `#t=`, and `#p=` (the scene) on the image
   URL, each from 0.
 - **Pixel size.** `Scaling`'s `X` distance; otherwise 1 µm per pixel, with a
@@ -101,12 +131,11 @@ channel's samples (three for colour), and the loader sets
   read: leaving 3D and coming back, a reload, or another stride at the same
   level reads only planes not yet made. Clear Saved Data deletes them.
 
-Not read, each with a message: mosaics (more than one full-resolution
-subblock per plane: slide scans and tile scans ZEN has not stitched),
-lossless JPEG and chunked compression, other pixel types (32-bit,
-floating-point, `Bgra32`), compressed subblocks over 128 MB, and multi-file
-CZIs. A large image is one subblock with no reduced levels, so a zoomed-out
-view reads all of it, and the 3D view reads every plane whole.
+Not read, each with a message: lossless JPEG and chunked compression, other
+pixel types (32-bit, floating-point, `Bgra32`), compressed subblocks over
+128 MB, and multi-file CZIs. A large image of one subblock with no reduced
+copies is one level, so a zoomed-out view reads all of it, and the 3D view
+reads every plane whole.
 
 Checked against `Image 4_Stitch.czi` (7.25 GB), a confocal z-stack from a
 Zeiss LSM 700 (ZEN 2014, Plan-Apochromat 10×/0.45) stitched by ZEN: 2
@@ -165,15 +194,35 @@ level) then read only the 6 new planes a channel, in 22 s, and after another
 reload drew in 0.7 s without a request.
 
 No public JPEG or LZW CZI was found; those are tried on synthetic files
-only. The other public JPEG XR CZIs are mosaics, which are refused:
-OpenSlide's Axioscan `Zeiss-5-Flat.czi`, `-JXR.czi` and `-Cropped.czi`
-(`Bgr24` as `24bppBGR`, 2,056 × 2,464 frames) and the Zenodo files in OME's
-samples (`Gray16`, 1,504 × 2,048 frames). A frame of each, decoded by the
-`jpegxr` package under Node, equalled imagecodecs' decode (blue and red
-swapped back for `24bppBGR`), in 56 ms and 27 ms.
+only. The other public JPEG XR CZIs are mosaics: OpenSlide's Axioscan
+`Zeiss-5-Flat.czi`, `-JXR.czi` and `-Cropped.czi` (`Bgr24` as `24bppBGR`,
+2,056 × 2,464 frames) and the Zenodo files in OME's samples (`Gray16`,
+1,504 × 2,048 frames). A frame of each, decoded by the `jpegxr` package
+under Node, equalled imagecodecs' decode (blue and red swapped back for
+`24bppBGR`), in 56 ms and 27 ms.
+
+The three OpenSlide mosaics (CC0, through the local mirror, in headless
+Chromium at 1,400 × 900 on the built app, 2026-12-11) each hold two scenes,
+one kidney section each, of 25 to 84 full-resolution frames. Fitted to the
+view, from the mirror's copy on disk, timed from navigation to the last
+range read:
+
+| File                          | Reduced copies    | Last read | Requests | Bytes   |
+| ----------------------------- | ----------------- | --------- | -------- | ------- |
+| `Zeiss-5-JXR.czi` (68.8 MB)   | ratios 2 to 16    | 0.3 s     | 8        | 0.7 MB  |
+| `Zeiss-5-Cropped.czi` (80 MB) | ratios 2 to 32    | 1.3 s     | 8        | 0.7 MB  |
+| `Zeiss-5-Flat.czi` (52.3 MB)  | none: levels made | 1.5 s     | 60       | 23.8 MB |
+
+A fitted view reads only the coarsest copies; `Zeiss-5-Flat.czi`, which
+has none, reads a header and the data of each of its scene's 27 frames, and
+its levels are averaged from them. Zoomed in to full resolution on
+`Zeiss-5-JXR.czi` (about 0.22 µm a pixel), the view read 16 requests,
+4.6 MB, and the tissue ran on across the frames' overlaps without a seam.
+`Zeiss-5-Cropped.czi`'s second scene, of four frames with copies to ratio 8
+only, is drawn at its levels of 16 and 32 from its ratio-8 copies.
 
 ## Source Files
 
-- `src/czi/cziLoader.ts`, `cziFormat.ts`, `cziLayout.ts`, `cziMetadata.ts`,
-  `cziUrl.ts`: CZI opening, segments and directory, planes, metadata XML,
-  subblock bands and tiles
+- `src/czi/cziLoader.ts`, `cziFormat.ts`, `cziLayout.ts`, `cziMosaic.ts`,
+  `cziMetadata.ts`, `cziUrl.ts`: CZI opening, segments and directory, planes,
+  mosaics and their levels, metadata XML, subblock bands and tiles
