@@ -1,12 +1,14 @@
 // Zeiss CZI images, read over HTTP Range requests (plan 39). Opening reads
-// the file header, then the subblock directory and the metadata XML. Each
-// channel, z plane, time point and scene is one subblock at full resolution
-// (a stack ZEN saved stitched, or a single field); mosaics of tiles are
-// refused for now. A frame has no pyramid, so the loader shows one level,
-// in tiles cut from bands of rows read once for every tile across them, as
-// a stripped TIFF's are (see src/tiff/strips.ts). A JPEG, JPEG XR, LZW or
-// Zstandard frame is decoded whole in the strip decode workers and kept as
-// one band.
+// the file header, then the subblock directory and the metadata XML. When
+// each channel, z plane, time point and scene is one subblock at full
+// resolution (a stack ZEN saved stitched, or a single field), the loader
+// shows one level, in tiles cut from bands of rows read once for every tile
+// across them, as a stripped TIFF's are (see src/tiff/strips.ts). A mosaic
+// (a slide scan, or a tile scan ZEN has not stitched), or a plane with a
+// pyramid's reduced copies, is drawn from its subblocks at their
+// coordinates, with levels from the copies (cziMosaic.ts). A JPEG, JPEG XR,
+// LZW or Zstandard frame is decoded whole in the strip decode workers and
+// kept as one band.
 // The 3D view reads every plane whole and averages it down to levels the
 // loader makes, since the file has none. The container's layout is in
 // cziFormat.ts.
@@ -104,6 +106,14 @@ import {
   type CziImageLayout,
 } from './cziLayout'
 import {
+  averageCoveredSquares,
+  cziMosaic,
+  cziMosaicPieces,
+  type CziMosaic,
+  type CziMosaicLevel,
+  type CziWindow,
+} from './cziMosaic'
+import {
   EMPTY_CZI_METADATA,
   decodeCziMetadataText,
   parseCziMetadataXml,
@@ -140,6 +150,12 @@ const DECODED_COMPRESSIONS: ReadonlyMap<number, number> = new Map([
   [CZI_COMPRESSION_ZSTD1, TIFF_COMPRESSION_ZSTD],
 ])
 const OPEN_FILE_LIMIT = 4
+// A mosaic level averaged from finer subblocks is made this many bytes of
+// those subblocks' pixels at a time, at least one of the level's rows.
+const MOSAIC_AVERAGE_CHUNK_BYTES = 16 * 1024 * 1024
+// The view reads a level whose pixels are at most this many screen pixels
+// across, as for other images.
+const MAX_SOURCE_PIXEL_SCREEN_SIZE = 1.5
 // Loaders derived for other planes, kept by the loader they come from.
 const CACHED_PLANE_LOADERS = 8
 const SCENE_NOUN = { singular: 'scene', plural: 'scenes' } as const
@@ -180,6 +196,8 @@ interface CziFile {
   // See byteRangeFileVersion.
   readonly version: string
   readonly layout: CziImageLayout
+  // Set for a file whose planes are mosaics or have reduced copies.
+  readonly mosaic?: CziMosaic
   readonly metadata: CziMetadata
   // Why the metadata could not be read, when it could not.
   readonly metadataError?: string
@@ -232,6 +250,14 @@ function notifyCziFallbacks(file: CziFile, onFallback: FallbackNotifier | undefi
     })
   }
 
+  if (file.layout.tilesPerPlane > 1) {
+    notifyFallback(onFallback, {
+      source: 'CZI image',
+      message: `The file stores each plane as a mosaic of up to ${file.layout.tilesPerPlane.toString()} tiles, drawn where its coordinates put them, a later tile over an earlier one where they overlap.`,
+      coalesceKey: `czi-mosaic:${sourceUrl}`,
+    })
+  }
+
   for (const { dimension, count } of file.layout.firstOnly) {
     notifyFallback(onFallback, {
       source: 'CZI image',
@@ -255,7 +281,7 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
   readonly units: UnitsDescriptor
   readonly tileWidth: ImagePixels = imagePixels(CZI_TILE_SIZE)
   readonly tileHeight: ImagePixels = imagePixels(CZI_TILE_SIZE)
-  readonly numLevels = 1
+  readonly numLevels: number
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
   readonly channels: readonly ImagePyramidChannelInfo[]
@@ -300,8 +326,9 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     this.t = clampIndex(selection.t ?? 0, sizeT)
     this.z = clampIndex(selection.z ?? middlePlane(sizeZ), sizeZ)
     this.p = clampIndex(selection.p ?? 0, sizeP)
-    this.imageWidth = imagePixels(layout.width)
-    this.imageHeight = imagePixels(layout.height)
+    this.imageWidth = imagePixels(file.mosaic?.width ?? layout.width)
+    this.imageHeight = imagePixels(file.mosaic?.height ?? layout.height)
+    this.numLevels = file.mosaic?.levels.length ?? 1
     this.units = {
       dataUnit: 'micrometer',
       imageUnit: 'pixel',
@@ -391,11 +418,23 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     return loader
   }
 
-  bestLevel(): number {
+  bestLevel(deckScale: number): number {
+    const pixelSize = this.units.micrometersPerPixel
+
+    for (let level = this.numLevels - 1; level >= 0; level -= 1) {
+      if (
+        pixelSize * this.level(level).ratio * deckScale <=
+        MAX_SOURCE_PIXEL_SCREEN_SIZE
+      ) {
+        return level
+      }
+    }
+
     return 0
   }
 
-  tilesForBbox(_level: number, bbox: BBox): readonly TileIndex[] {
+  tilesForBbox(level: number, bbox: BBox): readonly TileIndex[] {
+    const { ratio, width, height } = this.level(level)
     const micrometersPerPixel = this.units.micrometersPerPixel
 
     return tilesForBboxOnAxes(
@@ -403,25 +442,26 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       {
         origin: 0,
         imageExtent: this.imageWidth * micrometersPerPixel,
-        micrometersPerPixel,
+        micrometersPerPixel: micrometersPerPixel * ratio,
         tileSize: this.tileWidth,
-        tileCount: Math.ceil(this.imageWidth / this.tileWidth),
+        tileCount: Math.ceil(width / this.tileWidth),
       },
       {
         origin: 0,
         imageExtent: this.imageHeight * micrometersPerPixel,
-        micrometersPerPixel,
+        micrometersPerPixel: micrometersPerPixel * ratio,
         tileSize: this.tileHeight,
-        tileCount: Math.ceil(this.imageHeight / this.tileHeight),
+        tileCount: Math.ceil(height / this.tileHeight),
       },
     )
   }
 
-  tilesForLevel(): readonly TileIndex[] {
+  tilesForLevel(level = 0): readonly TileIndex[] {
+    const { width, height } = this.level(level)
     const tiles: TileIndex[] = []
 
-    for (let row = 0; row < Math.ceil(this.imageHeight / this.tileHeight); row += 1) {
-      for (let col = 0; col < Math.ceil(this.imageWidth / this.tileWidth); col += 1) {
+    for (let row = 0; row < Math.ceil(height / this.tileHeight); row += 1) {
+      for (let col = 0; col < Math.ceil(width / this.tileWidth); col += 1) {
         tiles.push({ col, row })
       }
     }
@@ -429,34 +469,36 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     return tiles
   }
 
-  tileBounds(_level: number, col: number, row: number): BBox {
+  // A level's pixel is `ratio` full-resolution pixels across, the last
+  // column and row cut to the image.
+  tileBounds(level: number, col: number, row: number): BBox {
+    const { ratio } = this.level(level)
     const micrometersPerPixel = this.units.micrometersPerPixel
     const width = this.imageWidth * micrometersPerPixel
     const height = this.imageHeight * micrometersPerPixel
+    const step = ratio * micrometersPerPixel
 
     return {
-      minX: micrometers(Math.max(0, col * this.tileWidth * micrometersPerPixel)),
-      maxX: micrometers(
-        Math.min(width, (col + 1) * this.tileWidth * micrometersPerPixel),
-      ),
-      minY: micrometers(Math.max(0, row * this.tileHeight * micrometersPerPixel)),
-      maxY: micrometers(
-        Math.min(height, (row + 1) * this.tileHeight * micrometersPerPixel),
-      ),
+      minX: micrometers(Math.max(0, col * this.tileWidth * step)),
+      maxX: micrometers(Math.min(width, (col + 1) * this.tileWidth * step)),
+      minY: micrometers(Math.max(0, row * this.tileHeight * step)),
+      maxY: micrometers(Math.min(height, (row + 1) * this.tileHeight * step)),
     }
   }
 
   tileSourceSize(
-    _level: number,
+    level: number,
     col: number,
     row: number,
   ): { readonly width: ImagePixels; readonly height: ImagePixels } {
+    const { width, height } = this.level(level)
+
     return {
       width: imagePixels(
-        Math.max(1, Math.min(this.tileWidth, this.imageWidth - col * this.tileWidth)),
+        Math.max(1, Math.min(this.tileWidth, width - col * this.tileWidth)),
       ),
       height: imagePixels(
-        Math.max(1, Math.min(this.tileHeight, this.imageHeight - row * this.tileHeight)),
+        Math.max(1, Math.min(this.tileHeight, height - row * this.tileHeight)),
       ),
     }
   }
@@ -483,7 +525,7 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
   }
 
   async fetchTileBytes(
-    _level: number,
+    level: number,
     col: number,
     row: number,
     signal?: AbortSignal,
@@ -491,6 +533,25 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     const { pixelType } = this
     const pixelBytes = (pixelType.samplesPerPixel * pixelType.bitsPerSample) / 8
     const tile = new Uint8Array(this.tileWidth * this.tileHeight * pixelBytes)
+
+    if (this.file.mosaic !== undefined) {
+      const size = this.tileSourceSize(level, col, row)
+
+      await this.drawMosaic(
+        this.file.mosaic,
+        this.level(level),
+        {
+          left: col * this.tileWidth,
+          top: row * this.tileHeight,
+          width: size.width,
+          height: size.height,
+        },
+        tile,
+        signal,
+      )
+      return tile
+    }
+
     const frame = this.frameAt(this.z)
 
     // A plane the file does not have is blank, as is the part of a tile past
@@ -512,16 +573,41 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
       return tile
     }
 
+    const cut = await this.frameRows(
+      frame,
+      window.top,
+      window.top + window.height,
+      signal,
+    )
+
+    cut({ tile, window, tileWidth: this.tileWidth })
+
+    return tile
+  }
+
+  // Rows [top, bottom) of a frame, read in bands when it is stored raw or
+  // decoded whole, and a function that cuts a window of them into a target
+  // (`tileWidth` pixels a row), turning blue-green-red pixels red first.
+  private async frameRows(
+    frame: CziFrame,
+    top: number,
+    bottom: number,
+    signal: AbortSignal | undefined,
+  ): Promise<
+    (cut: {
+      readonly tile: Uint8Array
+      readonly window: CziWindow
+      readonly tileWidth: number
+    }) => void
+  > {
+    const { pixelType } = this
+    const pixelBytes = (pixelType.samplesPerPixel * pixelType.bitsPerSample) / 8
     const frameKey = this.frameKey(frame)
     const data = await this.subBlockData(frameKey, frame, signal)
     const rowBytes = frame.width * pixelBytes
     const bands = data.raw
       ? await Promise.all(
-          bandsForRows(
-            rowBandLayout(rowBytes, frame.height),
-            window.top,
-            window.top + window.height,
-          ).map((band) =>
+          bandsForRows(rowBandLayout(rowBytes, frame.height), top, bottom).map((band) =>
             this.readBand({
               frameKey,
               frame,
@@ -543,23 +629,141 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
             ),
           },
         ]
+    // A JPEG decodes to red, green, blue, and so does a JPEG XR here.
+    const bgr =
+      pixelType.bgr &&
+      (data.raw ||
+        (frame.entry.compression !== CZI_COMPRESSION_JPEG &&
+          frame.entry.compression !== CZI_COMPRESSION_JPEG_XR))
 
-    cutCziTile({
-      bands,
-      tile,
-      window,
-      tileWidth: this.tileWidth,
-      rowBytes,
-      pixelType,
-      // A JPEG decodes to red, green, blue, and so does a JPEG XR here.
-      bgr:
-        pixelType.bgr &&
-        (data.raw ||
-          (frame.entry.compression !== CZI_COMPRESSION_JPEG &&
-            frame.entry.compression !== CZI_COMPRESSION_JPEG_XR)),
+    return ({ tile, window, tileWidth }) => {
+      cutCziTile({ bands, tile, window, tileWidth, rowBytes, pixelType, bgr })
+    }
+  }
+
+  // A window of a mosaic level of this loader's plane into `tile`: the
+  // subblocks under it, of the level's ratio, drawn in order; or, for a
+  // level the plane has no copies at, those of a finer ratio drawn a few
+  // of the level's rows at a time and averaged over the pixels they cover.
+  private async drawMosaic(
+    mosaic: CziMosaic,
+    level: CziMosaicLevel,
+    window: CziWindow,
+    tile: Uint8Array,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const { pixelType } = this
+    const sampleBytes = pixelType.bitsPerSample === 16 ? 2 : 1
+    const pixelBytes = pixelType.samplesPerPixel * sampleBytes
+    const tiles =
+      this.file.layout.tiles.get(
+        cziFrameKey({ c: this.channelIndex, z: this.z, t: this.t, s: this.p }),
+      ) ?? []
+    const origin = mosaic.origins.get(this.p) ?? { left: 0, top: 0 }
+    // Every piece's rows are read at once, then drawn in order.
+    const draw = async (
+      chunk: CziWindow,
+      target: Uint8Array,
+      targetWidth: number,
+      covered?: Uint8Array,
+    ) => {
+      const { pieces } = cziMosaicPieces({
+        tiles,
+        ratio: level.ratio,
+        origin,
+        window: chunk,
+      })
+      const cuts = await Promise.all(
+        pieces.map((piece) =>
+          this.frameRows(
+            piece.tile.frame,
+            piece.sourceTop,
+            piece.sourceTop + piece.height,
+            signal,
+          ),
+        ),
+      )
+
+      throwIfAborted(signal)
+
+      for (const [index, piece] of pieces.entries()) {
+        const offset = piece.top * targetWidth + piece.left
+
+        cuts[index]?.({
+          tile: target.subarray(offset * pixelBytes),
+          window: {
+            left: piece.sourceLeft,
+            top: piece.sourceTop,
+            width: piece.width,
+            height: piece.height,
+          },
+          tileWidth: targetWidth,
+        })
+
+        if (covered !== undefined) {
+          for (let row = 0; row < piece.height; row += 1) {
+            const start = offset + row * targetWidth
+            covered.fill(1, start, start + piece.width)
+          }
+        }
+      }
+    }
+    const { factor } = cziMosaicPieces({
+      tiles,
+      ratio: level.ratio,
+      origin,
+      window: { left: 0, top: 0, width: 0, height: 0 },
     })
 
-    return tile
+    if (factor === 1) {
+      await draw(window, tile, this.tileWidth)
+      return
+    }
+
+    const sourceWidth = window.width * factor
+    const chunkRows = Math.max(
+      1,
+      Math.floor(MOSAIC_AVERAGE_CHUNK_BYTES / (sourceWidth * factor * pixelBytes)),
+    )
+
+    for (let row = 0; row < window.height; row += chunkRows) {
+      const rows = Math.min(chunkRows, window.height - row)
+      const source = new Uint8Array(sourceWidth * rows * factor * pixelBytes)
+      const covered = new Uint8Array(sourceWidth * rows * factor)
+
+      await draw(
+        { ...window, top: window.top + row, height: rows },
+        source,
+        sourceWidth,
+        covered,
+      )
+      averageCoveredSquares({
+        source,
+        covered,
+        width: sourceWidth,
+        height: rows * factor,
+        factor,
+        samplesPerPixel: pixelType.samplesPerPixel,
+        sampleBytes,
+        target: tile.subarray(row * this.tileWidth * pixelBytes),
+        targetWidth: this.tileWidth,
+      })
+    }
+  }
+
+  private level(level: number): CziMosaicLevel {
+    const found =
+      this.file.mosaic === undefined
+        ? level === 0
+          ? { ratio: 1, width: this.imageWidth, height: this.imageHeight }
+          : undefined
+        : this.file.mosaic.levels[level]
+
+    if (found === undefined) {
+      throw new Error(`The CZI image has no level ${level.toString()}.`)
+    }
+
+    return found
   }
 
   // The levels the 3D view can read this channel's z-stack at: the image and
@@ -582,8 +786,11 @@ export class CziImagePyramidLoader implements ImagePyramidLoader {
     }
 
     const sizeZ = this.file.layout.zPlanes.length
+    // A mosaic's planes are not read in 3D.
     const levels =
-      sizeZ > 1 && this.pixelType.samplesPerPixel === 1
+      sizeZ > 1 &&
+      this.pixelType.samplesPerPixel === 1 &&
+      this.file.layout.tilesPerPlane === 1
         ? stackVolumeLevels({
             width: this.imageWidth,
             height: this.imageHeight,
@@ -1144,6 +1351,9 @@ async function readCziFile(sourceUrl: string, fetcher: typeof fetch): Promise<Cz
     sourceUrl,
     version: byteRangeFileVersion(byteLength, head.validator),
     layout,
+    ...(layout.tilesPerPlane > 1 || layout.reducedCopies
+      ? { mosaic: cziMosaic(layout, CZI_TILE_SIZE) }
+      : {}),
     metadata: 'metadata' in metadataRead ? metadataRead.metadata : EMPTY_CZI_METADATA,
     ...('error' in metadataRead ? { metadataError: metadataRead.error } : {}),
   }
@@ -1166,12 +1376,6 @@ function parseMetadataSegment(bytes: Uint8Array): MetadataRead {
 }
 
 function assertReadableLayout(layout: CziImageLayout): void {
-  if (layout.tilesPerPlane > 1) {
-    throw new Error(
-      `This CZI stores each plane as a mosaic of up to ${layout.tilesPerPlane.toString()} tiles, which the viewer cannot assemble yet. Stitch it in ZEN, or convert it to OME-Zarr (for example with bioformats2raw).`,
-    )
-  }
-
   for (const [index, code] of layout.pixelTypes.entries()) {
     const pixelType = CZI_PIXEL_TYPES.get(code)
 
@@ -1187,7 +1391,7 @@ function assertReadableLayout(layout: CziImageLayout): void {
     }
   }
 
-  for (const frame of layout.frames.values()) {
+  for (const { frame } of [...layout.tiles.values()].flat()) {
     const { compression } = frame.entry
 
     if (compression !== CZI_COMPRESSION_NONE && !DECODED_COMPRESSIONS.has(compression)) {

@@ -331,8 +331,9 @@ fails, tiles are decoded and sampled on the main thread.
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
     compressed subblocks ≤ 128 MB; 4 open files; 256 KiB read ahead for the
     directory (≤ 64 MiB) and metadata (≤ 16 MiB); volume levels halved to
-    64 px a side, 2 planes read at once per channel
-  - File: `cziLoader.ts`, `stackVolume.ts`
+    64 px a side, 2 planes read at once per channel; mosaic levels averaged
+    16 MiB of finer subblocks at a time
+  - File: `cziLoader.ts`, `cziMosaic.ts`, `stackVolume.ts`
 - LIF
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands; 1 MiB
     first read; XML ≤ 64 MiB; 4 open files; volume planes ≤ 1 MiB through

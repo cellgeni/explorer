@@ -1,8 +1,8 @@
 // How a CZI's subblocks make an image: its channels (C), z planes (Z), time
-// points (T) and scenes (S), and the subblock that holds each plane at full
-// resolution. A pyramid's reduced copies (stored smaller than they span) are
-// left out. A plane held by more than one full-resolution subblock is a
-// mosaic, which the loader refuses for now (plan 39).
+// points (T) and scenes (S), the subblock that holds each plane at full
+// resolution, and every subblock of each plane: a mosaic's tiles, and a
+// pyramid's reduced copies (stored smaller than they span), which a mosaic
+// is drawn from (plan 39, M3).
 import { CziFormatError, type CziDirectoryEntry } from './cziFormat'
 
 // Dimensions read as image axes; X and Y place a subblock, M numbers a
@@ -15,6 +15,17 @@ export interface CziFrame {
   // Stored pixels.
   readonly width: number
   readonly height: number
+}
+
+// A subblock of a plane, as a mosaic draws it.
+export interface CziTile {
+  readonly frame: CziFrame
+  // Full-resolution pixels across for each stored one: 1 at full
+  // resolution, 2, 3, 4… for a pyramid's reduced copies.
+  readonly ratio: number
+  // Where it starts, in full-resolution pixels of the file's coordinates.
+  readonly x: number
+  readonly y: number
 }
 
 export interface CziImageLayout {
@@ -31,6 +42,13 @@ export interface CziImageLayout {
   readonly pixelTypes: readonly number[]
   // By cziFrameKey of the plane's indices.
   readonly frames: ReadonlyMap<string, CziFrame>
+  // Each plane's subblocks by cziFrameKey, in the order they are drawn: by
+  // their mosaic index (M), a later one over an earlier one, then as the
+  // directory lists them. Reduced copies whose ratio is not a whole number,
+  // or differs in x and y, are left out.
+  readonly tiles: ReadonlyMap<string, readonly CziTile[]>
+  // Whether any plane has reduced copies.
+  readonly reducedCopies: boolean
   // The most full-resolution subblocks one plane has: more than one for a
   // mosaic.
   readonly tilesPerPlane: number
@@ -82,6 +100,13 @@ export function cziImageLayout(entries: readonly CziDirectoryEntry[]): CziImageL
     }
   }
 
+  // The coordinate the image keeps on each other dimension.
+  const otherStarts = new Map(
+    otherDimensions(entries).map((dimension) => [
+      dimension,
+      distinctStarts(kept, dimension)[0] ?? 0,
+    ]),
+  )
   const [channels, zPlanes, timePoints, scenes] = AXES.map((axis) =>
     distinctStarts(kept, axis),
   ) as [number[], number[], number[], number[]]
@@ -94,6 +119,7 @@ export function cziImageLayout(entries: readonly CziDirectoryEntry[]): CziImageL
     Map<number, number>,
   ]
   const frames = new Map<string, CziFrame>()
+  const tiles = new Map<string, { tile: CziTile; m: number; index: number }[]>()
   const counts = new Map<string, number>()
   const pixelTypes = new Map<number, number>()
   let width = 0
@@ -127,6 +153,42 @@ export function cziImageLayout(entries: readonly CziDirectoryEntry[]): CziImageL
     height = Math.max(height, frame.height)
   }
 
+  for (const [index, entry] of entries.entries()) {
+    const plane = planeOf(entry, indexes)
+    const ratio = reducedRatio(entry)
+    const pixelType = plane === undefined ? undefined : pixelTypes.get(plane.c)
+
+    // A copy of a plane, or of another dimension's coordinate, the image
+    // does not have is left out, as is one of another pixel type.
+    if (
+      plane === undefined ||
+      ratio === undefined ||
+      pixelType !== entry.pixelType ||
+      [...otherStarts].some(([dimension, value]) => start(entry, dimension) !== value)
+    ) {
+      continue
+    }
+
+    const key = cziFrameKey(plane)
+    const list = tiles.get(key) ?? []
+
+    list.push({
+      tile: {
+        frame: {
+          entry,
+          width: entry.dimensions.get('X')?.storedSize ?? 0,
+          height: entry.dimensions.get('Y')?.storedSize ?? 0,
+        },
+        ratio,
+        x: start(entry, 'X'),
+        y: start(entry, 'Y'),
+      },
+      m: entry.dimensions.get('M')?.start ?? -1,
+      index,
+    })
+    tiles.set(key, list)
+  }
+
   return {
     channels,
     zPlanes,
@@ -136,9 +198,65 @@ export function cziImageLayout(entries: readonly CziDirectoryEntry[]): CziImageL
     height,
     pixelTypes: channels.map((_value, index) => pixelTypes.get(index) ?? 0),
     frames,
+    tiles: new Map(
+      [...tiles].map(([key, list]) => [
+        key,
+        list.sort((a, b) => a.m - b.m || a.index - b.index).map(({ tile }) => tile),
+      ]),
+    ),
+    reducedCopies: [...tiles.values()].some((list) =>
+      list.some(({ tile }) => tile.ratio > 1),
+    ),
     tilesPerPlane: Math.max(...counts.values()),
     firstOnly,
   }
+}
+
+// The plane a subblock belongs to, by its coordinates' places on the image's
+// axes; undefined when the image has no such coordinate.
+function planeOf(
+  entry: CziDirectoryEntry,
+  indexes: readonly [
+    ReadonlyMap<number, number>,
+    ReadonlyMap<number, number>,
+    ReadonlyMap<number, number>,
+    ReadonlyMap<number, number>,
+  ],
+): CziPlaneIndex | undefined {
+  const [c, z, t, s] = AXES.map((axis, axisIndex) =>
+    indexes[axisIndex]?.get(start(entry, axis)),
+  )
+
+  return c === undefined || z === undefined || t === undefined || s === undefined
+    ? undefined
+    : { c, z, t, s }
+}
+
+// How many full-resolution pixels each stored one spans: 1 at full
+// resolution; undefined for an empty subblock, or a copy whose ratio is
+// not a whole number or differs in x and y.
+function reducedRatio(entry: CziDirectoryEntry): number | undefined {
+  const x = entry.dimensions.get('X')
+  const y = entry.dimensions.get('Y')
+
+  if (
+    x === undefined ||
+    y === undefined ||
+    x.storedSize <= 0 ||
+    y.storedSize <= 0 ||
+    x.size <= 0 ||
+    y.size <= 0
+  ) {
+    return undefined
+  }
+
+  const ratio = Math.round(x.size / x.storedSize)
+  const close = (size: number, stored: number) =>
+    Math.abs(size / stored - ratio) <= ratio * 0.01
+
+  return ratio >= 1 && close(x.size, x.storedSize) && close(y.size, y.storedSize)
+    ? ratio
+    : undefined
 }
 
 function otherDimensions(entries: readonly CziDirectoryEntry[]): string[] {
