@@ -203,9 +203,14 @@
   gap: 3px;
 }
 
+.channel-set-item {
+  display: grid;
+  gap: 3px;
+}
+
 .channel-set-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto 24px;
+  grid-template-columns: minmax(0, 1fr) auto auto 24px 24px;
   gap: 5px;
   align-items: center;
   min-width: 0;
@@ -277,9 +282,62 @@
 }
 
 .channel-set-only:disabled,
-.channel-set-save button:disabled {
+.channel-set-save button:disabled,
+.channel-set-edit button:disabled {
   cursor: not-allowed;
   opacity: 0.52;
+}
+
+/* A set's Edit strip under its row: its name, then Move Up, Move Down, Use
+   Channels On and Done, which wrap where the panel is narrow. */
+.channel-set-edit {
+  display: grid;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.channel-set-edit label {
+  color: var(--text-2);
+  font-size: var(--font-caption);
+  font-weight: 700;
+}
+
+.channel-set-edit input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: var(--font-control);
+}
+
+.channel-set-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.channel-set-edit button {
+  min-height: 24px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--text-1);
+  cursor: pointer;
+  font-size: var(--font-control);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.channel-set-edit button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .custom-layer-form {

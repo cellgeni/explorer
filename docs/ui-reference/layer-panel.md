@@ -164,6 +164,14 @@ panel's own channels.
 - `Only` (`Show only {set}`)
   - Notes: Turns the set's channels on and every other channel off; disabled
     when only they are on, or the image has none of them
+- Pencil (`Edit {set}: its name, place and channels`)
+  - Notes: Opens the set's Edit strip under its row, or closes it
+- Edit strip: `Name`, `Move Up`, `Move Down`, `Use Channels On`, `Done`
+  - Notes: `Move Up` and `Move Down` move the set a place in the list;
+    `Use Channels On` makes it the channels that are on, disabled when none
+    are or it already is. `Done` or Enter keeps the name typed, refused (and
+    said) when empty or another set's in any case; Esc closes the strip
+    without it
 - `x` (`Remove {set}`)
   - Notes: Removes the set and offers Undo, which puts it back in its place
 - `Channel set name` + `Save Set`

@@ -10,7 +10,10 @@ import {
   formatChannelSetsLink,
   manifestChannelSets,
   mergeChannelSetDefaults,
+  movedChannelSets,
   parseChannelSetsLink,
+  renamedChannelSets,
+  withChannelSetChannels,
   unmatchedChannelSetChannels,
   unnamedChannelSetName,
   withChannelSetAt,
@@ -190,5 +193,50 @@ describe('channel sets', () => {
         set('Immune', ['ch2', 'CD99', 'CD45']),
       ]),
     ).toEqual(['Immune: CD99, CD45'])
+  })
+})
+
+describe('editing a channel set (plan 44)', () => {
+  const tissue: ChannelSet = {
+    id: channelSetId('Tissue'),
+    name: 'Tissue',
+    channels: ['DAPI', 'CD3'],
+  }
+  const immune: ChannelSet = {
+    id: channelSetId('Immune'),
+    name: 'Immune',
+    channels: ['CD3', 'CD8'],
+  }
+  const nuclei: ChannelSet = {
+    id: channelSetId('Nuclei'),
+    name: 'Nuclei',
+    channels: ['DAPI'],
+  }
+  const sets = [tissue, immune, nuclei]
+
+  it('renames a set in its place, unless another set has the name', () => {
+    expect(renamedChannelSets(sets, tissue.id, ' Stroma ')).toEqual([
+      { id: channelSetId('Stroma'), name: 'Stroma', channels: ['DAPI', 'CD3'] },
+      immune,
+      nuclei,
+    ])
+    // Its own name in another case is its own.
+    expect(renamedChannelSets(sets, tissue.id, 'TISSUE')?.[0]?.name).toBe('TISSUE')
+    expect(renamedChannelSets(sets, tissue.id, 'immune')).toBeNull()
+    expect(renamedChannelSets(sets, tissue.id, '  ')).toBeNull()
+  })
+
+  it('moves a set a place, and leaves one at the end', () => {
+    expect(movedChannelSets(sets, immune.id, -1)).toEqual([immune, tissue, nuclei])
+    expect(movedChannelSets(sets, immune.id, 1)).toEqual([tissue, nuclei, immune])
+    expect(movedChannelSets(sets, tissue.id, -1)).toBe(sets)
+    expect(movedChannelSets(sets, nuclei.id, 1)).toBe(sets)
+  })
+
+  it('gives a set other channels', () => {
+    expect(withChannelSetChannels(sets, nuclei.id, ['DAPI', 'PanCK'])[2]).toEqual({
+      ...nuclei,
+      channels: ['DAPI', 'PanCK'],
+    })
   })
 })
