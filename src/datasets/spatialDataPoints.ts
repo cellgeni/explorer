@@ -101,6 +101,10 @@ export class SpatialDataPointsLimitError extends Error {
 const GRID_CELLS_PER_SIDE = 128
 // Footers read at once. Chromium sends six requests at a time to a host.
 const FOOTER_CONCURRENCY = 6
+// The tail first fetched for a footer: hyparquet's default is 512 KiB, which
+// over the 460-plex store's 190 parts would be 97 MB. A larger footer is
+// fetched in a second request.
+const FOOTER_FETCH_BYTES = 64 * 1024
 const MISSING_FEATURE = '(missing)'
 
 // The columns an element's attributes name. Axes are listed in `axes`, as
@@ -146,40 +150,10 @@ export const readSpatialDataPoints: SpatialDataPointsReader = async (options) =>
     throw new Error(`${label} has no Parquet files.`)
   }
 
-  const fileColumns = new Set(
-    parquetSchema(first.metadata).children.map((child) => child.element.name),
-  )
-  const columns = [layout.x, layout.y, layout.z, layout.featureKey, layout.instanceKey]
-    .filter((column): column is string => column !== undefined)
-    .filter((column, index, all) => all.indexOf(column) === index)
-  const missing = columns.filter((column) => !fileColumns.has(column))
-
-  if (missing.length > 0) {
-    throw new Error(
-      `${label} has no column ${missing.join(', ')} in its Parquet files, though its metadata names ${
-        missing.length === 1 ? 'it' : 'them'
-      }.`,
-    )
-  }
-
-  const x = new Float32Array(total)
-  const y = new Float32Array(total)
-  const z = layout.z === undefined ? undefined : new Float32Array(total)
-  const tableRows = new Uint32Array(total)
-  const features = new Uint32Array(total)
-  const instances = layout.instanceKey === undefined ? undefined : new Int32Array(total)
-  const featureCodes = new Map<unknown, number>()
-  const featureNames: string[] = []
-  const instanceCodes = new Map<unknown, number>()
-  const instanceNames: string[] = []
-  const { a, b, c, d, e, f } = options.affine
+  const columns = pointColumns(layout, first.metadata, label)
+  const builder = new PointsBuilder(total, layout, label)
   const compressors = options.compressors ?? (await loadDefaultCompressors())
-  let kept = 0
   let row = 0
-
-  if (layout.featureKey === undefined) {
-    featureNames.push(label.replace(/^points\//, ''))
-  }
 
   for (const footer of footers) {
     throwIfAborted(signal)
@@ -190,73 +164,162 @@ export const readSpatialDataPoints: SpatialDataPointsReader = async (options) =>
       compressors,
     })
     throwIfAborted(signal)
-    const xs = values[layout.x] ?? []
-    const ys = values[layout.y] ?? []
-    const zs = layout.z === undefined ? undefined : values[layout.z]
-    const featureValues =
-      layout.featureKey === undefined ? undefined : values[layout.featureKey]
-    const instanceValues =
-      layout.instanceKey === undefined ? undefined : values[layout.instanceKey]
-
-    for (let index = 0; index < footer.rows; index += 1, row += 1) {
-      const px = numberOf(xs[index])
-      const py = numberOf(ys[index])
-
-      if (!Number.isFinite(px) || !Number.isFinite(py)) {
-        continue
-      }
-
-      x[kept] = a * px + b * py + c
-      y[kept] = d * px + e * py + f
-      tableRows[kept] = row
-
-      if (z !== undefined && zs !== undefined) {
-        z[kept] = numberOf(zs[index])
-      }
-
-      if (featureValues !== undefined) {
-        const value = featureValues[index] ?? null
-        let code = featureCodes.get(value)
-
-        if (code === undefined) {
-          code = featureNames.length
-          featureCodes.set(value, code)
-          featureNames.push(value === null ? MISSING_FEATURE : String(value))
-        }
-
-        features[kept] = code
-      }
-
-      if (instances !== undefined && instanceValues !== undefined) {
-        const value = instanceValues[index] ?? null
-        let code = value === null ? -1 : instanceCodes.get(value)
-
-        if (code === undefined) {
-          code = instanceNames.length
-          instanceCodes.set(value, code)
-          instanceNames.push(String(value))
-        }
-
-        instances[kept] = code
-      }
-
-      kept += 1
-    }
+    builder.add(values, footer.rows, row, options.affine)
+    row += footer.rows
   }
 
-  return sortIntoGrid({
-    count: kept,
-    x: x.subarray(0, kept),
-    y: y.subarray(0, kept),
-    ...(z === undefined ? {} : { z: z.subarray(0, kept) }),
-    tableRows: tableRows.subarray(0, kept),
-    features: features.subarray(0, kept),
-    featureNames,
-    ...(instances === undefined
-      ? {}
-      : { instances: instances.subarray(0, kept), instanceNames }),
-    skippedRows: total - kept,
+  return builder.build()
+}
+
+// One row group of one part, as a part's footer lists it, with the x and y
+// range its column statistics record.
+export interface SpatialDataPointsRowGroup {
+  readonly part: number
+  // Its index among the part's row groups, and its first row in the part.
+  readonly index: number
+  readonly rowStart: number
+  readonly rows: number
+  // Its first row in the element's table, the parts one after another.
+  readonly tableRowStart: number
+  // In element coordinates; null when the row group records no x or y
+  // minimum and maximum.
+  readonly bounds: {
+    readonly minX: number
+    readonly minY: number
+    readonly maxX: number
+    readonly maxY: number
+  } | null
+}
+
+// Every part's footer and row groups, read for an element over the row limit
+// so that a view can read only the row groups it touches.
+export interface SpatialDataPointsSurvey {
+  readonly footers: readonly FileMetaData[]
+  readonly rowGroups: readonly SpatialDataPointsRowGroup[]
+  readonly rows: number
+}
+
+export type SurveySpatialDataPointsOptions = Omit<
+  ReadSpatialDataPointsOptions,
+  'affine' | 'rowLimit'
+>
+
+export type SpatialDataPointsSurveyor = (
+  options: SurveySpatialDataPointsOptions,
+) => Promise<SpatialDataPointsSurvey>
+
+export const surveySpatialDataPoints: SpatialDataPointsSurveyor = async (options) => {
+  const footers: PartFooter[] = []
+
+  for (let start = 0; start < options.parts.length; start += FOOTER_CONCURRENCY) {
+    throwIfAborted(options.signal)
+    footers.push(
+      ...(await Promise.all(
+        options.parts
+          .slice(start, start + FOOTER_CONCURRENCY)
+          .map((part) => readFooter(part, options)),
+      )),
+    )
+  }
+
+  const rowGroups: SpatialDataPointsRowGroup[] = []
+  let tableRow = 0
+
+  footers.forEach((footer, part) => {
+    let rowStart = 0
+
+    footer.metadata.row_groups.forEach((group, index) => {
+      const rows = Number(group.num_rows)
+      const x = columnRange(group, options.layout.x)
+      const y = columnRange(group, options.layout.y)
+
+      rowGroups.push({
+        part,
+        index,
+        rowStart,
+        rows,
+        tableRowStart: tableRow + rowStart,
+        bounds:
+          x === null || y === null
+            ? null
+            : { minX: x.min, minY: y.min, maxX: x.max, maxY: y.max },
+      })
+      rowStart += rows
+    })
+    tableRow += rowStart
   })
+
+  return {
+    footers: footers.map((footer) => footer.metadata),
+    rowGroups,
+    rows: tableRow,
+  }
+}
+
+export interface ReadSpatialDataPointsRowGroupsOptions extends Omit<
+  ReadSpatialDataPointsOptions,
+  'rowLimit'
+> {
+  // The survey's footers, by part; only the parts of `rowGroups` are read.
+  readonly footers: readonly (FileMetaData | undefined)[]
+  readonly rowGroups: readonly SpatialDataPointsRowGroup[]
+}
+
+export type SpatialDataPointsRowGroupReader = (
+  options: ReadSpatialDataPointsRowGroupsOptions,
+) => Promise<readonly SpatialDataPoints[]>
+
+// The points of each row group asked for, each sorted into a grid of its
+// own, in the order asked.
+export const readSpatialDataPointsRowGroups: SpatialDataPointsRowGroupReader = async (
+  options,
+) => {
+  const { label, layout, signal } = options
+  const compressors = options.compressors ?? (await loadDefaultCompressors())
+  const files = new Map<number, Promise<AsyncBuffer>>()
+  const fileOf = (part: number): Promise<AsyncBuffer> => {
+    let file = files.get(part)
+
+    if (file === undefined) {
+      const source = options.parts[part]
+
+      if (source === undefined) {
+        throw new Error(`${label} has no Parquet file ${part.toLocaleString()}.`)
+      }
+
+      file = partFile(source, options)
+      files.set(part, file)
+    }
+
+    return file
+  }
+  const read: SpatialDataPoints[] = []
+
+  for (const group of options.rowGroups) {
+    throwIfAborted(signal)
+    const metadata = options.footers[group.part]
+
+    if (metadata === undefined) {
+      throw new Error(
+        `${label}: the footer of part ${group.part.toLocaleString()} was not read.`,
+      )
+    }
+
+    const values = await readParquetColumns({
+      file: await fileOf(group.part),
+      metadata,
+      columns: pointColumns(layout, metadata, label),
+      rowStart: group.rowStart,
+      rowEnd: group.rowStart + group.rows,
+      compressors,
+    })
+    throwIfAborted(signal)
+    const builder = new PointsBuilder(group.rows, layout, label)
+    builder.add(values, group.rows, group.tableRowStart, options.affine)
+    read.push(builder.build())
+  }
+
+  return read
 }
 
 // The buffers a worker sends back.
@@ -313,11 +376,28 @@ async function readFooters(options: ReadSpatialDataPointsOptions): Promise<PartF
 
 async function readFooter(
   part: SpatialDataPointsPart,
-  options: ReadSpatialDataPointsOptions,
+  options: SurveySpatialDataPointsOptions,
 ): Promise<PartFooter> {
-  const file =
+  const file = await partFile(part, options)
+  const metadata = await parquetMetadataAsync(file, {
+    initialFetchSize: FOOTER_FETCH_BYTES,
+  })
+
+  // Counted from the row groups, which hyparquet reads (see parquetColumns.ts).
+  return {
+    file,
+    metadata,
+    rows: metadata.row_groups.reduce((sum, group) => sum + Number(group.num_rows), 0),
+  }
+}
+
+async function partFile(
+  part: SpatialDataPointsPart,
+  options: SurveySpatialDataPointsOptions,
+): Promise<AsyncBuffer> {
+  return (
     part.file ??
-    (await asyncBufferFromUrl({
+    asyncBufferFromUrl({
       url: part.url,
       ...(part.byteLength === undefined ? {} : { byteLength: part.byteLength }),
       fetch: rangeReadsWithoutHttpCache(
@@ -326,14 +406,171 @@ async function readFooter(
       ...(options.signal === undefined
         ? {}
         : { requestInit: { signal: options.signal } }),
-    }))
-  const metadata = await parquetMetadataAsync(file)
+    })
+  )
+}
 
-  // Counted from the row groups, which hyparquet reads (see parquetColumns.ts).
-  return {
-    file,
-    metadata,
-    rows: metadata.row_groups.reduce((sum, group) => sum + Number(group.num_rows), 0),
+// The columns to read, which the layout names: a file without one of them
+// fails, since its metadata names it.
+function pointColumns(
+  layout: SpatialDataPointsLayout,
+  metadata: FileMetaData,
+  label: string,
+): string[] {
+  const fileColumns = new Set(
+    parquetSchema(metadata).children.map((child) => child.element.name),
+  )
+  const columns = [layout.x, layout.y, layout.z, layout.featureKey, layout.instanceKey]
+    .filter((column): column is string => column !== undefined)
+    .filter((column, index, all) => all.indexOf(column) === index)
+  const missing = columns.filter((column) => !fileColumns.has(column))
+
+  if (missing.length > 0) {
+    throw new Error(
+      `${label} has no column ${missing.join(', ')} in its Parquet files, though its metadata names ${
+        missing.length === 1 ? 'it' : 'them'
+      }.`,
+    )
+  }
+
+  return columns
+}
+
+// The minimum and maximum a row group's statistics record for a column, or
+// null when they record none.
+function columnRange(
+  group: FileMetaData['row_groups'][number],
+  column: string,
+): { readonly min: number; readonly max: number } | null {
+  const chunk = group.columns.find(
+    (candidate) => candidate.meta_data?.path_in_schema.join('.') === column,
+  )
+  const statistics = chunk?.meta_data?.statistics
+  const min = numberOf(statistics?.min_value ?? statistics?.min)
+  const max = numberOf(statistics?.max_value ?? statistics?.max)
+
+  return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null
+}
+
+// Columns built from decoded rows: x and y through the affine, the feature
+// and instance as codes into their names.
+class PointsBuilder {
+  private readonly x: Float32Array
+  private readonly y: Float32Array
+  private readonly z: Float32Array | undefined
+  private readonly tableRows: Uint32Array
+  private readonly features: Uint32Array
+  private readonly instances: Int32Array | undefined
+  private readonly featureCodes = new Map<unknown, number>()
+  private readonly featureNames: string[] = []
+  private readonly instanceCodes = new Map<unknown, number>()
+  private readonly instanceNames: string[] = []
+  private kept = 0
+  private seen = 0
+
+  constructor(
+    capacity: number,
+    private readonly layout: SpatialDataPointsLayout,
+    label: string,
+  ) {
+    this.x = new Float32Array(capacity)
+    this.y = new Float32Array(capacity)
+    this.z = layout.z === undefined ? undefined : new Float32Array(capacity)
+    this.tableRows = new Uint32Array(capacity)
+    this.features = new Uint32Array(capacity)
+    this.instances =
+      layout.instanceKey === undefined ? undefined : new Int32Array(capacity)
+
+    if (layout.featureKey === undefined) {
+      this.featureNames.push(label.replace(/^points\//, ''))
+    }
+  }
+
+  // `rows` decoded rows, the first of which is row `firstTableRow` of the
+  // element's table.
+  add(
+    values: Readonly<Record<string, ArrayLike<unknown>>>,
+    rows: number,
+    firstTableRow: number,
+    affine: Affine2D,
+  ): void {
+    const { layout } = this
+    const { a, b, c, d, e, f } = affine
+    const xs = values[layout.x] ?? []
+    const ys = values[layout.y] ?? []
+    const zs = layout.z === undefined ? undefined : values[layout.z]
+    const featureValues =
+      layout.featureKey === undefined ? undefined : values[layout.featureKey]
+    const instanceValues =
+      layout.instanceKey === undefined ? undefined : values[layout.instanceKey]
+
+    for (let index = 0; index < rows; index += 1) {
+      this.seen += 1
+      const px = numberOf(xs[index])
+      const py = numberOf(ys[index])
+
+      if (!Number.isFinite(px) || !Number.isFinite(py)) {
+        continue
+      }
+
+      const kept = this.kept
+      this.x[kept] = a * px + b * py + c
+      this.y[kept] = d * px + e * py + f
+      this.tableRows[kept] = firstTableRow + index
+
+      if (this.z !== undefined && zs !== undefined) {
+        this.z[kept] = numberOf(zs[index])
+      }
+
+      if (featureValues !== undefined) {
+        const value = featureValues[index] ?? null
+        let code = this.featureCodes.get(value)
+
+        if (code === undefined) {
+          code = this.featureNames.length
+          this.featureCodes.set(value, code)
+          this.featureNames.push(value === null ? MISSING_FEATURE : String(value))
+        }
+
+        this.features[kept] = code
+      }
+
+      if (this.instances !== undefined && instanceValues !== undefined) {
+        const value = instanceValues[index] ?? null
+        let code = value === null ? -1 : this.instanceCodes.get(value)
+
+        if (code === undefined) {
+          code = this.instanceNames.length
+          this.instanceCodes.set(value, code)
+          this.instanceNames.push(String(value))
+        }
+
+        this.instances[kept] = code
+      }
+
+      this.kept += 1
+    }
+  }
+
+  build(): SpatialDataPoints {
+    const { kept } = this
+
+    return sortIntoGrid({
+      count: kept,
+      x: this.x.subarray(0, kept),
+      y: this.y.subarray(0, kept),
+      ...(this.z === undefined ? {} : { z: this.z.subarray(0, kept) }),
+      tableRows: this.tableRows.subarray(0, kept),
+      features: this.features.subarray(0, kept),
+      featureNames: this.featureNames,
+      ...(this.instances === undefined
+        ? {}
+        : {
+            instances: this.instances.subarray(0, kept),
+            instanceNames: this.instanceNames,
+          }),
+      skippedRows: this.seen - kept,
+    })
   }
 }
 

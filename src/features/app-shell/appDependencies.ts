@@ -50,6 +50,7 @@ import type {
   TranscriptGroupSummary,
   TranscriptPoint,
   TranscriptRegionResult,
+  TranscriptRowsOverBudget,
 } from '../../data/transcriptOverlay'
 import { runDatasetDiagnostics } from '../../data/datasetDiagnostics'
 import { readParquetRows } from '../../data/parquetRows'
@@ -270,6 +271,7 @@ export type TranscriptViewportLoader = (
   readonly points: readonly TranscriptPoint[]
   readonly groups: readonly TranscriptGroupSummary[]
   readonly hitPointLimit: boolean
+  readonly rowOverBudget?: TranscriptRowsOverBudget
 }>
 
 export type GeneExpressionLoader = (

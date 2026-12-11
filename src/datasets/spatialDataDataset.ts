@@ -33,6 +33,7 @@ import type {
   TranscriptAggregateResult,
   TranscriptCapabilities,
   TranscriptGridLevelMetadata,
+  TranscriptRowsOverBudget,
   TranscriptViewportResult,
 } from '../data/transcriptOverlay'
 import { createZarrFolderLister } from '../zarr/zarrFolderLister'
@@ -77,6 +78,8 @@ import {
   type SpatialDataPoints,
   type SpatialDataPointsPart,
   type SpatialDataPointsReader,
+  type SpatialDataPointsRowGroupReader,
+  type SpatialDataPointsSurveyor,
 } from './spatialDataPoints'
 import {
   DEFAULT_TRANSCRIPT_GROUP_LIMIT,
@@ -86,7 +89,18 @@ import {
   spatialDataPointsGridCounts,
   spatialDataPointsViewport,
 } from './spatialDataPointsQuery'
-import { readSpatialDataPointsInWorker } from './spatialDataPointsWorker'
+import {
+  placeRowGroups,
+  rowGroupGridCounts,
+  rowGroupsInView,
+  RowGroupPointsCache,
+  type PlacedRowGroups,
+} from './spatialDataPointsRowGroups'
+import {
+  readSpatialDataPointsInWorker,
+  readSpatialDataPointsRowGroupsInWorker,
+  surveySpatialDataPointsInWorker,
+} from './spatialDataPointsWorker'
 import {
   affineScale,
   affineTurn,
@@ -187,8 +201,11 @@ export interface SpatialDataDatasetOptions extends SpatialDataSelection {
   readonly onProgress?: H5adLoadProgressReporter
   readonly readShapes?: SpatialDataShapesReader
   readonly readPoints?: SpatialDataPointsReader
-  // Most points a points element may hold to be read; SPATIALDATA_POINTS_ROW_LIMIT
-  // by default.
+  readonly surveyPoints?: SpatialDataPointsSurveyor
+  readonly readPointRowGroups?: SpatialDataPointsRowGroupReader
+  // Most points a points element may hold to be read whole, and most rows
+  // one view of a larger element reads; SPATIALDATA_POINTS_ROW_LIMIT by
+  // default.
   readonly pointsRowLimit?: number
   readonly openImage?: SpatialDataImageOpener
   readonly openLabels?: SpatialDataLabelsOpener
@@ -302,11 +319,27 @@ const DEFAULT_SPATIALDATA_UNITS: UnitsDescriptor = {
 
 // A points element read whole, with the counts behind its visible-point
 // estimate.
-interface PointsLayer {
-  readonly label: string
-  readonly points: SpatialDataPoints
-  readonly gridCounts: TranscriptGridLevelMetadata
-}
+// The points element: read whole, or, over the row limit, read by the row
+// groups each view touches (plan 10).
+type PointsLayer =
+  | {
+      readonly kind: 'whole'
+      readonly label: string
+      readonly points: SpatialDataPoints
+      readonly gridCounts: TranscriptGridLevelMetadata
+    }
+  | {
+      readonly kind: 'row-groups'
+      readonly label: string
+      readonly placed: PlacedRowGroups
+      readonly cache: RowGroupPointsCache
+      readonly gridCounts: TranscriptGridLevelMetadata
+    }
+
+// The points a view reads, or why it reads none.
+type PointsInView =
+  | { readonly points: SpatialDataPoints | readonly SpatialDataPoints[] }
+  | { readonly overBudget: TranscriptRowsOverBudget }
 
 export interface SpatialDataTranscriptViewportOptions {
   readonly featureNames: readonly string[]
@@ -340,6 +373,8 @@ export class SpatialDataDataset
   private readonly selection: SpatialDataSelection
   private readonly readShapes: SpatialDataShapesReader
   private readonly readPoints: SpatialDataPointsReader
+  private readonly surveyPoints: SpatialDataPointsSurveyor
+  private readonly readPointRowGroups: SpatialDataPointsRowGroupReader
   private readonly pointsRowLimit: number
   private readonly openImage: SpatialDataImageOpener
   private readonly openLabels: SpatialDataLabelsOpener
@@ -348,7 +383,7 @@ export class SpatialDataDataset
   // Placing the image can read the table for its units, so the image is
   // opened under the signal of the callers waiting on it (see sharedLoad).
   private readonly imageLoad = sharedLoadSlot((signal) => this.openImageLoader(signal))
-  // The points element, read whole once transcripts are first asked for.
+  // The points element, read once transcripts are first asked for.
   private readonly pointsLoad = sharedLoadSlot((signal) => this.readPointsLayer(signal))
   private boundaryIndexPromise: Promise<BoundaryIndex> | null = null
   private nucleusIndexPromise: Promise<BoundaryIndex> | null = null
@@ -385,6 +420,9 @@ export class SpatialDataDataset
     }
     this.readShapes = options.readShapes ?? readSpatialDataShapesInWorker
     this.readPoints = options.readPoints ?? readSpatialDataPointsInWorker
+    this.surveyPoints = options.surveyPoints ?? surveySpatialDataPointsInWorker
+    this.readPointRowGroups =
+      options.readPointRowGroups ?? readSpatialDataPointsRowGroupsInWorker
     this.pointsRowLimit = options.pointsRowLimit ?? SPATIALDATA_POINTS_ROW_LIMIT
     this.openLabels =
       options.openLabels ??
@@ -849,8 +887,9 @@ export class SpatialDataDataset
     }
   }
 
-  // Transcripts come from the view's points element, read whole on the first
-  // call; a store without one has none.
+  // Transcripts come from the view's points element, read on the first call:
+  // whole, or by the row groups each view touches when it has more points
+  // than the row limit. A store without one has none.
   async transcriptCapabilities(
     options: { readonly signal?: AbortSignal } = {},
   ): Promise<TranscriptCapabilities> {
@@ -865,7 +904,8 @@ export class SpatialDataDataset
       }
     }
 
-    // Exact points and density squares both come from the points read whole.
+    // Exact points and density squares both come from the points read. Over
+    // the row limit the estimate's counts come from the row groups' ranges.
     return {
       rawParquet: true,
       nativeZarr: true,
@@ -880,9 +920,15 @@ export class SpatialDataDataset
   ): Promise<TranscriptViewportResult> {
     const layer = await this.pointsLoad.wait(options.signal)
 
-    return layer === null
-      ? { points: [], groups: [], hitPointLimit: false }
-      : spatialDataPointsViewport(layer.points, bbox, {
+    if (layer === null) {
+      return { points: [], groups: [], hitPointLimit: false }
+    }
+
+    const view = await this.pointsInView(layer, bbox, options.signal)
+
+    return 'overBudget' in view
+      ? { points: [], groups: [], hitPointLimit: true, rowOverBudget: view.overBudget }
+      : spatialDataPointsViewport(view.points, bbox, {
           featureNames: options.featureNames,
           pointLimit: options.pointLimit ?? DEFAULT_TRANSCRIPT_POINT_LIMIT,
           groupLimit: options.groupLimit ?? DEFAULT_TRANSCRIPT_GROUP_LIMIT,
@@ -900,11 +946,49 @@ export class SpatialDataDataset
       throw new Error('The store has no points element to show as transcripts.')
     }
 
-    return spatialDataPointsDensity(layer.points, bbox, {
-      featureNames: options.featureNames,
-      maxBins: options.maxBins ?? DEFAULT_TRANSCRIPT_MAX_BINS,
-      sourceFile: layer.label,
-    })
+    const view = await this.pointsInView(layer, bbox, options.signal)
+
+    return 'overBudget' in view
+      ? {
+          bins: [],
+          level: { level: 0, gridSizeMicrometers: 1, gridKeys: [], transcriptCounts: [] },
+          source: 'native-zarr',
+          selectedFeatureNames: options.featureNames,
+          sourceFile: layer.label,
+          rowOverBudget: view.overBudget,
+        }
+      : spatialDataPointsDensity(view.points, bbox, {
+          featureNames: options.featureNames,
+          maxBins: options.maxBins ?? DEFAULT_TRANSCRIPT_MAX_BINS,
+          sourceFile: layer.label,
+        })
+  }
+
+  // The points read whole, or the row groups the box touches when they hold
+  // no more than the row limit.
+  private async pointsInView(
+    layer: PointsLayer,
+    bbox: BBox,
+    signal: AbortSignal | undefined,
+  ): Promise<PointsInView> {
+    if (layer.kind === 'whole') {
+      return { points: layer.points }
+    }
+
+    const view = rowGroupsInView(layer.placed, bbox)
+
+    if (view.rows > this.pointsRowLimit) {
+      return {
+        overBudget: {
+          rowCount: view.rows,
+          rowGroupCount: view.rowGroups.length,
+          rowLimit: this.pointsRowLimit,
+          sourceFile: layer.label,
+        },
+      }
+    }
+
+    return { points: await layer.cache.points(view.rowGroups, signal) }
   }
 
   imageUrl(): Promise<string | null> {
@@ -1866,17 +1950,67 @@ export class SpatialDataDataset
       this.units({ signal }),
       this.pointsParts(entry, signal),
     ])
-    const points = await this.readPoints({
-      label,
-      parts,
-      layout,
-      affine: scaleAffine(entry.affine, micrometersPerUnit),
-      rowLimit: this.pointsRowLimit,
-      ...(this.storeFetcher === undefined ? {} : { fetcher: this.storeFetcher }),
-      signal,
-    })
+    const affine = scaleAffine(entry.affine, micrometersPerUnit)
+    const fetcher = this.storeFetcher === undefined ? {} : { fetcher: this.storeFetcher }
+    let points: SpatialDataPoints
 
-    return { label, points, gridCounts: spatialDataPointsGridCounts(points) }
+    try {
+      points = await this.readPoints({
+        label,
+        parts,
+        layout,
+        affine,
+        rowLimit: this.pointsRowLimit,
+        ...fetcher,
+        signal,
+      })
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'SpatialDataPointsLimitError') {
+        throw error
+      }
+
+      // Too many to read whole: read every footer, and each view's row
+      // groups by the x and y ranges they record.
+      const survey = await this.surveyPoints({ label, parts, layout, ...fetcher, signal })
+      const unbounded = survey.rowGroups.filter((group) => group.bounds === null).length
+
+      if (unbounded > 0) {
+        throw new Error(
+          `${label} has ${survey.rows.toLocaleString()} points, more than the ${this.pointsRowLimit.toLocaleString()} read whole, and ${unbounded.toLocaleString()} of its ${survey.rowGroups.length.toLocaleString()} row groups record no x and y range, so they cannot be read by view.`,
+          { cause: error },
+        )
+      }
+
+      const placed = placeRowGroups(survey, affine)
+
+      return {
+        kind: 'row-groups',
+        label,
+        placed,
+        gridCounts: rowGroupGridCounts(placed),
+        cache: new RowGroupPointsCache(
+          (rowGroups, readSignal) =>
+            this.readPointRowGroups({
+              label,
+              parts,
+              layout,
+              affine,
+              footers: survey.footers,
+              rowGroups,
+              ...fetcher,
+              signal: readSignal,
+            }),
+          this.pointsRowLimit,
+        ),
+      }
+    }
+
+    return {
+      kind: 'whole',
+      label,
+      points,
+      gridCounts: spatialDataPointsGridCounts(points),
+    }
   }
 
   // The Parquet files of a points element. spatialdata writes it with Dask,

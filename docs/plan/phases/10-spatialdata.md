@@ -72,20 +72,16 @@ planned in advance.
 Checked against the code on 2026-11-17. Ordered roughly by how soon they
 matter on real stores.
 
-- [ ] A `points` element over 5,000,000 rows is not read; smaller ones are
-      read whole ([Delivered](#delivered)). Checked 2026-11-17 by reading
-      every footer of the 460-plex store's `points/transcripts` (190 parts,
-      8.8 GB, stored in the zip, 503.5 million rows in 569 row groups of
-      about a million rows): every row group has x/y min/max, as parts are x
-      strips 250-1,000 µm wide and row groups are y bands within them, but
-      there is no page index (no column or offset index). A viewport read is
-      therefore whole row groups: a 100 µm view reads 6 (4.7 million rows,
-      23 MB of x, y, `feature_name`, and `qv`), a 500 µm view 45 MB, the
-      whole slide 2.35 GB, so only zoomed-in views could be read and an
-      overview would need a companion. `feature_name` is an int16 dictionary
-      with rows run-sorted by gene (about 10 KB a row group). STHELAR's
-      `points/st` is one deflated zip entry (156 MB) whose row groups are
-      1,250-wide x strips over the full y range, so it would be read whole.
+- [ ] A `points` element over 5,000,000 rows is read by the row groups each
+      view meets (Closed Open Items, 2026-12-11), so a zoomed-out view of it
+      shows no points, only a message to zoom in, and an element whose row
+      groups record no x and y range is not read. Both need a companion file:
+      spatially sorted row groups with an overview level. On the 460-plex
+      store a view reads whole row groups (no page index): a 100 µm view about
+      6 of its 569 (4.7 million rows, 23 MB of x, y and `feature_name`).
+      STHELAR's `points/st` is one deflated zip entry whose row groups are
+      1,250-wide x strips over the full y range, so the entry is inflated
+      whole and each view meets every strip it crosses.
 - [ ] One table, one image and one coordinate system are shown at a time;
       the info drawer's View options choose which (a Visium HD store opens
       on its coarsest bins).
@@ -150,6 +146,26 @@ matter on real stores.
       of up to 5,000,000 rows is read whole as transcripts
       ([Delivered](#delivered)); larger ones are the open item under Known
       Gaps.
+- [x] A `points` element over 5,000,000 rows was not read at all
+      (2026-12-11). Every part's footer is now read (a 64 KiB tail each),
+      and each view reads the row groups whose recorded x and y range it
+      meets, when they hold at most 5,000,000 rows, kept in a cache of the
+      same size; past that the layer says how many points the view touches
+      and to zoom in, and the export and 3D view fail with that message. The
+      visible-point estimate spreads each row group's rows over its range.
+      **DECISION (2026-12-11, Claude):** read by the row groups' own
+      statistics rather than wait for a companion file. The statistics are
+      in the file, and every row group of the 460-plex store has them, so
+      zoomed-in views of it work now; the per-view limit is the whole-read
+      limit, so a view never holds more than a whole read would. Spreading
+      rows over a range is used only for the estimate that chooses between
+      density and exact points, as the Xenium estimate assumes even density
+      within a tile.
+      Checked on the 460-plex store from EBI: the footers named 569 row
+      groups and 503,517,304 points, as pyarrow counts them; views down to
+      about 300 µm across say to zoom in, at about 150 µm the view draws
+      density from its row groups, and at about 70 µm 37,024 exact points
+      that sit over the cells.
 - [x] HTTP diagnostics of a table with more than 2,000 chunks (2026-11-29)
       had probed the first 2,000, string arrays first, so an upload cut off
       in a later array passed. `sampleTableChunks` now probes every array's

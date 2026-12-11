@@ -5,10 +5,11 @@ import { cachedXeniumTranscriptDataset } from './xeniumDatasetCache'
 import type { BBox, DataPoint } from './coords'
 import type { DatasetRangeValidator } from './datasetOverview'
 import type { RoiSelectionInput } from './roiSelection'
-import type {
-  TranscriptPoint,
-  TranscriptRegionResult,
-  TranscriptViewportResult,
+import {
+  transcriptRowsOverBudgetMessage,
+  type TranscriptPoint,
+  type TranscriptRegionResult,
+  type TranscriptViewportResult,
 } from './transcriptOverlay'
 import type { XeniumDataset } from '../datasets/xeniumDataset'
 import { throwIfAborted } from '../utils/abort'
@@ -155,6 +156,10 @@ export async function loadPerGeneRoiTranscripts(
   })
   throwIfAborted(options.signal)
 
+  if (result.rowOverBudget !== undefined) {
+    throw new Error(transcriptRowsOverBudgetMessage(result.rowOverBudget))
+  }
+
   return result.points.map(datasetTranscriptFromPoint)
 }
 
@@ -185,6 +190,10 @@ export async function loadPerGeneRegionTranscripts(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
   throwIfAborted(options.signal)
+
+  if (result.rowOverBudget !== undefined) {
+    throw new Error(transcriptRowsOverBudgetMessage(result.rowOverBudget))
+  }
 
   return { points: result.points, hitPointLimit: result.hitPointLimit }
 }
