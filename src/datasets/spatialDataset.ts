@@ -313,6 +313,12 @@ export interface SpatialDataset<ElementId extends SpatialElementId = SpatialElem
   // image() has answered: for an image the dataset opens before any viewer
   // asks, so that there is no one to tell at the time.
   imageNotices?(): readonly FallbackNotice[]
+  // Another of the dataset's images at `url`, placed as the dataset places
+  // it, for an image layer over the view; null when `url` names none of them.
+  imageLayer?(
+    url: string,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<ImageSource | null>
   transcripts?(
     selection: Selection,
     scope: TranscriptScope,

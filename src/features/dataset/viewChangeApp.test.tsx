@@ -244,6 +244,7 @@ describe('a cancelled or failed SpatialData coordinate system change', () => {
           coordinateSystem,
           coordinateSystems: ['global', 'pixels'],
           images: [],
+          imageLayers: [],
           table: 'table',
           tables: ['table'],
           regions: ['cells'],

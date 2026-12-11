@@ -194,6 +194,11 @@ export interface SpatialDataDatasetOptions extends SpatialDataSelection {
   readonly openLabels?: SpatialDataLabelsOpener
 }
 
+export interface SpatialDataImageLayer {
+  readonly name: string
+  readonly url: string
+}
+
 export interface SpatialDataSummary {
   readonly coordinateSystem: string
   readonly coordinateSystems: readonly string[]
@@ -202,6 +207,9 @@ export interface SpatialDataSummary {
   // axis swaps do; it is then drawn turned, in place.
   readonly imageTurn?: AffineTurn
   readonly images: readonly string[]
+  // The coordinate system's other images, which imageLayer() opens over the
+  // shown one at their element's URL.
+  readonly imageLayers: readonly SpatialDataImageLayer[]
   readonly table?: string
   readonly tables: readonly string[]
   readonly regions: readonly string[]
@@ -423,6 +431,12 @@ export class SpatialDataDataset
       ...(view.image === undefined ? {} : { image: view.image.element.name }),
       ...(imageTurn === null ? {} : { imageTurn }),
       images: view.images.map((entry) => entry.element.name),
+      imageLayers: view.images
+        .filter((entry) => entry !== view.image)
+        .map((entry) => ({
+          name: entry.element.name,
+          url: this.elementUrl(entry.element.path),
+        })),
       ...(view.table === undefined ? {} : { table: view.table.name }),
       tables: view.tables.map((table) => table.name),
       regions: [...view.regionShapes, ...view.regionLabels].map(
@@ -846,6 +860,43 @@ export class SpatialDataDataset
           ),
           ...(signal === undefined ? {} : { signal }),
         }),
+    }
+  }
+
+  // Another image of the view's coordinate system, named by its element's
+  // URL (summary().imageLayers), placed by its own transformation as the
+  // shown image is, for an image layer over it. Null for any other URL: an
+  // image of another coordinate system cannot be placed in this one.
+  async imageLayer(
+    url: string,
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<ImageSource | null> {
+    const { store, view } = await this.state()
+    const wanted = comparableUrl(url)
+    const entry = view.images.find(
+      (candidate) => comparableUrl(this.elementUrl(candidate.element.path)) === wanted,
+    )
+
+    if (entry === undefined) {
+      return null
+    }
+
+    const { micrometersPerUnit } = await this.units(options)
+    const transform = planarTransformFromAffine(
+      scaleAffine(entry.affine, micrometersPerUnit),
+    )
+    const open = (imageUrl: string, signal?: AbortSignal) =>
+      this.openImage({
+        url: imageUrl,
+        location: zarr.root(store).resolve(entry.element.path),
+        transform,
+        ...(signal === undefined ? {} : { signal }),
+      })
+
+    return {
+      kind: 'pyramid',
+      loader: await open(this.elementUrl(entry.element.path), options.signal),
+      openChannelLoader: open,
     }
   }
 
@@ -2001,6 +2052,20 @@ export class SpatialDataDataset
 const UNPLACED_POINT: DataPoint = {
   x: Number.NaN as DataPoint['x'],
   y: Number.NaN as DataPoint['y'],
+}
+
+// A URL as the custom layer form normalizes it, without the trailing slash
+// a group's address may be written with.
+function comparableUrl(url: string): string {
+  let normalized = url.trim()
+
+  try {
+    normalized = new URL(normalized).toString()
+  } catch {
+    // Compared as written.
+  }
+
+  return normalized.replace(/\/+$/, '')
 }
 
 // The Parquet parts among a folder's file names: names that start with `.`

@@ -142,7 +142,8 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    [Image](#image)). An affine that collapses the plane (zero determinant, or
    not finite) cannot be placed, and its image is skipped. The one with the
    smallest pixel (highest resolution) wins unless the View options `Image`
-   select picks another (`sdImage`).
+   select picks another (`sdImage`). The system's other images can be added
+   over it as layers (see [Other Images As Layers](#other-images-as-layers)).
 5. **Boundary candidates**: non-region shapes whose name matches
    `/(?:^|[_-])cell[_-]?(?:boundar|segmentation|polygon)/i`, for example
    `cell_boundaries`.
@@ -156,8 +157,8 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    spatialdata-io's Xenium `nucleus_labels`. The first is the nucleus layer
    when there is no nucleus shapes element (shapes are linked to cells by
    their index, so they win); a table that annotates it draws it as its cells.
-8. Everything else, including images other than the one shown, is reported
-   as `skippedElements` in the activity log.
+8. Everything else, including images of other coordinate systems, is
+   reported as `skippedElements` in the activity log.
 
 ### Supported Transforms
 
@@ -514,6 +515,38 @@ labelled/coloured red, green, blue) keep their 0–255 window: the lifecycle
 passes `skipNativeRgbAutoContrast` and enables all channels. Other images
 start with their first six channels on.
 
+### Other Images As Layers
+
+The coordinate system's other images are listed under `Store images` in the
+Image section of the Layers panel (`summary().imageLayers`), each with an
+`Add <name>` button that opens it as a
+[custom image layer](../ui-reference/layer-panel.md#image) over the
+image shown. A Xenium store's morphology image can then be shown over its
+registered H&E, or the reverse. The layer is opened at its element's URL
+(`…/sample.zarr/images/he`) through `SpatialDataDataset.imageLayer`, which
+places it as `image()` places the shown image: by its own transformation to
+the coordinate system, scaled to micrometres by the store's units, with the
+same `planarTransformFromAffine`. Its metadata alone would not place it:
+the multiscales' own scale is in pixels, and the transformation to the
+coordinate system is the store's. The activity log says `Custom layer he
+placed by the store's transformations`.
+
+The custom layer loader in `App.tsx` (`loadDatasetImageLayer`,
+`src/features/morphology/datasetImageLayers.ts`) asks the open store first,
+so the same URL typed in `Custom image URL`, kept in a link
+(`customImageUrl`), or named in a manifest's or collection's `customImages`
+opens placed too. A URL the store does not hold among the system's images,
+an image of another coordinate system included, opens as a file of its
+own. The layers are cleared when the view changes, as every custom layer is
+when the dataset reloads, since their placement belongs to the coordinate
+system and units they were opened with.
+
+Checked 2026-12-11 on the AU14 ovary Xenium store (four images in `global`):
+the 5-channel morphology image added over the non-rigid H&E puts its nuclei
+inside the `xenium_segmentations` cell outlines at 50 µm; and on the
+CytAssist breast Visium store, whose hires and lowres images are offered
+over the full-resolution H&E.
+
 ## Units And Extent
 
 - Coordinates are scaled to micrometers by a factor per coordinate system
@@ -640,7 +673,9 @@ took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
 - `src/datasets/spatialDataUnits.ts`: µm-per-unit override, declared units, and
   estimates
 - `src/datasets/spatialDataDataset.ts`: `SpatialDataDataset`: coordinates,
-  boundaries, image, delegation to the table
+  boundaries, image and image layers, delegation to the table
+- `src/features/morphology/datasetImageLayers.ts`: Opens a custom layer that
+  names one of the store's images through the store
 - `src/datasets/h5adDataset.ts`: AnnData table reader (`readAnnDataZarr`)
 - `src/zarr/zarrStores.ts`: Fetch store, consolidated store, chunk LRU
 - `src/zarr/zarrZipStore.ts`: Zipped stores: central directory, store root,
@@ -656,7 +691,9 @@ took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
   shapes and points, which are Parquet files. Copy every Zarr key
   (`zarr.json` and chunk keys) into the repository's store; tested with
   spatialdata's `blobs` example (labels, image, table).
-- Additional images, points elements, and tables are not shown. Labels
+- Additional points elements and tables are not shown, nor images of
+  another coordinate system; the shown system's other images can be added
+  as layers ([Other Images As Layers](#other-images-as-layers)). Labels
   elements are drawn as traced outlines or, for the cells a table annotates,
   a raster too (see [Labels As A Raster](#labels-as-a-raster)).
 - A points element over 5,000,000 points is not shown (see [Points](#points)),
@@ -675,9 +712,10 @@ took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
   rows, 23 MB of x, y, gene, and QV), a 500 µm view 45 MB, and the whole
   slide 2.35 GB. STHELAR's `points/st` is one deflated zip entry (156 MB)
   that would be read whole. Checked 2026-11-17 by reading every footer.
-- Only one coordinate system and one image are shown at a time. They are
-  chosen automatically; the `Coordinate system` and `Image` selects in View
-  options override the choice and reload the store.
+- Only one coordinate system is shown at a time, with one image as the
+  dataset's own. They are chosen automatically; the `Coordinate system` and
+  `Image` selects in View options override the choice and reload the store,
+  which clears the layers added from it.
 - Only one table is read at a time. Every table is offered in the `Table`
   select, including tables that annotate no region (such as STHELAR's
   `features_*` embeddings). Those place rows from `obsm` as an H5AD would, so

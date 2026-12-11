@@ -570,7 +570,9 @@ then to the `Values` heading, or to `Retry` if the read fails.
   - Type: Select
   - Values / default: Highest-resolution image in the system, or None
   - Notes: SpatialData. Disabled with fewer than two images. Changing it reloads
-    the store
+    the store. The system's other images can be added over it as layers from
+    the Layers panel's
+    [Store images](layer-panel.md#image)
 - `Cells from`
   - Type: Select
   - Values / default: `Labels <name>`, then `Shapes <name>` for each shapes

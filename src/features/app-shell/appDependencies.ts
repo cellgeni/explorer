@@ -124,8 +124,9 @@ export type CustomMorphologyLayerLoader = (
   options?: {
     readonly onFallback?: FallbackNotifier
     readonly signal?: AbortSignal
-    // The z plane to open a z-stack at; the image's default by default.
+    // The z plane and time point to open the image at; its own by default.
     readonly zPlane?: number
+    readonly timePoint?: number
   },
 ) => Promise<MorphologyImage>
 

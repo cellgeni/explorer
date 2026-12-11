@@ -86,9 +86,11 @@ matter on real stores.
       with rows run-sorted by gene (about 10 KB a row group). STHELAR's
       `points/st` is one deflated zip entry (156 MB) whose row groups are
       1,250-wide x strips over the full y range, so it would be read whole.
-- [ ] One table, one image and one coordinate system are shown at a time;
-      the info drawer's View options choose which (a Visium HD store opens
-      on its coarsest bins).
+- [ ] One table and one coordinate system are shown at a time; the info
+      drawer's View options choose which (a Visium HD store opens on its
+      coarsest bins). Images of another coordinate system cannot be shown,
+      not even as layers; those of the system shown can (Closed Open
+      Items, 2026-12-11).
 - [ ] With estimated units the image waits for the region shapes. It could
       open at 1 µm per unit and be rescaled. The image opens alongside the
       table when the units are known without the shapes: an override,
@@ -146,6 +148,24 @@ matter on real stores.
 
 ## Closed Open Items
 
+- [x] One image at a time (2026-12-11). The coordinate system's other
+      images are listed under `Store images` in the Layers panel's Image
+      section, and `Add <name>` opens one as a custom layer placed by the
+      store's transformation (`SpatialDataDataset.imageLayer`). A link, a
+      manifest or a collection that names the element's URL reopens it
+      placed. Checked on the AU14 ovary Xenium store: its morphology image
+      over the non-rigid H&E puts nuclei inside the segmentation's cell
+      outlines. See
+      [Other Images As Layers](../../modalities/spatialdata.md#other-images-as-layers).
+      **DECISION** (2026-12-11, Claude): the other images become custom
+      layers rather than a second dataset image. Custom layers already have
+      their own channels, opacity, z plane and time point, and their place
+      in the link; what they lacked was the store's placement, which the
+      custom layer loader now asks the open store for by URL. A store image
+      is not added on its own: which images to show over which is the
+      user's choice, and each costs its own tile reads. Tables and
+      coordinate systems stay one at a time, since a table's rows are
+      placed in one coordinate system and the cells come from one table.
 - [x] `points` (transcripts) were not read (2026-12-03): a points element
       of up to 5,000,000 rows is read whole as transcripts
       ([Delivered](#delivered)); larger ones are the open item under Known
