@@ -56,6 +56,7 @@ export const DATASET_COLLECTION_ENTRY_KEYS = [
   'coordinateSystem',
   'z',
   'transform',
+  'storeCoordinateSystem',
   'customImages',
 ] as const
 
@@ -113,6 +114,11 @@ export interface DatasetCollectionEntry {
   // y' = d x + e y + f. Without one the section is already in the frame.
   // Affine only: a section is turned, flipped, scaled or shifted, not warped.
   readonly transform?: Affine2D
+  // The coordinate system of a SpatialData store to open it in, as a
+  // manifest's `options.coordinateSystem` does: one that registers the
+  // section, so the store's own transformations place it in the frame shared
+  // with the others.
+  readonly storeCoordinateSystem?: string
 }
 
 export interface DatasetCollection {
@@ -259,6 +265,12 @@ function parseEntries(
     const coordinateSystem = optionalString(entry, 'coordinateSystem', prefix, fail)
     const z = optionalFiniteNumber(entry, 'z', prefix, fail)
     const transform = parseTransform(entry.transform, `${prefix}transform`, fail)
+    const storeCoordinateSystem = optionalString(
+      entry,
+      'storeCoordinateSystem',
+      prefix,
+      fail,
+    )
 
     if (z !== undefined && coordinateSystem === undefined) {
       fail(
@@ -282,6 +294,7 @@ function parseEntries(
       ...(coordinateSystem === undefined ? {} : { coordinateSystem }),
       ...(z === undefined ? {} : { z }),
       ...(transform === undefined ? {} : { transform }),
+      ...(storeCoordinateSystem === undefined ? {} : { storeCoordinateSystem }),
     }
   })
 }

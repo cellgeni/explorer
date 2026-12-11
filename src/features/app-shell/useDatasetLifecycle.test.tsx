@@ -985,6 +985,87 @@ describe('useDatasetLifecycle', () => {
       expect(updates).toEqual(['image:null', 'load:loading', 'image', 'load:ready'])
     })
 
+    it('says when a SpatialData store lacks the coordinate system asked for', async () => {
+      const refs = createLifecycleRefs()
+      const startDatasetLoadRef = {
+        current: null as
+          | ((
+              datasetUrl: string,
+              loadImage: boolean,
+              options?: { readonly spatialDataSelection?: { coordinateSystem?: string } },
+            ) => Promise<void>)
+          | null,
+      }
+      const appendFallbackNotice = vi.fn()
+      const summary = (coordinateSystem: string) => ({
+        coordinateSystem,
+        coordinateSystems: ['global', 'pixels'],
+        images: [],
+        tables: [],
+        regions: [],
+        cellLabels: [],
+        cellShapesOptions: [],
+        skippedElements: [],
+        units: { micrometersPerUnit: 1, source: 'unknown', detail: '' },
+      })
+      const dataset = {
+        overview: vi.fn(async () => []),
+        genePanel: vi.fn(async () => []),
+        annotationGroups: vi.fn(async () => []),
+        embeddingOptions: vi.fn(async () => []),
+        metadataTracks: vi.fn(async () => []),
+        image: vi.fn(async () => null),
+        summary: vi.fn(async () => summary('global')),
+      }
+
+      render(
+        <Probe
+          refs={refs}
+          appendFallbackNotice={appendFallbackNotice}
+          detectSpatialDataset={vi.fn(async () => ({
+            platform: 'spatialdata' as const,
+            baseUrl: NEXT_URL,
+            spatialDataUrl: NEXT_URL,
+            checked: [],
+          }))}
+          getSpatialDataset={
+            vi.fn(
+              async () => dataset,
+            ) as unknown as LifecycleOptions['loaders']['getSpatialDataset']
+          }
+          startDatasetLoadRef={startDatasetLoadRef}
+        />,
+      )
+
+      // As a collection entry's storeCoordinateSystem or a manifest asks.
+      await act(async () => {
+        await startDatasetLoadRef.current?.(NEXT_URL, false, {
+          spatialDataSelection: { coordinateSystem: 'aligned' },
+        })
+      })
+
+      expect(appendFallbackNotice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'SpatialData view',
+          message: 'The store has no coordinate system aligned, so it opened in global.',
+          action:
+            'Name one of its coordinate systems (global, pixels), or choose one in View options.',
+        }),
+      )
+
+      appendFallbackNotice.mockClear()
+      dataset.summary.mockImplementation(async () => summary('pixels'))
+      await act(async () => {
+        await startDatasetLoadRef.current?.(NEXT_URL, false, {
+          spatialDataSelection: { coordinateSystem: 'pixels' },
+        })
+      })
+
+      expect(appendFallbackNotice).not.toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'SpatialData view' }),
+      )
+    })
+
     it('keeps colours changed while loading, and drops old Visium HD reads', async () => {
       const refs = createLifecycleRefs()
       const startDatasetLoadRef = startLoad()
