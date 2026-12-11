@@ -215,7 +215,13 @@ How image columns work ([plan 26](../plan/phases/26-image-channel-conditions.md)
   canvas cuts it into; a zipped one's chunks go into the byte-range cache
   as the canvas's do. Measurements are kept while the dataset is open, a
   few of them after their columns go. A z-stack is measured at the plane
-  the canvas shows when the measurement starts.
+  the canvas shows when the measurement starts, and a time series at its
+  time point, which the label names (`DAPI mean (t 5, 0.85 µm/px)`).
+- While `Play` runs no measurement starts: one asked for says `DAPI is
+measured when Play stops` and starts then, and one already running
+  finishes. The image columns offered keep the time point shown when Play
+  started, and are measured at it
+  ([plan 28-D14](../plan/phases/28-time-points.md)).
 - TIFF and OME-Zarr images are measured: Xenium, Atera, MERSCOPE,
   SpatialData, and an AnnData manifest's TIFF, OME-TIFF, QPTIFF or
   OME-Zarr image. A sharded OME-Zarr image (Zarr v3 shards) fails to

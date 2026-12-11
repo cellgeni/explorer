@@ -46,6 +46,8 @@ export interface CellImageColumnNeed {
 
 export type CellImageMeasurementState =
   | { readonly status: 'planning' }
+  // Asked for while Play runs; starts when it stops (plan 28-D14).
+  | { readonly status: 'paused' }
   // Over the read budget's question size: waits for Measure (26-D7). `size`
   // is what the measurement reads, or at most reads.
   | { readonly status: 'asking'; readonly size: CellImageReadSize }
@@ -68,6 +70,8 @@ export interface CellImageMeasurementContext {
     z: number | null,
     timePoint: number | null,
   ) => CellImageLoader | null
+  // While Play runs nothing new starts; what runs finishes (plan 28-D14).
+  readonly paused?: boolean
   readonly onMeasured?: (
     spec: CellImageMeasurementSpec,
     ms: number,
@@ -263,7 +267,20 @@ export class CellImageMeasurements {
       }
       this.entries.set(key, entry)
       changed = true
-      void this.start(entry)
+      if (context.paused === true) {
+        entry.state = { status: 'paused' }
+      } else {
+        void this.start(entry)
+      }
+    }
+
+    if (context.paused !== true) {
+      for (const entry of this.entries.values()) {
+        if (entry.state.status !== 'paused') continue
+        entry.state = { status: 'planning' }
+        changed = true
+        void this.start(entry)
+      }
     }
 
     if (changed) this.notify()

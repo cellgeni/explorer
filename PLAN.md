@@ -142,7 +142,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-11-24)
 - [Phase 28](docs/plan/phases/28-time-points.md)
   - Scope: Time points: a `t` slider and Play for OME-Zarr images
-  - Status: M1–M3 built (2026-11-25), PR 431; M4 not implemented
+  - Status: M1–M3 built (2026-11-25), PR 431; M4's J and K done
+    (2026-12-11), L (the E2E fixture) open
 - [Phase 29](docs/plan/phases/29-python-terminal.md)
   - Scope: Python terminal: filter and colour cells with Pyodide
   - Status: M0–M2 built (2026-11-26): M1 PRs #450–#455, M2 PR #456; docs

@@ -851,6 +851,42 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
       )
     })
 
+    it('measures nothing while Play runs, then at the time point it started from (plan 28-D14)', async () => {
+      const startLoader = fakeCellImage({
+        width: 8,
+        height: 8,
+        pixel: (x) => (x >= 4 ? 100 : 10),
+      }).loader
+      const laterLoader = fakeCellImage({ width: 8, height: 8, pixel: () => 0 }).loader
+      const at = (timePoint: number, imagePlaying: boolean) => (
+        <Harness
+          overrides={{
+            cells: IMAGE_CELLS,
+            imageChannels: [
+              imageChannel({}, timePoint === 2 ? startLoader : laterLoader),
+            ],
+            imageZPlane: null,
+            imageTimePoint: timePoint,
+            imagePlaying,
+          }}
+        />
+      )
+      const { rerender } = render(at(2, false))
+      rerender(at(2, true))
+      rerender(at(3, true))
+
+      // The menu keeps the time point Play started from, which the label says.
+      expect(imageOptions()[0]).toHaveTextContent('DAPI mean (t 2, 1 µm/px)')
+      addCondition('image:mean:0:time2:Channel:0')
+      expect(await screen.findByText('DAPI is measured when Play stops.')).toBeVisible()
+
+      rerender(at(4, false))
+      await waitFor(() => {
+        expect(screen.getByTestId('status')).toHaveTextContent('2 of 4 cells match')
+      })
+      expect(imageOptions()[0]).toHaveTextContent('DAPI mean (t 4, 1 µm/px)')
+    })
+
     it('measures again with another threshold, shown on the histogram', async () => {
       render(
         <Harness overrides={{ cells: IMAGE_CELLS, imageChannels: [imageChannel()] }} />,

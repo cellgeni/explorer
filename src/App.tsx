@@ -7110,6 +7110,7 @@ export function App({ dependencies }: AppProps = {}) {
     imageChannels: cellQueryImageChannels,
     imageZPlane: morphologyImage?.zStack?.zPlane ?? null,
     imageTimePoint: morphologyImage?.timeSeries?.timePoint ?? null,
+    imagePlaying: timePointPlayback.playing,
     neighbourhoodUnit,
     onSaveTrack: handleSaveCellMetadataTrack,
     appendDebugEvent,

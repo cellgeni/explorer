@@ -49,7 +49,8 @@ export interface CellQueryMeasurementView {
   readonly key: string
   readonly label: string
   readonly channelName: string
-  readonly status: 'measuring' | 'asking' | 'refused' | 'cancelled' | 'error' | 'ready'
+  readonly status:
+    'measuring' | 'paused' | 'asking' | 'refused' | 'cancelled' | 'error' | 'ready'
   readonly size: CellImageReadSize | null
   readonly message: string | null
   readonly onMeasure: () => void
@@ -220,6 +221,8 @@ export function measurementView(
       return { ...base, status: 'measuring' }
     case 'measuring':
       return { ...base, status: 'measuring', size: state.size }
+    case 'paused':
+      return { ...base, status: 'paused' }
     case 'asking':
       return { ...base, status: 'asking', size: state.size }
     case 'refused':

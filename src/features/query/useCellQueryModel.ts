@@ -295,6 +295,10 @@ export interface CellQueryModelInput {
   readonly imageZPlane: number | null
   // The time point the canvas shows of a time series, or null (plan 28).
   readonly imageTimePoint?: number | null
+  // True while Play steps through the time points: the image columns offered
+  // keep the time point Play started from, and nothing is measured until it
+  // stops (plan 28-D14).
+  readonly imagePlaying?: boolean
   // The length unit of the cells' positions, or null when they are not
   // placed in space, which leaves out distances (plan 33).
   readonly neighbourhoodUnit?: string | null
@@ -349,6 +353,19 @@ function createCellImageMeasurements(): CellImageMeasurements {
   return new CellImageMeasurements()
 }
 
+// The canvas's image channels at the plane it shows, as Cell Query measures
+// them (plan 26, 28).
+interface ShownImagePlane {
+  readonly imageChannels: readonly CellQueryImageChannel[]
+  readonly imageZPlane: number | null
+  readonly imageTimePoint: number | null
+}
+
+interface PlayedFromPlane extends ShownImagePlane {
+  readonly datasetUrl: string | null
+  readonly playing: boolean
+}
+
 export function useCellQueryModel({
   open,
   available,
@@ -379,6 +396,7 @@ export function useCellQueryModel({
   imageChannels,
   imageZPlane,
   imageTimePoint = null,
+  imagePlaying = false,
   neighbourhoodUnit = null,
   onSaveTrack = NO_TRACK_SAVE,
   appendDebugEvent,
@@ -433,6 +451,29 @@ export function useCellQueryModel({
     () => (active ? imageChannelOptions(imageChannels, imageSnapshot) : []),
     [active, imageChannels, imageSnapshot],
   )
+  // The plane shown when Play last started (28-D14): its image columns are
+  // offered while Play runs, and its channels measure them once Play stops.
+  // Kept while rendering, as the menu reads it.
+  const [playedFrom, setPlayedFrom] = useState<PlayedFromPlane | null>(null)
+  if (
+    imagePlaying &&
+    (playedFrom?.playing !== true || playedFrom.datasetUrl !== datasetUrl)
+  ) {
+    setPlayedFrom({
+      datasetUrl,
+      imageChannels,
+      imageZPlane,
+      imageTimePoint,
+      playing: true,
+    })
+  } else if (!imagePlaying && playedFrom?.playing === true) {
+    setPlayedFrom({ ...playedFrom, playing: false })
+  }
+  const playedFromHere = playedFrom?.datasetUrl === datasetUrl ? playedFrom : null
+  const offeredPlane =
+    imagePlaying && playedFromHere !== null
+      ? playedFromHere
+      : { imageZPlane, imageTimePoint }
   // Values read on demand: dataset sets and metadata tracks by the column
   // reader, kept for the dataset, and the saved selections' cells.
   // A reader of its own is stopped with the model; a shared one is not.
@@ -611,8 +652,8 @@ export function useCellQueryModel({
       ...nonImageColumns,
       ...cellQueryImageColumns({
         channels: imageChannelList,
-        z: imageZPlane ?? undefined,
-        timePoint: imageTimePoint ?? undefined,
+        z: offeredPlane.imageZPlane ?? undefined,
+        timePoint: offeredPlane.imageTimePoint ?? undefined,
         radius: imageRadius,
         channelsInUse: imageNeeds.channelsInUse,
       }),
@@ -621,17 +662,23 @@ export function useCellQueryModel({
       imageChannelList,
       imageNeeds.channelsInUse,
       imageRadius,
-      imageTimePoint,
-      imageZPlane,
+      offeredPlane.imageTimePoint,
+      offeredPlane.imageZPlane,
       nonImageColumns,
     ],
   )
 
   // Measures what the image columns need while the window is open; another
   // dataset, or other cells, start again.
-  const imageChannelsRef = useRef({ imageChannels, imageZPlane, imageTimePoint })
+  const imageChannelsRef = useRef<{
+    readonly shown: ShownImagePlane
+    readonly playedFrom: ShownImagePlane | null
+  }>({ shown: { imageChannels, imageZPlane, imageTimePoint }, playedFrom: null })
   useEffect(() => {
-    imageChannelsRef.current = { imageChannels, imageZPlane, imageTimePoint }
+    imageChannelsRef.current = {
+      shown: { imageChannels, imageZPlane, imageTimePoint },
+      playedFrom: playedFromHere,
+    }
   })
   useEffect(() => {
     measurements.reset()
@@ -639,19 +686,22 @@ export function useCellQueryModel({
   useEffect(() => {
     measurements.sync(active ? imageNeeds.needs : [], {
       cells,
+      paused: imagePlaying,
       loaderFor: (channelId, z, timePoint) => {
-        const current = imageChannelsRef.current
-        if (z !== current.imageZPlane || timePoint !== current.imageTimePoint) {
-          return null
-        }
+        const { shown, playedFrom: started } = imageChannelsRef.current
+        const plane = [shown, started].find(
+          (candidate) =>
+            candidate !== null &&
+            candidate.imageZPlane === z &&
+            candidate.imageTimePoint === timePoint,
+        )
         return (
-          current.imageChannels.find((channel) => channel.id === channelId)?.loader ??
-          null
+          plane?.imageChannels.find((channel) => channel.id === channelId)?.loader ?? null
         )
       },
       onMeasured: (spec, ms, bytes) => {
         const name =
-          imageChannelsRef.current.imageChannels.find(
+          imageChannelsRef.current.shown.imageChannels.find(
             (channel) => channel.id === spec.channelId,
           )?.name ?? spec.channelId
         appendDebugEvent(
@@ -659,7 +709,7 @@ export function useCellQueryModel({
         )
       },
     })
-  }, [active, appendDebugEvent, cells, imageNeeds.needs, measurements])
+  }, [active, appendDebugEvent, cells, imageNeeds.needs, imagePlaying, measurements])
   useEffect(() => {
     if (!active) return
     measurements.findThresholds(

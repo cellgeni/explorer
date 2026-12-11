@@ -737,6 +737,12 @@ function MeasurementStatus({
           </Button>
         </div>
       )
+    case 'paused':
+      return (
+        <p className="cell-query-condition-note" role="status">
+          {`${name} is measured when Play stops.`}
+        </p>
+      )
     case 'asking':
       return (
         <div className="cell-query-measurement">
