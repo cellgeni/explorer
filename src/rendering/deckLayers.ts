@@ -1,6 +1,7 @@
 import type { LayersList } from '@deck.gl/core'
 import { OrthographicView, VERSION as deckVersion } from '@deck.gl/core'
 import {
+  CELL_BOUNDARY_FILL_LAYER_ID,
   createCellBoundaryLayerGeometry,
   createCellBoundaryLayers,
   createNucleusBoundaryLayers,
@@ -230,22 +231,33 @@ export function createOverviewLayers(
   const cellPointFilled = effectiveBoundaryFillEnabled || cellBoundaryOpacity <= 0
   const cellsVisible = options.cellsVisible ?? true
   const layers: LayersList = []
+  const gridCellLayer = createGridCellLayer(cellsVisible ? gridCells : null, {
+    fillOpacity: gridCellOpacity ?? cellFillOpacity,
+    lineOpacity: gridCellOpacity ?? cellBoundaryOpacity,
+    geneExpressionActive,
+  })
 
   // Hidden cells leave out their layers, so they cannot be hovered or picked
   // (15.2-C).
   if (cellsVisible) {
-    layers.push(
-      ...createCellBoundaryLayers({
-        geometry: cellBoundaryGeometry,
-        style: cellBoundaryStyle,
-        fillEnabled: boundaryFillDrawn,
-        cellFillOpacity,
-        cellBoundaryOpacity,
-        pickable: options.cellBoundaryPickable === true,
-        drawn: options.cellBoundaryOutlinesDrawn !== false,
-        casing: true,
-      }),
-    )
+    const boundaryLayers = createCellBoundaryLayers({
+      geometry: cellBoundaryGeometry,
+      style: cellBoundaryStyle,
+      fillEnabled: boundaryFillDrawn,
+      cellFillOpacity,
+      cellBoundaryOpacity,
+      pickable: options.cellBoundaryPickable === true,
+      drawn: options.cellBoundaryOutlinesDrawn !== false,
+      casing: true,
+    })
+    // Visium HD's bins go over the cells' fills and under their outlines,
+    // nuclei and hit areas, so a cell is hovered and clicked where it is
+    // drawn and a bin elsewhere (plan 17).
+    layers.push(...boundaryLayers.filter(isCellBoundaryFillLayer))
+    if (gridCellLayer !== null) {
+      layers.push(gridCellLayer)
+    }
+    layers.push(...boundaryLayers.filter((layer) => !isCellBoundaryFillLayer(layer)))
     layers.push(
       ...createNucleusBoundaryLayers(
         nucleusBoundaryGeometry,
@@ -323,16 +335,6 @@ export function createOverviewLayers(
     layers.push(transcriptDensityLayer)
   }
 
-  const gridCellLayer = createGridCellLayer(cellsVisible ? gridCells : null, {
-    fillOpacity: gridCellOpacity ?? cellFillOpacity,
-    lineOpacity: gridCellOpacity ?? cellBoundaryOpacity,
-    geneExpressionActive,
-  })
-
-  if (gridCellLayer !== null) {
-    layers.push(gridCellLayer)
-  }
-
   layers.push(...createGeometricAnnotationLayers(geometricAnnotations))
 
   const transcriptPointLayer = createTranscriptPointLayer(transcriptPoints, {
@@ -349,4 +351,13 @@ export function createOverviewLayers(
   }
 
   return layers
+}
+
+function isCellBoundaryFillLayer(layer: LayersList[number]): boolean {
+  return (
+    typeof layer === 'object' &&
+    layer !== null &&
+    'id' in layer &&
+    layer.id === CELL_BOUNDARY_FILL_LAYER_ID
+  )
 }

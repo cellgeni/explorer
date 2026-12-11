@@ -1700,6 +1700,37 @@ describe('deck layer factory', () => {
     ])
   })
 
+  it('draws Visium HD bins over cell fills and under their outlines and hit areas (plan 17)', () => {
+    const boundaries: readonly CellBoundaryDatum[] = [
+      {
+        id: 'cell-1',
+        polygon: [
+          [0, 0, 0],
+          [10, 0, 0],
+          [10, -10, 0],
+        ],
+        fillColor: [32, 102, 83, 34],
+        lineColor: [246, 242, 232, 210],
+      },
+    ]
+    const ids = createOverviewLayers([], boundaries, {
+      gridCells: fixtureGridPacking(),
+      cellBoundaryPickable: true,
+      geneExpressionActive: true,
+    }).map((layer) => (layer as { readonly id: string }).id)
+
+    expect(ids.indexOf('cell-boundary-fills')).toBeLessThan(
+      ids.indexOf('spatial-grid-cells'),
+    )
+    expect(ids.indexOf('spatial-grid-cells')).toBeLessThan(
+      ids.indexOf('cell-boundary-paths'),
+    )
+    expect(ids.indexOf('spatial-grid-cells')).toBeLessThan(
+      ids.indexOf('cell-boundary-hit-areas'),
+    )
+    expect(ids.indexOf('cell-boundary-fills')).toBeGreaterThanOrEqual(0)
+  })
+
   it('renders affine grid cells as packed, pickable bins using cell opacities', () => {
     const packing = fixtureGridPacking()
     const gridLayer = fixtureGridLayer(

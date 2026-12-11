@@ -471,7 +471,8 @@ count is every gene detected, not only the 8 it lists.
   drawn, and a Bin card on them reads the new tier's data, which does not
   hold their barcodes. An ROI or Magic Lens scan reads the tier drawn, as it
   does over the 16 µm stand-in bins with 2 µm selected below zoom 3.
-- Bins are drawn above cell and nucleus outlines and take the pointer, so
-  outlines cannot be hovered or clicked where bins are drawn. Nuclei from
-  `nucleus_segmentations.geojson` name their cell (`cell_id`), so a nucleus
-  click would select its cell outline (2026-11-17).
+- Bins are drawn over the cells' fills and under their outlines and nuclei
+  (since 2026-12-11), so with outlines on a cell takes the pointer inside
+  its outline: a bin inside a cell is hovered or clicked only with the
+  outlines off. Nuclei from `nucleus_segmentations.geojson` name their cell
+  (`cell_id`), so a nucleus click selects its cell outline.

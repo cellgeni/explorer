@@ -128,9 +128,13 @@ hyparquet:
       then shared the host with the nuclei and arrived later. Both outline
       types arrive sooner since, the nuclei about 7 s after the cells: see
       [Xenium Outline Queries In Less Memory](optimization-pass/2026-11-26-xenium-outline-queries-in-less-memory.md).
-- [ ] On Visium HD, bins are drawn above cell and nucleus outlines and take
-      the pointer, so outlines cannot be hovered or clicked where bins are
-      drawn. The nucleus-to-cell link is in place for when they can.
+- [x] On Visium HD, bins were drawn above cell and nucleus outlines and took
+      the pointer, so outlines could not be hovered or clicked where bins
+      were drawn. Since 2026-12-11 the bins go over the cells' fills and
+      under their outlines, nuclei and hit areas (`createOverviewLayers`).
+      DECISION (Claude, 2026-12-11): with outlines on, a cell takes the
+      pointer inside its outline, as its hit area is the whole cell; a bin
+      inside a cell is hovered with the outlines off.
 
 ## Closed Open Items
 
