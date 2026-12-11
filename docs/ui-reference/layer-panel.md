@@ -178,7 +178,9 @@ saved on one section matches the same stains on another. A set holds no
 colours or windows. The sets come from the link (`channelSets`), else the
 [dataset manifest's](../dataset-manifest.md#defaults) and
 [collection's](../dataset-collections.md#defaults) `channelSets`, and are
-kept until another dataset opens.
+kept until another dataset opens. Another section of the open collection
+keeps them as they are, with the sets saved or removed by hand, as a link's
+sets open.
 
 With 8 or more channels (`CHANNEL_FILTER_MIN_COUNT`), a filter sits above the
 rows and stays at the top of the panel while they scroll:

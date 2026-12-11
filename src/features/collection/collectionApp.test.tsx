@@ -1918,6 +1918,76 @@ describe('App with a dataset collection', () => {
     })
   })
 
+  it('keeps the channel sets saved and removed by hand from section to section (plan 44)', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&collection=${encodeURIComponent(COLLECTION_URL)}&dataset=${encodeURIComponent(SHAM_A)}&channels=Channel%3A0`,
+    )
+    const collection = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [
+          {
+            dataset: 'sham-a.h5ad',
+            image: 'sham-a-raw.zarr',
+            coordinates: 'image-pixels',
+            name: 'Sham A',
+          },
+          {
+            dataset: '1dpi-a.h5ad',
+            image: 'sham-a-raw.zarr',
+            coordinates: 'image-pixels',
+            name: '1 dpi A',
+          },
+        ],
+        defaults: { channelSets: { Nuclei: ['DAPI'] } },
+      },
+      COLLECTION_URL,
+    )
+    const loader = imageLoaderFixture('https://example.test/injury/sham-a-raw.zarr', [
+      'DAPI',
+      'CD3',
+    ])
+    const dataset = {
+      ...h5adDataset(),
+      image: vi.fn(async () => ({ kind: 'pyramid' as const, loader })),
+    }
+
+    render(
+      <TestApp
+        loadCollection={vi.fn(async () => collection)}
+        getSpatialDataset={createSpatialDatasetLoaderMock(dataset)}
+        computeAutoChannelContrast={vi.fn(async () => ({
+          min: 0,
+          max: 255,
+          histogram: { bins: [1], maxCount: 1, min: 0, max: 255, sampleCount: 1 },
+        }))}
+      />,
+    )
+
+    openControls('image')
+    const sets = await screen.findByRole('group', { name: 'Channel sets' })
+    const save = screen.getByRole('form', { name: 'Save channel set' })
+    fireEvent.change(within(save).getByRole('textbox', { name: 'Channel set name' }), {
+      target: { value: 'Mine' },
+    })
+    fireEvent.click(within(save).getByRole('button', { name: 'Save Set' }))
+    fireEvent.click(within(sets).getByRole('button', { name: 'Remove Nuclei' }))
+    expect(within(sets).getByRole('checkbox', { name: 'Mine' })).toBeInTheDocument()
+
+    const bar = screen.getByRole('navigation', { name: 'Collection' })
+    fireEvent.click(within(bar).getByRole('button', { name: /^1 dpi A\b/ }))
+    expect(
+      await within(bar).findByRole('button', { name: /^1 dpi A\b/ }),
+    ).toHaveAttribute('aria-current', 'true')
+
+    openControls('image')
+    const nextSets = await screen.findByRole('group', { name: 'Channel sets' })
+    expect(within(nextSets).getByRole('checkbox', { name: 'Mine' })).toBeInTheDocument()
+    expect(within(nextSets).queryByRole('checkbox', { name: 'Nuclei' })).toBeNull()
+  })
+
   it('opens a dataset with labels alone as cell boundaries, with no image to load', async () => {
     window.history.replaceState(
       null,

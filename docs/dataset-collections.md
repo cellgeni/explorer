@@ -488,7 +488,8 @@ manifest.
 - `channelSets` applies to every dataset opened from the collection: each
   section lists the same sets, and the panels beside it apply them to their
   own channels. A set the dataset manifest also names (any case) is the
-  collection's; the manifest's others come first.
+  collection's; the manifest's others come first. Moving to another section
+  keeps the list as it is, with the sets saved or removed by hand.
 - A link that names a dataset as well as the collection is a shared view, so
   the link's settings apply instead.
 - A value that is not one of the listed options is ignored, with a line in

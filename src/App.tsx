@@ -6144,7 +6144,13 @@ export function App({ dependencies }: AppProps = {}) {
         appendDebugEvent(`The collection's ${ignored}, so the viewer default is used.`)
       }
 
-      const linkState = { ...opening.linkState, datasetUrl: url }
+      // The channel sets carry over from another section of the collection,
+      // those saved or removed by hand too, as a link's sets open (plan 44).
+      const carriedChannelSets =
+        collectionEntry !== undefined && opening.linkState.channelSets === undefined
+          ? { channelSets: formatChannelSetsLink(savedChannelSets) }
+          : {}
+      const linkState = { ...opening.linkState, ...carriedChannelSets, datasetUrl: url }
       initialShareableStateRef.current = {
         ...linkState,
         ...(opening.annotationColors === undefined
@@ -6163,7 +6169,13 @@ export function App({ dependencies }: AppProps = {}) {
             : pendingAnnotationGroupsFor(linkState, loadedDatasetUrl)
       handleOpenDataset(url)
     },
-    [appendDebugEvent, handleOpenDataset, loadedDatasetUrl],
+    [
+      appendDebugEvent,
+      collectionEntry,
+      handleOpenDataset,
+      loadedDatasetUrl,
+      savedChannelSets,
+    ],
   )
   // In the commit, like startDatasetLoadRef, so a section opened from a
   // control the commit shows sees the dataset that is open.
