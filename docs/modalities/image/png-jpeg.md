@@ -13,7 +13,10 @@ and `.jfif` URLs, and Zenodo's `/content` ones, to `openRasterImage`
   start-of-image marker), not its name; a web page in its place (a sign-in
   page) is refused as one. Once the first 256 KiB have come (or the whole
   file, if smaller), the header gives the decoded size, and an image over
-  256 MiB decoded is refused before the rest is read. A file at a URL in a
+  256 MiB decoded is refused before the rest is read, unless it is a JPEG
+  that can be read at an eighth of its size (see **Reduced JPEG**). A file
+  over 1 GiB is refused too, as soon as it is known to be (from
+  `Content-Length`, or once that much has come). A file at a URL in a
   registered zip folder, or read with a test's fetch, is read on the main
   thread. The loading list's step line says how much has been read
   ("Reading slide.png: 45% of 12.3 MB", or the megabytes alone when the host
@@ -48,11 +51,28 @@ and `.jfif` URLs, and Zenodo's `/content` ones, to `openRasterImage`
   range). The Exif orientation is applied to the decoded samples, and the
   browser is given the file without its Exif segment, so both decoders give
   the image the way up browsers show it.
-- **Levels.** `rasterPixels.ts` halves the image (each pixel the rounded
+- **Reduced JPEG.** A JPEG whose samples would take over 256 MiB decoded
+  (about 9,400 pixels square in colour) is read at an eighth of its size
+  along each axis instead, when the app's sequential decoder can read it
+  (baseline or extended, one or three components): each 8 × 8 block decodes
+  to its DC term, the block's mean (`dcOnly`, as an NDPI's DC level is
+  read), and the browser is not asked, as it decodes whole images only.
+  A 65,535-pixel square of colour, the largest a JPEG can be, takes 201 MB
+  so. The image keeps the file's size and pixels (`RasterImage.reduction`
+  is 8): level 0 is the reduced image, each pixel 8 of the file's across,
+  the last row and column of a partial block, and the halved levels follow
+  it, so shapes and masks in the file's pixels lie where they belong. Data
+  access notes says so: "The JPEG is 20,000 × 15,000 pixels, 858 MB
+  decoded, more than the viewer decodes from one file, so it is shown at
+  1/8 of its size, each pixel the mean of a block 8 pixels across. Convert
+  it to a pyramidal OME-TIFF to see it at full resolution." A progressive,
+  lossless or four-component JPEG of that size is still refused, its
+  message saying which JPEGs can be read reduced.- **Levels.** `rasterPixels.ts` halves the image (each pixel the rounded
   mean of the 2 × 2 block it covers, odd edges from the pixels there are)
   until a level fits in one 512-pixel tile. A level's pixel is 2^level
-  full-resolution pixels across, the last row and column cut to the image,
-  as an NDPI's DC level is placed. The level threshold is the TIFF one.
+  full-resolution pixels across (8 × 2^level for a reduced JPEG), the last
+  row and column cut to the image, as an NDPI's DC level is placed. The
+  level threshold is the TIFF one.
 - **Tiles.** Cut from the levels in memory as uncompressed TIFF tiles of
   512 × 512 (zeros past the edge), which the decode workers read as ND2,
   CZI and LIF tiles: one level-0 tile of a 16-bit grey image is 512 KiB.
@@ -87,6 +107,10 @@ On the main thread, the JPEG's browser decode and read-back took 390 ms,
 its turn 187 ms, and its five levels 58 ms. The first read in a Vite dev
 server also compiles the worker's modules (about 4 s).
 
+A 20,000 × 15,000 baseline 4:2:0 JPEG (88 MB, 858 MB decoded; Pillow,
+quality 88), read reduced to 2,500 × 1,875, opened in 2.0 s in headless
+Chromium from a local server (2026-12-11), and kept 18.7 MB.
+
 ## Source Files
 
 - `src/raster/rasterLoader.ts`, `rasterImage.ts`, `rasterPixels.ts`,
@@ -97,8 +121,10 @@ server also compiles the worker's modules (about 4 s).
 
 ## Known Limitations
 
-- PNG and JPEG: the file is read whole before anything is drawn; images
-  over 256 MiB decoded are refused; the pixel size is always 1 µm; a grey or
+- PNG and JPEG: the file is read whole before anything is drawn; PNGs over
+  256 MiB decoded are refused, and JPEGs over it are shown at an eighth of
+  their size, or refused when progressive, lossless or of four components;
+  files over 1 GiB are refused; the pixel size is always 1 µm; a grey or
   RGB PNG's
   transparent colour is not drawn transparent and a pHYs aspect ratio is
   not applied; PNG and JPEG label masks are not read as segmentations.

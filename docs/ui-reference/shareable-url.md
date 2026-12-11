@@ -246,8 +246,9 @@ anchor, reloads nothing: the address the page wrote is put back.
   an ND2, CZI, LIF or BigDataViewer time-lapse; while Play runs, the time point it
   started from until it stops
 - `p`: Zero-based stage position of an ND2 dataset image taken at several
-  stage positions, scene of a CZI dataset image, tile of a LIF tile scan, or
-  view (tile, angle, illumination) of a BigDataViewer dataset image
+  stage positions, scene of a CZI dataset image, tile of a LIF tile scan
+  (which opens stitched without it), or view (tile, angle, illumination) of
+  a BigDataViewer dataset image
 - `imageView`: `3d` while the [3D view](canvas.md#3d-view) is open; `2d` only to
   undo a manifest's `3d`
 - `imageCamera`: The 3D view's camera once it is moved: target x, y and z, zoom,

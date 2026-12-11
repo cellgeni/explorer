@@ -50,7 +50,8 @@ Enter on the checkbox, the keyboard's route.
     keeps the time point and z plane. A BigDataViewer dataset's views have it
     as `Tile` (tiles its registrations do not place), `Angle` or
     `Illumination` where only that varies, else `View`;
-    a CZI's scenes as `Scene`; a LIF tile scan's tiles as `Tile`
+    a CZI's scenes as `Scene`; a LIF tile scan's tiles as `Tile` when the
+    image URL names one (`#p=N`), the tile scan being stitched otherwise
 - `Slide image`
   - Type: Select: Slide, Macro
   - Range / default: Slide, or the `#ifd=N` the address names

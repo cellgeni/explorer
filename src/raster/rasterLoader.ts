@@ -7,7 +7,9 @@
 // it. The pixel size is 1 µm: the resolution PNG and JPEG files record (pHYs,
 // JFIF, Exif) is a print setting, 72 or 300 dpi most often, which taken as
 // the pixel size makes a photograph a metre across; as for a plain TIFF's
-// resolution tags, it is named in a notice and not used.
+// resolution tags, it is named in a notice and not used. A JPEG too large to
+// decode whole is read at an eighth of its size: its levels start an eighth
+// of the file's size, still placed in the file's pixels, with a notice.
 import { TIFF_COMPRESSION_NONE, type TiffTileDecodeMetadata } from '../codecs/tiffTile'
 import {
   imagePixels,
@@ -100,6 +102,7 @@ export async function openRasterImage(
 
   keepImage(sourceUrl, image)
   notifyPixelSize(image, sourceUrl, onFallback)
+  notifyReduction(image, sourceUrl, onFallback)
 
   return new RasterImagePyramidLoader({
     url,
@@ -152,6 +155,26 @@ function notifyPixelSize(
   })
 }
 
+function notifyReduction(
+  image: RasterImage,
+  sourceUrl: string,
+  onFallback: FallbackNotifier | undefined,
+): void {
+  if (image.reduction === undefined) {
+    return
+  }
+
+  const count = (value: number) => value.toLocaleString('en')
+  const decodedBytes =
+    image.width * image.height * image.samplesPerPixel * (image.bitsPerSample / 8)
+
+  notifyFallback(onFallback, {
+    source: 'JPEG image',
+    message: `The JPEG is ${count(image.width)} × ${count(image.height)} pixels, ${count(Math.round(decodedBytes / (1024 * 1024)))} MB decoded, more than the viewer decodes from one file, so it is shown at 1/${image.reduction.toString()} of its size, each pixel the mean of a block ${image.reduction.toString()} pixels across. Convert it to a pyramidal OME-TIFF to see it at full resolution.`,
+    coalesceKey: `raster-reduction:${sourceUrl}`,
+  })
+}
+
 // "72 pixels per inch (JFIF)", "2,835 pixels per metre (pHYs)".
 function resolutionText(resolution: RasterResolution): string {
   const per = (value: number) =>
@@ -183,12 +206,15 @@ export class RasterImagePyramidLoader implements ImagePyramidLoader {
   // heavier to load than its neighbours.
   readonly tilesFromSharedReads = true
   readonly image: RasterImage
+  // How many of the file's pixels across each pixel of level 0 is.
+  private readonly reduction: number
 
   constructor(options: RasterLoaderOptions) {
     const { image } = options
 
     this.url = options.url
     this.image = image
+    this.reduction = image.reduction ?? 1
     this.numLevels = image.levels.length
     this.imageWidth = imagePixels(image.width)
     this.imageHeight = imagePixels(image.height)
@@ -209,7 +235,10 @@ export class RasterImagePyramidLoader implements ImagePyramidLoader {
     )
 
     for (let level = this.numLevels - 1; level >= 0; level -= 1) {
-      if (pixelSize * levelScale(level) * deckScale <= MAX_SOURCE_PIXEL_SCREEN_SIZE) {
+      if (
+        pixelSize * this.levelScale(level) * deckScale <=
+        MAX_SOURCE_PIXEL_SCREEN_SIZE
+      ) {
         return level
       }
     }
@@ -219,7 +248,7 @@ export class RasterImagePyramidLoader implements ImagePyramidLoader {
 
   tilesForBbox(level: number, bbox: BBox): readonly TileIndex[] {
     const { width, height } = this.level(level)
-    const scale = levelScale(level)
+    const scale = this.levelScale(level)
 
     return tilesForBboxOnAxes(
       bbox,
@@ -253,10 +282,10 @@ export class RasterImagePyramidLoader implements ImagePyramidLoader {
     return tiles
   }
 
-  // A level's pixel is 2^level full-resolution pixels across, the last
-  // column and row cut to the image.
+  // A level's pixel is 2^level of level 0's across, the last column and row
+  // cut to the image.
   tileBounds(level: number, col: number, row: number): BBox {
-    const scale = levelScale(level)
+    const scale = this.levelScale(level)
     const x = this.units.micrometersPerPixel
     const y = micrometersPerPixelY(this.units)
 
@@ -336,6 +365,11 @@ export class RasterImagePyramidLoader implements ImagePyramidLoader {
     return Promise.resolve(tile)
   }
 
+  // How many of the file's pixels across a level's pixel is.
+  private levelScale(level: number): number {
+    return this.reduction * 2 ** level
+  }
+
   private level(level: number): RasterLevel {
     const found = this.image.levels[level]
 
@@ -345,10 +379,6 @@ export class RasterImagePyramidLoader implements ImagePyramidLoader {
 
     return found
   }
-}
-
-function levelScale(level: number): number {
-  return 2 ** level
 }
 
 function rasterChannel(

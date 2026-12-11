@@ -4,13 +4,17 @@ import { datasetFetch } from './datasetFetch'
 import { grantS3Access, resetS3Access } from './s3Access'
 import { readZipDirectory, type ZipDirectory } from './zipArchive'
 import {
+  acceptZipFolders,
   clearZipFolders,
+  connectZipFolders,
   installZipFolderFetch,
   registerZipFolder,
   withZipFolders,
   ZipFolderError,
   zipFolderFor,
   zipFolderRoot,
+  zipFolderStoredFile,
+  zipFolderStoredRange,
 } from './zipFolder'
 
 const ZIP = 'https://example.test/runs/run_outs.zip'
@@ -430,3 +434,66 @@ describe('a zip folder in a private bucket', () => {
     ).toBe(true)
   })
 })
+
+describe('zip folders in workers (plan 1)', () => {
+  it('posts the folders to a worker, and again when they change, until closed', async () => {
+    await openFolder()
+    const worker = { postMessage: vi.fn() }
+    const close = connectZipFolders(worker)
+    const [[message]] = worker.postMessage.mock.calls as [[Record<string, unknown>]]
+
+    expect(message).toEqual({
+      explorerZipFolders: [
+        { url: ZIP, root: 'outs/', directory: zipFolderFor(ZIP)?.directory },
+      ],
+    })
+
+    // The worker's side: it registers them, and its handlers never see them.
+    clearZipFolders()
+    const scope = new EventTarget()
+    const seen = vi.fn()
+    acceptZipFolders(scope)
+    scope.addEventListener('message', seen)
+    scope.dispatchEvent(Object.assign(new Event('message'), { data: message }))
+    expect(zipFolderFor(ZIP)?.root).toBe('outs/')
+    expect(seen).not.toHaveBeenCalled()
+
+    registerZipFolder({ url: `${ZIP}2`, root: '', directory: emptyDirectory() })
+    expect(worker.postMessage).toHaveBeenCalledTimes(2)
+    close()
+    registerZipFolder({ url: `${ZIP}3`, root: '', directory: emptyDirectory() })
+    expect(worker.postMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('posts nothing to a worker while no folder is registered', () => {
+    const worker = { postMessage: vi.fn() }
+    connectZipFolders(worker)()
+    expect(worker.postMessage).not.toHaveBeenCalled()
+  })
+
+  it('gives a stored file’s place in the zip, and refuses a compressed one', async () => {
+    const { fetcher } = await openFolder()
+    const range = await zipFolderStoredRange(`${ZIP}/morphology%202d/image.tif`)
+
+    expect(range).toMatchObject({ zipUrl: ZIP, size: image.byteLength })
+    const read = await fetcher(ZIP, {
+      headers: {
+        Range: `bytes=${range?.start ?? 0}-${(range?.start ?? 0) + image.byteLength - 1}`,
+      },
+    })
+    expect(await bytes(read)).toEqual(image)
+    expect(zipFolderStoredFile('https://example.test/elsewhere/cells.parquet')).toBe(
+      undefined,
+    )
+    expect(() => zipFolderStoredFile(`${ZIP}/notes.txt`)).toThrow(
+      'is compressed in the zip, so it cannot be read in parts',
+    )
+    expect(() => zipFolderStoredFile(`${ZIP}/missing.parquet`)).toThrow(
+      'holds no outs/missing.parquet',
+    )
+  })
+})
+
+function emptyDirectory(): ZipDirectory {
+  return { url: ZIP, byteLength: 0, entries: new Map() }
+}

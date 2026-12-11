@@ -1,5 +1,5 @@
 import { getDecoder } from 'geotiff'
-import { convertYCbCrToRgb, jpegTileColorSpace } from './jpeg'
+import { convertYCbCrToRgb, decodeJpegTileSamples, jpegTileColorSpace } from './jpeg'
 import { decodeSequentialJpeg } from './jpegSequential'
 import { decodeJpeg2000 } from './jpeg2000'
 import { decodeJpegXrSamples } from './jpegXr'
@@ -48,6 +48,10 @@ export interface TiffTileDecodeMetadata {
   // an image an eighth of the size. `tileWidth` and `tileHeight` are then
   // that image's size.
   readonly jpegDcOnly?: boolean
+  // JPEG: decode 8-bit RGB or YCbCr with the browser's decoder where it can,
+  // several times faster than geotiff's (NDPI blocks, plan 19), and with
+  // geotiff's where it cannot.
+  readonly jpegBrowserDecode?: boolean
 }
 
 export async function decodeTiffTilePixels(
@@ -126,6 +130,30 @@ export async function decodeTiffChunkSamples(
     throw new Error(
       `Unsupported TIFF planar configuration ${planarConfiguration} for multi-sample tiles.`,
     )
+  }
+
+  if (
+    compression === TIFF_COMPRESSION_JPEG &&
+    metadata.jpegBrowserDecode === true &&
+    metadata.jpegDcOnly !== true &&
+    samplesPerPixel === 3 &&
+    bitsPerSample.every((bits) => bits === 8)
+  ) {
+    const samples = await decodeJpegTileSamples(
+      {
+        bytes,
+        ...(metadata.jpegTables === undefined ? {} : { tables: metadata.jpegTables }),
+        ...(metadata.photometric === undefined
+          ? {}
+          : { photometric: metadata.photometric }),
+      },
+      tileWidth,
+      tileHeight,
+    )
+
+    if (samples !== undefined) {
+      return samples.buffer
+    }
   }
 
   // geotiff's LZW decoder has room for codes up to 4092 and loops until it

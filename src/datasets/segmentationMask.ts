@@ -38,7 +38,7 @@ export async function openSegmentationMask(
     }
 
     const [
-      { openTiffLabelLoader, tiffLabelOutlineReader },
+      { openTiffLabelLoader, tiffLabelOutlineReader, tiffLabelTile },
       { tiffLabelUrl },
       { IDENTITY_AFFINE },
       { sharedStripDecodePool },
@@ -68,9 +68,10 @@ export async function openSegmentationMask(
         }
         const x0 = col * geometry.chunkWidth
         const y0 = row * geometry.chunkHeight
-        const bytes = await loader.fetchTileBytes(geometry.index, col, row, signal)
+        const tile = await tiffLabelTile(loader, geometry, col, row, signal)
+        const bytes = tile.bytes
         const decode = {
-          ...loader.tileDecodeOptions(geometry.index, col, row),
+          ...tile.decode,
           width: Math.max(0, Math.min(geometry.chunkWidth, geometry.width - x0)),
           height: Math.max(0, Math.min(geometry.chunkHeight, geometry.height - y0)),
           levelX0: x0,

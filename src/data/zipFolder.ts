@@ -16,10 +16,14 @@ import { registerMemoryReporter } from './memoryTelemetry'
 // fetch answers it from byte ranges of the zip: readers, probes, and
 // diagnostics open the run as they would the unzipped folder.
 //
-// Only the main thread's fetch is wrapped (installZipFolderFetch). Readers
-// that fetch from workers (DuckDB, the H5 and Parquet workers) would still
-// ask the host for `<zip url>/<path>`, so only Atera runs, whose files are all
-// read on the main thread, are opened from a zip.
+// The page's fetch is wrapped (installZipFolderFetch), and so is the fetch
+// of each worker that reads dataset files: the page posts the registered
+// folders to it (connectZipFolders, acceptZipFolders), as it posts private
+// buckets' routes. Readers that send their own requests ask for a stored
+// file's place in the zip: h5wasm's synchronous range reads read its local
+// header themselves (zipFolderStoredFile, h5RangeFile.ts), and DuckDB is
+// told where each file lies before a query (zipFolderStoredRange,
+// duckdb.ts).
 //
 // A stored (uncompressed) entry is one run of bytes in the zip, so any range
 // of it is one range request. A deflated entry can only be inflated from its
@@ -70,6 +74,9 @@ interface ZipFolderFile {
 
 const zipFolders = new Map<string, RegisteredZipFolder>()
 let installed = false
+// Called when the registered folders change, to post them to workers.
+const folderListeners = new Set<() => void>()
+const ZIP_FOLDERS_MESSAGE = 'explorerZipFolders'
 
 // The entries kept inflated, for the memory table (O20), counted at their
 // inflated size from the zip's directory, including any still inflating.
@@ -90,6 +97,14 @@ registerMemoryReporter('Zip entries', () => {
 // Registers the zip so `${folder.url}/<path>` is read from it. Registering
 // the same zip again replaces it.
 export function registerZipFolder(folder: ZipFolder, fetcher?: typeof fetch): void {
+  addZipFolder(folder, fetcher)
+
+  for (const listener of folderListeners) {
+    listener()
+  }
+}
+
+function addZipFolder(folder: ZipFolder, fetcher?: typeof fetch): void {
   const prefix = `${urlPath(folder.url) ?? folder.url}/`
 
   zipFolders.set(prefix, {
@@ -100,6 +115,127 @@ export function registerZipFolder(folder: ZipFolder, fetcher?: typeof fetch): vo
     inflated: new Map(),
   })
 }
+
+// Posts the registered zip folders to a worker that reads dataset files, and
+// again whenever they change, so its fetch answers their files from the zips
+// as the page's does. Returns the call that stops the updates.
+export function connectZipFolders(worker: {
+  postMessage(message: unknown): void
+}): () => void {
+  const post = () => {
+    worker.postMessage({
+      [ZIP_FOLDERS_MESSAGE]: [...zipFolders.values()].map(
+        ({ url, root, directory }): ZipFolder => ({ url, root, directory }),
+      ),
+    })
+  }
+
+  if (zipFolders.size > 0) {
+    post()
+  }
+
+  folderListeners.add(post)
+  return () => {
+    folderListeners.delete(post)
+  }
+}
+
+// In a worker: registers the zip folders the page posts (connectZipFolders)
+// and wraps the worker's fetch to answer their files. Their zips are read
+// with the worker's dataset fetch, which signs a private bucket's reads.
+export function acceptZipFolders(scope: EventTarget = globalThis): void {
+  scope.addEventListener('message', (event) => {
+    const message = event as MessageEvent<unknown>
+    const data = message.data
+
+    if (typeof data !== 'object' || data === null || !(ZIP_FOLDERS_MESSAGE in data)) {
+      return
+    }
+
+    message.stopImmediatePropagation()
+    const folders = (data as Record<string, unknown>)[ZIP_FOLDERS_MESSAGE]
+
+    if (!Array.isArray(folders)) return
+
+    zipFolders.clear()
+
+    for (const folder of folders as ZipFolder[]) {
+      addZipFolder(folder)
+    }
+
+    installZipFolderFetch()
+  })
+}
+
+// A stored file of a registered zip folder: the zip and the entry, whose
+// data follows its local header. Undefined for a URL in no zip folder.
+// Throws for a compressed file, which cannot be read by range.
+export function zipFolderStoredFile(
+  url: string,
+): { readonly zipUrl: string; readonly entry: ZipEntry } | undefined {
+  const file = zipFolders.size === 0 ? undefined : zipFolderFile(url)
+
+  if (file === undefined) {
+    return undefined
+  }
+
+  if (file.entry === undefined) {
+    throw new ZipFolderError(
+      `${zipName(file.folder.url)} holds no ${file.folder.root}${file.path}.`,
+    )
+  }
+
+  if (file.entry.method !== ZIP_METHOD_STORED) {
+    throw new ZipFolderError(
+      `${entryLabel(file.folder, file.entry)} is compressed in the zip, so it cannot be read in parts. Zip the folder without compression (zip -0 -r).`,
+    )
+  }
+
+  return { zipUrl: file.folder.url, entry: file.entry }
+}
+
+// Where a stored file of a registered zip folder lies in its zip, read from
+// its local header; undefined for a URL in no zip folder.
+export async function zipFolderStoredRange(
+  url: string,
+): Promise<
+  { readonly zipUrl: string; readonly start: number; readonly size: number } | undefined
+> {
+  const stored = zipFolderStoredFile(url)
+  const file = stored === undefined ? undefined : zipFolderFile(url)
+
+  if (stored === undefined || file === undefined) {
+    return undefined
+  }
+
+  return {
+    zipUrl: stored.zipUrl,
+    start: await entryDataStart(file.folder, stored.entry),
+    size: stored.entry.size,
+  }
+}
+
+// Where an entry's data starts, from its local header (`header`, at least
+// the header's 30 bytes, read at the entry's local header offset).
+export function zipEntryDataStart(entry: ZipEntry, header: Uint8Array): number {
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength)
+
+  if (
+    view.byteLength < LOCAL_HEADER_SIZE ||
+    view.getUint32(0, true) !== LOCAL_HEADER_SIGNATURE
+  ) {
+    throw new ZipFolderError(`${entry.name} has no local header in the zip.`)
+  }
+
+  return (
+    entry.localHeaderOffset +
+    LOCAL_HEADER_SIZE +
+    view.getUint16(26, true) +
+    view.getUint16(28, true)
+  )
+}
+
+export const ZIP_LOCAL_HEADER_SIZE = LOCAL_HEADER_SIZE
 
 export function zipFolderFor(url: string): ZipFolder | undefined {
   return zipFolders.get(`${urlPath(url) ?? url}/`)
@@ -144,18 +280,9 @@ export function zipFolderRoot(
   return root
 }
 
-// Wraps the page's fetch once, so every main-thread reader can open files in
-// a registered zip folder. Other URLs go to the page's fetch untouched.
-//
-// Readers that run in workers (the H5 file, cells overview, Visium HD tables,
-// feature-barcode MEX, SpatialData shapes, vector segmentation and Visium HD
-// segmentation index workers, and DuckDB) have their own fetch, which this
-// does not wrap, so they would ask the host for `<zip url>/<path>`. That does
-// not happen today: only Atera runs register zip folders (datasetFactory.ts),
-// and its readers all run on the main thread. A future worker reader of a
-// zip-folder URL must get its own path to the zip's bytes, such as a
-// range reader of the zip (readZipEntry) in the worker, or reading on the
-// main thread.
+// Wraps this thread's fetch once, the page's or a worker's
+// (acceptZipFolders), so its readers can open files in a registered zip
+// folder. Other URLs go to the fetch untouched.
 export function installZipFolderFetch(): void {
   if (installed) {
     return
@@ -493,21 +620,7 @@ function entryDataStart(folder: RegisteredZipFolder, entry: ZipEntry): Promise<n
       )
     }
 
-    const header = new DataView(await response.arrayBuffer())
-
-    if (
-      header.byteLength < LOCAL_HEADER_SIZE ||
-      header.getUint32(0, true) !== LOCAL_HEADER_SIGNATURE
-    ) {
-      throw new ZipFolderError(`${entryLabel(folder, entry)} has no local header.`)
-    }
-
-    return (
-      entry.localHeaderOffset +
-      LOCAL_HEADER_SIZE +
-      header.getUint16(26, true) +
-      header.getUint16(28, true)
-    )
+    return zipEntryDataStart(entry, new Uint8Array(await response.arrayBuffer()))
   })
 }
 

@@ -62,9 +62,8 @@ blocks, using the restart offsets the scanner writes. The pixel size comes
 from the TIFF resolution tags, and a slide whose smallest level is still
 large gets an extra level an eighth its size for the whole-slide view. An
 NDPI saved under a `.tif` name, or one with no suffix, is recognized from its
-NDPI tags. Files over 4 GB are not read; convert them to pyramidal OME-TIFF
-(for example with `bfconvert`, or `bioformats2raw` and `raw2ometiff`). The
-Image section's `Slide image` switches between the slide and its macro image
+NDPI tags. Files over 4 GB open too, read with the 64-bit offsets the
+scanner writes. The Image section's `Slide image` switches between the slide and its macro image
 (a photograph of the whole glass slide, opened on its own with its own
 scale). A slide scanned at several focal planes opens on the one at the
 slide's centre, and `Z plane` shows the others, each labelled with its Z
@@ -85,19 +84,20 @@ original JPEG 2000 ND2 files are not read; convert them to OME-TIFF, for
 example with `bfconvert`.
 See [ND2](./modalities/image/nd2.md).
 
-CZI files from ZEN open as they were saved when each channel, z plane, time
-point and scene is one image: a confocal stack, or a tile scan that ZEN has
-stitched. They open with their channel names and dyes, colours and display
-ranges, pixel size and z spacing, and `Z plane`, `Time point` and `Scene`
-controls; `#c=N`, `#z=N`, `#t=N` and `#p=N` (the scene) at the end of the URL
-open on another, counted from 0. Images are read in bands of whole rows, with
-no pyramid, so a large image is read whole to show it whole. Uncompressed
-files, and JPEG, JPEG XR, LZW and Zstandard ones, are read. A z-stack has a 3D view,
-which reads every plane whole and averages it down to fit, so a large stack
-takes as long as its whole file to download. Mosaics that ZEN has not
-stitched (slide scans, unstitched tile scans, so most Axioscan JPEG XR
-files), 32-bit and floating-point pixels, and multi-file CZIs are not read; convert them to
-OME-Zarr, for example with `bioformats2raw`.
+CZI files from ZEN open as they were saved: a confocal stack, a tile scan
+that ZEN has stitched, or a mosaic, such as an Axioscan slide scan, whose
+tiles are drawn where the file places them, zoomed out from the reduced
+copies ZEN saved with it. They open with their channel names and dyes,
+colours and display ranges, pixel size and z spacing, and `Z plane`,
+`Time point` and `Scene` controls; `#c=N`, `#z=N`, `#t=N` and `#p=N` (the
+scene) at the end of the URL open on another, counted from 0. An image of
+one frame with no reduced
+copies is read in bands of whole rows, so a large one is read whole to show
+it whole. Uncompressed files, and JPEG, JPEG XR, LZW and Zstandard ones, are
+read. A z-stack has a 3D view, which reads every plane whole and averages it
+down to fit, so a large stack takes as long as its whole file to download; a
+mosaic has none. 32-bit and floating-point pixels and multi-file CZIs are
+not read; convert them to OME-Zarr, for example with `bioformats2raw`.
 See [CZI](./modalities/image/czi.md).
 
 LIF files from LAS X and LAS AF open as they were saved. A LIF is a project
@@ -109,11 +109,12 @@ viewer can show. Images open with their channel colours (the lookup table
 LAS X shows them with), dye names where the file gives them, pixel size and
 z spacing, and `Z plane` and `Time point` controls; `#c=N`, `#z=N` and
 `#t=N` open on another channel, plane or time point. A colour camera's
-image is one RGB channel. A tile scan shows one tile at a time (`Tile`,
-`#p=N`), not stitched; LAS X's Mosaic Merge saves a stitched copy as
-another image of the file. Images are read in bands of whole rows, with no
-pyramid, so a large image is read whole to show it whole; a z-stack has a 3D
-view, as for CZI. Images of floating-point or 32-bit samples (FLIM
+image is one RGB channel. A tile scan opens stitched, each tile where the
+stage positions the file records put it, a later tile over an earlier one;
+`#p=N` opens one tile, with `Tile` to step through them. Images are read in
+bands of whole rows; the file has no pyramid, so the viewer makes reduced
+levels from the rows it reads, and a large image is read whole to show it
+whole; a z-stack has a 3D view, as for CZI. Images of floating-point or 32-bit samples (FLIM
 results), line scans, and LAS X's folder formats (LOF, XLIF, XLEF) are not
 read; the file still opens on its other images, with a notice naming the
 ones it leaves out.
@@ -153,10 +154,13 @@ drawn in its own colours, and transparent parts of a PNG with alpha stay
 transparent. A JPEG is turned the way its Exif orientation says, as browsers
 show it. The scale bar always assumes 1 µm per pixel: the resolution these
 files record (72 or 300 dpi, most often) is a print setting, not a pixel
-size, and Data access notes names the one the file gives. An image that
+size, and Data access notes names the one the file gives. A PNG that
 decodes to more than 256 MiB (about 9,400 pixels square in colour, or
-16,384 in 8-bit grey) is refused once its header has arrived; convert it to
-a pyramidal OME-TIFF (for example with `vips tiffsave --tile --pyramid`).
+16,384 in 8-bit grey) is refused once its header has arrived. A JPEG that
+large is shown at an eighth of its size, each pixel the mean of an 8 × 8
+block, with a note saying so; a progressive one is refused. To see either
+at full resolution, convert it to a pyramidal OME-TIFF (for example with
+`vips tiffsave --tile --pyramid`).
 A PNG or JPEG can also be a custom image layer, or the image under an
 AnnData dataset's cells in a manifest or collection.
 See [PNG and JPEG](./modalities/image/png-jpeg.md).
@@ -395,15 +399,24 @@ WKT CSV (226 MB) (headless Chromium with the GPU). The same kind of slide
 with 81,796 cells as a 32-bit `.npy` (144 MB), a compressed `.npz` (2.4 MB)
 and a stripped Deflate TIFF, served with 100 ms of latency, each drew the
 same 3,564 outlines in about 1.7 s; the `.npy` read 40 MB of whole rows for
-the view, the others 1–3 MB, and a pan drew in 0.5 s for each.
+the view, the others 1–3 MB, and a pan drew in 0.5 s for each. On
+2026-12-11 the same kind of `.npy` (144 MB) drew all 81,796 outlines of the
+whole slide from its level 2 times smaller, about 1.4 s after the dataset
+opened, reading the whole mask in 21 requests.
 
 ### Masks For Whole Slides
 
 Cellpose writes `_cp_masks.tif` in compressed strips of whole rows, without a
-pyramid. It opens, but every view decodes whole rows across the slide, and
-only views up to 16 million mask pixels (about 4,000 pixels square) are
-traced. For a whole slide, save the mask tiled with a pyramid, downsampling
-by taking every other pixel so labels stay whole:
+pyramid. It opens, but every view decodes whole rows across the slide. Views
+of up to 16 million mask pixels (about 4,000 pixels square) are traced from
+the mask itself; a mask of up to 256 MiB decoded (8,192 pixels square at
+32 bits) also gets levels 2 and 4 times smaller, taking every other or
+fourth label of every other or fourth row, so a view of all of it is
+traced, reading all of it (a 6,000-pixel mask of 81,796 cells, 4.1 MB, in
+about 1.6 s with 100 ms of latency). A larger mask, or a single-level one
+in compressed tiles, is traced only in views of up to 16 million pixels.
+For a whole slide, save the mask tiled with a pyramid, downsampling by
+taking every other pixel so labels stay whole:
 
 ```python
 import tifffile
@@ -418,10 +431,15 @@ with tifffile.TiffWriter('slide_masks.ome.tif', bigtiff=True) as tif:
         tif.write(level, subfiletype=1, **options)
 ```
 
-A NumPy mask is no better: a `.npy` is uncompressed rows, read in bands of
-whole rows (512-pixel tiles are cut from them, as from TIFF strips), and an
-`.npz` saved with `np.savez_compressed` is inflated whole into memory (up to
-1 GiB). Save a whole-slide NumPy mask as the tiled TIFF above
+A NumPy mask reads no better: a `.npy` is uncompressed rows, read in bands
+of whole rows (512-pixel tiles are cut from them, as from TIFF strips), and
+an `.npz` saved with `np.savez_compressed` is inflated whole into memory (up
+to 1 GiB). A mask of more than 16 million pixels whose plane takes at most
+256 MiB (8,192 pixels square at 32 bits) gets levels 2 and 4 times smaller,
+taking every other or fourth label of every other or fourth row, as the
+tiled TIFF above does, so a view of all of it is traced; they are cut from
+the same whole rows, so such a view reads the whole mask. Save a larger
+NumPy mask as the tiled TIFF above
 (`mask = numpy.load('slide_seg.npy', allow_pickle=True).item()['masks']` for
 Cellpose's).
 

@@ -7,7 +7,13 @@ import {
   pngWithChunks,
   rasterFixture,
 } from '../test/rasterFixtures'
-import { MAX_RASTER_DECODED_BYTES, RASTER_TILE_SIZE } from './rasterImage'
+import {
+  MAX_RASTER_DECODED_BYTES,
+  RASTER_TILE_SIZE,
+  rasterDecodedSize,
+  readRasterImage,
+  type RasterImage,
+} from './rasterImage'
 import { clearOpenRasterImages, openRasterImage } from './rasterLoader'
 import { halvedRasterLevel, rasterLevels } from './rasterPixels'
 
@@ -81,6 +87,23 @@ function largePngStart(): Uint8Array {
 
 function tileSamples16(tile: Uint8Array): number[] {
   return Array.from(new Uint16Array(tile.buffer, tile.byteOffset, tile.byteLength / 2))
+}
+
+// A copy of a JPEG fixture whose frame header states another size.
+function jpegOfSize(name: string, width: number, height: number): Uint8Array {
+  const bytes = rasterFixture(name).slice()
+
+  for (let index = 2; index + 8 < bytes.length; index += 1) {
+    const marker = bytes[index + 1] ?? 0
+
+    if (bytes[index] === 0xff && marker >= 0xc0 && marker <= 0xc2) {
+      new DataView(bytes.buffer).setUint16(index + 5, height)
+      new DataView(bytes.buffer).setUint16(index + 7, width)
+      return bytes
+    }
+  }
+
+  throw new Error(`${name} has no frame header.`)
 }
 
 beforeEach(() => {
@@ -280,6 +303,108 @@ describe('openRasterImage', () => {
       `The PNG decodes to 463 MB, over the ${(MAX_RASTER_DECODED_BYTES / (1024 * 1024)).toString()} MB`,
     )
     expect(state.bytesSent).toBeLessThan(1024 * 1024)
+  })
+
+  it("shows a JPEG too large to decode whole at an eighth of its size, in the file's pixels (plan 42)", async () => {
+    const { fetcher } = fileFetcher(rasterFixture('rgb444.jpg'))
+    const onFallback = vi.fn()
+    const loader = await openRasterImage(
+      'https://example.test/images/section.jpg',
+      undefined,
+      onFallback,
+      // 4,995 bytes whole, 90 at an eighth.
+      { fetcher, browserDecoder: false, maxDecodedBytes: 100 },
+    )
+
+    expect(loader.image.reduction).toBe(8)
+    expect([loader.imageWidth, loader.imageHeight, loader.numLevels]).toEqual([45, 37, 1])
+    expect(loader.tileSourceSize(0, 0, 0)).toEqual({ width: 6, height: 5 })
+    expect(loader.tileBounds(0, 0, 0)).toEqual({ minX: 0, maxX: 45, minY: 0, maxY: 37 })
+    expect(onFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'JPEG image',
+        message: expect.stringContaining(
+          'more than the viewer decodes from one file, so it is shown at 1/8 of its size, each pixel the mean of a block 8 pixels across.',
+        ) as unknown,
+      }),
+    )
+  })
+
+  it("places a reduced image's levels in the file's pixels (plan 42)", async () => {
+    // 4,200 × 20 read at an eighth: levels of 525 × 3 and 263 × 2.
+    const reduced = {
+      width: 525,
+      height: 3,
+      samplesPerPixel: 1,
+      bitsPerSample: 8,
+      data: new Uint8Array(525 * 3),
+    } as const
+    const image: RasterImage = {
+      format: 'jpeg',
+      width: 4200,
+      height: 20,
+      reduction: 8,
+      samplesPerPixel: 1,
+      bitsPerSample: 8,
+      valueRange: 255,
+      levels: rasterLevels(reduced, RASTER_TILE_SIZE),
+      fileBytes: 1,
+    }
+    const loader = await openRasterImage(
+      'https://example.test/images/wide.jpg',
+      undefined,
+      undefined,
+      { read: () => Promise.resolve(image) },
+    )
+
+    expect(loader.numLevels).toBe(2)
+    expect(loader.tileBounds(0, 1, 0)).toEqual({
+      minX: 4096,
+      maxX: 4200,
+      minY: 0,
+      maxY: 20,
+    })
+    expect(loader.tileBounds(1, 0, 0)).toEqual({ minX: 0, maxX: 4200, minY: 0, maxY: 20 })
+    // A file pixel drawn at 1/8 or 1/16 of a screen pixel, and larger.
+    expect([
+      loader.bestLevel(1 / 8),
+      loader.bestLevel(1 / 16),
+      loader.bestLevel(4),
+    ]).toEqual([0, 1, 0])
+  })
+
+  it('lets a sequential JPEG too large to decode whole past the header check, and refuses a progressive one there (plan 42)', async () => {
+    expect(rasterDecodedSize(jpegOfSize('rgb444.jpg', 20_000, 20_000))).toEqual({
+      whole: 1_200_000_000,
+      reduced: 18_750_000,
+    })
+
+    const progressive = new Uint8Array(4 * 1024 * 1024)
+    progressive.set(jpegOfSize('progressive.jpg', 20_000, 20_000))
+    const { fetcher, state } = fileFetcher(progressive)
+
+    await expect(
+      openRasterImage('https://example.test/images/large.jpg', undefined, undefined, {
+        fetcher,
+      }),
+    ).rejects.toThrow(
+      'The JPEG decodes to 1,144 MB, over the 256 MB the viewer decodes from one file: it has no pyramid, so it is read whole, and only a baseline or extended JPEG of one or three components can be read at an eighth of its size.',
+    )
+    expect(state.bytesSent).toBeLessThan(1024 * 1024)
+  })
+
+  it('refuses a file larger than it reads whole, before reading it all (plan 42)', async () => {
+    const file = new Uint8Array(20_000)
+    file.set(rasterFixture('rgb444.jpg'))
+    const { fetcher, state } = fileFetcher(file, {
+      chunkBytes: 1000,
+      contentLength: false,
+    })
+
+    await expect(
+      readRasterImage(URL, { fetcher, maxFileBytes: 2000, browserDecoder: false }),
+    ).rejects.toThrow('MB or more, over the 0 MB the viewer reads whole.')
+    expect(state.bytesSent).toBeLessThan(5000)
   })
 
   it('allocates the size the host states only once the header has passed', async () => {

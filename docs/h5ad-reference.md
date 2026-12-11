@@ -382,8 +382,9 @@ groups it reads, and without the chunk B-trees until an array is read: about
 ## Writing An H5AD That Works Well
 
 - **Compress with gzip, not lzf.** `adata.write_h5ad(path, compression="gzip")`.
-  The viewer cannot decode lzf or szip, and h5py chunks compressed datasets
-  automatically. Uncompressed files work too: anndata chunks sparse `/X`
+  The viewer reads an lzf file by range, but not through a reference or an
+  Icechunk repository, whose chunks it cannot decode in lzf or szip; h5py
+  chunks compressed datasets automatically. Uncompressed files work too: anndata chunks sparse `/X`
   arrays anyway, but a dense `/X` written without compression is one block,
   read whole on the first gene.
 - **Drop `obs` columns you do not need.** The viewer reads every one at load,

@@ -6,6 +6,11 @@ import {
   noteFetchRetry,
 } from '../data/fetchRetry'
 import { isPrivateS3Address, signedS3UrlNow } from '../data/s3Access'
+import {
+  ZIP_LOCAL_HEADER_SIZE,
+  zipEntryDataStart,
+  zipFolderStoredFile,
+} from '../data/zipFolder'
 import type { RangeBlockCache, SyncRangeRead } from './rangeBlockCache'
 
 // A remote HDF5 file in h5wasm's file system, read by range on demand, so
@@ -108,12 +113,30 @@ const RANGE_TIMEOUT_BYTES_PER_MS = 256
 
 // A remote file's synchronous range reads: a private bucket's (s3Access.ts)
 // at its current presigned address, which the handler renews before each
-// request (h5FileCore.ts), any other at its own address.
+// request (h5FileCore.ts), any other at its own address. A file of a
+// registered zip folder (zipFolder.ts) is read from its zip, its place found
+// from its local header with the first read.
 export function createRemoteRangeRead(
   url: string,
   label: string,
   options: XhrRangeReadOptions = {},
 ): SyncRangeRead {
+  const zipped = zipFolderStoredFile(url)
+
+  if (zipped !== undefined) {
+    const readZip = createRemoteRangeRead(zipped.zipUrl, label, options)
+    const { entry } = zipped
+    let dataStart: number | undefined
+
+    return (start, end) => {
+      dataStart ??= zipEntryDataStart(
+        entry,
+        readZip(entry.localHeaderOffset, entry.localHeaderOffset + ZIP_LOCAL_HEADER_SIZE),
+      )
+      return readZip(dataStart + start, dataStart + Math.min(end, entry.size))
+    }
+  }
+
   if (!isPrivateS3Address(url)) {
     return createXhrRangeRead(url, label, options)
   }

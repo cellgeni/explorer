@@ -44,6 +44,17 @@ Current behaviour is documented in
   (`segmentation=`, with `segmentationFormat=` and `segmentationUnits=` only
   when needed); a picked file cannot be linked. An image manifest can name one
   (`files.segmentation`).
+- **DECISION (2026-12-11, Claude, asked to build the readers' open items):**
+  Give a label TIFF with no pyramid, whose tiles come uncompressed (a
+  stripped mask, its tiles cut from decoded bands, or uncompressed tiles),
+  and with more than 16 million labels (what the tracer reads from one
+  level), levels 2 and 4 times smaller, taking every other or fourth label
+  of every other or fourth row of the level-0 tiles under each tile, as
+  `mask[::2, ::2]` does, so labels stay whole. Outlines and Measure Cells
+  take them as a pyramid's levels. A view of all of a mask reads all of it,
+  so only a mask of up to 256 MiB decoded gets them, the strip band cache's
+  size (8,192 pixels square at 32 bits). Compressed strips are still
+  decoded whole: a strip holds whole rows, so that part is the format's.
 
 ## Delivered
 
@@ -91,8 +102,21 @@ CSV, 226 MB).
       boundary renderer draws it in the class's colour (a palette colour
       without one) and the hover names it. The section lists the classes
       with their counts; the outline colour is for outlines without a class.
-- [ ] Cellpose's stripped masks decode whole rows across the slide for each
-      view; the docs recommend a tiled pyramid.
+- [x] Cellpose's stripped masks had no pyramid, so only views of up to 16
+      million mask pixels were traced. Since 2026-12-11 a single-level mask
+      of up to 256 MiB decoded whose tiles come uncompressed gets levels 2
+      and 4 times smaller (`tiffLabelLevels`, `tiffLabelTile`,
+      `src/datasets/tiffLabels.ts`). A 6,000 × 6,000 32-bit mask that
+      tifffile wrote in Deflate strips of 10 rows (4.1 MB), with 81,796
+      cells, served with 100 ms of latency, drew all 81,796 outlines of the
+      whole slide in headless Chromium about 1.6 s after the dataset opened,
+      reading the file in 26 requests; Measure Cells then made 81,796 cells
+      in 0.8 s, and a full-resolution view still traced from level 0.
+- [ ] A label TIFF with no pyramid has no reduced levels when it is over
+      256 MiB decoded or its tiles are compressed, so only its views of up
+      to 16 million mask pixels are traced.
+- A stripped mask decodes whole rows across the slide for each view, as a
+  strip holds whole rows; the docs recommend a tiled pyramid.
 - [x] A Zarr label image picked as a local folder (2026-11-29):
       `Open Folder` (an `<input webkitdirectory>`, in every browser) gives
       the folder's files, read as zarrita asks for them by `localFolderStore`

@@ -1,4 +1,5 @@
 import { connectS3Access } from './s3Access'
+import { connectZipFolders } from './zipFolder'
 import { workerFailureError } from '../workers/workerStartError'
 import { transferablesOf } from '../workers/h5FileTransfer'
 import { errorFromWorker } from '../workers/workerError'
@@ -611,15 +612,15 @@ function createDefaultH5Worker(): H5WorkerLike {
   const worker = new Worker(new URL('../workers/h5File.worker.ts', import.meta.url), {
     type: 'module',
   })
-  // Private buckets' routes and signing port go first (s3Access.ts).
+  // Private buckets' routes and signing port go first (s3Access.ts), and
+  // the zip folders whose files it may read (zipFolder.ts).
   const closeS3Access = connectS3Access(worker)
-
-  if (closeS3Access !== undefined) {
-    const terminate = worker.terminate.bind(worker)
-    worker.terminate = () => {
-      closeS3Access()
-      terminate()
-    }
+  const closeZipFolders = connectZipFolders(worker)
+  const terminate = worker.terminate.bind(worker)
+  worker.terminate = () => {
+    closeS3Access?.()
+    closeZipFolders()
+    terminate()
   }
 
   return worker

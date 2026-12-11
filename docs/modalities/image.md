@@ -331,13 +331,15 @@ fails, tiles are decoded and sampled on the main thread.
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands;
     compressed subblocks ≤ 128 MB; 4 open files; 256 KiB read ahead for the
     directory (≤ 64 MiB) and metadata (≤ 16 MiB); volume levels halved to
-    64 px a side, 2 planes read at once per channel
-  - File: `cziLoader.ts`, `stackVolume.ts`
+    64 px a side, 2 planes read at once per channel; mosaic levels averaged
+    16 MiB of finer subblocks at a time
+  - File: `cziLoader.ts`, `cziMosaic.ts`, `stackVolume.ts`
 - LIF
   - Value: 512 px tiles; ≤ 8 MiB bands of whole rows; 256 MiB of bands; 1 MiB
     first read; XML ≤ 64 MiB; 4 open files; volume planes ≤ 1 MiB through
-    8 MiB windows (96 MiB kept, 5 read ahead)
-  - File: `lifLoader.ts`
+    8 MiB windows (96 MiB kept, 5 read ahead); levels halved to one tile,
+    128 MiB of their rows kept, 2 rows of the first made at once
+  - File: `lifLoader.ts`, `halvedLevels.ts`
 - PNG and JPEG
   - Value: 512 px tiles; levels halved to one tile; ≤ 256 MiB decoded, checked
     after the first 256 KiB; 768 MiB of decoded images kept; canvas read-back
@@ -364,6 +366,8 @@ fails, tiles are decoded and sampled on the main thread.
 - `src/data/rowBands.ts`, `stackVolume.ts`: Bands of whole rows and one
   channel's tile cut from them (ND2, CZI, LIF); levels and reads of stacks
   without reduced levels for the 3D view (CZI, LIF)
+- `src/data/halvedLevels.ts`: Reduced 2D levels halved from the rows of an
+  image whose file stores none (LIF)
 - `src/workers/tileDecode.worker.ts`, `tileDecodePool.ts`,
   `tileDecodeMessages.ts`, `tileSamplesCore.ts`: Decode workers
 - `src/workers/zarrDecode.worker.ts`, `zarrDecodePool.ts`, `zarrDecodeCore.ts`:

@@ -484,7 +484,8 @@ Code structure:
 - HDF5
   - Planned: h5wasm, jsfive fallback
   - Outcome: h5wasm in workers (by range for Visium HD and Xenium H5, whole
-    files otherwise); jsfive deferred
+    files otherwise), with h5wasm-plugins' filters fetched when needed;
+    jsfive deferred
 - OME-TIFF
   - Planned: geotiff.js (IFD/SubIFD + Range)
   - Outcome: As planned; `.zchunkstore` sidecar; geotiff.js decoders for

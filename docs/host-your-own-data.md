@@ -411,7 +411,9 @@ zip -0 -r run_outs.zip outs
 
 `experiment.spatial` can be at the top of the zip or in a folder inside it.
 The zip needs byte-range support like the files above. See
-[Zipped runs](./modalities/atera.md#zipped-runs).
+[Zipped runs](./modalities/atera.md#zipped-runs). A Xenium output folder
+zipped the same way (`zip -0 -r`) opens too, its `explorer.json` read if it
+has one.
 
 ## Host Your Own Standard Visium Data
 
@@ -774,21 +776,22 @@ slices.
 OME-TIFF and TIFF assets should be tiled, with pyramid levels stored as
 `SubIFDs`. Stripped TIFFs open too, but they are read in bands of whole rows,
 and without a pyramid every band is read to show the whole image. QPTIFF,
-SVS, NDPI, and ND2 files can be hosted unchanged, except NDPI files over 4 GB
-and ND2 files saved with lossy compression (or with lossless compression and
+SVS, NDPI, and ND2 files can be hosted unchanged, except ND2 files saved with lossy compression (or with lossless compression and
 frames over 128 MB), which need converting to pyramidal OME-TIFF. CZI files
-can be hosted unchanged when they hold one image per plane (a stack or a
-stitched tile scan), uncompressed or JPEG, JPEG XR, LZW or Zstandard;
-mosaics (most Axioscan slides among them) need converting, for example to
-OME-Zarr with
-`bioformats2raw`, which also gives a large stack the reduced levels its
-3D view reads instead of every plane. LIF files can be hosted as LAS X saves
+can be hosted unchanged, uncompressed or JPEG, JPEG XR, LZW or Zstandard,
+stacks and mosaics (Axioscan slides among them) alike; a mosaic saved with
+ZEN's pyramid opens zoomed out from it. A large stack converted to OME-Zarr
+with `bioformats2raw` gets the reduced levels its 3D view reads instead of
+every plane. LIF files can be hosted as LAS X saves
 them; images of floating-point or 32-bit samples (FLIM results) are left
-out, and a slide-sized image, which has no reduced levels, is better
-converted to pyramidal OME-TIFF or OME-Zarr. PNG and JPEG files can be
+out. A slide-sized LIF image opens, but its file has no reduced levels and
+the viewer makes them from every row, so the whole image is read before it
+is shown whole; as pyramidal OME-TIFF or OME-Zarr it is shown at once. PNG and JPEG files can be
 hosted as saved, without `Range` support, since they are read whole; one
 that decodes to more than 256 MiB (about 9,400 pixels square in RGB) needs
-converting to pyramidal OME-TIFF, and the scale bar shows 1 µm per pixel.
+converting to pyramidal OME-TIFF to be seen at full resolution (a baseline
+JPEG that large is shown at an eighth of its size; a PNG is refused), and
+the scale bar shows 1 µm per pixel.
 BigDataViewer datasets can be hosted as saved, the `.xml` beside its `.h5`;
 an XML that names its HDF5 file by a path on the writing computer is read
 with the file of that name beside it. Datasets stored as N5 or OME-Zarr

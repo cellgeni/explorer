@@ -5,7 +5,7 @@ Requested 2026-12-04 as Zeiss CZI support, after a feasibility check, with
 webatlasdata1 bucket) as the test file; the user asked for 2D support
 first. M1 built 2026-12-04; M2 (JPEG and LZW subblocks, the 3D view), asked
 for next, built the same day; M4 (JPEG XR subblocks), asked for after it,
-also the same day, ahead of mosaics (M3).
+also the same day, ahead of mosaics (M3), which were built 2026-12-11.
 
 The feasibility check sorted CZI files into three kinds. Stacks and fields
 whose planes are one image each (confocal stacks, tile scans ZEN has
@@ -100,6 +100,28 @@ for the user (M4), who revived it on 2026-12-04.
   as `48bppRGB` (left). The loader does not swap them again.
 - **DECISION (M4):** Scope: JPEG XR only. Almost every public JPEG XR CZI is
   an Axioscan mosaic, which stays refused until M3 (the user's choice).
+- **DECISION (M3, 2026-12-11, Claude):** Draw a mosaic's subblocks at their
+  `X` and `Y`, in their mosaic order (`M`), a later one over an earlier one,
+  as libCZI draws them, with no blending of overlaps; where none is,
+  nothing. Keep scenes as the `p` axis, one at a time, each from the top
+  left of the box its full-resolution subblocks cover, and every scene the
+  size of the largest box, as M1 drew single-frame scenes. This departs
+  from the milestone's "scenes placed at their coordinates": Axioscan
+  scenes lie centimetres apart on the slide, so one image of them all would
+  be mostly empty glass, and loaders of one dataset keep one size across
+  `p` (the minimap and the view are fitted to it).
+- **DECISION (M3, 2026-12-11, Claude):** Levels are the ratios of the file's
+  reduced copies, every plane's together, then doubled until one fits in a
+  tile. A level a plane has no copies at is cut from the subblocks of the
+  largest ratio that divides it and averaged over the pixels they cover, a
+  few rows at a time; a mosaic saved without a pyramid (OpenSlide's
+  `Zeiss-5-Flat.czi`) gets levels this way rather than drawing every frame
+  at full resolution zoomed out. One set of levels for every scene, since
+  scenes' pyramids differ (`Zeiss-5-Cropped.czi`'s second scene stops at
+  8, its first at 32). A plane of one subblock with copies is drawn this way
+  too; one without copies keeps M1's single level.
+- **DECISION (M3, 2026-12-11, Claude):** A mosaic has no 3D view; a stack of
+  single frames keeps it.
 
 ## Delivered (M1)
 
@@ -186,17 +208,25 @@ for the user (M4), who revived it on 2026-12-04.
 - [x] Checked on `Image 4_Stitch.czi`: see
       [CZI](../../modalities/image/czi.md).
 
-## Next Milestones
+## Delivered (M3, 2026-12-11)
 
-- **M3.** Mosaics: tiles assembled from the subblocks under them, in their
-  `M` order, using the reduced copies for zoomed-out levels (factor 2 or 3,
-  as the file has them); scenes placed at their coordinates. Most JPEG XR
-  CZI files (Axioscan slides) need it.
+- [x] Every subblock of a plane kept, full-resolution tiles and reduced
+      copies of whole, even ratios, in mosaic order (`cziImageLayout`'s
+      `tiles`); copies of planes or coordinates the image does not have left
+      out.
+- [x] Mosaics drawn (`cziMosaic.ts`): scene boxes, subblocks at their
+      coordinates in order, levels from the copies' ratios and doubled to
+      one tile, levels without copies averaged over covered pixels; the
+      mosaic refusal removed, and a notice instead.
+- [x] Unit tests: the layout's tiles, copies and order; boxes, levels,
+      pieces and averaging; a mosaic's drawing order and scenes, levels read
+      from copies alone, levels averaged from tiles across a gap.
+- [x] Checked in headless Chromium on OpenSlide's three Axioscan mosaics,
+      both scenes, fitted and at full resolution. See
+      [CZI](../../modalities/image/czi.md).
 
 ## Known Gaps
 
-- [ ] CZI mosaics (slide scans, unstitched tile scans) are refused (M3),
-      and with them almost every JPEG XR CZI found.
 - The `jpegxr` package is one 2021 release, its WebAssembly inlined as
   base64 and not built here. The strip decode worker is a classic worker, so
   the package is bundled into it rather than loaded when needed: about
@@ -211,15 +241,27 @@ for the user (M4), who revived it on 2026-12-04.
 - A volume's block averages are made on the main thread, a band at a time
   (about 3 million samples each for the test file), and Zstd1's low and
   high bytes are put back together there, once per subblock.
-- A plane reads its subblock's header (one small request) before its pixels.
+- A plane reads its subblock's header (one small request) before its pixels;
+  a mosaic, each subblock's, so a fitted `Zeiss-5-Flat.czi` is 54 requests
+  for 27 frames.
 - Time points have no time step: the metadata's time interval is not read.
-- There are no reduced levels, so a zoomed-out view reads the whole plane
-  (37 MB for the test file's two channels).
+- A plane of one subblock without reduced copies has one level, so a
+  zoomed-out view reads the whole plane (37 MB for the test file's two
+  channels).
+- A mosaic's subblocks are drawn in order, not blended where they overlap;
+  scenes are not placed at their coordinates relative to one another; a
+  mosaic has no 3D view.
 - Real files tried: `Image 4_Stitch.czi` (uncompressed, 2 channels × 194 z
   planes), OpenSlide's `Zeiss-5-SlidePreview-Zstd0.czi` and `-Zstd1-HiLo.czi`
   (Bgr48), and idr0011's `Plate1-Blue-A-02-Scene-1-P2-E1-01.czi`
-  (uncompressed, 3 channels × 21 planes), and OpenSlide's
-  `Zeiss-5-SlidePreview-JXR.czi` (`Bgr48` JPEG XR). No public JPEG or LZW
-  CZI was found (OpenSlide's and OME's samples are JPEG XR, Zstandard or
-  uncompressed), so those, scenes and other dimensions have been tried
-  only as synthetic files.
+  (uncompressed, 3 channels × 21 planes), OpenSlide's
+  `Zeiss-5-SlidePreview-JXR.czi` (`Bgr48` JPEG XR), and OpenSlide's
+  Axioscan mosaics `Zeiss-5-JXR.czi`, `-Cropped.czi` and `-Flat.czi` (two
+  scenes each). No public JPEG or LZW CZI was found (OpenSlide's and OME's
+  samples are JPEG XR, Zstandard or uncompressed), so those and other
+  dimensions have been tried only as synthetic files.
+
+## Closed Open Items
+
+- 2026-12-11: CZI mosaics (slide scans, unstitched tile scans), refused
+  until then, and with them almost every JPEG XR CZI found, are read (M3).

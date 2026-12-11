@@ -38,6 +38,19 @@ export interface TestLifImage {
   readonly memorySize?: number
   // `MultiBand` dye names in the image's confocal settings.
   readonly settingDyeNames?: readonly string[]
+  // A `TileScanInfo` attachment: its flags and each tile's place, the
+  // stage positions in metres.
+  readonly tileScan?: {
+    readonly flipX?: boolean
+    readonly flipY?: boolean
+    readonly swapXY?: boolean
+    readonly tiles: readonly {
+      readonly fieldX: number
+      readonly fieldY: number
+      readonly posX: number
+      readonly posY: number
+    }[]
+  }
 }
 
 export interface TestLifOptions {
@@ -144,7 +157,18 @@ function imageXml(image: TestLifImage): string {
   const roiSet =
     '<BleachPoints><LMSDataContainerHeader Version="2"><Element Name="BleachPointROISet"><Data><Experiment/></Data><Memory Size="0" MemoryBlockID="MemBlock_1"/><Children/></Element></LMSDataContainerHeader></BleachPoints>'
 
-  return `<Image TextDescription=""><ImageDescription><Channels>${channels}</Channels><Dimensions>${dimensions}</Dimensions></ImageDescription><Attachment Name="HardwareSetting"><ATLConfocalSettingDefinition><Spectro>${multiBands}<MultiBand Channel="9" DyeName=""/></Spectro>${roiSet}</ATLConfocalSettingDefinition></Attachment></Image>`
+  const flag = (value: boolean | undefined) => (value === true ? '1' : '0')
+  const tileScan =
+    image.tileScan === undefined
+      ? ''
+      : `<Attachment Name="TileScanInfo" Application="LAS AF" FlipX="${flag(image.tileScan.flipX)}" FlipY="${flag(image.tileScan.flipY)}" SwapXY="${flag(image.tileScan.swapXY)}">${image.tileScan.tiles
+          .map(
+            (tile) =>
+              `<Tile FieldX="${tile.fieldX.toString()}" FieldY="${tile.fieldY.toString()}" PosX="${tile.posX.toString()}" PosY="${tile.posY.toString()}"/>`,
+          )
+          .join('')}</Attachment>`
+
+  return `<Image TextDescription=""><ImageDescription><Channels>${channels}</Channels><Dimensions>${dimensions}</Dimensions></ImageDescription><Attachment Name="HardwareSetting"><ATLConfocalSettingDefinition><Spectro>${multiBands}<MultiBand Channel="9" DyeName=""/></Spectro>${roiSet}</ATLConfocalSettingDefinition></Attachment>${tileScan}</Image>`
 }
 
 function memoryBlockHeader(id: string, size: number, version: number): Uint8Array {

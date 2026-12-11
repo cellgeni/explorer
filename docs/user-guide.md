@@ -121,7 +121,7 @@ their sizes where the host gives them. Nothing else is listed, and a host that
 lists no folders is asked once.
 
 A zip that holds no Zarr store, such as a Xenium or Atera run folder zipped
-whole (`<run>_outs.zip`), is listed too, as a plain folder of its files, so
+whole (`<run>_outs.zip`, which also opens as the run), is listed too, as a plain folder of its files, so
 you can see what it holds and open its HDF5 files (see below).
 
 ### Browsing A Folder
@@ -227,8 +227,9 @@ file.
   20 columns of a 2D one. They are read when the dataset is selected if that
   reads at most about 4 MB; otherwise the panel says how much it may read and
   waits for `Read Values`. A ragged array, read whole, always waits.
-  Datasets compressed with an HDF5 plugin (LZF,
-  Blosc, bitshuffle, Zstandard) cannot be read here, and the panel says so.
+  Datasets compressed with an HDF5 plugin filter are read with its plugin,
+  fetched the first time one needs it: BZip2, LZF, Blosc, Blosc2, LZ4, bitshuffle, ZFP, Zstandard, JPEG, BitGroom and BitRound. A dataset under any
+  other plugin cannot be read here, and the panel says so.
 
 The walk lists the groups near the root first, stops after 5,000 objects and
 marks the groups it did not finish as `not listed`. A soft link to a group it
@@ -469,7 +470,8 @@ several angles or illuminations shows one at a time the same way, with
 `Angle`, `Illumination` or `View` (when more than one of these varies) in
 place of `Position`; its tiles open as one image where their registrations
 place them, and otherwise have `Tile`. A CZI of
-several scenes has `Scene`, and a LIF tile scan `Tile`. A LIF file holds a
+several scenes has `Scene`. A LIF tile scan opens stitched, and has `Tile`
+when its image URL names one tile (`#p=N`). A LIF file holds a
 project's images: `Image` switches between them, each opened as a dataset
 of its own. Where a BigDataViewer dataset's
 setups differ in size, such as an electron microscopy volume beside light

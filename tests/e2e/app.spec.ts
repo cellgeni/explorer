@@ -11,6 +11,7 @@ import {
 import { expectLogEntry, openControls, panelMenuButton } from './controls'
 import { failExamplesIndex, routeLocalExamplesIndex } from './examples'
 import { LEGACY_RUN, cosmxRunFiles } from '../../src/test/cosmxFixtures'
+import { zipArchive } from '../../src/test/zipFixtures'
 
 const XENIUM_DEMO_URL =
   'https://mp33.cog.sanger.ac.uk/public/xenium/output-XETG00155__0033412__Sob23-BRA-0-FFPE-2-s30__20240829__110328'
@@ -495,6 +496,33 @@ test('offers the demo when the examples cannot be loaded @smoke @cross-browser',
       .getByRole('list', { name: 'Demo dataset' })
       .getByRole('link', { name: 'Human brain (Xenium 5K demo)' }),
   ).toHaveAttribute('href', `/?dataset=${encodeURIComponent(XENIUM_DEMO_URL)}`)
+})
+
+// HDF5 plugin filters (plan 21): the H5 file worker fetches h5wasm-plugins'
+// plugins from the build's assets, and they decode values h5wasm alone reads
+// as zeros. Each dataset holds 0 to 99 (make_plugin_filters.py).
+test('shows the values of HDF5 datasets compressed with plugin filters @smoke', async ({
+  page,
+}) => {
+  await routeRangeFiles(page, '/h5-plugins', {
+    'plugin-filters.h5': await readFile('src/test/fixtures/h5/plugin-filters.h5'),
+  })
+  await page.goto('/')
+  const start = page.getByRole('region', { name: 'Open a dataset' })
+  await start
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/h5-plugins/plugin-filters.h5', page.url()).href)
+  await start.getByRole('button', { name: 'Browse File' }).click()
+  const drawer = page.getByRole('dialog', { name: 'HDF5 file' })
+
+  for (const name of ['lzf', 'blosc_lz4', 'bitshuffle_lz4', 'zstd']) {
+    await drawer.getByTitle(`Show details of ${name}`).click()
+    const details = drawer.getByRole('region', { name })
+    await expect(details.getByText('All 100 values.')).toBeVisible()
+    await expect(
+      details.getByRole('table', { name: 'Values' }).getByRole('cell', { name: '99' }),
+    ).toBeVisible()
+  }
 })
 
 // Beside the address form where the canvas has room for both, else under it.
@@ -5968,6 +5996,46 @@ test('draws contrast edits from tiles decoded once, with one set of workers @smo
   expect(await decodes()).toBe(decoded)
   await page.waitForTimeout(1000)
   expect(alive.size).toBeLessThanOrEqual(8)
+})
+
+test('opens a Xenium run zipped whole, its workers reading from the zip @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  // The private-bucket Xenium run, zipped without compression as `zip -0 -r`
+  // does: DuckDB reads its cells and a worker its outlines, from the zip.
+  const folder = 'tests/e2e/fixtures/private-s3/xenium'
+  const names = [
+    'cell_boundaries.parquet',
+    'cells.parquet',
+    'experiment.xenium',
+    'explorer.json',
+    'gene_panel.json',
+    'morphology.ome.tif',
+  ]
+  const zip = zipArchive(
+    await Promise.all(
+      names.map(async (name) => ({
+        name: `run_outs/${name}`,
+        data: new Uint8Array(await readFile(`${folder}/${name}`)),
+      })),
+    ),
+  )
+  const paths: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/zipped-xenium/')) paths.push(path)
+  })
+  await routeRangeFiles(page, '/zipped-xenium', { 'run_outs.zip': Buffer.from(zip) })
+  const url = new URL('/zipped-xenium/run_outs.zip', baseURL).toString()
+  await page.goto(`/#dataset=${encodeURIComponent(url)}`)
+
+  await expectLogEntry(page, /Dataset ready: 12 cells/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expectLogEntry(page, /Morphology image ready/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  // Every read went to the zip itself, none to a path inside it.
+  expect(paths.length).toBeGreaterThan(0)
+  expect(paths.filter((path) => path !== '/zipped-xenium/run_outs.zip')).toEqual([])
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test("has no accessibility violations in an image's channel controls @smoke", async ({

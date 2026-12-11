@@ -49,6 +49,26 @@ export interface LifImageDescription {
   // The confocal settings' dye names (`MultiBand` `DyeName`s that are not
   // empty), which name the channels when there are as many.
   readonly settingDyeNames: readonly string[]
+  // A tile scan's `TileScanInfo` attachment, when the image has one.
+  readonly tileScan?: LifTileScan
+}
+
+// Where a tile scan's tiles were taken: one `Tile` a tile, in the order of
+// the tile dimension, at its stage position (`PosX`, `PosY`, in metres) and
+// place in the scan's grid (`FieldX`, `FieldY`). `FlipX` and `FlipY` say the
+// stage axis runs against the image's, and `SwapXY` that stage X is image Y.
+export interface LifTileScan {
+  readonly flipX: boolean
+  readonly flipY: boolean
+  readonly swapXY: boolean
+  readonly tiles: readonly LifTile[]
+}
+
+export interface LifTile {
+  readonly fieldX: number
+  readonly fieldY: number
+  readonly posX: number
+  readonly posY: number
 }
 
 export interface LifMemoryBlockEntry {
@@ -170,11 +190,38 @@ function imageDescription(
     },
   )
 
+  const tileScan = tileScanInfo(image)
+
   return {
     ...identity,
     dimensions,
     channels,
     settingDyeNames: settingDyeNames(image),
+    ...(tileScan === undefined ? {} : { tileScan }),
+  }
+}
+
+function tileScanInfo(image: Element): LifTileScan | undefined {
+  const info = children(image, 'Attachment').find(
+    (attachment) => attachment.getAttribute('Name') === 'TileScanInfo',
+  )
+
+  if (info === undefined) {
+    return undefined
+  }
+
+  const flag = (name: string) => info.getAttribute(name)?.trim() === '1'
+
+  return {
+    flipX: flag('FlipX'),
+    flipY: flag('FlipY'),
+    swapXY: flag('SwapXY'),
+    tiles: children(info, 'Tile').map((tile): LifTile => ({
+      fieldX: numberAttribute(tile, 'FieldX'),
+      fieldY: numberAttribute(tile, 'FieldY'),
+      posX: numberAttribute(tile, 'PosX'),
+      posY: numberAttribute(tile, 'PosY'),
+    })),
   }
 }
 
