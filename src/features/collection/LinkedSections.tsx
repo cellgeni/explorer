@@ -154,6 +154,13 @@ import {
   type PanelSize,
 } from './panelBoundaries'
 import { MICROMETERS } from '../../data/units'
+import { downloadTextFile } from '../app-shell/appRuntimeModel'
+import {
+  panelSelectionCellsFile,
+  panelSelectionGeoJsonFile,
+  type PanelExportFile,
+  type PanelSelectionExportInput,
+} from './panelSelectionExport'
 import { PanelMeasureLayer } from './PanelMeasureLayer'
 import { PanelCellCard, PanelSelectionCard } from './PanelToolCard'
 import { PanelSelectionOutline, PanelSelectLayer } from './PanelToolLayer'
@@ -1345,6 +1352,18 @@ function LinkedSectionPanel({
     platform !== null && isAnnDataPlatform(platformAdapterForPlatform(platform))
   const pickClass =
     tools.pick === null ? undefined : pickedClassLabel(classes, tools.pick.index)
+  // What the selection's exports are made from, once its cells are read.
+  const exportInput = (): PanelSelectionExportInput | null =>
+    tools.selection === null || selectionState.cells.status !== 'ready'
+      ? null
+      : {
+          url: entry.url,
+          label,
+          selection: tools.selection.section,
+          cells: selectionState.cells.cells,
+          hitCellLimit: selectionState.cells.hitCellLimit,
+          unitLabel: unitLabel ?? MICROMETERS,
+        }
   const card =
     tools.selection !== null ? (
       <PanelSelectionCard
@@ -1355,6 +1374,14 @@ function LinkedSectionPanel({
         matrixLabel={sectionTable ? matrixLabel : undefined}
         unitLabel={unitLabel ?? undefined}
         onShowGene={onShowGene}
+        onExportGeoJson={() => {
+          const input = exportInput()
+          if (input !== null) saveExport(panelSelectionGeoJsonFile(input))
+        }}
+        onExportCells={() => {
+          const input = exportInput()
+          if (input !== null) saveExport(panelSelectionCellsFile(input))
+        }}
         onClose={() => {
           setTools((current) => ({ ...current, selection: null }))
         }}
@@ -2084,4 +2111,8 @@ function usePanelSize(ref: RefObject<HTMLElement | null>): PanelSize | null {
   }, [ref])
 
   return size
+}
+
+function saveExport(file: PanelExportFile): void {
+  downloadTextFile(file.fileName, file.text, file.mimeType)
 }
