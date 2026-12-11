@@ -436,9 +436,11 @@ new time point until the outlines read at its plane have come (D9).
       (D8).
   - Tests in `spatialDataDataset.test.ts` and `datasetBoundaries` tests.
 - [ ] **J. 3D, Screenshot and Cell Query.** (S) The volume key with `t`
-      and `Play` hidden in 3D (D11), done; the PNG Description, and Play
-      stopped by a screenshot (D14); Cell Query image columns keyed by
-      `{ z, t }` and paused during Play (D14).
+      and `Play` hidden in 3D (D11), done; Play stopped by a screenshot
+      (D14), done; the PNG Description's time point (D14), done 2026-12-11;
+      Cell Query image columns keyed by `{ z, t }`, done. Left: the image
+      columns paused during Play, their header saying which time point
+      (D14).
 - [x] **K. Docs.** (S) [Docs To Update](#docs-to-update). Written with M1
       to M3 in PR 431 (2026-11-25).
 - [ ] **L. End-to-end tests and the example.** (M)
@@ -632,10 +634,10 @@ M4 has not been implemented. Three parts were done ahead of it; the rest is
 open.
 
 - **Not implemented:**
-  - task J: the time point in the screenshot PNG's Description (D14), and
-    Cell Query's image columns paused during Play (D14). Play already stops
-    for a screenshot (M2), and Cell Query's image columns are keyed by the
-    time point (M1);
+  - task J: Cell Query's image columns paused during Play (D14). Play
+    already stops for a screenshot (M2), Cell Query's image columns are
+    keyed by the time point (M1), and the screenshot PNG's Description names
+    the time point since 2026-12-11 (`morphologyTimePointDescription`);
   - task L: the SpatialData fixture with a `t` axis and its generator, the
     Playwright end-to-end test, the axe test with the control shown, and the
     nightly `@live` test that plays five time points.

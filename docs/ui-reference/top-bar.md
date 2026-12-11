@@ -360,6 +360,7 @@ of the 3D section stack, which shows the whole collection, is
 records its dpi (`pHYs`) and, in `tEXt` chunks, `Software` (the app, its release
 and commit), `Source` (the dataset address without a presigned URL's signature),
 `Description` (the view's x and y ranges, µm per pixel, the scale and, for a
-z-stack, the plane; with panels, each viewer's ranges and µm per pixel after its
+z-stack, the plane; for a time series, in 2D and in 3D, the time point, such as
+"time point 22 of 40, 63 min" when the time axis has a unit; with panels, each viewer's ranges and µm per pixel after its
 name; for a 3D view, what it shows, such as "3D section stack, 7 sections, z 0
 to 30 µm, depth ×1") and `Creation Time` (UTC, ISO 8601).

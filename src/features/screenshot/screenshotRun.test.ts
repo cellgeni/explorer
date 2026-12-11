@@ -17,6 +17,7 @@ import {
   type ScreenshotOrbitSnapshot,
   type ScreenshotPanelSnapshot,
 } from './screenshotScene'
+import { morphologyTimePointDescription } from '../morphology/morphologyTimePoint'
 
 const ONE_PIXEL_PNG = Uint8Array.from(
   atob(
@@ -156,6 +157,7 @@ const file = {
   software: 'Spatial Omics Explorer v1.0.0',
   source: 'https://example.test/run.h5ad',
   zPlane: 3,
+  timePoint: null,
   datasetName: 'Run',
 }
 
@@ -475,6 +477,33 @@ describe('drawing a screenshot (plan 27, steps 2–6)', () => {
       'png draw deck at 4096,0,1904,200 alpha 1',
       'deck finalize',
     ])
+  })
+
+  it('adds the time point shown, in 2D and in 3D (28-D14)', () => {
+    const timePoint = morphologyTimePointDescription(
+      { sizeT: 40, timeStep: { value: 3, unit: 'min' } },
+      21,
+    )
+
+    expect(timePoint).toBe('time point 22 of 40, 63 min')
+    expect(
+      screenshotDescription(
+        only(snapshot({ origin: { x: 0, y: 0 } })),
+        { scale: 2 },
+        3,
+        timePoint,
+      ),
+    ).toBe(
+      'x 0 to 200 µm, y 0 to 100 µm; 0.5 µm per pixel; 2× scale; z plane 3; time point 22 of 40, 63 min',
+    )
+    expect(
+      screenshotDescription(
+        screenshotScene(orbit(), [], null),
+        { scale: 2 },
+        3,
+        morphologyTimePointDescription({ sizeT: 5 }, 0),
+      ),
+    ).toBe('3D view of the z-stack, max intensity, depth ×1; 2× scale; time point 1 of 5')
   })
 
   it('describes a 3D view by what it shows, without the 2D plane', () => {

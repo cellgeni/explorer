@@ -801,18 +801,22 @@ export function useRoiWorkflow({
 
     downloadTextFile(
       roiExportFileName(roiState.url, name, 'roi', 'geojson'),
-      roiSelectionToGeoJson(roiState.selection, {
-        roi_name: name,
-        exported_at: new Date().toISOString(),
-        // Without a presigned URL's signature, as in the recent list.
-        dataset_url: urlWithoutCredentials(roiState.url).url,
-        selected_cell_count: roiState.cells.length,
-        hit_cell_limit: roiState.hitCellLimit,
-      }),
+      roiSelectionToGeoJson(
+        roiState.selection,
+        {
+          roi_name: name,
+          exported_at: new Date().toISOString(),
+          // Without a presigned URL's signature, as in the recent list.
+          dataset_url: urlWithoutCredentials(roiState.url).url,
+          selected_cell_count: roiState.cells.length,
+          hit_cell_limit: roiState.hitCellLimit,
+        },
+        { micrometres },
+      ),
       'application/geo+json;charset=utf-8',
     )
     appendDebugEvent(`Exported ROI GeoJSON ${name}`)
-  }, [appendDebugEvent, roiIdRef, roiName, roiState])
+  }, [appendDebugEvent, micrometres, roiIdRef, roiName, roiState])
 
   const handleExportRoiTranscripts = useCallback(() => {
     if (roiState.status !== 'ready') {

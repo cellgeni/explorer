@@ -400,9 +400,13 @@ export type RoiGeoJsonPropertyValue = string | number | boolean | null
 
 export type RoiGeoJsonProperties = Readonly<Record<string, RoiGeoJsonPropertyValue>>
 
+// `micrometres` says the dataset's lengths are micrometres, which
+// `coordinate_unit` then names, as Import GeoJSON reads it; unknown units are
+// not named, as in the cells CSV.
 export function roiSelectionToGeoJson(
   selection: RoiSelection,
   properties: RoiGeoJsonProperties = {},
+  { micrometres = true }: { readonly micrometres?: boolean } = {},
 ): string {
   const feature = {
     type: 'Feature',
@@ -414,7 +418,7 @@ export function roiSelectionToGeoJson(
     ],
     properties: {
       roi_kind: selection.kind,
-      coordinate_unit: 'micrometer',
+      ...(micrometres ? { coordinate_unit: 'micrometer' } : {}),
       // QuPath and Import GeoJSON read a shape's name from `name`.
       ...(typeof properties.roi_name === 'string'
         ? { name: properties.roi_name, objectType: 'annotation' }

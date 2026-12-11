@@ -116,6 +116,7 @@ function model(
       software: 'Spatial Omics Explorer',
       source: 'https://example.test/sob23',
       zPlane: null,
+      timePoint: null,
       datasetName: 'sob23',
     },
     ...overrides,

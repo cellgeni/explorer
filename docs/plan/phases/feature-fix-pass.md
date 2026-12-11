@@ -166,9 +166,9 @@ moved here:
   - no glossary in the Help popover (F10, ISS-149);
   - the 2D Legend stays behind a 3D view (F10, ISS-172);
   - Redraw has no visible pressed style (F11);
-  - the Selection GeoJSON writes `coordinate_unit: micrometer` when the
-    units are unknown, `cell_area` names no unit, and the export
-    Background and PNG size are not remembered (F12);
+  - `cell_area` names no unit, and the export Background and PNG size are
+    not remembered (F12; the Selection GeoJSON names `coordinate_unit` only
+    for known units since 2026-12-11);
   - the collection description is in Dataset info only; no manifest field
     for class colours; position colours can repeat across two sets (F12);
   - `geometric-annotations.geojson` has no dataset prefix (F12);

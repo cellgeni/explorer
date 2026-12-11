@@ -378,4 +378,25 @@ describe('roiModel', () => {
       [2, 3],
     ])
   })
+
+  it('names the coordinates micrometres only when the dataset’s units are', () => {
+    const selection = {
+      kind: 'box',
+      bbox: {
+        minX: micrometers(0),
+        minY: micrometers(1),
+        maxX: micrometers(10),
+        maxY: micrometers(20),
+      },
+    } as const
+    const unknown = JSON.parse(
+      roiSelectionToGeoJson(selection, {}, { micrometres: false }),
+    )
+
+    expect(unknown.features[0].properties).toEqual({ roi_kind: 'box' })
+    expect(
+      JSON.parse(roiSelectionToGeoJson(selection, {}, { micrometres: true })).features[0]
+        .properties,
+    ).toEqual({ roi_kind: 'box', coordinate_unit: 'micrometer' })
+  })
 })

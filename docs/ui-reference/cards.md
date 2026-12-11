@@ -145,7 +145,9 @@ and digits in any script, accents on Latin, Greek and Cyrillic letters dropped;
 other scripts keep the marks that are part of their letters (`がん`, `हिन्दी`).
 `Export GeoJSON` (`{dataset}-{name}-roi.geojson`: the selection's polygon with
 its name in `name`, as QuPath and Import GeoJSON read it, and `objectType`
-`annotation`; the dataset URL, without a presigned URL's signature; the cell or
+`annotation`; `coordinate_unit` `micrometer` where the dataset's lengths are
+micrometres, and none where its units are unknown, as the cells CSV names its
+columns; the dataset URL, without a presigned URL's signature; the cell or
 barcode count and the time of export, `exported_at`, in UTC; `hit_cell_limit` is
 true when Xenium stopped at 50,000 cells), `Export Cells`
 (`{dataset}-{name}-cells.csv`: the cells read, so up to 50,000 on Xenium and

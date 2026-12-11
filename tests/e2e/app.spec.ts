@@ -1623,6 +1623,49 @@ test('exports a white plot at 4x and names the class and selection files after t
   expect(csv).toMatch(/\n$/)
   expect(csv.split('\n')[0]).toMatch(/,cluster$/)
   expect(csv).not.toMatch(/,,|,$/m)
+
+  // The selection as a GeoJSON polygon: its outline, its name and the cells
+  // it holds, which Import GeoJSON and QuPath read.
+  const geoJsonDownload = page.waitForEvent('download')
+  await roiCard.getByRole('button', { name: 'Export GeoJSON' }).click()
+  const geoJsonFile = await geoJsonDownload
+  expect(geoJsonFile.suggestedFilename()).toBe('h5ad-smoke-roi-1-roi.geojson')
+  const geoJson = JSON.parse(await readFile(await geoJsonFile.path(), 'utf8')) as {
+    readonly type: string
+    readonly bbox: readonly number[]
+    readonly features: readonly {
+      readonly properties: Readonly<Record<string, unknown>>
+      readonly geometry: { readonly type: string; readonly coordinates: number[][][] }
+    }[]
+  }
+  expect(geoJson.type).toBe('FeatureCollection')
+  expect(geoJson.features).toHaveLength(1)
+  const [feature] = geoJson.features
+  expect(feature?.properties).toMatchObject({
+    roi_kind: 'box',
+    name: 'ROI 1',
+    roi_name: 'ROI 1',
+    objectType: 'annotation',
+    selected_cell_count: csv.trim().split('\n').length - 1,
+  })
+  // The unit is named as the cells CSV names it: only when it is known.
+  expect(feature?.properties.coordinate_unit).toBe(
+    csv.startsWith('cell_id,x_centroid_um,') ? 'micrometer' : undefined,
+  )
+  expect(feature?.geometry.type).toBe('Polygon')
+  const ring = feature?.geometry.coordinates[0] ?? []
+  // A box: four corners and the first again, inside the collection's bbox.
+  expect(ring).toHaveLength(5)
+  expect(ring.at(-1)).toEqual(ring[0])
+  const [minX = 0, minY = 0, maxX = 0, maxY = 0] = geoJson.bbox
+  expect(minX).toBeLessThan(maxX)
+  expect(minY).toBeLessThan(maxY)
+  for (const [x = Number.NaN, y = Number.NaN] of ring) {
+    expect(x).toBeGreaterThanOrEqual(minX)
+    expect(x).toBeLessThanOrEqual(maxX)
+    expect(y).toBeGreaterThanOrEqual(minY)
+    expect(y).toBeLessThanOrEqual(maxY)
+  }
 })
 
 // Plan 22: select genes, load a set, open Plots, read the numbers and

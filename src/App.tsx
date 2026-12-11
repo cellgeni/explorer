@@ -377,6 +377,7 @@ import {
   ShownMorphologyFrame,
 } from './features/morphology/morphologyFrame'
 import { useTimePointPlayback } from './features/morphology/useTimePointPlayback'
+import { morphologyTimePointDescription } from './features/morphology/morphologyTimePoint'
 import { useChannelSets } from './features/morphology/useChannelSets'
 import { formatChannelSetsLink } from './features/morphology/channelSets'
 import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView'
@@ -6710,6 +6711,12 @@ export function App({ dependencies }: AppProps = {}) {
               morphologyImage?.zStack === undefined
                 ? null
                 : morphologyImage.zStack.zPlane + 1,
+              morphologyImage?.timeSeries === undefined
+                ? null
+                : morphologyTimePointDescription(
+                    morphologyImage.timeSeries,
+                    morphologyImage.timeSeries.timePoint,
+                  ),
               mainSectionName,
               sectionStackShown && readyCollection !== null
                 ? collectionFileStem(readyCollection.url, readyCollection.name)

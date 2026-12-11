@@ -96,10 +96,13 @@ instead of extending cell-ID annotations. Shipped on 2026-07-09 (`f7ff9c5`,
       hidden, and export writes each shape's `visible`, so hidden shapes
       stay hidden through a round trip; any other value shows the shape, as
       before.
-- [ ] No E2E test of GeoJSON export. A smoke test imports a GeoJSON file
-      onto an OME-Zarr image and finds its shapes in the legend by name and
-      colour (2026-12-09); others load OME-TIFF images and a plain TIFF with a
-      label mask (#193, #205, #234, #255).
+- [x] No E2E test of GeoJSON export (2026-12-11). The smoke test that
+      exports a selection's cells now exports its GeoJSON too, and reads the
+      file: one box polygon whose ring closes inside the collection's
+      `bbox`, its name for QuPath, its cell count matching the cells CSV,
+      and `coordinate_unit` only where the dataset's units are known. A
+      smoke test imports a GeoJSON file onto an OME-Zarr image and finds its
+      shapes in the legend by name and colour (2026-12-09).
 
 ## Closed Open Items
 
