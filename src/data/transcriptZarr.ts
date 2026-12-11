@@ -83,6 +83,9 @@ interface TranscriptZarrMetadata {
   readonly gridLevels: readonly TranscriptGridLevelMetadata[]
   readonly densityGene: TranscriptDensityGeneMetadata | null
   readonly geneNames: readonly string[]
+  // 1 where gene_names' entry is a gene, by gene_category's `is_gene`; null
+  // where the file has no such column, which leaves every entry a gene.
+  readonly geneIsGene: Uint8Array | null
   readonly codewordGeneNames: readonly string[]
   readonly fovNames: readonly string[]
   readonly numberRnas?: number
@@ -226,11 +229,15 @@ export async function loadTranscriptZarrViewport(
 
       const qv = readMatrixValue(arrays.qualityScore, row, 0)
       const geneIndex = readMatrixValue(arrays.geneIdentity, row, 0)
-      const isGene =
+      const named =
         Number.isInteger(geneIndex) &&
         geneIndex >= 0 &&
         geneIndex !== UNKNOWN_GENE_INDEX &&
         geneIndex < metadata.geneNames.length
+      // gene_names also names control probes and deprecated codewords, which
+      // gene_category tells apart where the file has it.
+      const isGene =
+        named && (metadata.geneIsGene === null || metadata.geneIsGene[geneIndex] === 1)
       addToQvTally(tileTally, qv, isGene)
 
       if (qv < minQv) {
@@ -250,7 +257,8 @@ export async function loadTranscriptZarrViewport(
 
       const featureName = isGene
         ? metadata.geneNames[geneIndex]
-        : featureNameFromCodeword(metadata, arrays, row)
+        : (featureNameFromCodeword(metadata, arrays, row) ??
+          (named ? metadata.geneNames[geneIndex] : undefined))
 
       if (featureName === undefined) {
         continue
@@ -315,7 +323,14 @@ export async function loadTranscriptZarrGenePanel(
 ): Promise<readonly string[]> {
   const store = zipFileStoreAt(url, options.signal)
   const root = await zarr.open(store, { kind: 'group' })
-  const rootGenes = parseTranscriptZarrGenePanelAttrs(root.attrs)
+  const rootNames = readOptionalStringArrayAttribute(root.attrs, 'gene_names')
+  const rootGenes =
+    rootNames.length === 0
+      ? []
+      : parseTranscriptZarrGenePanelAttrs(
+          root.attrs,
+          await loadGeneIsGene(root, rootNames),
+        )
 
   if (rootGenes.length > 0) {
     return rootGenes
@@ -345,8 +360,12 @@ export async function loadTranscriptZarrGenePanel(
   throw new Error('transcripts.zarr.zip does not expose gene_names metadata.')
 }
 
+// The genes among gene_names: those gene_category marks `is_gene` where the
+// file has that column (`geneIsGene`), else those the names and any category
+// attribute show are genes.
 export function parseTranscriptZarrGenePanelAttrs(
   attrs: Record<string, unknown>,
+  geneIsGene: Uint8Array | null = null,
 ): readonly string[] {
   const geneNames = readOptionalStringArrayAttribute(attrs, 'gene_names')
 
@@ -361,8 +380,12 @@ export function parseTranscriptZarrGenePanelAttrs(
     const name = geneNames[index]
     const category = geneCategories[index]
     const normalizedName = name?.trim() ?? ''
+    const gene =
+      geneIsGene === null
+        ? isGeneFeature(normalizedName, category)
+        : geneIsGene[index] === 1
 
-    if (normalizedName.length > 0 && isGeneFeature(normalizedName, category)) {
+    if (normalizedName.length > 0 && gene) {
       genes.add(normalizedName)
     }
   }
@@ -1404,6 +1427,8 @@ async function loadTranscriptZarrMetadata(url: string): Promise<TranscriptZarrMe
   const gridKeys = gridKeysByLevel[TRANSCRIPT_ZARR_EXACT_LEVEL] ?? []
   const densityGene = await loadDensityGeneMetadata(root)
   const numberRnas = readOptionalPositiveNumber(root.attrs, 'number_rnas')
+  const geneNames = readStringArrayAttribute(root.attrs, 'gene_names')
+  const geneIsGene = await loadGeneIsGene(root, geneNames)
 
   if (gridKeys.length === 0) {
     throw new Error('transcripts.zarr.zip does not expose exact transcript grid keys.')
@@ -1417,7 +1442,8 @@ async function loadTranscriptZarrMetadata(url: string): Promise<TranscriptZarrMe
     gridKeySet: new Set(gridKeys),
     gridLevels: readGridLevels(grids.attrs),
     densityGene,
-    geneNames: readStringArrayAttribute(root.attrs, 'gene_names'),
+    geneNames,
+    geneIsGene,
     codewordGeneNames: readStringArrayAttribute(root.attrs, 'codeword_gene_names'),
     fovNames: readStringArrayAttribute(root.attrs, 'fov_names'),
     ...(numberRnas === undefined ? {} : { numberRnas }),
@@ -1584,6 +1610,55 @@ function isZarrNodeMissing(error: unknown): boolean {
   return (
     error instanceof Error &&
     (error.name === 'NotFoundError' || error.name === 'InvalidMetadataError')
+  )
+}
+
+// gene_category's `is_gene` column, found by its name in the array's
+// `column_names`, as 1 or 0 per entry of gene_names. Null where the file has
+// no gene_category, no such column, or one not a row per gene.
+async function loadGeneIsGene(
+  root: zarr.Group<ZipFileStore>,
+  geneNames: readonly string[],
+): Promise<Uint8Array | null> {
+  const array = await openOptionalZarrArray(root, 'gene_category')
+  if (array === null) return null
+
+  const columnNames = (array.attrs as Record<string, unknown>).column_names
+  const column = Array.isArray(columnNames) ? columnNames.indexOf('is_gene') : -1
+  if (column < 0 || array.shape.length !== 2 || array.shape[0] !== geneNames.length) {
+    return null
+  }
+
+  const { data } = await zarr.get(array, [null, column])
+  return zeroOrOne(data, geneNames.length)
+}
+
+// A column of booleans (zarrita's BoolArray) or numbers, as 1 or 0.
+function zeroOrOne(data: unknown, length: number): Uint8Array | null {
+  if (ArrayBuffer.isView(data) && !(data instanceof DataView)) {
+    const values = data as unknown as ArrayLike<number | bigint>
+    return values.length === length
+      ? Uint8Array.from({ length }, (_value, index) => (values[index] ? 1 : 0))
+      : null
+  }
+
+  const bytes = data as {
+    readonly buffer?: unknown
+    readonly byteOffset?: unknown
+    readonly byteLength?: unknown
+  } | null
+  if (
+    bytes === null ||
+    !(bytes.buffer instanceof ArrayBuffer) ||
+    typeof bytes.byteOffset !== 'number' ||
+    bytes.byteLength !== length
+  ) {
+    return null
+  }
+
+  return Uint8Array.from(
+    new Uint8Array(bytes.buffer, bytes.byteOffset, length),
+    (value) => (value === 0 ? 0 : 1),
   )
 }
 

@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { group, matrixArray, storedZip, type ZarrEntries } from '../test/ateraFixtures'
+import {
+  group,
+  json,
+  matrixArray,
+  storedZip,
+  type ZarrEntries,
+} from '../test/ateraFixtures'
 import { micrometers } from './coords'
 import {
+  loadTranscriptZarrGenePanel,
   loadTranscriptZarrGridCounts,
   loadTranscriptZarrViewport,
   transcriptZarrPassShare,
@@ -107,6 +114,56 @@ function transcriptZarrWithQvs(): Uint8Array {
     '<f4',
     index.map((row) => [10 * ((row % 4) + 1)]),
   )
+
+  return storedZip(entries)
+}
+
+// A gene, a genomic control probe and a deprecated codeword, all named in
+// gene_names as XOA names them, one transcript each in tile 0,0; gene_category
+// marks only the first `is_gene`, in the column its column_names give.
+function transcriptZarrWithCategories(): Uint8Array {
+  const entries: ZarrEntries = new Map()
+  group(entries, '', {
+    gene_names: ['GENEA', 'Intergenic_Region_1', 'DeprecatedCodeword_7'],
+    codeword_gene_names: [],
+    fov_names: [],
+  })
+  matrixArray(
+    entries,
+    'gene_category',
+    '|b1',
+    [
+      [0, 1],
+      [1, 0],
+      [0, 0],
+    ],
+    { chunkRows: 3 },
+  )
+  entries.set(
+    'gene_category/.zattrs',
+    json({ column_names: ['is_genomic_control', 'is_gene'] }),
+  )
+  group(entries, 'grids', {
+    grid_keys: [['0,0']],
+    grid_number_objects: [[3]],
+    grid_size: [GRID_SIZE],
+  })
+  group(entries, 'grids/0', {})
+  group(entries, 'grids/0/0,0', {})
+  const tile = (name: string, dtype: '<f4' | '<u2' | '<u4', rows: number[][]) =>
+    matrixArray(entries, `grids/0/0,0/${name}`, dtype, rows, { chunkRows: 3 })
+  tile('location', '<f4', [
+    [10, 10, 1],
+    [20, 20, 1],
+    [30, 30, 1],
+  ])
+  tile('gene_identity', '<u2', [[0], [1], [2]])
+  tile('id', '<u4', [
+    [1, 0],
+    [2, 0],
+    [3, 0],
+  ])
+  tile('quality_score', '<f4', [[40], [40], [40]])
 
   return storedZip(entries)
 }
@@ -234,5 +291,39 @@ describe('exact transcripts from transcripts.zarr.zip', () => {
     await expect(ids()).rejects.toThrow()
     failingEntries.length = 0
     await expect(ids()).resolves.toEqual(['1'])
+  })
+})
+
+describe('gene categories in transcripts.zarr.zip', () => {
+  it('keeps only what gene_category marks a gene under Gene-only calls', async () => {
+    const url = serve(transcriptZarrWithCategories())
+    const view = {
+      minX: micrometers(0),
+      minY: micrometers(0),
+      maxX: micrometers(GRID_SIZE - 1),
+      maxY: micrometers(GRID_SIZE - 1),
+    }
+
+    const genes = await loadTranscriptZarrViewport(url, view, { minQv: 20 })
+    expect(genes.points.map((point) => [point.featureName, point.isGene])).toEqual([
+      ['GENEA', true],
+    ])
+
+    const every = await loadTranscriptZarrViewport(url, view, {
+      minQv: 20,
+      geneOnly: false,
+    })
+    // Named from gene_names where the tile has no codeword_identity.
+    expect(every.points.map((point) => [point.featureName, point.isGene])).toEqual([
+      ['GENEA', true],
+      ['Intergenic_Region_1', false],
+      ['DeprecatedCodeword_7', false],
+    ])
+  })
+
+  it('lists only what gene_category marks a gene as the gene panel', async () => {
+    const url = serve(transcriptZarrWithCategories())
+
+    await expect(loadTranscriptZarrGenePanel(url)).resolves.toEqual(['GENEA'])
   })
 })
