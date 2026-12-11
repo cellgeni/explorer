@@ -233,10 +233,10 @@ describe('BigDataViewer paths', () => {
         '<ImageLoader format="bdv.n5.cloud" version="0.1"><n5 type="relative">data.n5</n5></ImageLoader>',
       ),
     )
-    const zarr = parseBdvXml(
+    const mobie = parseBdvXml(
       spimData(
         '',
-        '<ImageLoader format="bdv.multimg.zarr"><zarr type="relative">data.ome.zarr</zarr></ImageLoader>',
+        '<ImageLoader format="bdv.ome.zarr"><zarr type="relative">data.ome.zarr</zarr></ImageLoader>',
       ),
     )
 
@@ -244,9 +244,58 @@ describe('BigDataViewer paths', () => {
     expect(bdvMainFileUrl(xmlUrl, n5)).toBe(
       'https://example.org/data/set/data.n5/attributes.json',
     )
-    expect(() => bdvMainFileUrl(xmlUrl, zarr)).toThrow(
-      /"bdv.multimg.zarr"; HDF5 \(bdv.hdf5\) and N5/,
+    expect(() => bdvMainFileUrl(xmlUrl, mobie)).toThrow(
+      /"bdv.ome.zarr"; HDF5 \(bdv.hdf5\), N5 \(bdv.n5, bdv.n5.cloud\) and OME-Zarr \(bdv.multimg.zarr\)/,
     )
+  })
+
+  it('reads the OME-Zarr groups of each view, in both forms of the XML', () => {
+    // BigStitcher (version 3): attributes, a view's channel and time
+    // indices in a shared image; bigdataviewer-omezarr (1.0): a <path>.
+    const bigStitcher = parseBdvXml(
+      spimData(
+        '',
+        `<ImageLoader format="bdv.multimg.zarr" version="3.0">
+          <zarr type="relative">.</zarr>
+          <zgroups>
+            <zgroup setup="0" tp="0" path="fused.ome.zarr" indicies="0 0" />
+            <zgroup setup="1" tp="0" path="fused.ome.zarr" indicies="1 0" />
+            <zgroup setup="2" tp="5" path="s2-t5.zarr" indicies="[]" />
+          </zgroups>
+        </ImageLoader>`,
+      ),
+    )
+    const omeZarr = parseBdvXml(
+      spimData(
+        '',
+        `<ImageLoader format="bdv.multimg.zarr" version="1.0">
+          <zarr type="relative">tiles.zarr</zarr>
+          <zgroups><zgroup setup="3" timepoint="1"><path>tile_3.zarr</path></zgroup></zgroups>
+        </ImageLoader>`,
+      ),
+    )
+    const v3 = parseBdvXml(
+      spimData(
+        '',
+        '<ImageLoader format="bdv.multimg.zarr" version="3.1" zarr.version="ZarrV3"><zarr type="relative">d.zarr</zarr><zgroups/></ImageLoader>',
+      ),
+    )
+
+    expect(bigStitcher.zarr).toMatchObject({
+      path: '.',
+      type: 'relative',
+      zarrVersion: 2,
+    })
+    expect([...(bigStitcher.zarr?.groups ?? [])]).toEqual([
+      ['0:0', { path: 'fused.ome.zarr', indices: [0, 0] }],
+      ['0:1', { path: 'fused.ome.zarr', indices: [1, 0] }],
+      ['5:2', { path: 's2-t5.zarr', indices: [] }],
+    ])
+    expect(bdvMainFileUrl(xmlUrl, bigStitcher)).toBe(
+      'https://example.org/data/set/fused.ome.zarr/.zattrs',
+    )
+    expect(omeZarr.zarr?.groups.get('1:3')).toEqual({ path: 'tile_3.zarr', indices: [] })
+    expect(v3.zarr?.zarrVersion).toBe(3)
   })
 
   it('recognises BigDataViewer XML URLs but not OME companions', () => {

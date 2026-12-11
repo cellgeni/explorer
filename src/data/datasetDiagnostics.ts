@@ -2559,7 +2559,9 @@ async function checkBdvDataset(
     'image-file',
     hdf5Url.endsWith('/attributes.json')
       ? 'BigDataViewer N5 folder'
-      : 'BigDataViewer HDF5 file',
+      : hdf5Url.endsWith('/.zattrs')
+        ? 'BigDataViewer OME-Zarr image'
+        : 'BigDataViewer HDF5 file',
     true,
     options,
   )

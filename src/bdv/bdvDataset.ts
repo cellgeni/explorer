@@ -61,6 +61,16 @@ import {
   type BdvViewSetup,
 } from './bdvXml'
 import { isBdvHdf5CandidateUrl } from './bdvUrl'
+import {
+  bdvZarrChunkKey,
+  bdvZarrDataTypeName,
+  bdvZarrResolutions,
+  parseBdvZarrArray,
+  parseBdvZarrMultiscale,
+  sameBdvZarrEncoding,
+  type BdvZarrArray,
+  type BdvZarrMultiscale,
+} from './bdvZarr'
 
 // An array chunk aims for no more bytes than this, and no more than this many
 // pixels on a side.
@@ -125,11 +135,14 @@ export interface BdvLevel {
   readonly tileOffsets?: ReadonlyMap<number, BdvTileOffset>
   // Set for an N5 level: its array chunks are its blocks.
   readonly n5?: true
+  // Set for an OME-Zarr level: its array chunks are its chunks, decoded as
+  // the first view's array says.
+  readonly zarr?: BdvZarrArray
 }
 
 export interface BdvGroupLayout {
   readonly levels: readonly BdvLevel[]
-  // Zarr v2 dtype, little-endian.
+  // Zarr v2 dtype: little-endian, or as an OME-Zarr dataset stores it.
   readonly dtype: string
   readonly elementSize: number
 }
@@ -163,6 +176,10 @@ export class BdvDataset {
   // The N5 folder, ending in a slash, for an N5 dataset.
   private readonly n5Url: string | undefined
   private readonly n5Levels = new Map<string, Promise<BdvN5Level | undefined>>()
+  // The OME-Zarr folder, ending in a slash, for an OME-Zarr dataset, and the
+  // multiscale images and level arrays read from it.
+  private readonly zarrUrl: string | undefined
+  private readonly zarrCaches: BdvZarrCaches = { groups: new Map(), arrays: new Map() }
   private readonly options: BdvDatasetOptions
   private readonly setupInfo: ReadonlyMap<number, BdvSetupInfo>
   private readonly partitionFiles = new Map<string, Promise<Hdf5File>>()
@@ -175,6 +192,7 @@ export class BdvDataset {
     readonly main: Hdf5File | undefined
     readonly mainUrl: string
     readonly n5Url?: string
+    readonly zarr?: { readonly url: string; readonly caches: BdvZarrCaches }
     readonly setupInfo: ReadonlyMap<number, BdvSetupInfo>
     readonly groups: readonly BdvImageGroup[]
     readonly notices: readonly BdvNotice[]
@@ -186,6 +204,8 @@ export class BdvDataset {
     this.main = options.main
     this.mainUrl = options.mainUrl
     this.n5Url = options.n5Url
+    this.zarrUrl = options.zarr?.url
+    this.zarrCaches = options.zarr?.caches ?? this.zarrCaches
     this.setupInfo = options.setupInfo
     this.groups = options.groups
     this.notices = options.notices
@@ -329,10 +349,12 @@ export class BdvDataset {
       return BdvDataset.fromN5(xmlUrl, spim, options, displays)
     }
 
+    if (spim.imageLoaderFormat === BDV_ZARR_FORMAT) {
+      return BdvDataset.fromZarr(xmlUrl, spim, options, displays)
+    }
+
     if (spim.imageLoaderFormat !== 'bdv.hdf5') {
-      throw new Hdf5UnsupportedError(
-        `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; HDF5 (bdv.hdf5) and N5 (bdv.n5, bdv.n5.cloud) are read.`,
-      )
+      throw new Hdf5UnsupportedError(unreadLoaderMessage(spim.imageLoaderFormat))
     }
 
     if (spim.hdf5 === undefined) {
@@ -404,7 +426,7 @@ export class BdvDataset {
     const setupInfo = new Map(
       await Promise.all(
         spim.setups.map(async (setup) => {
-          const attributes = await readN5Json(
+          const attributes = await readStoreJson(
             fetcher,
             `${n5Url}setup${setup.id.toString()}/attributes.json`,
           )
@@ -436,6 +458,238 @@ export class BdvDataset {
     })
   }
 
+  // A dataset stored as OME-Zarr: each setup's levels, chunks and type come
+  // from the multiscale image of its first view. Its tiles are not placed by
+  // their registrations.
+  private static async fromZarr(
+    xmlUrl: string,
+    spim: BdvSpimData,
+    options: BdvDatasetOptions,
+    displays:
+      | {
+          readonly settings: ReadonlyMap<number, BdvSetupDisplay>
+          readonly notices: readonly BdvNotice[]
+        }
+      | undefined,
+  ): Promise<BdvDataset> {
+    const loader = spim.zarr
+
+    if (loader === undefined) {
+      throw new Error('The BigDataViewer XML does not name its OME-Zarr folder.')
+    }
+
+    if (loader.s3Bucket !== undefined) {
+      throw new Hdf5UnsupportedError(
+        `The BigDataViewer XML names its images in the S3 bucket ${loader.s3Bucket}, which is not read: its files must be on the XML's own host.`,
+      )
+    }
+
+    if (loader.zarrVersion === 3) {
+      throw new Hdf5UnsupportedError(
+        'This BigDataViewer dataset stores its images in Zarr v3; OME-Zarr in Zarr v2 is read.',
+      )
+    }
+
+    if (spim.setups.length === 0) {
+      throw new Error('The BigDataViewer XML lists no view setups.')
+    }
+
+    const notices: BdvNotice[] = [...(displays?.notices ?? [])]
+    const folder = resolveBdvPath(xmlUrl, spim, loader.path, loader.type, notices)
+    const zarrUrl = folder.endsWith('/') ? folder : `${folder}/`
+    const fetcher = retryingFetch(
+      options.fetcher === undefined ? {} : { fetcher: options.fetcher },
+    )
+    const caches: BdvZarrCaches = { groups: new Map(), arrays: new Map() }
+    const setupInfo = new Map(
+      await Promise.all(
+        spim.setups.map(async (setup) => {
+          const timepoint = spim.timepoints.find((candidate) =>
+            loader.groups.has(`${candidate.toString()}:${setup.id.toString()}`),
+          )
+          const group =
+            timepoint === undefined
+              ? undefined
+              : loader.groups.get(`${timepoint.toString()}:${setup.id.toString()}`)
+
+          if (group === undefined) {
+            throw new Error(
+              `The BigDataViewer XML names no OME-Zarr group for setup ${setup.id.toString()}.`,
+            )
+          }
+
+          const multiscale = await readZarrGroup(
+            fetcher,
+            zarrUrl,
+            group.path,
+            caches,
+            false,
+          )
+          const first = multiscale?.levels[0]
+          const array =
+            multiscale === undefined || first === undefined
+              ? undefined
+              : await readZarrArray(
+                  fetcher,
+                  zarrUrl,
+                  group.path,
+                  multiscale,
+                  first.path,
+                  caches,
+                )
+
+          if (multiscale === undefined || array === undefined) {
+            throw new Error(
+              `The BigDataViewer OME-Zarr folder has no full-resolution level for setup ${setup.id.toString()}.`,
+            )
+          }
+
+          const [chunkZ = 1, chunkY = 1, chunkX = 1] = array.chunks.slice(-3)
+          const info: BdvSetupInfo = {
+            resolutions: bdvZarrResolutions(multiscale),
+            subdivisions: [[chunkX, chunkY, chunkZ]],
+            dataType: bdvZarrDataTypeName(array.dtype),
+          }
+
+          return [setup.id, info] as const
+        }),
+      ),
+    )
+    const groups = groupSetups(
+      spim,
+      setupInfo,
+      notices,
+      displays?.settings ?? new Map(),
+      {
+        placeTiles: false,
+      },
+    )
+
+    return new BdvDataset({
+      xmlUrl,
+      spim,
+      main: undefined,
+      mainUrl: zarrUrl,
+      zarr: { url: zarrUrl, caches },
+      setupInfo,
+      groups,
+      notices,
+      datasetOptions: options,
+    })
+  }
+
+  // A view's multiscale image; undefined for a view the XML or the folder
+  // does not have.
+  private async zarrView(
+    timepoint: number,
+    setup: number,
+  ): Promise<
+    | {
+        readonly path: string
+        readonly indices: readonly number[]
+        readonly multiscale: BdvZarrMultiscale
+      }
+    | undefined
+  > {
+    const group = this.spim.zarr?.groups.get(
+      `${timepoint.toString()}:${setup.toString()}`,
+    )
+
+    if (
+      group === undefined ||
+      this.spim.missingViews.has(`${timepoint.toString()}:${setup.toString()}`)
+    ) {
+      return undefined
+    }
+
+    const multiscale = await readZarrGroup(
+      this.storeFetcher(),
+      this.zarrUrl ?? '',
+      group.path,
+      this.zarrCaches,
+      true,
+    )
+    return multiscale === undefined ? undefined : { ...group, multiscale }
+  }
+
+  // A view's level array; undefined where the view or level is missing.
+  private async zarrLevel(
+    timepoint: number,
+    setup: number,
+    level: number,
+  ): Promise<
+    | {
+        readonly path: string
+        readonly levelPath: string
+        readonly indices: readonly number[]
+        readonly multiscale: BdvZarrMultiscale
+        readonly array: BdvZarrArray
+      }
+    | undefined
+  > {
+    const view = await this.zarrView(timepoint, setup)
+    const levelPath = view?.multiscale.levels[level]?.path
+
+    if (view === undefined || levelPath === undefined) {
+      return undefined
+    }
+
+    const array = await readZarrArray(
+      this.storeFetcher(),
+      this.zarrUrl ?? '',
+      view.path,
+      view.multiscale,
+      levelPath,
+      this.zarrCaches,
+    )
+    return array === undefined ? undefined : { ...view, levelPath, array }
+  }
+
+  // An OME-Zarr chunk of a view as it is stored; undefined for a view, level
+  // or chunk the folder does not have. A view whose array decodes otherwise
+  // than the image's first is an error.
+  async zarrChunk(
+    timepoint: number,
+    setup: number,
+    level: number,
+    expected: BdvZarrArray,
+    chunk: readonly [number, number, number],
+  ): Promise<Uint8Array | undefined> {
+    const found = await this.zarrLevel(timepoint, setup, level)
+
+    if (found === undefined) {
+      return undefined
+    }
+
+    const where = `${found.path}/${found.levelPath}`
+
+    if (!sameBdvZarrEncoding(found.array, expected)) {
+      throw new Error(
+        `The OME-Zarr array ${where} is stored differently from the first view's (its type, chunks or compression), which the viewer cannot show together.`,
+      )
+    }
+
+    const key = bdvZarrChunkKey({
+      axes: found.multiscale.axes,
+      array: found.array,
+      indices: found.indices,
+      chunk,
+      where,
+    })
+    const url = `${this.zarrUrl ?? ''}${encodeStorePath(where)}/${key}`
+    const response = await this.storeFetcher()(url)
+
+    if (isMissingFile(response)) {
+      return undefined
+    }
+
+    if (!response.ok) {
+      throw new Error(`${url} could not be read (HTTP ${response.status.toString()}).`)
+    }
+
+    return new Uint8Array(await response.arrayBuffer())
+  }
+
   // An N5 level's attributes; undefined where the folder has none.
   n5Level(
     timepoint: number,
@@ -455,8 +709,8 @@ export class BdvDataset {
         return undefined
       }
 
-      const attributes = await readN5Json(
-        this.n5Fetcher(),
+      const attributes = await readStoreJson(
+        this.storeFetcher(),
         `${this.n5Url ?? ''}${path}/attributes.json`,
         true,
       )
@@ -483,9 +737,9 @@ export class BdvDataset {
     }
 
     const url = `${this.n5Url ?? ''}${bdvN5BlockPath(setup, timepoint, level, block)}`
-    const response = await this.n5Fetcher()(url)
+    const response = await this.storeFetcher()(url)
 
-    if (isMissingN5File(response)) {
+    if (isMissingFile(response)) {
       return undefined
     }
 
@@ -499,7 +753,7 @@ export class BdvDataset {
     )
   }
 
-  private n5Fetcher(): typeof fetch {
+  private storeFetcher(): typeof fetch {
     return retryingFetch(
       this.options.fetcher === undefined ? {} : { fetcher: this.options.fetcher },
     )
@@ -595,6 +849,10 @@ export class BdvDataset {
   private async readLayout(groupIndex: number): Promise<BdvGroupLayout> {
     if (this.n5Url !== undefined) {
       return this.readN5Layout(groupIndex)
+    }
+
+    if (this.zarrUrl !== undefined) {
+      return this.readZarrLayout(groupIndex)
     }
 
     const group = this.requireGroup(groupIndex)
@@ -732,6 +990,78 @@ export class BdvDataset {
     }
   }
 
+  // An OME-Zarr image's levels: each level's array at the first view the
+  // folder holds, its chunks as array chunks.
+  private async readZarrLayout(groupIndex: number): Promise<BdvGroupLayout> {
+    const group = this.requireGroup(groupIndex)
+    const firstSetup = group.setupIds[0]
+    const info = firstSetup === undefined ? undefined : this.setupInfo.get(firstSetup)
+
+    if (firstSetup === undefined || info === undefined) {
+      throw new Error('The BigDataViewer image has no setups.')
+    }
+
+    const candidates = this.timepoints
+      .slice(0, 4)
+      .flatMap((timepoint) => group.setupIds.map((setup) => ({ timepoint, setup })))
+      .slice(0, 16)
+    let view: { readonly timepoint: number; readonly setup: number } | undefined
+
+    for (const candidate of candidates) {
+      if ((await this.zarrLevel(candidate.timepoint, candidate.setup, 0)) !== undefined) {
+        view = candidate
+        break
+      }
+    }
+
+    if (view === undefined) {
+      throw new Error(
+        'The BigDataViewer OME-Zarr folder holds none of the image’s views.',
+      )
+    }
+
+    const found = view
+    const levels = await Promise.all(
+      info.resolutions.map((_factors, level) =>
+        this.zarrLevel(found.timepoint, found.setup, level),
+      ),
+    )
+    // Levels stop at the first the folder does not have.
+    const missing = levels.findIndex((level) => level === undefined)
+    const present = (missing < 0 ? levels : levels.slice(0, missing)).flatMap((level) =>
+      level === undefined ? [] : [level.array],
+    )
+    const first = present[0]
+
+    if (first === undefined) {
+      throw new Error('The BigDataViewer OME-Zarr folder has no full-resolution level.')
+    }
+
+    const stored = present.find((array) => array.dtype !== first.dtype)
+
+    if (stored !== undefined) {
+      throw new Error(
+        `The BigDataViewer OME-Zarr levels store ${first.dtype} and ${stored.dtype} samples; the viewer reads levels of one type.`,
+      )
+    }
+
+    return {
+      dtype: first.dtype,
+      elementSize: first.elementSize,
+      levels: present.map((array, index) => {
+        const [depth = 1, height = 1, width = 1] = array.shape.slice(-3)
+        const [chunkZ = 1, chunkY = 1, chunkX = 1] = array.chunks.slice(-3)
+
+        return {
+          factors: info.resolutions[index] ?? [1, 1, 1],
+          shape: [depth, height, width],
+          chunk: [chunkZ, chunkY, chunkX],
+          zarr: array,
+        }
+      }),
+    }
+  }
+
   private async firstView(
     group: BdvImageGroup,
   ): Promise<{ readonly timepoint: number; readonly setup: number } | undefined> {
@@ -775,21 +1105,28 @@ export class BdvDataset {
 // XML, and the same named by a URI (`bdv.n5.cloud`).
 const BDV_N5_FORMATS: ReadonlySet<string> = new Set(['bdv.n5', 'bdv.n5.cloud'])
 
+// The image loader format of BigStitcher's OME-Zarr datasets.
+const BDV_ZARR_FORMAT = 'bdv.multimg.zarr'
+
+function unreadLoaderMessage(format: string): string {
+  return `This BigDataViewer dataset stores its images as "${format}"; HDF5 (bdv.hdf5), N5 (bdv.n5, bdv.n5.cloud) and OME-Zarr (bdv.multimg.zarr) are read.`
+}
+
 // A host's answer for a file it does not have: 404, or S3's 403.
-function isMissingN5File(response: Response): boolean {
+function isMissingFile(response: Response): boolean {
   return response.status === 404 || response.status === 403
 }
 
-// An N5 group's or dataset's attributes; undefined for one the host does not
-// have, when `optional`.
-async function readN5Json(
+// An N5 or Zarr group's or array's metadata; undefined for one the host does
+// not have, when `optional`.
+async function readStoreJson(
   fetcher: typeof fetch,
   url: string,
   optional = false,
 ): Promise<unknown> {
   const response = await fetcher(url)
 
-  if (optional && isMissingN5File(response)) {
+  if (optional && isMissingFile(response)) {
     return undefined
   }
 
@@ -798,6 +1135,83 @@ async function readN5Json(
   }
 
   return JSON.parse(new TextDecoder().decode(await response.arrayBuffer())) as unknown
+}
+
+interface BdvZarrCaches {
+  // By group path: its multiscale image, or undefined where it is missing.
+  readonly groups: Map<string, Promise<BdvZarrMultiscale | undefined>>
+  // By `${group}/${level}`: the level's array.
+  readonly arrays: Map<string, Promise<BdvZarrArray | undefined>>
+}
+
+// A Zarr path's parts, encoded for a URL.
+function encodeStorePath(path: string): string {
+  return path
+    .split('/')
+    .filter((part) => part !== '' && part !== '.')
+    .map(encodeURIComponent)
+    .join('/')
+}
+
+// A view group's multiscale image, read once per group; undefined for a
+// group the folder does not have, when `optional`.
+function readZarrGroup(
+  fetcher: typeof fetch,
+  zarrUrl: string,
+  path: string,
+  caches: BdvZarrCaches,
+  optional: boolean,
+): Promise<BdvZarrMultiscale | undefined> {
+  const known = caches.groups.get(path)
+
+  if (known !== undefined) {
+    return known
+  }
+
+  const promise = (async () => {
+    const attributes = await readStoreJson(
+      fetcher,
+      `${zarrUrl}${encodeStorePath(path)}/.zattrs`,
+      optional,
+    )
+    return attributes === undefined ? undefined : parseBdvZarrMultiscale(attributes, path)
+  })()
+
+  caches.groups.set(path, promise)
+  promise.catch(() => caches.groups.delete(path))
+  return promise
+}
+
+// A level's array, read once; undefined for a level the folder does not have.
+function readZarrArray(
+  fetcher: typeof fetch,
+  zarrUrl: string,
+  groupPath: string,
+  multiscale: BdvZarrMultiscale,
+  levelPath: string,
+  caches: BdvZarrCaches,
+): Promise<BdvZarrArray | undefined> {
+  const where = `${groupPath}/${levelPath}`
+  const known = caches.arrays.get(where)
+
+  if (known !== undefined) {
+    return known
+  }
+
+  const promise = (async () => {
+    const metadata = await readStoreJson(
+      fetcher,
+      `${zarrUrl}${encodeStorePath(where)}/.zarray`,
+      true,
+    )
+    return metadata === undefined
+      ? undefined
+      : parseBdvZarrArray(metadata, multiscale.axes, where)
+  })()
+
+  caches.arrays.set(where, promise)
+  promise.catch(() => caches.arrays.delete(where))
+  return promise
 }
 
 // A setup's levels and data type from its N5 group's attributes: the
@@ -1342,10 +1756,29 @@ class BdvGroupStore implements zarr.AsyncReadable {
   }
 
   private arrayMetadata(level: BdvLevel): Record<string, unknown> {
+    const shape = this.shapeOf(level)
+    const chunks = [...this.axes.map(() => 1), ...level.chunk]
+
+    if (level.zarr !== undefined) {
+      // As the view arrays store it: their chunks of one time point and
+      // channel hold the same bytes as this array's.
+      return {
+        zarr_format: 2,
+        shape,
+        chunks,
+        dtype: this.layout.dtype,
+        compressor: level.zarr.compressor,
+        filters: level.zarr.filters,
+        fill_value: level.zarr.fillValue,
+        order: level.zarr.order,
+        dimension_separator: '.',
+      }
+    }
+
     return {
       zarr_format: 2,
-      shape: this.shapeOf(level),
-      chunks: [...this.axes.map(() => 1), ...level.chunk],
+      shape,
+      chunks,
       dtype: this.layout.dtype,
       compressor:
         level.n5 === undefined
@@ -1437,6 +1870,14 @@ class BdvGroupStore implements zarr.AsyncReadable {
 
     if (level.n5 !== undefined) {
       return this.dataset.n5Block(timepoint, setup, levelIndex, [zChunk, yChunk, xChunk])
+    }
+
+    if (level.zarr !== undefined) {
+      return this.dataset.zarrChunk(timepoint, setup, levelIndex, level.zarr, [
+        zChunk,
+        yChunk,
+        xChunk,
+      ])
     }
 
     const tiles = this.group.mosaic?.tiles[at('p')]?.[at('c')]
@@ -1727,17 +2168,27 @@ function sameFile(left: string, right: string): boolean {
   return withoutHash(left) === withoutHash(right)
 }
 
-// The URL of the HDF5 file the XML names, for checks that read nothing else.
+// The URL of the HDF5 file the XML names (an N5 folder's `attributes.json`, an
+// OME-Zarr dataset's first view's `.zattrs`), for checks that read nothing else.
 export function bdvMainFileUrl(xmlUrl: string, spim: BdvSpimData): string {
   if (BDV_N5_FORMATS.has(spim.imageLoaderFormat) && spim.n5 !== undefined) {
     const folder = resolveBdvPath(xmlUrl, spim, spim.n5.path, spim.n5.type, [])
     return `${folder.endsWith('/') ? folder : `${folder}/`}attributes.json`
   }
 
+  const zarrGroup = [...(spim.zarr?.groups.values() ?? [])][0]
+
+  if (
+    spim.imageLoaderFormat === BDV_ZARR_FORMAT &&
+    spim.zarr !== undefined &&
+    zarrGroup !== undefined
+  ) {
+    const folder = resolveBdvPath(xmlUrl, spim, spim.zarr.path, spim.zarr.type, [])
+    return `${folder.endsWith('/') ? folder : `${folder}/`}${encodeStorePath(zarrGroup.path)}/.zattrs`
+  }
+
   if (spim.imageLoaderFormat !== 'bdv.hdf5' || spim.hdf5 === undefined) {
-    throw new Hdf5UnsupportedError(
-      `This BigDataViewer dataset stores its images as "${spim.imageLoaderFormat}"; HDF5 (bdv.hdf5) and N5 (bdv.n5, bdv.n5.cloud) are read.`,
-    )
+    throw new Hdf5UnsupportedError(unreadLoaderMessage(spim.imageLoaderFormat))
   }
 
   return resolveBdvPath(xmlUrl, spim, spim.hdf5.path, spim.hdf5.type, [])
