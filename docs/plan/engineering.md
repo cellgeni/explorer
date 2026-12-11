@@ -476,7 +476,16 @@ Code structure:
   - Planned: DuckDB-WASM (`spatial`) + hyparquet
   - Outcome: As planned; non-threaded bundles; `httpfs` and `parquet` loaded at
     bootstrap, `spatial` on the first lasso; hyparquet also reads SpatialData
-    shapes and serves Browse File
+    shapes and serves Browse File. Since 2026-12-11 clients start one at a
+    time, and a failed start rejects rather than hangs (see
+    [Workers](../architecture/workers.md)). Found when the 3D selection view
+    on the Xenium demo waited for ever on its transcripts: the dataset's and
+    the transcript reader's clients fetched the 36 MB WebAssembly together
+    and Chromium aborted one (`ERR_CACHE_WRITE_FAILURE`, with `vite preview`'s
+    `Cache-Control: no-cache`), which DuckDB-WASM's worker left uncaught.
+    **DECISION** (2026-12-11, Claude): start clients one after the other
+    rather than retry a failed start, as the second start then revalidates
+    the cached file; the second client waits for the first's compile.
 - Zarr
   - Planned: zarrita + `@zarrita/storage`
   - Outcome: Matrix, analysis, transcript LOD, H5AD references, AnnData Zarr,

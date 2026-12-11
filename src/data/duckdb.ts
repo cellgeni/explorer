@@ -293,6 +293,19 @@ function createDuckDbWorker(mainWorker: string): Worker {
   })
 }
 
+// One client starts at a time. Two DuckDB workers fetching its WebAssembly at
+// once can have Chromium abort one fetch (ERR_CACHE_WRITE_FAILURE, while the
+// other writes the file's cache entry), and that client never started (the 3D
+// selection view waited for its transcripts for ever); one after the other,
+// the second revalidates the cached file.
+let clientStarting: Promise<unknown> = Promise.resolve()
+
+function startOneAtATime<T>(start: () => Promise<T>): Promise<T> {
+  const started = clientStarting.then(start, start)
+  clientStarting = started.catch(() => undefined)
+  return started
+}
+
 export async function createDuckDbClient(
   options: CreateDuckDbClientOptions = {},
 ): Promise<DuckDbClient> {
@@ -316,10 +329,13 @@ export async function createDuckDbClient(
     const logger = options.logger ?? new duckdb.ConsoleLogger()
     db = new duckdb.AsyncDuckDB(logger, worker)
 
-    await db.instantiate(
-      bundle.mainModule,
-      bundle.pthreadWorker,
-      options.onInstantiationProgress,
+    const starting = db
+    await startOneAtATime(() =>
+      starting.instantiate(
+        bundle.mainModule,
+        bundle.pthreadWorker,
+        options.onInstantiationProgress,
+      ),
     )
 
     conn = await db.connect()
