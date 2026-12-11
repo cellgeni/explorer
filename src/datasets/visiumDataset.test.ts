@@ -2,6 +2,7 @@ import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { overviewCellMetadata } from '../data/cellMetadata'
 import { micrometers } from '../data/coords'
+import type { ImagePyramidLoader, ImagePyramidOpener } from '../data/imagePyramid'
 import {
   createVisiumDataset,
   visiumAnnDataTable,
@@ -254,6 +255,69 @@ describe('createVisiumDataset', () => {
       url: `${ROOT}/spatial/tissue_lowres_image.png`,
       scaleFactor: 0.06,
     })
+  })
+
+  it('opens the full-resolution image a manifest names in the spots’ pixels (plan 14)', async () => {
+    const matrix = await createSpaceRangerMatrix()
+    const opened: { readonly url: string; readonly micrometersPerPixel?: number }[] = []
+    // A TIFF loader takes the pixel size it is given.
+    const openTiff: ImagePyramidOpener = (url, _signal, _onFallback, options) => {
+      opened.push({
+        url,
+        ...(options?.micrometersPerPixel === undefined
+          ? {}
+          : { micrometersPerPixel: options.micrometersPerPixel }),
+      })
+      return Promise.resolve({
+        url,
+        units: { micrometersPerPixel: options?.micrometersPerPixel ?? 1 },
+      } as unknown as ImagePyramidLoader)
+    }
+    const files = fileUrls({
+      images: {
+        hires: `${ROOT}/spatial/tissue_hires_image.png`,
+        fullres: `${ROOT}/../image.tif`,
+      },
+    })
+    const fetcher = fetcherFor({
+      [`${ROOT}/spatial/tissue_positions.csv`]: positionsCsv({ header: true }),
+      [`${ROOT}/spatial/scalefactors_json.json`]: JSON.stringify(SCALEFACTORS),
+      [`${ROOT}/filtered_feature_bc_matrix.h5`]: matrix,
+    })
+    const dataset = createVisiumDataset({
+      baseUrl: ROOT,
+      files,
+      fetcher,
+      openImage: openTiff,
+    })
+
+    expect((await dataset.visiumSummary())?.images).toEqual(['hires', 'fullres'])
+    // The high-res picture stays the default.
+    expect(await dataset.image()).toMatchObject({ kind: 'flat', scaleFactor: 0.2 })
+
+    const fullres = await dataset.tissueImage('fullres')
+
+    expect(fullres?.kind).toBe('pyramid')
+    expect(
+      fullres?.kind === 'pyramid' ? fullres.loader.units.micrometersPerPixel : 0,
+    ).toBeCloseTo(MICROMETERS_PER_PIXEL, 6)
+    await dataset.tissueImage('fullres')
+    expect(opened).toHaveLength(1)
+    expect(opened[0]?.url).toBe(`${ROOT}/../image.tif`)
+    expect(opened[0]?.micrometersPerPixel).toBeCloseTo(MICROMETERS_PER_PIXEL, 6)
+
+    // An image whose loader keeps its own scale (not a TIFF) is refused.
+    const raster = createVisiumDataset({
+      baseUrl: ROOT,
+      files: fileUrls({ images: { fullres: `${ROOT}/image.jpg` } }),
+      fetcher,
+      openImage: (url) =>
+        Promise.resolve({ url, units: { micrometersPerPixel: 1 } } as ImagePyramidLoader),
+    })
+
+    await expect(raster.tissueImage('fullres')).rejects.toThrow(
+      /image.jpg is not a TIFF, so it cannot be placed in the spots' pixels/,
+    )
   })
 
   it('lists the k-means clusterings beside graphclust, and reads one when chosen (plan 14)', async () => {

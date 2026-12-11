@@ -82,6 +82,7 @@ import {
   mexSiblingPath,
   VISIUM_ANALYSIS_FILE_CANDIDATES,
   VISIUM_FILE_DEFAULTS,
+  VISIUM_FULLRES_IMAGE_FILE,
   VISIUM_LEGACY_TISSUE_POSITIONS,
   VISIUM_MEX_FILE_DEFAULTS,
   VISIUM_MEX_LIST_FILES,
@@ -222,6 +223,8 @@ export interface VisiumDetectedFiles {
   readonly filteredMatrixMex?: VisiumMexListPaths
   readonly hiresImage?: string
   readonly lowresImage?: string
+  // The full-resolution microscope image, which only a manifest names.
+  readonly fullresImage?: string
   // Analysis files a manifest names; others are searched for.
   readonly analysis?: Readonly<Partial<Record<VisiumAnalysisFileKey, string>>>
 }
@@ -2002,17 +2005,43 @@ async function detectVisiumFromManifest(
       ? mexFiles(filteredMatrix)
       : { filteredMatrix }
   }
-  const [tissuePositions, scalefactors, matrixFiles, hiresImage, lowresImage] =
-    await Promise.all([
-      requireFile('tissuePositions', [
-        VISIUM_FILE_DEFAULTS.tissuePositions,
-        VISIUM_LEGACY_TISSUE_POSITIONS,
-      ]),
-      requireFile('scalefactors', [VISIUM_FILE_DEFAULTS.scalefactors]),
-      filteredMatrixFiles(),
-      optionalImage('hiresImage'),
-      optionalImage('lowresImage'),
-    ])
+  // Named only by a manifest, and then it must be readable.
+  const fullresImage = async (): Promise<string | undefined> => {
+    const named = files[VISIUM_FULLRES_IMAGE_FILE]?.path
+
+    if (named === undefined) {
+      return undefined
+    }
+
+    const result = await probe(named, true)
+
+    if (!result.ok) {
+      throw new DatasetManifestError(
+        manifest.url,
+        `"files.${VISIUM_FULLRES_IMAGE_FILE}" (${result.url}) is not readable (${probeFailure(result)}).`,
+      )
+    }
+
+    return named
+  }
+  const [
+    tissuePositions,
+    scalefactors,
+    matrixFiles,
+    hiresImage,
+    lowresImage,
+    fullresImagePath,
+  ] = await Promise.all([
+    requireFile('tissuePositions', [
+      VISIUM_FILE_DEFAULTS.tissuePositions,
+      VISIUM_LEGACY_TISSUE_POSITIONS,
+    ]),
+    requireFile('scalefactors', [VISIUM_FILE_DEFAULTS.scalefactors]),
+    filteredMatrixFiles(),
+    optionalImage('hiresImage'),
+    optionalImage('lowresImage'),
+    fullresImage(),
+  ])
   const analysis: Partial<Record<VisiumAnalysisFileKey, string>> = {}
 
   for (const key of VISIUM_OPTIONAL_FILES) {
@@ -2032,6 +2061,7 @@ async function detectVisiumFromManifest(
       ...matrixFiles,
       ...(hiresImage === undefined ? {} : { hiresImage }),
       ...(lowresImage === undefined ? {} : { lowresImage }),
+      ...(fullresImagePath === undefined ? {} : { fullresImage: fullresImagePath }),
       ...(Object.keys(analysis).length === 0 ? {} : { analysis }),
     },
     manifest,
@@ -2859,6 +2889,9 @@ export async function createSpatialDataset(
           ...(files.lowresImage === undefined
             ? {}
             : { lowres: fileUrl(files.lowresImage) }),
+          ...(files.fullresImage === undefined
+            ? {}
+            : { fullres: fileUrl(files.fullresImage) }),
         },
         analysis,
       },

@@ -714,6 +714,10 @@
           "$ref": "#/$defs/absentablePath",
           "description": "Default spatial/tissue_lowres_image.png. null: absent, so not looked for."
         },
+        "fullresImage": {
+          "$ref": "#/$defs/path",
+          "description": "The full-resolution microscope image Space Ranger was given (a Space Ranger input, so it has no default). A TIFF or OME-TIFF read by range, placed in the spots' pixel coordinates; offered as Full resolution under Tissue image."
+        },
         "clusters": {
           "$ref": "#/$defs/absentablePath",
           "description": "Barcode,Cluster CSV. Default: analysis/clustering/gene_expression_graphclust/clusters.csv, then analysis/clustering/graphclust/clusters.csv. null: absent, so not looked for."

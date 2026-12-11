@@ -9,6 +9,7 @@
 import { datasetFetch } from '../data/datasetFetch'
 import { parseAnalysisEmbeddingCsv } from '../data/analysisEmbeddings'
 import { isListedAsMissing } from '../data/folderListing'
+import type { ImagePyramidOpener } from '../data/imagePyramid'
 import { h5TreeNodeAt, openH5WorkerFile } from '../data/h5WorkerFile'
 import { inflateMaybeGzipBytes, readMaybeGzipText } from '../data/readMaybeGzipText'
 import type { H5TreeGroup } from '../workers/h5FileMessages'
@@ -63,6 +64,8 @@ export interface VisiumDatasetOptions {
   readonly fetcher?: typeof fetch
   readonly onProgress?: H5adLoadProgressReporter
   readonly readMex?: FeatureBarcodeMexReader
+  // Opens the full-resolution image; the app's image opener by default.
+  readonly openImage?: ImagePyramidOpener
 }
 
 type MexMatrixReader = (
@@ -107,6 +110,7 @@ export function createVisiumDataset(options: VisiumDatasetOptions): AnnDataH5adD
           ),
       },
       visiumImageUrls: options.files.images,
+      ...(options.openImage === undefined ? {} : { openImage: options.openImage }),
     },
     options.files.analysis.clusters ?? [],
   )

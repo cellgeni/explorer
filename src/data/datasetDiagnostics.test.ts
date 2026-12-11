@@ -1885,6 +1885,31 @@ describe('runDatasetDiagnostics', () => {
     expect(summarizeDatasetDiagnostics(report)).toBe('1 warning')
   })
 
+  it('checks a Visium full-resolution image a manifest names by range', async () => {
+    const detection = visiumDetection()
+    const rangeValidator = vi.fn(async () => undefined)
+    const report = await runDatasetDiagnostics(detection.baseUrl, {
+      detectDataset: vi.fn(async () => ({
+        ...detection,
+        files: { ...detection.files, fullresImage: 'image.ome.tif' },
+      })),
+      fetcher: statusFetcher({}),
+      rangeValidator,
+    })
+
+    expect(
+      report.checks.find((entry) => entry.id === 'visium-tissue-fullres'),
+    ).toMatchObject({
+      label: 'Visium full-resolution image',
+      required: false,
+      status: 'pass',
+    })
+    expect(rangeValidator).toHaveBeenCalledWith(
+      `${detection.baseUrl}/image.ome.tif`,
+      expect.objectContaining({ label: 'Visium full-resolution image' }),
+    )
+  })
+
   it('passes the Visium files a manifest declares absent without asking for them', async () => {
     const detection = visiumDetection()
     const { hiresImage: _hires, lowresImage: _lowres, ...files } = detection.files

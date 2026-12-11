@@ -52,6 +52,7 @@ import type {
 import type { CellMetadata } from '../data/cellMetadata'
 import type { CellOverviewPoint } from '../data/hyparquetCells'
 import { fetchHead } from '../data/hostResponses'
+import { urlFileName } from '../data/urlFileName'
 import {
   columnSlicesReadBytes,
   csrReadBytes,
@@ -676,7 +677,17 @@ const H5AD_EMBEDDING_DISPLAY_KEYS = [
   'spatial',
 ] as const
 
+// The tissue images `uns/spatial/<library>/images` is read for. A
+// full-resolution array there (CELLxGENE writes one) is not read: it would be
+// encoded whole.
 const VISIUM_IMAGE_KINDS: readonly VisiumImageKind[] = ['hires', 'lowres']
+// The tissue images offered, the first present shown by default; the
+// full-resolution image only when a manifest names it.
+const VISIUM_TISSUE_IMAGE_KINDS: readonly VisiumImageKind[] = [
+  'hires',
+  'lowres',
+  'fullres',
+]
 // Obs columns that name each row's library in multi-sample Visium AnnData.
 const VISIUM_LIBRARY_COLUMNS = ['library_id', 'library', 'sample']
 
@@ -889,6 +900,8 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
   >()
   // Per library and image kind.
   private readonly tissueImageUrls = new Map<string, Promise<string>>()
+  // The full-resolution image, opened once.
+  private fullresImagePromise: Promise<ImageSource> | null = null
   readonly attachedImage: AnnDataAttachedImage | undefined
   private readonly openImage: ImagePyramidOpener | undefined
   private attachedImageLoaderPromise: Promise<ImagePyramidLoader> | null = null
@@ -2031,6 +2044,12 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
 
     const hostedUrl = this.visiumImageUrls[kind]
 
+    if (kind === 'fullres') {
+      return hostedUrl === undefined
+        ? null
+        : this.fullresImage(hostedUrl, visium.summary.units.micrometersPerPixel)
+    }
+
     // GEO publishes Space Ranger images gzipped (`*.png.gz`); the browser
     // only draws them once decompressed.
     if (hostedUrl !== undefined && isGzipUrl(hostedUrl)) {
@@ -2071,6 +2090,52 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     }
   }
 
+  // The full-resolution microscope image, a pyramid image in the spots' own
+  // pixels: placed at the dataset's micrometres per pixel from the top-left,
+  // whatever pixel size the file states, as the spot coordinates are its
+  // pixels. Only TIFF images take that placement; another format is refused
+  // rather than drawn at its own scale. Shared by every Visium view of the
+  // file.
+  private fullresImage(url: string, micrometersPerPixel: number): Promise<ImageSource> {
+    if (this.viewOf !== null) {
+      return this.viewOf.fullresImage(url, micrometersPerPixel)
+    }
+
+    if (this.fullresImagePromise === null) {
+      const promise = (async (): Promise<ImageSource> => {
+        const openImage =
+          this.openImage ?? (await import('../data/morphologyImage')).openImagePyramid
+        const options = { micrometersPerPixel }
+        const loader = await openImage(url, undefined, undefined, options)
+
+        if (
+          Math.abs(loader.units.micrometersPerPixel - micrometersPerPixel) >
+          micrometersPerPixel * 1e-9
+        ) {
+          throw new Error(
+            `The full-resolution image ${urlFileName(url)} is not a TIFF, so it cannot be placed in the spots' pixels; give a TIFF or OME-TIFF.`,
+          )
+        }
+
+        return {
+          kind: 'pyramid',
+          loader,
+          openChannelLoader: (channelUrl, signal, onFallback) =>
+            openImage(channelUrl, signal, onFallback, options),
+        }
+      })()
+
+      this.fullresImagePromise = promise
+      promise.catch(() => {
+        if (this.fullresImagePromise === promise) {
+          this.fullresImagePromise = null
+        }
+      })
+    }
+
+    return this.fullresImagePromise
+  }
+
   // Object URLs are made once per image, shared by every Visium view of the
   // file, and revoked when the dataset that reads the file is disposed.
   private cachedImageUrl(
@@ -2097,9 +2162,10 @@ export class AnnDataH5adDataset implements SpatialDataset<SpatialElementId> {
     return urlPromise
   }
 
-  // Images that can be placed: hosted or in `uns`, with a scale factor.
+  // Images that can be placed: hosted or in `uns`, with a scale factor (the
+  // full-resolution image's is 1).
   private visiumImageKinds(visium: H5adVisiumLayout): readonly VisiumImageKind[] {
-    return VISIUM_IMAGE_KINDS.filter(
+    return VISIUM_TISSUE_IMAGE_KINDS.filter(
       (kind) =>
         visiumImageScalefactor(visium.summary.scalefactors, kind) !== undefined &&
         (this.visiumImageUrls[kind] !== undefined ||

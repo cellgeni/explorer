@@ -68,6 +68,10 @@ gzipped, for example `GSM6592057_M10_tissue_positions_list.csv.gz` and
 `GSM6592057_M10_tissue_hires_image.png.gz`. A gzipped `.h5` matrix is inflated
 in memory before it opens, within the same 300 MiB limit.
 
+A manifest can also name the full-resolution microscope image Space Ranger
+was given (`fullresImage`), which Space Ranger does not copy into its output,
+so no folder has it: see [Tissue Image](#tissue-image).
+
 Most GEO Visium samples deposit the MEX matrix instead of the `.h5`. A
 `filteredMatrix` ending in `.mtx` or `.mtx.gz` is read as MEX, and its barcode
 and feature lists are found by name: `matrix.mtx` in the file name becomes
@@ -118,6 +122,11 @@ in-memory AnnData table with the same layout scanpy writes
   - Library: `HTMLImageElement`; `.gz` decompressed first
   - What is read: Whole image
   - Used for: Tissue underlay
+- The manifest's `fullresImage` (the microscope image Space Ranger was given)
+  - Required: No; only a manifest names it
+  - Library: the TIFF image reader, by range
+  - What is read: Tiles and levels as the view needs them
+  - Used for: `Full resolution` tissue underlay
 - `analysis/clustering/gene_expression_graphclust/clusters.csv`, then
   `analysis/clustering/graphclust/clusters.csv`
   - Required: No
@@ -180,8 +189,9 @@ The table it builds:
 
 Not read: the raw matrix (`.h5` or MEX), `molecule_info.h5`, `diffexp/`, `spatial_enrichment.csv`,
 `barcode_fluorescence_intensity.csv`, `cytassist_image.tiff`,
-`aligned_fiducials.jpg`, `detected_tissue_image.jpg`, and the full-resolution
-microscope image (it is a Space Ranger input, not an output).
+`aligned_fiducials.jpg` and `detected_tissue_image.jpg`. The full-resolution
+microscope image is a Space Ranger input, not an output: only a manifest
+names it.
 
 ## H5AD Layout Read
 
@@ -274,9 +284,9 @@ several libraries), and `voff=1`; a link opened later restores them.
 
 ## Tissue Image
 
-The tissue image is an `ImageSource` of kind `flat`: one image drawn under the
-spots by `MorphologyCanvas`, image pixel `p` at `p / tissue_<kind>_scalef × µm
-per pixel`.
+The high- and low-res images are `ImageSource`s of kind `flat`: one image
+drawn under the spots by `MorphologyCanvas`, image pixel `p` at
+`p / tissue_<kind>_scalef × µm per pixel`.
 
 - **Space Ranger.** The hires PNG URL, else the lowres one. A URL ending in
   `.gz` is fetched, decompressed with `DecompressionStream`, and drawn from an
@@ -288,10 +298,21 @@ per pixel`.
   into RGB.
 - An image needs its `tissue_<kind>_scalef`; without it the image is not
   offered.
+- **Full resolution** (plan 14). The microscope image a manifest names in
+  `fullresImage` is the image the spots' pixel coordinates are in, so it is a
+  pyramid image (kind `pyramid`) opened by the TIFF reader at the dataset's
+  micrometres per pixel from the top-left corner, whatever pixel size the
+  file states, with its channels and contrast as for other images. Only a
+  TIFF takes that placement: another format is refused with a message rather
+  than drawn at its own scale. It is opened once for every view of the file.
+  `High-res` stays the default; `Full resolution` is chosen in the select or
+  with `vimg=fullres`.
 - The Image section's `Tissue image` select switches between `High-res`,
-  `Low-res`, and `None` in place (`useVisiumControlsWorkflow`). Each library's
-  images are encoded once, shared by every view of the file (off-tissue spots,
-  other libraries), and released when the file's dataset is closed.
+  `Low-res`, and `None` in place (`useVisiumControlsWorkflow`); to or from
+  `Full resolution` it reloads the view, as a library change does, without
+  reading the files again. Each library's images are encoded once, shared by
+  every view of the file (off-tissue spots, other libraries), and released
+  when the file's dataset is closed.
 
 ## Load Sequence
 
@@ -311,7 +332,9 @@ per pixel`.
 4. Runs the shared AnnData overview (spots, genes, annotation sets, embedding
    options, metadata tracks). `Cell boundaries` defaults to off.
 5. If `Tissue image` is enabled, loads the shared image choice, else high-res,
-   else low-res, in the background.
+   else low-res, else the full-resolution image, in the background: a flat
+   image directly, the full-resolution image as other datasets' pyramid
+   images are.
 
 Gating is in `VISIUM_PLATFORM_ADAPTER`
 (`src/features/app-shell/platformAdapter.ts`): AnnData workflows, spot
@@ -324,11 +347,11 @@ boundaries are off.
 `runVisiumDiagnostics` (`src/data/datasetDiagnostics.ts`) checks the positions
 and scale factors with `GET`, the filtered matrix (and a MEX matrix's barcode
 and feature lists) and both tissue images with `HEAD` (the matrix fails above
-300 MiB), and the graph-based clusters and UMAP CSVs as optional, each at the
+300 MiB), a manifest's full-resolution image with a one-byte Range request, and the graph-based clusters and UMAP CSVs as optional, each at the
 first path the viewer would read. When none can be read, the warning gives the
-first path's error and names the other paths. No Range support is needed:
-every standard Visium file is read whole. A Visium `.h5ad` gets the H5AD
-diagnostics.
+first path's error and names the other paths. No Range support is needed
+but for a full-resolution image: every other standard Visium file is read
+whole. A Visium `.h5ad` gets the H5AD diagnostics.
 
 ## Source Files
 
@@ -363,8 +386,10 @@ diagnostics.
   [Large H5AD files](../h5ad-reference.md)). CELLxGENE Visium files are often
   large only because of a full-resolution image in `uns`, which a range read
   or a reference leaves unread.
-- The full-resolution microscope image is not shown, only the hires and
-  lowres images.
+- The full-resolution microscope image is shown only when a Space Ranger
+  manifest names it, and only as a TIFF; a Visium `.h5ad` cannot name one,
+  and a full-resolution array in `uns/spatial/<library>/images` (CELLxGENE
+  writes one) is not read.
 - Of `analysis/`, the graph-based and k-means clusterings and the
   projections are read; differential expression and
   `spatial_enrichment.csv` are not.

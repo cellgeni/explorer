@@ -1573,6 +1573,20 @@ async function runVisiumDiagnostics(
     )
   }
 
+  // A full-resolution image a manifest names is read by range, as the
+  // viewer reads its tiles.
+  if (files.fullresImage !== undefined) {
+    checks.push(
+      await checkDirectRangeFile(
+        datasetFileUrl(baseUrl, files.fullresImage),
+        'visium-tissue-fullres',
+        'Visium full-resolution image',
+        false,
+        options,
+      ),
+    )
+  }
+
   // The viewer reads the first candidate that answers (readAnalysisFiles).
   for (const key of ['clusters', 'umap'] as const) {
     const named = files.analysis?.[key]

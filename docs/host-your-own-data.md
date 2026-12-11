@@ -431,6 +431,9 @@ Detection needs all three to answer `HEAD`. Recommended:
 
 - `spatial/tissue_hires_image.png` and `spatial/tissue_lowres_image.png` for the
   tissue image. Each needs its `tissue_*_scalef` in the scale factors.
+- The full-resolution microscope image Space Ranger was given, as a TIFF
+  (pyramidal for a large one), named in a manifest's `fullresImage`, for
+  `Full resolution` under `Tissue image`.
 - `analysis/clustering/gene_expression_graphclust/clusters.csv` (or the 1.x
   `analysis/clustering/graphclust/clusters.csv`) for the `graphclust`
   annotation set.

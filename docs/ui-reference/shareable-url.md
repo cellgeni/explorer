@@ -282,7 +282,8 @@ anchor, reloads nothing: the address the page wrote is put back.
 - `mimg`: MERSCOPE `.vzg` image as `<stain>_z<plane>`, or `none`
 - `aimg`: Atera: `3d` while the 3D DAPI stack is shown instead of the 2D image
   (`Morphology`)
-- `vimg`, `vlib`, `voff`: Visium tissue image (`hires`, `lowres`, `none`),
+- `vimg`, `vlib`, `voff`: Visium tissue image (`hires`, `lowres`, `fullres`,
+  `none`),
   library (only with several), and `1` when off-tissue spots are shown
 - `debug`: `1` turns on `Show debug info` in [Settings](top-bar.md#settings)
   when the page opens. Read from the query string or the hash, never written:

@@ -211,6 +211,7 @@ and what the file would hold is not offered:
 - `atera`: `experiment`, `transcripts`, `binnedTranscripts`, `morphology`,
   `morphologyZchunkstore`, `morphology3d`
 - `visium`: `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`
+  (`fullresImage` has no default, so it is never looked for)
 - `visium-hd`: `segmentedOutputs`: no segmented outputs, as `{}` gives
 - `merscope`: `cellBoundaries`, `vzg`
 - `cosmx`: `polygons`, `fovPositions`
@@ -351,6 +352,11 @@ be.
 - `lowresImage`
   - Standard name: `spatial/tissue_lowres_image.png`
   - Notes: As above
+- `fullresImage`
+  - Standard name: none (a Space Ranger input, not an output)
+  - Notes: The full-resolution microscope image Space Ranger was given, as a
+    TIFF or OME-TIFF read by range; placed in the spots' pixels and offered
+    as `Full resolution` under `Tissue image`. It must answer `HEAD`
 - `clusters`
   - Standard name:
     `analysis/clustering/gene_expression_graphclust/clusters.csv`, then

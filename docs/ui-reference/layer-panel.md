@@ -95,10 +95,11 @@ Enter on the checkbox, the keyboard's route.
   - Notes: 2D with an image. A [panel](collection-bar.md#sections-side-by-side)
     of this image, linked, with its own channels; disabled with three panels
 - `Tissue image`
-  - Type: Select: High-res, Low-res, None
-  - Range / default: High-res if present, else Low-res
-  - Notes: Visium. Lists the images the dataset can place; switches in place;
-    `vimg`
+  - Type: Select: High-res, Low-res, Full resolution, None
+  - Range / default: High-res if present, else Low-res, else Full resolution
+  - Notes: Visium. Lists the images the dataset can place (Full resolution
+    when a manifest names it); switches in place, or reloads the view to or
+    from Full resolution; `vimg`
 - `Stain`, `Plane`
   - Type: Selects: the `.vzg` stains and None; the stain's z planes with their
     sizes
