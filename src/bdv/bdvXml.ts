@@ -1,8 +1,8 @@
 // A BigDataViewer dataset's XML (SpimData 0.2, as BigStitcher, Fiji's BDV
 // export, Mastodon and npy2bdv write it): where the images are stored, the
 // view setups with their sizes, voxel sizes and attributes (channel, tile,
-// angle, illumination), the timepoints, and the views that are missing.
-// Registrations (where views sit in the world) are not read.
+// angle, illumination), the timepoints, the views that are missing, and the
+// registrations that place each view in the world.
 
 export interface BdvViewSetup {
   readonly id: number
@@ -41,6 +41,10 @@ export interface BdvSpimData {
   readonly timepoints: readonly number[]
   // `${timepoint}:${setup}` of the views the dataset does not have.
   readonly missingViews: ReadonlySet<string>
+  // Each view's registration by `${timepoint}:${setup}`: the affine that
+  // takes its voxels to the world, row by row (3 × 4), its transforms
+  // composed.
+  readonly registrations: ReadonlyMap<string, readonly number[]>
 }
 
 export class BdvXmlError extends Error {
@@ -122,6 +126,7 @@ export function parseBdvXml(text: string): BdvSpimData {
       ),
     ),
     timepoints: parseTimepoints(child(sequence, 'Timepoints')),
+    registrations: parseRegistrations(child(root, 'ViewRegistrations')),
     missingViews: new Set(
       (child(sequence, 'MissingViews') === undefined
         ? []
@@ -132,6 +137,59 @@ export function parseBdvXml(text: string): BdvSpimData {
       ),
     ),
   }
+}
+
+// A view's transforms are listed world side first: the last is applied to
+// the voxels first (a calibration), the first last (a stitching shift), as
+// SpimData concatenates them. A registration with a transform that is not a
+// 3 × 4 affine is left out.
+function parseRegistrations(
+  element: Element | undefined,
+): ReadonlyMap<string, readonly number[]> {
+  const registrations = new Map<string, readonly number[]>()
+
+  for (const view of element === undefined ? [] : children(element, 'ViewRegistration')) {
+    const affines = children(view, 'ViewTransform').map((transform) => {
+      const affine = child(transform, 'affine')
+      return affine === undefined ? undefined : numbers(affine)
+    })
+
+    if (affines.length === 0 || affines.some((affine) => affine?.length !== 12)) {
+      continue
+    }
+
+    registrations.set(
+      `${view.getAttribute('timepoint') ?? ''}:${view.getAttribute('setup') ?? ''}`,
+      affines.reduce<readonly number[]>(
+        (composed, affine) => multiplyAffines(composed, affine ?? IDENTITY_AFFINE),
+        IDENTITY_AFFINE,
+      ),
+    )
+  }
+
+  return registrations
+}
+
+const IDENTITY_AFFINE: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+
+// left · right, for 3 × 4 affines row by row.
+export function multiplyAffines(
+  left: readonly number[],
+  right: readonly number[],
+): readonly number[] {
+  const at = (matrix: readonly number[], row: number, column: number) =>
+    matrix[row * 4 + column] ?? 0
+
+  return Array.from({ length: 12 }, (_value, index) => {
+    const row = Math.floor(index / 4)
+    const column = index % 4
+    const linear =
+      at(left, row, 0) * at(right, 0, column) +
+      at(left, row, 1) * at(right, 1, column) +
+      at(left, row, 2) * at(right, 2, column)
+
+    return column === 3 ? linear + at(left, row, 3) : linear
+  })
 }
 
 function parseSetup(element: Element): BdvViewSetup {
@@ -220,6 +278,75 @@ function parseTimepoints(element: Element | undefined): readonly number[] {
 
   const pattern = child(element, 'integerpattern')
   return pattern === undefined ? [0] : parseIntegerPattern(text_(pattern))
+}
+
+// How BigDataViewer last showed a setup, from its display settings.
+export interface BdvSetupDisplay {
+  readonly color?: readonly [number, number, number]
+  readonly min?: number
+  readonly max?: number
+}
+
+// BigDataViewer's display settings, which it saves beside the dataset's XML
+// as `<name>.settings.xml`: each setup's colour (a signed ARGB integer) and
+// display range, under `SetupAssignments/ConverterSetups`.
+export function parseBdvSettingsXml(text: string): ReadonlyMap<number, BdvSetupDisplay> {
+  const document = new DOMParser().parseFromString(
+    text.replace(/^\uFEFF?<\?xml[^>]*\?>/, ''),
+    'application/xml',
+  )
+  const root = document.documentElement
+
+  if (
+    root.getElementsByTagName('parsererror').length > 0 ||
+    root.nodeName !== 'Settings'
+  ) {
+    throw new BdvXmlError('The BigDataViewer settings are not a <Settings> document.')
+  }
+
+  const assignments = child(root, 'SetupAssignments')
+  const setups =
+    assignments === undefined ? undefined : child(assignments, 'ConverterSetups')
+  const displays = new Map<number, BdvSetupDisplay>()
+
+  for (const setup of setups === undefined ? [] : children(setups, 'ConverterSetup')) {
+    const id = integer(child(setup, 'id'))
+    const [min] = numbers(child(setup, 'min')) ?? []
+    const [max] = numbers(child(setup, 'max')) ?? []
+    const color = integer(child(setup, 'color'))
+
+    if (id === undefined) {
+      continue
+    }
+
+    displays.set(id, {
+      ...(color === undefined
+        ? {}
+        : {
+            color: [(color >>> 16) & 0xff, (color >>> 8) & 0xff, color & 0xff] as const,
+          }),
+      ...(min === undefined ? {} : { min }),
+      ...(max === undefined ? {} : { max }),
+    })
+  }
+
+  return displays
+}
+
+// Where BigDataViewer saves a dataset's display settings: beside its XML, as
+// `<name>.settings.xml` (on Zenodo, before `/content`). Undefined for an
+// address that does not end in `.xml`.
+export function bdvSettingsUrl(xmlUrl: string): string | undefined {
+  const url = new URL(xmlUrl)
+  const pathname = url.pathname.replace(/\.xml(\/content)?$/i, '.settings.xml$1')
+
+  if (pathname === url.pathname || /\.settings\.xml(\/content)?$/i.test(url.pathname)) {
+    return undefined
+  }
+
+  url.pathname = pathname
+  url.hash = ''
+  return url.toString()
 }
 
 export function parseIntegerPattern(pattern: string): readonly number[] {

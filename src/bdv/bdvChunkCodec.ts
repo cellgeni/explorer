@@ -24,10 +24,16 @@ export interface BdvChunkBundleHeader {
   // The file's chunk, z, y, x, and its filter pipeline.
   readonly chunk: readonly [number, number, number]
   readonly filters: readonly Hdf5FilterSpec[]
+  // Other pipelines, for a mosaic whose tiles' datasets differ in filters.
+  readonly filterSets?: readonly (readonly Hdf5FilterSpec[])[]
   // For each stored chunk: its origin less the bundle's (z, y, x, in
-  // voxels), the filters it skipped, its stored byte length, and 1 when it is
-  // stored without its filters (edge chunks of some files).
-  readonly entries: readonly (readonly [number, number, number, number, number, number])[]
+  // voxels), the filters it skipped, its stored byte length, 1 when it is
+  // stored without its filters (edge chunks of some files), and the index of
+  // its pipeline in `filterSets` when it is not `filters`.
+  readonly entries: readonly (
+    | readonly [number, number, number, number, number, number]
+    | readonly [number, number, number, number, number, number, number]
+  )[]
 }
 
 export function encodeBdvChunkBundle(
@@ -85,6 +91,7 @@ export function decodeBdvChunkBundle(bytes: Uint8Array): Uint8Array {
     filterMask,
     byteLength,
     unfiltered,
+    filterSet,
   ] of header.entries) {
     const stored = bytes.subarray(offset, offset + byteLength)
     offset += byteLength
@@ -92,7 +99,10 @@ export function decodeBdvChunkBundle(bytes: Uint8Array): Uint8Array {
       unfiltered === 1
         ? stored
         : decodeHdf5Chunk(stored, {
-            filters: header.filters,
+            filters:
+              filterSet === undefined
+                ? header.filters
+                : (header.filterSets?.[filterSet] ?? header.filters),
             filterMask,
             elementSize,
             elements: chunkElements,

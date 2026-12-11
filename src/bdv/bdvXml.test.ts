@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { bdvFixtureBytes } from '../test/bdvFixtures'
 import { bdvMainFileUrl, resolveBdvPath } from './bdvDataset'
 import { isBdvUrl } from './bdvUrl'
-import { BdvXmlError, decodeBdvXmlText, parseBdvXml, parseIntegerPattern } from './bdvXml'
+import {
+  BdvXmlError,
+  bdvSettingsUrl,
+  decodeBdvXmlText,
+  parseBdvSettingsXml,
+  parseBdvXml,
+  parseIntegerPattern,
+} from './bdvXml'
 
 function spimData(
   body: string,
@@ -109,6 +116,60 @@ describe('parseBdvXml', () => {
   it('refuses XML that is not a BigDataViewer dataset', () => {
     expect(() => parseBdvXml('<OME></OME>')).toThrow(/not <SpimData>/)
     expect(() => parseBdvXml('<SpimData><Sequence')).toThrow(BdvXmlError)
+  })
+
+  it('composes each view’s transforms, the world side first, into its registration', () => {
+    const transform = (affine: string) =>
+      `<ViewTransform type="affine"><affine>${affine}</affine></ViewTransform>`
+    const spim = parseBdvXml(
+      spimData('').replace(
+        '</SpimData>',
+        `<ViewRegistrations>
+          <ViewRegistration timepoint="0" setup="0">
+            ${transform('1 0 0 40 0 1 0 5 0 0 1 0')}
+            ${transform('2 0 0 0 0 2 0 0 0 0 4 0')}
+          </ViewRegistration>
+          <ViewRegistration timepoint="0" setup="1">${transform('1 0 0')}</ViewRegistration>
+        </ViewRegistrations></SpimData>`,
+      ),
+    )
+
+    // The calibration scales the voxels, then the shift moves them.
+    expect(spim.registrations.get('0:0')).toEqual([2, 0, 0, 40, 0, 2, 0, 5, 0, 0, 4, 0])
+    expect(spim.registrations.has('0:1')).toBe(false)
+  })
+})
+
+describe('BigDataViewer display settings', () => {
+  it('reads each setup’s colour and range from <name>.settings.xml', () => {
+    const settings = parseBdvSettingsXml(`<?xml version="1.0" encoding="UTF-8"?>
+<Settings>
+  <ViewerState><Sources><Source><active>true</active></Source></Sources></ViewerState>
+  <SetupAssignments>
+    <ConverterSetups>
+      <ConverterSetup><id>0</id><min>90.0</min><max>1305.0</max><color>-16711936</color><groupId>0</groupId></ConverterSetup>
+      <ConverterSetup><id>1</id><min>0.0</min><max>65535.0</max><color>-1</color></ConverterSetup>
+      <ConverterSetup><id>2</id><color>-65281</color></ConverterSetup>
+    </ConverterSetups>
+  </SetupAssignments>
+</Settings>`)
+
+    expect([...settings]).toEqual([
+      [0, { color: [0, 255, 0], min: 90, max: 1305 }],
+      [1, { color: [255, 255, 255], min: 0, max: 65_535 }],
+      [2, { color: [255, 0, 255] }],
+    ])
+    expect(() => parseBdvSettingsXml('<SpimData/>')).toThrow(BdvXmlError)
+  })
+
+  it('looks for the settings beside the XML, on Zenodo before /content', () => {
+    expect(bdvSettingsUrl('https://example.org/a/dataset.xml')).toBe(
+      'https://example.org/a/dataset.settings.xml',
+    )
+    expect(
+      bdvSettingsUrl('https://zenodo.org/api/records/1/files/CH00_000000.xml/content'),
+    ).toBe('https://zenodo.org/api/records/1/files/CH00_000000.settings.xml/content')
+    expect(bdvSettingsUrl('https://example.org/a/data.h5')).toBeUndefined()
   })
 })
 

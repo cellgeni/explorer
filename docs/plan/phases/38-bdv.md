@@ -2,7 +2,9 @@
 
 Requested 2026-12-03 as support for BigStitcher HDF5 files, then narrowed to
 the BigDataViewer XML + HDF5 layout BigStitcher, Fiji's BigDataViewer, and
-MaMuT/ELEPHANT write, with no gallery example. M1 built 2026-12-03.
+MaMuT/ELEPHANT write, with no gallery example. M1 built 2026-12-03; M2's
+tiles placed by their registrations and `.settings.xml` colours built
+2026-12-11.
 
 The first file offered, BioImage Archive S-BIAD4427's `Cam_short_00000.lux.h5`,
 is a Luxendo `.lux.h5` (raw camera stacks), not BDV; Luxendo files are not
@@ -54,6 +56,7 @@ in this phase.
   opening as a dataset of its own (`#image=N`).
 - **DECISION:** Keep channel colours unset: the XML carries none, and
   `.settings.xml` (BigDataViewer's display settings) is not read in M1.
+  Revised by M2 below.
   Channel names come from the channel attribute's name, else the setup's
   name.
 - **DECISION:** Open an `.h5` URL too, as BigDataViewer's HDF5 file: through
@@ -70,6 +73,41 @@ in this phase.
   with a `HEAD` alongside for the size (the BioImage Archive and Zenodo hide
   `Content-Range`); block runs asked for in the same turn of the event loop
   (a B-tree level's nodes) share a request when a block or less apart.
+
+- **DECISION (M2, 2026-12-11, Claude):** Draw an image's tiles as one when
+  every tile's registration at the first time point only scales and shifts
+  it, by one scale, and the tiles sit at different places: each at its shift
+  over the scale, in its own voxels, rounded, in x, y and z, a later tile in
+  tile order over an earlier one, with no fusion or blending. The mosaic is
+  built in the virtual OME-Zarr store, an array chunk bundling every tile's
+  HDF5 chunks under it (a pipeline per entry where tiles' filters differ),
+  so levels, planes, time points and the 3D view work as before. Shifts in z
+  are applied: the OMERO BDV test (Zenodo 8060528) is a 2 × 2 grid at five
+  depths 4.5 planes apart, which only a 3D mosaic shows. Tiles registered at
+  one place (a plain export) stay views, as do angles and illuminations,
+  whose registrations turn them: placing turned views needs resampling,
+  which the chunk bundles cannot do. The first time point's registrations
+  place every time point.
+- **DECISION (M2, 2026-12-11, Claude):** Read `<name>.settings.xml` beside
+  the XML, as BigDataViewer saves it: each channel takes its first setup's
+  colour and range, written as the store's `omero` channel. A missing file
+  (404, or S3's 403) is passed over, an unreadable one is a notice.
+
+## Delivered (M2: Tiles And Settings, 2026-12-11)
+
+- [x] `ViewRegistrations` read, each view's transforms composed
+      (`multiplyAffines`); tiles placed when their registrations only shift
+      them (`bdvMosaic.ts`), as one image of every tile, in x, y and z, with a
+      notice; mosaic chunk bundles with a filter pipeline per entry.
+- [x] `.settings.xml` colours and ranges as the channels' (`omero` colour
+      and window), Zenodo's `/content` form included.
+- [x] Unit tests: affines composed in order, placement and its refusals,
+      levels and chunks of a mosaic, settings parsing and their URL, a
+      two-tile mosaic of the tiny fixture shifted in x, y and z with
+      different filters per tile and a saved colour.
+- [x] Checked on Zenodo 8060528 in headless Chromium: 15 tiles as one
+      3,891 × 3,891 × 23 image. See
+      [BigDataViewer](../../modalities/image/bigdataviewer.md).
 
 ## Delivered (M1)
 
@@ -113,17 +151,19 @@ in this phase.
 
 ## Next Milestones
 
-- **M2.** Tiles placed by their registrations: the XML's `ViewRegistrations`
-  (affine transforms per view and timepoint) as a mosaic of the views, or
-  each view at its place, rather than one view at a time; angles registered
-  the same way. Channel colours and contrast from `.settings.xml`.
+- **M2 (rest).** Angles placed by their registrations, which turn them:
+  resampled views, or the views drawn turned.
 - **M3.** Other BDV image loaders: `bdv.n5` and `bdv.ome.zarr` (BigStitcher's
   newer outputs), and Luxendo `.lux.h5` stacks if asked for.
 
 ## Known Gaps
 
-- [ ] BDV views are shown one at a time, not placed by their registrations;
-      `.settings.xml` colours and ranges are not read (M2).
+- [ ] Angles and illuminations are shown one at a time, not placed by
+      their registrations (M2, rest).
+- Placed tiles are drawn in tile order, a later one over an earlier one, not
+  fused or blended; the first time point's registrations place every time
+  point. Zenodo 8060528's registrations are its stage positions, and its
+  tissue does not run on across the tiles' edges.
 - [ ] `bdv.n5` and `bdv.ome.zarr` datasets are refused (M3).
 - An `.h5` opened without its XML has no voxel size, channel names, or tile
   and angle attributes: each setup is a channel, and the scale bar counts
@@ -147,3 +187,8 @@ in this phase.
   [BigDataViewer](../../modalities/image/bigdataviewer.md). BioImage Archive
   S-BIAD332 (96 setups) was not opened: EBI refused connections while this was
   checked.
+
+## Closed Open Items
+
+- 2026-12-11: tiles placed by their registrations, and `.settings.xml`
+  colours and ranges read (M2); angles remain.
