@@ -393,8 +393,12 @@ about half the bytes), then `quality_score`, `cell_id` and
 `overlaps_nucleus`; `codeword_identity` (0.09 GB) is not read. A box inside
 tile `3,2` (`box:7743.796,4100,7843.796,4200`) took 7 min 48 s from the
 Mac, at the 6–7 MB/s the bucket gave it that day: 74,226 transcripts at QV
-≥ 20 in 157 cells. See [plan 36](../plan/phases/36-region-transcripts-3d.md)
-for the order, limits and caching.
+≥ 20 in 157 cells. Each time the scan stops, done or not, what it read is
+kept in the browser under the zip's version and the selection
+(`transcriptScanCache.ts`): after a reload the same selection shows a
+finished scan at once, and one stopped part-way goes on from where it
+stopped. See [plan 36](../plan/phases/36-region-transcripts-3d.md) for the
+order, limits and caching.
 
 ### Gene List
 

@@ -4,6 +4,7 @@ import { datasetFetch } from '../data/datasetFetch'
 import { fetchWithRetry } from '../data/fetchRetry'
 import { readRangeReply } from '../data/hostResponses'
 import { registerMemoryReporter } from '../data/memoryTelemetry'
+import { packArrays, unpackArrays, type PackedArray } from '../data/packedArrays'
 import type { RoiSelection } from '../data/roiSelection'
 import type { TranscriptPoint } from '../data/transcriptOverlay'
 import type {
@@ -39,6 +40,9 @@ import { isAteraUnassignedCell } from './ateraFormat'
 // `quality_score`, `cell_id` and `overlaps_nucleus`, read only where a kept
 // row is. Ranges are fetched with no-store and around the byte-range cache,
 // which a scan of gigabytes would empty; the kept rows are what a scan keeps.
+// When a scan stops, done or not, what it read can be packed (`snapshot`) and
+// kept between visits (transcriptScanCache.ts), then taken up again by the
+// same scan planned the same way (`restore`).
 
 export type AteraScanArrayName =
   'location' | 'quality_score' | 'cell_id' | 'overlaps_nucleus'
@@ -67,6 +71,8 @@ const LOCAL_EXTRA_ALLOWANCE_BYTES = 1024
 const FETCH_CONCURRENCY = 6
 const NO_GENE = 0xffffffff
 const UNKNOWN_NUCLEUS = 255
+// What a snapshot holds; a scan kept in another format is read again.
+const SNAPSHOT_FORMAT = 1
 
 export interface AteraScanTileInput {
   readonly key: string
@@ -121,6 +127,9 @@ export interface AteraTranscriptScanOptions {
   readonly createPool?: () => AteraScanPoolLike
   readonly rowLimit?: number
   readonly now?: () => number
+  // Called each time a run of the scan stops: done, stopped, over its row
+  // limit or failed.
+  readonly onStopped?: (scan: AteraTranscriptScan) => void
 }
 
 // Each array's chunk files, in ranges of the zip. A chunk file the directory
@@ -382,7 +391,84 @@ export class AteraTranscriptScan implements TranscriptScan {
       pool.terminate()
       this.running = false
       changed()
+      this.options.onStopped?.(this)
     }
+  }
+
+  // What the scan has read, packed: the runs done, its counts and the rows
+  // kept in each tile. Null while it runs or before it has read anything.
+  snapshot(): Uint8Array | null {
+    if (this.running || this.done.size === 0) return null
+
+    const arrays: PackedArray[] = []
+    const tiles = this.tiles.map((tile) => {
+      for (const batch of tile.batches) {
+        arrays.push(batch.rows, batch.x, batch.y, batch.z, batch.gene)
+      }
+      const { columns } = tile
+      if (columns !== null) {
+        arrays.push(
+          columns.rows,
+          columns.x,
+          columns.y,
+          columns.z,
+          columns.gene,
+          columns.qv,
+          columns.cellPrefix,
+          columns.cellSuffix,
+          columns.cellRead,
+          columns.nucleus,
+        )
+      }
+      return { batches: tile.batches.length, columns: columns !== null }
+    })
+
+    return packArrays(
+      {
+        format: SNAPSHOT_FORMAT,
+        plan: this.plan(),
+        done: [...this.done],
+        bytesDone: this.bytesDone,
+        keptCount: this.keptCount,
+        overLimit: this.overLimit,
+        elapsedMs: this.elapsedMs,
+        tiles,
+      } satisfies ScanSnapshotMeta,
+      arrays,
+    )
+  }
+
+  // Takes up what a snapshot of the same scan read. False, changing nothing,
+  // when the scan is running or has read anything, or the snapshot is of a
+  // scan planned otherwise (another version of the reader or of the file).
+  restore(buffer: ArrayBuffer): boolean {
+    if (this.running || this.done.size > 0) return false
+
+    const unpacked = unpackArrays(buffer)
+    const meta = unpacked === null ? null : scanSnapshotMeta(unpacked.meta)
+    if (unpacked === null || meta === null) return false
+    if (JSON.stringify(meta.plan) !== JSON.stringify(this.plan())) return false
+
+    const runKeys = new Set(this.runs.map((run) => run.key))
+    if (!meta.done.every((key) => runKeys.has(key))) return false
+    if (meta.tiles.length !== this.tiles.length) return false
+
+    const restored = restoredTiles(meta.tiles, unpacked.arrays)
+    if (restored === null) return false
+
+    restored.forEach((tile, index) => {
+      const state = this.tiles[index]
+      if (state === undefined) return
+      state.batches = tile.batches
+      state.columns = tile.columns
+    })
+    for (const key of meta.done) this.done.add(key)
+    this.bytesDone = meta.bytesDone
+    this.keptCount = meta.keptCount
+    this.overLimit = meta.overLimit
+    this.elapsedMs = meta.elapsedMs
+    this.version += 1
+    return true
   }
 
   // The bytes the kept rows hold, for the memory table.
@@ -402,6 +488,16 @@ export class AteraTranscriptScan implements TranscriptScan {
 
   private rowLimit(): number {
     return this.options.rowLimit ?? ATERA_SCAN_ROW_LIMIT
+  }
+
+  // What a snapshot must match to be taken up: the tiles and the runs.
+  private plan(): ScanSnapshotMeta['plan'] {
+    return {
+      bytesTotal: this.bytesTotal,
+      runs: this.runs.length,
+      rowLimit: this.rowLimit(),
+      tiles: this.tiles.map((tile) => [tile.input.key, tile.input.rowCount]),
+    }
   }
 
   private phaseDone(phase: TranscriptScanPhase): boolean {
@@ -585,6 +681,107 @@ export class AteraTranscriptScan implements TranscriptScan {
 
     return points
   }
+}
+
+interface ScanSnapshotMeta {
+  readonly format: number
+  readonly plan: {
+    readonly bytesTotal: number
+    readonly runs: number
+    readonly rowLimit: number
+    readonly tiles: readonly (readonly [string, number])[]
+  }
+  readonly done: readonly string[]
+  readonly bytesDone: number
+  readonly keptCount: number
+  readonly overLimit: boolean
+  readonly elapsedMs: number
+  readonly tiles: readonly { readonly batches: number; readonly columns: boolean }[]
+}
+
+function scanSnapshotMeta(value: unknown): ScanSnapshotMeta | null {
+  if (typeof value !== 'object' || value === null) return null
+  const meta = value as Partial<Record<keyof ScanSnapshotMeta, unknown>>
+
+  return meta.format === SNAPSHOT_FORMAT &&
+    typeof meta.plan === 'object' &&
+    meta.plan !== null &&
+    Array.isArray(meta.done) &&
+    meta.done.every((key) => typeof key === 'string') &&
+    typeof meta.bytesDone === 'number' &&
+    typeof meta.keptCount === 'number' &&
+    typeof meta.overLimit === 'boolean' &&
+    typeof meta.elapsedMs === 'number' &&
+    Array.isArray(meta.tiles) &&
+    meta.tiles.every(
+      (tile: unknown) =>
+        typeof tile === 'object' &&
+        tile !== null &&
+        Number.isSafeInteger((tile as { batches?: unknown }).batches) &&
+        typeof (tile as { columns?: unknown }).columns === 'boolean',
+    )
+    ? (value as ScanSnapshotMeta)
+    : null
+}
+
+// Each tile's batches and columns from the arrays a snapshot packed in
+// order, checked for kind and length; null when any is not as packed.
+function restoredTiles(
+  tiles: ScanSnapshotMeta['tiles'],
+  arrays: readonly PackedArray[],
+): { batches: PositionBatch[]; columns: TileColumns | null }[] | null {
+  let next = 0
+  const take = <Kind extends PackedArray>(
+    kind: new (length: number) => Kind,
+    length: number | null,
+  ): Kind | null => {
+    const array = arrays[next]
+    next += 1
+    return array instanceof kind && (length === null || array.length === length)
+      ? (array as Kind)
+      : null
+  }
+  const restored: { batches: PositionBatch[]; columns: TileColumns | null }[] = []
+
+  for (const tile of tiles) {
+    const batches: PositionBatch[] = []
+
+    for (let batch = 0; batch < tile.batches; batch += 1) {
+      const rows = take(Uint32Array, null)
+      if (rows === null) return null
+      const x = take(Float32Array, rows.length)
+      const y = take(Float32Array, rows.length)
+      const z = take(Float32Array, rows.length)
+      const gene = take(Uint32Array, rows.length)
+      if (x === null || y === null || z === null || gene === null) return null
+      batches.push({ rows, x, y, z, gene })
+    }
+
+    let columns: TileColumns | null = null
+    if (tile.columns) {
+      const rows = take(Uint32Array, null)
+      if (rows === null) return null
+      const length = rows.length
+      const read = {
+        rows,
+        x: take(Float32Array, length),
+        y: take(Float32Array, length),
+        z: take(Float32Array, length),
+        gene: take(Uint32Array, length),
+        qv: take(Float32Array, length),
+        cellPrefix: take(Uint32Array, length),
+        cellSuffix: take(Uint32Array, length),
+        cellRead: take(Uint8Array, length),
+        nucleus: take(Uint8Array, length),
+      }
+      if (Object.values(read).some((array) => array === null)) return null
+      columns = read as TileColumns
+    }
+
+    restored.push({ batches, columns })
+  }
+
+  return next === arrays.length ? restored : null
 }
 
 function tileState(input: AteraScanTileInput): TileState {

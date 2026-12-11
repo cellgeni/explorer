@@ -36,9 +36,18 @@ import {
 } from './ateraFormat'
 import { throwIfAborted } from '../utils/abort'
 import type { RoiSelection } from '../data/roiSelection'
+import {
+  defaultTranscriptScanCache,
+  type TranscriptScanCache,
+  type TranscriptScanKey,
+} from '../data/transcriptScanCache'
 import type { ZipEntryPlace } from '../zarr/cachedZipStore'
 import type { AteraScanArray } from '../workers/ateraScanMessages'
-import { AteraTranscriptScan, type AteraScanTileInput } from './ateraTranscriptScan'
+import {
+  AteraTranscriptScan,
+  type AteraScanPoolLike,
+  type AteraScanTileInput,
+} from './ateraTranscriptScan'
 
 export interface AteraTranscriptFile {
   readonly url: string
@@ -50,11 +59,18 @@ export interface AteraTranscriptsOptions {
   readonly transcripts: () => Promise<AteraTranscriptFile>
   readonly openZipStore: (url: string) => Promise<{
     readonly store: zarr.AsyncReadable
-    // Where each file is in the zip, for the transcript scan.
+    // Where each file is in the zip, and the zip's version, for the
+    // transcript scan.
     readonly entryPlace?: ((name: string) => ZipEntryPlace | undefined) | undefined
+    readonly version?: (() => Promise<string>) | undefined
   }>
   // ATERA_QV_DENSITY_ROW_LIMIT by default.
   readonly qvDensityRowLimit?: number
+  // Where scans are kept between visits; defaultTranscriptScanCache() when
+  // left out, none when null.
+  readonly scanCache?: TranscriptScanCache | null
+  // The scan's decode workers; AteraScanPool when left out.
+  readonly createScanPool?: () => AteraScanPoolLike
 }
 
 export interface AteraTranscriptAggregateOptions {
@@ -103,6 +119,7 @@ interface TranscriptStore {
   readonly store: Store
   readonly url: string
   readonly entryPlace: ((name: string) => ZipEntryPlace | undefined) | undefined
+  readonly version: (() => Promise<string>) | undefined
   readonly label: string
   readonly geneNames: readonly string[]
   readonly grid: AteraTranscriptGrid
@@ -130,6 +147,7 @@ export const ATERA_QV_DENSITY_ROW_LIMIT = 2_000_000
 const BINNED_GENE_CACHE_LIMIT = 32
 // Selections whose scans, and the rows they kept, are kept.
 const SCAN_CACHE_LIMIT = 3
+const SCAN_CACHE_NAMESPACE = 'atera-scan'
 const SCAN_ARRAYS = ['location', 'quality_score', 'cell_id', 'overlaps_nucleus'] as const
 // A scan needs these; the others only add detail.
 const REQUIRED_SCAN_ARRAYS: ReadonlySet<string> = new Set(['location', 'quality_score'])
@@ -481,7 +499,9 @@ export class AteraTranscripts {
   // Every gene's transcripts in a selection, read by streaming the tiles it
   // touches (ateraTranscriptScan.ts). The same selection gets the same scan,
   // so a scan stopped part-way goes on where it stopped and one done is not
-  // read again. `isGene` tells genes from control probes and codewords.
+  // read again; and since 2026-12-11 the same across visits, from what each
+  // run kept when it stopped (transcriptScanCache.ts). `isGene` tells genes
+  // from control probes and codewords.
   scan(
     selection: RoiSelection,
     isGene: (name: string) => boolean,
@@ -560,7 +580,8 @@ export class AteraTranscripts {
       ),
     )
 
-    return new AteraTranscriptScan({
+    const cacheKey = await this.scanCacheKey(transcripts, selection)
+    const scan = new AteraTranscriptScan({
       url: transcripts.url,
       label: transcripts.label,
       selection,
@@ -568,7 +589,52 @@ export class AteraTranscripts {
       entryPlace,
       geneNames: transcripts.geneNames,
       isGene,
+      ...(this.options.createScanPool === undefined
+        ? {}
+        : { createPool: this.options.createScanPool }),
+      ...(cacheKey === null
+        ? {}
+        : {
+            onStopped: (stopped: AteraTranscriptScan) => {
+              const bytes = stopped.snapshot()
+              // A full or blocked store keeps nothing; the scan stands.
+              if (bytes !== null) void cacheKey.cache.write(cacheKey.key, bytes)
+            },
+          }),
     })
+    const kept = await cacheKey?.cache.read(cacheKey.key).catch(() => null)
+    if (kept !== undefined && kept !== null) scan.restore(kept)
+    return scan
+  }
+
+  // Where the selection's scan is kept between visits: under the zip's
+  // address and version. Null where there is no store, or no version to
+  // tell a file overwritten in place from the one scanned.
+  private async scanCacheKey(
+    transcripts: TranscriptStore,
+    selection: RoiSelection,
+  ): Promise<{
+    readonly cache: TranscriptScanCache
+    readonly key: TranscriptScanKey
+  } | null> {
+    const cache =
+      this.options.scanCache === undefined
+        ? defaultTranscriptScanCache()
+        : this.options.scanCache
+    if (cache === null || transcripts.version === undefined) return null
+
+    const version = await transcripts.version().catch(() => '')
+    if (version === '') return null
+
+    return {
+      cache,
+      key: {
+        namespace: SCAN_CACHE_NAMESPACE,
+        url: transcripts.url,
+        version,
+        selection: JSON.stringify(selection),
+      },
+    }
   }
 
   // A tile array's .zarray, from the zip itself: the store the readers use
@@ -745,7 +811,7 @@ export class AteraTranscripts {
 
   private async readTranscripts(): Promise<TranscriptStore> {
     const { url, label } = await this.options.transcripts()
-    const { store, entryPlace } = await this.options.openZipStore(url)
+    const { store, entryPlace, version } = await this.options.openZipStore(url)
     const halfFloatArrays = new Set<string>()
     const root = zarr.root(float16AsUint16(store, halfFloatArrays))
     const [group, grid] = await Promise.all([
@@ -758,6 +824,7 @@ export class AteraTranscripts {
       store,
       url,
       entryPlace,
+      version,
       label,
       geneNames: stringArrayAttr(group.attrs.gene_names, `${label} gene_names`),
       grid: parseAteraTranscriptGrid(grid.attrs, `${label} grid`),

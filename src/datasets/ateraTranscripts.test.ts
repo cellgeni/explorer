@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { micrometers, type BBox } from '../data/coords'
+import { createTranscriptScanCache } from '../data/transcriptScanCache'
+import { readZipDirectory } from '../data/zipArchive'
+import { byteRangeFetcher, type ByteRangeRequest } from '../test/zipFixtures'
+import { scanPositions, scanValues } from '../workers/ateraScanCore'
+import type { ZipEntryPlace } from '../zarr/cachedZipStore'
 import {
   array,
   deltaArray,
@@ -224,6 +230,88 @@ function createReader(
 }
 
 describe('AteraTranscripts', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('takes up a selection’s scan kept by an earlier visit, for the zip’s version', async () => {
+    const zip = storedZip(transcriptStore())
+    const requests: ByteRangeRequest[] = []
+    const fetcher = byteRangeFetcher(new Map([[TRANSCRIPTS_URL, zip]]), requests)
+    vi.stubGlobal('fetch', fetcher)
+    const directory = await readZipDirectory(TRANSCRIPTS_URL, { fetcher })
+    const entryPlace = (name: string): ZipEntryPlace | undefined => {
+      const entry = directory.entries.get(name)
+      return entry === undefined
+        ? undefined
+        : {
+            offset: entry.localHeaderOffset,
+            nameLength: new TextEncoder().encode(name).byteLength,
+            compressedSize: entry.compressedSize,
+            stored: entry.method === 0,
+          }
+    }
+    const scanCache = createTranscriptScanCache({ indexedDB: new FakeIDBFactory() })
+    const visit = (version: string) =>
+      new AteraTranscripts({
+        binned: async () => ({ url: BINNED_URL, label: 'binned_transcripts.zarr.zip' }),
+        transcripts: async () => ({
+          url: TRANSCRIPTS_URL,
+          label: 'transcripts.zarr.zip',
+        }),
+        openZipStore: async () => ({
+          store: mapStore(transcriptStore()),
+          entryPlace,
+          version: async () => version,
+        }),
+        scanCache,
+        createScanPool: () => ({
+          positions: (request) =>
+            scanPositions(
+              new Uint8Array(request.bytes),
+              request.entries,
+              request.array,
+              request.selection,
+              null,
+            ),
+          values: (request) =>
+            scanValues(
+              new Uint8Array(request.bytes),
+              request.entries,
+              request.array,
+              request.rows,
+              null,
+            ),
+          terminate: () => undefined,
+        }),
+      })
+    const selection = { kind: 'box' as const, bbox: bbox(0, 0, 20, 20) }
+
+    const first = await visit('1000 "v1"').scan(selection, () => true)
+    await first.run(new AbortController().signal, () => undefined)
+    expect(first.state()).toMatchObject({ complete: true, keptCount: 5 })
+    const read = requests.length
+    // The kept scan is written as the run stops.
+    await vi.waitFor(async () => {
+      const again = await visit('1000 "v1"').scan(selection, () => true)
+      expect(again.state()).toMatchObject({ complete: true, keptCount: 5 })
+    })
+
+    const again = await visit('1000 "v1"').scan(selection, () => true)
+    await again.run(new AbortController().signal, () => undefined)
+    expect(requests).toHaveLength(read)
+    expect(again.points({ minQv: 0, geneOnly: false })).toHaveLength(5)
+
+    // Another version of the file, or another selection, is read afresh.
+    const overwritten = await visit('1000 "v2"').scan(selection, () => true)
+    expect(overwritten.state()).toMatchObject({ complete: false, keptCount: 0 })
+    const other = await visit('1000 "v1"').scan(
+      { kind: 'box', bbox: bbox(0, 0, 10, 10) },
+      () => true,
+    )
+    expect(other.state().keptCount).toBe(0)
+  })
+
   it('reports per-gene density and exact ranges when both stores open', async () => {
     await expect(createReader().reader.capabilities()).resolves.toEqual({
       rawParquet: false,
