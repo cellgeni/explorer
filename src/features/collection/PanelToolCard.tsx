@@ -1,4 +1,4 @@
-import { Card } from '../../components/ui'
+import { Button, Card } from '../../components/ui'
 import type { RoiSelection } from '../../data/roiSelection'
 import { MICROMETERS } from '../../data/units'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
@@ -17,7 +17,7 @@ import type { PanelSelectionState } from './usePanelTools'
 // of its own (count and area, then genes ranked as Enriched or Most
 // abundant), or the cell clicked in it, as the main view's cell card shows
 // one. Areas are in the section's own unit: µm, or "units" where its lengths
-// have none (plan 30).
+// have none (plan 30). The selection exports as the main card's does.
 
 export function PanelSelectionCard({
   label,
@@ -27,6 +27,8 @@ export function PanelSelectionCard({
   matrixLabel,
   unitLabel = MICROMETERS,
   onShowGene,
+  onExportGeoJson,
+  onExportCells,
   onClose,
 }: {
   readonly label: string
@@ -37,6 +39,8 @@ export function PanelSelectionCard({
   readonly matrixLabel?: string | undefined
   readonly unitLabel?: string | undefined
   readonly onShowGene?: ((gene: string) => void) | undefined
+  readonly onExportGeoJson?: (() => void) | undefined
+  readonly onExportCells?: (() => void) | undefined
   readonly onClose: () => void
 }) {
   const { cells, genes, reference } = state
@@ -72,6 +76,28 @@ export function PanelSelectionCard({
           onShowGene={onShowGene}
           matrixLabel={matrixLabel}
         />
+      )}
+      {onExportGeoJson === undefined && onExportCells === undefined ? null : (
+        <div className="shell-card-actions">
+          {onExportGeoJson === undefined ? null : (
+            <Button
+              title={`Export the selection in ${label} as GeoJSON, in its own coordinates`}
+              disabled={cells.status !== 'ready'}
+              onClick={onExportGeoJson}
+            >
+              Export GeoJSON
+            </Button>
+          )}
+          {onExportCells === undefined ? null : (
+            <Button
+              title={`Export the cells inside the selection in ${label} as CSV`}
+              disabled={cells.status !== 'ready'}
+              onClick={onExportCells}
+            >
+              Export Cells
+            </Button>
+          )}
+        </div>
       )}
     </Card>
   )
