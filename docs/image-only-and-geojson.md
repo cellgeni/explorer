@@ -123,12 +123,14 @@ BigDataViewer datasets, as BigStitcher, Fiji's BigDataViewer, MaMuT and
 ELEPHANT save them, open from their `.xml`, which names the HDF5 file (or
 one file per time point, for a partitioned dataset) on the same host.
 Channels open with their names, z-stacks on the middle plane, time-lapses
-with `Time point`, and the voxel size sets the scale. A dataset of several
-tiles, angles or illuminations shows one at a time: `Tile`, `Angle`,
-`Illumination`, or `View` where more than one varies, lists them, `#p=N` on
-the URL opens another, and the share link keeps it. Tiles are not stitched
-or placed by the dataset's registrations, and BigDataViewer's
-`.settings.xml` (colours and display ranges) is not read. Setups of
+with `Time point`, and the voxel size sets the scale; channels take the
+colours and display ranges BigDataViewer saved in `<name>.settings.xml`
+beside the XML, when it is there. Tiles whose registrations only shift them
+(BigStitcher's) open as one image, each tile where its registration puts it,
+a later tile over an earlier one. A dataset of several angles or
+illuminations, or of tiles that are not placed, shows one at a time:
+`Tile`, `Angle`, `Illumination`, or `View` where more than one varies, lists
+them, `#p=N` on the URL opens another, and the share link keeps it. Setups of
 different sizes, such as an electron microscopy volume beside light
 microscopy channels, are separate images: `Image` in the Image section
 switches between them, and `#image=N` opens one. Only HDF5 datasets are

@@ -465,9 +465,10 @@ For an ND2 taken at several stage positions (a multipoint time-lapse, for
 example), `Position` picks the field of view shown, by the names the file
 gives the positions where it names them; it keeps the time point and z
 plane, and the share link keeps the position. A BigDataViewer dataset of
-several tiles, angles or illuminations shows one at a time the same way,
-with `Tile`, `Angle`, `Illumination` or `View` (when more than one of these
-varies) in place of `Position`; tiles are not stitched together. A CZI of
+several angles or illuminations shows one at a time the same way, with
+`Angle`, `Illumination` or `View` (when more than one of these varies) in
+place of `Position`; its tiles open as one image where their registrations
+place them, and otherwise have `Tile`. A CZI of
 several scenes has `Scene`, and a LIF tile scan `Tile`. A LIF file holds a
 project's images: `Image` switches between them, each opened as a dataset
 of its own. Where a BigDataViewer dataset's

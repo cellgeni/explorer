@@ -20,7 +20,9 @@ detection goes on as for any address.
 - **XML.** `ViewSetups` (each setup's size, voxel size and unit, name, and
   `channel`, `tile`, `angle` and `illumination` attributes, named under
   `Attributes`), `Timepoints` (`range`, `pattern` or `list`), `MissingViews`,
-  `BasePath`, and the `ImageLoader`: `bdv.hdf5` only, with its `hdf5` path
+  `ViewRegistrations` (each view's `ViewTransform` affines, the world side
+  first, composed into one), `BasePath`, and the `ImageLoader`: `bdv.hdf5`
+  only, with its `hdf5` path
   and any `partition`s. Paths are relative to the base path, itself relative
   to the XML; beside a Zenodo `…/files/<name>/content` lies
   `…/files/<other>/content`. A path on the writer's disk is looked for
@@ -68,16 +70,36 @@ are a bundle of the HDF5 chunks under it, decoded by the `bdv-hdf5` codec.
   section chooses one, each opened as a dataset of its own (`#image=N` on the
   XML URL).
 - **Channels.** Setups that differ only by `channel`, named by the channel
-  attribute's name, else the setup's name. The XML holds no colours, and
-  `.settings.xml` is not read, so channels get the viewer's own colours.
-- **Views.** Setups that differ by tile, angle or illumination are views,
+  attribute's name, else the setup's name. The XML holds no colours; the
+  display settings BigDataViewer saves beside it, `<name>.settings.xml` (on
+  Zenodo, `…/files/<name>.settings.xml/content`), give each setup's colour
+  (`ConverterSetup`'s `color`, a signed ARGB integer) and range (`min`,
+  `max`), and a channel takes its first setup's, written as the store's
+  `omero` colour and window. A settings file the host does not have (404, or
+  S3's 403) is passed over; one that cannot be read is a notice. Without one,
+  channels get the viewer's own colours.
+- **Tiles.** Setups that differ by tile are one image when every tile's
+  registration at the first time point only scales and shifts it (as
+  BigStitcher's calibration, grid and stitching transforms do) by the same
+  scale, and the tiles sit at different places (`bdvMosaic.ts`; plan 38 M2).
+  Each tile starts at its shift over the scale, in its own voxels, from the
+  first tile's corner, rounded, in x, y and z, and a later tile is drawn over
+  an earlier one where they overlap, in tile order, with a notice; overlaps
+  are not blended or fused. An array chunk of the mosaic bundles the HDF5
+  chunks of every tile under it, each with its own filters where the tiles'
+  differ, and each level places the tiles at their shifts over its
+  downsampling. Tiles turned or sheared by their registrations (another
+  angle), scaled apart, unregistered, or all registered at one place (as a
+  plain export leaves them) stay views.
+- **Views.** Setups that differ by angle or illumination, or by tile where
+  the tiles are not placed, are views,
   shown one at a time as a plane of the `p` axis, as an ND2's stage positions
   are ([ND2](nd2.md)). The picker is `Tile`, `Angle` or `Illumination` where
   only that attribute varies, else `View`, and lists the views by their
   attributes' names ("Tile 3", "Tile 0, Angle 45"); the layer summary and
   Dataset info use the same word. `p=` in the share link and `#p=N` on the
-  URL keep the view. Views are not placed by the XML's `ViewRegistrations`:
-  each is shown at the origin.
+  URL keep the view. A view is shown at the origin, not at its
+  registration.
 - **Planes and time points.** A z-stack opens on its middle plane, with the
   voxel depth as the plane spacing; time points are the XML's, opening on the
   first. A missing view, a view the files do not hold, or a level a view
@@ -99,9 +121,16 @@ include the detection `HEAD`:
   - Opening: 1.5 s, 22 requests; `3D` shows level 1 of 3
 - Zenodo [8060528](https://zenodo.org/records/8060528) `CH00_000000.xml`
   (720 MB, GPL-2.0-or-later)
-  - Layout: 15 tiles of 2,048 × 2,048 × 5 at 1.044 × 1.044 × 20 µm
-  - Opening: 1.6 s, 12 requests
-  - Then: Tile 8 from `Tile`: 0.8 s, 8 requests
+  - Layout: 15 tiles of 2,048 × 2,048 × 5 at 1.044 × 1.044 × 20 µm,
+    registered at a 2 × 2 grid of stage positions 1,843 voxels apart and five
+    depths 4.5 planes apart
+  - Opening (2026-12-11, headless Chromium, the built app): one mosaic of
+    3,891 × 3,891 × 23, fitted, in 3.0 s, 30 requests, 5.0 MB. The tissue
+    does not run on across the tiles' edges where they overlap, as it would
+    were the stage's y the camera's: the registrations are the stage
+    positions as the file gives them
+  - Before (2026-12-03, one tile at a time): 1.6 s, 12 requests; Tile 8 from
+    `Tile`: 0.8 s, 8 requests
 - Zenodo [24019044](https://zenodo.org/records/24019044)
   `magc_bib_clem_2017.xml` (33 GB, CC BY-NC 4.0)
   - Layout: Two images: an EM volume of 9,056 × 6,336 × 416 at 13.33 nm, and
@@ -130,16 +159,18 @@ include the detection `HEAD`:
 
 ## Source Files
 
-- `src/bdv/bdvLoader.ts`, `bdvDataset.ts`, `bdvXml.ts`, `bdvChunkCodec.ts`,
-  `bdvUrl.ts`: BigDataViewer datasets as OME-Zarr stores, the XML, chunk
-  bundles
+- `src/bdv/bdvLoader.ts`, `bdvDataset.ts`, `bdvXml.ts`, `bdvMosaic.ts`,
+  `bdvChunkCodec.ts`, `bdvUrl.ts`: BigDataViewer datasets as OME-Zarr stores,
+  the XML and display settings, tiles placed by registrations, chunk bundles
 - `src/hdf5/hdf5File.ts`, `hdf5Format.ts`, `hdf5Filters.ts`,
   `hdf5HttpSource.ts`: HDF5 reading over range requests, chunk filters
 
 ## Known Limitations
 
-- BigDataViewer: views are shown one at a time, not placed by their
-  registrations, and `.settings.xml` colours and ranges are not read
-  ([Phase 38](../../plan/phases/38-bdv.md) M2). A time step reads the time
+- BigDataViewer: tiles are placed only by registrations that shift them,
+  drawn in order rather than fused; angles and illuminations are shown one
+  at a time, not placed by their registrations
+  ([Phase 38](../../plan/phases/38-bdv.md)); `bdv.n5` and `bdv.ome.zarr` are
+  not read. A time step reads the time
   point's groups one after another before its chunks (about ten small reads),
   and a z plane reads whole HDF5 chunks, as deep as the file's chunks.

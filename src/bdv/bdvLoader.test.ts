@@ -5,6 +5,7 @@ import { bdvFixtureBytes, bdvFixtureFetcher, bdvFixtureValue } from '../test/bdv
 import { clearOpenBdvDatasets, isBdvHdf5File, openBdvImage } from './bdvLoader'
 
 const BASE = 'https://example.org/bdv'
+const bdvFixtureText = (name: string) => new TextDecoder().decode(bdvFixtureBytes(name))
 
 afterEach(() => {
   clearOpenBdvDatasets()
@@ -108,6 +109,51 @@ describe('openBdvImage', () => {
     const expected = expectedPlane(2, 0, 0, 1, 72, 24).map((value, index) =>
       index % 72 < 32 ? value : 0,
     )
+
+    expect(values).toEqual(expected)
+  })
+
+  it('places tiles by their registrations as one image, with the saved colours (plan 38, M2)', async () => {
+    // Tile 1 (setups 2 and 3) shifted 40 voxels right, 5 down and one plane
+    // (4 in the calibrated world) deeper; channel 1 green from 100 to 3000.
+    const shifted = '1.0 0.0 0.0 40.0 0.0 1.0 0.0 5.0 0.0 0.0 1.0 4.0'
+    const xml = bdvFixtureText('tiny.xml').replace(
+      /(<ViewRegistration timepoint="0" setup="[23]">)/g,
+      `$1<ViewTransform type="affine"><Name>stitching</Name><affine>${shifted}</affine></ViewTransform>`,
+    )
+    const settings = `<Settings><SetupAssignments><ConverterSetups>
+      <ConverterSetup><id>1</id><min>100</min><max>3000</max><color>-16711936</color></ConverterSetup>
+    </ConverterSetups></SetupAssignments></Settings>`
+    const { loader, notices } = await open(`${BASE}/mosaic.xml#c=1`, {
+      'mosaic.xml': xml,
+      'mosaic.settings.xml': settings,
+    })
+
+    expect([loader.imageWidth, loader.imageHeight]).toEqual([112, 29])
+    expect(loader.zStack).toMatchObject({ sizeZ: 7, defaultZPlane: 3 })
+    expect(loader.positions).toBeUndefined()
+    expect(notices).toContain(
+      "The dataset's 2 tiles are placed where their registrations put them, a later tile over an earlier one where they overlap.",
+    )
+    expect(loader.channels[1]).toMatchObject({
+      name: '561 nm',
+      color: [0, 255, 0],
+      contrast: { min: 100, max: 3000 },
+    })
+
+    // Setup 1 (scale-offset) at its plane 3 under setup 3 (Fletcher-32 after
+    // deflate) at its plane 2; nothing past either.
+    const values = await tileValues(loader)
+    const expected = Array.from({ length: 112 * 29 }, (_value, index) => {
+      const x = index % 112
+      const y = Math.floor(index / 112)
+
+      if (x >= 40 && y >= 5) {
+        return bdvFixtureValue(3, 0, 0, 2, y - 5, x - 40)
+      }
+
+      return x < 72 && y < 24 ? bdvFixtureValue(1, 0, 0, 3, y, x) : 0
+    })
 
     expect(values).toEqual(expected)
   })
